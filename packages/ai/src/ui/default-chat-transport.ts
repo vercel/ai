@@ -30,7 +30,7 @@ export class DefaultChatTransport<
   }
 
   protected processResponseStream(
-    stream: ReadableStream<Uint8Array<ArrayBufferLike>>,
+    stream: ReadableStream<Uint8Array>,
   ): ReadableStream<UIMessageChunk> {
     return parseJsonEventStream({
       stream,

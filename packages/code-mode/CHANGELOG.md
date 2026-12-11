@@ -1,5 +1,61 @@
 # @ai-sdk/code-mode
 
+## 2.0.4
+
+### Patch Changes
+
+- 93b8ff6: chore: remove unnecessary type arguments
+- Updated dependencies [c1966ec]
+- Updated dependencies [93b8ff6]
+  - ai@7.1.4
+
+## 2.0.3
+
+### Patch Changes
+
+- Updated dependencies [8706855]
+- Updated dependencies [f4b9fb9]
+- Updated dependencies [654dd0d]
+- Updated dependencies [bbcb309]
+- Updated dependencies [c7e6ee8]
+  - ai@7.1.3
+
+## 2.0.2
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [f6c4ee4]
+- Updated dependencies [4c55494]
+  - ai@7.1.2
+
+## 2.0.1
+
+### Patch Changes
+
+- Updated dependencies [b039b9a]
+  - ai@7.1.1
+
+## 2.0.0
+
+### Patch Changes
+
+- Updated dependencies [0a479ef]
+- Updated dependencies [38fc845]
+  - ai@7.1.0
+
+## 1.0.146
+
+### Patch Changes
+
+- ai@7.0.189
+
+## 1.0.145
+
+### Patch Changes
+
+- ai@7.0.188
+
 ## 1.0.144
 
 ### Patch Changes

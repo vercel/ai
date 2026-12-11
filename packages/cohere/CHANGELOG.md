@@ -1,5 +1,76 @@
 # @ai-sdk/cohere
 
+## 4.0.96
+
+### Patch Changes
+
+- 05b402f: feat(cohere): return billed units in provider metadata
+
+## 4.0.95
+
+### Patch Changes
+
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/provider-utils@5.0.91
+
+## 4.0.94
+
+### Patch Changes
+
+- 5c49190: feat(cohere): add safety mode, citation, strict tools, logprobs and priority options for chat models
+
+  Cohere chat models accept the new provider options `safetyMode`, `citationOptions`, `strictTools`, `logprobs` and `priority` through `providerOptions.cohere`. Log probabilities are returned in `providerMetadata.cohere.logprobs` for `generateText` and `streamText`. `cohereModelCapabilities()` reports which models accept each option.
+
+- 69f02a3: feat(cohere): support image and mixed inputs for embeddings
+
+  Cohere embedding models accept the new `content` provider option, which adds images to the values that are embedded. Embed v4.0 and newer models embed images, and text and images together. Embed v3.0 models embed single images with the new `image` input type. Image tokens are included in the reported usage.
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+
+## 4.0.93
+
+### Patch Changes
+
+- c9db506: feat(cohere): update chat model IDs
+
+  Added the chat model IDs `command-a-plus-05-2026`, `command-a-translate-08-2025`, `command-r7b-arabic-02-2025`, `command-r-plus-08-2024`, `north-mini-code-1.0`, `north-small-translate-1.0`, `c4ai-aya-expanse-32b`, `c4ai-aya-vision-32b`, `tiny-aya-global`, `tiny-aya-earth`, `tiny-aya-fire`, and `tiny-aya-water`.
+
+  Removed the model IDs that Cohere no longer serves: `command`, `command-light`, `command-light-nightly`, `command-r`, `command-r-03-2024`, `command-r-plus`, and `command-r-plus-04-2024`. They can still be passed as strings, but the Cohere API rejects them.
+
+  Corrected the declared capabilities of `command-a-vision-07-2025` (no tool calls) and `command-nightly` (object generation and tool calls).
+
+- e97aa54: feat(cohere): add Rerank 5 models and relevant spans
+
+  The `rerank-v5.0-pro` and `rerank-v5.0-fast` model IDs are now listed. The new `relevantSpans` provider option makes Rerank 5 models return the passages of each document that are most relevant to the query. The spans are available in `providerMetadata.cohere.relevantSpans`.
+
+- bb0ba6f: chore(cohere): remove retired embedding model IDs
+
+  Removed the model IDs `embed-english-v2.0`, `embed-english-light-v2.0`, and `embed-multilingual-v2.0`. Cohere removed these models on April 4, 2026 and its API rejects them.
+
+## 4.0.92
+
+### Patch Changes
+
+- 9fdc2f9: fix(cohere): report reasoning tokens in the usage
+
+  Cohere reports the reasoning tokens of a response in `usage.tokens.reasoning_tokens`, but they were not mapped. `usage.outputTokenDetails.reasoningTokens` was always `undefined` and `textTokens` included the reasoning tokens. Reasoning tokens are now reported, and excluded from the text tokens.
+
+- 6ea5863: feat(cohere): add transcription models
+
+  `cohere.transcription()` creates models for the Cohere audio transcriptions API, including Cohere Transcribe 2 (`cohere-transcribe-2.0` and `cohere-transcribe-2.0-nano`). Transcribe 2 models detect the language by default, report the audio duration, and return word-level timestamps for `timestampGranularities: ['word']`. The `language`, `temperature`, and `transcriptMode` provider options are available through `providerOptions.cohere`.
+
+- Updated dependencies [4c55494]
+  - @ai-sdk/provider-utils@5.0.89
+
+## 4.0.91
+
+### Patch Changes
+
+- 52a423f: Export provider-specific model capability lookup functions with typed model IDs, endpoint-specific capabilities, and provider option descriptions and support, without API requests or configuration.
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+
 ## 4.0.90
 
 ### Patch Changes

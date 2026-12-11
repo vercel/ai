@@ -1,0 +1,68 @@
+{
+  "transcription": {
+    "transcript": "Hello from the AISDK. This is a transcription test.",
+    "isFinal": true,
+    "wordTimestamps": [
+      {
+        "word": "Hello",
+        "confidence": 0,
+        "startTimeMs": 0,
+        "endTimeMs": 330
+      },
+      {
+        "word": "from",
+        "confidence": 0,
+        "startTimeMs": 330,
+        "endTimeMs": 530
+      },
+      {
+        "word": "the",
+        "confidence": 0,
+        "startTimeMs": 530,
+        "endTimeMs": 630
+      },
+      {
+        "word": "AISDK",
+        "confidence": 0,
+        "startTimeMs": 630,
+        "endTimeMs": 1370
+      },
+      {
+        "word": "This",
+        "confidence": 0,
+        "startTimeMs": 1820,
+        "endTimeMs": 2060
+      },
+      {
+        "word": "is",
+        "confidence": 0,
+        "startTimeMs": 2060,
+        "endTimeMs": 2180
+      },
+      {
+        "word": "a",
+        "confidence": 0,
+        "startTimeMs": 2180,
+        "endTimeMs": 2220
+      },
+      {
+        "word": "transcription",
+        "confidence": 0,
+        "startTimeMs": 2220,
+        "endTimeMs": 2950
+      },
+      {
+        "word": "test",
+        "confidence": 0,
+        "startTimeMs": 2950,
+        "endTimeMs": 3430
+      }
+    ],
+    "voiceProfile": null,
+    "silenceDurationMs": 0
+  },
+  "usage": {
+    "transcribedAudioMs": 3447,
+    "modelId": "inworld/inworld-stt-1"
+  }
+}

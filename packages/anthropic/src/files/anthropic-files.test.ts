@@ -1,7 +1,4 @@
-import {
-  TypeValidationError,
-  UnsupportedFunctionalityError,
-} from '@ai-sdk/provider';
+import { UnsupportedFunctionalityError } from '@ai-sdk/provider';
 import { createTestServer } from '@ai-sdk/test-server/with-vitest';
 import { describe, expect, it, vi } from 'vitest';
 import { AnthropicFiles } from './anthropic-files';

@@ -102,7 +102,7 @@ describe('toHarnessStream', () => {
         return {
           submitToolResult: vi.fn(async () => {}),
           done,
-        } as HarnessV1PromptControl;
+        };
       },
     });
 
@@ -130,6 +130,6 @@ describe('toHarnessStream', () => {
     await toHarnessStream({ invoke });
 
     expect(invoke).toHaveBeenCalledTimes(1);
-    expect(typeof invoke.mock.calls[0]![0]).toBe('function');
+    expect(typeof invoke.mock.calls[0][0]).toBe('function');
   });
 });

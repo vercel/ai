@@ -2156,7 +2156,7 @@ function createSession({
           ...(sandboxCredentialEnvironment == null
             ? {}
             : { sandboxCredentialEnvironment }),
-        } as HarnessV1ResumeSessionState['data'],
+        },
       };
       return payload;
     },

@@ -44,6 +44,7 @@
         "GOOGLE_VERTEX_PROJECT",
         "GMI_CLOUD_APIKEY",
         "GROQ_API_KEY",
+        "INWORLD_API_KEY",
         "KLINGAI_ACCESS_KEY",
         "KLINGAI_API_KEY",
         "KLINGAI_SECRET_KEY",
@@ -95,6 +96,21 @@
     "type-check": {
       "dependsOn": ["^build"],
       "tags": ["ci"]
+    },
+    // Type-aware lint rules read the built `.d.ts` files of workspace
+    // dependencies, so this runs per package after `^build`. The root
+    // `check` task runs every other lint rule without type information.
+    "lint:types": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/.oxlintrc.json",
+        "$TURBO_ROOT$/package.json",
+        "$TURBO_ROOT$/tools/oxlint-plugin-ai-sdk/**"
+      ],
+      // With JS plugins, oxlint reserves ~4 GiB of memory per thread up front,
+      // which fails on the default 4 GB machines (2 GB per CPU).
+      "tags": ["ci", "ci:cpus:4"]
     },
     // Runs on whatever Node.js you have. CI runs the `test:node*` tasks instead.
     "test": {

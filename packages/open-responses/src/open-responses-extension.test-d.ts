@@ -44,12 +44,10 @@ describe('OpenResponsesExtension', () => {
       decodeItem: ({ item }) => {
         const type: Experimental_OpenResponsesNamespacedType = item.type;
         expectTypeOf(type).toEqualTypeOf(item.type);
-        return undefined;
       },
       decodeEvent: ({ event }) => {
         const type: Experimental_OpenResponsesNamespacedType = event.type;
         expectTypeOf(type).toEqualTypeOf(event.type);
-        return undefined;
       },
     };
 
@@ -116,11 +114,9 @@ describe('OpenResponsesExtension', () => {
       encodeTool: () => ({}),
       decodeItem: ({ item }) => {
         expectTypeOf(item.type).toBeString();
-        return undefined;
       },
       decodeEvent: ({ event }) => {
         expectTypeOf(event.type).toBeString();
-        return undefined;
       },
     } satisfies Experimental_OpenResponsesBareExtension;
 

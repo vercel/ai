@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/rsc",
-  "version": "3.0.187",
+  "version": "3.0.195",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
@@ -10,6 +10,7 @@
     "build": "tsdown",
     "build:watch": "pnpm build --watch",
     "type-check": "tsc --noEmit",
+    "lint:types": "cd ../.. && oxlint --type-aware packages/rsc",
     "test:watch": "vitest --config vitest.config.js",
     "test": "pnpm test:node && pnpm test:ui && pnpm test:edge",
     "test:node22": "node ../../tools/with-node.mjs 22 pnpm test",

@@ -1,5 +1,54 @@
 # @ai-sdk/minimax
 
+## 3.0.96
+
+### Patch Changes
+
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/provider-utils@5.0.91
+  - @ai-sdk/anthropic@4.0.119
+
+## 3.0.95
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+- Updated dependencies [8686d07]
+  - @ai-sdk/provider-utils@5.0.90
+  - @ai-sdk/anthropic@4.0.118
+
+## 3.0.94
+
+### Patch Changes
+
+- Updated dependencies [9415f5c]
+  - @ai-sdk/anthropic@4.0.117
+
+## 3.0.93
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [4c55494]
+  - @ai-sdk/anthropic@4.0.116
+  - @ai-sdk/provider-utils@5.0.89
+
+## 3.0.92
+
+### Patch Changes
+
+- Updated dependencies [67f696f]
+  - @ai-sdk/anthropic@4.0.115
+
+## 3.0.91
+
+### Patch Changes
+
+- 52a423f: Export provider-specific model capability lookup functions with typed model IDs, endpoint-specific capabilities, and provider option descriptions and support, without API requests or configuration.
+- Updated dependencies [52a423f]
+  - @ai-sdk/anthropic@4.0.114
+  - @ai-sdk/provider-utils@5.0.88
+
 ## 3.0.90
 
 ### Patch Changes

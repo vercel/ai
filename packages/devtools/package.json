@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/devtools",
-  "version": "1.0.91",
+  "version": "1.0.98",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -31,6 +31,7 @@
     "start": "node dist/viewer/server.js",
     "build": "pnpm build:client && pnpm build:server",
     "type-check": "tsc --noEmit",
+    "lint:types": "cd ../.. && oxlint --type-aware packages/devtools",
     "build:client": "vite build",
     "build:server": "tsdown",
     "test": "pnpm test:unit",
@@ -45,6 +46,7 @@
   },
   "dependencies": {
     "@ai-sdk/provider": "workspace:*",
+    "@ai-sdk/provider-utils": "workspace:*",
     "@hono/node-server": "^2.1.6",
     "ai": "workspace:*",
     "hono": "^4.13.16"

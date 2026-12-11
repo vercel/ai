@@ -574,7 +574,10 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
           ...amazonBedrockOptions.additionalModelRequestFields,
           reasoning_effort: maxReasoningEffort,
         };
-      } else if (reasoningEffortField === 'reasoning.effort') {
+      } else if (
+        reasoningEffortField === 'reasoning.effort' ||
+        reasoningEffortField === 'reasoning.effort:low-max'
+      ) {
         amazonBedrockOptions.additionalModelRequestFields = {
           ...amazonBedrockOptions.additionalModelRequestFields,
           reasoning: {
@@ -619,7 +622,7 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
           ...amazonBedrockOptions.additionalModelRequestFields?.output_config,
           format: {
             type: 'json_schema',
-            schema: sanitizeJsonSchema(responseFormat!.schema!),
+            schema: sanitizeJsonSchema(responseFormat.schema!),
           },
         },
       };
@@ -658,7 +661,7 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
         warnings.push({
           type: 'unsupported',
           feature,
-          details: `${feature} is not supported by this OpenAI model on the Converse API`,
+          details: `${feature} is not supported by this model on the Converse API`,
         });
       }
     }
@@ -706,7 +709,7 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
     if (useJsonInstructionForStructuredOutput) {
       filteredPrompt = injectJsonInstructionIntoMessages({
         messages: filteredPrompt,
-        schema: responseFormat!.schema,
+        schema: responseFormat.schema,
         schemaSuffix:
           'You MUST answer with only a JSON object that matches the JSON schema above. Do not wrap it in markdown fences or include any other text.',
       });
@@ -799,7 +802,7 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
       body: args,
       failedResponseHandler: createJsonErrorResponseHandler({
         errorSchema: AmazonBedrockErrorSchema,
-        errorToMessage: error => `${error.message ?? 'Unknown error'}`,
+        errorToMessage: error => error.message ?? 'Unknown error',
       }),
       successfulResponseHandler: createJsonResponseHandler(
         AmazonBedrockResponseSchema,
@@ -1371,18 +1374,18 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
             const contentBlockStart = value.contentBlockStart;
             if (contentBlockStart?.start?.toolUse != null) {
               const toolUse = contentBlockStart.start.toolUse;
-              const blockIndex = contentBlockStart.contentBlockIndex!;
+              const blockIndex = contentBlockStart.contentBlockIndex;
               const isJsonResponseTool =
                 usesJsonResponseTool && toolUse.name === 'json';
 
               const normalizedToolCallId = normalizeToolCallId(
-                toolUse.toolUseId!,
+                toolUse.toolUseId,
                 isMistral,
               );
               contentBlocks[blockIndex] = {
                 type: 'tool-call',
                 toolCallId: normalizedToolCallId,
-                toolName: toolUse.name!,
+                toolName: toolUse.name,
                 jsonText: '',
                 isJsonResponseTool,
               };
@@ -1392,7 +1395,7 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
                 controller.enqueue({
                   type: 'tool-input-start',
                   id: normalizedToolCallId,
-                  toolName: toolUse.name!,
+                  toolName: toolUse.name,
                 });
               }
             }
@@ -1403,7 +1406,7 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
               'toolUse' in contentBlockDelta.delta &&
               contentBlockDelta.delta.toolUse
             ) {
-              const blockIndex = contentBlockDelta.contentBlockIndex!;
+              const blockIndex = contentBlockDelta.contentBlockIndex;
               const contentBlock = contentBlocks[blockIndex];
 
               if (contentBlock?.type === 'tool-call') {
@@ -1748,9 +1751,19 @@ const openAIReasoningEffortMap = {
   max: 'max',
 } as const;
 
+// Amazon Ergo always reasons, so it has no 'none' or 'minimal' effort.
+const amazonErgoReasoningEffortMap = {
+  low: 'low',
+  medium: 'medium',
+  high: 'high',
+  xhigh: 'xhigh',
+  max: 'max',
+} as const;
+
 /** The efforts accepted by each request field that carries the effort. */
 const reasoningEffortMaps = {
   'reasoning.effort': openAIReasoningEffortMap,
+  'reasoning.effort:low-max': amazonErgoReasoningEffortMap,
   reasoning_effort: openAIGptOssReasoningEffortMap,
   reasoningConfig: amazonNovaReasoningEffortMap,
   unknown: amazonBedrockReasoningEffortMap,

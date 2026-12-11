@@ -533,7 +533,7 @@ if (session.hasUnfinishedTurn()) {
 the turn naturally finishes or pauses for host input, preserving the behavior
 of agents without step control. Pass one predicate or an array; matching any
 predicate finishes the current result slice. Resume a stopped turn with
-`createSession({ continueFrom })` and `continueStream()` or
+`createSession({ continueFrom, sandboxSession })` and `continueStream()` or
 `continueGenerate()`.
 
 ## Prepare the Sandbox

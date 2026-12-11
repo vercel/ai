@@ -21,7 +21,8 @@
   },
   "scripts": {
     "build": "konsistent-convention emit",
-    "type-check": "tsc --noEmit"
+    "type-check": "tsc --noEmit",
+    "lint:types": "cd ../.. && oxlint --type-aware tools/konsistent-provider"
   },
   "dependencies": {
     "@konsistent/convention": "1.0.0-beta.12"

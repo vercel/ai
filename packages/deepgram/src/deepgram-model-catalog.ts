@@ -81,9 +81,15 @@ export const deepgramProviderOptions = {
       description:
         'Specify terms or patterns to redact from the transcript. Can be a string or array of strings.',
     },
-    replace: { description: 'String to replace redacted content with.' },
+    replace: {
+      description:
+        'Find and replace terms in the transcript, as `find:replacement`.',
+    },
     search: { description: 'Term or phrase to search for in the transcript.' },
-    keyterm: { description: 'Key term to identify in the transcript.' },
+    keyterm: {
+      description:
+        'Key terms to boost recognition of. Each list entry is sent as a separate `keyterm` parameter; a single string is one term.',
+    },
     diarize: {
       description: 'Whether to identify different speakers in the audio.',
     },
@@ -101,6 +107,10 @@ export const deepgramProviderOptions = {
     mipOptOut: {
       description:
         'Opts out requests from the Deepgram Model Improvement Program.',
+    },
+    redactUsage: {
+      description:
+        "Store `[REDACTED]` in Deepgram's usage records in place of the user-supplied text parameters (such as `keyterm`, `replace` and `search`). Does not change the transcription or the response.",
     },
     streaming: {
       description:
@@ -209,6 +219,7 @@ export function getDeepgramTranscriptionModelEntry(modelId: string) {
           },
           keyterm: true,
           mipOptOut: true,
+          redactUsage: true,
           streaming: {
             condition:
               'Flux turn options only (eotThreshold, eagerEotThreshold, eotTimeoutMs, languageHints).',
@@ -250,9 +261,18 @@ export function getDeepgramTranscriptionModelEntry(modelId: string) {
         topics: { condition: 'Batch transcription only.' },
         intents: { condition: 'Batch transcription only.' },
         sentiment: { condition: 'Batch transcription only.' },
-        detectEntities: { condition: 'Batch transcription only.' },
         utterances: { condition: 'Batch transcription only.' },
         uttSplit: { condition: 'Batch transcription only.' },
+        // Deepgram supports entity detection on streaming for Nova, Nova-2,
+        // Nova-3 and Enhanced, not for Base models.
+        ...(modelId.startsWith('base') && {
+          detectEntities: { condition: 'Batch transcription only.' },
+        }),
+        // Deepgram offers keyterm prompting on Nova-3 models and Flux only.
+        ...(known &&
+          !modelId.startsWith('nova-3') && {
+            keyterm: false,
+          }),
       },
     },
     requestConfig: { transcription: { flux: false } },

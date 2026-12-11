@@ -21,7 +21,9 @@ jobs:
     # workflows as before. For pull requests, head_branch is the source branch
     # and can also be named main or release-v* in a fork. Any app or user with
     # write access can post a "Vercel CI" status, so also require that vercel[bot]
-    # (user ID 35613825) posted it with a link to a Vercel CI run.
+    # (user ID 35613825) posted it with a link to a Vercel CI run. Exclude
+    # `/approve` links, which Vercel CI posts as a failure status when a fork PR
+    # awaits approval (and can land on main if a fork PR points to a main SHA).
     if: >-
       ${{
         (
@@ -43,6 +45,7 @@ jobs:
           github.event.context == 'Vercel CI' &&
           github.event.sender.id == 35613825 &&
           startsWith(github.event.target_url, 'https://vercel.com/vercel/~/ci/') &&
+          !endsWith(github.event.target_url, '/approve') &&
           (github.event.state == 'failure' || github.event.state == 'error')
         )
       }}

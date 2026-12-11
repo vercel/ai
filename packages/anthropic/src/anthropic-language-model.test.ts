@@ -3,7 +3,6 @@ import {
   InvalidArgumentError,
   InvalidResponseDataError,
   NoSuchProviderReferenceError,
-  LanguageModelV4,
   type LanguageModelV4GenerateResult,
   type LanguageModelV4Prompt,
   type LanguageModelV4StreamPart,
@@ -24,7 +23,7 @@ import {
   getModelCapabilities,
 } from './anthropic-language-model';
 import type { AnthropicTextProviderMetadata } from './anthropic-provider-metadata';
-import { anthropic, createAnthropic } from './anthropic-provider';
+import { createAnthropic } from './anthropic-provider';
 
 vi.mock('./version', () => ({
   VERSION: '0.0.0-test',
@@ -66,6 +65,73 @@ describe('AnthropicLanguageModel', () => {
       chunks,
     };
   }
+
+  it.each([
+    { mode: 'generate', writes: [11802, 192], input: 21581, output: 97 },
+    { mode: 'stream', writes: [11802, 172], input: 21553, output: 100 },
+  ])(
+    'preserves recorded Advisor 1h cache writes on $mode',
+    async ({ mode, writes, input, output }) => {
+      const model = provider('claude-sonnet-4-6');
+      const options = {
+        prompt: TEST_PROMPT,
+        tools: [
+          {
+            type: 'provider' as const,
+            id: 'anthropic.advisor_20260301' as const,
+            name: 'advisor',
+            args: {
+              model: 'claude-opus-4-8',
+              caching: { type: 'ephemeral', ttl: '1h' },
+            },
+          },
+        ],
+      };
+      let result;
+      if (mode === 'generate') {
+        prepareJsonFixtureResponse('anthropic-advisor-cache-1h');
+        result = await model.doGenerate(options);
+      } else {
+        prepareChunksFixtureResponse('anthropic-advisor-cache-1h');
+        const { stream } = await model.doStream(options);
+        result = (await convertReadableStreamToArray(stream)).find(
+          part => part.type === 'finish',
+        );
+      }
+
+      expect(result?.usage.raw?.iterations).toEqual(
+        expect.arrayContaining(
+          writes.map(tokens =>
+            expect.objectContaining({
+              type: 'advisor_message',
+              cache_creation: {
+                ephemeral_5m_input_tokens: 0,
+                ephemeral_1h_input_tokens: tokens,
+              },
+            }),
+          ),
+        ),
+      );
+      expect(result?.providerMetadata?.anthropic?.iterations).toEqual(
+        expect.arrayContaining(
+          writes.map(tokens =>
+            expect.objectContaining({
+              type: 'advisor_message',
+              model: 'claude-opus-4-8',
+              cacheCreation: {
+                ephemeral5mInputTokens: 0,
+                ephemeral1hInputTokens: tokens,
+              },
+            }),
+          ),
+        ),
+      );
+      expect(result?.usage).toMatchObject({
+        inputTokens: { total: input, cacheWrite: 0 },
+        outputTokens: { total: output },
+      });
+    },
+  );
 
   describe.each([
     'claude-opus-4-7',
@@ -8212,18 +8278,6 @@ describe('AnthropicLanguageModel', () => {
     });
 
     describe('safeguards', () => {
-      const safeguardResults = [
-        {
-          type: 'dangerous_tool_use',
-          status: {
-            type: 'available',
-            tool_uses: {
-              toolu_01: { type: 'evaluated', outcome: 'not_flagged' },
-            },
-          },
-        },
-      ];
-
       it('should send safeguards in request body and add the beta', async () => {
         prepareJsonFixtureResponse('anthropic-text');
 
@@ -11113,7 +11167,7 @@ describe('AnthropicLanguageModel', () => {
             `{"input_tokens":17,"output_tokens":1,"cache_creation_input_tokens":10,"cache_read_input_tokens":5}}      }\n\n`,
           `data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}          }\n\n`,
           `data: {"type": "ping"}\n\n`,
-          `data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"${'Hello'}"}              }\n\n`,
+          `data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hello"}              }\n\n`,
           `data: {"type":"content_block_stop","index":0             }\n\n`,
           `data: {"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":227}          }\n\n`,
           `data: {"type":"message_stop"           }\n\n`,
@@ -11220,7 +11274,7 @@ describe('AnthropicLanguageModel', () => {
             `{"input_tokens":17,"output_tokens":1,"cache_creation_input_tokens":10,"cache_read_input_tokens":5,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":10}}}}\n\n`,
           `data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}          }\n\n`,
           `data: {"type": "ping"}\n\n`,
-          `data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"${'Hello'}"}              }\n\n`,
+          `data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hello"}              }\n\n`,
           `data: {"type":"content_block_stop","index":0             }\n\n`,
           `data: {"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":227}          }\n\n`,
           `data: {"type":"message_stop"           }\n\n`,
@@ -12507,6 +12561,104 @@ describe('AnthropicLanguageModel', () => {
     });
 
     describe('programmatic tool calling', () => {
+      it('should emit tool calls, search results, and sources from message_start content', async () => {
+        const events = [
+          {
+            type: 'message_start',
+            message: {
+              id: 'msg_resumed',
+              model: 'claude-opus-5-5',
+              usage: { input_tokens: 1, output_tokens: 1 },
+              stop_reason: 'tool_use',
+              content: [
+                {
+                  type: 'tool_use',
+                  id: 'toolu_file',
+                  name: 'get_file',
+                  input: { path: 'notes.txt' },
+                  caller: {
+                    type: 'code_execution_20260120',
+                    tool_id: 'srvtoolu_code',
+                  },
+                },
+                {
+                  type: 'web_search_tool_result',
+                  tool_use_id: 'srvtoolu_search',
+                  content: [
+                    {
+                      type: 'web_search_result',
+                      url: 'https://example.com',
+                      title: 'Example',
+                      encrypted_content: 'encrypted-result',
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+          { type: 'message_stop' },
+        ];
+        server.urls['https://api.anthropic.com/v1/messages'].response = {
+          type: 'stream-chunks',
+          chunks: events.map(event => `data: ${JSON.stringify(event)}\n\n`),
+        };
+
+        const { stream } = await createAnthropic({
+          apiKey: 'test-api-key',
+          generateId: () => 'source-1',
+        })('claude-opus-5-5').doStream({
+          prompt: TEST_PROMPT,
+          includeRawChunks: true,
+        });
+        const parts = await convertReadableStreamToArray(stream);
+
+        expect(
+          parts.filter(part =>
+            ['tool-call', 'tool-result', 'source', 'error'].includes(part.type),
+          ),
+        ).toEqual([
+          {
+            type: 'tool-call',
+            toolCallId: 'toolu_file',
+            toolName: 'get_file',
+            input: '{"path":"notes.txt"}',
+            providerMetadata: {
+              anthropic: {
+                caller: {
+                  type: 'code_execution_20260120',
+                  toolId: 'srvtoolu_code',
+                },
+              },
+            },
+          },
+          {
+            type: 'tool-result',
+            toolCallId: 'srvtoolu_search',
+            toolName: 'web_search',
+            result: [
+              {
+                type: 'web_search_result',
+                url: 'https://example.com',
+                title: 'Example',
+                pageAge: null,
+                encryptedContent: 'encrypted-result',
+              },
+            ],
+          },
+          {
+            type: 'source',
+            sourceType: 'url',
+            id: 'source-1',
+            url: 'https://example.com',
+            title: 'Example',
+            providerMetadata: { anthropic: { pageAge: null } },
+          },
+        ]);
+        expect(parts.filter(part => part.type === 'raw')).toEqual(
+          events.map(rawValue => ({ type: 'raw', rawValue })),
+        );
+      });
+
       it('should include caller info when tool_use has caller field from code_execution', async () => {
         server.urls['https://api.anthropic.com/v1/messages'].response = {
           type: 'stream-chunks',

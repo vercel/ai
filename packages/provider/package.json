@@ -1,6 +1,7 @@
 {
   "name": "@ai-sdk/provider",
   "version": "4.0.40",
+  "description": "Provider specification and TypeScript interfaces for the AI SDK.",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
@@ -20,7 +21,8 @@
   "scripts": {
     "build": "tsdown",
     "build:watch": "tsdown --watch",
-    "type-check": "tsc --noEmit"
+    "type-check": "tsc --noEmit",
+    "lint:types": "cd ../.. && oxlint --type-aware packages/provider"
   },
   "exports": {
     "./package.json": "./package.json",

@@ -474,7 +474,7 @@ export abstract class AbstractChat<UI_MESSAGE extends UIMessage> {
   // editing a message or regenerating rewrites the history that the queued
   // messages were sent after, so they are dropped together with the response
   // in progress:
-  private async clearQueueForHistoryChange(): Promise<void> {
+  private clearQueueForHistoryChange(): Promise<void> | undefined {
     if (!this.queueEnabled) {
       return;
     }
@@ -484,7 +484,7 @@ export abstract class AbstractChat<UI_MESSAGE extends UIMessage> {
     this.deferredApprovalSend = undefined;
 
     if (this.isRequestInProgress()) {
-      await this.stop();
+      return this.stop();
     }
   }
 
@@ -714,7 +714,10 @@ export abstract class AbstractChat<UI_MESSAGE extends UIMessage> {
     }
 
     if (message.messageId != null) {
-      await this.clearQueueForHistoryChange();
+      const stopPromise = this.clearQueueForHistoryChange();
+      if (stopPromise != null) {
+        await stopPromise;
+      }
 
       const messageIndex = this.state.messages.findIndex(
         m => m.id === message.messageId,
@@ -775,7 +778,10 @@ export abstract class AbstractChat<UI_MESSAGE extends UIMessage> {
   }: {
     messageId?: string;
   } & ChatRequestOptions = {}): Promise<void> => {
-    await this.clearQueueForHistoryChange();
+    const stopPromise = this.clearQueueForHistoryChange();
+    if (stopPromise != null) {
+      await stopPromise;
+    }
 
     const messageIndex =
       messageId == null
@@ -1331,7 +1337,7 @@ export abstract class AbstractChat<UI_MESSAGE extends UIMessage> {
               }),
         abortController,
         completionPromise,
-      } as ActiveResponse<UI_MESSAGE>;
+      };
 
       activeResponse = response;
 
@@ -1475,7 +1481,9 @@ export abstract class AbstractChat<UI_MESSAGE extends UIMessage> {
           // Firefox request failures; Chromium response-body failures.
           message.includes('network') ||
           // Safari/WebKit request and response-body failures.
-          message === 'load failed';
+          message === 'load failed' ||
+          // Firefox response-body failures.
+          message === 'error in input stream';
       }
 
       if (isDisconnect) {

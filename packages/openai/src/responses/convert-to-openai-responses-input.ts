@@ -4,7 +4,6 @@ import {
   type LanguageModelV4ToolResultOutput,
   type LanguageModelV4ToolResultPart,
   type SharedV4ProviderOptions,
-  type LanguageModelV4ToolApprovalResponsePart,
   type SharedV4Warning,
 } from '@ai-sdk/provider';
 import {
@@ -296,7 +295,7 @@ async function convertFunctionToolResultOutput({
                 type: 'other',
                 message: `unsupported tool content part type: ${item.type} with data type: ${item.data.type}`,
               });
-              return undefined;
+              return;
             }
 
             default: {
@@ -304,7 +303,6 @@ async function convertFunctionToolResultOutput({
                 type: 'other',
                 message: `unsupported tool content part type: ${item.type}`,
               });
-              return undefined;
             }
           }
         })
@@ -1491,8 +1489,7 @@ export async function convertToOpenAIResponsesInput({
       case 'tool': {
         for (const part of content) {
           if (part.type === 'tool-approval-response') {
-            const approvalResponse =
-              part as LanguageModelV4ToolApprovalResponsePart;
+            const approvalResponse = part;
 
             if (processedApprovalIds.has(approvalResponse.approvalId)) {
               continue;
@@ -1850,14 +1847,13 @@ export async function convertToOpenAIResponsesInput({
                           type: 'other',
                           message: `unsupported custom tool content part type: ${item.type} with data type: ${item.data.type}`,
                         });
-                        return undefined;
+                        return;
                       }
                       default:
                         warnings.push({
                           type: 'other',
                           message: `unsupported custom tool content part type: ${item.type}`,
                         });
-                        return undefined;
                     }
                   })
                   .filter(isNonNullable);

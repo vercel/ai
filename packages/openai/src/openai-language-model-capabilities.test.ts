@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
   getOpenAILanguageModelCapabilities,
-  openaiDiscontinuedModelIds,
   openaiModelCatalog,
 } from './openai-model-catalog';
 
@@ -335,12 +334,23 @@ describe('getOpenAILanguageModelCapabilities', () => {
     );
   });
 
-  describe('openaiDiscontinuedModelIds', () => {
-    it.each(openaiDiscontinuedModelIds)(
-      '%s stays listed in the catalog',
-      modelId => {
-        expect(openaiModelCatalog).toHaveProperty([modelId]);
-      },
-    );
+  describe('discontinued models', () => {
+    it.each([
+      'gpt-4.1-nano',
+      'gpt-image-1-mini',
+      'gpt-image-1.5',
+      'gpt-5.3-chat-latest',
+      'gpt-5.2-chat-latest',
+      'gpt-5.1-codex-mini',
+      'gpt-5.1-codex',
+      'gpt-5.1-chat-latest',
+      'gpt-5-codex',
+      'gpt-5-chat-latest',
+      'gpt-image-1',
+      'dall-e-3',
+      'dall-e-2',
+    ])('%s stays listed with its discontinued flag', modelId => {
+      expect(openaiModelCatalog[modelId].discontinued).toBe(true);
+    });
   });
 });

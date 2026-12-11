@@ -219,14 +219,14 @@ async function readCodexAuthStore({
         };
   };
   const readKeyringStore = async () => {
-    if (keyring == null) return undefined;
+    if (keyring == null) return;
     const canonicalHome = await realpath(codexHome).catch(() => codexHome);
     const account = `cli|${createHash('sha256')
       .update(canonicalHome)
       .digest('hex')
       .slice(0, 16)}`;
     const text = await keyring.read({ service: 'Codex Auth', account });
-    if (text == null) return undefined;
+    if (text == null) return;
     const value = await parseCodexAuthFile(text);
     return value == null
       ? undefined
@@ -289,9 +289,7 @@ async function parseCodexAuthFile(
   text: string,
 ): Promise<CodexAuthFile | undefined> {
   const parsed = await safeParseJSON({ text });
-  return parsed.success && isRecord(parsed.value)
-    ? (parsed.value as CodexAuthFile)
-    : undefined;
+  return parsed.success && isRecord(parsed.value) ? parsed.value : undefined;
 }
 
 async function toCodexCredential(value: CodexAuthFile): Promise<

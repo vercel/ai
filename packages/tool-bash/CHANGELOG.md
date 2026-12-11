@@ -1,5 +1,63 @@
 # @ai-sdk/tool-bash
 
+## 2.0.4
+
+### Patch Changes
+
+- Updated dependencies [c1966ec]
+- Updated dependencies [93b8ff6]
+  - ai@7.1.4
+
+## 2.0.3
+
+### Patch Changes
+
+- Updated dependencies [8706855]
+- Updated dependencies [f4b9fb9]
+- Updated dependencies [654dd0d]
+- Updated dependencies [bbcb309]
+- Updated dependencies [c7e6ee8]
+  - ai@7.1.3
+
+## 2.0.2
+
+### Patch Changes
+
+- Updated dependencies [f6c4ee4]
+- Updated dependencies [4c55494]
+  - ai@7.1.2
+
+## 2.0.1
+
+### Patch Changes
+
+- Updated dependencies [b039b9a]
+  - ai@7.1.1
+
+## 2.0.0
+
+### Patch Changes
+
+- Updated dependencies [0a479ef]
+- Updated dependencies [38fc845]
+  - ai@7.1.0
+
+## 1.0.43
+
+### Patch Changes
+
+- ai@7.0.189
+
+## 1.0.42
+
+### Patch Changes
+
+- 6adfd2d: Use the sandbox supplied through `experimental_sandbox` for bash tool execution and descriptions. `createBashTool()` now returns synchronously without requiring a sandbox, and creates custom working directories during execution in the current sandbox.
+
+  Resolve dynamic tool descriptions in `HarnessAgent` using the current tool context and sandbox before sending them to the runtime.
+
+  - ai@7.0.188
+
 ## 1.0.41
 
 ### Patch Changes

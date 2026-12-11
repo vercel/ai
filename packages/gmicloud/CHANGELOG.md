@@ -1,5 +1,58 @@
 # @ai-sdk/gmicloud
 
+## 3.0.77
+
+### Patch Changes
+
+- Updated dependencies [738d87e]
+  - @ai-sdk/openai-compatible@3.0.104
+
+## 3.0.76
+
+### Patch Changes
+
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/provider-utils@5.0.91
+  - @ai-sdk/openai-compatible@3.0.103
+
+## 3.0.75
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+  - @ai-sdk/openai-compatible@3.0.102
+
+## 3.0.74
+
+### Patch Changes
+
+- Updated dependencies [4c55494]
+  - @ai-sdk/openai-compatible@3.0.101
+  - @ai-sdk/provider-utils@5.0.89
+
+## 3.0.73
+
+### Patch Changes
+
+- Updated dependencies [4296b45]
+  - @ai-sdk/openai-compatible@3.0.100
+
+## 3.0.72
+
+### Patch Changes
+
+- 52a423f: Export provider-specific model capability lookup functions with typed model IDs, endpoint-specific capabilities, and provider option descriptions and support, without API requests or configuration.
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+  - @ai-sdk/openai-compatible@3.0.99
+
+## 3.0.71
+
+### Patch Changes
+
+- b2903d8: refactor(gmicloud): declare model capabilities per model ID
+
 ## 3.0.70
 
 ### Patch Changes

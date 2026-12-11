@@ -48,7 +48,7 @@ describe('createCompactionLatch', () => {
     const latch = createCompactionLatch(emit);
     latch.onBoundary({ trigger: 'auto' });
     latch.onSummary('s');
-    expect(emit.mock.calls[0]![0]).toEqual({
+    expect(emit.mock.calls[0][0]).toEqual({
       type: 'compaction',
       trigger: 'auto',
       summary: 's',
@@ -65,7 +65,7 @@ describe('createCompactionLatch', () => {
     latch.onSummary('second');
 
     expect(emit).toHaveBeenCalledTimes(2);
-    expect(emit.mock.calls[1]![0]).toEqual({
+    expect(emit.mock.calls[1][0]).toEqual({
       type: 'compaction',
       trigger: 'manual',
       summary: 'second',

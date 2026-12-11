@@ -1,6 +1,7 @@
 {
   "name": "@ai-sdk/provider-utils",
-  "version": "5.0.87",
+  "version": "5.0.91",
+  "description": "Shared utilities for implementing AI SDK providers and integrations in TypeScript.",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
@@ -22,6 +23,7 @@
     "build": "tsdown",
     "build:watch": "tsdown --watch",
     "type-check": "tsc6 --noEmit",
+    "lint:types": "cd ../.. && oxlint --type-aware packages/provider-utils",
     "test": "pnpm test:node && pnpm test:edge",
     "test:node22": "node ../../tools/with-node.mjs 22 pnpm test",
     "test:node24": "node ../../tools/with-node.mjs 24 pnpm test",

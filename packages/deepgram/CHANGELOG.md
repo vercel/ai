@@ -1,5 +1,64 @@
 # @ai-sdk/deepgram
 
+## 3.1.65
+
+### Patch Changes
+
+- 2bb9526: feat(deepgram): add `redactUsage`, `keyterm` lists and streaming entity detection
+
+  - Add the `redactUsage` transcription option, sent as `redact_usage` on pre-recorded (`/v1/listen`), live Nova (`/v1/listen` WebSocket) and Flux (`/v2/listen` WebSocket) transcription. Deepgram then stores `[REDACTED]` in its usage records in place of user-supplied text parameters such as `keyterm`, `replace` and `search`.
+  - `keyterm` accepts an array of strings. Each entry is sent as its own `keyterm` query parameter on all three routes; empty and whitespace-only entries are skipped, so a list with nothing left sends no `keyterm`. A single string is sent as before.
+  - Send `detectEntities` as `detect_entities` on live Nova transcription, where Deepgram returns `entities` on final `Results` messages. It was dropped with a warning before. `detectEntities: false` is now sent as `detect_entities=false`, like the other boolean options. Flux, which has no entity detection, keeps the warning.
+  - Correct the `replace` description: it is Deepgram's find and replace (`find:replacement`).
+
+- a0284d4: feat(deepgram): return audio intelligence, entities and speaker labels as provider metadata
+
+  Transcription results now include `providerMetadata.deepgram` with the summary, topics, intents, sentiments, entities, speaker labels and utterances that Deepgram returns, and the per-feature usage Deepgram reports for its audio intelligence features (`inputTokens`, `outputTokens`). Live final transcript parts carry speaker labels and entities. Each feature, and each item of a list, is parsed on its own, so an unexpected shape drops only that feature or item without failing the transcription. Features Deepgram accepts but does not run (for example for an unsupported language) are reported as `unsupported` warnings on the result. The shape is exported as `DeepgramTranscriptionProviderMetadata`.
+
+- 409f5d4: feat(deepgram): entity `rawValue`, a streaming metadata type, and catalog and docs corrections
+
+  - Entities in `providerMetadata.deepgram` carry `rawValue` (the entity as spoken, before formatting) when Deepgram returns `raw_value`. A malformed `raw_value` is left out without dropping the entity.
+  - Export `DeepgramStreamingTranscriptionProviderMetadata`, the `providerMetadata` of a live Nova transcript part: `speechFinal`, plus `speakerLabels` and `entities` on final parts.
+  - The model catalog lists `detectEntities` as batch only on the Base models, which Deepgram does not support for streaming entity detection.
+  - The model catalog lists `keyterm` as supported on the Nova-3 models and Flux only, matching Deepgram's keyterm prompting support; `deepgramModelCapabilities()` now reports it as unsupported on Nova, Nova-2, Enhanced and Base models. Requests are unchanged: the option is still sent to whichever model is selected.
+  - Speaker labels validate only the words that carry a speaker; the result is unchanged.
+  - The provider docs say `keyterm` is supported on Nova-3 and Flux only, and that `providerMetadata.deepgram`, not `providerMetadata`, is absent when no feature was returned.
+
+## 3.1.64
+
+### Patch Changes
+
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/provider-utils@5.0.91
+
+## 3.1.63
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+
+## 3.1.62
+
+### Patch Changes
+
+- 60b6860: fix(deepgram): send array `tag` options as repeated query parameters on REST speech requests
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [4c55494]
+  - @ai-sdk/provider-utils@5.0.89
+
+## 3.1.61
+
+### Patch Changes
+
+- 978ec93: feat(deepgram): add streaming speech for Aura models
+
+  `experimental_streamSpeech` now streams Aura and Aura-2 voices over Deepgram's `/v1/speak` WebSocket, in addition to Flux TTS. The model ID is composed from the family, voice and language as for `generateSpeech`, and model IDs that are neither Flux nor Aura voices still throw before connecting. Text parts are sent as `Speak` messages, the end of the text flushes, and usage reports the number of characters sent, since the Aura socket reports none.
+
+- 52a423f: Export provider-specific model capability lookup functions with typed model IDs, endpoint-specific capabilities, and provider option descriptions and support, without API requests or configuration.
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+
 ## 3.1.60
 
 ### Patch Changes

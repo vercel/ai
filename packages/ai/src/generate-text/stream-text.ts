@@ -1126,7 +1126,7 @@ function createOutputTransformStream<
 
   function publishTextChunk({
     controller,
-    partialOutput = undefined,
+    partialOutput,
   }: {
     controller: TransformStreamDefaultController<
       InternalEnrichedStreamPart<TOOLS, InferPartialOutput<OUTPUT>>
@@ -1592,10 +1592,10 @@ class DefaultStreamTextResult<
     const logCallWarnings = createLogWarnings(onWarning);
 
     let recordedContent: Array<ContentPart<TOOLS>> = [];
-    let recordedFinishReason: FinishReason | undefined = undefined;
-    let recordedRawFinishReason: string | undefined = undefined;
-    let recordedStoppedBy: StoppedBy | undefined = undefined;
-    let recordedTotalUsage: LanguageModelUsage | undefined = undefined;
+    let recordedFinishReason: FinishReason | undefined;
+    let recordedRawFinishReason: string | undefined;
+    let recordedStoppedBy: StoppedBy | undefined;
+    let recordedTotalUsage: LanguageModelUsage | undefined;
     let recordedRequest: Omit<LanguageModelRequestMetadata, 'messages'> = {};
     let recordedRequestMessages: Array<ModelMessage> = [];
     let recordedWarnings: Array<CallWarning> = [];
@@ -2539,8 +2539,7 @@ class DefaultStreamTextResult<
 
         // The first-content timeout is armed when the provider response stream
         // starts and is cleared by the first semantic output chunk.
-        let firstChunkTimeoutId: ReturnType<typeof setTimeout> | undefined =
-          undefined;
+        let firstChunkTimeoutId: ReturnType<typeof setTimeout> | undefined;
 
         function startFirstChunkTimeout() {
           if (abortSignal?.aborted) {
@@ -2563,8 +2562,7 @@ class DefaultStreamTextResult<
 
         // Chunk timeout tracking starts after semantic output begins and is
         // reset only by subsequent semantic output chunks.
-        let chunkTimeoutId: ReturnType<typeof setTimeout> | undefined =
-          undefined;
+        let chunkTimeoutId: ReturnType<typeof setTimeout> | undefined;
 
         function resetChunkTimeout() {
           if (chunkTimeoutId != null) {
@@ -2870,9 +2868,7 @@ class DefaultStreamTextResult<
                   experimental_sandbox: stepSandbox,
                   onLanguageModelCallStart: filterNullable(
                     onLanguageModelCallStart,
-                    telemetryDispatcher.onLanguageModelCallStart as
-                      | undefined
-                      | OnLanguageModelCallStartCallback,
+                    telemetryDispatcher.onLanguageModelCallStart,
                   ),
                   onLanguageModelCallEnd: filterNullable(
                     onLanguageModelCallEnd,
@@ -3287,7 +3283,7 @@ class DefaultStreamTextResult<
           let warnings: SharedV4Warning[] | undefined;
 
           let stepFinishReason: FinishReason = 'other';
-          let stepRawFinishReason: string | undefined = undefined;
+          let stepRawFinishReason: string | undefined;
 
           // terminal chunk = 'model-call-end' or 'error'; absence on stream
           // end means the model stream is incomplete:

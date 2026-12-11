@@ -1,5 +1,60 @@
 # @ai-sdk/alibaba
 
+## 2.0.103
+
+### Patch Changes
+
+- 653886c: feat(alibaba): HappyWan video models, audio references, and wan3 task options
+
+  - Add `happywan`, `happywan-prime`, and `happywan-prime-us` to the video model catalog (2-45 s, 480P to 1080P).
+  - `inputReferences` are typed by their media type, or by file extension for URLs without one, so audio references (`audio/*`, `.mp3`, `.wav`) are sent as `reference_audio` on wan3 models instead of `reference_image`. Inline audio is sent as a data URI. wan2.7 skips audio references with a warning.
+  - New wan3 provider options: `referenceTaskType` (`auto`, `reference`, `edit`, `extend`) for video editing and extension, `returnLastFrame`, returned as `providerMetadata.alibaba.lastFrameUrl`, and `outputFormat` (`mp4` or `mov`, returned as `video/quicktime`). Older models ignore them with a warning.
+  - `ratio` accepts `21:9`.
+
+- 738d87e: Reduce bundle size by making internal Zod v4 imports tree-shakeable.
+
+## 2.0.102
+
+### Patch Changes
+
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/provider-utils@5.0.91
+
+## 2.0.101
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+
+## 2.0.100
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [4c55494]
+  - @ai-sdk/provider-utils@5.0.89
+
+## 2.0.99
+
+### Patch Changes
+
+- a9672c3: feat(alibaba): reasoning effort, prompt cache TTL, video input, and `qwen4-max`
+
+  - The top-level `reasoning` option is sent as `reasoning_effort` instead of `enable_thinking` and `thinking_budget`, so it works on newer models such as `qwen4-max`, Qwen 3.8, and the DeepSeek, Kimi, and GLM models on Model Studio, some of which ignore or reject `thinking_budget`. Models with known effort levels map an unsupported value to the nearest accepted one with a warning: Qwen 3.5 to 3.7 (including dated snapshots) map `max` to `xhigh`, and `glm-5.3` accepts only `low`, `high`, and `max`. Older Qwen models that ignore `reasoning_effort` (such as `qwen-plus`, `qwen-flash`, `qwen3-*`, and `qwq-*`) still receive a thinking budget.
+  - New `reasoningEffort` provider option, sent as `reasoning_effort` as given.
+  - New `promptCacheOptions` provider option, sent as `prompt_cache_options` for automatic caching and a 5-minute or 1-hour cache TTL. `cacheControl` breakpoints also accept `ttl`, and the `cache_creation` split of cache writes by TTL is declared on `AlibabaUsage`.
+  - Video file parts (`video/*`) are sent as Alibaba `video_url` content, from a URL or as a base64 data URL. Video URLs are passed to Alibaba instead of being downloaded. Previously every non-image file part threw `UnsupportedFunctionalityError`.
+  - `qwen4-max` is added to the model catalog with JSON Schema structured output and `preserveThinking` on by default, as Alibaba documents for the model.
+
+## 2.0.98
+
+### Patch Changes
+
+- 52a423f: Export provider-specific model capability lookup functions with typed model IDs, endpoint-specific capabilities, and provider option descriptions and support, without API requests or configuration.
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+
 ## 2.0.97
 
 ### Patch Changes

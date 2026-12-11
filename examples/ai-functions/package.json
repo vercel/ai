@@ -47,6 +47,7 @@
     "@ai-sdk/heygen": "workspace:*",
     "@ai-sdk/huggingface": "workspace:*",
     "@ai-sdk/hume": "workspace:*",
+    "@ai-sdk/inworld": "workspace:*",
     "@ai-sdk/klingai": "workspace:*",
     "@ai-sdk/langchain": "workspace:*",
     "@ai-sdk/liquid": "workspace:*",
@@ -119,7 +120,8 @@
   "scripts": {
     "test:e2e:all": "vitest run src/e2e/*.test.ts",
     "test:file": "vitest run",
-    "type-check": "tsc --noEmit"
+    "type-check": "tsc --noEmit",
+    "lint:types": "cd ../.. && oxlint --type-aware examples/ai-functions"
   },
   "devDependencies": {
     "@types/node": "22.19.19",

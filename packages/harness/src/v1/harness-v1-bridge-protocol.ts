@@ -58,13 +58,14 @@ import {
 
 /**
  * The subset of a host-defined tool that travels on the `start` message. The
- * runtime only needs the name, description, and JSON-Schema input to surface
- * the tool; `execute` stays on the host.
+ * runtime only needs the name, description, JSON-Schema input, and whether to
+ * defer loading it to surface the tool; `execute` stays on the host.
  */
 export const harnessV1BridgeToolWireSchema = z.object({
   name: z.string(),
   description: z.string().optional(),
   inputSchema: z.unknown().optional(),
+  deferLoading: z.boolean().optional(),
 });
 
 export type HarnessV1BridgeToolWire = z.infer<

@@ -38,7 +38,6 @@ import {
 import {
   TOKENHUB_ONLY_OPTIONS,
   tencentVideoModelOptionsSchema,
-  type TencentVideoModelOptions,
   VOD_ONLY_OPTIONS,
 } from './tencent-video-model-options';
 import {
@@ -114,11 +113,11 @@ export class TencentVideoModel implements VideoModelV4 {
     const warnings: SharedV4Warning[] = [];
     const parsed = this.parsedModelId;
 
-    const tencentOptions = (await parseProviderOptions({
+    const tencentOptions = await parseProviderOptions({
       provider: 'tencent',
       providerOptions: options.providerOptions,
       schema: tencentVideoModelOptionsSchema,
-    })) as TencentVideoModelOptions | undefined;
+    });
 
     warnUnsupportedCommonOptions({
       options,

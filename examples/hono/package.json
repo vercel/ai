@@ -13,7 +13,8 @@
     "dev": "tsx watch src/server.ts",
     "dev:streaming": "tsx watch src/hono-streaming.ts",
     "curl": "curl -i -X POST http://localhost:8080/text",
-    "type-check": "tsc --noEmit"
+    "type-check": "tsc --noEmit",
+    "lint:types": "cd ../.. && oxlint --type-aware examples/hono"
   },
   "devDependencies": {
     "@types/node": "22.19.19",

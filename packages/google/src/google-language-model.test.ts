@@ -1,5 +1,4 @@
 import {
-  LanguageModelV4ProviderTool,
   type JSONSchema7,
   type LanguageModelV4Prompt,
   type LanguageModelV4StreamPart,
@@ -822,6 +821,35 @@ describe('urlContextMetadata', () => {
 
     const result = urlContextMetadataSchema.safeParse(output);
     expect(result.success).toBe(true);
+  });
+
+  it('validates url context output without urlRetrievalStatus', () => {
+    const output = {
+      urlMetadata: [
+        {
+          retrievedUrl: 'https://example.com/weather',
+        },
+      ],
+    };
+
+    const result = urlContextMetadataSchema.safeParse(output);
+    expect(result.success).toBe(true);
+    expect(result.data).toEqual(output);
+  });
+
+  it('validates url context output with null urlRetrievalStatus', () => {
+    const output = {
+      urlMetadata: [
+        {
+          retrievedUrl: 'https://example.com/weather',
+          urlRetrievalStatus: null,
+        },
+      ],
+    };
+
+    const result = urlContextMetadataSchema.safeParse(output);
+    expect(result.success).toBe(true);
+    expect(result.data).toEqual(output);
   });
 });
 
@@ -2684,6 +2712,39 @@ describe('doGenerate', () => {
     ]);
   });
 
+  it.each([
+    'HARM_CATEGORY_IMAGE_HATE',
+    'HARM_CATEGORY_IMAGE_DANGEROUS_CONTENT',
+    'HARM_CATEGORY_IMAGE_HARASSMENT',
+    'HARM_CATEGORY_IMAGE_SEXUALLY_EXPLICIT',
+    'HARM_CATEGORY_JAILBREAK',
+  ] as const)('should pass the %s safety category', async category => {
+    prepareJsonFixtureResponse('google-text');
+
+    await model.doGenerate({
+      prompt: TEST_PROMPT,
+      providerOptions: {
+        google: {
+          safetySettings: [
+            {
+              category,
+              threshold: 'BLOCK_ONLY_HIGH',
+            },
+          ],
+        },
+      },
+    });
+
+    const requestBody = await server.calls[0].requestBodyJson;
+
+    expect(requestBody.safetySettings).toEqual([
+      {
+        category,
+        threshold: 'BLOCK_ONLY_HIGH',
+      },
+    ]);
+  });
+
   it('should pass tools and toolChoice', async () => {
     prepareJsonFixtureResponse('google-text');
 
@@ -2795,7 +2856,7 @@ describe('doGenerate', () => {
               $defs: {
                 Locale: { type: 'string', enum: ['de', 'en'] },
               },
-            } as JSONSchema7,
+            },
           },
         ],
         prompt: TEST_PROMPT,
@@ -3027,7 +3088,7 @@ describe('doGenerate', () => {
           $defs: {
             Locale: { type: 'string', enum: ['de', 'en'] },
           },
-        } as JSONSchema7,
+        },
       },
       prompt: TEST_PROMPT,
     });
@@ -4800,6 +4861,59 @@ describe('doGenerate', () => {
         tools: [{ urlContext: {} }],
       });
     });
+
+    it('should parse urlContextMetadata when urlRetrievalStatus is omitted', async () => {
+      server.urls[TEST_URL_GEMINI_2_0_PRO].response = {
+        type: 'json-value',
+        body: {
+          candidates: [
+            {
+              content: {
+                role: 'model',
+                parts: [{ text: 'Unable to retrieve the page.' }],
+              },
+              finishReason: 'STOP',
+              urlContextMetadata: {
+                urlMetadata: [
+                  {
+                    retrievedUrl: 'https://example.com/weather',
+                  },
+                ],
+              },
+            },
+          ],
+          usageMetadata: {
+            promptTokenCount: 10,
+            candidatesTokenCount: 5,
+            totalTokenCount: 15,
+          },
+        },
+      };
+
+      const gemini2Pro = provider.languageModel('gemini-2.0-pro');
+      const result = await gemini2Pro.doGenerate({
+        prompt: TEST_PROMPT,
+        tools: [
+          {
+            type: 'provider',
+            id: 'google.url_context',
+            name: 'url_context',
+            args: {},
+          },
+        ],
+      });
+
+      expect(result.content).toEqual([
+        { type: 'text', text: 'Unable to retrieve the page.' },
+      ]);
+      expect(result.providerMetadata?.google.urlContextMetadata).toEqual({
+        urlMetadata: [
+          {
+            retrievedUrl: 'https://example.com/weather',
+          },
+        ],
+      });
+    });
     it('should use vertexRagStore for gemini-2.0-pro', async () => {
       prepareJsonFixtureResponse('google-text', {
         url: TEST_URL_GEMINI_2_0_PRO,
@@ -5153,6 +5267,34 @@ describe('doGenerate', () => {
         },
       },
     });
+  });
+
+  it('should pass imageConfig.background, imageConfig.task and an 8K imageSize', async () => {
+    prepareJsonFixtureResponse('google-text');
+
+    const result = await model.doGenerate({
+      prompt: TEST_PROMPT,
+      providerOptions: {
+        google: {
+          imageConfig: {
+            imageSize: '8K',
+            background: 'TRANSPARENT',
+            task: 'UPSCALE',
+          },
+        },
+      },
+    });
+
+    expect(await server.calls[0].requestBodyJson).toMatchObject({
+      generationConfig: {
+        imageConfig: {
+          imageSize: '8K',
+          background: 'TRANSPARENT',
+          task: 'UPSCALE',
+        },
+      },
+    });
+    expect(result.warnings).toEqual([]);
   });
 
   it('should pass imageConfig with both aspectRatio and imageSize', async () => {
@@ -6042,6 +6184,41 @@ describe('doGenerate', () => {
           modelId: 'gemini-4-argon',
           reasoning: 'xhigh' as const,
           expectedThinkingLevel: 'high',
+        },
+        {
+          modelId: 'gemini-4-argon',
+          reasoning: 'minimal' as const,
+          expectedThinkingLevel: 'low',
+        },
+        {
+          modelId: 'gemini-4-carbon',
+          reasoning: 'none' as const,
+          expectedThinkingLevel: 'low',
+        },
+        {
+          modelId: 'gemini-nano-banana-2.1',
+          reasoning: 'low' as const,
+          expectedThinkingLevel: 'minimal',
+        },
+        {
+          modelId: 'gemini-nano-banana-3',
+          reasoning: 'low' as const,
+          expectedThinkingLevel: 'minimal',
+        },
+        {
+          modelId: 'gemini-nano-banana-3',
+          reasoning: 'none' as const,
+          expectedThinkingLevel: 'minimal',
+        },
+        {
+          modelId: 'gemini-nano-banana-3',
+          reasoning: 'xhigh' as const,
+          expectedThinkingLevel: 'high',
+        },
+        {
+          modelId: 'gemini-3.1-flash-image-preview',
+          reasoning: 'medium' as const,
+          expectedThinkingLevel: 'minimal',
         },
         {
           modelId: 'gemini-4-carbon',
@@ -7228,6 +7405,113 @@ describe('doStream', () => {
       expect(inputDeltas.map(e => e.delta).join('')).toBe(expectedInput);
       expect(toolCalls.map(c => c.input)).toEqual([expectedInput]);
     });
+
+    it('should treat trailing {} object terminators in streamed function call arguments as end of object', async () => {
+      const functionCallChunk = (functionCall: Record<string, unknown>) => ({
+        candidates: [{ content: { role: 'model', parts: [{ functionCall }] } }],
+      });
+
+      server.urls[TEST_URL_GEMINI_PRO].response = {
+        type: 'stream-chunks',
+        chunks: [
+          functionCallChunk({ name: 't', willContinue: true }),
+          functionCallChunk({
+            partialArgs: [
+              {
+                jsonPath: '$.destination.to',
+                stringValue: 'board',
+                willContinue: true,
+              },
+            ],
+            willContinue: true,
+          }),
+          functionCallChunk({
+            partialArgs: [{ jsonPath: '$.destination.to', stringValue: '' }],
+            willContinue: true,
+          }),
+          functionCallChunk({
+            partialArgs: [{ jsonPath: '$.destination{}' }],
+            willContinue: true,
+          }),
+          functionCallChunk({
+            partialArgs: [
+              {
+                jsonPath: '$.items[0].name',
+                stringValue: 'a',
+                willContinue: true,
+              },
+            ],
+            willContinue: true,
+          }),
+          functionCallChunk({
+            partialArgs: [{ jsonPath: '$.items[0].name', stringValue: '' }],
+            willContinue: true,
+          }),
+          functionCallChunk({
+            partialArgs: [{ jsonPath: '$.items[0]{}' }],
+            willContinue: true,
+          }),
+          functionCallChunk({
+            partialArgs: [{ jsonPath: '$.options{}' }],
+            willContinue: true,
+          }),
+          functionCallChunk({
+            partialArgs: [
+              {
+                jsonPath: '$.prompt',
+                stringValue: 'a fox',
+                willContinue: true,
+              },
+            ],
+            willContinue: true,
+          }),
+          functionCallChunk({
+            partialArgs: [{ jsonPath: '$.prompt', stringValue: '' }],
+          }),
+          {
+            candidates: [
+              {
+                content: { role: 'model', parts: [{ text: '' }] },
+                finishReason: 'STOP',
+              },
+            ],
+          },
+        ].map(chunk => `data: ${JSON.stringify(chunk)}\n\n`),
+      };
+
+      const vertexModel = new GoogleLanguageModel('gemini-pro', {
+        provider: 'google.vertex.chat',
+        baseURL: 'https://generativelanguage.googleapis.com/v1beta',
+        headers: { 'x-goog-api-key': 'test-api-key' },
+        generateId: () => 'test-id',
+      });
+
+      const { stream } = await vertexModel.doStream({
+        prompt: TEST_PROMPT,
+        includeRawChunks: false,
+        tools: [
+          {
+            type: 'function',
+            name: 't',
+            inputSchema: { type: 'object', properties: {} },
+          },
+        ],
+        providerOptions: {
+          vertex: {
+            streamFunctionCallArguments: true,
+          },
+        },
+      });
+
+      const events = await convertReadableStreamToArray(stream);
+      const inputDeltas = events.filter(e => e.type === 'tool-input-delta');
+      const toolCalls = events.filter(e => e.type === 'tool-call');
+
+      const expectedInput =
+        '{"destination":{"to":"board"},"items":[{"name":"a"}],"options":{},"prompt":"a fox"}';
+      expect(inputDeltas.map(e => e.delta).join('')).toBe(expectedInput);
+      expect(toolCalls.map(c => c.input)).toEqual([expectedInput]);
+    });
   });
 
   describe('streaming-tool-call-sparse-array-arguments', () => {
@@ -7707,6 +7991,38 @@ describe('doStream', () => {
         ],
       }
     `);
+  });
+
+  it('should expose url context metadata when urlRetrievalStatus is omitted', async () => {
+    prepareStreamResponse({
+      content: ['test'],
+      urlContextMetadata: {
+        urlMetadata: [
+          {
+            retrievedUrl: 'https://example.com/weather',
+          },
+        ],
+      },
+    });
+
+    const { stream } = await model.doStream({
+      prompt: TEST_PROMPT,
+      includeRawChunks: false,
+    });
+
+    const events = await convertReadableStreamToArray(stream);
+    const finishEvent = events.find(event => event.type === 'finish');
+
+    expect(
+      finishEvent?.type === 'finish' &&
+        finishEvent.providerMetadata?.google.urlContextMetadata,
+    ).toEqual({
+      urlMetadata: [
+        {
+          retrievedUrl: 'https://example.com/weather',
+        },
+      ],
+    });
   });
 
   it('should expose safety ratings in provider metadata on finish', async () => {

@@ -1,6 +1,7 @@
 {
   "name": "@ai-sdk/google-vertex",
-  "version": "5.0.151",
+  "version": "5.0.160",
+  "description": "Google Vertex AI provider for the AI SDK — use Vertex AI models in TypeScript with typed structured outputs, streaming, tool loops, and agents.",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
@@ -34,6 +35,7 @@
     "prepack": "mkdir -p docs && cp ../../content/providers/01-ai-sdk-providers/16-google-vertex.mdx ./docs/",
     "postpack": "del-cli docs",
     "type-check": "tsc --noEmit",
+    "lint:types": "cd ../.. && oxlint --type-aware packages/google-vertex",
     "test": "pnpm test:node && pnpm test:edge",
     "test:node22": "node ../../tools/with-node.mjs 22 pnpm test",
     "test:node24": "node ../../tools/with-node.mjs 24 pnpm test",
@@ -124,6 +126,15 @@
     "url": "https://github.com/vercel/ai/issues"
   },
   "keywords": [
-    "ai"
+    "ai",
+    "ai-sdk",
+    "google-vertex",
+    "vertex-ai",
+    "gemini",
+    "typescript",
+    "llm",
+    "agents",
+    "tool-calling",
+    "structured-output"
   ]
 }

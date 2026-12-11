@@ -1,5 +1,29 @@
 # @ai-sdk/provider-utils
 
+## 5.0.91
+
+### Patch Changes
+
+- 93b8ff6: chore: remove unnecessary type arguments
+
+## 5.0.90
+
+### Patch Changes
+
+- 654dd0d: feat(ai): add `summary` field to `ModelMessage` and add summary message helpers (`markSummaryMessage`, `createSummaryMessage`, `isSummaryMessage`, `extractSummary`)
+
+## 5.0.89
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+
+## 5.0.88
+
+### Patch Changes
+
+- 52a423f: Export provider-specific model capability lookup functions with typed model IDs, endpoint-specific capabilities, and provider option descriptions and support, without API requests or configuration.
+
 ## 5.0.87
 
 ### Patch Changes

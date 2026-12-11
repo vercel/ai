@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/vue",
-  "version": "4.0.187",
+  "version": "4.0.194",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
@@ -10,6 +10,7 @@
     "build": "tsdown",
     "build:watch": "tsdown --watch",
     "type-check": "tsc --noEmit",
+    "lint:types": "cd ../.. && oxlint --type-aware packages/vue",
     "test": "vitest --config vitest.config.js --run",
     "test:node22": "node ../../tools/with-node.mjs 22 pnpm test",
     "test:node24": "node ../../tools/with-node.mjs 24 pnpm test",

@@ -32,6 +32,16 @@ import {
 import { z } from 'zod/v4';
 import { klingaiFailedResponseHandler } from './klingai-error';
 import {
+  KLING_V4_PENDING_STATUSES,
+  klingaiV4CreateTaskSchema,
+  queryKlingV4Task,
+} from './klingai-v4-tasks';
+import {
+  buildKlingV4VideoCompletedResult,
+  buildKlingV4VideoRequest,
+} from './klingai-v4-video';
+import {
+  klingaiLegacyVideoModelOptionsSchema,
   klingaiVideoModelOptionsSchema,
   type KlingAIVideoModelOptions,
 } from './klingai-video-model-options';
@@ -143,9 +153,9 @@ function detectMode(modelId: string): KlingAIVideoMode {
 }
 
 /**
- * Maps video generation mode to the KlingAI API endpoint path.
+ * Maps legacy video generation mode to the KlingAI API endpoint path.
  */
-const modeEndpointMap: Record<KlingAIVideoMode, string> = {
+const modeEndpointMap: Record<Exclude<KlingAIVideoMode, 'v4'>, string> = {
   t2v: '/v1/videos/text2video',
   i2v: '/v1/videos/image2video',
   mi2v: '/v1/videos/multi-image2video',
@@ -208,14 +218,66 @@ export class KlingAIVideoModel implements VideoModelV4 {
     const warnings: SharedV4Warning[] = [];
     const mode = detectMode(this.modelId);
 
-    const klingaiOptions = (await parseProviderOptions({
+    const klingaiOptions = await parseProviderOptions({
       provider: 'klingai',
       providerOptions: options.providerOptions,
-      schema: klingaiVideoModelOptionsSchema,
-    })) as KlingAIVideoModelOptions | undefined;
+      schema:
+        mode === 'v4'
+          ? klingaiVideoModelOptionsSchema
+          : klingaiLegacyVideoModelOptionsSchema,
+    });
+
+    if (mode === 'v4') {
+      const { endpointPath, body } = buildKlingV4VideoRequest({
+        modelId: this.modelId,
+        options,
+        klingaiOptions,
+        warnings,
+      });
+
+      const { value: createResponse, responseHeaders } = await postJsonToApi({
+        url: `${this.config.baseURL}${endpointPath}`,
+        headers: combineHeaders(
+          await resolve(this.config.headers),
+          options.headers,
+        ),
+        body,
+        successfulResponseHandler: createJsonResponseHandler(
+          klingaiV4CreateTaskSchema,
+        ),
+        failedResponseHandler: klingaiFailedResponseHandler,
+        abortSignal: options.abortSignal,
+        fetch: this.config.fetch,
+      });
+
+      if (createResponse.code !== 0) {
+        throw new AISDKError({
+          name: 'KLINGAI_VIDEO_GENERATION_ERROR',
+          message: `KlingAI video generation failed (code ${createResponse.code}): ${createResponse.message}`,
+        });
+      }
+
+      const taskId = createResponse.data?.id;
+      if (!taskId) {
+        throw new AISDKError({
+          name: 'KLINGAI_VIDEO_GENERATION_ERROR',
+          message: `No task id returned from KlingAI API. Response: ${JSON.stringify(createResponse)}`,
+        });
+      }
+
+      return {
+        operation: { taskId, endpointPath, apiVersion: 'v4' },
+        warnings,
+        response: {
+          timestamp: currentDate,
+          modelId: this.modelId,
+          headers: responseHeaders,
+        },
+      };
+    }
 
     const referenceImages = getReferenceImages(options, warnings);
-    const effectiveMode: KlingAIVideoMode =
+    const effectiveMode: Exclude<KlingAIVideoMode, 'v4'> =
       mode === 'i2v' && referenceImages != null ? 'mi2v' : mode;
 
     let body: Record<string, unknown>;
@@ -293,10 +355,95 @@ export class KlingAIVideoModel implements VideoModelV4 {
     options: Parameters<NonNullable<VideoModelV4['doStatus']>>[0],
   ): Promise<VideoModelV4OperationStatusResult> {
     const currentDate = this.config._internal?.currentDate?.() ?? new Date();
-    const { taskId, endpointPath } = options.operation as {
+    const { taskId, endpointPath, apiVersion } = options.operation as {
       taskId: string;
       endpointPath: string;
+      apiVersion?: 'v4';
     };
+
+    if (apiVersion === 'v4') {
+      const { response, task, responseHeaders } = await queryKlingV4Task({
+        baseURL: this.config.baseURL,
+        taskId,
+        headers: combineHeaders(
+          await resolve(this.config.headers),
+          options.headers,
+        ),
+        abortSignal: options.abortSignal,
+        fetch: this.config.fetch,
+      });
+
+      if (response.code !== 0) {
+        return {
+          status: 'error' as const,
+          error: `Video generation status query failed (code ${response.code}): ${response.message}`,
+          response: {
+            timestamp: currentDate,
+            modelId: this.modelId,
+            headers: responseHeaders,
+          },
+        };
+      }
+
+      if (task == null) {
+        return {
+          status: 'error' as const,
+          error: `Task ${taskId} not found in KlingAI status response.`,
+          response: {
+            timestamp: currentDate,
+            modelId: this.modelId,
+            headers: responseHeaders,
+          },
+        };
+      }
+
+      if (task.status === 'succeeded') {
+        return {
+          status: 'completed',
+          ...buildKlingV4VideoCompletedResult({
+            task,
+            taskId,
+            modelId: this.modelId,
+            responseHeaders,
+            warnings: [],
+            currentDate,
+          }),
+        };
+      }
+
+      if (task.status === 'failed') {
+        return {
+          status: 'error' as const,
+          error: `Video generation failed (task ${taskId}): ${task.message || 'Unknown error'}`,
+          response: {
+            timestamp: currentDate,
+            modelId: this.modelId,
+            headers: responseHeaders,
+          },
+        };
+      }
+
+      if (!KLING_V4_PENDING_STATUSES.has(task.status)) {
+        return {
+          status: 'error' as const,
+          error: `Unexpected status "${task.status}" for KlingAI task ${taskId}.`,
+          response: {
+            timestamp: currentDate,
+            modelId: this.modelId,
+            headers: responseHeaders,
+          },
+        };
+      }
+
+      return {
+        status: 'pending',
+        response: {
+          timestamp: currentDate,
+          modelId: this.modelId,
+          headers: responseHeaders,
+        },
+      };
+    }
 
     const { value: statusResponse, responseHeaders } = await getFromApi({
       url: `${this.config.baseURL}${endpointPath}/${encodePathSegment(taskId)}`,
