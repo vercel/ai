@@ -233,39 +233,47 @@ function getLiveSchemas(): LiveSchemas {
 }
 
 function createLiveSchemas() {
+  const closedObject = <T extends Parameters<typeof z.object>[0]>(shape: T) =>
+    // Reject any defined unknown keys while still ignoring keys set to undefined.
+    z.catchall(z.object(shape), z.optional(z.never()));
+
   const inputMessageSchema = z.discriminatedUnion('role', [
-    z.strictObject({
+    closedObject({
       type: z.literal('message'),
       role: z.enum(['developer', 'user']),
-      content: z.tuple([
-        z.strictObject({
-          type: z.literal('input_text'),
-          text: z.string(),
-        }),
-      ]),
+      content: z
+        .array(
+          closedObject({
+            type: z.literal('input_text'),
+            text: z.string(),
+          }),
+        )
+        .check(z.length(1)),
     }),
-    z.strictObject({
+    closedObject({
       type: z.literal('message'),
       role: z.literal('assistant'),
-      content: z.tuple([
-        z.strictObject({
-          type: z.enum(['text', 'output_text']),
-          text: z.string(),
-        }),
-      ]),
+      content: z
+        .array(
+          closedObject({
+            type: z.enum(['text', 'output_text']),
+            text: z.string(),
+          }),
+        )
+        .check(z.length(1)),
     }),
   ]);
 
   return {
     openaiOptions: {
-      delegation: z.nullable(z.strictObject({ type: z.literal('client') })),
+      delegation: z.nullable(closedObject({ type: z.literal('client') })),
       input: z.array(inputMessageSchema).check(z.maxLength(128)),
       store: z.boolean(),
-      voice: z.strictObject({ id: z.string().check(z.minLength(1)) }),
+      voice: closedObject({ id: z.string().check(z.minLength(1)) }),
     },
-    contextProviderOptions: z.strictObject({
+    contextProviderOptions: closedObject({
       openai: z.optional(
-        z.strictObject({
+        closedObject({
           channel: z.optional(
             z.enum(['commentary', 'instructions', 'thinking']),
           ),
@@ -315,7 +323,7 @@ function validateSessionProviderOptions(providerOptions: unknown): void {
         functionality: `AI Gateway Live OpenAI option: ${key}`,
       });
     const optionKey = key as keyof typeof openaiOptions;
-    if (!z.safeParse(openaiOptions[optionKey], value).success) {
+    if (!openaiOptions[optionKey].safeParse(value).success) {
       if (optionKey === 'delegation')
         throw new UnsupportedFunctionalityError({
           functionality:
@@ -332,8 +340,7 @@ function validateSessionProviderOptions(providerOptions: unknown): void {
 function validateContextOptions(providerOptions: unknown): void {
   if (providerOptions == null) return;
   if (
-    !z.safeParse(getLiveSchemas().contextProviderOptions, providerOptions)
-      .success
+    !getLiveSchemas().contextProviderOptions.safeParse(providerOptions).success
   )
     throw new UnsupportedFunctionalityError({
       functionality:

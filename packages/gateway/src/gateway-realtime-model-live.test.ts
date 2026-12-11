@@ -385,6 +385,42 @@ describe('GatewayRealtimeModelLive', () => {
       );
     });
 
+    it('ignores extra properties set to undefined in session and context options', () => {
+      expect(() =>
+        createTestModel().buildSessionConfig({
+          providerOptions: {
+            google: undefined,
+            openai: {
+              delegation: { type: 'client', extra: undefined },
+              voice: { id: 'voice_1', extra: undefined },
+              input: [
+                {
+                  type: 'message',
+                  role: 'user',
+                  extra: undefined,
+                  content: [
+                    { type: 'input_text', text: 'Hi', extra: undefined },
+                  ],
+                },
+              ],
+            },
+          },
+        }),
+      ).not.toThrow();
+
+      expect(() =>
+        createTestModel().serializeClientEvent({
+          type: 'context-append',
+          content: 'Note',
+          delegationId: null,
+          providerOptions: {
+            google: undefined,
+            openai: { channel: 'thinking', priority: undefined },
+          } as unknown as SharedV4ProviderOptions,
+        }),
+      ).not.toThrow();
+    });
+
     it('ignores unset settings', () => {
       expect(
         createTestModel().buildSessionConfig({
