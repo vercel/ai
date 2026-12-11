@@ -4,6 +4,7 @@ import {
   type HarnessV2Usage,
 } from '@ai-sdk/harness';
 import type { JSONObject } from '@ai-sdk/provider';
+import { isRecord } from '@ai-sdk/provider-utils';
 
 /**
  * Finish reason and usage of one step, i.e. of one model response.
@@ -19,15 +20,6 @@ export type FxStepSummary = {
    */
   usage: HarnessV2Usage;
 };
-
-/**
- * Returns a value as a plain object, or `undefined`.
- */
-function asObject(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
 
 /**
  * Returns a value as a number, or `undefined`.
@@ -56,10 +48,14 @@ export function toHarnessUsage(options: {
    */
   usage: unknown;
 }): HarnessV2Usage {
-  const usage = asObject(options.usage);
-  const inputTokens = asObject(usage?.inputTokens);
-  const outputTokens = asObject(usage?.outputTokens);
-  const raw = asObject(usage?.raw);
+  const usage = isRecord(options.usage) ? options.usage : undefined;
+  const inputTokens = isRecord(usage?.inputTokens)
+    ? usage.inputTokens
+    : undefined;
+  const outputTokens = isRecord(usage?.outputTokens)
+    ? usage.outputTokens
+    : undefined;
+  const raw = isRecord(usage?.raw) ? usage.raw : undefined;
   const result: HarnessV2Usage = {
     inputTokens: {
       total: asNumber(inputTokens?.total),
@@ -87,7 +83,9 @@ export function toFxStepFinishReason(options: {
    */
   finishReason: unknown;
 }): HarnessV2FinishReason {
-  const finishReason = asObject(options.finishReason);
+  const finishReason = isRecord(options.finishReason)
+    ? options.finishReason
+    : undefined;
   const unified = finishReason?.unified;
   return {
     unified:

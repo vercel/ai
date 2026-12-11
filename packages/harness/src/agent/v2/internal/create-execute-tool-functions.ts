@@ -167,54 +167,6 @@ function isProviderExecuted(tool: Tool): boolean {
 }
 
 /**
- * Returns whether two JSON values are equal, regardless of the order of object
- * keys.
- */
-function isSameJSONValue(options: {
-  /**
-   * First value.
-   */
-  left: JSONValue;
-
-  /**
-   * Second value.
-   */
-  right: JSONValue;
-}): boolean {
-  const { left, right } = options;
-  if (left === right) return true;
-  if (Array.isArray(left) || Array.isArray(right)) {
-    return (
-      Array.isArray(left) &&
-      Array.isArray(right) &&
-      left.length === right.length &&
-      left.every((value, index) =>
-        isSameJSONValue({ left: value, right: right[index] }),
-      )
-    );
-  }
-  if (
-    typeof left !== 'object' ||
-    typeof right !== 'object' ||
-    left == null ||
-    right == null
-  ) {
-    return false;
-  }
-  const leftObject = left as { readonly [key: string]: JSONValue };
-  const rightObject = right as { readonly [key: string]: JSONValue };
-  const leftKeys = Object.keys(leftObject);
-  return (
-    leftKeys.length === Object.keys(rightObject).length &&
-    leftKeys.every(
-      key =>
-        Object.hasOwn(rightObject, key) &&
-        isSameJSONValue({ left: leftObject[key], right: rightObject[key] }),
-    )
-  );
-}
-
-/**
  * Converts an in-process tool output to a plain JSON value, the same way the
  * AI SDK converts tool outputs for the model: applies `toJSON` (e.g. a `Date`
  * becomes an ISO string), drops `undefined` object properties, and turns a
@@ -1110,27 +1062,6 @@ export function createExecuteToolFunctions(options: {
       const recordedApproval =
         parsedInput == null ? undefined : log.getToolApproval({ toolCallId });
       /*
-       * Approval records are keyed by tool call ID alone, so a runtime that
-       * controls the ID it reports can present an approved ID with another
-       * tool name or input. The ID cannot be asked about again, so such a
-       * call is denied instead of reusing an approval for a different call.
-       */
-      if (
-        recordedApproval != null &&
-        (recordedApproval.request.data.toolName !== toolName ||
-          !isSameJSONValue({
-            left: recordedApproval.request.data.input,
-            right: toolInput,
-          }))
-      ) {
-        return {
-          type: 'denied',
-          reason: describeToolCallDenial({
-            reason: 'The recorded approval belongs to a different tool call.',
-          }),
-        };
-      }
-      /*
        * A recorded approval decides the call, so the status is only resolved
        * for a call without one, or for an automatic request whose response a
        * crash kept from being recorded. A `toolApproval` function is thus
@@ -1260,7 +1191,10 @@ export function createExecuteToolFunctions(options: {
         const isDisabledByFiltering =
           activeBuiltinToolNames != null &&
           !activeBuiltinToolNames.includes(toolName);
-        if (isDisabledByFiltering && log.getEffect({ key })?.end == null) {
+        const existingEffect = log.getEffect({ key });
+        const needsPolicyCheck =
+          existingEffect?.end == null || canRetry(existingEffect);
+        if (isDisabledByFiltering && needsPolicyCheck) {
           const response = await resolveToolCallApproval({
             log,
             writer,
@@ -1279,12 +1213,12 @@ export function createExecuteToolFunctions(options: {
           if (response === 'stopped') {
             return { type: 'interrupted', retryable: true };
           }
-          if (response !== 'suspended' && !response.approved) {
-            return {
-              type: 'denied',
-              reason: describeToolCallDenial({ reason: response.reason }),
-            };
-          }
+          return {
+            type: 'denied',
+            reason: describeToolCallDenial({
+              reason: `Tool '${toolName}' is disabled by tool filtering.`,
+            }),
+          };
         }
 
         const parsed = await safeValidateTypes({
@@ -1329,16 +1263,54 @@ export function createExecuteToolFunctions(options: {
         return output;
       }
 
-      if (tool != null && log.getEffect({ key })?.end == null) {
+      const existingEffect = log.getEffect({ key });
+      const needsPolicyCheck =
+        existingEffect?.end == null || canRetry(existingEffect);
+      if (tool != null && needsPolicyCheck) {
         const activeBuiltinToolNames = getActiveBuiltinToolNames?.();
         const isDisabledByFiltering =
           activeBuiltinToolNames != null &&
           !activeBuiltinToolNames.includes(toolName);
+        let validatedInput: unknown = input;
+        if (!isDisabledByFiltering) {
+          const parsed = await safeValidateTypes({
+            value: input,
+            schema: tool.inputSchema,
+          });
+          if (!parsed.success) {
+            const output = await effect({
+              key,
+              name: `${TOOL_EFFECT_NAME_PREFIX}${toolName}`,
+              replay: tool.replay ?? 'never',
+              input,
+              fn: async context => {
+                const error = new InvalidToolInputError({
+                  toolName,
+                  toolInput: JSON.stringify(input),
+                  cause: parsed.error,
+                });
+                const message = getToolErrorMessage({ context, error });
+                if (message != null) {
+                  context.emit({
+                    type: 'tool-error',
+                    toolCallId,
+                    toolName,
+                    input,
+                    error: message,
+                  });
+                }
+                throw error;
+              },
+            });
+            return output;
+          }
+          validatedInput = parsed.value;
+        }
         const canonicalTool =
           !isDisabledByFiltering && tool.canonicalTool != null
             ? resolveCanonicalToolCall({
                 canonicalTool: tool.canonicalTool,
-                input,
+                input: validatedInput,
               })
             : undefined;
         const status = isDisabledByFiltering
@@ -1367,11 +1339,19 @@ export function createExecuteToolFunctions(options: {
             toolInput: input,
             status,
           });
-          if (response === 'suspended') {
-            return { type: 'suspended', reason: 'approval' };
-          }
           if (response === 'stopped') {
             return { type: 'interrupted', retryable: true };
+          }
+          if (isDisabledByFiltering) {
+            return {
+              type: 'denied',
+              reason: describeToolCallDenial({
+                reason: `Tool '${toolName}' is disabled by tool filtering.`,
+              }),
+            };
+          }
+          if (response === 'suspended') {
+            return { type: 'suspended', reason: 'approval' };
           }
           if (!response.approved) {
             return {

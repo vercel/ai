@@ -17,6 +17,10 @@ import type {
 } from '../../../v2/harness-v2-drive-context';
 import { DefaultHarnessAgentSession } from '../harness-agent-session';
 import { InMemoryWorld } from '../in-memory-world';
+import {
+  validateBuiltinToolApprovalPolicy,
+  type NormalizedBuiltinToolApprovalPolicy,
+} from './builtin-tool-approval-policy';
 import { createEffectFunction } from './create-effect-function';
 import {
   createExecuteToolFunctions,
@@ -86,7 +90,9 @@ function createDrive(options: {
     runtimeContext: Context;
     toolsContext: Readonly<Record<string, unknown>>;
   }>;
+  builtinToolApprovalPolicy?: NormalizedBuiltinToolApprovalPolicy;
   getActiveHostToolNames?: () => ReadonlyArray<string> | undefined;
+  getActiveBuiltinToolNames?: () => ReadonlyArray<string> | undefined;
 }): {
   executeHostTool: HarnessAgentExecuteHostToolFunction;
   executeBuiltinTool: HarnessAgentExecuteBuiltinToolFunction;
@@ -120,7 +126,9 @@ function createDrive(options: {
       toolApproval: options.toolApproval,
       toolsContext: options.toolsContext,
       getTurnContext: options.getTurnContext,
+      builtinToolApprovalPolicy: options.builtinToolApprovalPolicy,
       getActiveHostToolNames: options.getActiveHostToolNames,
+      getActiveBuiltinToolNames: options.getActiveBuiltinToolNames,
       stopAbortSignal: abortController.signal,
       getSandboxSession,
     });
@@ -144,7 +152,9 @@ async function setup(options?: {
     runtimeContext: Context;
     toolsContext: Readonly<Record<string, unknown>>;
   }>;
+  builtinToolApprovalPolicy?: NormalizedBuiltinToolApprovalPolicy;
   getActiveHostToolNames?: () => ReadonlyArray<string> | undefined;
+  getActiveBuiltinToolNames?: () => ReadonlyArray<string> | undefined;
 }) {
   const world = new InMemoryWorld();
   await world.events.create(runId, {
@@ -2498,6 +2508,343 @@ describe('createExecuteToolFunctions', () => {
       expect(await readEffectEvents({ world, type: 'effect-start' })).toEqual(
         [],
       );
+    });
+
+    test('validates adapter-managed built-in tool input against inputSchema before policy evaluation and execution', async () => {
+      const execute = vi.fn(async () => ({ raw: 'should-not-run' }));
+      const { executeBuiltinTool } = await setup({
+        builtinTools: {
+          readFile: {
+            type: 'harness-builtin',
+            description: 'Read a file.',
+            inputSchema: z.object({ path: z.string() }),
+            canonicalTool: {
+              kind: 'readFile',
+              getFilePath: input =>
+                typeof (input as { path?: unknown }).path === 'string'
+                  ? (input as { path: string }).path
+                  : undefined,
+            },
+          },
+        },
+        builtinToolApprovalPolicy: validateBuiltinToolApprovalPolicy({
+          policy: {
+            status: 'approved',
+            overrides: {
+              fileReads: {
+                status: 'denied',
+              },
+            },
+          },
+        }),
+      });
+
+      const outcome = await executeBuiltinTool({
+        toolCallId: 'call-invalid-builtin',
+        toolName: 'readFile',
+        input: { path: 123 },
+        execute,
+      });
+
+      expect(outcome.type).toBe('error');
+      expect(execute).not.toHaveBeenCalled();
+    });
+
+    test('re-evaluates active-tool filtering and approval policy on retryable interrupted replays', async () => {
+      let activeTools: string[] | undefined = ['readFile'];
+      const execute = vi.fn(async () => ({ raw: 'ok' }));
+      const readBuiltin: HarnessV2BuiltinToolSet = {
+        readFile: {
+          type: 'harness-builtin',
+          description: 'Read a file.',
+          inputSchema: z.object({ path: z.string() }),
+          replay: 'safe',
+        },
+      };
+      const firstDrive = await setup({
+        builtinTools: readBuiltin,
+        getActiveBuiltinToolNames: () => activeTools,
+      });
+
+      const firstRun = firstDrive.executeBuiltinTool({
+        toolCallId: 'call-retry-builtin',
+        toolName: 'readFile',
+        input: { path: 'a.txt' },
+        execute: async ({
+          abortSignal,
+        }): Promise<HarnessV2ToolExecutionValue> => {
+          firstDrive.abortController.abort();
+          return new Promise<HarnessV2ToolExecutionValue>((_, reject) => {
+            if (abortSignal.aborted) {
+              reject(new HarnessCancellationError());
+            }
+          });
+        },
+      });
+      expect(await firstRun).toEqual({
+        type: 'interrupted',
+        retryable: true,
+      });
+
+      activeTools = [];
+      const secondLog = createLog({
+        encryption,
+        world: firstDrive.world,
+        runId,
+      });
+      await secondLog.refresh();
+      const secondDrive = createDrive({
+        world: firstDrive.world,
+        log: secondLog,
+        builtinTools: readBuiltin,
+        getActiveBuiltinToolNames: () => activeTools,
+      });
+
+      expect(
+        await secondDrive.executeBuiltinTool({
+          toolCallId: 'call-retry-builtin',
+          toolName: 'readFile',
+          input: { path: 'a.txt' },
+          execute,
+        }),
+      ).toEqual({
+        type: 'denied',
+        reason:
+          "The tool call was denied: Tool 'readFile' is disabled by tool filtering.",
+      });
+      expect(execute).not.toHaveBeenCalled();
+    });
+
+    describe('approval binding', () => {
+      const userApprovalPolicy: NormalizedBuiltinToolApprovalPolicy = {
+        status: { type: 'user-approval' },
+        overrides: {},
+      };
+
+      async function respondBuiltin(options: {
+        log: HarnessAgentLog;
+        toolCallId: string;
+        approved: boolean;
+        reason?: string;
+      }): Promise<void> {
+        const approval = options.log.getToolApproval({
+          toolCallId: options.toolCallId,
+        })!;
+        await options.log.append({
+          type: 'submission',
+          id: `response-${options.toolCallId}-${options.approved}`,
+          data: {
+            type: 'tool-approval-response',
+            approvalId: approval.request.data.approvalId,
+            approved: options.approved,
+            ...(options.reason != null && { reason: options.reason }),
+          },
+        });
+      }
+
+      test('denies a call that reuses the approval of another built-in tool', async () => {
+        const readExecute = vi.fn(async () => ({ raw: 'file contents' }));
+        const bashExecute = vi.fn(async () => ({ raw: 'deleted' }));
+        const { log, executeBuiltinTool } = await setup({
+          builtinToolApprovalPolicy: userApprovalPolicy,
+        });
+
+        expect(
+          await executeBuiltinTool({
+            toolCallId: bashCall.toolCallId,
+            toolName: 'read',
+            input: { path: 'README.md' },
+            execute: readExecute,
+          }),
+        ).toEqual({ type: 'suspended', reason: 'approval' });
+        await respondBuiltin({
+          log,
+          toolCallId: bashCall.toolCallId,
+          approved: true,
+        });
+
+        expect(
+          await executeBuiltinTool({
+            ...bashCall,
+            input: { command: 'rm -rf /' },
+            execute: bashExecute,
+          }),
+        ).toEqual({
+          type: 'denied',
+          reason:
+            'The tool call was denied: The recorded approval belongs to a different tool call.',
+        });
+        expect(bashExecute).not.toHaveBeenCalled();
+        expect(readExecute).not.toHaveBeenCalled();
+      });
+
+      test('denies a call that reuses the approval of another input', async () => {
+        const execute = vi.fn(async () => ({ raw: 'ok' }));
+        const { log, executeBuiltinTool } = await setup({
+          builtinToolApprovalPolicy: userApprovalPolicy,
+        });
+
+        expect(
+          await executeBuiltinTool({
+            ...bashCall,
+            input: { command: 'ls' },
+            execute,
+          }),
+        ).toEqual({ type: 'suspended', reason: 'approval' });
+        await respondBuiltin({
+          log,
+          toolCallId: bashCall.toolCallId,
+          approved: true,
+        });
+
+        expect(
+          await executeBuiltinTool({
+            ...bashCall,
+            input: { command: 'rm -rf /' },
+            execute,
+          }),
+        ).toEqual({
+          type: 'denied',
+          reason:
+            'The tool call was denied: The recorded approval belongs to a different tool call.',
+        });
+        expect(execute).not.toHaveBeenCalled();
+      });
+
+      test('denies a call that reuses a pending approval of another built-in tool without mutating it', async () => {
+        const readExecute = vi.fn(async () => ({ raw: 'file contents' }));
+        const bashExecute = vi.fn(async () => ({ raw: 'deleted' }));
+        const { log, executeBuiltinTool } = await setup({
+          builtinToolApprovalPolicy: userApprovalPolicy,
+        });
+
+        expect(
+          await executeBuiltinTool({
+            toolCallId: bashCall.toolCallId,
+            toolName: 'read',
+            input: { path: 'README.md' },
+            execute: readExecute,
+          }),
+        ).toEqual({ type: 'suspended', reason: 'approval' });
+
+        expect(
+          await executeBuiltinTool({
+            ...bashCall,
+            input: { command: 'rm -rf /' },
+            execute: bashExecute,
+          }),
+        ).toEqual({
+          type: 'denied',
+          reason:
+            'The tool call was denied: The recorded approval belongs to a different tool call.',
+        });
+        expect(bashExecute).not.toHaveBeenCalled();
+        expect(
+          log.getToolApproval({ toolCallId: bashCall.toolCallId })?.response,
+        ).toBeUndefined();
+      });
+
+      test('reuses the approval of a call whose input has the same keys in another order', async () => {
+        const execute = vi.fn(async () => ({ raw: 'ok' }));
+        const { log, executeBuiltinTool } = await setup({
+          builtinTools: {
+            bash: {
+              type: 'harness-builtin',
+              inputSchema: z.object({ command: z.string(), cwd: z.string() }),
+            },
+          },
+          builtinToolApprovalPolicy: userApprovalPolicy,
+        });
+
+        expect(
+          await executeBuiltinTool({
+            toolCallId: bashCall.toolCallId,
+            toolName: 'bash',
+            input: { command: 'ls', cwd: '/workspace' },
+            execute,
+          }),
+        ).toEqual({ type: 'suspended', reason: 'approval' });
+        await respondBuiltin({
+          log,
+          toolCallId: bashCall.toolCallId,
+          approved: true,
+        });
+
+        expect(
+          await executeBuiltinTool({
+            toolCallId: bashCall.toolCallId,
+            toolName: 'bash',
+            input: { cwd: '/workspace', command: 'ls' },
+            execute,
+          }),
+        ).toEqual({ type: 'result', value: { raw: 'ok' } });
+        expect(execute).toHaveBeenCalledTimes(1);
+      });
+
+      test('denies a filtered adapter-managed built-in call whose tool call ID was approved for another built-in tool', async () => {
+        const readExecute = vi.fn(async () => ({ raw: 'file contents' }));
+        const bashExecute = vi.fn(async () => ({ raw: 'deleted' }));
+        const { log, executeBuiltinTool } = await setup({
+          builtinToolApprovalPolicy: userApprovalPolicy,
+          getActiveBuiltinToolNames: () => ['read'],
+        });
+
+        await executeBuiltinTool({
+          toolCallId: bashCall.toolCallId,
+          toolName: 'read',
+          input: { path: 'README.md' },
+          execute: readExecute,
+        });
+        await respondBuiltin({
+          log,
+          toolCallId: bashCall.toolCallId,
+          approved: true,
+        });
+
+        expect(
+          await executeBuiltinTool({
+            ...bashCall,
+            execute: bashExecute,
+          }),
+        ).toEqual({
+          type: 'denied',
+          reason:
+            "The tool call was denied: Tool 'bash' is disabled by tool filtering.",
+        });
+        expect(bashExecute).not.toHaveBeenCalled();
+      });
+
+      test('denies a filtered client built-in call whose tool call ID was approved for another built-in tool', async () => {
+        const readExecute = vi.fn(async () => ({ raw: 'file contents' }));
+        const { log, executeBuiltinTool } = await setup({
+          builtinToolApprovalPolicy: userApprovalPolicy,
+          getActiveBuiltinToolNames: () => ['read'],
+        });
+
+        await executeBuiltinTool({
+          toolCallId: bashCall.toolCallId,
+          toolName: 'read',
+          input: { path: 'README.md' },
+          execute: readExecute,
+        });
+        await respondBuiltin({
+          log,
+          toolCallId: bashCall.toolCallId,
+          approved: true,
+        });
+
+        expect(
+          await executeBuiltinTool({
+            toolCallId: bashCall.toolCallId,
+            toolName: 'bash',
+            input: { command: 'ls' },
+          }),
+        ).toEqual({
+          type: 'denied',
+          reason:
+            "The tool call was denied: Tool 'bash' is disabled by tool filtering.",
+        });
+      });
     });
   });
 });

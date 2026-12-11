@@ -119,6 +119,7 @@ export function createClaudeCodeMcpRuntime(options: {
   return {
     async discover() {
       const servers: ClaudeCodeMcpCatalog['servers'] = [];
+      const seenToolNames = new Set<string>();
       for (const name of Object.keys(mcpServers)) {
         const client = await connect(name);
         const definitions = await listMcpToolsBoundedV2({
@@ -131,11 +132,25 @@ export function createClaudeCodeMcpRuntime(options: {
             }),
         });
         const tools: ClaudeCodeMcpCatalog['servers'][number]['tools'] =
-          definitions.map(tool => ({
-            name: tool.name,
-            description: tool.description,
-            inputSchema: tool.inputSchema as JSONSchema7,
-          }));
+          definitions.map(tool => {
+            const qualifiedName = `mcp__${name}__${tool.name}`;
+            if (qualifiedName.startsWith(`mcp__${HOST_TOOL_SERVER_NAME}__`)) {
+              throw new Error(
+                `Claude Code MCP tool '${qualifiedName}' collides with the reserved host tool prefix 'mcp__${HOST_TOOL_SERVER_NAME}__'.`,
+              );
+            }
+            if (seenToolNames.has(qualifiedName)) {
+              throw new Error(
+                `Claude Code MCP tool name collision: '${qualifiedName}' is declared by multiple MCP servers or tools.`,
+              );
+            }
+            seenToolNames.add(qualifiedName);
+            return {
+              name: tool.name,
+              description: tool.description,
+              inputSchema: tool.inputSchema as JSONSchema7,
+            };
+          });
         servers.push({ name, instructions: client.instructions, tools });
       }
       return { servers };
@@ -175,15 +190,19 @@ export function parseClaudeCodeMcpToolName(options: {
   claudeToolName: string;
   catalog: ClaudeCodeMcpCatalog;
 }): { server: string; tool: string } | undefined {
+  let matched: { server: string; tool: string } | undefined;
   for (const server of options.catalog.servers) {
     const prefix = `mcp__${server.name}__`;
     if (!options.claudeToolName.startsWith(prefix)) continue;
     const tool = options.claudeToolName.slice(prefix.length);
     if (server.tools.some(candidate => candidate.name === tool)) {
-      return { server: server.name, tool };
+      if (matched != null) {
+        return undefined;
+      }
+      matched = { server: server.name, tool };
     }
   }
-  return undefined;
+  return matched;
 }
 
 /**

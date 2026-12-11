@@ -1,6 +1,13 @@
 import type { SerializableValue } from '@ai-sdk/provider';
 
 /**
+ * Defined serializable value that can be persisted in a `HarnessV2Store`.
+ *
+ * `undefined` is reserved to represent an absent or deleted key from `get()`.
+ */
+export type HarnessV2StoreValue = Exclude<SerializableValue, undefined>;
+
+/**
  * Durable, session-scoped key-value store exposed to a harness adapter on
  * `HarnessV2DriveContext`.
  *
@@ -13,7 +20,7 @@ export type HarnessV2Store = {
    * Returns the latest value stored under `key`, or `undefined` if absent or
    * deleted.
    */
-  get<T extends SerializableValue = SerializableValue>(options: {
+  get<T extends HarnessV2StoreValue = HarnessV2StoreValue>(options: {
     /**
      * Key to look up.
      */
@@ -21,7 +28,8 @@ export type HarnessV2Store = {
   }): T | undefined;
 
   /**
-   * Persists `value` under `key`. Rejects once the drive is aborted.
+   * Persists `value` under `key`. Rejects if `value` is `undefined` (use
+   * `delete()` to remove a key) or once the drive is aborted.
    */
   set(options: {
     /**
@@ -30,9 +38,9 @@ export type HarnessV2Store = {
     readonly key: string;
 
     /**
-     * Serializable value to store.
+     * Serializable value to store (must not be `undefined`).
      */
-    readonly value: SerializableValue;
+    readonly value: HarnessV2StoreValue;
   }): Promise<void>;
 
   /**

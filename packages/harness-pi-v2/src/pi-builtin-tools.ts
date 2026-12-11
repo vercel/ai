@@ -7,6 +7,7 @@ import {
 } from '@ai-sdk/harness';
 import type { JSONSchema7, JSONValue } from '@ai-sdk/provider';
 import {
+  isRecord,
   jsonSchema,
   type Experimental_SandboxSession as SandboxSession,
 } from '@ai-sdk/provider-utils';
@@ -173,13 +174,6 @@ const PI_BUILTIN_TOOL_OUTPUT_SCHEMA = jsonSchema<PiBuiltinToolOutput>({
 });
 
 /**
- * Returns whether a value is a JSON Schema object.
- */
-function isJSONSchema(value: unknown): value is JSONSchema7 {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/**
  * Converts a parameter schema of a Pi tool into a plain JSON Schema, without
  * the TypeBox metadata Pi's schemas carry.
  */
@@ -190,7 +184,7 @@ function toJSONSchema(options: {
   schema: object;
 }): JSONSchema7 {
   const schema = toJSONObject({ value: options.schema });
-  if (!isJSONSchema(schema)) {
+  if (!isRecord(schema)) {
     throw new Error('The tool parameter schema is not a JSON Schema object.');
   }
   return schema;

@@ -8,6 +8,160 @@ import {
 } from './create-scoped-sandbox-session';
 
 const BOOTSTRAP_COMMAND_MAX_OUTPUT_LENGTH = 8192;
+const BOOTSTRAP_LOCK_POLL_INTERVAL_MS = 50;
+const inFlightBootstraps = new WeakMap<
+  SandboxSession,
+  Map<string, Promise<void>>
+>();
+
+/**
+ * Waits for `ms` milliseconds, rejecting immediately if `abortSignal` aborts.
+ */
+function waitForBootstrapPoll(options: {
+  ms: number;
+  abortSignal?: AbortSignal;
+}): Promise<void> {
+  const { ms, abortSignal } = options;
+  if (abortSignal?.aborted) {
+    return Promise.reject(abortSignal.reason);
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(abortSignal?.reason);
+    };
+    const timer = setTimeout(() => {
+      abortSignal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    abortSignal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+/**
+ * Runs `onBootstrap` under a per-`(session, bootstrapHash)` sandbox lock
+ * directory so concurrent callers across processes cannot run the callback
+ * twice for the same hash.
+ */
+async function runSandboxOnBootstrapLocked(options: {
+  session: SandboxSession | HarnessV2NetworkSandboxSession;
+  workDir?: string;
+  bootstrapHash: string;
+  onBootstrap: NonNullable<HarnessAgentSandboxConfig['onBootstrap']>;
+  abortSignal?: AbortSignal;
+}): Promise<void> {
+  const { session, workDir, bootstrapHash, onBootstrap, abortSignal } = options;
+  const markerPath = await resolveOnBootstrapMarkerPath({
+    session,
+    bootstrapHash,
+    abortSignal,
+  });
+  const existingMarker = await session.stat({
+    path: markerPath,
+    abortSignal,
+  });
+  if (existingMarker !== null) {
+    return;
+  }
+
+  const markerDir = posix.dirname(markerPath);
+  const lockPath = `${markerPath}.lock`;
+  const markerDirResult = await session.run({
+    command: 'mkdir -p "$MARKER_DIR"',
+    env: { MARKER_DIR: markerDir },
+    maxOutputLength: BOOTSTRAP_COMMAND_MAX_OUTPUT_LENGTH,
+    abortSignal,
+  });
+  if (markerDirResult.exitCode !== 0) {
+    throw new Error(
+      `Failed to create onBootstrap marker directory: ${markerDirResult.stderr || markerDirResult.stdout}`,
+    );
+  }
+
+  let lockAcquired = false;
+  while (!lockAcquired) {
+    const lockResult = await session.run({
+      command: 'mkdir "$LOCK_DIR"',
+      env: { LOCK_DIR: lockPath },
+      maxOutputLength: BOOTSTRAP_COMMAND_MAX_OUTPUT_LENGTH,
+      abortSignal,
+    });
+    if (lockResult.exitCode === 0) {
+      lockAcquired = true;
+      break;
+    }
+    const markerWhileWaiting = await session.stat({
+      path: markerPath,
+      abortSignal,
+    });
+    if (markerWhileWaiting !== null) {
+      return;
+    }
+    await waitForBootstrapPoll({
+      ms: BOOTSTRAP_LOCK_POLL_INTERVAL_MS,
+      abortSignal,
+    });
+  }
+
+  try {
+    const recheckedMarker = await session.stat({
+      path: markerPath,
+      abortSignal,
+    });
+    if (recheckedMarker !== null) {
+      return;
+    }
+
+    const defaultWorkingDirectory = await resolveDefaultWorkingDirectory({
+      session,
+      abortSignal,
+    });
+    const bootstrapWorkDir =
+      workDir == null
+        ? defaultWorkingDirectory
+        : posix.join(defaultWorkingDirectory, workDir);
+
+    const mkdirResult = await session.run({
+      command: 'mkdir -p "$WORK_DIR"',
+      env: { WORK_DIR: bootstrapWorkDir },
+      maxOutputLength: BOOTSTRAP_COMMAND_MAX_OUTPUT_LENGTH,
+      abortSignal,
+    });
+    if (mkdirResult.exitCode !== 0) {
+      throw new Error(
+        `Failed to create sandbox work directory ${bootstrapWorkDir} (exit ${mkdirResult.exitCode}): ${mkdirResult.stderr || mkdirResult.stdout}`,
+      );
+    }
+
+    const scopedSession = createScopedSandboxSession({
+      session: restrictSandboxSession({ session }),
+      workDir: bootstrapWorkDir,
+    });
+    await onBootstrap({
+      session: scopedSession,
+      workDir: bootstrapWorkDir,
+      abortSignal,
+    });
+
+    await session.writeTextFile({
+      path: markerPath,
+      content: '',
+      abortSignal,
+    });
+  } finally {
+    try {
+      await session.run({
+        command: 'rmdir "$LOCK_DIR" 2>/dev/null || true',
+        env: { LOCK_DIR: lockPath },
+        maxOutputLength: BOOTSTRAP_COMMAND_MAX_OUTPUT_LENGTH,
+      });
+    } catch {
+      /*
+       * Best-effort lock cleanup; do not mask an error thrown by `onBootstrap`.
+       */
+    }
+  }
+}
 
 /**
  * Runs the caller-supplied `sandboxConfig.onBootstrap` callback against a
@@ -45,67 +199,22 @@ export async function runSandboxOnBootstrap(options: {
    */
   abortSignal?: AbortSignal;
 }): Promise<void> {
-  const { session, workDir, bootstrapHash, onBootstrap, abortSignal } = options;
-  const markerPath = await resolveOnBootstrapMarkerPath({
-    session,
-    bootstrapHash,
-    abortSignal,
-  });
-  const existingMarker = await session.stat({
-    path: markerPath,
-    abortSignal,
-  });
-  if (existingMarker !== null) {
-    return;
+  const { session, bootstrapHash } = options;
+  let byHash = inFlightBootstraps.get(session);
+  if (byHash == null) {
+    byHash = new Map();
+    inFlightBootstraps.set(session, byHash);
+  }
+  const existing = byHash.get(bootstrapHash);
+  if (existing != null) {
+    return existing;
   }
 
-  const defaultWorkingDirectory = await resolveDefaultWorkingDirectory({
-    session,
-    abortSignal,
+  const runPromise = runSandboxOnBootstrapLocked(options).finally(() => {
+    byHash.delete(bootstrapHash);
   });
-  const bootstrapWorkDir =
-    workDir == null
-      ? defaultWorkingDirectory
-      : posix.join(defaultWorkingDirectory, workDir);
-
-  const mkdirResult = await session.run({
-    command: 'mkdir -p "$WORK_DIR"',
-    env: { WORK_DIR: bootstrapWorkDir },
-    maxOutputLength: BOOTSTRAP_COMMAND_MAX_OUTPUT_LENGTH,
-    abortSignal,
-  });
-  if (mkdirResult.exitCode !== 0) {
-    throw new Error(
-      `Failed to create sandbox work directory ${bootstrapWorkDir} (exit ${mkdirResult.exitCode}): ${mkdirResult.stderr || mkdirResult.stdout}`,
-    );
-  }
-
-  const scopedSession = createScopedSandboxSession({
-    session: restrictSandboxSession({ session }),
-    workDir: bootstrapWorkDir,
-  });
-  await onBootstrap({
-    session: scopedSession,
-    workDir: bootstrapWorkDir,
-    abortSignal,
-  });
-
-  const markerDirResult = await session.run({
-    command: 'mkdir -p "$MARKER_DIR"',
-    env: { MARKER_DIR: posix.dirname(markerPath) },
-    maxOutputLength: BOOTSTRAP_COMMAND_MAX_OUTPUT_LENGTH,
-    abortSignal,
-  });
-  if (markerDirResult.exitCode !== 0) {
-    throw new Error(
-      `Failed to create onBootstrap marker directory: ${markerDirResult.stderr || markerDirResult.stdout}`,
-    );
-  }
-  await session.writeTextFile({
-    path: markerPath,
-    content: '',
-    abortSignal,
-  });
+  byHash.set(bootstrapHash, runPromise);
+  return runPromise;
 }
 
 /**

@@ -1053,7 +1053,7 @@ async function generateTextInternal<
 
         let steeringMessages = steeringRun?.takeMessages() ?? [];
         if (steeringMessages.length > 0) {
-          messagesForNextStep = [...messagesForNextStep, ...steeringMessages];
+          messagesForNextStep.push(...steeringMessages);
         }
         // A step that a steering interrupt cancelled is made again as the same
         // step. It keeps the steering messages that it already delivered, and
@@ -1082,17 +1082,14 @@ async function generateTextInternal<
                     ...steeringMessages,
                     ...interruptMessages,
                   ];
-                  messagesForNextStep = [
-                    ...messagesForNextStep,
-                    ...interruptMessages,
-                  ];
+                  messagesForNextStep.push(...interruptMessages);
                 },
                 attempt: async () => {
                   const accumulatedResponseMessages = [
                     ...initialResponseMessages,
                     ...steps.flatMap(step => step.response.messages),
                   ];
-                  const stepInputMessages = messagesForNextStep;
+                  const stepInputMessages = messagesForNextStep.slice();
 
                   const prepareStepResult = await prepareStep?.({
                     model,

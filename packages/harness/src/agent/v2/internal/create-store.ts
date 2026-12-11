@@ -1,6 +1,8 @@
-import type { SerializableValue } from '@ai-sdk/provider';
 import { cloneSerializableValue, generateId } from '@ai-sdk/provider-utils';
-import type { HarnessV2Store } from '../../../v2/harness-v2-store';
+import type {
+  HarnessV2Store,
+  HarnessV2StoreValue,
+} from '../../../v2/harness-v2-store';
 import type { HarnessAgentLog } from './create-log';
 
 /**
@@ -16,12 +18,12 @@ export type HarnessAgentStore = HarnessV2Store;
 function projectNamespace(options: {
   readonly log: HarnessAgentLog;
   readonly namespace: 'engine' | 'harness';
-}): Map<string, SerializableValue> {
-  const entries = new Map<string, SerializableValue>();
+}): Map<string, HarnessV2StoreValue> {
+  const entries = new Map<string, HarnessV2StoreValue>();
   for (const event of options.log.getStoreEvents({
     namespace: options.namespace,
   })) {
-    if (event.type === 'store:set') {
+    if (event.type === 'store:set' && event.data.value !== undefined) {
       entries.set(event.data.key, event.data.value);
     } else {
       entries.delete(event.data.key);
@@ -42,7 +44,7 @@ export function createStore(options: {
   const { log, namespace, abortSignal } = options;
 
   return {
-    get<T extends SerializableValue = SerializableValue>({
+    get<T extends HarnessV2StoreValue = HarnessV2StoreValue>({
       key,
     }: {
       readonly key: string;
@@ -54,6 +56,11 @@ export function createStore(options: {
 
     async set({ key, value }) {
       if (abortSignal.aborted) throw abortSignal.reason;
+      if (value === undefined) {
+        throw new TypeError(
+          'HarnessV2Store.set: `value` must not be `undefined`; use `delete()` to remove a key.',
+        );
+      }
       await log.append({
         type: 'store:set',
         data: {
