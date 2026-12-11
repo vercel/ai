@@ -349,12 +349,41 @@ export const openaiResponsesFilePartOptionsSchema = lazySchema(() =>
        * Defaults to the `video_read` tool's `execution` mode, or `'server'`.
        */
       execution: z.enum(['server', 'client']).optional(),
+
+      /**
+       * Audio format metadata for `audio/*` inputs in the Responses API.
+       * Optional for container formats (`audio/wav`, `audio/mpeg`, `audio/mp4`,
+       * `audio/webm`, `audio/ogg`); required for raw mono signed 16-bit
+       * little-endian PCM (`audio/pcm`) with an integer `sampleRate` from
+       * 8,000 to 48,000 Hz.
+       */
+      audioFormat: z
+        .discriminatedUnion('type', [
+          z.object({
+            type: z.enum([
+              'audio/wav',
+              'audio/mpeg',
+              'audio/mp4',
+              'audio/webm',
+              'audio/ogg',
+            ]),
+          }),
+          z.object({
+            type: z.literal('audio/pcm'),
+            sampleRate: z.number().int().min(8000).max(48000),
+          }),
+        ])
+        .optional(),
     }),
   ),
 );
 
 export type OpenAIResponsesFilePartOptions = InferSchema<
   typeof openaiResponsesFilePartOptionsSchema
+>;
+
+export type OpenAIResponsesAudioFormat = NonNullable<
+  OpenAIResponsesFilePartOptions['audioFormat']
 >;
 
 export const openaiResponsesToolResultOptionsSchema = lazySchema(() =>

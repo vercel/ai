@@ -399,4 +399,40 @@ describe('getOpenAILanguageModelCapabilities', () => {
       }
     });
   });
+
+  describe('audio understanding capability', () => {
+    it('gates Responses API audio understanding to the exact gpt-6.3-astra model ID', () => {
+      const astra = getOpenAILanguageModelEntry('gpt-6.3-astra');
+      expect(
+        astra.capabilities.language.endpoints.responses.audioUnderstanding,
+      ).toBe(true);
+      expect(astra.capabilities.language.inputs.audio).toEqual({
+        condition: 'Responses API only.',
+      });
+
+      const astraCapabilities = openaiModelCapabilities('gpt-6.3-astra');
+      expect(
+        astraCapabilities?.endpoints.responses?.capabilities.inputs.audio,
+      ).toBe(true);
+      expect(astraCapabilities?.endpoints.chat?.capabilities.inputs.audio).toBe(
+        false,
+      );
+
+      for (const modelId of [
+        'gpt-6.3-astra-2026-12-01',
+        'gpt-6.2-astra',
+        'gpt-6.2-sol',
+        'gpt-6-astra',
+        'gpt-5.6',
+        'gpt-4o',
+        'gpt-99',
+        'custom-model',
+      ]) {
+        const entry = getOpenAILanguageModelEntry(modelId);
+        expect(
+          entry.capabilities.language.endpoints.responses.audioUnderstanding,
+        ).toBe(false);
+      }
+    });
+  });
 });

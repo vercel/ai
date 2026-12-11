@@ -21,6 +21,7 @@ export { OpenAIRealtimeModel as Experimental_OpenAIRealtimeModel } from './realt
 export type { OpenAIRealtimeModelConfig as Experimental_OpenAIRealtimeModelConfig } from './realtime/openai-realtime-model';
 export type {
   OpenAILanguageModelResponsesOptions,
+  OpenAIResponsesAudioFormat,
   OpenAIResponsesFilePartOptions,
   OpenAIResponsesSystemMessageOptions,
   OpenAIResponsesToolResultOptions,
