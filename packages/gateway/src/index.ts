@@ -5,6 +5,7 @@ export type { GatewayEmbeddingModelId } from './gateway-embedding-model-settings
 export type { GatewayDecisionModelId } from './gateway-decision-model-settings';
 export type { GatewayExtractionModelId } from './gateway-extraction-model-settings';
 export type { GatewayImageModelId } from './gateway-image-model-settings';
+export { gatewayModelCapabilities } from './gateway-model-catalog';
 export type { GatewayModelId } from './gateway-language-model-settings';
 export {
   GATEWAY_AUTH_SUBPROTOCOL_PREFIX,
