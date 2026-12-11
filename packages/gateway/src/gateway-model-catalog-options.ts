@@ -86,9 +86,6 @@ const commonHttpGatewayOptionDefinitions = {
   zeroDataRetention: {
     description: 'Restrict routing to zero-data-retention providers.',
   },
-  hipaaCompliant: {
-    description: 'Restrict routing to HIPAA-compliant providers.',
-  },
   disallowPromptTraining: {
     description: 'Restrict routing to providers that do not train on prompts.',
   },
@@ -101,12 +98,6 @@ const commonHttpGatewayOptionDefinitions = {
   quotaEntityId: {
     description: 'Entity identifier against which quota is tracked.',
   },
-  allowFallbackFromFree: {
-    description: 'Allow a -free model alias to fall back to its paid base ID.',
-  },
-  transcripts: {
-    description: 'Control request transcript capture for entitled teams.',
-  },
 } as const satisfies Record<string, ProviderOptionDefinition>;
 
 const realtimeGatewayOptionDefinitions = {
@@ -114,7 +105,6 @@ const realtimeGatewayOptionDefinitions = {
   disallowPromptTraining:
     commonHttpGatewayOptionDefinitions.disallowPromptTraining,
   headquarters: commonHttpGatewayOptionDefinitions.headquarters,
-  hipaaCompliant: commonHttpGatewayOptionDefinitions.hipaaCompliant,
   inferenceRegion: commonHttpGatewayOptionDefinitions.inferenceRegion,
   quotaEntityId: commonHttpGatewayOptionDefinitions.quotaEntityId,
   tags: commonHttpGatewayOptionDefinitions.tags,
@@ -134,12 +124,6 @@ export const gatewayProviderOptions = {
     caching: {
       description: 'Automatic prompt cache breakpoint placement (`auto`).',
     },
-    cacheTtl: {
-      description: 'Cache TTL hint (`5m` or `1h`) for Anthropic auto-caching.',
-    },
-    cacheAnchorMessageIndex: {
-      description: 'Advisory message index for a stable cache frontier anchor.',
-    },
     serviceTier: {
       description: 'Unified service tier (`flex` or `priority`).',
     },
@@ -154,12 +138,6 @@ export const gatewayProviderOptions = {
     },
     sessionId: {
       description: 'Explicit session identifier for provider affinity.',
-    },
-    optIn: {
-      description: 'Opt-in Gateway behavior flags (e.g. strict tool calls).',
-    },
-    contextManagement: {
-      description: 'Server-side compaction forwarded to OpenAI Responses.',
     },
     idempotencyKey: {
       description: 'Idempotency key for `experimental_startBatch`.',
@@ -227,10 +205,6 @@ export const gatewayProviderOptions = {
 // ---------------------------------------------------------------------------
 
 export const GATEWAY_CONDITIONS = {
-  byokOnly: {
-    condition:
-      'Requires a BYOK credential for this provider; rejected on Gateway system credentials.',
-  },
   byokOnlyResource: {
     condition:
       'References provider-scoped state and requires a BYOK credential; rejected on Gateway system credentials.',
@@ -306,16 +280,9 @@ export const GATEWAY_CONDITIONS = {
     condition:
       'Merged into anthropic options when routed to Claude on AWS (claudeaws > anthropic-aws > anthropic).',
   },
-  googleVertexReconciled: {
-    condition:
-      'Reconciled across google, vertex, and googleVertex namespaces by Gateway.',
-  },
   googleVertexLabels: {
     condition:
       'Only supported on Vertex AI; labels.safety_identifier is set by Gateway on system credentials.',
-  },
-  googleVertexOnly: {
-    condition: 'Only supported when routed to Vertex AI.',
   },
   googleImageConfigGateway: {
     condition: '8K imageSize is rejected by Gateway.',
@@ -330,11 +297,7 @@ export const GATEWAY_CONDITIONS = {
   },
   vertexFlexRequestType: {
     condition:
-      'Defaults to shared on non-BYOK Vertex flex requests to bypass Provisioned Throughput.',
-  },
-  xaiSpaceXaiAlias: {
-    condition:
-      'Also accepted under providerOptions.spacexai on language, image, and video (xai takes precedence).',
+      'Managed by Gateway on Gateway system credentials; configurable on BYOK.',
   },
   xaiVideoOutputNoUpload: {
     condition: 'output.uploadUrl is rejected by Gateway.',
@@ -361,7 +324,7 @@ export const GATEWAY_CONDITIONS = {
   },
   fireworksServiceTierForced: {
     condition:
-      'Forced to priority on Gateway system credentials; configurable on BYOK.',
+      'Managed by Gateway on Gateway system credentials; configurable on BYOK.',
   },
   deepInfraServiceTierStripped: {
     condition:
@@ -383,10 +346,6 @@ export const GATEWAY_CONDITIONS = {
     condition:
       'Renamed to tool_stream and defaulted to true when streaming with tools.',
   },
-  perplexityPresetManaged: {
-    condition:
-      'Rejected by Gateway; Gateway sets the preset automatically unless search is disabled.',
-  },
   cohereBedrockEmbedReconciled: {
     condition:
       'Reconciled across cohere and bedrock/amazonBedrock namespaces by Gateway.',
@@ -406,10 +365,6 @@ export const GATEWAY_CONDITIONS = {
     condition:
       'Rejected on Gateway system credentials; requires a BYOK AssemblyAI credential.',
   },
-  elevenLabsStreamKeyterms: {
-    condition:
-      'streaming.keyterms is rejected on Gateway system credentials; streaming.enableLogging is forced to false under zeroDataRetention.',
-  },
   recraftResponseFormatDefault: {
     condition: 'Defaults to b64_json on AI SDK v4 image requests.',
   },
@@ -417,20 +372,9 @@ export const GATEWAY_CONDITIONS = {
     condition:
       'Forwarded to Meta image endpoints; meta.model and meta.user are stripped as Gateway-managed fields.',
   },
-  azureMai27Background: {
-    condition:
-      'Also copied from providerOptions.openai.background when azure.background is unset.',
-  },
-  openAiCompatReservedKeys: {
-    condition:
-      'Provider-specific body keys pass through; reserved transport keys (model, models, stream, stream_options) may be stripped on system credentials.',
-  },
   gatewayDecisionModels: {
     condition:
       'Accepts string fallback model IDs and one leading conditional { model, when } fallback.',
-  },
-  gatewayTranscripts: {
-    condition: 'Requires team transcript capture entitlement.',
   },
   gatewayRealtimeByok: {
     condition: 'Not allowed on client-secret sessions.',
@@ -448,23 +392,17 @@ export const GATEWAY_CONDITIONS = {
       'Applies to experimental_startBatch requests via the idempotency-key header.',
   },
   gatewayAutoCacheAnthropic: {
-    condition:
-      'Injects up to 3 ephemeral cacheControl breakpoints (supports cacheTtl and cacheAnchorMessageIndex).',
+    condition: 'Injects up to 3 ephemeral cacheControl breakpoints.',
   },
   gatewayAutoCacheAlibaba: {
-    condition:
-      'Injects up to 3 ephemeral cacheControl breakpoints (cacheTtl is ignored on Alibaba).',
+    condition: 'Injects up to 3 ephemeral cacheControl breakpoints.',
   },
   gatewayAutoCacheOpenAI: {
     condition:
-      'Projects cacheAnchorMessageIndex onto openai.promptCacheBreakpoint.',
+      'Applies automatic prompt caching via openai.promptCacheBreakpoint.',
   },
   gatewayVideoAsyncRegion: {
     condition: 'Sync video only; async video jobs reject credential overlays.',
-  },
-  gatewayStreamWsCompliance: {
-    condition:
-      'WebSocket streaming sessions allowlist only compliance, headquarters, and attribution options (no byok/routing).',
   },
   stealthPolicyAllowlisted: {
     condition:
@@ -500,6 +438,12 @@ export type AutoCacheKind = 'anthropic' | 'alibaba' | 'openai';
 
 export type GatewayModelRowSpec = Omit<GatewayModelSpec, 'type'>;
 
+/** Public capability metadata projected by `gatewayModelCapabilities()`. */
+export type GatewayPublicModelCapabilities = Pick<
+  GatewayModelRowSpec,
+  'providers' | 'variant' | 'reasoning' | 'fast' | 'tiers'
+>;
+
 export type GatewayModelSpec = {
   readonly type: GatewayModelType;
   /** Public upstream provider slugs serving this model in AI Gateway. */
@@ -530,7 +474,7 @@ export type GatewayModelSpec = {
   readonly azureDeepSeek?: boolean;
   /** True when Azure serves this model via Azure MAI APIs (image/speech/transcription). */
   readonly azureMai?: boolean;
-  /** True when Azure serves a decision model via `@ai-sdk/typesafe-ai`. */
+  /** True when an Azure decision model reads the `typesafe` namespace. */
   readonly azureTypesafe?: boolean;
   /** True when OpenAI serves this model via OpenAI Live WebSocket (`gpt-live-*`). */
   readonly openaiLive?: boolean;
@@ -573,7 +517,6 @@ function buildGatewayNamespaceOptions(
   spec: GatewayModelSpec,
 ): GatewayNamespaceProviderOptions {
   const isBatch = spec.variant === 'batch';
-  const isFree = spec.variant === 'free';
   const isFast = spec.fast === true || spec.variant === 'fast';
 
   if (spec.type === 'realtime') {
@@ -584,7 +527,6 @@ function buildGatewayNamespaceOptions(
         : GATEWAY_CONDITIONS.gatewayRealtimeByok,
       disallowPromptTraining: true,
       headquarters: GATEWAY_CONDITIONS.gatewayRealtimeCompliance,
-      hipaaCompliant: GATEWAY_CONDITIONS.gatewayRealtimeCompliance,
       inferenceRegion: isLive,
       quotaEntityId: true,
       tags: true,
@@ -608,13 +550,10 @@ function buildGatewayNamespaceOptions(
       spec.type === 'video' ? GATEWAY_CONDITIONS.gatewayVideoAsyncRegion : true,
     headquarters: true,
     zeroDataRetention: isBatch ? false : true,
-    hipaaCompliant: true,
     disallowPromptTraining: true,
     user: true,
     tags: true,
     quotaEntityId: true,
-    allowFallbackFromFree: isFree,
-    transcripts: GATEWAY_CONDITIONS.gatewayTranscripts,
   };
 
   if (spec.type === 'language') {
@@ -652,15 +591,11 @@ function buildGatewayNamespaceOptions(
       ...baseHttp,
       safetyIdentifier: true,
       caching: autoCacheCap,
-      cacheTtl: spec.autoCache === 'anthropic',
-      cacheAnchorMessageIndex: spec.autoCache !== undefined,
       serviceTier: gatewayServiceTier,
       speed: !isBatch && isFast,
       allowFallbackFromFast: !isBatch && isFast,
       sessionAffinity: !isBatch,
       sessionId: !isBatch,
-      optIn: true,
-      contextManagement: spec.providers.includes('openai'),
       idempotencyKey: isBatch
         ? GATEWAY_CONDITIONS.gatewayBatchIdempotency
         : false,
