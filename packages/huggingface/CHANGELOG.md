@@ -1,5 +1,12 @@
 # @ai-sdk/huggingface
 
+## 2.0.106
+
+### Patch Changes
+
+- Updated dependencies [738d87e]
+  - @ai-sdk/openai-compatible@3.0.104
+
 ## 2.0.105
 
 ### Patch Changes

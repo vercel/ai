@@ -1,0 +1,103 @@
+{
+  "top_logprobs": 0,
+  "temperature": 1,
+  "top_p": 1,
+  "safety_identifier": "ai-sdk-e2e-test",
+  "service_tier": "default",
+  "model": "muse-ember-1.1",
+  "reasoning": {
+    "effort": "low",
+    "summary": "detailed"
+  },
+  "background": false,
+  "tools": [
+    {
+      "type": "function",
+      "name": "weather",
+      "description": "Get the weather in a location",
+      "parameters": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "location": {
+            "description": "The location to get the weather for",
+            "type": "string"
+          }
+        },
+        "required": [
+          "location"
+        ],
+        "type": "object"
+      },
+      "strict": false
+    }
+  ],
+  "tool_choice": "auto",
+  "truncation": "disabled",
+  "id": "resp_6b19cb1b48c69a884d7b49de",
+  "object": "response",
+  "status": "completed",
+  "created_at": 1796852505,
+  "completed_at": 1796852507,
+  "error": null,
+  "incomplete_details": null,
+  "output": [
+    {
+      "type": "reasoning",
+      "id": "rs_6b19cb1b48c69a884d7b49de:rs_01a25cc15d0277ce96079b7dafc31a48",
+      "encrypted_content": "Q-PaDgHYGcTdAdhp4-nyYKjcnnFVuDzTiTUkaf7PPHUr7zPb1PQ2UEz9UQf0yyq6U68oKZ7Ik-2ETOPQg1ZtNBzL3vIydNWu7-eILMkCB9NaDjDNCGlOnqHWZvV4rF8rlEYPjsikScgj7dxBwsNBpTlh5Bzh_mwvCE9Y7H81K9fotOkg3rBKY0orJwawo6q5QXR7zlD0uKyXmaX7HQIwpcl_nrBh6ndzwcvnWZriESqiJwm20l1Ze1eqdwG3C_B1IgOjdOIv-5Kr_sebzUU3dMR-U00qTSLlceSbGlnENieQE_hjOExXPAwEYV7CbuoRdbEoLD-H_L3898-nYbKgujLV4E60Yb5aqyHdVF0Ve1RAfJj92sjRzWOOCNSfOc6DMJ69pt7gERHr4jZ78tOr1Ou8uE926N5yDSGokX7CisBDM4MbqG8kKSDnl5AmZEwI9KpsbaH_kwxVGnRaFICMyS7fzennfZ0HAwnlZqKGrjsG-hdltZ_Pm8C2vQeQHW4vA-bO92zUwMjNNICoJNS_m5z51Ai3J2the35Lu55rF0WuhV-1ZwdevkdfB3KMEOnXh2AtoIgA4Xbi_n-p_PtnGXhH_em8uZfTTZXG0OB-H8a7m-rBZKVz-Sgx4ZxgA9rVF6ARSSV-0jUkDCJWQ2Us1ZU2dRSjQ0mTKdkiYiDKgnoflK0QDPrmRIcyo0q6HLYoBik8ME6PHhyJr6GZrsw_EmpTTFqzu1GA6RJYaDWQEdgPEusf9qd2X_xEVgJ5e5sRLP4wf7vbf5gm8MlNw9RqktuKuqABE1jEVWka520kxYiF4FItOrZ98W6fir5rsleRu4aXAOYofPO3Qvjq26TyIwPoQO9MMfEUNRiIxGd9vjwTzYom3duH4Jgobn5utWUhpgk1Qd4YZsvOHBoyi4XVXeOW0Wfje2IzfTGnJCucL5bxXvNs46nDbHuREWxNA7M7ndM_4F_UMUP6kmSQQc7ncgUnUiWhioGIixrX41oVOX4iRdnaVLnSrijOGm-0qTSA6momZJv4137naXPGIqzZSAzsnea_dlebSDE-unDCG0qV3LQ3sUKkedxK-hsr1h6KvM4OMVneDEtILvOfKPpPg3bHht_cexoeX_eK6M5zbTqBbT4Lv5M4sbVSsJONLbn6hyQmi17zOwio36zc-0uDgEH6FKJ-8MzRPCYyRh-6DJB2P1FDUEkY98C2YgiQaffvfHyNsiI6_jqA7upsAfde17XzuTIUjq8tSIcDMmkRpbQaMUjnbTSnu2FCOKUfB0YXhzmHv1HOK8nmJU30nhNBrpd5cprSAP_R1shHZVNLPnEiqOf78fiGeIYdw2hvJ3XTmBx_cr5Bh6f_P-4B2dYGRXuYm_lfKOF4oKtXrIErBS8W-Gz8d7EStRhV6TV_BIlYcWHs9ZrYbOR7j1NzRPpuI2CQV0qUEuB1nV_ZrdarHxTUmY6vi0flIed8cX56p1XH5mFYPZmsfH4FdY6YaDIY9GLO4xG66jUaYtwmFoZi1GauyBatCugTNv0fOx_cuM0L9y6j-sJba76FVNwWWLBMQ3B6ccRYOF7fHHP5zdPpjoHzJKCMthVE_77ZgdNTvRGnqPPPUk0Bi8ydTVAsitWWIxqme7fSpjn4Nn5YNEHn1c-TK2vGDBtUH6sm6STVZ5s7z5QHIMlBMBib5bsp20BVjniiUZ5hnC2x2en3zzXuPDmnV621V4lUmLonnlDPk0XLfI3egPBsP_PW0UGyoSPBtW2T9nkltP9v4V3At1bMf6fteICLPbIbYwclkkkQUPDBgkjvRi9OsAYQ332H4xKQwbBsJXOeCi_qznIDcBEPHplNMIw7z7BPkvJKB9fHQiDHrW2iNI7cJCoRDmh-RNiOmO4w1sGYj3e1PesloHfiIB4n6TCiXsc1p3znLXlajEEp21obQzmYiL9uAcYBcZ0MUgd5059tsCvviq-vwVZjnmvVWCSgYqiOhrv3sNkKm-1jGmWOEnmX83p3H034M8-vxcxb3dQfcvOIU7_NCWNGNfJt_Jm7uRy0uUzZCBROiPp2Pvc_uasqdQj7kffK1tEODtnEonghgDLkaH_cpqY6KJCyEhVPVfQ-S_w-4MZAGPEnV96lerOWb2APzm5SEHeYMbco40Cf0cBwFv6I6nrwAVVX0c_8cLu0UkKm76szfJLKC8AU-3kG-TkUDhY8zAo6kcq4v3xfN847i-hWWBbnBYh7WOxkJBcNi8hQ96eQdFwA32nKARXC4dJnz89CFHGehWj__EQjP8RZOpzEO2jI5q3dmNf3Ioa56bjepRd8-NkfXzN4l4HszwGuSDvX9hBd-JH-yOOOdW61uIBl798LSa_2J_OSvKFYPlRiuUhE8malHhhMJTTiVE4YrkR3sTmuZ6oydNBrSOYVS29rjZBEXzftBkUcAYZNvu0kIyBTaBDlq6Uf_6NcHh_yr8unZRS0qPWCsNNghXGSSkAHx58FWm1OdDcPO89RLsH6rZEczf5RcqdbFqTP7xVs6agL5jDxPJ8XG963MmV89kO-eBSAAhlazu5Cx6n3DBysTT3yB7SPPYp6QNuXYX8vDVFH9Ep0M4RBrHptkbYYrKIFJupEF9z1PRSXGgJMNVpPLMNE5AW_8-bBUWmjlJSpgWivDC7-C5BavQKZv0TOro85kCgbTV8fS9Kg6bADzGSd6uhlt4bjJzCdJvvtlrvgjvykAOISEu_ZOYb1LN9e74HAxO_k9ID0UNyKGJ5BUMW9a22osciV3hckdhlBiV3hZPk9JKxUvybRDdC7kruX5lsZylpWz8exRU60zgo7pJ2iztkUTU5CXs4raKNTnCwtN4v0l4a7oRso2kyyYkSlU5f7HPPvCUYjwfnPwxKd1Dlj_8nxFywmS5QJQHucmRkKgeNWSq-m4oGphO9Ip-EROkKjmSFZzKaUFcObbGmf2ZMIJ82jpxsyarE-ceD_VihpHhm6KHA7tBDBGIKajtLTTY1NEvgm1KHcJ0Y7EvLahSSrVI7oy1XZ1MFNTqTX9-IOe_3gwCCkWfeAQKtvx4Oq-mWE3ejgRWT2VTcppJSYHs3T3SPvuXvd-zT7YQmnPLcmn20bhDuoTfZZzutF2yVlEmzuNBNZapueFnHPsSvfc4Mg2gAtF09vBW6hVd0Ll1pLoooOXTJPbyIVJNhsbdLWnFNHU3ww9hwF7NTwT3CATNMnOHZ9R1y_58RqrvQE53yUqKWFHY-RgbJBgt3CrZs5sKO2S0I2xg-4em5feUA7muUTichEnjgCdDeZEx1PwaphhjazTNAAHPWEARTO2L2veWHbUd8u-EIIB2vdD-VR6HbAElAsDMKWgXTaYj4JiP1fXNVE2clrYpxVuUt2mJ1e3ewYTjfkTAEIwSlSBS1br0xNU3z4KbJIwsUXU_f1EKg_ayuKTPbQKPLTU9tk2O9-CA0WPYlxMnvw3pWc8jDNN7Kbg4hJxsOQjqMGWh_tPPLdPdK3jwd1OHH2Y-qQ05U3oW7viJcS6McshY4H-TpsLGOdxQE0kVshrHq5X4ZeKiOoFuzTaYYvOx399_cYYbR2pXLXsxzUl5Qg6w3BE9ki51qToF5o7gDlJuVew_hjsRdniNafrtChDpvcuGGoxv9sNS2j61q_3-wdfRAMmouqKnxNakMuCo4PPfwydVHBmXAgha5FaqwQ3o8J9ckW37vB4dcBzB7NczfAv-VqKWDf-x4Dev6NoaPvGIPMesT4ESUAxVeUg1l2Zdp3PPjBCM2REnXbZTclwZTL1O0N6qYdYncwFtxy4iH8FRKrvdfuDeFdbALQ1PjZ_KpvLi0JwxzqecD-LMbMIw23hX_DvFyty2AbkR7OtOt9dwOfGmh5dMVHLi4TPFK1wa2vXWKbQ7vut26J0OoM54AyTxLid-RbxtxBZpkKKkVmFJNGe6uH3bRNRWb1pkSp3qmZsqrlpLIpStakyVKdsiC76lQ4viw5Qf4kApXD1XbFiMHqpRWic3_JXYbNA9F_W4FEJIjyW5bbKtkjpWIhd-zySH2HXJ526bYykSdTaanC3q88ZAheGCDbi7QQxy2mkohqOqteYgsuwNMepjvl5M8w6tBn1N-eht2fE4hk9-NNzdGrFg-CgTFdk4WpoTnp_5gvyDi9foESxQkfmB3SnB5izMxqRL_-oOWJxkonpu-dI42uIk_QZ3HTjAOQeAVKCkF2kLJt_SA2Bhd_lEMeKidjkVBZGpTwReTjKqmGeo9uvtvQLtTXTwhFwuzRNNK6e3Y5ZTELO9UcdAwNvCOCHg4wQXEHTYYx8S37B3KRsIypOdXj_YHdKf2ADJHLO0jkED9wYCIdOmUikCfNAwFQwktDvdedTGBbRqHVXaKLmG_Y4xcjPsBToW0O_1olNVe70tVHBnjgFOZFJXPYUoRDSd7vJATJVcdGp1zWog1emJ1QDYfjLugSz2n4mCqm8R_kcGpvXZuHsdG2R6XTKh2RiiAZNRErtI-6hHTz1_ZXs0hlaXxOnu526P_jtossqmDgTJe20JI1jG09cgT0FY_frc6UK0Sk8dN2LMRC2nEYh2CtR8gpb2csu_jhDrp9GeCUFwaF1BRAJLwddLUZ4tGFd4tAK7jtqXKsw3FhROAQf3vESuFyFrd4UGPJ-jW7l05RkaUiTe_Z97bk0xnY02K8Z2ex_J1dbQDqWDGb7fhHn0sLCB4dCJNCq0rbUUJlxfJZFPdmIqek9N1sudmHMSQ8qbP-vofIFpx9OngxGNgGqK6cDAGhhrii1POcfB0ctb2VDhn5Q2-wRUlE7WMzODqkTn6uD-kJaKeVAPLd6Hq91ND178nzqtE1nhkes2Gu4O0plscunNexKfPaUMbnhxhQciyUlp2470Ctbt9lIQ9hhDqK429YMdkcfI0eVlXeYfRRPTf21taYrsQiHSSnI22rIpxnbaEWD7_kmRIUWviRwqJncqFUMeh7sZNXV5ABcaowX5VLNC4-UVBMheb1VJLAxyaQVLM3D9iZv_cI9YlA_T5nhkhpjx8JeWgYKcqcT_OCAoRbcAt2wnsfRupREOV3EsrvnEDTC9MfF68LDq93PluPo5VKk88szvZ6xeU3xhwLiijV290jyVwCqSR6jl54jC_8_jIYD89sm2vCPi0ml9AoUoX9ReQckw3qfHZ4BDvfmT1tKqZW90YMWgHF_bAh3FB43PARq4c7lE54GDcybZ5nhdU3tuvtqBeIgF0Fh4QbSy8l99Xhy7kzTlRoni5rcL7TbIlfHkCgGicFTHPyZwo5lhX75wcwnkEiq8uaXig2TZUpwqnCJfTdkK4UToFAGOc00I6cA01DkBYkfqT62a9PXVu2EVxG4nhJjlL9ADtPlACyJYAoFxhX1zfAMH7QvPry7XC7dNitMCqt8nG2JJ-IBRXMtwltd9YYsufjX8G4VWh_LZuSXZ96iXU80p-Q0ULzxBSBqB-6dZauh8M1a68sjHwY2_X4MjXPkQcS-0wKcr3MK8ziUdSAqF8oqkSstiLyv8-qnGybM_nzsO4X1o-qEZygv0hDdQbSvf1vuw",
+      "summary": [
+        {
+          "type": "summary_text",
+          "text": "Planning to call the weather tool for SF and NY in parallel before providing a one-sentence comparison."
+        }
+      ],
+      "status": "completed"
+    },
+    {
+      "type": "message",
+      "id": "rs_01a25cc161c574f49af314bba0784290",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "output_text",
+          "text": "I will check the weather in San Francisco and New York and compare them.",
+          "annotations": [],
+          "logprobs": []
+        }
+      ],
+      "phase": "commentary",
+      "status": "completed"
+    },
+    {
+      "type": "function_call",
+      "id": "fc_01a25cc16207750da9c3e37c45c7f125",
+      "call_id": "call_01a25cc16207750da9c3e37c45c7f125",
+      "name": "weather",
+      "arguments": "{\"location\":\"San Francisco\"}",
+      "status": "completed"
+    },
+    {
+      "type": "function_call",
+      "id": "fc_01a25cc1625173d6a8085fa8b9c628db",
+      "call_id": "call_01a25cc1625173d6a8085fa8b9c628db",
+      "name": "weather",
+      "arguments": "{\"location\":\"New York\"}",
+      "status": "completed"
+    }
+  ],
+  "instructions": null,
+  "usage": {
+    "input_tokens": 533,
+    "input_tokens_details": {
+      "cached_tokens": 0
+    },
+    "output_tokens": 440,
+    "output_tokens_details": {
+      "reasoning_tokens": 303
+    },
+    "total_tokens": 973
+  },
+  "parallel_tool_calls": true,
+  "store": false
+}

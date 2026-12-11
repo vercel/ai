@@ -2,6 +2,7 @@ import type {
   ActiveSessionMessage,
   ToolCallUpdate,
 } from '@agentclientprotocol/sdk';
+import { isRecord } from '@ai-sdk/harness/bridge';
 import type { ACPToolCall } from '../../acp-tool-call';
 import { canonicalFingerprint } from './canonical-json-fingerprint';
 import type {
@@ -708,10 +709,6 @@ function getProperty({
     return undefined;
   }
   return Reflect.get(value, property);
-}
-
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
 }
 
 function isTerminalToolUpdate(

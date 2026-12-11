@@ -1,0 +1,972 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`MetaResponsesLanguageModel > doGenerate > returns commentary and tool calls 1`] = `
+[
+  {
+    "providerMetadata": {
+      "meta": {
+        "itemId": "rs_6b19cb1b48c69a884d7b49de:rs_01a25cc15d0277ce96079b7dafc31a48",
+        "reasoningEncryptedContent": "Q-PaDgHYGcTdAdhp4-nyYKjcnnFVuDzTiTUkaf7PPHUr7zPb1PQ2UEz9UQf0yyq6U68oKZ7Ik-2ETOPQg1ZtNBzL3vIydNWu7-eILMkCB9NaDjDNCGlOnqHWZvV4rF8rlEYPjsikScgj7dxBwsNBpTlh5Bzh_mwvCE9Y7H81K9fotOkg3rBKY0orJwawo6q5QXR7zlD0uKyXmaX7HQIwpcl_nrBh6ndzwcvnWZriESqiJwm20l1Ze1eqdwG3C_B1IgOjdOIv-5Kr_sebzUU3dMR-U00qTSLlceSbGlnENieQE_hjOExXPAwEYV7CbuoRdbEoLD-H_L3898-nYbKgujLV4E60Yb5aqyHdVF0Ve1RAfJj92sjRzWOOCNSfOc6DMJ69pt7gERHr4jZ78tOr1Ou8uE926N5yDSGokX7CisBDM4MbqG8kKSDnl5AmZEwI9KpsbaH_kwxVGnRaFICMyS7fzennfZ0HAwnlZqKGrjsG-hdltZ_Pm8C2vQeQHW4vA-bO92zUwMjNNICoJNS_m5z51Ai3J2the35Lu55rF0WuhV-1ZwdevkdfB3KMEOnXh2AtoIgA4Xbi_n-p_PtnGXhH_em8uZfTTZXG0OB-H8a7m-rBZKVz-Sgx4ZxgA9rVF6ARSSV-0jUkDCJWQ2Us1ZU2dRSjQ0mTKdkiYiDKgnoflK0QDPrmRIcyo0q6HLYoBik8ME6PHhyJr6GZrsw_EmpTTFqzu1GA6RJYaDWQEdgPEusf9qd2X_xEVgJ5e5sRLP4wf7vbf5gm8MlNw9RqktuKuqABE1jEVWka520kxYiF4FItOrZ98W6fir5rsleRu4aXAOYofPO3Qvjq26TyIwPoQO9MMfEUNRiIxGd9vjwTzYom3duH4Jgobn5utWUhpgk1Qd4YZsvOHBoyi4XVXeOW0Wfje2IzfTGnJCucL5bxXvNs46nDbHuREWxNA7M7ndM_4F_UMUP6kmSQQc7ncgUnUiWhioGIixrX41oVOX4iRdnaVLnSrijOGm-0qTSA6momZJv4137naXPGIqzZSAzsnea_dlebSDE-unDCG0qV3LQ3sUKkedxK-hsr1h6KvM4OMVneDEtILvOfKPpPg3bHht_cexoeX_eK6M5zbTqBbT4Lv5M4sbVSsJONLbn6hyQmi17zOwio36zc-0uDgEH6FKJ-8MzRPCYyRh-6DJB2P1FDUEkY98C2YgiQaffvfHyNsiI6_jqA7upsAfde17XzuTIUjq8tSIcDMmkRpbQaMUjnbTSnu2FCOKUfB0YXhzmHv1HOK8nmJU30nhNBrpd5cprSAP_R1shHZVNLPnEiqOf78fiGeIYdw2hvJ3XTmBx_cr5Bh6f_P-4B2dYGRXuYm_lfKOF4oKtXrIErBS8W-Gz8d7EStRhV6TV_BIlYcWHs9ZrYbOR7j1NzRPpuI2CQV0qUEuB1nV_ZrdarHxTUmY6vi0flIed8cX56p1XH5mFYPZmsfH4FdY6YaDIY9GLO4xG66jUaYtwmFoZi1GauyBatCugTNv0fOx_cuM0L9y6j-sJba76FVNwWWLBMQ3B6ccRYOF7fHHP5zdPpjoHzJKCMthVE_77ZgdNTvRGnqPPPUk0Bi8ydTVAsitWWIxqme7fSpjn4Nn5YNEHn1c-TK2vGDBtUH6sm6STVZ5s7z5QHIMlBMBib5bsp20BVjniiUZ5hnC2x2en3zzXuPDmnV621V4lUmLonnlDPk0XLfI3egPBsP_PW0UGyoSPBtW2T9nkltP9v4V3At1bMf6fteICLPbIbYwclkkkQUPDBgkjvRi9OsAYQ332H4xKQwbBsJXOeCi_qznIDcBEPHplNMIw7z7BPkvJKB9fHQiDHrW2iNI7cJCoRDmh-RNiOmO4w1sGYj3e1PesloHfiIB4n6TCiXsc1p3znLXlajEEp21obQzmYiL9uAcYBcZ0MUgd5059tsCvviq-vwVZjnmvVWCSgYqiOhrv3sNkKm-1jGmWOEnmX83p3H034M8-vxcxb3dQfcvOIU7_NCWNGNfJt_Jm7uRy0uUzZCBROiPp2Pvc_uasqdQj7kffK1tEODtnEonghgDLkaH_cpqY6KJCyEhVPVfQ-S_w-4MZAGPEnV96lerOWb2APzm5SEHeYMbco40Cf0cBwFv6I6nrwAVVX0c_8cLu0UkKm76szfJLKC8AU-3kG-TkUDhY8zAo6kcq4v3xfN847i-hWWBbnBYh7WOxkJBcNi8hQ96eQdFwA32nKARXC4dJnz89CFHGehWj__EQjP8RZOpzEO2jI5q3dmNf3Ioa56bjepRd8-NkfXzN4l4HszwGuSDvX9hBd-JH-yOOOdW61uIBl798LSa_2J_OSvKFYPlRiuUhE8malHhhMJTTiVE4YrkR3sTmuZ6oydNBrSOYVS29rjZBEXzftBkUcAYZNvu0kIyBTaBDlq6Uf_6NcHh_yr8unZRS0qPWCsNNghXGSSkAHx58FWm1OdDcPO89RLsH6rZEczf5RcqdbFqTP7xVs6agL5jDxPJ8XG963MmV89kO-eBSAAhlazu5Cx6n3DBysTT3yB7SPPYp6QNuXYX8vDVFH9Ep0M4RBrHptkbYYrKIFJupEF9z1PRSXGgJMNVpPLMNE5AW_8-bBUWmjlJSpgWivDC7-C5BavQKZv0TOro85kCgbTV8fS9Kg6bADzGSd6uhlt4bjJzCdJvvtlrvgjvykAOISEu_ZOYb1LN9e74HAxO_k9ID0UNyKGJ5BUMW9a22osciV3hckdhlBiV3hZPk9JKxUvybRDdC7kruX5lsZylpWz8exRU60zgo7pJ2iztkUTU5CXs4raKNTnCwtN4v0l4a7oRso2kyyYkSlU5f7HPPvCUYjwfnPwxKd1Dlj_8nxFywmS5QJQHucmRkKgeNWSq-m4oGphO9Ip-EROkKjmSFZzKaUFcObbGmf2ZMIJ82jpxsyarE-ceD_VihpHhm6KHA7tBDBGIKajtLTTY1NEvgm1KHcJ0Y7EvLahSSrVI7oy1XZ1MFNTqTX9-IOe_3gwCCkWfeAQKtvx4Oq-mWE3ejgRWT2VTcppJSYHs3T3SPvuXvd-zT7YQmnPLcmn20bhDuoTfZZzutF2yVlEmzuNBNZapueFnHPsSvfc4Mg2gAtF09vBW6hVd0Ll1pLoooOXTJPbyIVJNhsbdLWnFNHU3ww9hwF7NTwT3CATNMnOHZ9R1y_58RqrvQE53yUqKWFHY-RgbJBgt3CrZs5sKO2S0I2xg-4em5feUA7muUTichEnjgCdDeZEx1PwaphhjazTNAAHPWEARTO2L2veWHbUd8u-EIIB2vdD-VR6HbAElAsDMKWgXTaYj4JiP1fXNVE2clrYpxVuUt2mJ1e3ewYTjfkTAEIwSlSBS1br0xNU3z4KbJIwsUXU_f1EKg_ayuKTPbQKPLTU9tk2O9-CA0WPYlxMnvw3pWc8jDNN7Kbg4hJxsOQjqMGWh_tPPLdPdK3jwd1OHH2Y-qQ05U3oW7viJcS6McshY4H-TpsLGOdxQE0kVshrHq5X4ZeKiOoFuzTaYYvOx399_cYYbR2pXLXsxzUl5Qg6w3BE9ki51qToF5o7gDlJuVew_hjsRdniNafrtChDpvcuGGoxv9sNS2j61q_3-wdfRAMmouqKnxNakMuCo4PPfwydVHBmXAgha5FaqwQ3o8J9ckW37vB4dcBzB7NczfAv-VqKWDf-x4Dev6NoaPvGIPMesT4ESUAxVeUg1l2Zdp3PPjBCM2REnXbZTclwZTL1O0N6qYdYncwFtxy4iH8FRKrvdfuDeFdbALQ1PjZ_KpvLi0JwxzqecD-LMbMIw23hX_DvFyty2AbkR7OtOt9dwOfGmh5dMVHLi4TPFK1wa2vXWKbQ7vut26J0OoM54AyTxLid-RbxtxBZpkKKkVmFJNGe6uH3bRNRWb1pkSp3qmZsqrlpLIpStakyVKdsiC76lQ4viw5Qf4kApXD1XbFiMHqpRWic3_JXYbNA9F_W4FEJIjyW5bbKtkjpWIhd-zySH2HXJ526bYykSdTaanC3q88ZAheGCDbi7QQxy2mkohqOqteYgsuwNMepjvl5M8w6tBn1N-eht2fE4hk9-NNzdGrFg-CgTFdk4WpoTnp_5gvyDi9foESxQkfmB3SnB5izMxqRL_-oOWJxkonpu-dI42uIk_QZ3HTjAOQeAVKCkF2kLJt_SA2Bhd_lEMeKidjkVBZGpTwReTjKqmGeo9uvtvQLtTXTwhFwuzRNNK6e3Y5ZTELO9UcdAwNvCOCHg4wQXEHTYYx8S37B3KRsIypOdXj_YHdKf2ADJHLO0jkED9wYCIdOmUikCfNAwFQwktDvdedTGBbRqHVXaKLmG_Y4xcjPsBToW0O_1olNVe70tVHBnjgFOZFJXPYUoRDSd7vJATJVcdGp1zWog1emJ1QDYfjLugSz2n4mCqm8R_kcGpvXZuHsdG2R6XTKh2RiiAZNRErtI-6hHTz1_ZXs0hlaXxOnu526P_jtossqmDgTJe20JI1jG09cgT0FY_frc6UK0Sk8dN2LMRC2nEYh2CtR8gpb2csu_jhDrp9GeCUFwaF1BRAJLwddLUZ4tGFd4tAK7jtqXKsw3FhROAQf3vESuFyFrd4UGPJ-jW7l05RkaUiTe_Z97bk0xnY02K8Z2ex_J1dbQDqWDGb7fhHn0sLCB4dCJNCq0rbUUJlxfJZFPdmIqek9N1sudmHMSQ8qbP-vofIFpx9OngxGNgGqK6cDAGhhrii1POcfB0ctb2VDhn5Q2-wRUlE7WMzODqkTn6uD-kJaKeVAPLd6Hq91ND178nzqtE1nhkes2Gu4O0plscunNexKfPaUMbnhxhQciyUlp2470Ctbt9lIQ9hhDqK429YMdkcfI0eVlXeYfRRPTf21taYrsQiHSSnI22rIpxnbaEWD7_kmRIUWviRwqJncqFUMeh7sZNXV5ABcaowX5VLNC4-UVBMheb1VJLAxyaQVLM3D9iZv_cI9YlA_T5nhkhpjx8JeWgYKcqcT_OCAoRbcAt2wnsfRupREOV3EsrvnEDTC9MfF68LDq93PluPo5VKk88szvZ6xeU3xhwLiijV290jyVwCqSR6jl54jC_8_jIYD89sm2vCPi0ml9AoUoX9ReQckw3qfHZ4BDvfmT1tKqZW90YMWgHF_bAh3FB43PARq4c7lE54GDcybZ5nhdU3tuvtqBeIgF0Fh4QbSy8l99Xhy7kzTlRoni5rcL7TbIlfHkCgGicFTHPyZwo5lhX75wcwnkEiq8uaXig2TZUpwqnCJfTdkK4UToFAGOc00I6cA01DkBYkfqT62a9PXVu2EVxG4nhJjlL9ADtPlACyJYAoFxhX1zfAMH7QvPry7XC7dNitMCqt8nG2JJ-IBRXMtwltd9YYsufjX8G4VWh_LZuSXZ96iXU80p-Q0ULzxBSBqB-6dZauh8M1a68sjHwY2_X4MjXPkQcS-0wKcr3MK8ziUdSAqF8oqkSstiLyv8-qnGybM_nzsO4X1o-qEZygv0hDdQbSvf1vuw",
+      },
+    },
+    "text": "Planning to call the weather tool for SF and NY in parallel before providing a one-sentence comparison.",
+    "type": "reasoning",
+  },
+  {
+    "providerMetadata": {
+      "meta": {
+        "itemId": "rs_01a25cc161c574f49af314bba0784290",
+        "phase": "commentary",
+      },
+    },
+    "text": "I will check the weather in San Francisco and New York and compare them.",
+    "type": "text",
+  },
+  {
+    "input": "{"location":"San Francisco"}",
+    "providerMetadata": {
+      "meta": {
+        "itemId": "fc_01a25cc16207750da9c3e37c45c7f125",
+      },
+    },
+    "toolCallId": "call_01a25cc16207750da9c3e37c45c7f125",
+    "toolName": "weather",
+    "type": "tool-call",
+  },
+  {
+    "input": "{"location":"New York"}",
+    "providerMetadata": {
+      "meta": {
+        "itemId": "fc_01a25cc1625173d6a8085fa8b9c628db",
+      },
+    },
+    "toolCallId": "call_01a25cc1625173d6a8085fa8b9c628db",
+    "toolName": "weather",
+    "type": "tool-call",
+  },
+]
+`;
+
+exports[`MetaResponsesLanguageModel > doGenerate > returns web search calls, results, and sources 1`] = `
+[
+  {
+    "providerMetadata": {
+      "meta": {
+        "itemId": "rs_6b19cb7a40fbf6a8d9504295:rs_88e908f3-491e-4423-8867-b0c058163673",
+        "reasoningEncryptedContent": "Q-PaDgEEwuoA9odpEOj1hTrZWf98G5wy7Mh6V9RtRWvND5T0dCb38f7SCtHSRl2sSst91OE0D78EexoQcbya3H-gD8t9mlmn72yvl8BNVRx4dGfKfQqFfaEBFKkRiDd0T26FPb2FuzsN98w5--bqBcprs_hn13U4TcsFvdOPJJ0cAx2p9nIHPASh3cD2P_UmTa42FAlaJHlmM5zYTGHWxEy7RwY4x5ZQXxuhVoMpsJ9aYXrlKgK2I4l_UqVAP9guClx2D4yH4XlXxCQH3PR7jYiRQ9MSsJOs-9Blr0msVqXKigTG_P3pddFnmLmjnAECrijHzzwjgTQSDthLWAk59uFOysPMP2iNj_dPlcNb28U8YTuayL4lbWewUu3JJ3jIQWr51KqV34PP5EgUw2c-OLmK90Udl7vItBiMdtPlIPVgosokUqq6hZCesCTLH4dn0gvN78YXNPVblAWL0V_RIACRBtKyrcIfZvoErP-1tPsXNL949YEF18EX4QIYorCXlI6-pC2mk8X0arZmYJQGcPFSIlQCfL0qRcyOlLDDCxOM8Hfeh3AhaBACOQmpG2S38ODW4UNU-1zooCM82NAZNjZubeCcReqoUdMk3r0BBxlU32Rq34ltXiWoVZgP4ZQliVLYE0DASMcldycCapL-4DprWcvbcFyxb2VwQ_k4OF7z0Ab8m4MjlTp9OjCnMnZRiEljbJ0YDEsFhY5kg9ovWnPz828fh06f9bK44hN2hbwBSEnINSfSg1C6mnl_Uz8uMtPv2Uiw3J28scbJfXgTrxI3cvgLzBZuQEcbt8AymG4KUFfdTNWcJ0Xv0g9ShSHpOd78BVVph6Bx2CIGNIvSEOaFT0j3DC14NZcGEE0-Jky3gyBzfzNUzBEmCV_QvBpCUKiVchKhC5VvYblwFQQK3L7BILSem_6wK7AUidHH7d_cTyCn7I5iSsdv17dXmPOLbQ6R2g_-IwJOPb_UYqsFXxR5ayGC3P2lf59Wx9jdT5GxlhHsJmQL8n1gZRq7Zri_CcfvsEdhgscedmrNwKnN_3caBO0eBB1Ur7W4DClFMPXB00tEnHRHLu5QGLVhZSsnbmiKOKrt7DyObjcnTjchtpr_arph6-Yfo0WYipFOWlkUsPayW5FimEsYEAmefujAAJ8JEYgT2bh0NjlrQ_LW-Kc1ZvsscZCDE4shQBui1S2AHdys3p84opjtT7I_6Sw-AcxplRmsjG3WFR_STQHk0BWzfbb7bT-w8nYIIBuELKqkbaYHBW8A6bqAoWwa2Z1Rm442NwuNm05ZeF2iTLhzkze6ePQ9srsMiggi6WYX5TAAG-RjKFv7WIC8XkK8aAJy1U5MeLgXGJ72jW96Qw_7aNBKCoFv3Xdsg00iAu9riE5uO6HEhEapVmt8FifTwtEygkbW4G3DeoctPj1SOA",
+      },
+    },
+    "text": "",
+    "type": "reasoning",
+  },
+  {
+    "providerMetadata": {
+      "meta": {
+        "itemId": "rs_73c584d5-9868-47b8-9494-cb18e617adf8",
+        "phase": "commentary",
+      },
+    },
+    "text": "Checking nodejs.org for the current stable release — I'll search for the latest version and cite it in one sentence.",
+    "type": "text",
+  },
+  {
+    "input": "{}",
+    "providerExecuted": true,
+    "toolCallId": "ws_call_0d247682-eaf7-4f3c-b74f-fc5b8b09c16f",
+    "toolName": "web_search",
+    "type": "tool-call",
+  },
+  {
+    "result": {
+      "action": {
+        "query": "site:nodejs.org latest stable Node.js version",
+        "type": "search",
+      },
+      "sources": [
+        {
+          "type": "url",
+          "url": "https://nodejs.org/en/blog/release/v26.0.0",
+        },
+        {
+          "type": "url",
+          "url": "https://nodejs.org/en/blog/release/v26.12.1",
+        },
+        {
+          "type": "url",
+          "url": "https://nodejs.org/en/blog/release/v26.8.1",
+        },
+        {
+          "type": "url",
+          "url": "https://nodejs.org/en/blog/release/v26.5.1",
+        },
+        {
+          "type": "url",
+          "url": "https://nodejs.org/en/blog/release/v25.8.0",
+        },
+        {
+          "type": "url",
+          "url": "https://nodejs.org/en/blog/release/v26.12.0",
+        },
+        {
+          "type": "url",
+          "url": "https://nodejs.org/en/blog/release/v25.3.0",
+        },
+        {
+          "type": "url",
+          "url": "https://nodejs.org/en/blog/release/v26.9.0",
+        },
+        {
+          "type": "url",
+          "url": "https://nodejs.org/en/blog/release/v26.5.0",
+        },
+        {
+          "type": "url",
+          "url": "https://nodejs.org/en/blog/release/v26.13.1",
+        },
+        {
+          "type": "url",
+          "url": "https://nodejs.org/en/blog/release/v26.8.0",
+        },
+        {
+          "type": "url",
+          "url": "https://nodejs.org/en/download/archive/v26.4.0",
+        },
+      ],
+    },
+    "toolCallId": "ws_call_0d247682-eaf7-4f3c-b74f-fc5b8b09c16f",
+    "toolName": "web_search",
+    "type": "tool-result",
+  },
+  {
+    "id": "id-0",
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://nodejs.org/en/blog/release/v26.0.0",
+  },
+  {
+    "id": "id-1",
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://nodejs.org/en/blog/release/v26.12.1",
+  },
+  {
+    "id": "id-2",
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://nodejs.org/en/blog/release/v26.8.1",
+  },
+  {
+    "id": "id-3",
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://nodejs.org/en/blog/release/v26.5.1",
+  },
+  {
+    "id": "id-4",
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://nodejs.org/en/blog/release/v25.8.0",
+  },
+  {
+    "id": "id-5",
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://nodejs.org/en/blog/release/v26.12.0",
+  },
+  {
+    "id": "id-6",
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://nodejs.org/en/blog/release/v25.3.0",
+  },
+  {
+    "id": "id-7",
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://nodejs.org/en/blog/release/v26.9.0",
+  },
+  {
+    "id": "id-8",
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://nodejs.org/en/blog/release/v26.5.0",
+  },
+  {
+    "id": "id-9",
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://nodejs.org/en/blog/release/v26.13.1",
+  },
+  {
+    "id": "id-10",
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://nodejs.org/en/blog/release/v26.8.0",
+  },
+  {
+    "id": "id-11",
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://nodejs.org/en/download/archive/v26.4.0",
+  },
+  {
+    "providerMetadata": {
+      "meta": {
+        "itemId": "rs_6b19cb7a40fbf6a8d9504295:rs_a3d98a68-9d0b-44a4-8da7-5a6d19224dde",
+        "reasoningEncryptedContent": "Q-PaDgFaWW6s4NNUchXHYVygvLGdIA5OKAWTTn1AcFf3w-_lC_RBmf_Rv_hwfPAzSDMzXG9oYr1xlbyweG_y-kSnRGLKNfxuNRcEoTak43OeWMd7ubeWP09VcKLzliTWNaetLKCIJ5OzkG-WGGeXZXFeXjH3g3y-Xw33hu1FtZJkvgO6Js9hwkHC3jl0YpbPg-QJApPdtl-DAOXlmi3ysfuZSA9WZXWPFkMMHI11JE2RR-5pIkvqD0X67vfmotXGjBUd03vSfpZp-e3b4JBqiw32tp61SjCs6Yb3TQggOMDjz3DhzFBJt5zqneK1viIdVwjDTpt5IPwUGyGv3GHhsso6DHykeIZLPb39gb_o-lWwQruXE53QHegqg_yi8--ko407pJwzOqUAhjqFUQX1GEc1mXE0YAvvQgul5fRLviMZKeF0bT4dHP_osGoi5dEo_fV8DyaIgFb57rAYvvcfnl6WGcPWoafznxL2Wub5ARzOi1UKjOP_zcti-bDLAb1E-UBdcyUOWs0L7QaFSBtz7cjluozDPsb8TOKoOm-6cwZy0RTGDMIu16s_p_0T81WEkZr2MQtYvKPVfQzE5obHZ6se6A7cT0RevZ56w9Pgj4uXQ5L4z3uWpG6Cfbx_daTh--8HW7yrD_bUFmU7Mnmyn-qUvCP9JDlJNNz0wZA5_6nucCDqc4aWDxpJpkLZ4kvencQoVRH9fXaBy8P_otKuuttMv6bQ7AwLTXrvI401ydag_PXX3XAdRyAp3CAP8gsvYljBz2dYqxOtQEO5abMK69ak3Svs6162dHWEbjMf_9n9FyII9dv45md2ev8P_6WX9lyYIj9wrM_IB6ppozT-5hQ_Su_rJSi3ovJOe2OCIFrENnj7zIip_LC7beNa3qE-LJFQ5vfn8rVhe2y6-kR1ehoxsJqn8y0eyosqeLQJ5wd4A8scPdI-CfcvdmIzI_wuNKimrUWIIJALcHJSWpE0CbQM8CKAu-R7O7lNVZuqWxR2J7QAxom9jcwIKEHruAOCBFfsUR4-P7Cab34jVtmNr-hySYYyo0fmIiCAAVrV1Oxlka7ZxtEWDFQLSDvIwcUMj35m4oFtKybwH6EnxE66Z8E4tFaPQNHstNGCUc-NxzHD6a_rwaxzF0kB6_v5Xmzio68ZaWW14s5L-lVdyoEh-ixNTCzciUP6lzwO7f5mkZcGiq1d29fp7kcCNCTndxn7MgyMcjpmzm1b_DH3VF8IZFwmYSvQbd_iaASUE3S8_2FDlohlrKRkf1pdAlpmXWcG9MxXNqh_3DqiCvT8NlQ17wW6jNByTKfb_Ql0b_PPLsLfL9kzhGyG1zQB74Upv8jhN-AsgHemSnR0UTiAb7mMQqWHkKSwhueJXWy9-f7p5Ni1qoRO7mHaES30fgR1d20DJqqYEZfmGcE2ZPHXuA",
+      },
+    },
+    "text": "",
+    "type": "reasoning",
+  },
+  {
+    "input": "{}",
+    "providerExecuted": true,
+    "toolCallId": "ws_call_62162bc9-eace-4ba5-b583-919c4c6403fb",
+    "toolName": "web_search",
+    "type": "tool-call",
+  },
+  {
+    "result": {
+      "action": {
+        "type": "openPage",
+        "url": "https://nodejs.org/en",
+      },
+    },
+    "toolCallId": "ws_call_62162bc9-eace-4ba5-b583-919c4c6403fb",
+    "toolName": "web_search",
+    "type": "tool-result",
+  },
+  {
+    "providerMetadata": {
+      "meta": {
+        "itemId": "rs_6b19cb7a40fbf6a8d9504295:rs_2584ed9b-aa09-4742-a064-e13a71f05889",
+        "reasoningEncryptedContent": "Q-PaDgFdMHGjIBYxEmB9VUo9MMIVJoDlbq5sJWQtSE9k0Y3lJTEruwMIr4UGbmlVRzdm8sKVgwpDIYZLWAzbtpmSTeKpUn-z6waK1Qbvcn3dFebLKD63do3HiJD3SZNbfaSV8xOz_SY1S3vDFZvINX3EM99krX9cjLKdhXJ5k1y7XuaX1lO_g2lBvsDlqPbIyFcyIXcNkzsMDn2zXEO8yFLgJWL873tbT9WPjaRvlJ73s8mtvBoqnBb9HGukxC-BIPnIcopa2gFhvEaXJHENN70mYxQJtPzqvnocvaoE02l7oipa4FEWglLhEKxhMgU_8_0Rw8ZQtqMqA6qunNCj1mOblVJEOL2eXKnPEJMsfdjJucWNaZnxf4YylwxTO0JxVoYGLpFCIlLc8e8JZPsZpsaPisopD7LBFI9JxSr05hKELy-fDsI83dT_MuNTebuRgeIHhAySoSL5Vb_1ayfs3wPHXlR5m6TDg10IQKz1MPUfuQSlsFSoyRZObSm6SfC9OZDMyj-csayAUk0gXdDkB6I4Vfa7TUGuo49bRZY4Sj0L61jkIHZwyzh515f22KV_WxfJmdTPDZY8csg3etJ9pWJRTUUi8fx2HWHhQ7soGkR5iFPSah70UKkjrMjau53Bgnzy8Lsj2HbC3SVleSVnoGJJNFpivHBPA5FxVtRxP53D6GNMHobX3XvbM62110DYdDcV3gnXJqLboBnWYIrLaLWb3J2ykolrQyUWJhue56tocq377L-cG0CWm_D2q6R7BaiG8JQ6Yhi40UdVc2cazHbPCstR4IvMqhud0QrDICOMsvmp31HDY7tsIzyOpTMNYtYWgWjKbeY2au8jG9sYSgtxkxEeOPeVIEEW2RFWzmglOXeJEES6HuvBy8am8tLzbxpKwa9RqcmYDpxcdSgWu8khGGFUWiL2j9M9uCbYbSEQPw3w9mTIKSD8MF9esDG_oEF4AB9PoLHISmK--znPHMLszbcHOilK-6LRF7iuBK-3RDeJ7dQm8AzyDIe3s0OEXQPXyeF197w4EvCDZQSV1hfYfSUsHvktKqDdP609Rkrd8UljAALBFHT6UYARy5dveCFDC2iZKwG_RtgsTp-P1_DKAHS7br5qllruWQ3hvtFWGdxuWIAL9lfwBl_Yyl0R28ujEsLjVRned6FQfbQpFQDQrubXcRCrGhqQUy7I6kTMUCzHaB8HTSbp-tNPlkEldbg3L5tmg3gH8j9W-g1jYu9aF8LWJae4Z9YLbjmQGb1X7WSFSpJr_0JM2S4acpJxpOctLVp2yqhKQ7iNNRfEKIcmhOhaQXcUaLxXHdj7UE4TOTvygqfhy21J0HA6_E7HUIMVsVFEWIgBuDja15mgW-StUzO6Rt13n16Kx0yNecbjO0ACBg-0Cbv2P1p63zUZOKbtrprMsTst1EasvQ",
+      },
+    },
+    "text": "",
+    "type": "reasoning",
+  },
+  {
+    "input": "{}",
+    "providerExecuted": true,
+    "toolCallId": "ws_call_a9f1f8a6-2ac9-4919-a98c-52b0059aaa32",
+    "toolName": "web_search",
+    "type": "tool-call",
+  },
+  {
+    "result": {
+      "action": {
+        "query": "Node.js releases latest LTS version 2026",
+        "type": "search",
+      },
+      "sources": [
+        {
+          "type": "url",
+          "url": "https://pandromeda.com/software/nodejs-24230-is-out-new-apis-alpine-tier-2-and-a-new-cve",
+        },
+        {
+          "type": "url",
+          "url": "https://thestacksentinel.com/nodejs/",
+        },
+        {
+          "type": "url",
+          "url": "https://devstrom.net/how-to-update-node-js-version/",
+        },
+        {
+          "type": "url",
+          "url": "https://stackchief.com:443/blog/Which%20Version%20of%20Node.js%20Should%20You%20Use%3F",
+        },
+        {
+          "type": "url",
+          "url": "https://thestacksentinel.com/nodejs/releases/",
+        },
+        {
+          "type": "url",
+          "url": "https://www.techprovidence.com/nodejs-26-14-0-lts-whats-new/",
+        },
+        {
+          "type": "url",
+          "url": "https://blog.thexaris-labs.com/api/pdf/node-26-lts-fetch-https-queued-requests-wrong-trace-context-2026?lang=en",
+        },
+        {
+          "type": "url",
+          "url": "https://dev.to/devtalk94/nodejs-26-lts-upgrade-guide-from-node-22-and-24-491d",
+        },
+        {
+          "type": "url",
+          "url": "http://dev.to/indirectb/nodejs-26-lts-flag-free-temporal-security-patches-and-what-breaks-4bai",
+        },
+        {
+          "type": "url",
+          "url": "https://endoflife.date/nodejs",
+        },
+        {
+          "type": "url",
+          "url": "https://www.codelz.com/node-release-schedule-every-release-lts/",
+        },
+        {
+          "type": "url",
+          "url": "https://www.masaischool.com/blog/nodejs-release-schedule-explained/",
+        },
+      ],
+    },
+    "toolCallId": "ws_call_a9f1f8a6-2ac9-4919-a98c-52b0059aaa32",
+    "toolName": "web_search",
+    "type": "tool-result",
+  },
+  {
+    "id": "id-12",
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://pandromeda.com/software/nodejs-24230-is-out-new-apis-alpine-tier-2-and-a-new-cve",
+  },
+  {
+    "id": "id-13",
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://thestacksentinel.com/nodejs/",
+  },
+  {
+    "id": "id-14",
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://devstrom.net/how-to-update-node-js-version/",
+  },
+  {
+    "id": "id-15",
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://stackchief.com:443/blog/Which%20Version%20of%20Node.js%20Should%20You%20Use%3F",
+  },
+  {
+    "id": "id-16",
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://thestacksentinel.com/nodejs/releases/",
+  },
+  {
+    "id": "id-17",
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://www.techprovidence.com/nodejs-26-14-0-lts-whats-new/",
+  },
+  {
+    "id": "id-18",
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://blog.thexaris-labs.com/api/pdf/node-26-lts-fetch-https-queued-requests-wrong-trace-context-2026?lang=en",
+  },
+  {
+    "id": "id-19",
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://dev.to/devtalk94/nodejs-26-lts-upgrade-guide-from-node-22-and-24-491d",
+  },
+  {
+    "id": "id-20",
+    "sourceType": "url",
+    "type": "source",
+    "url": "http://dev.to/indirectb/nodejs-26-lts-flag-free-temporal-security-patches-and-what-breaks-4bai",
+  },
+  {
+    "id": "id-21",
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://endoflife.date/nodejs",
+  },
+  {
+    "id": "id-22",
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://www.codelz.com/node-release-schedule-every-release-lts/",
+  },
+  {
+    "id": "id-23",
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://www.masaischool.com/blog/nodejs-release-schedule-explained/",
+  },
+  {
+    "input": "{}",
+    "providerExecuted": true,
+    "toolCallId": "ws_call_373b8433-47ff-40cb-9f15-4868cf426235",
+    "toolName": "web_search",
+    "type": "tool-call",
+  },
+  {
+    "result": {
+      "action": {
+        "type": "openPage",
+        "url": "https://nodejs.org/en/about/releases",
+      },
+    },
+    "toolCallId": "ws_call_373b8433-47ff-40cb-9f15-4868cf426235",
+    "toolName": "web_search",
+    "type": "tool-result",
+  },
+  {
+    "input": "{}",
+    "providerExecuted": true,
+    "toolCallId": "ws_call_e88c678c-01cd-4340-957a-2f36e02f6180",
+    "toolName": "web_search",
+    "type": "tool-call",
+  },
+  {
+    "result": {
+      "action": {
+        "type": "openPage",
+        "url": "https://nodejs.org/dist/index.json",
+      },
+    },
+    "toolCallId": "ws_call_e88c678c-01cd-4340-957a-2f36e02f6180",
+    "toolName": "web_search",
+    "type": "tool-result",
+  },
+  {
+    "providerMetadata": {
+      "meta": {
+        "itemId": "rs_6b19cb7a40fbf6a8d9504295:rs_d1309cb2-7817-4c32-963b-63324a2a617e",
+        "reasoningEncryptedContent": "Q-PaDgF8CXEP3OxcZZ29M_0rvMksBR82p0k-KBho9T3cji-1TBWs4NLu5-O66AQ-peV7uz0-2V1VrhxA2fZYr4EbrUIbwllPMrYjaD5V4UG3SzcdiMatRtdljyR1ZlUPVx3b3_OtOG2jlkhhLG4kt8_SvxDEVvhExrZkMuHRwQuljonQpGxq3un99gbxZcBRrdxJzDJ9LZgf88CuH8ikySN4tUoIHWl2GEU8jGyr4lLJuoE_Qan3_M5ORB_izoICB6wU0zLKVLKWSzGnKWGfDArIxfyZzY34RmFDHVtoQyDu70R8C1GdLvYxqXpBQyvEjiHNDS7jFqKm9KWN3i9Un-NkGBQDyq1EM1M1t0Y9DY2Get1IoLwJIlyF4ssFr2cidqmgHfD2QWPEwPZN9g8eGtNj8JNTObBaROBw5Zlr8vQylqJGt_8XfFwyX24kyPEsPFzg5y-dKSaVNhjry7TWOeHNJNHWVzbRc7pv6556SMbJ_KA1x5cMYz9JcqTuQS_DJ8Lp8cuNdMb3-lss-H3t4B961UOxoEfHtA5PegU7N0pFe_lTlXU0OcDTpxBntECFbbkTwl7naBRyCf8_VvIuCNk1-ZCxe3LRmB5GngHrSgjb7ma7MTQDqspE_T00XtjK1l6YDI0_Eu_1jz4IxkBCg4AsxjaVqZwLTX3xf6PEeCbQDYoI70OCE4iMgdZzcdTbGr7eEEmwCTCUvlh500M6xdW3NSkIpmyfqDbmIjURd2tAuYDcYsN_JFH9Hk7AJq_X8vxhBc2W_KvSh8GPMv6IT4DXdYIMZFCbd2CVStpN7clOouSu-GApZ3eK4XhmkXrHkaMhGfAuCNfV7Rn-PHom7cY55WwRA-5dCCOKF1A-G90aKfCkxi_TnSJIMboB_6aVueLZU-44VeklxKe3fABkYNY_-kJpCPor9lIjIS6BPnZaWIVcpiDGE32royUXmfdaUQHx3jHH5rI-37Dowbazn2UWWbmNmtJU63XJ22WttF6u6UjrGrdcSLi9ESqpkUEmmE6SodrlUjnpMfPWZ4fIz99CkxP3xi74PzoY_72BvPd_zRPPZqo8R9SGoGsCi2ZICe4q0AFosWH-M_-Nfzq6ygbXO2MbOYP-nUZWV8QfTeSNtUVihT4p_LSpDHxfZIz-hF_PAw2_oyKtUSNgughGopOD9GfzkDq3ToVdCdjLOLA958oQfjBKka_X9_uJF3nrNrH05MY6Cegb3PdbVRGc0nhaoPjyFgg995C_occZ4KB_QSP0bXfjdJL5kJSufHF4TIuqTqxl094-db8HUsMFDROLXVNIVPQE2Z-2Red7rb4bcGdEtEcFwN5dBGlp2cYHyJHw7jz_dCEiE44nnWEP8nSWnFDrldndbFdWx_jw2rO6rNH2KjJU_iu9WHwJ00m9megCnGiFaAcdQwPTyLi5qynCeCXdZmsyYnjADluIRg1SyxBBYFCTXsCm0c3RiMvmojRaOgdcLfiC5ypc2NU1OxFku98436OQMojNsvjG2SNFXwV0fPzazbifA0XNHD6-9la_knSIFbXVsua3JiM0MtHB_NCZs8B7bmWQSz9lsSh9eQOsIlwfUkMr5_LsAL8h1YBkr98ppS7oSAuoZw4bVnNvlXs0dL32YDV8QdtCB6DHjrL2jidrhmf1guofLFkyGwVZDvyEdMBmWuAtPQ2pTI9Nr79pFJ2AT-RlytrM0I_Mu4-HP-tcfJg4R7Eof_QyIs-WDcNF4lbi8nnVNYUzJjNQkZW3AASd1L21RpEfBfznrmi9EGDYbkxUv1ln5empkJSjSAkaoYsvnx5DN1jjc1zXSDLmpCHUYkgkkBNsDFIF9Dwzi55mor_6kX1FZe-GXIeG3-lq544bHYHH9erE_TiUw2W_T6lj1FdkIhwbAFstVWIf7EhpyGwctIX2J2NbeMuEfZpTkFyzPAKG66FBHLQLHYF5GivqfuY1IBZ5jNhYHY0P6CDj56Ro2drZ86jUHRjnvuXx1La5c8gX6Hmlc5aBVw7rdw32pnWxzBTucn7W7OzTSzuDMfADML-mmO9WslTLpbZ8didIvOe8RFbfQA0h11870Jr9fSzEpuGoulPkTpBzs2znv7tef2JMIP6IFsZWLabPcCwCUNirrg8725CxmHB9TZ5mG5MWI5I7s2N2FiRIPRnnBQPAOdLEH6i1ce94XgkNIxF1trgvruMqaIWfkO5Wwao3bMQNkJZqfXFLkxDZmFTKQ8NoYxWJ1XBiPDbFBb2t44lw6q_ORreY-8omKOIuSAegYfzmdD7J8YCfmPYPacdWb5OpczX9Zi3352KU869a3R_4hEzwsUGvERXm_qEtmZJPkSxi-vKcVYKwr2tRMr705Bbd7Hs4D5wgQNJwYLQQ-ilyH2VgwXg8QtGqCNTlvqAhvv6SQThgJx98qSoKAzHwp5AupCwk4N7FjcSNLzZlql5rSc_dQtQGXXeCwtB0BRtKJSILKCPguTbBY60RkN5WlrI8m6jM3Rc9rii2vcyFMH8tulhkoN3QZkTgFeEd07LbKxsdZBR1w8F-4lK73Vjk7Nllel0mATSuFSQKCImuDTGUXMhS3m9PknoG-v4VB7y_QdfPqcyllDUH5_FtwVkgU8LNxFTb90DoPNMxhEQGUtMGX0eqwNgjEL3mmJLddidUbNj36o7uS4PkSayC9wiIz71OdmMaSx0YlQt2k1f6djEE_8cZ6lvxcI-JGKsxbQ1rUCGd-w3KyoE9Ov4GtI_oDgb5DaeZlig7oKBMJOwjnM3ANR55MtA6f51f1X80nmVfirqJ6j0",
+      },
+    },
+    "text": "",
+    "type": "reasoning",
+  },
+  {
+    "citations": [
+      {
+        "endIndex": 45,
+        "source": {
+          "id": "https://nodejs.org/en/about/releases",
+          "sourceType": "url",
+          "title": "Node.js — Node.js Releases",
+          "type": "source",
+          "url": "https://nodejs.org/en/about/releases",
+        },
+        "startIndex": 0,
+      },
+    ],
+    "providerMetadata": {
+      "meta": {
+        "annotations": [
+          {
+            "end_index": 45,
+            "start_index": 0,
+            "title": "Node.js — Node.js Releases",
+            "type": "url_citation",
+            "url": "https://nodejs.org/en/about/releases",
+          },
+        ],
+        "itemId": "msg_63183111-f028-4106-bd4b-5690ccb6d9e2",
+      },
+    },
+    "text": "The latest stable Node.js major version is 26.",
+    "type": "text",
+  },
+]
+`;
+
+exports[`MetaResponsesLanguageModel > doStream > streams a reasoning item with several summary parts 1`] = `
+[
+  {
+    "type": "stream-start",
+    "warnings": [],
+  },
+  {
+    "id": "resp_6b1afc3ee48f2937d17842e2",
+    "modelId": "muse-ember-1.1",
+    "timestamp": 2026-12-10T19:23:42.000Z,
+    "type": "response-metadata",
+  },
+  {
+    "id": "rs_6b1afc3ee48f2937d17842e2:rs_01a26169556e70038a08aea7ed661174:0",
+    "providerMetadata": {
+      "meta": {
+        "itemId": "rs_6b1afc3ee48f2937d17842e2:rs_01a26169556e70038a08aea7ed661174",
+        "reasoningEncryptedContent": null,
+      },
+    },
+    "type": "reasoning-start",
+  },
+  {
+    "delta": "Applying river-crossing logic and abstract arithmetic under output constraints.",
+    "id": "rs_6b1afc3ee48f2937d17842e2:rs_01a26169556e70038a08aea7ed661174:0",
+    "providerMetadata": {
+      "meta": {
+        "itemId": "rs_6b1afc3ee48f2937d17842e2:rs_01a26169556e70038a08aea7ed661174",
+      },
+    },
+    "type": "reasoning-delta",
+  },
+  {
+    "id": "rs_6b1afc3ee48f2937d17842e2:rs_01a26169556e70038a08aea7ed661174:0",
+    "providerMetadata": {
+      "meta": {
+        "itemId": "rs_6b1afc3ee48f2937d17842e2:rs_01a26169556e70038a08aea7ed661174",
+      },
+    },
+    "type": "reasoning-end",
+  },
+  {
+    "id": "rs_6b1afc3ee48f2937d17842e2:rs_01a26169556e70038a08aea7ed661174:1",
+    "providerMetadata": {
+      "meta": {
+        "itemId": "rs_6b1afc3ee48f2937d17842e2:rs_01a26169556e70038a08aea7ed661174",
+        "reasoningEncryptedContent": null,
+      },
+    },
+    "type": "reasoning-start",
+  },
+  {
+    "delta": "Verifying the river-crossing sequence and applying abstract multiplication under output constraints.",
+    "id": "rs_6b1afc3ee48f2937d17842e2:rs_01a26169556e70038a08aea7ed661174:1",
+    "providerMetadata": {
+      "meta": {
+        "itemId": "rs_6b1afc3ee48f2937d17842e2:rs_01a26169556e70038a08aea7ed661174",
+      },
+    },
+    "type": "reasoning-delta",
+  },
+  {
+    "id": "rs_6b1afc3ee48f2937d17842e2:rs_01a26169556e70038a08aea7ed661174:1",
+    "providerMetadata": {
+      "meta": {
+        "itemId": "rs_6b1afc3ee48f2937d17842e2:rs_01a26169556e70038a08aea7ed661174",
+        "reasoningEncryptedContent": "Q-PaDgFLpVG9bTBhO_i5JVn1jyZQmF-QK9witOGNOvpFNWy1nMgx1TYdJJI3LZ-wgNslP7hsAEEUfJMsiOIvHcHGeP9o71dQ3qlK198-4BVLxk_TOK_8CiQbpWXIwwjPgxVIi55IVvBjc72TYGn1XcFXOpG9kfVvoUCCyhdf9hk_n_HlbOdmRW1Xs4vPHHdjRSTgTJsUdNUZ_NKv1pJ4vcOIf-e9CZLESS_DzeXnMvByeU3z9VDcLkPqkSm5kHKHPNnLW1JXY6qy_trv7HNf6_b7jEEHtDV2C6BF9_kay5WIUqhrZIhbb5Ej7QDhTkS0tuAIUFpmiWzR-hfoBsRftFtf594-66FsckLhR6tqryAgMqnBu9sR7PXYs3z1lf4H5XmXbJ6i4z9LVZmz7qvE1oaE5LMYP6VCwS4O3f5vpt7bcJce1EWsolPAADmEDCmktxRKT1P-0YdaCUBwCciS95I0NLu9L4u7l4ZYvaTGGh8TliBRRTufC1qBuJzZ2HXD-fJ5IGaL6RcRy31Ul6SpgvwtnrjZyUNcNMsRQpxkuSX9T031jyS9h-KimcB8LxXK0dVnKIz0CfW7RRlOsPRzGy2-qISi-o2KaCe5rhS2EY0tNP1L65DyfxXoi0qRPjCfdJCZYqjU_YP7RHhsxg-jpgOU3tyvm_PHy-J9qOnnkam7i35lyTDUyTcy7_h6EPiMGC05KhM9ihZ2v4127trcht0kPERRGo1CVk4lMa-AfzDGHMiM0ezJRF9fm3obXtDhNqWqHPAaGJ1fScKeY9ypgYAGGUnMk15pi2HT43ANql2S7Kn61tobFOTH_xc5LjMYiI5GE2mOWo-EYZwfwvDUORp-SnBxRy1Lha7joquDYrh9aUerfUE52vw4YDsytoirdfM5b6-jGcR93vu3MbQxs0sYhFv0yLdA9s5C4nQ8B1zRUyiMhBkIDaFbrAfJv9KM7rVbvRD2iNYaWeMuWm8T6EM5BDKZAKvYpRHG3reZKCk5FsavJrO9Bwr224K3rWMo1ZLDXvD7JX4yf6NTIQHTpvGxATm4ncIW22VoBWZWhPYKsGQ8qckzl8X8QJx13ZFXVyrUX_CJ94T3bdzuVuwbrpnp5Y-KvRHZwWgCDYF7s-yCuslYF2SPbictmHB5O1z0lC7z7G6pUrf0moJ-LH98bO7OckXojhPapioEfreMbWwq4LCeKbvsCOSXrjj4jI1KUyxECmplywqqDmxnRxnTkvBxpOgL0wGx4A7BgeanRiF_3MBQOwWcEpYaGORj7fQqXcZSOK5FAntmEHNgb8b41NykfLcnVHGQzbT4RbvrLdCr0FZwCRCrrNwxsOm3XaoKhSb_RAw12EoFZI4ndP9IIpVnK2BZuxvBj83UoWy1bFsXIeK4uEoN4GZfEoDBARsVtgFz4xmU22_HekyTba8XXzwQh2YFOeMm980VXpeHVFf75rll3s5dOVwM5n61f0Zp5_YK0K7_EGDxrpN_YOfRH4BR9VmZEBKgCDoWFGjqug6fc6XjdnUNMPyUVU1kjqSX60fhi3j4vsot0OKjDkw5YAkHB6sUWiXrXW-JnwkSQpWSW6KWnhrqBZkpzzNi_8WgKOUh3NexBhiXxgVjbvX_2P3lFMVAp2FD1tjB2iZILdTHDHBfPVDV_UwGxfij1OonLP_3JwN67JYmgR1bUbAGDlgtxgFUd7-skG1-Ep90ourVz0M542LVAdb1XNAy_9mp964UGNSSgS-bumIkoI-oDlqXQv3AKryl1hwVOob2FvH5aosmA5SIuLud3VzNxjToNcLfBp_TAUTPHnFW20PwcPvuCLIcjmm7FvOxTw5Rg0kc4T9B_YF76j6UP22vZLvSCE53HXpsBLR647dlpItQTLP0YwKVaKP7iw-jdd7buEgDwrxEErAGpoZhzaAfOpylA1f4SazGw-sOOxf_UWIV4uOzqp8x_edTsEJelHHGm3VMRg-rPdMAZwXUt9DPT4NvEXEe82AfVl-pN-9UPWJclcjDIrzF6U7jFjXHjgqlxoDwlfJOGDJ2XJpAGm71AfI3t9PDdwoc72lFfNHTbxxXjHhFJZIJzEN1WsWH2_SgurdLVkK1CJwvbJARVExbaKxPoMEQ04SyyB-YJQU3GXNhwNM6YK3Vu5LEPW-qbKyBB7lCLjNFuLXhdG-DJa8zKUFadlliMQPNBjPFxPF1hkXRO0eyj-9EAbJea2AJwYf7Mz0LP9K2BPwCugiNkPcspXwcHCCRpsCXsS-olFKdV8ZE6aU2Hqwe1k8Cs8wFqHau7NCWvHahlYurE4mBqTEzX5YcbhMCrW4_JP3RtInKPEzhWPCmXXaPZOiHAbAOapfxAkaQWDJdlEdkjo7vxbT3O_o_KhPbzSQ82TYPt9-RfJxyGPH4M6RgbakvK4y08rBU802GLDxoh6KGdAKGgmWlZ-ZPOeps-54C8XddTY82ugMOWstrTKiLL6WWz9AJjIJlnObbaxzsm8t-htfPI3xcJGEmIYxKTEHx94KzaJCVb_s2J8X-PJO1lYK1m3CyvhG6hKN4aEGAntYMgtjtZqnuvaBfP70PWI8yy9-kdC39cGnlQA2qDmuXJtUe5qH5PX1tYg9eOAwtXTkQY-DjO9S04Mk6137hadqoXPEEAtojkkcsX6IZ1pZB2Gi3-abNKIbpxGXZ3amIULrI9NYJhtuUlkjpmtttAHujTY2-IBvj_BewwYpa8HB4k_czNh0MFNW8eeBjIjEbkJGDMtD1uNQAKL0HFLCp3vw-qGFEX9lEZwg0Z2TPkTgCywOukXZAc6yJFTfWvZgRRYrLk8m587dA7LaKM7UCXE49UDiSmMKCzf5NaGNpCaM8MhEfPgf4D6dEWHuSNSMA9rXby2I-ALNjmRn74SdHEzccFBJsKFysWh_mdgQziWsVASBX2zeEC1Oca6uxGlK8osFFjIXMMCqFYC5sUWEeB56E1nT_K9dHC8obD69E_8pMNN8rjwuzoWHEMgTaB3GjWw2IV1Uanm_7wk6PtplVCDD1i98jX9F7j4z4JSWrY6Cmh8-hOMphlUveLvPF8kM60Vaf3HyJ8yzRV0KKWionymJhjy4-JrditZx_W_AnCLFTftbsWGu7ZRCvJJnQVe3wxrMgrffJwtsBo7FyD6GNk8lDz5lHEOe8P75Ahh36OebxEGmPEZltds1OEuT5iH8zB-WkRbpUVq1bVQ9njdTYzklOWwXucGmvo3Ie0HAx9PoqHUZRT0-VNq4aoDSL-dD9EEHDX8qGMe68UaQvwxlHDBujmk7tP76pZ6i4RN0jCvz2Yx7UEVJRtiWLPSUxhGpZwH8myqIF5QZjwapVYUGKvzI4Ifa9r_MGfBXAIJentjKub8Ei08EZfGN9nnA3PXTE_m8VZSFUobPDUPXSsoPd_7KttIJJc4mPx5C1tgvghxekYPeUmwMkvGXojDIkdhHMghreHrYJeHi7_98DeK7-lDBgYx20F22aok7IRzLIUWWlXKeAGBRk3GRyIDRzJ-lGA5IwY_yLuZn92FRVEoZKTe269aq0rFE-3iWUStBlboUOdVIddSTvg1TBb6hftOa1WZ09RdGHfJ7qNTJEBYxJ3VxVtAA3RJXYrm61UlxAdU473peYoTk0yb1EpEmPFqpoonMBIu6sYH7JRafK0m4F3poLFFAD5OBE-ssRW2HjALyvyonQlGLJN6x6BFRE56XCVHz49BQSYwzXPjGG0aocQcXwoCcoC4xH3tcdQlM3DHxh_pv86MyeWC4mdbtCVLXPHB_XmJVCpEOt5H9MQs8gzU5mLaoOzJLzZRIXEjh8sOD1mtAV8DA18cMCDZS9Ef5uaoT2MqMX9iSNYbE9umMzLbeMAdCM02pbZ7DRdKHFlChpkCztgcoFhk-qOGrhOzLIYk8EoiaU25hArSkieWOnQqshQwRl4i4X-z379wa8zJqXEO_owOd3vkyH4L0V7BVNyQExqq6NmY5bDnqvSfjw68SMbiwIW2C96tj5-18aBaZTa7jzAQuVe_7AiMdnF8NEmwui7qS3q1kN6kUKem_dcv4d8l2XI2xIzX8_-kvDo1CFnk16_Nbo2Zhg8gdeDg8_l33NVaULDN_1skpKLrrSaIyIm2W2oeENA6D5vX-qQ80yTtvlqEU1NzcXceEjXvRktUni9OYwe63rpuGArsONiyYK-dqpTPwCrKlK_RQNMWAa6x4tzQTQxvQC3PBXiILA0oqE1-cRTRXf3GdhUlhzeqc9StLf_Bilr1kv1t3TJwecvJ4O9z6bs5IcT3l9a2Ob-glW8yd2fKsY7jTbU7_fOiIPb8npbq0sZtHqAfZde2r96AbMiCfa4Ket3KHoRkzAZLlI3Ght03-rlutpvRLx1Ha4GneanVUjoCZzITyZxUROH1bM1AbsWPwlcGxQK-jy9qNKXWG8g5PoBP6kWlw9Z_yuvVlOgGut2_zxjScKZu_Pa9NBdG4Fg7jch1LcQSt6o2zOkkK4Gu36QvwAfEFRjl7E6iGJLHEBcOHfqOP5hiLskZ9bkdBM3u6m0mCByoAZoP74yXcFZWLxAEdNlEoqTQFhL_9L0OAJT7m3jiTCNLAcEBkooRbLEGlgQWkAjTmn2LFedyLIPzNf3AF00gWv8cvPS4Xux_e595_MIcLhZ2iMlHKsp75482XX0GwNs8FJN6rowL9_l5Mm686XtfBuDJUzVl3avo9bkOpNtkYWDjg4P8rvnyNqNz91yxrcNHbBZokdmwZsUsTW7YJC77dplp-OR5XWMJERXOaoD0kMJuxtkSwsq_4zkn86LqENCVEJOCBp70NqsGPAU3w8_a_ijURMx56XFTNb7RiTK0-GxcpF0jh8LfH2FtNg2g11NjJOiGRLtuS6Y-HqVg2H754k6PtxxoCKTL9jSdyfhhMl0Vq2pM6Dw6n20U0DH1tagQQ-P1o0rIN1wNUo8QqM-l121ugAlksSLSBD9BQ5-zcWqC6OJWAwMxfrg3xjW1ycmrVF6W0kkdKnxndNn0RRB76i6-XGK8mOBfI_Mdl5i7r3GK3epHUNVDhBXmq04cV_fCALJ67G-1euVpJMqm8TCAA6n9VzWWZKXwgUX-q7sCiV2zj_SfMgqbKnDwvDTbwt64_xMjGG_ZKtnMoWvPW9bkDVIm013yO-cujvxPaczWVHHUCICKi23TbaRHanCiwoFL4mnHbKPlvPiOhcq7GAbpL7TQSstMV-Tz-evIfBOjD1TvV7eb3xlgqR0MqxS_taDxOW6OamqQNkAUFUIaty18QSWcphCEeMjivV0Cux7IpFH5NguzCNkUFHRHm_PqHEVBqT9ddQT61J-PuX8REK5g9Cfvm2NIlseZMrHsmCoGTzlLfOh5ast68X6IdGvjiVnN5lgP9rgxDemKTi32YVNkjrNjrNHY_L06Uyq4zosePxFE-u83fDFvjK6UULrViDOLVXOKAkW5SF1_e7TJpYTDekHZU7bre43ai87Q27FHD3bFbwqsX3tj00yklIbKwwfyddhvye5wOx9rwwzFJBkm-7rCJZROD-6KjWN3IMNXoAYxJV0JMZOQ04AuMRBd-H1-Kn6WfTIMe9sGz07WdEth-3wq-Rbz237T0zgJ3vXVm0Qk6apPz7uNv33AKFbjArgnLE-oz1H9S5JH7pw1Sd3E9yngIdh9Od-pANf8zcbkjDMY7QneRwtzZDKKJmiriROhuDCIMPPcOoqhxIU0Rvsr0R9d5SBPweR4aDM1wEDMzUp8K747wxoHNK9e1lKxymJr0yq8-gfSviD0EBVFfaZaKKJcyCkIXcoQdu7O-kBXYMhbW1Z1HiQtwY6Fzq7w7B58tRZlch95czXg62jStYSppAvWbTVhRJnqo8MoOZEa5JF0emwhnrFrfPR8fMczWnxv0JcF8pSsWTuTJdDa8pgsOeXQR7P82-MXnF0aCkHHAorzukuaZpsXgdLp0Zb-_q5knXS7yIiBO_OsJEZ1BstRNYkRL1uJlXlRmezkDV2MCVfYlRNCVpw1kun6niRfMN_ouvHrErvv4XZojc_fmYGH35zD3zs8VIbABErh3dXzHaMuA7Xj59oYvgo1SPmidPqK5mHXPWlgi_CnRccHKfR9LTYo2lDvpgLl-UYbS7uSkAl48eFbnzGGLTmnum9qgqa45zM59ZYK5BfFMt9B2UsMm_w8UZ7NpBOcejgK8Zo1SE9pMG-DwgaFmM6w38-jVQFzbnCFaV-pzRjXIEzOqaKu7vNrFpFfzBAeuy2X6YMHyOCvzdrgTcQ3RkOyuFnajKbGmORgiTfrkhVmFhvhWn5EwhylaBM8hNmAIANNOr6HZLz2316jGAHdZ0tjrABb9mYDC2PcGjUdSCZBhHBmRIOHfLwS23EcGkOMh0S5m4u3GdqdegJ5fyoIhMk4_E4_aBx0cz2aK4L9Kq0IUW-SbdyexCn-pKpkSzNLbn1XVO7pincNFxE5AvptuSI0oFxe0m7xUWhPtNRVOkSDnhebrURBsUOhe13dbffjvZstqV7FrQP0tZYi5IfMMyfU8lxFLlnqz8vbscY0elEZe2E_JW9ryXP5T0iVmdIORt0be9cRNTDzN44gpFK_CJnDSoOgIVHGFSgq42u5MfMuatpXD2fFR_3gitIAXglDJvJCf8RIAdySBH5jyJsRRzqdIyHfpcUsyJ-8L8U1tmCcrjdcBp8Nivk-X-IuV8BZk9edv0f_a_35fWfkqUy6l9EoZJZ00PweAEhzcz0DTcYa4jKfwVKnLNAR_2mv9goPZ2EDiZ8umlVO9hSN8pIu4x8wo8d1Zs0sFnrdyLzUa-lWgqztMzWnIeZgnxr79__nfX_sAJ--7k7ascuTHL51yksGbW0QlCDu6L0oh8CuVQD_T4_-Yl6DR69svAKd7pyvBcDhOiBqg0Kt6JR-Sj65J3NnYmDBbRRMQQ7EBYRxseXYS-kGj7aqRHea7Rc_k7-T-oaoMjCeRrt3wCUWNmpjozGjBqDSrtbOVD2LlwhX3QV4NGT_9rjjAzdlNo4c1rYjhifaVfHwebnyoUuDVVBSMuO6caGzmBWJq5AxBC18KiGnoEn7rwaYKYfMLjwaY0znjn3J7s8WuT54pLXkKDBht5NGRbVCMwxhF8eyLH1SDQLDvt8123eY8h-pxzLXuuzo9mu35U61fceWUEilyN2qyyKxPnpkc1L5R1LCg_ttCNFKJaRal4Hc6N5D3erSaP9JP5IMExFMp7L_txlqvEUWVHX7FvK0Jl_YRslHONQ6tDzMx7b136jzjXpQ3PAZ2je1qd7gV_4XtGP2llhZuiY2Sm0tEpTlkNJzrpR6I5mzwIyv71xGc8WJkz8g6WvVkR3_RG9Ne3-x4nCuMD9tsQfxNaELBQD9-jXR70zlB_BUoU5Bj6iYTuf9_HSsDckjyMzh0BXjq-USnIWMH93q8nPT6XpImmhHP5pVi68U146LbXan8GFbXHSmx8VzzPG_ES2-ilNN2p9ucdiK7Q4t-QQuW1vxhXLK3_QKzaDQXVyT7B2DHFd7xOc0klK2wqWs4mXdZgHzRyIo0s63z2pwTo_afU1pfK6IavrHynl8rHSURe5L19_sqyQ6P2gEMQX3aCgOH-7TlyypTk3M0HegbfWH-rL6I4fCJPvM3zRvAAOkO-nqYf6AePKEMhV2OornE15-B3k5Jp9N81WFEpYRwBItz29r095qclBVnnDF6l5bUHsEZLR_3uKuLcuxvXFFRv5DknbXJAmFPdLID43nUuOsW24LGD00Y9SxJZwlC0flmks_L9qmc4vdpEO_6-c0Trq3aX2fiFua1QFnkwZVAAJScO6guDMmvcNLkITy4TQADfWO7E2Jq4ep8W97lWXrZ82oR8nfpSK0DMu-nU1Jj4FsSxxbWiKNfvWK295LMDEOcx5BC0POPt5k5yydCRA5ADyv688yHR3R2uFXDEAvsronu-mxqUSRm2XvXLmw1OsuYYRFA_p8ETHGbQJG1ALIBNfq9puOfjvIuAmjr4fHoBF1K5gg3pKrSeFu-ESAegp0WPsKIbXEIq6N5-gJDI_7ZitP2vxhjjE9QNq-UzeSipjPklSY7w_XUoM9eXpoHkQWfGorUDAJGV4BMrW1y6PA1bCcsryPlOcM2BfI6Z9w6othOz7U_X_b5x9byd4B3IgcNBJOOWi6nG4mEWXCfqH2TluVlnD4bVelcGAGYJiwoYihYwfrFNb45j49C1mfXElKRFJ2BSV--yNnP8UDnXgAghIXeNjGikJaL5oQ4YZH2RdoyMixYJOxhuRIurD3krCdaj0DE6oKWZvJ94HqHHqh-W1zzqxmch0lrSr_rJOe1LNZXQRR1TSGS-XgUqBhf-US0UJGhEBQostJSWy4DHndYGas6UVTbPJBdxVMhuKM2RUFe1efk02U4AajMWGiAVZaSR6VVxsYurzF7CWTSpOZu0FRUIfF2LGnYTP9p_cRKT5noygBXZZ6oNK2O7Kd02hh-882lDZRxyBJ307cJ4kAxcLcsAGnjulkNeRIBSLc9o6vEXgjpGEF0xbqa-8GkGovmWfalVIbihjPTuyXh9926EQwRojxdRRp415q6Tob1ZxYo6CrO4nVoCs2CzQq1XPVAbWY8dYpmcDo-ocJPAzyoDSdKhL6rY4pp4n3KbuPNuW-T3f4S89ldh2Ys8KDhhsEg73mHU2kzX63jbkIQ2u6ZzNHCH6hGQyS4oW4iq65fFG4gd6MPXjPNhsjCSa3tURC-WR-npqgli08euqrkbyRbiBvO4azMblnGoAIuCzZWy-jqlRVA6aOSR2xLQQiaEhPpE7KMKfWnVc3z__HSfPfL3czuy3JQMepZuBFMvOLjOYoB0ZwTmwtW2lF0sE6DrXYUvZXa9d4pr3KvwenAS3TEqynoDGiMH1rJG6Awy1rbpUxPHod52rzcP8c08v8ROCqgprj0pxXICCMW-TX61NXXM4pyMQOxPiXxaXLBbOYFOC9hAJELVCowRvgWEvn8ZFxquChJSLoF_5gjmHwHeAZaKJMeuFPmwiOIOzP7jU1Z0OA0uo76o_176tG1_349J3pBIiwckIrzOdp0v4gxehA_GvFvu_hJuVfW9focFUH3g0Rf0Gkpsx0D8w3zxUVnMXmNL70XanIji3pQlbkClTYkAEXl1i4Amyr06l4rTf6oWtVYki2nq4xH1irBWb19Z0zYej95lnNQ3z24a0VuCg_qIFrGowKkj6yAVHwME09wPTZvZyfQ9VlpkHH-J2AI-KOduUysTAQHdYWR9UcAJcQMpzVbxv3wHGd8X7M3TmVFlANqlQPO-i8sMvJmflF2hG7VsxsQDc1_hZ7wo2q4-n2smvbAJ3DFw9X_97P7DWar8AI8Hc3kQFTMJqzAIyzoSe13xgJVB2onju2Xa_Wh3JASmCaj4TUTqrxV3roZ_DkL399Dnvcx1fWkMm2t9uLmkxqH5gtmVuheSngldx4nINGu8svuk07GYb2OK_DCjC45rkBHMGRrSRgCLzeH6oLZLcjey3SfJde28zJ2x-BAmJU6etMXxayzjoiJs1OVYgLDKUhh5ZCkYbbyQ0qjL4H0BWhsUWafdHn9NyZt4nyz8cKlQRFif6Gdo8EEASD4I7u1_g7ytglrJd6nfZadXhpkY6JHiedkm5QqrY4GKKOSRSWMKDb1iTMmuiWQ3VaJETxKZjoWVNfcaR6sgcXtrr8mt7yPUbTA40-FoJBSGJ92L1pzBTMrN4rk9QfKN-STF-q1POZEob_PmuLlza7ft3xW_xooU0GOfrYKsyBeJWHW7H-hXegTmVNFtn_HrwkMAnqWABIJ8uWShJjGnytFlyBsCuKW65dr3CDgVIgW-cLOs7cbs-JJLhsIYX3lMLVJLMFrx3REoHu1uN0HUQose8rR5MHEe8Yz5HGk_GEBrLW7nKwkEyXn2NLnLYJfLtQkV7Cg8cbf0cnUATfjWv8yaBsV12xw-tSmkhhBQqwW-5S7pDu9rKyJgtdtVWhriRi9Uw4sqUaagKdc8_44HC1VFOlfPB9ii3yBk4a1aVcpSdyxxsJJJFHjOQp6_6drZJRJ4UfjidtaqUNhorXKFd5lLbmcS2Sh_uS3caSUqX1M3cuffjJJmYD8O8kzIOkBvK4cnlejV525dts46laFp6LC4j1_IlESfUh6kKk8XA2Urh2KzZBp2z7Y05ZiEG3drSbdVJxmcZ4JR-Ffc2-bbpXZQljvSaI3lYuk43v7_wE2Ut0IV6-5F0lwxEheL4hGipQ_JvvVPHD7SSo2PwOuNw7KbAX3wZr8MRVmVasojqg4KuIctHfVH8LNsQel_j9aND-6vw1J8VO_8Z6nX7-kD_kjjlITrPl2Lz-QOy_u5v5mjE6R66I0cgTUOMTJv9mXN2swr5Oz8gewJCXWXd9lofjRx_SUqO2dMW8y28C5ZegaWQqQ3PECdkfB8lSljY7y_xZkm4_XQxkT0DUitxW60YCjrbG4zovyUMqaZEw7afuFyHmQcXyAOQw6BGBkD4gZ9tSSSosLRVdbu3rc1ed-qYFT0VTkgwjTPzc44ON6Pdd6vTqN1fvdVCVJsFb0V9LPfqUcJJpmf-kzrhhAvkhT3V0eED-i6VR4EF4DpPrhwdLMuhdeqOOfqYl8C1aRiUPkoLj6g1gc9hOYu3MN-_AEBLWepMaYNEly-ZImVkR4XyRbDRCiAUYKe_PI6EiHYOPKD_cCH1xhxer4N9vlVzkvYqAEt-6q9843P1XE29Caq-Fwe4pUNzg_KwzLlCBI4LzvslKl3FbRy1WhSlg53hfl6Lio5PURNYsJ7-5jhdYnZ-Wz0a7cMuiQBRtLieLXgeEeM3liFKXHYWIAsYm6apPQA2K3yxWXITjys_enUlZ-2NJ3KM9wWRQ2Sf4tKLkTi-JV3H_Ygj9ADQrsrghzube68WsQ1RH0YxnFcZwvzBcq6YGlTyc6gQGIIWAXCR78VF93xZaWHyKa8sy_Ju32_MokSdmFiMNRo4t_-kQJCIIFUo_h0CF6Pt6Sl4lDnxoDGvWetVdM7_l0FdFUBSK8",
+      },
+    },
+    "type": "reasoning-end",
+  },
+  {
+    "id": "msg_01a26169629f7218923137413f462d71",
+    "providerMetadata": {
+      "meta": {
+        "itemId": "msg_01a26169629f7218923137413f462d71",
+      },
+    },
+    "type": "text-start",
+  },
+  {
+    "delta": "7, ",
+    "id": "msg_01a26169629f7218923137413f462d71",
+    "type": "text-delta",
+  },
+  {
+    "delta": "391",
+    "id": "msg_01a26169629f7218923137413f462d71",
+    "type": "text-delta",
+  },
+  {
+    "id": "msg_01a26169629f7218923137413f462d71",
+    "providerMetadata": {
+      "meta": {
+        "itemId": "msg_01a26169629f7218923137413f462d71",
+      },
+    },
+    "type": "text-end",
+  },
+  {
+    "finishReason": {
+      "raw": undefined,
+      "unified": "stop",
+    },
+    "providerMetadata": {
+      "meta": {
+        "responseId": "resp_6b1afc3ee48f2937d17842e2",
+        "serviceTier": "default",
+      },
+    },
+    "type": "finish",
+    "usage": {
+      "inputTokens": {
+        "cacheRead": 0,
+        "cacheWrite": undefined,
+        "noCache": 59,
+        "total": 59,
+      },
+      "outputTokens": {
+        "reasoning": 935,
+        "text": 43,
+        "total": 978,
+      },
+      "raw": {
+        "input_tokens": 59,
+        "input_tokens_details": {
+          "cached_tokens": 0,
+        },
+        "output_tokens": 978,
+        "output_tokens_details": {
+          "reasoning_tokens": 935,
+        },
+        "total_tokens": 1037,
+      },
+    },
+  },
+]
+`;
+
+exports[`MetaResponsesLanguageModel > doStream > streams the reasoning summary and text with meta provider metadata 1`] = `
+[
+  {
+    "type": "stream-start",
+    "warnings": [],
+  },
+  {
+    "id": "resp_6b19cb5f847b9d9ab5f140f4",
+    "modelId": "muse-spark-1.3",
+    "timestamp": 2026-12-09T21:42:55.000Z,
+    "type": "response-metadata",
+  },
+  {
+    "id": "rs_6b19cb5f847b9d9ab5f140f4:rs_01a25cc26de47614a54ebad4c9ac9e3c:0",
+    "providerMetadata": {
+      "meta": {
+        "itemId": "rs_6b19cb5f847b9d9ab5f140f4:rs_01a25cc26de47614a54ebad4c9ac9e3c",
+        "reasoningEncryptedContent": null,
+      },
+    },
+    "type": "reasoning-start",
+  },
+  {
+    "delta": "Counting primes in a numeric range under abstract output constraints.",
+    "id": "rs_6b19cb5f847b9d9ab5f140f4:rs_01a25cc26de47614a54ebad4c9ac9e3c:0",
+    "providerMetadata": {
+      "meta": {
+        "itemId": "rs_6b19cb5f847b9d9ab5f140f4:rs_01a25cc26de47614a54ebad4c9ac9e3c",
+      },
+    },
+    "type": "reasoning-delta",
+  },
+  {
+    "id": "rs_6b19cb5f847b9d9ab5f140f4:rs_01a25cc26de47614a54ebad4c9ac9e3c:0",
+    "providerMetadata": {
+      "meta": {
+        "itemId": "rs_6b19cb5f847b9d9ab5f140f4:rs_01a25cc26de47614a54ebad4c9ac9e3c",
+        "reasoningEncryptedContent": "Q-PaDgFVm0Y4MfBHwcmIjNUBEDoZaP3KT6izYOkq1AKibVMQ2oDrvhCVftKiSQHCV2T06NoWJyCWhvOMVIBAwo3K31JVwClmbSGl3MoN5Mma-Gdcif1HohEtTGGbkcnZ8vseXBznWcDw7IxUmgbZsXm052sCWTnifjkTxkyLjTmRGDE8fCrM08aIaFOOXteDmk1Rp_mVAVKlVajwpcho2CuzmUdD2k_hMEQXVRhJPqhJSIlpntFQ23Lj2gSGk_-LJ66ggs0A5wOIb4rEhpNR6ZBh7fAKLkR_e-pbCiFgc1nUY-rTFBLhP-ChTMkVDgJkz2KgvoBN6MpjS84i-o3FGdIzCKrwKvfOtxOKJFJGsm3CzJ7eeFQxkFAzwXI9dtGlvGKozzqD_w8MKsYSHp8wMXWF-mTwAKXbzW9RPaiZc0E3QdcbUWRlMiZoiB4naqx1pONi_vW8or2bXKn0TRWK9cP9yEFGr498gE1H1cZVO1qln07jtPlBVTjPIslJ4zZGR7R3pDezIDcT5DG8XulTXn-hkrnAO6hYHGiuEeIvkoIV6ZnPUPcW3P-z_lFIndnBQdfw3ugNNP1wfKPmTyhryImsE2UHhEgUBR49HBwC42oH1EY1b8Cj0Nn_JtDpJSAEEBC-yyB8xpIDXShGqK2Yg5BdadPeANVDTwwc6_jZJ2-ay9RB6haDNB2MydsVFFTH3ZhHplyHg5DGzCpTwLGmgZ7NGxGGsnjLPz49F96FqqVhv_INJDkJU4c8nI6JcHZ24y2M-9UAZ7dMIT6xq4zrQULZGvqA48hrrThBX5Y-PKx7ymeaT3Ac0v58O9hIfuByWOiwIxyjrxpf7k-oionCr__9da2Q0QGKVKm88gzoS9UR0GRaEh29nj_WIXH86VrQeF830VCrPFwkHef8PLhwHTFMN9bbsDVOjKOmgPG_ZT6x8nH80vme9CJIYXn3k5oMgh9LQAqcqhLjH8d06yk7pK7YATSWSeydZz-9sq0dsZJgGl9gwNrFWEAGxyjX4AbMLjhuc51zOVjnh7vbFjelYvlyBoufT21uGm9ksv-6xHxL545CnzsDijWEDhyNike8zLPjJdO_Hj7N7m0ePIlpxpqZgZ-soHmt3ydpa9pK_G4Nim7hBWLCk-NhOzCcmISNKJrjTlgqd8MEeMuGGNekL1WEkZ4QScr9Ajsb-KaCa3p5XbskljYQjo3eJY7oUU12ijqVZOGhe2PmqQ_OuqfMzzFUTTsmzftjevz6LTf4dGvI-zsAbYgC3s8kMglo7_AONwuMnjVLg3qtpcGnZe1zalo9LFNy1bMfaURWgXEMpSTeFxdu9kPPDkThgPaS22xsju9xvRQVq-XBOotJCMjhPLsy7-FX6EcN-oRK1z_puXh-HLrwUqy2wIP2WyEN1okCBl0vt1TT15Y5mVclcVMX9ZVmrgxbdEkOnXmDFVkelp_tfo_QEGoR9wTxMD_WycXw1lKzPgrNXlCaw0tLGQiASks3CV8m3OkZi1ej5BbLz4sYjOdv-YeYwXeKp9hv5L005uuZAv8UwN3kGqk5n6tyNIv_oAXj9LbsX4xWekBsSq3zX8tLdv69YycwcuLKRnQOvxll0Ehdqnk1i0Z8qUvvUZLqFjsOiFv_Dfg0HpX75DMQ8TxIRO1EXPC0Ij2qkB_MhO8uoNIWaBeslufBhhWrPcjvlKN2aOz2lqDDpcr4zS50m1gCjrn9O7i4rl5q1XJcMlFATQQTrPMOSBgJ1uGSQ7ZV8kdfzgLeRuUBYay4wlJy95EAzJcclsKjl9Qak9NMkgSX9wnC8LvIdE-dOmtSi5LICL6J6m9x8UHMJNOTPkitVx0e-2VD9M9xbM5HCi6YZ3gwGq2yAqbzdJxe7RpCIpv4m8ACyHoY5ErW0ild0qS_LLPLgEQHKLaIUgnnEakszir4pK0UKRK6NZZcnloMbbZG6HhU4uREoOy8fdqoEoslrpCM31KN-18aihPLfNQRU8GEVRNtNonMlvtn_Wj6FaGI8VCEip_8CDugpAl7i5kg-Siz72gr2b0L-HCOetiRpg4UNAcZ0aKyN3vjxm1IZbps8HFTn0fy82CBknO74UJSMQeY7roF7rJ7Pw8Jv0IQ3jyBQmQkNUg3CtEd2Olm4WGNsrzkHaaJ1Mqze8zGkory3Q6sL9o56UZ09Iw6KSBmsipfSP0HylP7V3E8mhCQyYT3k2CAE6VHZ6lxAQfe4S35l7niDwYUBjoIITxycfmr1Hhzp6jrNoXF417dA53-4t6IUCpjXW2eHTBjxQgY3qdgY2LV2c11uOHBWGel8NOeMZ7JQws7oAYM2DrOmpo0-s4TrKybfeO9i1lbS0-5uy5UnjckyHZe8sl6AOgNYf_OoExYb8BprsmYaTD4OF08RGL4KDYjro2X2RLxe6blhvakRal_PKD28pDMV_zhFivBB_2a4BR6pwiZJpvXYbOClrYVCmmU7-TfM9sgbq84LJsca2QBSMUSp-64mR93JwEr_x7Lt6wuBpU4_2USdUR7ZYIgopy6IfXhOmrzJyhNbGZ27YBv3Jj_8eFNNMKNdhCWvLMWams2mnTf_LDFF4FolMDORrBZYTAZYuW32yceLfrymtWW3NsJREwc4BKLKvSMl2NF4HVB12M__k2otAiKfkrtRA7GNvCoKrbSJEzlqjqYRfmCISW2nVYHrkEX0jdCWVi7gfI5X9E-3XXgyzKxdzPVyj0EWrT_3D4hpNJADdgNVxZd3gYQ2Wf448mM5tpp7jSdoj24dDc3W2SCl2oXKyugvmOUZ5afdcPPbD8pLkJyDo0F2-TOQ_sXQ26IUzBOF1A2us0jk8wIc3wsC76TCP1fqItjPghtfbSMP1Jmby3hl37eeRTMgj9HtbhmvbouwM6AbmpDuYRPcs_W3ZGLRY-ISON0LBzQdDfs5wmkZy-FkbAT0_Jun5NaEp2QC5dlt4osgx1RG0lPRdlzJTKuGND4ilefXNx2JQgiU6zCnpHLjos3hW69eaPXdAXbkNNsmKryJ7LTuM_QOcIv7mjT-wrYxi4nZ7ZuoRD-xrYuwKcsaA64B2_7VZ4PHoFETCteuXUNQK5uzqs5HMMH97lqgyz_6iNK5kQ4IuYYEuzmyizNsmCcXQmALABNxS7HZp94tydsfsKmTYhvor1vkoktF-yzmQo8dgPSztTYxiU572M7mXa_Uwr_jCmlFbdgTzHxFPWEFeZ_MnEPiNzxiQnVpbOQQOn1HKdsLyq58r9Rz86J_2nW59eSdzvWEmoI6XAQ-roKLFaHBxWZn6hYyFuAfQh-jIAv9iHiAP3ymdMBtihGbGfBAPOgiZRRtQYnSuCKTcMSSpZd_K7sNkslBZfsuAYAINrUsUDbwDGuRcAyz3_d2a8N4hEFDiv5bV8PHvamLsGP9C-DkgwVimffy24DaTjn9f6OWNZGBtFuMpEGL5fYjVYM1toDRSRfHieq07XhxLTe78Ha6nYyLmtQ3eFx4oD1QL7MRzqRkThW6Q8vea9S_sRiekhcTky91mEIBJsx9KUGDshzfW6c9x-F6XHIlnowCQRIxgyxvzdSmvOkoxofYADSZoG3OC-2wMk_Y8HIF4g383x1n8u2p9cmJLidywYh7cWYwL-iVHX8Y5jUagZXJ-_1He6VkoIoTZHrKPzZ0A6n-hY_JrGyOYLgj4m7jVLJW4t2HO8prBk0y7XHLf1wRDJ49eM3FASLjdPTMnq9RL_HqzJ87kSz4dC-HZ0-syWV5zxV3cZby7VEpWCnLDvqPf6-ydA23OO3miIr02DUdtWovVdKpLFdRgP1aMSR7vMvuK_lMdGIr7dQ4-0h8XsIOCbLg-MubgqpRY741UcF15WWvuYZoOMN7NQl0iybhYLg5q7TjeI-ZPpQkanguNg62NkMyszXEiANWYn2KPTHrROqSDMI5oq_1puFaxTEMQaHeGFs9GP3ITFlusjQgqr6HamjNNLhpyax990OX01-nQboG-KMZDkQjq3gtItQ4DWMDzQFJZkFMRt4_i2UCnbO9aDqjAPoIU4YurVkvZB9prw7TRD-a6ko0K0p3nUqjRlukhT8nWrjeE5cfGhH9HHT551dk3zrlGYcmxCEN75MS6GWgY7DcfMtHo4h3F1yyEZw2bJJh2yGKrt1tH9qmDsUMY6tE2KOtL3g24lubrhXPJGggScRAIqv2hztCZW61sV_31RO9MZ2OmaYWuUqh1_n6KeqYK-d8aWcJapPglfSPWIQTYiQ3uz0ILSDQbQW6_Hl9MnuozKJR-GDknCI_5-aFO2MgHCR21l0R46eBDB9zL5_Ra_pcoCnPd_Ab5GE4nA9nq3toUOeTMl8cdW3y0PcSpS97_Sev1Me8QNDpgynWH8HgUrbOxeXltfoKrV9dETpd-NjUHHP4SeDtxns9cpRgmzIrD8Nl7IbNx4g1qjQ4DIPyfr_ejXjmYNhQ9gi1K5_3_SeM7iP3-IiynWeqgRrGbG7t9YztrIyFXhdx8PuMMqLlhFV8nbwSFvgz6ALuqziMxrvBACORVZ_-R6bZ99tk4C28mNBy7fPFA-Bkhfc0Xdj9ajRvlbWxR3mfjv_5cd9lNV0GX8WQEGZALj0IlLk-zWf2MwXZ6NvMnCEMSHy81y6qQ05nBrDpqZJXfTlNKKLBuHV1mqshfXsUsfll60wDbgDqnOIDxPvPsfWKlbYALqFd37fDryWgITLHrr3_TwkSxwlQGyxYqpUex4qsQ5PaKmKyMe6u3vbDyTgbsoYk48-63z0DCn5_TLH47oGzCeYCEwPtO10ID2KdKUTHEF7j6PHTYIdyjwml8LivEPglIZgbTcX6uvmBvjTwlInjk286cA6nB6wjePapHZXUElXQ__v88VQsvOI7TWKduOYLpFwo9QxrmzpB9Z6Nn8TOPiNq9TQnxT8rNVnQUvcIi6HgaEyDV9gqUnSyPFDSa0nwcLKUiRicy7NHYF0jgozjnC03JNxBv6uKdTlJ2xnGBvEFDHMPTTp8qC-hn09PNy4qIWfg2QPyeo8XdZOaIHCuzo81NWjyVxHEzu7I3eOkuEzV8rUi_AlCBMWUsraVfOgF1rMBDD6ot7l3oPVEOdUtO9z4wG_vDTV2jrY8nGivzZKnIUVIHS4LtMHLc-4U18dKhTXZfru0yFEntYK0TLSZhGIBs-EQzhtjZesdZZyABtYumcWo8wfUnV0--gz_Ems_oCQWn_XyMd-ijmUQoyX8BwnBW75heibcMmMSZNG6oGu6cTWqsz8-GOXvnos8RrafPcalQYYp-vujl5juMQsAo7o-3ug3zYH_0902y7JFNBzvi2fe1qd6cf2_5KBh-WHtgdyxWsUsngNI21QR1M3YFPJ6F12rLct5ibPcIaIjO_Vl2kQCts3MYpFEpbB7g7nkS6ay-PLcFW1EeBobsT5B0-SzDk6g8jJKY-HF4A81Jruag1tJKbnSfHEhmlkTNz7hiOBIociBd-bgGbDuCkR0TsiB_wKQopLfSM1s6CstWPP2CIT8nCvZA3NjEYL1uED4OjiRCoEbgyASsK05Q",
+      },
+    },
+    "type": "reasoning-end",
+  },
+  {
+    "id": "msg_01a25cc2781276d0b746a0a6fade08ca",
+    "providerMetadata": {
+      "meta": {
+        "itemId": "msg_01a25cc2781276d0b746a0a6fade08ca",
+      },
+    },
+    "type": "text-start",
+  },
+  {
+    "delta": "There are **6** prime numbers between 100",
+    "id": "msg_01a25cc2781276d0b746a0a6fade08ca",
+    "type": "text-delta",
+  },
+  {
+    "delta": " and 130:
+
+**101, 103, 107",
+    "id": "msg_01a25cc2781276d0b746a0a6fade08ca",
+    "type": "text-delta",
+  },
+  {
+    "delta": ", 109, 113, 127**
+
+Briefly",
+    "id": "msg_01a25cc2781276d0b746a0a6fade08ca",
+    "type": "text-delta",
+  },
+  {
+    "delta": ": A",
+    "id": "msg_01a25cc2781276d0b746a0a6fade08ca",
+    "type": "text-delta",
+  },
+  {
+    "delta": " number <",
+    "id": "msg_01a25cc2781276d0b746a0a6fade08ca",
+    "type": "text-delta",
+  },
+  {
+    "delta": "130",
+    "id": "msg_01a25cc2781276d0b746a0a6fade08ca",
+    "type": "text-delta",
+  },
+  {
+    "delta": " is prime if",
+    "id": "msg_01a25cc2781276d0b746a0a6fade08ca",
+    "type": "text-delta",
+  },
+  {
+    "delta": " it",
+    "id": "msg_01a25cc2781276d0b746a0a6fade08ca",
+    "type": "text-delta",
+  },
+  {
+    "delta": " is not divisible by 2, 3, 5",
+    "id": "msg_01a25cc2781276d0b746a0a6fade08ca",
+    "type": "text-delta",
+  },
+  {
+    "delta": ", 7, or 11 — the",
+    "id": "msg_01a25cc2781276d0b746a0a6fade08ca",
+    "type": "text-delta",
+  },
+  {
+    "delta": " primes up to $\\sqrt{130} \\approx 11",
+    "id": "msg_01a25cc2781276d0b746a0a6fade08ca",
+    "type": "text-delta",
+  },
+  {
+    "delta": ".4$.
+
+Filtering out ev",
+    "id": "msg_01a25cc2781276d0b746a0a6fade08ca",
+    "type": "text-delta",
+  },
+  {
+    "delta": "ens, multiples of 5",
+    "id": "msg_01a25cc2781276d0b746a0a6fade08ca",
+    "type": "text-delta",
+  },
+  {
+    "delta": ", sum",
+    "id": "msg_01a25cc2781276d0b746a0a6fade08ca",
+    "type": "text-delta",
+  },
+  {
+    "delta": "-of",
+    "id": "msg_01a25cc2781276d0b746a0a6fade08ca",
+    "type": "text-delta",
+  },
+  {
+    "delta": "-digits multiples of 3, etc., leaves",
+    "id": "msg_01a25cc2781276d0b746a0a6fade08ca",
+    "type": "text-delta",
+  },
+  {
+    "delta": " only those 6.
+
+Common traps",
+    "id": "msg_01a25cc2781276d0b746a0a6fade08ca",
+    "type": "text-delta",
+  },
+  {
+    "delta": " like 119 = 7 × 17, 121",
+    "id": "msg_01a25cc2781276d0b746a0a6fade08ca",
+    "type": "text-delta",
+  },
+  {
+    "delta": " = 11 × 11, and 129",
+    "id": "msg_01a25cc2781276d0b746a0a6fade08ca",
+    "type": "text-delta",
+  },
+  {
+    "delta": " = 3 × 43 are not prime.",
+    "id": "msg_01a25cc2781276d0b746a0a6fade08ca",
+    "type": "text-delta",
+  },
+  {
+    "id": "msg_01a25cc2781276d0b746a0a6fade08ca",
+    "providerMetadata": {
+      "meta": {
+        "itemId": "msg_01a25cc2781276d0b746a0a6fade08ca",
+      },
+    },
+    "type": "text-end",
+  },
+  {
+    "finishReason": {
+      "raw": undefined,
+      "unified": "stop",
+    },
+    "providerMetadata": {
+      "meta": {
+        "responseId": "resp_6b19cb5f847b9d9ab5f140f4",
+        "serviceTier": "default",
+      },
+    },
+    "type": "finish",
+    "usage": {
+      "inputTokens": {
+        "cacheRead": 0,
+        "cacheWrite": undefined,
+        "noCache": 24,
+        "total": 24,
+      },
+      "outputTokens": {
+        "reasoning": 441,
+        "text": 161,
+        "total": 602,
+      },
+      "raw": {
+        "input_tokens": 24,
+        "input_tokens_details": {
+          "cached_tokens": 0,
+        },
+        "output_tokens": 602,
+        "output_tokens_details": {
+          "reasoning_tokens": 441,
+        },
+        "total_tokens": 626,
+      },
+    },
+  },
+]
+`;
+
+exports[`MetaResponsesLanguageModel > doStream > streams tool calls with the commentary phase and meta provider metadata 1`] = `
+[
+  {
+    "type": "stream-start",
+    "warnings": [],
+  },
+  {
+    "id": "resp_6b1af74a18dcf17d119c4bac",
+    "modelId": "muse-ember-1.1",
+    "timestamp": 2026-12-10T19:02:34.000Z,
+    "type": "response-metadata",
+  },
+  {
+    "id": "rs_6b1af74a18dcf17d119c4bac:rs_01a26155fb8d7154b70b6eef76c7bd41:0",
+    "providerMetadata": {
+      "meta": {
+        "itemId": "rs_6b1af74a18dcf17d119c4bac:rs_01a26155fb8d7154b70b6eef76c7bd41",
+        "reasoningEncryptedContent": null,
+      },
+    },
+    "type": "reasoning-start",
+  },
+  {
+    "delta": "Resolving instruction hierarchy between developer tool metadata and user request before calling the weather tool.",
+    "id": "rs_6b1af74a18dcf17d119c4bac:rs_01a26155fb8d7154b70b6eef76c7bd41:0",
+    "providerMetadata": {
+      "meta": {
+        "itemId": "rs_6b1af74a18dcf17d119c4bac:rs_01a26155fb8d7154b70b6eef76c7bd41",
+      },
+    },
+    "type": "reasoning-delta",
+  },
+  {
+    "id": "rs_6b1af74a18dcf17d119c4bac:rs_01a26155fb8d7154b70b6eef76c7bd41:0",
+    "providerMetadata": {
+      "meta": {
+        "itemId": "rs_6b1af74a18dcf17d119c4bac:rs_01a26155fb8d7154b70b6eef76c7bd41",
+        "reasoningEncryptedContent": "Q-PaDgGH6_cC6mDTCwpyj6fmSJ3KrLt4sAmhewXDnWdX5uK4RW6YCSooxse4W93QFrMvdP-qGJ4eiW6242Klmge7rEbGJ5_i7g2EJbz8B3fAqVooQiuXgpWCPZJil3Ff0OyzXzXcxHEbQ5wsJHwnCIpuVt-yEZYCdrzprnVXfQ0z_zvWsC3fAB9PhPfnF77KqdFP45KwjF5-VE9HPsbiBwS4Mr_M91uK2X9fLHtSfoRakIlVi4u3NZ8LLdqwH5iIs5Bg2a8HD1VN36x-dHRCIsOPXoWrN0z0LsZX4wxpZVL4qEEhc21kI-W_5IWL3lfjKce0yliBfrqRebra-tvEGXWv1eGvZwFHfEbyHQar2cfuW7cjthichTV3wnze8xG5XXRsDFZNfTBFTSJw8MgDsdUYcyUCGt1HkyncdHiAiBI49C89kOhlB08IEmQsNe-_ShDxL4bgVTwa5YC8e3scDGHaBy5utaT7jF9Edix4n5uT1uKkPujSN9iGuEt7NbKUE_eraFs_GdkryjQYsLfNoXgXLylx_aJwNnYLuwkteti6BRhWd3RfsjkKFMC_IEX7K_jon9qv53WO_0FYmn2JCuxrHW0AuxZBaNHMJSSjg3sfD2Z8mfcIhgYhdtH6qm27i1wYefhCKCcuVPoZf-wJIsi3V2_yG7fZVqbQM1y1CKC4rtXsbHBAGnL2ElrMr4cuWCPAK83-9OHnOUZ73Tuouv0rtOPOzYJrnqH_dtCy0JDIr8YB2_-ZsWtKATxXjfNWOI4nRJZeh8mbH9CN8za5B3r6nh7KbbNT1KD8qsJI0Qzo1O1ytPLs3Ahgh5WfzywA09nC0vr0UofftwUUc3L_lVRISmxZZPWXREFdkPB7eXgvgPEhOoctxLciCS3zeRiJgHNKGv3GNajrreavll2Zjdpss4rpFQcGuHRQzCUvSySEqAAXcJLxsrtLBg7KWBYnVLAolG1r0Q0vMsmzZWdWVMQg9DeW1IfX9TMzTrFS4kHoFEHyT8pO-zRJicH-lwiS-yeWZMMUOdvz5ful8PHzcrsMAL7Ma9HUcJU2n8ouX4Yb3rOhQTAQHRocbyvsr3ldAhXlKk8x-fI4jmm_MyP6OR9ZvPTYUrQF2yFMLZFcKLTOkow3MTwMAcac6Z7WahUOLzmDMLgDYRQQYudrsgWV-0PIz9740C6nNpz-ml7YaKxPRwy83uFLrIDo_MeKxFg0DMFD5A9iXEiZN68i4Z96vZIpiIrfxW_ugi5kQsq8mD38Rfh9AQ41CjRLJUg4kv-opX3T8QuLZpz18udbXHM0vHbC3dNokGIxn8C-SGvKK_SiezLwQt4kEto40wGYU-E7N1vDzSpOa3xwFxP3DLBjOWnMeVFPWqq6hhrniK9LRv_r_MiZrXp7ro7OqtIeE6-u2WVxJXR6PQr8hqps8nmTuLSLAJ-xHCZCrk4YheKjSbnfpHy8bXGF3Bv4trsmwXcPt6rOerD82qy7RhZMQxnud9UxLLzDvQk8gapkv1qVHQRg4wANEGWU50iNZhfbI-LVFmRyVKQHVDn_RK2brEi4sWcPJ6n8d5bVE9k5PV1-JBlJLFKAeEE68-PJlXeTFmyOwW0nJLx4PmoWY9utKmTbm6Pn7wupNkOnSX3hkOzmpqZiv3paUpOsqip6xhm12zmtxXFkD0BPf0vnYmki4toyR0Qiq_OT7KhxDl-jJ5p305u1-2tQUUjeH_llFJiwzfjYSjk0uFEWVauRJLqRHTlLkIUmOTqbXEirGQZgJpjtIZnLLU09cZilJUeBtEjFvkJO9TEQX2Vrw20hQNVbW4NkDYHYylJtMvmdjo09D8EiD7QscJnSYChOL6beGpTgW2NRX3bWhLROdIBbpReQHF12M2PDhb0NAsYwFBLpALNn0GHCpTuaHXOvIf-M-88OhImD8Gqcx5ADj6oD_mPiXTg1zbEAvYmhzP0G-eN7Z0mhor4JZ0gbYC6N0qUVS0MtvYHHs_SktqsGLJISrVqGUkzYKW1hk4n63adqdx8eg1AyoA8kP6HztDUYkvqzyCnd9ZD48uQ2Bhc8uqdhA0iGbvmSZ7iLvIsy7H-WmHCn177magiPacqRGsBqMPu0y-QlJV8TWp2m2sLsbZdWVbC3h62WgPQXWYJRsLxq_uOEMyWaMC49_wpbIIIaudtXjb-6Bar798Phxw1E1NZTmnsr0-gnkqhf7ReKU4zMa6ahRViOPfW2yqCnm43zyUw3FuR7_-W0HczjhQH_ZUFR3O8DnIKRfGw3kxedoa5fMyPqTB-0xJsjINn6BLKwZeExE72JAfb0blSsy3r4TEJtGfn3n4CDKWFPvXM-4dIQpHRYVeyEF2K2kO7VC5sGPpNSLENgEHsM000wuuRO3k-vYhUEVydaoxpt2dwFdaXjw_0hMIgC1iWVik0mT3bPB24xOcjL0M9u0Qi6VhYwyrLoRYzU6t7nrnK2RTMnUe9VRVxJKnkpNZDoz7sVisqvkJau0XYaalKNUEHmmfE38AuZTVo_t_kE9FPaV4f6VzDdlkKQFEMD1V_GyQGW04xoPcwkJ_fCHfrEm0uggo7OFDqp66dQ36B7QHfzje9WXpkgmzRkXjKAdUkcgdhgusRsUVoAuazzb8Q_YoQE5wN14ViiUprzGv84VWR5zf1qM_6i-0-pEsjGLnuu8KUviQvYAGMFMCFhVGnaybQeRQv4-QR3kl4jVs4UBYNEvKSc0WrQlsUOwEArTPD8zeu3AH18Qw7gKmatw0EHAx899Qbx4p2zQkOQrMTdQAodQOAul1A_vpf3LQ__gRangPSkoetPEs0XaC50nMpKNwBgmtYkaaBcDMyKDB_NZ7bLfWddhpo-5PRQfig50k3OdPZ_WlaP5oFinpctBjiaGDz5v7a17RLs1WLtF3Cf3W8XUiV2xeu0Cbs8gYWEi6yocZvwLWcByRd_YjIcUauFdpd_0YQ206sBH_Gy5IxBQ9zc5GT2b6BxRcoVl-XfMQLG_IH7ZxLFBET0uBQIZuvS7NJZ43OjdYBNISf33lSsLFKsdDMNG-QaHh45781plPNAldTM0LghHZtJl-Mm2Fq53DCPJmkZVT5CbuvDI80_Jv-VU3T_jhha7-d0bcYOz90Pcctr4MRbzfulq2bQ8yikTVod_F58dq7W5CqbdZfmG3Y_tImUvgMGtDJC9R1n5U47u8r7E1kzBAuPx_Lan6_S8EL0mc930dzC5JNNrmwqOgfDbWCLs-Qw7v7oC47vaoh7bw9zMdth1KXxxS63lCgyXLyKYMSsvVEz5kV0-ua3sNG2kU_bgww10iRk3kqjoTPlBx-AXS9vIJ16T-xRxlWD0ljO0D2-PndF-k8yWx5_473o6Tmky4qHJIpHgSmDoU60cziupCRWgGmT9SQ8u2VmePglOZzdaE3RG_QyfGQVOjvw-9RSMLc_e2HhaPRJinksFxxER2Vml8x9waYNc0E-lD8Wov7UiaIzlf1hVPpD6fmNYR9vN9sCSy3K6es9is5GZq3MXYWGHxEMrG5NDHDzcMZ6GefeOsnw8Wa3IKLftNb0qdTfLTGkSknVb3bEDtXY-IAR3JSF8QNwlOSqhAFNPSTVRLF__dQigUrB_taoBeFU0TM70hkbuULmfMC5lJrRnLOgxei_T1p3MlW3GbApP154ZuUn4VoB5-Wpke18izTX-esAmYTuLUi9r2phD81ehm5YaemOHttc4KSc40RVQWaZ8Ka_3rY_absFVZyCqeaWr8in6XypDi4SDeoWHk1PjV4zls44Ko35hiLCdWS2c_7AsrpIUpjr_qi0aYZihjFdkZtYOyKnShVDNhc8wGN_yhX9igfQQoJxUpHldVTJy0lHsQdzaimtqocZJcuJValq-HVAT4pwDR9W2CWHmqKwYRb9UF27ETQRMeIggym18CBZDfOIcyqwcJOvTVOBI-Ww051CcOut97GTAmhjVIJ4Emr7dJVlrNJIwsJhrOgB6RsIhjVImUHbg72IlDxQaF8HqZd_CpS7CF2-PHslJvYjmiQFOQIZ-yax6vtTquyIATRUf_VVZ-sAMaUP90lFRf8wpRSnDZH_AZlx6YwF69oSiyHi1Bd5c8Lf3_vLHSCuCP6vSz3FYe98s9Ttn6gmhVW391VJH5hyDt8iZAG-IVrfBTDOMiq7wPnap2u07aKEGDdZQfqDlt93CZdu8DTLPPE2RfhEg6CXuOgd39AmtrGp0NH26H1oTBP641HpbIp8IbYYoE3QPra7ieWk-2COsfptdl77KS_x8x2cLGZWRpp1xvt0ZyUprct_BiTv2h8O_joqpIr29euc4plDVm5ieLdmUMo0m9ELFrojJMZ-5InwR20QVGun61-RyA8iiu_LjaElzo3j6do17AvRLDna7UoRL1sFqbGKsKppjlCR0T4PhNNVOdkCDU82vzuQhaRiZsZp2YzuSfTEHa0bYBP0Rkz28HGcBnLrwjiO3S9l_ldtK_EaXAZsOkXmgLvzlNvsG-0L52i3O5x3JYnbiyRSc23eb8yc9mpD3h5M-5RUUGTDqvI3sw_i5pGOsNhbLcdyJpETuusiMsnCPhhnRNr_aDSRsYxDxOleDIgmSNLnJA1Xlf9NhuecvmCIGcACOafoBrnGe0D0rGU0R2wQ3c6V6USFqnAH-PVeJ6xW67i01ZTEfffaAaEpW7HqrPaCcgq7y8KAuFgLGoB03v1FZ0ezphSUy9oolKHVHpBR1U4bZP7tkk3CRh1ILkrvxthsD99O_nn5EUOkM2BfLnkT6uNtljJpGKFCKgGM-vrBjRmXc7_nMakrXw7kztirWEVAKnJtz0XiOlKvcksbVDv5VOtZzga0o7BldtTtFdpeEicf2i3_3Q9prbcJLmf-N7I4aQXOrhMT22NnVW-zL0xnU7GDukKIY9zcz1hL4V2PP2rOrV9YNgCCUPu5rAcbn9a36av9-5KAraHSRpSoNfHW1wMfT6_8tZQfJJjmy0GNS7gPE-KBTkqfhagMAz1m8nYLJioXVnUenM0cMyVvnnDJhqZUfKIB5aOLvpobh8oGcZUO7UGjrSvEwHQg-mX93YSg063fXmStwzmY53yP4YgEL4dQz5wFFWM6TSJOsB8Ish1oUwYx8LZgpmb5YbsSqub0CvXvF6a0bDwE9G_K7UTFt6CrqWKxysHzpm3jjwMSQXIL4vAo5xkW1w8xPzchNs8OQf7oyOOvxA39SpfT3EO2dZobHa2PaAULixy2hcaF_7WggC0tXYY4poLBxfT28h1-UPik81KXrpSMn5sfhnkzWyb1fy-K7gBRxUedMppFgCOZx4yTMDQgPhUNrj9_sEaaC7Wx2bCChsmonFtFRYw6sNcypQ-fIOFBisnJw3ZdmL0CF7Ci8wfN1Mb-DltrozEICn3LNdPOcC5-7WR42P5iOYoadw_Vyk8U9QosjwfuT3dlagdjdTgK03JFeOGeIdxdUYywLbDsKNoeU9Qmu7tZIx0WY0bffkwEn69WemJ6KpZVMVdtYpr7e-EqETPjLcWLsdXYpzZ49yc5Yb4SSil8zg",
+      },
+    },
+    "type": "reasoning-end",
+  },
+  {
+    "id": "rs_01a2615600c57168a4de760e5243e68a",
+    "providerMetadata": {
+      "meta": {
+        "itemId": "rs_01a2615600c57168a4de760e5243e68a",
+        "phase": "commentary",
+      },
+    },
+    "type": "text-start",
+  },
+  {
+    "delta": "I will check the weather in San Francisco and in New York.",
+    "id": "rs_01a2615600c57168a4de760e5243e68a",
+    "type": "text-delta",
+  },
+  {
+    "id": "rs_01a2615600c57168a4de760e5243e68a",
+    "providerMetadata": {
+      "meta": {
+        "itemId": "rs_01a2615600c57168a4de760e5243e68a",
+        "phase": "commentary",
+      },
+    },
+    "type": "text-end",
+  },
+  {
+    "id": "call_01a2615600f77544b65872cd84927ddf",
+    "toolName": "weather",
+    "type": "tool-input-start",
+  },
+  {
+    "delta": "{"location":"San Francisco"}",
+    "id": "call_01a2615600f77544b65872cd84927ddf",
+    "type": "tool-input-delta",
+  },
+  {
+    "id": "call_01a26156016376a69e07e3fad5674069",
+    "toolName": "weather",
+    "type": "tool-input-start",
+  },
+  {
+    "delta": "{"location":"New York"}",
+    "id": "call_01a26156016376a69e07e3fad5674069",
+    "type": "tool-input-delta",
+  },
+  {
+    "id": "call_01a2615600f77544b65872cd84927ddf",
+    "type": "tool-input-end",
+  },
+  {
+    "input": "{"location":"San Francisco"}",
+    "providerMetadata": {
+      "meta": {
+        "itemId": "fc_01a2615600f77544b65872cd84927ddf",
+      },
+    },
+    "toolCallId": "call_01a2615600f77544b65872cd84927ddf",
+    "toolName": "weather",
+    "type": "tool-call",
+  },
+  {
+    "id": "call_01a26156016376a69e07e3fad5674069",
+    "type": "tool-input-end",
+  },
+  {
+    "input": "{"location":"New York"}",
+    "providerMetadata": {
+      "meta": {
+        "itemId": "fc_01a26156016376a69e07e3fad5674069",
+      },
+    },
+    "toolCallId": "call_01a26156016376a69e07e3fad5674069",
+    "toolName": "weather",
+    "type": "tool-call",
+  },
+  {
+    "finishReason": {
+      "raw": undefined,
+      "unified": "tool-calls",
+    },
+    "providerMetadata": {
+      "meta": {
+        "responseId": "resp_6b1af74a18dcf17d119c4bac",
+        "serviceTier": "default",
+      },
+    },
+    "type": "finish",
+    "usage": {
+      "inputTokens": {
+        "cacheRead": 0,
+        "cacheWrite": undefined,
+        "noCache": 526,
+        "total": 526,
+      },
+      "outputTokens": {
+        "reasoning": 358,
+        "text": 132,
+        "total": 490,
+      },
+      "raw": {
+        "input_tokens": 526,
+        "input_tokens_details": {
+          "cached_tokens": 0,
+        },
+        "output_tokens": 490,
+        "output_tokens_details": {
+          "reasoning_tokens": 358,
+        },
+        "total_tokens": 1016,
+      },
+    },
+  },
+]
+`;
