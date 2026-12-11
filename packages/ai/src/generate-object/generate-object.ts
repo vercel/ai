@@ -445,7 +445,7 @@ export async function generateObject<
 
     const finishReason = generateResult.finishReason.unified;
     const usage = asLanguageModelUsage(generateResult.usage);
-    const warnings = generateResult.warnings;
+    const warnings = generateResult.warnings ?? [];
     const resultProviderMetadata = generateResult.providerMetadata;
     const request: Omit<LanguageModelRequestMetadata, 'messages'> =
       sanitizeRequestMetadata(generateResult.request) ?? {};
