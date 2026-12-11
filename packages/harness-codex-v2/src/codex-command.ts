@@ -15,8 +15,8 @@ export const APP_SERVER_TYPE = 'codex-app-server';
 /**
  * Codex features that give the model tools or run code without an approval
  * request, so the adapter cannot gate them: they are turned off. Without
- * `unified_exec_tty`, a running command's input stays closed, since Codex
- * does not ask for approval of input to a terminal.
+ * `unified_exec`, Codex uses `shell_command` and does not expose `write_stdin`,
+ * which writes to a running terminal without an approval request.
  */
 const UNGATED_FEATURES = [
   'apps',
@@ -32,7 +32,7 @@ const UNGATED_FEATURES = [
   'skill_search',
   'sleep_tool',
   'tool_suggest',
-  'unified_exec_tty',
+  'unified_exec',
   'view_image',
 ] as const;
 

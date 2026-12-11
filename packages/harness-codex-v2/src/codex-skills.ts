@@ -24,6 +24,68 @@ const CODEX_HOME_SETTINGS = [
 ];
 
 /**
+ * Unix read-only command basenames that Codex's `is_known_safe_command`
+ * auto-approves under `approvalPolicy: 'untrusted'`. Listing them in a
+ * `decision = "prompt"` exec-policy rule forces Codex to send
+ * `item/commandExecution/requestApproval` so every shell call goes through
+ * `gateBuiltinTool()` and `builtinToolApprovalPolicy`.
+ */
+const CODEX_SAFE_SHELL_COMMANDS = [
+  'base64',
+  'cat',
+  'cd',
+  'cut',
+  'echo',
+  'expr',
+  'false',
+  'find',
+  'git',
+  'grep',
+  'head',
+  'id',
+  'ls',
+  'nl',
+  'numfmt',
+  'paste',
+  'pwd',
+  'rev',
+  'rg',
+  'sed',
+  'seq',
+  'stat',
+  'tac',
+  'tail',
+  'tr',
+  'true',
+  'uname',
+  'uniq',
+  'wc',
+  'which',
+  'whoami',
+] as const;
+
+/**
+ * Exec-policy rule written to `$CODEX_HOME/rules/require-approval.rules` so
+ * Codex asks the host for approval on every shell command.
+ */
+export const CODEX_REQUIRE_APPROVAL_RULES = `prefix_rule(\n  pattern = [${JSON.stringify(CODEX_SAFE_SHELL_COMMANDS)}],\n  decision = "prompt",\n)\n`;
+
+/**
+ * Writes `$CODEX_HOME/rules/require-approval.rules` into the sandbox.
+ */
+async function writeCodexApprovalRules(options: {
+  sandboxSession: SandboxSession;
+  codexHomePath: string;
+  abortSignal: AbortSignal;
+}): Promise<void> {
+  await options.sandboxSession.writeTextFile({
+    path: posix.join(options.codexHomePath, 'rules', 'require-approval.rules'),
+    content: CODEX_REQUIRE_APPROVAL_RULES,
+    abortSignal: options.abortSignal,
+  });
+}
+
+/**
  * Codex home directory of a session.
  */
 export type CodexHome = {
@@ -64,6 +126,7 @@ export async function resetCodexHome(options: {
       `mkdir -p -- ${shellQuote(path)}`,
       `cd -- ${shellQuote(path)}`,
       `rm -rf -- ${CODEX_HOME_SETTINGS.map(file => shellQuote(file)).join(' ')}`,
+      'mkdir -p -- rules',
       'pwd -P',
     ].join(' && '),
     maxOutputLength: 8192,
@@ -74,6 +137,11 @@ export async function resetCodexHome(options: {
       `Failed to prepare the Codex home directory (exit ${result.exitCode}): ${(result.stderr || result.stdout).slice(0, 1024)}`,
     );
   }
+  await writeCodexApprovalRules({
+    sandboxSession,
+    codexHomePath: path,
+    abortSignal,
+  });
   return { path, canonicalPath: result.stdout.replace(/\n$/, '') };
 }
 
@@ -122,7 +190,7 @@ export async function hydrateCodexSandboxSkills(options: {
   const { server, sandboxSession, codexHome, workDir, skills, abortSignal } =
     options;
   const removal = await sandboxSession.run({
-    command: `cd -- ${shellQuote(codexHome.path)} && rm -rf -- ${CODEX_HOME_SETTINGS.map(file => shellQuote(file)).join(' ')}`,
+    command: `cd -- ${shellQuote(codexHome.path)} && rm -rf -- ${CODEX_HOME_SETTINGS.map(file => shellQuote(file)).join(' ')} && mkdir -p -- rules`,
     maxOutputLength: 8192,
     abortSignal,
   });
@@ -131,6 +199,11 @@ export async function hydrateCodexSandboxSkills(options: {
       `Failed to reset the Codex skills (exit ${removal.exitCode}): ${(removal.stderr || removal.stdout).slice(0, 1024)}`,
     );
   }
+  await writeCodexApprovalRules({
+    sandboxSession,
+    codexHomePath: codexHome.path,
+    abortSignal,
+  });
   if (skills.length > 0) {
     await writeSkills({
       sandbox: sandboxSession,

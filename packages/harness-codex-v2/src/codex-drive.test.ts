@@ -873,7 +873,7 @@ describe('CodexDrive', () => {
     expect(JSON.parse(spawned)).toMatchInlineSnapshot(`
       [
         {
-          "command": "printf '{"type":"codex-app-server","pid":%d}' "$$" > '/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home/bridge-meta.json' && exec '/home/user/.ai-sdk-harness/.harness-bootstrap/codex-v2/node_modules/.bin/codex' '-c' 'model_provider="aisdk"' '-c' 'model_providers.aisdk={name="AI SDK",base_url="https://api.openai.com/v1",env_key="CODEX_API_KEY",wire_api="responses",supports_websockets=false,http_headers={User-Agent="ai-sdk-harness-codex-v2/0.0.0-test",x-client-app="ai-sdk-harness-codex-v2/0.0.0-test"}}' '-c' 'features.apps=false' '-c' 'features.browser_use=false' '-c' 'features.computer_use=false' '-c' 'features.goals=false' '-c' 'features.hooks=false' '-c' 'features.image_generation=false' '-c' 'features.in_app_browser=false' '-c' 'features.multi_agent=false' '-c' 'features.plugins=false' '-c' 'features.remote_plugin=false' '-c' 'features.skill_search=false' '-c' 'features.sleep_tool=false' '-c' 'features.tool_suggest=false' '-c' 'features.unified_exec_tty=false' '-c' 'features.view_image=false' '-c' 'features.default_mode_request_user_input=true' '-c' 'project_root_markers=[]' '-c' 'projects."/work".trust_level="untrusted"' '-c' 'notify=[]' '-c' 'project_doc_max_bytes=0' '-c' 'log_dir="/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home/log"' 'app-server' '--stdio'",
+          "command": "printf '{"type":"codex-app-server","pid":%d}' "$$" > '/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home/bridge-meta.json' && exec '/home/user/.ai-sdk-harness/.harness-bootstrap/codex-v2/node_modules/.bin/codex' '-c' 'model_provider="aisdk"' '-c' 'model_providers.aisdk={name="AI SDK",base_url="https://api.openai.com/v1",env_key="CODEX_API_KEY",wire_api="responses",supports_websockets=false,http_headers={User-Agent="ai-sdk-harness-codex-v2/0.0.0-test",x-client-app="ai-sdk-harness-codex-v2/0.0.0-test"}}' '-c' 'features.apps=false' '-c' 'features.browser_use=false' '-c' 'features.computer_use=false' '-c' 'features.goals=false' '-c' 'features.hooks=false' '-c' 'features.image_generation=false' '-c' 'features.in_app_browser=false' '-c' 'features.multi_agent=false' '-c' 'features.plugins=false' '-c' 'features.remote_plugin=false' '-c' 'features.skill_search=false' '-c' 'features.sleep_tool=false' '-c' 'features.tool_suggest=false' '-c' 'features.unified_exec=false' '-c' 'features.view_image=false' '-c' 'features.default_mode_request_user_input=true' '-c' 'project_root_markers=[]' '-c' 'projects."/work".trust_level="untrusted"' '-c' 'notify=[]' '-c' 'project_doc_max_bytes=0' '-c' 'log_dir="/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home/log"' 'app-server' '--stdio'",
           "env": {
             "CODEX_API_KEY": "<placeholder>",
             "CODEX_HOME": "/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home",
@@ -887,8 +887,8 @@ describe('CodexDrive', () => {
       .toMatchInlineSnapshot(`
         [
           "printf "%s" "$HOME"",
-          "mkdir -p -- '/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home' && cd -- '/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home' && rm -rf -- 'AGENTS.md' 'AGENTS.override.md' 'config.toml' 'hooks.json' 'managed_config.toml' 'requirements.toml' 'rules' 'skills' && pwd -P",
-          "cd -- '/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home' && rm -rf -- 'AGENTS.md' 'AGENTS.override.md' 'config.toml' 'hooks.json' 'managed_config.toml' 'requirements.toml' 'rules' 'skills'",
+          "mkdir -p -- '/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home' && cd -- '/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home' && rm -rf -- 'AGENTS.md' 'AGENTS.override.md' 'config.toml' 'hooks.json' 'managed_config.toml' 'requirements.toml' 'rules' 'skills' && mkdir -p -- rules && pwd -P",
+          "cd -- '/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home' && rm -rf -- 'AGENTS.md' 'AGENTS.override.md' 'config.toml' 'hooks.json' 'managed_config.toml' 'requirements.toml' 'rules' 'skills' && mkdir -p -- rules",
         ]
       `);
   });
@@ -993,12 +993,16 @@ describe('CodexDrive', () => {
     );
     expect(writes.map(call => call.path)).toMatchInlineSnapshot(`
       [
+        "/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home/rules/require-approval.rules",
+        "/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home/rules/require-approval.rules",
         "/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home/skills/.ai-sdk-harness-skills.json.tmp",
         "/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home/skills/deploy/SKILL.md",
         "/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home/skills/.ai-sdk-harness-skills.json.tmp",
         "/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home/config.toml",
       ]
     `);
+    expect(writes[0]?.content).toContain('decision = "prompt"');
+    expect(writes[0]?.content).toContain('"cat"');
     expect(writes.at(-1)?.content).toMatchInlineSnapshot(`
       "[skills]
       config = [{path="/work/.agents/skills/planted/SKILL.md",enabled=false},{path="/home/user/.agents/skills/user/SKILL.md",enabled=false}]
@@ -1006,11 +1010,11 @@ describe('CodexDrive', () => {
     `);
     const removal = sandboxSession.run.mock.calls.findIndex(([call]) =>
       call.command.endsWith(
-        "rm -rf -- 'AGENTS.md' 'AGENTS.override.md' 'config.toml' 'hooks.json' 'managed_config.toml' 'requirements.toml' 'rules' 'skills'",
+        "rm -rf -- 'AGENTS.md' 'AGENTS.override.md' 'config.toml' 'hooks.json' 'managed_config.toml' 'requirements.toml' 'rules' 'skills' && mkdir -p -- rules",
       ),
     );
     expect(
-      sandboxSession.writeTextFile.mock.invocationCallOrder[0],
+      sandboxSession.writeTextFile.mock.invocationCallOrder[1],
     ).toBeGreaterThan(sandboxSession.run.mock.invocationCallOrder[removal]!);
   });
 
