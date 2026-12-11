@@ -109,20 +109,20 @@ export class GatewayRealtimeModelLive implements RealtimeModelV4 {
     };
   }
 
-  parseServerEvent(raw: unknown): RealtimeModelV4ServerEvent {
-    if (!isRecord(raw) || typeof raw.type !== 'string') {
+  parseServerEvent(frame: unknown): RealtimeModelV4ServerEvent {
+    if (!isRecord(frame) || typeof frame.type !== 'string') {
       return {
         type: 'error',
         code: 'invalid_server_event',
         message: 'Invalid AI Gateway Live server event.',
-        raw,
+        raw: frame,
       };
     }
     // Gateway-originated errors carry no provider payload; keep the frame as `raw`.
-    if (raw.type === 'error' && !('raw' in raw)) {
-      return { ...raw, raw } as RealtimeModelV4ServerEvent;
+    if (frame.type === 'error' && !('raw' in frame)) {
+      return { ...frame, raw: frame } as RealtimeModelV4ServerEvent;
     }
-    return raw as RealtimeModelV4ServerEvent;
+    return frame as RealtimeModelV4ServerEvent;
   }
 
   serializeClientEvent(
