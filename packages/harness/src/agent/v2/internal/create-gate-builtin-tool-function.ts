@@ -648,11 +648,19 @@ export function createGateBuiltinToolFunction(options: {
           toolInput: input,
           status,
         });
-        if (response === 'suspended') {
-          return { type: 'suspended', reason: 'approval' };
-        }
         if (response === 'stopped') {
           return { type: 'denied', reason: stoppedReason };
+        }
+        if (isDisabledByFiltering) {
+          return {
+            type: 'denied',
+            reason: describeToolCallDenial({
+              reason: `Tool '${toolName}' is disabled by tool filtering.`,
+            }),
+          };
+        }
+        if (response === 'suspended') {
+          return { type: 'suspended', reason: 'approval' };
         }
         if (!response.approved) {
           return {
