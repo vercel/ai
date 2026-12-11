@@ -3301,7 +3301,7 @@ import { google } from '@ai-sdk/google';
 import { experimental_decide } from 'ai';
 
 const { answers } = await experimental_decide({
-  model: google.decisionModel('gemini-decision-1'),
+  model: google.decisionModel('gemini-decision-2'),
   state: 'I was charged twice.',
   questions: {
     requestsRefund: {
@@ -3324,9 +3324,22 @@ const { answers } = await experimental_decide({
 Choice and Score answers include native probability distributions. Scores are
 probability-weighted positions on the zero-based ordered rubric. Boolean questions
 map to Google's `noul` type, and answers expose its calibrated P(true) as
-`probability`. During EAP, that probability is between `0.01` and `0.99`.
+`probability`. `gemini-decision-1` keeps that probability between `0.01` and
+`0.99`; `gemini-decision-2` uses the full range from `0` to `1`.
 Apply thresholds in application code, for example
 `answers.requestsRefund.probability >= 0.5`.
+
+The following decision models are available:
+
+| Model               | Notes                                                      |
+| ------------------- | ---------------------------------------------------------- |
+| `gemini-decision-2` | Higher accuracy and lower latency than `gemini-decision-1` |
+| `gemini-decision-1` | First-generation decision model                            |
+
+Both models accept up to 1,000 questions and 262,144 input tokens per call.
+`gemini-decision-2` is calibrated differently from `gemini-decision-1`,
+especially for the confidence of Score questions. Validate existing thresholds
+against labeled examples before switching models.
 
 Confidence values are available at `result.providerMetadata.google.confidence`,
 keyed by question ID. Score legends are at `result.providerMetadata.google.legend`.
