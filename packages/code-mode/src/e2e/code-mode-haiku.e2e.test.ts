@@ -7,6 +7,7 @@ import {
   experimental_createCodeModeTool as createCodeModeTool,
   experimental_setMaxWorkers as setMaxWorkers,
 } from '../index.js';
+import { isRecord } from '../is-record.js';
 
 const HAIKU_MODEL_ID = 'anthropic/claude-haiku-4.5';
 const CODE_SAMPLES_DIR = join(process.cwd(), 'code-samples');
@@ -501,8 +502,4 @@ function validateSlug(slug: string): void {
   if (!/^[a-z0-9-]+$/.test(slug)) {
     throw new Error(`Invalid code sample slug: ${slug}`);
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

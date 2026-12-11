@@ -10,7 +10,7 @@ import {
   type Experimental_RealtimeModelV4SessionConfig as RealtimeModelV4SessionConfig,
   type Experimental_RealtimeModelV4SessionIntent as RealtimeModelV4SessionIntent,
 } from '@ai-sdk/provider';
-import { removeUndefinedEntries } from '@ai-sdk/provider-utils';
+import { isRecord, removeUndefinedEntries } from '@ai-sdk/provider-utils';
 import { getGatewayRealtimeProtocols } from './gateway-realtime-auth';
 
 export type GatewayRealtimeModelLiveConfig = {
@@ -230,10 +230,6 @@ export class GatewayRealtimeModelLive implements RealtimeModelV4 {
       );
     }
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
 }
 
 /** Gateway options stay service-owned; OpenAI Live options are WebSocket-only. */

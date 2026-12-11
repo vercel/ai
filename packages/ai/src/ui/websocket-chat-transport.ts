@@ -1,6 +1,7 @@
 import {
   generateId,
   getWebSocketConstructor,
+  isRecord,
   normalizeHeaders,
   readWebSocketMessageText,
   resolve,
@@ -209,10 +210,6 @@ function createAbortError(signal?: AbortSignal): Error {
 
 function asError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
 }
 
 function isStringRecord(value: unknown): value is Record<string, string> {

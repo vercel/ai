@@ -1,4 +1,5 @@
 import { asSchema } from 'ai';
+import { isRecord } from './is-record.js';
 import type { CodeModeToolSet } from './types.js';
 
 type JsonSchema = Record<string, unknown>;
@@ -612,10 +613,6 @@ function schemaArray(value: unknown): JsonSchema[] | undefined {
 
 function asArray(value: unknown): unknown[] | undefined {
   return Array.isArray(value) ? value : undefined;
-}
-
-function isRecord(value: unknown): value is JsonSchema {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function isString(value: unknown): value is string {
