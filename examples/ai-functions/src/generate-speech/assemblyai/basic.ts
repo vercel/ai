@@ -5,7 +5,7 @@ import { run } from '../../lib/run';
 
 run(async () => {
   const result = await generateSpeech({
-    model: assemblyai.speech('assemblyai-tts-1'),
+    model: assemblyai.speech('assemblyai-tts-1-1'),
     text: 'Hello from AssemblyAI! This is a test of the text-to-speech API.',
     voice: 'aai-kyla',
   });

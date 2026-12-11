@@ -17,7 +17,7 @@ const assemblyai = createAssemblyAI({
 run(async () => {
   // Generate raw PCM audio (16kHz, 16-bit, mono) to transcribe:
   const speech = await generateSpeech({
-    model: assemblyai.speech('assemblyai-tts-1'),
+    model: assemblyai.speech('assemblyai-tts-1-1'),
     text: 'Hello from the AI SDK! Streaming transcription is experimental.',
     outputFormat: 'pcm',
     providerOptions: { assemblyai: { sampleRate: 16000 } },
