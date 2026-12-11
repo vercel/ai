@@ -554,6 +554,294 @@ describe('createAppServerEventHandler', () => {
       },
     ]);
   });
+
+  it('does not queue idle completions for commands or awaited sub-agents finished before turn/completed', async () => {
+    const emitted: string[] = [];
+    const stepTracker = createCodexStepTracker({
+      send: event => emitted.push(event.type),
+    });
+    const handler = createAppServerEventHandler({
+      stepTracker,
+      emitStreamEvent: event => emitted.push(event.type),
+      emitWarning: vi.fn(),
+      emitError: vi.fn(),
+    });
+    handler.announceThread('thread-1');
+    handler.setTurnId('turn-1');
+
+    handler.handle({
+      method: 'item/started',
+      params: {
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+        item: {
+          type: 'commandExecution',
+          id: 'cmd-1',
+          command: 'echo hi',
+          status: 'inProgress',
+        },
+      },
+    });
+    handler.handle({
+      method: 'item/completed',
+      params: {
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+        item: {
+          type: 'commandExecution',
+          id: 'cmd-1',
+          command: 'echo hi',
+          exitCode: 0,
+          aggregatedOutput: 'hi',
+          status: 'completed',
+        },
+      },
+    });
+    handler.handle({
+      method: 'item/completed',
+      params: {
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+        item: {
+          type: 'collabAgentToolCall',
+          id: 'collab-1',
+          tool: 'spawnAgent',
+          senderThreadId: 'thread-1',
+          receiverThreadIds: ['child-1'],
+          status: 'completed',
+          agentsStates: { 'child-1': { status: 'running', message: null } },
+        },
+      },
+    });
+    handler.handle({
+      method: 'item/completed',
+      params: {
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+        item: {
+          type: 'collabAgentToolCall',
+          id: 'collab-2',
+          tool: 'wait',
+          senderThreadId: 'thread-1',
+          receiverThreadIds: ['child-1'],
+          status: 'completed',
+          agentsStates: {
+            'child-1': { status: 'completed', message: 'done' },
+          },
+        },
+      },
+    });
+    handler.handle({
+      method: 'turn/completed',
+      params: {
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+        turn: { id: 'turn-1', status: 'completed' },
+      },
+    });
+
+    await handler.waitForCommandExecutions();
+    await handler.waitForSubagents();
+    expect(handler.consumeIdleCompletions()).toEqual([]);
+  });
+
+  it('settles failed sendInput receivers, re-tracks re-tasked children, ignores pre-idle subagents, and delays finish-step until pending commands finish', async () => {
+    const emitted: Array<Record<string, unknown>> = [];
+    const stepTracker = createCodexStepTracker({
+      send: event => emitted.push(event),
+    });
+    const handler = createAppServerEventHandler({
+      stepTracker,
+      emitStreamEvent: createEmitStreamEvent({
+        send: event => emitted.push(event),
+        stepTracker,
+        setTurnUsage: () => {},
+        setThreadId: () => {},
+        emitWarning: vi.fn(),
+        emitError: vi.fn(),
+      }),
+      emitWarning: vi.fn(),
+      emitError: vi.fn(),
+    });
+    handler.announceThread('thread-1');
+    handler.setTurnId('turn-1');
+
+    // 1. Failed sendInput to a missing agent after item/started added it
+    handler.handle({
+      method: 'item/started',
+      params: {
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+        item: {
+          type: 'collabAgentToolCall',
+          id: 'collab-missing',
+          tool: 'sendInput',
+          senderThreadId: 'thread-1',
+          receiverThreadIds: ['missing-agent'],
+          status: 'inProgress',
+          agentsStates: {
+            'missing-agent': { status: 'running', message: null },
+          },
+        },
+      },
+    });
+    handler.handle({
+      method: 'item/completed',
+      params: {
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+        item: {
+          type: 'collabAgentToolCall',
+          id: 'collab-missing',
+          tool: 'sendInput',
+          senderThreadId: 'thread-1',
+          receiverThreadIds: ['missing-agent'],
+          status: 'failed',
+          agentsStates: {
+            'missing-agent': { status: 'notFound', message: null },
+          },
+        },
+      },
+    });
+    await handler.waitForSubagents();
+
+    // 2. Un-awaited child that finishes BEFORE root turn/completed does not enqueue idle completion
+    handler.handle({
+      method: 'item/completed',
+      params: {
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+        item: {
+          type: 'collabAgentToolCall',
+          id: 'collab-early',
+          tool: 'spawnAgent',
+          senderThreadId: 'thread-1',
+          receiverThreadIds: ['child-1'],
+          status: 'completed',
+          agentsStates: { 'child-1': { status: 'running', message: null } },
+        },
+      },
+    });
+    handler.handle({
+      method: 'turn/completed',
+      params: {
+        threadId: 'child-1',
+        turn: { id: 'child-turn-1', status: 'completed' },
+      },
+    });
+    await handler.waitForSubagents();
+    expect(handler.consumeIdleCompletions()).toEqual([]);
+
+    // 3. Re-tasking the previously settled child re-opens waiting until child finishes
+    handler.handle({
+      method: 'item/started',
+      params: {
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+        item: {
+          type: 'collabAgentToolCall',
+          id: 'collab-retask',
+          tool: 'sendInput',
+          senderThreadId: 'thread-1',
+          receiverThreadIds: ['child-1'],
+          status: 'inProgress',
+          agentsStates: { 'child-1': { status: 'running', message: null } },
+        },
+      },
+    });
+    let subagentsResolved = false;
+    const waitPromise = handler.waitForSubagents().then(() => {
+      subagentsResolved = true;
+    });
+    await Promise.resolve();
+    expect(subagentsResolved).toBe(false);
+
+    // 4. Pending command keeps finish-step open across turn/completed until tool-result arrives
+    handler.handle({
+      method: 'item/completed',
+      params: {
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+        item: { type: 'agentMessage', id: 'msg-1', text: 'Running' },
+      },
+    });
+    handler.handle({
+      method: 'item/started',
+      params: {
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+        item: {
+          type: 'commandExecution',
+          id: 'cmd-pending',
+          command: 'echo deferred',
+          status: 'inProgress',
+        },
+      },
+    });
+    handler.handle({
+      method: 'turn/completed',
+      params: {
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+        turn: { id: 'turn-1', status: 'completed' },
+      },
+    });
+    expect(emitted.some(event => event.type === 'finish-step')).toBe(false);
+
+    handler.handle({
+      method: 'item/completed',
+      params: {
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+        item: {
+          type: 'commandExecution',
+          id: 'cmd-pending',
+          command: 'echo deferred',
+          exitCode: 0,
+          aggregatedOutput: 'deferred output',
+          status: 'completed',
+        },
+      },
+    });
+    expect(emitted.filter(event => event.type === 'finish-step')).toHaveLength(
+      1,
+    );
+    const toolResultIndex = emitted.findIndex(
+      event =>
+        event.type === 'tool-result' && event.toolCallId === 'cmd-pending',
+    );
+    const finishStepIndex = emitted.findIndex(
+      event => event.type === 'finish-step',
+    );
+    expect(toolResultIndex).toBeGreaterThan(-1);
+    expect(finishStepIndex).toBeGreaterThan(toolResultIndex);
+
+    // Child finishes after root turn/completed -> queued once as idle completion
+    handler.handle({
+      method: 'turn/completed',
+      params: {
+        threadId: 'child-1',
+        turn: { id: 'child-turn-2', status: 'completed' },
+      },
+    });
+    await waitPromise;
+    expect(handler.consumeIdleCompletions()).toEqual([
+      {
+        kind: 'command_execution',
+        itemId: 'cmd-pending',
+        command: 'echo deferred',
+        exitCode: 0,
+        output: 'deferred output',
+        status: 'completed',
+      },
+      {
+        kind: 'subagent',
+        threadId: 'child-1',
+        status: 'completed',
+        message: undefined,
+      },
+    ]);
+  });
 });
 
 function createNativeToolHarness() {

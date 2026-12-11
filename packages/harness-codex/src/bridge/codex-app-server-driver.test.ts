@@ -12,6 +12,7 @@ import type { StartMessage } from '../codex-bridge-protocol';
 import type { BridgeTurn } from '@ai-sdk/harness/bridge';
 import { createCodexStepTracker, defaultUsage } from './codex-step-tracker';
 import { createTrustedApplyPatchHook } from './codex-tool-filtering-hook';
+import { createEmitStreamEvent } from './create-emit-stream-event';
 
 const server = vi.hoisted(() => ({
   clients: [] as Array<{
@@ -1030,6 +1031,275 @@ describe('Codex app-server runtime lifecycle', () => {
         'Codex app-server thread/backgroundTerminals/list returned an invalid response.',
       );
       expect(server.clients[0].closed).toBe(1);
+    });
+
+    it('sends a single follow-up turn/start when background work finishes while idle', async () => {
+      server.autoComplete = false;
+      server.backgroundTerminalResponses = [
+        { data: [], nextCursor: null },
+        { data: [], nextCursor: null },
+      ];
+      const emitted: Array<Record<string, unknown>> = [];
+      const baseOptions = createOptions();
+      const emitStreamEvent = createEmitStreamEvent({
+        send: event => emitted.push(event),
+        stepTracker: baseOptions.stepTracker,
+        setTurnUsage: () => {},
+        setThreadId: () => {},
+        emitWarning: vi.fn(),
+        emitError: vi.fn(),
+      });
+      const runtime = createCodexAppServerRuntime();
+      let settled = false;
+      const pending = runtime
+        .runTurn({ ...baseOptions, emitStreamEvent })
+        .then(() => {
+          settled = true;
+        });
+
+      await vi.waitFor(() =>
+        expect(
+          server.clients[0]?.calls.some(call => call.method === 'turn/start'),
+        ).toBe(true),
+      );
+      const client = server.clients[0];
+
+      client.onNotification({
+        method: 'turn/started',
+        params: { threadId: 'thread-1', turn: { id: 'turn-1' } },
+      });
+      client.onNotification({
+        method: 'item/completed',
+        params: {
+          threadId: 'thread-1',
+          turnId: 'turn-1',
+          item: { type: 'agentMessage', id: 'msg-1', text: 'working' },
+        },
+      });
+      client.onNotification({
+        method: 'item/started',
+        params: {
+          threadId: 'thread-1',
+          turnId: 'turn-1',
+          item: {
+            type: 'commandExecution',
+            id: 'cmd-1',
+            command: 'sleep 2 && echo ok',
+            status: 'inProgress',
+          },
+        },
+      });
+      client.onNotification({
+        method: 'item/started',
+        params: {
+          threadId: 'thread-1',
+          turnId: 'turn-1',
+          item: {
+            type: 'commandExecution',
+            id: 'cmd-2',
+            command: 'echo second',
+            status: 'inProgress',
+          },
+        },
+      });
+      client.onNotification({
+        method: 'turn/completed',
+        params: {
+          threadId: 'thread-1',
+          turnId: 'turn-1',
+          turn: { id: 'turn-1', status: 'completed' },
+        },
+      });
+
+      await vi.waitFor(() =>
+        expect(backgroundTerminalListCalls(client)).toHaveLength(1),
+      );
+      expect(settled).toBe(false);
+
+      client.onNotification({
+        method: 'item/completed',
+        params: {
+          threadId: 'thread-1',
+          turnId: 'turn-1',
+          item: {
+            type: 'commandExecution',
+            id: 'cmd-1',
+            command: 'sleep 2 && echo ok',
+            exitCode: 0,
+            aggregatedOutput: 'first done',
+            status: 'completed',
+          },
+        },
+      });
+      client.onNotification({
+        method: 'item/completed',
+        params: {
+          threadId: 'thread-1',
+          turnId: 'turn-1',
+          item: {
+            type: 'commandExecution',
+            id: 'cmd-2',
+            command: 'echo second',
+            exitCode: 1,
+            aggregatedOutput: 'second failed',
+            status: 'failed',
+          },
+        },
+      });
+
+      const turnStartCalls = () =>
+        client.calls.filter(call => call.method === 'turn/start');
+      await vi.waitFor(() => expect(turnStartCalls()).toHaveLength(2));
+
+      const followUpParams = turnStartCalls()[1]?.params as {
+        threadId: string;
+        input: Array<{ type: string; text: string }>;
+      };
+      expect(followUpParams.threadId).toBe('thread-1');
+      expect(followUpParams.input[0]?.text).toContain('cmd-1');
+      expect(followUpParams.input[0]?.text).toContain('exitCode: 0');
+      expect(followUpParams.input[0]?.text).toContain('first done');
+      expect(followUpParams.input[0]?.text).toContain('cmd-2');
+      expect(followUpParams.input[0]?.text).toContain('exitCode: 1');
+      expect(followUpParams.input[0]?.text).toContain('second failed');
+
+      client.onNotification({
+        method: 'turn/started',
+        params: { threadId: 'thread-1', turn: { id: 'turn-2' } },
+      });
+      client.onNotification({
+        method: 'item/completed',
+        params: {
+          threadId: 'thread-1',
+          turnId: 'turn-2',
+          item: { type: 'agentMessage', id: 'msg-2', text: 'BG_DONE' },
+        },
+      });
+      client.onNotification({
+        method: 'turn/completed',
+        params: {
+          threadId: 'thread-1',
+          turnId: 'turn-2',
+          turn: { id: 'turn-2', status: 'completed' },
+        },
+      });
+
+      await pending;
+      expect(settled).toBe(true);
+      expect(emitted).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ type: 'text-delta', delta: 'working' }),
+          expect.objectContaining({
+            type: 'tool-result',
+            toolCallId: 'cmd-1',
+            result: { exitCode: 0, output: 'first done', status: 'completed' },
+          }),
+          expect.objectContaining({ type: 'text-delta', delta: 'BG_DONE' }),
+        ]),
+      );
+      await runtime.close();
+    });
+
+    it('sends a follow-up turn/start when a spawned sub-agent finishes while idle', async () => {
+      server.autoComplete = false;
+      server.backgroundTerminalResponses = [
+        { data: [], nextCursor: null },
+        { data: [], nextCursor: null },
+      ];
+      const runtime = createCodexAppServerRuntime();
+      let settled = false;
+      const pending = runtime.runTurn(createOptions()).then(() => {
+        settled = true;
+      });
+
+      await vi.waitFor(() =>
+        expect(
+          server.clients[0]?.calls.some(call => call.method === 'turn/start'),
+        ).toBe(true),
+      );
+      const client = server.clients[0];
+
+      client.onNotification({
+        method: 'turn/started',
+        params: { threadId: 'thread-1', turn: { id: 'turn-1' } },
+      });
+      client.onNotification({
+        method: 'item/completed',
+        params: {
+          threadId: 'thread-1',
+          turnId: 'turn-1',
+          item: {
+            type: 'collabAgentToolCall',
+            id: 'collab-1',
+            tool: 'spawnAgent',
+            senderThreadId: 'thread-1',
+            receiverThreadIds: ['child-1'],
+            status: 'completed',
+            agentsStates: { 'child-1': { status: 'running', message: null } },
+          },
+        },
+      });
+      client.onNotification({
+        method: 'turn/completed',
+        params: {
+          threadId: 'thread-1',
+          turnId: 'turn-1',
+          turn: { id: 'turn-1', status: 'completed' },
+        },
+      });
+
+      await vi.waitFor(() =>
+        expect(backgroundTerminalListCalls(client)).toHaveLength(1),
+      );
+      expect(settled).toBe(false);
+
+      client.onNotification({
+        method: 'item/completed',
+        params: {
+          threadId: 'child-1',
+          turnId: 'child-turn-1',
+          item: {
+            type: 'agentMessage',
+            id: 'child-msg-1',
+            text: 'sub-agent answer',
+          },
+        },
+      });
+      client.onNotification({
+        method: 'turn/completed',
+        params: {
+          threadId: 'child-1',
+          turn: { id: 'child-turn-1', status: 'completed' },
+        },
+      });
+
+      const turnStartCalls = () =>
+        client.calls.filter(call => call.method === 'turn/start');
+      await vi.waitFor(() => expect(turnStartCalls()).toHaveLength(2));
+
+      const followUpParams = turnStartCalls()[1]?.params as {
+        threadId: string;
+        input: Array<{ type: string; text: string }>;
+      };
+      expect(followUpParams.input[0]?.text).toContain('child-1');
+      expect(followUpParams.input[0]?.text).toContain('sub-agent answer');
+
+      client.onNotification({
+        method: 'turn/started',
+        params: { threadId: 'thread-1', turn: { id: 'turn-2' } },
+      });
+      client.onNotification({
+        method: 'turn/completed',
+        params: {
+          threadId: 'thread-1',
+          turnId: 'turn-2',
+          turn: { id: 'turn-2', status: 'completed' },
+        },
+      });
+
+      await pending;
+      expect(settled).toBe(true);
+      await runtime.close();
     });
   });
 });
