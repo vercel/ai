@@ -1,0 +1,350 @@
+import { describe, expect, it } from 'vitest';
+import {
+  gatewayModelCatalog,
+  gatewayModelDefinitions,
+  gatewayModelIds,
+  gatewayProviderOptions,
+  getGatewayModelEntry,
+  type GatewayCatalogModelId,
+  type GatewayModelType,
+} from './gateway-model-catalog';
+
+describe('gatewayModelCatalog', () => {
+  it('covers every model ID in gatewayModelIds with a 1:1 bijection', () => {
+    const allIds = new Set<string>();
+    for (const [type, ids] of Object.entries(gatewayModelIds) as Array<
+      [GatewayModelType, readonly string[]]
+    >) {
+      for (const id of ids) {
+        allIds.add(id);
+        const entry = getGatewayModelEntry(id);
+        expect(entry, `missing catalog entry for ${id}`).toBeDefined();
+        expect(entry?.type).toBe(type);
+        expect(entry?.providers.length).toBeGreaterThan(0);
+        expect(entry?.providerOptions.gateway).toBeDefined();
+      }
+    }
+
+    expect(Object.keys(gatewayModelCatalog).length).toBe(allIds.size);
+    expect(Object.keys(gatewayModelDefinitions).length).toBe(allIds.size);
+    for (const id of Object.keys(gatewayModelCatalog)) {
+      expect(allIds.has(id), `extra catalog entry ${id}`).toBe(true);
+    }
+  });
+
+  it('uses only valid ModelCapability values across every namespace and option', () => {
+    for (const [id, entry] of Object.entries(gatewayModelCatalog)) {
+      for (const [namespace, options] of Object.entries(
+        entry.providerOptions,
+      )) {
+        for (const [option, capability] of Object.entries(options)) {
+          const valid =
+            typeof capability === 'boolean' ||
+            capability === 'unknown' ||
+            (typeof capability === 'object' &&
+              capability !== null &&
+              typeof capability.condition === 'string' &&
+              capability.condition.length > 0);
+          expect(
+            valid,
+            `invalid capability for ${id} -> ${namespace}.${option}`,
+          ).toBe(true);
+        }
+      }
+    }
+  });
+
+  it('declares gatewayProviderOptions for every modality', () => {
+    for (const type of Object.keys(gatewayModelIds) as GatewayModelType[]) {
+      expect(gatewayProviderOptions[type]).toBeDefined();
+      expect(Object.keys(gatewayProviderOptions[type]).length).toBeGreaterThan(
+        0,
+      );
+    }
+  });
+
+  it('returns undefined for unlisted or prototype-inherited keys', () => {
+    expect(getGatewayModelEntry('unknown/model')).toBeUndefined();
+    expect(getGatewayModelEntry('toString')).toBeUndefined();
+    expect(getGatewayModelEntry('constructor')).toBeUndefined();
+  });
+
+  describe('Anthropic Gateway rules', () => {
+    it('maps multi-provider namespaces and Gateway restrictions on claude-opus-4.6 and claude-opus-4.8', () => {
+      const entry = gatewayModelCatalog['anthropic/claude-opus-4.6'];
+      expect(entry.providers).toEqual(
+        expect.arrayContaining(['anthropic', 'bedrock', 'vertex']),
+      );
+      expect(Object.keys(entry.providerOptions)).toEqual(
+        expect.arrayContaining([
+          'gateway',
+          'anthropic',
+          'bedrock',
+          'googleVertex',
+          'vertex',
+        ]),
+      );
+      expect(entry.providerOptions.anthropic.thread).toMatchObject({
+        condition: expect.stringContaining('Rejected'),
+      });
+      expect(entry.providerOptions.anthropic.speed).toMatchObject({
+        condition: expect.stringContaining('stripped'),
+      });
+      expect(entry.providerOptions.bedrock.speed).toBe(false);
+      expect(entry.providerOptions.vertex.speed).toBe(false);
+      expect(entry.providerOptions.bedrock.reasoningConfig).toMatchObject({
+        condition: expect.stringContaining('Translated'),
+      });
+      expect(entry.providerOptions.vertex.labels).toMatchObject({
+        condition: expect.stringContaining('Vertex'),
+      });
+
+      const opus48 = gatewayModelCatalog['anthropic/claude-opus-4.8'];
+      expect(opus48.providers).toContain('claudeaws');
+      expect(opus48.providerOptions.claudeaws).toBeDefined();
+      expect(opus48.providerOptions['anthropic-aws']).toBeDefined();
+    });
+
+    it('strips server-side fallbacks on Claude 5 / 5.5 / Fable 5 models', () => {
+      for (const id of [
+        'anthropic/claude-fable-5',
+        'anthropic/claude-opus-5',
+        'anthropic/claude-sonnet-5.5',
+        'anthropic/claude-haiku-5.5',
+      ] satisfies GatewayCatalogModelId[]) {
+        expect(
+          gatewayModelCatalog[id].providerOptions.anthropic.fallbacks,
+        ).toMatchObject({
+          condition: expect.stringContaining('Stripped'),
+        });
+      }
+    });
+
+    it('propagates per-model Anthropic capability disables across merged namespaces', () => {
+      const entry = gatewayModelCatalog['anthropic/claude-haiku-4.5'];
+      expect(entry.providerOptions.anthropic.effort).toBe(false);
+      expect(entry.providerOptions.bedrock.effort).toBe(false);
+      expect(entry.providerOptions.vertex.effort).toBe(false);
+      expect(entry.providerOptions.claudeaws.effort).toBe(false);
+      expect(entry.providerOptions.anthropic.compaction).toBe(false);
+    });
+
+    it('scopes -batch variants to batch-capable providers and disables ZDR and sync tiers', () => {
+      const entry = gatewayModelCatalog['anthropic/claude-opus-4.6-batch'];
+      expect(entry.providers).toEqual(['anthropic']);
+      expect(entry.providerOptions.bedrock).toBeUndefined();
+      expect(entry.providerOptions.vertex).toBeUndefined();
+      expect(entry.providerOptions.gateway.zeroDataRetention).toBe(false);
+      expect(entry.providerOptions.gateway.speed).toBe(false);
+      expect(entry.providerOptions.gateway.serviceTier).toBe(false);
+      expect(entry.providerOptions.gateway.idempotencyKey).toMatchObject({
+        condition: expect.stringContaining('experimental_startBatch'),
+      });
+    });
+  });
+
+  describe('OpenAI & Azure & Bedrock Mantle Gateway rules', () => {
+    it('enforces store: false, BYOK-only state options, and per-model service tiers', () => {
+      const gpt54 = gatewayModelCatalog['openai/gpt-5.4'];
+      expect(gpt54.providerOptions.openai.store).toMatchObject({
+        condition: expect.stringContaining('Forced to false'),
+      });
+      expect(gpt54.providerOptions.openai.conversation).toMatchObject({
+        condition: expect.stringContaining('BYOK'),
+      });
+      expect(gpt54.providerOptions.openai.previousResponseId).toMatchObject({
+        condition: expect.stringContaining('BYOK'),
+      });
+      expect(gpt54.providerOptions.openai.promptCacheKey).toMatchObject({
+        condition: expect.stringContaining('64'),
+      });
+      expect(gpt54.providerOptions.gateway.serviceTier).toBe(true);
+
+      const gpt41 = gatewayModelCatalog['openai/gpt-4.1'];
+      expect(gpt41.providerOptions.openai.reasoningEffort).toBe(false);
+      expect(gpt41.providerOptions.gateway.serviceTier).toMatchObject({
+        condition: expect.stringContaining('priority'),
+      });
+
+      const gpt5Nano = gatewayModelCatalog['openai/gpt-5-nano'];
+      expect(gpt5Nano.providerOptions.gateway.serviceTier).toMatchObject({
+        condition: expect.stringContaining('flex'),
+      });
+    });
+
+    it('distinguishes Bedrock Mantle (openai namespace) from Bedrock Converse (bedrock namespace)', () => {
+      const mantleModel = gatewayModelCatalog['openai/gpt-5.6-sol'];
+      expect(mantleModel.providers).toContain('bedrock');
+      expect(mantleModel.providerOptions.openai).toBeDefined();
+      expect(mantleModel.providerOptions.bedrock).toBeUndefined();
+      expect(mantleModel.providerOptions.gateway.caching).toMatchObject({
+        condition: expect.stringContaining('promptCacheBreakpoint'),
+      });
+
+      const converseModel = gatewayModelCatalog['openai/gpt-oss-120b'];
+      expect(converseModel.providers).toContain('bedrock');
+      expect(converseModel.providerOptions.bedrock).toBeDefined();
+      expect(converseModel.providerOptions.amazonBedrock).toBeDefined();
+    });
+  });
+
+  describe('Google & Vertex Gateway rules', () => {
+    it('reconciles google/vertex namespaces and marks cachedContent as BYOK-only', () => {
+      const pro = gatewayModelCatalog['google/gemini-2.5-pro'];
+      expect(pro.providerOptions.google.cachedContent).toMatchObject({
+        condition: expect.stringContaining('BYOK'),
+      });
+      expect(pro.providerOptions.vertex).toBeDefined();
+      expect(pro.providerOptions.googleVertex).toBeDefined();
+    });
+
+    it('uses google namespace only for Interactions API models even when served by Vertex', () => {
+      const omni = gatewayModelCatalog['google/gemini-omni-flash-preview'];
+      expect(omni.providers).toEqual(['vertex']);
+      expect(omni.providerOptions.google).toBeDefined();
+      expect(omni.providerOptions.google.thinkingLevel).toBeDefined();
+      expect(omni.providerOptions.vertex).toBeUndefined();
+      expect(omni.providerOptions.googleVertex).toBeUndefined();
+    });
+
+    it('maps Veo video models to vertex/googleVertex only (not google)', () => {
+      const veo = gatewayModelCatalog['google/veo-3.1-generate-001'];
+      expect(veo.providers).toEqual(['vertex']);
+      expect(veo.providerOptions.vertex).toBeDefined();
+      expect(veo.providerOptions.googleVertex).toBeDefined();
+      expect(veo.providerOptions.google).toBeUndefined();
+      expect(veo.providerOptions.vertex.gcsOutputDirectory).toMatchObject({
+        condition: expect.stringContaining('BYOK'),
+      });
+    });
+  });
+
+  describe('Non-obvious namespaces, aliases, and modality-specific rules', () => {
+    it('maps spacexai alias on language/image/video but not speech/transcription', () => {
+      expect(
+        gatewayModelCatalog['spacexai/grok-4.6'].providerOptions.spacexai,
+      ).toBeDefined();
+      expect(
+        gatewayModelCatalog['spacexai/grok-4.20-non-reasoning'].providerOptions
+          .xai.reasoningEffort,
+      ).toBe(false);
+      expect(
+        gatewayModelCatalog['spacexai/grok-imagine-image'].providerOptions
+          .spacexai,
+      ).toBeDefined();
+      expect(
+        gatewayModelCatalog['spacexai/grok-imagine-video'].providerOptions
+          .spacexai,
+      ).toBeDefined();
+      expect(
+        gatewayModelCatalog['spacexai/grok-imagine-video'].providerOptions.xai
+          .output,
+      ).toMatchObject({
+        condition: expect.stringContaining('uploadUrl'),
+      });
+      expect(
+        gatewayModelCatalog['spacexai/grok-tts'].providerOptions.xai,
+      ).toBeDefined();
+      expect(
+        gatewayModelCatalog['spacexai/grok-tts'].providerOptions.spacexai,
+      ).toBeUndefined();
+      expect(
+        gatewayModelCatalog['spacexai/grok-stt'].providerOptions.xai,
+      ).toBeDefined();
+      expect(
+        gatewayModelCatalog['spacexai/grok-stt'].providerOptions.spacexai,
+      ).toBeUndefined();
+    });
+
+    it('uses exact AI SDK runtime namespace keys for bfl, fish-audio, and typesafe decision models', () => {
+      expect(
+        gatewayModelCatalog['bfl/flux-2-pro'].providerOptions.blackForestLabs,
+      ).toBeDefined();
+      expect(
+        gatewayModelCatalog['bfl/flux-2-pro'].providerOptions.bfl,
+      ).toBeUndefined();
+
+      expect(
+        gatewayModelCatalog['fish-audio/s2-pro'].providerOptions.fishAudio,
+      ).toBeDefined();
+      expect(
+        gatewayModelCatalog['fish-audio/s2-pro'].providerOptions['fish-audio'],
+      ).toBeUndefined();
+
+      for (const id of [
+        'typesafe-ai/jev',
+        'microsoft/decision-1.1',
+        'modaic/mo',
+        'nace-ai/drex-max-v1.2',
+        'convaiinnovations/laya',
+      ] satisfies GatewayCatalogModelId[]) {
+        expect(gatewayModelCatalog[id].providerOptions.typesafe).toBeDefined();
+      }
+    });
+
+    it('reflects Azure MAI image 2.6 vs 2.7 background and webGrounding rules', () => {
+      const mai26 = gatewayModelCatalog['microsoft/mai-image-2.6'];
+      expect(mai26.providerOptions.azure.webGrounding).toBe(false);
+      expect(mai26.providerOptions.azure.background).toBe(false);
+
+      const mai27 = gatewayModelCatalog['microsoft/mai-image-2.7'];
+      expect(mai27.providerOptions.azure.webGrounding).toBe(false);
+      expect(mai27.providerOptions.azure.background).toMatchObject({
+        condition: expect.stringContaining('openai.background'),
+      });
+      expect(mai27.providerOptions.openai.background).toBeDefined();
+    });
+
+    it('reflects AssemblyAI, ByteDance, HeyGen, Fireworks, Perplexity, and Realtime WS rules', () => {
+      const stt = gatewayModelCatalog['assemblyai/stt-3.7'];
+      expect(stt.providerOptions.assemblyai.autoChapters).toMatchObject({
+        condition: expect.stringContaining('BYOK'),
+      });
+      expect(stt.providerOptions.assemblyai.webhookUrl).toMatchObject({
+        condition: expect.stringContaining('BYOK'),
+      });
+
+      const seedance = gatewayModelCatalog['bytedance/seedance-2.0'];
+      expect(seedance.providerOptions.bytedance.serviceTier).toMatchObject({
+        condition: expect.stringContaining('flex'),
+      });
+
+      const heygen = gatewayModelCatalog['heygen/heygen-video-1'];
+      expect(heygen.providerOptions.heygen.pollIntervalMillis).toBe(false);
+      expect(heygen.providerOptions.heygen.pollTimeoutMillis).toBe(false);
+
+      const fireworks = gatewayModelCatalog['fireworks/ember-1'];
+      expect(fireworks.providerOptions.fireworks.parallelToolCalls).toBe(false);
+
+      const sonar = gatewayModelCatalog['perplexity/sonar'];
+      expect(sonar.providerOptions.perplexity.background).toBe(false);
+      expect(sonar.providerOptions.perplexity.models).toBe(false);
+
+      const live = gatewayModelCatalog['openai/gpt-live-1'];
+      expect(live.providerOptions.gateway.only).toBeUndefined();
+      expect(live.providerOptions.gateway.inferenceRegion).toBe(true);
+      expect(live.providerOptions.openai.store).toMatchObject({
+        condition: expect.stringContaining('Forced to false'),
+      });
+
+      const geminiLive = gatewayModelCatalog['google/gemini-3.8-live'];
+      expect(geminiLive.providerOptions.google.thinkingConfig).toBe(false);
+      expect(geminiLive.providerOptions.google.translationConfig).toBe(false);
+
+      const geminiLiveThinking =
+        gatewayModelCatalog['google/gemini-3.8-live-extended-thinking'];
+      expect(geminiLiveThinking.providerOptions.google.thinkingConfig).toBe(
+        true,
+      );
+    });
+
+    it('keeps stealth model backends private', () => {
+      const stealth = gatewayModelCatalog['stealth/glyph-cluster'];
+      expect(stealth.providers).toEqual(['stealth']);
+      expect(Object.keys(stealth.providerOptions).sort()).toEqual([
+        'gateway',
+        'stealth',
+      ]);
+    });
+  });
+});

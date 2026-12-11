@@ -39,7 +39,10 @@ async function fetchModels(): Promise<ModelsResponse> {
   return modelsResponseSchema.parse(data);
 }
 
-function generateCatalogFile(
+const BEGIN_IDS_MARKER = '// BEGIN GENERATED GATEWAY MODEL IDS';
+const END_IDS_MARKER = '// END GENERATED GATEWAY MODEL IDS';
+
+function generateModelIdsBlock(
   modelsByType: Record<string, readonly string[]>,
 ): string {
   const lines = [
@@ -50,15 +53,42 @@ function generateCatalogFile(
       '  ],',
     ]),
     '} as const;',
+  ];
+
+  return lines.join('\n');
+}
+
+function generateCatalogFile(
+  modelsByType: Record<string, readonly string[]>,
+  existingContent?: string,
+): string {
+  const idsBlock = generateModelIdsBlock(modelsByType);
+
+  if (existingContent) {
+    const startIdx = existingContent.indexOf(BEGIN_IDS_MARKER);
+    const endIdx = existingContent.indexOf(END_IDS_MARKER);
+    if (startIdx !== -1 && endIdx !== -1 && endIdx > startIdx) {
+      return (
+        existingContent.slice(0, startIdx + BEGIN_IDS_MARKER.length) +
+        '\n' +
+        idsBlock +
+        '\n' +
+        existingContent.slice(endIdx)
+      );
+    }
+  }
+
+  return [
+    BEGIN_IDS_MARKER,
+    idsBlock,
+    END_IDS_MARKER,
     '',
     '/** Known model IDs, derived from the catalog declarations. */',
     'export type GatewayModelIds = {',
     '  [Type in keyof typeof gatewayModelIds]: (typeof gatewayModelIds)[Type][number];',
     '};',
     '',
-  ];
-
-  return lines.join('\n');
+  ].join('\n');
 }
 
 async function main() {
@@ -79,11 +109,20 @@ async function main() {
   }
 
   if (Object.keys(modelsByType).length > 0) {
+    let existingContent: string | undefined;
+    try {
+      existingContent = fs.readFileSync(OUTPUT_PATH, 'utf-8');
+    } catch {
+      existingContent = undefined;
+    }
     // Preserve suggestions for modalities omitted from the upstream response.
-    const content = generateCatalogFile({
-      ...gatewayModelIds,
-      ...modelsByType,
-    });
+    const content = generateCatalogFile(
+      {
+        ...gatewayModelIds,
+        ...modelsByType,
+      },
+      existingContent,
+    );
     fs.writeFileSync(OUTPUT_PATH, content, 'utf-8');
     execFileSync('oxfmt', [OUTPUT_PATH], { stdio: 'inherit' });
   }

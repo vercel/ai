@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 vi.mock('fs', () => ({
+  readFileSync: vi.fn(),
   writeFileSync: vi.fn(),
 }));
 vi.mock('child_process', () => ({ execFileSync: vi.fn() }));
@@ -74,4 +75,32 @@ it('writes extraction catalog IDs for upstream extraction models', async () => {
     ),
     'utf-8',
   );
+});
+
+it('preserves catalog definitions outside the generated model IDs markers', async () => {
+  const existing = [
+    '// header',
+    '// BEGIN GENERATED GATEWAY MODEL IDS',
+    'export const gatewayModelIds = { language: [] } as const;',
+    '// END GENERATED GATEWAY MODEL IDS',
+    'export const gatewayModelCatalog = {};',
+  ].join('\n');
+  vi.mocked(fs.readFileSync).mockReturnValueOnce(existing);
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        data: [{ id: 'provider/extract', type: 'extraction' }],
+      }),
+    }),
+  );
+
+  await import('./generate-model-settings');
+  await vi.waitFor(() => expect(execFileSync).toHaveBeenCalledOnce());
+
+  const writtenContent = vi.mocked(fs.writeFileSync).mock.calls[0][1] as string;
+  expect(writtenContent).toContain('// header');
+  expect(writtenContent).toContain('export const gatewayModelCatalog = {};');
+  expect(writtenContent).toContain('"provider/extract"');
 });
