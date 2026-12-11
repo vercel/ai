@@ -2,6 +2,7 @@ import type {
   Experimental_SpeechTranslationModelV4StreamPart,
   Experimental_SpeechTranslationModelV4Usage,
   JSONObject,
+  ModelProviderOptionsInput,
   SharedV4AudioFormat,
 } from '@ai-sdk/provider';
 import {
@@ -39,14 +40,18 @@ import type {
  *
  * @returns A result object that contains the streaming translation and final translation metadata.
  */
-export function streamSpeechTranslation({
+export function streamSpeechTranslation<
+  MODEL extends SpeechTranslationModel = SpeechTranslationModel,
+  const OPTIONS extends ModelProviderOptionsInput<MODEL, OPTIONS> =
+    ModelProviderOptionsInput<MODEL, never>,
+>({
   model,
   audio,
   inputAudioFormat,
   targetLanguage,
   sourceLanguage,
   outputAudioFormat,
-  providerOptions = {},
+  providerOptions: providerOptionsInput,
   abortSignal,
   headers,
   includeRawChunks,
@@ -55,7 +60,7 @@ export function streamSpeechTranslation({
   /**
    * The speech translation model to use.
    */
-  model: SpeechTranslationModel;
+  model: MODEL;
 
   /**
    * Raw audio chunks to translate.
@@ -89,7 +94,7 @@ export function streamSpeechTranslation({
   /**
    * Additional provider-specific options.
    */
-  providerOptions?: ProviderOptions;
+  providerOptions?: OPTIONS;
 
   /**
    * Abort signal.
@@ -113,6 +118,7 @@ export function streamSpeechTranslation({
     currentDate?: () => Date;
   };
 }): StreamSpeechTranslationResult {
+  const providerOptions = (providerOptionsInput ?? {}) as ProviderOptions;
   const resolvedModel = resolveSpeechTranslationModel(model);
 
   const doStream = resolvedModel.doStream.bind(resolvedModel);

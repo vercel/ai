@@ -1,4 +1,4 @@
-import type { JSONObject } from '@ai-sdk/provider';
+import type { JSONObject, ModelProviderOptionsInput } from '@ai-sdk/provider';
 import {
   createIdGenerator,
   detectMediaType,
@@ -49,7 +49,11 @@ const originalGenerateCallId = createIdGenerator({
  *
  * @returns A result object that contains the generated audio data.
  */
-export async function generateSpeech({
+export async function generateSpeech<
+  MODEL extends SpeechModel = SpeechModel,
+  const OPTIONS extends ModelProviderOptionsInput<MODEL, OPTIONS> =
+    ModelProviderOptionsInput<MODEL, never>,
+>({
   model,
   text,
   voice,
@@ -57,7 +61,7 @@ export async function generateSpeech({
   instructions,
   speed,
   language,
-  providerOptions = {},
+  providerOptions: providerOptionsInput,
   maxRetries: maxRetriesArg,
   abortSignal,
   headers,
@@ -67,7 +71,7 @@ export async function generateSpeech({
   /**
    * The speech model to use.
    */
-  model: SpeechModel;
+  model: MODEL;
 
   /**
    * The text to convert to speech.
@@ -112,7 +116,7 @@ export async function generateSpeech({
    * }
    * ```
    */
-  providerOptions?: ProviderOptions;
+  providerOptions?: OPTIONS;
 
   /**
    * Maximum number of retries per speech model call. Set to 0 to disable retries.
@@ -144,6 +148,7 @@ export async function generateSpeech({
     generateCallId?: () => string;
   };
 }): Promise<SpeechResult> {
+  const providerOptions = (providerOptionsInput ?? {}) as ProviderOptions;
   const resolvedModel = resolveSpeechModel(model);
   if (!resolvedModel) {
     throw new Error('Model could not be resolved');
