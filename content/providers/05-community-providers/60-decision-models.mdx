@@ -1,0 +1,96 @@
+---
+title: Decision Models
+description: Learn how to use Decision Models, a hosted Jev-compatible decision API, with the AI SDK.
+---
+
+# Decision Models
+
+[Decision Models](https://decisionmodels.io/?utm_source=github&utm_medium=docs&utm_campaign=integ-vercel-ai-sdk) is a hosted API for open-weight decision models, with an EU tier and a Global tier.
+It accepts the Jev-compatible `POST /v1/systemone` request shape, so you can call it from the experimental `experimental_decide` API with the [`@ai-sdk/typesafe-ai`](/providers/ai-sdk-providers/typesafe-ai) provider pointed at its base URL.
+There is no separate Decision Models package.
+
+<Note>
+  Decision Models is operated independently of TypeSafe AI. This page only
+  documents how to point the `@ai-sdk/typesafe-ai` provider at the Decision
+  Models endpoint; Decision Models is not available through AI Gateway.
+</Note>
+
+Learn more in the [Decision Models quickstart](https://decisionmodels.io/docs/quickstart?utm_source=github&utm_medium=docs&utm_campaign=integ-vercel-ai-sdk) and the [migration guide for Jev clients](https://decisionmodels.io/docs/switch-from-jev-clients?utm_source=github&utm_medium=docs&utm_campaign=integ-vercel-ai-sdk).
+
+## Setup
+
+Install `ai` and `@ai-sdk/typesafe-ai`:
+
+<InstallPackages packages="ai @ai-sdk/typesafe-ai" />
+
+Create an API key in the Decision Models dashboard and set it as an environment variable. Use a separate key; do not reuse a TypeSafe key.
+
+```bash
+export DECISIONMODELS_API_KEY=your-api-key
+```
+
+## Provider Instance
+
+Create a provider instance with the Decision Models base URL:
+
+```ts
+import { createTypeSafeAi } from '@ai-sdk/typesafe-ai';
+
+const decisionModels = createTypeSafeAi({
+  apiKey: process.env.DECISIONMODELS_API_KEY,
+  baseURL: 'https://api.decisionmodels.io/v1',
+  headers: { 'S1-Region': 'eu' },
+});
+```
+
+- **baseURL** _string_
+
+  Use `https://api.decisionmodels.io/v1`. The provider appends `/systemone`.
+
+- **headers** _Record&lt;string,string&gt;_
+
+  The optional `S1-Region` header selects the `eu` or `global` tier for the request.
+  Without it, the default region of your API key applies.
+
+## Decisions
+
+Create a decision model with `decisionModel` and pass it to `experimental_decide`.
+The model ID comes from the Decision Models [model list](https://api.decisionmodels.io/v1/models).
+
+```ts
+import { createTypeSafeAi } from '@ai-sdk/typesafe-ai';
+import { experimental_decide } from 'ai';
+
+const decisionModels = createTypeSafeAi({
+  apiKey: process.env.DECISIONMODELS_API_KEY,
+  baseURL: 'https://api.decisionmodels.io/v1',
+  headers: { 'S1-Region': 'eu' },
+});
+
+const result = await experimental_decide({
+  model: decisionModels.decisionModel('s1-fast'),
+  state: 'I was charged twice. Please refund the duplicate.',
+  questions: {
+    department: {
+      type: 'choice',
+      instructions: 'Which team should handle this?',
+      criteria: { billing: null, technical: null, other: null },
+    },
+  },
+});
+
+console.log(result.answers.department.choice);
+```
+
+## Models and limits
+
+Each model has its own limits, which the `GET /v1/models` response lists as `max_questions` and `max_input_tokens`.
+The AI SDK sends all questions of one `experimental_decide` call in a single request, so the number of questions must not exceed the model's `max_questions`.
+
+| Model      | Input | Questions per request |
+| ---------- | ----- | --------------------- |
+| `s1-fast`  | Text  | 1                     |
+| `s1-pro`   | Text  | 3                     |
+| `reax-1.4` | Text  | 3                     |
+
+The example on this page uses a text-only `choice` question. Image states and `box` questions are not covered here.
