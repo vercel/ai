@@ -8,7 +8,6 @@
   "plugins": [
     {
       "name": "ai-sdk",
-      "displayName": "AI SDK",
       "description": "End-user agent skills for the Vercel AI SDK: answer AI SDK questions and help build features with generateText, streamText, agents, tools, and useChat using the installed package docs; and migrate applications from AI SDK 6.x to 7.0.",
       "source": "./skills",
       "strict": false,
