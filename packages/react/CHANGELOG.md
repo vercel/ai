@@ -1,5 +1,321 @@
 # @ai-sdk/react
 
+## 2.0.301
+
+### Patch Changes
+
+- ai@5.0.298
+
+## 2.0.300
+
+### Patch Changes
+
+- ai@5.0.297
+
+## 2.0.299
+
+### Patch Changes
+
+- ai@5.0.296
+
+## 2.0.298
+
+### Patch Changes
+
+- ai@5.0.295
+
+## 2.0.297
+
+### Patch Changes
+
+- Updated dependencies [a503655]
+  - @ai-sdk/provider-utils@3.0.48
+  - ai@5.0.294
+
+## 2.0.296
+
+### Patch Changes
+
+- Updated dependencies [d4deb3b]
+  - @ai-sdk/provider-utils@3.0.47
+  - ai@5.0.293
+
+## 2.0.295
+
+### Patch Changes
+
+- ai@5.0.292
+
+## 2.0.294
+
+### Patch Changes
+
+- Updated dependencies [d9bda29]
+  - ai@5.0.291
+
+## 2.0.293
+
+### Patch Changes
+
+- Updated dependencies [4107bc6]
+- Updated dependencies [ec9c246]
+  - ai@5.0.290
+
+## 2.0.292
+
+### Patch Changes
+
+- Updated dependencies [bdbf015]
+  - ai@5.0.289
+
+## 2.0.291
+
+### Patch Changes
+
+- Updated dependencies [c31e0a2]
+  - @ai-sdk/provider-utils@3.0.46
+  - ai@5.0.288
+
+## 2.0.290
+
+### Patch Changes
+
+- ai@5.0.287
+
+## 2.0.289
+
+### Patch Changes
+
+- Updated dependencies [49c554d]
+- Updated dependencies [f15d448]
+- Updated dependencies [b753c03]
+- Updated dependencies [417a92c]
+  - @ai-sdk/provider-utils@3.0.45
+  - ai@5.0.286
+
+## 2.0.288
+
+### Patch Changes
+
+- Updated dependencies [0a069bd]
+- Updated dependencies [0a069bd]
+- Updated dependencies [0a069bd]
+- Updated dependencies [0a069bd]
+- Updated dependencies [0a069bd]
+  - ai@5.0.285
+  - @ai-sdk/provider-utils@3.0.44
+
+## 2.0.287
+
+### Patch Changes
+
+- ai@5.0.284
+
+## 2.0.286
+
+### Patch Changes
+
+- Updated dependencies [a1a772f]
+  - @ai-sdk/provider-utils@3.0.43
+  - ai@5.0.283
+
+## 2.0.285
+
+### Patch Changes
+
+- ai@5.0.282
+
+## 2.0.284
+
+### Patch Changes
+
+- Updated dependencies [9ec221d]
+  - ai@5.0.281
+
+## 2.0.283
+
+### Patch Changes
+
+- Updated dependencies [1e4ab85]
+  - ai@5.0.280
+
+## 2.0.282
+
+### Patch Changes
+
+- Updated dependencies [d7b0ffa]
+- Updated dependencies [4146790]
+- Updated dependencies [11b886a]
+  - @ai-sdk/provider-utils@3.0.42
+  - ai@5.0.279
+
+## 2.0.281
+
+### Patch Changes
+
+- ai@5.0.278
+
+## 2.0.280
+
+### Patch Changes
+
+- ai@5.0.277
+
+## 2.0.279
+
+### Patch Changes
+
+- ai@5.0.276
+
+## 2.0.278
+
+### Patch Changes
+
+- ai@5.0.275
+
+## 2.0.277
+
+### Patch Changes
+
+- f47f8e0: fix: resume interrupted chat streams when the page becomes visible again
+
+  `useChat` with `resume: true` no longer starts a second resume request on mount when the chat is already submitted or streaming, e.g. when remounting with a shared `Chat` instance mid-stream.
+
+- 878eb71: fix(react): prevent stale useObject streams from overwriting newer results
+- Updated dependencies [f47f8e0]
+- Updated dependencies [ab0ecab]
+- Updated dependencies [dc561f0]
+- Updated dependencies [c060bd2]
+- Updated dependencies [dbf4338]
+- Updated dependencies [99c9177]
+  - ai@5.0.274
+
+## 2.0.276
+
+### Patch Changes
+
+- Updated dependencies [223133e]
+- Updated dependencies [51e2b34]
+- Updated dependencies [5f95b09]
+  - ai@5.0.273
+
+## 2.0.275
+
+### Patch Changes
+
+- 3494142: Treat nullish `useChat` IDs the same as omitted IDs so the chat instance is not recreated on every render.
+- Updated dependencies [8db50f1]
+  - ai@5.0.272
+
+## 2.0.274
+
+### Patch Changes
+
+- Updated dependencies [2b1c2df]
+- Updated dependencies [2b1c2df]
+- Updated dependencies [2b1c2df]
+  - ai@5.0.271
+  - @ai-sdk/provider-utils@3.0.41
+
+## 2.0.273
+
+### Patch Changes
+
+- Updated dependencies [1849a5f]
+- Updated dependencies [5381c08]
+- Updated dependencies [06e8d1c]
+- Updated dependencies [58d303f]
+- Updated dependencies [430ae0a]
+  - ai@5.0.270
+
+## 2.0.272
+
+### Patch Changes
+
+- Updated dependencies [11f5cda]
+  - ai@5.0.269
+
+## 2.0.271
+
+### Patch Changes
+
+- Updated dependencies [dfffb7e]
+- Updated dependencies [1d0096a]
+- Updated dependencies [14810cb]
+  - ai@5.0.268
+  - @ai-sdk/provider-utils@3.0.40
+
+## 2.0.270
+
+### Patch Changes
+
+- ai@5.0.267
+
+## 2.0.269
+
+### Patch Changes
+
+- ai@5.0.266
+
+## 2.0.268
+
+### Patch Changes
+
+- 656cfb5: fix(react): preserve active useObject cancellation state during overlapping requests
+- Updated dependencies [bf29419]
+- Updated dependencies [0519802]
+  - ai@5.0.265
+  - @ai-sdk/provider-utils@3.0.39
+
+## 2.0.267
+
+### Patch Changes
+
+- Updated dependencies [594787e]
+- Updated dependencies [7b19d17]
+- Updated dependencies [907e4c9]
+  - ai@5.0.264
+  - @ai-sdk/provider-utils@3.0.38
+
+## 2.0.266
+
+### Patch Changes
+
+- ai@5.0.263
+
+## 2.0.265
+
+### Patch Changes
+
+- ai@5.0.262
+
+## 2.0.264
+
+### Patch Changes
+
+- Updated dependencies [69879fe]
+  - ai@5.0.261
+
+## 2.0.263
+
+### Patch Changes
+
+- Updated dependencies [ab8aa35]
+  - ai@5.0.260
+
+## 2.0.262
+
+### Patch Changes
+
+- Updated dependencies [bf32c45]
+  - ai@5.0.259
+
+## 2.0.261
+
+### Patch Changes
+
+- ai@5.0.258
+
 ## 2.0.260
 
 ### Patch Changes

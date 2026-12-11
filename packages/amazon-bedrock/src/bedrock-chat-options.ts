@@ -1,3 +1,8 @@
+import {
+  lazySchema,
+  zodSchema,
+  type InferSchema,
+} from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
 
 // https://docs.aws.amazon.com/bedrock/latest/userguide/model-ids.html
@@ -8,7 +13,12 @@ export type BedrockChatModelId =
   | 'anthropic.claude-v2:1'
   | 'anthropic.claude-instant-v1'
   | 'anthropic.claude-sonnet-5'
+  | 'anthropic.claude-sonnet-5-5'
+  | 'anthropic.claude-haiku-5-5'
   | 'anthropic.claude-fable-5'
+  | 'anthropic.claude-fable-5-2'
+  | 'anthropic.claude-opus-5'
+  | 'anthropic.claude-opus-5-5'
   | 'anthropic.claude-opus-4-8'
   | 'anthropic.claude-opus-4-7'
   | 'anthropic.claude-opus-4-6-v1'
@@ -59,7 +69,12 @@ export type BedrockChatModelId =
   | 'us.anthropic.claude-3-5-sonnet-20241022-v2:0'
   | 'us.anthropic.claude-3-7-sonnet-20250219-v1:0'
   | 'us.anthropic.claude-sonnet-5'
+  | 'us.anthropic.claude-sonnet-5-5'
+  | 'us.anthropic.claude-haiku-5-5'
   | 'us.anthropic.claude-fable-5'
+  | 'us.anthropic.claude-fable-5-2'
+  | 'us.anthropic.claude-opus-5'
+  | 'us.anthropic.claude-opus-5-5'
   | 'us.anthropic.claude-opus-4-8'
   | 'us.anthropic.claude-opus-4-7'
   | 'us.anthropic.claude-opus-4-6-v1'
@@ -83,26 +98,40 @@ export type BedrockChatModelId =
   | 'us.meta.llama4-maverick-17b-instruct-v1:0'
   | (string & {});
 
+export type AmazonBedrockChatModelSettings = {
+  /**
+   * The chat model family.
+   *
+   * Specify this when the model ID does not identify the underlying model,
+   * such as an application inference profile ARN.
+   */
+  modelFamily?: 'anthropic';
+};
+
 /**
  * Bedrock file part provider options for document-specific features.
  * These options apply to individual file parts (documents).
  */
-export const bedrockFilePartProviderOptions = z.object({
-  /**
-   * Citation configuration for this document.
-   * When enabled, this document will generate citations in the response.
-   */
-  citations: z
-    .object({
+export const bedrockFilePartProviderOptions = lazySchema(() =>
+  zodSchema(
+    z.object({
       /**
-       * Enable citations for this document
+       * Citation configuration for this document.
+       * When enabled, this document will generate citations in the response.
        */
-      enabled: z.boolean(),
-    })
-    .optional(),
-});
+      citations: z
+        .object({
+          /**
+           * Enable citations for this document
+           */
+          enabled: z.boolean(),
+        })
+        .optional(),
+    }),
+  ),
+);
 
-export type BedrockFilePartProviderOptions = z.infer<
+export type BedrockFilePartProviderOptions = InferSchema<
   typeof bedrockFilePartProviderOptions
 >;
 

@@ -1,16 +1,24 @@
 import {
   type LanguageModelV2CallWarning,
   type LanguageModelV2Prompt,
+  type LanguageModelV2ToolResultOutput,
   type LanguageModelV2ToolCallPart,
   type SharedV2ProviderOptions,
   UnsupportedFunctionalityError,
 } from '@ai-sdk/provider';
 import {
+  stringifyWithBigIntAndCycles,
+  secureJsonParse,
+  lazySchema,
+  zodSchema,
+  type InferSchema,
   convertToBase64,
   parseProviderOptions,
+  safeValidateTypes,
   validateTypes,
 } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
+import { openaiResponsesSystemMessageOptionsSchema } from './openai-responses-options';
 import {
   localShellInputSchema,
   localShellOutputSchema,
@@ -20,7 +28,66 @@ import type {
   OpenAIResponsesFunctionCallOutput,
   OpenAIResponsesInput,
   OpenAIResponsesReasoning,
+  OpenAIResponsesWebSearchCall,
 } from './openai-responses-api';
+
+async function convertWebSearchToolResultOutput({
+  output,
+  id,
+}: {
+  output: LanguageModelV2ToolResultOutput;
+  id: string;
+}): Promise<OpenAIResponsesWebSearchCall | undefined> {
+  if (output.type !== 'json') {
+    return undefined;
+  }
+
+  const validation = await safeValidateTypes({
+    value: output.value,
+    schema: webSearchOutputSchema,
+  });
+
+  if (!validation.success || validation.value.action == null) {
+    return undefined;
+  }
+
+  const { action, sources } = validation.value;
+
+  switch (action.type) {
+    case 'search':
+      return {
+        type: 'web_search_call',
+        id,
+        status: 'completed',
+        action: {
+          type: 'search',
+          ...(action.query != null && { query: action.query }),
+          ...(sources != null && { sources }),
+        },
+      };
+    case 'openPage':
+      return {
+        type: 'web_search_call',
+        id,
+        status: 'completed',
+        action: {
+          type: 'open_page',
+          url: action.url,
+        },
+      };
+    case 'findInPage':
+      return {
+        type: 'web_search_call',
+        id,
+        status: 'completed',
+        action: {
+          type: 'find_in_page',
+          url: action.url,
+          pattern: action.pattern,
+        },
+      };
+  }
+}
 
 type OpenAIPromptCacheBreakpoint = { mode: 'explicit' };
 
@@ -44,17 +111,25 @@ function isFileId(data: string, prefixes?: readonly string[]): boolean {
 export async function convertToOpenAIResponsesInput({
   prompt,
   systemMessageMode,
+  providerOptionsName = 'openai',
   explicitMessageItemType = false,
   fileIdPrefixes,
   store,
+  isReasoningModel = false,
+  configurationUpdateUnsupportedReason,
   hasLocalShellTool = false,
+  webSearchToolName,
 }: {
   prompt: LanguageModelV2Prompt;
   systemMessageMode: 'system' | 'developer' | 'remove';
+  providerOptionsName?: string;
   explicitMessageItemType?: boolean;
   fileIdPrefixes?: readonly string[];
   store: boolean;
+  isReasoningModel?: boolean; // when true, stored assistant messages and function calls are only referenced together with their reasoning
+  configurationUpdateUnsupportedReason?: string;
   hasLocalShellTool?: boolean;
+  webSearchToolName?: string;
 }): Promise<{
   input: OpenAIResponsesInput;
   warnings: Array<LanguageModelV2CallWarning>;
@@ -65,6 +140,50 @@ export async function convertToOpenAIResponsesInput({
   for (const { role, content, providerOptions } of prompt) {
     switch (role) {
       case 'system': {
+        // Keep effort updates at their original positions so they apply to
+        // the same parts of the conversation when the history is sent again.
+        let options = await parseProviderOptions({
+          provider: providerOptionsName,
+          providerOptions,
+          schema: openaiResponsesSystemMessageOptionsSchema,
+        });
+        if (options == null && providerOptionsName !== 'openai') {
+          options = await parseProviderOptions({
+            provider: 'openai',
+            providerOptions,
+            schema: openaiResponsesSystemMessageOptionsSchema,
+          });
+        }
+        const effort = options?.reasoningEffortUpdate;
+        const textFormat = options?.textFormatUpdate;
+        if (effort != null || textFormat != null) {
+          const feature =
+            effort != null ? 'reasoningEffortUpdate' : 'textFormatUpdate';
+          const unsupportedReason =
+            content !== ''
+              ? `Message-level ${feature} requires empty system message content.`
+              : configurationUpdateUnsupportedReason;
+
+          if (unsupportedReason != null) {
+            throw new UnsupportedFunctionalityError({
+              functionality: `Message-level ${feature}`,
+              message: unsupportedReason,
+            });
+          }
+
+          input.push({
+            type: 'configuration_update',
+            ...(effort != null && { reasoning: { effort } }),
+            ...(textFormat != null && {
+              text: {
+                format: textFormat,
+              },
+            }),
+          });
+          // The control is independent of systemMessageMode's text handling.
+          break;
+        }
+
         switch (systemMessageMode) {
           case 'system': {
             const promptCacheBreakpoint =
@@ -204,6 +323,14 @@ export async function convertToOpenAIResponsesInput({
         const reasoningMessages: Record<string, OpenAIResponsesReasoning> = {};
         const toolCallParts: Record<string, LanguageModelV2ToolCallPart> = {};
 
+        // Stored messages and function calls of reasoning models are bound to
+        // the reasoning item that produced them. When the reasoning has been
+        // removed (e.g. with `pruneMessages`), referencing them fails with
+        // "Item 'msg_...' of type 'message' was provided without its required
+        // 'reasoning' item", so they are sent with their content and without
+        // their id instead.
+        let hasPrecedingReasoning = false;
+
         for (const part of content) {
           switch (part.type) {
             case 'text': {
@@ -216,8 +343,13 @@ export async function convertToOpenAIResponsesInput({
                 | null
                 | undefined;
 
+              // stored messages of reasoning models can only be referenced by id
+              // together with their reasoning (see above):
+              const canUseItemId =
+                id != null && (!isReasoningModel || hasPrecedingReasoning);
+
               // item references reduce the payload size
-              if (store && id != null) {
+              if (store && canUseItemId) {
                 input.push({ type: 'item_reference', id });
                 break;
               }
@@ -226,7 +358,7 @@ export async function convertToOpenAIResponsesInput({
                 ...(explicitMessageItemType && { type: 'message' as const }),
                 role: 'assistant',
                 content: [{ type: 'output_text', text: part.text }],
-                id,
+                id: canUseItemId ? id : undefined,
                 ...(phase != null && { phase }),
               });
 
@@ -246,8 +378,13 @@ export async function convertToOpenAIResponsesInput({
                 | boolean
                 | undefined;
 
+              // stored function calls of reasoning models can only be referenced
+              // by id together with their reasoning (see above):
+              const canUseItemId =
+                id != null && (!isReasoningModel || hasPrecedingReasoning);
+
               // item references reduce the payload size
-              if (store && id != null) {
+              if (store && canUseItemId) {
                 input.push({ type: 'item_reference', id });
                 break;
               }
@@ -278,15 +415,43 @@ export async function convertToOpenAIResponsesInput({
                 type: 'function_call',
                 call_id: part.toolCallId,
                 name: part.toolName,
-                arguments: JSON.stringify(part.input),
+                arguments: serializeToolCallArguments(part.input),
                 ...(isAsync != null && { async: isAsync }),
-                id,
+                id: canUseItemId ? id : undefined,
               });
               break;
             }
 
             // assistant tool result parts are from provider-executed tools:
             case 'tool-result': {
+              if (
+                part.toolName === 'web_search' ||
+                part.toolName === 'web_search_preview' ||
+                part.toolName === webSearchToolName
+              ) {
+                const itemId =
+                  (
+                    part.providerOptions?.[providerOptionsName] as
+                      | { itemId?: string }
+                      | undefined
+                  )?.itemId ?? part.toolCallId;
+
+                if (store) {
+                  input.push({ type: 'item_reference', id: itemId });
+                  break;
+                }
+
+                const webSearchCall = await convertWebSearchToolResultOutput({
+                  output: part.output,
+                  id: itemId,
+                });
+
+                if (webSearchCall != null) {
+                  input.push(webSearchCall);
+                  break;
+                }
+              }
+
               if (store) {
                 // use item references to refer to tool results from built-in tools
                 input.push({ type: 'item_reference', id: part.toolCallId });
@@ -301,6 +466,8 @@ export async function convertToOpenAIResponsesInput({
             }
 
             case 'reasoning': {
+              hasPrecedingReasoning = true;
+
               const providerOptions = await parseProviderOptions({
                 provider: 'openai',
                 providerOptions: part.providerOptions,
@@ -339,7 +506,7 @@ export async function convertToOpenAIResponsesInput({
                   } else if (reasoningMessage !== undefined) {
                     warnings.push({
                       type: 'other',
-                      message: `Cannot append empty reasoning part to existing reasoning sequence. Skipping reasoning part: ${JSON.stringify(part)}.`,
+                      message: `Cannot append empty reasoning part to existing reasoning sequence. Skipping reasoning part: ${stringifyWithBigIntAndCycles(part)}.`,
                     });
                   }
 
@@ -365,7 +532,7 @@ export async function convertToOpenAIResponsesInput({
               } else {
                 warnings.push({
                   type: 'other',
-                  message: `Non-OpenAI reasoning parts are not supported. Skipping reasoning part: ${JSON.stringify(part)}.`,
+                  message: `Non-OpenAI reasoning parts are not supported. Skipping reasoning part: ${stringifyWithBigIntAndCycles(part)}.`,
                 });
               }
               break;
@@ -420,11 +587,11 @@ export async function convertToOpenAIResponsesInput({
             case 'error-json':
               contentValue =
                 promptCacheBreakpoint == null
-                  ? JSON.stringify(output.value)
+                  ? stringifyWithBigIntAndCycles(output.value)
                   : [
                       {
                         type: 'input_text',
-                        text: JSON.stringify(output.value),
+                        text: stringifyWithBigIntAndCycles(output.value),
                         prompt_cache_breakpoint: promptCacheBreakpoint,
                       },
                     ];
@@ -510,11 +677,27 @@ export async function convertToOpenAIResponsesInput({
   return { input, warnings };
 }
 
-const openaiResponsesReasoningProviderOptionsSchema = z.object({
-  itemId: z.string().nullish(),
-  reasoningEncryptedContent: z.string().nullish(),
-});
+const openaiResponsesReasoningProviderOptionsSchema = lazySchema(() =>
+  zodSchema(
+    z.object({
+      itemId: z.string().nullish(),
+      reasoningEncryptedContent: z.string().nullish(),
+    }),
+  ),
+);
 
-export type OpenAIResponsesReasoningProviderOptions = z.infer<
+export type OpenAIResponsesReasoningProviderOptions = InferSchema<
   typeof openaiResponsesReasoningProviderOptionsSchema
 >;
+
+function serializeToolCallArguments(input: unknown): string {
+  if (typeof input === 'string') {
+    try {
+      secureJsonParse(input);
+      return input;
+    } catch {
+      return stringifyWithBigIntAndCycles(input);
+    }
+  }
+  return stringifyWithBigIntAndCycles(input === undefined ? {} : input);
+}

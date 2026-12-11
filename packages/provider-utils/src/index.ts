@@ -5,7 +5,10 @@ export { DelayedPromise } from './delayed-promise';
 export * from './extract-response-headers';
 export { DownloadError } from './download-error';
 export { EMBEDDING_MODEL_MAX_INPUT_BYTES_PER_CALL as EXPERIMENTAL_EMBEDDING_MODEL_MAX_INPUT_BYTES_PER_CALL } from './embedding-model-capabilities';
-export { fetchWithValidatedRedirects } from './fetch-with-validated-redirects';
+export {
+  fetchWithValidatedEndpoint,
+  fetchWithValidatedRedirects,
+} from './fetch-with-validated-redirects';
 export { isBrowserRuntime } from './is-browser-runtime';
 export {
   readResponseWithSizeLimit,
@@ -13,6 +16,7 @@ export {
 } from './read-response-with-size-limit';
 export * from './fetch-function';
 export { createIdGenerator, generateId, type IdGenerator } from './generate-id';
+export { encodePathSegment } from './encode-path-segment';
 export * from './get-error-message';
 export * from './get-from-api';
 export { getRuntimeEnvironmentUserAgent } from './get-runtime-environment-user-agent';
@@ -48,6 +52,11 @@ export {
   type LazySchema,
   type Schema,
 } from './schema';
+export {
+  StreamingToolCallTracker,
+  type StreamingToolCallDelta,
+  type StreamingToolCallTrackerOptions,
+} from './streaming-tool-call-tracker';
 export * from './uint8-utils';
 export { validateDownloadUrl } from './validate-download-url';
 export * from './validate-types';
@@ -77,3 +86,6 @@ export {
   EventSourceParserStream,
   type EventSourceMessage,
 } from 'eventsource-parser/stream';
+
+export { stringifyWithBigIntAndCycles } from './stringify-with-bigint-and-cycles';
+export { secureJsonParse } from './secure-json-parse';

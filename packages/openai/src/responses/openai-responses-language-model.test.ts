@@ -1,4 +1,5 @@
 import type {
+  JSONValue,
   LanguageModelV2,
   LanguageModelV2Content,
   LanguageModelV2FunctionTool,
@@ -75,7 +76,6 @@ describe('OpenAIResponsesLanguageModel', () => {
         fs.readFileSync(`src/responses/__fixtures__/${filename}.json`, 'utf8'),
       ),
     };
-    return;
   }
 
   function prepareChunksFixtureResponse(filename: string) {
@@ -901,6 +901,22 @@ describe('OpenAIResponsesLanguageModel', () => {
         expect(warnings).toStrictEqual([]);
       });
 
+      it.each(['gpt-6-sol', 'gpt-6-luna'])(
+        'should preserve disabled reasoning for %s',
+        async modelId => {
+          const { warnings } = await createModel(modelId).doGenerate({
+            prompt: TEST_PROMPT,
+            providerOptions: { openai: { reasoningEffort: 'none' } },
+          });
+
+          expect(await server.calls[0].requestBodyJson).toMatchObject({
+            model: modelId,
+            reasoning: { effort: 'none' },
+          });
+          expect(warnings).toStrictEqual([]);
+        },
+      );
+
       it.each(['none', 'minimal'])(
         'should omit unsupported GPT-6 reasoning effort %s',
         async reasoningEffort => {
@@ -1388,7 +1404,7 @@ describe('OpenAIResponsesLanguageModel', () => {
             type: 'unsupported-setting',
             setting: 'reasoningEffortUpdate',
             details:
-              'reasoningEffortUpdate is only supported by GPT-6 and later models',
+              'Configuration updates are only supported by GPT-6 and later models',
           },
         ]);
       });
@@ -1415,7 +1431,7 @@ describe('OpenAIResponsesLanguageModel', () => {
             type: 'unsupported-setting',
             setting: 'reasoningEffortUpdate',
             details:
-              'reasoningEffortUpdate requires standard reasoning mode without automatic truncation',
+              'Configuration updates require standard reasoning mode without automatic truncation',
           },
         ]);
       });
@@ -1442,7 +1458,7 @@ describe('OpenAIResponsesLanguageModel', () => {
             type: 'unsupported-setting',
             setting: 'reasoningEffortUpdate',
             details:
-              'reasoningEffortUpdate requires standard reasoning mode without automatic truncation',
+              'Configuration updates require standard reasoning mode without automatic truncation',
           },
         ]);
       });
@@ -2958,6 +2974,80 @@ describe('OpenAIResponsesLanguageModel', () => {
       });
     });
 
+    describe('web search replay with custom tool names', () => {
+      it.each(['openai.web_search', 'openai.web_search_preview'] as const)(
+        'should replay %s results in the next stateless request',
+        async toolId => {
+          prepareJsonFixtureResponse('openai-web-search-tool.1');
+
+          const model = createModel('gpt-5-nano');
+          const tools = [
+            {
+              type: 'provider-defined' as const,
+              id: toolId,
+              name: 'webSearch',
+              args: {},
+            },
+          ];
+          const providerOptions = { openai: { store: false } };
+          const first = await model.doGenerate({
+            prompt: TEST_PROMPT,
+            tools,
+            providerOptions,
+          });
+          const toolResult = first.content.find(
+            part => part.type === 'tool-result',
+          );
+          if (toolResult?.type !== 'tool-result') {
+            throw new Error('Expected a web search tool result');
+          }
+          expect(toolResult.toolName).toBe('webSearch');
+
+          const second = await model.doGenerate({
+            prompt: [
+              ...TEST_PROMPT,
+              {
+                role: 'assistant',
+                content: [
+                  {
+                    type: 'tool-result',
+                    toolCallId: toolResult.toolCallId,
+                    toolName: toolResult.toolName,
+                    output: {
+                      type: 'json',
+                      value: toolResult.result as JSONValue,
+                    },
+                  },
+                ],
+              },
+              {
+                role: 'user',
+                content: [
+                  { type: 'text', text: 'Summarize the search results.' },
+                ],
+              },
+            ],
+            tools,
+            providerOptions,
+          });
+
+          expect((await server.calls[1].requestBodyJson).input).toContainEqual({
+            type: 'web_search_call',
+            id: toolResult.toolCallId,
+            status: 'completed',
+            action: {
+              type: 'search',
+              query: 'tech news today December 5 2025',
+              sources: expect.arrayContaining([
+                { type: 'url', url: 'https://vercel.com/blog/series-f' },
+              ]),
+            },
+          });
+          expect(second.warnings).toEqual([]);
+        },
+      );
+    });
+
     describe('file search tool', () => {
       let result: Awaited<ReturnType<LanguageModelV2['doGenerate']>>;
 
@@ -3528,7 +3618,570 @@ describe('OpenAIResponsesLanguageModel', () => {
     });
   });
 
+  describe.each([true, false])(
+    'web search status with action: %s',
+    withAction => {
+      const tools = [
+        {
+          type: 'provider-defined' as const,
+          id: 'openai.web_search' as const,
+          name: 'search',
+          args: {},
+        },
+      ];
+      const item = (status: string) => ({
+        type: 'web_search_call',
+        id: 'ws_test',
+        status,
+        ...(withAction ? { action: { type: 'search', query: 'AI SDK' } } : {}),
+      });
+      const response = {
+        id: 'resp_test',
+        created_at: 1,
+        model: 'gpt-4.1',
+        usage: { input_tokens: 1, output_tokens: 1 },
+      };
+
+      it.each(['failed', 'incomplete', 'searching'])(
+        'should mark %s web searches as tool errors',
+        async status => {
+          server.urls['https://api.openai.com/v1/responses'].response = {
+            type: 'json-value',
+            body: { ...response, output: [item(status)] },
+          };
+
+          const result = await createModel('gpt-4.1').doGenerate({
+            prompt: TEST_PROMPT,
+            tools,
+          });
+
+          expect(result.content).toMatchObject([
+            {
+              type: 'tool-call',
+              toolCallId: 'ws_test',
+              toolName: 'search',
+              providerExecuted: true,
+            },
+            {
+              type: 'tool-result',
+              toolCallId: 'ws_test',
+              toolName: 'search',
+              isError: true,
+              result: { status },
+            },
+          ]);
+        },
+      );
+
+      it.each(['failed', 'incomplete', 'searching'])(
+        'should mark streamed %s web searches as tool errors',
+        async status => {
+          server.urls['https://api.openai.com/v1/responses'].response = {
+            type: 'stream-chunks',
+            chunks: [
+              { type: 'response.created', response },
+              {
+                type: 'response.output_item.added',
+                output_index: 0,
+                item: { ...item(status), status: 'in_progress' },
+              },
+              {
+                type: 'response.output_item.done',
+                output_index: 0,
+                item: item(status),
+              },
+              { type: 'response.completed', response },
+            ].map(event => `data: ${JSON.stringify(event)}\n\n`),
+          };
+
+          const { stream } = await createModel('gpt-4.1').doStream({
+            prompt: TEST_PROMPT,
+            tools,
+          });
+          const chunks = await convertReadableStreamToArray(stream);
+
+          expect(
+            chunks.filter(chunk => chunk.type === 'tool-result'),
+          ).toMatchObject([
+            {
+              type: 'tool-result',
+              toolCallId: 'ws_test',
+              toolName: 'search',
+              isError: true,
+              result: { status },
+            },
+          ]);
+        },
+      );
+
+      it('should keep completed web searches as tool results', async () => {
+        server.urls['https://api.openai.com/v1/responses'].response = {
+          type: 'json-value',
+          body: { ...response, output: [item('completed')] },
+        };
+
+        const result = await createModel('gpt-4.1').doGenerate({
+          prompt: TEST_PROMPT,
+          tools,
+        });
+
+        expect(
+          result.content.find(part => part.type === 'tool-result'),
+        ).not.toHaveProperty('isError');
+      });
+    },
+  );
+
+  it('should surface a refusal content part as text and map the finish reason to content-filter', async () => {
+    prepareJsonFixtureResponse('openai-refusal.1');
+
+    const result = await createModel('gpt-4o').doGenerate({
+      prompt: TEST_PROMPT,
+      responseFormat: {
+        type: 'json',
+        name: 'response',
+        schema: {
+          type: 'object',
+          properties: { steps: { type: 'array', items: { type: 'string' } } },
+          required: ['steps'],
+          additionalProperties: false,
+        },
+      },
+    });
+
+    expect(result.content).toEqual([
+      {
+        type: 'text',
+        text: "I'm sorry, I can't assist with that.",
+        providerMetadata: {
+          openai: {
+            itemId: 'msg_0390d4b158946a22006aebf39c868487d0aa03f83805e9f8a7',
+          },
+        },
+      },
+    ]);
+    expect(result.finishReason).toBe('content-filter');
+  });
+
+  it('should surface output_text and refusal parts from the same message', async () => {
+    server.urls['https://api.openai.com/v1/responses'].response = {
+      type: 'json-value',
+      body: {
+        id: 'resp_refusal_mixed',
+        model: 'gpt-4o',
+        output: [
+          {
+            id: 'msg_refusal_mixed',
+            type: 'message',
+            status: 'completed',
+            role: 'assistant',
+            content: [
+              {
+                type: 'output_text',
+                text: 'Here is what I can share.',
+                annotations: [],
+              },
+              {
+                type: 'refusal',
+                refusal: "I can't share the rest.",
+              },
+            ],
+          },
+        ],
+        usage: { input_tokens: 13, output_tokens: 7 },
+      },
+    };
+
+    const result = await createModel('gpt-4o').doGenerate({
+      prompt: TEST_PROMPT,
+    });
+
+    expect(result.content).toEqual([
+      {
+        type: 'text',
+        text: 'Here is what I can share.',
+        providerMetadata: {
+          openai: { itemId: 'msg_refusal_mixed' },
+        },
+      },
+      {
+        type: 'text',
+        text: "I can't share the rest.",
+        providerMetadata: {
+          openai: { itemId: 'msg_refusal_mixed' },
+        },
+      },
+    ]);
+    expect(result.finishReason).toBe('content-filter');
+  });
+
+  it('should keep two message items as separate text parts', async () => {
+    server.urls['https://api.openai.com/v1/responses'].response = {
+      type: 'json-value',
+      body: {
+        id: 'resp_two_messages',
+        model: 'gpt-4o',
+        output: [
+          {
+            id: 'msg_first',
+            type: 'message',
+            status: 'completed',
+            role: 'assistant',
+            content: [
+              {
+                type: 'output_text',
+                text: 'First message.',
+                annotations: [],
+              },
+            ],
+          },
+          {
+            id: 'msg_second',
+            type: 'message',
+            status: 'completed',
+            role: 'assistant',
+            content: [
+              {
+                type: 'output_text',
+                text: 'Second message.',
+                annotations: [],
+              },
+            ],
+          },
+        ],
+        usage: { input_tokens: 13, output_tokens: 7 },
+      },
+    };
+
+    const result = await createModel('gpt-4o').doGenerate({
+      prompt: TEST_PROMPT,
+    });
+
+    expect(result.content).toEqual([
+      {
+        type: 'text',
+        text: 'First message.',
+        providerMetadata: {
+          openai: { itemId: 'msg_first' },
+        },
+      },
+      {
+        type: 'text',
+        text: 'Second message.',
+        providerMetadata: {
+          openai: { itemId: 'msg_second' },
+        },
+      },
+    ]);
+    expect(result.finishReason).toBe('stop');
+  });
+
+  it('should surface a refusal in a final answer message as text', async () => {
+    server.urls['https://api.openai.com/v1/responses'].response = {
+      type: 'json-value',
+      body: {
+        id: 'resp_refusal_final',
+        model: 'gpt-4o',
+        output: [
+          {
+            id: 'msg_refusal_final',
+            type: 'message',
+            status: 'completed',
+            role: 'assistant',
+            phase: 'final_answer',
+            content: [
+              {
+                type: 'refusal',
+                refusal: "I'm sorry, but I can't assist with that request.",
+              },
+            ],
+          },
+        ],
+        usage: { input_tokens: 13, output_tokens: 7 },
+      },
+    };
+
+    const result = await createModel('gpt-4o').doGenerate({
+      prompt: TEST_PROMPT,
+      responseFormat: { type: 'json' },
+    });
+
+    expect(result.content).toEqual([
+      {
+        type: 'text',
+        text: "I'm sorry, but I can't assist with that request.",
+        providerMetadata: {
+          openai: {
+            itemId: 'msg_refusal_final',
+            phase: 'final_answer',
+          },
+        },
+      },
+    ]);
+    expect(result.finishReason).toBe('content-filter');
+  });
+
+  it('should prefer tool-calls over content-filter when a refusal is accompanied by a function call', async () => {
+    server.urls['https://api.openai.com/v1/responses'].response = {
+      type: 'json-value',
+      body: {
+        id: 'resp_refusal_function_call',
+        model: 'gpt-4o',
+        output: [
+          {
+            id: 'msg_refusal_function_call',
+            type: 'message',
+            status: 'completed',
+            role: 'assistant',
+            content: [
+              {
+                type: 'refusal',
+                refusal: "I can't do that, but I can check the weather.",
+              },
+            ],
+          },
+          {
+            type: 'function_call',
+            id: 'fc_1',
+            call_id: 'call_1',
+            name: 'weather',
+            arguments: '{"location":"Paris"}',
+            status: 'completed',
+          },
+        ],
+        usage: { input_tokens: 13, output_tokens: 7 },
+      },
+    };
+
+    const result = await createModel('gpt-4o').doGenerate({
+      prompt: TEST_PROMPT,
+      tools: TEST_TOOLS,
+    });
+
+    expect(result.content.map(part => part.type)).toEqual([
+      'text',
+      'tool-call',
+    ]);
+    expect(result.finishReason).toBe('tool-calls');
+  });
+
   describe('doStream', () => {
+    it('should parse a response.completed event that is larger than the default maximum event size', async () => {
+      // `response.completed` repeats every output item, so several base64
+      // images make it larger than 64 MiB. It arrives in several chunks.
+      const encoder = new TextEncoder();
+      const dataChunk = new Uint8Array(1024 * 1024).fill(65); // 'A'
+      const dataChunkCount = 65;
+      const chunks = [
+        encoder.encode(
+          'data: {"type":"response.completed","response":{"id":"resp_1","created_at":1741269019,"model":"gpt-5.4","service_tier":"default","usage":{"input_tokens":10,"input_tokens_details":{"cached_tokens":0},"output_tokens":20,"output_tokens_details":{"reasoning_tokens":0}},"output":[{"type":"image_generation_call","id":"ig_1","status":"completed","result":"',
+        ),
+        ...Array.from({ length: dataChunkCount }, () => dataChunk),
+        encoder.encode('"}]}}\n\n'),
+      ];
+
+      const model = new OpenAIResponsesLanguageModel('gpt-5.4', {
+        provider: 'openai',
+        url: ({ path }) => `https://api.openai.com/v1${path}`,
+        headers: () => ({ Authorization: `Bearer APIKEY` }),
+        generateId: mockId(),
+        fetch: async () =>
+          new Response(
+            new ReadableStream<Uint8Array>({
+              pull(controller) {
+                const chunk = chunks.shift();
+                if (chunk == null) {
+                  controller.close();
+                } else {
+                  controller.enqueue(chunk);
+                }
+              },
+            }),
+            { headers: { 'content-type': 'text/event-stream' } },
+          ),
+      });
+
+      const { stream } = await model.doStream({ prompt: TEST_PROMPT });
+      const parts = await convertReadableStreamToArray(stream);
+
+      // Usage and the finish reason are read only from `response.completed`,
+      // so they show that the 65 MiB event parsed.
+      expect(parts.some(part => part.type === 'error')).toBe(false);
+      const finish = parts.find(part => part.type === 'finish');
+      expect(finish).toMatchObject({
+        type: 'finish',
+        usage: { inputTokens: 10, outputTokens: 20 },
+        finishReason: 'stop',
+      });
+    });
+
+    it('should stream refusal content parts as text and map the finish reason to content-filter', async () => {
+      prepareChunksFixtureResponse('openai-refusal.1');
+
+      const { stream } = await createModel('gpt-4o').doStream({
+        prompt: TEST_PROMPT,
+        responseFormat: {
+          type: 'json',
+          name: 'response',
+          schema: {
+            type: 'object',
+            properties: { steps: { type: 'array', items: { type: 'string' } } },
+            required: ['steps'],
+            additionalProperties: false,
+          },
+        },
+      });
+
+      const parts = await convertReadableStreamToArray(stream);
+
+      expect(parts[0]).toMatchObject({ type: 'stream-start', warnings: [] });
+      expect(parts[1]).toMatchObject({
+        type: 'response-metadata',
+        id: 'resp_0c23285ace96282b006aebf3a5d14487d0a7209e6699450427',
+        modelId: 'gpt-4o-2024-08-06',
+      });
+      expect(parts[2]).toMatchObject({
+        type: 'text-start',
+        id: 'msg_0c23285ace96282b006aebf3a6877887d095e452766dc4c948',
+      });
+      expect(parts.at(-2)).toMatchObject({
+        type: 'text-end',
+        id: 'msg_0c23285ace96282b006aebf3a6877887d095e452766dc4c948',
+      });
+      expect(
+        parts.filter(
+          part => !['text-delta', 'text-start', 'text-end'].includes(part.type),
+        ),
+      ).toHaveLength(3);
+      expect(parts.at(-1)).toMatchObject({
+        type: 'finish',
+        finishReason: 'content-filter',
+      });
+      expect(
+        parts
+          .filter(part => part.type === 'text-delta')
+          .map(part => part.delta)
+          .join(''),
+      ).toBe("I'm very sorry, but I can't assist with that.");
+    });
+
+    it('should prefer tool-calls over content-filter when a refusal is streamed with a function call', async () => {
+      const messageItem = {
+        id: 'msg_refusal_function_call',
+        type: 'message',
+        status: 'completed',
+        role: 'assistant',
+        content: [
+          {
+            type: 'refusal',
+            refusal: "I can't do that, but I can check the weather.",
+          },
+        ],
+      };
+      const functionCallItem = {
+        id: 'fc_1',
+        type: 'function_call',
+        name: 'weather',
+        call_id: 'call_1',
+        arguments: '{"location":"Paris"}',
+        status: 'completed',
+      };
+
+      server.urls['https://api.openai.com/v1/responses'].response = {
+        type: 'stream-chunks',
+        chunks: [
+          {
+            type: 'response.created',
+            response: { id: 'r1', created_at: 1, model: 'gpt-4o' },
+          },
+          {
+            type: 'response.output_item.added',
+            output_index: 0,
+            item: { ...messageItem, status: 'in_progress', content: [] },
+          },
+          {
+            type: 'response.refusal.delta',
+            item_id: 'msg_refusal_function_call',
+            output_index: 0,
+            content_index: 0,
+            delta: "I can't do that, but I can check the weather.",
+          },
+          {
+            type: 'response.refusal.done',
+            item_id: 'msg_refusal_function_call',
+            output_index: 0,
+            content_index: 0,
+            refusal: "I can't do that, but I can check the weather.",
+          },
+          {
+            type: 'response.output_item.done',
+            output_index: 0,
+            item: messageItem,
+          },
+          {
+            type: 'response.output_item.added',
+            output_index: 1,
+            item: { ...functionCallItem, arguments: '', status: 'in_progress' },
+          },
+          {
+            type: 'response.function_call_arguments.delta',
+            item_id: 'fc_1',
+            output_index: 1,
+            delta: '{"location":"Paris"}',
+          },
+          {
+            type: 'response.function_call_arguments.done',
+            item_id: 'fc_1',
+            output_index: 1,
+            arguments: '{"location":"Paris"}',
+          },
+          {
+            type: 'response.output_item.done',
+            output_index: 1,
+            item: functionCallItem,
+          },
+          {
+            type: 'response.completed',
+            response: {
+              incomplete_details: null,
+              output: [messageItem, functionCallItem],
+              usage: { input_tokens: 1, output_tokens: 2 },
+            },
+          },
+        ].map(event => `data: ${JSON.stringify(event)}\n\n`),
+      };
+
+      const { stream } = await createModel('gpt-4o').doStream({
+        prompt: TEST_PROMPT,
+        tools: TEST_TOOLS,
+      });
+
+      const parts = await convertReadableStreamToArray(stream);
+
+      expect(parts.map(part => part.type)).toEqual([
+        'stream-start',
+        'response-metadata',
+        'text-start',
+        'text-delta',
+        'text-end',
+        'tool-input-start',
+        'tool-input-delta',
+        'tool-input-end',
+        'tool-call',
+        'finish',
+      ]);
+      expect(parts.at(-1)).toMatchObject({
+        type: 'finish',
+        finishReason: 'tool-calls',
+      });
+      expect(
+        parts
+          .filter(part => part.type === 'text-delta')
+          .map(part => part.delta)
+          .join(''),
+      ).toBe("I can't do that, but I can check the weather.");
+    });
+
     it('should stream text deltas', async () => {
       server.urls['https://api.openai.com/v1/responses'].response = {
         type: 'stream-chunks',
@@ -3920,6 +4573,44 @@ describe('OpenAIResponsesLanguageModel', () => {
           },
         ]
       `);
+    });
+
+    it('should finish with length when max_output_tokens cuts a tool call mid-arguments', async () => {
+      // The Responses API closes the truncated function_call item with
+      // status "incomplete" and the partial arguments, then ends the response
+      // with incomplete_details.reason max_output_tokens.
+      server.urls['https://api.openai.com/v1/responses'].response = {
+        type: 'stream-chunks',
+        chunks: [
+          `data:{"type":"response.created","response":{"id":"resp_67cb13a755c08190acbe3839a49632fc","object":"response","created_at":1741362087,"status":"in_progress","error":null,"incomplete_details":null,"instructions":null,"max_output_tokens":20,"model":"gpt-4o-2024-07-18","output":[],"parallel_tool_calls":true,"previous_response_id":null,"reasoning":{"effort":null,"summary":null},"store":true,"temperature":0,"text":{"format":{"type":"text"}},"tool_choice":"auto","tools":[],"top_p":1,"truncation":"disabled","usage":null,"user":null,"metadata":{}}}\n\n`,
+          `data:{"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","id":"fc_67cb13a858f081908a600343fa040f47","call_id":"call_Dg6WUmFHNeR5JxX1s53s1G4b","name":"weather","arguments":"","status":"in_progress"}}\n\n`,
+          `data:{"type":"response.function_call_arguments.delta","item_id":"fc_67cb13a858f081908a600343fa040f47","output_index":0,"delta":"{\\"location\\":\\"Ro"}\n\n`,
+          `data:{"type":"response.output_item.done","output_index":0,"item":{"type":"function_call","id":"fc_67cb13a858f081908a600343fa040f47","call_id":"call_Dg6WUmFHNeR5JxX1s53s1G4b","name":"weather","arguments":"{\\"location\\":\\"Ro","status":"incomplete"}}\n\n`,
+          `data:{"type":"response.incomplete","response":{"id":"resp_67cb13a755c08190acbe3839a49632fc","object":"response","created_at":1741362087,"status":"incomplete","error":null,"incomplete_details":{"reason":"max_output_tokens"},"instructions":null,"max_output_tokens":20,"model":"gpt-4o-2024-07-18","output":[{"type":"function_call","id":"fc_67cb13a858f081908a600343fa040f47","call_id":"call_Dg6WUmFHNeR5JxX1s53s1G4b","name":"weather","arguments":"{\\"location\\":\\"Ro","status":"incomplete"}],"parallel_tool_calls":true,"previous_response_id":null,"reasoning":{"effort":null,"summary":null},"store":true,"temperature":0,"text":{"format":{"type":"text"}},"tool_choice":"auto","tools":[],"top_p":1,"truncation":"disabled","usage":{"input_tokens":10,"input_tokens_details":{"cached_tokens":0},"output_tokens":20,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":30},"user":null,"metadata":{}}}\n\n`,
+        ],
+      };
+
+      const { stream } = await createModel('gpt-4o').doStream({
+        tools: TEST_TOOLS,
+        prompt: TEST_PROMPT,
+        includeRawChunks: false,
+      });
+
+      const parts = await convertReadableStreamToArray(stream);
+
+      expect(parts.filter(part => part.type === 'error')).toEqual([]);
+      expect(parts).toContainEqual(
+        expect.objectContaining({
+          type: 'tool-call',
+          toolCallId: 'call_Dg6WUmFHNeR5JxX1s53s1G4b',
+          toolName: 'weather',
+          input: '{"location":"Ro',
+        }),
+      );
+      expect(parts.at(-1)).toMatchObject({
+        type: 'finish',
+        finishReason: 'length',
+      });
     });
 
     it('should preserve async mode on streamed function calls', async () => {

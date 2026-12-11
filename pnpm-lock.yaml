@@ -167,6 +167,9 @@ importers:
       '@ai-sdk/revai':
         specifier: workspace:*
         version: link:../../packages/revai
+      '@ai-sdk/subquadratic':
+        specifier: workspace:*
+        version: link:../../packages/subquadratic
       '@ai-sdk/togetherai':
         specifier: workspace:*
         version: link:../../packages/togetherai
@@ -1304,6 +1307,12 @@ importers:
         specifier: 1.9.0
         version: 1.9.0
     devDependencies:
+      '@ai-sdk/openai':
+        specifier: workspace:*
+        version: link:../openai
+      '@ai-sdk/perplexity':
+        specifier: workspace:*
+        version: link:../perplexity
       '@ai-sdk/test-server':
         specifier: workspace:*
         version: link:../test-server
@@ -2461,8 +2470,8 @@ importers:
         specifier: ^1.0.0
         version: 1.1.0
       eventsource-parser:
-        specifier: ^3.0.6
-        version: 3.0.6
+        specifier: ^3.1.1
+        version: 3.1.1
       undici:
         specifier: ^5.29.0
         version: 5.29.0
@@ -2679,6 +2688,33 @@ importers:
         specifier: rc
         version: 19.0.0-rc.1(react@19.0.0-rc.1)
 
+  packages/subquadratic:
+    dependencies:
+      '@ai-sdk/openai-compatible':
+        specifier: workspace:*
+        version: link:../openai-compatible
+      '@ai-sdk/provider':
+        specifier: workspace:*
+        version: link:../provider
+      '@ai-sdk/provider-utils':
+        specifier: workspace:*
+        version: link:../provider-utils
+    devDependencies:
+      '@types/node':
+        specifier: 20.17.24
+        version: 20.17.24
+      '@vercel/ai-tsconfig':
+        specifier: workspace:*
+        version: link:../../tools/tsconfig
+      tsup:
+        specifier: ^8
+        version: 8.5.1(jiti@2.6.1)(postcss@8.5.6)(tsx@4.21.0)(typescript@5.8.3)(yaml@2.7.0)
+      typescript:
+        specifier: 5.8.3
+        version: 5.8.3
+      zod:
+        specifier: 3.25.76
+        version: 3.25.76
   packages/svelte:
     dependencies:
       '@ai-sdk/provider-utils':
@@ -12720,6 +12756,10 @@ packages:
 
   eventsource-parser@3.0.6:
     resolution: {integrity: sha512-Vo1ab+QXPzZ4tCa8SwIHJFaSzy4R6SHf7BY79rFBDf0idraZWAkYrDjDj8uWaSm3S2TK+hJ7/t1CEmZ7jXw+pg==}
+    engines: {node: '>=18.0.0'}
+
+  eventsource-parser@3.1.1:
+    resolution: {integrity: sha512-EKN1vKAMcZ8MlYMpaNuxN6R9yakzH6uajHcHVTqWJzvu5pWw9DyhbP35HH8MVBQ+dZjAfDxk+A8NiR9KWaXiyQ==}
     engines: {node: '>=18.0.0'}
 
   eventsource@3.0.7:
@@ -31131,6 +31171,8 @@ snapshots:
   events@3.3.0: {}
 
   eventsource-parser@3.0.6: {}
+
+  eventsource-parser@3.1.1: {}
 
   eventsource@3.0.7:
     dependencies:

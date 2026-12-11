@@ -1,5 +1,185 @@
 # @ai-sdk/azure
 
+## 2.0.153
+
+### Patch Changes
+
+- Updated dependencies [a503655]
+  - @ai-sdk/provider-utils@3.0.48
+  - @ai-sdk/openai@2.0.145
+  - @ai-sdk/deepseek@1.0.71
+
+## 2.0.152
+
+### Patch Changes
+
+- Updated dependencies [d4deb3b]
+  - @ai-sdk/provider-utils@3.0.47
+  - @ai-sdk/deepseek@1.0.70
+  - @ai-sdk/openai@2.0.144
+
+## 2.0.151
+
+### Patch Changes
+
+- Updated dependencies [4ddb1fa]
+  - @ai-sdk/deepseek@1.0.69
+
+## 2.0.150
+
+### Patch Changes
+
+- Updated dependencies [3f019a6]
+  - @ai-sdk/openai@2.0.143
+
+## 2.0.149
+
+### Patch Changes
+
+- Updated dependencies [c31e0a2]
+  - @ai-sdk/provider-utils@3.0.46
+  - @ai-sdk/deepseek@1.0.68
+  - @ai-sdk/openai@2.0.142
+
+## 2.0.148
+
+### Patch Changes
+
+- Updated dependencies [49c554d]
+- Updated dependencies [6b6433f]
+- Updated dependencies [ce27f15]
+- Updated dependencies [b753c03]
+- Updated dependencies [0e51536]
+  - @ai-sdk/provider-utils@3.0.45
+  - @ai-sdk/openai@2.0.141
+  - @ai-sdk/deepseek@1.0.67
+
+## 2.0.147
+
+### Patch Changes
+
+- Updated dependencies [0a069bd]
+- Updated dependencies [0a069bd]
+- Updated dependencies [0a069bd]
+- Updated dependencies [0a069bd]
+- Updated dependencies [0a069bd]
+- Updated dependencies [0a069bd]
+  - @ai-sdk/deepseek@1.0.66
+  - @ai-sdk/openai@2.0.140
+  - @ai-sdk/provider-utils@3.0.44
+
+## 2.0.146
+
+### Patch Changes
+
+- Updated dependencies [a1a772f]
+  - @ai-sdk/provider-utils@3.0.43
+  - @ai-sdk/deepseek@1.0.65
+  - @ai-sdk/openai@2.0.139
+
+## 2.0.145
+
+### Patch Changes
+
+- Updated dependencies [1ff7951]
+- Updated dependencies [1ff7951]
+  - @ai-sdk/openai@2.0.138
+
+## 2.0.144
+
+### Patch Changes
+
+- Updated dependencies [6a87db5]
+  - @ai-sdk/openai@2.0.137
+
+## 2.0.143
+
+### Patch Changes
+
+- Updated dependencies [d7b0ffa]
+- Updated dependencies [ed46cf7]
+- Updated dependencies [2d22edb]
+- Updated dependencies [4146790]
+  - @ai-sdk/provider-utils@3.0.42
+  - @ai-sdk/deepseek@1.0.64
+  - @ai-sdk/openai@2.0.136
+
+## 2.0.142
+
+### Patch Changes
+
+- Updated dependencies [c883c47]
+  - @ai-sdk/openai@2.0.135
+
+## 2.0.141
+
+### Patch Changes
+
+- Updated dependencies [b399a1d]
+- Updated dependencies [e2e6cc6]
+  - @ai-sdk/openai@2.0.134
+  - @ai-sdk/deepseek@1.0.63
+
+## 2.0.140
+
+### Patch Changes
+
+- Updated dependencies [2b1c2df]
+- Updated dependencies [2b1c2df]
+- Updated dependencies [2b1c2df]
+  - @ai-sdk/provider-utils@3.0.41
+  - @ai-sdk/deepseek@1.0.62
+  - @ai-sdk/openai@2.0.133
+
+## 2.0.139
+
+### Patch Changes
+
+- Updated dependencies [07e394b]
+- Updated dependencies [e2831de]
+  - @ai-sdk/openai@2.0.132
+  - @ai-sdk/deepseek@1.0.61
+
+## 2.0.138
+
+### Patch Changes
+
+- Updated dependencies [14810cb]
+  - @ai-sdk/provider-utils@3.0.40
+  - @ai-sdk/openai@2.0.131
+  - @ai-sdk/deepseek@1.0.60
+
+## 2.0.137
+
+### Patch Changes
+
+- f912d4a: Export `OpenAIResponsesSystemMessageOptions` for typed message-level reasoning effort updates in Azure Responses models.
+- Updated dependencies [f912d4a]
+  - @ai-sdk/openai@2.0.130
+
+## 2.0.136
+
+### Patch Changes
+
+- bf29419: chore: enable dead code lint rules
+- Updated dependencies [1c05ff4]
+- Updated dependencies [bf29419]
+  - @ai-sdk/openai@2.0.129
+  - @ai-sdk/deepseek@1.0.59
+  - @ai-sdk/provider-utils@3.0.39
+
+## 2.0.135
+
+### Patch Changes
+
+- Updated dependencies [0f8e4fe]
+- Updated dependencies [594787e]
+- Updated dependencies [391ad4a]
+  - @ai-sdk/openai@2.0.128
+  - @ai-sdk/provider@2.0.5
+  - @ai-sdk/deepseek@1.0.58
+  - @ai-sdk/provider-utils@3.0.38
+
 ## 2.0.134
 
 ### Patch Changes

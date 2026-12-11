@@ -1,9 +1,10 @@
 import type { ImageModelV2, ImageModelV2CallWarning } from '@ai-sdk/provider';
 import {
+  lazySchema,
+  zodSchema,
   type FetchFunction,
   type Resolvable,
   combineHeaders,
-  createJsonErrorResponseHandler,
   createJsonResponseHandler,
   postJsonToApi,
   resolve,
@@ -12,7 +13,7 @@ import {
   type BedrockImageModelId,
   modelMaxImagesPerCall,
 } from './bedrock-image-settings';
-import { BedrockErrorSchema } from './bedrock-error';
+import { bedrockFailedResponseHandler } from './bedrock-error';
 import { z } from 'zod/v4';
 
 type BedrockImageModelConfig = {
@@ -101,10 +102,7 @@ export class BedrockImageModel implements ImageModelV2 {
         combineHeaders(await resolve(this.config.headers), headers),
       ),
       body: args,
-      failedResponseHandler: createJsonErrorResponseHandler({
-        errorSchema: BedrockErrorSchema,
-        errorToMessage: error => `${error.type}: ${error.message}`,
-      }),
+      failedResponseHandler: bedrockFailedResponseHandler,
       successfulResponseHandler: createJsonResponseHandler(
         bedrockImageResponseSchema,
       ),
@@ -126,6 +124,10 @@ export class BedrockImageModel implements ImageModelV2 {
 
 // minimal version of the schema, focussed on what is needed for the implementation
 // this approach limits breakages when the API changes and increases efficiency
-const bedrockImageResponseSchema = z.object({
-  images: z.array(z.string()),
-});
+const bedrockImageResponseSchema = lazySchema(() =>
+  zodSchema(
+    z.object({
+      images: z.array(z.string()),
+    }),
+  ),
+);

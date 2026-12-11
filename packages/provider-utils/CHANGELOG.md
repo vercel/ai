@@ -1,5 +1,84 @@
 # @ai-sdk/provider-utils
 
+## 3.0.48
+
+### Patch Changes
+
+- a503655: fix(openai): accept OpenAI Responses stream events larger than 64 MiB
+
+  `createEventSourceResponseHandler` has a new `maxEventSize` option. The OpenAI Responses language model uses it to accept events of up to 512 MiB, because `response.completed` repeats every output item, including base64 image generation results. Streams with several large generated images exceeded the default limit and failed after all images were delivered.
+
+## 3.0.47
+
+### Patch Changes
+
+- d4deb3b: fix(provider-utils): limit the size of a single server-sent event
+
+  `parseJsonEventStream` and `createEventSourceResponseHandler` buffered an event until it was complete, without a limit. A streaming response that never completed an event could exhaust the memory and crash the process. A single event is now limited to 67,108,864 characters (64 MiB of ASCII text). A stream that exceeds the limit fails with an error and the response body is cancelled.
+
+  The limit also applies to the streams that `useChat` and `useCompletion` read. `parseJsonEventStream` has a new `maxEventSize` option to change it.
+
+## 3.0.46
+
+### Patch Changes
+
+- c31e0a2: Require a DNS-pinned fetch for untrusted MCP OAuth discovery and metadata-derived token/registration URLs on server runtimes without a protected default transport. Preserve developer-configured endpoints and allow explicitly supplied fetch implementations that provide equivalent connect-time validation. Browser workers without a DOM follow the same explicit custom-fetch requirement.
+
+## 3.0.45
+
+### Patch Changes
+
+- 49c554d: Validate response-supplied Black Forest Labs polling and image URLs, including redirects, to block requests to private destinations outside the configured provider origin. Preserve self-hosted endpoints and withhold credentials from foreign origins and cross-origin redirects.
+- b753c03: Reject HTTPS-to-HTTP redirects in validated downloads before requesting the insecure target, including when it matches a configured trusted origin.
+
+## 3.0.44
+
+### Patch Changes
+
+- 0a069bd: fix(provider-utils): support cross-realm Uint8Array and ArrayBuffer in binary type guards and base64 conversion
+- 0a069bd: fix(provider-utils): decode base64 into a preallocated Uint8Array to avoid ~25x transient memory and long event-loop blocking on large files
+- 0a069bd: Add `stringifyWithBigIntAndCycles` for provider tool serialization that converts BigInt values to decimal strings and replaces ancestor cycles while preserving shared references and `toJSON` behavior.
+
+## 3.0.43
+
+### Patch Changes
+
+- a1a772f: use native Buffer base64 encoding when available. encoding a `Uint8Array` backed by a detached `ArrayBuffer` now throws a `TypeError` in runtimes with `Buffer` instead of returning an empty string
+
+## 3.0.42
+
+### Patch Changes
+
+- d7b0ffa: Block `.internal` hostnames in download URL validation.
+- 4146790: Encode provider-returned identifiers in follow-up request paths with a shared encodePathSegment helper.
+
+## 3.0.41
+
+### Patch Changes
+
+- 2b1c2df: Keep default Node.js downloads protected by DNS validation and connection pinning when frameworks or instrumentation wrap global fetch before or after the SDK loads.
+- 2b1c2df: fix(mcp): prevent SSRF in OAuth metadata discovery
+- 2b1c2df: fix(provider-utils): make lazy Undici import visible to deployment tracers
+
+## 3.0.40
+
+### Patch Changes
+
+- 14810cb: fix(provider-utils): preserve streamed tool calls with unreliable IDs and indices
+
+## 3.0.39
+
+### Patch Changes
+
+- bf29419: chore: enable dead code lint rules
+
+## 3.0.38
+
+### Patch Changes
+
+- Updated dependencies [594787e]
+  - @ai-sdk/provider@2.0.5
+
 ## 3.0.37
 
 ### Patch Changes

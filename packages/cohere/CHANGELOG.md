@@ -1,5 +1,134 @@
 # @ai-sdk/cohere
 
+## 2.0.53
+
+### Patch Changes
+
+- 36dc290: feat(cohere): return billed units in provider metadata
+- 36dc290: fix(cohere): report cached input tokens in usage details
+
+## 2.0.52
+
+### Patch Changes
+
+- Updated dependencies [a503655]
+  - @ai-sdk/provider-utils@3.0.48
+
+## 2.0.51
+
+### Patch Changes
+
+- Updated dependencies [d4deb3b]
+  - @ai-sdk/provider-utils@3.0.47
+
+## 2.0.50
+
+### Patch Changes
+
+- Updated dependencies [c31e0a2]
+  - @ai-sdk/provider-utils@3.0.46
+
+## 2.0.49
+
+### Patch Changes
+
+- 2bde332: fix(cohere): tolerate partial citations and usage in non-streaming responses
+
+  Cohere citations and usage fields are optional in the API specification, but the
+  response schema required `start`, `end`, `text`, every source `document` with
+  `text` and `title`, and usage token counts. Responses with untitled documents
+  (documents passed without a filename), with tool-sourced citations, or without
+  token counts failed with an `AI_TypeValidationError` and discarded the whole
+  response.
+
+  These fields are now validated loosely: citation fields and source `type`/`id`
+  are nullish, `document` is a loose object with optional `id`/`text`/`title`, tool
+  sources are accepted, and `usage` plus its token counts are nullish. Document
+  citations without a title fall back to `"Document"`. Tool-only citations are
+  skipped because they have no document to point at; their data stays in the
+  response body.
+
+  `convertCohereUsage` no longer falls back to `billed_units`, which are a
+  different measure than `tokens` (e.g. 12 billed vs 507 input tokens in a single
+  response) and would go negative when cached tokens are subtracted. A response
+  without `tokens` now reports undefined token counts instead of unrelated
+  numbers. This usage conversion is shared with streaming.
+
+- e51d6ad: fix(cohere): read the response id from v2 chat responses
+
+  The non-streaming response schema read `generation_id`, which Cohere's v2 chat
+  response does not return. As a result, `generateText().response.id` was a locally
+  generated fallback instead of the provider's id, while `streamText` returned the
+  id from the `message-start` event. `doGenerate` now reads `id` and keeps
+  `generation_id` (the v1 field) only for compatibility with proxies and mocks that
+  still return it.
+
+- 2bde332: fix(cohere): emit `source` stream parts for citations
+
+  `streamText` did not produce sources for Cohere RAG responses because `citation-start` stream events were ignored, while `generateText` mapped `message.citations` to document sources. Streaming now maps each cited document to the same `source` part as the non-streaming path. Citations that only reference tool output are not emitted as sources, and `citation-start` events without citations are ignored.
+
+- Updated dependencies [49c554d]
+- Updated dependencies [b753c03]
+  - @ai-sdk/provider-utils@3.0.45
+
+## 2.0.48
+
+### Patch Changes
+
+- 0a069bd: fix(cohere): preserve string tool call arguments and safely serialize BigInt and circular structures in tool calls and outputs
+- Updated dependencies [0a069bd]
+- Updated dependencies [0a069bd]
+- Updated dependencies [0a069bd]
+  - @ai-sdk/provider-utils@3.0.44
+
+## 2.0.47
+
+### Patch Changes
+
+- Updated dependencies [a1a772f]
+  - @ai-sdk/provider-utils@3.0.43
+
+## 2.0.46
+
+### Patch Changes
+
+- 3013561: Defer validation schema construction until first use to reduce provider import time.
+- Updated dependencies [d7b0ffa]
+- Updated dependencies [4146790]
+  - @ai-sdk/provider-utils@3.0.42
+
+## 2.0.45
+
+### Patch Changes
+
+- Updated dependencies [2b1c2df]
+- Updated dependencies [2b1c2df]
+- Updated dependencies [2b1c2df]
+  - @ai-sdk/provider-utils@3.0.41
+
+## 2.0.44
+
+### Patch Changes
+
+- Updated dependencies [14810cb]
+  - @ai-sdk/provider-utils@3.0.40
+
+## 2.0.43
+
+### Patch Changes
+
+- bf29419: chore: enable dead code lint rules
+- Updated dependencies [bf29419]
+  - @ai-sdk/provider-utils@3.0.39
+
+## 2.0.42
+
+### Patch Changes
+
+- Updated dependencies [594787e]
+  - @ai-sdk/provider@2.0.5
+  - @ai-sdk/provider-utils@3.0.38
+
 ## 2.0.41
 
 ### Patch Changes

@@ -1,0 +1,163 @@
+---
+title: SubQ
+description: Use SubQ's Chat Completions API with the AI SDK.
+---
+
+# SubQ Provider
+
+The [SubQ](https://subq.ai) provider supports SubQ Savant language models through
+the [Chat Completions API](https://docs.subq.ai/endpoints/chat-completions-api/).
+
+## Setup
+
+The SubQ provider is available in the `@ai-sdk/subquadratic` module. You can
+install it with:
+
+<InstallPackages packages="ai @ai-sdk/subquadratic" />
+
+Create an API key in the [SubQ Console](https://console.subq.ai) and set it in
+the `SUBQUADRATIC_API_KEY` environment variable:
+
+```bash
+export SUBQUADRATIC_API_KEY=your_api_key_here
+```
+
+## Provider Instance
+
+Import the default instance:
+
+```ts
+import { subquadratic } from '@ai-sdk/subquadratic';
+```
+
+Or create a customized instance:
+
+```ts
+import { createSubquadratic } from '@ai-sdk/subquadratic';
+
+const subquadratic = createSubquadratic({
+  apiKey: process.env.SUBQUADRATIC_API_KEY,
+});
+```
+
+The following settings are optional:
+
+- **apiKey** _string_: The key sent as a bearer token in the `Authorization`
+  header. Defaults to the `SUBQUADRATIC_API_KEY` environment variable.
+- **baseURL** _string_: The API URL prefix. Defaults to `https://api.subq.ai/v1`.
+- **headers** _Record&lt;string, string&gt;_: Additional request headers.
+- **fetch** _typeof fetch_: A custom fetch implementation.
+
+## Language Models
+
+Create a SubQ Savant model with the provider instance, or with
+`subquadratic.chatModel()` or `subquadratic.languageModel()`:
+
+```ts
+import { subquadratic } from '@ai-sdk/subquadratic';
+import { generateText } from 'ai';
+
+const { text, usage } = await generateText({
+  model: subquadratic('subq-savant-1.4'),
+  prompt:
+    'In three bullets, explain indemnification, limitation of liability, and insurance requirements.',
+});
+```
+
+SubQ Savant is in early access and is enabled per organization. It accepts text
+and image input, and supports streaming, tool calls, and JSON schema structured
+outputs.
+
+### Reasoning
+
+SubQ Savant always reasons before it answers. Set `reasoningEffort` in provider
+options to send SubQ's `reasoning_effort`:
+
+```ts
+const result = await generateText({
+  model: subquadratic('subq-savant-1.4'),
+  prompt: 'Summarize the open questions in this contract.',
+  providerOptions: {
+    subquadratic: { reasoningEffort: 'max' },
+  },
+});
+```
+
+SubQ accepts `low`, `high`, and `max`, and runs `minimal`, `medium`, and `xhigh`
+as `low`, `high`, and `max`. Reasoning cannot be turned off, so `none` is
+rejected. When `reasoningEffort` is omitted, SubQ uses `high`. Reasoning tokens
+are included in `usage.outputTokens` and reported in `usage.reasoningTokens`.
+`maxOutputTokens` limits reasoning and answer tokens together.
+
+SubQ returns reasoning as an encrypted trace, not readable text. The provider
+returns it as a reasoning part with empty text and the trace in
+`providerMetadata.subquadratic.encryptedContent`, so `reasoningText` is empty.
+When the response messages (`response.messages`) are sent back on a later turn,
+the provider returns each trace to SubQ, which decrypts it into the prompt so the
+model keeps its earlier reasoning. SubQ decrypts one trace per assistant message,
+so send the messages back as the SDK returns them. The decrypted reasoning counts
+toward input tokens on that turn. SubQ has no reasoning summary option.
+
+### Restrictions
+
+The provider adapts these settings to what SubQ accepts:
+
+- **temperature**: SubQ accepts only `1`. Other values are omitted with an
+  unsupported warning.
+- **toolChoice**: SubQ supports `auto` and `none`. `required` is sent as `auto`,
+  and a specific tool is sent as `auto` with only that tool, each with an
+  unsupported warning. Instruct the model to use the tool in the prompt and
+  verify that a tool call was made.
+- **Images**: SubQ does not accept image URLs, so the AI SDK downloads them and
+  sends their data inline.
+- **Files**: Only image file parts are supported. Other file types, including
+  PDFs, throw an `UnsupportedFunctionalityError` before the request is sent.
+
+SubQ does not support tool calls together with structured output. When a
+request sets a response format, such as `experimental_output: Output.object()`,
+SubQ does not call tools. It answers in the requested format and can invent the
+values a tool would have returned, in both `generateText` and `streamText`.
+Run tool calls without `experimental_output`, then request structured output in
+a separate call that includes the tool results.
+
+### Example
+
+```ts
+import { subquadratic } from '@ai-sdk/subquadratic';
+import { streamText, tool } from 'ai';
+import { z } from 'zod';
+
+const result = streamText({
+  model: subquadratic('subq-savant-1.4'),
+  tools: {
+    weather: tool({
+      description: 'Get the weather in a location',
+      inputSchema: z.object({ location: z.string() }),
+      execute: async ({ location }) => ({ location, temperature: 72 }),
+    }),
+  },
+  prompt: 'What is the weather in San Francisco? Use the weather tool.',
+});
+
+for await (const part of result.fullStream) {
+  console.log(part);
+}
+```
+
+### Model Capabilities
+
+| Model                | Image Input         | Object Generation   | Tool Usage          | Tool Streaming      |
+| -------------------- | ------------------- | ------------------- | ------------------- | ------------------- |
+| `subq-savant-1.4`    | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
+| `subq-savant-latest` | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
+
+## Provider Options
+
+The following options are accepted under `providerOptions.subquadratic`:
+
+- **reasoningEffort** _string_: Sent as `reasoning_effort`, unchanged. SubQ
+  accepts `low`, `high`, and `max`; `minimal`, `medium`, and `xhigh` run as
+  `low`, `high`, and `max`. Reasoning cannot be disabled.
+- **user** _string_: A unique identifier representing your end-user, which can
+  help providers to monitor and detect abuse.
+- **textVerbosity** _string_: Controls the verbosity of the generated text.

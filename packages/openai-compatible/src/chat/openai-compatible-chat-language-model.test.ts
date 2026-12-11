@@ -64,6 +64,7 @@ describe('config', () => {
 describe('doGenerate', () => {
   function prepareJsonResponse({
     content = '',
+    refusal = null,
     reasoning_content = '',
     reasoning = '',
     tool_calls,
@@ -80,6 +81,7 @@ describe('doGenerate', () => {
     headers,
   }: {
     content?: string;
+    refusal?: string | null;
     reasoning_content?: string;
     reasoning?: string;
     tool_calls?: Array<{
@@ -127,6 +129,7 @@ describe('doGenerate', () => {
             message: {
               role: 'assistant',
               content,
+              ...(refusal != null ? { refusal } : {}),
               reasoning_content,
               reasoning,
               tool_calls,
@@ -140,6 +143,110 @@ describe('doGenerate', () => {
       },
     };
   }
+
+  describe('refusal', () => {
+    it('should extract a refusal as text content', async () => {
+      prepareJsonResponse({
+        content: '',
+        refusal: "I'm sorry, but I can't assist with that request.",
+      });
+
+      const result = await model.doGenerate({
+        prompt: TEST_PROMPT,
+      });
+
+      expect(result.content).toStrictEqual([
+        {
+          type: 'text',
+          text: "I'm sorry, but I can't assist with that request.",
+        },
+      ]);
+      expect(result.finishReason).toBe('content-filter');
+    });
+
+    it('should extract content and refusal as text content', async () => {
+      prepareJsonResponse({
+        content: 'Here is the first part. ',
+        refusal: 'I cannot continue with the rest.',
+      });
+
+      const result = await model.doGenerate({
+        prompt: TEST_PROMPT,
+      });
+
+      expect(result.content).toStrictEqual([
+        { type: 'text', text: 'Here is the first part. ' },
+        { type: 'text', text: 'I cannot continue with the rest.' },
+      ]);
+      expect(result.finishReason).toBe('content-filter');
+    });
+
+    it('should keep the tool call finish reason when a refusal is present', async () => {
+      prepareJsonResponse({
+        content: '',
+        refusal: 'Let me look that up.',
+        tool_calls: [
+          {
+            id: 'call-1',
+            type: 'function',
+            function: {
+              name: 'test-tool',
+              arguments: '{"value":"Spark"}',
+            },
+          },
+        ],
+        finish_reason: 'tool_calls',
+      });
+
+      const result = await model.doGenerate({
+        prompt: TEST_PROMPT,
+      });
+
+      expect(result.content).toStrictEqual([
+        { type: 'text', text: 'Let me look that up.' },
+        {
+          type: 'tool-call',
+          toolCallId: 'call-1',
+          toolName: 'test-tool',
+          input: '{"value":"Spark"}',
+        },
+      ]);
+      expect(result.finishReason).toBe('tool-calls');
+    });
+
+    it('should ignore a non-string refusal instead of failing the response', async () => {
+      server.urls['https://my.api.com/v1/chat/completions'].response = {
+        type: 'json-value',
+        body: {
+          id: 'chatcmpl-non-string-refusal',
+          object: 'chat.completion',
+          created: 1711115037,
+          model: 'grok-3',
+          choices: [
+            {
+              index: 0,
+              message: {
+                role: 'assistant',
+                content: 'Hello there.',
+                // some OpenAI-compatible servers send `false` instead of null:
+                refusal: false,
+              },
+              finish_reason: 'stop',
+            },
+          ],
+        },
+      };
+
+      const result = await model.doGenerate({
+        prompt: TEST_PROMPT,
+      });
+
+      expect(result.content).toStrictEqual([
+        { type: 'text', text: 'Hello there.' },
+      ]);
+      expect(result.finishReason).toBe('stop');
+    });
+  });
 
   it('should throw an invalid response error when response has no choices', async () => {
     const response = {
@@ -1502,6 +1609,100 @@ describe('doStream', () => {
     `);
   });
 
+  it('keeps same-name id-less tool calls separate when the index is reused', async () => {
+    server.urls['https://my.api.com/v1/chat/completions'].response = {
+      type: 'stream-chunks',
+      chunks: [
+        `data: {"id":"chatcmpl-reused-index","object":"chat.completion.chunk","created":1711357598,"model":"grok-3",` +
+          `"choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"type":"function",` +
+          `"function":{"name":"same_tool","arguments":"{\\"value\\":1}"}}]},"finish_reason":null}]}\n\n`,
+        `data: {"id":"chatcmpl-reused-index","object":"chat.completion.chunk","created":1711357598,"model":"grok-3",` +
+          `"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"type":"function",` +
+          `"function":{"name":"same_tool","arguments":"{\\"value\\":2}"}}]},"finish_reason":null}]}\n\n`,
+        `data: {"id":"chatcmpl-reused-index","object":"chat.completion.chunk","created":1711357598,"model":"grok-3",` +
+          `"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],` +
+          `"usage":{"prompt_tokens":18,"completion_tokens":10,"total_tokens":28}}\n\n`,
+        'data: [DONE]\n\n',
+      ],
+    };
+
+    const { stream } = await model.doStream({
+      prompt: TEST_PROMPT,
+      includeRawChunks: false,
+    });
+
+    const toolCalls = (await convertReadableStreamToArray(stream)).filter(
+      part => part.type === 'tool-call',
+    );
+
+    expect(
+      toolCalls.map(({ toolName, input }) => ({ toolName, input })),
+    ).toEqual([
+      { toolName: 'same_tool', input: '{"value":1}' },
+      { toolName: 'same_tool', input: '{"value":2}' },
+    ]);
+  });
+
+  it.each([undefined, null])(
+    'assembles parallel tool calls by position when indices are %s',
+    async index => {
+      const toolCallDeltas = [
+        [
+          {
+            index,
+            id: 'weather_0',
+            function: { name: 'weather', arguments: '' },
+          },
+          {
+            index,
+            id: 'time_1',
+            function: { name: 'time', arguments: '' },
+          },
+        ],
+        [
+          { index, function: { arguments: '{"location":' } },
+          { index, function: { arguments: '{"zone":' } },
+        ],
+        [
+          { index, function: { arguments: '"San Francisco"}' } },
+          { index, function: { arguments: '"UTC"}' } },
+        ],
+      ];
+
+      server.urls['https://my.api.com/v1/chat/completions'].response = {
+        type: 'stream-chunks',
+        chunks: [
+          ...toolCallDeltas.map(
+            tool_calls =>
+              `data: ${JSON.stringify({
+                choices: [{ delta: { tool_calls }, finish_reason: null }],
+              })}\n\n`,
+          ),
+          'data: [DONE]\n\n',
+        ],
+      };
+
+      const { stream } = await model.doStream({ prompt: TEST_PROMPT });
+      const parts = await convertReadableStreamToArray(stream);
+
+      expect(parts.some(part => part.type === 'error')).toBe(false);
+      expect(parts.filter(part => part.type === 'tool-call')).toEqual([
+        {
+          type: 'tool-call',
+          toolCallId: 'weather_0',
+          toolName: 'weather',
+          input: '{"location":"San Francisco"}',
+        },
+        {
+          type: 'tool-call',
+          toolCallId: 'time_1',
+          toolName: 'time',
+          input: '{"zone":"UTC"}',
+        },
+      ]);
+    },
+  );
+
   it('should stream tool deltas', async () => {
     server.urls['https://my.api.com/v1/chat/completions'].response = {
       type: 'stream-chunks',
@@ -1881,6 +2082,11 @@ describe('doStream', () => {
           "type": "tool-input-delta",
         },
         {
+          "delta": "",
+          "id": "chatcmpl-tool-b3b307239370432d9910d4b79b4dbbaa",
+          "type": "tool-input-delta",
+        },
+        {
           "id": "chatcmpl-tool-b3b307239370432d9910d4b79b4dbbaa",
           "type": "tool-input-end",
         },
@@ -2157,6 +2363,138 @@ describe('doStream', () => {
       `);
     },
   );
+
+  describe('refusal', () => {
+    it('should stream a refusal as text deltas', async () => {
+      server.urls['https://my.api.com/v1/chat/completions'].response = {
+        type: 'stream-chunks',
+        chunks: [
+          `data: {"id":"chatcmpl-refusal","object":"chat.completion.chunk","created":1,"model":"grok-3","choices":[{"index":0,"delta":{"role":"assistant","content":null,"refusal":""},"finish_reason":null}]}\n\n`,
+          `data: {"id":"chatcmpl-refusal","object":"chat.completion.chunk","created":1,"model":"grok-3","choices":[{"index":0,"delta":{"content":"Here is the first part. "},"finish_reason":null}]}\n\n`,
+          `data: {"id":"chatcmpl-refusal","object":"chat.completion.chunk","created":1,"model":"grok-3","choices":[{"index":0,"delta":{"refusal":"I"},"finish_reason":null}]}\n\n`,
+          `data: {"id":"chatcmpl-refusal","object":"chat.completion.chunk","created":1,"model":"grok-3","choices":[{"index":0,"delta":{"refusal":" cannot continue."},"finish_reason":null}]}\n\n`,
+          `data: {"id":"chatcmpl-refusal","object":"chat.completion.chunk","created":1,"model":"grok-3","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n`,
+          'data: [DONE]\n\n',
+        ],
+      };
+
+      const { stream } = await model.doStream({
+        prompt: TEST_PROMPT,
+        includeRawChunks: false,
+      });
+
+      const parts = await convertReadableStreamToArray(stream);
+
+      expect(parts.filter(part => part.type === 'text-delta')).toStrictEqual([
+        { type: 'text-delta', id: 'txt-0', delta: 'Here is the first part. ' },
+        { type: 'text-delta', id: 'txt-0', delta: 'I' },
+        { type: 'text-delta', id: 'txt-0', delta: ' cannot continue.' },
+      ]);
+      expect(parts.find(part => part.type === 'finish')).toMatchObject({
+        finishReason: 'content-filter',
+      });
+    });
+
+    it('should stream a refusal and the finish reason from the same chunk', async () => {
+      server.urls['https://my.api.com/v1/chat/completions'].response = {
+        type: 'stream-chunks',
+        chunks: [
+          `data: {"id":"chatcmpl-refusal","object":"chat.completion.chunk","created":1,"model":"grok-3","choices":[{"index":0,"delta":{"role":"assistant","content":null},"finish_reason":null}]}\n\n`,
+          // many OpenAI-compatible servers send the last (refusal) delta and
+          // the finish reason in the same chunk:
+          `data: {"id":"chatcmpl-refusal","object":"chat.completion.chunk","created":1,"model":"grok-3","choices":[{"index":0,"delta":{"refusal":"I cannot continue."},"finish_reason":"stop"}]}\n\n`,
+          'data: [DONE]\n\n',
+        ],
+      };
+
+      const { stream } = await model.doStream({
+        prompt: TEST_PROMPT,
+        includeRawChunks: false,
+      });
+
+      const parts = await convertReadableStreamToArray(stream);
+
+      expect(parts.filter(part => part.type === 'text-delta')).toStrictEqual([
+        { type: 'text-delta', id: 'txt-0', delta: 'I cannot continue.' },
+      ]);
+      expect(parts.find(part => part.type === 'finish')).toMatchObject({
+        finishReason: 'content-filter',
+      });
+    });
+
+    it('should stream a refusal combined with tool calls', async () => {
+      server.urls['https://my.api.com/v1/chat/completions'].response = {
+        type: 'stream-chunks',
+        chunks: [
+          `data: {"id":"chatcmpl-refusal-tool-calls","object":"chat.completion.chunk","created":1,"model":"grok-3","choices":[{"index":0,"delta":{"role":"assistant","content":null,"refusal":"Let me look that up."},"finish_reason":null}]}\n\n`,
+          `data: {"id":"chatcmpl-refusal-tool-calls","object":"chat.completion.chunk","created":1,"model":"grok-3","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call-1","type":"function","function":{"name":"test-tool","arguments":"{\\"value\\":"}}]},"finish_reason":null}]}\n\n`,
+          `data: {"id":"chatcmpl-refusal-tool-calls","object":"chat.completion.chunk","created":1,"model":"grok-3","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\\"Spark\\"}"}}]},"finish_reason":null}]}\n\n`,
+          `data: {"id":"chatcmpl-refusal-tool-calls","object":"chat.completion.chunk","created":1,"model":"grok-3","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}\n\n`,
+          'data: [DONE]\n\n',
+        ],
+      };
+
+      const { stream } = await model.doStream({
+        tools: [
+          {
+            type: 'function',
+            name: 'test-tool',
+            inputSchema: {
+              type: 'object',
+              properties: { value: { type: 'string' } },
+              required: ['value'],
+              additionalProperties: false,
+              $schema: 'http://json-schema.org/draft-07/schema#',
+            },
+          },
+        ],
+        prompt: TEST_PROMPT,
+        includeRawChunks: false,
+      });
+
+      const parts = await convertReadableStreamToArray(stream);
+
+      expect(parts.filter(part => part.type === 'text-delta')).toStrictEqual([
+        { type: 'text-delta', id: 'txt-0', delta: 'Let me look that up.' },
+      ]);
+      expect(parts.find(part => part.type === 'tool-call')).toMatchObject({
+        type: 'tool-call',
+        toolCallId: 'call-1',
+        toolName: 'test-tool',
+        input: '{"value":"Spark"}',
+      });
+      expect(parts.find(part => part.type === 'finish')).toMatchObject({
+        // a tool call wins over the refusal:
+        finishReason: 'tool-calls',
+      });
+    });
+
+    it('should ignore a non-string refusal instead of failing the stream', async () => {
+      server.urls['https://my.api.com/v1/chat/completions'].response = {
+        type: 'stream-chunks',
+        chunks: [
+          `data: {"id":"chatcmpl-non-string-refusal","object":"chat.completion.chunk","created":1,"model":"grok-3","choices":[{"index":0,"delta":{"role":"assistant","content":"Hello","refusal":false},"finish_reason":null}]}\n\n`,
+          `data: {"id":"chatcmpl-non-string-refusal","object":"chat.completion.chunk","created":1,"model":"grok-3","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n`,
+          'data: [DONE]\n\n',
+        ],
+      };
+
+      const { stream } = await model.doStream({
+        prompt: TEST_PROMPT,
+        includeRawChunks: false,
+      });
+
+      const parts = await convertReadableStreamToArray(stream);
+
+      expect(parts.filter(part => part.type === 'error')).toStrictEqual([]);
+      expect(parts.filter(part => part.type === 'text-delta')).toStrictEqual([
+        { type: 'text-delta', id: 'txt-0', delta: 'Hello' },
+      ]);
+      expect(parts.find(part => part.type === 'finish')).toMatchObject({
+        finishReason: 'stop',
+      });
+    });
+  });
 
   it('should expose the raw response headers', async () => {
     prepareStreamResponse({

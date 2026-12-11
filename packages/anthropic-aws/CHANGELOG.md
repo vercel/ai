@@ -1,5 +1,142 @@
 # @ai-sdk/anthropic-aws
 
+## 0.1.33
+
+### Patch Changes
+
+- Updated dependencies [a503655]
+  - @ai-sdk/provider-utils@3.0.48
+  - @ai-sdk/anthropic@2.0.117
+
+## 0.1.32
+
+### Patch Changes
+
+- Updated dependencies [d4deb3b]
+  - @ai-sdk/provider-utils@3.0.47
+  - @ai-sdk/anthropic@2.0.116
+
+## 0.1.31
+
+### Patch Changes
+
+- Updated dependencies [c31e0a2]
+  - @ai-sdk/provider-utils@3.0.46
+  - @ai-sdk/anthropic@2.0.115
+
+## 0.1.30
+
+### Patch Changes
+
+- Updated dependencies [e0eb120]
+  - @ai-sdk/anthropic@2.0.114
+
+## 0.1.29
+
+### Patch Changes
+
+- Updated dependencies [49c554d]
+- Updated dependencies [16b4736]
+- Updated dependencies [b753c03]
+  - @ai-sdk/provider-utils@3.0.45
+  - @ai-sdk/anthropic@2.0.113
+
+## 0.1.28
+
+### Patch Changes
+
+- Updated dependencies [0a069bd]
+- Updated dependencies [0a069bd]
+- Updated dependencies [0a069bd]
+- Updated dependencies [0a069bd]
+- Updated dependencies [0a069bd]
+- Updated dependencies [0a069bd]
+  - @ai-sdk/anthropic@2.0.112
+  - @ai-sdk/provider-utils@3.0.44
+
+## 0.1.27
+
+### Patch Changes
+
+- Updated dependencies [a1a772f]
+  - @ai-sdk/provider-utils@3.0.43
+  - @ai-sdk/anthropic@2.0.111
+
+## 0.1.26
+
+### Patch Changes
+
+- Updated dependencies [d7b0ffa]
+- Updated dependencies [a7c0108]
+- Updated dependencies [58cb8c9]
+- Updated dependencies [4146790]
+  - @ai-sdk/provider-utils@3.0.42
+  - @ai-sdk/anthropic@2.0.110
+
+## 0.1.25
+
+### Patch Changes
+
+- 83ce55a: fix(amazon-bedrock,anthropic-aws): skip SigV4 signing for non-ASCII header values
+
+## 0.1.24
+
+### Patch Changes
+
+- Updated dependencies [4a65dd5]
+  - @ai-sdk/anthropic@2.0.109
+
+## 0.1.23
+
+### Patch Changes
+
+- Updated dependencies [2b1c2df]
+- Updated dependencies [2b1c2df]
+- Updated dependencies [2b1c2df]
+  - @ai-sdk/provider-utils@3.0.41
+  - @ai-sdk/anthropic@2.0.108
+
+## 0.1.22
+
+### Patch Changes
+
+- Updated dependencies [6dc04c5]
+- Updated dependencies [14810cb]
+  - @ai-sdk/anthropic@2.0.107
+  - @ai-sdk/provider-utils@3.0.40
+
+## 0.1.21
+
+### Patch Changes
+
+- Updated dependencies [214d440]
+  - @ai-sdk/anthropic@2.0.106
+
+## 0.1.20
+
+### Patch Changes
+
+- Updated dependencies [bf29419]
+  - @ai-sdk/anthropic@2.0.105
+  - @ai-sdk/provider-utils@3.0.39
+
+## 0.1.19
+
+### Patch Changes
+
+- Updated dependencies [594787e]
+- Updated dependencies [dc710c5]
+  - @ai-sdk/provider@2.0.5
+  - @ai-sdk/anthropic@2.0.104
+  - @ai-sdk/provider-utils@3.0.38
+
+## 0.1.18
+
+### Patch Changes
+
+- Updated dependencies [79c34cc]
+  - @ai-sdk/anthropic@2.0.103
+
 ## 0.1.17
 
 ### Patch Changes

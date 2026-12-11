@@ -138,9 +138,19 @@ function prepareChunksFixtureResponse(filename: string) {
   };
 }
 
+function prepareJsonFixtureResponse(filename: string) {
+  server.urls['https://api.openai.com/v1/chat/completions'].response = {
+    type: 'json-value',
+    body: JSON.parse(
+      fs.readFileSync(`src/chat/__fixtures__/${filename}.json`, 'utf8'),
+    ),
+  };
+}
+
 describe('doGenerate', () => {
   function prepareJsonResponse({
     content = '',
+    refusal = null,
     tool_calls,
     function_call,
     annotations,
@@ -157,6 +167,7 @@ describe('doGenerate', () => {
     headers,
   }: {
     content?: string;
+    refusal?: string | null;
     tool_calls?: Array<{
       id: string;
       type: 'function';
@@ -180,6 +191,13 @@ describe('doGenerate', () => {
     }>;
     logprobs?: {
       content:
+        | {
+            token: string;
+            logprob: number;
+            top_logprobs: { token: string; logprob: number }[];
+          }[]
+        | null;
+      refusal?:
         | {
             token: string;
             logprob: number;
@@ -221,6 +239,7 @@ describe('doGenerate', () => {
             message: {
               role: 'assistant',
               content,
+              ...(refusal != null ? { refusal } : {}),
               tool_calls,
               function_call,
               annotations,
@@ -285,6 +304,193 @@ describe('doGenerate', () => {
         },
       ]
     `);
+  });
+
+  it('should extract a refusal as text content', async () => {
+    server.urls['https://api.openai.com/v1/chat/completions'].response = {
+      type: 'json-value',
+      body: {
+        id: 'chatcmpl-refusal',
+        object: 'chat.completion',
+        created: 1711115037,
+        model: 'gpt-4o-2024-08-06',
+        choices: [
+          {
+            index: 0,
+            message: {
+              role: 'assistant',
+              content: null,
+              refusal: "I'm sorry, I can't assist with that request.",
+            },
+            finish_reason: 'stop',
+          },
+        ],
+      },
+    };
+
+    const result = await model.doGenerate({
+      prompt: TEST_PROMPT,
+    });
+
+    expect(result.content).toStrictEqual([
+      {
+        type: 'text',
+        text: "I'm sorry, I can't assist with that request.",
+      },
+    ]);
+    expect(result.finishReason).toStrictEqual('content-filter');
+  });
+
+  it('should extract a refusal from a real response as text content', async () => {
+    prepareJsonFixtureResponse('openai-refusal');
+
+    const result = await model.doGenerate({
+      prompt: TEST_PROMPT,
+    });
+
+    expect(result.content).toStrictEqual([
+      {
+        type: 'text',
+        text: "I'm very sorry, but I can't assist with that request.",
+      },
+    ]);
+    expect(result.finishReason).toStrictEqual('content-filter');
+  });
+
+  it('should extract content and refusal as text content', async () => {
+    server.urls['https://api.openai.com/v1/chat/completions'].response = {
+      type: 'json-value',
+      body: {
+        id: 'chatcmpl-content-and-refusal',
+        object: 'chat.completion',
+        created: 1711115037,
+        model: 'gpt-4o-2024-08-06',
+        choices: [
+          {
+            index: 0,
+            message: {
+              role: 'assistant',
+              content: 'Here is the first part. ',
+              refusal: 'I cannot continue with the rest.',
+            },
+            finish_reason: 'stop',
+          },
+        ],
+      },
+    };
+
+    const result = await model.doGenerate({
+      prompt: TEST_PROMPT,
+    });
+
+    expect(result.content).toStrictEqual([
+      { type: 'text', text: 'Here is the first part. ' },
+      { type: 'text', text: 'I cannot continue with the rest.' },
+    ]);
+    expect(result.finishReason).toStrictEqual('content-filter');
+  });
+
+  it('should keep the tool call finish reason when a refusal is present', async () => {
+    server.urls['https://api.openai.com/v1/chat/completions'].response = {
+      type: 'json-value',
+      body: {
+        id: 'chatcmpl-refusal-tool-call',
+        object: 'chat.completion',
+        created: 1711115037,
+        model: 'gpt-4o-2024-08-06',
+        choices: [
+          {
+            index: 0,
+            message: {
+              role: 'assistant',
+              content: null,
+              refusal: 'Let me look that up.',
+              tool_calls: [
+                {
+                  id: 'call-1',
+                  type: 'function',
+                  function: {
+                    name: 'test-tool',
+                    arguments: '{"value":"Spark"}',
+                  },
+                },
+              ],
+            },
+            finish_reason: 'tool_calls',
+          },
+        ],
+      },
+    };
+
+    const result = await model.doGenerate({
+      prompt: TEST_PROMPT,
+    });
+
+    expect(result.content).toStrictEqual([
+      { type: 'text', text: 'Let me look that up.' },
+      {
+        type: 'tool-call',
+        toolCallId: 'call-1',
+        toolName: 'test-tool',
+        input: '{"value":"Spark"}',
+      },
+    ]);
+    expect(result.finishReason).toStrictEqual('tool-calls');
+  });
+
+  it('should extract an audio transcript alongside tool calls', async () => {
+    server.urls['https://api.openai.com/v1/chat/completions'].response = {
+      type: 'json-value',
+      body: {
+        id: 'chatcmpl-audio',
+        object: 'chat.completion',
+        created: 1711115037,
+        model: 'gpt-audio-1.5',
+        choices: [
+          {
+            index: 0,
+            message: {
+              role: 'assistant',
+              content: null,
+              audio: {
+                id: 'audio-1',
+                data: 'base64-audio',
+                expires_at: 1711118637,
+                transcript: 'Fix the login bug',
+              },
+              tool_calls: [
+                {
+                  id: 'call-1',
+                  type: 'function',
+                  function: {
+                    name: 'test-tool',
+                    arguments: '{"value":"Spark"}',
+                  },
+                },
+              ],
+            },
+            finish_reason: 'tool_calls',
+          },
+        ],
+      },
+    };
+
+    const result = await model.doGenerate({
+      prompt: TEST_PROMPT,
+    });
+
+    expect(result.content).toStrictEqual([
+      {
+        type: 'text',
+        text: 'Fix the login bug',
+      },
+      {
+        type: 'tool-call',
+        toolCallId: 'call-1',
+        toolName: 'test-tool',
+        input: '{"value":"Spark"}',
+      },
+    ]);
   });
 
   it('should extract usage', async () => {
@@ -436,6 +642,86 @@ describe('doGenerate', () => {
     });
     expect(response.providerMetadata?.openai.logprobs).toStrictEqual(
       TEST_LOGPROBS.content,
+    );
+  });
+
+  it('should include refusal logprobs', async () => {
+    const refusalLogprobs = [
+      { token: 'I', logprob: -0.1, top_logprobs: [] },
+      { token: ' cannot', logprob: -0.2, top_logprobs: [] },
+    ];
+
+    prepareJsonResponse({
+      refusal: 'I cannot help.',
+      logprobs: { content: null, refusal: refusalLogprobs },
+    });
+
+    const response = await provider.chat('gpt-4o-2024-08-06').doGenerate({
+      prompt: TEST_PROMPT,
+      providerOptions: { openai: { logprobs: true } },
+    });
+
+    expect(response.providerMetadata?.openai.logprobs).toStrictEqual(
+      refusalLogprobs,
+    );
+  });
+
+  it('should include content and refusal logprobs in emission order', async () => {
+    prepareJsonResponse({
+      content: 'Here. ',
+      refusal: 'I cannot continue.',
+      logprobs: {
+        content: [
+          { token: 'Here', logprob: -0.1, top_logprobs: [] },
+          { token: '. ', logprob: -0.2, top_logprobs: [] },
+        ],
+        refusal: [
+          { token: 'I', logprob: -0.3, top_logprobs: [] },
+          { token: ' cannot', logprob: -0.4, top_logprobs: [] },
+        ],
+      },
+    });
+
+    const response = await provider.chat('gpt-4o-2024-08-06').doGenerate({
+      prompt: TEST_PROMPT,
+      providerOptions: { openai: { logprobs: true } },
+    });
+
+    expect(response.providerMetadata?.openai.logprobs).toStrictEqual([
+      { token: 'Here', logprob: -0.1, top_logprobs: [] },
+      { token: '. ', logprob: -0.2, top_logprobs: [] },
+      { token: 'I', logprob: -0.3, top_logprobs: [] },
+      { token: ' cannot', logprob: -0.4, top_logprobs: [] },
+    ]);
+  });
+
+  it('should report explicitly empty logprobs as an empty array', async () => {
+    prepareJsonResponse({
+      logprobs: { content: [], refusal: null },
+    });
+
+    const response = await provider.chat('gpt-3.5-turbo').doGenerate({
+      prompt: TEST_PROMPT,
+      providerOptions: { openai: { logprobs: true } },
+    });
+
+    expect(response.providerMetadata?.openai.logprobs).toStrictEqual([]);
+  });
+
+  it('should include refusal logprobs from a real response', async () => {
+    prepareJsonFixtureResponse('openai-refusal-logprobs');
+
+    const response = await provider.chat('gpt-4o-2024-08-06').doGenerate({
+      prompt: TEST_PROMPT,
+      providerOptions: { openai: { logprobs: true } },
+    });
+
+    const logprobs = response.providerMetadata?.openai.logprobs as Array<{
+      token: string;
+    }>;
+
+    expect(logprobs.map(({ token }) => token).join('')).toBe(
+      "I'm very sorry, but I can't assist with that.",
     );
   });
 
@@ -1368,6 +1654,23 @@ describe('doGenerate', () => {
       ]);
     });
 
+    it.each(['gpt-6-sol', 'gpt-6-luna'])(
+      'should preserve disabled reasoning for %s',
+      async modelId => {
+        prepareJsonResponse();
+        const { warnings } = await provider.chat(modelId).doGenerate({
+          prompt: TEST_PROMPT,
+          providerOptions: { openai: { reasoningEffort: 'none' } },
+        });
+
+        expect(await server.calls[0].requestBodyJson).toMatchObject({
+          model: modelId,
+          reasoning_effort: 'none',
+        });
+        expect(warnings).toStrictEqual([]);
+      },
+    );
+
     it.each(['none', 'minimal'] as const)(
       'should omit unsupported GPT-6 reasoning effort %s',
       async reasoningEffort => {
@@ -1969,6 +2272,13 @@ describe('doStream', () => {
             top_logprobs: { token: string; logprob: number }[];
           }[]
         | null;
+      refusal?:
+        | {
+            token: string;
+            logprob: number;
+            top_logprobs: { token: string; logprob: number }[];
+          }[]
+        | null;
     } | null;
     finish_reason?: string;
     model?: string;
@@ -1998,6 +2308,378 @@ describe('doStream', () => {
       ],
     };
   }
+
+  it('should include refusal logprobs in provider metadata', async () => {
+    server.urls['https://api.openai.com/v1/chat/completions'].response = {
+      type: 'stream-chunks',
+      chunks: [
+        `data: {"id":"chatcmpl-refusal-logprobs","object":"chat.completion.chunk","created":1,"model":"gpt-4o-2024-08-06","choices":[{"index":0,"delta":{"role":"assistant","content":null,"refusal":""},"logprobs":{"content":null,"refusal":[]},"finish_reason":null}]}\n\n`,
+        `data: {"id":"chatcmpl-refusal-logprobs","object":"chat.completion.chunk","created":1,"model":"gpt-4o-2024-08-06","choices":[{"index":0,"delta":{"refusal":"I"},"logprobs":{"content":null,"refusal":[{"token":"I","logprob":-0.1,"top_logprobs":[]}]},"finish_reason":null}]}\n\n`,
+        `data: {"id":"chatcmpl-refusal-logprobs","object":"chat.completion.chunk","created":1,"model":"gpt-4o-2024-08-06","choices":[{"index":0,"delta":{"refusal":" cannot"},"logprobs":{"content":null,"refusal":[{"token":" cannot","logprob":-0.2,"top_logprobs":[]}]},"finish_reason":null}]}\n\n`,
+        `data: {"id":"chatcmpl-refusal-logprobs","object":"chat.completion.chunk","created":1,"model":"gpt-4o-2024-08-06","choices":[{"index":0,"delta":{},"logprobs":null,"finish_reason":"stop"}]}\n\n`,
+        'data: [DONE]\n\n',
+      ],
+    };
+
+    const { stream } = await model.doStream({
+      prompt: TEST_PROMPT,
+      includeRawChunks: false,
+    });
+
+    const parts = await convertReadableStreamToArray(stream);
+    const finishPart = parts.find(part => part.type === 'finish') as Extract<
+      (typeof parts)[number],
+      { type: 'finish' }
+    >;
+
+    expect(finishPart.finishReason).toBe('content-filter');
+    expect(finishPart.providerMetadata?.openai?.logprobs).toStrictEqual([
+      { token: 'I', logprob: -0.1, top_logprobs: [] },
+      { token: ' cannot', logprob: -0.2, top_logprobs: [] },
+    ]);
+  });
+
+  it('should include content logprobs from all streamed chunks', async () => {
+    server.urls['https://api.openai.com/v1/chat/completions'].response = {
+      type: 'stream-chunks',
+      chunks: [
+        `data: {"id":"chatcmpl-content-logprobs","object":"chat.completion.chunk","created":1,"model":"gpt-4o-2024-08-06","choices":[{"index":0,"delta":{"role":"assistant","content":"Hello"},"logprobs":{"content":[{"token":"Hello","logprob":-0.1,"top_logprobs":[]}],"refusal":null},"finish_reason":null}]}\n\n`,
+        // empty logprobs must not interrupt the collection:
+        `data: {"id":"chatcmpl-content-logprobs","object":"chat.completion.chunk","created":1,"model":"gpt-4o-2024-08-06","choices":[{"index":0,"delta":{"content":" there"},"logprobs":{"content":[],"refusal":null},"finish_reason":null}]}\n\n`,
+        `data: {"id":"chatcmpl-content-logprobs","object":"chat.completion.chunk","created":1,"model":"gpt-4o-2024-08-06","choices":[{"index":0,"delta":{"content":","},"logprobs":{"content":[{"token":",","logprob":-0.2,"top_logprobs":[]}],"refusal":null},"finish_reason":null}]}\n\n`,
+        `data: {"id":"chatcmpl-content-logprobs","object":"chat.completion.chunk","created":1,"model":"gpt-4o-2024-08-06","choices":[{"index":0,"delta":{"content":" you"},"logprobs":{"content":[{"token":" you","logprob":-0.3,"top_logprobs":[]}],"refusal":null},"finish_reason":null}]}\n\n`,
+        `data: {"id":"chatcmpl-content-logprobs","object":"chat.completion.chunk","created":1,"model":"gpt-4o-2024-08-06","choices":[{"index":0,"delta":{},"logprobs":null,"finish_reason":"stop"}]}\n\n`,
+        'data: [DONE]\n\n',
+      ],
+    };
+
+    const { stream } = await model.doStream({
+      prompt: TEST_PROMPT,
+      includeRawChunks: false,
+    });
+
+    const parts = await convertReadableStreamToArray(stream);
+    const finishPart = parts.find(part => part.type === 'finish') as Extract<
+      (typeof parts)[number],
+      { type: 'finish' }
+    >;
+
+    expect(finishPart.finishReason).toBe('stop');
+    // all streamed content logprobs are reported, not only the last chunk:
+    expect(finishPart.providerMetadata?.openai?.logprobs).toStrictEqual([
+      { token: 'Hello', logprob: -0.1, top_logprobs: [] },
+      { token: ',', logprob: -0.2, top_logprobs: [] },
+      { token: ' you', logprob: -0.3, top_logprobs: [] },
+    ]);
+  });
+
+  it('should include content and refusal logprobs from all streamed chunks', async () => {
+    server.urls['https://api.openai.com/v1/chat/completions'].response = {
+      type: 'stream-chunks',
+      chunks: [
+        `data: {"id":"chatcmpl-content-and-refusal-logprobs","object":"chat.completion.chunk","created":1,"model":"gpt-4o-2024-08-06","choices":[{"index":0,"delta":{"role":"assistant","content":"Here"},"logprobs":{"content":[{"token":"Here","logprob":-0.1,"top_logprobs":[]}],"refusal":null},"finish_reason":null}]}\n\n`,
+        `data: {"id":"chatcmpl-content-and-refusal-logprobs","object":"chat.completion.chunk","created":1,"model":"gpt-4o-2024-08-06","choices":[{"index":0,"delta":{"refusal":"I"},"logprobs":{"content":null,"refusal":[{"token":"I","logprob":-0.2,"top_logprobs":[]}]},"finish_reason":null}]}\n\n`,
+        `data: {"id":"chatcmpl-content-and-refusal-logprobs","object":"chat.completion.chunk","created":1,"model":"gpt-4o-2024-08-06","choices":[{"index":0,"delta":{"refusal":" cannot"},"logprobs":{"content":null,"refusal":[{"token":" cannot","logprob":-0.3,"top_logprobs":[]}]},"finish_reason":null}]}\n\n`,
+        `data: {"id":"chatcmpl-content-and-refusal-logprobs","object":"chat.completion.chunk","created":1,"model":"gpt-4o-2024-08-06","choices":[{"index":0,"delta":{},"logprobs":null,"finish_reason":"stop"}]}\n\n`,
+        'data: [DONE]\n\n',
+      ],
+    };
+
+    const { stream } = await model.doStream({
+      prompt: TEST_PROMPT,
+      includeRawChunks: false,
+    });
+
+    const parts = await convertReadableStreamToArray(stream);
+    const finishPart = parts.find(part => part.type === 'finish') as Extract<
+      (typeof parts)[number],
+      { type: 'finish' }
+    >;
+
+    expect(finishPart.finishReason).toBe('content-filter');
+    expect(finishPart.providerMetadata?.openai?.logprobs).toStrictEqual([
+      { token: 'Here', logprob: -0.1, top_logprobs: [] },
+      { token: 'I', logprob: -0.2, top_logprobs: [] },
+      { token: ' cannot', logprob: -0.3, top_logprobs: [] },
+    ]);
+  });
+
+  it('should report a refusal and the finish reason from the same chunk', async () => {
+    server.urls['https://api.openai.com/v1/chat/completions'].response = {
+      type: 'stream-chunks',
+      chunks: [
+        `data: {"id":"chatcmpl-refusal-same-chunk","object":"chat.completion.chunk","created":1,"model":"gpt-4o-2024-08-06","choices":[{"index":0,"delta":{"role":"assistant","content":null},"finish_reason":null}]}\n\n`,
+        // the last (refusal) delta and the finish reason arrive together:
+        `data: {"id":"chatcmpl-refusal-same-chunk","object":"chat.completion.chunk","created":1,"model":"gpt-4o-2024-08-06","choices":[{"index":0,"delta":{"refusal":"I cannot continue."},"finish_reason":"stop"}]}\n\n`,
+        'data: [DONE]\n\n',
+      ],
+    };
+
+    const { stream } = await model.doStream({
+      prompt: TEST_PROMPT,
+      includeRawChunks: false,
+    });
+
+    const parts = await convertReadableStreamToArray(stream);
+
+    expect(parts.filter(part => part.type === 'text-delta')).toStrictEqual([
+      { type: 'text-delta', id: '0', delta: 'I cannot continue.' },
+    ]);
+    expect(parts.find(part => part.type === 'finish')).toMatchObject({
+      finishReason: 'content-filter',
+    });
+  });
+
+  it('should include refusal logprobs from a real response', async () => {
+    prepareChunksFixtureResponse('openai-refusal-logprobs');
+
+    const { stream } = await model.doStream({
+      prompt: TEST_PROMPT,
+      includeRawChunks: false,
+    });
+
+    const parts = await convertReadableStreamToArray(stream);
+    const finishPart = parts.find(part => part.type === 'finish') as Extract<
+      (typeof parts)[number],
+      { type: 'finish' }
+    >;
+    const logprobs = finishPart.providerMetadata?.openai?.logprobs as Array<{
+      token: string;
+    }>;
+
+    expect(logprobs.map(({ token }) => token).join('')).toBe(
+      "I'm sorry, but I cannot provide that information.",
+    );
+  });
+
+  it('should stream a refusal as text deltas', async () => {
+    server.urls['https://api.openai.com/v1/chat/completions'].response = {
+      type: 'stream-chunks',
+      chunks: [
+        `data: {"id":"chatcmpl-refusal","object":"chat.completion.chunk","created":1,"model":"gpt-4o-2024-08-06","choices":[{"index":0,"delta":{"role":"assistant","content":null,"refusal":""},"finish_reason":null}]}\n\n`,
+        `data: {"id":"chatcmpl-refusal","object":"chat.completion.chunk","created":1,"model":"gpt-4o-2024-08-06","choices":[{"index":0,"delta":{"refusal":"I'm"},"finish_reason":null}]}\n\n`,
+        `data: {"id":"chatcmpl-refusal","object":"chat.completion.chunk","created":1,"model":"gpt-4o-2024-08-06","choices":[{"index":0,"delta":{"refusal":" sorry, but I can't assist with that request."},"finish_reason":null}]}\n\n`,
+        `data: {"id":"chatcmpl-refusal","object":"chat.completion.chunk","created":1,"model":"gpt-4o-2024-08-06","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n`,
+        'data: [DONE]\n\n',
+      ],
+    };
+
+    const { stream } = await model.doStream({
+      prompt: TEST_PROMPT,
+      includeRawChunks: false,
+    });
+
+    expect(await convertReadableStreamToArray(stream)).toMatchInlineSnapshot(`
+      [
+        {
+          "type": "stream-start",
+          "warnings": [],
+        },
+        {
+          "id": "chatcmpl-refusal",
+          "modelId": "gpt-4o-2024-08-06",
+          "timestamp": 1970-01-01T00:00:01.000Z,
+          "type": "response-metadata",
+        },
+        {
+          "id": "0",
+          "type": "text-start",
+        },
+        {
+          "delta": "I'm",
+          "id": "0",
+          "type": "text-delta",
+        },
+        {
+          "delta": " sorry, but I can't assist with that request.",
+          "id": "0",
+          "type": "text-delta",
+        },
+        {
+          "id": "0",
+          "type": "text-end",
+        },
+        {
+          "finishReason": "content-filter",
+          "providerMetadata": {
+            "openai": {},
+          },
+          "type": "finish",
+          "usage": {
+            "inputTokens": undefined,
+            "outputTokens": undefined,
+            "totalTokens": undefined,
+          },
+        },
+      ]
+    `);
+  });
+
+  it('should stream a refusal from a real response as text deltas', async () => {
+    prepareChunksFixtureResponse('openai-refusal');
+
+    const { stream } = await model.doStream({
+      prompt: TEST_PROMPT,
+      includeRawChunks: false,
+    });
+
+    expect(await convertReadableStreamToArray(stream)).toMatchInlineSnapshot(`
+      [
+        {
+          "type": "stream-start",
+          "warnings": [],
+        },
+        {
+          "id": "chatcmpl-Egi9csIJjpCxGlUk8ywkdX7vmz6Si",
+          "modelId": "gpt-4o-2024-08-06",
+          "timestamp": 2026-11-05T03:10:12.000Z,
+          "type": "response-metadata",
+        },
+        {
+          "id": "0",
+          "type": "text-start",
+        },
+        {
+          "delta": "I'm",
+          "id": "0",
+          "type": "text-delta",
+        },
+        {
+          "delta": " very",
+          "id": "0",
+          "type": "text-delta",
+        },
+        {
+          "delta": " sorry",
+          "id": "0",
+          "type": "text-delta",
+        },
+        {
+          "delta": ",",
+          "id": "0",
+          "type": "text-delta",
+        },
+        {
+          "delta": " but",
+          "id": "0",
+          "type": "text-delta",
+        },
+        {
+          "delta": " I",
+          "id": "0",
+          "type": "text-delta",
+        },
+        {
+          "delta": " can't",
+          "id": "0",
+          "type": "text-delta",
+        },
+        {
+          "delta": " assist",
+          "id": "0",
+          "type": "text-delta",
+        },
+        {
+          "delta": " with",
+          "id": "0",
+          "type": "text-delta",
+        },
+        {
+          "delta": " that",
+          "id": "0",
+          "type": "text-delta",
+        },
+        {
+          "delta": ".",
+          "id": "0",
+          "type": "text-delta",
+        },
+        {
+          "id": "0",
+          "type": "text-end",
+        },
+        {
+          "finishReason": "content-filter",
+          "providerMetadata": {
+            "openai": {
+              "acceptedPredictionTokens": 0,
+              "rejectedPredictionTokens": 0,
+            },
+          },
+          "type": "finish",
+          "usage": {
+            "cachedInputTokens": 0,
+            "inputTokens": 74,
+            "outputTokens": 12,
+            "reasoningTokens": 0,
+            "totalTokens": 86,
+          },
+        },
+      ]
+    `);
+  });
+
+  it('should append refusal deltas to streamed content', async () => {
+    server.urls['https://api.openai.com/v1/chat/completions'].response = {
+      type: 'stream-chunks',
+      chunks: [
+        `data: {"id":"chatcmpl-content-and-refusal","object":"chat.completion.chunk","created":1,"model":"gpt-4o-2024-08-06","choices":[{"index":0,"delta":{"role":"assistant","content":"Here is the first part."},"finish_reason":null}]}\n\n`,
+        `data: {"id":"chatcmpl-content-and-refusal","object":"chat.completion.chunk","created":1,"model":"gpt-4o-2024-08-06","choices":[{"index":0,"delta":{"refusal":" I cannot continue."},"finish_reason":null}]}\n\n`,
+        `data: {"id":"chatcmpl-content-and-refusal","object":"chat.completion.chunk","created":1,"model":"gpt-4o-2024-08-06","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n`,
+        'data: [DONE]\n\n',
+      ],
+    };
+
+    const { stream } = await model.doStream({
+      prompt: TEST_PROMPT,
+      includeRawChunks: false,
+    });
+
+    expect(await convertReadableStreamToArray(stream)).toMatchInlineSnapshot(`
+      [
+        {
+          "type": "stream-start",
+          "warnings": [],
+        },
+        {
+          "id": "chatcmpl-content-and-refusal",
+          "modelId": "gpt-4o-2024-08-06",
+          "timestamp": 1970-01-01T00:00:01.000Z,
+          "type": "response-metadata",
+        },
+        {
+          "id": "0",
+          "type": "text-start",
+        },
+        {
+          "delta": "Here is the first part.",
+          "id": "0",
+          "type": "text-delta",
+        },
+        {
+          "delta": " I cannot continue.",
+          "id": "0",
+          "type": "text-delta",
+        },
+        {
+          "id": "0",
+          "type": "text-end",
+        },
+        {
+          "finishReason": "content-filter",
+          "providerMetadata": {
+            "openai": {},
+          },
+          "type": "finish",
+          "usage": {
+            "inputTokens": undefined,
+            "outputTokens": undefined,
+            "totalTokens": undefined,
+          },
+        },
+      ]
+    `);
+  });
 
   it('should stream text deltas', async () => {
     prepareStreamResponse({
@@ -2606,6 +3288,15 @@ describe('doStream', () => {
           "type": "tool-input-delta",
         },
         {
+          "delta": "",
+          "id": "chatcmpl-tool-b3b307239370432d9910d4b79b4dbbaa",
+          "type": "tool-input-delta",
+        },
+        {
+          "id": "0",
+          "type": "text-end",
+        },
+        {
           "id": "chatcmpl-tool-b3b307239370432d9910d4b79b4dbbaa",
           "type": "tool-input-end",
         },
@@ -2614,10 +3305,6 @@ describe('doStream', () => {
           "toolCallId": "chatcmpl-tool-b3b307239370432d9910d4b79b4dbbaa",
           "toolName": "searchGoogle",
           "type": "tool-call",
-        },
-        {
-          "id": "0",
-          "type": "text-end",
         },
         {
           "finishReason": "tool-calls",
@@ -2690,6 +3377,39 @@ describe('doStream', () => {
       toolName: 'test-tool',
       input: '{"value":"hello"}',
     });
+  });
+
+  it('keeps same-name tool calls separate when their id and index are reused', async () => {
+    server.urls['https://api.openai.com/v1/chat/completions'].response = {
+      type: 'stream-chunks',
+      chunks: [
+        `data: {"id":"chatcmpl-reused-labels","object":"chat.completion.chunk","created":1711357598,"model":"gpt-4",` +
+          `"choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"dup","type":"function",` +
+          `"function":{"name":"same_tool","arguments":"{\\"value\\":1}"}}]},"finish_reason":null}]}\n\n`,
+        `data: {"id":"chatcmpl-reused-labels","object":"chat.completion.chunk","created":1711357598,"model":"gpt-4",` +
+          `"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"dup","type":"function",` +
+          `"function":{"name":"same_tool","arguments":"{\\"value\\":2}"}}]},"finish_reason":null}]}\n\n`,
+        `data: {"id":"chatcmpl-reused-labels","object":"chat.completion.chunk","created":1711357598,"model":"gpt-4",` +
+          `"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}\n\n`,
+        'data: [DONE]\n\n',
+      ],
+    };
+
+    const { stream } = await model.doStream({
+      prompt: TEST_PROMPT,
+      includeRawChunks: false,
+    });
+
+    const toolCalls = (await convertReadableStreamToArray(stream)).filter(
+      part => part.type === 'tool-call',
+    );
+
+    expect(
+      toolCalls.map(({ toolName, input }) => ({ toolName, input })),
+    ).toEqual([
+      { toolName: 'same_tool', input: '{"value":1}' },
+      { toolName: 'same_tool', input: '{"value":2}' },
+    ]);
   });
 
   it('should stream tool call that is sent in one chunk', async () => {
@@ -2805,6 +3525,71 @@ describe('doStream', () => {
             "type": "server_error",
           },
           "type": "error",
+        },
+        {
+          "finishReason": "error",
+          "providerMetadata": {
+            "openai": {},
+          },
+          "type": "finish",
+          "usage": {
+            "inputTokens": undefined,
+            "outputTokens": undefined,
+            "totalTokens": undefined,
+          },
+        },
+      ]
+    `);
+  });
+
+  it('should forward error stream parts after a refusal has started', async () => {
+    server.urls['https://api.openai.com/v1/chat/completions'].response = {
+      type: 'stream-chunks',
+      chunks: [
+        `data: {"id":"chatcmpl-refusal-error","object":"chat.completion.chunk","created":1702657020,"model":"gpt-4o-2024-08-06","choices":[{"index":0,"delta":{"role":"assistant","content":null,"refusal":"I'm sorry"},"finish_reason":null}]}\n\n`,
+        `data: {"error":{"message":"stream failed after refusal","type":"server_error","param":null,"code":null}}\n\n`,
+        'data: [DONE]\n\n',
+      ],
+    };
+
+    const { stream } = await model.doStream({
+      prompt: TEST_PROMPT,
+      includeRawChunks: false,
+    });
+
+    expect(await convertReadableStreamToArray(stream)).toMatchInlineSnapshot(`
+      [
+        {
+          "type": "stream-start",
+          "warnings": [],
+        },
+        {
+          "id": "chatcmpl-refusal-error",
+          "modelId": "gpt-4o-2024-08-06",
+          "timestamp": 2023-12-15T16:17:00.000Z,
+          "type": "response-metadata",
+        },
+        {
+          "id": "0",
+          "type": "text-start",
+        },
+        {
+          "delta": "I'm sorry",
+          "id": "0",
+          "type": "text-delta",
+        },
+        {
+          "error": {
+            "code": null,
+            "message": "stream failed after refusal",
+            "param": null,
+            "type": "server_error",
+          },
+          "type": "error",
+        },
+        {
+          "id": "0",
+          "type": "text-end",
         },
         {
           "finishReason": "error",

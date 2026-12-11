@@ -1,5 +1,12 @@
-import type { SpeechModelV2, SpeechModelV2CallWarning } from '@ai-sdk/provider';
 import {
+  InvalidArgumentError,
+  type SpeechModelV2,
+  type SpeechModelV2CallWarning,
+} from '@ai-sdk/provider';
+import {
+  lazySchema,
+  zodSchema,
+  type InferSchema,
   combineHeaders,
   createBinaryResponseHandler,
   parseProviderOptions,
@@ -9,28 +16,44 @@ import { z } from 'zod/v4';
 import type { DeepgramConfig } from './deepgram-config';
 import { deepgramFailedResponseHandler } from './deepgram-error';
 import type { DeepgramSpeechModelId } from './deepgram-speech-options';
+import { sanitizeWarningText } from './deepgram-warning-text';
 
 // https://developers.deepgram.com/reference/text-to-speech/speak-request
-const deepgramSpeechProviderOptionsSchema = z.object({
-  /** Bitrate of the audio in bits per second. Can be a number or predefined enum value. */
-  bitRate: z.union([z.number(), z.string()]).nullish(),
-  /** Container format for the output audio (mp3, wav, etc.). */
-  container: z.string().nullish(),
-  /** Encoding type for the audio output (linear16, mulaw, alaw, etc.). */
-  encoding: z.string().nullish(),
-  /** Sample rate for the output audio in Hz (8000, 16000, 24000, 44100, 48000). */
-  sampleRate: z.number().nullish(),
-  /** URL to which we'll make the callback request. */
-  callback: z.string().url().nullish(),
-  /** HTTP method by which the callback request will be made (POST or PUT). */
-  callbackMethod: z.enum(['POST', 'PUT']).nullish(),
-  /** Opts out requests from the Deepgram Model Improvement Program. */
-  mipOptOut: z.boolean().nullish(),
-  /** Label your requests for the purpose of identification during usage reporting. */
-  tag: z.union([z.string(), z.array(z.string())]).nullish(),
-});
+const deepgramSpeechProviderOptionsSchema = lazySchema(() =>
+  zodSchema(
+    z.object({
+      /** Bitrate of the audio in bits per second. Can be a number or predefined enum value. */
+      bitRate: z.union([z.number(), z.string()]).nullish(),
+      /** Container format for the output audio (mp3, wav, etc.). */
+      container: z.string().nullish(),
+      /** Encoding type for the audio output (linear16, mulaw, alaw, etc.). */
+      encoding: z.string().nullish(),
+      /** Sample rate for the output audio in Hz (8000, 16000, 24000, 44100, 48000). */
+      sampleRate: z.number().nullish(),
+      /**
+       * URL to which Deepgram would deliver the audio asynchronously.
+       *
+       * Deepgram answers callback requests with a JSON acknowledgement instead
+       * of audio, so `generateSpeech` rejects this option.
+       *
+       * @deprecated Not supported by generateSpeech: throws InvalidArgumentError.
+       */
+      callback: z.string().url().nullish(),
+      /**
+       * HTTP method by which the callback request will be made (POST or PUT).
+       *
+       * @deprecated Ignored (with a warning).
+       */
+      callbackMethod: z.enum(['POST', 'PUT']).nullish(),
+      /** Opts out requests from the Deepgram Model Improvement Program. */
+      mipOptOut: z.boolean().nullish(),
+      /** Label your requests for the purpose of identification during usage reporting. */
+      tag: z.union([z.string(), z.array(z.string())]).nullish(),
+    }),
+  ),
+);
 
-export type DeepgramSpeechCallOptions = z.infer<
+export type DeepgramSpeechCallOptions = InferSchema<
   typeof deepgramSpeechProviderOptionsSchema
 >;
 
@@ -69,6 +92,26 @@ export class DeepgramSpeechModel implements SpeechModelV2 {
       providerOptions,
       schema: deepgramSpeechProviderOptionsSchema,
     });
+
+    // With a `callback` URL Deepgram processes the request asynchronously and
+    // answers with a JSON acknowledgement (`{"request_id": "..."}`) instead of
+    // audio, so the audio can never be returned from `generateSpeech`.
+    if (deepgramOptions?.callback != null) {
+      throw new InvalidArgumentError({
+        argument: 'providerOptions.deepgram.callback',
+        message:
+          'Deepgram processes speech requests with a `callback` URL asynchronously: it returns a JSON acknowledgement instead of audio and delivers the audio to the callback URL. `generateSpeech` requires the audio response, so `providerOptions.deepgram.callback` is not supported. Remove the option to receive the audio, or call the Deepgram REST API directly when you need asynchronous callback delivery.',
+      });
+    }
+
+    if (deepgramOptions?.callbackMethod != null) {
+      warnings.push({
+        type: 'unsupported-setting',
+        setting: 'providerOptions',
+        details:
+          '`providerOptions.deepgram.callbackMethod` is only used together with `callback`, which is not supported by the AI SDK. Callback method was ignored.',
+      });
+    }
 
     // Create request body
     const requestBody = {
@@ -224,7 +267,7 @@ export class DeepgramSpeechModel implements SpeechModelV2 {
               warnings.push({
                 type: 'unsupported-setting',
                 setting: 'providerOptions',
-                details: `Encoding "${newEncoding}" only supports containers "wav" or "none". Container "${deepgramOptions.container}" was ignored.`,
+                details: `Encoding "${sanitizeWarningText(newEncoding)}" only supports containers "wav" or "none". Container "${sanitizeWarningText(deepgramOptions.container)}" was ignored.`,
               });
             } else {
               queryParams.container = deepgramOptions.container.toLowerCase();
@@ -236,7 +279,7 @@ export class DeepgramSpeechModel implements SpeechModelV2 {
             warnings.push({
               type: 'unsupported-setting',
               setting: 'providerOptions',
-              details: `Encoding "${newEncoding}" does not support container parameter. Container "${deepgramOptions.container}" was ignored.`,
+              details: `Encoding "${sanitizeWarningText(newEncoding)}" does not support container parameter. Container "${sanitizeWarningText(deepgramOptions.container)}" was ignored.`,
             });
             // Remove container if it was set by outputFormat
             delete queryParams.container;
@@ -316,7 +359,7 @@ export class DeepgramSpeechModel implements SpeechModelV2 {
             warnings.push({
               type: 'unsupported-setting',
               setting: 'providerOptions',
-              details: `Encoding "${encoding}" only supports sample rates: 8000, 16000. Sample rate ${sampleRate} was ignored.`,
+              details: `Encoding "${sanitizeWarningText(encoding)}" only supports sample rates: 8000, 16000. Sample rate ${sampleRate} was ignored.`,
             });
           } else {
             queryParams.sample_rate = String(sampleRate);
@@ -335,7 +378,7 @@ export class DeepgramSpeechModel implements SpeechModelV2 {
           warnings.push({
             type: 'unsupported-setting',
             setting: 'providerOptions',
-            details: `Encoding "${encoding}" has a fixed sample rate and does not support sample_rate parameter. Sample rate ${sampleRate} was ignored.`,
+            details: `Encoding "${sanitizeWarningText(encoding)}" has a fixed sample rate and does not support sample_rate parameter. Sample rate ${sampleRate} was ignored.`,
           });
         } else {
           // No encoding set yet, allow it (will be validated when encoding is set)
@@ -353,7 +396,7 @@ export class DeepgramSpeechModel implements SpeechModelV2 {
             warnings.push({
               type: 'unsupported-setting',
               setting: 'providerOptions',
-              details: `Encoding "mp3" only supports bit rates: 32000, 48000. Bit rate ${bitRate} was ignored.`,
+              details: `Encoding "mp3" only supports bit rates: 32000, 48000. Bit rate ${sanitizeWarningText(String(bitRate))} was ignored.`,
             });
           } else {
             queryParams.bit_rate = String(bitRate);
@@ -364,7 +407,7 @@ export class DeepgramSpeechModel implements SpeechModelV2 {
             warnings.push({
               type: 'unsupported-setting',
               setting: 'providerOptions',
-              details: `Encoding "opus" supports bit rates between 4000 and 650000. Bit rate ${bitRate} was ignored.`,
+              details: `Encoding "opus" supports bit rates between 4000 and 650000. Bit rate ${sanitizeWarningText(String(bitRate))} was ignored.`,
             });
           } else {
             queryParams.bit_rate = String(bitRate);
@@ -375,7 +418,7 @@ export class DeepgramSpeechModel implements SpeechModelV2 {
             warnings.push({
               type: 'unsupported-setting',
               setting: 'providerOptions',
-              details: `Encoding "aac" supports bit rates between 4000 and 192000. Bit rate ${bitRate} was ignored.`,
+              details: `Encoding "aac" supports bit rates between 4000 and 192000. Bit rate ${sanitizeWarningText(String(bitRate))} was ignored.`,
             });
           } else {
             queryParams.bit_rate = String(bitRate);
@@ -384,7 +427,7 @@ export class DeepgramSpeechModel implements SpeechModelV2 {
           warnings.push({
             type: 'unsupported-setting',
             setting: 'providerOptions',
-            details: `Encoding "${encoding}" does not support bit_rate parameter. Bit rate ${bitRate} was ignored.`,
+            details: `Encoding "${sanitizeWarningText(encoding)}" does not support bit_rate parameter. Bit rate ${sanitizeWarningText(String(bitRate))} was ignored.`,
           });
         } else {
           // No encoding set yet, allow it
@@ -392,12 +435,6 @@ export class DeepgramSpeechModel implements SpeechModelV2 {
         }
       }
 
-      if (deepgramOptions.callback) {
-        queryParams.callback = deepgramOptions.callback;
-      }
-      if (deepgramOptions.callbackMethod) {
-        queryParams.callback_method = deepgramOptions.callbackMethod;
-      }
       if (deepgramOptions.mipOptOut != null) {
         queryParams.mip_opt_out = String(deepgramOptions.mipOptOut);
       }
@@ -416,7 +453,7 @@ export class DeepgramSpeechModel implements SpeechModelV2 {
       warnings.push({
         type: 'unsupported-setting',
         setting: 'voice',
-        details: `Deepgram TTS models embed the voice in the model ID. The voice parameter "${voice}" was ignored. Use the model ID to select a voice (e.g., "aura-2-helena-en").`,
+        details: `Deepgram TTS models embed the voice in the model ID. The voice parameter "${sanitizeWarningText(voice)}" was ignored. Use the model ID to select a voice (e.g., "aura-2-helena-en").`,
       });
     }
 
@@ -434,7 +471,7 @@ export class DeepgramSpeechModel implements SpeechModelV2 {
       warnings.push({
         type: 'unsupported-setting',
         setting: 'language',
-        details: `Deepgram TTS models are language-specific via the model ID. Language parameter "${language}" was ignored. Select a model with the appropriate language suffix (e.g., "-en" for English).`,
+        details: `Deepgram TTS models are language-specific via the model ID. Language parameter "${sanitizeWarningText(language)}" was ignored. Select a model with the appropriate language suffix (e.g., "-en" for English).`,
       });
     }
 

@@ -1,5 +1,236 @@
 # @ai-sdk/google-vertex
 
+## 3.0.195
+
+### Patch Changes
+
+- Updated dependencies [a503655]
+  - @ai-sdk/provider-utils@3.0.48
+  - @ai-sdk/anthropic@2.0.117
+  - @ai-sdk/google@2.0.115
+  - @ai-sdk/openai-compatible@1.0.65
+
+## 3.0.194
+
+### Patch Changes
+
+- Updated dependencies [d4deb3b]
+- Updated dependencies [e1b69ce]
+  - @ai-sdk/provider-utils@3.0.47
+  - @ai-sdk/google@2.0.114
+  - @ai-sdk/anthropic@2.0.116
+  - @ai-sdk/openai-compatible@1.0.64
+
+## 3.0.193
+
+### Patch Changes
+
+- Updated dependencies [d34511f]
+  - @ai-sdk/google@2.0.113
+
+## 3.0.192
+
+### Patch Changes
+
+- Updated dependencies [9ba6eea]
+  - @ai-sdk/google@2.0.112
+
+## 3.0.191
+
+### Patch Changes
+
+- 71955f0: Add support for the `gemini-4-carbon` model with the same capabilities as `gemini-4-argon`.
+- Updated dependencies [71955f0]
+  - @ai-sdk/google@2.0.111
+
+## 3.0.190
+
+### Patch Changes
+
+- Updated dependencies [c31e0a2]
+  - @ai-sdk/provider-utils@3.0.46
+  - @ai-sdk/anthropic@2.0.115
+  - @ai-sdk/google@2.0.110
+  - @ai-sdk/openai-compatible@1.0.63
+
+## 3.0.189
+
+### Patch Changes
+
+- e0eb120: feat(anthropic): add Claude Fable 5.2 support
+
+  - add the `claude-fable-5-2` model ID to `@ai-sdk/anthropic` and `@ai-sdk/google-vertex`, `anthropic.claude-fable-5-2` and `us.anthropic.claude-fable-5-2` to `@ai-sdk/amazon-bedrock`, and `anthropic/claude-fable-5.2` to `@ai-sdk/gateway`
+  - recognize `claude-fable-5-2` as a known model with the same capabilities as `claude-fable-5-1`: 128k max output tokens, always-on adaptive thinking, no sampling parameters, no forced tool use, and native structured outputs by default
+
+- Updated dependencies [e0eb120]
+  - @ai-sdk/anthropic@2.0.114
+
+## 3.0.188
+
+### Patch Changes
+
+- 5eaea4b: Omit Google provider-defined tools, including File Search and Vertex RAG Store, when `toolChoice` is `none` so disabled tools cannot retrieve data or execute server-side. Preserve function declarations needed by conversation history while disabling function calling.
+- Updated dependencies [49c554d]
+- Updated dependencies [db18e4f]
+- Updated dependencies [16b4736]
+- Updated dependencies [ce27f15]
+- Updated dependencies [b753c03]
+- Updated dependencies [5eaea4b]
+  - @ai-sdk/provider-utils@3.0.45
+  - @ai-sdk/openai-compatible@1.0.62
+  - @ai-sdk/anthropic@2.0.113
+  - @ai-sdk/google@2.0.109
+
+## 3.0.187
+
+### Patch Changes
+
+- Updated dependencies [0a069bd]
+- Updated dependencies [0a069bd]
+- Updated dependencies [0a069bd]
+- Updated dependencies [0a069bd]
+- Updated dependencies [0a069bd]
+- Updated dependencies [0a069bd]
+- Updated dependencies [0a069bd]
+- Updated dependencies [0a069bd]
+- Updated dependencies [0a069bd]
+  - @ai-sdk/anthropic@2.0.112
+  - @ai-sdk/google@2.0.108
+  - @ai-sdk/openai-compatible@1.0.61
+  - @ai-sdk/provider-utils@3.0.44
+
+## 3.0.186
+
+### Patch Changes
+
+- Updated dependencies [a1a772f]
+  - @ai-sdk/provider-utils@3.0.43
+  - @ai-sdk/anthropic@2.0.111
+  - @ai-sdk/google@2.0.107
+  - @ai-sdk/openai-compatible@1.0.60
+
+## 3.0.185
+
+### Patch Changes
+
+- Updated dependencies [0cc3740]
+  - @ai-sdk/google@2.0.106
+
+## 3.0.184
+
+### Patch Changes
+
+- fd9835a: Defer validation schema construction until first use to reduce provider import time.
+- Updated dependencies [d7b0ffa]
+- Updated dependencies [a7c0108]
+- Updated dependencies [36a19fd]
+- Updated dependencies [9944649]
+- Updated dependencies [58cb8c9]
+- Updated dependencies [4146790]
+  - @ai-sdk/provider-utils@3.0.42
+  - @ai-sdk/anthropic@2.0.110
+  - @ai-sdk/google@2.0.105
+  - @ai-sdk/openai-compatible@1.0.59
+
+## 3.0.183
+
+### Patch Changes
+
+- Updated dependencies [1275533]
+  - @ai-sdk/google@2.0.104
+
+## 3.0.182
+
+### Patch Changes
+
+- 7c28815: feat(google): add `gemini-4-argon` model id and long decode support: requests that reach the per-request cap (`CONTINUATION`) are continued automatically with usage summed across requests and the first request's prompt token count exposed as `providerMetadata.google.initialPromptTokenCount`, and the `continuationToken` provider option / provider metadata resume responses that used up their `maxOutputTokens` budget
+- Updated dependencies [7c28815]
+  - @ai-sdk/google@2.0.103
+
+## 3.0.181
+
+### Patch Changes
+
+- 4a65dd5: feat(anthropic): add Claude Haiku 5.5 support
+
+  - add the `claude-haiku-5-5` model ID to `@ai-sdk/anthropic` and `@ai-sdk/google-vertex`, `anthropic.claude-haiku-5-5` and `us.anthropic.claude-haiku-5-5` to `@ai-sdk/amazon-bedrock`, and `anthropic/claude-haiku-5.5` to `@ai-sdk/gateway`
+  - recognize `claude-haiku-5-5` as a known model with a 128k max output token limit and all five effort levels; thinking can be disabled up to `high` effort, and `xhigh` and `max` are lowered to `high` with a warning when thinking is disabled
+  - `claude-haiku-5-5` does not support thinking token budgets: `thinking: { type: 'enabled', budgetTokens }` is converted to adaptive thinking with a warning
+
+- 95c921d: feat(google): add the 'gemini-nano-banana-2.1' model ID
+- Updated dependencies [4a65dd5]
+- Updated dependencies [95c921d]
+  - @ai-sdk/anthropic@2.0.109
+  - @ai-sdk/google@2.0.102
+
+## 3.0.180
+
+### Patch Changes
+
+- Updated dependencies [2b1c2df]
+- Updated dependencies [2b1c2df]
+- Updated dependencies [2b1c2df]
+  - @ai-sdk/google@2.0.101
+  - @ai-sdk/provider-utils@3.0.41
+  - @ai-sdk/anthropic@2.0.108
+  - @ai-sdk/openai-compatible@1.0.58
+
+## 3.0.179
+
+### Patch Changes
+
+- 6dc04c5: feat(anthropic): add Claude Sonnet 5.5 support
+
+  - add the `claude-sonnet-5-5` model ID to `@ai-sdk/anthropic` and `@ai-sdk/google-vertex`, `anthropic.claude-sonnet-5-5` and `us.anthropic.claude-sonnet-5-5` to `@ai-sdk/amazon-bedrock`, and `anthropic/claude-sonnet-5.5` to `@ai-sdk/gateway`
+  - add the `between_tools` thinking type (`thinking: { type: 'between_tools' }`), the lowest thinking setting on `claude-sonnet-5-5`; `xhigh` and `max` effort are lowered to `high` with a warning because the API rejects them with `between_tools`
+  - `claude-sonnet-5-5` rejects disabled thinking: `thinking: { type: 'disabled' }` is replaced with `between_tools` thinking (with a warning), and budget-based thinking is converted to adaptive thinking
+  - `claude-sonnet-5-5` rejects forced tool use: `required` and named tool choices fall back to `auto`, and `structuredOutputMode: 'jsonTool'` falls back to native structured outputs, each with a warning
+
+- Updated dependencies [6dc04c5]
+- Updated dependencies [14810cb]
+  - @ai-sdk/anthropic@2.0.107
+  - @ai-sdk/provider-utils@3.0.40
+  - @ai-sdk/openai-compatible@1.0.57
+  - @ai-sdk/google@2.0.100
+
+## 3.0.178
+
+### Patch Changes
+
+- Updated dependencies [214d440]
+  - @ai-sdk/anthropic@2.0.106
+
+## 3.0.177
+
+### Patch Changes
+
+- bf29419: chore: enable dead code lint rules
+- Updated dependencies [bf29419]
+  - @ai-sdk/anthropic@2.0.105
+  - @ai-sdk/provider-utils@3.0.39
+  - @ai-sdk/google@2.0.99
+  - @ai-sdk/openai-compatible@1.0.56
+
+## 3.0.176
+
+### Patch Changes
+
+- dc710c5: fix(amazon-bedrock): avoid forced structured-output tools for incompatible Claude models
+- Updated dependencies [594787e]
+- Updated dependencies [dc710c5]
+  - @ai-sdk/provider@2.0.5
+  - @ai-sdk/google@2.0.98
+  - @ai-sdk/anthropic@2.0.104
+  - @ai-sdk/openai-compatible@1.0.55
+  - @ai-sdk/provider-utils@3.0.38
+
+## 3.0.175
+
+### Patch Changes
+
+- Updated dependencies [79c34cc]
+  - @ai-sdk/anthropic@2.0.103
+
 ## 3.0.174
 
 ### Patch Changes

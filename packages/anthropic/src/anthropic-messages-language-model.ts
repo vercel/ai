@@ -25,6 +25,7 @@ import {
   parseProviderOptions,
   postJsonToApi,
   resolve,
+  secureJsonParse,
 } from '@ai-sdk/provider-utils';
 import { anthropicFailedResponseHandler } from './anthropic-error';
 import type { AnthropicMessageMetadata } from './anthropic-message-metadata';
@@ -33,6 +34,7 @@ import {
   type AnthropicReasoningMetadata,
   type AnthropicStopDetails,
   type Citation,
+  type AnthropicTool,
   anthropicMessagesChunkSchema,
   anthropicMessagesResponseSchema,
 } from './anthropic-messages-api';
@@ -45,6 +47,76 @@ import { convertToAnthropicMessagesPrompt } from './convert-to-anthropic-message
 import { CacheControlValidator } from './get-cache-control';
 import { mapAnthropicStopReason } from './map-anthropic-stop-reason';
 import { sanitizeJsonSchema } from './sanitize-json-schema';
+import { supportsNativeStructuredOutputSchema } from './supports-native-structured-output-schema';
+import { computerToolset_20260801Members } from './tool/computer-toolset_20260801';
+
+function validateToolsetMember({
+  toolsetName,
+  memberName,
+  tools,
+}: {
+  toolsetName: string;
+  memberName: string;
+  tools: AnthropicTool[] | undefined;
+}): void {
+  const toolset = tools?.find(
+    tool => 'type' in tool && tool.type === 'computer_toolset_20260801',
+  );
+
+  if (
+    toolsetName !== 'computer' ||
+    toolset == null ||
+    !computerToolset_20260801Members.some(member => member === memberName) ||
+    toolset.configs?.[memberName]?.enabled === false
+  ) {
+    throw new InvalidResponseDataError({
+      data: { toolsetName, memberName },
+      message: `Received an unavailable toolset member: ${toolsetName}.${memberName}.`,
+    });
+  }
+}
+
+/**
+ * Maps the tool names of toolset tools (e.g. the computer toolset) to the
+ * toolset name that the Anthropic API uses in `toolset_name`.
+ */
+function getAnthropicToolsetNames(
+  tools: Parameters<LanguageModelV2['doGenerate']>[0]['tools'],
+): Record<string, string> {
+  const toolsetNames: Record<string, string> = {};
+
+  for (const tool of tools ?? []) {
+    if (
+      tool.type === 'provider-defined' &&
+      tool.id === 'anthropic.computer_toolset_20260801'
+    ) {
+      toolsetNames[tool.name] = 'computer';
+    }
+  }
+
+  return toolsetNames;
+}
+
+/**
+ * Toolset member calls (e.g. `left_click` from the computer toolset) are
+ * exposed as a single tool call on the toolset tool. The member name is
+ * injected as the `action` property, matching the input shape of the older
+ * computer tool versions.
+ */
+function toToolsetMemberInput({
+  memberName,
+  input,
+}: {
+  memberName: string;
+  input: unknown;
+}): JSONObject {
+  return {
+    ...(typeof input === 'object' && input !== null && !Array.isArray(input)
+      ? (input as JSONObject)
+      : {}),
+    action: memberName,
+  };
+}
 
 function getJsonResponseToolName(
   tools: Parameters<LanguageModelV2['doGenerate']>[0]['tools'],
@@ -116,6 +188,48 @@ type AnthropicMessagesConfig = {
   supportedUrls?: () => LanguageModelV2['supportedUrls'];
   generateId?: () => string;
 };
+
+const TEXT_OR_THINKING_BLOCK_TYPES = new Set<string>([
+  'redacted_thinking',
+  'text',
+  'thinking',
+]);
+
+function isContinuationStopReason(
+  stopReason: string | null | undefined,
+): boolean {
+  return stopReason === 'pause_turn' || stopReason === 'tool_use';
+}
+
+/**
+ * Text parts to return when the JSON response tool is in use: the text after
+ * the last tool call or result, and only if the tool was never called.
+ */
+function getJsonResponseToolFallbackText<
+  PART extends { type: string; name?: unknown },
+>(
+  content: ReadonlyArray<PART>,
+  stopReason: string | null | undefined,
+  jsonResponseToolName: string,
+): Set<PART> {
+  const text = new Set<PART>();
+  if (isContinuationStopReason(stopReason)) {
+    return text;
+  }
+
+  for (const part of content) {
+    if (part.type === 'tool_use' && part.name === jsonResponseToolName) {
+      return new Set();
+    }
+    if (part.type === 'text') {
+      text.add(part);
+    } else if (!TEXT_OR_THINKING_BLOCK_TYPES.has(part.type)) {
+      text.clear();
+    }
+  }
+
+  return text;
+}
 
 export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
   readonly specificationVersion = 'v2';
@@ -226,6 +340,10 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
       supportsStructuredOutput,
       rejectsSamplingParameters,
       rejectsThinkingDisabledAboveHighEffort,
+      rejectsThinkingDisabled,
+      rejectsBudgetThinking,
+      rejectsForcedToolUse,
+      supportsBetweenToolsThinking,
       isKnownModel,
     } = getModelCapabilities(this.modelId);
 
@@ -268,12 +386,45 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
 
     const isAnthropicModel = isKnownModel || this.modelId.includes('claude-');
 
+    const supportsResponseSchema =
+      responseFormat?.type !== 'json' ||
+      responseFormat.schema == null ||
+      supportsNativeStructuredOutputSchema(responseFormat.schema);
+
     const structureOutputMode =
       anthropicOptions?.structuredOutputMode ??
-      (this.modelId.includes('claude-fable-5-1') ? 'auto' : 'jsonTool');
-    const useStructuredOutput =
+      (this.modelId.includes('claude-fable-5-1') ||
+      this.modelId.includes('claude-fable-5-2') ||
+      this.modelId.includes('claude-opus-5-5') ||
+      this.modelId.includes('claude-sonnet-5-5')
+        ? 'auto'
+        : 'jsonTool');
+    let useStructuredOutput =
       structureOutputMode === 'outputFormat' ||
-      (structureOutputMode === 'auto' && supportsStructuredOutput);
+      (structureOutputMode === 'auto' &&
+        supportsStructuredOutput &&
+        supportsResponseSchema);
+
+    // The JSON response tool relies on forced tool use, which some models
+    // reject (e.g. Opus 5.5, Fable 5.1, Fable 5.2). Fall back to native structured
+    // outputs when the model supports them.
+    if (
+      !useStructuredOutput &&
+      rejectsForcedToolUse &&
+      supportsStructuredOutput &&
+      responseFormat?.type === 'json' &&
+      responseFormat.schema != null &&
+      supportsResponseSchema
+    ) {
+      warnings.push({
+        type: 'unsupported-setting',
+        setting: 'providerOptions.anthropic.structuredOutputMode',
+        details:
+          `structuredOutputMode 'jsonTool' is not supported by ${this.modelId} because it rejects forced tool use. ` +
+          `Using 'outputFormat' instead.`,
+      });
+      useStructuredOutput = true;
+    }
 
     const jsonResponseToolName = getJsonResponseToolName(tools);
     const jsonResponseTool: LanguageModelV2FunctionTool | undefined =
@@ -304,13 +455,75 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
     // Create a shared cache control validator to track breakpoints across tools and messages
     const cacheControlValidator = new CacheControlValidator();
 
+    const toolsetNames = getAnthropicToolsetNames(tools);
+
     const { prompt: messagesPrompt, betas } =
       await convertToAnthropicMessagesPrompt({
         prompt,
         sendReasoning: anthropicOptions?.sendReasoning ?? true,
         warnings,
         cacheControlValidator,
+        toolsetNames,
       });
+
+    // Some models always run adaptive thinking and reject `disabled` thinking
+    // with a 400. Drop the unsupported setting and keep the request adaptive
+    // so it still succeeds.
+    if (rejectsThinkingDisabled && anthropicOptions?.thinking != null) {
+      const thinking = anthropicOptions.thinking;
+
+      if (
+        'type' in thinking &&
+        thinking.type === 'disabled' &&
+        supportsBetweenToolsThinking
+      ) {
+        warnings.push({
+          type: 'unsupported-setting',
+          setting: 'providerOptions.anthropic.thinking',
+          details:
+            `thinking cannot be disabled for ${this.modelId}. ` +
+            `Using 'between_tools' thinking, the lowest thinking setting, instead.`,
+        });
+        anthropicOptions.thinking = { type: 'between_tools' };
+      } else if ('type' in thinking && thinking.type === 'disabled') {
+        warnings.push({
+          type: 'unsupported-setting',
+          setting: 'providerOptions.anthropic.thinking',
+          details:
+            `thinking cannot be disabled for ${this.modelId}; it always uses adaptive thinking. ` +
+            `The thinking setting has been removed. Lower 'effort' to reduce thinking.`,
+        });
+        anthropicOptions.thinking = undefined;
+      }
+    }
+
+    // Models that only support adaptive thinking reject budget-based thinking
+    // with a 400. Use adaptive thinking instead and let `effort` control how
+    // much the model thinks.
+    const budgetThinking = anthropicOptions?.thinking;
+    if (
+      anthropicOptions != null &&
+      rejectsBudgetThinking &&
+      budgetThinking != null &&
+      'type' in budgetThinking &&
+      budgetThinking.type === 'enabled'
+    ) {
+      warnings.push({
+        type: 'unsupported-setting',
+        setting: 'providerOptions.anthropic.thinking',
+        details: rejectsThinkingDisabled
+          ? `budget-based thinking is not supported by ${this.modelId}; it always uses adaptive thinking. ` +
+            `Using adaptive thinking instead. Use 'effort' to control how much the model thinks.`
+          : `budget-based thinking is not supported by ${this.modelId}. ` +
+            `Using adaptive thinking instead. Use 'effort' to control how much the model thinks.`,
+      });
+      anthropicOptions.thinking = {
+        type: 'adaptive',
+        ...(budgetThinking.blockBinding != null && {
+          blockBinding: budgetThinking.blockBinding,
+        }),
+      };
+    }
 
     const thinkingOptions = anthropicOptions?.thinking;
     const thinkingType =
@@ -338,8 +551,28 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
       anthropicOptions.effort = 'high';
     }
 
+    // `between_tools` thinking is only accepted at `low`, `medium`, and
+    // `high` effort. Lower the effort to `high` to keep the minimal thinking
+    // setting instead of sending a request that the API would reject.
+    if (
+      thinkingType === 'between_tools' &&
+      anthropicOptions != null &&
+      (anthropicOptions.effort === 'xhigh' || anthropicOptions.effort === 'max')
+    ) {
+      warnings.push({
+        type: 'unsupported-setting',
+        setting: 'providerOptions.anthropic.effort',
+        details:
+          `effort '${anthropicOptions.effort}' is not supported with 'between_tools' thinking. ` +
+          `The effort has been lowered to 'high'.`,
+      });
+      anthropicOptions.effort = 'high';
+    }
+
     const isThinking =
-      thinkingType === 'enabled' || thinkingType === 'adaptive';
+      thinkingType === 'enabled' ||
+      thinkingType === 'adaptive' ||
+      thinkingType === 'between_tools';
     let thinkingBudget =
       thinkingOptions != null && 'budgetTokens' in thinkingOptions
         ? thinkingOptions.budgetTokens
@@ -643,19 +876,30 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
     } = await prepareTools(
       jsonResponseTool != null
         ? {
-            tools: [...(tools ?? []), jsonResponseTool],
-            toolChoice:
-              tools != null && tools.length > 0
+            tools: [
+              ...(tools ?? []).filter(
+                tool =>
+                  toolChoice?.type !== 'none' &&
+                  (toolChoice?.type !== 'tool' ||
+                    tool.name === toolChoice.toolName),
+              ),
+              jsonResponseTool,
+            ],
+            toolChoice: rejectsForcedToolUse
+              ? { type: 'auto' }
+              : tools != null && tools.length > 0
                 ? { type: 'required' }
                 : { type: 'tool', toolName: jsonResponseTool.name },
             disableParallelToolUse: true,
             cacheControlValidator,
+            rejectsForcedToolUse,
           }
         : {
             tools: tools ?? [],
             toolChoice,
             disableParallelToolUse: anthropicOptions?.disableParallelToolUse,
             cacheControlValidator,
+            rejectsForcedToolUse,
           },
     );
 
@@ -799,13 +1043,24 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
     const content: Array<LanguageModelV2Content> = [];
     let isJsonResponseFromTool = false;
 
+    // Keep final text if the model never called the JSON response tool.
+    const jsonResponseToolFallbackText =
+      jsonResponseToolName != null
+        ? getJsonResponseToolFallbackText(
+            response.content,
+            response.stop_reason,
+            jsonResponseToolName,
+          )
+        : undefined;
+
     // map response content to content array
     for (const part of response.content) {
       switch (part.type) {
         case 'text': {
-          // when a json response tool is used, the tool call is returned as text,
-          // so we ignore the text content:
-          if (jsonResponseToolName == null) {
+          if (
+            jsonResponseToolFallbackText == null ||
+            jsonResponseToolFallbackText.has(part)
+          ) {
             const webSearchCitations = part.citations?.filter(
               citation => citation.type === 'web_search_result_location',
             );
@@ -886,6 +1141,28 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
             content.push({
               type: 'text',
               text: JSON.stringify(part.input),
+            });
+          } else if (part.toolset_name != null) {
+            validateToolsetMember({
+              toolsetName: part.toolset_name,
+              memberName: part.name,
+              tools: args.tools,
+            });
+            // toolset member calls (e.g. the computer toolset) are mapped to
+            // the toolset tool with the member name as the `action`:
+            content.push({
+              type: 'tool-call',
+              toolCallId: part.id,
+              toolName: part.toolset_name,
+              input: JSON.stringify(
+                toToolsetMemberInput({
+                  memberName: part.name,
+                  input: part.input,
+                }),
+              ),
+              providerMetadata: {
+                anthropic: { toolsetName: part.toolset_name },
+              },
             });
           } else {
             content.push({
@@ -1247,6 +1524,12 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
           input: string;
           providerExecuted?: boolean;
           firstDelta: boolean;
+          /**
+           * Set for toolset member calls (e.g. the computer toolset). The raw
+           * member input is accumulated and emitted as a single delta with the
+           * member name injected as `action` when the block completes.
+           */
+          toolset?: { name: string; memberName: string };
         }
       | { type: 'text'; citations: Citation[] }
       | { type: 'reasoning' }
@@ -1267,6 +1550,22 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
       | AnthropicMessageMetadata['contextManagement']
       | null = null;
     let isJsonResponseFromTool = false;
+    let rawStopReason: string | null | undefined;
+    // Text held back while the JSON response tool is in use: it is only the
+    // answer if no tool block follows it and the model never calls the tool.
+    type HeldBackText = { id: string; text: string; citations: Citation[] };
+    const heldBackText: HeldBackText[] = [];
+    const heldBackTextByIndex = new Map<number, HeldBackText>();
+    const createTextEnd = (
+      id: string,
+      citations: Citation[],
+    ): LanguageModelV2StreamPart => ({
+      type: 'text-end',
+      id,
+      ...(citations.length > 0 && {
+        providerMetadata: { anthropic: { citations } },
+      }),
+    });
     let isMessageOpen = false;
     let activeMessageId: string | null | undefined;
     let hasInvalidMessageSequence = false;
@@ -1328,9 +1627,22 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
               }
 
               blockType = contentBlockType;
+              if (!TEXT_OR_THINKING_BLOCK_TYPES.has(contentBlockType)) {
+                heldBackText.length = 0;
+              }
 
               switch (contentBlockType) {
                 case 'text': {
+                  if (jsonResponseToolName != null) {
+                    const entry = {
+                      id: String(value.index),
+                      text: '',
+                      citations: [],
+                    };
+                    heldBackText.push(entry);
+                    heldBackTextByIndex.set(value.index, entry);
+                    return;
+                  }
                   contentBlocks[value.index] = {
                     type: 'text',
                     citations: [],
@@ -1397,6 +1709,31 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
                     controller.enqueue({
                       type: 'text-start',
                       id: String(value.index),
+                    });
+                  } else if (value.content_block.toolset_name != null) {
+                    validateToolsetMember({
+                      toolsetName: value.content_block.toolset_name,
+                      memberName: value.content_block.name,
+                      tools: args.tools,
+                    });
+                    // toolset member input is accumulated and emitted when the
+                    // block completes (see content_block_stop):
+                    contentBlocks[value.index] = {
+                      type: 'tool-call',
+                      toolCallId: value.content_block.id,
+                      toolName: value.content_block.toolset_name,
+                      input: '',
+                      firstDelta: true,
+                      toolset: {
+                        name: value.content_block.toolset_name,
+                        memberName: value.content_block.name,
+                      },
+                    };
+
+                    controller.enqueue({
+                      type: 'tool-input-start',
+                      id: value.content_block.id,
+                      toolName: value.content_block.toolset_name,
                     });
                   } else {
                     contentBlocks[value.index] = {
@@ -1638,6 +1975,36 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
                   }
 
                   case 'tool-call': {
+                    // toolset member calls: emit the accumulated input with
+                    // the member name injected as `action` in one delta.
+                    if (contentBlock.toolset != null) {
+                      let memberInput: unknown = {};
+                      try {
+                        memberInput =
+                          contentBlock.input === ''
+                            ? {}
+                            : secureJsonParse(contentBlock.input);
+                      } catch {
+                        throw new InvalidResponseDataError({
+                          data: contentBlock.input,
+                          message: 'Invalid toolset member input JSON.',
+                        });
+                      }
+
+                      contentBlock.input = JSON.stringify(
+                        toToolsetMemberInput({
+                          memberName: contentBlock.toolset.memberName,
+                          input: memberInput,
+                        }),
+                      );
+
+                      controller.enqueue({
+                        type: 'tool-input-delta',
+                        id: contentBlock.toolCallId,
+                        delta: contentBlock.input,
+                      });
+                    }
+
                     controller.enqueue({
                       type: 'tool-input-end',
                       id: contentBlock.toolCallId,
@@ -1657,6 +2024,11 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
                       input:
                         contentBlock.input === '' ? '{}' : contentBlock.input,
                       providerExecuted: contentBlock.providerExecuted,
+                      ...(contentBlock.toolset && {
+                        providerMetadata: {
+                          anthropic: { toolsetName: contentBlock.toolset.name },
+                        },
+                      }),
                     });
                     break;
                   }
@@ -1674,9 +2046,10 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
               const deltaType = value.delta.type;
               switch (deltaType) {
                 case 'text_delta': {
-                  // when a json response tool is used, the tool call is returned as text,
-                  // so we ignore the text content:
+                  // Hold text until we know whether the JSON response tool was called.
                   if (jsonResponseToolName != null) {
+                    const entry = heldBackTextByIndex.get(value.index);
+                    if (entry != null) entry.text += value.delta.text;
                     return;
                   }
 
@@ -1750,6 +2123,13 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
                       return;
                     }
 
+                    // toolset member input is emitted as a single delta once
+                    // the block is complete (the member name is injected):
+                    if (contentBlock.toolset != null) {
+                      contentBlock.input += delta;
+                      return;
+                    }
+
                     // for the code execution 20250825, we need to add
                     // the type to the delta and change the tool name.
                     if (
@@ -1777,11 +2157,12 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
                   const citation = value.delta.citation;
                   const contentBlock = contentBlocks[value.index];
 
-                  if (
-                    contentBlock?.type === 'text' &&
-                    citation.type === 'web_search_result_location'
-                  ) {
-                    contentBlock.citations.push(citation);
+                  if (citation.type === 'web_search_result_location') {
+                    if (contentBlock?.type === 'text')
+                      contentBlock.citations.push(citation);
+                    heldBackTextByIndex
+                      .get(value.index)
+                      ?.citations.push(citation);
                   }
 
                   const source = createCitationSource(
@@ -1827,6 +2208,7 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
 
               isMessageOpen = true;
               activeMessageId = value.message.id;
+              heldBackTextByIndex.clear();
 
               usage.inputTokens = value.message.usage.input_tokens;
               usage.cachedInputTokens =
@@ -1896,6 +2278,7 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
               usage.totalTokens =
                 (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0);
 
+              rawStopReason = value.delta.stop_reason;
               finishReason = mapAnthropicStopReason({
                 finishReason: value.delta.stop_reason,
                 isJsonResponseFromTool,
@@ -1986,6 +2369,20 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
             case 'message_stop': {
               isMessageOpen = false;
               activeMessageId = undefined;
+
+              // Text from a tool handoff or paused turn is not the final answer.
+              if (
+                !isJsonResponseFromTool &&
+                !isContinuationStopReason(rawStopReason)
+              ) {
+                for (const { id, text, citations } of heldBackText) {
+                  if (text.length === 0) continue;
+                  controller.enqueue({ type: 'text-start', id });
+                  controller.enqueue({ type: 'text-delta', id, delta: text });
+                  controller.enqueue(createTextEnd(id, citations));
+                }
+              }
+              heldBackText.length = 0;
 
               controller.enqueue({
                 type: 'finish',
@@ -2081,21 +2478,106 @@ export function getModelCapabilities(modelId: string): {
   supportsStructuredOutput: boolean;
   rejectsSamplingParameters: boolean;
   rejectsThinkingDisabledAboveHighEffort: boolean;
+  /**
+   * Thinking is always adaptive: `thinking.type` `disabled` and `enabled`
+   * are rejected with a 400.
+   */
+  rejectsThinkingDisabled: boolean;
+  /**
+   * Budget-based thinking (`thinking.type` `enabled` with `budget_tokens`) is
+   * rejected with a 400. Only adaptive thinking is supported.
+   */
+  rejectsBudgetThinking: boolean;
+  /**
+   * Forced tool use (`tool_choice` `any` or a named tool) is rejected with a 400.
+   */
+  rejectsForcedToolUse: boolean;
+  /**
+   * Supports `thinking.type` `between_tools`, the lowest thinking setting on
+   * models that reject disabled thinking.
+   */
+  supportsBetweenToolsThinking: boolean;
   isKnownModel: boolean;
 } {
-  if (modelId.includes('claude-opus-5')) {
+  if (modelId.includes('claude-sonnet-5-5')) {
     return {
       maxOutputTokens: 128000,
       supportsStructuredOutput: true,
       rejectsSamplingParameters: true,
       rejectsThinkingDisabledAboveHighEffort: true,
+      rejectsThinkingDisabled: true,
+      rejectsBudgetThinking: true,
+      rejectsForcedToolUse: true,
+      supportsBetweenToolsThinking: true,
+      isKnownModel: true,
+    };
+  } else if (modelId.includes('claude-opus-5-5')) {
+    return {
+      maxOutputTokens: 128000,
+      supportsStructuredOutput: true,
+      rejectsSamplingParameters: true,
+      rejectsThinkingDisabledAboveHighEffort: true,
+      rejectsThinkingDisabled: true,
+      rejectsBudgetThinking: true,
+      rejectsForcedToolUse: true,
+      supportsBetweenToolsThinking: false,
+      isKnownModel: true,
+    };
+  } else if (modelId.includes('claude-haiku-5-5')) {
+    // Thinking can be turned off, but only up to `high` effort.
+    return {
+      maxOutputTokens: 128000,
+      supportsStructuredOutput: true,
+      rejectsSamplingParameters: true,
+      rejectsThinkingDisabledAboveHighEffort: true,
+      rejectsThinkingDisabled: false,
+      rejectsBudgetThinking: true,
+      rejectsForcedToolUse: false,
+      supportsBetweenToolsThinking: false,
+      isKnownModel: true,
+    };
+  } else if (modelId.includes('claude-opus-5')) {
+    return {
+      maxOutputTokens: 128000,
+      supportsStructuredOutput: true,
+      rejectsSamplingParameters: true,
+      rejectsThinkingDisabledAboveHighEffort: true,
+      rejectsThinkingDisabled: false,
+      rejectsBudgetThinking: false,
+      rejectsForcedToolUse: false,
+      supportsBetweenToolsThinking: false,
+      isKnownModel: true,
+    };
+  } else if (
+    modelId.includes('claude-fable-5-1') ||
+    modelId.includes('claude-fable-5-2')
+  ) {
+    return {
+      maxOutputTokens: 128000,
+      supportsStructuredOutput: true,
+      rejectsSamplingParameters: true,
+      rejectsThinkingDisabledAboveHighEffort: false,
+      rejectsThinkingDisabled: true,
+      rejectsBudgetThinking: true,
+      rejectsForcedToolUse: true,
+      supportsBetweenToolsThinking: false,
+      isKnownModel: true,
+    };
+  } else if (modelId.includes('claude-fable-5')) {
+    return {
+      maxOutputTokens: 128000,
+      supportsStructuredOutput: true,
+      rejectsSamplingParameters: true,
+      rejectsThinkingDisabledAboveHighEffort: false,
+      rejectsThinkingDisabled: true,
+      rejectsBudgetThinking: true,
+      rejectsForcedToolUse: false,
+      supportsBetweenToolsThinking: false,
       isKnownModel: true,
     };
   } else if (
     modelId.includes('claude-opus-4-8') ||
     modelId.includes('claude-opus-4-7') ||
-    modelId.includes('claude-fable-5-1') ||
-    modelId.includes('claude-fable-5') ||
     modelId.includes('claude-sonnet-5')
   ) {
     return {
@@ -2103,6 +2585,10 @@ export function getModelCapabilities(modelId: string): {
       supportsStructuredOutput: true,
       rejectsSamplingParameters: true,
       rejectsThinkingDisabledAboveHighEffort: false,
+      rejectsThinkingDisabled: false,
+      rejectsBudgetThinking: false,
+      rejectsForcedToolUse: false,
+      supportsBetweenToolsThinking: false,
       isKnownModel: true,
     };
   } else if (
@@ -2114,6 +2600,10 @@ export function getModelCapabilities(modelId: string): {
       supportsStructuredOutput: true,
       rejectsSamplingParameters: false,
       rejectsThinkingDisabledAboveHighEffort: false,
+      rejectsThinkingDisabled: false,
+      rejectsBudgetThinking: false,
+      rejectsForcedToolUse: false,
+      supportsBetweenToolsThinking: false,
       isKnownModel: true,
     };
   } else if (
@@ -2126,6 +2616,10 @@ export function getModelCapabilities(modelId: string): {
       supportsStructuredOutput: true,
       rejectsSamplingParameters: false,
       rejectsThinkingDisabledAboveHighEffort: false,
+      rejectsThinkingDisabled: false,
+      rejectsBudgetThinking: false,
+      rejectsForcedToolUse: false,
+      supportsBetweenToolsThinking: false,
       isKnownModel: true,
     };
   } else if (modelId.includes('claude-opus-4-1')) {
@@ -2134,6 +2628,10 @@ export function getModelCapabilities(modelId: string): {
       supportsStructuredOutput: true,
       rejectsSamplingParameters: false,
       rejectsThinkingDisabledAboveHighEffort: false,
+      rejectsThinkingDisabled: false,
+      rejectsBudgetThinking: false,
+      rejectsForcedToolUse: false,
+      supportsBetweenToolsThinking: false,
       isKnownModel: true,
     };
   } else if (
@@ -2145,6 +2643,10 @@ export function getModelCapabilities(modelId: string): {
       supportsStructuredOutput: false,
       rejectsSamplingParameters: false,
       rejectsThinkingDisabledAboveHighEffort: false,
+      rejectsThinkingDisabled: false,
+      rejectsBudgetThinking: false,
+      rejectsForcedToolUse: false,
+      supportsBetweenToolsThinking: false,
       isKnownModel: true,
     };
   } else if (modelId.includes('claude-opus-4-')) {
@@ -2153,6 +2655,10 @@ export function getModelCapabilities(modelId: string): {
       supportsStructuredOutput: false,
       rejectsSamplingParameters: false,
       rejectsThinkingDisabledAboveHighEffort: false,
+      rejectsThinkingDisabled: false,
+      rejectsBudgetThinking: false,
+      rejectsForcedToolUse: false,
+      supportsBetweenToolsThinking: false,
       isKnownModel: true,
     };
   } else if (modelId.includes('claude-3-haiku')) {
@@ -2161,6 +2667,10 @@ export function getModelCapabilities(modelId: string): {
       supportsStructuredOutput: false,
       rejectsSamplingParameters: false,
       rejectsThinkingDisabledAboveHighEffort: false,
+      rejectsThinkingDisabled: false,
+      rejectsBudgetThinking: false,
+      rejectsForcedToolUse: false,
+      supportsBetweenToolsThinking: false,
       isKnownModel: true,
     };
   } else if (
@@ -2171,6 +2681,10 @@ export function getModelCapabilities(modelId: string): {
       supportsStructuredOutput: false,
       rejectsSamplingParameters: false,
       rejectsThinkingDisabledAboveHighEffort: false,
+      rejectsThinkingDisabled: false,
+      rejectsBudgetThinking: false,
+      rejectsForcedToolUse: false,
+      supportsBetweenToolsThinking: false,
       isKnownModel: false,
     };
   } else if (modelId.includes('claude-')) {
@@ -2182,6 +2696,10 @@ export function getModelCapabilities(modelId: string): {
       supportsStructuredOutput: true,
       rejectsSamplingParameters: true,
       rejectsThinkingDisabledAboveHighEffort: true,
+      rejectsThinkingDisabled: false,
+      rejectsBudgetThinking: false,
+      rejectsForcedToolUse: false,
+      supportsBetweenToolsThinking: false,
       isKnownModel: false,
     };
   } else {
@@ -2192,6 +2710,10 @@ export function getModelCapabilities(modelId: string): {
       supportsStructuredOutput: false,
       rejectsSamplingParameters: false,
       rejectsThinkingDisabledAboveHighEffort: false,
+      rejectsThinkingDisabled: false,
+      rejectsBudgetThinking: false,
+      rejectsForcedToolUse: false,
+      supportsBetweenToolsThinking: false,
       isKnownModel: false,
     };
   }

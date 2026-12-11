@@ -1,3 +1,4 @@
+import { openaiResponsesTextFormatSchema } from './openai-responses-text-format';
 import {
   type InferValidator,
   lazyValidator,
@@ -62,6 +63,10 @@ export const openaiResponsesReasoningModelIds = [
   'gpt-5.6-sol',
   'gpt-5.6-terra',
   'gpt-6-astra',
+  'gpt-6.1-sol',
+  'gpt-6.3-astra',
+  'gpt-6-luna',
+  'gpt-6-sol',
 ] as const;
 
 export const openaiResponsesModelIds = [
@@ -146,6 +151,10 @@ export type OpenAIResponsesModelId =
   | 'gpt-5.6-sol'
   | 'gpt-5.6-terra'
   | 'gpt-6-astra'
+  | 'gpt-6.1-sol'
+  | 'gpt-6.3-astra'
+  | 'gpt-6-luna'
+  | 'gpt-6-sol'
   | 'gpt-5-2025-08-07'
   | 'gpt-5-chat-latest'
   | 'gpt-5-codex'
@@ -215,6 +224,7 @@ export const openaiResponsesProviderOptionsSchema = lazyValidator(() =>
        */
       promptCacheOptions: z
         .object({
+          comparisonResponseId: z.string().optional(),
           mode: z.enum(['implicit', 'explicit']).optional(),
           ttl: z.literal('30m').optional(),
         })
@@ -273,6 +283,9 @@ export const openaiResponsesProviderOptionsSchema = lazyValidator(() =>
       store: z.boolean().nullish(),
       strictJsonSchema: z.boolean().nullish(),
       textVerbosity: z.enum(['low', 'medium', 'high']).nullish(),
+
+      /** Keep the initial wire format stable while Output validates the current schema. */
+      textFormat: openaiResponsesTextFormatSchema().optional(),
       truncation: z.enum(['auto', 'disabled']).nullish(),
       user: z.string().nullish(),
     }),
@@ -281,4 +294,28 @@ export const openaiResponsesProviderOptionsSchema = lazyValidator(() =>
 
 export type OpenAIResponsesProviderOptions = InferValidator<
   typeof openaiResponsesProviderOptionsSchema
+>;
+
+export const openaiResponsesSystemMessageOptionsSchema = lazyValidator(() =>
+  zodSchema(
+    z.object({
+      /** Replace the format at this position; requires empty system content. */
+      textFormatUpdate: openaiResponsesTextFormatSchema().optional(),
+      /**
+       * Emit a configuration update at this position in Responses history.
+       * Requires empty system message content and the same supported
+       * configuration as the request-level reasoningEffortUpdate option.
+       * Unsupported historical updates throw instead of being omitted.
+       *
+       * @see https://developers.openai.com/api/docs/guides/reasoning#change-reasoning-mid-conversation
+       */
+      reasoningEffortUpdate: z
+        .enum(['low', 'medium', 'high', 'xhigh', 'max'])
+        .optional(),
+    }),
+  ),
+);
+
+export type OpenAIResponsesSystemMessageOptions = InferValidator<
+  typeof openaiResponsesSystemMessageOptionsSchema
 >;

@@ -17,6 +17,7 @@ import type {
 } from './google-generative-ai-prompt';
 import { createGoogleGenerativeAI } from './google-provider';
 import { describe, it, expect, vi } from 'vitest';
+import * as fs from 'node:fs';
 
 vi.mock('./version', () => ({
   VERSION: '0.0.0-test',
@@ -25,6 +26,17 @@ vi.mock('./version', () => ({
 const TEST_PROMPT: LanguageModelV2Prompt = [
   { role: 'user', content: [{ type: 'text', text: 'Hello' }] },
 ];
+
+function readContinuationGroundingResponses() {
+  return [1, 2].map(index =>
+    JSON.parse(
+      fs.readFileSync(
+        `src/__fixtures__/google-continuation-grounding-${index}.json`,
+        'utf8',
+      ),
+    ),
+  );
+}
 
 const SAFETY_RATINGS = [
   {
@@ -816,6 +828,199 @@ describe('doGenerate', () => {
     });
 
     expect(providerMetadata?.google.serviceTier).toBeNull();
+  });
+
+  it('should send providerOptions.google.continuationToken as a top-level body field', async () => {
+    prepareJsonResponse({ content: 'test response' });
+
+    await model.doGenerate({
+      prompt: TEST_PROMPT,
+      maxOutputTokens: 600,
+      providerOptions: { google: { continuationToken: 'token-1' } },
+    });
+
+    const body = (await server.calls[0].requestBodyJson) as Record<string, any>;
+    expect(body.continuationToken).toBe('token-1');
+    expect(body.generationConfig.maxOutputTokens).toBe(600);
+  });
+
+  it('should omit continuationToken from the request body when not set', async () => {
+    prepareJsonResponse({ content: 'test response' });
+
+    await model.doGenerate({ prompt: TEST_PROMPT });
+
+    const body = (await server.calls[0].requestBodyJson) as Record<
+      string,
+      unknown
+    >;
+    expect(body).not.toHaveProperty('continuationToken');
+  });
+
+  it('should expose the candidate continuationToken on a MAX_TOKENS response', async () => {
+    server.urls[TEST_URL_GEMINI_PRO].response = {
+      type: 'json-value',
+      body: {
+        candidates: [
+          {
+            content: { parts: [{ text: 'Partial' }], role: 'model' },
+            finishReason: 'MAX_TOKENS',
+            index: 0,
+            continuationToken: 'token-2',
+          },
+        ],
+        usageMetadata: {
+          promptTokenCount: 1,
+          candidatesTokenCount: 2,
+          totalTokenCount: 3,
+        },
+      },
+    };
+
+    const { providerMetadata, finishReason } = await model.doGenerate({
+      prompt: TEST_PROMPT,
+    });
+
+    expect(finishReason).toBe('length');
+    expect(providerMetadata?.google.continuationToken).toBe('token-2');
+  });
+
+  it('should not expose the candidate continuationToken on a STOP response', async () => {
+    server.urls[TEST_URL_GEMINI_PRO].response = {
+      type: 'json-value',
+      body: {
+        candidates: [
+          {
+            content: { parts: [{ text: 'Complete' }], role: 'model' },
+            finishReason: 'STOP',
+            index: 0,
+            continuationToken: 'checkpoint-token',
+          },
+        ],
+      },
+    };
+
+    const { providerMetadata, finishReason } = await model.doGenerate({
+      prompt: TEST_PROMPT,
+    });
+
+    expect(finishReason).toBe('stop');
+    expect(providerMetadata?.google).not.toHaveProperty('continuationToken');
+  });
+
+  it('should not expose continuationToken in provider metadata when absent', async () => {
+    prepareJsonResponse({ content: 'test response' });
+
+    const { providerMetadata } = await model.doGenerate({
+      prompt: TEST_PROMPT,
+    });
+
+    expect(providerMetadata?.google).not.toHaveProperty('continuationToken');
+  });
+
+  it.each([false, true])(
+    'preserves grounding per request (terminal grounding: %s)',
+    async terminalGrounding => {
+      const [first, last] = readContinuationGroundingResponses();
+      if (terminalGrounding) {
+        last.candidates[0].groundingMetadata =
+          first.candidates[0].groundingMetadata;
+      }
+      server.urls[TEST_URL_GEMINI_PRO].response = [first, last].map(body => ({
+        type: 'json-value',
+        body,
+      }));
+
+      const result = await model.doGenerate({
+        prompt: TEST_PROMPT,
+        maxOutputTokens: 33_280,
+      });
+
+      expect(server.calls).toHaveLength(2);
+      expect(
+        result.providerMetadata?.google.groundingMetadataPerRequest,
+      ).toEqual([
+        first.candidates[0].groundingMetadata,
+        last.candidates[0].groundingMetadata ?? null,
+      ]);
+      expect(result.providerMetadata?.google.groundingMetadata).toEqual(
+        last.candidates[0].groundingMetadata ?? null,
+      );
+      expect(result.usage.inputTokens).toBe(33_246);
+      expect(result.usage.outputTokens).toBe(33_306);
+    },
+  );
+
+  it('should resend the same request with the continuation token on CONTINUATION', async () => {
+    server.urls[TEST_URL_GEMINI_PRO].response = [
+      {
+        type: 'json-value' as const,
+        body: {
+          candidates: [
+            {
+              content: { parts: [{ text: 'Hello' }], role: 'model' },
+              finishReason: 'CONTINUATION',
+              index: 0,
+              continuationToken: 'token-1',
+            },
+          ],
+          usageMetadata: {
+            promptTokenCount: 10,
+            candidatesTokenCount: 5,
+            thoughtsTokenCount: 20,
+            totalTokenCount: 35,
+          },
+        },
+      },
+      {
+        type: 'json-value',
+        body: {
+          candidates: [
+            {
+              content: { parts: [{ text: ', world' }], role: 'model' },
+              finishReason: 'STOP',
+              index: 0,
+            },
+          ],
+          usageMetadata: {
+            promptTokenCount: 35,
+            candidatesTokenCount: 7,
+            totalTokenCount: 42,
+          },
+        },
+      },
+    ];
+
+    const result = await model.doGenerate({
+      prompt: TEST_PROMPT,
+      maxOutputTokens: 100_000,
+    });
+
+    expect(server.calls.length).toBe(2);
+    const firstBody = (await server.calls[0].requestBodyJson) as Record<
+      string,
+      any
+    >;
+    expect(firstBody).not.toHaveProperty('continuationToken');
+    expect(await server.calls[1].requestBodyJson).toEqual({
+      ...firstBody,
+      continuationToken: 'token-1',
+    });
+
+    expect(result.content).toMatchObject([
+      { type: 'text', text: 'Hello' },
+      { type: 'text', text: ', world' },
+    ]);
+    expect(result.finishReason).toBe('stop');
+    expect(result.usage).toMatchObject({
+      inputTokens: 45,
+      outputTokens: 12,
+      reasoningTokens: 20,
+      totalTokens: 77,
+    });
+    expect(result.providerMetadata?.google).not.toHaveProperty(
+      'continuationToken',
+    );
+    expect(result.providerMetadata?.google.initialPromptTokenCount).toBe(10);
   });
 
   it('should expose usageMetadata (incl. promptTokensDetails) in provider metadata', async () => {
@@ -3053,6 +3258,283 @@ describe('doStream', () => {
         },
       },
     });
+  });
+
+  it('should expose the continuationToken from the final chunk on finish', async () => {
+    server.urls[TEST_URL_GEMINI_PRO].response = {
+      type: 'stream-chunks',
+      chunks: [
+        `data: ${JSON.stringify({
+          candidates: [
+            {
+              content: { parts: [{ text: 'Partial' }], role: 'model' },
+              index: 0,
+            },
+          ],
+        })}\n\n`,
+        `data: ${JSON.stringify({
+          candidates: [
+            {
+              content: { parts: [{ text: '' }], role: 'model' },
+              finishReason: 'MAX_TOKENS',
+              index: 0,
+              continuationToken: 'token-3',
+            },
+          ],
+          usageMetadata: {
+            promptTokenCount: 10,
+            candidatesTokenCount: 300,
+            totalTokenCount: 310,
+          },
+        })}\n\n`,
+      ],
+    };
+
+    const { stream } = await model.doStream({
+      prompt: TEST_PROMPT,
+      providerOptions: { google: { continuationToken: 'token-prev' } },
+    });
+
+    const events = await convertReadableStreamToArray(stream);
+    const finishEvent = events.find(event => event.type === 'finish');
+
+    expect(finishEvent?.type === 'finish' && finishEvent.finishReason).toBe(
+      'length',
+    );
+    expect(
+      finishEvent?.type === 'finish' &&
+        finishEvent.providerMetadata?.google.continuationToken,
+    ).toBe('token-3');
+
+    const body = (await server.calls[0].requestBodyJson) as Record<
+      string,
+      unknown
+    >;
+    expect(body.continuationToken).toBe('token-prev');
+  });
+
+  it('should not expose continuationToken on finish when absent', async () => {
+    prepareStreamResponse({ content: ['Hello'] });
+
+    const { stream } = await model.doStream({ prompt: TEST_PROMPT });
+
+    const events = await convertReadableStreamToArray(stream);
+    const finishEvent = events.find(event => event.type === 'finish');
+
+    expect(
+      finishEvent?.type === 'finish' && finishEvent.providerMetadata?.google,
+    ).not.toHaveProperty('continuationToken');
+  });
+
+  it.each([false, true])(
+    'preserves grounding per streamed request (terminal grounding: %s)',
+    async terminalGrounding => {
+      const [first, last] = readContinuationGroundingResponses();
+      if (terminalGrounding) {
+        last.candidates[0].groundingMetadata =
+          first.candidates[0].groundingMetadata;
+      }
+      server.urls[TEST_URL_GEMINI_PRO].response = [first, last].map(body => ({
+        type: 'stream-chunks',
+        chunks: [`data: ${JSON.stringify(body)}\n\n`],
+      }));
+
+      const { stream } = await model.doStream({
+        prompt: TEST_PROMPT,
+        maxOutputTokens: 33_280,
+      });
+      const events = await convertReadableStreamToArray(stream);
+      const finish = events.find(event => event.type === 'finish');
+
+      expect(server.calls).toHaveLength(2);
+      expect(
+        finish?.providerMetadata?.google.groundingMetadataPerRequest,
+      ).toEqual([
+        first.candidates[0].groundingMetadata,
+        last.candidates[0].groundingMetadata ?? null,
+      ]);
+      expect(finish?.usage.inputTokens).toBe(33_246);
+      expect(finish?.usage.outputTokens).toBe(33_306);
+    },
+  );
+
+  it('should continue the stream automatically on CONTINUATION', async () => {
+    server.urls[TEST_URL_GEMINI_PRO].response = [
+      {
+        type: 'stream-chunks',
+        chunks: [
+          `data: ${JSON.stringify({
+            candidates: [
+              {
+                content: { parts: [{ text: 'Hello' }], role: 'model' },
+                index: 0,
+                continuationToken: 'checkpoint-1',
+              },
+            ],
+          })}\n\n`,
+          `data: ${JSON.stringify({
+            candidates: [
+              {
+                content: { parts: [{ text: '' }], role: 'model' },
+                finishReason: 'CONTINUATION',
+                index: 0,
+                continuationToken: 'token-1',
+              },
+            ],
+            usageMetadata: {
+              promptTokenCount: 10,
+              candidatesTokenCount: 5,
+              thoughtsTokenCount: 20,
+              totalTokenCount: 35,
+            },
+          })}\n\n`,
+        ],
+      },
+      {
+        type: 'stream-chunks',
+        chunks: [
+          `data: ${JSON.stringify({
+            candidates: [
+              {
+                content: { parts: [{ text: ', world' }], role: 'model' },
+                finishReason: 'STOP',
+                index: 0,
+              },
+            ],
+            usageMetadata: {
+              promptTokenCount: 35,
+              candidatesTokenCount: 7,
+              totalTokenCount: 42,
+            },
+          })}\n\n`,
+        ],
+      },
+    ];
+
+    const { stream } = await model.doStream({
+      prompt: TEST_PROMPT,
+      maxOutputTokens: 100_000,
+    });
+
+    const events = await convertReadableStreamToArray(stream);
+
+    expect(server.calls.length).toBe(2);
+    const firstBody = (await server.calls[0].requestBodyJson) as Record<
+      string,
+      unknown
+    >;
+    expect(await server.calls[1].requestBodyJson).toEqual({
+      ...firstBody,
+      continuationToken: 'token-1',
+    });
+
+    expect(
+      events
+        .filter(event => event.type === 'text-delta')
+        .map(event => event.delta),
+    ).toEqual(['Hello', ', world']);
+
+    const finishEvent = events.find(event => event.type === 'finish');
+    expect(finishEvent?.type === 'finish' && finishEvent.finishReason).toBe(
+      'stop',
+    );
+    expect(finishEvent?.type === 'finish' && finishEvent.usage).toMatchObject({
+      inputTokens: 45,
+      outputTokens: 12,
+      reasoningTokens: 20,
+    });
+    expect(
+      finishEvent?.type === 'finish' && finishEvent.providerMetadata?.google,
+    ).toMatchObject({ initialPromptTokenCount: 10 });
+    expect(
+      finishEvent?.type === 'finish' && finishEvent.providerMetadata?.google,
+    ).not.toHaveProperty('continuationToken');
+  });
+
+  it('should not expose checkpoint tokens or initialPromptTokenCount on a stream that finishes in one request', async () => {
+    server.urls[TEST_URL_GEMINI_PRO].response = {
+      type: 'stream-chunks',
+      chunks: [
+        `data: ${JSON.stringify({
+          candidates: [
+            {
+              content: { parts: [{ text: 'Hello' }], role: 'model' },
+              index: 0,
+              continuationToken: 'checkpoint-1',
+            },
+          ],
+        })}\n\n`,
+        `data: ${JSON.stringify({
+          candidates: [
+            {
+              content: { parts: [{ text: ', world' }], role: 'model' },
+              finishReason: 'STOP',
+              index: 0,
+            },
+          ],
+          usageMetadata: {
+            promptTokenCount: 10,
+            candidatesTokenCount: 40_000,
+            totalTokenCount: 40_010,
+          },
+        })}\n\n`,
+      ],
+    };
+
+    const { stream } = await model.doStream({ prompt: TEST_PROMPT });
+
+    const events = await convertReadableStreamToArray(stream);
+    const finishEvent = events.find(event => event.type === 'finish');
+    const metadata =
+      finishEvent?.type === 'finish' && finishEvent.providerMetadata?.google;
+
+    expect(metadata).not.toHaveProperty('continuationToken');
+    expect(metadata).not.toHaveProperty('initialPromptTokenCount');
+  });
+
+  it('should finish with the last continuation token when continuing the stream fails', async () => {
+    server.urls[TEST_URL_GEMINI_PRO].response = [
+      {
+        type: 'stream-chunks',
+        chunks: [
+          `data: ${JSON.stringify({
+            candidates: [
+              {
+                content: { parts: [{ text: 'Hello' }], role: 'model' },
+                finishReason: 'CONTINUATION',
+                index: 0,
+                continuationToken: 'token-1',
+              },
+            ],
+          })}\n\n`,
+        ],
+      },
+      {
+        type: 'error',
+        status: 400,
+        body: JSON.stringify({
+          error: {
+            code: 400,
+            message: 'Invalid continuation token',
+            status: 'INVALID_ARGUMENT',
+          },
+        }),
+      },
+    ];
+
+    const { stream } = await model.doStream({ prompt: TEST_PROMPT });
+
+    const events = await convertReadableStreamToArray(stream);
+
+    expect(events.some(event => event.type === 'error')).toBe(true);
+    const finishEvent = events.find(event => event.type === 'finish');
+    expect(finishEvent?.type === 'finish' && finishEvent.finishReason).toBe(
+      'length',
+    );
+    expect(
+      finishEvent?.type === 'finish' &&
+        finishEvent.providerMetadata?.google.continuationToken,
+    ).toBe('token-1');
   });
 
   it('should expose grounding metadata in provider metadata on finish', async () => {

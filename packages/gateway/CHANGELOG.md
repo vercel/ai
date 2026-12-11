@@ -1,5 +1,315 @@
 # @ai-sdk/gateway
 
+## 2.0.189
+
+### Patch Changes
+
+- 6fd6d98: Backport: chore(provider/gateway): update gateway model settings files
+
+## 2.0.188
+
+### Patch Changes
+
+- e375369: Backport: chore(provider/gateway): update gateway model settings files
+
+## 2.0.187
+
+### Patch Changes
+
+- 53a5394: Backport: chore(provider/gateway): update gateway model settings files
+- 1e4ff5a: Backport: chore(provider/gateway): update gateway model settings files
+- 88d3011: Backport: chore(provider/gateway): update gateway model settings files
+
+## 2.0.186
+
+### Patch Changes
+
+- 15322e9: Backport: chore(provider/gateway): update gateway model settings files
+
+## 2.0.185
+
+### Patch Changes
+
+- Updated dependencies [a503655]
+  - @ai-sdk/provider-utils@3.0.48
+
+## 2.0.184
+
+### Patch Changes
+
+- 05c363b: Backport: chore(provider/gateway): update gateway model settings files
+- Updated dependencies [d4deb3b]
+  - @ai-sdk/provider-utils@3.0.47
+
+## 2.0.183
+
+### Patch Changes
+
+- 2bed31c: Backport: chore(provider/gateway): update gateway model settings files
+- 4fb0c6d: Backport: chore(provider/gateway): update gateway model settings files
+- 90ebfd5: Backport: chore(provider/gateway): update gateway model settings files
+
+## 2.0.182
+
+### Patch Changes
+
+- e88ddaa: Map AI Gateway `access_policy_denied` error responses (HTTP 403) to the new `GatewayAccessPolicyDeniedError` instead of `GatewayInternalServerError`. Use `GatewayAccessPolicyDeniedError.isInstance(error)` to tell an access policy denial from other 403 errors. When the response includes them, the error exposes the denying policy IDs (`policyIds`) and the models and providers the policies removed (`removedModels`, `removedProviders`).
+- 68bf653: Backport: chore(provider/gateway): update gateway model settings files
+
+## 2.0.181
+
+### Patch Changes
+
+- 09657bb: Backport: chore(provider/gateway): update gateway model settings files
+- f046ed8: Backport: chore(provider/gateway): update gateway model settings files
+
+## 2.0.180
+
+### Patch Changes
+
+- 71955f0: Add support for the `gemini-4-carbon` model with the same capabilities as `gemini-4-argon`.
+- 7d50c2f: Backport: chore(provider/gateway): update gateway model settings files
+
+## 2.0.179
+
+### Patch Changes
+
+- 2041794: Backport: chore(provider/gateway): update gateway model settings files
+- Updated dependencies [c31e0a2]
+  - @ai-sdk/provider-utils@3.0.46
+
+## 2.0.178
+
+### Patch Changes
+
+- e0eb120: feat(anthropic): add Claude Fable 5.2 support
+
+  - add the `claude-fable-5-2` model ID to `@ai-sdk/anthropic` and `@ai-sdk/google-vertex`, `anthropic.claude-fable-5-2` and `us.anthropic.claude-fable-5-2` to `@ai-sdk/amazon-bedrock`, and `anthropic/claude-fable-5.2` to `@ai-sdk/gateway`
+  - recognize `claude-fable-5-2` as a known model with the same capabilities as `claude-fable-5-1`: 128k max output tokens, always-on adaptive thinking, no sampling parameters, no forced tool use, and native structured outputs by default
+
+- 5111655: Add `meta/muse-ember` to the available language model IDs.
+
+## 2.0.177
+
+### Patch Changes
+
+- c6c7ae0: Backport: chore(provider/gateway): update gateway model settings files
+- ebc2cd9: Backport: chore(provider/gateway): update gateway model settings files
+- a7ebf30: Backport: chore(provider/gateway): update gateway model settings files
+- Updated dependencies [49c554d]
+- Updated dependencies [b753c03]
+  - @ai-sdk/provider-utils@3.0.45
+
+## 2.0.176
+
+### Patch Changes
+
+- Updated dependencies [0a069bd]
+- Updated dependencies [0a069bd]
+- Updated dependencies [0a069bd]
+  - @ai-sdk/provider-utils@3.0.44
+
+## 2.0.175
+
+### Patch Changes
+
+- 80dca68: fix(gateway): Preserve AbortError and TimeoutError cancellation reasons instead of wrapping them in retryable GatewayResponseError errors with status 500.
+- 74e240d: Backport: chore(provider/gateway): update gateway model settings files
+- a16b8df: Backport: chore(provider/gateway): update gateway model settings files
+
+## 2.0.174
+
+### Patch Changes
+
+- f912b4e: Backport: chore(provider/gateway): update gateway model settings files
+- 4968d4a: Backport: chore(provider/gateway): update gateway model settings files
+- Updated dependencies [a1a772f]
+  - @ai-sdk/provider-utils@3.0.43
+
+## 2.0.173
+
+### Patch Changes
+
+- ab8e7fe: Backport: chore(provider/gateway): update gateway model settings files
+
+## 2.0.172
+
+### Patch Changes
+
+- 0a444c6: feat(provider/moonshotai): add kimi-k3.1-pro and kimi-k3.1-pro-highspeed
+- 6120af2: fix(provider/gateway): update `parallelSearch` for Parallel's GA Search API
+
+  - Accept the `turbo`, `fast`, `basic`, and `advanced` modes. Tool calls that use one of these modes no longer fail client-side input validation. `one-shot` and `agentic` are deprecated but still accepted.
+  - Add the `location` and top-level `maxCharsTotal` options, plus `fetchPolicy.timeoutSeconds` and `fetchPolicy.disableCacheFallback`. `excerpts.maxCharsTotal` is deprecated in favor of `maxCharsTotal`.
+  - Fix the result type and schema to match the response the gateway returns: `search_id`, results with `url`, nullable `title` and `publish_date`, and `excerpts: string[]`, plus optional `warnings`, `usage`, and `session_id`. The `searchId`, `excerpt`, `publishDate`, and `relevanceScore` fields were never populated and are removed; update code that reads them. `validateUIMessages` now accepts Parallel Search results.
+
+## 2.0.171
+
+### Patch Changes
+
+- bd02a79: Backport: chore(provider/gateway): update gateway model settings files
+
+## 2.0.170
+
+### Patch Changes
+
+- 5a96038: Defer validation schema construction until first use to reduce provider import time.
+- fd50c4d: Backport: chore(provider/gateway): update gateway model settings files
+- Updated dependencies [d7b0ffa]
+- Updated dependencies [4146790]
+  - @ai-sdk/provider-utils@3.0.42
+
+## 2.0.169
+
+### Patch Changes
+
+- 250bb32: Backport: chore(provider/gateway): update gateway model settings files
+- d87bdb3: Backport: chore(provider/gateway): update gateway model settings files
+
+## 2.0.168
+
+### Patch Changes
+
+- 6d2c041: Backport: chore(provider/gateway): update gateway model settings files
+
+## 2.0.167
+
+### Patch Changes
+
+- 39cddec: Backport: chore(provider/gateway): update gateway model settings files
+
+## 2.0.166
+
+### Patch Changes
+
+- 7c28815: feat(google): add `gemini-4-argon` model id and long decode support: requests that reach the per-request cap (`CONTINUATION`) are continued automatically with usage summed across requests and the first request's prompt token count exposed as `providerMetadata.google.initialPromptTokenCount`, and the `continuationToken` provider option / provider metadata resume responses that used up their `maxOutputTokens` budget
+- 66941b0: Backport: chore(provider/gateway): update gateway model settings files
+
+## 2.0.165
+
+### Patch Changes
+
+- 313a602: Backport: chore(provider/gateway): update gateway model settings files
+- ae1ebda: Backport: chore(provider/gateway): update gateway model settings files
+
+## 2.0.164
+
+### Patch Changes
+
+- 4a65dd5: feat(anthropic): add Claude Haiku 5.5 support
+
+  - add the `claude-haiku-5-5` model ID to `@ai-sdk/anthropic` and `@ai-sdk/google-vertex`, `anthropic.claude-haiku-5-5` and `us.anthropic.claude-haiku-5-5` to `@ai-sdk/amazon-bedrock`, and `anthropic/claude-haiku-5.5` to `@ai-sdk/gateway`
+  - recognize `claude-haiku-5-5` as a known model with a 128k max output token limit and all five effort levels; thinking can be disabled up to `high` effort, and `xhigh` and `max` are lowered to `high` with a warning when thinking is disabled
+  - `claude-haiku-5-5` does not support thinking token budgets: `thinking: { type: 'enabled', budgetTokens }` is converted to adaptive thinking with a warning
+
+- 8f63231: Backport: chore(provider/gateway): update gateway model settings files
+- 95c921d: feat(google): add the 'gemini-nano-banana-2.1' model ID
+- c858a31: Backport: chore(provider/gateway): update gateway model settings files
+
+## 2.0.163
+
+### Patch Changes
+
+- 44f892a: Backport: chore(provider/gateway): update gateway model settings files
+- 10f2cf9: Backport: chore(provider/gateway): update gateway model settings files
+- 78cac2e: Backport: chore(provider/gateway): update gateway model settings files
+- fda0906: Backport: chore(provider/gateway): update gateway model settings files
+
+## 2.0.162
+
+### Patch Changes
+
+- 0fa5517: Backport: chore(provider/gateway): update gateway model settings files
+- Updated dependencies [2b1c2df]
+- Updated dependencies [2b1c2df]
+- Updated dependencies [2b1c2df]
+  - @ai-sdk/provider-utils@3.0.41
+
+## 2.0.161
+
+### Patch Changes
+
+- 07e394b: feat(openai): add GPT-6.1 Sol model support
+- b6cf409: Backport: chore(provider/gateway): update gateway model settings files
+
+## 2.0.160
+
+### Patch Changes
+
+- 6dc04c5: feat(anthropic): add Claude Sonnet 5.5 support
+
+  - add the `claude-sonnet-5-5` model ID to `@ai-sdk/anthropic` and `@ai-sdk/google-vertex`, `anthropic.claude-sonnet-5-5` and `us.anthropic.claude-sonnet-5-5` to `@ai-sdk/amazon-bedrock`, and `anthropic/claude-sonnet-5.5` to `@ai-sdk/gateway`
+  - add the `between_tools` thinking type (`thinking: { type: 'between_tools' }`), the lowest thinking setting on `claude-sonnet-5-5`; `xhigh` and `max` effort are lowered to `high` with a warning because the API rejects them with `between_tools`
+  - `claude-sonnet-5-5` rejects disabled thinking: `thinking: { type: 'disabled' }` is replaced with `between_tools` thinking (with a warning), and budget-based thinking is converted to adaptive thinking
+  - `claude-sonnet-5-5` rejects forced tool use: `required` and named tool choices fall back to `auto`, and `structuredOutputMode: 'jsonTool'` falls back to native structured outputs, each with a warning
+
+- Updated dependencies [14810cb]
+  - @ai-sdk/provider-utils@3.0.40
+
+## 2.0.159
+
+### Patch Changes
+
+- 3569298: feat(provider/gateway): accept structured-output in the has provider option
+
+## 2.0.158
+
+### Patch Changes
+
+- cd9b333: Backport: chore(provider/gateway): update gateway model settings files
+
+## 2.0.157
+
+### Patch Changes
+
+- 0430ee6: Backport: chore(provider/gateway): update gateway model settings files
+- 14ecfdc: feat(provider/gateway): add quantization conditions to the has provider option
+- Updated dependencies [bf29419]
+  - @ai-sdk/provider-utils@3.0.39
+
+## 2.0.156
+
+### Patch Changes
+
+- 391ad4a: feat: GPT-6 Sol and Luna model IDs
+- Updated dependencies [594787e]
+  - @ai-sdk/provider@2.0.5
+  - @ai-sdk/provider-utils@3.0.38
+
+## 2.0.155
+
+### Patch Changes
+
+- 79c34cc: feat(anthropic): add Claude Opus 5.5 support
+
+  - add the `claude-opus-5-5` model ID to `@ai-sdk/anthropic` and `anthropic/claude-opus-5.5` to `@ai-sdk/gateway`
+  - models that always use adaptive thinking (`claude-opus-5-5`, `claude-fable-5`, `claude-fable-5-1`) no longer receive `thinking: { type: 'disabled' }` or budget-based thinking; the provider drops the unsupported setting and emits a warning
+  - models that reject forced tool use (`claude-opus-5-5`, `claude-fable-5-1`) fall back to `auto` tool choice for `required` and named tool choices, and to native structured outputs when `structuredOutputMode: 'jsonTool'` is requested, each with a warning
+  - add the `computerToolset_20260801` computer use tool (`computer_toolset_20260801`), which is required for computer use on `claude-opus-5-5`
+  - use the documented `mid-conversation-output-config-2026-07-01` beta header for per-message effort
+
+## 2.0.154
+
+### Patch Changes
+
+- d22c28b: feat(provider/gateway): support `reasoning` and `tool-use` in `has` model filtering
+- d3e1726: feat(xai): add grok 4.7 model ID
+- 450d168: Backport: chore(provider/gateway): update gateway model settings files
+- 82b6405: Backport: chore(provider/gateway): update gateway model settings files
+
+## 2.0.153
+
+### Patch Changes
+
+- 5728a51: Backport: chore(provider/gateway): update gateway model settings files
+- 6d3e199: Backport: chore(provider/gateway): update gateway model settings files
+
+## 2.0.152
+
+### Patch Changes
+
+- 4a75d2c: Backport: chore(provider/gateway): update gateway model settings files
+
 ## 2.0.151
 
 ### Patch Changes

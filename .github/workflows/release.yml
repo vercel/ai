@@ -28,6 +28,7 @@ jobs:
       issues: write
     # do not attempt running in forks
     if: github.repository_owner == 'vercel'
+    environment: npm-release
     steps:
       - name: Configure Git
         run: |
@@ -41,12 +42,12 @@ jobs:
           persist-credentials: false
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 10.33.4
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           # (22.22.2 is broken)
           node-version: 22.22.1
@@ -59,7 +60,8 @@ jobs:
 
       - name: Create Release Pull Request or Publish to npm
         id: changesets
-        uses: changesets/action@a45c4d594aa4e2c509dc14a9f2b3b67ba3780d0d # v1
+        continue-on-error: true
+        uses: changesets/action@a45c4d594aa4e2c509dc14a9f2b3b67ba3780d0d # v1.9.0
         with:
           version: pnpm ci:version
           publish: pnpm ci:release
@@ -70,6 +72,72 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NPM_TOKEN: ${{ secrets.NPM_TOKEN_ELEVATED }}
 
+      # Only retry release PR preparation. Publishing may have partially succeeded.
+      # Versioning consumes changesets, so restore the original checkout and lockfile
+      # before each retry to avoid accidentally entering the publishing path.
+      - name: Prepare release PR retry 1
+        id: prepare-retry-1
+        if: >-
+          steps.changesets.outcome == 'failure' &&
+          steps.changesets.outputs.hasChangesets == 'true'
+        run: |
+          sleep 30
+          git reset --hard "$RELEASE_SHA"
+          git clean -fd
+          pnpm install --frozen-lockfile
+        env:
+          RELEASE_SHA: ${{ github.sha }}
+
+      - name: Retry release PR preparation 1
+        id: changesets-retry-1
+        if: steps.prepare-retry-1.outcome == 'success'
+        continue-on-error: true
+        uses: changesets/action@a45c4d594aa4e2c509dc14a9f2b3b67ba3780d0d # v1.9.0
+        with:
+          version: pnpm ci:version
+          publish: pnpm ci:release
+          setupGitUser: false
+          commitMode: 'github-api'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Prepare release PR retry 2
+        id: prepare-retry-2
+        if: >-
+          steps.changesets-retry-1.outcome == 'failure' &&
+          steps.changesets-retry-1.outputs.hasChangesets == 'true'
+        run: |
+          sleep 60
+          git reset --hard "$RELEASE_SHA"
+          git clean -fd
+          pnpm install --frozen-lockfile
+        env:
+          RELEASE_SHA: ${{ github.sha }}
+
+      - name: Retry release PR preparation 2
+        id: changesets-retry-2
+        if: steps.prepare-retry-2.outcome == 'success'
+        continue-on-error: true
+        uses: changesets/action@a45c4d594aa4e2c509dc14a9f2b3b67ba3780d0d # v1.9.0
+        with:
+          version: pnpm ci:version
+          publish: pnpm ci:release
+          setupGitUser: false
+          commitMode: 'github-api'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check Changesets result
+        if: >-
+          !cancelled() &&
+          steps.changesets.outcome == 'failure' &&
+          steps.changesets-retry-1.outcome != 'success' &&
+          steps.changesets-retry-2.outcome != 'success'
+        run: |
+          echo "::error::Changesets did not complete successfully."
+          exit 1
+
+      # Publishing only runs on the first attempt, which owns notification outputs.
       - name: Find release PR number
         if: steps.changesets.outputs.published == 'true'
         id: release-pr
@@ -77,23 +145,25 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Notify released PRs and issues
-        if: steps.changesets.outputs.published == 'true'
+      - name: Create release notification manifest
         run: |
-          cd .github/scripts/notify-released
-          npm install --no-save
-          node index.mjs
+          mkdir -p .release-notification
+          jq -n \
+            --arg publishedPackages "$PUBLISHED_PACKAGES" \
+            --arg pullRequestNumber "$PULL_REQUEST_NUMBER" \
+            '{
+              type: "release",
+              publishedPackages: ($publishedPackages | fromjson? // []),
+              pullRequestNumber: $pullRequestNumber
+            }' > .release-notification/notification.json
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PUBLISHED_PACKAGES: ${{ steps.changesets.outputs.publishedPackages }}
           PULL_REQUEST_NUMBER: ${{ steps.release-pr.outputs.number }}
 
-      - name: Attach SLSA provenance to GitHub Releases
-        if: steps.changesets.outputs.published == 'true'
-        run: |
-          cd .github/scripts/upload-provenance
-          npm install --no-save
-          node index.mjs
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PUBLISHED_PACKAGES: ${{ steps.changesets.outputs.publishedPackages }}
+      - name: Upload release notification manifest
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-notification
+          path: .release-notification
+          include-hidden-files: true
+          retention-days: 1

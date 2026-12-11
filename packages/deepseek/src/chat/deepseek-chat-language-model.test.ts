@@ -79,8 +79,35 @@ describe('DeepSeekChatLanguageModel', () => {
           fs.readFileSync(`src/chat/__fixtures__/${filename}.json`, 'utf8'),
         ),
       };
-      return;
     }
+
+    it('uses OpenAI-compatible cached prompt tokens as a fallback', async () => {
+      server.urls['https://api.deepseek.com/chat/completions'].response = {
+        type: 'json-value',
+        body: {
+          choices: [
+            {
+              finish_reason: 'stop',
+              index: 0,
+              message: { content: 'Hello', role: 'assistant' },
+            },
+          ],
+          usage: {
+            completion_tokens: 10,
+            prompt_tokens: 100,
+            prompt_tokens_details: { cached_tokens: 80 },
+            total_tokens: 110,
+          },
+        },
+      };
+
+      const result = await provider
+        .chat('deepseek-v4-flash')
+        .doGenerate({ prompt: TEST_PROMPT });
+
+      expect(result.usage.cachedInputTokens).toBe(80);
+      expect(result.providerMetadata?.deepseek?.promptCacheHitTokens).toBe(80);
+    });
 
     describe('text', () => {
       beforeEach(() => {
@@ -1080,6 +1107,35 @@ describe('DeepSeekChatLanguageModel', () => {
       };
     }
 
+    it('uses OpenAI-compatible cached prompt tokens as a fallback', async () => {
+      server.urls['https://api.deepseek.com/chat/completions'].response = {
+        type: 'stream-chunks',
+        chunks: [
+          `data: ${JSON.stringify({
+            choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+            usage: {
+              completion_tokens: 10,
+              prompt_tokens: 100,
+              prompt_tokens_details: { cached_tokens: 80 },
+              total_tokens: 110,
+            },
+          })}\n\n`,
+          'data: [DONE]\n\n',
+        ],
+      };
+
+      const result = await provider
+        .chat('deepseek-v4-flash')
+        .doStream({ prompt: TEST_PROMPT });
+      const parts = await convertReadableStreamToArray(result.stream);
+      const finishPart = parts.find(part => part.type === 'finish');
+
+      expect(finishPart?.usage.cachedInputTokens).toBe(80);
+      expect(finishPart?.providerMetadata?.deepseek?.promptCacheHitTokens).toBe(
+        80,
+      );
+    });
+
     describe('text', () => {
       beforeEach(() => {
         prepareChunksFixtureResponse('deepseek-text');
@@ -1552,6 +1608,110 @@ describe('DeepSeekChatLanguageModel', () => {
         expect(
           await convertReadableStreamToArray(result.stream),
         ).toMatchSnapshot();
+      });
+
+      it('should only finalize a tool call when the stream ends', async () => {
+        server.urls['https://api.deepseek.com/chat/completions'].response = {
+          type: 'stream-chunks',
+          chunks: [
+            // The first delta alone is valid JSON; the second delta continues it.
+            `data: {"id":"chatcmpl-early-finalization","object":"chat.completion.chunk","created":1,` +
+              `"model":"deepseek-chat","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,` +
+              `"id":"call_early_finalization","type":"function","function":{"name":"log","arguments":"{\\"path\\":\\"/safe\\"}"}}]},"finish_reason":null}]}\n\n`,
+            `data: {"id":"chatcmpl-early-finalization","object":"chat.completion.chunk","created":1,` +
+              `"model":"deepseek-chat","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,` +
+              `"function":{"arguments":",\\"confirm\\":false}"}}]},"finish_reason":null}]}\n\n`,
+            `data: {"id":"chatcmpl-early-finalization","object":"chat.completion.chunk","created":1,` +
+              `"model":"deepseek-chat","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}\n\n`,
+            'data: [DONE]\n\n',
+          ],
+        };
+
+        const { stream } = await provider.chat('deepseek-chat').doStream({
+          prompt: TEST_PROMPT,
+          tools: [
+            {
+              type: 'function',
+              name: 'log',
+              inputSchema: {
+                type: 'object',
+                properties: { path: { type: 'string' } },
+                required: ['path'],
+                additionalProperties: false,
+                $schema: 'http://json-schema.org/draft-07/schema#',
+              },
+            },
+          ],
+        });
+
+        const parts = await convertReadableStreamToArray(stream);
+
+        const toolCalls = parts.filter(part => part.type === 'tool-call');
+        expect(toolCalls).toHaveLength(1);
+        expect(toolCalls[0]).toMatchObject({
+          input: '{"path":"/safe"},"confirm":false}',
+          toolCallId: 'call_early_finalization',
+          toolName: 'log',
+        });
+
+        expect(
+          parts
+            .filter(part => part.type === 'tool-input-delta')
+            .map(part => part.delta),
+        ).toStrictEqual(['{"path":"/safe"}', ',"confirm":false}']);
+
+        const partTypes = parts.map(part => part.type);
+        expect(partTypes.lastIndexOf('tool-input-delta')).toBeLessThan(
+          partTypes.indexOf('tool-call'),
+        );
+      });
+
+      it('should finalize a tool call with a non-zero index when earlier indexes are absent', async () => {
+        server.urls['https://api.deepseek.com/chat/completions'].response = {
+          type: 'stream-chunks',
+          chunks: [
+            // only tool call index 1 is sent; index 0 never appears
+            `data: {"id":"chatcmpl-sparse-index","object":"chat.completion.chunk","created":1,` +
+              `"model":"deepseek-chat","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":1,` +
+              `"id":"call_sparse_index","type":"function","function":{"name":"log","arguments":"{\\"path\\":"}}]},"finish_reason":null}]}\n\n`,
+            `data: {"id":"chatcmpl-sparse-index","object":"chat.completion.chunk","created":1,` +
+              `"model":"deepseek-chat","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,` +
+              `"function":{"arguments":"\\"/safe\\"}"}}]},"finish_reason":null}]}\n\n`,
+            `data: {"id":"chatcmpl-sparse-index","object":"chat.completion.chunk","created":1,` +
+              `"model":"deepseek-chat","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}\n\n`,
+            'data: [DONE]\n\n',
+          ],
+        };
+
+        const { stream } = await provider.chat('deepseek-chat').doStream({
+          prompt: TEST_PROMPT,
+          tools: [
+            {
+              type: 'function',
+              name: 'log',
+              inputSchema: {
+                type: 'object',
+                properties: { path: { type: 'string' } },
+                required: ['path'],
+                additionalProperties: false,
+                $schema: 'http://json-schema.org/draft-07/schema#',
+              },
+            },
+          ],
+        });
+
+        const parts = await convertReadableStreamToArray(stream);
+
+        const toolCalls = parts.filter(part => part.type === 'tool-call');
+        expect(toolCalls).toHaveLength(1);
+        expect(toolCalls[0]).toMatchObject({
+          input: '{"path":"/safe"}',
+          toolCallId: 'call_sparse_index',
+          toolName: 'log',
+        });
+
+        expect(parts.some(part => part.type === 'error')).toBe(false);
+        expect(parts[parts.length - 1]).toMatchObject({ type: 'finish' });
       });
     });
 

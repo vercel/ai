@@ -1,5 +1,109 @@
 # @ai-sdk/gladia
 
+## 1.0.51
+
+### Patch Changes
+
+- Updated dependencies [a503655]
+  - @ai-sdk/provider-utils@3.0.48
+
+## 1.0.50
+
+### Patch Changes
+
+- Updated dependencies [d4deb3b]
+  - @ai-sdk/provider-utils@3.0.47
+
+## 1.0.49
+
+### Patch Changes
+
+- Updated dependencies [c31e0a2]
+  - @ai-sdk/provider-utils@3.0.46
+
+## 1.0.48
+
+### Patch Changes
+
+- 61c4c6d: fix(gladia): preserve audio intelligence results in provider metadata
+
+  Gladia's audio intelligence add-ons (translation, summarization, named entity
+  recognition, sentiment analysis, audio-to-LLM, sentences, and subtitles) are no
+  longer stripped from `providerMetadata.gladia` during response parsing, and
+  `error_code` is included in the error message when a transcription job fails.
+
+- 61c4c6d: fix(gladia): make transcription job polling timeout configurable
+
+  `experimental_transcribe()` with `gladia.transcription()` threw
+  `TranscriptionJobPollingTimedOut` after a hard-coded 60 second polling budget, so
+  long audio files or jobs with audio intelligence add-ons failed even though the
+  job completed later. The polling timeout now defaults to 10 minutes and can be
+  configured with the new `pollTimeoutMs` provider setting, `pollIntervalMs`
+  controls the interval between status checks, and both can be overridden per call
+  with `providerOptions.gladia`. An `abortSignal` now also cancels the wait between
+  polls and preserves its abort reason.
+
+- Updated dependencies [49c554d]
+- Updated dependencies [b753c03]
+  - @ai-sdk/provider-utils@3.0.45
+
+## 1.0.47
+
+### Patch Changes
+
+- Updated dependencies [0a069bd]
+- Updated dependencies [0a069bd]
+- Updated dependencies [0a069bd]
+  - @ai-sdk/provider-utils@3.0.44
+
+## 1.0.46
+
+### Patch Changes
+
+- Updated dependencies [a1a772f]
+  - @ai-sdk/provider-utils@3.0.43
+
+## 1.0.45
+
+### Patch Changes
+
+- ec396b4: Defer validation schema construction until first use to reduce provider import time.
+- Updated dependencies [d7b0ffa]
+- Updated dependencies [4146790]
+  - @ai-sdk/provider-utils@3.0.42
+
+## 1.0.44
+
+### Patch Changes
+
+- 2b1c2df: Keep default Node.js downloads protected by DNS validation and connection pinning when frameworks or instrumentation wrap global fetch before or after the SDK loads.
+- Updated dependencies [2b1c2df]
+- Updated dependencies [2b1c2df]
+- Updated dependencies [2b1c2df]
+  - @ai-sdk/provider-utils@3.0.41
+
+## 1.0.43
+
+### Patch Changes
+
+- Updated dependencies [14810cb]
+  - @ai-sdk/provider-utils@3.0.40
+
+## 1.0.42
+
+### Patch Changes
+
+- Updated dependencies [bf29419]
+  - @ai-sdk/provider-utils@3.0.39
+
+## 1.0.41
+
+### Patch Changes
+
+- Updated dependencies [594787e]
+  - @ai-sdk/provider@2.0.5
+  - @ai-sdk/provider-utils@3.0.38
+
 ## 1.0.40
 
 ### Patch Changes

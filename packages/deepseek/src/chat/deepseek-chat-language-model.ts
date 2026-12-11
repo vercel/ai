@@ -17,7 +17,6 @@ import {
   createJsonErrorResponseHandler,
   createJsonResponseHandler,
   generateId,
-  isParsableJson,
   parseProviderOptions,
   postJsonToApi,
 } from '@ai-sdk/provider-utils';
@@ -48,6 +47,16 @@ export type DeepSeekChatConfig = {
   supportsThinking?: boolean;
   supportsStructuredOutputs?: boolean;
 };
+
+function getDeepSeekCacheReadTokens(
+  usage: DeepSeekChatTokenUsage | undefined | null,
+): number | undefined {
+  return (
+    usage?.prompt_cache_hit_tokens ??
+    usage?.prompt_tokens_details?.cached_tokens ??
+    undefined
+  );
+}
 
 function mapDeepSeekProviderReasoningEffort({
   reasoningEffort,
@@ -325,6 +334,8 @@ export class DeepSeekChatLanguageModel implements LanguageModelV2 {
       content.push({ type: 'text', text });
     }
 
+    const cacheReadTokens = getDeepSeekCacheReadTokens(responseBody.usage);
+
     return {
       content,
       finishReason: mapDeepSeekFinishReason(choice.finish_reason),
@@ -335,13 +346,11 @@ export class DeepSeekChatLanguageModel implements LanguageModelV2 {
         reasoningTokens:
           responseBody.usage?.completion_tokens_details?.reasoning_tokens ??
           undefined,
-        cachedInputTokens:
-          responseBody.usage?.prompt_cache_hit_tokens ?? undefined,
+        cachedInputTokens: cacheReadTokens,
       },
       providerMetadata: {
         [this.providerOptionsName]: {
-          promptCacheHitTokens:
-            responseBody.usage?.prompt_cache_hit_tokens ?? null,
+          promptCacheHitTokens: cacheReadTokens ?? null,
           promptCacheMissTokens:
             responseBody.usage?.prompt_cache_miss_tokens ?? null,
           ...(responseBody.object != null && {
@@ -606,23 +615,6 @@ export class DeepSeekChatLanguageModel implements LanguageModelV2 {
                         delta: toolCall.function.arguments,
                       });
                     }
-
-                    // check if tool call is complete
-                    // (some providers send the full tool call in one chunk):
-                    if (isParsableJson(toolCall.function.arguments)) {
-                      controller.enqueue({
-                        type: 'tool-input-end',
-                        id: toolCall.id,
-                      });
-
-                      controller.enqueue({
-                        type: 'tool-call',
-                        toolCallId: toolCall.id ?? generateId(),
-                        toolName: toolCall.function.name,
-                        input: toolCall.function.arguments,
-                      });
-                      toolCall.hasFinished = true;
-                    }
                   }
 
                   continue;
@@ -646,26 +638,6 @@ export class DeepSeekChatLanguageModel implements LanguageModelV2 {
                   id: toolCall.id,
                   delta: toolCallDelta.function.arguments ?? '',
                 });
-
-                // check if tool call is complete
-                if (
-                  toolCall.function?.name != null &&
-                  toolCall.function?.arguments != null &&
-                  isParsableJson(toolCall.function.arguments)
-                ) {
-                  controller.enqueue({
-                    type: 'tool-input-end',
-                    id: toolCall.id,
-                  });
-
-                  controller.enqueue({
-                    type: 'tool-call',
-                    toolCallId: toolCall.id ?? generateId(),
-                    toolName: toolCall.function.name,
-                    input: toolCall.function.arguments,
-                  });
-                  toolCall.hasFinished = true;
-                }
               }
             }
           },
@@ -694,7 +666,10 @@ export class DeepSeekChatLanguageModel implements LanguageModelV2 {
                 toolName: toolCall.function.name,
                 input: toolCall.function.arguments,
               });
+              toolCall.hasFinished = true;
             }
+
+            const cacheReadTokens = getDeepSeekCacheReadTokens(usage);
 
             controller.enqueue({
               type: 'finish',
@@ -706,11 +681,11 @@ export class DeepSeekChatLanguageModel implements LanguageModelV2 {
                 reasoningTokens:
                   usage?.completion_tokens_details?.reasoning_tokens ??
                   undefined,
-                cachedInputTokens: usage?.prompt_cache_hit_tokens ?? undefined,
+                cachedInputTokens: cacheReadTokens,
               },
               providerMetadata: {
                 [providerOptionsName]: {
-                  promptCacheHitTokens: usage?.prompt_cache_hit_tokens ?? null,
+                  promptCacheHitTokens: cacheReadTokens ?? null,
                   promptCacheMissTokens:
                     usage?.prompt_cache_miss_tokens ?? null,
                   ...(responseObject != null && { responseObject }),

@@ -68,8 +68,30 @@ class TestChat extends AbstractChat<UIMessage> {
 
 class TestChatWithState extends AbstractChat<UIMessage> {}
 
+class SnapshottingTestChatState extends TestChatState<UIMessage> {
+  replaceMessage = (index: number, message: UIMessage) => {
+    this.messages = [
+      ...this.messages.slice(0, index),
+      this.snapshot(message),
+      ...this.messages.slice(index + 1),
+    ];
+    this.history.push(structuredClone(this.messages));
+  };
+
+  snapshot = <T>(value: T): T => structuredClone(value);
+}
+
 function formatChunk(part: UIMessageChunk) {
   return `data: ${JSON.stringify(part)}\n\n`;
+}
+
+function getMessageText(message: UIMessage | undefined) {
+  return (
+    message?.parts
+      .filter(part => part.type === 'text')
+      .map(part => part.text)
+      .join('') ?? ''
+  );
 }
 
 const server = createTestServer({
@@ -659,10 +681,173 @@ describe('Chat', () => {
     });
   });
 
+  it('should continue an active text part when resuming after a disconnect', async () => {
+    const chat = new TestChat({
+      id: '123',
+      generateId: mockId(),
+      transport: {
+        sendMessages: async () => {
+          const chunks: UIMessageChunk[] = [
+            { type: 'start', messageId: 'assistant-1' },
+            { type: 'start-step' },
+            { type: 'text-start', id: 'text-1' },
+            { type: 'text-delta', id: 'text-1', delta: 'Hello' },
+          ];
+          let index = 0;
+
+          return new ReadableStream<UIMessageChunk>({
+            pull(controller) {
+              if (index < chunks.length) {
+                controller.enqueue(chunks[index++]);
+              } else {
+                controller.error(new TypeError('network connection lost'));
+              }
+            },
+          });
+        },
+        reconnectToStream: async () =>
+          new ReadableStream<UIMessageChunk>({
+            start(controller) {
+              controller.enqueue({
+                type: 'text-delta',
+                id: 'text-1',
+                delta: ' and loved well',
+              });
+              controller.enqueue({ type: 'text-end', id: 'text-1' });
+              controller.enqueue({ type: 'finish-step' });
+              controller.enqueue({ type: 'finish', finishReason: 'stop' });
+              controller.close();
+            },
+          }),
+      },
+    });
+
+    await chat.sendMessage({ text: 'Continue the response.' });
+
+    expect(chat.status).toBe('error');
+    expect(chat.messages.at(-1)?.parts).toEqual([
+      { type: 'step-start' },
+      {
+        type: 'text',
+        text: 'Hello',
+        state: 'streaming',
+        providerMetadata: undefined,
+      },
+    ]);
+
+    chat.clearError();
+    await chat.resumeStream();
+
+    expect(chat.status).toBe('ready');
+    expect(chat.messages.at(-1)?.parts).toEqual([
+      { type: 'step-start' },
+      {
+        type: 'text',
+        text: 'Hello and loved well',
+        state: 'done',
+        providerMetadata: undefined,
+      },
+    ]);
+  });
+
+  it('should wait for an active response to disconnect before resuming', async () => {
+    let responseController!: ReadableStreamDefaultController<UIMessageChunk>;
+    const reconnectToStream = vi.fn(
+      async () =>
+        new ReadableStream<UIMessageChunk>({
+          start(controller) {
+            controller.enqueue({
+              type: 'text-delta',
+              id: 'text-1',
+              delta: ', world.',
+            });
+            controller.enqueue({ type: 'text-end', id: 'text-1' });
+            controller.enqueue({ type: 'finish' });
+            controller.close();
+          },
+        }),
+    );
+    const chat = new TestChat({
+      id: '123',
+      generateId: mockId(),
+      transport: {
+        sendMessages: async () =>
+          new ReadableStream<UIMessageChunk>({
+            start(controller) {
+              responseController = controller;
+            },
+          }),
+        reconnectToStream,
+      },
+    });
+
+    const sendPromise = chat.sendMessage({ text: 'hi' });
+    await vi.waitUntil(() => responseController != null);
+    responseController.enqueue({
+      type: 'start',
+      messageId: 'assistant-1',
+    });
+    responseController.enqueue({ type: 'text-start', id: 'text-1' });
+    responseController.enqueue({
+      type: 'text-delta',
+      id: 'text-1',
+      delta: 'Hello',
+    });
+    await vi.waitUntil(() => chat.status === 'streaming');
+
+    const resumePromise = chat['~resumeStreamIfDisconnected']();
+    expect(reconnectToStream).not.toHaveBeenCalled();
+
+    responseController.error(new TypeError('network connection lost'));
+    await Promise.all([sendPromise, resumePromise]);
+
+    expect(reconnectToStream).toHaveBeenCalledOnce();
+    expect(chat.status).toBe('ready');
+    expect(chat.messages.at(-1)?.parts).toEqual([
+      {
+        type: 'text',
+        text: 'Hello, world.',
+        state: 'done',
+        providerMetadata: undefined,
+      },
+    ]);
+  });
+
+  it('should not resume an active response after a non-network error', async () => {
+    let responseController!: ReadableStreamDefaultController<UIMessageChunk>;
+    const reconnectToStream = vi.fn(async () => null);
+    const applicationError = new Error('application failed');
+    const chat = new TestChat({
+      id: '123',
+      transport: {
+        sendMessages: async () =>
+          new ReadableStream<UIMessageChunk>({
+            start(controller) {
+              responseController = controller;
+            },
+          }),
+        reconnectToStream,
+      },
+    });
+
+    const sendPromise = chat.sendMessage({ text: 'hi' });
+    await vi.waitUntil(() => responseController != null);
+    const resumePromise = chat['~resumeStreamIfDisconnected']();
+
+    responseController.error(applicationError);
+    await Promise.all([sendPromise, resumePromise]);
+
+    expect(reconnectToStream).not.toHaveBeenCalled();
+    expect(chat.status).toBe('error');
+    expect(chat.error).toBe(applicationError);
+  });
+
   describe('send handle a stop and an aborted response stream', () => {
     let chat: TestChat;
     let letOnFinishArgs: any[] = [];
     let isAborted = false;
+    let statusAfterStop: ChatStatus;
+    let onFinishCalledAfterStop = false;
 
     beforeEach(async () => {
       let controller: ReadableStreamDefaultController<UIMessageChunk>;
@@ -715,12 +900,19 @@ describe('Chat', () => {
       }
 
       await chat.stop();
+      statusAfterStop = chat.status;
+      onFinishCalledAfterStop = letOnFinishArgs.length > 0;
 
       await finishPromise.promise;
     });
 
     it('should have been aborted', async () => {
       expect(isAborted).toBe(true);
+    });
+
+    it('should finish the request pipeline before stop resolves', async () => {
+      expect(statusAfterStop).toBe('ready');
+      expect(onFinishCalledAfterStop).toBe(true);
     });
 
     it('should call onFinish with message and messages', async () => {
@@ -895,6 +1087,215 @@ describe('Chat', () => {
     });
   });
 
+  it('should not send automatically after a response is stopped', async () => {
+    let sendCount = 0;
+    const responseStream = new ReadableStream<UIMessageChunk>({
+      start(controller) {
+        controller.enqueue({ type: 'start' });
+        controller.enqueue({ type: 'start-step' });
+        controller.enqueue({ type: 'text-start', id: 'text-1' });
+        controller.enqueue({
+          type: 'text-delta',
+          id: 'text-1',
+          delta: 'Hello',
+        });
+      },
+    });
+
+    const chat = new TestChat({
+      id: '123',
+      generateId: mockId(),
+      transport: {
+        sendMessages: async () => {
+          sendCount++;
+          return responseStream;
+        },
+        reconnectToStream: () => {
+          throw new Error('not implemented');
+        },
+      },
+      sendAutomaticallyWhen: () => true,
+    });
+
+    const sendPromise = chat.sendMessage({ text: 'Hello, world!' });
+
+    while ((chat.messages[1]?.parts[1] as any)?.text !== 'Hello') {
+      await delay();
+    }
+
+    await chat.stop();
+    await sendPromise;
+
+    expect(sendCount).toBe(1);
+    expect(chat.status).toBe('ready');
+  });
+
+  it('should wait for a pending tool callback and its message update before stop resolves', async () => {
+    const callbackStarted = createResolvablePromise<void>();
+    const callbackCanFinish = createResolvablePromise<void>();
+    const toolOutputFinished = createResolvablePromise<void>();
+    const events: string[] = [];
+    let toolOutputError: unknown;
+    let chat: TestChat;
+
+    const responseStream = new ReadableStream<UIMessageChunk>({
+      start(controller) {
+        controller.enqueue({ type: 'start' });
+        controller.enqueue({ type: 'start-step' });
+        controller.enqueue({
+          type: 'tool-input-available',
+          toolCallId: 'tool-call-0',
+          toolName: 'test-tool',
+          input: { testArg: 'test-value' },
+        });
+      },
+    });
+
+    chat = new TestChat({
+      id: '123',
+      generateId: mockId(),
+      transport: {
+        sendMessages: async () => responseStream,
+        reconnectToStream: () => {
+          throw new Error('not implemented');
+        },
+      },
+      onToolCall: async () => {
+        events.push('tool-callback-started');
+        callbackStarted.resolve();
+        await callbackCanFinish.promise;
+
+        void Promise.resolve(
+          chat.addToolOutput({
+            tool: 'test-tool',
+            toolCallId: 'tool-call-0',
+            output: 'test-output',
+          }),
+        ).then(
+          () => {
+            events.push('tool-output-finished');
+            toolOutputFinished.resolve();
+          },
+          (error: unknown) => {
+            toolOutputError = error;
+            toolOutputFinished.resolve();
+          },
+        );
+      },
+    });
+
+    const sendPromise = chat.sendMessage({ text: 'Hello, world!' });
+    await callbackStarted.promise;
+
+    let stopSettled = false;
+    const stopPromise = chat.stop().then(() => {
+      stopSettled = true;
+      events.push('stop-finished');
+    });
+
+    await delay();
+    expect(stopSettled).toBe(false);
+
+    callbackCanFinish.resolve();
+    await stopPromise;
+
+    chat.messages = [];
+    await Promise.all([sendPromise, toolOutputFinished.promise]);
+    await delay();
+
+    expect(toolOutputError).toBeUndefined();
+    expect(events).toEqual([
+      'tool-callback-started',
+      'tool-output-finished',
+      'stop-finished',
+    ]);
+    expect(chat.messages).toEqual([]);
+  });
+
+  it('should not restart the chat from a tool output queued while stopping', async () => {
+    const callbackStarted = createResolvablePromise<void>();
+    const callbackCanFinish = createResolvablePromise<void>();
+    let sendCount = 0;
+    let secondResponseController:
+      | ReadableStreamDefaultController<UIMessageChunk>
+      | undefined;
+    let chat: TestChat;
+
+    const responseStream = new ReadableStream<UIMessageChunk>({
+      start(controller) {
+        controller.enqueue({ type: 'start' });
+        controller.enqueue({ type: 'start-step' });
+        controller.enqueue({
+          type: 'tool-input-available',
+          toolCallId: 'tool-call-0',
+          toolName: 'test-tool',
+          input: { testArg: 'test-value' },
+        });
+      },
+    });
+
+    chat = new TestChat({
+      id: '123',
+      generateId: mockId(),
+      transport: {
+        sendMessages: async () => {
+          sendCount++;
+
+          if (sendCount === 1) {
+            return responseStream;
+          }
+
+          return new ReadableStream<UIMessageChunk>({
+            start(controller) {
+              secondResponseController = controller;
+            },
+          });
+        },
+        reconnectToStream: () => {
+          throw new Error('not implemented');
+        },
+      },
+      onToolCall: async () => {
+        callbackStarted.resolve();
+        await callbackCanFinish.promise;
+
+        void chat.addToolOutput({
+          tool: 'test-tool',
+          toolCallId: 'tool-call-0',
+          output: 'test-output',
+        });
+      },
+      sendAutomaticallyWhen: () => true,
+    });
+
+    const sendPromise = chat.sendMessage({ text: 'Hello, world!' });
+    await callbackStarted.promise;
+
+    const stopPromise = chat.stop();
+    callbackCanFinish.resolve();
+    await stopPromise;
+
+    chat.messages = [];
+
+    secondResponseController?.enqueue({ type: 'start' });
+    secondResponseController?.enqueue({ type: 'start-step' });
+    secondResponseController?.enqueue({ type: 'text-start', id: 'text-1' });
+    secondResponseController?.enqueue({
+      type: 'text-delta',
+      id: 'text-1',
+      delta: 'after stop',
+    });
+    secondResponseController?.close();
+
+    await sendPromise;
+    await delay();
+
+    expect(sendCount).toBe(1);
+    expect((chat as any).activeResponse).toBeUndefined();
+    expect(chat.status).toBe('ready');
+    expect(chat.messages).toEqual([]);
+  });
+
   it('should stop updating messages when a resumed stream is stopped', async () => {
     const nextChunk = createResolvablePromise<void>();
     let reconnectAbortSignal: AbortSignal | undefined;
@@ -980,7 +1381,7 @@ describe('Chat', () => {
     const resumePromise = chat.resumeStream();
 
     expect(chat.status).toBe('submitted');
-    await chat.stop();
+    const stopPromise = chat.stop();
     expect(reconnectAbortSignal?.aborted).toBe(true);
 
     reconnectResult.resolve(
@@ -1001,6 +1402,7 @@ describe('Chat', () => {
       }),
     );
 
+    await stopPromise;
     await resumePromise;
 
     expect(isCancelled).toBe(true);
@@ -1715,6 +2117,257 @@ describe('Chat', () => {
     },
   );
 
+  it('should update a streaming response in place after a later message is appended', async () => {
+    let controller!: ReadableStreamDefaultController<UIMessageChunk>;
+    const stream = new ReadableStream<UIMessageChunk>({
+      start(streamController) {
+        controller = streamController;
+      },
+    });
+    const chat = new TestChatWithState({
+      state: new SnapshottingTestChatState(),
+      generateId: mockId(),
+      transport: {
+        sendMessages: async () => stream,
+        reconnectToStream: async () => null,
+      },
+    });
+
+    const sendPromise = chat.sendMessage({ text: 'first question' });
+    controller.enqueue({ type: 'start', messageId: 'reply-1' });
+    controller.enqueue({ type: 'text-start', id: 'text-1' });
+    controller.enqueue({
+      type: 'text-delta',
+      id: 'text-1',
+      delta: 'Hel',
+    });
+
+    await vi.waitFor(() => {
+      expect(
+        getMessageText(chat.messages.find(message => message.id === 'reply-1')),
+      ).toBe('Hel');
+    });
+
+    chat.messages = [
+      ...chat.messages,
+      {
+        id: 'user-2',
+        role: 'user',
+        parts: [{ type: 'text', text: 'follow-up' }],
+      },
+    ];
+
+    controller.enqueue({
+      type: 'text-delta',
+      id: 'text-1',
+      delta: 'lo',
+    });
+    controller.enqueue({ type: 'text-end', id: 'text-1' });
+    controller.enqueue({ type: 'finish' });
+    controller.close();
+    await sendPromise;
+
+    expect(chat.messages.map(message => message.id)).toEqual([
+      expect.any(String),
+      'reply-1',
+      'user-2',
+    ]);
+    expect(chat.messages[0].role).toBe('user');
+    expect(getMessageText(chat.messages[0])).toBe('first question');
+    expect(getMessageText(chat.messages[1])).toBe('Hello');
+  });
+
+  it('should update an earlier streaming response after preceding messages are removed', async () => {
+    let controller!: ReadableStreamDefaultController<UIMessageChunk>;
+    const requestStarted = createResolvablePromise<void>();
+    const finishPromise = createResolvablePromise<void>();
+    let shouldSendAutomatically = true;
+    const stream = new ReadableStream<UIMessageChunk>({
+      start(streamController) {
+        controller = streamController;
+      },
+    });
+    const chat = new TestChatWithState({
+      state: new SnapshottingTestChatState([
+        {
+          id: 'user-before',
+          role: 'user',
+          parts: [{ type: 'text', text: 'Run the approved tool.' }],
+        },
+        {
+          id: 'assistant-1',
+          role: 'assistant',
+          parts: [
+            {
+              type: 'dynamic-tool',
+              toolName: 'weather',
+              toolCallId: 'call-1',
+              state: 'input-available',
+              input: { city: 'Tokyo' },
+            },
+          ],
+        },
+        {
+          id: 'user-later',
+          role: 'user',
+          parts: [{ type: 'text', text: 'Keep this message.' }],
+        },
+        {
+          id: 'assistant-later',
+          role: 'assistant',
+          parts: [{ type: 'text', text: 'This is a later response.' }],
+        },
+      ]),
+      generateId: mockId(),
+      transport: {
+        sendMessages: async () => {
+          requestStarted.resolve();
+          return stream;
+        },
+        reconnectToStream: async () => null,
+      },
+      sendAutomaticallyWhen: () => {
+        const result = shouldSendAutomatically;
+        shouldSendAutomatically = false;
+        return result;
+      },
+      onFinish: () => finishPromise.resolve(),
+    });
+
+    await chat.addToolOutput({
+      tool: 'weather',
+      toolCallId: 'call-1',
+      output: { temperature: 20 },
+    });
+    await requestStarted.promise;
+
+    controller.enqueue({ type: 'text-start', id: 'text-1' });
+    controller.enqueue({
+      type: 'text-delta',
+      id: 'text-1',
+      delta: 'Hel',
+    });
+
+    await vi.waitFor(() => {
+      expect(
+        getMessageText(
+          chat.messages.find(message => message.id === 'assistant-1'),
+        ),
+      ).toBe('Hel');
+    });
+
+    chat.messages = chat.messages.filter(
+      message => message.id !== 'user-before',
+    );
+
+    controller.enqueue({
+      type: 'text-delta',
+      id: 'text-1',
+      delta: 'lo',
+    });
+    controller.enqueue({ type: 'text-end', id: 'text-1' });
+    controller.enqueue({ type: 'finish' });
+    controller.close();
+    await finishPromise.promise;
+
+    expect(chat.messages.map(message => message.id)).toEqual([
+      'assistant-1',
+      'user-later',
+      'assistant-later',
+    ]);
+    expect(getMessageText(chat.messages[0])).toBe('Hello');
+    expect(getMessageText(chat.messages[1])).toBe('Keep this message.');
+  });
+
+  it('should update a renamed earlier response after preceding messages are removed before streaming starts', async () => {
+    let controller!: ReadableStreamDefaultController<UIMessageChunk>;
+    const requestStarted = createResolvablePromise<void>();
+    const finishPromise = createResolvablePromise<void>();
+    let shouldSendAutomatically = true;
+    const stream = new ReadableStream<UIMessageChunk>({
+      start(streamController) {
+        controller = streamController;
+      },
+    });
+    const chat = new TestChatWithState({
+      state: new SnapshottingTestChatState([
+        {
+          id: 'user-before',
+          role: 'user',
+          parts: [{ type: 'text', text: 'Run the approved tool.' }],
+        },
+        {
+          id: 'assistant-1',
+          role: 'assistant',
+          parts: [
+            {
+              type: 'dynamic-tool',
+              toolName: 'weather',
+              toolCallId: 'call-1',
+              state: 'input-available',
+              input: { city: 'Tokyo' },
+            },
+          ],
+        },
+        {
+          id: 'user-later',
+          role: 'user',
+          parts: [{ type: 'text', text: 'Keep this message.' }],
+        },
+        {
+          id: 'assistant-later',
+          role: 'assistant',
+          parts: [{ type: 'text', text: 'This is a later response.' }],
+        },
+      ]),
+      generateId: mockId(),
+      transport: {
+        sendMessages: async () => {
+          requestStarted.resolve();
+          return stream;
+        },
+        reconnectToStream: async () => null,
+      },
+      sendAutomaticallyWhen: () => {
+        const result = shouldSendAutomatically;
+        shouldSendAutomatically = false;
+        return result;
+      },
+      onFinish: () => finishPromise.resolve(),
+    });
+
+    await chat.addToolOutput({
+      tool: 'weather',
+      toolCallId: 'call-1',
+      output: { temperature: 20 },
+    });
+    await requestStarted.promise;
+
+    chat.messages = chat.messages.filter(
+      message => message.id !== 'user-before',
+    );
+
+    controller.enqueue({ type: 'start', messageId: 'renamed-assistant' });
+    controller.enqueue({ type: 'text-start', id: 'text-1' });
+    controller.enqueue({
+      type: 'text-delta',
+      id: 'text-1',
+      delta: 'Hello',
+    });
+    controller.enqueue({ type: 'text-end', id: 'text-1' });
+    controller.enqueue({ type: 'finish' });
+    controller.close();
+    await finishPromise.promise;
+
+    expect(chat.messages.map(message => message.id)).toEqual([
+      'renamed-assistant',
+      'user-later',
+      'assistant-later',
+    ]);
+    expect(getMessageText(chat.messages[0])).toBe('Hello');
+    expect(getMessageText(chat.messages[1])).toBe('Keep this message.');
+  });
+
   it('should reject with onFinish errors and clear the active response', async () => {
     const onFinishError = new Error('onFinish failed');
 
@@ -1840,6 +2493,90 @@ describe('Chat', () => {
     `);
   });
 
+  it('should continue a hydrated partial static tool call across repeated stream interruptions', async () => {
+    const state = new TestChatState<UIMessage>([
+      {
+        id: 'assistant-1',
+        role: 'assistant',
+        parts: [
+          {
+            type: 'tool-createDocument',
+            toolCallId: 'tool-1',
+            state: 'input-streaming',
+            input: { title: 'Hel' },
+            rawInput: '{"title":"Hel',
+          },
+        ],
+      },
+    ]);
+    state.snapshot = <T>(value: T): T => structuredClone(value);
+    let reconnectCount = 0;
+
+    const chat = new TestChatWithState({
+      id: '123',
+      state,
+      generateId: mockId(),
+      transport: {
+        sendMessages: async () => {
+          throw new Error('not implemented');
+        },
+        reconnectToStream: async () =>
+          new ReadableStream<UIMessageChunk>({
+            start(controller) {
+              reconnectCount++;
+              if (reconnectCount === 1) {
+                controller.enqueue({
+                  type: 'tool-input-delta',
+                  toolCallId: 'tool-1',
+                  inputTextDelta: 'lo',
+                });
+              } else {
+                controller.enqueue({
+                  type: 'tool-input-delta',
+                  toolCallId: 'tool-1',
+                  inputTextDelta: '"}',
+                });
+                controller.enqueue({
+                  type: 'tool-input-available',
+                  toolCallId: 'tool-1',
+                  toolName: 'createDocument',
+                  input: { title: 'Hello' },
+                });
+              }
+              controller.close();
+            },
+          }),
+      },
+    });
+
+    await chat.resumeStream();
+
+    expect(chat.error).toBeUndefined();
+    expect(chat.messages[0].parts).toMatchObject([
+      {
+        type: 'tool-createDocument',
+        toolCallId: 'tool-1',
+        state: 'input-streaming',
+        input: { title: 'Hello' },
+        rawInput: '{"title":"Hello',
+      },
+    ]);
+
+    await chat.resumeStream();
+
+    expect(chat.error).toBeUndefined();
+    expect(chat.messages).toHaveLength(1);
+    expect(chat.messages[0].parts).toMatchObject([
+      {
+        type: 'tool-createDocument',
+        toolCallId: 'tool-1',
+        state: 'input-available',
+        input: { title: 'Hello' },
+      },
+    ]);
+    expect(reconnectCount).toBe(2);
+  });
+
   it('should not throw to console when an overlapped request clears activeResponse before resume-stream finishes', async () => {
     let resumeController!: ReadableStreamDefaultController<UIMessageChunk>;
     const resumeStream = new ReadableStream<UIMessageChunk>({
@@ -1916,6 +2653,98 @@ describe('Chat', () => {
   });
 
   describe('sendAutomaticallyWhen', () => {
+    it('should submit a client tool output when completed text follows the tool call', async () => {
+      server.urls['http://localhost:3000/api/chat'].response = {
+        type: 'stream-chunks',
+        chunks: [
+          formatChunk({ type: 'start' }),
+          formatChunk({ type: 'start-step' }),
+          formatChunk({ type: 'finish-step' }),
+          formatChunk({ type: 'finish' }),
+        ],
+      };
+
+      const onFinishPromise = createResolvablePromise<void>();
+
+      const chat = new TestChat({
+        id: '123',
+        generateId: mockId(),
+        messages: [
+          {
+            id: 'id-0',
+            role: 'assistant',
+            parts: [
+              { type: 'step-start' },
+              {
+                type: 'tool-test-tool',
+                toolCallId: 'tool-call-0',
+                state: 'input-available',
+                input: { testArg: 'test-value' },
+              },
+              {
+                type: 'text',
+                text: 'I can help with anything else.',
+                state: 'done',
+              },
+            ],
+          },
+        ],
+        transport: new DefaultChatTransport({
+          api: 'http://localhost:3000/api/chat',
+        }),
+        sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithToolCalls,
+        onFinish: () => onFinishPromise.resolve(),
+      });
+
+      await chat.addToolOutput({
+        tool: 'test-tool',
+        toolCallId: 'tool-call-0',
+        output: 'test-output',
+      });
+      await onFinishPromise.promise;
+
+      expect(server.calls.length).toBe(1);
+    });
+
+    it('should not submit a client tool output when terminal text has no completed stream state', async () => {
+      const chat = new TestChat({
+        id: '123',
+        generateId: mockId(),
+        messages: [
+          {
+            id: 'id-0',
+            role: 'assistant',
+            parts: [
+              { type: 'step-start' },
+              {
+                type: 'tool-test-tool',
+                toolCallId: 'tool-call-0',
+                state: 'input-available',
+                input: { testArg: 'test-value' },
+              },
+              {
+                type: 'text',
+                text: 'Prompt is too long',
+              },
+            ],
+          },
+        ],
+        transport: new DefaultChatTransport({
+          api: 'http://localhost:3000/api/chat',
+        }),
+        sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithToolCalls,
+      });
+
+      await chat.addToolOutput({
+        tool: 'test-tool',
+        toolCallId: 'tool-call-0',
+        output: 'test-output',
+      });
+      await delay();
+
+      expect(server.calls.length).toBe(0);
+    });
+
     it('should delay tool output submission until the stream is finished', async () => {
       const controller1 = new TestResponseController();
 
@@ -2774,6 +3603,49 @@ describe('Chat', () => {
 
       expect(chat.error).toBeUndefined();
       expect(chat.status).toBe('ready');
+    });
+  });
+
+  describe('addToolOutput', () => {
+    it('should update a tool call in an earlier message', async () => {
+      const laterMessages: UIMessage[] = [
+        {
+          id: 'id-2',
+          role: 'user',
+          parts: [{ type: 'text', text: 'Continue while the tool runs.' }],
+        },
+      ];
+      const chat = new TestChat({
+        id: '123',
+        messages: [
+          {
+            id: 'id-1',
+            role: 'assistant',
+            parts: [
+              {
+                type: 'dynamic-tool',
+                toolName: 'test-tool',
+                toolCallId: 'tool-call-0',
+                state: 'input-available',
+                input: { testArg: 'test-value' },
+              },
+            ],
+          },
+          ...laterMessages,
+        ],
+      });
+
+      await chat.addToolOutput({
+        tool: 'test-tool',
+        toolCallId: 'tool-call-0',
+        output: { ok: true },
+      });
+
+      expect(chat.messages[0].parts[0]).toMatchObject({
+        state: 'output-available',
+        output: { ok: true },
+      });
+      expect(chat.messages.slice(1)).toEqual(laterMessages);
     });
   });
 

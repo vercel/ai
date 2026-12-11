@@ -1,5 +1,314 @@
 # @ai-sdk/svelte
 
+## 3.0.298
+
+### Patch Changes
+
+- ai@5.0.298
+
+## 3.0.297
+
+### Patch Changes
+
+- ai@5.0.297
+
+## 3.0.296
+
+### Patch Changes
+
+- ai@5.0.296
+
+## 3.0.295
+
+### Patch Changes
+
+- ai@5.0.295
+
+## 3.0.294
+
+### Patch Changes
+
+- Updated dependencies [a503655]
+  - @ai-sdk/provider-utils@3.0.48
+  - ai@5.0.294
+
+## 3.0.293
+
+### Patch Changes
+
+- Updated dependencies [d4deb3b]
+  - @ai-sdk/provider-utils@3.0.47
+  - ai@5.0.293
+
+## 3.0.292
+
+### Patch Changes
+
+- ai@5.0.292
+
+## 3.0.291
+
+### Patch Changes
+
+- Updated dependencies [d9bda29]
+  - ai@5.0.291
+
+## 3.0.290
+
+### Patch Changes
+
+- Updated dependencies [4107bc6]
+- Updated dependencies [ec9c246]
+  - ai@5.0.290
+
+## 3.0.289
+
+### Patch Changes
+
+- Updated dependencies [bdbf015]
+  - ai@5.0.289
+
+## 3.0.288
+
+### Patch Changes
+
+- Updated dependencies [c31e0a2]
+  - @ai-sdk/provider-utils@3.0.46
+  - ai@5.0.288
+
+## 3.0.287
+
+### Patch Changes
+
+- ai@5.0.287
+
+## 3.0.286
+
+### Patch Changes
+
+- Updated dependencies [49c554d]
+- Updated dependencies [f15d448]
+- Updated dependencies [b753c03]
+- Updated dependencies [417a92c]
+  - @ai-sdk/provider-utils@3.0.45
+  - ai@5.0.286
+
+## 3.0.285
+
+### Patch Changes
+
+- Updated dependencies [0a069bd]
+- Updated dependencies [0a069bd]
+- Updated dependencies [0a069bd]
+- Updated dependencies [0a069bd]
+- Updated dependencies [0a069bd]
+  - ai@5.0.285
+  - @ai-sdk/provider-utils@3.0.44
+
+## 3.0.284
+
+### Patch Changes
+
+- ai@5.0.284
+
+## 3.0.283
+
+### Patch Changes
+
+- Updated dependencies [a1a772f]
+  - @ai-sdk/provider-utils@3.0.43
+  - ai@5.0.283
+
+## 3.0.282
+
+### Patch Changes
+
+- ai@5.0.282
+
+## 3.0.281
+
+### Patch Changes
+
+- Updated dependencies [9ec221d]
+  - ai@5.0.281
+
+## 3.0.280
+
+### Patch Changes
+
+- Updated dependencies [1e4ab85]
+  - ai@5.0.280
+
+## 3.0.279
+
+### Patch Changes
+
+- Updated dependencies [d7b0ffa]
+- Updated dependencies [4146790]
+- Updated dependencies [11b886a]
+  - @ai-sdk/provider-utils@3.0.42
+  - ai@5.0.279
+
+## 3.0.278
+
+### Patch Changes
+
+- ai@5.0.278
+
+## 3.0.277
+
+### Patch Changes
+
+- ai@5.0.277
+
+## 3.0.276
+
+### Patch Changes
+
+- ai@5.0.276
+
+## 3.0.275
+
+### Patch Changes
+
+- ai@5.0.275
+
+## 3.0.274
+
+### Patch Changes
+
+- Updated dependencies [f47f8e0]
+- Updated dependencies [ab0ecab]
+- Updated dependencies [dc561f0]
+- Updated dependencies [c060bd2]
+- Updated dependencies [dbf4338]
+- Updated dependencies [99c9177]
+  - ai@5.0.274
+
+## 3.0.273
+
+### Patch Changes
+
+- Updated dependencies [223133e]
+- Updated dependencies [51e2b34]
+- Updated dependencies [5f95b09]
+  - ai@5.0.273
+
+## 3.0.272
+
+### Patch Changes
+
+- Updated dependencies [8db50f1]
+  - ai@5.0.272
+
+## 3.0.271
+
+### Patch Changes
+
+- Updated dependencies [2b1c2df]
+- Updated dependencies [2b1c2df]
+- Updated dependencies [2b1c2df]
+  - ai@5.0.271
+  - @ai-sdk/provider-utils@3.0.41
+
+## 3.0.270
+
+### Patch Changes
+
+- Updated dependencies [1849a5f]
+- Updated dependencies [5381c08]
+- Updated dependencies [06e8d1c]
+- Updated dependencies [58d303f]
+- Updated dependencies [430ae0a]
+  - ai@5.0.270
+
+## 3.0.269
+
+### Patch Changes
+
+- Updated dependencies [11f5cda]
+  - ai@5.0.269
+
+## 3.0.268
+
+### Patch Changes
+
+- Updated dependencies [dfffb7e]
+- Updated dependencies [1d0096a]
+- Updated dependencies [14810cb]
+  - ai@5.0.268
+  - @ai-sdk/provider-utils@3.0.40
+
+## 3.0.267
+
+### Patch Changes
+
+- ai@5.0.267
+
+## 3.0.266
+
+### Patch Changes
+
+- ai@5.0.266
+
+## 3.0.265
+
+### Patch Changes
+
+- Updated dependencies [bf29419]
+- Updated dependencies [0519802]
+  - ai@5.0.265
+  - @ai-sdk/provider-utils@3.0.39
+
+## 3.0.264
+
+### Patch Changes
+
+- Updated dependencies [594787e]
+- Updated dependencies [7b19d17]
+- Updated dependencies [907e4c9]
+  - ai@5.0.264
+  - @ai-sdk/provider-utils@3.0.38
+
+## 3.0.263
+
+### Patch Changes
+
+- ai@5.0.263
+
+## 3.0.262
+
+### Patch Changes
+
+- ai@5.0.262
+
+## 3.0.261
+
+### Patch Changes
+
+- Updated dependencies [69879fe]
+  - ai@5.0.261
+
+## 3.0.260
+
+### Patch Changes
+
+- Updated dependencies [ab8aa35]
+  - ai@5.0.260
+
+## 3.0.259
+
+### Patch Changes
+
+- Updated dependencies [bf32c45]
+  - ai@5.0.259
+
+## 3.0.258
+
+### Patch Changes
+
+- ai@5.0.258
+
 ## 3.0.257
 
 ### Patch Changes

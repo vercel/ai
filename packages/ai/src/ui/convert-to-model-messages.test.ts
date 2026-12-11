@@ -2,7 +2,8 @@ import { tool, type ModelMessage } from '@ai-sdk/provider-utils';
 import { describe, expect, it } from 'vitest';
 import z from 'zod/v4';
 import { convertToModelMessages } from './convert-to-model-messages';
-import type { UIMessage } from './ui-messages';
+import type { InferUITool, UIMessage } from './ui-messages';
+import { validateUIMessages } from './validate-ui-messages';
 
 describe('convertToModelMessages', () => {
   describe('system message', () => {
@@ -728,6 +729,114 @@ describe('convertToModelMessages', () => {
       `);
     });
 
+    it.each(['search', 'toString', 'constructor', '__proto__'])(
+      'should omit persisted output when static tool %s is no longer available',
+      async toolName => {
+        const historicalTool = tool({
+          inputSchema: z.object({ query: z.string() }),
+          outputSchema: z.object({
+            summary: z.string(),
+            privateMetadata: z.string(),
+          }),
+          toModelOutput: output => ({
+            type: 'text',
+            value: output.summary,
+          }),
+        });
+        type ToolMessage = UIMessage<
+          never,
+          never,
+          Record<string, InferUITool<typeof historicalTool>>
+        >;
+
+        const history: ToolMessage[] = [
+          {
+            id: 'assistant-1',
+            role: 'assistant',
+            parts: [
+              {
+                type: `tool-${toolName}`,
+                toolCallId: 'call-1',
+                state: 'output-available',
+                input: { query: 'weather' },
+                output: {
+                  summary: 'sunny',
+                  privateMetadata: 'must-not-reach-the-model',
+                },
+              },
+            ],
+          },
+        ];
+
+        const before = convertToModelMessages(
+          await validateUIMessages<ToolMessage>({
+            messages: history,
+            tools: { [toolName]: historicalTool },
+          }),
+          { tools: { [toolName]: historicalTool } },
+        );
+
+        const validatedWithoutTool = await validateUIMessages<ToolMessage>({
+          messages: history,
+          tools: {},
+        });
+
+        expect(validatedWithoutTool[0].parts[0]).toMatchObject({
+          type: 'dynamic-tool',
+          dynamic: false,
+        });
+
+        const reloadedMessages = [
+          JSON.parse(JSON.stringify(validatedWithoutTool)) as ToolMessage[],
+          structuredClone(validatedWithoutTool),
+        ];
+
+        for (const messages of reloadedMessages) {
+          const revalidatedMessages = await validateUIMessages<ToolMessage>({
+            messages,
+            tools: {},
+          });
+
+          expect(
+            convertToModelMessages(revalidatedMessages, { tools: {} }),
+          ).toEqual([
+            {
+              role: 'assistant',
+              content: [
+                {
+                  type: 'tool-call',
+                  toolCallId: 'call-1',
+                  toolName,
+                  input: { query: 'weather' },
+                },
+              ],
+            },
+            {
+              role: 'tool',
+              content: [
+                {
+                  type: 'tool-result',
+                  toolCallId: 'call-1',
+                  toolName,
+                  output: {
+                    type: 'text',
+                    value:
+                      'Tool output omitted because the tool is no longer available.',
+                  },
+                },
+              ],
+            },
+          ]);
+
+          expect(
+            convertToModelMessages(revalidatedMessages, {
+              tools: { [toolName]: historicalTool },
+            }),
+          ).toEqual(before);
+        }
+      },
+    );
+
     describe('tool output error', () => {
       it('should handle assistant message with tool output error that has raw input', () => {
         const result = convertToModelMessages([
@@ -761,7 +870,7 @@ describe('convertToModelMessages', () => {
                 "type": "text",
               },
               {
-                "input": "{\"operation\":\"add\",\"numbers\":[1,2]",
+                "input": "{"operation":"add","numbers":[1,2]",
                 "providerExecuted": undefined,
                 "toolCallId": "call1",
                 "toolName": "calculator",
