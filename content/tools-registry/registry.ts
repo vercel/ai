@@ -1062,4 +1062,38 @@ console.log(text);`,
     websiteUrl: 'https://github-tools.com',
     npmUrl: 'https://www.npmjs.com/package/@github-tools/sdk',
   },
+  {
+    slug: 'ains-brain',
+    name: 'AINS Brain',
+    description:
+      'Long-term memory per end user: facts with their history, recall as of a past date, corrections, and free export and delete.',
+    packageName: 'ains-brain-ai-sdk',
+    tags: ['memory'],
+    apiKeyEnvName: 'AINS_BRAIN_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add ains-brain ains-brain-ai-sdk',
+      npm: 'npm install ains-brain ains-brain-ai-sdk',
+      yarn: 'yarn add ains-brain ains-brain-ai-sdk',
+      bun: 'bun add ains-brain ains-brain-ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { AinsBrain } from 'ains-brain';
+import { createAinsBrainTools } from 'ains-brain-ai-sdk';
+
+const brain = new AinsBrain({ apiKey: process.env.AINS_BRAIN_API_KEY });
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  prompt: 'I moved to Tokyo. Where do I live?',
+  tools: createAinsBrainTools(brain, 'user-123'),
+  stopWhen: isStepCount(4),
+});
+
+console.log(text);`,
+    docsUrl:
+      'https://dev-brain.ai-no-te.io/docs/integrations?ref=vercel-ai-sdk',
+    apiKeyUrl: 'https://dev-brain.ai-no-te.io/?ref=vercel-ai-sdk',
+    websiteUrl: 'https://brain.ai-no-te.io/?ref=vercel-ai-sdk',
+    npmUrl: 'https://www.npmjs.com/package/ains-brain-ai-sdk',
+  },
 ];
