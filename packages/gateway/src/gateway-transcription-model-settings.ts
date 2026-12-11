@@ -7,6 +7,8 @@ export type GatewayTranscriptionModelId =
   | 'fish-audio/transcribe-2-pro'
   | 'google/gemini-3.5-transcribe'
   | 'google/gemini-3.5-transcribe-live'
+  | 'google/gemini-transcribe-1'
+  | 'google/gemini-transcribe-live-1'
   | 'microsoft/mai-transcribe-2'
   | 'microsoft/mai-transcribe-2-streaming'
   | 'microsoft/mai-transcribe-2.5'
