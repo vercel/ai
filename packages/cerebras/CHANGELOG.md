@@ -1,5 +1,12 @@
 # @ai-sdk/cerebras
 
+## 3.0.105
+
+### Patch Changes
+
+- Updated dependencies [738d87e]
+  - @ai-sdk/openai-compatible@3.0.104
+
 ## 3.0.104
 
 ### Patch Changes

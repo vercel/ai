@@ -1,6 +1,7 @@
 {
   "name": "@ai-sdk/provider-utils",
   "version": "5.0.91",
+  "description": "Shared utilities for implementing AI SDK providers and integrations in TypeScript.",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,

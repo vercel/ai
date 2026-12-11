@@ -1,5 +1,13 @@
 # @ai-sdk/togetherai
 
+## 3.0.107
+
+### Patch Changes
+
+- 738d87e: Reduce bundle size by making internal Zod v4 imports tree-shakeable.
+- Updated dependencies [738d87e]
+  - @ai-sdk/openai-compatible@3.0.104
+
 ## 3.0.106
 
 ### Patch Changes
