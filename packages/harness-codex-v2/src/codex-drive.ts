@@ -1029,6 +1029,7 @@ export class CodexDrive {
           provider,
           clientApp: CLIENT_APP,
           codexHome: codexHome.path,
+          workDir,
         }),
       }),
       workingDirectory: workDir,

@@ -122,7 +122,7 @@ export async function hydrateCodexSandboxSkills(options: {
   const { server, sandboxSession, codexHome, workDir, skills, abortSignal } =
     options;
   const removal = await sandboxSession.run({
-    command: `cd -- ${shellQuote(codexHome.path)} && rm -rf -- config.toml skills`,
+    command: `cd -- ${shellQuote(codexHome.path)} && rm -rf -- ${CODEX_HOME_SETTINGS.map(file => shellQuote(file)).join(' ')}`,
     maxOutputLength: 8192,
     abortSignal,
   });

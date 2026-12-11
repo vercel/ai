@@ -78,8 +78,14 @@ export function getCodexCommand(options: {
    * Codex home directory of the session.
    */
   codexHome: string;
+
+  /**
+   * Working directory of the session, explicitly marked untrusted so Codex
+   * ignores any `.codex/config.toml` or `.codex/rules` in it.
+   */
+  workDir: string;
 }): string {
-  const { executablePath, provider, clientApp, codexHome } = options;
+  const { executablePath, provider, clientApp, codexHome, workDir } = options;
   const overrides: Array<[string, TomlValue]> = [
     ['model_provider', MODEL_PROVIDER_ID],
     [
@@ -98,6 +104,9 @@ export function getCodexCommand(options: {
       false,
     ]),
     ['features.default_mode_request_user_input', true],
+    ['project_root_markers', []],
+    [`projects.${toToml(workDir)}.trust_level`, 'untrusted'],
+    ['notify', []],
     ['project_doc_max_bytes', 0],
     ['log_dir', `${codexHome}/log`],
   ];
