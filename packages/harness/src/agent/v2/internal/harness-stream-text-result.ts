@@ -986,7 +986,7 @@ export class HarnessStreamTextResult<
    * Warnings of the recorded steps.
    */
   get warnings() {
-    return this.finalStepPromise.then(step => step.warnings);
+    return this.fromAllSteps(step => step.warnings ?? []);
   }
 
   /**

@@ -95,7 +95,7 @@ describe('runSandboxOnBootstrap', () => {
     });
 
     expect(onBootstrap).toHaveBeenCalledTimes(1);
-    expect(stat).toHaveBeenCalledTimes(2);
+    expect(stat).toHaveBeenCalledTimes(3);
     expect(readTextFile).not.toHaveBeenCalled();
     expect(writeTextFile).toHaveBeenCalledWith({
       path: '/workspace/app/BOOT.txt',
@@ -122,5 +122,32 @@ describe('runSandboxOnBootstrap', () => {
     });
 
     expect(seenWorkDir).toBe('/root/default');
+  });
+
+  test('runs onBootstrap only once when invoked concurrently for the same sandbox and hash', async () => {
+    const { session } = createMockSandbox();
+    let resolveBootstrap!: () => void;
+    const bootstrapStarted = new Promise<void>(resolve => {
+      resolveBootstrap = resolve;
+    });
+    const onBootstrap = vi.fn(async () => {
+      resolveBootstrap();
+      await new Promise(resolve => setTimeout(resolve, 10));
+    });
+
+    const first = runSandboxOnBootstrap({
+      session,
+      bootstrapHash: 'hash-concurrent',
+      onBootstrap,
+    });
+    await bootstrapStarted;
+    const second = runSandboxOnBootstrap({
+      session,
+      bootstrapHash: 'hash-concurrent',
+      onBootstrap,
+    });
+
+    await Promise.all([first, second]);
+    expect(onBootstrap).toHaveBeenCalledTimes(1);
   });
 });

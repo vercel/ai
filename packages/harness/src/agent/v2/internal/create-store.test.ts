@@ -99,4 +99,22 @@ describe('createStore', () => {
     );
     await expect(store.delete({ key: 'k' })).rejects.toThrow('drive stopped');
   });
+
+  it('rejects undefined values in set()', async () => {
+    const { log } = await setupLog();
+    const controller = new AbortController();
+    const store = createStore({
+      log,
+      namespace: 'harness',
+      abortSignal: controller.signal,
+    });
+
+    await expect(
+      store.set({
+        key: 'k',
+        value: undefined as never,
+      }),
+    ).rejects.toThrow('must not be `undefined`');
+    expect(store.keys()).toEqual([]);
+  });
 });
