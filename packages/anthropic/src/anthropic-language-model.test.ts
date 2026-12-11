@@ -5185,6 +5185,175 @@ describe('AnthropicLanguageModel', () => {
         `);
       });
 
+      it('should preserve null title in web_search tool result and replay it cleanly', async () => {
+        server.urls['https://api.anthropic.com/v1/messages'].response = {
+          type: 'json-value',
+          body: {
+            type: 'message',
+            id: 'msg_null_title',
+            content: [
+              {
+                type: 'server_tool_use',
+                id: 'srvtoolu_1',
+                name: 'web_search',
+                input: { query: 'news' },
+              },
+              {
+                type: 'web_search_tool_result',
+                tool_use_id: 'srvtoolu_1',
+                content: [
+                  {
+                    type: 'web_search_result',
+                    url: 'https://example.com/a',
+                    title: null,
+                    encrypted_content: 'ENC',
+                    page_age: null,
+                  },
+                ],
+              },
+              {
+                type: 'text',
+                text: 'Found it.',
+              },
+            ],
+            stop_reason: 'end_turn',
+            usage: { input_tokens: 10, output_tokens: 20 },
+          },
+        };
+
+        const provider = createAnthropic({
+          apiKey: 'test-api-key',
+          generateId: mockId(),
+        });
+        const webSearchModel = provider('claude-3-5-sonnet-latest');
+        const tools = [
+          {
+            type: 'provider' as const,
+            id: 'anthropic.web_search_20250305' as const,
+            name: 'web_search',
+            args: {},
+          },
+        ];
+
+        const first = await webSearchModel.doGenerate({
+          prompt: TEST_PROMPT,
+          tools,
+        });
+
+        expect(first.content).toEqual([
+          {
+            type: 'tool-call',
+            toolCallId: 'srvtoolu_1',
+            toolName: 'web_search',
+            input: '{"query":"news"}',
+            providerExecuted: true,
+          },
+          {
+            type: 'tool-result',
+            toolCallId: 'srvtoolu_1',
+            toolName: 'web_search',
+            result: [
+              {
+                url: 'https://example.com/a',
+                title: null,
+                pageAge: null,
+                encryptedContent: 'ENC',
+                type: 'web_search_result',
+              },
+            ],
+          },
+          {
+            type: 'source',
+            sourceType: 'url',
+            id: 'id-0',
+            url: 'https://example.com/a',
+            providerMetadata: {
+              anthropic: {
+                pageAge: null,
+              },
+            },
+          },
+          {
+            type: 'text',
+            text: 'Found it.',
+          },
+        ]);
+        expect(first.content[2]).not.toHaveProperty('title');
+
+        const toolResultPart = first.content[1];
+        if (toolResultPart?.type !== 'tool-result') {
+          throw new Error('Expected tool-result part');
+        }
+
+        server.urls['https://api.anthropic.com/v1/messages'].response = {
+          type: 'json-value',
+          body: {
+            type: 'message',
+            id: 'msg_2',
+            content: [{ type: 'text', text: 'Follow-up ok.' }],
+            stop_reason: 'end_turn',
+            usage: { input_tokens: 10, output_tokens: 5 },
+          },
+        };
+
+        await webSearchModel.doGenerate({
+          prompt: [
+            ...TEST_PROMPT,
+            {
+              role: 'assistant',
+              content: [
+                {
+                  type: 'tool-call',
+                  toolCallId: 'srvtoolu_1',
+                  toolName: 'web_search',
+                  input: { query: 'news' },
+                  providerExecuted: true,
+                },
+                {
+                  type: 'tool-result',
+                  toolCallId: 'srvtoolu_1',
+                  toolName: 'web_search',
+                  output: {
+                    type: 'json',
+                    value: toolResultPart.result as any,
+                  },
+                },
+                { type: 'text', text: 'Found it.' },
+              ],
+            },
+            { role: 'user', content: [{ type: 'text', text: 'and?' }] },
+          ],
+          tools,
+        });
+
+        expect(await server.calls[1].requestBodyJson).toMatchObject({
+          messages: [
+            { role: 'user' },
+            {
+              role: 'assistant',
+              content: [
+                { type: 'server_tool_use', id: 'srvtoolu_1' },
+                {
+                  type: 'web_search_tool_result',
+                  tool_use_id: 'srvtoolu_1',
+                  content: [
+                    {
+                      type: 'web_search_result',
+                      url: 'https://example.com/a',
+                      title: null,
+                      page_age: null,
+                      encrypted_content: 'ENC',
+                    },
+                  ],
+                },
+                { type: 'text', text: 'Found it.' },
+              ],
+            },
+            { role: 'user' },
+          ],
+        });
+      });
+
       it('should handle server-side web search errors', async () => {
         server.urls['https://api.anthropic.com/v1/messages'].response = {
           type: 'json-value',
@@ -12657,6 +12826,83 @@ describe('AnthropicLanguageModel', () => {
         expect(parts.filter(part => part.type === 'raw')).toEqual(
           events.map(rawValue => ({ type: 'raw', rawValue })),
         );
+      });
+
+      it('should preserve null title on streamed web_search_tool_result and omit title on source', async () => {
+        const events = [
+          {
+            type: 'message_start',
+            message: {
+              id: 'msg_stream_null_title',
+              type: 'message',
+              role: 'assistant',
+              model: 'claude-opus-5-5',
+              content: [],
+              usage: { input_tokens: 1, output_tokens: 1 },
+            },
+          },
+          {
+            type: 'content_block_start',
+            index: 0,
+            content_block: {
+              type: 'web_search_tool_result',
+              tool_use_id: 'srvtoolu_search_null',
+              content: [
+                {
+                  type: 'web_search_result',
+                  url: 'https://example.com/null-title',
+                  title: null,
+                  encrypted_content: 'encrypted-result',
+                },
+              ],
+            },
+          },
+          { type: 'content_block_stop', index: 0 },
+          {
+            type: 'message_delta',
+            delta: { stop_reason: 'end_turn', stop_sequence: null },
+            usage: { output_tokens: 1 },
+          },
+          { type: 'message_stop' },
+        ];
+        server.urls['https://api.anthropic.com/v1/messages'].response = {
+          type: 'stream-chunks',
+          chunks: events.map(event => `data: ${JSON.stringify(event)}\n\n`),
+        };
+
+        const { stream } = await createAnthropic({
+          apiKey: 'test-api-key',
+          generateId: () => 'source-null',
+        })('claude-opus-5-5').doStream({
+          prompt: TEST_PROMPT,
+        });
+        const parts = await convertReadableStreamToArray(stream);
+
+        const toolResult = parts.find(part => part.type === 'tool-result');
+        const source = parts.find(part => part.type === 'source');
+
+        expect(toolResult).toEqual({
+          type: 'tool-result',
+          toolCallId: 'srvtoolu_search_null',
+          toolName: 'web_search',
+          result: [
+            {
+              type: 'web_search_result',
+              url: 'https://example.com/null-title',
+              title: null,
+              pageAge: null,
+              encryptedContent: 'encrypted-result',
+            },
+          ],
+        });
+        expect(source).toEqual({
+          type: 'source',
+          sourceType: 'url',
+          id: 'source-null',
+          url: 'https://example.com/null-title',
+          providerMetadata: { anthropic: { pageAge: null } },
+        });
+        expect(source).not.toHaveProperty('title');
       });
 
       it('should include caller info when tool_use has caller field from code_execution', async () => {
