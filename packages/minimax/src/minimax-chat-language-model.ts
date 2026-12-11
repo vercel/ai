@@ -37,15 +37,35 @@ export class MiniMaxChatLanguageModel
       ...(requestConfig.mediaUrls && {
         convertMediaPart: convertToMiniMaxMediaPart,
       }),
-      ...(requestConfig.maxTemperature != null && {
+      ...(typeof requestConfig.maxTemperature === 'number' && {
         maxTemperature: requestConfig.maxTemperature,
       }),
       ...(requestConfig.samplingWithThinking && {
         supportsTemperatureAndTopPWithThinking: true,
       }),
-      ...(requestConfig.cacheControl === 'minimax' && {
+      ...(requestConfig.cacheControl !== 'anthropic' && {
         cacheControlProviderOptionsName: 'minimax',
       }),
+      supportsCacheControl: requestConfig.cacheControl !== false,
+      supportsServiceTier: requestConfig.serviceTier !== false,
+      modelCapabilityOverrides: {
+        ...(requestConfig.autoToolChoiceOnly && {
+          rejectsForcedToolUse: true,
+        }),
+        ...(requestConfig.maxOutputTokens != null && {
+          isKnownModel: true,
+          maxOutputTokens: requestConfig.maxOutputTokens,
+        }),
+        ...(requestConfig.maxTemperature === false && {
+          rejectsSamplingParameters: true,
+        }),
+        ...(requestConfig.reasoning === 'adaptive-effort' && {
+          supportsAdaptiveThinking: true,
+          supportsXhighEffort: true,
+          rejectsBudgetThinking: true,
+          rejectsThinkingDisabled: true,
+        }),
+      },
     });
     this.requestConfig = requestConfig;
   }
@@ -75,7 +95,7 @@ export class MiniMaxChatLanguageModel
     const { reasoning, providerOptions } = options;
 
     if (
-      this.requestConfig.reasoning !== 'effort' ||
+      this.requestConfig.reasoning === 'budget' ||
       !isCustomReasoning(reasoning) ||
       providerOptions?.minimax?.effort != null ||
       providerOptions?.anthropic?.effort != null
