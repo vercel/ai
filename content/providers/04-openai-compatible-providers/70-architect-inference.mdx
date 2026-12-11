@@ -1,0 +1,136 @@
+---
+title: Architect Inference
+description: Use the Architect Inference OpenAI compatible API with the AI SDK.
+---
+
+# Architect Inference Provider
+
+[Architect Inference](https://architect.co/inference/?utm_source=vercel-ai&utm_medium=registry) is an auction exchange for LLM inference. Providers post standing offers. For each request, the exchange ranks the eligible offers by estimated charge, fixes a price cap before the first token, and charges for the tokens used. You can use its Chat Completions endpoint with the AI SDK through the `@ai-sdk/openai-compatible` module.
+
+## Setup
+
+Install the OpenAI Compatible provider:
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+Create an Architect Inference API key and set it as a server-side environment variable. Keys start with `sk-architect-`.
+
+```bash
+export ARCHITECT_API_KEY=your-api-key
+```
+
+The workspace needs a balance, and the key needs the `spend` scope. See the [Architect Inference AI SDK guide](https://liquidinference.ai/docs/connect-vercel-ai-sdk?utm_source=vercel-ai&utm_medium=registry) for details.
+
+## Provider Instance
+
+Create an Architect Inference provider instance with `createOpenAICompatible`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const architect = createOpenAICompatible({
+  name: 'architect',
+  apiKey: process.env.ARCHITECT_API_KEY,
+  baseURL: 'https://router.inference.ai.exchange/v1',
+  headers: { 'X-Title': 'My AI SDK app' },
+});
+```
+
+The `apiKey` setting sends your key as a Bearer token in the `Authorization` header.
+The optional `X-Title` header names your application on your receipts.
+
+## Language Models
+
+Create a language model by passing a model ID to the provider instance:
+
+```ts
+const model = architect('architect.auto');
+```
+
+The model ID `architect.auto` lets the exchange choose the model for each request. It has no fixed price. You can also pass the ID of a specific model, for example `deepseek-v4.1-flash`, `glm-5.3`, or `kimi-k3`.
+
+### Generate Text
+
+Use `generateText` to generate text with the model:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const architect = createOpenAICompatible({
+  name: 'architect',
+  apiKey: process.env.ARCHITECT_API_KEY,
+  baseURL: 'https://router.inference.ai.exchange/v1',
+});
+
+const { text } = await generateText({
+  model: architect('architect.auto'),
+  prompt: 'Explain what an API gateway does in one sentence.',
+});
+
+console.log(text);
+```
+
+### Stream Text
+
+Use `streamText` to stream text as it is generated. Set `includeUsage: true` on the provider to get token counts from a stream.
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { streamText } from 'ai';
+
+const architect = createOpenAICompatible({
+  name: 'architect',
+  apiKey: process.env.ARCHITECT_API_KEY,
+  baseURL: 'https://router.inference.ai.exchange/v1',
+  includeUsage: true,
+});
+
+const result = streamText({
+  model: architect('architect.auto'),
+  prompt: 'Count from 1 to 5, separated by spaces.',
+});
+
+for await (const textPart of result.textStream) {
+  process.stdout.write(textPart);
+}
+```
+
+## Price Caps
+
+Prices come from the offers that are open when you send a request, so they vary. The exchange fixes a price cap for each request before the first token. If no offer fits the cap, the exchange refuses the request.
+
+The `x-architect-cap-usd` header sets your own cap for each request:
+
+```ts
+const architect = createOpenAICompatible({
+  name: 'architect',
+  apiKey: process.env.ARCHITECT_API_KEY,
+  baseURL: 'https://router.inference.ai.exchange/v1',
+  headers: { 'x-architect-cap-usd': '1.00' },
+});
+```
+
+To set a cap for one call, put an `exchange` object in `providerOptions`. The key is the `name` of the provider, here `architect`:
+
+```ts
+const { text } = await generateText({
+  model: architect('architect.auto'),
+  prompt: 'Say hello.',
+  providerOptions: { architect: { exchange: { cap_usd: 0.05 } } },
+});
+```
+
+A cap in `providerOptions` replaces the cap header. The response headers `x-architect-job-id` and `x-architect-cap-usd` give the job and its cap.
+
+## Supported Models and Capabilities
+
+This integration uses the OpenAI-compatible Chat Completions endpoint for text generation and streaming. Support for tools, image input, structured output, and other features depends on the selected model. The `supported_parameters` field of each model in the models endpoint lists what it accepts.
+
+The model list changes over time. The public [`GET /v1/models`](https://router.inference.ai.exchange/v1/models) endpoint needs no API key. It lists the current model IDs and their limits.
+
+## Resources
+
+- [Architect Inference AI SDK guide](https://liquidinference.ai/docs/connect-vercel-ai-sdk?utm_source=vercel-ai&utm_medium=registry)
+- [Architect Inference documentation](https://liquidinference.ai/docs?utm_source=vercel-ai&utm_medium=registry)
+- [AI SDK OpenAI Compatible provider](/providers/openai-compatible-providers)
