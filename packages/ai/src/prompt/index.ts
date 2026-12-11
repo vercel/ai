@@ -23,6 +23,7 @@ export {
 } from './message';
 export type { Instructions, Prompt } from './prompt';
 export { convertDataContentToBase64String } from './data-content';
+export { readFilePartData, type FilePartData } from './file-part-data';
 
 // re-export types from provider-utils
 export type {
