@@ -313,10 +313,35 @@ export class DecisionOpenAIModel implements DecisionModelV4 {
       usage:
         response.usage == null
           ? undefined
-          : {
-              inputTokens: response.usage.input_tokens ?? undefined,
-              outputTokens: response.usage.output_tokens ?? undefined,
-            },
+          : (() => {
+              const inputTokens = response.usage.input_tokens ?? undefined;
+              const cacheRead =
+                response.usage.input_tokens_details?.cached_tokens ?? undefined;
+              const cacheWrite =
+                response.usage.input_tokens_details?.cache_write_tokens ??
+                undefined;
+              const hasInputTokenDetails =
+                cacheRead != null || cacheWrite != null;
+              const noCache =
+                inputTokens != null && hasInputTokenDetails
+                  ? Math.max(
+                      0,
+                      inputTokens - (cacheRead ?? 0) - (cacheWrite ?? 0),
+                    )
+                  : undefined;
+
+              return {
+                inputTokens,
+                outputTokens: response.usage.output_tokens ?? undefined,
+                ...(hasInputTokenDetails && {
+                  inputTokenDetails: {
+                    noCache,
+                    cacheRead,
+                    cacheWrite,
+                  },
+                }),
+              };
+            })(),
       // The Decisions API reports probabilities and scores to two decimal places.
       rounding: { probabilityDecimals: 2, scoreDecimals: 2 },
       warnings: [
