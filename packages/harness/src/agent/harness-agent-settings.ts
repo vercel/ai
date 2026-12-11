@@ -44,9 +44,25 @@ import type { HarnessAllTools } from './harness-agent-tool-types';
 import type { World } from '@workflow/world';
 import type { InMemoryWorld } from './v2/in-memory-world';
 
-export type HarnessAgentToolApprovalConfiguration = Readonly<
+/**
+ * Approval statuses by custom tool name. This is the `toolApproval` form that
+ * HarnessV1 adapters support.
+ */
+export type HarnessAgentToolApprovalStatuses = Readonly<
   Record<string, ToolApprovalStatus>
 >;
+
+/**
+ * Approval configuration for custom tools. This mirrors AI SDK `toolApproval`:
+ * statuses by tool name, functions per tool, or one function for every tool
+ * call. Functions are only supported with HarnessV2.
+ */
+export type HarnessAgentToolApprovalConfiguration<
+  TOOLS extends ToolSet = ToolSet,
+  RUNTIME_CONTEXT extends Context = Context,
+> =
+  | HarnessAgentToolApprovalStatuses
+  | ToolApprovalConfiguration<TOOLS, RUNTIME_CONTEXT>;
 
 /**
  * Authentication mode accepted by `HarnessAgent` (`HarnessV2` adapters only).
@@ -727,9 +743,10 @@ export type HarnessAgentSettings<
    * turn for a user decision, and `denied` immediately submits an
    * `execution-denied` result.
    */
-  readonly toolApproval?:
-    | HarnessAgentToolApprovalConfiguration
-    | ToolApprovalConfiguration<NoInfer<TUserTools>, RUNTIME_CONTEXT>;
+  readonly toolApproval?: HarnessAgentToolApprovalConfiguration<
+    NoInfer<TUserTools>,
+    RUNTIME_CONTEXT
+  >;
 
   /**
    * Sandbox working-directory and lifecycle hook configuration.

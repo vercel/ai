@@ -38,7 +38,7 @@ import type {
   HarnessAgentSandboxConfig,
   HarnessAgentSandboxCreator,
   HarnessAgentSettings,
-  HarnessAgentToolApprovalConfiguration,
+  HarnessAgentToolApprovalStatuses,
 } from './harness-agent-settings';
 import {
   HarnessAgent as HarnessAgentV2,
@@ -744,7 +744,7 @@ export class HarnessAgent<
       sandboxSession: adapterSandboxSession,
       sessionWorkDir,
       toolApproval: this.settings.toolApproval as
-        | HarnessAgentToolApprovalConfiguration
+        | HarnessAgentToolApprovalStatuses
         | undefined,
       pendingToolApprovals: effectiveContinueFrom?.pendingToolApprovals,
       pendingToolResults: effectiveContinueFrom?.pendingToolResults,
