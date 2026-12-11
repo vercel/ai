@@ -392,5 +392,40 @@ describe('gatewayModelCatalog', () => {
         'stealth',
       ]);
     });
+
+    it('marks -free models as supporting allowFallbackFromFree', () => {
+      expect(
+        gatewayModelCatalog['nvidia/nemotron-3.5-lightning-free']
+          .providerOptions.gateway.allowFallbackFromFree,
+      ).toBe(true);
+      expect(
+        gatewayModelCatalog['fish-audio/s3-pro-free'].providerOptions.gateway
+          .allowFallbackFromFree,
+      ).toBe(true);
+      expect(
+        gatewayModelCatalog['nvidia/nemotron-3.5-lightning'].providerOptions
+          .gateway.allowFallbackFromFree,
+      ).toBe(false);
+    });
+
+    it('disables dimensions on text-embedding-ada-002 and instructions on tts-1 / tts-1-hd', () => {
+      const ada = gatewayModelCatalog['openai/text-embedding-ada-002'];
+      expect(ada.providerOptions.openai.dimensions).toBe(false);
+      expect(ada.providerOptions.azure.dimensions).toBe(false);
+      expect(
+        gatewayModelCatalog['openai/text-embedding-3-small'].providerOptions
+          .openai.dimensions,
+      ).toBe(true);
+
+      for (const id of [
+        'openai/tts-1',
+        'openai/tts-1-hd',
+      ] satisfies GatewayCatalogModelId[]) {
+        expect(
+          gatewayModelCatalog[id].providerOptions.openai.instructions,
+        ).toBe(false);
+        expect(gatewayModelCatalog[id].providerOptions.openai.speed).toBe(true);
+      }
+    });
   });
 });

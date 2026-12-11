@@ -1286,6 +1286,7 @@ export const gatewayModelDefinitions = {
     },
     'nvidia/nemotron-3.5-lightning-free': {
       providers: ['nvidia'],
+      variant: 'free',
       reasoning: true,
     },
     'nvidia/nemotron-3.5-super-vl': {
@@ -2709,7 +2710,10 @@ export const gatewayModelDefinitions = {
     },
     'openai/text-embedding-3-large': { providers: ['azure', 'openai'] },
     'openai/text-embedding-3-small': { providers: ['azure', 'openai'] },
-    'openai/text-embedding-ada-002': { providers: ['azure', 'openai'] },
+    'openai/text-embedding-ada-002': {
+      providers: ['azure', 'openai'],
+      overrides: { openai: { dimensions: false } },
+    },
     'perplexity/pplx-embed-v1-0.6b': { providers: ['perplexity'] },
     'perplexity/pplx-embed-v1-4b': { providers: ['perplexity'] },
     'voyage/voyage-3-large': { providers: ['voyage'] },
@@ -3207,6 +3211,7 @@ export const gatewayModelDefinitions = {
     'fish-audio/s3-pro': { providers: ['fish-audio'] },
     'fish-audio/s3-pro-free': {
       providers: ['fish-audio'],
+      variant: 'free',
       overrides: { fishAudio: { normalizeLoudness: 'unknown' } },
     },
     'google/gemini-3.8-flash-lite-tts': { providers: ['google', 'vertex'] },
@@ -3216,8 +3221,14 @@ export const gatewayModelDefinitions = {
     'microsoft/mai-voice-2.1': { providers: ['azure'], azureMai: true },
     'microsoft/mai-voice-2.1-flash': { providers: ['azure'], azureMai: true },
     'mistral/voxtral-mini-tts-3': { providers: ['mistral'] },
-    'openai/tts-1': { providers: ['openai'] },
-    'openai/tts-1-hd': { providers: ['openai'] },
+    'openai/tts-1': {
+      providers: ['openai'],
+      overrides: { openai: { instructions: false } },
+    },
+    'openai/tts-1-hd': {
+      providers: ['openai'],
+      overrides: { openai: { instructions: false } },
+    },
     'spacexai/grok-tts': { providers: ['xai'] },
   },
   transcription: {
