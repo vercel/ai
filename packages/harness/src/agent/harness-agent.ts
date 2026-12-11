@@ -38,6 +38,7 @@ import type {
   HarnessAgentSandboxConfig,
   HarnessAgentSandboxCreator,
   HarnessAgentSettings,
+  HarnessAgentToolApprovalConfiguration,
 } from './harness-agent-settings';
 import {
   HarnessAgent as HarnessAgentV2,
@@ -402,6 +403,17 @@ export class HarnessAgent<
       );
     }
 
+    const { toolApproval } = inputSettings;
+    if (
+      typeof toolApproval === 'function' ||
+      (toolApproval != null &&
+        Object.values(toolApproval).some(value => typeof value === 'function'))
+    ) {
+      throw new Error(
+        'HarnessAgent: a `toolApproval` function is only supported with HarnessV2.',
+      );
+    }
+
     if (inputSettings.auth !== undefined) {
       throw new Error('HarnessAgent: `auth` is only supported with HarnessV2.');
     }
@@ -731,7 +743,9 @@ export class HarnessAgent<
       underlyingSession,
       sandboxSession: adapterSandboxSession,
       sessionWorkDir,
-      toolApproval: this.settings.toolApproval,
+      toolApproval: this.settings.toolApproval as
+        | HarnessAgentToolApprovalConfiguration
+        | undefined,
       pendingToolApprovals: effectiveContinueFrom?.pendingToolApprovals,
       pendingToolResults: effectiveContinueFrom?.pendingToolResults,
       turnSettings: effectiveContinueFrom?.turnSettings,

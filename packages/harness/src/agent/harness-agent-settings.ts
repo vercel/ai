@@ -36,6 +36,7 @@ import type {
   Prompt,
   StopCondition,
   TelemetryOptions,
+  ToolApprovalConfiguration,
   ToolApprovalStatus,
 } from 'ai';
 import type { ToolsContextSettings } from 'ai/internal';
@@ -719,13 +720,16 @@ export type HarnessAgentSettings<
 
   /**
    * Per custom-tool approval statuses. This mirrors AI SDK `toolApproval`
-   * object configuration for host-executed tools, without callback support.
+   * configuration for host-executed tools. Functions, either per tool or one
+   * for every tool call, are only supported with HarnessV2.
    *
    * `not-applicable` and `approved` run the tool, `user-approval` pauses the
    * turn for a user decision, and `denied` immediately submits an
    * `execution-denied` result.
    */
-  readonly toolApproval?: HarnessAgentToolApprovalConfiguration;
+  readonly toolApproval?:
+    | HarnessAgentToolApprovalConfiguration
+    | ToolApprovalConfiguration<NoInfer<TUserTools>, RUNTIME_CONTEXT>;
 
   /**
    * Sandbox working-directory and lifecycle hook configuration.

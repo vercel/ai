@@ -689,7 +689,6 @@ export class HarnessAgent<
     this.callOptionsSchema = settings.callOptionsSchema;
     this.prepareCall = settings.prepareCall as typeof this.prepareCall;
     this.toolApproval = normalizeToolApproval({
-      harnessId: this.harnessId,
       toolApproval: settings.toolApproval,
       tools: this.userTools,
     });
@@ -3281,6 +3280,8 @@ async function runDrivePass(options: {
         tools: userTools,
         toolsContext,
         getToolsContext,
+        getRuntimeContext: async () =>
+          (await resolveObserverTurnContext({})).runtimeContext,
         builtinTools: harness.builtinTools,
         effect,
         writer,
