@@ -466,6 +466,22 @@ describe('HarnessAgent', () => {
     ).toThrow('`world` is only supported with HarnessV2');
   });
 
+  test('rejects toolApproval functions when using a HarnessV1 adapter', () => {
+    const { harness } = mockHarness({ script: () => [] });
+
+    expect(
+      () => new HarnessAgent({ harness, toolApproval: () => 'user-approval' }),
+    ).toThrow('a `toolApproval` function is only supported with HarnessV2');
+    expect(
+      () =>
+        new HarnessAgent({
+          harness,
+          tools: { weather: tool({ inputSchema: z.object({}) }) },
+          toolApproval: { weather: () => 'user-approval' },
+        }),
+    ).toThrow('a `toolApproval` function is only supported with HarnessV2');
+  });
+
   test('rejects a sandbox session resolver when using a HarnessV1 adapter', () => {
     const { harness } = mockHarness({ script: () => [] });
 

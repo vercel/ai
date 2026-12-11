@@ -1055,20 +1055,35 @@ describe('HarnessAgent', () => {
     ).not.toThrow();
   });
 
-  test('rejects a toolApproval function', () => {
-    const error = captureError(
+  test('accepts toolApproval functions', () => {
+    const tools = {
+      deleteFile: tool({ inputSchema: z.object({ path: z.string() }) }),
+      readFile: tool({ inputSchema: z.object({}) }),
+    };
+
+    expect(
       () =>
         new HarnessAgent({
           harness,
           getSandboxSession,
-          toolApproval: (() => 'user-approval') as never,
+          tools,
+          toolApproval: ({ toolCall }) =>
+            toolCall.toolName === 'deleteFile' ? 'user-approval' : undefined,
         }),
-    );
-
-    expect(error.name).toBe(capabilityErrorName);
-    expect(error.message).toContain(
-      'a `toolApproval` function is not supported with HarnessV2',
-    );
+    ).not.toThrow();
+    expect(
+      () =>
+        new HarnessAgent({
+          harness,
+          getSandboxSession,
+          tools,
+          toolApproval: {
+            deleteFile: ({ path }) =>
+              path.startsWith('/tmp/') ? 'approved' : 'user-approval',
+            readFile: 'approved',
+          },
+        }),
+    ).not.toThrow();
   });
 
   test('rejects toolApproval entries for unknown tools and invalid statuses', () => {
@@ -1078,6 +1093,14 @@ describe('HarnessAgent', () => {
           harness,
           getSandboxSession,
           toolApproval: { deleteFile: 'user-approval' },
+        }),
+    ).toThrow("`toolApproval` names 'deleteFile'");
+    expect(
+      () =>
+        new HarnessAgent({
+          harness,
+          getSandboxSession,
+          toolApproval: { deleteFile: (() => 'user-approval') as never },
         }),
     ).toThrow("`toolApproval` names 'deleteFile'");
     expect(
@@ -5633,6 +5656,190 @@ describe('HarnessAgent v2 prepareCall, callOptionsSchema, and runtimeContext', (
       'helper-req-42',
       'helper-req-42',
     ]);
+  });
+
+  test("passes a toolApproval function each turn's prepared contexts", async () => {
+    const execute = vi.fn(async () => 'sunny');
+    const observedOutputs: unknown[] = [];
+    const observedContexts: unknown[] = [];
+
+    const harness: HarnessV2 = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'tool-approval-harness',
+      capabilities: {
+        vision: false,
+        structuredOutput: false,
+        steering: false,
+        manualCompaction: false,
+        browserRuntime: false,
+        builtinToolFiltering: false,
+      },
+      builtinTools: {},
+      async drive({ context }) {
+        const prompt = context.log
+          .getUndeliveredSubmissions()
+          .find(submission => submission.data.type === 'prompt');
+        if (prompt == null) return;
+
+        await context.effect({
+          key: `model:${prompt.id}`,
+          name: 'model',
+          replay: 'safe',
+          input: null,
+          deliveredSubmissionIds: [prompt.id],
+          fn: async () => 'ok',
+        });
+        observedOutputs.push(
+          await context.executeHostTool({
+            toolCallId: `call:${prompt.id}`,
+            toolName: 'weather',
+            input: { city: 'Paris' },
+          }),
+        );
+        await context.finishStep({ stepNumber: 0, finishReason, usage });
+        await context.finishTurn({ finishReason, totalUsage: usage });
+      },
+    };
+
+    const agent = new HarnessAgent({
+      harness,
+      world: new InMemoryWorld(),
+      getSandboxSession,
+      tools: {
+        weather: tool({
+          inputSchema: z.object({ city: z.string() }),
+          contextSchema: z.object({ userId: z.string() }),
+          execute,
+        }),
+      },
+      toolsContext: { weather: { userId: 'default' } },
+      runtimeContext: { role: 'admin' },
+      callOptionsSchema: z.object({
+        userId: z.string(),
+        role: z.enum(['admin', 'member']),
+      }),
+      prepareCall: ({ options, ...rest }) => ({
+        ...rest,
+        toolsContext: { weather: { userId: options.userId } },
+        runtimeContext: { role: options.role },
+      }),
+      toolApproval: ({ runtimeContext, toolsContext }) => {
+        observedContexts.push({ runtimeContext, toolsContext });
+        return runtimeContext.role === 'admin'
+          ? 'approved'
+          : { type: 'denied', reason: 'Admins only' };
+      },
+    });
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+
+    await agent.generate({
+      session,
+      prompt: 'first',
+      options: { userId: 'user-1', role: 'admin' },
+    });
+    await agent.generate({
+      session,
+      prompt: 'second',
+      options: { userId: 'user-2', role: 'member' },
+    });
+
+    expect(observedContexts).toEqual([
+      {
+        runtimeContext: { role: 'admin' },
+        toolsContext: { weather: { userId: 'user-1' } },
+      },
+      {
+        runtimeContext: { role: 'member' },
+        toolsContext: { weather: { userId: 'user-2' } },
+      },
+    ]);
+    expect(observedOutputs).toEqual([
+      { type: 'result', value: { raw: 'sunny' } },
+      { type: 'denied', reason: 'The tool call was denied: Admins only' },
+    ]);
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
+  test('passes a toolApproval function the contexts its tool runs with', async () => {
+    let invocations = 0;
+    const approvalInvocations: unknown[][] = [];
+    const toolInvocations: unknown[] = [];
+
+    const harness: HarnessV2 = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'tool-approval-context-harness',
+      capabilities: {
+        vision: false,
+        structuredOutput: false,
+        steering: false,
+        manualCompaction: false,
+        browserRuntime: false,
+        builtinToolFiltering: false,
+      },
+      builtinTools: {},
+      async drive({ context }) {
+        const prompt = context.log
+          .getUndeliveredSubmissions()
+          .find(submission => submission.data.type === 'prompt');
+        if (prompt == null) return;
+
+        await context.effect({
+          key: `model:${prompt.id}`,
+          name: 'model',
+          replay: 'safe',
+          input: null,
+          deliveredSubmissionIds: [prompt.id],
+          fn: async () => 'ok',
+        });
+        await context.executeHostTool({
+          toolCallId: `call:${prompt.id}`,
+          toolName: 'weather',
+          input: { city: 'Paris' },
+        });
+        await context.finishStep({ stepNumber: 0, finishReason, usage });
+        await context.finishTurn({ finishReason, totalUsage: usage });
+      },
+    };
+
+    const agent = new HarnessAgent({
+      harness,
+      world: new InMemoryWorld(),
+      getSandboxSession,
+      tools: {
+        weather: tool({
+          inputSchema: z.object({ city: z.string() }),
+          contextSchema: z.object({ invocation: z.number() }),
+          execute: async (_input, { context }) => {
+            toolInvocations.push(context.invocation);
+            return 'sunny';
+          },
+        }),
+      },
+      toolsContext: { weather: { invocation: 0 } },
+      prepareCall: call => {
+        invocations++;
+        return {
+          ...call,
+          toolsContext: { weather: { invocation: invocations } },
+          runtimeContext: { invocation: invocations },
+        };
+      },
+      toolApproval: ({ runtimeContext, toolsContext }) => {
+        approvalInvocations.push([
+          runtimeContext.invocation,
+          toolsContext.weather.invocation,
+        ]);
+        return 'approved';
+      },
+    });
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+
+    await agent.generate({ session, prompt: 'hello' });
+
+    expect(approvalInvocations).toHaveLength(1);
+    const [[runtimeInvocation, toolsInvocation]] = approvalInvocations;
+    expect(toolsInvocation).toBe(runtimeInvocation);
+    expect(toolInvocations).toEqual([runtimeInvocation]);
   });
 
   test('clears runtimeContext to empty object when prepareCall returns undefined', async () => {

@@ -53,7 +53,7 @@ import type {
   TypedToolError,
   TypedToolResult,
 } from 'ai';
-import type { HarnessAgentToolApprovalConfiguration } from '../harness-agent-settings';
+import type { HarnessAgentToolApprovalStatuses } from '../harness-agent-settings';
 import { HarnessStreamTextResult } from './harness-stream-text-result';
 import { getOwn } from './get-own';
 import { translateStreamPart } from './translate-stream-part';
@@ -143,7 +143,7 @@ export function runPrompt<
   telemetry?: TelemetryOptions | undefined;
   callbacks?: HarnessAgentLifecycleCallbacks<TOOLS, RUNTIME_CONTEXT, OUTPUT>;
   stopConditions?: ReadonlyArray<StopCondition<TOOLS, RUNTIME_CONTEXT>>;
-  toolApproval?: HarnessAgentToolApprovalConfiguration | undefined;
+  toolApproval?: HarnessAgentToolApprovalStatuses | undefined;
   pendingToolApprovals?: readonly HarnessV1PendingToolApproval[];
   pendingToolResults?: readonly HarnessV1PendingToolResult[];
   toolApprovalContinuations?: readonly ToolApprovalResponse[] | undefined;

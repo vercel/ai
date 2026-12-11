@@ -689,7 +689,6 @@ export class HarnessAgent<
     this.callOptionsSchema = settings.callOptionsSchema;
     this.prepareCall = settings.prepareCall as typeof this.prepareCall;
     this.toolApproval = normalizeToolApproval({
-      harnessId: this.harnessId,
       toolApproval: settings.toolApproval,
       tools: this.userTools,
     });
@@ -2488,14 +2487,6 @@ export class HarnessAgent<
         harness: this.harness,
         userTools: this.userTools,
         toolsContext: this.toolsContext,
-        resolveSubmissionToolsContext:
-          this.prepareCall != null
-            ? async ({ submission }) => {
-                const { toolsContext } =
-                  await this.resolvePromptSubmissionContext({ submission });
-                return toolsContext;
-              }
-            : undefined,
         toolApproval: this.toolApproval,
         builtinToolApprovalPolicy: this.builtinToolApprovalPolicy,
         workDir: this.sandboxConfig.workDir,
@@ -2707,14 +2698,6 @@ async function runDrivePass(options: {
   toolsContext: Readonly<Record<string, unknown>>;
 
   /**
-   * Resolves per-turn host-only `toolsContext` from a persisted `prompt`
-   * submission when `prepareCall` is configured.
-   */
-  resolveSubmissionToolsContext?: (options: {
-    submission: HarnessAgentPromptSubmissionEvent;
-  }) => Promise<Readonly<Record<string, unknown>>>;
-
-  /**
    * The agent's normalized `toolApproval` setting.
    */
   toolApproval: ToolApprovalPolicy;
@@ -2817,7 +2800,6 @@ async function runDrivePass(options: {
     harness,
     userTools,
     toolsContext,
-    resolveSubmissionToolsContext,
     toolApproval,
     builtinToolApprovalPolicy,
     workDir,
@@ -3242,29 +3224,6 @@ async function runDrivePass(options: {
       }
       return resolvedHomeDir;
     };
-    const turnToolsContextCache = new Map<
-      string,
-      Promise<Readonly<Record<string, unknown>>>
-    >();
-    const getToolsContext =
-      resolveSubmissionToolsContext != null
-        ? (): Promise<Readonly<Record<string, unknown>>> => {
-            const promptSubmission = findLatestPromptSubmission({
-              log: driveLog,
-            });
-            if (promptSubmission == null) {
-              return Promise.resolve(toolsContext);
-            }
-            let cached = turnToolsContextCache.get(promptSubmission.id);
-            if (cached == null) {
-              cached = resolveSubmissionToolsContext({
-                submission: promptSubmission,
-              });
-              turnToolsContextCache.set(promptSubmission.id, cached);
-            }
-            return cached;
-          }
-        : undefined;
     const getActiveBuiltinToolNames = (): ReadonlyArray<string> | undefined =>
       findLatestPromptSubmission({ log: driveLog })?.data.settings
         .activeBuiltinToolNames;
@@ -3284,7 +3243,7 @@ async function runDrivePass(options: {
         log,
         tools: userTools,
         toolsContext,
-        getToolsContext,
+        getTurnContext: () => resolveObserverTurnContext({}),
         builtinTools: harness.builtinTools,
         effect,
         writer,

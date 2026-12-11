@@ -1,16 +1,21 @@
 import type { JSONValue } from '@ai-sdk/provider';
 import {
   generateId,
+  type Context,
+  type InferToolSetContext,
   type ModelMessage,
   type Tool,
   type ToolApprovalResponse,
   type ToolSet,
 } from '@ai-sdk/provider-utils';
 import type {
+  GenericToolApprovalFunction,
+  SingleToolApprovalFunction,
   ToolApprovalRequestOutput,
   ToolApprovalStatus,
   TypedToolCall,
 } from 'ai';
+import { validateToolContext } from 'ai/internal';
 import { HarnessCapabilityUnsupportedError } from '../../../errors/harness-capability-unsupported-error';
 import { HarnessInvalidDriveStateError } from '../../../errors/harness-invalid-drive-state-error';
 import type { HarnessV2BuiltinToolSet } from '../../../v2';
@@ -40,12 +45,19 @@ export type ResolvedToolApprovalStatus = Exclude<
 >;
 
 /**
- * The agent's `toolApproval` setting, validated and normalized to object
- * statuses, by tool name.
+ * The agent's `toolApproval` setting, validated, with statuses normalized to
+ * their object form: either a function for every tool call, or a status or
+ * function by tool name.
  */
-export type ToolApprovalPolicy = Readonly<
-  Record<string, ResolvedToolApprovalStatus>
->;
+export type ToolApprovalPolicy =
+  | GenericToolApprovalFunction<ToolSet, InferToolSetContext<ToolSet>, Context>
+  | Readonly<
+      Record<
+        string,
+        | ResolvedToolApprovalStatus
+        | SingleToolApprovalFunction<unknown, unknown, Context>
+      >
+    >;
 
 /**
  * Response to a tool approval request, as given by the app.
@@ -142,22 +154,16 @@ export function assertNoToolApprovalRequirements(options: {
 }
 
 /**
- * Validates the agent's `toolApproval` setting and normalizes it to object
- * statuses.
+ * Validates the agent's `toolApproval` setting and normalizes its statuses to
+ * their object form.
  *
- * Only the object form is supported, with an entry per tool of the app's own
- * `tools`. A function (the AI SDK's generic or per-tool approval functions)
- * throws a `HarnessCapabilityUnsupportedError`, since the engine records the
- * statuses with the session and cannot call app code to decide them. An entry
- * for any other tool, e.g. a built-in tool of the harness, and an invalid
- * status throw.
+ * Like the AI SDK's `toolApproval`, the setting is either a function for
+ * every tool call, or an object with a status or a function per tool of the
+ * app's own `tools`. Functions are kept as they are and called when a tool
+ * call needs its status. An entry for any other tool, e.g. a built-in tool of
+ * the harness, and an invalid status throw.
  */
 export function normalizeToolApproval(options: {
-  /**
-   * Identifier of the harness adapter, recorded on errors.
-   */
-  harnessId: string;
-
   /**
    * The agent's `toolApproval` setting.
    */
@@ -168,24 +174,21 @@ export function normalizeToolApproval(options: {
    */
   tools: ToolSet;
 }): ToolApprovalPolicy {
-  const { harnessId, toolApproval, tools } = options;
+  const { toolApproval, tools } = options;
   if (toolApproval == null) return {};
   if (typeof toolApproval === 'function') {
-    throw new HarnessCapabilityUnsupportedError({
-      message:
-        'HarnessAgent: a `toolApproval` function is not supported with HarnessV2; use an object of statuses by tool name instead.',
-      harnessId,
-    });
+    return toolApproval as ToolApprovalPolicy;
   }
   if (typeof toolApproval !== 'object' || Array.isArray(toolApproval)) {
     throw new Error(
-      'HarnessAgent: `toolApproval` must be an object of statuses by tool name.',
+      'HarnessAgent: `toolApproval` must be a function or an object of statuses by tool name.',
     );
   }
 
   const policy = Object.create(null) as Record<
     string,
-    ResolvedToolApprovalStatus
+    | ResolvedToolApprovalStatus
+    | SingleToolApprovalFunction<unknown, unknown, Context>
   >;
   for (const [toolName, value] of Object.entries(toolApproval)) {
     if (!Object.hasOwn(tools, toolName)) {
@@ -194,10 +197,12 @@ export function normalizeToolApproval(options: {
       );
     }
     if (typeof value === 'function') {
-      throw new HarnessCapabilityUnsupportedError({
-        message: `HarnessAgent: a \`toolApproval\` function for tool '${toolName}' is not supported with HarnessV2; use a status instead.`,
-        harnessId,
-      });
+      policy[toolName] = value as SingleToolApprovalFunction<
+        unknown,
+        unknown,
+        Context
+      >;
+      continue;
     }
     const type =
       typeof value === 'string'
@@ -265,24 +270,144 @@ export function normalizeApprovalStatusValue(options: {
 }
 
 /**
- * Returns the approval status of a tool. Tools without an entry do not
- * require approval.
+ * Returns the approval status of a valid tool call. Tools without an entry do
+ * not require approval.
+ *
+ * A function is called like the AI SDK's `toolApproval` functions, with the
+ * turn's `runtimeContext` and `toolsContext`, and its result is validated
+ * (`undefined` means `not-applicable`). `messages` is empty, since the engine
+ * does not track the turn's messages. A per-tool function receives the tool's
+ * validated context; a context that fails validation denies the call with a
+ * generic reason, since tool context is host-only and its diagnostics must
+ * not reach the model. Errors thrown by a function propagate.
  */
-export function resolveToolApprovalStatus(options: {
+export async function resolveToolApprovalStatus(options: {
   /**
    * The agent's normalized `toolApproval` setting.
    */
   policy: ToolApprovalPolicy;
 
   /**
+   * The agent's host tools.
+   */
+  tools: ToolSet;
+
+  /**
+   * The harness's built-in tools, if available.
+   */
+  builtinTools?: HarnessV2BuiltinToolSet;
+
+  /**
+   * ID of the tool call.
+   */
+  toolCallId: string;
+
+  /**
    * Name of the called tool.
    */
   toolName: string;
-}): ResolvedToolApprovalStatus {
-  const { policy, toolName } = options;
-  return Object.hasOwn(policy, toolName)
-    ? policy[toolName]
-    : { type: 'not-applicable' };
+
+  /**
+   * Tool input, as parsed from the model's JSON.
+   */
+  toolInput: JSONValue;
+
+  /**
+   * Tool input, as validated by the tool's input schema.
+   */
+  input: unknown;
+
+  /**
+   * Resolves the turn's host-only `runtimeContext` and `toolsContext`.
+   */
+  getContext: () => Promise<{
+    runtimeContext: Context;
+    toolsContext: Readonly<Record<string, unknown>>;
+  }>;
+}): Promise<ResolvedToolApprovalStatus> {
+  const {
+    policy,
+    tools,
+    builtinTools,
+    toolCallId,
+    toolName,
+    toolInput,
+    input,
+    getContext,
+  } = options;
+  if (typeof policy === 'function') {
+    const { runtimeContext, toolsContext } = await getContext();
+    const status = await policy({
+      toolCall: {
+        ...createToolApprovalToolCall({
+          request: { toolCallId, toolName, input: toolInput },
+          tools,
+          builtinTools,
+        }),
+        input,
+      },
+      tools,
+      toolsContext,
+      runtimeContext,
+      messages: [],
+    });
+    return status === undefined
+      ? { type: 'not-applicable' }
+      : normalizeApprovalStatusValue({ value: status, path: 'toolApproval' });
+  }
+
+  const entry = Object.hasOwn(policy, toolName) ? policy[toolName] : undefined;
+  if (entry == null) return { type: 'not-applicable' };
+  if (typeof entry !== 'function') return entry;
+
+  const { runtimeContext, toolsContext } = await getContext();
+  let toolContext: unknown;
+  try {
+    toolContext = await validateToolContext({
+      toolName,
+      context: Object.hasOwn(toolsContext, toolName)
+        ? toolsContext[toolName]
+        : undefined,
+      contextSchema: Object.hasOwn(tools, toolName)
+        ? tools[toolName].contextSchema
+        : undefined,
+    });
+  } catch {
+    return { type: 'denied', reason: 'Tool context validation failed.' };
+  }
+  const status = await entry(input, {
+    toolCallId,
+    messages: [],
+    toolContext,
+    runtimeContext,
+  });
+  return status === undefined
+    ? { type: 'not-applicable' }
+    : normalizeApprovalStatusValue({
+        value: status,
+        path: `toolApproval.${toolName}`,
+      });
+}
+
+/**
+ * Returns the status a recorded approval was requested with. Returns
+ * `undefined` without a recorded approval, and for an automatic request
+ * without a recorded response, since only the response records whether the
+ * status approved or denied the call.
+ */
+export function getRecordedToolApprovalStatus(options: {
+  /**
+   * Recorded approval of the tool call, if any.
+   */
+  approval?: HarnessAgentLogToolApproval;
+}):
+  | Exclude<ResolvedToolApprovalStatus, { type: 'not-applicable' }>
+  | undefined {
+  const { approval } = options;
+  if (approval == null) return undefined;
+  if (!approval.request.data.isAutomatic) return { type: 'user-approval' };
+  if (approval.response == null) return undefined;
+  return { type: approval.response.data.approved ? 'approved' : 'denied' };
 }
 
 /**
@@ -308,9 +433,12 @@ export function describeToolCallDenial(options: {
  */
 export function createToolApprovalToolCall(options: {
   /**
-   * Recorded approval request.
+   * The tool call of the approval request.
    */
-  request: HarnessAgentLogToolApprovalRequestEvent['data'];
+  request: Pick<
+    HarnessAgentLogToolApprovalRequestEvent['data'],
+    'toolCallId' | 'toolName' | 'input'
+  >;
 
   /**
    * The agent's host tools.
