@@ -1,0 +1,89 @@
+---
+title: Vidai Control Room
+description: Use Vidai Control Room's OpenAI-compatible API with the AI SDK.
+---
+
+# Vidai Control Room Provider
+
+[Vidai Control Room](https://vidaicontrol.com/community/) is a self-hosted AI governance gateway that exposes an OpenAI-compatible Chat Completions API and routes requests to OpenAI, Anthropic, Google Gemini, and other providers with organization budgets, PII masking, and model rules.
+
+## Setup
+
+Vidai Control Room is available via the `@ai-sdk/openai-compatible` package:
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+### Gateway Configuration
+
+1. Find your gateway's base URL on the **Keys** page under **Connect your app** (for example, `https://<your-gateway>/v1`).
+2. Create an API key (keys start with `vk_`).
+3. Set your environment variables:
+
+```bash
+export VIDAI_BASE_URL=https://<your-gateway>/v1
+export VIDAI_API_KEY=vk_...
+```
+
+You can list the models available to your key via `GET $VIDAI_BASE_URL/models` with `Authorization: Bearer $VIDAI_API_KEY`.
+
+## Provider Instance
+
+Create a provider instance with `createOpenAICompatible` from `@ai-sdk/openai-compatible`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const vidai = createOpenAICompatible({
+  name: 'vidai',
+  baseURL: process.env.VIDAI_BASE_URL!,
+  apiKey: process.env.VIDAI_API_KEY,
+});
+```
+
+## Language Models
+
+Because the gateway translates requests and responses across upstream providers (including streaming and tool calls), you can call models from multiple providers through the same `vidai` instance (for example, `gpt-4.1`, `claude-sonnet-4.5`, or `gemini-3.5-flash`):
+
+### Generate Text
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const vidai = createOpenAICompatible({
+  name: 'vidai',
+  baseURL: process.env.VIDAI_BASE_URL!,
+  apiKey: process.env.VIDAI_API_KEY,
+});
+
+const { text } = await generateText({
+  model: vidai('gpt-4.1'),
+  prompt: 'Reply with the single word: ready',
+});
+
+console.log(text);
+```
+
+### Stream Text
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { streamText } from 'ai';
+
+const vidai = createOpenAICompatible({
+  name: 'vidai',
+  baseURL: process.env.VIDAI_BASE_URL!,
+  apiKey: process.env.VIDAI_API_KEY,
+});
+
+const result = streamText({
+  model: vidai('claude-sonnet-4.5'),
+  prompt: 'Count from 1 to 5.',
+});
+
+for await (const chunk of result.textStream) {
+  process.stdout.write(chunk);
+}
+```
+
+For additional gateway details, see the [Vidai Control Room AI SDK guide](https://docs.vidaicontrol.com/integrations/sdks/vercel-ai-sdk/#with-ai-sdkopenai-compatible).
