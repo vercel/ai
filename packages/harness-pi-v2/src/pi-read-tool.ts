@@ -14,6 +14,258 @@ import {
 } from '@earendil-works/pi-coding-agent';
 import path from 'node:path';
 
+const MAX_IMAGE_DIMENSION = 16_384;
+const MAX_IMAGE_PIXELS = 64_000_000;
+const MAX_JPEG_SEGMENTS = 1024;
+const MAX_ISOBMFF_DEPTH = 8;
+const MAX_ISOBMFF_BOXES = 256;
+
+/**
+ * Width and height parsed from an image file header before full decoding.
+ */
+type ImageDimensions = {
+  /**
+   * Image width in pixels.
+   */
+  readonly width: number;
+
+  /**
+   * Image height in pixels.
+   */
+  readonly height: number;
+};
+
+/**
+ * Reads PNG dimensions from the `IHDR` chunk.
+ */
+function readPngDimensions(buffer: Buffer): ImageDimensions | null {
+  if (
+    buffer.length < 24 ||
+    buffer[0] !== 0x89 ||
+    buffer[1] !== 0x50 ||
+    buffer[2] !== 0x4e ||
+    buffer[3] !== 0x47 ||
+    buffer[4] !== 0x0d ||
+    buffer[5] !== 0x0a ||
+    buffer[6] !== 0x1a ||
+    buffer[7] !== 0x0a ||
+    buffer.toString('ascii', 12, 16) !== 'IHDR'
+  ) {
+    return null;
+  }
+  return {
+    width: buffer.readUInt32BE(16),
+    height: buffer.readUInt32BE(20),
+  };
+}
+
+/**
+ * Reads GIF dimensions from the logical screen descriptor.
+ */
+function readGifDimensions(buffer: Buffer): ImageDimensions | null {
+  if (buffer.length < 10) return null;
+  const header = buffer.toString('ascii', 0, 6);
+  if (header !== 'GIF87a' && header !== 'GIF89a') return null;
+  return {
+    width: buffer.readUInt16LE(6),
+    height: buffer.readUInt16LE(8),
+  };
+}
+
+/**
+ * Reads JPEG dimensions from the first Start Of Frame (`SOF*`) marker.
+ */
+function readJpegDimensions(buffer: Buffer): ImageDimensions | null {
+  if (buffer.length < 4 || buffer[0] !== 0xff || buffer[1] !== 0xd8) {
+    return null;
+  }
+  let offset = 2;
+  let segments = 0;
+  while (offset + 1 < buffer.length && segments < MAX_JPEG_SEGMENTS) {
+    segments += 1;
+    if (buffer[offset] !== 0xff) return null;
+    while (offset < buffer.length && buffer[offset] === 0xff) {
+      offset += 1;
+    }
+    if (offset >= buffer.length) return null;
+    const marker = buffer[offset];
+    offset += 1;
+    if (marker === 0xd9 || marker === 0xda) return null;
+    if ((marker >= 0xd0 && marker <= 0xd8) || marker === 0x01) {
+      continue;
+    }
+    if (offset + 2 > buffer.length) return null;
+    const segmentLength = buffer.readUInt16BE(offset);
+    if (segmentLength < 2 || offset + segmentLength > buffer.length) {
+      return null;
+    }
+    const isSof =
+      (marker >= 0xc0 && marker <= 0xc3) ||
+      (marker >= 0xc5 && marker <= 0xc7) ||
+      (marker >= 0xc9 && marker <= 0xcb) ||
+      (marker >= 0xcd && marker <= 0xcf);
+    if (isSof) {
+      if (segmentLength < 7) return null;
+      return {
+        height: buffer.readUInt16BE(offset + 3),
+        width: buffer.readUInt16BE(offset + 5),
+      };
+    }
+    offset += segmentLength;
+  }
+  return null;
+}
+
+/**
+ * Reads WebP dimensions from `VP8 `, `VP8L`, or `VP8X` chunks.
+ */
+function readWebpDimensions(buffer: Buffer): ImageDimensions | null {
+  if (
+    buffer.length < 30 ||
+    buffer.toString('ascii', 0, 4) !== 'RIFF' ||
+    buffer.toString('ascii', 8, 12) !== 'WEBP'
+  ) {
+    return null;
+  }
+  const chunkType = buffer.toString('ascii', 12, 16);
+  if (chunkType === 'VP8X') {
+    const width = 1 + buffer.readUIntLE(24, 3);
+    const height = 1 + buffer.readUIntLE(27, 3);
+    return { width, height };
+  }
+  if (chunkType === 'VP8L') {
+    if (buffer[20] !== 0x2f) return null;
+    const bits = buffer.readUInt32LE(21);
+    return {
+      width: (bits & 0x3fff) + 1,
+      height: ((bits >> 14) & 0x3fff) + 1,
+    };
+  }
+  if (chunkType === 'VP8 ') {
+    if (buffer[23] !== 0x9d || buffer[24] !== 0x01 || buffer[25] !== 0x2a) {
+      return null;
+    }
+    return {
+      width: buffer.readUInt16LE(26) & 0x3fff,
+      height: buffer.readUInt16LE(28) & 0x3fff,
+    };
+  }
+  return null;
+}
+
+/**
+ * Walks ISO BMFF container boxes inside an AVIF file to locate the `ispe`
+ * (image spatial extents) box with bounded depth and box count.
+ */
+function findAvifIspeDimensions(options: {
+  readonly buffer: Buffer;
+  readonly start: number;
+  readonly end: number;
+  readonly depth: number;
+  readonly state: { boxes: number };
+}): ImageDimensions | null {
+  const { buffer, start, end, depth, state } = options;
+  if (depth > MAX_ISOBMFF_DEPTH) return null;
+
+  let offset = start;
+  while (offset + 8 <= end && state.boxes < MAX_ISOBMFF_BOXES) {
+    state.boxes += 1;
+    let size = buffer.readUInt32BE(offset);
+    const type = buffer.toString('ascii', offset + 4, offset + 8);
+    let headerSize = 8;
+
+    if (size === 1) {
+      if (offset + 16 > end) return null;
+      const hi = buffer.readUInt32BE(offset + 8);
+      const lo = buffer.readUInt32BE(offset + 12);
+      if (hi > 0) return null;
+      size = lo;
+      headerSize = 16;
+    } else if (size === 0) {
+      size = end - offset;
+    }
+
+    if (size < headerSize || offset + size > end) return null;
+    const payloadStart = offset + headerSize;
+    const boxEnd = offset + size;
+
+    if (type === 'ispe') {
+      if (boxEnd - payloadStart < 12) return null;
+      return {
+        width: buffer.readUInt32BE(payloadStart + 4),
+        height: buffer.readUInt32BE(payloadStart + 8),
+      };
+    }
+
+    if (type === 'meta') {
+      if (boxEnd - payloadStart >= 4) {
+        const nested = findAvifIspeDimensions({
+          buffer,
+          start: payloadStart + 4,
+          end: boxEnd,
+          depth: depth + 1,
+          state,
+        });
+        if (nested != null) return nested;
+      }
+    } else if (type === 'iprp' || type === 'ipco') {
+      const nested = findAvifIspeDimensions({
+        buffer,
+        start: payloadStart,
+        end: boxEnd,
+        depth: depth + 1,
+        state,
+      });
+      if (nested != null) return nested;
+    }
+
+    offset = boxEnd;
+  }
+
+  return null;
+}
+
+/**
+ * Reads AVIF dimensions from its ISO BMFF `ispe` box.
+ */
+function readAvifDimensions(buffer: Buffer): ImageDimensions | null {
+  if (buffer.length < 12 || buffer.toString('ascii', 4, 8) !== 'ftyp') {
+    return null;
+  }
+  return findAvifIspeDimensions({
+    buffer,
+    start: 0,
+    end: buffer.length,
+    depth: 0,
+    state: { boxes: 0 },
+  });
+}
+
+/**
+ * Parses image dimensions from the file header for PNG, JPEG, GIF, WebP, and
+ * AVIF before invoking any host-side image decoder.
+ */
+function readImageDimensions(options: {
+  readonly buffer: Buffer;
+  readonly mimeType: string;
+}): ImageDimensions | null {
+  switch (baseMimeType(options.mimeType)) {
+    case 'image/png':
+      return readPngDimensions(options.buffer);
+    case 'image/jpeg':
+    case 'image/jpg':
+      return readJpegDimensions(options.buffer);
+    case 'image/gif':
+      return readGifDimensions(options.buffer);
+    case 'image/webp':
+      return readWebpDimensions(options.buffer);
+    case 'image/avif':
+      return readAvifDimensions(options.buffer);
+    default:
+      return null;
+  }
+}
+
 /**
  * Extracts the lowercased MIME type without parameters.
  */
@@ -73,6 +325,27 @@ async function processImageBuffer(options: {
     }
 > {
   const { buffer, mimeType, autoResizeImages } = options;
+  const dimensions = readImageDimensions({ buffer, mimeType });
+  if (dimensions == null) {
+    return {
+      ok: false,
+      message:
+        '[Image omitted: could not determine safe image dimensions before decoding.]',
+    };
+  }
+  if (
+    dimensions.width <= 0 ||
+    dimensions.height <= 0 ||
+    dimensions.width > MAX_IMAGE_DIMENSION ||
+    dimensions.height > MAX_IMAGE_DIMENSION ||
+    dimensions.width * dimensions.height > MAX_IMAGE_PIXELS
+  ) {
+    return {
+      ok: false,
+      message: `[Image omitted: image dimensions ${dimensions.width}x${dimensions.height} exceed the host decoding limit.]`,
+    };
+  }
+
   const normalizedMimeType = normalizeSupportedImageMimeType(mimeType);
   let bytes: Uint8Array;
   let resolvedMimeType: string;

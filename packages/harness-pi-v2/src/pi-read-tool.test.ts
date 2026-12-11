@@ -222,4 +222,43 @@ describe('createPiReadTool', () => {
       tool.execute('call-1', { path: 'notes.txt' }, controller.signal),
     ).rejects.toThrow('Operation aborted');
   });
+
+  test('omits images whose declared header dimensions exceed host decoding limits', async () => {
+    const { session, workDir, tool } = await setup();
+
+    const hugePng = Buffer.from(ONE_BY_ONE_PNG);
+    hugePng.writeUInt32BE(20_000, 16);
+    hugePng.writeUInt32BE(20_000, 20);
+    await session.writeBinaryFile({
+      path: `${workDir}/bomb.png`,
+      content: hugePng,
+    });
+
+    const pngResult = await tool.execute(
+      'call-png',
+      { path: 'bomb.png' },
+      new AbortController().signal,
+    );
+    expect(pngResult.content).toHaveLength(1);
+    expect(text(pngResult)).toContain('20000x20000');
+    expect(text(pngResult)).toContain('exceed the host decoding limit');
+
+    const hugeGif = Buffer.alloc(10);
+    hugeGif.write('GIF89a', 0, 'ascii');
+    hugeGif.writeUInt16LE(10_000, 6);
+    hugeGif.writeUInt16LE(10_000, 8);
+    await session.writeBinaryFile({
+      path: `${workDir}/bomb.gif`,
+      content: hugeGif,
+    });
+
+    const gifResult = await tool.execute(
+      'call-gif',
+      { path: 'bomb.gif' },
+      new AbortController().signal,
+    );
+    expect(gifResult.content).toHaveLength(1);
+    expect(text(gifResult)).toContain('10000x10000');
+    expect(text(gifResult)).toContain('exceed the host decoding limit');
+  });
 });
