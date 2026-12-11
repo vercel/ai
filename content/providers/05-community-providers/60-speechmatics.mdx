@@ -1,0 +1,89 @@
+---
+title: 'Speechmatics'
+description: 'Learn how to use the Speechmatics provider for the AI SDK.'
+---
+
+# Speechmatics Provider
+
+The [Speechmatics provider](https://github.com/speechmatics/speechmatics-ai-sdk-provider) adds Speechmatics speech-to-text to the AI SDK, for files with `transcribe` and live audio with `experimental_streamTranscribe`.
+
+For more information, see the [Speechmatics documentation](https://docs.speechmatics.com).
+
+## Setup
+
+The package requires AI SDK 7.
+
+<InstallPackages packages="@speechmatics/ai-sdk-provider" />
+
+## Authentication
+
+Get an API key from the [Speechmatics portal](https://portal.speechmatics.com) and set it as `SPEECHMATICS_API_KEY`, or pass `apiKey` to `createSpeechmatics`.
+
+## Transcribing files
+
+```ts
+import { speechmatics } from '@speechmatics/ai-sdk-provider';
+import { transcribe } from 'ai';
+import { readFile } from 'node:fs/promises';
+
+const { text, segments } = await transcribe({
+  model: speechmatics.transcription('enhanced'),
+  audio: await readFile('meeting.mp3'),
+  providerOptions: {
+    speechmatics: { language: 'en', diarization: 'speaker' },
+  },
+});
+```
+
+Audio can also be a `URL`, which Speechmatics fetches itself.
+
+## Streaming
+
+```ts
+import { speechmatics } from '@speechmatics/ai-sdk-provider';
+import { experimental_streamTranscribe as streamTranscribe } from 'ai';
+
+const result = streamTranscribe({
+  model: speechmatics.transcription('linden-1'),
+  audio, // ReadableStream of raw audio chunks
+  inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
+});
+
+for await (const part of result.fullStream) {
+  if (part.type === 'transcript-final') {
+    console.log(part.text);
+  }
+}
+```
+
+Streaming accepts `audio/pcm`, `audio/pcm-f32le`, `audio/pcmu` and `audio/pcma`. It also runs in the browser: create a short-lived key on your server with `createTemporaryKey` and pass `getTemporaryKey` to `createSpeechmatics`. See the [README](https://github.com/speechmatics/speechmatics-ai-sdk-provider#streaming-in-the-browser) for a complete microphone example.
+
+## Models
+
+| Model      | Batch | Streaming | Use it for                                                             |
+| ---------- | ----- | --------- | ---------------------------------------------------------------------- |
+| `enhanced` | ✓     | ✓         | Highest accuracy on single-language audio                              |
+| `standard` | ✓     | ✓         | Lower latency and higher throughput                                    |
+| `melia-1`  | ✓     | ✓         | Audio with more than one language                                      |
+| `linden-1` | ✗     | ✓         | Voice agents: fast results, speaker segments and end-of-turn detection |
+
+## Provider Instance
+
+Use `createSpeechmatics` to customize the provider instance:
+
+```ts
+import { createSpeechmatics } from '@speechmatics/ai-sdk-provider';
+
+const speechmatics = createSpeechmatics({
+  apiKey: process.env.SPEECHMATICS_API_KEY,
+  realtimeBaseURL: 'wss://eu.rt.speechmatics.com',
+});
+```
+
+- `apiKey`: API key, or a function that returns one. Defaults to `SPEECHMATICS_API_KEY`.
+- `baseURL`: batch API base URL.
+- `realtimeBaseURL`: streaming base URL, for example a regional host to keep data in one region.
+- `getTemporaryKey`: returns a temporary key for each streaming session. Use it in the browser.
+- `headers`, `fetch`, `webSocket`: custom headers and implementations.
+
+Per-request options such as `language`, `domain`, `diarization`, `additionalVocab`, `enableEntities` and `maxDelay` go in `providerOptions.speechmatics`. See the [README](https://github.com/speechmatics/speechmatics-ai-sdk-provider#options) for the full list and which models support each one.
