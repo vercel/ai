@@ -402,7 +402,8 @@ When you turn on `summarize`, `topics`, `intents`, `sentiment`,
 `detectEntities`, `diarize` or `utterances`, the result's
 `providerMetadata.deepgram` contains what Deepgram returned for each of them.
 A key is present only when Deepgram returned the matching feature, and
-`providerMetadata` is absent when none was returned. The type is exported as
+`providerMetadata.deepgram` is absent when none was returned (the result's
+`providerMetadata` itself is always an object). The type is exported as
 `DeepgramTranscriptionProviderMetadata`.
 
 ```ts
@@ -429,10 +430,13 @@ const result = await transcribe({
 const metadata = (
   result.providerMetadata as DeepgramTranscriptionProviderMetadata | undefined
 )?.deepgram;
-console.log(metadata?.summary?.short);
-console.log(metadata?.topics?.segments);
-console.log(metadata?.speakerLabels);
-console.log(metadata?.usage?.summary?.inputTokens);
+
+// These hold recognized speech, so keep them out of logs.
+const summary = metadata?.summary?.short; // the summary text
+const topics = metadata?.topics?.segments; // topic segments, each with its text
+const speakerLabels = metadata?.speakerLabels; // one entry per diarized word
+
+console.log(metadata?.usage?.summary?.inputTokens); // token counts only
 ```
 
 - **summary** _object_: `short` (the summary text) and `result` (Deepgram's
@@ -445,8 +449,9 @@ console.log(metadata?.usage?.summary?.inputTokens);
   `sentiment` and `sentimentScore`, and the `average` (`sentiment`,
   `sentimentScore`).
 - **entities** _array_: each with `channelIndex`, `label`, `value`,
-  `confidence`, `startWord` and `endWord`. `startWord` and `endWord` index the
-  channel's words.
+  `confidence`, `startWord` and `endWord`, and `rawValue` (the entity as
+  spoken, before formatting) when Deepgram returns it. `startWord` and
+  `endWord` index the channel's words.
 - **speakerLabels** _array_: one entry per word that Deepgram assigned a
   speaker to, with `channelIndex`, `text`, `startSecond`, `endSecond`,
   `speaker` and `speakerConfidence`.
