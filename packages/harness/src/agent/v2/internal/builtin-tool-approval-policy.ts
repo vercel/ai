@@ -1,5 +1,4 @@
 import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
-import { HarnessCapabilityUnsupportedError } from '../../../errors/harness-capability-unsupported-error';
 import type {
   HarnessV2BuiltinToolSet,
   HarnessV2CanonicalToolCall,
@@ -793,12 +792,12 @@ function permissionModeToBuiltinToolApprovalPolicy(options: {
  * Validates that every explicitly configured category override in
  * `policy.overrides` (`fileReads`, `fileEdits`, `bashCommands`) matches at
  * least one built-in tool declared by `builtinTools` via its
- * `canonicalTool.kind`. Throws `HarnessCapabilityUnsupportedError` when a
- * configured category cannot be enforced by the harness.
+ * `canonicalTool.kind`. Emits a warning when a configured category cannot be
+ * enforced by the harness.
  */
-export function assertBuiltinToolApprovalPolicySupported(options: {
+export function warnUnsupportedBuiltinToolApprovalPolicy(options: {
   /**
-   * Harness identifier, included on the thrown error.
+   * Harness identifier, included in the warning message.
    */
   harnessId: string;
 
@@ -827,10 +826,9 @@ export function assertBuiltinToolApprovalPolicySupported(options: {
     : '';
 
   if (policy.overrides.fileReads != null && !kinds.has('readFile')) {
-    throw new HarnessCapabilityUnsupportedError({
-      harnessId,
-      message: `HarnessAgent: harness '${harnessId}' has no built-in file-read tool, so \`builtinToolApprovalPolicy.overrides.fileReads\` cannot be enforced.${shellHint}`,
-    });
+    console.warn(
+      `[@ai-sdk/harness] HarnessAgent: harness '${harnessId}' has no built-in file-read tool, so \`builtinToolApprovalPolicy.overrides.fileReads\` cannot be enforced.${shellHint}`,
+    );
   }
 
   if (
@@ -840,17 +838,15 @@ export function assertBuiltinToolApprovalPolicySupported(options: {
     !kinds.has('deleteFile') &&
     !kinds.has('patchFiles')
   ) {
-    throw new HarnessCapabilityUnsupportedError({
-      harnessId,
-      message: `HarnessAgent: harness '${harnessId}' has no built-in file-edit tool, so \`builtinToolApprovalPolicy.overrides.fileEdits\` cannot be enforced.${shellHint}`,
-    });
+    console.warn(
+      `[@ai-sdk/harness] HarnessAgent: harness '${harnessId}' has no built-in file-edit tool, so \`builtinToolApprovalPolicy.overrides.fileEdits\` cannot be enforced.${shellHint}`,
+    );
   }
 
   if (policy.overrides.bashCommands != null && !hasShell) {
-    throw new HarnessCapabilityUnsupportedError({
-      harnessId,
-      message: `HarnessAgent: harness '${harnessId}' has no built-in shell tool, so \`builtinToolApprovalPolicy.overrides.bashCommands\` cannot be enforced.`,
-    });
+    console.warn(
+      `[@ai-sdk/harness] HarnessAgent: harness '${harnessId}' has no built-in shell tool, so \`builtinToolApprovalPolicy.overrides.bashCommands\` cannot be enforced.`,
+    );
   }
 }
 
@@ -880,7 +876,7 @@ export function resolveBuiltinToolApprovalPolicy(options: {
   /**
    * Built-in tools declared by the harness adapter. When provided alongside an
    * explicit `builtinToolApprovalPolicy`, category overrides with no matching
-   * built-in tool throw `HarnessCapabilityUnsupportedError`.
+   * built-in tool emit a warning.
    */
   builtinTools?: HarnessV2BuiltinToolSet;
 }): NormalizedBuiltinToolApprovalPolicy {
@@ -895,7 +891,7 @@ export function resolveBuiltinToolApprovalPolicy(options: {
         policy: builtinToolApprovalPolicy,
       });
       if (builtinTools != null && harnessId != null) {
-        assertBuiltinToolApprovalPolicySupported({
+        warnUnsupportedBuiltinToolApprovalPolicy({
           harnessId,
           builtinTools,
           policy,
@@ -915,7 +911,7 @@ export function resolveBuiltinToolApprovalPolicy(options: {
     builtinTools != null &&
     harnessId != null
   ) {
-    assertBuiltinToolApprovalPolicySupported({
+    warnUnsupportedBuiltinToolApprovalPolicy({
       harnessId,
       builtinTools,
       policy,
