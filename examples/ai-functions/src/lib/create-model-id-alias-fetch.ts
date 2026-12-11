@@ -1,6 +1,7 @@
 import {
   isRecord,
   safeParseJSON,
+  serializeJsonBody,
   type FetchFunction,
 } from '@ai-sdk/provider-utils';
 
@@ -23,13 +24,20 @@ export function createModelIdAliasFetch({
   const fetch = customFetch ?? globalThis.fetch;
 
   return async (input, init) => {
-    // Direct Anthropic and OpenAI calls provide their JSON payload as init.body.
-    // Leave other request shapes, including streams, untouched.
-    if (typeof init?.body !== 'string') {
+    // Direct Anthropic and OpenAI calls provide their JSON payload as init.body:
+    // a string, or UTF-8 bytes for very large bodies. Leave other request
+    // shapes, including streams, untouched.
+    const text =
+      typeof init?.body === 'string'
+        ? init.body
+        : init?.body instanceof Uint8Array
+          ? new TextDecoder().decode(init.body)
+          : undefined;
+    if (text === undefined) {
       return fetch(input, init);
     }
 
-    const result = await safeParseJSON({ text: init.body });
+    const result = await safeParseJSON({ text });
     if (
       !result.success ||
       !isRecord(result.value) ||
@@ -40,7 +48,7 @@ export function createModelIdAliasFetch({
 
     return fetch(input, {
       ...init,
-      body: JSON.stringify({ ...result.value, model: aliasModelId }),
+      body: serializeJsonBody({ ...result.value, model: aliasModelId }),
     });
   };
 }

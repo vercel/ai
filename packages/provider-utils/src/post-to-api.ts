@@ -5,6 +5,7 @@ import { handleFetchError } from './handle-fetch-error';
 import { isAbortError } from './is-abort-error';
 import type { ResponseHandler } from './response-handler';
 import { getRuntimeEnvironmentUserAgent } from './get-runtime-environment-user-agent';
+import { serializeJsonBody } from './serialize-json-body';
 import { withUserAgentSuffix } from './with-user-agent-suffix';
 import { VERSION } from './version';
 
@@ -35,7 +36,7 @@ export const postJsonToApi = async <T>({
       ...headers,
     },
     body: {
-      content: JSON.stringify(body),
+      content: serializeJsonBody(body),
       values: body,
     },
     failedResponseHandler,

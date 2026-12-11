@@ -39,6 +39,31 @@ describe('createModelIdAliasFetch', () => {
     );
   });
 
+  it('replaces the model ID in a byte body', async () => {
+    const customFetch = vi.fn<typeof globalThis.fetch>(
+      async () => new Response(),
+    );
+    const fetch = createModelIdAliasFetch({
+      modelId: 'claude-opus-5-5',
+      aliasModelId: 'claude-opus-early-access',
+      fetch: customFetch,
+    });
+
+    await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      body: new TextEncoder().encode(
+        '{"model":"claude-opus-5-5","messages":[]}',
+      ),
+    });
+
+    expect(customFetch).toHaveBeenCalledWith(
+      'https://api.anthropic.com/v1/messages',
+      expect.objectContaining({
+        body: '{"model":"claude-opus-early-access","messages":[]}',
+      }),
+    );
+  });
+
   it('passes requests without a matching top-level model ID through unchanged', async () => {
     const customFetch = vi.fn<typeof globalThis.fetch>(
       async () => new Response(),

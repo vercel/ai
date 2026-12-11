@@ -39,6 +39,7 @@ import {
   safeValidateTypes,
   zodSchema,
   type InferSchema,
+  serializeJsonBody,
 } from '@ai-sdk/provider-utils';
 import { z, type ZodInfer } from './zod';
 import { getResponseMetadata } from './get-response-metadata';
@@ -262,7 +263,7 @@ export class XaiBatch implements BatchV4<XaiBatchModelIds> {
     options: BatchV4StartOptions<XaiBatchModelIds>,
   ): Promise<BatchV4StartResult> {
     assertSupportedBatchRequests(options.requests);
-    const fileParts: string[] = [];
+    const fileParts: Array<string | Uint8Array<ArrayBuffer>> = [];
     const warnings: BatchV4StartResult['warnings'] =
       options.webhookUrl == null
         ? []
@@ -287,7 +288,7 @@ export class XaiBatch implements BatchV4<XaiBatchModelIds> {
       const preparedRequest = await this.prepareRequest(request);
 
       fileParts.push(
-        JSON.stringify({
+        serializeJsonBody({
           custom_id: request.id,
           method: 'POST',
           url: preparedRequest.endpoint,
