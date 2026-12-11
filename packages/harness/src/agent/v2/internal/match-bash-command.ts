@@ -33,8 +33,7 @@ export type NormalizedBashCommandRule = {
  */
 export type NormalizedBashCommandCategoryPolicy = {
   /**
-   * Default approval status when no rule matches or when the command cannot be
-   * parsed into simple commands.
+   * Default approval status when no rule matches.
    */
   readonly status: ResolvedToolApprovalStatus;
 
@@ -74,6 +73,39 @@ export type ParsedBashCommand =
 
 const ENV_ASSIGNMENT_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*=/;
 
+const SHELL_RESERVED_WORDS: ReadonlySet<string> = new Set([
+  '!',
+  '[[',
+  ']]',
+  'case',
+  'coproc',
+  'do',
+  'done',
+  'elif',
+  'else',
+  'esac',
+  'fi',
+  'for',
+  'function',
+  'if',
+  'in',
+  'select',
+  'then',
+  'time',
+  'until',
+  'while',
+]);
+
+const SHELL_COMMAND_DISPATCH_BUILTINS: ReadonlySet<string> = new Set([
+  '.',
+  'builtin',
+  'command',
+  'eval',
+  'exec',
+  'source',
+  'trap',
+]);
+
 /**
  * Returns whether an ASCII character code is a disallowed control character.
  */
@@ -92,8 +124,9 @@ function isDisallowedControlChar(code: number): boolean {
  * `$` or backticks, backslash escapes, and the compound separators `&&`, `||`,
  * `;`, `|`, and newlines. Any construct outside this allowlist (such as
  * redirections, command or variable substitutions, subshells, brace groups,
- * backgrounding `&`, comments, leading environment assignments, or unclosed
- * quotes) fails closed with `{ ok: false }`.
+ * backgrounding `&`, comments, leading environment assignments, shell reserved
+ * words or command-dispatch builtins in command position, or unclosed quotes)
+ * fails closed with `{ ok: false }`.
  */
 export function parseSimpleBashCommands(options: {
   /**
@@ -126,11 +159,18 @@ export function parseSimpleBashCommands(options: {
         ? 'Empty command before control operator.'
         : undefined;
     }
-    if (ENV_ASSIGNMENT_PATTERN.test(currentCommand[0])) {
+    const commandName = currentCommand[0];
+    if (ENV_ASSIGNMENT_PATTERN.test(commandName)) {
       return 'Leading environment variable assignments are not supported.';
     }
-    if (currentCommand[0].startsWith('~')) {
+    if (commandName.startsWith('~')) {
       return 'Tilde expansion in command position is not supported.';
+    }
+    if (SHELL_RESERVED_WORDS.has(commandName)) {
+      return `Shell reserved word '${commandName}' in command position is not supported.`;
+    }
+    if (SHELL_COMMAND_DISPATCH_BUILTINS.has(commandName)) {
+      return `Shell command-dispatch builtin '${commandName}' in command position is not supported.`;
     }
     commands.push(currentCommand);
     currentCommand = [];
@@ -420,7 +460,8 @@ export function evaluateSingleBashCommand(options: {
  * Compound commands are split into simple commands, each evaluated
  * independently, and combined with most-restrictive-wins (`denied` >
  * `user-approval` > `approved` > `not-applicable`). Unanalyzable commands fail
- * closed to `categoryPolicy.status`.
+ * closed to the most restrictive status declared in `categoryPolicy` (across
+ * `categoryPolicy.status` and `categoryPolicy.rules`).
  */
 export function evaluateBashCommandPolicy(options: {
   /**
@@ -441,9 +482,17 @@ export function evaluateBashCommandPolicy(options: {
   }) => ResolvedToolApprovalStatus;
 }): ResolvedToolApprovalStatus {
   const { command, categoryPolicy, combineStatuses } = options;
+  if (categoryPolicy.rules.length === 0) {
+    return categoryPolicy.status;
+  }
   const parsed = parseSimpleBashCommands({ command });
   if (!parsed.ok) {
-    return categoryPolicy.status;
+    return combineStatuses({
+      statuses: [
+        categoryPolicy.status,
+        ...categoryPolicy.rules.map(rule => rule.status),
+      ],
+    });
   }
   const statuses = parsed.commands.map(argv =>
     evaluateSingleBashCommand({ argv, categoryPolicy }),
