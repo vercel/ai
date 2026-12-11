@@ -41,9 +41,8 @@ export type GoogleInteractionsModelId =
   | 'gemini-4-carbon'
   | 'gemini-4-hydrogen'
   | 'gemini-4-neon'
-  | 'gemini-4-argon-file-processing-eap'
-  | 'gemini-3.8-flash-file-processing-eap'
   | 'gemini-nano-banana-2.1'
+  | 'gemini-nano-banana-3'
   | 'lyria-3-clip-preview'
   | 'lyria-3-pro-preview'
   | (string & {});
@@ -126,7 +125,13 @@ export const googleInteractionsLanguageModelOptions = lazySchema(() =>
                     '4:1',
                   ])
                   .nullish(),
-                imageSize: z.enum(['1K', '2K', '4K', '512']).nullish(),
+                imageSize: z.enum(['1K', '2K', '4K', '8K', '512']).nullish(),
+                /**
+                 * Alpha handling for generated images. `transparent` forces an
+                 * RGBA PNG, `opaque` forces an opaque background, and `auto`
+                 * lets the model decide from the prompt and input images.
+                 */
+                background: z.enum(['auto', 'transparent', 'opaque']).nullish(),
               })
               .loose(),
             z
@@ -181,6 +186,14 @@ export const googleInteractionsLanguageModelOptions = lazySchema(() =>
       mediaResolution: z
         .enum(['low', 'medium', 'high', 'ultra_high'])
         .nullish(),
+
+      /**
+       * Image task routing, sent as `generation_config.image_config.task`.
+       * `upscale` enlarges the input images to the requested `imageSize`
+       * without changing their content;
+       * `svg_layering` returns a layered SVG plus a flattened preview.
+       */
+      imageTask: z.enum(['upscale', 'svg_layering']).nullish(),
 
       responseModalities: z
         .array(z.enum(['text', 'image', 'audio', 'video', 'document']))

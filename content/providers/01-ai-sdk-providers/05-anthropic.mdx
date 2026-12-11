@@ -124,6 +124,15 @@ The following optional provider options are available for Anthropic models:
   Without this opt-in, emitted by-value definitions are rejected before sending
   the request, including with default or automatic tool choice.
 
+- `midConversationSystemMessages` _boolean_
+
+  Optional. Defaults to `false`. Keeps a system message that follows user or
+  assistant messages in `messages` even when no system message comes before
+  it. By default the first system message becomes the top-level `system`
+  prompt wherever it appears. Enable this only for models that support
+  mid-conversation system messages. See
+  [Mid-Conversation System Controls](#mid-conversation-system-controls).
+
 - `sendReasoning` _boolean_
 
   Optional. Include reasoning content in requests sent to the model. Defaults to `true`.
@@ -1093,6 +1102,8 @@ Shorter prompts cannot be cached, even if marked with `cacheControl`. Any reques
 
 For more on prompt caching with Anthropic, see [Anthropic's Cache Control documentation](https://docs.anthropic.com/en/docs/build-with-claude/prompt-caching).
 
+If the number of cached tokens drops after you load the conversation history from a database, see [Prompt Cache Misses With Stored Messages](/docs/troubleshooting/prompt-cache-misses-with-stored-messages).
+
 <Note type="warning">
   Because the `UIMessage` type (used by AI SDK UI hooks like `useChat`) does not
   support the `providerOptions` property, you can use `convertToModelMessages`
@@ -1463,6 +1474,15 @@ For multi-turn conversations, pass the full assistant content, including advisor
 
 Advisor sub-inferences do not stream. When using `streamText`, the executor stream pauses while the advisor runs, then the advisor result arrives as a single tool result before executor output resumes.
 
+#### Usage
+
+Advisor tokens are separate from the executor's token totals. To see them, read
+the rows with type `advisor_message` in
+`providerMetadata.anthropic.iterations` on a completed generation or stream
+step. Each row includes the advisor model and its token counts. When Anthropic
+reports a nonzero split of cache writes by TTL, the row's `cacheCreation` contains
+`ephemeral5mInputTokens` and `ephemeral1hInputTokens`.
+
 ### Tool Search
 
 Anthropic provides provider-defined tool search tools that enable Claude to work with hundreds or thousands of tools by dynamically discovering and loading them on-demand. Instead of loading all tool definitions into the context window upfront, Claude searches your tool catalog and loads only the tools it needs.
@@ -1638,6 +1658,20 @@ follow Anthropic's [content placement rules](https://platform.claude.com/docs/en
 
 Turn-scoped messages with `clearAt` support text only. Put effort updates in a
 separate message, as in the example above.
+
+The first system message of a prompt becomes the top-level `system` field even
+when it follows other messages. To keep such a message in place, for example a
+reminder appended to a conversation that has no initial instructions, set
+`providerOptions.anthropic.midConversationSystemMessages: true` on the request.
+
+Use the same value on every request of a conversation. Changing it moves the
+message between the top-level `system` field and `messages`, so the next request
+misses the prompt cache, and thinking blocks from earlier turns can fail
+Anthropic's [prefix check](https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks).
+
+A `cacheControl` provider option on a mid-conversation system message marks
+its text block. When the message has no text and only carries `toolChanges`,
+it marks the last tool change instead.
 
 <Note>
   `clearAt` applies only to mid-conversation system messages. On initial system

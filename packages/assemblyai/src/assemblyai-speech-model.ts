@@ -109,6 +109,18 @@ const LANGUAGES: Record<string, string> = {
   pt: 'portuguese',
 };
 
+/**
+ * Warning text below embeds caller-provided values and the AI SDK logs it
+ * verbatim, so escape control characters that would otherwise end the warning
+ * and forge additional log lines.
+ */
+function toWarningText(value: string): string {
+  return value.replace(
+    /[\p{Cc}\p{Zl}\p{Zp}]/gu,
+    character => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`,
+  );
+}
+
 export class AssemblyAISpeechModel implements SpeechModelV3 {
   readonly specificationVersion = 'v3';
 
@@ -143,7 +155,7 @@ export class AssemblyAISpeechModel implements SpeechModelV3 {
       warnings.push({
         type: 'unsupported',
         feature: 'outputFormat',
-        details: `Unknown output format "${outputFormat}". Falling back to mp3. Use providerOptions.assemblyai to configure encoding, container, and sampleRate directly.`,
+        details: `Unknown output format "${toWarningText(outputFormat)}". Falling back to mp3. Use providerOptions.assemblyai to configure encoding, container, and sampleRate directly.`,
       });
       format = OUTPUT_FORMATS.mp3;
     }
@@ -218,7 +230,7 @@ export class AssemblyAISpeechModel implements SpeechModelV3 {
           details:
             normalized === 'auto'
               ? 'AssemblyAI text-to-speech does not detect the language. The voice speaks its own language.'
-              : `AssemblyAI text-to-speech does not support language "${language}" (supported: ${Object.keys(LANGUAGES).join(', ')}). The language option was ignored.`,
+              : `AssemblyAI text-to-speech does not support language "${toWarningText(language)}" (supported: ${Object.keys(LANGUAGES).join(', ')}). The language option was ignored.`,
         });
       }
     }

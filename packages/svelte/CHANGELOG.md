@@ -1,5 +1,69 @@
 # @ai-sdk/svelte
 
+## 4.0.346
+
+### Patch Changes
+
+- ai@6.0.346
+
+## 4.0.345
+
+### Patch Changes
+
+- ai@6.0.345
+
+## 4.0.344
+
+### Patch Changes
+
+- ai@6.0.344
+
+## 4.0.343
+
+### Patch Changes
+
+- ai@6.0.343
+
+## 4.0.342
+
+### Patch Changes
+
+- ai@6.0.342
+
+## 4.0.341
+
+### Patch Changes
+
+- ai@6.0.341
+
+## 4.0.340
+
+### Patch Changes
+
+- ai@6.0.340
+
+## 4.0.339
+
+### Patch Changes
+
+- ai@6.0.339
+
+## 4.0.338
+
+### Patch Changes
+
+- Updated dependencies [9e7f32b]
+  - @ai-sdk/provider-utils@4.0.69
+  - ai@6.0.338
+
+## 4.0.337
+
+### Patch Changes
+
+- Updated dependencies [ca77a27]
+  - @ai-sdk/provider-utils@4.0.68
+  - ai@6.0.337
+
 ## 4.0.336
 
 ### Patch Changes

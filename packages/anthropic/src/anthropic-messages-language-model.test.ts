@@ -62,6 +62,110 @@ describe('AnthropicMessagesLanguageModel', () => {
     };
   }
 
+  it.each([
+    { mode: 'generate', writes: [11802, 192], input: 21581, output: 97 },
+    { mode: 'stream', writes: [11802, 172], input: 21553, output: 100 },
+  ])(
+    'preserves recorded Advisor 1h cache writes on $mode',
+    async ({ mode, writes, input, output }) => {
+      const model = provider('claude-sonnet-4-6');
+      const options = {
+        prompt: TEST_PROMPT,
+        tools: [
+          {
+            type: 'provider' as const,
+            id: 'anthropic.advisor_20260301' as const,
+            name: 'advisor',
+            args: {
+              model: 'claude-opus-4-8',
+              caching: { type: 'ephemeral', ttl: '1h' },
+            },
+          },
+        ],
+      };
+      let result;
+      if (mode === 'generate') {
+        prepareJsonFixtureResponse('anthropic-advisor-cache-1h');
+        result = await model.doGenerate(options);
+      } else {
+        prepareChunksFixtureResponse('anthropic-advisor-cache-1h');
+        const { stream } = await model.doStream(options);
+        result = (await convertReadableStreamToArray(stream)).find(
+          part => part.type === 'finish',
+        );
+      }
+
+      expect(result?.usage.raw?.iterations).toEqual(
+        expect.arrayContaining(
+          writes.map(tokens =>
+            expect.objectContaining({
+              type: 'advisor_message',
+              cache_creation: {
+                ephemeral_5m_input_tokens: 0,
+                ephemeral_1h_input_tokens: tokens,
+              },
+            }),
+          ),
+        ),
+      );
+      expect(result?.providerMetadata?.anthropic?.iterations).toEqual(
+        expect.arrayContaining(
+          writes.map(tokens =>
+            expect.objectContaining({
+              type: 'advisor_message',
+              model: 'claude-opus-4-8',
+              cacheCreation: {
+                ephemeral5mInputTokens: 0,
+                ephemeral1hInputTokens: tokens,
+              },
+            }),
+          ),
+        ),
+      );
+      expect(result?.usage).toMatchObject({
+        inputTokens: { total: input, cacheWrite: 0 },
+        outputTokens: { total: output },
+      });
+    },
+  );
+
+  it('keeps a later system message in messages with midConversationSystemMessages', async () => {
+    prepareJsonFixtureResponse('anthropic-text');
+    await model.doGenerate({
+      prompt: [
+        ...TEST_PROMPT,
+        {
+          role: 'system',
+          content: 'Be concise.',
+          providerOptions: {
+            anthropic: { cacheControl: { type: 'ephemeral' } },
+          },
+        },
+      ],
+      providerOptions: { anthropic: { midConversationSystemMessages: true } },
+    });
+
+    const body = await server.calls[0].requestBodyJson;
+    expect(body).not.toHaveProperty('system');
+    expect(body).not.toHaveProperty('midConversationSystemMessages');
+    expect(body.messages).toEqual([
+      { role: 'user', content: [{ type: 'text', text: 'Hello' }] },
+      {
+        role: 'system',
+        content: [
+          {
+            type: 'text',
+            text: 'Be concise.',
+            cache_control: { type: 'ephemeral' },
+          },
+        ],
+      },
+    ]);
+    expect(server.calls[0].requestHeaders['anthropic-beta']).toContain(
+      'mid-conversation-system-2026-04-07',
+    );
+  });
+
   describe('initial per-message effort', () => {
     it.each([
       { method: 'generate', requestEffort: undefined },

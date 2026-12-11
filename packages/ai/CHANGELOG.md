@@ -1,5 +1,81 @@
 # ai
 
+## 6.0.346
+
+### Patch Changes
+
+- Updated dependencies [ea7865f]
+  - @ai-sdk/gateway@3.0.251
+
+## 6.0.345
+
+### Patch Changes
+
+- Updated dependencies [4b5bd3e]
+  - @ai-sdk/gateway@3.0.250
+
+## 6.0.344
+
+### Patch Changes
+
+- Updated dependencies [dfd9d03]
+  - @ai-sdk/gateway@3.0.249
+
+## 6.0.343
+
+### Patch Changes
+
+- Updated dependencies [7f6afa5]
+- Updated dependencies [4c777ee]
+  - @ai-sdk/gateway@3.0.248
+
+## 6.0.342
+
+### Patch Changes
+
+- Updated dependencies [16d18b9]
+- Updated dependencies [12d1873]
+  - @ai-sdk/gateway@3.0.247
+
+## 6.0.341
+
+### Patch Changes
+
+- Updated dependencies [929eba0]
+  - @ai-sdk/gateway@3.0.246
+
+## 6.0.340
+
+### Patch Changes
+
+- Updated dependencies [0e66e3e]
+  - @ai-sdk/gateway@3.0.245
+
+## 6.0.339
+
+### Patch Changes
+
+- Updated dependencies [0ba4941]
+- Updated dependencies [2b42bf5]
+  - @ai-sdk/gateway@3.0.244
+
+## 6.0.338
+
+### Patch Changes
+
+- Updated dependencies [9e7f32b]
+  - @ai-sdk/provider-utils@4.0.69
+  - @ai-sdk/gateway@3.0.243
+
+## 6.0.337
+
+### Patch Changes
+
+- Updated dependencies [ca77a27]
+- Updated dependencies [3b63291]
+  - @ai-sdk/provider-utils@4.0.68
+  - @ai-sdk/gateway@3.0.242
+
 ## 6.0.336
 
 ### Patch Changes

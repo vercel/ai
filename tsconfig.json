@@ -94,6 +94,9 @@
       "path": "packages/hume"
     },
     {
+      "path": "packages/inworld"
+    },
+    {
       "path": "packages/klingai"
     },
     {
@@ -152,6 +155,9 @@
     },
     {
       "path": "packages/rsc"
+    },
+    {
+      "path": "packages/subquadratic"
     },
     {
       "path": "packages/svelte"

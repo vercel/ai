@@ -4191,6 +4191,7 @@ describe('doStream', () => {
     ).rejects.toMatchObject({
       message:
         'The server had an error processing your request. Sorry about that! You can retry your request, or contact us through our help center at help.openai.com if you keep seeing this error.',
+      requestBodyValues: undefined,
       statusCode: 500,
       isRetryable: true,
     });

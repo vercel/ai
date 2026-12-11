@@ -1,4 +1,5 @@
 export type GatewaySpeechModelId =
+  | 'assemblyai/tts-1'
   | 'elevenlabs/eleven-flash-v2'
   | 'elevenlabs/eleven-flash-v2.5'
   | 'elevenlabs/eleven-multilingual-v2'
@@ -13,6 +14,8 @@ export type GatewaySpeechModelId =
   | 'fish-audio/s1'
   | 'fish-audio/s2-pro'
   | 'fish-audio/s2.1-pro'
+  | 'fish-audio/s3-pro'
+  | 'fish-audio/s3-pro-free'
   | 'google/gemini-3.8-flash-lite-tts'
   | 'google/gemini-3.8-flash-tts'
   | 'microsoft/mai-voice-2'

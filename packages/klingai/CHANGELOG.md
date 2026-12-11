@@ -1,5 +1,25 @@
 # @ai-sdk/klingai
 
+## 3.0.62
+
+### Patch Changes
+
+- ee586ff: feat(provider/klingai): add Kling 4.0 video and Kling Image 4.0 support
+
+## 3.0.61
+
+### Patch Changes
+
+- Updated dependencies [9e7f32b]
+  - @ai-sdk/provider-utils@4.0.69
+
+## 3.0.60
+
+### Patch Changes
+
+- Updated dependencies [ca77a27]
+  - @ai-sdk/provider-utils@4.0.68
+
 ## 3.0.59
 
 ### Patch Changes

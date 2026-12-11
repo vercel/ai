@@ -1,4 +1,6 @@
 export type GatewayVideoModelId =
+  | 'alibaba/happywan'
+  | 'alibaba/happywan-prime'
   | 'alibaba/wan-v2.5-t2v-preview'
   | 'alibaba/wan-v2.6-i2v'
   | 'alibaba/wan-v2.6-i2v-flash'
@@ -10,6 +12,7 @@ export type GatewayVideoModelId =
   | 'alibaba/wan-v3.0-video'
   | 'alibaba/wan-v3.0-video-prime'
   | 'bfl/flux-3-video'
+  | 'bfl/flux-3.1-video'
   | 'bytedance/seedance-2.0'
   | 'bytedance/seedance-2.0-fast'
   | 'bytedance/seedance-2.0-mini'

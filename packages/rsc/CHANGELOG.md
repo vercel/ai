@@ -1,5 +1,69 @@
 # @ai-sdk/rsc
 
+## 2.0.346
+
+### Patch Changes
+
+- ai@6.0.346
+
+## 2.0.345
+
+### Patch Changes
+
+- ai@6.0.345
+
+## 2.0.344
+
+### Patch Changes
+
+- ai@6.0.344
+
+## 2.0.343
+
+### Patch Changes
+
+- ai@6.0.343
+
+## 2.0.342
+
+### Patch Changes
+
+- ai@6.0.342
+
+## 2.0.341
+
+### Patch Changes
+
+- ai@6.0.341
+
+## 2.0.340
+
+### Patch Changes
+
+- ai@6.0.340
+
+## 2.0.339
+
+### Patch Changes
+
+- ai@6.0.339
+
+## 2.0.338
+
+### Patch Changes
+
+- Updated dependencies [9e7f32b]
+  - @ai-sdk/provider-utils@4.0.69
+  - ai@6.0.338
+
+## 2.0.337
+
+### Patch Changes
+
+- Updated dependencies [ca77a27]
+  - @ai-sdk/provider-utils@4.0.68
+  - ai@6.0.337
+
 ## 2.0.336
 
 ### Patch Changes

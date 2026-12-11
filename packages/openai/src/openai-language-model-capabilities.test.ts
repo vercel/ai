@@ -99,6 +99,7 @@ describe('getOpenAILanguageModelCapabilities', () => {
       ['gpt-6-astra', false],
       ['gpt-6.2-astra', false],
       ['gpt-6.2-sol', false],
+      ['gpt-6.3-astra', false],
       ['gpt-5.99', true],
       ['gpt-5.100', true],
       ['gpt-99', false],
@@ -135,7 +136,7 @@ describe('getOpenAILanguageModelCapabilities', () => {
       });
     });
 
-    it.each(['gpt-6.2-astra', 'gpt-6.2-sol'])(
+    it.each(['gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.3-astra'])(
       'supports the documented %s capabilities',
       modelId => {
         expect(getOpenAILanguageModelCapabilities(modelId)).toEqual({

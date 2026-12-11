@@ -2,7 +2,9 @@ import type {
   JSONSchema7,
   LanguageModelV3ProviderTool,
 } from '@ai-sdk/provider';
+import { zodSchema } from '@ai-sdk/provider-utils';
 import { expect, it } from 'vitest';
+import * as z4 from 'zod/v4';
 import { prepareTools } from './google-prepare-tools';
 
 it('should return undefined tools and tool_choice when tools are null', () => {
@@ -51,6 +53,114 @@ it('should correctly prepare function tools', () => {
   ]);
   expect(result.toolConfig).toBeUndefined();
   expect(result.toolWarnings).toEqual([]);
+});
+
+it('should keep the constraints of function tool schemas', () => {
+  const result = prepareTools({
+    tools: [
+      {
+        type: 'function',
+        name: 'read_pages',
+        description: 'Reads pages of the open report.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            pages: {
+              type: 'array',
+              description: 'Page numbers to read.',
+              maxItems: 16,
+              items: { type: 'integer', minimum: 1 },
+            },
+            label: { type: 'string', maxLength: 20, pattern: '^[a-z-]+$' },
+          },
+          required: ['pages'],
+          additionalProperties: false,
+        },
+      },
+    ],
+    modelId: 'gemini-2.5-flash',
+  });
+
+  expect(result.tools).toEqual([
+    {
+      functionDeclarations: [
+        {
+          name: 'read_pages',
+          description: 'Reads pages of the open report.',
+          parameters: {
+            type: 'object',
+            properties: {
+              pages: {
+                type: 'array',
+                description: 'Page numbers to read.',
+                maxItems: 16,
+                items: { type: 'integer', minimum: 1 },
+              },
+              label: { type: 'string', maxLength: 20, pattern: '^[a-z-]+$' },
+            },
+            required: ['pages'],
+          },
+        },
+      ],
+    },
+  ]);
+});
+
+it('should keep the constraints of function tool schemas defined with Zod 4', async () => {
+  const result = prepareTools({
+    tools: [
+      {
+        type: 'function',
+        name: 'read_pages',
+        description: 'Reads pages of the open report.',
+        inputSchema: await zodSchema(
+          z4.object({
+            pages: z4.array(z4.number().int().min(1)).max(16),
+            limit: z4.number().int().max(20),
+            count: z4.number().int(),
+            label: z4
+              .string()
+              .max(20)
+              .regex(/^[a-z-]+$/)
+              .optional(),
+            id: z4.uuid(),
+          }),
+        ).jsonSchema,
+      },
+    ],
+    modelId: 'gemini-2.5-flash',
+  });
+
+  expect(result.tools).toEqual([
+    {
+      functionDeclarations: [
+        {
+          name: 'read_pages',
+          description: 'Reads pages of the open report.',
+          parameters: {
+            type: 'object',
+            properties: {
+              pages: {
+                type: 'array',
+                maxItems: 16,
+                items: { type: 'integer', minimum: 1 },
+              },
+              limit: { type: 'integer', maximum: 20 },
+              // Zod 4 gives every integer the range of safe integers.
+              count: { type: 'integer' },
+              label: { type: 'string', maxLength: 20, pattern: '^[a-z-]+$' },
+              id: {
+                type: 'string',
+                format: 'uuid',
+                pattern: z4.regexes.uuid().source,
+              },
+            },
+            required: ['pages', 'limit', 'count', 'id'],
+          },
+        },
+      ],
+    },
+  ]);
 });
 
 it('should preserve recursive function tool schemas as JSON Schema', () => {

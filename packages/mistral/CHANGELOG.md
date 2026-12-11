@@ -1,5 +1,25 @@
 # @ai-sdk/mistral
 
+## 3.0.85
+
+### Patch Changes
+
+- fcc2ccd: fix(mistral): report reasoning tokens from `completion_tokens_details.reasoning_tokens` in usage
+
+## 3.0.84
+
+### Patch Changes
+
+- Updated dependencies [9e7f32b]
+  - @ai-sdk/provider-utils@4.0.69
+
+## 3.0.83
+
+### Patch Changes
+
+- Updated dependencies [ca77a27]
+  - @ai-sdk/provider-utils@4.0.68
+
 ## 3.0.82
 
 ### Patch Changes

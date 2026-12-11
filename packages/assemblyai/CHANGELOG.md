@@ -1,5 +1,33 @@
 # @ai-sdk/assemblyai
 
+## 2.0.80
+
+### Patch Changes
+
+- 7ea736a: fix(assemblyai): escape control characters in speech warnings that repeat caller values
+
+  The text-to-speech warnings for an unknown `outputFormat` or `language` repeated the caller's value verbatim, so a value containing control characters could add text to the AI SDK's warning log output. Control characters are now escaped in those messages.
+
+## 2.0.79
+
+### Patch Changes
+
+- Updated dependencies [9e7f32b]
+  - @ai-sdk/provider-utils@4.0.69
+
+## 2.0.78
+
+### Patch Changes
+
+- Updated dependencies [ca77a27]
+  - @ai-sdk/provider-utils@4.0.68
+
+## 2.0.77
+
+### Patch Changes
+
+- d83c69c: fix(assemblyai): decode base64 audio before uploading it for transcription
+
 ## 2.0.76
 
 ### Patch Changes

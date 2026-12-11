@@ -1,4 +1,5 @@
 export type BlackForestLabsImageModelId =
+  | 'flux-3.1-image'
   | 'flux-3-image'
   | 'flux-3-image-klein'
   | 'flux-kontext-pro'

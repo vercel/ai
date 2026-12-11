@@ -1,5 +1,51 @@
 # @ai-sdk/alibaba
 
+## 1.0.81
+
+### Patch Changes
+
+- ab47236: feat(alibaba): HappyWan video models, audio references, and wan3 task options
+
+  - Add `happywan`, `happywan-prime`, and `happywan-prime-us` to the video model IDs.
+  - `inputReferences` are typed by their media type, or by file extension for URLs without one, so audio references (`audio/*`, `.mp3`, `.wav`) are sent as `reference_audio` on wan3 models instead of `reference_image`. Inline audio is sent as a data URI. wan2.7 skips audio references with a warning.
+  - New wan3 provider options: `referenceTaskType` (`auto`, `reference`, `edit`, `extend`) for video editing and extension, `returnLastFrame`, returned as `providerMetadata.alibaba.lastFrameUrl`, and `outputFormat` (`mp4` or `mov`, returned as `video/quicktime`). Older models ignore them with a warning.
+  - `ratio` accepts `21:9`.
+
+## 1.0.80
+
+### Patch Changes
+
+- 6a8e123: feat(alibaba): reasoning effort, prompt cache TTL, video input, and `qwen4-max`
+
+  - New `reasoningEffort` provider option, sent as `reasoning_effort` as given, so models such as `qwen4-max` can use named effort levels.
+  - New `promptCacheOptions` provider option, sent as `prompt_cache_options` for automatic caching and a 5-minute or 1-hour cache TTL. `cacheControl` breakpoints also accept `ttl`. The usage schema keeps undeclared fields, so the `cache_creation` split of cache writes by TTL and `cache_type` reach `usage.raw`; `cache_creation` is declared on `AlibabaUsage`.
+  - Video file parts (`video/*`) are sent as Alibaba `video_url` content, from a URL or as a base64 data URL. Video URLs are passed to Alibaba instead of being downloaded. Previously every non-image file part threw `UnsupportedFunctionalityError`.
+  - Adds the `qwen4-max` model ID and capability lists: JSON Schema structured output and `preserveThinking` on by default, as Alibaba documents for the model.
+
+## 1.0.79
+
+### Patch Changes
+
+- a60e55b: fix(provider/alibaba): accept video resolution tiers in any letter case
+
+  A resolution tier written in lowercase (`720p`, `1080p`, and `480p` on wan3) was not recognized. On wan2.6 image-to-video it was sent unchanged, and the API failed the task with `resolution 720p is not supported, available ones are ['720P', '1080P']`. On wan2.7 and wan3 it was dropped with an unsupported warning, and the video was generated at the model's default resolution. A tier that differs from a supported one only by letter case is now sent in the API's form. `WIDTHxHEIGHT` values and unsupported tiers behave as before.
+
+## 1.0.78
+
+### Patch Changes
+
+- Updated dependencies [9e7f32b]
+  - @ai-sdk/provider-utils@4.0.69
+  - @ai-sdk/openai-compatible@2.0.96
+
+## 1.0.77
+
+### Patch Changes
+
+- Updated dependencies [ca77a27]
+  - @ai-sdk/provider-utils@4.0.68
+  - @ai-sdk/openai-compatible@2.0.95
+
 ## 1.0.76
 
 ### Patch Changes

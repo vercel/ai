@@ -1,5 +1,45 @@
 # @ai-sdk/google
 
+## 3.0.154
+
+### Patch Changes
+
+- 5880646: fix(google): keep `minItems`, `maxItems`, `minimum`, `maximum`, `maxLength` and `pattern` in tool input schemas
+
+  Tool input schemas sent to Gemini lost every constraint except `minLength`, so the model wrote tool calls that the tool's own schema then rejected, such as 30 items for an array limited to 16. The constraints that Google's schema format supports are now kept in function declarations. Structured output schemas are unchanged.
+
+## 3.0.153
+
+### Patch Changes
+
+- 16a1c8a: feat(google): add Gemini Nano Banana 3
+
+  - Add `gemini-nano-banana-3` to the Google language, Interactions and image model IDs.
+  - Interactions: `background` and `imageSize: '8K'` on `responseFormat` image entries, `imageTask` (`'upscale'`, `'svg_layering'`), and a `referenceType` file option (`'base_image'`, `'mask'`) for mask-constrained edits.
+  - GenerateContent: `imageConfig.background`, `imageConfig.task` and `imageConfig.imageSize: '8K'`, and an `imageMetadata.referenceType` file option.
+
+## 3.0.152
+
+### Patch Changes
+
+- Updated dependencies [9e7f32b]
+  - @ai-sdk/provider-utils@4.0.69
+
+## 3.0.151
+
+### Patch Changes
+
+- Updated dependencies [ca77a27]
+  - @ai-sdk/provider-utils@4.0.68
+
+## 3.0.150
+
+### Patch Changes
+
+- 7840e5c: fix(google): remove the file processing early access model IDs from the model ID suggestions
+
+  File slicing works with the regular Gemini 3 and Gemini 4 model IDs, such as `gemini-4-hydrogen`. Other model IDs can still be passed as strings.
+
 ## 3.0.149
 
 ### Patch Changes
