@@ -1,5 +1,5 @@
+import { isRecord } from '@ai-sdk/provider-utils';
 import { asSchema } from 'ai';
-import { isRecord } from './is-record.js';
 import type { CodeModeToolSet } from './types.js';
 
 type JsonSchema = Record<string, unknown>;

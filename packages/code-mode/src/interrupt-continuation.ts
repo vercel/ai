@@ -1,9 +1,9 @@
+import { isRecord } from '@ai-sdk/provider-utils';
 import {
   hasValidCodeModeContinuationCapability,
   verifyCodeModeContinuation,
 } from './continuation-capability.js';
 import { CodeModeProtocolError } from './errors.js';
-import { isRecord } from './is-record.js';
 import { runCodeMode } from './run-code-mode.js';
 import type {
   CodeModeContinuationSecurityOptions,

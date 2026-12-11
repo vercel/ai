@@ -1,4 +1,4 @@
-import { isRecord } from '../../is-record';
+import { isRecord } from '@ai-sdk/provider-utils';
 
 export type MediaKind = 'image' | 'audio' | 'video' | 'file';
 

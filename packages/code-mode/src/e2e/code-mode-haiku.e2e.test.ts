@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isRecord } from '@ai-sdk/provider-utils';
 import { gateway, generateText, stepCountIs, tool } from 'ai';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod/v4';
@@ -7,7 +8,6 @@ import {
   experimental_createCodeModeTool as createCodeModeTool,
   experimental_setMaxWorkers as setMaxWorkers,
 } from '../index.js';
-import { isRecord } from '../is-record.js';
 
 const HAIKU_MODEL_ID = 'anthropic/claude-haiku-4.5';
 const CODE_SAMPLES_DIR = join(process.cwd(), 'code-samples');
