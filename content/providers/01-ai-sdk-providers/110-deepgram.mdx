@@ -476,7 +476,7 @@ The following provider options are available:
   array is sent as its own `keyterm` parameter, and empty or whitespace-only
   entries are skipped; a single string is one term, sent as given. Do not join
   several terms into one string: Deepgram treats a comma-separated value as
-  one literal term. Sent on pre-recorded and live Nova-3 transcription and on
+  one literal term. Sent on pre-recorded and live `/v1/listen` requests and on
   Flux.
   Optional.
 
@@ -697,8 +697,8 @@ const deepgram = createDeepgram({
 ```
 
 Live transcription supports `language`, `smartFormat`, `punctuate`, `diarize`,
-`fillerWords`, `detectEntities`, `redact`, `replace`, `search`, `keyterm`,
-`mipOptOut`, and `redactUsage`.
+`fillerWords`, `detectEntities` (not on Base models), `redact`, `replace`,
+`search`, `keyterm` (Nova-3 and Flux only), `mipOptOut`, and `redactUsage`.
 Batch-only settings produce warnings. The optional
 `providerOptions.deepgram.streaming` object accepts:
 

@@ -893,6 +893,57 @@ describe('doGenerate', () => {
       });
     });
 
+    it('should label only the words that carry a speaker, keeping speaker 0', async () => {
+      respondWith({
+        channels: [
+          {
+            alternatives: [
+              {
+                transcript: 'hello from acme and beta',
+                words: [
+                  words[0],
+                  { ...words[1], speaker: null },
+                  { ...words[2], speaker: 'one' },
+                  { word: 'and', start: 1.2, end: 1.3, speaker: 0 },
+                  {
+                    word: 'beta',
+                    start: 1.4,
+                    end: 1.8,
+                    speaker: 2,
+                    speaker_confidence: 0.7,
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      });
+
+      const result = await generate();
+
+      expect(result.providerMetadata).toStrictEqual({
+        deepgram: {
+          speakerLabels: [
+            {
+              channelIndex: 0,
+              text: 'and',
+              startSecond: 1.2,
+              endSecond: 1.3,
+              speaker: 0,
+            },
+            {
+              channelIndex: 0,
+              text: 'beta',
+              startSecond: 1.4,
+              endSecond: 1.8,
+              speaker: 2,
+              speakerConfidence: 0.7,
+            },
+          ],
+        },
+      });
+    });
+
     it('should return utterances', async () => {
       respondWith({
         results: {
