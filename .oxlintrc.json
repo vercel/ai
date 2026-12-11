@@ -12,7 +12,8 @@
         "packages/provider-utils/src/to-json-schema/zod3-to-json-schema/**"
       ],
       "rules": {
-        "import/no-cycle": "off"
+        "import/no-cycle": "off",
+        "oxc/no-accumulating-spread": "off"
       }
     },
     {
@@ -197,7 +198,7 @@
     "unicorn/require-module-specifiers": "off",
     "unicorn/switch-case-braces": "off",
     "unicorn/text-encoding-identifier-case": "off",
-    "oxc/no-accumulating-spread": "off",
+    "oxc/no-accumulating-spread": "error",
     "oxc/no-async-endpoint-handlers": "off",
     "oxc/no-barrel-file": "off",
     "typescript/adjacent-overload-signatures": "off",
