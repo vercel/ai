@@ -28,7 +28,7 @@ describe('gatewayModelCatalog', () => {
     }
 
     expect(Object.keys(gatewayModelCatalog).length).toBe(allIds.size);
-    expect(allIds.size).toBe(538);
+    expect(allIds.size).toBe(539);
     for (const id of Object.keys(gatewayModelCatalog)) {
       expect(allIds.has(id), `extra catalog entry ${id}`).toBe(true);
     }

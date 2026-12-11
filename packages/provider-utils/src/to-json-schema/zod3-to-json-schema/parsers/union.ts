@@ -1,9 +1,4 @@
-import type {
-  ZodDiscriminatedUnionDef,
-  ZodLiteralDef,
-  ZodTypeAny,
-  ZodUnionDef,
-} from 'zod/v3';
+import type { ZodDiscriminatedUnionDef, ZodTypeAny, ZodUnionDef } from 'zod/v3';
 import { parseDef } from '../parse-def';
 import type { JsonSchema7Type } from '../parse-types';
 import type { Refs } from '../refs';
@@ -53,10 +48,13 @@ export function parseUnionDef(
   ) {
     // all types in union are primitive and lack checks, so might as well squash into {type: [...]}
 
-    const types = options.reduce((types: JsonSchema7Primitive[], x) => {
+    const types: JsonSchema7Primitive[] = [];
+    for (const x of options) {
       const type = primitiveMappings[x._def.typeName as ZodPrimitive]; //Can be safely casted due to row 43
-      return type && !types.includes(type) ? [...types, type] : types;
-    }, []);
+      if (type && !types.includes(type)) {
+        types.push(type);
+      }
+    }
 
     return {
       type: types.length > 1 ? types : types[0],
@@ -66,52 +64,56 @@ export function parseUnionDef(
   ) {
     // all options literals
 
-    const types = options.reduce(
-      (acc: JsonSchema7Primitive[], x: { _def: ZodLiteralDef }) => {
-        const type = typeof x._def.value;
-        switch (type) {
-          case 'string':
-          case 'number':
-          case 'boolean':
-            return [...acc, type];
-          case 'bigint':
-            return [...acc, 'integer' as const];
-          case 'object':
-            if (x._def.value === null) return [...acc, 'null' as const];
-          case 'symbol':
-          case 'undefined':
-          case 'function':
-          default:
-            return acc;
-        }
-      },
-      [],
-    );
+    const types: JsonSchema7Primitive[] = [];
+    for (const x of options) {
+      const type = typeof x._def.value;
+      switch (type) {
+        case 'string':
+        case 'number':
+        case 'boolean':
+          types.push(type);
+          break;
+        case 'bigint':
+          types.push('integer');
+          break;
+        case 'object':
+          if (x._def.value === null) types.push('null');
+          break;
+        case 'symbol':
+        case 'undefined':
+        case 'function':
+        default:
+          break;
+      }
+    }
 
     if (types.length === options.length) {
       // all the literals are primitive, as far as null can be considered primitive
 
       const uniqueTypes = types.filter((x, i, a) => a.indexOf(x) === i);
+      const values: (string | number | bigint | boolean | null)[] = [];
+      for (const x of options) {
+        if (!values.includes(x._def.value)) {
+          values.push(x._def.value);
+        }
+      }
       return {
         type: uniqueTypes.length > 1 ? uniqueTypes : uniqueTypes[0],
-        enum: options.reduce(
-          (acc, x) => {
-            return acc.includes(x._def.value) ? acc : [...acc, x._def.value];
-          },
-          [] as (string | number | bigint | boolean | null)[],
-        ),
+        enum: values,
       };
     }
   } else if (options.every(x => x._def.typeName === 'ZodEnum')) {
+    const values: string[] = [];
+    for (const x of options) {
+      for (const value of x._def.values) {
+        if (!values.includes(value)) {
+          values.push(value);
+        }
+      }
+    }
     return {
       type: 'string',
-      enum: options.reduce(
-        (acc: string[], x) => [
-          ...acc,
-          ...x._def.values.filter((x: string) => !acc.includes(x)),
-        ],
-        [],
-      ),
+      enum: values,
     };
   }
 

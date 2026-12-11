@@ -178,6 +178,28 @@ const withoutUltrafast = {
  * fill in every column.
  */
 export const openaiModelDefinitions = {
+  'gpt-6.3-astra': {
+    endpoints: ['chat', 'responses'],
+    documented: true,
+    reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+    samplingAtReasoningEffortNone: false,
+    temperature: false,
+    topP: false,
+    logprobs: false,
+    asyncTools: true,
+    flexProcessing: false,
+    priorityProcessing: true,
+    configurationUpdates: true,
+    promptCacheRetention: false,
+    promptCacheOptions: true,
+    chatTemperature: true,
+    chatFunctionToolsWithReasoning: false,
+    responsesLogprobsRequireNonReasoning: true,
+    systemMessageMode: 'developer',
+    providerOptions: {
+      serviceTier: withoutUltrafast,
+    },
+  },
   'gpt-6.2-astra': {
     endpoints: ['chat', 'responses'],
     documented: true,

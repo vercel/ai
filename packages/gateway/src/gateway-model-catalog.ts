@@ -2334,6 +2334,19 @@ export const gatewayModelDefinitions = {
         },
       },
     },
+    'openai/gpt-6.3-astra': {
+      providers: ['openai'],
+      reasoning: true,
+      tiers: { openai: 'priority' },
+      overrides: {
+        openai: {
+          logprobs: false,
+          promptCacheOptions: true,
+          promptCacheRetention: false,
+          reasoningEffortUpdate: true,
+        },
+      },
+    },
     'openai/gpt-oss-120b': {
       providers: [
         'baseten',
