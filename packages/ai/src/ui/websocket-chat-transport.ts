@@ -16,7 +16,7 @@ import {
   uiMessageChunkSchema,
   type UIMessageChunk,
 } from '../ui-message-stream/ui-message-chunks';
-import { z } from '../util/zod';
+import { z, type ZodOutput, type ZodType } from '../util/zod';
 import type { ChatTransport } from './chat-transport';
 import { safeValidateUIMessages } from './validate-ui-messages';
 import type { UIMessage } from './ui-messages';
@@ -212,6 +212,53 @@ function asError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
 }
 
+type Simplify<T> = { [K in keyof T]: T[K] } & {};
+
+// Keeps the runtime Zod schemas locked to the exported wire types so adding,
+// removing, or changing a field or frame variant on either side fails type-check.
+type Exact<A, B> =
+  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
+    ? true
+    : false;
+
+type WireResumeRequest = Simplify<
+  Omit<
+    WebSocketChatTransportResumeRequest,
+    'lastSequence' | 'body' | 'metadata'
+  > & {
+    lastSequence?: WebSocketChatTransportResumeRequest['lastSequence'];
+    body: Record<string, unknown>;
+    metadata?: WebSocketChatTransportResumeRequest['metadata'];
+  }
+>;
+
+type WireSendRequest = Simplify<
+  Omit<
+    WebSocketChatTransportSendRequest,
+    'messageId' | 'messages' | 'body' | 'metadata'
+  > & {
+    messageId?: WebSocketChatTransportSendRequest['messageId'];
+    messages: unknown;
+    body: Record<string, unknown>;
+    metadata?: WebSocketChatTransportSendRequest['metadata'];
+  }
+>;
+
+type WireWebSocketChatTransportRequest =
+  | Exclude<WebSocketChatTransportRequest, { type: 'resume' | 'send' }>
+  | WireResumeRequest
+  | WireSendRequest;
+
+type WireChunkResponse = Simplify<
+  Omit<Extract<WebSocketChatTransportResponse, { type: 'chunk' }>, 'chunk'> & {
+    chunk: unknown;
+  }
+>;
+
+type WireWebSocketChatTransportResponse =
+  | Exclude<WebSocketChatTransportResponse, { type: 'chunk' }>
+  | WireChunkResponse;
+
 const sequenceSchema = z.number().check(z.int()).check(z.nonnegative());
 const stringRecordSchema = z.record(z.string(), z.string());
 const bodyRecordSchema = z.record(z.string(), z.unknown());
@@ -219,7 +266,7 @@ const bodyRecordSchema = z.record(z.string(), z.unknown());
 const abortRequestSchema = z.object({
   type: z.literal('abort'),
   requestId: z.string(),
-});
+}) satisfies ZodType<WebSocketChatTransportAbortRequest>;
 
 const resumeRequestSchema = z.object({
   type: z.literal('resume'),
@@ -229,7 +276,7 @@ const resumeRequestSchema = z.object({
   headers: stringRecordSchema,
   body: bodyRecordSchema,
   metadata: z.optional(z.unknown()),
-});
+}) satisfies ZodType<WireResumeRequest>;
 
 const sendRequestEnvelopeSchema = z.object({
   type: z.literal('send'),
@@ -241,31 +288,72 @@ const sendRequestEnvelopeSchema = z.object({
   headers: stringRecordSchema,
   body: bodyRecordSchema,
   metadata: z.optional(z.unknown()),
-});
+}) satisfies ZodType<WireSendRequest>;
 
 const requestFrameSchema = z.discriminatedUnion('type', [
   abortRequestSchema,
   resumeRequestSchema,
   sendRequestEnvelopeSchema,
-]);
+]) satisfies ZodType<WireWebSocketChatTransportRequest>;
 
 const responseEnvelopeSchema = z.looseObject({
   type: z.string(),
   requestId: z.string(),
 });
 
+const startResponseSchema = z.object({
+  type: z.literal('start'),
+  requestId: z.string(),
+}) satisfies ZodType<
+  Extract<WebSocketChatTransportResponse, { type: 'start' }>
+>;
+
 const chunkResponseSchema = z.object({
   type: z.literal('chunk'),
   requestId: z.string(),
   sequence: sequenceSchema,
   chunk: z.unknown(),
-});
+}) satisfies ZodType<WireChunkResponse>;
+
+const endResponseSchema = z.object({
+  type: z.literal('end'),
+  requestId: z.string(),
+}) satisfies ZodType<Extract<WebSocketChatTransportResponse, { type: 'end' }>>;
 
 const errorResponseSchema = z.object({
   type: z.literal('error'),
   requestId: z.string(),
   errorText: z.optional(z.string()),
-});
+}) satisfies ZodType<
+  Extract<WebSocketChatTransportResponse, { type: 'error' }>
+>;
+
+const noActiveResponseSchema = z.object({
+  type: z.literal('no-active'),
+  requestId: z.string(),
+}) satisfies ZodType<
+  Extract<WebSocketChatTransportResponse, { type: 'no-active' }>
+>;
+
+const responseFrameSchema = z.discriminatedUnion('type', [
+  startResponseSchema,
+  chunkResponseSchema,
+  endResponseSchema,
+  errorResponseSchema,
+  noActiveResponseSchema,
+]) satisfies ZodType<WireWebSocketChatTransportResponse>;
+
+type AssertTrue<T extends true> = T;
+
+type _AssertRequestFrameSchemaExact = AssertTrue<
+  Exact<ZodOutput<typeof requestFrameSchema>, WireWebSocketChatTransportRequest>
+>;
+type _AssertResponseFrameSchemaExact = AssertTrue<
+  Exact<
+    ZodOutput<typeof responseFrameSchema>,
+    WireWebSocketChatTransportResponse
+  >
+>;
 
 /**
  * Validates an untrusted client-to-server WebSocket chat frame.
@@ -908,25 +996,37 @@ export class WebSocketChatTransport<
       return;
     }
 
-    switch (type) {
+    const frame = z.safeParse(responseFrameSchema, envelope.data);
+    if (!frame.success) {
+      switch (type) {
+        case 'chunk':
+          throw new Error('Invalid WebSocket chat chunk sequence.');
+        case 'error':
+          throw new Error('Invalid WebSocket chat error response.');
+        case 'start':
+        case 'end':
+        case 'no-active':
+          throw new Error('Invalid WebSocket chat response frame.');
+        default:
+          throw new Error(`Unknown WebSocket chat response type: ${type}.`);
+      }
+    }
+
+    switch (frame.data.type) {
       case 'start': {
         this.resolveResumeStream(request);
         return;
       }
 
       case 'chunk': {
-        const chunkFrame = z.safeParse(chunkResponseSchema, envelope.data);
-        if (!chunkFrame.success) {
-          throw new Error('Invalid WebSocket chat chunk sequence.');
-        }
-        if (chunkFrame.data.sequence <= request.lastSequence) {
+        if (frame.data.sequence <= request.lastSequence) {
           return;
         }
-        if (chunkFrame.data.sequence !== request.lastSequence + 1) {
+        if (frame.data.sequence !== request.lastSequence + 1) {
           throw new Error('Out-of-order WebSocket chat chunk sequence.');
         }
 
-        const chunk = await this.validateResponseChunk(chunkFrame.data.chunk);
+        const chunk = await this.validateResponseChunk(frame.data.chunk);
 
         // Validation is asynchronous, so the request may have been aborted or
         // canceled while it was in progress. Ignore the stale frame instead of
@@ -942,7 +1042,7 @@ export class WebSocketChatTransport<
           // The stream may already be closed or canceled.
           return;
         }
-        request.lastSequence = chunkFrame.data.sequence;
+        request.lastSequence = frame.data.sequence;
         return;
       }
 
@@ -964,22 +1064,19 @@ export class WebSocketChatTransport<
       }
 
       case 'error': {
-        const errorFrame = z.safeParse(errorResponseSchema, envelope.data);
-        if (!errorFrame.success) {
-          throw new Error('Invalid WebSocket chat error response.');
-        }
         this.failRequest(
           request,
           new Error(
-            errorFrame.data.errorText ??
-              'WebSocket chat server returned an error.',
+            frame.data.errorText ?? 'WebSocket chat server returned an error.',
           ),
         );
         return;
       }
 
-      default:
-        throw new Error(`Unknown WebSocket chat response type: ${type}.`);
+      default: {
+        const _exhaustive: never = frame.data;
+        return _exhaustive;
+      }
     }
   }
 
