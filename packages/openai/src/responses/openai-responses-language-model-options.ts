@@ -191,6 +191,7 @@ export const openaiLanguageModelResponsesOptionsSchema = lazySchema(() =>
        * Set to 'priority' for faster processing with Enterprise access (available for gpt-4, gpt-5, gpt-5-mini, o3, o4-mini; gpt-5-nano is not supported).
        * Set to 'fast' for the same tier as 'priority' (OpenAI's newer name for it).
        * Set to 'ultrafast' for access-controlled Ultrafast processing on gpt-6-astra, gpt-6.1-sol, gpt-6.2-astra, and gpt-6.2-sol.
+       * GPT-6.3 Astra supports fast processing and does not support ultrafast.
        *
        * Defaults to 'auto'.
        */
