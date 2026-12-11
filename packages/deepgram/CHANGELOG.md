@@ -1,5 +1,24 @@
 # @ai-sdk/deepgram
 
+## 2.1.2
+
+### Patch Changes
+
+- 9261a03: feat(deepgram): add `redactUsage` and `keyterm` lists
+
+  - Add the `redactUsage` transcription option, sent as `redact_usage` on `/v1/listen`. Deepgram then stores `[REDACTED]` in its usage records in place of user-supplied text parameters such as `keyterm`, `replace` and `search`.
+  - `keyterm` accepts an array of strings. Each entry is sent as its own `keyterm` query parameter; empty and whitespace-only entries are skipped, so a list with nothing left sends no `keyterm`. A single string is sent as before.
+
+- ad28b92: feat(deepgram): return audio intelligence, entities and speaker labels as provider metadata
+
+  Transcription results now include `providerMetadata.deepgram` with the summary, topics, intents, sentiments, entities, speaker labels and utterances that Deepgram returns, and the per-feature usage Deepgram reports for its audio intelligence features (`inputTokens`, `outputTokens`). Each feature, and each item of a list, is parsed on its own, so an unexpected shape drops only that feature or item without failing the transcription. Features Deepgram accepts but does not run (for example for an unsupported language) are reported as `unsupported` warnings on the result. The shape is exported as `DeepgramTranscriptionProviderMetadata`.
+
+- 5451265: feat(deepgram): entity `rawValue` in provider metadata, and a docs correction
+
+  - Entities in `providerMetadata.deepgram` carry `rawValue` (the entity as spoken, before formatting) when Deepgram returns `raw_value`. A malformed `raw_value` is left out without dropping the entity.
+  - Speaker labels validate only the words that carry a speaker; the result is unchanged.
+  - The provider docs say that `providerMetadata.deepgram`, not `providerMetadata`, is absent when no feature was returned.
+
 ## 2.1.1
 
 ### Patch Changes
