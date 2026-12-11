@@ -1,0 +1,87 @@
+---
+title: Atlara
+description: Use the Atlara OpenAI compatible API with the AI SDK.
+---
+
+# Atlara Provider
+
+[Atlara](https://atlara.ai) is a local-first, OpenAI-compatible AI API. The Atlara desktop app runs open models on your own computer, and the same API at `https://api.atlara.ai/v1` serves them in the cloud. You can use its Chat Completions endpoint, with streaming and tool calling, with the AI SDK through the `@ai-sdk/openai-compatible` module.
+
+## Setup
+
+The Atlara provider is available via the `@ai-sdk/openai-compatible` module as it is compatible with the OpenAI API. You can install it with:
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+## Provider Instance
+
+To use Atlara, create a custom provider instance with the `createOpenAICompatible` function from `@ai-sdk/openai-compatible`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const atlara = createOpenAICompatible({
+  name: 'atlara',
+  baseURL: 'https://api.atlara.ai/v1',
+  apiKey: process.env.ATLARA_API_KEY,
+});
+```
+
+<Note>
+  Create an API key at [cloud.atlara.ai](https://cloud.atlara.ai). Make sure to
+  set the `ATLARA_API_KEY` environment variable with your API key.
+</Note>
+
+## Language Models
+
+You can create Atlara models using the provider instance. The first argument is a model ID from the public [model catalogue](https://api.atlara.ai/v1/model-catalogue), for example `DeepSeek-V4.1-Flash`. Use `auto` to let Atlara pick a model for each request.
+
+```ts
+const model = atlara('DeepSeek-V4.1-Flash');
+```
+
+### Example
+
+You can use Atlara language models to generate text with the `generateText` function:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const atlara = createOpenAICompatible({
+  name: 'atlara',
+  baseURL: 'https://api.atlara.ai/v1',
+  apiKey: process.env.ATLARA_API_KEY,
+});
+
+const { text } = await generateText({
+  model: atlara('DeepSeek-V4.1-Flash'),
+  prompt: 'Tell me about yourself in one sentence.',
+});
+
+console.log(text);
+```
+
+Atlara language models can also generate text in a streaming fashion with the `streamText` function:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { streamText } from 'ai';
+
+const atlara = createOpenAICompatible({
+  name: 'atlara',
+  baseURL: 'https://api.atlara.ai/v1',
+  apiKey: process.env.ATLARA_API_KEY,
+});
+
+const result = streamText({
+  model: atlara('DeepSeek-V4.1-Flash'),
+  prompt: 'Write a short haiku about local models.',
+});
+
+for await (const textPart of result.textStream) {
+  process.stdout.write(textPart);
+}
+```
+
+See the [Atlara API docs](https://cloud.atlara.ai/docs#vercel-ai-sdk) for more examples.
