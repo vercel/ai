@@ -1,0 +1,14 @@
+node_modules/
+
+# Next.js
+/.next/
+next-env.d.ts
+*.tsbuildinfo
+
+# Local environment variables
+.env*.local
+
+# Vercel CLI project link
+.vercel
+
+.DS_Store

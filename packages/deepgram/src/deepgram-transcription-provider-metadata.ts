@@ -1,4 +1,5 @@
 import {
+  isRecord,
   lazySchema,
   safeValidateTypes,
   zodSchema,
@@ -266,10 +267,6 @@ async function parseSegments<T, R>(
     if (value != null) kept.push(value);
   }
   return segments.length > 0 && kept.length === 0 ? undefined : kept;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function isTokenCount(value: unknown): value is number {
