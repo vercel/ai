@@ -428,6 +428,8 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV3 {
     });
 
     const customProviderToolNames = new Set<string>();
+    const supportsAudioUnderstanding =
+      modelCapabilities.supportsAudioUnderstanding;
     const supportsVideoUnderstanding =
       modelCapabilities.supportsVideoUnderstanding;
     const {
@@ -531,6 +533,7 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV3 {
         hasShellTool: hasOpenAITool('openai.shell'),
         hasApplyPatchTool: hasOpenAITool('openai.apply_patch'),
         toolSearchToolName: getOpenAIToolName('openai.tool_search'),
+        supportsAudioUnderstanding,
         videoReadToolName: getOpenAIToolName('openai.video_read'),
         videoReadExecution,
         supportsVideoUnderstanding,
