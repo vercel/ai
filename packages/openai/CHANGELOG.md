@@ -1,5 +1,13 @@
 # @ai-sdk/openai
 
+## 3.0.149
+
+### Patch Changes
+
+- e2da4bf: Add OpenAI Responses API audio understanding support for `gpt-6.3-astra`.
+- 1813680: Add the GPT-6.3 Astra model ID to OpenAI and AI Gateway.
+- 54d2aab: Add OpenAI Responses API video understanding support for `gpt-6.3-astra`.
+
 ## 3.0.148
 
 ### Patch Changes
