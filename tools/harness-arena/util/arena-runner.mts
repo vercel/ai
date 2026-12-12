@@ -10,7 +10,7 @@ export const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 export const APP_PACKAGE = 'harness-arena';
 export const PORT = 3000;
 export const BASE_URL = `http://localhost:${PORT}`;
-export const EXPECTED_HARNESSES = ['fx', 'pi', 'ai-sdk', 'opencode'] as const;
+export const EXPECTED_HARNESSES = ['fx', 'pi', 'ai-sdk', 'codex'] as const;
 export const COMPOSER_SELECTOR = '[data-composer-input="true"]';
 export const KEEP_OPEN_AFTER_TURN_MS = 5_000;
 export const SERVER_READY_TIMEOUT_MS = 120_000;
@@ -473,9 +473,23 @@ export function setupFourHarnessArena({
 }): ArenaState {
   waitForArenaReady({ runBrowserCommand });
 
-  log('Adding AI SDK and OpenCode columns alongside fx and Pi.');
+  log('Adding AI SDK and Codex columns alongside fx and Pi.');
   runBrowserCommand(['click', '[aria-label="Add harness column"]']);
   runBrowserCommand(['click', '[aria-label="Add harness column"]']);
+  runBrowserCommand(['click', '[data-harness="opencode"] [role="combobox"]']);
+  runBrowserCommand([
+    'find',
+    'role',
+    'option',
+    'click',
+    '--name',
+    'Codex',
+  ]);
+  runBrowserCommand([
+    'wait',
+    '--fn',
+    `document.querySelector('[role="listbox"]') == null`,
+  ]);
 
   if (scenario !== 'basic') {
     const label = SCENARIO_LABELS[scenario];
@@ -579,6 +593,8 @@ export async function readServerReplay({
     .filter(line => line.startsWith('data: {'))
     .map(line => JSON.parse(line.slice(6)) as UIChunk);
 }
+
+export const readReplayChunks = readServerReplay;
 
 export function countChunks({
   chunks,

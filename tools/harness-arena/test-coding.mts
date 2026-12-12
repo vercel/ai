@@ -47,7 +47,7 @@ import { createBrowserRecording } from './util/browser-recording.mts';
 import { browserLaunchArgs } from './util/browser-window.mts';
 
 const COLUMN_COUNT = EXPECTED_HARNESSES.length;
-const STEER_HARNESSES = new Set(['pi', 'ai-sdk', 'opencode']);
+const STEER_HARNESSES = new Set(['pi', 'ai-sdk', 'codex']);
 const browserSession = `harness-arena-coding-${process.pid}`;
 const logDir = mkdtempSync(join(tmpdir(), 'harness-arena-coding-'));
 const scenario = 'ai-sdk';
