@@ -271,11 +271,7 @@ export function convertUserContent(content: UserContent): HumanMessage {
     if (part.type === 'text') {
       contentBlocks.push({ type: 'text', text: part.text });
     } else if (part.type === 'image') {
-      const imagePart = part as {
-        type: 'image';
-        image: string | Uint8Array | URL | ArrayBuffer;
-        mediaType?: string;
-      };
+      const imagePart = part;
 
       if (
         imagePart.image instanceof URL ||
@@ -325,7 +321,7 @@ export function convertUserContent(content: UserContent): HumanMessage {
               return '';
           }
         }
-        return data as string | Uint8Array | URL | ArrayBuffer;
+        return data;
       })();
 
       const filePart = {
@@ -450,6 +446,8 @@ export function processModelChunk(
     reasoningMessageId?: string | null;
     /** Track the ID used for text-start to ensure text-end uses the same ID */
     textMessageId?: string | null;
+    /** Track whether reasoning has already been emitted for the current message */
+    reasoningEmitted?: boolean;
     emittedImages?: Set<string>;
     emittedSourceIds?: Set<string>;
   },
@@ -503,14 +501,12 @@ export function processModelChunk(
   }
 
   /**
-   * Handle reasoning content from contentBlocks or response_metadata.output
-   * For direct model streams, we check both sources since there's no values event
-   * that would cause duplication (unlike LangGraph streams)
+   * Handle reasoning content from the streaming chunk.
+   * Deltas append incrementally; a complete snapshot (e.g. OpenAI Responses
+   * `response.completed` chunk) only fills in reasoning when none was streamed.
    */
-  const reasoning =
-    extractReasoningFromContentBlocks(chunk) ||
-    extractReasoningFromValuesMessage(chunk);
-  if (reasoning) {
+  const reasoning = extractChunkReasoning(chunk);
+  if (reasoning?.type === 'delta') {
     if (!state.reasoningStarted) {
       // Track the ID used for reasoning-start to ensure subsequent chunks use the same ID
       state.reasoningMessageId = state.messageId;
@@ -518,11 +514,16 @@ export function processModelChunk(
       state.reasoningStarted = true;
       state.started = true;
     }
+    state.reasoningEmitted = true;
     controller.enqueue({
       type: 'reasoning-delta',
-      delta: reasoning,
+      delta: reasoning.text,
       id: state.reasoningMessageId ?? state.messageId,
     });
+  } else if (reasoning?.type === 'complete' && !state.reasoningEmitted) {
+    emitCompleteReasoning(controller, state.messageId, reasoning.text);
+    state.reasoningEmitted = true;
+    state.started = true;
   }
 
   /**
@@ -872,6 +873,69 @@ export function extractReasoningId(msg: unknown): string | undefined {
   }
 }
 
+export type ChunkReasoning =
+  | { type: 'delta'; text: string }
+  | { type: 'complete'; text: string };
+
+/**
+ * Emits a self-contained reasoning lifecycle (`reasoning-start`, `reasoning-delta`,
+ * `reasoning-end`) for a complete non-incremental reasoning snapshot.
+ */
+export function emitCompleteReasoning(
+  controller: ReadableStreamDefaultController<UIMessageChunk>,
+  id: string,
+  text: string,
+): void {
+  controller.enqueue({ type: 'reasoning-start', id });
+  controller.enqueue({ type: 'reasoning-delta', delta: text, id });
+  controller.enqueue({ type: 'reasoning-end', id });
+}
+
+/**
+ * Checks whether a message carries OpenAI Responses reasoning output in
+ * `response_metadata.output`. On the terminal `response.completed` streaming
+ * chunk, `@langchain/core` >=1.3 synthesizes `contentBlocks` reasoning directly
+ * from `response_metadata.output` (a complete snapshot rather than a delta).
+ *
+ * Note: this intentionally returns `true` even when a reasoning item has an
+ * empty `summary: []`, so its `contentBlocks` entry is treated as a complete
+ * (empty) snapshot rather than falling through to delta extraction.
+ */
+function hasResponsesOutputReasoning(msg: unknown): boolean {
+  if (msg == null || typeof msg !== 'object') return false;
+
+  const msgObj = msg as Record<string, unknown>;
+  const kwargs =
+    msgObj.kwargs && typeof msgObj.kwargs === 'object'
+      ? (msgObj.kwargs as Record<string, unknown>)
+      : msgObj;
+
+  const responseMetadata = (
+    kwargs as { response_metadata?: { output?: unknown[] } }
+  ).response_metadata;
+  if (!responseMetadata || !Array.isArray(responseMetadata.output)) {
+    return false;
+  }
+  return responseMetadata.output.some(isGPT5ReasoningOutput);
+}
+
+/**
+ * Extracts reasoning from a streaming chunk and labels it as either an
+ * incremental `delta` or a `complete` accumulated snapshot (e.g. OpenAI
+ * Responses' terminal `response.completed` chunk).
+ */
+export function extractChunkReasoning(
+  chunk: unknown,
+): ChunkReasoning | undefined {
+  if (hasResponsesOutputReasoning(chunk)) {
+    const text = extractReasoningFromValuesMessage(chunk);
+    return text ? { type: 'complete', text } : undefined;
+  }
+
+  const text = extractReasoningFromContentBlocks(chunk);
+  return text ? { type: 'delta', text } : undefined;
+}
+
 /**
  * Extracts reasoning content from contentBlocks or additional_kwargs.reasoning.summary
  *
@@ -899,7 +963,7 @@ export function extractReasoningFromContentBlocks(
       : msgObj;
 
   // Check contentBlocks (Anthropic-style) - highest priority
-  const contentBlocks = (kwargs as { contentBlocks?: unknown[] }).contentBlocks;
+  const contentBlocks = kwargs.contentBlocks;
   if (Array.isArray(contentBlocks)) {
     const reasoningParts: string[] = [];
     for (const block of contentBlocks) {
@@ -930,7 +994,7 @@ export function extractReasoningFromContentBlocks(
         typeof summaryItem === 'object' &&
         summaryItem !== null &&
         'text' in summaryItem &&
-        typeof (summaryItem as { text: unknown }).text === 'string'
+        typeof summaryItem.text === 'string'
       ) {
         reasoningParts.push((summaryItem as { text: string }).text);
       }
@@ -998,7 +1062,7 @@ export function extractReasoningFromValuesMessage(
         typeof summaryItem === 'object' &&
         summaryItem !== null &&
         'text' in summaryItem &&
-        typeof (summaryItem as { text: unknown }).text === 'string'
+        typeof summaryItem.text === 'string'
       ) {
         reasoningParts.push((summaryItem as { text: string }).text);
       }
@@ -1016,7 +1080,7 @@ export function isCitationContentBlock(
     obj != null &&
     typeof obj === 'object' &&
     'type' in obj &&
-    (obj as { type: unknown }).type === 'citation'
+    obj.type === 'citation'
   );
 }
 
@@ -1041,8 +1105,8 @@ export function extractCitationsFromContentBlocks(
 
   // `contentBlocks` is the normalized view derived from `content`; reading both
   // would double-count annotations, so prefer it and only fall back to `content`.
-  const contentBlocks = (kwargs as { contentBlocks?: unknown }).contentBlocks;
-  const content = (kwargs as { content?: unknown }).content;
+  const contentBlocks = kwargs.contentBlocks;
+  const content = kwargs.content;
   const blockSources: unknown[] = Array.isArray(contentBlocks)
     ? contentBlocks
     : Array.isArray(content)
@@ -1424,8 +1488,10 @@ export function processLangGraphEvent(
     messageConcat,
     emittedToolCalls,
     emittedImages,
-    emittedReasoningIds,
+    streamedMessageIds,
+    reasoningEmittedIds,
     messageReasoningIds,
+    inputMessageIdsByNamespace,
     toolCallInfoByIndex,
     emittedToolCallsByKey,
   } = state;
@@ -1465,7 +1531,7 @@ export function processLangGraphEvent(
       }
 
       controller.enqueue({
-        type: `data-${customTypeName}` as `data-${string}`,
+        type: `data-${customTypeName}`,
         id: partId,
         transient: partId == null,
         data,
@@ -1483,6 +1549,8 @@ export function processLangGraphEvent(
       const msgId = getMessageId(msg);
 
       if (!msgId) return;
+
+      streamedMessageIds.add(msgId);
 
       if (namespace !== undefined) {
         state.messageNamespaces.set(msgId, namespace);
@@ -1576,10 +1644,7 @@ export function processLangGraphEvent(
       if (isAIMessageChunkInstance(msg)) {
         const existingMessage = messageConcat.get(msgId);
         if (existingMessage) {
-          messageConcat.set(
-            msgId,
-            existingMessage.concat(msg) as AIMessageChunk,
-          );
+          messageConcat.set(msgId, existingMessage.concat(msg));
         } else {
           messageConcat.set(msgId, msg);
         }
@@ -1725,46 +1790,54 @@ export function processLangGraphEvent(
         }
 
         /**
-         * Handle reasoning content from contentBlocks
-         * Streaming chunks contain DELTA text (not accumulated), so emit directly.
-         * Use reasoning block ID for deduplication as it's consistent across streaming and values events.
-         *
-         * Important: Early chunks may have reasoning ID but no content, later chunks may
-         * have content but no reasoning ID. We capture the ID when first seen and reuse it.
-         * We also immediately add to emittedReasoningIds to prevent values events from
-         * emitting the same reasoning (values events can arrive between streaming chunks).
+         * Handle reasoning content from the streaming chunk.
+         * Deltas append incrementally; a complete snapshot (e.g. OpenAI Responses
+         * `response.completed` chunk) only fills in reasoning when none was streamed.
+         * Track both `msgId` and any reasoning block ID (`rs_*`) only once text is
+         * actually emitted, so dedup still holds if the aggregated `values` message
+         * ends up with a different ID than the streamed chunks.
          */
-        // Capture reasoning ID when we first see it (even if no content yet)
         const chunkReasoningId = extractReasoningId(msg);
         if (chunkReasoningId) {
           if (!messageReasoningIds.has(msgId)) {
             messageReasoningIds.set(msgId, chunkReasoningId);
           }
-          // Immediately mark as emitted to prevent values from duplicating
-          // This must happen as soon as we see the ID, before content arrives
-          emittedReasoningIds.add(chunkReasoningId);
+          if (reasoningEmittedIds.has(msgId)) {
+            reasoningEmittedIds.add(chunkReasoningId);
+          }
         }
 
-        const reasoning = extractReasoningFromContentBlocks(msg);
-        if (reasoning) {
-          // Use stored reasoning ID, or current chunk's ID, or fall back to message ID
-          const reasoningId =
-            messageReasoningIds.get(msgId) ?? chunkReasoningId ?? msgId;
-
+        const reasoning = extractChunkReasoning(msg);
+        if (reasoning?.type === 'delta') {
           const seen = messageSeen.get(msgId);
           if (!seen?.reasoning) {
             controller.enqueue({ type: 'reasoning-start', id: msgId });
             getOrCreateMessageSeen(messageSeen, msgId).reasoning = true;
           }
 
-          // Streaming chunks have delta text, emit directly without slicing
           controller.enqueue({
             type: 'reasoning-delta',
-            delta: reasoning,
+            delta: reasoning.text,
             id: msgId,
           });
-          // Also ensure the reasoning ID is marked (handles case where ID wasn't in first chunk)
-          emittedReasoningIds.add(reasoningId);
+          reasoningEmittedIds.add(msgId);
+          const reasoningId =
+            messageReasoningIds.get(msgId) ?? chunkReasoningId;
+          if (reasoningId) {
+            reasoningEmittedIds.add(reasoningId);
+          }
+        } else if (
+          reasoning?.type === 'complete' &&
+          !reasoningEmittedIds.has(msgId) &&
+          !(chunkReasoningId && reasoningEmittedIds.has(chunkReasoningId))
+        ) {
+          emitCompleteReasoning(controller, msgId, reasoning.text);
+          reasoningEmittedIds.add(msgId);
+          const reasoningId =
+            messageReasoningIds.get(msgId) ?? chunkReasoningId;
+          if (reasoningId) {
+            reasoningEmittedIds.add(reasoningId);
+          }
         }
 
         /**
@@ -2035,6 +2108,38 @@ export function processLangGraphEvent(
       }
 
       /**
+       * Record the first `values` snapshot for this namespace as its input /
+       * checkpoint state before any node runs. Do this even when `messages` is
+       * omitted (e.g. a custom Annotation state whose initial input has no
+       * `messages` channel yet), ignoring payloads that only carry `__interrupt__`.
+       */
+      let inputMessageIds = inputMessageIdsByNamespace.get(eventNamespace);
+      if (
+        inputMessageIds === undefined &&
+        data != null &&
+        typeof data === 'object' &&
+        !Array.isArray(data)
+      ) {
+        const dataRecord = data as Record<string, unknown>;
+        const dataKeys = Object.keys(dataRecord);
+        const isInterruptOnly =
+          dataKeys.length > 0 && dataKeys.every(k => k === '__interrupt__');
+
+        if (!isInterruptOnly) {
+          inputMessageIds = new Set<string>();
+          if (Array.isArray(dataRecord.messages)) {
+            for (const msg of dataRecord.messages) {
+              const id = getMessageId(msg);
+              if (id) {
+                inputMessageIds.add(id);
+              }
+            }
+          }
+          inputMessageIdsByNamespace.set(eventNamespace, inputMessageIds);
+        }
+      }
+
+      /**
        * Also check for tool calls in the final state that weren't streamed
        * This handles cases where tool calls appear directly in values without being in messages events
        */
@@ -2122,8 +2227,8 @@ export function processLangGraphEvent(
               const isSerializedFormat =
                 messageRecord.type === 'constructor' &&
                 Array.isArray(messageRecord.id) &&
-                ((messageRecord.id as string[]).includes('AIMessageChunk') ||
-                  (messageRecord.id as string[]).includes('AIMessage'));
+                (messageRecord.id.includes('AIMessageChunk') ||
+                  messageRecord.id.includes('AIMessage'));
               const dataSource = isSerializedFormat
                 ? (messageRecord.kwargs as Record<string, unknown>)
                 : messageRecord;
@@ -2137,7 +2242,7 @@ export function processLangGraphEvent(
                  * Try tool_calls first (normalized format)
                  */
                 if (Array.isArray(dataSource?.tool_calls)) {
-                  toolCalls = dataSource.tool_calls as ToolCall[];
+                  toolCalls = dataSource.tool_calls;
                 } else if (
                   /**
                    * Fall back to additional_kwargs.tool_calls (OpenAI format)
@@ -2151,12 +2256,7 @@ export function processLangGraphEvent(
                     /**
                      * Convert OpenAI format to normalized format
                      */
-                    toolCalls = (
-                      additionalKwargs.tool_calls as Array<{
-                        id?: string;
-                        function?: { name?: string; arguments?: string };
-                      }>
-                    ).map((tc, idx) => {
+                    toolCalls = additionalKwargs.tool_calls.map((tc, idx) => {
                       const functionData = tc.function;
                       let args: unknown;
                       try {
@@ -2280,58 +2380,39 @@ export function processLangGraphEvent(
             }
 
             /**
-             * Check for reasoning content that wasn't streamed
-             * Use reasoning block ID for deduplication as it's consistent across streaming and values.
-             *
-             * IMPORTANT: Handle two cases differently:
-             * 1. Message has reasoning WITHOUT tool_calls → emit reasoning (pure reasoning case)
-             * 2. Message has reasoning WITH tool_calls → only emit if streamed this request
-             *    (When resuming from HITL interrupt, historical messages have both reasoning
-             *    AND tool_calls. We skip those to avoid duplicate reasoning entries.)
+             * Emit reasoning and citations only for messages produced during
+             * this run (either observed streaming in `messages` or newly added
+             * after the namespace's initial input snapshot).
              */
+            const producedThisRun =
+              streamedMessageIds.has(msgId) || !inputMessageIds?.has(msgId);
             const reasoningId = extractReasoningId(msg);
-            const wasStreamedThisRequest = messageSeen.has(msgId);
-            const hasToolCalls = toolCalls && toolCalls.length > 0;
 
-            /**
-             * Determine if we should emit reasoning:
-             * - If we already emitted this reasoning ID, skip
-             * - If the message was streamed this request, emit (normal flow)
-             * - If NOT streamed but has NO tool_calls, emit (pure reasoning in values case)
-             * - If NOT streamed but HAS tool_calls, skip (historical HITL message)
-             */
-            const shouldEmitReasoning =
-              reasoningId &&
-              !emittedReasoningIds.has(reasoningId) &&
-              (wasStreamedThisRequest || !hasToolCalls);
-
-            if (shouldEmitReasoning) {
-              /**
-               * Use extractReasoningFromValuesMessage which extracts from response_metadata.output
-               * This is the full accumulated reasoning, not deltas
-               */
+            if (
+              producedThisRun &&
+              !reasoningEmittedIds.has(msgId) &&
+              !(reasoningId && reasoningEmittedIds.has(reasoningId))
+            ) {
               const reasoning = extractReasoningFromValuesMessage(msg);
-
               if (reasoning) {
-                controller.enqueue({ type: 'reasoning-start', id: msgId });
-                controller.enqueue({
-                  type: 'reasoning-delta',
-                  delta: reasoning,
-                  id: msgId,
-                });
-                controller.enqueue({ type: 'reasoning-end', id: msgId });
-                emittedReasoningIds.add(reasoningId);
+                emitCompleteReasoning(controller, msgId, reasoning);
+                reasoningEmittedIds.add(msgId);
+                if (reasoningId) {
+                  reasoningEmittedIds.add(reasoningId);
+                }
               }
             }
 
-            const valuesCitations = extractCitationsFromContentBlocks(msg);
-            if (valuesCitations.length > 0) {
-              emitSourceChunks(
-                valuesCitations,
-                msgId,
-                state.emittedSourceIds,
-                controller,
-              );
+            if (producedThisRun) {
+              const valuesCitations = extractCitationsFromContentBlocks(msg);
+              if (valuesCitations.length > 0) {
+                emitSourceChunks(
+                  valuesCitations,
+                  msgId,
+                  state.emittedSourceIds,
+                  controller,
+                );
+              }
             }
           }
         }

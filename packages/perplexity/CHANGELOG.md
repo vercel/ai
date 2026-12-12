@@ -1,5 +1,77 @@
 # @ai-sdk/perplexity
 
+## 5.0.47
+
+### Patch Changes
+
+- Updated dependencies [9ac8756]
+  - @ai-sdk/provider-utils@5.0.92
+
+## 5.0.46
+
+### Patch Changes
+
+- 738d87e: Reduce bundle size by making internal Zod v4 imports tree-shakeable.
+
+## 5.0.45
+
+### Patch Changes
+
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/provider-utils@5.0.91
+
+## 5.0.44
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+
+## 5.0.43
+
+### Patch Changes
+
+- Updated dependencies [4c55494]
+  - @ai-sdk/provider-utils@5.0.89
+
+## 5.0.42
+
+### Patch Changes
+
+- 52a423f: Export provider-specific model capability lookup functions with typed model IDs, endpoint-specific capabilities, and provider option descriptions and support, without API requests or configuration.
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+
+## 5.0.41
+
+### Patch Changes
+
+- 6d41abb: refactor(perplexity): declare model capabilities per model ID
+- Updated dependencies [f958ef0]
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+
+## 5.0.40
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+
+## 5.0.39
+
+### Patch Changes
+
+- Updated dependencies [80d778a]
+  - @ai-sdk/provider-utils@5.0.85
+
+## 5.0.38
+
+### Patch Changes
+
+- Updated dependencies [aa7cb79]
+  - @ai-sdk/provider-utils@5.0.84
+
 ## 5.0.37
 
 ### Patch Changes

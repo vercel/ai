@@ -12,7 +12,7 @@ export class NoSuchToolError extends AISDKError {
 
   constructor({
     toolName,
-    availableTools = undefined,
+    availableTools,
     message = `Model tried to call unavailable tool '${toolName}'. ${
       availableTools === undefined
         ? 'No tools are available.'

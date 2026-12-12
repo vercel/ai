@@ -44,11 +44,13 @@
         "GOOGLE_VERTEX_PROJECT",
         "GMI_CLOUD_APIKEY",
         "GROQ_API_KEY",
+        "INWORLD_API_KEY",
         "KLINGAI_ACCESS_KEY",
         "KLINGAI_API_KEY",
         "KLINGAI_SECRET_KEY",
         "LIQUID_API_KEY",
         "LUMA_API_KEY",
+        "META_API_KEY",
         "MISTRAL_API_KEY",
         "NEXT_RUNTIME",
         "NIM_API_KEY",
@@ -62,6 +64,7 @@
         "SENTRY_AUTH_TOKEN",
         "SENTRY_ORG",
         "SENTRY_PROJECT",
+        "SUBQUADRATIC_API_KEY",
         "TENCENTCLOUD_SECRET_ID",
         "TENCENTCLOUD_SECRET_KEY",
         "TENCENTCLOUD_SESSION_TOKEN",
@@ -95,10 +98,52 @@
       "dependsOn": ["^build"],
       "tags": ["ci"]
     },
+    // Type-aware lint rules read the built `.d.ts` files of workspace
+    // dependencies, so this runs per package after `^build`. The root
+    // `check` task runs every other lint rule without type information.
+    "lint:types": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/.oxlintrc.json",
+        "$TURBO_ROOT$/package.json",
+        "$TURBO_ROOT$/tools/oxlint-plugin-ai-sdk/**"
+      ],
+      // With JS plugins, oxlint reserves ~4 GiB of memory per thread up front,
+      // which fails on the default 4 GB machines (2 GB per CPU).
+      "tags": ["ci", "ci:cpus:4"]
+    },
+    // Runs on whatever Node.js you have. CI runs the `test:node*` tasks instead.
     "test": {
+      "dependsOn": ["^build", "build"]
+    },
+    // `test` on each supported Node.js version, pinned in tools/node-<major>.
+    // Package overrides of `test` must be mirrored on these tasks.
+    "test:node22": {
       "dependsOn": ["^build", "build"],
-      "env": ["TEST_NODE_VERSION"],
-      "passThroughEnv": ["VITEST_MAX_WORKERS"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/tools/with-node.mjs",
+        "$TURBO_ROOT$/tools/node-22/package.json"
+      ],
+      "tags": ["ci"]
+    },
+    "test:node24": {
+      "dependsOn": ["^build", "build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/tools/with-node.mjs",
+        "$TURBO_ROOT$/tools/node-24/package.json"
+      ],
+      "tags": ["ci"]
+    },
+    "test:node26": {
+      "dependsOn": ["^build", "build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/tools/with-node.mjs",
+        "$TURBO_ROOT$/tools/node-26/package.json"
+      ],
       "tags": ["ci"]
     },
     "test:browser": {

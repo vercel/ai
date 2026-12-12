@@ -1,7 +1,4 @@
-import {
-  amazonBedrock,
-  type AmazonBedrockLanguageModelChatOptions,
-} from '@ai-sdk/amazon-bedrock';
+import { amazonBedrock } from '@ai-sdk/amazon-bedrock';
 import { generateText, Output } from 'ai';
 import { z } from 'zod';
 import fs from 'fs';

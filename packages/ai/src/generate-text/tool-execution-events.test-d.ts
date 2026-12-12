@@ -117,12 +117,12 @@ describe('ToolExecutionStartEvent', () => {
   describe('default ToolSet specialization (widened)', () => {
     it('types toolContext as unknown for generic consumers', () => {
       expectTypeOf<
-        ToolExecutionStartEvent<ToolSet>['toolContext']
+        ToolExecutionStartEvent['toolContext']
       >().toEqualTypeOf<unknown>();
     });
 
     it('allows any declared tool name on static calls in the widened toolCall union', () => {
-      type TC = ToolExecutionStartEvent<ToolSet>['toolCall'];
+      type TC = ToolExecutionStartEvent['toolCall'];
       expectTypeOf<TC>().toEqualTypeOf<
         StaticToolCall<ToolSet> | DynamicToolCall
       >();
@@ -224,14 +224,14 @@ describe('ToolExecutionEndEvent', () => {
   describe('default ToolSet specialization (widened)', () => {
     it('types toolContext as unknown', () => {
       expectTypeOf<
-        ToolExecutionEndEvent<ToolSet>['toolContext']
+        ToolExecutionEndEvent['toolContext']
       >().toEqualTypeOf<unknown>();
     });
 
     it('types toolOutput as ToolOutput<ToolSet>', () => {
-      expectTypeOf<
-        ToolExecutionEndEvent<ToolSet>['toolOutput']
-      >().toEqualTypeOf<ToolOutput<ToolSet>>();
+      expectTypeOf<ToolExecutionEndEvent['toolOutput']>().toEqualTypeOf<
+        ToolOutput<ToolSet>
+      >();
     });
   });
 });

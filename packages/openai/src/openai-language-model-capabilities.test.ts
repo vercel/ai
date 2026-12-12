@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { getOpenAILanguageModelCapabilities } from './openai-model-catalog';
+import {
+  getOpenAILanguageModelCapabilities,
+  getOpenAILanguageModelEntry,
+  openaiModelCapabilities,
+  openaiModelCatalog,
+} from './openai-model-catalog';
 
 describe('getOpenAILanguageModelCapabilities', () => {
   describe('isReasoningModel', () => {
@@ -76,17 +81,12 @@ describe('getOpenAILanguageModelCapabilities', () => {
   describe('supportsNonReasoningParameters', () => {
     it.each([
       ['gpt-5.1', true],
-      ['gpt-5.1-chat-latest', true],
       ['gpt-5.1-codex-mini', true],
       ['gpt-5.1-codex', true],
       ['gpt-5.2', true],
-      ['gpt-5.2-pro', true],
-      ['gpt-5.2-chat-latest', true],
-      ['gpt-5.3-chat-latest', true],
       ['gpt-5.4', true],
       ['gpt-5.4-mini', true],
       ['gpt-5.4-nano', true],
-      ['gpt-5.4-pro', true],
       ['gpt-5.4-2026-03-05', true],
       ['gpt-5.4-mini-2026-03-17', true],
       ['gpt-5.4-nano-2026-03-17', true],
@@ -96,22 +96,30 @@ describe('getOpenAILanguageModelCapabilities', () => {
       ['gpt-5.6-luna', true],
       ['gpt-5.6-sol', true],
       ['gpt-5.6-terra', true],
-      ['gpt-5.99', true],
-      ['gpt-5.100', true],
       ['gpt-6-sol', true],
       ['gpt-6-luna', true],
       ['gpt-6.1-terra', true],
       ['gpt-6-astra', false],
       ['gpt-6.1-sol', false],
+      ['gpt-6.3-astra', false],
       ['gpt-6.2-astra', false],
       ['gpt-6.2-sol', false],
+      // Unlisted reasoning models use the generic reasoning row.
       ['gpt-99', false],
+      ['gpt-5.99', false],
+      ['gpt-5.100', false],
       ['gpt-5', false],
       ['gpt-5.0', false],
       ['gpt-5-mini', false],
       ['gpt-5-nano', false],
       ['gpt-5-pro', false],
       ['gpt-5-chat-latest', false],
+      // These models do not accept reasoning effort none.
+      ['gpt-5.1-chat-latest', false],
+      ['gpt-5.2-chat-latest', false],
+      ['gpt-5.3-chat-latest', false],
+      ['gpt-5.2-pro', false],
+      ['gpt-5.4-pro', false],
       ['ft:gpt-99:org:custom:abc123', false],
       ['acme-gpt-99-proxy', false],
     ])(
@@ -136,23 +144,23 @@ describe('getOpenAILanguageModelCapabilities', () => {
         supportsAsyncToolCalling: true,
         supportedReasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
         supportsNonReasoningParameters: false,
-        supportsChatFunctionToolsWithReasoning: true,
+        supportsChatFunctionToolsWithReasoning: false,
       });
     });
 
-    it.each(['gpt-6.2-astra', 'gpt-6.2-sol'])(
+    it.each(['gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.3-astra'])(
       'supports the documented %s capabilities',
       modelId => {
         expect(getOpenAILanguageModelCapabilities(modelId)).toEqual({
           isReasoningModel: true,
           systemMessageMode: 'developer',
-          supportsFlexProcessing: true,
+          supportsFlexProcessing: false,
           supportsPriorityProcessing: true,
           supportsConfigurationUpdate: true,
           supportsAsyncToolCalling: true,
           supportedReasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
           supportsNonReasoningParameters: false,
-          supportsChatFunctionToolsWithReasoning: true,
+          supportsChatFunctionToolsWithReasoning: false,
         });
       },
     );
@@ -174,7 +182,7 @@ describe('getOpenAILanguageModelCapabilities', () => {
           'max',
         ],
         supportsNonReasoningParameters: true,
-        supportsChatFunctionToolsWithReasoning: true,
+        supportsChatFunctionToolsWithReasoning: false,
       });
     });
 
@@ -195,7 +203,11 @@ describe('getOpenAILanguageModelCapabilities', () => {
     );
 
     it.each([
-      ['gpt-5.6', false],
+      ['gpt-5.5', false],
+      ['gpt-5.6', true],
+      ['gpt-5.6-luna', true],
+      ['gpt-5.6-sol', true],
+      ['gpt-5.6-terra', true],
       ['gpt-6-astra', true],
       ['gpt-6.1', true],
       ['gpt-99', true],
@@ -232,10 +244,16 @@ describe('getOpenAILanguageModelCapabilities', () => {
       ['gpt-5.5', ['none', 'low', 'medium', 'high', 'xhigh']],
       ['gpt-5.6', ['none', 'low', 'medium', 'high', 'xhigh', 'max']],
       ['gpt-5.6-luna', ['none', 'low', 'medium', 'high', 'xhigh', 'max']],
-      ['gpt-5-pro', undefined],
-      ['gpt-5-codex', undefined],
+      ['gpt-5-pro', ['high']],
+      ['gpt-5-codex', ['low', 'medium', 'high']],
+      ['gpt-5.1-codex-max', ['none', 'low', 'medium', 'high', 'xhigh']],
+      ['gpt-5.2-pro', ['medium', 'high', 'xhigh']],
+      ['gpt-5.3-codex', ['none', 'low', 'medium', 'high', 'xhigh']],
+      ['gpt-5.2-chat-latest', ['medium']],
+      ['o3', ['low', 'medium', 'high']],
+      // Non-reasoning models declare no efforts.
       ['gpt-5-chat-latest', undefined],
-      ['gpt-5.2-pro', undefined],
+      ['gpt-4o', undefined],
     ])('%s supports the expected reasoning efforts', (modelId, expected) => {
       expect(
         getOpenAILanguageModelCapabilities(modelId).supportedReasoningEfforts,
@@ -245,10 +263,21 @@ describe('getOpenAILanguageModelCapabilities', () => {
 
   describe('supportsChatFunctionToolsWithReasoning', () => {
     it.each([
-      ['gpt-5.5', true],
+      ['gpt-5.2', true],
+      ['gpt-5.4', false],
+      ['gpt-5.4-mini', false],
+      ['gpt-5.4-nano', false],
+      ['gpt-5.5', false],
       ['gpt-5.6', false],
       ['gpt-5.6-luna', false],
-      ['gpt-6-sol', true],
+      ['gpt-6-sol', false],
+      ['gpt-6-luna', false],
+      ['gpt-6-astra', false],
+      ['gpt-6.1-sol', false],
+      ['gpt-6.1-terra', false],
+      ['gpt-6.3-astra', false],
+      ['gpt-6.2-astra', false],
+      ['gpt-6.2-sol', false],
     ])('%s: %s', (modelId, expected) => {
       expect(
         getOpenAILanguageModelCapabilities(modelId)
@@ -267,6 +296,10 @@ describe('getOpenAILanguageModelCapabilities', () => {
       ['gpt-5', true],
       ['gpt-5.99', true],
       ['gpt-6-astra', true],
+      ['gpt-6.1-sol', true],
+      ['gpt-6.3-astra', false],
+      ['gpt-6.2-astra', false],
+      ['gpt-6.2-sol', false],
       ['gpt-99', true],
       ['gpt-99-chat-latest', false],
       ['ft:gpt-99:org:custom:abc123', false],
@@ -286,11 +319,12 @@ describe('getOpenAILanguageModelCapabilities', () => {
       ['o99', true],
       ['gpt-4.1', true],
       ['gpt-5', true],
-      ['gpt-5.4-nano', false],
+      ['gpt-5-nano', true],
+      ['gpt-5.4-nano', true],
       ['gpt-5.99', true],
       ['gpt-6-astra', true],
       ['gpt-99', true],
-      ['gpt-99-nano', false],
+      ['gpt-99-nano', true],
       ['gpt-99-chat-latest', false],
       ['ft:gpt-99:org:custom:abc123', false],
       ['acme-gpt-99-proxy', false],
@@ -303,5 +337,102 @@ describe('getOpenAILanguageModelCapabilities', () => {
         ).toEqual(expectedCapabilities);
       },
     );
+  });
+
+  describe('discontinued models', () => {
+    it.each([
+      'gpt-4.1-nano',
+      'gpt-image-1-mini',
+      'gpt-image-1.5',
+      'gpt-5.3-chat-latest',
+      'gpt-5.2-chat-latest',
+      'gpt-5.1-codex-mini',
+      'gpt-5.1-codex',
+      'gpt-5.1-chat-latest',
+      'gpt-5-codex',
+      'gpt-5-chat-latest',
+      'gpt-image-1',
+      'dall-e-3',
+      'dall-e-2',
+    ])('%s stays listed with its discontinued flag', modelId => {
+      expect(openaiModelCatalog[modelId].discontinued).toBe(true);
+    });
+  });
+
+  describe('video understanding capability', () => {
+    it('gates video understanding to the exact gpt-6.3-astra model ID', () => {
+      const astra = getOpenAILanguageModelEntry('gpt-6.3-astra');
+      expect(
+        astra.capabilities.language.endpoints.responses.videoUnderstanding,
+      ).toBe(true);
+      expect(astra.capabilities.language.tools.videoRead).toBe(true);
+      expect(astra.capabilities.language.inputs.video).toEqual({
+        condition: 'Responses API only.',
+      });
+
+      const astraCapabilities = openaiModelCapabilities('gpt-6.3-astra');
+      expect(
+        astraCapabilities?.endpoints.responses?.capabilities.inputs.video,
+      ).toBe(true);
+      expect(
+        astraCapabilities?.endpoints.responses?.capabilities.tools.videoRead,
+      ).toBe(true);
+      expect(astraCapabilities?.endpoints.chat?.capabilities.inputs.video).toBe(
+        false,
+      );
+
+      for (const modelId of [
+        'gpt-6.3-astra-2026-12-01',
+        'gpt-6.2-astra',
+        'gpt-6.2-sol',
+        'gpt-6-astra',
+        'gpt-5.6',
+        'gpt-4o',
+        'gpt-99',
+        'custom-model',
+      ]) {
+        const entry = getOpenAILanguageModelEntry(modelId);
+        expect(
+          entry.capabilities.language.endpoints.responses.videoUnderstanding,
+        ).toBe(false);
+        expect(entry.capabilities.language.tools.videoRead).toBe(false);
+      }
+    });
+  });
+
+  describe('audio understanding capability', () => {
+    it('gates Responses API audio understanding to the exact gpt-6.3-astra model ID', () => {
+      const astra = getOpenAILanguageModelEntry('gpt-6.3-astra');
+      expect(
+        astra.capabilities.language.endpoints.responses.audioUnderstanding,
+      ).toBe(true);
+      expect(astra.capabilities.language.inputs.audio).toEqual({
+        condition: 'Responses API only.',
+      });
+
+      const astraCapabilities = openaiModelCapabilities('gpt-6.3-astra');
+      expect(
+        astraCapabilities?.endpoints.responses?.capabilities.inputs.audio,
+      ).toBe(true);
+      expect(astraCapabilities?.endpoints.chat?.capabilities.inputs.audio).toBe(
+        false,
+      );
+
+      for (const modelId of [
+        'gpt-6.3-astra-2026-12-01',
+        'gpt-6.2-astra',
+        'gpt-6.2-sol',
+        'gpt-6-astra',
+        'gpt-5.6',
+        'gpt-4o',
+        'gpt-99',
+        'custom-model',
+      ]) {
+        const entry = getOpenAILanguageModelEntry(modelId);
+        expect(
+          entry.capabilities.language.endpoints.responses.audioUnderstanding,
+        ).toBe(false);
+      }
+    });
   });
 });

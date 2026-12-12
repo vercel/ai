@@ -318,9 +318,7 @@ describe('ProdiaLanguageModel', () => {
         expect(fileParts[0].data.type).toBe('data');
         if (fileParts[0].data.type === 'data') {
           expect(
-            Buffer.from(
-              fileParts[0].data.data as Uint8Array<ArrayBufferLike>,
-            ).toString(),
+            Buffer.from(fileParts[0].data.data as Uint8Array).toString(),
           ).toBe('test-image-bytes');
         }
       }

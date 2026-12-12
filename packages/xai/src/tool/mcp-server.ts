@@ -3,7 +3,7 @@ import {
   lazySchema,
   zodSchema,
 } from '@ai-sdk/provider-utils';
-import { z } from 'zod/v4';
+import { z } from '../zod';
 
 export const mcpServerArgsSchema = lazySchema(() =>
   zodSchema(
@@ -42,7 +42,7 @@ const mcpServerOutputSchema = lazySchema(() =>
 );
 
 const mcpServerToolFactory = createProviderExecutedToolFactory<
-  {},
+  Record<string, unknown>,
   {
     name: string;
     arguments: string;
@@ -58,7 +58,7 @@ const mcpServerToolFactory = createProviderExecutedToolFactory<
   }
 >({
   id: 'xai.mcp',
-  inputSchema: lazySchema(() => zodSchema(z.object({}))),
+  inputSchema: lazySchema(() => zodSchema(z.looseObject({}))),
   outputSchema: mcpServerOutputSchema,
 });
 

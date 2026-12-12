@@ -7,7 +7,8 @@ import { recipesV5Source } from '@/lib/geistdocs/source';
 
 const recipesPage = createDocsPage({
   config,
-  mdx: ({ link }) => getMdxComponents({ link, versionPrefix: '/v5' }),
+  mdx: ({ link, page, source }) =>
+    getMdxComponents({ link, page, source, versionPrefix: '/v5' }),
   metadata: ({ metadata, page }) => ({
     ...metadata,
     alternates: {

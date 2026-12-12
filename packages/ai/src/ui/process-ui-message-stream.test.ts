@@ -5897,7 +5897,7 @@ describe('processUIMessageStream', () => {
         }),
       });
 
-      const toolPart = state!.message.parts.find(
+      const toolPart = state.message.parts.find(
         (part: any) => part.toolCallId === 'tool-call-1',
       ) as any;
 
@@ -6279,7 +6279,7 @@ describe('processUIMessageStream', () => {
         }),
       });
 
-      const toolPart = state!.message.parts.find(
+      const toolPart = state.message.parts.find(
         (part: any) => part.toolCallId === 'tool-call-1',
       ) as any;
 
@@ -6328,7 +6328,7 @@ describe('processUIMessageStream', () => {
         }),
       });
 
-      const toolPart = state!.message.parts.find(
+      const toolPart = state.message.parts.find(
         (part: any) => part.toolCallId === 'tool-call-1',
       ) as any;
 

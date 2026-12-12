@@ -3,6 +3,7 @@ import type {
   SessionUpdate,
   Stream as ACPStream,
 } from '@agentclientprotocol/sdk';
+import { isRecord } from '@ai-sdk/harness/bridge';
 
 const KNOWN_SESSION_UPDATES = new Set([
   'user_message_chunk',
@@ -145,8 +146,4 @@ function getStringProperty({
   if (!isRecord(value)) return undefined;
   const propertyValue = value[property];
   return typeof propertyValue === 'string' ? propertyValue : undefined;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
 }

@@ -15,7 +15,14 @@ import { join } from 'path';
 // Steering interrupts add ~3 KiB.
 // Extraction telemetry adds ~2.5 KiB.
 // The bundled Gateway Live model and continuous client-secret sessions add ~6 KiB.
-const LIMIT = 670 * 1024;
+// Per-call warning callbacks and prompt warnings in step warnings add ~1 KiB.
+// The Gateway Tako Contents tool adds ~4 KiB.
+// tokenUsage adds ~1 KiB to all exports (0 KiB to generateText/tool).
+// Summary message compaction helpers add ~0.7 KiB to all exports (0 KiB to generateText/tool).
+// Exchange grouping and splitMessages add ~2.3 KiB to all exports (0 KiB to generateText/tool).
+// mapToolResults adds ~0.7 KiB to all exports (0 KiB to generateText/tool).
+// validateModelMessages adds ~8.5 KiB to all exports (0 KiB to generateText/tool).
+const LIMIT = 695 * 1024;
 
 interface BundleResult {
   size: number;
@@ -66,7 +73,7 @@ async function bundleForNode(
       entry === 'tool'
         ? 8 * 1024
         : entry === 'generateText'
-          ? 306 * 1024
+          ? 310 * 1024
           : LIMIT,
   };
 }
@@ -114,7 +121,7 @@ async function bundleForBrowser(
       entry === 'tool'
         ? 8 * 1024
         : entry === 'generateText'
-          ? 294 * 1024
+          ? 298 * 1024
           : LIMIT,
   };
 }

@@ -12,3 +12,5 @@ export type {
   ScaleDownExtractionModelOptions as Experimental_ScaleDownExtractionModelOptions,
 } from './scaledown-extraction-model-options';
 export { VERSION } from './version';
+
+export { scaleDownModelCapabilities } from './scaledown-model-capabilities';

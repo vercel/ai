@@ -415,7 +415,7 @@ function getLastParagraph({ lines }: { lines: string[] }) {
   while (endLineIndex >= 0 && lines[endLineIndex].trim().length === 0) {
     endLineIndex--;
   }
-  if (endLineIndex < 0) return undefined;
+  if (endLineIndex < 0) return;
 
   let startLineIndex = endLineIndex;
   while (startLineIndex > 0 && lines[startLineIndex - 1].trim().length > 0) {

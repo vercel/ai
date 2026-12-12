@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@openai/codex": "0.167.0",
+    "@openai/codex": "0.172.0",
     "ws": "8.21.0"
   }
 }

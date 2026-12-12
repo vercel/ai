@@ -21,7 +21,7 @@ import {
   type ACPHarnessSettings,
   type ACPResolveHostToolCall,
 } from '@ai-sdk/harness-acp';
-import { tool } from '@ai-sdk/provider-utils';
+import { isRecord, tool } from '@ai-sdk/provider-utils';
 import { parse, stringify } from '@iarna/toml';
 import { z } from 'zod/v4';
 import { VERSION } from './version';
@@ -519,7 +519,7 @@ const resolveGrokBuildHostToolCall: ACPResolveHostToolCall = ({
   toolNames,
 }) => {
   const rawInput = toolCall.rawInput;
-  if (!isRecord(rawInput) || !isRecord(rawInput.tool_input)) return undefined;
+  if (!isRecord(rawInput) || !isRecord(rawInput.tool_input)) return;
   const toolName = toolNames.find(
     name => rawInput.tool_name === `${serverName}__${name}`,
   );
@@ -527,7 +527,3 @@ const resolveGrokBuildHostToolCall: ACPResolveHostToolCall = ({
     ? undefined
     : { toolName, input: rawInput.tool_input };
 };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
-}

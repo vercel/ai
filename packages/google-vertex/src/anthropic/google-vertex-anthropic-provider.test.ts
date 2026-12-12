@@ -306,7 +306,7 @@ describe('google-vertex-anthropic-provider', () => {
     });
 
     // Create a model instance
-    const model = provider('claude-3-5-sonnet-v2@20241022');
+    provider('claude-3-5-sonnet-v2@20241022');
 
     // Verify the model was created using AnthropicLanguageModel
     // which already supports combining tools with structured outputs

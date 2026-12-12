@@ -137,8 +137,13 @@ describe('createCursor', () => {
       path: 'model',
     });
     expect(settings.clientCapabilities).toEqual({
-      _meta: { parameterizedModelPicker: true },
+      subagents: true,
+      _meta: {
+        parameterizedModelPicker: true,
+        subagents: true,
+      },
     });
+    expect(settings.customExtensionMethods).toEqual(['cursor/task']);
   });
 
   it('forwards user-configurable settings', () => {
