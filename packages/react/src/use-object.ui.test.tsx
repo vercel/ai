@@ -476,6 +476,41 @@ describe('text stream', () => {
     expect(screen.getByTestId('loading')).toHaveTextContent('false');
   });
 
+  it.each(['resolve', 'reject'] as const)(
+    'should ignore async headers that %s after stop',
+    async outcome => {
+      const headers = Promise.withResolvers<Record<string, string>>();
+      const fetch = vi.fn(async () => new Response('{"content":"unexpected"}'));
+      const onError = vi.fn();
+      const { result } = renderHook(() =>
+        useObject({
+          api: '/api/use-object',
+          schema: z.object({ content: z.string() }),
+          headers: () => headers.promise,
+          fetch,
+          onError,
+        }),
+      );
+
+      await act(async () => {
+        const submission = result.current.submit('test-input');
+        result.current.stop();
+
+        if (outcome === 'resolve') {
+          headers.resolve({});
+        } else {
+          headers.reject(new Error('Failed to load headers'));
+        }
+
+        return submission;
+      });
+
+      expect(fetch).not.toHaveBeenCalled();
+      expect(onError).not.toHaveBeenCalled();
+      expect(result.current.isLoading).toBe(false);
+    },
+  );
+
   it('should send headers from async function', async () => {
     server.urls['/api/use-object'].response = {
       type: 'stream-chunks',
