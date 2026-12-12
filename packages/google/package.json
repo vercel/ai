@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/google",
-  "version": "4.0.138",
+  "version": "4.0.139",
   "description": "Google Generative AI provider for the AI SDK — use Gemini models in TypeScript with typed structured outputs, streaming, tool loops, and agents.",
   "type": "module",
   "license": "Apache-2.0",

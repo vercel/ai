@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/openai-compatible",
-  "version": "3.0.104",
+  "version": "3.0.105",
   "description": "OpenAI-compatible provider for the AI SDK — connect Ollama, vLLM, LM Studio, and any OpenAI-compatible API to AI SDK's TypeScript primitives.",
   "type": "module",
   "license": "Apache-2.0",

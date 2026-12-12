@@ -3356,6 +3356,96 @@ describe('CodexDrive', () => {
     expect(second.context.finishTurn).toHaveBeenCalledTimes(1);
   });
 
+  test('waits briefly for trailing parallel host tool calls before closing Codex on suspension', async () => {
+    const codex = createFakeCodex({
+      turns: [
+        ({ threadId, turnId, send }) => {
+          const scope = { threadId, turnId };
+          send({
+            method: 'turn/started',
+            params: { threadId, turn: started(turnId) },
+          });
+          send({
+            method: 'item/started',
+            params: {
+              ...scope,
+              item: {
+                type: 'dynamicToolCall',
+                id: 'call-1',
+                tool: 'weather',
+                arguments: { city: 'Paris' },
+                status: 'inProgress',
+              },
+            },
+          });
+          send({
+            id: 'tool-call-1',
+            method: 'item/tool/call',
+            params: {
+              ...scope,
+              callId: 'call-1',
+              tool: 'weather',
+              arguments: { city: 'Paris' },
+            },
+          });
+          setTimeout(() => {
+            send({
+              method: 'item/started',
+              params: {
+                ...scope,
+                item: {
+                  type: 'dynamicToolCall',
+                  id: 'call-2',
+                  tool: 'weather',
+                  arguments: { city: 'Tokyo' },
+                  status: 'inProgress',
+                },
+              },
+            });
+            send({
+              id: 'tool-call-2',
+              method: 'item/tool/call',
+              params: {
+                ...scope,
+                callId: 'call-2',
+                tool: 'weather',
+                arguments: { city: 'Tokyo' },
+              },
+            });
+          }, 40);
+        },
+      ],
+    });
+    const { context, emitted } = createContext({
+      submissions: [
+        prompt({ id: 'p1', text: 'Weather?', turnSettings: toolSettings }),
+      ],
+      codex,
+    });
+    context.executeHostTool.mockResolvedValue({
+      type: 'suspended',
+      reason: 'approval',
+    });
+
+    await new CodexDrive({
+      context,
+      sessionId: 'session-1',
+      suspendSettleMs: 120,
+    }).run();
+
+    expect(context.finishTurn).not.toHaveBeenCalled();
+    expect(
+      emitted
+        .filter(part => part.type === 'tool-call')
+        .map(part => [part.toolCallId, part.input]),
+    ).toEqual([
+      ['call-1', JSON.stringify({ city: 'Paris' })],
+      ['call-2', JSON.stringify({ city: 'Tokyo' })],
+    ]);
+    expect(context.finishStep).toHaveBeenCalledTimes(1);
+    expect(context.executeHostTool).toHaveBeenCalledTimes(2);
+  });
+
   test('rejects tool calls outside of the running turn', async () => {
     const answers: Message[] = [];
     const codex = createFakeCodex({

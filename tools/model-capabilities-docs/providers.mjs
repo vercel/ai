@@ -249,6 +249,7 @@ export const providers = [
         columns: [
           ['Image Input', 'inputs.image'],
           ['Audio Input', 'inputs.audio'],
+          ['Video Input', 'inputs.video'],
           ['Object Generation', 'objectGeneration'],
           ['Tool Usage', 'tools.usage'],
         ],
