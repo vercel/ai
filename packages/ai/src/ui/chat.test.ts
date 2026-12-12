@@ -2021,6 +2021,106 @@ describe('Chat', () => {
     ]);
   });
 
+  it('should not reset status to ready when resumeStream finds no stream while sendMessage is in flight', async () => {
+    const reconnectResult =
+      createResolvablePromise<ReadableStream<UIMessageChunk> | null>();
+    let sendController:
+      | ReadableStreamDefaultController<UIMessageChunk>
+      | undefined;
+
+    const chat = new TestChat({
+      id: '123',
+      generateId: mockId(),
+      transport: {
+        reconnectToStream: async () => reconnectResult.promise,
+        sendMessages: async () =>
+          new ReadableStream<UIMessageChunk>({
+            start(controller) {
+              sendController = controller;
+            },
+          }),
+      },
+      onFinish: () => {},
+    });
+
+    const resumePromise = chat.resumeStream();
+    const sendPromise = chat.sendMessage({ text: 'hi' });
+
+    await vi.waitFor(() => {
+      expect(sendController).toBeDefined();
+    });
+    expect(chat.status).toBe('submitted');
+
+    reconnectResult.resolve(null);
+    await resumePromise;
+
+    sendController!.enqueue({ type: 'start', messageId: 'a1' });
+    await vi.waitFor(() => {
+      expect(chat.messages.at(-1)?.role).toBe('assistant');
+    });
+
+    expect(chat.status).toBe('submitted');
+
+    sendController!.enqueue({ type: 'start-step' });
+    sendController!.enqueue({ type: 'text-start', id: 'text-1' });
+    sendController!.enqueue({
+      type: 'text-delta',
+      id: 'text-1',
+      delta: 'hello',
+    });
+    sendController!.enqueue({ type: 'text-end', id: 'text-1' });
+    sendController!.enqueue({ type: 'finish-step' });
+    sendController!.enqueue({ type: 'finish', finishReason: 'stop' });
+    sendController!.close();
+
+    await sendPromise;
+    expect(chat.status).toBe('ready');
+  });
+
+  it('should not overwrite status or call onError when resumeStream fails while sendMessage is in flight', async () => {
+    const reconnectResult =
+      createResolvablePromise<ReadableStream<UIMessageChunk> | null>();
+    let sendController:
+      | ReadableStreamDefaultController<UIMessageChunk>
+      | undefined;
+    const onError = vi.fn();
+
+    const chat = new TestChat({
+      id: '123',
+      generateId: mockId(),
+      transport: {
+        reconnectToStream: async () => reconnectResult.promise,
+        sendMessages: async () =>
+          new ReadableStream<UIMessageChunk>({
+            start(controller) {
+              sendController = controller;
+            },
+          }),
+      },
+      onError,
+      onFinish: () => {},
+    });
+
+    const resumePromise = chat.resumeStream();
+    const sendPromise = chat.sendMessage({ text: 'hi' });
+
+    await vi.waitFor(() => {
+      expect(sendController).toBeDefined();
+    });
+    expect(chat.status).toBe('submitted');
+
+    reconnectResult.reject(new Error('reconnect failed'));
+    await resumePromise;
+
+    expect(chat.status).toBe('submitted');
+    expect(onError).not.toHaveBeenCalled();
+
+    sendController!.enqueue({ type: 'finish', finishReason: 'stop' });
+    sendController!.close();
+    await sendPromise;
+    expect(chat.status).toBe('ready');
+  });
+
   it('should include the metadata of text message', async () => {
     server.urls['http://localhost:3000/api/chat'].response = {
       type: 'stream-chunks',
