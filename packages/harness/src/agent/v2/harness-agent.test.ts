@@ -4140,6 +4140,124 @@ describe('HarnessAgent tool approvals', () => {
     ).rejects.toThrow("the tool approval 'unknown' does not exist");
   });
 
+  test('waits for an in-flight recovery drive on an idle session before recording tool approval responses', async () => {
+    const { world, agent, session, weather, time } = await setup();
+    const first = await agent.generate({ prompt: 'go', session });
+    const ids = await getApprovalIds(first);
+
+    let releaseGetInfo!: () => void;
+    const getInfoEntered = new Promise<void>(resolve => {
+      const originalGetInfo = world.streams.getInfo.bind(world.streams);
+      let blocked = false;
+      world.streams.getInfo = async (...args) => {
+        if (!blocked) {
+          blocked = true;
+          resolve();
+          await new Promise<void>(r => {
+            releaseGetInfo = r;
+          });
+        }
+        return originalGetInfo(...args);
+      };
+    });
+
+    const recoveryDrive = agent.drive({ session });
+    await getInfoEntered;
+
+    const approvalStreamPromise = agent.stream({
+      session,
+      messages: [
+        { role: 'user', content: 'go' },
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-approval-response',
+              approvalId: ids.weather,
+              approved: true,
+            },
+            {
+              type: 'tool-approval-response',
+              approvalId: ids.time,
+              approved: false,
+              reason: 'Not now',
+            },
+          ],
+        },
+      ],
+    });
+
+    await Promise.resolve();
+    releaseGetInfo();
+
+    expect(await recoveryDrive).toBe('skipped');
+    const second = await approvalStreamPromise;
+    expect(await second.text).toBe('done');
+    expect(await second.finishReason).toBe('stop');
+    expect(weather).toHaveBeenCalledTimes(1);
+    expect(time).not.toHaveBeenCalled();
+  });
+
+  test('runs a prompt queued while an in-flight recovery drive skips an idle session', async () => {
+    const { world, agent, session } = await setup();
+    const first = await agent.generate({ prompt: 'go', session });
+    const ids = await getApprovalIds(first);
+    const resumed = await agent.generate({
+      session,
+      messages: [
+        { role: 'user', content: 'go' },
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-approval-response',
+              approvalId: ids.weather,
+              approved: true,
+            },
+            {
+              type: 'tool-approval-response',
+              approvalId: ids.time,
+              approved: false,
+            },
+          ],
+        },
+      ],
+    });
+    expect(resumed.text).toBe('done');
+
+    let releaseList!: () => void;
+    const listEntered = new Promise<void>(resolve => {
+      const originalList = world.events.list.bind(world.events);
+      let blocked = false;
+      world.events.list = async (...args) => {
+        const result = await originalList(...args);
+        if (!blocked) {
+          blocked = true;
+          resolve();
+          await new Promise<void>(r => {
+            releaseList = r;
+          });
+        }
+        return result;
+      };
+    });
+
+    const recoveryDrive = agent.drive({ session });
+    await listEntered;
+
+    const nextStreamPromise = agent.stream({
+      prompt: 'after recovery',
+      session,
+    });
+
+    await Promise.resolve();
+    releaseList();
+
+    const next = await nextStreamPromise;
+    expect(await next.finishReason).toBe('stop');
+    expect(await recoveryDrive).toBe('ran');
+  });
+
   test('finishes a turn that waits for approval when it is cancelled', async () => {
     const { agent, session, weather } = await setup();
     const first = await agent.generate({ prompt: 'go', session });

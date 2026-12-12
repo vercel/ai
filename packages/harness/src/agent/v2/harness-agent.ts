@@ -1987,12 +1987,10 @@ export class HarnessAgent<
     });
 
     if (approvalResponses != null) {
-      if (getActiveSessionDrive({ world: this.world, session }) != null) {
-        throw createTurnRunningError();
-      }
       const encryption = await this.getStorageEncryption({ session });
       const log = createLog({ world: this.world, runId, encryption });
       await log.refresh();
+      await waitForSettlingDrive({ world: this.world, session, log });
 
       const awaitingApprovals = isAwaitingToolApproval({ log });
       const awaitingClientTools = isAwaitingClientToolResult({ log });
@@ -2101,19 +2099,19 @@ export class HarnessAgent<
       const log = createLog({ world: this.world, runId, encryption });
       await log.refresh();
       if (isTurnPaused({ log })) {
-        if (getActiveSessionDrive({ world: this.world, session }) != null) {
-          throw createTurnRunningError();
-        }
-        await this.continue({ session });
-        const drive = this.drive({ session });
-        void drive.catch(() => {});
+        await waitForSettlingDrive({ world: this.world, session, log });
+        if (isTurnPaused({ log })) {
+          await this.continue({ session });
+          const drive = this.drive({ session });
+          void drive.catch(() => {});
 
-        return this.openStream({
-          session,
-          start: { type: 'local-drive', drive },
-          end: { type: 'local-drive', drive },
-          abortSignal,
-        });
+          return this.openStream({
+            session,
+            start: { type: 'local-drive', drive },
+            end: { type: 'local-drive', drive },
+            abortSignal,
+          });
+        }
       }
     }
 
@@ -2517,13 +2515,19 @@ export class HarnessAgent<
             : undefined,
       });
       if (pass.outcome === 'ran') ran = true;
-      if (pass.yielded || pass.outcome === 'skipped') {
+      if (pass.yielded) {
         return ran ? 'ran' : 'skipped';
       }
       const hasQueuedWork = consumeSessionDriveQueuedWork({
         world: this.world,
         session: options.session,
       });
+      if (pass.outcome === 'skipped') {
+        if (!hasQueuedWork) {
+          return ran ? 'ran' : 'skipped';
+        }
+        continue;
+      }
       if (!pass.hasWaitingPrompt && !hasQueuedWork) {
         return ran ? 'ran' : 'skipped';
       }
@@ -3558,13 +3562,40 @@ async function failCurrentTurn(options: {
 }
 
 /**
- * Returns the error for a tool approval response call made while a drive of
- * its session is still running in this process.
+ * Returns the error for a tool approval response or paused-turn continuation
+ * call made while a drive of its session is still running in this process.
  */
 function createTurnRunningError(): Error {
   return new Error(
-    'HarnessAgent: a turn of this session is still running. Wait for it to finish before sending another prompt.',
+    'HarnessAgent: a turn of this session is still running. Wait for it to finish before continuing.',
   );
+}
+
+/**
+ * Waits for an in-process drive to release its claim when the session is
+ * already idle with no open effects (e.g. a post-restart recovery background
+ * drive about to return `'skipped'`, or a previous drive finishing cleanup).
+ * Throws `createTurnRunningError()` immediately when a drive is actively
+ * running work.
+ */
+async function waitForSettlingDrive(options: {
+  world: World;
+  session: HarnessAgentSession;
+  log: HarnessAgentLog;
+}): Promise<void> {
+  const { world, session, log } = options;
+  for (;;) {
+    const activeDrive = getActiveSessionDrive({ world, session });
+    if (activeDrive == null) return;
+    const hasOpenEffects = log
+      .getEffects()
+      .some(attempt => attempt.end == null);
+    if (hasOpenEffects || !isSessionIdle({ log })) {
+      throw createTurnRunningError();
+    }
+    await activeDrive.catch(() => {});
+    await log.refresh();
+  }
 }
 
 /**
