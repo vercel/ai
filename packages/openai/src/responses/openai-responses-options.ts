@@ -504,6 +504,13 @@ export const openaiResponsesFilePartOptionsSchema = lazySchema(() =>
           ttl: z.enum(['30m', '12h']).optional(),
         })
         .optional(),
+
+      /**
+       * Video read execution mode for `video/*` file references in the Responses API.
+       * Must match the `execution` mode configured on `openai.tools.videoRead`.
+       * Defaults to the `video_read` tool's `execution` mode, or `'server'`.
+       */
+      execution: z.enum(['server', 'client']).optional(),
     }),
   ),
 );

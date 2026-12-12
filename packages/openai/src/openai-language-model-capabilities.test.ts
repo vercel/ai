@@ -132,6 +132,7 @@ describe('getOpenAILanguageModelCapabilities', () => {
         supportsConfigurationUpdate: true,
         supportsAsyncToolCalling: true,
         supportsAudioUnderstanding: false,
+        supportsVideoUnderstanding: false,
         supportedReasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
         supportsNonReasoningParameters: false,
       });
@@ -148,6 +149,7 @@ describe('getOpenAILanguageModelCapabilities', () => {
           supportsConfigurationUpdate: true,
           supportsAsyncToolCalling: true,
           supportsAudioUnderstanding: false,
+          supportsVideoUnderstanding: false,
           supportedReasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
           supportsNonReasoningParameters: false,
         });
@@ -163,6 +165,7 @@ describe('getOpenAILanguageModelCapabilities', () => {
         supportsConfigurationUpdate: true,
         supportsAsyncToolCalling: true,
         supportsAudioUnderstanding: true,
+        supportsVideoUnderstanding: true,
         supportedReasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
         supportsNonReasoningParameters: false,
       });
@@ -177,6 +180,7 @@ describe('getOpenAILanguageModelCapabilities', () => {
         supportsConfigurationUpdate: true,
         supportsAsyncToolCalling: true,
         supportsAudioUnderstanding: false,
+        supportsVideoUnderstanding: false,
         supportedReasoningEfforts: [
           'none',
           'low',
@@ -302,6 +306,31 @@ describe('getOpenAILanguageModelCapabilities', () => {
         expect(
           getOpenAILanguageModelCapabilities(modelId)
             .supportsAudioUnderstanding,
+        ).toBe(false);
+      }
+    });
+  });
+
+  describe('supportsVideoUnderstanding', () => {
+    it('gates video understanding to the exact gpt-6.3-astra model ID', () => {
+      expect(
+        getOpenAILanguageModelCapabilities('gpt-6.3-astra')
+          .supportsVideoUnderstanding,
+      ).toBe(true);
+
+      for (const modelId of [
+        'gpt-6.3-astra-2026-12-01',
+        'gpt-6.2-astra',
+        'gpt-6.2-sol',
+        'gpt-6-astra',
+        'gpt-5.6',
+        'gpt-4o',
+        'gpt-99',
+        'custom-model',
+      ]) {
+        expect(
+          getOpenAILanguageModelCapabilities(modelId)
+            .supportsVideoUnderstanding,
         ).toBe(false);
       }
     });

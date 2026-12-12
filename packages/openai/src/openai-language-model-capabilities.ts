@@ -6,6 +6,7 @@ export type OpenAILanguageModelCapabilities = {
   supportsConfigurationUpdate: boolean;
   supportsAsyncToolCalling: boolean;
   supportsAudioUnderstanding: boolean;
+  supportsVideoUnderstanding: boolean;
   supportedReasoningEfforts: readonly string[] | undefined;
 
   /**
@@ -64,6 +65,7 @@ export function getOpenAILanguageModelCapabilities(
     supportsConfigurationUpdate: isGpt6OrLaterModel,
     supportsAsyncToolCalling: isGpt6OrLaterModel,
     supportsAudioUnderstanding: modelId === 'gpt-6.3-astra',
+    supportsVideoUnderstanding: modelId === 'gpt-6.3-astra',
     supportedReasoningEfforts: isGpt6OrLaterModelWithNoneEffort
       ? ['none', 'low', 'medium', 'high', 'xhigh', 'max']
       : isGpt6OrLaterModel
