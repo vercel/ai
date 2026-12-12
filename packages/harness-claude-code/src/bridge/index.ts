@@ -227,6 +227,7 @@ function createPermissionOptions(input: {
   emittedToolCallIds: Set<string>;
   approvalDecisions: Map<string, { approved: boolean; reason?: string }>;
   toolCwds: Map<string, string>;
+  hostInputPausedToolCallIds: Set<string>;
 }): Record<string, unknown> {
   const permissionMode = input.start.permissionMode ?? 'allow-all';
   const autoMode =
@@ -308,7 +309,10 @@ function createPermissionOptions(input: {
       }
       input.approvalRequestedToolUseIds.add(approvalId);
       input.nativeToolCallNames.set(approvalId, toolName);
-      if (!input.emittedToolCallIds.has(approvalId)) {
+      if (
+        !input.emittedToolCallIds.has(approvalId) ||
+        input.hostInputPausedToolCallIds.delete(approvalId)
+      ) {
         input.emittedToolCallIds.add(approvalId);
         input.emit({
           type: 'tool-call',
@@ -918,6 +922,7 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
     nativeToolCallNames: streamEventState.nativeToolCallNames,
     approvalRequestedToolUseIds: streamEventState.approvalRequestedToolUseIds,
     emittedToolCallIds: streamEventState.emittedToolCallIds,
+    hostInputPausedToolCallIds: streamEventState.hostInputPausedToolCallIds,
   });
   const sdkEnv = { ...procEnv, ...start.env };
   const modelOverrides = createGatewayModelOverrides(start.model, sdkEnv);
