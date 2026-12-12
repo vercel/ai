@@ -1930,6 +1930,10 @@ function getMinimumThinkingLevelForGemini3Model(
     return 'low';
   }
 
+  if (/^gemini-4-/.test(modelName ?? '')) {
+    return 'low';
+  }
+
   const proVersionMatch = /^gemini-(\d+)(?:\.\d+)?-pro(?:$|-)/.exec(
     modelName ?? '',
   );
