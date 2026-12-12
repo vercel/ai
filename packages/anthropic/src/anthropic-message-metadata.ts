@@ -1,4 +1,5 @@
 import type { JSONObject } from '@ai-sdk/provider';
+import type { AnthropicSafeguardResult } from './anthropic-api';
 
 /**
  * Represents a single iteration in the usage breakdown.
@@ -41,6 +42,14 @@ export type AnthropicUsageIteration = {
   cacheCreationInputTokens?: number;
 
   /**
+   * Cache-creation input tokens split by TTL, when reported and nonzero.
+   */
+  cacheCreation?: {
+    ephemeral5mInputTokens?: number;
+    ephemeral1hInputTokens?: number;
+  };
+
+  /**
    * Number of cache-read input tokens consumed in this iteration.
    */
   cacheReadInputTokens?: number;
@@ -49,6 +58,9 @@ export type AnthropicUsageIteration = {
 export interface AnthropicMessageMetadata {
   usage: JSONObject;
   stopSequence: string | null;
+
+  /** The tier used by the provider, when returned in the response. */
+  serviceTier?: string | null;
 
   /**
    * Input blocks that Anthropic transformed before inference. This is
@@ -61,6 +73,19 @@ export interface AnthropicMessageMetadata {
     path: string;
     reason: string;
   }>;
+
+  /**
+   * Verdicts of the server-side safeguards requested with
+   * `providerOptions.anthropic.safeguards`, one entry per requested safeguard.
+   * For `dangerous_tool_use`, `status.type` is `'available'` when the
+   * classifier ran and `status.tool_uses` maps each tool call id to its
+   * verdict (`type: 'evaluated'` with an `outcome` of `'not_flagged'` or
+   * `'flagged'` plus an `explanation`, `'skipped'`, or `'unavailable'`).
+   *
+   * Kept in the API's wire shape (snake_case), since consumers such as Claude
+   * Code read the verdicts verbatim.
+   */
+  safeguardResults?: AnthropicSafeguardResult[];
 
   /**
    * Details about why the request stopped. Present only when the API returns
@@ -99,11 +124,8 @@ export interface AnthropicMessageMetadata {
   };
 
   /**
-   * Usage breakdown by iteration when compaction is triggered.
-   *
-   * When compaction occurs, this array contains usage for each sampling iteration.
-   * The first iteration is typically the compaction step, followed by the main
-   * message iteration.
+   * Usage breakdown by sampling iteration, when reported by Anthropic.
+   * Includes separate rows for compaction, advisor calls, and model fallbacks.
    */
   iterations: AnthropicUsageIteration[] | null;
 

@@ -32,6 +32,14 @@ interface GoogleImageModelConfig {
   };
 }
 
+const googleImageModelsWithFileInputSupport = new Set<string>([
+  'gemini-2.5-flash-image',
+  'gemini-3-pro-image-preview',
+  'gemini-3.1-flash-image-preview',
+  'gemini-nano-banana-2.1',
+  'gemini-nano-banana-3',
+]);
+
 export class GoogleImageModel implements ImageModelV4 {
   readonly specificationVersion = 'v4';
 
@@ -54,6 +62,16 @@ export class GoogleImageModel implements ImageModelV4 {
       return this.settings.maxImagesPerCall;
     }
     return 1;
+  }
+
+  get supportsFileInputs(): boolean | undefined {
+    return googleImageModelsWithFileInputSupport.has(this.modelId)
+      ? true
+      : undefined;
+  }
+
+  get supportsMaskInputs(): boolean | undefined {
+    return this.supportsFileInputs === true ? false : undefined;
   }
 
   get provider(): string {
@@ -178,10 +196,7 @@ export class GoogleImageModel implements ImageModelV4 {
       seed,
       providerOptions: {
         google: {
-          ...(passthroughGoogleOptions as Omit<
-            GoogleLanguageModelOptions,
-            'responseModalities' | 'imageConfig'
-          >),
+          ...passthroughGoogleOptions,
           responseModalities: ['IMAGE'],
           imageConfig:
             aspectRatio != null || userImageConfig != null
@@ -242,6 +257,7 @@ export class GoogleImageModel implements ImageModelV4 {
       providerMetadata: {
         google: {
           ...languageModelGoogleMetadata,
+          finishReason: result.finishReason.raw ?? null,
           images: images.map(() => ({})),
         },
       },

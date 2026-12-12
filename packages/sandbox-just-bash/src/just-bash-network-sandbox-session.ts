@@ -26,18 +26,15 @@ export class JustBashNetworkSandboxSession
   implements HarnessV1NetworkSandboxSession
 {
   /**
-   * Minted at construct time. just-bash has no native identifier and no
-   * cross-process reattach surface; the value exists only to satisfy the
-   * `HarnessV1NetworkSandboxSession.id` contract.
+   * Caller-supplied label or a UUID minted at construct time. just-bash has
+   * no native identifier and cannot reattach across processes.
    */
   readonly id: string;
   readonly defaultWorkingDirectory: string;
-  private readonly ownsLifecycle: boolean;
 
-  constructor(input: { sandbox: Sandbox; ownsLifecycle: boolean }) {
+  constructor(input: { sandbox: Sandbox; sandboxId?: string }) {
     super(input.sandbox);
-    this.ownsLifecycle = input.ownsLifecycle;
-    this.id = randomUUID();
+    this.id = input.sandboxId ?? randomUUID();
     this.defaultWorkingDirectory = input.sandbox.bashEnvInstance.getCwd();
   }
 
@@ -59,20 +56,10 @@ export class JustBashNetworkSandboxSession
     });
   };
 
-  /**
-   * @deprecated Use `getPortEndpoint` instead.
-   */
-  getPortUrl = async (options: {
-    port: number;
-    protocol?: 'http' | 'https' | 'ws';
-  }): Promise<string> => {
-    return (await this.getPortEndpoint(options)).url;
-  };
-
   stop = async (): Promise<void> => {
-    if (!this.ownsLifecycle) return;
     // just-bash has no explicit shutdown; the sandbox is garbage-collected
     // along with its in-memory filesystem once references drop.
+    await this.sandbox.stop();
   };
 
   destroy = async (): Promise<void> => {

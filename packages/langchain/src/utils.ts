@@ -9,14 +9,16 @@ import {
   type BaseMessageChunk,
   type ToolCallChunk,
 } from '@langchain/core/messages';
-import type {
-  UIMessageChunk,
-  ToolResultPart,
-  AssistantContent,
-  UserContent,
-  ProviderMetadata,
-  JSONValue,
+import {
+  convertDataContentToBase64String,
+  type UIMessageChunk,
+  type ToolResultPart,
+  type AssistantContent,
+  type UserContent,
+  type ProviderMetadata,
+  type JSONValue,
 } from 'ai';
+import { secureJsonParse } from '@ai-sdk/provider-utils';
 
 import type {
   LangGraphEventState,
@@ -246,10 +248,9 @@ function convertImageToContentBlock(
     return { type: 'image', data, mimeType: mediaType };
   }
 
-  const bytes = data instanceof ArrayBuffer ? new Uint8Array(data) : data;
   return {
     type: 'image',
-    data: btoa(String.fromCharCode(...bytes)),
+    data: convertDataContentToBase64String(data),
     mimeType: mediaType,
   };
 }
@@ -270,11 +271,7 @@ export function convertUserContent(content: UserContent): HumanMessage {
     if (part.type === 'text') {
       contentBlocks.push({ type: 'text', text: part.text });
     } else if (part.type === 'image') {
-      const imagePart = part as {
-        type: 'image';
-        image: string | Uint8Array | URL | ArrayBuffer;
-        mediaType?: string;
-      };
+      const imagePart = part;
 
       if (
         imagePart.image instanceof URL ||
@@ -324,7 +321,7 @@ export function convertUserContent(content: UserContent): HumanMessage {
               return '';
           }
         }
-        return data as string | Uint8Array | URL | ArrayBuffer;
+        return data;
       })();
 
       const filePart = {
@@ -392,11 +389,7 @@ export function convertUserContent(content: UserContent): HumanMessage {
           filePart.data instanceof Uint8Array ||
           filePart.data instanceof ArrayBuffer
         ) {
-          const bytes =
-            filePart.data instanceof ArrayBuffer
-              ? new Uint8Array(filePart.data)
-              : filePart.data;
-          const base64 = btoa(String.fromCharCode(...bytes));
+          const base64 = convertDataContentToBase64String(filePart.data);
           contentBlocks.push({
             type: 'file',
             data: base64,
@@ -453,6 +446,8 @@ export function processModelChunk(
     reasoningMessageId?: string | null;
     /** Track the ID used for text-start to ensure text-end uses the same ID */
     textMessageId?: string | null;
+    /** Track whether reasoning has already been emitted for the current message */
+    reasoningEmitted?: boolean;
     emittedImages?: Set<string>;
     emittedSourceIds?: Set<string>;
   },
@@ -506,14 +501,12 @@ export function processModelChunk(
   }
 
   /**
-   * Handle reasoning content from contentBlocks or response_metadata.output
-   * For direct model streams, we check both sources since there's no values event
-   * that would cause duplication (unlike LangGraph streams)
+   * Handle reasoning content from the streaming chunk.
+   * Deltas append incrementally; a complete snapshot (e.g. OpenAI Responses
+   * `response.completed` chunk) only fills in reasoning when none was streamed.
    */
-  const reasoning =
-    extractReasoningFromContentBlocks(chunk) ||
-    extractReasoningFromValuesMessage(chunk);
-  if (reasoning) {
+  const reasoning = extractChunkReasoning(chunk);
+  if (reasoning?.type === 'delta') {
     if (!state.reasoningStarted) {
       // Track the ID used for reasoning-start to ensure subsequent chunks use the same ID
       state.reasoningMessageId = state.messageId;
@@ -521,11 +514,16 @@ export function processModelChunk(
       state.reasoningStarted = true;
       state.started = true;
     }
+    state.reasoningEmitted = true;
     controller.enqueue({
       type: 'reasoning-delta',
-      delta: reasoning,
+      delta: reasoning.text,
       id: state.reasoningMessageId ?? state.messageId,
     });
+  } else if (reasoning?.type === 'complete' && !state.reasoningEmitted) {
+    emitCompleteReasoning(controller, state.messageId, reasoning.text);
+    state.reasoningEmitted = true;
+    state.started = true;
   }
 
   /**
@@ -631,8 +629,6 @@ export function getMessageId(msg: unknown): string | undefined {
       return kwargs.id;
     }
   }
-
-  return undefined;
 }
 
 /**
@@ -875,8 +871,69 @@ export function extractReasoningId(msg: unknown): string | undefined {
       }
     }
   }
+}
 
-  return undefined;
+export type ChunkReasoning =
+  | { type: 'delta'; text: string }
+  | { type: 'complete'; text: string };
+
+/**
+ * Emits a self-contained reasoning lifecycle (`reasoning-start`, `reasoning-delta`,
+ * `reasoning-end`) for a complete non-incremental reasoning snapshot.
+ */
+export function emitCompleteReasoning(
+  controller: ReadableStreamDefaultController<UIMessageChunk>,
+  id: string,
+  text: string,
+): void {
+  controller.enqueue({ type: 'reasoning-start', id });
+  controller.enqueue({ type: 'reasoning-delta', delta: text, id });
+  controller.enqueue({ type: 'reasoning-end', id });
+}
+
+/**
+ * Checks whether a message carries OpenAI Responses reasoning output in
+ * `response_metadata.output`. On the terminal `response.completed` streaming
+ * chunk, `@langchain/core` >=1.3 synthesizes `contentBlocks` reasoning directly
+ * from `response_metadata.output` (a complete snapshot rather than a delta).
+ *
+ * Note: this intentionally returns `true` even when a reasoning item has an
+ * empty `summary: []`, so its `contentBlocks` entry is treated as a complete
+ * (empty) snapshot rather than falling through to delta extraction.
+ */
+function hasResponsesOutputReasoning(msg: unknown): boolean {
+  if (msg == null || typeof msg !== 'object') return false;
+
+  const msgObj = msg as Record<string, unknown>;
+  const kwargs =
+    msgObj.kwargs && typeof msgObj.kwargs === 'object'
+      ? (msgObj.kwargs as Record<string, unknown>)
+      : msgObj;
+
+  const responseMetadata = (
+    kwargs as { response_metadata?: { output?: unknown[] } }
+  ).response_metadata;
+  if (!responseMetadata || !Array.isArray(responseMetadata.output)) {
+    return false;
+  }
+  return responseMetadata.output.some(isGPT5ReasoningOutput);
+}
+
+/**
+ * Extracts reasoning from a streaming chunk and labels it as either an
+ * incremental `delta` or a `complete` accumulated snapshot (e.g. OpenAI
+ * Responses' terminal `response.completed` chunk).
+ */
+export function extractChunkReasoning(
+  chunk: unknown,
+): ChunkReasoning | undefined {
+  if (hasResponsesOutputReasoning(chunk)) {
+    const text = extractReasoningFromValuesMessage(chunk);
+    return text ? { type: 'complete', text } : undefined;
+  }
+
+  const text = extractReasoningFromContentBlocks(chunk);
+  return text ? { type: 'delta', text } : undefined;
 }
 
 /**
@@ -906,7 +963,7 @@ export function extractReasoningFromContentBlocks(
       : msgObj;
 
   // Check contentBlocks (Anthropic-style) - highest priority
-  const contentBlocks = (kwargs as { contentBlocks?: unknown[] }).contentBlocks;
+  const contentBlocks = kwargs.contentBlocks;
   if (Array.isArray(contentBlocks)) {
     const reasoningParts: string[] = [];
     for (const block of contentBlocks) {
@@ -937,7 +994,7 @@ export function extractReasoningFromContentBlocks(
         typeof summaryItem === 'object' &&
         summaryItem !== null &&
         'text' in summaryItem &&
-        typeof (summaryItem as { text: unknown }).text === 'string'
+        typeof summaryItem.text === 'string'
       ) {
         reasoningParts.push((summaryItem as { text: string }).text);
       }
@@ -946,8 +1003,6 @@ export function extractReasoningFromContentBlocks(
       return reasoningParts.join('');
     }
   }
-
-  return undefined;
 }
 
 /**
@@ -1007,7 +1062,7 @@ export function extractReasoningFromValuesMessage(
         typeof summaryItem === 'object' &&
         summaryItem !== null &&
         'text' in summaryItem &&
-        typeof (summaryItem as { text: unknown }).text === 'string'
+        typeof summaryItem.text === 'string'
       ) {
         reasoningParts.push((summaryItem as { text: string }).text);
       }
@@ -1016,8 +1071,6 @@ export function extractReasoningFromValuesMessage(
       return reasoningParts.join('');
     }
   }
-
-  return undefined;
 }
 
 export function isCitationContentBlock(
@@ -1027,7 +1080,7 @@ export function isCitationContentBlock(
     obj != null &&
     typeof obj === 'object' &&
     'type' in obj &&
-    (obj as { type: unknown }).type === 'citation'
+    obj.type === 'citation'
   );
 }
 
@@ -1052,8 +1105,8 @@ export function extractCitationsFromContentBlocks(
 
   // `contentBlocks` is the normalized view derived from `content`; reading both
   // would double-count annotations, so prefer it and only fall back to `content`.
-  const contentBlocks = (kwargs as { contentBlocks?: unknown }).contentBlocks;
-  const content = (kwargs as { content?: unknown }).content;
+  const contentBlocks = kwargs.contentBlocks;
+  const content = kwargs.content;
   const blockSources: unknown[] = Array.isArray(contentBlocks)
     ? contentBlocks
     : Array.isArray(content)
@@ -1290,6 +1343,28 @@ function markToolCallEmitted(
   }
 }
 
+function markToolCallStarted(
+  state: LangGraphEventState,
+  toolCallId: string,
+  namespace: string,
+): void {
+  markToolCallEmitted(state, toolCallId, namespace);
+  getOrCreateNamespaceSet(state.unfinishedToolCallsByNamespace, namespace).add(
+    toolCallId,
+  );
+}
+
+function hasUnfinishedToolCall(
+  state: LangGraphEventState,
+  toolCallId: string,
+  namespace: string,
+): boolean {
+  return (
+    state.unfinishedToolCallsByNamespace.get(namespace)?.has(toolCallId) ===
+    true
+  );
+}
+
 function hasEmittedToolInputInCurrentStep(
   state: LangGraphEventState,
   toolCallId: string,
@@ -1316,6 +1391,33 @@ function markToolInputEmitted(
   }
 }
 
+function hasEmittedToolOutputInCurrentStep(
+  state: LangGraphEventState,
+  toolCallId: string,
+  namespace: string,
+): boolean {
+  return !state.currentStepsByNamespace.has(namespace)
+    ? state.emittedToolOutputCallIds.has(toolCallId)
+    : state.emittedToolOutputsInCurrentStepByNamespace
+        .get(namespace)
+        ?.has(toolCallId) === true;
+}
+
+function markToolOutputEmitted(
+  state: LangGraphEventState,
+  toolCallId: string,
+  namespace: string,
+): void {
+  state.emittedToolOutputCallIds.add(toolCallId);
+  state.unfinishedToolCallsByNamespace.get(namespace)?.delete(toolCallId);
+  if (state.currentStepsByNamespace.has(namespace)) {
+    getOrCreateNamespaceSet(
+      state.emittedToolOutputsInCurrentStepByNamespace,
+      namespace,
+    ).add(toolCallId);
+  }
+}
+
 function findMessageCurrentStepNamespace(
   state: LangGraphEventState,
   messageId: string,
@@ -1328,7 +1430,6 @@ function findMessageCurrentStepNamespace(
       return namespace;
     }
   }
-  return undefined;
 }
 
 /**
@@ -1387,8 +1488,10 @@ export function processLangGraphEvent(
     messageConcat,
     emittedToolCalls,
     emittedImages,
-    emittedReasoningIds,
+    streamedMessageIds,
+    reasoningEmittedIds,
     messageReasoningIds,
+    inputMessageIdsByNamespace,
     toolCallInfoByIndex,
     emittedToolCallsByKey,
   } = state;
@@ -1428,7 +1531,7 @@ export function processLangGraphEvent(
       }
 
       controller.enqueue({
-        type: `data-${customTypeName}` as `data-${string}`,
+        type: `data-${customTypeName}`,
         id: partId,
         transient: partId == null,
         data,
@@ -1447,6 +1550,8 @@ export function processLangGraphEvent(
 
       if (!msgId) return;
 
+      streamedMessageIds.add(msgId);
+
       if (namespace !== undefined) {
         state.messageNamespaces.set(msgId, namespace);
       }
@@ -1458,6 +1563,7 @@ export function processLangGraphEvent(
        * active UI text/reasoning part, so omit it when another namespace is
        * still active.
        */
+      let startedUIReducerStep = false;
       const langgraphStep =
         typeof metadata?.langgraph_step === 'number'
           ? metadata.langgraph_step
@@ -1468,6 +1574,7 @@ export function processLangGraphEvent(
         if (currentStep === null) {
           if (state.currentStepsByNamespace.size === 0) {
             controller.enqueue({ type: 'start-step' });
+            startedUIReducerStep = true;
           }
           state.currentStepsByNamespace.set(eventNamespace, langgraphStep);
           state.messageIdsInCurrentStepByNamespace.set(
@@ -1479,6 +1586,10 @@ export function processLangGraphEvent(
             new Set(),
           );
           state.emittedToolInputsInCurrentStepByNamespace.set(
+            eventNamespace,
+            new Set(),
+          );
+          state.emittedToolOutputsInCurrentStepByNamespace.set(
             eventNamespace,
             new Set(),
           );
@@ -1499,6 +1610,7 @@ export function processLangGraphEvent(
            * scope while the concurrent message lifecycle remains active.
            */
           controller.enqueue({ type: 'start-step' });
+          startedUIReducerStep = true;
           state.currentStepsByNamespace.set(eventNamespace, langgraphStep);
           state.messageIdsInCurrentStepByNamespace.set(
             eventNamespace,
@@ -1509,6 +1621,10 @@ export function processLangGraphEvent(
             new Set(),
           );
           state.emittedToolInputsInCurrentStepByNamespace.set(
+            eventNamespace,
+            new Set(),
+          );
+          state.emittedToolOutputsInCurrentStepByNamespace.set(
             eventNamespace,
             new Set(),
           );
@@ -1528,10 +1644,7 @@ export function processLangGraphEvent(
       if (isAIMessageChunkInstance(msg)) {
         const existingMessage = messageConcat.get(msgId);
         if (existingMessage) {
-          messageConcat.set(
-            msgId,
-            existingMessage.concat(msg) as AIMessageChunk,
-          );
+          messageConcat.set(msgId, existingMessage.concat(msg));
         } else {
           messageConcat.set(msgId, msg);
         }
@@ -1651,7 +1764,7 @@ export function processLangGraphEvent(
                   eventNamespace,
                 )
               ) {
-                markToolCallEmitted(state, toolCallId, eventNamespace);
+                markToolCallStarted(state, toolCallId, eventNamespace);
                 controller.enqueue({
                   type: 'tool-input-start',
                   toolCallId: toolCallId,
@@ -1677,46 +1790,54 @@ export function processLangGraphEvent(
         }
 
         /**
-         * Handle reasoning content from contentBlocks
-         * Streaming chunks contain DELTA text (not accumulated), so emit directly.
-         * Use reasoning block ID for deduplication as it's consistent across streaming and values events.
-         *
-         * Important: Early chunks may have reasoning ID but no content, later chunks may
-         * have content but no reasoning ID. We capture the ID when first seen and reuse it.
-         * We also immediately add to emittedReasoningIds to prevent values events from
-         * emitting the same reasoning (values events can arrive between streaming chunks).
+         * Handle reasoning content from the streaming chunk.
+         * Deltas append incrementally; a complete snapshot (e.g. OpenAI Responses
+         * `response.completed` chunk) only fills in reasoning when none was streamed.
+         * Track both `msgId` and any reasoning block ID (`rs_*`) only once text is
+         * actually emitted, so dedup still holds if the aggregated `values` message
+         * ends up with a different ID than the streamed chunks.
          */
-        // Capture reasoning ID when we first see it (even if no content yet)
         const chunkReasoningId = extractReasoningId(msg);
         if (chunkReasoningId) {
           if (!messageReasoningIds.has(msgId)) {
             messageReasoningIds.set(msgId, chunkReasoningId);
           }
-          // Immediately mark as emitted to prevent values from duplicating
-          // This must happen as soon as we see the ID, before content arrives
-          emittedReasoningIds.add(chunkReasoningId);
+          if (reasoningEmittedIds.has(msgId)) {
+            reasoningEmittedIds.add(chunkReasoningId);
+          }
         }
 
-        const reasoning = extractReasoningFromContentBlocks(msg);
-        if (reasoning) {
-          // Use stored reasoning ID, or current chunk's ID, or fall back to message ID
-          const reasoningId =
-            messageReasoningIds.get(msgId) ?? chunkReasoningId ?? msgId;
-
+        const reasoning = extractChunkReasoning(msg);
+        if (reasoning?.type === 'delta') {
           const seen = messageSeen.get(msgId);
           if (!seen?.reasoning) {
             controller.enqueue({ type: 'reasoning-start', id: msgId });
             getOrCreateMessageSeen(messageSeen, msgId).reasoning = true;
           }
 
-          // Streaming chunks have delta text, emit directly without slicing
           controller.enqueue({
             type: 'reasoning-delta',
-            delta: reasoning,
+            delta: reasoning.text,
             id: msgId,
           });
-          // Also ensure the reasoning ID is marked (handles case where ID wasn't in first chunk)
-          emittedReasoningIds.add(reasoningId);
+          reasoningEmittedIds.add(msgId);
+          const reasoningId =
+            messageReasoningIds.get(msgId) ?? chunkReasoningId;
+          if (reasoningId) {
+            reasoningEmittedIds.add(reasoningId);
+          }
+        } else if (
+          reasoning?.type === 'complete' &&
+          !reasoningEmittedIds.has(msgId) &&
+          !(chunkReasoningId && reasoningEmittedIds.has(chunkReasoningId))
+        ) {
+          emitCompleteReasoning(controller, msgId, reasoning.text);
+          reasoningEmittedIds.add(msgId);
+          const reasoningId =
+            messageReasoningIds.get(msgId) ?? chunkReasoningId;
+          if (reasoningId) {
+            reasoningEmittedIds.add(reasoningId);
+          }
         }
 
         /**
@@ -1765,6 +1886,47 @@ export function processLangGraphEvent(
         const status = dataSource.status as string | undefined;
 
         if (toolCallId) {
+          const wasEmittedInCurrentStep = hasEmittedToolCallInCurrentStep(
+            state,
+            toolCallId,
+            eventNamespace,
+          );
+          const isDelayedOutputForPreviousLifecycle =
+            !wasEmittedInCurrentStep &&
+            hasUnfinishedToolCall(state, toolCallId, eventNamespace);
+
+          if (
+            !wasEmittedInCurrentStep &&
+            !isDelayedOutputForPreviousLifecycle
+          ) {
+            /**
+             * A newly observed namespace does not normally start another global
+             * reducer step while another namespace is active. Reused provider
+             * IDs need a distinct reducer scope, however, or the new output
+             * overwrites the prior namespace's tool part.
+             */
+            if (
+              !startedUIReducerStep &&
+              state.currentStepsByNamespace.has(eventNamespace) &&
+              emittedToolCalls.has(toolCallId)
+            ) {
+              controller.enqueue({ type: 'start-step' });
+            }
+
+            markToolCallStarted(state, toolCallId, eventNamespace);
+            controller.enqueue({
+              type: 'tool-input-start',
+              toolCallId,
+              toolName:
+                typeof dataSource.name === 'string'
+                  ? dataSource.name
+                  : 'unknown',
+              dynamic: true,
+            });
+          }
+
+          state.emittedToolOutputMessageIds.add(msgId);
+          markToolOutputEmitted(state, toolCallId, eventNamespace);
           if (status === 'error') {
             // Tool execution failed
             controller.enqueue({
@@ -1818,11 +1980,14 @@ export function processLangGraphEvent(
         if (
           !hasEmittedToolCallInCurrentStep(state, toolCallId, eventNamespace)
         ) {
-          if (allowPreviousStep && emittedToolCalls.has(toolCallId)) {
+          if (
+            allowPreviousStep &&
+            hasUnfinishedToolCall(state, toolCallId, eventNamespace)
+          ) {
             return;
           }
 
-          markToolCallEmitted(state, toolCallId, eventNamespace);
+          markToolCallStarted(state, toolCallId, eventNamespace);
           controller.enqueue({
             type: 'tool-input-start',
             toolCallId,
@@ -1867,6 +2032,7 @@ export function processLangGraphEvent(
 
         case 'on_tool_end': {
           ensureToolInputLifecycle({ allowPreviousStep: true });
+          markToolOutputEmitted(state, toolCallId, eventNamespace);
           controller.enqueue({
             type: 'tool-output-available',
             toolCallId,
@@ -1877,6 +2043,7 @@ export function processLangGraphEvent(
 
         case 'on_tool_error': {
           ensureToolInputLifecycle({ allowPreviousStep: true });
+          markToolOutputEmitted(state, toolCallId, eventNamespace);
           controller.enqueue({
             type: 'tool-output-error',
             toolCallId,
@@ -1941,6 +2108,38 @@ export function processLangGraphEvent(
       }
 
       /**
+       * Record the first `values` snapshot for this namespace as its input /
+       * checkpoint state before any node runs. Do this even when `messages` is
+       * omitted (e.g. a custom Annotation state whose initial input has no
+       * `messages` channel yet), ignoring payloads that only carry `__interrupt__`.
+       */
+      let inputMessageIds = inputMessageIdsByNamespace.get(eventNamespace);
+      if (
+        inputMessageIds === undefined &&
+        data != null &&
+        typeof data === 'object' &&
+        !Array.isArray(data)
+      ) {
+        const dataRecord = data as Record<string, unknown>;
+        const dataKeys = Object.keys(dataRecord);
+        const isInterruptOnly =
+          dataKeys.length > 0 && dataKeys.every(k => k === '__interrupt__');
+
+        if (!isInterruptOnly) {
+          inputMessageIds = new Set<string>();
+          if (Array.isArray(dataRecord.messages)) {
+            for (const msg of dataRecord.messages) {
+              const id = getMessageId(msg);
+              if (id) {
+                inputMessageIds.add(id);
+              }
+            }
+          }
+          inputMessageIdsByNamespace.set(eventNamespace, inputMessageIds);
+        }
+      }
+
+      /**
        * Also check for tool calls in the final state that weren't streamed
        * This handles cases where tool calls appear directly in values without being in messages events
        */
@@ -1948,11 +2147,28 @@ export function processLangGraphEvent(
         const messages = (data as { messages?: unknown[] }).messages;
         if (Array.isArray(messages)) {
           /**
-           * First pass: Collect all tool call IDs that have been responded to by ToolMessages.
-           * These are historical tool calls that are already complete.
+           * First pass: Collect all tool call IDs that have been responded to by
+           * ToolMessages. Calls followed by another non-tool message are historical,
+           * while trailing ToolMessages can be the only evidence of a completed call
+           * when the node is tagged with `nostream`.
            */
           const completedToolCallIds = new Set<string>();
-          for (const msg of messages) {
+          const trailingToolMessages = new Map<
+            string,
+            {
+              data: Record<string, unknown>;
+              outputId: string;
+            }
+          >();
+          let trailingToolMessageStart = messages.length;
+          while (
+            trailingToolMessageStart > 0 &&
+            isToolMessageType(messages[trailingToolMessageStart - 1])
+          ) {
+            trailingToolMessageStart--;
+          }
+
+          for (const [index, msg] of messages.entries()) {
             if (!msg || typeof msg !== 'object') continue;
 
             if (isToolMessageType(msg)) {
@@ -1968,13 +2184,19 @@ export function processLangGraphEvent(
               const toolCallId = dataSource.tool_call_id as string | undefined;
               if (toolCallId) {
                 completedToolCallIds.add(toolCallId);
+                if (index >= trailingToolMessageStart) {
+                  trailingToolMessages.set(toolCallId, {
+                    data: dataSource,
+                    outputId: getMessageId(msg) ?? `${toolCallId}:${index}`,
+                  });
+                }
               }
             }
           }
 
           /**
-           * Second pass: Process messages and emit tool events only for NEW tool calls
-           * (those not already completed by a ToolMessage in the history)
+           * Second pass: Process messages and emit tool events for new tool calls,
+           * including calls completed by trailing ToolMessages that were not streamed.
            */
           for (const msg of messages) {
             if (!msg || typeof msg !== 'object') continue;
@@ -2005,8 +2227,8 @@ export function processLangGraphEvent(
               const isSerializedFormat =
                 messageRecord.type === 'constructor' &&
                 Array.isArray(messageRecord.id) &&
-                ((messageRecord.id as string[]).includes('AIMessageChunk') ||
-                  (messageRecord.id as string[]).includes('AIMessage'));
+                (messageRecord.id.includes('AIMessageChunk') ||
+                  messageRecord.id.includes('AIMessage'));
               const dataSource = isSerializedFormat
                 ? (messageRecord.kwargs as Record<string, unknown>)
                 : messageRecord;
@@ -2020,7 +2242,7 @@ export function processLangGraphEvent(
                  * Try tool_calls first (normalized format)
                  */
                 if (Array.isArray(dataSource?.tool_calls)) {
-                  toolCalls = dataSource.tool_calls as ToolCall[];
+                  toolCalls = dataSource.tool_calls;
                 } else if (
                   /**
                    * Fall back to additional_kwargs.tool_calls (OpenAI format)
@@ -2034,17 +2256,12 @@ export function processLangGraphEvent(
                     /**
                      * Convert OpenAI format to normalized format
                      */
-                    toolCalls = (
-                      additionalKwargs.tool_calls as Array<{
-                        id?: string;
-                        function?: { name?: string; arguments?: string };
-                      }>
-                    ).map((tc, idx) => {
+                    toolCalls = additionalKwargs.tool_calls.map((tc, idx) => {
                       const functionData = tc.function;
                       let args: unknown;
                       try {
                         args = functionData?.arguments
-                          ? JSON.parse(functionData.arguments)
+                          ? secureJsonParse(functionData.arguments)
                           : {};
                       } catch {
                         args = {};
@@ -2068,24 +2285,33 @@ export function processLangGraphEvent(
                 );
                 const lifecycleNamespace = messageNamespace ?? eventNamespace;
                 const wasObservedInCurrentStep = messageNamespace !== undefined;
+                const wasToolCallEmittedInCurrentStep = toolCall.id
+                  ? hasEmittedToolCallInCurrentStep(
+                      state,
+                      toolCall.id,
+                      lifecycleNamespace,
+                    )
+                  : false;
+                const trailingToolMessageInfo = toolCall.id
+                  ? trailingToolMessages.get(toolCall.id)
+                  : undefined;
+                const canRecoverCompletedToolCall =
+                  wasObservedInCurrentStep || wasToolCallEmittedInCurrentStep;
                 /**
                  * Emit tool calls recovered from a message in the current step,
                  * even when a prior step used the same provider-scoped ID.
-                 * Otherwise, preserve stream-wide suppression for historical
-                 * completed calls and values-only streams without step metadata.
+                 * Otherwise, preserve stream-wide suppression for historical calls
+                 * while recovering completed calls observed in the current step or
+                 * an earlier values snapshot before their trailing ToolMessage arrived.
                  */
                 if (
                   toolCall.id &&
-                  !hasEmittedToolCallInCurrentStep(
-                    state,
-                    toolCall.id,
-                    lifecycleNamespace,
-                  ) &&
+                  !wasToolCallEmittedInCurrentStep &&
                   (wasObservedInCurrentStep ||
                     (!emittedToolCalls.has(toolCall.id) &&
                       !completedToolCallIds.has(toolCall.id)))
                 ) {
-                  markToolCallEmitted(state, toolCall.id, lifecycleNamespace);
+                  markToolCallStarted(state, toolCall.id, lifecycleNamespace);
                   // Store mapping for HITL interrupt lookup
                   const toolCallKey = `${toolCall.name}:${JSON.stringify(toolCall.args)}`;
                   emittedToolCallsByKey.set(toolCallKey, toolCall.id);
@@ -2114,62 +2340,79 @@ export function processLangGraphEvent(
                   const toolCallKey = `${toolCall.name}:${JSON.stringify(toolCall.args)}`;
                   emittedToolCallsByKey.set(toolCallKey, toolCall.id);
                 }
+
+                if (
+                  toolCall.id &&
+                  trailingToolMessageInfo != null &&
+                  !state.emittedToolOutputMessageIds.has(
+                    trailingToolMessageInfo.outputId,
+                  ) &&
+                  !hasEmittedToolOutputInCurrentStep(
+                    state,
+                    toolCall.id,
+                    lifecycleNamespace,
+                  ) &&
+                  canRecoverCompletedToolCall
+                ) {
+                  state.emittedToolOutputMessageIds.add(
+                    trailingToolMessageInfo.outputId,
+                  );
+                  markToolOutputEmitted(state, toolCall.id, lifecycleNamespace);
+                  const trailingToolMessage = trailingToolMessageInfo.data;
+                  if (trailingToolMessage.status === 'error') {
+                    controller.enqueue({
+                      type: 'tool-output-error',
+                      toolCallId: toolCall.id,
+                      errorText:
+                        typeof trailingToolMessage.content === 'string'
+                          ? trailingToolMessage.content
+                          : 'Tool execution failed',
+                    });
+                  } else {
+                    controller.enqueue({
+                      type: 'tool-output-available',
+                      toolCallId: toolCall.id,
+                      output: trailingToolMessage.content,
+                    });
+                  }
+                }
               }
             }
 
             /**
-             * Check for reasoning content that wasn't streamed
-             * Use reasoning block ID for deduplication as it's consistent across streaming and values.
-             *
-             * IMPORTANT: Handle two cases differently:
-             * 1. Message has reasoning WITHOUT tool_calls → emit reasoning (pure reasoning case)
-             * 2. Message has reasoning WITH tool_calls → only emit if streamed this request
-             *    (When resuming from HITL interrupt, historical messages have both reasoning
-             *    AND tool_calls. We skip those to avoid duplicate reasoning entries.)
+             * Emit reasoning and citations only for messages produced during
+             * this run (either observed streaming in `messages` or newly added
+             * after the namespace's initial input snapshot).
              */
+            const producedThisRun =
+              streamedMessageIds.has(msgId) || !inputMessageIds?.has(msgId);
             const reasoningId = extractReasoningId(msg);
-            const wasStreamedThisRequest = messageSeen.has(msgId);
-            const hasToolCalls = toolCalls && toolCalls.length > 0;
 
-            /**
-             * Determine if we should emit reasoning:
-             * - If we already emitted this reasoning ID, skip
-             * - If the message was streamed this request, emit (normal flow)
-             * - If NOT streamed but has NO tool_calls, emit (pure reasoning in values case)
-             * - If NOT streamed but HAS tool_calls, skip (historical HITL message)
-             */
-            const shouldEmitReasoning =
-              reasoningId &&
-              !emittedReasoningIds.has(reasoningId) &&
-              (wasStreamedThisRequest || !hasToolCalls);
-
-            if (shouldEmitReasoning) {
-              /**
-               * Use extractReasoningFromValuesMessage which extracts from response_metadata.output
-               * This is the full accumulated reasoning, not deltas
-               */
+            if (
+              producedThisRun &&
+              !reasoningEmittedIds.has(msgId) &&
+              !(reasoningId && reasoningEmittedIds.has(reasoningId))
+            ) {
               const reasoning = extractReasoningFromValuesMessage(msg);
-
               if (reasoning) {
-                controller.enqueue({ type: 'reasoning-start', id: msgId });
-                controller.enqueue({
-                  type: 'reasoning-delta',
-                  delta: reasoning,
-                  id: msgId,
-                });
-                controller.enqueue({ type: 'reasoning-end', id: msgId });
-                emittedReasoningIds.add(reasoningId);
+                emitCompleteReasoning(controller, msgId, reasoning);
+                reasoningEmittedIds.add(msgId);
+                if (reasoningId) {
+                  reasoningEmittedIds.add(reasoningId);
+                }
               }
             }
 
-            const valuesCitations = extractCitationsFromContentBlocks(msg);
-            if (valuesCitations.length > 0) {
-              emitSourceChunks(
-                valuesCitations,
-                msgId,
-                state.emittedSourceIds,
-                controller,
-              );
+            if (producedThisRun) {
+              const valuesCitations = extractCitationsFromContentBlocks(msg);
+              if (valuesCitations.length > 0) {
+                emitSourceChunks(
+                  valuesCitations,
+                  msgId,
+                  state.emittedSourceIds,
+                  controller,
+                );
+              }
             }
           }
         }
@@ -2226,7 +2469,7 @@ export function processLangGraphEvent(
                * so the UI knows what tool is being called with proper lifecycle
                */
               if (!emittedToolCalls.has(toolCallId)) {
-                markToolCallEmitted(state, toolCallId, eventNamespace);
+                markToolCallStarted(state, toolCallId, eventNamespace);
                 emittedToolCallsByKey.set(toolCallKey, toolCallId);
                 controller.enqueue({
                   type: 'tool-input-start',

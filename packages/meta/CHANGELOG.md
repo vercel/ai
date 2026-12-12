@@ -1,0 +1,20 @@
+# @ai-sdk/meta
+
+## 3.0.0
+
+### Major Changes
+
+- d3ac4a7: feat(meta): add Meta provider with language models on the Responses API and image models
+
+### Patch Changes
+
+- Updated dependencies [958a7bf]
+- Updated dependencies [9ac8756]
+- Updated dependencies [d18fcc9]
+- Updated dependencies [ae3beec]
+- Updated dependencies [d3ac4a7]
+- Updated dependencies [6cba764]
+- Updated dependencies [d3ac4a7]
+- Updated dependencies [9019102]
+  - @ai-sdk/openai@4.0.134
+  - @ai-sdk/provider-utils@5.0.92

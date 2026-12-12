@@ -41,13 +41,12 @@ vi.mock('./browser-realtime-transport', () => ({
 
 vi.mock('./browser-realtime-audio', () => ({
   BrowserRealtimeAudio: class {
-    constructor(_options: unknown) {}
     ensurePlaybackContext = vi.fn();
     startCapture = vi.fn();
     stopCapture = vi.fn();
     stopPlayback = vi.fn();
     playAudio = vi.fn();
-    getPlaybackOffsetMs = vi.fn(() => 0);
+    getPlaybackPosition = vi.fn(() => undefined);
     dispose = vi.fn();
   },
 }));

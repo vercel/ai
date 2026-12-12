@@ -4,5 +4,6 @@ import { runTUI } from '../../lib/run-tui';
 await runTUI({
   agent: aiSdkCodingHarnessAgent,
   entrypointUrl: import.meta.url,
+  ports: [4000],
   title: 'Claude Code — AI SDK Coding',
 });

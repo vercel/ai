@@ -32,7 +32,7 @@ export async function POST(req: Request) {
   const { messages } = await req.json();
 
   const result = streamText({
-    model: openai('gpt-4o'),
+    model: openai('gpt-6-astra'),
     messages: await convertToModelMessages(messages),
     instructions:
       'You are a helpful assistant that answers questions about the weather in a given city.' +
@@ -42,7 +42,7 @@ export async function POST(req: Request) {
       getWeatherInformation: {
         description: 'show the weather in a given city to the user',
         inputSchema: z.object({ city: z.string() }),
-        execute: async ({}: { city: string }) => {
+        execute: async () => {
           const weatherOptions = ['sunny', 'cloudy', 'rainy', 'snowy', 'windy'];
           return {
             weather:

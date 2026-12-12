@@ -1,9 +1,6 @@
 import { openai } from '@ai-sdk/openai';
 import { getErrorMessage } from '@ai-sdk/provider-utils';
-import {
-  experimental_streamTranslate as streamTranslate,
-  generateSpeech,
-} from 'ai';
+import { streamSpeechTranslation, generateSpeech } from 'ai';
 import type { TranslationEvent } from '@/app/stream-translate/openai/translation-event';
 
 export const maxDuration = 120;
@@ -50,14 +47,14 @@ export async function POST(request: Request) {
         // deterministic input so the entire flow can be exercised without
         // microphone permissions or browser-side resampling.
         const speech = await generateSpeech({
-          model: openai.speech('tts-1'),
+          model: openai.speech('gpt-4o-mini-tts'),
           text,
           outputFormat: 'pcm',
           abortSignal: abortController.signal,
         });
 
-        const result = streamTranslate({
-          model: openai.translation('gpt-realtime-translate'),
+        const result = streamSpeechTranslation({
+          model: openai.speechTranslation('gpt-realtime-translate'),
           audio: createAudioStream(speech.audio.uint8Array),
           inputAudioFormat: { type: 'audio/pcm', rate: 24000 },
           targetLanguage,

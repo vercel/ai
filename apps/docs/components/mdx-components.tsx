@@ -1,7 +1,11 @@
 import { createMdxComponents } from '@vercel/geistdocs/mdx';
-import { LogoIconVercel } from '@vercel/geistdocs/assets/logos';
+import { LogoIconVercelSvg } from '@vercel/geistdocs/assets/logos';
+import type {
+  GeistdocsSourceBundle,
+  GeistdocsSourcePage,
+} from '@vercel/geistdocs/source';
 import type { MDXComponents } from 'mdx/types';
-import type { ComponentProps, ComponentType, JSX } from 'react';
+import type { ComponentProps, ComponentType, JSX, ReactNode } from 'react';
 import { ExampleLinks } from '@/components/docs/example-links';
 import { IndexCards } from '@/components/docs/index-cards';
 import { Check, Cross } from '@/components/docs/inline-icons';
@@ -10,6 +14,7 @@ import { InlinePrompt } from '@/components/docs/inline-prompt';
 import { Browser } from '@/components/docs/browser';
 import { BrowserIllustration } from '@/components/docs/browser-illustration';
 import { ChatGeneration } from '@/components/docs/chat-generation';
+import { CodeTemplate } from '@/components/docs/code-template';
 import { ObjectGeneration } from '@/components/docs/object-generation';
 import { TextGeneration } from '@/components/docs/text-generation';
 import { WeatherCard } from '@/components/docs/weather-card';
@@ -32,52 +37,23 @@ import { ButtonLink, GithubLink } from '@/components/docs/misc';
 import { Note } from '@/components/docs/note';
 import { PropertiesTable } from '@/components/docs/properties-table';
 import { PreviewSwitchProviders } from '@/components/docs/provider-preview';
+import { DocsReadMore } from '@/components/docs/read-more-section';
 import { resolveDocsHref } from '@/components/docs/resolve-href';
 import { Snippet } from '@/components/docs/snippet';
 import { Steps } from '@/components/docs/steps';
-import { createStub } from '@/components/docs/stub';
 import { Tab, Tabs } from '@/components/docs/tabs';
 
 type LinkComponent = ComponentType<ComponentProps<'a'>>;
 
-/**
- * Components not yet ported from the legacy app. Rendered as visible
- * placeholders — port or drop them in phase 2.
- */
-const stubNames = [
-  'Frameworks',
-  'ReferenceTable',
-  'ObjectTableList',
-  'ExamplesList',
-  'MarketingVisualVercelAi',
-  'MarketingFrameworkCircles',
-  'MusicPlayer',
-  'FeatureCard',
-  'ModelCard',
-  'LogoOpenAi',
-  'CompatibilityModelCards',
-  'FrameworkCard',
-  'ExampleCards',
-  'CodePreview',
-  'TabbedCodePreview',
-  'InteractiveCodePreview',
-  // Imported (top-level) by ai-sdk-rsc pages in the legacy app; the
-  // sync-content transform strips those imports.
-  'EventPlanning',
-  'Searching',
-  'UIPreviewCard',
-  'Weather',
-] as const;
-
-const stubs = Object.fromEntries(
-  stubNames.map(name => [name, createStub(name)]),
-);
-
 export const getMdxComponents = ({
   link,
+  page,
+  source,
   versionPrefix,
 }: {
   link: MDXComponents['a'];
+  page: GeistdocsSourcePage;
+  source: GeistdocsSourceBundle;
   versionPrefix: string;
 }): MDXComponents => {
   const Link = link as LinkComponent;
@@ -92,7 +68,19 @@ export const getMdxComponents = ({
 
   return {
     ...createMdxComponents({ a: VersionedLink }),
-    ...stubs,
+    wrapper: ({ children }: { children?: ReactNode }) => (
+      <>
+        {children}
+        <DocsReadMore
+          page={page}
+          source={source}
+          versionPrefix={versionPrefix}
+        />
+      </>
+    ),
+    CodeTemplate: props => (
+      <CodeTemplate {...props} versionPrefix={versionPrefix} />
+    ),
     Note,
     Check,
     Cross,
@@ -129,7 +117,7 @@ export const getMdxComponents = ({
       <QuickstartFrameworkCards {...props} resolveHref={resolveVersionedHref} />
     ),
     Support: props => <Support {...props} resolveHref={resolveVersionedHref} />,
-    VercelIcon: LogoIconVercel,
+    VercelIcon: LogoIconVercelSvg,
     Snippet,
     Tabs,
     Tab,

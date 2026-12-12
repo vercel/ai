@@ -167,7 +167,7 @@ export function createGoogleVertexXai(
     withoutTrailingSlash(options.baseURL ?? '') || constructBaseURL();
 
   let cachedProvider:
-    | OpenAICompatibleProvider<GoogleVertexXaiModelId, string, string, string>
+    | OpenAICompatibleProvider<GoogleVertexXaiModelId>
     | undefined;
   const getProvider = () =>
     (cachedProvider ??= createOpenAICompatible({

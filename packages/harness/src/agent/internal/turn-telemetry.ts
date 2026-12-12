@@ -4,7 +4,7 @@ import type {
   ModelMessage,
   ToolSet,
 } from '@ai-sdk/provider-utils';
-import { createTelemetryDispatcher } from 'ai/internal';
+import { createRestrictedTelemetryDispatcher } from 'ai/internal';
 import type {
   ContentPart,
   GenerateTextOnEndCallback,
@@ -42,8 +42,6 @@ export type HarnessAgentLifecycleCallbacks<
   onEnd?: GenerateTextOnEndCallback<TOOLS, RUNTIME_CONTEXT>;
 };
 
-type Dispatcher = ReturnType<typeof createTelemetryDispatcher>;
-
 export interface TurnLifecycle<
   TOOLS extends ToolSet,
   RUNTIME_CONTEXT extends Context,
@@ -71,6 +69,7 @@ export interface TurnLifecycle<
     toolCallId: string;
     execute: () => PromiseLike<T>;
   }): Promise<T>;
+  abort(reason?: unknown): Promise<void>;
   error(error: unknown): Promise<void>;
 }
 
@@ -104,10 +103,15 @@ export function createTurnLifecycle<
   runtimeContext: RUNTIME_CONTEXT;
   output: OUTPUT | undefined;
 }): TurnLifecycle<TOOLS, RUNTIME_CONTEXT> {
-  const telemetry =
-    options.telemetry == null
-      ? ({} as Dispatcher)
-      : createTelemetryDispatcher({ telemetry: options.telemetry });
+  const telemetry = createRestrictedTelemetryDispatcher<
+    TOOLS,
+    RUNTIME_CONTEXT,
+    OUTPUT
+  >({
+    telemetry: options.telemetry,
+    includeRuntimeContext: options.telemetry?.includeRuntimeContext,
+    includeToolsContext: options.telemetry?.includeToolsContext,
+  });
   const provider = `harness:${options.harnessId}`;
   let modelId = options.modelId ?? '';
   let started = false;
@@ -199,7 +203,7 @@ export function createTurnLifecycle<
     await notify(
       modelStartEvent,
       options.callbacks.onLanguageModelCallStart,
-      telemetry.onLanguageModelCallStart as typeof options.callbacks.onLanguageModelCallStart,
+      telemetry.onLanguageModelCallStart,
     );
   };
 
@@ -245,7 +249,7 @@ export function createTurnLifecycle<
       await notify(
         event,
         options.callbacks.onToolExecutionStart,
-        telemetry.onToolExecutionStart as typeof options.callbacks.onToolExecutionStart,
+        telemetry.onToolExecutionStart,
       );
     },
 
@@ -261,7 +265,7 @@ export function createTurnLifecycle<
       await notify(
         event,
         options.callbacks.onToolExecutionEnd,
-        telemetry.onToolExecutionEnd as typeof options.callbacks.onToolExecutionEnd,
+        telemetry.onToolExecutionEnd,
       );
     },
 
@@ -307,7 +311,7 @@ export function createTurnLifecycle<
       if (!started) await start();
       if (ended || steps.length === 0) return;
       ended = true;
-      const finalStep = steps[steps.length - 1]!;
+      const finalStep = steps[steps.length - 1];
       const event = {
         callId: options.callId,
         stepNumber: finalStep.stepNumber,
@@ -354,11 +358,22 @@ export function createTurnLifecycle<
       });
     },
 
+    async abort(reason) {
+      if (ended) return;
+      if (!started) await start();
+      ended = true;
+      await telemetry.onAbort?.({
+        callId: options.callId,
+        steps: [...completedSteps],
+        ...(reason !== undefined ? { reason } : {}),
+      });
+    },
+
     async error(error) {
       if (ended) return;
       if (!started) await start();
       ended = true;
-      await telemetry.onError?.(error);
+      await telemetry.onError?.({ callId: options.callId, error });
     },
   };
 }

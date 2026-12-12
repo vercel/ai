@@ -72,8 +72,8 @@ function createTestModel({
       },
     },
   ]),
-  request = undefined,
-  response = undefined,
+  request,
+  response,
 }: {
   stream?: ReadableStream<LanguageModelV4StreamPart>;
   request?: { body: string };
@@ -106,6 +106,16 @@ describe('streamObject', () => {
           model: mockModel,
           schema: z.object({ content: z.string() }),
           prompt: 'prompt',
+        });
+
+        expect(logWarningsSpy).toHaveBeenNthCalledWith(1, {
+          warnings: [
+            {
+              type: 'deprecated',
+              setting: 'streamObject',
+              message: 'Use streamText with an output setting instead.',
+            },
+          ],
         });
 
         expect(await convertAsyncIterableToArray(result.partialObjectStream))
@@ -666,7 +676,7 @@ describe('streamObject', () => {
           schema: z.object({ content: z.string() }),
           prompt: 'prompt',
           onFinish: async event => {
-            result = event as unknown as typeof result;
+            result = event;
           },
           _internal: {
             generateId: () => 'test-id',
@@ -713,7 +723,7 @@ describe('streamObject', () => {
           schema: z.object({ content: z.string() }),
           prompt: 'prompt',
           onFinish: async event => {
-            result = event as unknown as typeof result;
+            result = event;
           },
           _internal: {
             generateId: () => 'test-id',
@@ -1278,7 +1288,7 @@ describe('streamObject', () => {
           output: 'array',
           prompt: 'prompt',
           onFinish: async event => {
-            onFinishResult = event as unknown as typeof onFinishResult;
+            onFinishResult = event;
           },
         });
       });
@@ -1382,7 +1392,7 @@ describe('streamObject', () => {
           output: 'array',
           prompt: 'prompt',
           onFinish: async event => {
-            onFinishResult = event as unknown as typeof onFinishResult;
+            onFinishResult = event;
           },
         });
       });
@@ -1649,14 +1659,11 @@ describe('streamObject', () => {
       class MockLanguageModelWithImageSupport extends MockLanguageModelV4 {
         constructor() {
           super({
-            supportedUrls: () => {
+            supportedUrls: (): Record<string, RegExp[]> => {
               supportedUrlsCalled = true;
               // Reference 'this' to verify context
               return this.modelId === 'mock-model-id'
-                ? ({ 'image/*': [/^https:\/\/.*$/] } as Record<
-                    string,
-                    RegExp[]
-                  >)
+                ? { 'image/*': [/^https:\/\/.*$/] }
                 : {};
             },
             doStream: async () => ({
@@ -2070,8 +2077,8 @@ describe('streamObject', () => {
       // Consume the stream to completion
       await convertAsyncIterableToArray(result.partialObjectStream);
 
-      expect(logWarningsSpy).toHaveBeenCalledOnce();
-      expect(logWarningsSpy).toHaveBeenCalledWith({
+      expect(logWarningsSpy).toHaveBeenCalledTimes(2);
+      expect(logWarningsSpy).toHaveBeenNthCalledWith(2, {
         warnings: expectedWarnings,
         provider: 'mock-provider',
         model: 'mock-model-id',
@@ -2092,8 +2099,8 @@ describe('streamObject', () => {
       // Consume the stream to completion
       await convertAsyncIterableToArray(result.partialObjectStream);
 
-      expect(logWarningsSpy).toHaveBeenCalledOnce();
-      expect(logWarningsSpy).toHaveBeenCalledWith({
+      expect(logWarningsSpy).toHaveBeenCalledTimes(2);
+      expect(logWarningsSpy).toHaveBeenNthCalledWith(2, {
         warnings: [],
         provider: 'mock-provider',
         model: 'mock-model-id',
@@ -2496,7 +2503,7 @@ describe('streamObject', () => {
 
     describe('error handling in callbacks', () => {
       it('should not break the stream when a callback throws', async () => {
-        const { partialObjectStream, object } = streamObject({
+        const { partialObjectStream } = streamObject({
           model: new MockLanguageModelV4({
             doStream: async () => ({
               stream: convertArrayToReadableStream([
@@ -2533,4 +2540,47 @@ describe('streamObject', () => {
       });
     });
   });
+});
+
+it('sanitizes provider request URLs in streamed object results and callbacks', async () => {
+  const onStepEnd = vitest.fn();
+  const onFinish = vitest.fn();
+  const result = streamObject({
+    model: new MockLanguageModelV4({
+      doStream: async () => ({
+        request: {
+          url: 'https://user:password@model.example.test:8443/private?key=secret#fragment',
+        },
+        stream: convertArrayToReadableStream([
+          { type: 'stream-start', warnings: [] },
+          { type: 'text-start', id: 'text' },
+          { type: 'text-delta', id: 'text', delta: '{"value":"hello"}' },
+          { type: 'text-end', id: 'text' },
+          {
+            type: 'finish',
+            finishReason: { unified: 'stop', raw: 'stop' },
+            usage: testUsage,
+          },
+        ]),
+      }),
+    }),
+    schema: z.object({ value: z.string() }),
+    prompt: 'hello',
+    onStepEnd,
+    onFinish,
+  });
+  await convertAsyncIterableToArray(result.partialObjectStream);
+  expect((await result.request).url).toBe('https://model.example.test:8443');
+  for (const callback of [onStepEnd, onFinish]) {
+    expect(callback).toHaveBeenCalledWith(
+      expect.objectContaining({
+        request: expect.objectContaining({
+          url: 'https://model.example.test:8443',
+        }),
+      }),
+    );
+    expect(JSON.stringify(callback.mock.calls)).not.toMatch(
+      /password|private|secret|fragment/,
+    );
+  }
 });

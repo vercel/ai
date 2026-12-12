@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { env } from 'node:process';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import type { HarnessV1BridgeToolWire } from '@ai-sdk/harness';
+import { isRecord } from '@ai-sdk/harness/bridge';
 import {
   createHostToolMCPServer,
   type HostToolMCPInvocationResult,
@@ -149,12 +150,24 @@ function validateInvocationResult({
   if (
     !isRecord(value) ||
     typeof value.correlationToken !== 'string' ||
-    (value.isError !== undefined && typeof value.isError !== 'boolean')
+    (value.isError !== undefined && typeof value.isError !== 'boolean') ||
+    (value.toolResult !== undefined &&
+      (!isRecord(value.toolResult) ||
+        value.toolResult.type !== 'tool-result' ||
+        typeof value.toolResult.toolCallId !== 'string' ||
+        typeof value.toolResult.toolName !== 'string' ||
+        !isRecord(value.toolResult.output)))
   ) {
     throw new Error('Invalid host tool relay response.');
   }
   return {
     output: value.output,
+    ...(value.toolResult == null
+      ? {}
+      : {
+          toolResult:
+            value.toolResult as unknown as HostToolMCPInvocationResult['toolResult'],
+        }),
     ...(value.isError ? { isError: true } : {}),
     correlationToken: value.correlationToken,
   };
@@ -178,8 +191,4 @@ function requireEnvironmentVariable({ name }: { name: string }): string {
     throw new Error(`Missing ${name}.`);
   }
   return value;
-}
-
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
 }

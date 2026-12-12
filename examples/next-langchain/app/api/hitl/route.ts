@@ -23,7 +23,7 @@ const checkpointer = new MemorySaver();
  * The model to use for the agent
  */
 const model = new ChatOpenAI({
-  model: 'gpt-5.6',
+  model: 'gpt-6-astra',
   reasoning: {
     effort: 'low', // 'low' | 'medium' | 'high' - controls reasoning depth
     summary: 'auto', // Enable reasoning summary output for streaming
@@ -34,7 +34,7 @@ const model = new ChatOpenAI({
  * Send email tool - simulates sending an email (requires approval)
  */
 const sendEmailTool = tool(
-  async ({ to, subject, body }) => {
+  async ({ to, subject }) => {
     // Simulate sending email
     await new Promise(resolve => setTimeout(resolve, 500));
     return `Email sent successfully to ${to} with subject "${subject}"`;
@@ -224,7 +224,7 @@ export async function POST(req: Request) {
      * Convert the LangChain stream to UI message stream
      */
     return createUIMessageStreamResponse({
-      stream: toUIMessageStream(stream as unknown as ReadableStream),
+      stream: toUIMessageStream(stream),
     });
   } catch (error) {
     const message =

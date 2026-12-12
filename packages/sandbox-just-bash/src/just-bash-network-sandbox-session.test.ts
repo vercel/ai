@@ -9,19 +9,12 @@ describe('JustBashNetworkSandboxSession', () => {
   beforeEach(async () => {
     sandbox = new JustBashNetworkSandboxSession({
       sandbox: await Sandbox.create({ cwd: '/work' }),
-      ownsLifecycle: true,
     });
   });
 
   it('rejects getPortEndpoint because ports are unsupported', async () => {
     await expect(
       sandbox.getPortEndpoint({ port: 4319, protocol: 'ws' }),
-    ).rejects.toBeInstanceOf(HarnessCapabilityUnsupportedError);
-  });
-
-  it('keeps getPortUrl as a compatibility wrapper', async () => {
-    await expect(
-      sandbox.getPortUrl({ port: 4319, protocol: 'ws' }),
     ).rejects.toBeInstanceOf(HarnessCapabilityUnsupportedError);
   });
 

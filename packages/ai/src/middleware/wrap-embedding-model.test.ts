@@ -2,7 +2,10 @@ import type {
   EmbeddingModelV4CallOptions,
   EmbeddingModelV4Middleware,
 } from '@ai-sdk/provider';
-import { EXPERIMENTAL_EMBEDDING_MODEL_MAX_INPUT_BYTES_PER_CALL } from '@ai-sdk/provider-utils';
+import {
+  EXPERIMENTAL_EMBEDDING_MODEL_MAX_INPUT_BYTES_PER_CALL,
+  EXPERIMENTAL_EMBEDDING_MODEL_PROVIDER_OPTIONS_TRANSFORMER,
+} from '@ai-sdk/provider-utils';
 import { wrapEmbeddingModel } from '../middleware/wrap-embedding-model';
 import { describe, it, expect, vi } from 'vitest';
 import { MockEmbeddingModelV4 } from '../test/mock-embedding-model-v4';
@@ -29,7 +32,7 @@ describe('wrapEmbeddingModel', () => {
         }),
         middleware: {
           specificationVersion: 'v4',
-          overrideModelId: ({ model }) => 'override-model',
+          overrideModelId: () => 'override-model',
         },
       });
 
@@ -72,7 +75,7 @@ describe('wrapEmbeddingModel', () => {
         }),
         middleware: {
           specificationVersion: 'v4',
-          overrideProvider: ({ model }) => 'override-provider',
+          overrideProvider: () => 'override-provider',
         },
       });
 
@@ -115,7 +118,7 @@ describe('wrapEmbeddingModel', () => {
         }),
         middleware: {
           specificationVersion: 'v4',
-          overrideMaxEmbeddingsPerCall: ({ model }) => 3,
+          overrideMaxEmbeddingsPerCall: () => 3,
         },
       });
 
@@ -141,6 +144,28 @@ describe('wrapEmbeddingModel', () => {
     });
   });
 
+  describe('provider options transformer capability', () => {
+    it('should pass through by default', () => {
+      const providerOptionsTransformer = vi.fn();
+      const wrappedModel = wrapEmbeddingModel({
+        model: Object.assign(new MockEmbeddingModelV4(), {
+          [EXPERIMENTAL_EMBEDDING_MODEL_PROVIDER_OPTIONS_TRANSFORMER]:
+            providerOptionsTransformer,
+        }),
+        middleware: {
+          specificationVersion: 'v4',
+        },
+      });
+
+      expect(
+        Reflect.get(
+          wrappedModel,
+          EXPERIMENTAL_EMBEDDING_MODEL_PROVIDER_OPTIONS_TRANSFORMER,
+        ),
+      ).toBe(providerOptionsTransformer);
+    });
+  });
+
   describe('supportsParallelCalls property', () => {
     it('should pass through by default', async () => {
       const supportsParallelCalls = true;
@@ -162,7 +187,7 @@ describe('wrapEmbeddingModel', () => {
         }),
         middleware: {
           specificationVersion: 'v4',
-          overrideSupportsParallelCalls: ({ model }) => true,
+          overrideSupportsParallelCalls: () => true,
         },
       });
 
@@ -304,19 +329,15 @@ describe('wrapEmbeddingModel', () => {
         doEmbed: vi.fn().mockResolvedValue('final generate result'),
       });
 
-      const wrapEmbed1 = vi
-        .fn()
-        .mockImplementation(async ({ doEmbed, params, model }) => {
-          const result = await doEmbed();
-          return `wrapEmbed1(${result})`;
-        });
+      const wrapEmbed1 = vi.fn().mockImplementation(async ({ doEmbed }) => {
+        const result = await doEmbed();
+        return `wrapEmbed1(${result})`;
+      });
 
-      const wrapEmbed2 = vi
-        .fn()
-        .mockImplementation(async ({ doEmbed, params, model }) => {
-          const result = await doEmbed();
-          return `wrapEmbed2(${result})`;
-        });
+      const wrapEmbed2 = vi.fn().mockImplementation(async ({ doEmbed }) => {
+        const result = await doEmbed();
+        return `wrapEmbed2(${result})`;
+      });
 
       const wrappedModel = wrapEmbeddingModel({
         model: mockModel,

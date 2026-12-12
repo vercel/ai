@@ -1,5 +1,6 @@
 export {
   SandboxChannel,
+  type SandboxChannelConnectOptions,
   type SandboxChannelDebugEvent,
   type SandboxChannelOptions,
   type SandboxChannelReconnectOptions,
@@ -27,7 +28,7 @@ export {
 export { isLinux, isMacOS, isWindows } from './os';
 export {
   applyCredentialForwarding,
-  createSandboxCredentialEnvironment,
+  resolveSandboxCredentialEnvironment,
 } from './credential-forwarding';
 export {
   createCredentialRequestTransformation,
@@ -57,7 +58,20 @@ export {
   type WaitForBridgeReadyOptions,
   type WaitForBridgeReadyResult,
 } from './bridge-ready';
-export { createBridgeToken, withBridgeToken } from './bridge-token';
+export { stopPreviousBridge } from './stop-previous-bridge';
+export { BRIDGE_AUTH_PUBLIC_KEY_ENV } from './bridge-auth-protocol';
+export { createBridgeAuthKeyPair, type BridgeAuthKeyPair } from './bridge-auth';
+export {
+  resolveBridgeEndpoint,
+  resolveBridgePort,
+  validateBridgeSandboxSettings,
+  warnMintBridgeTokenIgnored,
+} from './bridge-endpoint';
+export {
+  createBridgeWebSocketConnect,
+  type BridgeHello,
+  type CreateBridgeWebSocketConnectOptions,
+} from './bridge-web-socket';
 export { createReadBridgeAsset } from './bridge-asset';
 export {
   createBridgeErrorHandler,
@@ -69,3 +83,21 @@ export {
 } from './bridge-diagnostics';
 export { resolveSandboxDefaultWorkingDirectory } from './resolve-sandbox-default-working-directory';
 export { getRestrictedSandboxSession } from './get-restricted-sandbox-session';
+export { isSandboxWriteProtectedPath } from './is-sandbox-write-protected-path';
+export { sleep } from './sleep';
+export { normalizeHarnessToolModelOutput } from './normalize-harness-tool-model-output';
+export {
+  harnessPromptContentSchema,
+  extractHarnessPromptContent,
+  type HarnessPromptContent,
+  type HarnessPromptContentPart,
+} from './extract-harness-prompt-content';
+export {
+  convertHarnessToolModelOutput,
+  type HarnessToolModelOutputContent,
+} from './convert-harness-tool-model-output';
+export {
+  encodeHarnessPathSegment,
+  harnessSessionDataDirectoryPath,
+  harnessStateDirectoryPath,
+} from './harness-state-directory-path';

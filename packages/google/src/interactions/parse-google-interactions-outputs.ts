@@ -25,11 +25,15 @@ function googleProviderMetadata({
   interactionId,
   processingId,
   processingCallId,
+  searchType,
+  serverName,
 }: {
   signature?: string | null;
   interactionId?: string;
   processingId?: string;
   processingCallId?: string;
+  searchType?: string | null;
+  serverName?: string | null;
 }): { providerMetadata: { google: Record<string, string> } } | object {
   const google: Record<string, string> = {};
   if (signature != null) {
@@ -43,6 +47,12 @@ function googleProviderMetadata({
   }
   if (processingCallId != null) {
     google.processingCallId = processingCallId;
+  }
+  if (searchType != null && searchType.length > 0) {
+    google.searchType = searchType;
+  }
+  if (serverName != null && serverName.length > 0) {
+    google.serverName = serverName;
   }
   return Object.keys(google).length > 0 ? { providerMetadata: { google } } : {};
 }
@@ -269,6 +279,8 @@ export function parseGoogleInteractionsOutputs({
             arguments?: Record<string, unknown>;
             name?: string;
             server_name?: string;
+            search_type?: string;
+            signature?: string | null;
           };
           const toolName =
             type === 'mcp_server_tool_call'
@@ -281,6 +293,12 @@ export function parseGoogleInteractionsOutputs({
             toolName,
             input,
             providerExecuted: true,
+            ...googleProviderMetadata({
+              signature: call.signature || undefined,
+              interactionId,
+              searchType: call.search_type,
+              serverName: call.server_name,
+            }),
           });
         } else if (BUILTIN_TOOL_RESULT_TYPES.has(type)) {
           const result = step as {
@@ -288,6 +306,8 @@ export function parseGoogleInteractionsOutputs({
             result?: unknown;
             is_error?: boolean;
             name?: string;
+            server_name?: string;
+            signature?: string | null;
           };
           const toolName =
             type === 'mcp_server_tool_result'
@@ -298,6 +318,12 @@ export function parseGoogleInteractionsOutputs({
             toolCallId: result.call_id || generateId(),
             toolName,
             result: (result.result ?? null) as NonNullable<JSONValue>,
+            ...(result.is_error === true ? { isError: true } : {}),
+            ...googleProviderMetadata({
+              signature: result.signature || undefined,
+              interactionId,
+              serverName: result.server_name,
+            }),
           });
           const sources = builtinToolResultToSources({
             block:

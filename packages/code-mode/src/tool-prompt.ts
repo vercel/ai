@@ -1,3 +1,4 @@
+import { isRecord } from '@ai-sdk/provider-utils';
 import { asSchema } from 'ai';
 import type { CodeModeToolSet } from './types.js';
 
@@ -305,7 +306,7 @@ function schemaToTypeInner(schema: JsonSchema, context: SchemaContext): string {
 
 function objectType(schema: JsonSchema, context: SchemaContext): string {
   const properties = isRecord(schema.properties) ? schema.properties : {};
-  const required = new Set(asArray(schema.required)?.filter(isString) ?? []);
+  const required = new Set(asArray(schema.required)?.filter(isString));
   const entries = Object.entries(properties).filter(
     (entry): entry is [string, JsonSchema] => isRecord(entry[1]),
   );
@@ -504,7 +505,7 @@ function resolveRef(
     .map(part => part.replace(/~1/g, '/').replace(/~0/g, '~'))
     .reduce<unknown>((current, part) => {
       if (!isRecord(current)) {
-        return undefined;
+        return;
       }
       return current[part];
     }, root);
@@ -555,7 +556,7 @@ function formatObjectKey(key: string): string {
   return isIdentifier(key) ? key : JSON.stringify(key);
 }
 
-function formatPropertyAccess(key: string): string {
+export function formatPropertyAccess(key: string): string {
   return isIdentifier(key) ? `.${key}` : `[${JSON.stringify(key)}]`;
 }
 
@@ -612,10 +613,6 @@ function schemaArray(value: unknown): JsonSchema[] | undefined {
 
 function asArray(value: unknown): unknown[] | undefined {
   return Array.isArray(value) ? value : undefined;
-}
-
-function isRecord(value: unknown): value is JsonSchema {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function isString(value: unknown): value is string {

@@ -1,3 +1,4 @@
+import { isRecord } from '@ai-sdk/provider-utils';
 import {
   hasValidCodeModeContinuationCapability,
   verifyCodeModeContinuation,
@@ -107,7 +108,6 @@ export function getCodeModeInterrupt(
       }
     }
   }
-  return undefined;
 }
 
 export function unwrapCodeModeResult(
@@ -134,7 +134,6 @@ function readInterruptValue(
   ) {
     return readInterruptValue(value.value, continuationSecurity);
   }
-  return undefined;
 }
 
 function assertInterruptMatchesLedger(interrupt: CodeModeInterrupt): void {
@@ -164,8 +163,4 @@ function assertInterruptMatchesLedger(interrupt: CodeModeInterrupt): void {
 
 function jsonEqual(left: unknown, right: unknown): boolean {
   return JSON.stringify(left) === JSON.stringify(right);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

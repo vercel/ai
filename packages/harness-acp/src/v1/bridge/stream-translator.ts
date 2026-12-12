@@ -1,4 +1,5 @@
 import type { HarnessV1StreamPart } from '@ai-sdk/harness';
+import { isRecord } from '@ai-sdk/harness/bridge';
 import type { PromptResponse, SessionUpdate } from '@agentclientprotocol/sdk';
 import type {
   ACPToolCall,
@@ -292,6 +293,12 @@ export function createACPStreamTranslator({
     });
     stepOpen = true;
     pendingToolCallIds.add(toolCallId);
+    emit({
+      type: 'finish-step',
+      finishReason: { unified: 'tool-calls', raw: 'host-input' },
+      usage: unknownUsage(),
+      harnessMetadata: { acp: { inferredStep: true } },
+    });
   };
 
   const hostToolResult = ({
@@ -787,14 +794,14 @@ function mergeToolUpdate({
       state.values[property] = parsed[property];
     }
   }
-  const programmaticName = getStringProperty({
-    value: rawUpdate,
-    property: 'name',
-  });
+  const programmaticName =
+    getStringProperty({ value: update, property: 'name' }) ??
+    getStringProperty({ value: rawUpdate, property: 'name' });
   if (programmaticName != null) state.values.name = programmaticName;
 }
 
 function createACPToolCall({ state }: { state: ToolState }): ACPToolCall {
+  const name = getStringProperty({ value: state.values, property: 'name' });
   const title = getStringProperty({
     value: state.values,
     property: 'title',
@@ -803,6 +810,7 @@ function createACPToolCall({ state }: { state: ToolState }): ACPToolCall {
   const status = state.values.status;
   return {
     toolCallId: state.toolCallId,
+    ...(name == null ? {} : { name }),
     title: title ?? state.toolName ?? `Tool ${state.toolCallId}`,
     ...(isACPToolKind(kind) ? { kind } : {}),
     ...(isACPToolCallStatus(status) ? { status } : {}),
@@ -985,10 +993,6 @@ function getStringProperty({
   if (!isRecord(value)) return undefined;
   const propertyValue = value[property];
   return typeof propertyValue === 'string' ? propertyValue : undefined;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
 }
 
 function mapACPUsage({

@@ -54,10 +54,40 @@ export interface MCPTransport {
   supportsProtocolVersionDiscovery?: boolean;
 
   /**
+   * Whether the client waits for the `server/discover` response instead of
+   * treating a slow response as a legacy server.
+   *
+   * Transports that always deliver a response, such as Streamable HTTP, set
+   * this so a slow modern server is not downgraded to `initialize`. Other
+   * transports keep a short probe timeout because a legacy server may never
+   * answer the unknown method.
+   */
+  waitsForProtocolVersionDiscovery?: boolean;
+
+  /**
    * Whether this transport mirrors x-mcp-header tool parameters into request
    * headers.
    */
   supportsMcpToolParameterHeaders?: boolean;
+
+  /**
+   * Whether the client should send a best-effort `notifications/cancelled`
+   * notification over this transport when an in-flight request is aborted or
+   * times out.
+   *
+   * Bidirectional transports such as stdio and legacy SSE enable this.
+   * Streamable HTTP signals cancellation by aborting the HTTP request / SSE
+   * stream instead.
+   */
+  readonly sendsCancellationNotification?: boolean;
+
+  /**
+   * Whether this transport guarantees that aborted requests will not deliver
+   * late responses to `onmessage`.
+   *
+   * When true, the client does not retain cancelled request IDs.
+   */
+  readonly dropsAbortedResponses?: boolean;
 
   /**
    * Initialize and start the transport

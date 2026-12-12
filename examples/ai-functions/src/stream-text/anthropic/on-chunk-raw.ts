@@ -10,7 +10,7 @@ run(async () => {
   let otherChunkCount = 0;
 
   const result = streamText({
-    model: anthropic('claude-3-haiku-20240307'),
+    model: anthropic('claude-haiku-5-5'),
     prompt:
       'Write a short poem about coding. Include reasoning about your creative process.',
     include: {
@@ -30,8 +30,7 @@ run(async () => {
     },
   });
 
-  for await (const textPart of result.textStream) {
-  }
+  await result.consumeStream();
 
   console.log();
   console.log('Summary:');

@@ -1,3 +1,5 @@
+import { isRecord } from '@ai-sdk/provider-utils';
+
 export type MediaKind = 'image' | 'audio' | 'video' | 'file';
 
 export interface MediaPreviewData {
@@ -61,10 +63,6 @@ const mediaTypesByExtension: Record<string, string> = {
   webm: 'video/webm',
   webp: 'image/webp',
 };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
-}
 
 function getKind(mediaType: string): MediaKind {
   const topLevelType = mediaType.toLowerCase().split('/')[0];
@@ -153,8 +151,6 @@ function detectInlineMediaType({
     if (hasBytes(bytes, [0x1a, 0x45, 0xdf, 0xa3])) return 'video/webm';
     if (hasBytes(bytes, [0x66, 0x74, 0x79, 0x70], 4)) return 'video/mp4';
   }
-
-  return undefined;
 }
 
 function inferMediaTypeFromUrl(source: unknown): string | undefined {
@@ -383,8 +379,6 @@ function parseMediaPart(
       ...getSafeSource({ source: value.url, mediaType, maxInlineBytes }),
     };
   }
-
-  return undefined;
 }
 
 export function findMediaPreviews(

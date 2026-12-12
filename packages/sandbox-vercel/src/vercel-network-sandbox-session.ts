@@ -14,11 +14,10 @@ const VERCEL_PROVIDER_ID = 'vercel-sandbox';
 
 /**
  * `HarnessV1NetworkSandboxSession` backed by a `@vercel/sandbox` `Sandbox`. The
- * provider's `create()` returns one of these. It extends
- * {@link VercelSandboxSession} with the infra surface (ports, lifecycle,
- * network policy). It owns the sandbox's lifecycle only when the provider
- * created it; when the provider was given an existing sandbox, `stop()` and
- * `destroy()` are no-ops (caller retains ownership).
+ * native adaptation and sandbox creation functions return one of these. It
+ * extends {@link VercelSandboxSession} with ports, lifecycle, and network
+ * policy. Explicit `stop()` and `destroy()` calls delegate to the native
+ * sandbox.
  */
 export class VercelNetworkSandboxSession
   extends VercelSandboxSession
@@ -26,12 +25,10 @@ export class VercelNetworkSandboxSession
 {
   readonly id: string;
   readonly defaultWorkingDirectory: string;
-  private readonly ownsLifecycle: boolean;
   readonly #networkPolicyManager: VercelNetworkPolicyManager;
 
-  constructor(input: { sandbox: Sandbox; ownsLifecycle: boolean }) {
+  constructor(input: { sandbox: Sandbox }) {
     super(input.sandbox);
-    this.ownsLifecycle = input.ownsLifecycle;
     this.id = input.sandbox.name;
     this.defaultWorkingDirectory = input.sandbox.currentSession().cwd;
     this.#networkPolicyManager = new VercelNetworkPolicyManager({
@@ -75,16 +72,6 @@ export class VercelNetworkSandboxSession
     return { url: url.toString() };
   };
 
-  /**
-   * @deprecated Use `getPortEndpoint` instead.
-   */
-  getPortUrl = async (options: {
-    port: number;
-    protocol?: 'http' | 'https' | 'ws';
-  }): Promise<string> => {
-    return (await this.getPortEndpoint(options)).url;
-  };
-
   setNetworkPolicy = async (policy: HarnessV1NetworkPolicy): Promise<void> => {
     await this.#networkPolicyManager.setNetworkPolicy(policy);
   };
@@ -112,12 +99,10 @@ export class VercelNetworkSandboxSession
   };
 
   stop = async (): Promise<void> => {
-    if (!this.ownsLifecycle) return;
     await this.sandbox.stop();
   };
 
   destroy = async (): Promise<void> => {
-    if (!this.ownsLifecycle) return;
     await this.sandbox.stop().catch(() => {});
     await this.sandbox.delete();
   };

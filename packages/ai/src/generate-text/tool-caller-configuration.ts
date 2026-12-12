@@ -47,33 +47,9 @@ export function resolveToolCallerConfiguration<TOOLS extends ToolSet>({
       });
     }
 
-    if (!Array.isArray(callers)) {
-      throw new InvalidArgumentError({
-        parameter: 'experimental_toolCallers',
-        value: toolCallers,
-        message: `callers for tool "${toolName}" must be an array.`,
-      });
+    if (callers != null) {
+      resolved[toolName] = callers;
     }
-
-    resolved[toolName] = callers.map(caller => {
-      if (caller === DIRECT_TOOL_CALL) {
-        return caller;
-      }
-
-      if (
-        typeof caller !== 'string' ||
-        !Object.prototype.hasOwnProperty.call(tools, caller) ||
-        experimental_getToolCaller(tools[caller]) == null
-      ) {
-        throw new InvalidArgumentError({
-          parameter: 'experimental_toolCallers',
-          value: toolCallers,
-          message: `tool "${toolName}" contains an invalid caller.`,
-        });
-      }
-
-      return caller;
-    });
   }
 
   return resolved;
@@ -119,6 +95,7 @@ export function prepareToolsForToolCallers({
     let availableDirectly = false;
     let availableToProvider = false;
     let preparedTool: Tool = tool;
+    let clonedTool: Tool | undefined;
 
     for (const callerName of callerNames) {
       if (callerName === DIRECT_TOOL_CALL) {
@@ -133,12 +110,11 @@ export function prepareToolsForToolCallers({
 
       if (caller.type === 'provider') {
         availableToProvider = true;
-        preparedTool = {
-          ...preparedTool,
-          providerOptions: caller.prepareProviderOptions(
-            preparedTool.providerOptions,
-          ),
-        } as Tool;
+        clonedTool ??= { ...tool };
+        clonedTool.providerOptions = caller.prepareProviderOptions(
+          clonedTool.providerOptions,
+        );
+        preparedTool = clonedTool;
       } else {
         const localTools = localToolsByCaller.get(callerName) ?? {};
         localTools[toolName] = preparedTool;

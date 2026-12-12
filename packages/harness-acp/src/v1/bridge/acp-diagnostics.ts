@@ -45,7 +45,7 @@ export function createACPBridgeError({
       ? `ACP ${stage} failed.`
       : `ACP ${stage} failed: ${causeMessage}`,
   );
-  (error as Error & { cause?: unknown }).cause = cause;
+  error.cause = cause;
   return error;
 }
 
@@ -66,8 +66,6 @@ function getErrorMessage({ error }: { error: unknown }): string | undefined {
   if (typeof error === 'string') {
     return error;
   }
-
-  return undefined;
 }
 
 function stripMetadata({ value }: { value: unknown }): unknown {

@@ -2,7 +2,12 @@ import type {
   LanguageModelV4Message,
   LanguageModelV4Prompt,
 } from '@ai-sdk/provider';
-import { convertDataContentToBase64String } from 'ai';
+import {
+  convertDataContentToBase64String,
+  type Experimental_DecisionState as DecisionState,
+  type Experimental_DecisionStatePart as DecisionStatePart,
+  type FilePart,
+} from 'ai';
 
 /**
  * Helper utility to serialize prompt content for OpenTelemetry tracing.
@@ -17,35 +22,82 @@ export function stringifyForTelemetry(prompt: LanguageModelV4Prompt): string {
       content:
         typeof message.content === 'string'
           ? message.content
-          : message.content.map(part =>
-              part.type === 'file'
-                ? {
-                    ...part,
-                    data: serializeFileData(part.data),
-                  }
-                : part,
-            ),
+          : message.content.map(part => {
+              if (part.type === 'file') {
+                return {
+                  ...part,
+                  data: serializeFileData(part.data),
+                };
+              }
+              if (
+                part.type === 'tool-result' &&
+                part.output.type === 'content'
+              ) {
+                return {
+                  ...part,
+                  output: {
+                    ...part.output,
+                    // Only binary data is converted. Other file data keeps
+                    // the shape it already had in the recorded attribute.
+                    value: part.output.value.map(item =>
+                      item.type === 'file' && item.data.type === 'data'
+                        ? {
+                            ...item,
+                            data: {
+                              ...item.data,
+                              data: convertDataContentToBase64String(
+                                item.data.data,
+                              ),
+                            },
+                          }
+                        : item,
+                    ),
+                  },
+                };
+              }
+              return part;
+            }),
     })),
   );
 }
 
-function serializeFileData(
-  data:
-    | { type: 'data'; data: string | Uint8Array }
-    | { type: 'url'; url: URL }
-    | { type: 'reference'; reference: Record<string, string> }
-    | { type: 'text'; text: string },
-): unknown {
+function isDecisionStateParts(
+  state: DecisionState,
+): state is readonly DecisionStatePart[] {
+  return Array.isArray(state);
+}
+
+/** Serialize decision files using the same representation as prompt files. */
+export function stringifyDecisionStateForTelemetry(
+  state: DecisionState,
+): string {
+  return JSON.stringify(
+    isDecisionStateParts(state)
+      ? state.map(part =>
+          part.type === 'file'
+            ? { ...part, data: serializeFileData(part.data) }
+            : part,
+        )
+      : state,
+  );
+}
+
+function serializeFileData(data: FilePart['data']): unknown {
+  if (typeof data === 'string') return data;
+  if (data instanceof URL) return data.toString();
+  if (data instanceof Uint8Array || data instanceof ArrayBuffer) {
+    return convertDataContentToBase64String(data);
+  }
   switch (data.type) {
     case 'data':
-      return data.data instanceof Uint8Array
-        ? convertDataContentToBase64String(data.data)
-        : data.data;
+      return convertDataContentToBase64String(data.data);
     case 'url':
       return data.url.toString();
     case 'reference':
       return data.reference;
     case 'text':
       return data.text;
+    default:
+      return data;
   }
 }

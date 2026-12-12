@@ -28,7 +28,7 @@ function createUIMessageSnapshot<UI_MESSAGE extends UIMessage>(
     }),
   };
 
-  const snapshot = structuredClone(messageWithoutText) as UI_MESSAGE;
+  const snapshot = structuredClone(messageWithoutText);
 
   for (const [index, text] of textByPartIndex) {
     const part = snapshot.parts[index];
@@ -95,6 +95,7 @@ export function readUIMessageStream<UI_MESSAGE extends UIMessage>({
   consumeStream({
     stream: processUIMessageStream({
       stream,
+      resetStateOnMessageIdChange: true,
       runUpdateMessageJob(
         job: (options: {
           state: StreamingUIMessageState<UI_MESSAGE>;

@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from 'vitest';
 import type { HarnessV1Bootstrap } from '../../v1';
 import { hashHarnessBootstrap } from './bootstrap-recipe';
 import {
-  createSandboxBootstrapPlan,
   normalizeSandboxWorkDir,
   resolveSessionWorkDir,
   runSandboxBootstrap,
@@ -24,9 +23,19 @@ function makeSession(): {
   writeTextFile: ReturnType<typeof vi.fn>;
 } {
   const run = vi.fn(
-    async (args: { command: string; workingDirectory?: string }) => {
+    async (args: {
+      command: string;
+      workingDirectory?: string;
+      env?: Record<string, string>;
+    }) => {
+      if (args.command === 'test -e "$SANDBOX_PATH"') {
+        return { exitCode: 1, stdout: '', stderr: '' };
+      }
       if (args.command === 'pwd') {
         return { exitCode: 0, stdout: '/work\n', stderr: '' };
+      }
+      if (args.command === 'printf "%s" "$HOME"') {
+        return { exitCode: 0, stdout: '/home/agent', stderr: '' };
       }
       return { exitCode: 0, stdout: '', stderr: '' };
     },
@@ -62,7 +71,15 @@ describe('validateSandboxBootstrapSettings', () => {
   });
 
   it('rejects invalid workDir values', () => {
-    for (const value of ['', '.', '/repo', '../repo', 'repo/../../x', 'a\\b']) {
+    for (const value of [
+      '',
+      './',
+      'repo/..',
+      '/repo',
+      '../repo',
+      'repo/../../x',
+      'a\\b',
+    ]) {
       expect(() =>
         validateSandboxBootstrapSettings({
           workDir: value,
@@ -74,49 +91,7 @@ describe('validateSandboxBootstrapSettings', () => {
   it('normalizes workDir values that stay inside the default cwd', () => {
     expect(normalizeSandboxWorkDir('repo/../ai-sdk')).toBe('ai-sdk');
     expect(normalizeSandboxWorkDir('./ai-sdk')).toBe('ai-sdk');
-  });
-});
-
-describe('createSandboxBootstrapPlan', () => {
-  it('preserves the built-in bootstrap identity when no new settings are used', async () => {
-    const plan = await createSandboxBootstrapPlan({
-      recipe,
-      settings: {},
-    });
-
-    expect(plan.identity).toBe(await hashHarnessBootstrap(recipe));
-  });
-
-  it('changes identity when caller bootstrap hash changes', async () => {
-    const a = await createSandboxBootstrapPlan({
-      recipe,
-      settings: {
-        bootstrapHash: 'repo-v1',
-        onBootstrap: async () => {},
-      },
-    });
-    const b = await createSandboxBootstrapPlan({
-      recipe,
-      settings: {
-        bootstrapHash: 'repo-v2',
-        onBootstrap: async () => {},
-      },
-    });
-
-    expect(a.identity).not.toBe(b.identity);
-  });
-
-  it('changes identity when workDir changes', async () => {
-    const a = await createSandboxBootstrapPlan({
-      recipe,
-      settings: { workDir: 'repo-a' },
-    });
-    const b = await createSandboxBootstrapPlan({
-      recipe,
-      settings: { workDir: 'repo-b' },
-    });
-
-    expect(a.identity).not.toBe(b.identity);
+    expect(normalizeSandboxWorkDir('.')).toBe('.');
   });
 });
 
@@ -131,6 +106,23 @@ describe('resolveSessionWorkDir', () => {
     ).toBe('/work/mock-s1');
   });
 
+  it('keeps caller-controlled IDs within the default working directory', () => {
+    expect(
+      resolveSessionWorkDir({
+        defaultWorkingDirectory: '/work',
+        harnessId: 'mock',
+        sessionId: '../../../../project',
+      }),
+    ).toBe('/work/mock-..%2F..%2F..%2F..%2Fproject');
+    expect(
+      resolveSessionWorkDir({
+        defaultWorkingDirectory: '/work',
+        harnessId: '../mock',
+        sessionId: 's1',
+      }),
+    ).toBe('/work/..%2Fmock-s1');
+  });
+
   it('uses the stable workDir when provided', () => {
     expect(
       resolveSessionWorkDir({
@@ -140,6 +132,17 @@ describe('resolveSessionWorkDir', () => {
         workDir: 'ai-sdk',
       }),
     ).toBe('/work/ai-sdk');
+  });
+
+  it('uses the sandbox default working directory for workDir dot', () => {
+    expect(
+      resolveSessionWorkDir({
+        defaultWorkingDirectory: '/work',
+        harnessId: 'mock',
+        sessionId: 's1',
+        workDir: '.',
+      }),
+    ).toBe('/work');
   });
 });
 
@@ -163,24 +166,29 @@ describe('runSandboxBootstrap', () => {
       abortSignal: undefined,
     });
     expect(run.mock.calls.map(([args]) => args.command)).toEqual([
-      'pwd',
+      'printf "%s" "$HOME"',
+      'test -e "$SANDBOX_PATH"',
       'mkdir -p "$BOOTSTRAP_DIR"',
       'echo ok',
+      'pwd',
       'mkdir -p "$WORK_DIR"',
     ]);
-    expect(readTextFile).toHaveBeenCalledWith({
-      path: expect.stringMatching(
-        /^\/work\/\.harness-bootstrap\/demo\/\.bootstrap-[0-9a-f]{16}\.ok$/,
-      ),
-      abortSignal: undefined,
+    expect(run.mock.calls[1]?.[0]).toMatchObject({
+      env: {
+        SANDBOX_PATH: expect.stringMatching(
+          /^\/home\/agent\/\.ai-sdk-harness\/\.harness-bootstrap\/demo\/\.bootstrap-[0-9a-f]{16}\.ok$/,
+        ),
+      },
+      maxOutputLength: expect.any(Number),
     });
+    expect(readTextFile).not.toHaveBeenCalled();
     expect(writeTextFile).toHaveBeenCalledWith({
-      path: '/work/.harness-bootstrap/demo/a.txt',
+      path: '/home/agent/.ai-sdk-harness/.harness-bootstrap/demo/a.txt',
       content: 'one',
       abortSignal: undefined,
     });
-    expect(run.mock.invocationCallOrder[2]!).toBeLessThan(
-      onSandboxBootstrap.mock.invocationCallOrder[0]!,
+    expect(run.mock.invocationCallOrder[3]).toBeLessThan(
+      onSandboxBootstrap.mock.invocationCallOrder[0],
     );
   });
 
@@ -193,6 +201,29 @@ describe('runSandboxBootstrap', () => {
       onBootstrap: onSandboxBootstrap,
     });
 
+    expect(onSandboxBootstrap).toHaveBeenCalledWith({
+      session,
+      workDir: '/work',
+      abortSignal: undefined,
+    });
+  });
+
+  it('uses the sandbox default working directory for caller bootstrap when workDir is dot', async () => {
+    const { session, run } = makeSession();
+    const onSandboxBootstrap = vi.fn(async () => {});
+
+    await runSandboxBootstrap({
+      session,
+      workDir: '.',
+      onBootstrap: onSandboxBootstrap,
+    });
+
+    expect(run).toHaveBeenCalledWith({
+      command: 'mkdir -p "$WORK_DIR"',
+      env: { WORK_DIR: '/work' },
+      maxOutputLength: expect.any(Number),
+      abortSignal: undefined,
+    });
     expect(onSandboxBootstrap).toHaveBeenCalledWith({
       session,
       workDir: '/work',

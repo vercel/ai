@@ -1,5 +1,8 @@
+import { getTogetherAIImageModelEntry } from './togetherai-model-catalog';
 import type { ImageModelV4, SharedV4Warning } from '@ai-sdk/provider';
 import {
+  type Resolvable,
+  resolve,
   combineHeaders,
   convertImageModelFileToDataUri,
   createJsonResponseHandler,
@@ -13,23 +16,34 @@ import {
 } from '@ai-sdk/provider-utils';
 import { togetheraiImageModelOptionsSchema } from './togetherai-image-model-options';
 import type { TogetherAIImageModelId } from './togetherai-image-settings';
-import { z } from 'zod/v4';
+import { z } from './zod';
 
 interface TogetherAIImageModelConfig {
   provider: string;
   baseURL: string;
-  headers?: () => Record<string, string>;
+  headers?: Resolvable<Record<string, string>>;
   fetch?: FetchFunction;
   _internal?: {
     currentDate?: () => Date;
   };
 }
 
-const nonDiffusionImageModels = new Set<string>(['google/gemini-3-pro-image']);
-
 export class TogetherAIImageModel implements ImageModelV4 {
   readonly specificationVersion = 'v4';
-  readonly maxImagesPerCall = 1;
+  get maxImagesPerCall() {
+    return getTogetherAIImageModelEntry(this.modelId).capabilities.image
+      .maxImagesPerCall;
+  }
+
+  get supportsFileInputs(): boolean | undefined {
+    const support = getTogetherAIImageModelEntry(this.modelId).capabilities
+      .image.fileInput;
+    return support === 'unknown' ? undefined : support;
+  }
+
+  get supportsMaskInputs(): boolean | undefined {
+    return this.supportsFileInputs == null ? undefined : false;
+  }
 
   get provider(): string {
     return this.config.provider;
@@ -94,9 +108,10 @@ export class TogetherAIImageModel implements ImageModelV4 {
       schema: togetheraiImageModelOptionsSchema,
     });
 
-    const isNonDiffusionModel = nonDiffusionImageModels.has(this.modelId);
+    const isNonDiffusionModel = !getTogetherAIImageModelEntry(this.modelId)
+      .capabilities.image.diffusion;
 
-    const modelOptions = { ...(togetheraiOptions ?? {}) };
+    const modelOptions = { ...togetheraiOptions };
     if (isNonDiffusionModel) {
       delete modelOptions.steps;
       delete modelOptions.guidance;
@@ -130,7 +145,7 @@ export class TogetherAIImageModel implements ImageModelV4 {
     // https://docs.together.ai/reference/post_images-generations
     const { value: response, responseHeaders } = await postJsonToApi({
       url: `${this.config.baseURL}/images/generations`,
-      headers: combineHeaders(this.config.headers?.(), headers),
+      headers: combineHeaders(await resolve(this.config.headers), headers),
       body: {
         model: this.modelId,
         prompt,

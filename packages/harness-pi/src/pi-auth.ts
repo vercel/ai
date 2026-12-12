@@ -10,9 +10,13 @@ import {
 } from '@ai-sdk/harness/utils';
 import { access } from 'node:fs/promises';
 import { VERSION } from './version';
+import { escapePiConfigValue, escapePiConfigValues } from './pi-utils';
 
 type ProviderConfigInput = Parameters<ModelRegistry['registerProvider']>[1];
-type PiCredentialStore = NonNullable<CreateModelRuntimeOptions['credentials']>;
+/** Persistent credential storage consumed by Pi's model runtime. */
+export type PiCredentialStore = NonNullable<
+  CreateModelRuntimeOptions['credentials']
+>;
 type PiCredential = Exclude<
   Awaited<ReturnType<PiCredentialStore['read']>>,
   undefined
@@ -40,7 +44,7 @@ export type PiAuthenticationMode = HarnessV1Authentication<
 const DEFAULT_GATEWAY_BASE_URL = 'https://ai-gateway.vercel.sh';
 const DEFAULT_OPENAI_BASE_URL = 'https://api.openai.com/v1';
 const DEFAULT_ANTHROPIC_BASE_URL = 'https://api.anthropic.com';
-const HARNESS_CLIENT_APP = `ai-sdk/harness-pi/${VERSION}`;
+const HARNESS_CLIENT_APP = `ai-sdk-harness-pi/${VERSION}`;
 
 function createIsolatedPiCredentialStore(): {
   credentials: PiCredentialStore;
@@ -68,9 +72,7 @@ function createIsolatedPiCredentialStore(): {
     async list() {
       return [];
     },
-    async modify(..._input: Parameters<PiCredentialStore['modify']>) {
-      return undefined;
-    },
+    async modify(..._input: Parameters<PiCredentialStore['modify']>) {},
     async delete() {},
   };
 
@@ -116,24 +118,31 @@ function scopePiProviderEnvironment({
 
 export async function createPiModelRuntime({
   auth,
+  credentials,
   authPath,
   modelsPath,
 }: {
   auth: PiAuthenticationMode | undefined;
-  authPath: string;
-  modelsPath: string;
+  credentials?: PiCredentialStore;
+  authPath: string | null;
+  modelsPath: string | null;
 }): Promise<ModelRuntime> {
   if (!isHarnessAuthenticationEnvironment(auth)) {
     return ModelRuntime.create({
-      authPath,
+      ...(credentials
+        ? { credentials }
+        : authPath != null
+          ? { authPath }
+          : { credentials: createEmptyPiCredentialStore() }),
       modelsPath,
       allowModelNetwork: false,
     });
   }
 
-  const isolatedCredentials = createIsolatedPiCredentialStore();
+  const isolatedCredentials =
+    credentials == null ? createIsolatedPiCredentialStore() : undefined;
   const modelRuntime = await ModelRuntime.create({
-    credentials: isolatedCredentials.credentials,
+    credentials: credentials ?? isolatedCredentials!.credentials,
     modelsPath: null,
     allowModelNetwork: false,
   });
@@ -164,10 +173,21 @@ export async function createPiModelRuntime({
     modelRuntime,
     authenticationEnvironment: auth,
   });
-  isolatedCredentials.finishInitialization();
+  isolatedCredentials?.finishInitialization();
   await modelRuntime.refresh({ allowNetwork: false });
 
   return modelRuntime;
+}
+
+function createEmptyPiCredentialStore(): PiCredentialStore {
+  return {
+    async read() {},
+    async list() {
+      return [];
+    },
+    async modify(..._input: Parameters<PiCredentialStore['modify']>) {},
+    async delete() {},
+  };
 }
 
 function createGatewayProviderConfig({
@@ -209,7 +229,13 @@ async function register({
   apiKey: string;
   config: ProviderConfigInput;
 }): Promise<void> {
-  registries.modelRegistry.registerProvider(provider, config);
+  registries.modelRegistry.registerProvider(provider, {
+    ...config,
+    apiKey: escapePiConfigValue(apiKey),
+    ...(config.headers
+      ? { headers: escapePiConfigValues(config.headers) }
+      : {}),
+  });
   await registries.modelRuntime.setRuntimeApiKey(provider, apiKey);
 }
 
@@ -412,7 +438,6 @@ export async function registerPiProviders({
         clientApp,
         headers,
       });
-      return;
     }
   }
 }

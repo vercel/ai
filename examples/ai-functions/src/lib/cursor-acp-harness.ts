@@ -1,14 +1,40 @@
-import { createACP, type ACPSource } from '@ai-sdk/harness-acp';
+import {
+  createACP,
+  type ACPResolveHostToolCall,
+  type ACPSource,
+} from '@ai-sdk/harness-acp';
 import type { HarnessV1PortEndpoint } from '@ai-sdk/harness';
+import { isRecord } from '@ai-sdk/provider-utils';
 
 const CURSOR_ACP_SOURCE = {
   type: 'install-command',
   command: 'curl https://cursor.com/install -fsS | bash',
 } as const satisfies ACPSource;
 
+/*
+ * Cursor reports MCP tool calls with a `{ providerIdentifier, toolName, args }`
+ * raw input, where `providerIdentifier` is the MCP server name.
+ */
+const resolveCursorACPHostToolCall: ACPResolveHostToolCall = ({
+  toolCall,
+  serverName,
+  toolNames,
+}) => {
+  const rawInput = toolCall.rawInput;
+  if (
+    !isRecord(rawInput) ||
+    rawInput.providerIdentifier !== serverName ||
+    typeof rawInput.toolName !== 'string' ||
+    !toolNames.includes(rawInput.toolName) ||
+    !isRecord(rawInput.args)
+  ) {
+    return;
+  }
+  return { toolName: rawInput.toolName, input: rawInput.args };
+};
+
 export type CursorACPHarnessSettings = {
   mcpServers?: Record<string, unknown>;
-  mintBridgeToken?: (sandboxId: string) => string;
   port?: number;
   portEndpoint?: HarnessV1PortEndpoint;
   source?: ACPSource;
@@ -16,15 +42,24 @@ export type CursorACPHarnessSettings = {
 
 export function createCursorACP({
   mcpServers,
-  mintBridgeToken,
   port,
   portEndpoint,
   source = CURSOR_ACP_SOURCE,
 }: CursorACPHarnessSettings = {}) {
   return createACP({
+    nonTextContentTypes: ['image'],
     harnessId: 'cursor-acp',
     mcpServers,
-    mintBridgeToken,
+    resolveHostToolCall: resolveCursorACPHostToolCall,
+    isMcpToolCall: toolCall => {
+      const rawInput = toolCall.rawInput;
+      return (
+        isRecord(rawInput) &&
+        typeof rawInput.providerIdentifier === 'string' &&
+        typeof rawInput.toolName === 'string' &&
+        isRecord(rawInput.args)
+      );
+    },
     port,
     portEndpoint,
     source,

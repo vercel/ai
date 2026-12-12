@@ -11,14 +11,13 @@ export type JsonSchemaObject = {
 
 // Convert a host tool's JSON Schema to a zod object for LangChain's `tool()`.
 export function jsonSchemaToZodObject(input: unknown) {
-  const schema =
-    input && typeof input === 'object' ? (input as JsonSchemaObject) : {};
+  const schema = input && typeof input === 'object' ? input : {};
   return z.object(toZodShape(schema));
 }
 
 function toZodShape(schema: JsonSchemaObject): Record<string, z.ZodTypeAny> {
   if (!schema.properties) return {};
-  const required = new Set(schema.required ?? []);
+  const required = new Set(schema.required);
   const shape: Record<string, z.ZodTypeAny> = {};
   for (const [key, propSchema] of Object.entries(schema.properties)) {
     const propType = toZodType(propSchema);

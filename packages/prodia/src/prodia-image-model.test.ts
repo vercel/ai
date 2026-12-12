@@ -82,6 +82,13 @@ describe('ProdiaImageModel', () => {
     },
   });
 
+  it('advertises that editing inputs are unsupported', () => {
+    const model = createBasicModel();
+
+    expect(model.supportsFileInputs).toBe(false);
+    expect(model.supportsMaskInputs).toBe(false);
+  });
+
   describe('doGenerate', () => {
     it('passes the correct parameters including providerOptions', async () => {
       const model = createBasicModel();
@@ -332,7 +339,7 @@ describe('ProdiaImageModel', () => {
       expect(result.images).toHaveLength(1);
       const image = result.images[0];
       expect(image).toBeInstanceOf(Uint8Array);
-      expect(Buffer.from(image as Uint8Array<ArrayBufferLike>).toString()).toBe(
+      expect(Buffer.from(image as Uint8Array).toString()).toBe(
         'test-binary-content',
       );
     });

@@ -19,8 +19,8 @@ import { asAsyncIterableStream } from '../util/async-iterable-stream';
 import { mergeAbortSignals } from '../util/merge-abort-signals';
 import { VERSION } from '../version';
 import type {
-  StreamTranslationResult,
-  TranslationStreamPart,
+  SpeechTranslationStreamPart,
+  StreamSpeechTranslationResult,
 } from './stream-translate-result';
 
 /**
@@ -39,7 +39,7 @@ import type {
  *
  * @returns A result object that contains the streaming translation and final translation metadata.
  */
-export function streamTranslate({
+export function streamSpeechTranslation({
   model,
   audio,
   inputAudioFormat,
@@ -112,7 +112,7 @@ export function streamTranslate({
   _internal?: {
     currentDate?: () => Date;
   };
-}): StreamTranslationResult {
+}): StreamSpeechTranslationResult {
   const resolvedModel = resolveSpeechTranslationModel(model);
 
   const doStream = resolvedModel.doStream.bind(resolvedModel);
@@ -176,11 +176,20 @@ export function streamTranslate({
   // `outputText`).
   let hasAudioOutput = false;
 
+  // The latest provider error part, attached as the cause when the stream ends
+  // without a translation so that result promise consumers can inspect it.
+  let providerError: unknown;
+  const createNoTranslationGeneratedError = () =>
+    new NoTranslationGeneratedError({
+      cause: providerError,
+      response: currentResponseMetadata(),
+    });
+
   // `Transformer.cancel` is part of the Streams spec (and supported at runtime),
   // but not yet reflected in the ambient `Transformer` type, so widen it here.
   const transformer: Transformer<
     Experimental_SpeechTranslationModelV4StreamPart,
-    TranslationStreamPart
+    SpeechTranslationStreamPart
   > & { cancel?: (reason?: unknown) => void } = {
     transform(value, controller) {
       switch (value.type) {
@@ -209,8 +218,13 @@ export function streamTranslate({
         case 'source-transcript-delta':
         case 'source-transcript-partial':
         case 'source-transcript-final':
-        case 'raw':
+        case 'raw': {
+          controller.enqueue(value);
+          break;
+        }
+
         case 'error': {
+          providerError = value.error;
           controller.enqueue(value);
           break;
         }
@@ -221,9 +235,7 @@ export function streamTranslate({
           }
 
           if (!hasAudioOutput && !value.outputText) {
-            throw new NoTranslationGeneratedError({
-              response: currentResponseMetadata(),
-            });
+            throw createNoTranslationGeneratedError();
           }
 
           sourceTextPromise.resolve(value.sourceText);
@@ -244,9 +256,7 @@ export function streamTranslate({
 
     flush() {
       if (translationTextPromise.isPending()) {
-        throw new NoTranslationGeneratedError({
-          response: currentResponseMetadata(),
-        });
+        throw createNoTranslationGeneratedError();
       }
     },
 
@@ -259,7 +269,7 @@ export function streamTranslate({
 
   const transform = new TransformStream<
     Experimental_SpeechTranslationModelV4StreamPart,
-    TranslationStreamPart
+    SpeechTranslationStreamPart
   >(transformer);
 
   // Piping (instead of an eager read loop) preserves consumer backpressure

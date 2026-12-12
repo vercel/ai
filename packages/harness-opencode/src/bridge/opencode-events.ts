@@ -114,7 +114,6 @@ export function getOpenCodeEventSessionId(
   const part = props.part;
   const partObject = asOpenCodeObject(part);
   if (typeof partObject?.sessionID === 'string') return partObject.sessionID;
-  return undefined;
 }
 
 export function isStepSettlementEvent(event: OpenCodeEvent): boolean {
@@ -293,13 +292,13 @@ function startLegacyPart({
 export function openCodeMessageInfoFromValue(
   value: unknown,
 ): OpenCodeMessageInfo | undefined {
-  return asOpenCodeObject(value) as OpenCodeMessageInfo | undefined;
+  return asOpenCodeObject(value);
 }
 
 function openCodeEventPropertiesFromValue(
   value: unknown,
 ): OpenCodeEventProperties | undefined {
-  return asOpenCodeObject(value) as OpenCodeEventProperties | undefined;
+  return asOpenCodeObject(value);
 }
 
 type LegacyTextPart = {

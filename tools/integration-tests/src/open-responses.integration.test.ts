@@ -151,6 +151,9 @@ describe('Open Responses integration', () => {
         apiKey: 'test-api-key',
       })('test-model'),
       prompt: 'Test prompt',
+      // retryable provider errors are retried through maxRetries; this test
+      // covers normalization, so surface the error immediately.
+      maxRetries: 0,
       onError: ({ error }) => {
         onErrorValue = error;
       },

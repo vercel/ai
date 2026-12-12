@@ -20,7 +20,7 @@ const batch = await startBatch({
     {
       id: 'france',
       type: 'text',
-      model: 'gpt-4.1-nano',
+      model: 'gpt-5.4-nano',
       prompt: 'What is the capital of France?',
     },
   ],
@@ -49,6 +49,13 @@ const batch = await startBatch({
       type: 'Array<Experimental_BatchRequest>',
       description:
         'The independent requests to process. Each request must have a unique, non-empty id, a supported type, and type-specific properties such as model and prompt or messages for text requests.',
+    },
+    {
+      name: 'output',
+      type: 'Output',
+      isOptional: true,
+      description:
+        'Specification for structured data in text responses, as in generateText. Its response format is sent with every text request; image requests ignore it. Pass the same value to getBatchResults to parse and validate results.',
     },
     {
       name: 'providerOptions',

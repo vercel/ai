@@ -20,7 +20,7 @@ export const maxDuration = 30;
 const getWeatherInformationTool = tool({
   description: 'show the weather in a given city to the user',
   inputSchema: z.object({ city: z.string() }),
-  execute: async ({ city }: { city: string }, { messages }) => {
+  execute: async (input: { city: string }, { messages }) => {
     // count the number of assistant messages. throw error if 2 or less
     const assistantMessageCount = messages.filter(
       message => message.role === 'assistant',
@@ -68,7 +68,7 @@ export async function POST(req: Request) {
   const { messages } = await req.json();
 
   const result = streamText({
-    model: openai('gpt-4o'),
+    model: openai('gpt-6-astra'),
     messages: await convertToModelMessages(messages),
     stopWhen: isStepCount(5), // multi-steps for server-side tools
     tools: {

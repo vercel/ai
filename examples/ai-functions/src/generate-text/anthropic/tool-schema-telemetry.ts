@@ -1,7 +1,7 @@
 import { anthropic } from '@ai-sdk/anthropic';
 import { registerTelemetry, streamText } from 'ai';
 import { z } from 'zod';
-import { LegacyOpenTelemetry, OpenTelemetry } from '@ai-sdk/otel';
+import { LegacyOpenTelemetry } from '@ai-sdk/otel';
 import { DevToolsTelemetry } from '@ai-sdk/devtools';
 import { LangfuseSpanProcessor } from '@langfuse/otel';
 import { NodeSDK } from '@opentelemetry/sdk-node';
@@ -17,7 +17,7 @@ sdk.start();
 
 run(async () => {
   const result = streamText({
-    model: anthropic('claude-sonnet-4-5'),
+    model: anthropic('claude-sonnet-5-5'),
     prompt: 'Cook me a lasagna.',
     tools: {
       cookRecipe: {

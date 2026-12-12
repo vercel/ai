@@ -6,7 +6,7 @@ import { run } from '../../lib/run';
 
 run(async () => {
   const result = streamText({
-    model: openai('gpt-3.5-turbo'),
+    model: openai('gpt-6-luna'),
     tools: {
       weather: weatherTool,
       cityAttractions: {
@@ -19,7 +19,5 @@ run(async () => {
     prompt: 'What is the weather in San Francisco?',
   });
 
-  // consume stream:
-  for await (const textPart of result.textStream) {
-  }
+  await result.consumeStream();
 });

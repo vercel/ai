@@ -1,3 +1,5 @@
+import { getGoogleVertexRequestConfig } from './google-vertex-model-matrix';
+import { getGoogleVertexImageModelEntry } from './google-vertex-model-catalog';
 import type { GoogleLanguageModelOptions } from '@ai-sdk/google';
 import { GoogleLanguageModel } from '@ai-sdk/google/internal';
 import type {
@@ -45,6 +47,17 @@ export class GoogleVertexImageModel implements ImageModelV4 {
 
   readonly maxImagesPerCall = 1;
 
+  get supportsFileInputs(): boolean | undefined {
+    return getGoogleVertexImageModelEntry(this.modelId).capabilities.image
+      ?.fileInput === true
+      ? true
+      : undefined;
+  }
+
+  get supportsMaskInputs(): boolean | undefined {
+    return this.supportsFileInputs === true ? false : undefined;
+  }
+
   get provider(): string {
     return this.config.provider;
   }
@@ -57,7 +70,7 @@ export class GoogleVertexImageModel implements ImageModelV4 {
   async doGenerate(
     options: Parameters<ImageModelV4['doGenerate']>[0],
   ): Promise<Awaited<ReturnType<ImageModelV4['doGenerate']>>> {
-    if (!this.modelId.startsWith('gemini-')) {
+    if (!getGoogleVertexRequestConfig(this.modelId).image?.gemini) {
       throw new Error(
         'Google image models other than Gemini are no longer supported. Use a model ID that starts with `gemini-`.',
       );

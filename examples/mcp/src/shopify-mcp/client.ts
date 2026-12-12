@@ -1,13 +1,8 @@
 import { openai } from '@ai-sdk/openai';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { streamText } from 'ai';
 import 'dotenv/config';
 import { createMCPClient, type MCPClient } from '@ai-sdk/mcp';
 async function main() {
-  const transport = new StreamableHTTPClientTransport(
-    new URL('https://cowboy.com/api/mcp'),
-  );
-
   const mcpClient: MCPClient = await createMCPClient({
     transport: {
       type: 'http',
@@ -22,7 +17,7 @@ async function main() {
     const tools = await mcpClient.tools();
 
     const result = streamText({
-      model: openai('gpt-4o-mini'),
+      model: openai('gpt-6-luna'),
       tools,
       instructions: 'You are a helpful chatbot',
       prompt: 'What tools are available for me to call?',
