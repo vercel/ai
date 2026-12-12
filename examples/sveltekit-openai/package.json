@@ -8,6 +8,7 @@
     "preview": "vite preview",
     "prepare": "svelte-kit sync || echo ''",
     "type-check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+    "lint:types": "cd ../.. && oxlint --type-aware examples/sveltekit-openai",
     "type-check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
     "clean": "del-cli .svelte-kit && del-cli .vercel"
   },
@@ -33,7 +34,7 @@
     "tailwind-variants": "^1.0.0",
     "tailwindcss": "^3.4.19",
     "tailwindcss-animate": "^1.0.7",
-    "typescript": "6.0.3",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
     "vite": "^8.3.8",
     "zod": "4.6.7"
   }

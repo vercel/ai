@@ -939,7 +939,7 @@ function normalizeReferenceData(
     'data' in reference;
 
   if (!isObjectForm) {
-    return normalizeImageData(reference as DataContent, {
+    return normalizeImageData(reference, {
       restrictToImages: false,
     });
   }

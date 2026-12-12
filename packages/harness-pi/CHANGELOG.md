@@ -1,5 +1,105 @@
 # @ai-sdk/harness-pi
 
+## 1.0.212
+
+### Patch Changes
+
+- Updated dependencies [9ac8756]
+  - @ai-sdk/provider-utils@5.0.92
+  - @ai-sdk/harness@1.0.209
+
+## 1.0.211
+
+### Patch Changes
+
+- Updated dependencies [35d69c3]
+  - @ai-sdk/harness@1.0.208
+
+## 1.0.210
+
+### Patch Changes
+
+- b38389c: fix(harness-pi): deliver host tool results submitted before Pi executes the tool call
+
+  Pi announces every tool call of a parallel batch before it executes the first one. A host tool that answered at once delivered its result before Pi was waiting for it, so the result was dropped and the step never finished. The result is now kept until Pi executes the call.
+
+- c1656f8: fix(harness-pi): match `fileToolPathPolicy.deniedRoots` using filesystem identity (`-ef` / `find -samefile`) and folded missing-path checks on case-insensitive and Unicode-normalizing filesystems
+- ab967c7: fix(harness-pi): frame fallback grep filenames and bound output bytes to prevent quadratic host CPU work when filtering deniedRoots
+- Updated dependencies [8bb09aa]
+  - @ai-sdk/harness@1.0.207
+
+## 1.0.209
+
+### Patch Changes
+
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/harness@1.0.206
+  - @ai-sdk/provider-utils@5.0.91
+
+## 1.0.208
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+  - @ai-sdk/harness@1.0.205
+
+## 1.0.207
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [c3bb1e4]
+- Updated dependencies [4c55494]
+  - @ai-sdk/harness@1.0.204
+  - @ai-sdk/provider-utils@5.0.89
+
+## 1.0.206
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.203
+
+## 1.0.205
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.202
+
+## 1.0.204
+
+### Patch Changes
+
+- 5d700b3: chore(harness): update underlying SDKs and CLIs to their latest versions
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+  - @ai-sdk/harness@1.0.201
+
+## 1.0.203
+
+### Patch Changes
+
+- Updated dependencies [d085810]
+- Updated dependencies [6adfd2d]
+  - @ai-sdk/harness@1.0.200
+
+## 1.0.202
+
+### Patch Changes
+
+- 8728f4d: fix(harness-pi): preserve literal header and environment values
+- Updated dependencies [f958ef0]
+- Updated dependencies [8c87146]
+  - @ai-sdk/provider-utils@5.0.87
+  - @ai-sdk/harness@1.0.199
+
+## 1.0.201
+
+### Patch Changes
+
+- Updated dependencies [0f4f233]
+  - @ai-sdk/harness@1.0.198
+
 ## 1.0.200
 
 ### Patch Changes

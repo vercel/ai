@@ -18,7 +18,7 @@ import {
   type ACPAuthenticationMode,
   type ACPResolveHostToolCall,
 } from '@ai-sdk/harness-acp';
-import { tool } from '@ai-sdk/provider-utils';
+import { isRecord, tool } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
 import {
   normalizeGitHubHost,
@@ -596,13 +596,9 @@ const resolveGitHubCopilotHostToolCall: ACPResolveHostToolCall = ({
   toolNames,
 }) => {
   const rawInput = toolCall.rawInput;
-  if (toolCall.name != null || !isRecord(rawInput)) return undefined;
+  if (toolCall.name != null || !isRecord(rawInput)) return;
   const toolName = toolNames.find(
     name => toolCall.title === `${serverName}-${name}`,
   );
   return toolName == null ? undefined : { toolName, input: rawInput };
 };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
-}

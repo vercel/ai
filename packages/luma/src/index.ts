@@ -7,3 +7,5 @@ export type {
   LumaImageModelOptions as LumaImageProviderOptions,
 } from './luma-image-model-options';
 export { VERSION } from './version';
+
+export { lumaModelCapabilities } from './luma-model-capabilities';

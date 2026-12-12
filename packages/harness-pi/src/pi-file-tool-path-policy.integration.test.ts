@@ -1,8 +1,20 @@
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { shellQuote } from '@ai-sdk/harness/utils';
 import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
+import { ReadWriteFs } from 'just-bash';
 import { describe, expect, it, vi } from 'vitest';
 import { createPiPathMapper } from './pi-paths';
 import { createPiRemoteOps } from './pi-remote-ops';
+import { loadPiRepositoryResources } from './pi-repository-resources';
 
 const sandboxWorkDir = '/sandbox/workspace';
 const artifactRoot = '/tmp/pi-artifacts';
@@ -187,6 +199,144 @@ describe('Pi file-tool path policy with JustBash', () => {
       ).rejects.toThrow(/inside a denied root/);
     } finally {
       await session.destroy();
+    }
+  });
+
+  it('enforces deniedRoots across case variants with ReadWriteFs in just-bash', async () => {
+    const hostRoot = await mkdtemp(
+      path.join(tmpdir(), 'pi-just-bash-rwfs-case-'),
+    );
+    const workDir = '/work';
+    const session = await createJustBashNetworkSandboxSession({
+      cwd: workDir,
+      fs: new ReadWriteFs({ root: hostRoot }),
+    });
+    const sandbox = session.restricted();
+
+    try {
+      await mkdir(path.join(hostRoot, 'work', 'private'), { recursive: true });
+      await mkdir(path.join(hostRoot, 'work', 'app', 'secrets'), {
+        recursive: true,
+      });
+      await writeFile(
+        path.join(hostRoot, 'work', 'private', 'secret.txt'),
+        'needle secret\n',
+      );
+      await writeFile(
+        path.join(hostRoot, 'work', 'app', 'secrets', 'k.txt'),
+        'needle app-secret\n',
+      );
+      await writeFile(
+        path.join(hostRoot, 'work', 'app', 'ok.txt'),
+        'needle app-public\n',
+      );
+      await writeFile(
+        path.join(hostRoot, 'work', 'public.txt'),
+        'needle public\n',
+      );
+      await symlink(
+        'PRIVATE/secret.txt',
+        path.join(hostRoot, 'work', 'AGENTS.md'),
+      );
+
+      const operations = createPiRemoteOps({
+        sandbox,
+        paths: createPiPathMapper({
+          sandboxWorkDir: workDir,
+          deniedRoots: [`${workDir}/private`, `${workDir}/app/secrets`],
+        }),
+      });
+
+      await expect(operations.readBuffer('PRIVATE/secret.txt')).rejects.toThrow(
+        /inside a denied root/,
+      );
+      await expect(
+        operations.writeFile('PRIVATE/secret.txt', 'overwritten\n'),
+      ).rejects.toThrow(/inside a denied root/);
+      await expect(
+        operations.writeFile('PRIVATE/new.txt', 'created\n'),
+      ).rejects.toThrow(/inside a denied root/);
+      await expect(
+        operations.editFile('PRIVATE/secret.txt', 'secret', 'changed'),
+      ).rejects.toThrow(/inside a denied root/);
+      await expect(operations.listDirectory('PRIVATE')).rejects.toThrow(
+        /inside a denied root/,
+      );
+      await expect(operations.findFiles('**', 'PRIVATE')).rejects.toThrow(
+        /inside a denied root/,
+      );
+      await expect(
+        operations.grepFiles('needle', { path: 'PRIVATE', literal: true }),
+      ).rejects.toThrow(/inside a denied root/);
+
+      await expect(
+        readFile(path.join(hostRoot, 'work', 'private', 'secret.txt'), 'utf8'),
+      ).resolves.toBe('needle secret\n');
+
+      await expect(operations.listDirectory('.')).resolves.toEqual([
+        'AGENTS.md',
+        'app/',
+        'public.txt',
+      ]);
+      await expect(operations.findFiles('**', '.')).resolves.toEqual([
+        'app/ok.txt',
+        'public.txt',
+      ]);
+      const grepOutput = await operations.grepFiles('needle', {
+        literal: true,
+      });
+      expect(grepOutput).toContain('public.txt:1:needle public');
+      expect(grepOutput).not.toContain('needle secret');
+      expect(grepOutput).not.toContain('needle app-secret');
+      const subGrepOutput = await operations.grepFiles('needle', {
+        path: 'app',
+        literal: true,
+      });
+      expect(subGrepOutput).toContain('app/ok.txt:1:needle app-public');
+      expect(subGrepOutput).not.toContain('needle app-secret');
+
+      const resources = await loadPiRepositoryResources({
+        sandbox,
+        workDir,
+        deniedRoots: [`${workDir}/private`],
+      });
+      expect(resources.agentsFiles).toEqual([]);
+
+      // Also verify deniedRoots spelled with different casing than on disk.
+      const upperDeniedOps = createPiRemoteOps({
+        sandbox,
+        paths: createPiPathMapper({
+          sandboxWorkDir: workDir,
+          deniedRoots: [`${workDir}/PRIVATE`, `${workDir}/APP/SECRETS`],
+        }),
+      });
+      await expect(
+        upperDeniedOps.readBuffer('private/secret.txt'),
+      ).rejects.toThrow(/inside a denied root/);
+      await expect(upperDeniedOps.listDirectory('.')).resolves.toEqual([
+        'AGENTS.md',
+        'app/',
+        'public.txt',
+      ]);
+      await expect(upperDeniedOps.findFiles('**', '.')).resolves.toEqual([
+        'app/ok.txt',
+        'public.txt',
+      ]);
+      const upperGrepOutput = await upperDeniedOps.grepFiles('needle', {
+        literal: true,
+      });
+      expect(upperGrepOutput).toContain('public.txt:1:needle public');
+      expect(upperGrepOutput).not.toContain('needle secret');
+      expect(upperGrepOutput).not.toContain('needle app-secret');
+      const upperSubGrepOutput = await upperDeniedOps.grepFiles('needle', {
+        path: 'app',
+        literal: true,
+      });
+      expect(upperSubGrepOutput).toContain('app/ok.txt:1:needle app-public');
+      expect(upperSubGrepOutput).not.toContain('needle app-secret');
+    } finally {
+      await session.destroy();
+      await rm(hostRoot, { recursive: true, force: true });
     }
   });
 });

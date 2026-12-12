@@ -40,9 +40,9 @@ export type AIProvider<AIState = any, UIState = any, Actions = any> = (
 ) => Promise<React.ReactElement>;
 
 export type InferAIState<T, Fallback> =
-  T extends AIProvider<infer AIState, any, any> ? AIState : Fallback;
+  T extends AIProvider<infer AIState> ? AIState : Fallback;
 export type InferUIState<T, Fallback> =
-  T extends AIProvider<any, infer UIState, any> ? UIState : Fallback;
+  T extends AIProvider<any, infer UIState> ? UIState : Fallback;
 export type InferActions<T, Fallback> =
   T extends AIProvider<any, any, infer Actions> ? Actions : Fallback;
 

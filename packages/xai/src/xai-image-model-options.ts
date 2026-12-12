@@ -3,7 +3,9 @@ import {
   zodSchema,
   type InferSchema,
 } from '@ai-sdk/provider-utils';
-import { z } from 'zod/v4';
+import { z } from './zod';
+
+const expiresAfterSchema = () => z.number().int().min(3_600).max(2_592_000);
 
 export const xaiImageModelOptions = lazySchema(() =>
   zodSchema(
@@ -14,6 +16,19 @@ export const xaiImageModelOptions = lazySchema(() =>
       resolution: z.enum(['1k', '1.5k', '2k']).optional(),
       quality: z.enum(['low', 'medium', 'high', 'auto']).optional(),
       user: z.string().optional(),
+      responseFormat: z.enum(['url', 'b64_json']).optional(),
+      storageOptions: z
+        .object({
+          filename: z.string().min(1),
+          expiresAfter: expiresAfterSchema().optional(),
+          publicUrl: z
+            .union([
+              z.boolean(),
+              z.object({ expiresAfter: expiresAfterSchema().optional() }),
+            ])
+            .optional(),
+        })
+        .optional(),
     }),
   ),
 );

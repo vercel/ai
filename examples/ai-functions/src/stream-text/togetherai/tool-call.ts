@@ -11,8 +11,6 @@ import { run } from '../../lib/run';
 const messages: ModelMessage[] = [];
 
 run(async () => {
-  let toolResponseAvailable = false;
-
   const result = streamText({
     model: togetherai('meta-llama/Meta-Llama-3.1-8B-Instruct-Turbo'),
     maxOutputTokens: 512,
@@ -76,6 +74,5 @@ run(async () => {
     messages.push({ role: 'tool', content: toolResponses });
   }
 
-  toolResponseAvailable = toolCalls.length > 0;
   console.log('Messages:', messages[0].content);
 });

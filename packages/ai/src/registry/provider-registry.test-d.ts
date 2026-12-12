@@ -395,7 +395,7 @@ describe('createProviderRegistry ProviderV3 typing', () => {
 
   it('accepts ProviderV3 providers and exposes ProviderV4 models', () => {
     expectTypeOf(registry).toExtend<
-      ProviderRegistryProvider<{ v3: MockProviderV3 }, ':'>
+      ProviderRegistryProvider<{ v3: MockProviderV3 }>
     >();
 
     expectTypeOf(

@@ -8,6 +8,7 @@ import {
 import {
   asArray,
   createIdGenerator,
+  delay,
   DelayedPromise,
   filterNullable,
   isAbortError,
@@ -24,7 +25,11 @@ import {
   type UserModelMessage,
 } from '@ai-sdk/provider-utils';
 import type { ServerResponse } from 'node:http';
-import { NoOutputGeneratedError, ToolChoiceViolationError } from '../error';
+import {
+  NoOutputGeneratedError,
+  StreamProviderError,
+  ToolChoiceViolationError,
+} from '../error';
 import { createLogWarnings } from '../logger/create-log-warnings';
 import type { LogWarningsFunction } from '../logger/log-warnings';
 import { resolveLanguageModel } from '../model/resolve-model';
@@ -88,6 +93,12 @@ import { mergeObjects } from '../util/merge-objects';
 import { notify } from '../util/notify';
 import { now as originalNow } from '../util/now';
 import { prepareRetries } from '../util/prepare-retries';
+import {
+  DEFAULT_INITIAL_RETRY_DELAY_IN_MS,
+  DEFAULT_RETRY_BACKOFF_FACTOR,
+  getRetryDelayInMs,
+  isRetryableError,
+} from '../util/retry-with-exponential-backoff';
 import { setAbortTimeout } from '../util/set-abort-timeout';
 import type { ActiveTools } from './active-tools';
 import { collectToolApprovals } from './collect-tool-approvals';
@@ -212,6 +223,27 @@ const originalGenerateCallId = createIdGenerator({
   prefix: 'call',
   size: 24,
 });
+
+/**
+ * Stream parts that may already have reached the consumer without showing any
+ * model output: attempt metadata, keep-alive pings, and raw provider chunks.
+ * Every other part means the attempt produced output, so replacing it with a
+ * new attempt would duplicate or dangle parts in consumer streams, structured
+ * results, and callbacks. New part types are treated as output by default.
+ */
+const nonOutputStreamPartTypes = new Set<LanguageModelStreamPart<any>['type']>([
+  'model-call-start',
+  'model-call-response-metadata',
+  'ping',
+  'raw',
+]);
+
+function isRetryableStreamError(error: unknown): boolean {
+  return (
+    isRetryableError(error) ||
+    (StreamProviderError.isInstance(error) && error.isRetryable === true)
+  );
+}
 
 export type StreamTextInclude = {
   /**
@@ -358,8 +390,8 @@ type StreamTextOptions<
  * @param seed - The seed (integer) to use for random sampling.
  * If set and supported by the model, calls will generate deterministic results.
  *
- * @param maxRetries - Maximum number of retries. Set to 0 to disable retries. Default: 2.
- * @param streamRetries - Maximum number of retries for provider errors received after streaming starts. Set to 0 to disable automatic stream retries while allowing `onError` to request retries. Omit to disable all stream retry behavior. Default: 0.
+ * @param maxRetries - Maximum number of retries. Set to 0 to disable retries. It also retries a retryable provider error that the response stream reports before the attempt produced any output. Default: 2.
+ * @param streamRetries - Maximum number of retries for provider errors received after streaming starts and the attempt produced output. Errors before any output are retried through `maxRetries` instead. Set to 0 to disable automatic stream retries while allowing `onError` to request retries. Omit to disable explicit stream retry behavior. Default: 0.
  * @param abortSignal - An optional abort signal that can be used to cancel the call.
  * @param timeout - An optional timeout in milliseconds. The call will be aborted if it takes longer than the specified timeout.
  * @param headers - Additional HTTP headers to be sent with the request. Only applicable for HTTP-based providers.
@@ -1124,7 +1156,7 @@ function createOutputTransformStream<
 
   function publishTextChunk({
     controller,
-    partialOutput = undefined,
+    partialOutput,
   }: {
     controller: TransformStreamDefaultController<
       InternalEnrichedStreamPart<TOOLS, InferPartialOutput<OUTPUT>>
@@ -1590,10 +1622,10 @@ class DefaultStreamTextResult<
     const logCallWarnings = createLogWarnings(onWarning);
 
     let recordedContent: Array<ContentPart<TOOLS>> = [];
-    let recordedFinishReason: FinishReason | undefined = undefined;
-    let recordedRawFinishReason: string | undefined = undefined;
-    let recordedStoppedBy: StoppedBy | undefined = undefined;
-    let recordedTotalUsage: LanguageModelUsage | undefined = undefined;
+    let recordedFinishReason: FinishReason | undefined;
+    let recordedRawFinishReason: string | undefined;
+    let recordedStoppedBy: StoppedBy | undefined;
+    let recordedTotalUsage: LanguageModelUsage | undefined;
     let recordedRequest: Omit<LanguageModelRequestMetadata, 'messages'> = {};
     let recordedRequestMessages: Array<ModelMessage> = [];
     let recordedWarnings: Array<CallWarning> = [];
@@ -2537,8 +2569,7 @@ class DefaultStreamTextResult<
 
         // The first-content timeout is armed when the provider response stream
         // starts and is cleared by the first semantic output chunk.
-        let firstChunkTimeoutId: ReturnType<typeof setTimeout> | undefined =
-          undefined;
+        let firstChunkTimeoutId: ReturnType<typeof setTimeout> | undefined;
 
         function startFirstChunkTimeout() {
           if (abortSignal?.aborted) {
@@ -2561,8 +2592,7 @@ class DefaultStreamTextResult<
 
         // Chunk timeout tracking starts after semantic output begins and is
         // reset only by subsequent semantic output chunks.
-        let chunkTimeoutId: ReturnType<typeof setTimeout> | undefined =
-          undefined;
+        let chunkTimeoutId: ReturnType<typeof setTimeout> | undefined;
 
         function resetChunkTimeout() {
           if (chunkTimeoutId != null) {
@@ -2791,7 +2821,10 @@ class DefaultStreamTextResult<
 
           const stepStartTimestampMs = now();
 
-          const { retry } = prepareRetries({ maxRetries, abortSignal });
+          // Retries the step has used, shared by request-level retries and by
+          // retryable stream errors that arrive before the attempt produced
+          // output. Bounds the step to `maxRetries + 1` model call attempts.
+          let retriesUsed = 0;
           const stepStart = redo?.stepStart ?? {
             notified: false,
             enqueued: false,
@@ -2842,10 +2875,29 @@ class DefaultStreamTextResult<
           let interruptWindowClosed = false;
           let attemptInterrupted = false;
 
-          const callLanguageModel = () =>
-            runInStepTracingChannelContext(() =>
-              retry(async () =>
-                streamLanguageModelCall({
+          const callLanguageModel = () => {
+            // Each model call may use the retries the step has left, and its
+            // backoff continues the step's schedule so a retry of either kind
+            // does not restart it at the initial delay. A call made after the
+            // step spent its budget behaves like `maxRetries: 0`: it makes one
+            // attempt and reports that attempt's own error.
+            const { retry } = prepareRetries({
+              maxRetries: Math.max(0, maxRetries - retriesUsed),
+              initialDelayInMs:
+                DEFAULT_INITIAL_RETRY_DELAY_IN_MS *
+                DEFAULT_RETRY_BACKOFF_FACTOR ** retriesUsed,
+              abortSignal,
+            });
+            let attemptsInCall = 0;
+
+            return runInStepTracingChannelContext(() =>
+              retry(async () => {
+                // every attempt after the first one is a retry of this call
+                if (attemptsInCall++ > 0) {
+                  retriesUsed++;
+                }
+
+                return streamLanguageModelCall({
                   model: stepModel,
                   tools: stepModelTools as TOOLS,
                   toolOrder: stepToolOrder,
@@ -2868,9 +2920,7 @@ class DefaultStreamTextResult<
                   experimental_sandbox: stepSandbox,
                   onLanguageModelCallStart: filterNullable(
                     onLanguageModelCallStart,
-                    telemetryDispatcher.onLanguageModelCallStart as
-                      | undefined
-                      | OnLanguageModelCallStartCallback,
+                    telemetryDispatcher.onLanguageModelCallStart,
                   ),
                   onLanguageModelCallEnd: filterNullable(
                     onLanguageModelCallEnd,
@@ -2923,9 +2973,10 @@ class DefaultStreamTextResult<
                     collectContent: retention.collectContent,
                   },
                   ...stepCallSettings,
-                }),
-              ),
+                });
+              }),
             );
+          };
 
           let initialLanguageModelCall: Awaited<
             ReturnType<typeof callLanguageModel>
@@ -2946,12 +2997,21 @@ class DefaultStreamTextResult<
             initialLanguageModelCall.stream.getReader();
           let automaticStreamRetryCount = 0;
           let callbackStreamRetryCount = 0;
+          const streamRetryAbortController = new AbortController();
+          // the retry wait ends on a caller abort, a steering interrupt, or
+          // when the consumer cancels the stream:
+          const streamRetryAbortSignal = mergeAbortSignals(
+            modelCallAbortSignal,
+            streamRetryAbortController.signal,
+          );
           let bufferedAttemptParts: LanguageModelStreamPart<TOOLS>[] = [];
           const openTextParts = new Set<string>();
           const openReasoningParts = new Set<string>();
           let enqueueStreamRetryAttemptBoundary = false;
           const shouldBufferToolParts =
             streamRetries > 0 || canRetryStreamViaOnError;
+          // whether the current attempt produced output the consumer can see
+          let hasReceivedAttemptOutput = false;
 
           const languageModelStream = new ReadableStream<
             LanguageModelStreamPart<TOOLS> | StreamRetryAttemptBoundaryPart
@@ -3097,6 +3157,16 @@ class DefaultStreamTextResult<
                   resetChunkTimeout();
                 }
 
+                // Unlike the parts above, the error itself is handled below: it
+                // only prevents a retry when it is not retryable or the attempt
+                // produced output already.
+                if (
+                  value.type !== 'error' &&
+                  !nonOutputStreamPartTypes.has(value.type)
+                ) {
+                  hasReceivedAttemptOutput = true;
+                }
+
                 if (
                   shouldBufferToolParts &&
                   value.type !== 'error' &&
@@ -3113,13 +3183,78 @@ class DefaultStreamTextResult<
                 }
 
                 clearModelOutputTimeouts();
+                const error = wrapGatewayError(value.error);
+                const isToolChoiceViolation =
+                  ToolChoiceViolationError.isInstance(error);
+
+                const switchToRetryAttempt = async (
+                  delayMs: number,
+                ): Promise<boolean> => {
+                  await languageModelStreamReader.cancel(error);
+                  bufferedAttemptParts = [];
+                  closeOpenAttemptParts();
+
+                  try {
+                    await delay(delayMs, {
+                      abortSignal: streamRetryAbortSignal,
+                    });
+                    streamRetryAbortSignal?.throwIfAborted();
+                    const retryLanguageModelCall = await callLanguageModel();
+                    request = retryLanguageModelCall.request;
+                    response = retryLanguageModelCall.response;
+                    languageModelStreamReader =
+                      retryLanguageModelCall.stream.getReader();
+                    hasReceivedAttemptOutput = false;
+                    startFirstChunkTimeout();
+                    enqueueStreamRetryAttemptBoundary = true;
+                    return true;
+                  } catch (retryError) {
+                    if (streamRetryAbortController.signal.aborted) {
+                      return false;
+                    }
+                    if (!interruptWindowClosed && isInterrupted()) {
+                      await interruptAttempt();
+                      return false;
+                    }
+                    controller.enqueue({
+                      type: 'error',
+                      error: retryError,
+                    });
+                    controller.close();
+                    return false;
+                  }
+                };
+
+                // A retryable error that arrives after the response headers but
+                // before the attempt produced output (e.g. an OpenAI
+                // `server_is_overloaded` frame after `response.in_progress`)
+                // replaces the attempt and shares the step's maxRetries budget.
+                const canRetryBeforeOutput =
+                  !hasReceivedAttemptOutput &&
+                  !isToolChoiceViolation &&
+                  retriesUsed < maxRetries &&
+                  isRetryableStreamError(error);
+
+                if (canRetryBeforeOutput) {
+                  retriesUsed++;
+                  const retryDelayInMs = getRetryDelayInMs({
+                    error,
+                    responseHeaders: response?.headers,
+                    exponentialBackoffDelay:
+                      DEFAULT_INITIAL_RETRY_DELAY_IN_MS *
+                      DEFAULT_RETRY_BACKOFF_FACTOR ** (retriesUsed - 1),
+                  });
+
+                  if (!(await switchToRetryAttempt(retryDelayInMs))) {
+                    return;
+                  }
+                  continue;
+                }
+
                 await notify({
                   event: { chunk: value },
                   callbacks: onChunk,
                 });
-                const error = wrapGatewayError(value.error);
-                const isToolChoiceViolation =
-                  ToolChoiceViolationError.isInstance(error);
                 let onErrorResult: unknown;
                 try {
                   onErrorResult = await onError({ error });
@@ -3152,36 +3287,29 @@ class DefaultStreamTextResult<
                   callbackStreamRetryCount++;
                 }
 
-                await languageModelStreamReader.cancel(error);
-                bufferedAttemptParts = [];
-                closeOpenAttemptParts();
+                // Explicit stream retries (streamRetries, onError) are a
+                // separate facility: they start a fresh attempt with the full
+                // maxRetries budget, as they always have.
+                retriesUsed = 0;
 
-                let retryLanguageModelCall: Awaited<
-                  ReturnType<typeof callLanguageModel>
-                >;
-                try {
-                  retryLanguageModelCall = await callLanguageModel();
-                } catch (retryError) {
-                  if (!interruptWindowClosed && isInterrupted()) {
-                    await interruptAttempt();
-                    return;
-                  }
-                  controller.enqueue({
-                    type: 'error',
-                    error: retryError,
-                  });
-                  controller.close();
+                const streamRetryDelayInMs = getRetryDelayInMs({
+                  error,
+                  responseHeaders: response?.headers,
+                  exponentialBackoffDelay:
+                    DEFAULT_INITIAL_RETRY_DELAY_IN_MS *
+                    DEFAULT_RETRY_BACKOFF_FACTOR **
+                      (automaticStreamRetryCount +
+                        callbackStreamRetryCount -
+                        1),
+                });
+
+                if (!(await switchToRetryAttempt(streamRetryDelayInMs))) {
                   return;
                 }
-                request = retryLanguageModelCall.request;
-                response = retryLanguageModelCall.response;
-                languageModelStreamReader =
-                  retryLanguageModelCall.stream.getReader();
-                startFirstChunkTimeout();
-                enqueueStreamRetryAttemptBoundary = true;
               }
             },
             cancel(reason) {
+              streamRetryAbortController.abort(reason);
               clearModelOutputTimeouts();
               return languageModelStreamReader.cancel(reason);
             },
@@ -3260,7 +3388,7 @@ class DefaultStreamTextResult<
           let warnings: SharedV4Warning[] | undefined;
 
           let stepFinishReason: FinishReason = 'other';
-          let stepRawFinishReason: string | undefined = undefined;
+          let stepRawFinishReason: string | undefined;
 
           // terminal chunk = 'model-call-end' or 'error'; absence on stream
           // end means the model stream is incomplete:

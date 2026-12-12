@@ -11,7 +11,7 @@ describe('smoothStream', () => {
     events = [];
   });
 
-  async function consumeStream(stream: ReadableStream<any>) {
+  async function consumeStream(stream: ReadableStream) {
     const reader = stream.getReader();
     while (true) {
       const { done, value } = await reader.read();

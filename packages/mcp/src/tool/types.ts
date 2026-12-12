@@ -69,7 +69,7 @@ type McpToolBase<INPUT = unknown, OUTPUT = CallToolResult> = Tool<
 export type McpToolSet<TOOL_SCHEMAS extends ToolSchemas = 'automatic'> =
   TOOL_SCHEMAS extends Record<
     string,
-    { inputSchema: FlexibleSchema<any>; outputSchema?: FlexibleSchema<any> }
+    { inputSchema: FlexibleSchema; outputSchema?: FlexibleSchema }
   >
     ? {
         [K in keyof TOOL_SCHEMAS]: TOOL_SCHEMAS[K] extends {
@@ -80,10 +80,10 @@ export type McpToolSet<TOOL_SCHEMAS extends ToolSchemas = 'automatic'> =
           : TOOL_SCHEMAS[K] extends {
                 inputSchema: FlexibleSchema<infer INPUT>;
               }
-            ? McpToolBase<INPUT, CallToolResult>
+            ? McpToolBase<INPUT>
             : never;
       }
-    : Record<string, McpToolBase<unknown, CallToolResult>>;
+    : Record<string, McpToolBase>;
 
 const ClientOrServerImplementationSchema = z.looseObject({
   name: z.string(),
@@ -111,9 +111,151 @@ export type RequestOptions = {
   signal?: AbortSignal;
   timeout?: number;
   maxTotalTimeout?: number;
+  onProgress?: (progress: ProgressNotificationParams) => void;
+  resetTimeoutOnProgress?: boolean;
 };
 
 export type Notification = z.infer<typeof RequestSchema>;
+
+export const NotificationMetaObjectSchema = z.looseObject({
+  'io.modelcontextprotocol/subscriptionId': z.optional(
+    z.union([z.string(), z.number().int()]),
+  ),
+});
+export type NotificationMetaObject = z.infer<
+  typeof NotificationMetaObjectSchema
+>;
+
+export const NotificationParamsSchema = z.looseObject({
+  _meta: z.optional(NotificationMetaObjectSchema),
+});
+export type NotificationParams = z.infer<typeof NotificationParamsSchema>;
+
+export const CancelledNotificationParamsSchema =
+  NotificationParamsSchema.extend({
+    requestId: z.union([z.string(), z.number().int()]),
+    reason: z.optional(z.string()),
+  });
+export type CancelledNotificationParams = z.infer<
+  typeof CancelledNotificationParamsSchema
+>;
+
+export const CancelledNotificationSchema = z.object({
+  method: z.literal('notifications/cancelled'),
+  params: CancelledNotificationParamsSchema,
+});
+export type CancelledNotification = z.infer<typeof CancelledNotificationSchema>;
+
+export const ProgressTokenSchema = z.union([z.string(), z.number().int()]);
+export type ProgressToken = z.infer<typeof ProgressTokenSchema>;
+
+export const ProgressNotificationParamsSchema = NotificationParamsSchema.extend(
+  {
+    progressToken: ProgressTokenSchema,
+    progress: z.number(),
+    total: z.optional(z.number()),
+    message: z.optional(z.string()),
+  },
+);
+export type ProgressNotificationParams = z.infer<
+  typeof ProgressNotificationParamsSchema
+>;
+
+export const ProgressNotificationSchema = z.object({
+  method: z.literal('notifications/progress'),
+  params: ProgressNotificationParamsSchema,
+});
+export type ProgressNotification = z.infer<typeof ProgressNotificationSchema>;
+
+export const SubscriptionFilterSchema = z.looseObject({
+  toolsListChanged: z.optional(z.boolean()),
+  promptsListChanged: z.optional(z.boolean()),
+  resourcesListChanged: z.optional(z.boolean()),
+  resourceSubscriptions: z.optional(z.array(z.string())),
+});
+export type SubscriptionFilter = z.infer<typeof SubscriptionFilterSchema>;
+
+export const SubscriptionsListenResultSchema = ResultSchema.extend({
+  _meta: z.optional(NotificationMetaObjectSchema),
+});
+export type SubscriptionsListenResult = z.infer<
+  typeof SubscriptionsListenResultSchema
+>;
+
+export const SubscriptionsAcknowledgedNotificationParamsSchema =
+  NotificationParamsSchema.extend({
+    notifications: SubscriptionFilterSchema,
+  });
+export type SubscriptionsAcknowledgedNotificationParams = z.infer<
+  typeof SubscriptionsAcknowledgedNotificationParamsSchema
+>;
+
+export const SubscriptionsAcknowledgedNotificationSchema = z.object({
+  method: z.literal('notifications/subscriptions/acknowledged'),
+  params: SubscriptionsAcknowledgedNotificationParamsSchema,
+});
+export type SubscriptionsAcknowledgedNotification = z.infer<
+  typeof SubscriptionsAcknowledgedNotificationSchema
+>;
+
+export const ToolListChangedNotificationSchema = z.object({
+  method: z.literal('notifications/tools/list_changed'),
+  params: z.optional(NotificationParamsSchema),
+});
+export type ToolListChangedNotification = z.infer<
+  typeof ToolListChangedNotificationSchema
+>;
+
+export const PromptListChangedNotificationSchema = z.object({
+  method: z.literal('notifications/prompts/list_changed'),
+  params: z.optional(NotificationParamsSchema),
+});
+export type PromptListChangedNotification = z.infer<
+  typeof PromptListChangedNotificationSchema
+>;
+
+export const ResourceListChangedNotificationSchema = z.object({
+  method: z.literal('notifications/resources/list_changed'),
+  params: z.optional(NotificationParamsSchema),
+});
+export type ResourceListChangedNotification = z.infer<
+  typeof ResourceListChangedNotificationSchema
+>;
+
+export const ResourceUpdatedNotificationParamsSchema =
+  NotificationParamsSchema.extend({
+    uri: z.string(),
+  });
+export type ResourceUpdatedNotificationParams = z.infer<
+  typeof ResourceUpdatedNotificationParamsSchema
+>;
+
+export const ResourceUpdatedNotificationSchema = z.object({
+  method: z.literal('notifications/resources/updated'),
+  params: ResourceUpdatedNotificationParamsSchema,
+});
+export type ResourceUpdatedNotification = z.infer<
+  typeof ResourceUpdatedNotificationSchema
+>;
+
+export type MCPSubscriptionNotification =
+  | ToolListChangedNotification
+  | PromptListChangedNotification
+  | ResourceListChangedNotification
+  | ResourceUpdatedNotification;
+
+export type MCPSubscriptionCloseResult = {
+  graceful: boolean;
+  reason?: string;
+  error?: unknown;
+};
+
+export interface MCPSubscription {
+  readonly id: number;
+  readonly notifications: SubscriptionFilter;
+  readonly closed: Promise<MCPSubscriptionCloseResult>;
+  close(): Promise<void>;
+}
 
 /** @see https://modelcontextprotocol.io/specification/2025-06-18/client/elicitation */
 const ElicitationCapabilitySchema = z

@@ -56,16 +56,6 @@ export class JustBashNetworkSandboxSession
     });
   };
 
-  /**
-   * @deprecated Use `getPortEndpoint` instead.
-   */
-  getPortUrl = async (options: {
-    port: number;
-    protocol?: 'http' | 'https' | 'ws';
-  }): Promise<string> => {
-    return (await this.getPortEndpoint(options)).url;
-  };
-
   stop = async (): Promise<void> => {
     // just-bash has no explicit shutdown; the sandbox is garbage-collected
     // along with its in-memory filesystem once references drop.

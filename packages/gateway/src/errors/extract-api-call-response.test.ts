@@ -207,7 +207,7 @@ describe('extractResponseFromAPICallError', () => {
         statusCode: 500,
         data: undefined,
         responseHeaders: {},
-        responseBody: undefined as any, // Simulating missing responseBody
+        responseBody: undefined, // Simulating missing responseBody
         url: 'http://test.url',
         requestBodyValues: {},
       });
