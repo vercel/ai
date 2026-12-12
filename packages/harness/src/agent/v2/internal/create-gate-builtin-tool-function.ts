@@ -27,9 +27,10 @@ import {
 import { resolveCanonicalToolCall, resolveToolMetadata } from './builtin-tools';
 import { isPlainJSONValue } from './utils';
 import { isDynamicToolCall } from './create-execute-tool-functions';
-import type {
-  HarnessAgentEffectContext,
-  HarnessAgentEffectFunction,
+import {
+  canRetry,
+  type HarnessAgentEffectContext,
+  type HarnessAgentEffectFunction,
 } from './create-effect-function';
 import type { HarnessAgentLog } from './create-log';
 import type { HarnessAgentStreamWriter } from './create-stream-writer';
@@ -599,7 +600,10 @@ export function createGateBuiltinToolFunction(options: {
     if (tool == null) return denyUnknownTool({ toolCallId, toolName, input });
 
     const key = `tool:${toolCallId}`;
-    if (log.getEffect({ key })?.end == null) {
+    const existingEffect = log.getEffect({ key });
+    const needsPolicyCheck =
+      existingEffect?.end == null || canRetry(existingEffect);
+    if (needsPolicyCheck) {
       const activeBuiltinToolNames = getActiveBuiltinToolNames?.();
       const isDisabledByFiltering =
         activeBuiltinToolNames != null &&
@@ -644,11 +648,19 @@ export function createGateBuiltinToolFunction(options: {
           toolInput: input,
           status,
         });
-        if (response === 'suspended') {
-          return { type: 'suspended', reason: 'approval' };
-        }
         if (response === 'stopped') {
           return { type: 'denied', reason: stoppedReason };
+        }
+        if (isDisabledByFiltering) {
+          return {
+            type: 'denied',
+            reason: describeToolCallDenial({
+              reason: `Tool '${toolName}' is disabled by tool filtering.`,
+            }),
+          };
+        }
+        if (response === 'suspended') {
+          return { type: 'suspended', reason: 'approval' };
         }
         if (!response.approved) {
           return {

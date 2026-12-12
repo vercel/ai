@@ -36,6 +36,7 @@ import type {
   Prompt,
   StopCondition,
   TelemetryOptions,
+  ToolApprovalConfiguration,
   ToolApprovalStatus,
 } from 'ai';
 import type { ToolsContextSettings } from 'ai/internal';
@@ -43,9 +44,23 @@ import type { HarnessAllTools } from './harness-agent-tool-types';
 import type { World } from '@workflow/world';
 import type { InMemoryWorld } from './v2/in-memory-world';
 
-export type HarnessAgentToolApprovalConfiguration = Readonly<
+/**
+ * Approval statuses by custom tool name. This is the `toolApproval` form that
+ * HarnessV1 adapters support.
+ */
+export type HarnessAgentToolApprovalStatuses = Readonly<
   Record<string, ToolApprovalStatus>
 >;
+
+/**
+ * Approval configuration for custom tools. This mirrors AI SDK `toolApproval`:
+ * statuses by tool name, functions per tool, or one function for every tool
+ * call. Functions are only supported with HarnessV2.
+ */
+export type HarnessAgentToolApprovalConfiguration<
+  TOOLS extends ToolSet = ToolSet,
+  RUNTIME_CONTEXT extends Context = Context,
+> = ToolApprovalConfiguration<TOOLS, RUNTIME_CONTEXT>;
 
 /**
  * Authentication mode accepted by `HarnessAgent` (`HarnessV2` adapters only).
@@ -166,9 +181,11 @@ export type BashCommandToken = string | readonly [string, ...string[]];
  * `approved` / `not-applicable`).
  *
  * Unanalyzable or side-effect-hiding shell constructs (such as redirections,
- * command substitution `$(...)` or backticks, process substitution, dynamic
- * command names, or parse errors) fail closed as unmatched, falling back to
- * the category's `status` so they are never auto-approved by a rule.
+ * command substitution `$(...)` or backticks, process substitution, shell
+ * reserved words or command-dispatch builtins in command position, dynamic
+ * command names, or parse errors) fail closed to the most restrictive status
+ * declared in the category (across `status` and `rules`), so they can neither
+ * be auto-approved by a rule nor bypass restrictive rules.
  */
 export type BashCommandRule = (
   | {
@@ -264,6 +281,9 @@ export type BuiltinToolApprovalPolicy = {
 
     /**
      * Approval policy for built-in file read tools.
+     *
+     * Throws `HarnessCapabilityUnsupportedError` at construction time if the
+     * configured harness declares no built-in file-read tool.
      */
     readonly fileReads?: BuiltinToolCategoryPolicy<FilePathRule>;
   };
@@ -716,13 +736,17 @@ export type HarnessAgentSettings<
 
   /**
    * Per custom-tool approval statuses. This mirrors AI SDK `toolApproval`
-   * object configuration for host-executed tools, without callback support.
+   * configuration for host-executed tools. Functions, either per tool or one
+   * for every tool call, are only supported with HarnessV2.
    *
    * `not-applicable` and `approved` run the tool, `user-approval` pauses the
    * turn for a user decision, and `denied` immediately submits an
    * `execution-denied` result.
    */
-  readonly toolApproval?: HarnessAgentToolApprovalConfiguration;
+  readonly toolApproval?: HarnessAgentToolApprovalConfiguration<
+    NoInfer<TUserTools>,
+    RUNTIME_CONTEXT
+  >;
 
   /**
    * Sandbox working-directory and lifecycle hook configuration.

@@ -1,5 +1,12 @@
-import type { HarnessV2StreamPart } from '@ai-sdk/harness';
+import {
+  HARNESS_V2_QUESTIONS_TOOL_NAME,
+  type HarnessV2StreamPart,
+} from '@ai-sdk/harness';
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
+import {
+  CLAUDE_CODE_NATIVE_QUESTION_TOOL_NAME,
+  toHarnessQuestionsInput,
+} from './claude-code-question-tool';
 
 /**
  * Translates Claude Code's messages into stream parts.
@@ -72,6 +79,39 @@ type HeldBackText = {
 };
 
 /**
+ * Maximum number of UTF-8 bytes of structured-output text that the translator
+ * holds back at once, across all blocks of a message.
+ *
+ * A structured output is one JSON document that the model returns, so a
+ * realistic answer is far smaller than this: even the longest response a model
+ * can return stays under a megabyte of JSON. Text this large is not a
+ * structured output the adapter must keep, while the limit keeps the host from
+ * holding the text that a sandboxed process can stream as many small deltas of
+ * a block it never ends: the guard on a stdout protocol line bounds a single
+ * line, not the text a message accumulates. The text of a message is dropped
+ * when the message ends or hands off to a tool, so this is also the most the
+ * host holds for a turn. It is of the same order as the other bounds this
+ * adapter puts on data from the sandbox.
+ */
+const MAX_HELD_BACK_TEXT_BYTES = 4 * 1024 * 1024;
+
+/**
+ * Error thrown when the structured-output text that the translator holds back
+ * exceeds what the host keeps for it, e.g. when the Claude Code process in the
+ * sandbox streams more text or more text blocks than a message may have. The
+ * drive fails the turn when it catches it.
+ */
+export class ClaudeCodeStructuredOutputLimitError extends Error {
+  /**
+   * Creates the error with the message that names the exceeded limit.
+   */
+  constructor(options: { message: string }) {
+    super(options.message);
+    this.name = 'ClaudeCodeStructuredOutputLimitError';
+  }
+}
+
+/**
  * Creates a translator for one Claude Code query. Text and reasoning come from
  * the streamed events (`includePartialMessages`); complete tool calls come
  * from the assistant messages. Messages of subagents are skipped.
@@ -95,21 +135,64 @@ export function createClaudeCodeStreamPartTranslator(options: {
    * around its JSON response tool.
    */
   structuredOutput?: boolean;
+
+  /**
+   * Maximum number of UTF-8 bytes of structured-output text to hold back at
+   * once. Defaults to 4 MiB.
+   */
+  maxHeldBackTextBytes?: number;
 }): ClaudeCodeStreamPartTranslator {
-  const { toToolName, isBuiltinTool, structuredOutput = false } = options;
+  const {
+    toToolName,
+    isBuiltinTool,
+    structuredOutput = false,
+    maxHeldBackTextBytes = MAX_HELD_BACK_TEXT_BYTES,
+  } = options;
   const MAX_OPEN_BLOCKS = 1024;
   const openBlocks = new Map<number, OpenBlock>();
   const openToolBlockIndexById = new Map<string, number>();
   const heldBackText: HeldBackText[] = [];
   const heldBackTextByIndex = new Map<number, HeldBackText>();
+  let heldBackTextBytes = 0;
   let messageId = '';
   let stopReason: string | null | undefined;
+
+  /**
+   * Drops the text of the held-back blocks, releasing the bytes it counts.
+   */
+  function dropHeldBackText(): void {
+    heldBackText.length = 0;
+    heldBackTextByIndex.clear();
+    heldBackTextBytes = 0;
+  }
+
+  /**
+   * Opens a block, forgetting the tool call of the block that it replaces at
+   * the index, so that a stream that starts blocks at one index without
+   * ending them keeps no more tool calls than it has open blocks.
+   */
+  function openBlock(options: { index: number; block: OpenBlock }): void {
+    const previous = openBlocks.get(options.index);
+    if (previous?.type === 'tool') {
+      openToolBlockIndexById.delete(previous.id);
+    }
+    openBlocks.set(options.index, options.block);
+  }
 
   function toolCall(call: {
     toolCallId: string;
     claudeToolName: string;
     input: unknown;
   }): Extract<HarnessV2StreamPart, { type: 'tool-call' }> {
+    if (call.claudeToolName === CLAUDE_CODE_NATIVE_QUESTION_TOOL_NAME) {
+      const translated = toHarnessQuestionsInput({ nativeInput: call.input });
+      return {
+        type: 'tool-call',
+        toolCallId: call.toolCallId,
+        toolName: HARNESS_V2_QUESTIONS_TOOL_NAME,
+        input: JSON.stringify(translated ?? {}),
+      };
+    }
     const toolName = toToolName(call.claudeToolName);
     const part: Extract<HarnessV2StreamPart, { type: 'tool-call' }> = {
       type: 'tool-call',
@@ -129,8 +212,7 @@ export function createClaudeCodeStreamPartTranslator(options: {
         messageId = event.message.id;
         openBlocks.clear();
         openToolBlockIndexById.clear();
-        heldBackText.length = 0;
-        heldBackTextByIndex.clear();
+        dropHeldBackText();
         stopReason = undefined;
         return [];
       }
@@ -149,12 +231,24 @@ export function createClaudeCodeStreamPartTranslator(options: {
           block.type !== 'thinking' &&
           block.type !== 'redacted_thinking'
         ) {
-          heldBackText.length = 0;
-          heldBackTextByIndex.clear();
+          dropHeldBackText();
         }
         if (block.type === 'text') {
-          openBlocks.set(event.index, { type: 'text', id });
+          openBlock({ index: event.index, block: { type: 'text', id } });
           if (structuredOutput) {
+            if (heldBackTextByIndex.has(event.index)) return [];
+            /*
+             * Each held-back block takes memory besides its text, so a message
+             * holds back as many blocks as it may have open at once: a process
+             * that streams empty blocks of one message without end would
+             * otherwise grow the host without adding any text to the budget
+             * below.
+             */
+            if (heldBackText.length >= MAX_OPEN_BLOCKS) {
+              throw new ClaudeCodeStructuredOutputLimitError({
+                message: `Claude Code structured output held back more than the maximum of ${MAX_OPEN_BLOCKS} text blocks.`,
+              });
+            }
             const held = { id, text: '' };
             heldBackText.push(held);
             heldBackTextByIndex.set(event.index, held);
@@ -163,19 +257,28 @@ export function createClaudeCodeStreamPartTranslator(options: {
           return [{ type: 'text-start', id }];
         }
         if (block.type === 'thinking') {
-          openBlocks.set(event.index, { type: 'reasoning', id });
+          openBlock({ index: event.index, block: { type: 'reasoning', id } });
           return [{ type: 'reasoning-start', id }];
         }
         if (
           block.type === 'tool_use' &&
           block.name === CLAUDE_CODE_STRUCTURED_OUTPUT_TOOL_NAME
         ) {
-          openBlocks.set(event.index, { type: 'output', id });
+          openBlock({ index: event.index, block: { type: 'output', id } });
           return [{ type: 'text-start', id }];
+        }
+        if (
+          block.type === 'tool_use' &&
+          block.name === CLAUDE_CODE_NATIVE_QUESTION_TOOL_NAME
+        ) {
+          return [];
         }
         if (block.type === 'tool_use') {
           const toolName = toToolName(block.name);
-          openBlocks.set(event.index, { type: 'tool', id: block.id });
+          openBlock({
+            index: event.index,
+            block: { type: 'tool', id: block.id },
+          });
           openToolBlockIndexById.set(block.id, event.index);
           const part: Extract<
             HarnessV2StreamPart,
@@ -193,7 +296,16 @@ export function createClaudeCodeStreamPartTranslator(options: {
         if (delta.type === 'text_delta' && block.type === 'text') {
           const held = heldBackTextByIndex.get(event.index);
           if (held != null) {
-            held.text += delta.text;
+            /* A malformed message can carry a text that is not a string. */
+            const text = String(delta.text);
+            const textBytes = Buffer.byteLength(text, 'utf8');
+            if (heldBackTextBytes + textBytes > maxHeldBackTextBytes) {
+              throw new ClaudeCodeStructuredOutputLimitError({
+                message: `Claude Code structured output text exceeded the maximum size of ${maxHeldBackTextBytes} bytes.`,
+              });
+            }
+            heldBackTextBytes += textBytes;
+            held.text += text;
             return [];
           }
           return [{ type: 'text-delta', id: block.id, delta: delta.text }];
@@ -248,8 +360,7 @@ export function createClaudeCodeStreamPartTranslator(options: {
           stopReason === 'tool_use' || stopReason === 'pause_turn'
             ? []
             : heldBackText.filter(held => held.text.length > 0);
-        heldBackText.length = 0;
-        heldBackTextByIndex.clear();
+        dropHeldBackText();
         return answer.flatMap(({ id, text }): HarnessV2StreamPart[] => [
           { type: 'text-start', id },
           { type: 'text-delta', id, delta: text },

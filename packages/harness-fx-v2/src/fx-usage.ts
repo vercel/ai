@@ -1,5 +1,10 @@
-import type { HarnessV2FinishReason, HarnessV2Usage } from '@ai-sdk/harness';
+import {
+  createEmptyHarnessV2Usage,
+  type HarnessV2FinishReason,
+  type HarnessV2Usage,
+} from '@ai-sdk/harness';
 import type { JSONObject } from '@ai-sdk/provider';
+import { isRecord } from '@ai-sdk/provider-utils';
 
 /**
  * Finish reason and usage of one step, i.e. of one model response.
@@ -15,108 +20,6 @@ export type FxStepSummary = {
    */
   usage: HarnessV2Usage;
 };
-
-/**
- * Returns usage with every token count unknown, the starting point for
- * summing the usage of a turn's steps.
- */
-export function createUnknownHarnessUsage(): HarnessV2Usage {
-  return {
-    inputTokens: {
-      total: undefined,
-      noCache: undefined,
-      cacheRead: undefined,
-      cacheWrite: undefined,
-    },
-    outputTokens: {
-      total: undefined,
-      text: undefined,
-      reasoning: undefined,
-    },
-  };
-}
-
-/**
- * Adds two token counts, treating an unknown count as absent rather than
- * zero: the sum is unknown only when both counts are unknown.
- */
-function addTokenCount(options: {
-  /**
-   * First count.
-   */
-  left?: number;
-
-  /**
-   * Second count.
-   */
-  right?: number;
-}): number | undefined {
-  const { left, right } = options;
-  if (left === undefined) return right;
-  if (right === undefined) return left;
-  return left + right;
-}
-
-/**
- * Sums two usages field by field, e.g. to aggregate a turn's steps. The raw
- * usage is not aggregated.
- */
-export function addHarnessUsage(options: {
-  /**
-   * First usage.
-   */
-  left: HarnessV2Usage;
-
-  /**
-   * Second usage.
-   */
-  right: HarnessV2Usage;
-}): HarnessV2Usage {
-  const { left, right } = options;
-  return {
-    inputTokens: {
-      total: addTokenCount({
-        left: left.inputTokens.total,
-        right: right.inputTokens.total,
-      }),
-      noCache: addTokenCount({
-        left: left.inputTokens.noCache,
-        right: right.inputTokens.noCache,
-      }),
-      cacheRead: addTokenCount({
-        left: left.inputTokens.cacheRead,
-        right: right.inputTokens.cacheRead,
-      }),
-      cacheWrite: addTokenCount({
-        left: left.inputTokens.cacheWrite,
-        right: right.inputTokens.cacheWrite,
-      }),
-    },
-    outputTokens: {
-      total: addTokenCount({
-        left: left.outputTokens.total,
-        right: right.outputTokens.total,
-      }),
-      text: addTokenCount({
-        left: left.outputTokens.text,
-        right: right.outputTokens.text,
-      }),
-      reasoning: addTokenCount({
-        left: left.outputTokens.reasoning,
-        right: right.outputTokens.reasoning,
-      }),
-    },
-  };
-}
-
-/**
- * Returns a value as a plain object, or `undefined`.
- */
-function asObject(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
 
 /**
  * Returns a value as a number, or `undefined`.
@@ -136,48 +39,62 @@ const UNIFIED_FINISH_REASONS = new Set<HarnessV2FinishReason['unified']>([
 ]);
 
 /**
- * Returns the step summary of a model response from its `finish` stream
- * part, a language model `finish` part as AI Gateway streams it. Missing
- * token counts stay unknown, and an unrecognized finish reason becomes
- * `other`.
+ * Converts the `usage` object of an AI Gateway `finish` stream part into
+ * `HarnessV2Usage`. Missing token counts stay `undefined`.
  */
-export function toFxStepSummary(options: {
+export function toHarnessUsage(options: {
   /**
-   * The response's `finish` stream part.
+   * Raw usage object from the response's `finish` stream part.
    */
-  finishPart: Record<string, unknown>;
-}): FxStepSummary {
-  const finishReason = asObject(options.finishPart.finishReason);
-  const usage = asObject(options.finishPart.usage);
-  const inputTokens = asObject(usage?.inputTokens);
-  const outputTokens = asObject(usage?.outputTokens);
-  const unified = finishReason?.unified;
-  const raw = asObject(usage?.raw);
-  const summary: FxStepSummary = {
-    finishReason: {
-      unified:
-        typeof unified === 'string' &&
-        UNIFIED_FINISH_REASONS.has(unified as HarnessV2FinishReason['unified'])
-          ? (unified as HarnessV2FinishReason['unified'])
-          : 'other',
-      raw: typeof finishReason?.raw === 'string' ? finishReason.raw : undefined,
+  usage: unknown;
+}): HarnessV2Usage {
+  const usage = isRecord(options.usage) ? options.usage : undefined;
+  const inputTokens = isRecord(usage?.inputTokens)
+    ? usage.inputTokens
+    : undefined;
+  const outputTokens = isRecord(usage?.outputTokens)
+    ? usage.outputTokens
+    : undefined;
+  const raw = isRecord(usage?.raw) ? usage.raw : undefined;
+  const result: HarnessV2Usage = {
+    inputTokens: {
+      total: asNumber(inputTokens?.total),
+      noCache: asNumber(inputTokens?.noCache),
+      cacheRead: asNumber(inputTokens?.cacheRead),
+      cacheWrite: asNumber(inputTokens?.cacheWrite),
     },
-    usage: {
-      inputTokens: {
-        total: asNumber(inputTokens?.total),
-        noCache: asNumber(inputTokens?.noCache),
-        cacheRead: asNumber(inputTokens?.cacheRead),
-        cacheWrite: asNumber(inputTokens?.cacheWrite),
-      },
-      outputTokens: {
-        total: asNumber(outputTokens?.total),
-        text: asNumber(outputTokens?.text),
-        reasoning: asNumber(outputTokens?.reasoning),
-      },
+    outputTokens: {
+      total: asNumber(outputTokens?.total),
+      text: asNumber(outputTokens?.text),
+      reasoning: asNumber(outputTokens?.reasoning),
     },
   };
-  if (raw != null) summary.usage.raw = raw as JSONObject;
-  return summary;
+  if (raw != null) result.raw = raw as JSONObject;
+  return result;
+}
+
+/**
+ * Converts the `finishReason` object of an AI Gateway `finish` stream part
+ * into `HarnessV2FinishReason`, mapping unrecognized values to `other`.
+ */
+export function toFxStepFinishReason(options: {
+  /**
+   * Raw finish reason object from the response's `finish` stream part.
+   */
+  finishReason: unknown;
+}): HarnessV2FinishReason {
+  const finishReason = isRecord(options.finishReason)
+    ? options.finishReason
+    : undefined;
+  const unified = finishReason?.unified;
+  return {
+    unified:
+      typeof unified === 'string' &&
+      UNIFIED_FINISH_REASONS.has(unified as HarnessV2FinishReason['unified'])
+        ? (unified as HarnessV2FinishReason['unified'])
+        : 'other',
+    raw: typeof finishReason?.raw === 'string' ? finishReason.raw : undefined,
+  };
 }
 
 /**
@@ -186,7 +103,7 @@ export function toFxStepSummary(options: {
 export function createErrorStepSummary(): FxStepSummary {
   return {
     finishReason: { unified: 'error', raw: undefined },
-    usage: createUnknownHarnessUsage(),
+    usage: createEmptyHarnessV2Usage(),
   };
 }
 
@@ -198,7 +115,7 @@ export function createErrorStepSummary(): FxStepSummary {
  * reason, and the other stop reasons map to `length`, `content-filter`,
  * `other` and `interrupted`, keeping libfx's stop reason as the raw reason.
  */
-export function toFxTurnFinishReason(options: {
+export function toHarnessFinishReason(options: {
   /**
    * libfx's stop reason of the turn.
    */

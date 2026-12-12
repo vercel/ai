@@ -1,10 +1,13 @@
-import type {
-  HarnessV2BuiltinTool,
-  HarnessV2CanonicalTool,
-  HarnessV2NetworkSandboxSession,
+import {
+  harnessV2BuiltinTool,
+  HARNESS_V2_QUESTIONS_TOOL,
+  type HarnessV2BuiltinTool,
+  type HarnessV2CanonicalTool,
+  type HarnessV2NetworkSandboxSession,
 } from '@ai-sdk/harness';
 import type { JSONSchema7, JSONValue } from '@ai-sdk/provider';
 import {
+  isRecord,
   jsonSchema,
   type Experimental_SandboxSession as SandboxSession,
 } from '@ai-sdk/provider-utils';
@@ -19,7 +22,6 @@ import {
   createGrepToolDefinition,
   createLsTool,
   createLsToolDefinition,
-  createReadTool,
   createReadToolDefinition,
   createWriteTool,
   createWriteToolDefinition,
@@ -31,8 +33,10 @@ import {
   type ReadToolInput,
   type WriteToolInput,
 } from './pi-coding-agent-compat.node';
+import { posix } from 'node:path';
 import { createPiBashTool } from './pi-bash-tool';
 import { createPiGrepTool } from './pi-grep-tool';
+import { createPiReadTool } from './pi-read-tool';
 import {
   createPiSandboxOperations,
   expandSandboxHome,
@@ -170,13 +174,6 @@ const PI_BUILTIN_TOOL_OUTPUT_SCHEMA = jsonSchema<PiBuiltinToolOutput>({
 });
 
 /**
- * Returns whether a value is a JSON Schema object.
- */
-function isJSONSchema(value: unknown): value is JSONSchema7 {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/**
  * Converts a parameter schema of a Pi tool into a plain JSON Schema, without
  * the TypeBox metadata Pi's schemas carry.
  */
@@ -187,7 +184,7 @@ function toJSONSchema(options: {
   schema: object;
 }): JSONSchema7 {
   const schema = toJSONObject({ value: options.schema });
-  if (!isJSONSchema(schema)) {
+  if (!isRecord(schema)) {
     throw new Error('The tool parameter schema is not a JSON Schema object.');
   }
   return schema;
@@ -213,8 +210,7 @@ function declareBuiltinTool<INPUT>(options: {
    */
   canonicalTool: HarnessV2CanonicalTool<INPUT>;
 }): HarnessV2BuiltinTool<INPUT, PiBuiltinToolOutput> {
-  return {
-    type: 'harness-builtin',
+  return harnessV2BuiltinTool({
     description: options.definition.description,
     inputSchema: jsonSchema<INPUT>(
       toJSONSchema({ schema: options.definition.parameters }),
@@ -222,7 +218,7 @@ function declareBuiltinTool<INPUT>(options: {
     outputSchema: PI_BUILTIN_TOOL_OUTPUT_SCHEMA,
     replay: options.replay,
     canonicalTool: options.canonicalTool,
-  };
+  });
 }
 
 /**
@@ -287,6 +283,7 @@ export const PI_BUILTIN_TOOLS = {
       getDirPath: input => input.path ?? '',
     },
   }),
+  askUserQuestions: HARNESS_V2_QUESTIONS_TOOL,
 };
 
 /**
@@ -324,21 +321,30 @@ export type PiBuiltinToolExecutors = {
 };
 
 /**
- * Returns a tool input whose `path`, if it is a string, has a leading `~`
- * resolved against the sandbox user's home directory.
+ * Returns a tool input whose `path`, if it is a string, is resolved to an
+ * absolute POSIX path against the sandbox working directory and home directory.
+ *
+ * Passing an absolute path into Pi's built-in tools ensures Pi's `resolveToCwd`
+ * and `normalizePath` cannot perform a secondary `@` strip, `file://` decode,
+ * or host `os.homedir()` tilde expansion after policy evaluation.
  */
-function expandInputPath<INPUT>(options: {
+function resolveInputPath<INPUT>(options: {
   /**
    * Tool input.
    */
   input: INPUT;
 
   /**
+   * Working directory that relative paths resolve against.
+   */
+  workDir: string;
+
+  /**
    * Home directory of the sandbox user.
    */
   home: string;
 }): INPUT {
-  const { input, home } = options;
+  const { input, workDir, home } = options;
   if (
     typeof input !== 'object' ||
     input === null ||
@@ -347,32 +353,39 @@ function expandInputPath<INPUT>(options: {
   ) {
     return input;
   }
-  return { ...input, path: expandSandboxHome({ path: input.path, home }) };
+  const expanded = expandSandboxHome({ path: input.path, home });
+  return { ...input, path: posix.resolve(workDir, expanded) };
 }
 
 /**
- * Wraps a tool so that a leading `~` in its `path` input refers to the
- * sandbox user's home directory. Pi's tools would otherwise expand it to the
- * home directory of the local machine.
+ * Wraps a tool so that its `path` input is resolved to an absolute POSIX path
+ * against the sandbox working directory and home directory before execution.
+ * Pi's tools would otherwise re-normalize leading `@`, `file://`, and `~`
+ * (expanding `~` against the host machine's home directory).
  */
-function withSandboxHome<PARAMETERS extends object, DETAILS>(options: {
+function withSandboxPath<PARAMETERS extends object, DETAILS>(options: {
   /**
    * Tool to wrap.
    */
   tool: AgentTool<PARAMETERS, DETAILS>;
 
   /**
+   * Working directory that relative paths resolve against.
+   */
+  workDir: string;
+
+  /**
    * Home directory of the sandbox user.
    */
   home: string;
 }): AgentTool<PARAMETERS, DETAILS> {
-  const { tool, home } = options;
+  const { tool, workDir, home } = options;
   return {
     ...tool,
     execute: (toolCallId, input, signal, onUpdate) =>
       tool.execute(
         toolCallId,
-        expandInputPath({ input, home }),
+        resolveInputPath({ input, workDir, home }),
         signal,
         onUpdate,
       ),
@@ -382,12 +395,15 @@ function withSandboxHome<PARAMETERS extends object, DETAILS>(options: {
 /**
  * Creates Pi's built-in tools operating on a sandbox.
  *
- * The read, write, edit, find and ls tools are Pi's own implementations,
- * operating on the sandbox through `createPiSandboxOperations()`. Pi's grep
- * and bash tools run ripgrep and a shell on the local machine, so their
- * sandbox counterparts from `createPiGrepTool()` and `createPiBashTool()`
- * are used instead. A leading `~` in the `path` input refers to the sandbox
- * user's home directory. Failures are thrown, like Pi's tools throw them.
+ * The write, edit, find and ls tools are Pi's own implementations, operating
+ * on the sandbox through `createPiSandboxOperations()`. Pi's read tool probes
+ * the local filesystem for filename variants via `resolveReadPathAsync()`, and
+ * Pi's grep and bash tools run ripgrep and a shell on the local machine, so
+ * their sandbox counterparts from `createPiReadTool()`, `createPiGrepTool()`
+ * and `createPiBashTool()` are used instead. A leading `~` in the `path` input
+ * refers to the sandbox user's home directory, and all `path` inputs are
+ * resolved to absolute sandbox POSIX paths before Pi's tools run. Failures are
+ * thrown, like Pi's tools throw them.
  */
 export function createPiBuiltinToolExecutors(options: {
   /**
@@ -398,30 +414,40 @@ export function createPiBuiltinToolExecutors(options: {
   const { session, workDir, home } = options.sandbox;
   const operations = createPiSandboxOperations({ session });
   return {
-    read: withSandboxHome({
-      tool: createReadTool(workDir, { operations }),
+    read: withSandboxPath({
+      tool: createPiReadTool({ operations, workDir }),
+      workDir,
       home,
     }),
-    write: withSandboxHome({
+    write: withSandboxPath({
       tool: createWriteTool(workDir, { operations }),
+      workDir,
       home,
     }),
-    edit: withSandboxHome({
+    edit: withSandboxPath({
       tool: createEditTool(workDir, { operations }),
+      workDir,
       home,
     }),
-    bash: withSandboxHome({
+    bash: withSandboxPath({
       tool: createPiBashTool({ session, workDir }),
+      workDir,
       home,
     }),
-    grep: withSandboxHome({
+    grep: withSandboxPath({
       tool: createPiGrepTool({ session, workDir }),
+      workDir,
       home,
     }),
-    find: withSandboxHome({
+    find: withSandboxPath({
       tool: createFindTool(workDir, { operations }),
+      workDir,
       home,
     }),
-    ls: withSandboxHome({ tool: createLsTool(workDir, { operations }), home }),
+    ls: withSandboxPath({
+      tool: createLsTool(workDir, { operations }),
+      workDir,
+      home,
+    }),
   };
 }

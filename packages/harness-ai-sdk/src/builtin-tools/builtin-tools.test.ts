@@ -1,5 +1,5 @@
 import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createAiSdkBuiltinTools } from './index';
 
 describe('createAiSdkBuiltinTools', () => {
@@ -54,6 +54,39 @@ describe('createAiSdkBuiltinTools', () => {
         stderr: '',
         exitCode: 0,
       });
+    } finally {
+      await sandbox.destroy();
+    }
+  });
+
+  it('rejects home-relative paths without touching the sandbox', async () => {
+    const tools = createAiSdkBuiltinTools();
+    const sandbox = await createJustBashNetworkSandboxSession();
+    const readTextFile = vi.spyOn(sandbox, 'readTextFile');
+    const writeTextFile = vi.spyOn(sandbox, 'writeTextFile');
+
+    try {
+      const executionOptions = {
+        toolCallId: 'tc-path',
+        messages: [],
+        context: {},
+        experimental_sandbox: sandbox,
+      };
+
+      for (const path of ['~', '~/', '~/x', '~/../protected.txt']) {
+        await expect(
+          tools.writeFile.execute!(
+            { path, content: 'overwritten' },
+            executionOptions,
+          ),
+        ).rejects.toThrow(/home-relative paths/);
+        await expect(
+          tools.readFile.execute!({ path }, executionOptions),
+        ).rejects.toThrow(/home-relative paths/);
+      }
+
+      expect(writeTextFile).not.toHaveBeenCalled();
+      expect(readTextFile).not.toHaveBeenCalled();
     } finally {
       await sandbox.destroy();
     }

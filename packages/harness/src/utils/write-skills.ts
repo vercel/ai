@@ -9,6 +9,7 @@ import {
   MAX_EXISTENCE_CHECK_OUTPUT_LENGTH,
   MAX_DIAGNOSTIC_OUTPUT_LENGTH,
 } from './sandbox-output-limits';
+import { normalizeSkillNameKey } from './v2/merge-skills';
 import { shellQuote } from './shell-quote';
 
 const SKILLS_MANIFEST_FILENAME = '.ai-sdk-harness-skills.json';
@@ -263,17 +264,26 @@ function projectSkill({
     message: invalidSkillNameMessage,
   });
   const files = new Map<string, string>();
+  const seenFileKeys = new Set<string>([normalizeSkillNameKey('SKILL.md')]);
   files.set('SKILL.md', renderSkillFile({ skill, trailingNewline }));
   for (const file of skill.files ?? []) {
-    files.set(
-      normalizeSkillFilePath({
-        skillName: skill.name,
-        filePath: file.path,
-        mode: filePathMode,
-        message: invalidSkillFilePathMessage,
-      }),
-      file.content,
-    );
+    const normalizedFilePath = normalizeSkillFilePath({
+      skillName: skill.name,
+      filePath: file.path,
+      mode: filePathMode,
+      message: invalidSkillFilePathMessage,
+    });
+    const fileKey = normalizeSkillNameKey(normalizedFilePath);
+    if (seenFileKeys.has(fileKey)) {
+      throw new Error(
+        invalidSkillFilePathMessage({
+          skillName: skill.name,
+          filePath: file.path,
+        }),
+      );
+    }
+    seenFileKeys.add(fileKey);
+    files.set(normalizedFilePath, file.content);
   }
   const projectedFiles = Array.from(files, ([filePath, content]) => ({
     path: filePath,
@@ -466,10 +476,13 @@ async function runSandboxCommand({
 }
 
 function assertUniqueSkillNames(skills: ReadonlyArray<ProjectedSkill>): void {
-  for (let index = 1; index < skills.length; index++) {
-    if (skills[index - 1].name === skills[index].name) {
-      throw new Error(`Duplicate skill name: ${skills[index].name}`);
+  const seen = new Set<string>();
+  for (const skill of skills) {
+    const key = normalizeSkillNameKey(skill.name);
+    if (seen.has(key)) {
+      throw new Error(`Duplicate skill name: ${skill.name}`);
     }
+    seen.add(key);
   }
 }
 

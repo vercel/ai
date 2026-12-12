@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { isPlainJSONValue } from './utils';
+import { isPlainJSONValue, isSameJSONValue } from './utils';
 
 describe('isPlainJSONValue', () => {
   test('accepts plain JSON values and undefined object properties', () => {
@@ -28,5 +28,38 @@ describe('isPlainJSONValue', () => {
     const cyclic: Record<string, unknown> = Object.create(null);
     cyclic.self = cyclic;
     expect(isPlainJSONValue({ value: cyclic })).toBe(false);
+  });
+});
+
+describe('isSameJSONValue', () => {
+  test('treats equal primitives, arrays, and objects regardless of key order', () => {
+    expect(isSameJSONValue({ left: null, right: null })).toBe(true);
+    expect(isSameJSONValue({ left: 'a', right: 'a' })).toBe(true);
+    expect(isSameJSONValue({ left: 1, right: 1 })).toBe(true);
+    expect(isSameJSONValue({ left: true, right: true })).toBe(true);
+    expect(
+      isSameJSONValue({
+        left: { a: 1, b: [true, { c: 'x', d: null }] },
+        right: { b: [true, { d: null, c: 'x' }], a: 1 },
+      }),
+    ).toBe(true);
+    expect(
+      isSameJSONValue({
+        left: { a: 1 },
+        right: { a: 1, skipped: undefined },
+      }),
+    ).toBe(true);
+  });
+
+  test('rejects different values, types, array orders, or keys', () => {
+    expect(isSameJSONValue({ left: 1, right: '1' })).toBe(false);
+    expect(isSameJSONValue({ left: null, right: {} })).toBe(false);
+    expect(isSameJSONValue({ left: [1, 2], right: [2, 1] })).toBe(false);
+    expect(isSameJSONValue({ left: [1], right: [1, 2] })).toBe(false);
+    expect(isSameJSONValue({ left: { a: 1 }, right: { a: 2 } })).toBe(false);
+    expect(isSameJSONValue({ left: { a: 1 }, right: { b: 1 } })).toBe(false);
+    expect(isSameJSONValue({ left: { a: 1 }, right: { a: 1, b: 2 } })).toBe(
+      false,
+    );
   });
 });

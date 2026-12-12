@@ -1,7 +1,9 @@
 import path from 'node:path';
 import {
+  createEmptyHarnessV2Usage,
   HarnessCancellationError,
   HarnessCapabilityUnsupportedError,
+  mergeHarnessV2Usage,
   type HarnessV2DriveContext,
   type HarnessV2EffectOutput,
   type HarnessV2FinishReason,
@@ -15,6 +17,7 @@ import {
 } from '@ai-sdk/harness';
 import {
   isCustomReasoningV2,
+  mergeSkillsV2,
   readWorkDirInstructionsV2,
   readWorkDirSkillsV2,
 } from '@ai-sdk/harness/utils';
@@ -67,6 +70,7 @@ import {
 import {
   formatCompactEffectKey,
   formatModelEffectKey,
+  isRejectedRecordedToolCall,
   mergeUserMessages,
   readAiSdkLogState,
   type RecordedAiSdkCompactEffectInput,
@@ -86,17 +90,11 @@ import {
 import {
   formatAiSdkSkillsInstructions,
   formatWorkDirInstructions,
-  hydrateAiSdkSkills,
-  mergeResolvedAiSdkSkills,
+  hydrateAiSdkSandboxSkills,
   type ResolvedAiSdkSkill,
 } from './ai-sdk-skills';
 import { translateAiSdkStreamPart } from './ai-sdk-stream-parts';
-import {
-  addHarnessUsage,
-  emptyAiSdkUsage,
-  toHarnessFinishReason,
-  toHarnessUsage,
-} from './ai-sdk-usage';
+import { toHarnessFinishReason, toHarnessUsage } from './ai-sdk-usage';
 
 /**
  * Normalizes an AI Gateway base URL for `createGateway()`.
@@ -268,6 +266,49 @@ async function toSerializableJson(value: unknown): Promise<JSONValue> {
 }
 
 /**
+ * Extracts a stable message from an arbitrary error value so a rejected tool
+ * call can record why the AI SDK refused to accept its input.
+ */
+function toErrorMessage(error: unknown): string {
+  if (error instanceof Error) {
+    return error.message;
+  }
+  return typeof error === 'string' ? error : String(error);
+}
+
+/**
+ * Returns whether `messages` already contain a tool result for `toolCallId`,
+ * which is how the AI SDK records the outcome of a call it rejected before
+ * execution.
+ */
+function hasToolResultForCall(options: {
+  /**
+   * Messages to search, typically a step's recorded response messages.
+   */
+  messages: ReadonlyArray<ModelMessage>;
+
+  /**
+   * Tool call identifier to look for.
+   */
+  toolCallId: string;
+}): boolean {
+  for (const message of options.messages) {
+    if (message.role !== 'tool' || !Array.isArray(message.content)) {
+      continue;
+    }
+    for (const part of message.content) {
+      if (
+        part.type === 'tool-result' &&
+        part.toolCallId === options.toolCallId
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
  * Returns whether an error represents cancellation or an AbortError.
  */
 function isAbortError(error: unknown): boolean {
@@ -421,6 +462,32 @@ function withDisplayedReasoningProviderOptions(options: {
 }
 
 /**
+ * Options for constructing an `AiSdkDrive` instance.
+ */
+export type AiSdkDriveOptions<TOOLS extends AiSdkBuiltinToolDefinitions = {}> =
+  {
+    /**
+     * Current session identifier.
+     */
+    sessionId: string;
+
+    /**
+     * Engine-provided drive context.
+     */
+    context: HarnessV2DriveContext;
+
+    /**
+     * Default AI Gateway model slug.
+     */
+    defaultModel: string;
+
+    /**
+     * Base options passed to `createAiSdk(options)`.
+     */
+    baseOptions: CreateAiSdkSettingsOptions<TOOLS>;
+  };
+
+/**
  * Executes one `HarnessV2.drive()` pass for `@ai-sdk/harness-ai-sdk`, driving
  * lazily instantiated `ToolLoopAgent` steps through `HarnessV2DriveContext`
  * effects with full log-based history reconstruction.
@@ -448,27 +515,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
   /**
    * Initializes a per-drive `AiSdkDrive` instance.
    */
-  constructor(options: {
-    /**
-     * Current session identifier.
-     */
-    sessionId: string;
-
-    /**
-     * Engine-provided drive context.
-     */
-    context: HarnessV2DriveContext;
-
-    /**
-     * Default AI Gateway model slug.
-     */
-    defaultModel: string;
-
-    /**
-     * Base options passed to `createAiSdk(options)`.
-     */
-    baseOptions: CreateAiSdkSettingsOptions<TOOLS>;
-  }) {
+  constructor(options: AiSdkDriveOptions<TOOLS>) {
     this.sessionId = options.sessionId;
     this.context = options.context;
     this.defaultModel = options.defaultModel;
@@ -656,7 +703,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
       for (const [directoryPath, entries] of Object.entries(skillGroups)) {
         for (const skill of entries) {
           skills.push({
-            skill,
+            ...skill,
             filePath: path.posix
               .join(workDir, directoryPath, skill.name, 'SKILL.md')
               .replace(/\\/g, '/'),
@@ -796,7 +843,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
           if (this.turnCancelled) {
             await this.context.finishTurn({
               finishReason: CANCELLED_FINISH_REASON,
-              totalUsage: emptyAiSdkUsage(),
+              totalUsage: createEmptyHarnessV2Usage(),
             });
             return true;
           }
@@ -805,7 +852,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
       }
 
       const [configuredSkills, workDirResources] = await Promise.all([
-        hydrateAiSdkSkills({
+        hydrateAiSdkSandboxSkills({
           sessionId: this.sessionId,
           skills: settings.skills,
           context: this.context,
@@ -814,7 +861,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
         this.loadWorkDirTrustResources(),
       ]);
 
-      const resolvedSkills = mergeResolvedAiSdkSkills({
+      const resolvedSkills = mergeSkillsV2({
         configured: configuredSkills,
         workDir: workDirResources.skills,
       });
@@ -849,7 +896,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
         : [...initialSubmissionIds];
 
       let stepOrdinal = 0;
-      let totalUsage = emptyAiSdkUsage();
+      let totalUsage = createEmptyHarnessV2Usage();
       let lastFinishReason: HarnessV2FinishReason = {
         unified: 'stop',
         raw: undefined,
@@ -1012,10 +1059,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
             pendingDeliveryIds = [];
             lastCompactionSummary = compactOutput.summary;
             lastStepContextTokens = undefined;
-            totalUsage = addHarnessUsage({
-              total: totalUsage,
-              delta: compactOutput.usage,
-            });
+            totalUsage = mergeHarnessV2Usage([totalUsage, compactOutput.usage]);
           }
         }
 
@@ -1110,10 +1154,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
             (stepOutput.usage.outputTokens.total ?? 0);
         }
 
-        totalUsage = addHarnessUsage({
-          total: totalUsage,
-          delta: stepOutput.usage,
-        });
+        totalUsage = mergeHarnessV2Usage([totalUsage, stepOutput.usage]);
         lastFinishReason = stepOutput.finishReason;
 
         if (stepOutput.toolCalls.length === 0) {
@@ -1129,6 +1170,12 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
           return true;
         }
 
+        /*
+         * Tool results appended to the next model request, and the results the
+         * step reports to stop conditions (which include rejected calls the AI
+         * SDK already answered itself).
+         */
+        const modelToolResults: ToolResultPart[] = [];
         const toolResults: ToolResultPart[] = [];
         let turnSuspended = false;
         let toolInterrupted = false;
@@ -1136,6 +1183,48 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
         for (const toolCall of stepOutput.toolCalls) {
           if (this.halted || this.context.stopAbortSignal.aborted) {
             return false;
+          }
+
+          /*
+           * Never dispatch a call whose input the AI SDK rejected against the
+           * tool's input schema. The AI SDK already recorded the validation
+           * error as this call's only tool result in the step's response
+           * messages, so executing it would run a tool with input that its
+           * schema forbids (bypassing schema-level restrictions) and would add
+           * a second tool result for the same tool call.
+           *
+           * The check is a property of the recorded call, so it applies to
+           * every tool kind this drive dispatches (built-in, host, MCP, and
+           * client-side) and holds when replaying a recorded step.
+           */
+          if (isRejectedRecordedToolCall(toolCall)) {
+            const rejectedResult: ToolResultPart = {
+              type: 'tool-result',
+              toolCallId: toolCall.toolCallId,
+              toolName: toolCall.toolName,
+              output: {
+                type: 'error-text',
+                value:
+                  toolCall.errorMessage ??
+                  'Tool call input was rejected before execution.',
+              },
+            };
+            toolResults.push(rejectedResult);
+
+            /*
+             * Keep exactly one result per call in the model input: only fall
+             * back to the recorded error when the step carries no AI SDK result
+             * for this call.
+             */
+            if (
+              !hasToolResultForCall({
+                messages: stepOutput.responseMessages,
+                toolCallId: toolCall.toolCallId,
+              })
+            ) {
+              modelToolResults.push(rejectedResult);
+            }
+            continue;
           }
 
           const outcome = await this.executeToolCall({
@@ -1166,7 +1255,9 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
             }
           }
 
-          toolResults.push(toToolResultPart({ toolCall, outcome }));
+          const result = toToolResultPart({ toolCall, outcome });
+          modelToolResults.push(result);
+          toolResults.push(result);
         }
 
         if (this.turnCancelled && toolInterrupted) {
@@ -1209,12 +1300,16 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
           return true;
         }
 
-        const nextAppended: ModelMessage[] = [
-          {
-            role: 'tool',
-            content: toolResults,
-          },
-        ];
+        /*
+         * Only add a tool message when this drive produced results for it: a
+         * step whose calls were all rejected by the AI SDK already carries
+         * their error results in the step's response messages, and an empty
+         * tool message is not a valid model input.
+         */
+        const nextAppended: ModelMessage[] =
+          modelToolResults.length > 0
+            ? [{ role: 'tool', content: modelToolResults }]
+            : [];
 
         const nextSteers = this.context.log
           .getUndeliveredSubmissions()
@@ -1341,7 +1436,12 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
     if (this.context.headers != null) {
       gatewayOptions.headers = this.context.headers;
     }
+    const hasAmbientGatewayApiKey =
+      typeof process !== 'undefined' &&
+      typeof process.env.AI_GATEWAY_API_KEY === 'string' &&
+      process.env.AI_GATEWAY_API_KEY.length > 0;
     const useProcessEnvOidc =
+      !hasAmbientGatewayApiKey &&
       authentication.oidcToken != null &&
       typeof process !== 'undefined' &&
       process.env.VERCEL_OIDC_TOKEN === authentication.oidcToken;
@@ -1596,7 +1696,10 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
     } = options;
 
     const isBuiltinTool = (toolName: string) =>
-      this.builtinToolNames.has(toolName) && !hostToolNames.has(toolName);
+      this.builtinToolNames.has(toolName) &&
+      !hostToolNames.has(toolName) &&
+      (toolName === LOAD_SKILL_TOOL_NAME ||
+        this.builtinToolDefinitions.get(toolName)?.execute != null);
     const isMcpTool = (toolName: string) =>
       mcpTools.has(toolName) && !hostToolNames.has(toolName);
 
@@ -1721,11 +1824,22 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
 
           const recordedToolCalls: RecordedAiSdkToolCall[] = [];
           for (const call of toolCalls) {
-            recordedToolCalls.push({
-              toolCallId: call.toolCallId,
-              toolName: call.toolName,
-              input: await toSerializableJson(call.input),
-            });
+            const input = await toSerializableJson(call.input);
+            recordedToolCalls.push(
+              call.invalid === true
+                ? {
+                    toolCallId: call.toolCallId,
+                    toolName: call.toolName,
+                    input,
+                    invalid: true,
+                    errorMessage: toErrorMessage(call.error),
+                  }
+                : {
+                    toolCallId: call.toolCallId,
+                    toolName: call.toolName,
+                    input,
+                  },
+            );
           }
 
           const stepOutput: RecordedAiSdkModelEffectOutput = {
@@ -1833,37 +1947,37 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
       toolCall.toolName,
     );
     if (builtinDefinition != null) {
+      if (
+        builtinDefinition.needsApproval !== undefined &&
+        builtinDefinition.needsApproval !== false
+      ) {
+        throw new HarnessCapabilityUnsupportedError({
+          message: `Built-in tool "${toolCall.toolName}" cannot set \`needsApproval\`: \`needsApproval\` is not supported in HarnessV2.`,
+          harnessId: this.baseOptions.harnessId ?? 'ai-sdk',
+        });
+      }
+      if (builtinDefinition.execute == null) {
+        return this.context.executeBuiltinTool({
+          toolCallId: toolCall.toolCallId,
+          toolName: toolCall.toolName,
+          input: toolCall.input,
+        });
+      }
+      const executeFn = builtinDefinition.execute;
       return this.context.executeBuiltinTool({
         toolCallId: toolCall.toolCallId,
         toolName: toolCall.toolName,
         input: toolCall.input,
         execute: async ({ abortSignal }) => {
           const signal = AbortSignal.any([abortSignal, turnAbortSignal]);
-          if (
-            builtinDefinition.needsApproval !== undefined &&
-            builtinDefinition.needsApproval !== false
-          ) {
-            throw new HarnessCapabilityUnsupportedError({
-              message: `Built-in tool "${toolCall.toolName}" cannot set \`needsApproval\`: \`needsApproval\` is not supported in HarnessV2.`,
-              harnessId: this.baseOptions.harnessId ?? 'ai-sdk',
-            });
-          }
-          if (builtinDefinition.execute == null) {
-            throw new Error(
-              `Built-in tool "${toolCall.toolName}" has no execute function.`,
-            );
-          }
           const { session: sandbox } = await this.context.sandbox();
-          const output = await builtinDefinition.execute(
-            toolCall.input as never,
-            {
-              toolCallId: toolCall.toolCallId,
-              messages,
-              abortSignal: signal,
-              context: {},
-              experimental_sandbox: sandbox,
-            },
-          );
+          const output = await executeFn(toolCall.input as never, {
+            toolCallId: toolCall.toolCallId,
+            messages,
+            abortSignal: signal,
+            context: {},
+            experimental_sandbox: sandbox,
+          });
 
           if (
             output != null &&

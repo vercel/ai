@@ -1,9 +1,19 @@
-import type { HarnessV2TurnSettings } from '@ai-sdk/harness';
+import {
+  HARNESS_V2_QUESTIONS_TOOL_NAME,
+  HARNESS_V2_QUESTIONS_TOOL,
+  harnessV2QuestionsToolInputSchema,
+  type HarnessV2TurnSettings,
+} from '@ai-sdk/harness';
 import type { FxHostTool } from 'libfx/node';
+import { z } from 'zod/v4';
 import {
   FX_BUILTIN_TOOL_SPECS,
   type FxBuiltinToolName,
 } from './fx-builtin-tool-specs';
+
+const ASK_USER_QUESTIONS_INPUT_SCHEMA = z.toJSONSchema(
+  harnessV2QuestionsToolInputSchema,
+) as Record<string, unknown>;
 
 /**
  * Runs one tool call for libfx and returns what the libfx tool returns.
@@ -83,6 +93,30 @@ export function createFxEngineTools(options: {
           }),
       }),
     );
+  const questionTools: FxHostTool[] =
+    !hostNames.has(HARNESS_V2_QUESTIONS_TOOL_NAME) &&
+    (activeBuiltinSet == null ||
+      activeBuiltinSet.has(HARNESS_V2_QUESTIONS_TOOL_NAME))
+      ? [
+          {
+            name: HARNESS_V2_QUESTIONS_TOOL_NAME,
+            description:
+              typeof HARNESS_V2_QUESTIONS_TOOL.description === 'string'
+                ? HARNESS_V2_QUESTIONS_TOOL.description
+                : '',
+            inputSchema: ASK_USER_QUESTIONS_INPUT_SCHEMA,
+            idempotent: false,
+            writes: true,
+            execute: (input, context) =>
+              execute({
+                toolName: HARNESS_V2_QUESTIONS_TOOL_NAME,
+                builtin: true,
+                input,
+                executionId: context.executionId,
+              }),
+          },
+        ]
+      : [];
   const hostTools = specs.map(
     (spec): FxHostTool => ({
       name: spec.name,
@@ -99,5 +133,5 @@ export function createFxEngineTools(options: {
         }),
     }),
   );
-  return [...builtinTools, ...hostTools];
+  return [...builtinTools, ...questionTools, ...hostTools];
 }

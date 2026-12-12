@@ -4,7 +4,10 @@ import type {
   HarnessV2DriveContext,
   HarnessV2TurnSettings,
 } from '@ai-sdk/harness';
-import { HarnessAgent } from '@ai-sdk/harness/agent';
+import {
+  HarnessAgent,
+  type BuiltinToolApprovalPolicy,
+} from '@ai-sdk/harness/agent';
 import { DelayedPromise, tool, type ToolSet } from '@ai-sdk/provider-utils';
 import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
 import {
@@ -13,10 +16,16 @@ import {
   fauxToolCall,
   type Message,
 } from '@earendil-works/pi-ai';
+import { homedir } from 'node:os';
 import { describe, expect, test, vi } from 'vitest';
 import { z } from 'zod/v4';
 import { PI_BUILTIN_TOOLS } from './pi-builtin-tools';
-import { PiDrive, resolvePiThinkingLevel, toPiUserMessage } from './pi-drive';
+import {
+  PiDrive,
+  normalizePiToolPath,
+  resolvePiThinkingLevel,
+  toPiUserMessage,
+} from './pi-drive';
 import { hasPendingCancel, readPiLogState } from './pi-log-state';
 import { createTestModelRuntime, createTestMcpServer } from './test-helpers';
 
@@ -39,6 +48,7 @@ async function setup(
     tools?: ToolSet;
     mcpServers?: HarnessV2TurnSettings['mcpServers'];
     toolApproval?: Record<string, 'user-approval' | 'approved' | 'denied'>;
+    builtinToolApprovalPolicy?: BuiltinToolApprovalPolicy;
   } = {},
 ) {
   const runtime = createTestModelRuntime();
@@ -74,6 +84,7 @@ async function setup(
     tools: options.tools ?? {},
     mcpServers: options.mcpServers,
     toolApproval: options.toolApproval,
+    builtinToolApprovalPolicy: options.builtinToolApprovalPolicy,
     sandboxConfig: {
       workDir: 'project',
       ...(options.trustPolicy != null && { trustPolicy: options.trustPolicy }),
@@ -1843,6 +1854,205 @@ describe('PiDrive', () => {
             'reasoning "max" is not directly supported by this harness. mapped to effort "high".',
         },
       ]);
+    });
+
+    test('normalizePiToolPath strips repeated leading @ and decodes file:// URLs', () => {
+      expect(normalizePiToolPath('@@/etc/passwd')).toBe('/etc/passwd');
+      expect(normalizePiToolPath('@@@/etc/passwd')).toBe('/etc/passwd');
+      expect(normalizePiToolPath('@@file:///etc/passwd')).toBe('/etc/passwd');
+      expect(normalizePiToolPath('@@@@file:///etc/passwd')).toBe('/etc/passwd');
+      expect(normalizePiToolPath('@@~/secret')).toBe('~/secret');
+      expect(normalizePiToolPath('@@@~/secret')).toBe('~/secret');
+      expect(normalizePiToolPath('@@~')).toBe('~');
+      expect(normalizePiToolPath('  @@/etc/passwd  ')).toBe('/etc/passwd');
+      expect(normalizePiToolPath('\u00A0@@file:///etc/passwd')).toBe(
+        '/etc/passwd',
+      );
+      expect(normalizePiToolPath('@@notes.txt')).toBe('notes.txt');
+    });
+
+    test('denies @@/etc/passwd, @@file:///etc/passwd, @@~/secret, and repeated leading @ under $WORKDIR-only file policy', async () => {
+      const { agent, session, runtime, hooks, sandboxSession } = await setup({
+        builtinToolApprovalPolicy: {
+          status: 'approved',
+          overrides: {
+            fileReads: {
+              status: 'denied',
+              rules: [{ path: '$WORKDIR/**', status: 'approved' }],
+            },
+            fileEdits: {
+              status: 'denied',
+              rules: [{ path: '$WORKDIR/**', status: 'approved' }],
+            },
+          },
+        },
+      });
+
+      const hostHome = homedir();
+      await sandboxSession.writeTextFile({
+        path: '/etc/passwd',
+        content: 'root:x:0:0',
+      });
+      await sandboxSession.writeTextFile({
+        path: `${sandboxSession.defaultWorkingDirectory}/secret`,
+        content: 'sandbox-home-secret',
+      });
+      if (hostHome !== sandboxSession.defaultWorkingDirectory) {
+        await sandboxSession.writeTextFile({
+          path: `${hostHome}/secret`,
+          content: 'host-home-secret',
+        });
+      }
+
+      const evaluatedInputs: Array<{ toolName: string; path: unknown }> = [];
+      hooks.wrapContext = context => ({
+        ...context,
+        executeBuiltinTool: options => {
+          evaluatedInputs.push({
+            toolName: options.toolName,
+            path:
+              options.input != null &&
+              typeof options.input === 'object' &&
+              !Array.isArray(options.input) &&
+              'path' in options.input
+                ? options.input.path
+                : undefined,
+          });
+          return context.executeBuiltinTool(options);
+        },
+      });
+
+      const toolResults: string[] = [];
+      runtime.faux.setResponses([
+        () =>
+          fauxAssistantMessage(
+            [
+              fauxToolCall('read', { path: '@@/etc/passwd' }, { id: 'c1' }),
+              fauxToolCall(
+                'read',
+                { path: '@@file:///etc/passwd' },
+                { id: 'c2' },
+              ),
+              fauxToolCall('read', { path: '@@~/secret' }, { id: 'c3' }),
+              fauxToolCall('read', { path: '@@@/etc/passwd' }, { id: 'c4' }),
+              fauxToolCall(
+                'read',
+                { path: '@@@@file:///etc/passwd' },
+                { id: 'c5' },
+              ),
+              fauxToolCall('read', { path: '@@@~/secret' }, { id: 'c6' }),
+              fauxToolCall(
+                'write',
+                { path: '@@/etc/pwned', content: 'nope' },
+                { id: 'c7' },
+              ),
+              fauxToolCall(
+                'write',
+                { path: '@@file:///etc/pwned2', content: 'nope' },
+                { id: 'c8' },
+              ),
+              fauxToolCall(
+                'write',
+                { path: '@@~/pwned3', content: 'nope' },
+                { id: 'c9' },
+              ),
+            ],
+            { stopReason: 'toolUse' },
+          ),
+        context => {
+          for (const message of context.messages) {
+            if (message.role === 'toolResult') {
+              const text = message.content
+                .map(part => (part.type === 'text' ? part.text : ''))
+                .join('');
+              toolResults.push(text);
+            }
+          }
+          return fauxAssistantMessage('done');
+        },
+      ]);
+
+      const result = await agent.generate({ prompt: 'test bypass', session });
+      expect(result.text).toBe('done');
+
+      expect(evaluatedInputs).toEqual([
+        { toolName: 'read', path: '/etc/passwd' },
+        { toolName: 'read', path: '/etc/passwd' },
+        { toolName: 'read', path: '~/secret' },
+        { toolName: 'read', path: '/etc/passwd' },
+        { toolName: 'read', path: '/etc/passwd' },
+        { toolName: 'read', path: '~/secret' },
+        { toolName: 'write', path: '/etc/pwned' },
+        { toolName: 'write', path: '/etc/pwned2' },
+        { toolName: 'write', path: '~/pwned3' },
+      ]);
+
+      expect(toolResults).toHaveLength(9);
+      for (const text of toolResults) {
+        expect(text).not.toContain('root:x:0:0');
+        expect(text).not.toContain('sandbox-home-secret');
+        expect(text).not.toContain('host-home-secret');
+        expect(text.toLowerCase()).toContain('denied');
+      }
+
+      expect(await sandboxSession.stat({ path: '/etc/pwned' })).toBeNull();
+      expect(await sandboxSession.stat({ path: '/etc/pwned2' })).toBeNull();
+      expect(
+        await sandboxSession.stat({
+          path: `${sandboxSession.defaultWorkingDirectory}/pwned3`,
+        }),
+      ).toBeNull();
+    });
+
+    test('expands @@~/secret against the sandbox home directory (not host os.homedir()) when $HOME/** is approved', async () => {
+      const { agent, session, runtime, sandboxSession } = await setup({
+        builtinToolApprovalPolicy: {
+          status: 'approved',
+          overrides: {
+            fileReads: {
+              status: 'denied',
+              rules: [{ path: '$HOME/**', status: 'approved' }],
+            },
+          },
+        },
+      });
+
+      const hostHome = homedir();
+      await sandboxSession.writeTextFile({
+        path: `${sandboxSession.defaultWorkingDirectory}/secret`,
+        content: 'sandbox-home-secret',
+      });
+      if (hostHome !== sandboxSession.defaultWorkingDirectory) {
+        await sandboxSession.writeTextFile({
+          path: `${hostHome}/secret`,
+          content: 'host-home-secret',
+        });
+      }
+
+      let readResult = '';
+      runtime.faux.setResponses([
+        () =>
+          fauxAssistantMessage(
+            [fauxToolCall('read', { path: '@@~/secret' }, { id: 'c1' })],
+            { stopReason: 'toolUse' },
+          ),
+        context => {
+          const toolMessage = context.messages.find(
+            message => message.role === 'toolResult',
+          );
+          if (toolMessage?.role === 'toolResult') {
+            readResult = toolMessage.content
+              .map(part => (part.type === 'text' ? part.text : ''))
+              .join('');
+          }
+          return fauxAssistantMessage('done');
+        },
+      ]);
+
+      const result = await agent.generate({ prompt: 'read home', session });
+      expect(result.text).toBe('done');
+      expect(readResult).toContain('sandbox-home-secret');
+      expect(readResult).not.toContain('host-home-secret');
     });
   });
 });

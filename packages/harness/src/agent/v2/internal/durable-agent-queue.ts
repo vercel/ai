@@ -1,3 +1,9 @@
+import {
+  QUEUE_AUTH_HEADER,
+  QUEUE_AUTH_REFUSED_CODE,
+  QUEUE_AUTH_REFUSED_HEADER,
+  verifyQueueAuthKey,
+} from '@workflow/utils';
 import type { World } from '@workflow/world';
 import {
   getDurableHarnessAgent,
@@ -357,6 +363,64 @@ function getState(): DurableHarnessAgentQueueState {
 }
 
 /**
+ * Returns whether loopback queue authentication is explicitly disabled via
+ * `WORKFLOW_QUEUE_AUTH=off`.
+ */
+function isQueueAuthDisabled(): boolean {
+  return (
+    typeof process !== 'undefined' && process.env.WORKFLOW_QUEUE_AUTH === 'off'
+  );
+}
+
+/**
+ * Builds the Workflow SDK's 401 refusal response for unauthorized loopback
+ * queue deliveries, carrying `QUEUE_AUTH_REFUSED_HEADER` so sending queues
+ * distinguish auth refusals from upstream proxy 401s.
+ */
+function createQueueAuthRefusalResponse(): Response {
+  return new Response(
+    JSON.stringify({
+      code: QUEUE_AUTH_REFUSED_CODE,
+      error: 'Unauthorized queue delivery.',
+    }),
+    {
+      status: 401,
+      headers: {
+        'content-type': 'application/json',
+        [QUEUE_AUTH_REFUSED_HEADER]: '1',
+      },
+    },
+  );
+}
+
+/**
+ * Authenticates an incoming queue delivery according to `world.queueAuthMode`
+ * before delegating to the World's queue handler. Returns a 401 refusal
+ * response when unauthorized, or `undefined` when allowed.
+ */
+async function authorizeDurableHarnessAgentQueueDelivery(options: {
+  world: World;
+  request: Request;
+}): Promise<Response | undefined> {
+  const { world, request } = options;
+  const authMode = world.queueAuthMode;
+  if (authMode == null || authMode === 'skip') {
+    return undefined;
+  }
+  if (authMode === 'loopback') {
+    if (isQueueAuthDisabled()) {
+      return undefined;
+    }
+    const headerValue = request.headers.get(QUEUE_AUTH_HEADER);
+    if (await verifyQueueAuthKey(headerValue)) {
+      return undefined;
+    }
+    return createQueueAuthRefusalResponse();
+  }
+  return createQueueAuthRefusalResponse();
+}
+
+/**
  * Returns the request handler that delivers queue jobs of
  * `DURABLE_HARNESS_AGENT_QUEUE_PREFIX` from `world` to the durable agent registry,
  * created once per World. Queue jobs that are not a durable agent's are
@@ -369,7 +433,7 @@ function getDurableHarnessAgentQueueRequestHandler(options: {
   const { requestHandlers } = getState();
   let requestHandler = requestHandlers.get(world);
   if (requestHandler == null) {
-    requestHandler = world.createQueueHandler(
+    const innerHandler = world.createQueueHandler(
       DURABLE_HARNESS_AGENT_QUEUE_PREFIX,
       // oxlint-disable-next-line ai-sdk/require-object-parameter -- `World` queue callback signature.
       async (payload, meta) => {
@@ -390,6 +454,14 @@ function getDurableHarnessAgentQueueRequestHandler(options: {
         });
       },
     );
+    requestHandler = async request => {
+      const refusal = await authorizeDurableHarnessAgentQueueDelivery({
+        world,
+        request,
+      });
+      if (refusal != null) return refusal;
+      return innerHandler(request);
+    };
     requestHandlers.set(world, requestHandler);
   }
   return requestHandler;

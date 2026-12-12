@@ -246,6 +246,12 @@ export type HarnessV2ExecuteHostToolFunction = <
  * values and whose last yielded value is the final value. Every value is
  * complete, not a delta. A thrown error becomes an `error` outcome, except a
  * `HarnessCancellationError`, which becomes `interrupted`.
+ *
+ * Omitting `execute` runs the built-in tool as a client-executed tool (for
+ * example, `askUserQuestions`): `input` is validated against the tool's
+ * `inputSchema`, built-in tool filtering still applies, tool approval policy
+ * is bypassed, and the call suspends with `reason: 'client-tool'` until the
+ * client provides the tool result.
  */
 export type HarnessV2ExecuteBuiltinToolFunction = <
   T extends JSONValue = JSONValue,
@@ -266,9 +272,10 @@ export type HarnessV2ExecuteBuiltinToolFunction = <
   input: JSONValue;
 
   /**
-   * Runs the tool for a new attempt.
+   * Runs the tool for a new attempt. Omit for client-executed built-in tools
+   * whose result is provided by the client.
    */
-  execute: (options: {
+  execute?: (options: {
     /**
      * Aborts the execution when its attempt must stop.
      */
@@ -471,10 +478,14 @@ export interface HarnessV2DriveContext {
    * for this drive. The returned `session` always uses `workDir` as its
    * default working directory: relative paths in file methods resolve against
    * it, and `run` / `spawn` default `workingDirectory` to it, so adapters do
-   * not need to pass `workDir` to sandbox calls. Resolution happens lazily on
-   * the first call and once per drive: every call returns the same session and
-   * working directory, and the directory exists once this resolves. A
-   * network sandbox session stays one, with `workDir` as its
+   * not need to pass `workDir` to sandbox calls. The returned `session` also
+   * enforces host-side resource safeguards on every call: bounded `run()`
+   * output (8 MiB per stream by default), bounded `readFile()` /
+   * `readBinaryFile()` / `readTextFile()` reads (10 MiB by default), and
+   * bounded `listDirectory()` results (10,000 entries by default). Resolution
+   * happens lazily on the first call and once per drive: every call returns
+   * the same session and working directory, and the directory exists once this
+   * resolves. A network sandbox session stays one, with `workDir` as its
    * `defaultWorkingDirectory`. Adapters must not stop or destroy the sandbox
    * themselves.
    */

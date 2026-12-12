@@ -1,11 +1,15 @@
 import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
 import {
+  createEmptyHarnessV2Usage,
+  HARNESS_V2_QUESTIONS_TOOL_NAME,
   HarnessCancellationError,
   HarnessEffectError,
+  mergeHarnessV2Usage,
   type HarnessV2DriveContext,
   type HarnessV2EffectContext,
   type HarnessV2FinishReason,
+  type HarnessV2QuestionsToolOutput,
   type HarnessV2Skill,
   type HarnessV2StreamPart,
   type HarnessV2ToolExecutionOutput,
@@ -14,6 +18,7 @@ import {
 } from '@ai-sdk/harness';
 import {
   extractHarnessPromptContent,
+  mergeSkillsV2,
   readWorkDirInstructionsV2,
   readWorkDirSkillsV2,
 } from '@ai-sdk/harness/utils';
@@ -23,11 +28,17 @@ import {
   safeParseJSON,
   type UserModelMessage,
 } from '@ai-sdk/provider-utils';
+import { mapOpenCodePatchFilePaths } from './opencode-builtin-tools';
 import {
   createOpenCodeHost,
   type OpenCodeHostInstance,
   type OpenCodeToolCallbackResult,
 } from './opencode-host';
+import {
+  OPENCODE_NATIVE_QUESTION_TOOL_NAME,
+  toHarnessQuestionsInput,
+  toOpenCodeQuestionResult,
+} from './opencode-question-tool';
 import {
   collectPendingTurnPrompts,
   type OpenCodeCheckpointValue,
@@ -49,12 +60,11 @@ import {
   toOpenCodeModelId,
 } from './opencode-model-runtime';
 import {
-  addHarnessUsage,
-  createUnknownHarnessUsage,
   type OpenCodeTokenUsage,
   toHarnessFinishReason,
   toHarnessUsage,
 } from './opencode-usage';
+import { hydrateOpenCodeSandboxSkills } from './opencode-skills';
 
 /**
  * Formats a `HarnessV2` submission ID as an OpenCode message ID (`msg_...`).
@@ -130,35 +140,14 @@ function formatOpenCodePrompt(options: {
 }
 
 /**
- * Merges configured `settings.skills` with trusted workDir skills so
- * configured skills take precedence on name collision.
- */
-function mergeSkills(options: {
-  /**
-   * Skills configured on `HarnessV2TurnSettings.skills`.
-   */
-  configuredSkills: readonly HarnessV2Skill[];
-
-  /**
-   * Skills discovered from the sandbox work directory.
-   */
-  workDirSkills: readonly HarnessV2Skill[];
-}): HarnessV2Skill[] {
-  const byName = new Map<string, HarnessV2Skill>();
-  for (const skill of options.configuredSkills) {
-    byName.set(skill.name, skill);
-  }
-  for (const skill of options.workDirSkills) {
-    if (!byName.has(skill.name)) {
-      byName.set(skill.name, skill);
-    }
-  }
-  return [...byName.values()];
-}
-
-/**
  * Strips OpenCode's virtual `workspaceDir` prefix from a path field so the
  * engine evaluates `$WORKDIR` rules against the session's real work directory.
+ *
+ * Every non-empty relative result is anchored with `./` so it can only be read
+ * back as a path in the session work directory. It is also written back into
+ * `patch` text and parsed again by the canonical tool reader, whose trimming
+ * would otherwise drop significant leading whitespace or read a `~` prefix as
+ * the sandbox home directory.
  */
 export function stripOpenCodeWorkspacePrefix(options: {
   value: string;
@@ -167,22 +156,50 @@ export function stripOpenCodeWorkspacePrefix(options: {
   if (!options.value.startsWith('/')) {
     return options.value;
   }
-  const normalizedWorkspace = posix.resolve(options.workspaceDir);
-  const normalizedValue = posix.resolve(options.value);
-  const virtualPrefix =
-    normalizedWorkspace === '/' ? '/' : `${normalizedWorkspace}/`;
-  if (normalizedValue === normalizedWorkspace) return '.';
-  if (normalizedValue.startsWith(virtualPrefix)) {
-    return posix.relative(normalizedWorkspace, normalizedValue) || '.';
+  const normalizedWorkspace = posix.resolve('/', options.workspaceDir);
+  const normalizedValue = posix.resolve('/', options.value);
+  const workspaceSegments =
+    normalizedWorkspace === '/' ? [] : normalizedWorkspace.slice(1).split('/');
+  const valueSegments =
+    normalizedValue === '/' ? [] : normalizedValue.slice(1).split('/');
+  if (valueSegments.length < workspaceSegments.length) {
+    return options.value;
   }
-  return options.value;
+  for (let i = 0; i < workspaceSegments.length; i++) {
+    if (valueSegments[i].toLowerCase() !== workspaceSegments[i].toLowerCase()) {
+      return options.value;
+    }
+  }
+  const remaining = valueSegments.slice(workspaceSegments.length);
+  return remaining.length === 0 ? '.' : `./${remaining.join('/')}`;
+}
+
+/**
+ * Maps one `patch` header path onto the session work directory.
+ *
+ * The mapped path is written back into the patch text and read again by the
+ * canonical tool reader, which trims it. A whitespace-terminated last segment
+ * therefore needs a trailing separator, which survives that trim and resolves to
+ * the same file in the approval engine and in the sandbox. `path` and `workdir`
+ * fields are read back without trimming, so they keep the plain mapping.
+ */
+export function toOpenCodePatchHeaderPath(options: {
+  value: string;
+  workspaceDir: string;
+}): string {
+  const mapped = stripOpenCodeWorkspacePrefix(options);
+  return mapped === mapped.trim() ? mapped : `${mapped}/`;
 }
 
 /**
  * Normalizes OpenCode's virtual `workspaceDir` paths on a built-in tool input
  * before passing it to `executeBuiltinTool()`.
+ *
+ * `patch` inputs are rewritten the same way the sandbox maps paths when it runs
+ * a patch, so `fileEdits` rules are evaluated against the file that the patch
+ * writes.
  */
-function normalizeOpenCodeBuiltinInput(options: {
+export function normalizeOpenCodeBuiltinInput(options: {
   input: JSONValue;
   workspaceDir: string;
 }): JSONValue {
@@ -204,6 +221,16 @@ function normalizeOpenCodeBuiltinInput(options: {
         copy[field] = stripped;
         changed = true;
       }
+    }
+  }
+  if (typeof record.patchText === 'string') {
+    const mapped = mapOpenCodePatchFilePaths({
+      patchText: record.patchText,
+      mapPath: value => toOpenCodePatchHeaderPath({ value, workspaceDir }),
+    });
+    if (mapped !== record.patchText) {
+      copy.patchText = mapped;
+      changed = true;
     }
   }
   return changed ? copy : input;
@@ -335,9 +362,24 @@ function formatModelOutputText(options: {
 }
 
 /**
+ * Options for constructing an `OpenCodeDrive` instance.
+ */
+export type OpenCodeDriveOptions = {
+  /**
+   * Session ID.
+   */
+  sessionId: string;
+
+  /**
+   * Drive context provided by `HarnessAgent`.
+   */
+  context: HarnessV2DriveContext;
+};
+
+/**
  * Coordinates one durable `HarnessV2.drive` pass using OpenCode 2.4.x.
  */
-class OpenCodeDrive {
+export class OpenCodeDrive {
   private readonly sessionId: string;
   private readonly context: HarnessV2DriveContext;
   private readonly state: OpenCodeLogState;
@@ -353,17 +395,7 @@ class OpenCodeDrive {
   /**
    * Creates a drive coordinator for one `HarnessV2.drive` invocation.
    */
-  constructor(options: {
-    /**
-     * Session ID.
-     */
-    sessionId: string;
-
-    /**
-     * Drive context provided by `HarnessAgent`.
-     */
-    context: HarnessV2DriveContext;
-  }) {
+  constructor(options: OpenCodeDriveOptions) {
     this.sessionId = options.sessionId;
     this.context = options.context;
     this.state = readOpenCodeLogState({ log: options.context.log });
@@ -556,7 +588,7 @@ class OpenCodeDrive {
     let cancelled = false;
     let suspended = false;
     let modelOrdinal = 0;
-    let turnUsage: HarnessV2Usage = createUnknownHarnessUsage();
+    let turnUsage: HarnessV2Usage = createEmptyHarnessV2Usage();
     /**
      * Live model effect kept open until OpenCode finishes emitting stream parts
      * for its step.
@@ -575,14 +607,22 @@ class OpenCodeDrive {
       /**
        * Promise that settles once the effect's committed output is handled.
        */
-      promise?: Promise<void>;
+      promise: Promise<void>;
     };
     const activeModelEffects: ActiveModelEffectEntry[] = [];
+    const pendingModelEffectPromises = new Set<Promise<void>>();
     const drainActiveModelEffects = async () => {
-      while (activeModelEffects.length > 0) {
-        const entry = activeModelEffects.shift()!;
-        entry.resolveStepDone();
-        await entry.promise;
+      while (
+        activeModelEffects.length > 0 ||
+        pendingModelEffectPromises.size > 0
+      ) {
+        if (activeModelEffects.length > 0) {
+          const entry = activeModelEffects.shift()!;
+          entry.resolveStepDone();
+          await entry.promise;
+        } else {
+          await Promise.all([...pendingModelEffectPromises]);
+        }
       }
     };
     let modelEffectFailed = false;
@@ -716,9 +756,18 @@ class OpenCodeDrive {
         )
         .join('\n\n');
 
-      const allSkills = mergeSkills({
-        configuredSkills: settings.skills,
-        workDirSkills: workDirResources.skills,
+      const hydratedSkills = await hydrateOpenCodeSandboxSkills({
+        sessionId: this.sessionId,
+        skills: settings.skills,
+        context: this.context,
+        abortSignal: turnAbortController.signal,
+      });
+      const hydratedSkillPaths = new Map(
+        hydratedSkills.map(entry => [entry.skill.name, entry.filePath]),
+      );
+      const allSkills = mergeSkillsV2({
+        configured: settings.skills,
+        workDir: workDirResources.skills,
       });
 
       const resolvedModelId = toOpenCodeModelId({
@@ -764,7 +813,11 @@ class OpenCodeDrive {
           };
         });
 
-        let entry: ActiveModelEffectEntry | undefined;
+        let resolveEffectSettled!: () => void;
+        const effectSettled = new Promise<void>(resolve => {
+          resolveEffectSettled = resolve;
+        });
+
         const effectPromise = this.context.effect<OpenCodeModelEffectValue>({
           key: effectKey,
           name: 'model',
@@ -830,9 +883,10 @@ class OpenCodeDrive {
             const currentEntry: ActiveModelEffectEntry = {
               effectContext,
               resolveStepDone,
+              promise: effectSettled,
             };
-            entry = currentEntry;
             activeModelEffects.push(currentEntry);
+            pendingModelEffectPromises.add(effectSettled);
             const onAbort = () => resolveStepDone();
             liveAbort.addEventListener('abort', onAbort, { once: true });
             try {
@@ -855,8 +909,8 @@ class OpenCodeDrive {
           },
         });
 
-        const settledPromise = effectPromise.then(
-          async outcome => {
+        void effectPromise
+          .then(async outcome => {
             if (outcome.type === 'result') {
               /*
                * During replay, OpenCode's inbox does not hold steering messages
@@ -892,14 +946,14 @@ class OpenCodeDrive {
             }
             modelEffectFailed = true;
             rejectResponse(new Error(outcome.error.message));
-          },
-          error => {
+          })
+          .catch(error => {
             rejectResponse(error);
-          },
-        );
-        if (entry != null) {
-          entry.promise = settledPromise;
-        }
+          })
+          .finally(() => {
+            pendingModelEffectPromises.delete(effectSettled);
+            resolveEffectSettled();
+          });
 
         return responsePromise;
       };
@@ -923,6 +977,7 @@ class OpenCodeDrive {
         activeBuiltinToolNames: settings.activeBuiltinToolNames,
         mcpTools,
         skills: allSkills,
+        hydratedSkillPaths,
         checkpoint,
         callbacks: {
           fetch: modelFetch,
@@ -975,6 +1030,42 @@ class OpenCodeDrive {
             input,
             runNative,
           }) => {
+            if (toolName === HARNESS_V2_QUESTIONS_TOOL_NAME) {
+              const translatedInput = toHarnessQuestionsInput({
+                nativeInput: input,
+              });
+              const output = await this.context.executeBuiltinTool({
+                toolCallId,
+                toolName: HARNESS_V2_QUESTIONS_TOOL_NAME,
+                input: (translatedInput ?? {}) as JSONValue,
+              });
+              if (output.type === 'suspended') {
+                suspended = true;
+                return {
+                  ok: false,
+                  message: 'This call waits for a client tool result.',
+                };
+              }
+              if (output.type === 'result') {
+                const result = toOpenCodeQuestionResult({
+                  nativeInput: input,
+                  output: output.value.raw as HarnessV2QuestionsToolOutput,
+                });
+                await enqueueLiveSteers();
+                return result;
+              }
+              const result = toOpenCodeToolResult({
+                output,
+                toolName: HARNESS_V2_QUESTIONS_TOOL_NAME,
+                onSuspended: () => {
+                  suspended = true;
+                },
+              });
+              if (!suspended) {
+                await enqueueLiveSteers();
+              }
+              return result;
+            }
             const normalizedInput = normalizeOpenCodeBuiltinInput({
               input: (input ?? {}) as JSONValue,
               workspaceDir,
@@ -1117,6 +1208,13 @@ class OpenCodeDrive {
                 if (callId.length > 0 && toolName.length > 0) {
                   toolNameByCallId.set(callId, toolName);
                 }
+                if (
+                  toolName === OPENCODE_NATIVE_QUESTION_TOOL_NAME &&
+                  !hostToolNameSet.has(OPENCODE_NATIVE_QUESTION_TOOL_NAME) &&
+                  !hostToolNameSet.has(HARNESS_V2_QUESTIONS_TOOL_NAME)
+                ) {
+                  break;
+                }
                 emitStreamPart({
                   type: 'tool-input-start',
                   id: callId,
@@ -1126,25 +1224,66 @@ class OpenCodeDrive {
                 });
                 break;
               }
-              case 'session.tool.input.delta':
+              case 'session.tool.input.delta': {
+                const callId = String(data.id ?? '');
+                if (
+                  toolNameByCallId.get(callId) ===
+                    OPENCODE_NATIVE_QUESTION_TOOL_NAME &&
+                  !hostToolNameSet.has(OPENCODE_NATIVE_QUESTION_TOOL_NAME) &&
+                  !hostToolNameSet.has(HARNESS_V2_QUESTIONS_TOOL_NAME)
+                ) {
+                  break;
+                }
                 if (typeof data.delta === 'string' && data.delta.length > 0) {
                   emitStreamPart({
                     type: 'tool-input-delta',
-                    id: String(data.id ?? ''),
+                    id: callId,
                     delta: data.delta,
                   });
                 }
                 break;
-              case 'session.tool.input.ended':
+              }
+              case 'session.tool.input.ended': {
+                const callId = String(data.id ?? '');
+                if (
+                  toolNameByCallId.get(callId) ===
+                    OPENCODE_NATIVE_QUESTION_TOOL_NAME &&
+                  !hostToolNameSet.has(OPENCODE_NATIVE_QUESTION_TOOL_NAME) &&
+                  !hostToolNameSet.has(HARNESS_V2_QUESTIONS_TOOL_NAME)
+                ) {
+                  break;
+                }
                 emitStreamPart({
                   type: 'tool-input-end',
-                  id: String(data.id ?? ''),
+                  id: callId,
                 });
                 break;
+              }
               case 'session.tool.called': {
                 const callId = String(data.id ?? '');
                 const toolName =
                   toolNameByCallId.get(callId) ?? String(data.name ?? '');
+                if (
+                  toolName === OPENCODE_NATIVE_QUESTION_TOOL_NAME &&
+                  !hostToolNameSet.has(OPENCODE_NATIVE_QUESTION_TOOL_NAME) &&
+                  !hostToolNameSet.has(HARNESS_V2_QUESTIONS_TOOL_NAME)
+                ) {
+                  let rawInput: unknown = data.input;
+                  if (typeof rawInput === 'string') {
+                    const parsed = await safeParseJSON({ text: rawInput });
+                    rawInput = parsed.success ? parsed.value : {};
+                  }
+                  const translatedInput = toHarnessQuestionsInput({
+                    nativeInput: rawInput,
+                  });
+                  emitStreamPart({
+                    type: 'tool-call',
+                    toolCallId: callId,
+                    toolName: HARNESS_V2_QUESTIONS_TOOL_NAME,
+                    input: JSON.stringify(translatedInput ?? {}),
+                  });
+                  break;
+                }
                 const inputJson =
                   typeof data.input === 'string'
                     ? data.input
@@ -1171,10 +1310,7 @@ class OpenCodeDrive {
                       ? data.rawFinish
                       : undefined,
                 });
-                turnUsage = addHarnessUsage({
-                  total: turnUsage,
-                  step: stepUsage,
-                });
+                turnUsage = mergeHarnessV2Usage([turnUsage, stepUsage]);
                 turnFinishReason = stepFinishReason;
                 if (eventStepIndex >= initialCompletedSteps) {
                   const finishedEffect = activeModelEffects.shift();
@@ -1250,14 +1386,14 @@ class OpenCodeDrive {
       eventAbort.abort();
       await eventLoop;
 
+      await drainActiveModelEffects();
+
       if (this.halted && !cancelled) {
         return undefined;
       }
       if (suspended && !cancelled) {
         return undefined;
       }
-
-      await drainActiveModelEffects();
 
       const finalFinishReason: HarnessV2FinishReason = cancelled
         ? { unified: 'cancelled', raw: undefined }
@@ -1291,6 +1427,7 @@ class OpenCodeDrive {
     } finally {
       unsubscribeLog();
       this.context.stopAbortSignal.removeEventListener('abort', onStopAbort);
+      await drainActiveModelEffects();
       await mcpRuntime?.close().catch(() => {});
       await activeHost?.dispose().catch(() => {});
     }
@@ -1323,22 +1460,4 @@ async function extractOpenCodeSseError(options: {
     }
   }
   return undefined;
-}
-
-/**
- * Drives a durable `HarnessV2` session using OpenCode 2.4.x.
- */
-export async function driveOpenCode(options: {
-  /**
-   * Session ID.
-   */
-  sessionId: string;
-
-  /**
-   * Drive context supplied by `HarnessAgent`.
-   */
-  context: HarnessV2DriveContext;
-}): Promise<void> {
-  const drive = new OpenCodeDrive(options);
-  await drive.run();
 }

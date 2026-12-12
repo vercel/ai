@@ -9,6 +9,7 @@ import {
   getErrorMessage,
   isExecutableTool,
   safeValidateTypes,
+  type Context,
   type Experimental_SandboxSession as SandboxSession,
   type Tool,
   type ToolSet,
@@ -37,14 +38,16 @@ import { isPlainJSONValue } from './utils';
 import {
   createToolApprovalUnsupportedError,
   describeToolCallDenial,
+  getRecordedToolApprovalStatus,
   requiresApproval,
   resolveToolApprovalStatus,
   resolveToolCallApproval,
   type ToolApprovalPolicy,
 } from './tool-approval';
-import type {
-  HarnessAgentEffectContext,
-  HarnessAgentEffectFunction,
+import {
+  canRetry,
+  type HarnessAgentEffectContext,
+  type HarnessAgentEffectFunction,
 } from './create-effect-function';
 import type { HarnessAgentLog } from './create-log';
 import type { HarnessAgentStreamWriter } from './create-stream-writer';
@@ -347,11 +350,13 @@ function getToolErrorMessage(options: {
  * `suspended` without being recorded.
  *
  * Before running a valid call (a known executable tool without
- * `needsApproval`, with input that matches its input schema) whose tool the
- * `toolApproval` setting gives a status other than `not-applicable`,
- * `executeHostTool()` resolves its approval. Calls that are already recorded
- * and invalid calls skip this, so invalid calls are recorded as `error`
- * outcomes without asking. The approval request is recorded once per tool
+ * `needsApproval`, with input that matches its input schema) that the
+ * `toolApproval` setting gives a status other than `not-applicable`, or that
+ * already has a recorded approval, `executeHostTool()` resolves its approval.
+ * A `toolApproval` function is called for a call without a recorded approval
+ * only. Calls that are already recorded and invalid calls skip this, so
+ * invalid calls are recorded as `error` outcomes without asking. The
+ * approval request is recorded once per tool
  * call (ID `tool-approval-request:${toolCallId}`, with a generated approval
  * ID) and its `tool-approval-request` part is emitted when it is new.
  * `approved` and `denied` statuses record an automatic response right away
@@ -399,10 +404,15 @@ export function createExecuteToolFunctions(options: {
   toolsContext?: Readonly<Record<string, unknown>>;
 
   /**
-   * Resolves host-only context for the active turn's host tools. Takes
-   * precedence over static `toolsContext` when provided.
+   * Resolves the active turn's host-only `runtimeContext` and `toolsContext`,
+   * from one resolution, so that `toolApproval` functions decide on the same
+   * context the host tools run with. Takes precedence over static
+   * `toolsContext` when provided; defaults to an empty `runtimeContext`.
    */
-  getToolsContext?: () => Promise<Readonly<Record<string, unknown>>>;
+  getTurnContext?: () => Promise<{
+    runtimeContext: Context;
+    toolsContext: Readonly<Record<string, unknown>>;
+  }>;
 
   /**
    * The harness's built-in tools.
@@ -439,6 +449,15 @@ export function createExecuteToolFunctions(options: {
   getActiveBuiltinToolNames?: () => ReadonlyArray<string> | undefined;
 
   /**
+   * Returns the names of the host tools that are active in the current turn.
+   * A call for a configured host tool that is missing from this list was
+   * filtered out by `activeTools`, `inactiveTools` or `prepareCall`, so it is
+   * denied instead of running the tool. Returns `undefined` when the active
+   * host tools are unknown, which keeps the call allowed.
+   */
+  getActiveHostToolNames?: () => ReadonlyArray<string> | undefined;
+
+  /**
    * Resolves the session's absolute POSIX work directory when needed for file
    * path policy rules.
    */
@@ -472,7 +491,7 @@ export function createExecuteToolFunctions(options: {
     log,
     tools,
     toolsContext = {},
-    getToolsContext,
+    getTurnContext = async () => ({ runtimeContext: {}, toolsContext }),
     builtinTools,
     effect,
     writer,
@@ -482,6 +501,7 @@ export function createExecuteToolFunctions(options: {
       overrides: {},
     },
     getActiveBuiltinToolNames,
+    getActiveHostToolNames,
     getWorkDir = async () => '/',
     getHomeDir = async () => undefined,
     stopAbortSignal,
@@ -503,12 +523,13 @@ export function createExecuteToolFunctions(options: {
   }
 
   /**
-   * Returns whether a host tool call is valid, i.e. whether running it would
-   * reach the tool's `execute`: a known executable tool that does not set
-   * `needsApproval`, with input that matches its input schema. Approval is
-   * only asked for valid calls; invalid ones are recorded as errors.
+   * Returns the validated input of a valid host tool call, i.e. of a call
+   * whose run would reach the tool's `execute`: a known executable tool that
+   * does not set `needsApproval`, with input that matches its input schema.
+   * Returns `undefined` for an invalid call. Approval is only asked for valid
+   * calls; invalid ones are recorded as errors.
    */
-  async function isValidHostToolCall(options: {
+  async function parseHostToolInput(options: {
     /**
      * The called tool, if it is one of the agent's own tools.
      */
@@ -518,7 +539,7 @@ export function createExecuteToolFunctions(options: {
      * Tool input, already parsed from the model's JSON.
      */
     toolInput: JSONValue;
-  }): Promise<boolean> {
+  }): Promise<{ value: unknown } | undefined> {
     const { tool, toolInput } = options;
     if (
       tool == null ||
@@ -526,13 +547,13 @@ export function createExecuteToolFunctions(options: {
       !isExecutableTool(tool) ||
       requiresApproval(tool)
     ) {
-      return false;
+      return undefined;
     }
     const parsed = await safeValidateTypes({
       value: toolInput,
       schema: tool.inputSchema,
     });
-    return parsed.success;
+    return parsed.success ? { value: parsed.value } : undefined;
   }
 
   /**
@@ -565,11 +586,20 @@ export function createExecuteToolFunctions(options: {
     tool?: Tool;
 
     /**
+     * Tool input as validated before the call's approval, if it was. The tool
+     * runs with it instead of validating again, so that a schema with dynamic
+     * defaults or transforms cannot run the tool with input other than the
+     * one its `toolApproval` function decided on.
+     */
+    validatedInput?: { value: unknown };
+
+    /**
      * Context of the current effect attempt.
      */
     context: HarnessAgentEffectContext;
   }): AsyncGenerator<SerializableValue> {
-    const { toolCallId, toolName, toolInput, tool, context } = options;
+    const { toolCallId, toolName, toolInput, tool, validatedInput, context } =
+      options;
     const toolMetadata = resolveToolMetadata({
       toolName,
       tools,
@@ -619,10 +649,13 @@ export function createExecuteToolFunctions(options: {
         });
       }
 
-      const parsedInput = await safeValidateTypes({
-        value: toolInput,
-        schema: tool.inputSchema,
-      });
+      const parsedInput =
+        validatedInput != null
+          ? { success: true as const, value: validatedInput.value }
+          : await safeValidateTypes({
+              value: toolInput,
+              schema: tool.inputSchema,
+            });
       if (!parsedInput.success) {
         throw new InvalidToolInputError({
           toolName,
@@ -633,8 +666,7 @@ export function createExecuteToolFunctions(options: {
 
       let toolContext: unknown;
       try {
-        const resolvedToolsContext =
-          getToolsContext != null ? await getToolsContext() : toolsContext;
+        const resolvedToolsContext = (await getTurnContext()).toolsContext;
         toolContext = await validateToolContext({
           toolName,
           context: Object.hasOwn(resolvedToolsContext, toolName)
@@ -758,7 +790,9 @@ export function createExecuteToolFunctions(options: {
     /**
      * Runs the tool, supplied by the adapter.
      */
-    execute: Parameters<HarnessAgentExecuteBuiltinToolFunction>[0]['execute'];
+    execute: NonNullable<
+      Parameters<HarnessAgentExecuteBuiltinToolFunction>[0]['execute']
+    >;
 
     /**
      * Tool input, already parsed from the model's JSON.
@@ -928,6 +962,72 @@ export function createExecuteToolFunctions(options: {
 
       assertJSONInput({ input: toolInput, functionName: 'executeHostTool' });
 
+      const key = `${TOOL_EFFECT_KEY_PREFIX}${toolCallId}`;
+      const recordedEffect = log.getEffect({ key });
+      const recordedCall =
+        recordedEffect == null
+          ? undefined
+          : parseToolEffect({
+              key: recordedEffect.start.data.key,
+              name: recordedEffect.start.data.name,
+            });
+      /*
+       * The turn's settings decide which host tools are active. An adapter may
+       * still forward a call for a tool that `activeTools`, `inactiveTools` or
+       * `prepareCall` filtered out, for example when the sandboxed runtime
+       * controls the tool call it reports. Deny such a call before asking for
+       * approval and before running the tool, like a filtered built-in tool.
+       * Only a finished record of the same tool is left to replay its result. A
+       * recorded interruption would retry and run the tool, and a record of
+       * another tool comes from a runtime that reused the tool call ID, so both
+       * are denied.
+       */
+      const activeHostToolNames = getActiveHostToolNames?.();
+      const isDisabledByFiltering =
+        tool != null &&
+        activeHostToolNames != null &&
+        !activeHostToolNames.includes(toolName);
+      const replaysRecordedCall =
+        recordedEffect?.end != null &&
+        !canRetry(recordedEffect) &&
+        recordedCall?.toolName === toolName;
+      if (isDisabledByFiltering && !replaysRecordedCall) {
+        /*
+         * Record and emit the denial like a filtered built-in call, but stay
+         * denied whatever the recording says: a runtime that controls the tool
+         * call ID it reports can reuse the ID of an approval it obtained for
+         * another tool, so an existing approval must not approve this call.
+         *
+         * It is technically already impossible for an agent to call such a tool
+         * because it won't even see host tools that aren't active. However,
+         * gating against it here ensures correct behavior at the root.
+         */
+        const response = await resolveToolCallApproval({
+          log,
+          writer,
+          tools,
+          builtinTools,
+          stopAbortSignal,
+          functionName: 'executeHostTool',
+          toolCallId,
+          toolName,
+          toolInput,
+          status: {
+            type: 'denied',
+            reason: `Tool '${toolName}' is disabled by tool filtering.`,
+          },
+        });
+        if (response === 'stopped') {
+          return { type: 'interrupted', retryable: true };
+        }
+        return {
+          type: 'denied',
+          reason: describeToolCallDenial({
+            reason: `Tool '${toolName}' is disabled by tool filtering.`,
+          }),
+        };
+      }
+
       if (
         tool != null &&
         !isProviderExecuted(tool) &&
@@ -949,15 +1049,44 @@ export function createExecuteToolFunctions(options: {
         }
       }
 
-      const key = `${TOOL_EFFECT_KEY_PREFIX}${toolCallId}`;
-      const status = resolveToolApprovalStatus({
-        policy: toolApproval,
-        toolName,
-      });
+      /*
+       * Ask for approval unless the call replays a terminal record of the same
+       * tool. Any other record under the tool call ID is not that call's
+       * result: an unfinished record or a retryable interruption would run the
+       * tool again, and a record of another tool comes from a runtime that
+       * reused the ID, so those calls are approved as a first attempt.
+       */
+      const parsedInput = replaysRecordedCall
+        ? undefined
+        : await parseHostToolInput({ tool, toolInput });
+      const recordedApproval =
+        parsedInput == null ? undefined : log.getToolApproval({ toolCallId });
+      /*
+       * A recorded approval decides the call, so the status is only resolved
+       * for a call without one, or for an automatic request whose response a
+       * crash kept from being recorded. A `toolApproval` function is thus
+       * called once per tool call, and a later answer of it cannot undo a
+       * user's decision. Without a recorded response, an automatic request
+       * whose tool no longer has a status is denied, like one whose status
+       * changed to `user-approval`.
+       */
+      const status =
+        parsedInput == null
+          ? undefined
+          : (getRecordedToolApprovalStatus({ approval: recordedApproval }) ??
+            (await resolveToolApprovalStatus({
+              policy: toolApproval,
+              tools,
+              builtinTools,
+              toolCallId,
+              toolName,
+              toolInput,
+              input: parsedInput.value,
+              getContext: getTurnContext,
+            })));
       if (
-        status.type !== 'not-applicable' &&
-        log.getEffect({ key })?.end == null &&
-        (await isValidHostToolCall({ tool, toolInput }))
+        status != null &&
+        (status.type !== 'not-applicable' || recordedApproval != null)
       ) {
         const response = await resolveToolCallApproval({
           log,
@@ -969,7 +1098,8 @@ export function createExecuteToolFunctions(options: {
           toolCallId,
           toolName,
           toolInput,
-          status,
+          status:
+            status.type === 'not-applicable' ? { type: 'denied' } : status,
         });
         if (response === 'suspended') {
           return { type: 'suspended', reason: 'approval' };
@@ -991,7 +1121,14 @@ export function createExecuteToolFunctions(options: {
         replay: tool?.replay ?? 'never',
         input: toolInput,
         fn: context =>
-          runHostTool({ toolCallId, toolName, toolInput, tool, context }),
+          runHostTool({
+            toolCallId,
+            toolName,
+            toolInput,
+            tool,
+            validatedInput: parsedInput,
+            context,
+          }),
       });
 
       /*
@@ -1006,7 +1143,7 @@ export function createExecuteToolFunctions(options: {
       toolCallId: string;
       toolName: string;
       input: JSONValue;
-      execute: (options: {
+      execute?: (options: {
         abortSignal: AbortSignal;
       }) =>
         | PromiseLike<HarnessV2ToolExecutionValue<T>>
@@ -1021,16 +1158,159 @@ export function createExecuteToolFunctions(options: {
         : undefined;
       const key = `${TOOL_EFFECT_KEY_PREFIX}${toolCallId}`;
 
-      if (tool != null && log.getEffect({ key })?.end == null) {
+      if (execute == null) {
+        if (tool == null) {
+          const output = await effect({
+            key,
+            name: `${TOOL_EFFECT_NAME_PREFIX}${toolName}`,
+            replay: 'never',
+            input,
+            fn: async context => {
+              const error = new NoSuchToolError({
+                toolName,
+                availableTools: Object.keys(builtinTools),
+              });
+              const message = getToolErrorMessage({ context, error });
+              if (message != null) {
+                context.emit({
+                  type: 'tool-error',
+                  toolCallId,
+                  toolName,
+                  input,
+                  dynamic: true as const,
+                  error: message,
+                });
+              }
+              throw error;
+            },
+          });
+          return output;
+        }
+
         const activeBuiltinToolNames = getActiveBuiltinToolNames?.();
         const isDisabledByFiltering =
           activeBuiltinToolNames != null &&
           !activeBuiltinToolNames.includes(toolName);
+        const existingEffect = log.getEffect({ key });
+        const needsPolicyCheck =
+          existingEffect?.end == null || canRetry(existingEffect);
+        if (isDisabledByFiltering && needsPolicyCheck) {
+          const response = await resolveToolCallApproval({
+            log,
+            writer,
+            tools,
+            builtinTools,
+            stopAbortSignal,
+            functionName: 'executeBuiltinTool',
+            toolCallId,
+            toolName,
+            toolInput: input,
+            status: {
+              type: 'denied',
+              reason: `Tool '${toolName}' is disabled by tool filtering.`,
+            },
+          });
+          if (response === 'stopped') {
+            return { type: 'interrupted', retryable: true };
+          }
+          return {
+            type: 'denied',
+            reason: describeToolCallDenial({
+              reason: `Tool '${toolName}' is disabled by tool filtering.`,
+            }),
+          };
+        }
+
+        const parsed = await safeValidateTypes({
+          value: input,
+          schema: tool.inputSchema,
+        });
+        if (parsed.success) {
+          return resolveClientToolCall<T>({
+            log,
+            writer,
+            stopAbortSignal,
+            toolCallId,
+            toolName,
+            input,
+          });
+        }
+
+        const output = await effect({
+          key,
+          name: `${TOOL_EFFECT_NAME_PREFIX}${toolName}`,
+          replay: tool.replay ?? 'never',
+          input,
+          fn: async context => {
+            const error = new InvalidToolInputError({
+              toolName,
+              toolInput: JSON.stringify(input),
+              cause: parsed.error,
+            });
+            const message = getToolErrorMessage({ context, error });
+            if (message != null) {
+              context.emit({
+                type: 'tool-error',
+                toolCallId,
+                toolName,
+                input,
+                error: message,
+              });
+            }
+            throw error;
+          },
+        });
+        return output;
+      }
+
+      const existingEffect = log.getEffect({ key });
+      const needsPolicyCheck =
+        existingEffect?.end == null || canRetry(existingEffect);
+      if (tool != null && needsPolicyCheck) {
+        const activeBuiltinToolNames = getActiveBuiltinToolNames?.();
+        const isDisabledByFiltering =
+          activeBuiltinToolNames != null &&
+          !activeBuiltinToolNames.includes(toolName);
+        let validatedInput: unknown = input;
+        if (!isDisabledByFiltering) {
+          const parsed = await safeValidateTypes({
+            value: input,
+            schema: tool.inputSchema,
+          });
+          if (!parsed.success) {
+            const output = await effect({
+              key,
+              name: `${TOOL_EFFECT_NAME_PREFIX}${toolName}`,
+              replay: tool.replay ?? 'never',
+              input,
+              fn: async context => {
+                const error = new InvalidToolInputError({
+                  toolName,
+                  toolInput: JSON.stringify(input),
+                  cause: parsed.error,
+                });
+                const message = getToolErrorMessage({ context, error });
+                if (message != null) {
+                  context.emit({
+                    type: 'tool-error',
+                    toolCallId,
+                    toolName,
+                    input,
+                    error: message,
+                  });
+                }
+                throw error;
+              },
+            });
+            return output;
+          }
+          validatedInput = parsed.value;
+        }
         const canonicalTool =
           !isDisabledByFiltering && tool.canonicalTool != null
             ? resolveCanonicalToolCall({
                 canonicalTool: tool.canonicalTool,
-                input,
+                input: validatedInput,
               })
             : undefined;
         const status = isDisabledByFiltering
@@ -1059,11 +1339,19 @@ export function createExecuteToolFunctions(options: {
             toolInput: input,
             status,
           });
-          if (response === 'suspended') {
-            return { type: 'suspended', reason: 'approval' };
-          }
           if (response === 'stopped') {
             return { type: 'interrupted', retryable: true };
+          }
+          if (isDisabledByFiltering) {
+            return {
+              type: 'denied',
+              reason: describeToolCallDenial({
+                reason: `Tool '${toolName}' is disabled by tool filtering.`,
+              }),
+            };
+          }
+          if (response === 'suspended') {
+            return { type: 'suspended', reason: 'approval' };
           }
           if (!response.approved) {
             return {

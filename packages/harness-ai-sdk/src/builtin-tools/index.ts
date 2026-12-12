@@ -1,3 +1,10 @@
+import {
+  HARNESS_V2_QUESTIONS_TOOL,
+  harnessV2QuestionsToolInputSchema,
+  harnessV2QuestionsToolOutputSchema,
+  type HarnessV2QuestionsToolInput,
+  type HarnessV2QuestionsToolOutput,
+} from '@ai-sdk/harness';
 import type { AiSdkBuiltinToolDefinition } from '../ai-sdk-harness';
 import {
   createAiSdkBashTool,
@@ -25,8 +32,8 @@ export type {
 };
 
 /**
- * Ready-made set of essential sandbox-backed built-in tools (`bash`,
- * `readFile`, and `writeFile`) to pass into `createAiSdk({ tools })`.
+ * Ready-made set of essential built-in tools (`bash`, `readFile`, `writeFile`,
+ * and `askUserQuestions`) to pass into `createAiSdk({ tools })`.
  */
 export type AiSdkDefaultBuiltinTools = {
   /**
@@ -49,11 +56,19 @@ export type AiSdkDefaultBuiltinTools = {
     WriteFileToolInput,
     WriteFileToolOutput
   >;
+
+  /**
+   * Asks the user one or more structured questions (client-executed).
+   */
+  readonly askUserQuestions: AiSdkBuiltinToolDefinition<
+    HarnessV2QuestionsToolInput,
+    HarnessV2QuestionsToolOutput
+  >;
 };
 
 /**
- * Creates a ready-made set of sandbox-backed built-in tools (`bash`,
- * `readFile`, and `writeFile`) for `createAiSdk({ tools })`.
+ * Creates a ready-made set of built-in tools (`bash`, `readFile`, `writeFile`,
+ * and `askUserQuestions`) for `createAiSdk({ tools })`.
  *
  * @example
  * ```ts
@@ -70,5 +85,12 @@ export function createAiSdkBuiltinTools(): AiSdkDefaultBuiltinTools {
     bash: createAiSdkBashTool(),
     readFile: createAiSdkReadFileTool(),
     writeFile: createAiSdkWriteFileTool(),
+    askUserQuestions: {
+      type: 'function',
+      description: HARNESS_V2_QUESTIONS_TOOL.description,
+      inputSchema: harnessV2QuestionsToolInputSchema,
+      outputSchema: harnessV2QuestionsToolOutputSchema,
+      replay: HARNESS_V2_QUESTIONS_TOOL.replay,
+    },
   };
 }

@@ -466,6 +466,22 @@ describe('HarnessAgent', () => {
     ).toThrow('`world` is only supported with HarnessV2');
   });
 
+  test('rejects toolApproval functions when using a HarnessV1 adapter', () => {
+    const { harness } = mockHarness({ script: () => [] });
+
+    expect(
+      () => new HarnessAgent({ harness, toolApproval: () => 'user-approval' }),
+    ).toThrow('a `toolApproval` function is only supported with HarnessV2');
+    expect(
+      () =>
+        new HarnessAgent({
+          harness,
+          tools: { weather: tool({ inputSchema: z.object({}) }) },
+          toolApproval: { weather: () => 'user-approval' },
+        }),
+    ).toThrow('a `toolApproval` function is only supported with HarnessV2');
+  });
+
   test('rejects a sandbox session resolver when using a HarnessV1 adapter', () => {
     const { harness } = mockHarness({ script: () => [] });
 
@@ -1393,6 +1409,42 @@ describe('HarnessAgent', () => {
       tools: [],
     });
     expect(onPrepareCall).toHaveBeenCalledTimes(2);
+    await session.destroy();
+  });
+
+  test('forwards deferLoading on tools to the harness', async () => {
+    const promptOptions: HarnessV1PromptTurnOptions[] = [];
+    const { harness } = mockHarness({
+      script: () => finishEvents(),
+      onPromptTurn: options => promptOptions.push(options),
+    });
+    const agent = new HarnessAgent({
+      harness,
+      tools: {
+        lookup: tool({
+          description: 'Look up a record.',
+          inputSchema: z.object({}),
+          deferLoading: true,
+          execute: async () => 'ok',
+        }),
+        echo: tool({
+          inputSchema: z.object({}),
+          execute: async () => 'ok',
+        }),
+      },
+    });
+    const session = await agent.createSession({
+      sandboxSession: makeSandboxSession(),
+    });
+
+    await agent.generate({ session, prompt: 'Hello' });
+
+    expect(
+      promptOptions[0]?.tools?.map(spec => [spec.name, spec.deferLoading]),
+    ).toEqual([
+      ['lookup', true],
+      ['echo', undefined],
+    ]);
     await session.destroy();
   });
 

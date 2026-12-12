@@ -1,6 +1,7 @@
-import type {
-  HarnessV2BuiltinTool,
-  HarnessV2ToolExecutionValue,
+import {
+  harnessV2BuiltinTool,
+  type HarnessV2BuiltinTool,
+  type HarnessV2ToolExecutionValue,
 } from '@ai-sdk/harness';
 import { jsonSchema } from '@ai-sdk/provider-utils';
 import {
@@ -78,8 +79,7 @@ export const LOAD_SKILL_OUTPUT_SCHEMA = jsonSchema<LoadSkillToolOutput>({
 export const LOAD_SKILL_BUILTIN_TOOL: HarnessV2BuiltinTool<
   LoadSkillToolInput,
   LoadSkillToolOutput
-> = {
-  type: 'harness-builtin',
+> = harnessV2BuiltinTool({
   description:
     'Load the full instructions and file path of an available skill by name. Use this when a task matches one of the skills listed in your instructions.',
   inputSchema: LOAD_SKILL_INPUT_SCHEMA,
@@ -88,7 +88,7 @@ export const LOAD_SKILL_BUILTIN_TOOL: HarnessV2BuiltinTool<
     kind: 'skill',
     getName: input => input.name,
   },
-};
+});
 
 /**
  * Executes a `loadSkill` built-in tool call against the turn's resolved skills.
@@ -105,12 +105,12 @@ export function executeLoadSkillTool(options: {
   skills: ReadonlyArray<ResolvedAiSdkSkill>;
 }): HarnessV2ToolExecutionValue<LoadSkillToolOutput> {
   const { input, skills } = options;
-  const resolved = skills.find(entry => entry.skill.name === input.name);
+  const resolved = skills.find(entry => entry.name === input.name);
 
   if (resolved == null) {
     const available =
       skills.length > 0
-        ? `Available skills: ${skills.map(entry => entry.skill.name).join(', ')}.`
+        ? `Available skills: ${skills.map(entry => entry.name).join(', ')}.`
         : 'No skills are available in this session.';
     const message = `Skill "${input.name}" was not found. ${available}`;
     return {
@@ -129,9 +129,9 @@ export function executeLoadSkillTool(options: {
 
   return {
     raw: {
-      name: resolved.skill.name,
+      name: resolved.name,
       path: resolved.filePath,
-      content: resolved.skill.content,
+      content: resolved.content,
     },
     modelOutput: {
       type: 'text',

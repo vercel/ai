@@ -25,7 +25,7 @@ import type {
   HarnessV1StreamPart,
 } from '../../v1';
 import { runPrompt } from './run-prompt';
-import type { HarnessAgentToolApprovalConfiguration } from '../harness-agent-settings';
+import type { HarnessAgentToolApprovalStatuses } from '../harness-agent-settings';
 
 const WORK_DIR = '/vercel/sandbox/claude-code-abc123';
 const sandboxSession = {} as Experimental_SandboxSession;
@@ -1430,7 +1430,7 @@ describe('runPrompt step accounting', () => {
     toolName: string;
     tools: ToolSet;
     toolsContext?: Record<string, unknown>;
-    toolApproval?: HarnessAgentToolApprovalConfiguration;
+    toolApproval?: HarnessAgentToolApprovalStatuses;
     echoIsError?: (submission: SubmittedResult) => boolean;
     echoInsideSubmit?: boolean;
     onError?: (error: unknown) => string;
@@ -1594,7 +1594,7 @@ describe('runPrompt step accounting', () => {
   test.each<{
     reason: string;
     tools: ToolSet;
-    toolApproval?: HarnessAgentToolApprovalConfiguration;
+    toolApproval?: HarnessAgentToolApprovalStatuses;
     echoIsError: boolean;
     echoInsideSubmit?: boolean;
     outcome: Record<string, unknown>;
@@ -2467,7 +2467,7 @@ async function runHostToolScript(options: {
   events: HarnessV1StreamPart[];
   tools: ToolSet;
   mode?: 'prompt' | 'continue';
-  toolApproval?: HarnessAgentToolApprovalConfiguration;
+  toolApproval?: HarnessAgentToolApprovalStatuses;
   pendingToolApprovals?: readonly HarnessV1PendingToolApproval[];
   toolApprovalContinuations?: readonly ToolApprovalResponse[];
 }): Promise<{

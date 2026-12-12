@@ -12,7 +12,7 @@ import type {
   StreamTextResult,
   TelemetryOptions,
 } from 'ai';
-import type { HarnessAgentToolApprovalConfiguration } from './harness-agent-settings';
+import type { HarnessAgentToolApprovalStatuses } from './harness-agent-settings';
 import type {
   HarnessV1,
   HarnessV1BuiltinToolFiltering,
@@ -100,9 +100,7 @@ export class HarnessAgentSession {
     | HarnessV1NetworkSandboxSession
     | SandboxSession
     | undefined;
-  private readonly toolApproval:
-    | HarnessAgentToolApprovalConfiguration
-    | undefined;
+  private readonly toolApproval: HarnessAgentToolApprovalStatuses | undefined;
   private readonly pendingToolApprovals = new Map<
     string,
     HarnessAgentPendingToolApproval
@@ -139,7 +137,7 @@ export class HarnessAgentSession {
     underlyingSession: HarnessAgentAdapterSession;
     sandboxSession: HarnessV1NetworkSandboxSession | SandboxSession;
     sessionWorkDir: string;
-    toolApproval: HarnessAgentToolApprovalConfiguration | undefined;
+    toolApproval: HarnessAgentToolApprovalStatuses | undefined;
     pendingToolApprovals?: readonly HarnessAgentPendingToolApproval[];
     pendingToolResults?: readonly HarnessAgentPendingToolResult[];
     turnSettings?: HarnessV1TurnSettings;

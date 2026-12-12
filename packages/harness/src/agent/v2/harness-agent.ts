@@ -689,13 +689,14 @@ export class HarnessAgent<
     this.callOptionsSchema = settings.callOptionsSchema;
     this.prepareCall = settings.prepareCall as typeof this.prepareCall;
     this.toolApproval = normalizeToolApproval({
-      harnessId: this.harnessId,
       toolApproval: settings.toolApproval,
       tools: this.userTools,
     });
     this.builtinToolApprovalPolicy = resolveBuiltinToolApprovalPolicy({
       builtinToolApprovalPolicy: settings.builtinToolApprovalPolicy,
       permissionMode: settings.permissionMode,
+      harnessId: this.harnessId,
+      builtinTools: this.harness.builtinTools,
     });
     this.model = validateModel({ model: settings.model });
     this.reasoning = validateReasoning({ reasoning: settings.reasoning });
@@ -706,21 +707,21 @@ export class HarnessAgent<
     this.mcpServers = validateAndCloneMcpServers({
       mcpServers: settings.mcpServers,
     });
+    const normalizedHeaders = normalizeHeaders(settings.headers);
     const forbiddenHeaders = new Set([
       'authorization',
       'x-api-key',
       'user-agent',
       'x-client-app',
     ]);
-    const forbiddenHeader = Object.keys(settings.headers ?? {})
-      .map(name => name.toLowerCase())
-      .find(name => forbiddenHeaders.has(name));
+    const forbiddenHeader = Object.keys(normalizedHeaders).find(name =>
+      forbiddenHeaders.has(name),
+    );
     if (forbiddenHeader != null) {
       throw new Error(
         `HarnessAgent: \`headers\` must not include the managed header \`${forbiddenHeader}\`.`,
       );
     }
-    const normalizedHeaders = normalizeHeaders(settings.headers);
     this.headers =
       Object.keys(normalizedHeaders).length === 0
         ? undefined
@@ -1152,8 +1153,9 @@ export class HarnessAgent<
       encryption,
     });
     await log.refresh();
-    const selected = selectClientToolResults({
+    const selected = await selectClientToolResults({
       log,
+      tools: this.tools,
       results,
       requireAll: false,
       functionName: 'sendToolResults',
@@ -2037,8 +2039,9 @@ export class HarnessAgent<
       );
       const selectedClientResults =
         awaitingClientTools || matchingClientResults.length > 0
-          ? selectClientToolResults({
+          ? await selectClientToolResults({
               log,
+              tools: this.tools,
               results:
                 matchingClientResults.length > 0
                   ? matchingClientResults
@@ -2047,8 +2050,9 @@ export class HarnessAgent<
               functionName,
             })
           : hasClientResults && !hasApprovals
-            ? selectClientToolResults({
+            ? await selectClientToolResults({
                 log,
+                tools: this.tools,
                 results: clientToolResults ?? [],
                 requireAll: true,
                 functionName,
@@ -2483,14 +2487,6 @@ export class HarnessAgent<
         harness: this.harness,
         userTools: this.userTools,
         toolsContext: this.toolsContext,
-        resolveSubmissionToolsContext:
-          this.prepareCall != null
-            ? async ({ submission }) => {
-                const { toolsContext } =
-                  await this.resolvePromptSubmissionContext({ submission });
-                return toolsContext;
-              }
-            : undefined,
         toolApproval: this.toolApproval,
         builtinToolApprovalPolicy: this.builtinToolApprovalPolicy,
         workDir: this.sandboxConfig.workDir,
@@ -2702,14 +2698,6 @@ async function runDrivePass(options: {
   toolsContext: Readonly<Record<string, unknown>>;
 
   /**
-   * Resolves per-turn host-only `toolsContext` from a persisted `prompt`
-   * submission when `prepareCall` is configured.
-   */
-  resolveSubmissionToolsContext?: (options: {
-    submission: HarnessAgentPromptSubmissionEvent;
-  }) => Promise<Readonly<Record<string, unknown>>>;
-
-  /**
    * The agent's normalized `toolApproval` setting.
    */
   toolApproval: ToolApprovalPolicy;
@@ -2812,7 +2800,6 @@ async function runDrivePass(options: {
     harness,
     userTools,
     toolsContext,
-    resolveSubmissionToolsContext,
     toolApproval,
     builtinToolApprovalPolicy,
     workDir,
@@ -3178,7 +3165,7 @@ async function runDrivePass(options: {
           const sandboxSession = await session.getSandboxSession();
           await bootstrapSandbox({
             sandboxSession,
-            getBootstrap: options => harness.getBootstrap?.(options),
+            bootstrap: harness.bootstrap,
             abortSignal: stopAbortSignal,
           });
           if (options.onBootstrap != null && options.bootstrapHash != null) {
@@ -3222,55 +3209,48 @@ async function runDrivePass(options: {
     let resolvedHomeDir: Promise<string | undefined> | undefined;
     const getHomeDir = (): Promise<string | undefined> => {
       if (resolvedHomeDir == null) {
-        resolvedHomeDir = getSandboxSession()
-          .then(session =>
-            resolveSandboxHomeDir({
-              session,
-              abortSignal: stopAbortSignal,
-            }),
-          )
-          .catch(() => undefined);
+        const resolution = getSandboxSession().then(session =>
+          resolveSandboxHomeDir({
+            session,
+            abortSignal: stopAbortSignal,
+          }),
+        );
+        resolvedHomeDir = resolution;
+        resolution.catch(() => {
+          if (resolvedHomeDir === resolution) {
+            resolvedHomeDir = undefined;
+          }
+        });
       }
       return resolvedHomeDir;
     };
-    const turnToolsContextCache = new Map<
-      string,
-      Promise<Readonly<Record<string, unknown>>>
-    >();
-    const getToolsContext =
-      resolveSubmissionToolsContext != null
-        ? (): Promise<Readonly<Record<string, unknown>>> => {
-            const promptSubmission = findLatestPromptSubmission({
-              log: driveLog,
-            });
-            if (promptSubmission == null) {
-              return Promise.resolve(toolsContext);
-            }
-            let cached = turnToolsContextCache.get(promptSubmission.id);
-            if (cached == null) {
-              cached = resolveSubmissionToolsContext({
-                submission: promptSubmission,
-              });
-              turnToolsContextCache.set(promptSubmission.id, cached);
-            }
-            return cached;
-          }
-        : undefined;
     const getActiveBuiltinToolNames = (): ReadonlyArray<string> | undefined =>
       findLatestPromptSubmission({ log: driveLog })?.data.settings
         .activeBuiltinToolNames;
+    /*
+     * The host tools of the turn, as recorded in its `activeTools` settings.
+     * They are the only host tools that may run, so the executor can deny a
+     * call an adapter forwards for a tool that `activeTools`, `inactiveTools`
+     * or `prepareCall` filtered out. The settings cover both the static and
+     * the per-turn filtering path.
+     */
+    const getActiveHostToolNames = (): ReadonlyArray<string> | undefined =>
+      findLatestPromptSubmission({
+        log: driveLog,
+      })?.data.settings.activeTools.map(spec => spec.name);
     const { executeHostTool, executeBuiltinTool, executeMcpTool } =
       createExecuteToolFunctions({
         log,
         tools: userTools,
         toolsContext,
-        getToolsContext,
+        getTurnContext: () => resolveObserverTurnContext({}),
         builtinTools: harness.builtinTools,
         effect,
         writer,
         toolApproval,
         builtinToolApprovalPolicy,
         getActiveBuiltinToolNames,
+        getActiveHostToolNames,
         getWorkDir,
         getHomeDir,
         stopAbortSignal,
@@ -3681,6 +3661,7 @@ async function createTurnSettings(options: {
       name: string;
       description?: string;
       inputSchema?: JSONSchema7;
+      deferLoading?: boolean;
     } = { name };
     if (typeof tool.description === 'string') {
       spec.description = tool.description;
@@ -3691,6 +3672,9 @@ async function createTurnSettings(options: {
           await asSchema(tool.inputSchema).jsonSchema,
         );
       } catch {}
+    }
+    if (tool.deferLoading === true) {
+      spec.deferLoading = true;
     }
     activeTools.push(spec);
   }

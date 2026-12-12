@@ -1,4 +1,4 @@
-import { shellQuote } from '@ai-sdk/harness/utils';
+import { createGlobMatcherV2, shellQuote } from '@ai-sdk/harness/utils';
 import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
 import {
   formatSize,
@@ -260,6 +260,16 @@ export async function findSandboxFiles(options: {
   limit: number;
 }): Promise<string[]> {
   const { session, pattern, directory, ignore, limit } = options;
+  const patternMatcher = createGlobMatcherV2({
+    pattern,
+    braceExpansion: true,
+  });
+  const ignoreMatchers = ignore.map(ignored =>
+    createGlobMatcherV2({
+      pattern: ignored,
+      braceExpansion: true,
+    }),
+  );
   const quoted = shellQuote(directory);
   /*
    * Directories that the ignore patterns exclude are pruned in the sandbox, so
@@ -301,27 +311,48 @@ export async function findSandboxFiles(options: {
     if (!result.stdout.endsWith('\n')) entries = entries.slice(0, -1);
     entries = entries.slice(0, MAX_FIND_ENTRIES);
   }
-  const matchesName = !pattern.includes('/');
-  const results = entries
-    .map(filePath =>
+  const matched: string[] = [];
+  let exceededGlobBudget = false;
+  for (const filePath of entries) {
+    const relativePath =
       filePath === directory
         ? path.posix.basename(filePath)
         : path.posix.relative(
             directory,
             path.posix.resolve(directory, filePath),
-          ),
-    )
-    .filter(relativePath => relativePath.length > 0)
-    .filter(
-      relativePath =>
-        !ignore.some(ignored => path.posix.matchesGlob(relativePath, ignored)),
-    )
-    .filter(relativePath =>
-      path.posix.matchesGlob(
-        matchesName ? path.posix.basename(relativePath) : relativePath,
-        pattern,
-      ),
-    )
+          );
+    if (relativePath.length === 0) continue;
+
+    let ignored = false;
+    for (const ignoreMatcher of ignoreMatchers) {
+      if (ignoreMatcher.match({ path: relativePath })) {
+        ignored = true;
+        break;
+      }
+      if (ignoreMatcher.isBudgetExceeded()) {
+        exceededGlobBudget = true;
+        break;
+      }
+    }
+    if (exceededGlobBudget) break;
+    if (ignored) continue;
+
+    if (patternMatcher.match({ path: relativePath })) {
+      matched.push(relativePath);
+    }
+    if (patternMatcher.isBudgetExceeded()) {
+      exceededGlobBudget = true;
+      break;
+    }
+  }
+
+  if (exceededGlobBudget) {
+    throw new Error(
+      'The glob search exceeded its matching budget. Search a subdirectory or simplify the pattern.',
+    );
+  }
+
+  const results = matched
     .sort((left, right) =>
       left.toLowerCase().localeCompare(right.toLowerCase()),
     )

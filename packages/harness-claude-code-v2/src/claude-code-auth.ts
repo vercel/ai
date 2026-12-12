@@ -1,8 +1,8 @@
 import {
   HarnessCapabilityUnsupportedError,
-  type HarnessV2AuthenticationConfig,
+  type HarnessV2Authentication,
   type HarnessV2Log,
-  type HarnessV2LoginProviderAuthenticationConfig,
+  type HarnessV2LoginProviderAuthentication,
   type HarnessV2LoginToken,
   type HarnessV2NetworkSandboxSession,
   type HarnessV2ResolvedAuthentication,
@@ -20,13 +20,10 @@ import {
   secureJsonParse,
   type Experimental_SandboxSession as SandboxSession,
 } from '@ai-sdk/provider-utils';
-import { execFile } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { promisify } from 'node:util';
-
-const execFileAsync = promisify(execFile);
 
 /**
  * Type of the adapter event that stores a session's credential placeholder.
@@ -160,23 +157,55 @@ async function writeClaudeCredentialFile(options: {
 }
 
 /**
- * Writes a password entry into the macOS Keychain via `/usr/bin/security`.
+ * Quotes one argument for `/usr/bin/security -i` stdin mode, rejecting control
+ * characters that could split or terminate the command line.
+ */
+function quoteSecurityInteractiveArg(value: string): string {
+  if (value.includes('\r') || value.includes('\n') || value.includes('\0')) {
+    throw new Error(
+      'macOS Keychain service and account must not contain newlines or NUL.',
+    );
+  }
+  return `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+}
+
+/**
+ * Writes a password entry into the macOS Keychain via `/usr/bin/security -i`,
+ * passing the hex-encoded secret over stdin rather than process arguments.
  */
 async function writeMacOSKeychainPassword(options: {
   service: string;
   account: string;
   password: string;
 }): Promise<void> {
-  await execFileAsync('/usr/bin/security', [
-    'add-generic-password',
-    '-U',
-    '-s',
-    options.service,
-    '-a',
-    options.account,
-    '-w',
-    options.password,
-  ]);
+  const hexPassword = Buffer.from(options.password, 'utf8').toString('hex');
+  const command = `add-generic-password -U -s ${quoteSecurityInteractiveArg(options.service)} -a ${quoteSecurityInteractiveArg(options.account)} -X ${hexPassword}\n`;
+
+  await new Promise<void>((resolveWrite, rejectWrite) => {
+    const child = spawn('/usr/bin/security', ['-i'], {
+      stdio: ['pipe', 'ignore', 'pipe'],
+    });
+    const stderrChunks: Buffer[] = [];
+    child.stderr.on('data', chunk => {
+      stderrChunks.push(Buffer.from(chunk));
+    });
+    child.on('error', rejectWrite);
+    child.on('close', code => {
+      if (code === 0) {
+        resolveWrite();
+        return;
+      }
+      const stderr = Buffer.concat(stderrChunks).toString('utf8').trim();
+      rejectWrite(
+        new Error(
+          stderr.length > 0
+            ? `/usr/bin/security exited with code ${code}: ${stderr}`
+            : `/usr/bin/security exited with code ${code}.`,
+        ),
+      );
+    });
+    child.stdin.end(command, 'utf8');
+  });
 }
 
 /**
@@ -198,7 +227,7 @@ export function createClaudeCodeHostUserStore(
       password: string;
     }) => Promise<void>;
   } = {},
-): NonNullable<HarnessV2LoginProviderAuthenticationConfig['hostUserStore']> {
+): NonNullable<HarnessV2LoginProviderAuthentication['hostUserStore']> {
   const getHomeDirectory = () => options.homeDirectory ?? homedir();
   const getPlatform = () => options.platform ?? process.platform;
   const readKeychain =
@@ -307,34 +336,33 @@ export function createClaudeCodeHostUserStore(
 /**
  * Declarative authentication specification for the Claude Code harness adapter.
  */
-export const CLAUDE_CODE_AUTHENTICATION_CONFIG: HarnessV2AuthenticationConfig =
-  {
-    direct: {
-      providers: {
-        anthropic: {
-          apiKeyEnvVars: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'],
-          extraEnvVars: ['ANTHROPIC_BASE_URL'],
-        },
+export const CLAUDE_CODE_AUTHENTICATION: HarnessV2Authentication = {
+  direct: {
+    providers: {
+      anthropic: {
+        apiKeyEnvVars: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'],
+        extraEnvVars: ['ANTHROPIC_BASE_URL'],
       },
-      defaultProvider: 'anthropic',
     },
-    login: {
-      providers: {
-        claude: {
-          envVars: [CLAUDE_OAUTH_ENV_VAR],
-          decodeEnv: decodeClaudeCodeOAuthEnv,
-          encodeEnv: encodeClaudeCodeOAuthEnv,
-          oauth: {
-            tokenUrl: CLAUDE_OAUTH_TOKEN_URL,
-            clientId: CLAUDE_OAUTH_CLIENT_ID,
-            requestFormat: 'json',
-          },
-          hostUserStore: createClaudeCodeHostUserStore(),
+    defaultProvider: 'anthropic',
+  },
+  login: {
+    providers: {
+      claude: {
+        envVars: [CLAUDE_OAUTH_ENV_VAR],
+        decodeEnv: decodeClaudeCodeOAuthEnv,
+        encodeEnv: encodeClaudeCodeOAuthEnv,
+        oauth: {
+          tokenUrl: CLAUDE_OAUTH_TOKEN_URL,
+          clientId: CLAUDE_OAUTH_CLIENT_ID,
+          requestFormat: 'json',
         },
+        hostUserStore: createClaudeCodeHostUserStore(),
       },
-      defaultProvider: 'claude',
     },
-  };
+    defaultProvider: 'claude',
+  },
+};
 
 /**
  * Lets the sandbox's `claude` process authenticate without the real credential
@@ -343,7 +371,7 @@ export const CLAUDE_CODE_AUTHENTICATION_CONFIG: HarnessV2AuthenticationConfig =
  * is stored once per session, so later drives reuse the same proxy rule.
  * Returns the process's environment for the API.
  */
-export async function prepareClaudeCodeAuth(options: {
+export async function prepareClaudeCodeSandboxAuth(options: {
   /**
    * Sandbox the `claude` process runs in.
    */

@@ -89,11 +89,23 @@ export const alibabaProviderOptions = {
     },
     media: {
       description:
-        'Explicit media array (wan2.7 and wan3 models). Overrides the automatic mapping from `inputReferences` and `frameImages`. Use `Image 1`, `Video 1`, etc. in prompts to reference media items (images, videos, and audio are counted separately, in array order). `reference_audio`, `file`, and `link` are wan3-only and have no top-level call option, so they can only be passed here. wan3 also rejects mixing `reference_*`/`file`/`link` with `first_frame`/`last_frame`.',
+        'Explicit media array (wan2.7 and wan3 models). Overrides the automatic mapping from `inputReferences` and `frameImages`. Use `Image 1`, `Video 1`, etc. in prompts to reference media items (images, videos, and audio are counted separately, in array order). `reference_audio`, `file`, and `link` are wan3-only. `file` and `link` have no top-level call option, so they can only be passed here; audio references can also be passed as `inputReferences` with an `audio/*` media type. wan3 also rejects mixing `reference_*`/`file`/`link` with `first_frame`/`last_frame`.',
     },
     ratio: {
       description:
-        'Aspect ratio (wan2.7 text-to-video and reference-to-video models, and every wan3 generation). `adaptive` is wan3-only, and is its default.',
+        'Aspect ratio (wan2.7 text-to-video and reference-to-video models, and every wan3 generation). `adaptive` and `21:9` are wan3-only, and `adaptive` is its default.',
+    },
+    referenceTaskType: {
+      description:
+        "Task type for wan3 models such as HappyWan. `auto` (the default) infers the task from the media. `edit` changes an input video and requires `ratio: 'adaptive'` and `duration: -1`. `extend` continues an input video and requires `ratio: 'adaptive'`. Text-to-video and image-to-video requests must use `auto`.",
+    },
+    returnLastFrame: {
+      description:
+        'Return the last frame of the generated video as a JPEG (wan3 models such as HappyWan). Its URL is returned as `providerMetadata.alibaba.lastFrameUrl`. Defaults to false.',
+    },
+    outputFormat: {
+      description:
+        'Output container for wan3 models such as HappyWan. Defaults to `mp4`.',
     },
     pollIntervalMs: {
       description:
@@ -685,6 +697,27 @@ const videoModelDefinitions = {
     resolutionTiers: undefined,
     durationRange: undefined,
   },
+  happywan: {
+    protocol: 'wan3',
+    mode: 't2v',
+    audioMode: 'Optional',
+    resolutionTiers: ['480P', '720P', '1080P'],
+    durationRange: '2-45s',
+  },
+  'happywan-prime': {
+    protocol: 'wan3',
+    mode: 't2v',
+    audioMode: 'Optional',
+    resolutionTiers: ['480P', '720P', '1080P'],
+    durationRange: '2-45s',
+  },
+  'happywan-prime-us': {
+    protocol: 'wan3',
+    mode: 't2v',
+    audioMode: 'Optional',
+    resolutionTiers: ['480P', '720P', '1080P'],
+    durationRange: '2-45s',
+  },
 } satisfies Record<string, AlibabaVideoModelRow>;
 
 /** Maps a matrix row to its entry. Nothing here inspects the model ID. */
@@ -731,6 +764,9 @@ function createVideoModelEntry(row: AlibabaVideoModelRow) {
         audio: protocol !== 'wan27',
         media: tiered,
         ratio: latest || (protocol === 'wan27' && mode !== 'i2v'),
+        referenceTaskType: latest,
+        returnLastFrame: latest,
+        outputFormat: latest,
         referenceUrls: {
           condition:
             'Reference-to-video generation using the legacy media protocol.',

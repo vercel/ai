@@ -56,6 +56,12 @@ describe('createFxEngineTools', () => {
           "writes": true,
         },
         {
+          "description": "Ask the user one or more quest",
+          "idempotent": false,
+          "name": "askUserQuestions",
+          "writes": true,
+        },
+        {
           "description": "Host shell.",
           "idempotent": false,
           "name": "shell",

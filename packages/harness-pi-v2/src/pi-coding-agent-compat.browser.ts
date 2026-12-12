@@ -12,7 +12,9 @@ import type {
   LsOperations,
   LsToolInput,
   ReadOperations,
+  ReadToolDetails,
   ReadToolInput,
+  ResizedImage,
   Skill,
   TruncationResult,
   WriteOperations,
@@ -33,6 +35,7 @@ export type {
   LsOperations,
   LsToolInput,
   ReadOperations,
+  ReadToolDetails,
   ReadToolInput,
   Skill,
   TruncationResult,
@@ -628,4 +631,31 @@ export function createLsTool(
       };
     },
   };
+}
+
+/**
+ * Browser-safe stub for Pi's PNG image conversion helper.
+ */
+export async function convertToPng(
+  _base64Data: string,
+  _mimeType: string,
+): Promise<{ data: string; mimeType: string } | null> {
+  return null;
+}
+
+/**
+ * Browser-safe stub for Pi's image resizing helper.
+ */
+export async function resizeImage(
+  _inputBytes: Uint8Array,
+  _mimeType: string,
+): Promise<ResizedImage | null> {
+  return null;
+}
+
+/**
+ * Browser-safe stub for Pi's resized image dimension note formatter.
+ */
+export function formatDimensionNote(_result: ResizedImage): string | undefined {
+  return undefined;
 }

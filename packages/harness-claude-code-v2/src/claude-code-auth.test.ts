@@ -11,10 +11,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
-  CLAUDE_CODE_AUTHENTICATION_CONFIG,
+  CLAUDE_CODE_AUTHENTICATION,
   CLAUDE_CODE_CREDENTIAL_EVENT_TYPE,
   createClaudeCodeHostUserStore,
-  prepareClaudeCodeAuth,
+  prepareClaudeCodeSandboxAuth,
 } from './claude-code-auth';
 import { createClaudeCode } from './claude-code-harness';
 
@@ -54,11 +54,11 @@ function createFakeNetworkSandbox() {
   };
 }
 
-describe('CLAUDE_CODE_AUTHENTICATION_CONFIG', () => {
+describe('CLAUDE_CODE_AUTHENTICATION', () => {
   test('is attached to createClaudeCode() and declares direct and login providers', () => {
     const harness = createClaudeCode();
-    expect(harness.authentication).toBe(CLAUDE_CODE_AUTHENTICATION_CONFIG);
-    expect(CLAUDE_CODE_AUTHENTICATION_CONFIG.direct).toEqual({
+    expect(harness.authentication).toBe(CLAUDE_CODE_AUTHENTICATION);
+    expect(CLAUDE_CODE_AUTHENTICATION.direct).toEqual({
       providers: {
         anthropic: {
           apiKeyEnvVars: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'],
@@ -67,11 +67,8 @@ describe('CLAUDE_CODE_AUTHENTICATION_CONFIG', () => {
       },
       defaultProvider: 'anthropic',
     });
-    expect(CLAUDE_CODE_AUTHENTICATION_CONFIG.login?.defaultProvider).toBe(
-      'claude',
-    );
-    const claudeLogin =
-      CLAUDE_CODE_AUTHENTICATION_CONFIG.login?.providers.claude;
+    expect(CLAUDE_CODE_AUTHENTICATION.login?.defaultProvider).toBe('claude');
+    const claudeLogin = CLAUDE_CODE_AUTHENTICATION.login?.providers.claude;
     expect(claudeLogin?.envVars).toEqual(['CLAUDE_CODE_OAUTH_JSON']);
     expect(claudeLogin?.oauth).toEqual({
       tokenUrl: 'https://platform.claude.com/v1/oauth/token',
@@ -83,7 +80,7 @@ describe('CLAUDE_CODE_AUTHENTICATION_CONFIG', () => {
 
   test('decodeEnv accepts nested claudeAiOauth shape and top-level shape', () => {
     const decodeEnv =
-      CLAUDE_CODE_AUTHENTICATION_CONFIG.login!.providers.claude.decodeEnv;
+      CLAUDE_CODE_AUTHENTICATION.login!.providers.claude.decodeEnv;
 
     expect(
       decodeEnv({
@@ -139,7 +136,7 @@ describe('CLAUDE_CODE_AUTHENTICATION_CONFIG', () => {
   });
 
   test('encodeEnv emits { claudeAiOauth: ... } JSON and round-trips through decodeEnv', () => {
-    const provider = CLAUDE_CODE_AUTHENTICATION_CONFIG.login!.providers.claude;
+    const provider = CLAUDE_CODE_AUTHENTICATION.login!.providers.claude;
     const token = {
       accessToken: 'tok-access',
       refreshToken: 'tok-refresh',
@@ -294,13 +291,13 @@ describe('createClaudeCodeHostUserStore', () => {
   });
 });
 
-describe('prepareClaudeCodeAuth', () => {
+describe('prepareClaudeCodeSandboxAuth', () => {
   test('configures x-api-key transform and ANTHROPIC_API_KEY placeholder for ai-gateway', async () => {
     const { log, adapterEvents } = createFakeLog();
     const { sandboxSession, addRequestTransformations } =
       createFakeNetworkSandbox();
 
-    const env = await prepareClaudeCodeAuth({
+    const env = await prepareClaudeCodeSandboxAuth({
       sandboxSession,
       log,
       authentication: {
@@ -332,7 +329,7 @@ describe('prepareClaudeCodeAuth', () => {
       },
     ]);
 
-    const envSecond = await prepareClaudeCodeAuth({
+    const envSecond = await prepareClaudeCodeSandboxAuth({
       sandboxSession,
       log,
       authentication: {
@@ -349,7 +346,7 @@ describe('prepareClaudeCodeAuth', () => {
     const { sandboxSession, addRequestTransformations } =
       createFakeNetworkSandbox();
 
-    const env = await prepareClaudeCodeAuth({
+    const env = await prepareClaudeCodeSandboxAuth({
       sandboxSession,
       log,
       authentication: {
@@ -389,7 +386,7 @@ describe('prepareClaudeCodeAuth', () => {
     const { sandboxSession, addRequestTransformations } =
       createFakeNetworkSandbox();
 
-    const env = await prepareClaudeCodeAuth({
+    const env = await prepareClaudeCodeSandboxAuth({
       sandboxSession,
       log,
       authentication: {
@@ -428,7 +425,7 @@ describe('prepareClaudeCodeAuth', () => {
     const { sandboxSession, addRequestTransformations } =
       createFakeNetworkSandbox();
 
-    const env = await prepareClaudeCodeAuth({
+    const env = await prepareClaudeCodeSandboxAuth({
       sandboxSession,
       log,
       authentication: {
@@ -471,7 +468,7 @@ describe('prepareClaudeCodeAuth', () => {
     const sandboxWithoutNetwork = {} as unknown as SandboxSession;
 
     await expect(
-      prepareClaudeCodeAuth({
+      prepareClaudeCodeSandboxAuth({
         sandboxSession: sandboxWithoutNetwork,
         log,
         authentication: {

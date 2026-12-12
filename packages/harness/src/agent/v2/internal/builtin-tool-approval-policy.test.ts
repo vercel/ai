@@ -1,9 +1,14 @@
+import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
 import { describe, expect, test, vi } from 'vitest';
 import {
   evaluateBuiltinToolApprovalPolicy,
   resolveBuiltinToolApprovalPolicy,
   validateBuiltinToolApprovalPolicy,
 } from './builtin-tool-approval-policy';
+import {
+  MAX_FILE_PATH_RULE_PATTERN_LENGTH,
+  MAX_TOOL_FILE_PATH_LENGTH,
+} from './match-file-path-glob';
 
 describe('validateBuiltinToolApprovalPolicy', () => {
   test('defaults to not-applicable when policy is undefined', () => {
@@ -351,6 +356,620 @@ describe('resolveBuiltinToolApprovalPolicy', () => {
       );
     } finally {
       warnSpy.mockRestore();
+    }
+  });
+
+  test('enforces restrictive file rules across ASCII case and Unicode-folded variants without over-approving', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const allowEditsPolicy = resolveBuiltinToolApprovalPolicy({
+        permissionMode: 'allow-edits',
+      });
+
+      for (const filePath of [
+        'agents.md',
+        'Agents.MD',
+        'AGENT\u017f.md',
+        '.AGENTS/skills/x/SKILL.md',
+        '.agent\u017f/skills/x/SKILL.md',
+      ]) {
+        expect(
+          await evaluateBuiltinToolApprovalPolicy({
+            policy: allowEditsPolicy,
+            canonicalTool: { kind: 'editFile', filePath },
+            getWorkDir,
+            getHomeDir,
+          }),
+        ).toEqual({ type: 'user-approval' });
+      }
+
+      expect(
+        await evaluateBuiltinToolApprovalPolicy({
+          policy: allowEditsPolicy,
+          canonicalTool: {
+            kind: 'editFile',
+            filePath: 'docs/\u65e5\u672c\u8a9e.md',
+          },
+          getWorkDir,
+          getHomeDir,
+        }),
+      ).toEqual({ type: 'approved' });
+    } finally {
+      warnSpy.mockRestore();
+    }
+
+    const denyAndAllowPolicy = validateBuiltinToolApprovalPolicy({
+      policy: {
+        status: 'user-approval',
+        overrides: {
+          fileReads: {
+            status: 'user-approval',
+            rules: [
+              { path: '$WORKDIR/**', status: 'approved' },
+              { path: '/**/.env*', status: 'denied' },
+              { path: '$HOME/.credentials/**', status: 'denied' },
+            ],
+          },
+        },
+      },
+    });
+
+    expect(
+      await evaluateBuiltinToolApprovalPolicy({
+        policy: denyAndAllowPolicy,
+        canonicalTool: { kind: 'readFile', filePath: '.ENV.LOCAL' },
+        getWorkDir,
+        getHomeDir,
+      }),
+    ).toEqual({ type: 'denied' });
+
+    expect(
+      await evaluateBuiltinToolApprovalPolicy({
+        policy: denyAndAllowPolicy,
+        canonicalTool: {
+          kind: 'readFile',
+          filePath: '~/.CREDENTIALS/token.json',
+        },
+        getWorkDir,
+        getHomeDir,
+      }),
+    ).toEqual({ type: 'denied' });
+
+    expect(
+      await evaluateBuiltinToolApprovalPolicy({
+        policy: denyAndAllowPolicy,
+        canonicalTool: {
+          kind: 'readFile',
+          filePath: '/WORKSPACE/PROJECT/src/app.ts',
+        },
+        getWorkDir,
+        getHomeDir,
+      }),
+    ).toEqual({ type: 'user-approval' });
+
+    const allowExceptionPolicy = validateBuiltinToolApprovalPolicy({
+      policy: {
+        status: 'approved',
+        overrides: {
+          fileReads: {
+            status: 'approved',
+            rules: [
+              { path: '$WORKDIR/secrets/**', status: 'denied' },
+              { path: '$WORKDIR/secrets/public.txt', status: 'approved' },
+            ],
+          },
+        },
+      },
+    });
+
+    expect(
+      await evaluateBuiltinToolApprovalPolicy({
+        policy: allowExceptionPolicy,
+        canonicalTool: { kind: 'readFile', filePath: 'secrets/public.txt' },
+        getWorkDir,
+        getHomeDir,
+      }),
+    ).toEqual({ type: 'approved' });
+
+    expect(
+      await evaluateBuiltinToolApprovalPolicy({
+        policy: allowExceptionPolicy,
+        canonicalTool: { kind: 'readFile', filePath: 'SECRETS/PUBLIC.TXT' },
+        getWorkDir,
+        getHomeDir,
+      }),
+    ).toEqual({ type: 'denied' });
+  });
+
+  test('rejects oversized file path rule patterns and fails closed on oversized tool paths', async () => {
+    expect(() =>
+      validateBuiltinToolApprovalPolicy({
+        policy: {
+          status: 'approved',
+          overrides: {
+            fileReads: {
+              status: 'approved',
+              rules: [
+                {
+                  path: `/${'a'.repeat(MAX_FILE_PATH_RULE_PATTERN_LENGTH)}` as never,
+                  status: 'denied',
+                },
+              ],
+            },
+          },
+        },
+      }),
+    ).toThrow(
+      `exceeds the maximum length of ${MAX_FILE_PATH_RULE_PATTERN_LENGTH} characters`,
+    );
+
+    const denyEnvPolicy = validateBuiltinToolApprovalPolicy({
+      policy: {
+        status: 'approved',
+        overrides: {
+          fileReads: {
+            status: 'approved',
+            rules: [{ path: '/**/.env*', status: 'denied' }],
+          },
+        },
+      },
+    });
+
+    expect(
+      await evaluateBuiltinToolApprovalPolicy({
+        policy: denyEnvPolicy,
+        canonicalTool: {
+          kind: 'readFile',
+          filePath: `/${'a'.repeat(MAX_TOOL_FILE_PATH_LENGTH)}`,
+        },
+        getWorkDir,
+        getHomeDir,
+      }),
+    ).toEqual({ type: 'denied' });
+  });
+
+  test('warns on category overrides when the harness declares no matching built-in tool', () => {
+    const shellOnlyTools = {
+      shell: {
+        type: 'harness-builtin' as const,
+        description: 'Run shell commands.',
+        inputSchema: {} as never,
+        canonicalTool: {
+          kind: 'shell' as const,
+          getCommand: () => 'ls',
+        },
+      },
+    };
+
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      resolveBuiltinToolApprovalPolicy({
+        harnessId: 'shell-only',
+        builtinTools: shellOnlyTools,
+        builtinToolApprovalPolicy: {
+          status: 'approved',
+          overrides: {
+            fileReads: { status: 'denied' },
+          },
+        },
+      });
+      expect(warnSpy).toHaveBeenLastCalledWith(
+        "[@ai-sdk/harness] HarnessAgent: harness 'shell-only' has no built-in file-read tool, so `builtinToolApprovalPolicy.overrides.fileReads` cannot be enforced. Configure `overrides.bashCommands` instead.",
+      );
+
+      resolveBuiltinToolApprovalPolicy({
+        harnessId: 'shell-only',
+        builtinTools: shellOnlyTools,
+        builtinToolApprovalPolicy: {
+          status: 'approved',
+          overrides: {
+            fileEdits: { status: 'denied' },
+          },
+        },
+      });
+      expect(warnSpy).toHaveBeenLastCalledWith(
+        "[@ai-sdk/harness] HarnessAgent: harness 'shell-only' has no built-in file-edit tool, so `builtinToolApprovalPolicy.overrides.fileEdits` cannot be enforced. Configure `overrides.bashCommands` instead.",
+      );
+
+      resolveBuiltinToolApprovalPolicy({
+        harnessId: 'no-shell',
+        builtinTools: {},
+        builtinToolApprovalPolicy: {
+          status: 'approved',
+          overrides: {
+            bashCommands: { status: 'denied' },
+          },
+        },
+      });
+      expect(warnSpy).toHaveBeenLastCalledWith(
+        "[@ai-sdk/harness] HarnessAgent: harness 'no-shell' has no built-in shell tool, so `builtinToolApprovalPolicy.overrides.bashCommands` cannot be enforced.",
+      );
+
+      warnSpy.mockClear();
+      resolveBuiltinToolApprovalPolicy({
+        harnessId: 'shell-only',
+        builtinTools: shellOnlyTools,
+        builtinToolApprovalPolicy: {
+          status: 'approved',
+          overrides: {
+            bashCommands: { status: 'user-approval' },
+          },
+        },
+      });
+      expect(warnSpy).not.toHaveBeenCalled();
+
+      warnSpy.mockClear();
+      resolveBuiltinToolApprovalPolicy({
+        harnessId: 'shell-only',
+        builtinTools: shellOnlyTools,
+        permissionMode: 'allow-reads',
+      });
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+});
+
+/**
+ * Creates a sandbox session whose canonical-path probe echoes every resolved
+ * path, so canonical evaluation mirrors lexical evaluation.
+ */
+function createCanonicalSandboxSession(): SandboxSession {
+  const encodePath = (value: string): string => {
+    let binary = '';
+    for (const byte of new TextEncoder().encode(value)) {
+      binary += String.fromCharCode(byte);
+    }
+    return btoa(binary);
+  };
+  const decodeShellArg = (value: string): string =>
+    value.slice(1, -1).replaceAll("'\\''", "'");
+
+  const run: SandboxSession['run'] = async ({ command }) => {
+    const records: string[] = [];
+    let rootIndex = 0;
+    for (const match of command.matchAll(
+      /^resolve ('(?:[^']|'\\'')*') \|\| exit 3$/gm,
+    )) {
+      const tag = rootIndex === 0 ? 'W' : 'H';
+      rootIndex += 1;
+      records.push(`${tag} ${encodePath(decodeShellArg(match[1]))}`);
+    }
+    for (const match of command.matchAll(
+      /^if resolve ('(?:[^']|'\\'')*'); then printf "T (\d+) /gm,
+    )) {
+      records.push(`T ${match[2]} ${encodePath(decodeShellArg(match[1]))}`);
+    }
+    records.push('E');
+    return { exitCode: 0, stdout: `${records.join('\n')}\n`, stderr: '' };
+  };
+
+  return {
+    description: 'canonical mock sandbox',
+    readFile: async () => null,
+    readBinaryFile: async () => null,
+    readTextFile: async () => null,
+    writeFile: async () => {},
+    writeBinaryFile: async () => {},
+    writeTextFile: async () => {},
+    stat: async () => null,
+    listDirectory: async () => null,
+    deleteFile: async () => false,
+    spawn: async () => ({
+      stdout: new ReadableStream<Uint8Array>(),
+      stderr: new ReadableStream<Uint8Array>(),
+      stdin: new WritableStream<Uint8Array>(),
+      wait: async () => ({ exitCode: 0 }),
+      kill: async () => {},
+    }),
+    run,
+  };
+}
+
+describe('file path rule matching', () => {
+  const getHomeDir = async () => '/home/user';
+  const getSandboxSession = async () => createCanonicalSandboxSession();
+
+  /**
+   * The canonical-evaluation modes to check each case in: lexical only, and
+   * lexical plus canonical, which must agree.
+   */
+  const evaluationModes: Array<typeof getSandboxSession | undefined> = [
+    undefined,
+    getSandboxSession,
+  ];
+
+  const recursivePolicy = validateBuiltinToolApprovalPolicy({
+    policy: {
+      status: 'approved',
+      overrides: {
+        fileEdits: {
+          status: 'approved',
+          rules: [
+            { path: '$WORKDIR/protected/**', status: 'user-approval' },
+            { path: '$WORKDIR/**/AGENTS.md', status: 'denied' },
+          ],
+        },
+        fileReads: {
+          status: 'approved',
+          rules: [{ path: '$WORKDIR/protected/**', status: 'user-approval' }],
+        },
+      },
+    },
+  });
+
+  test('applies recursive rules to file and directory names with line terminators', async () => {
+    const workDir = '/workspace/project';
+    for (const terminator of ['\n', '\r', '\u2028']) {
+      for (const sandboxMode of evaluationModes) {
+        const evaluate = (canonicalTool: {
+          kind: 'readFile' | 'editFile';
+          filePath: string;
+        }) =>
+          evaluateBuiltinToolApprovalPolicy({
+            policy: recursivePolicy,
+            canonicalTool,
+            getWorkDir: async () => workDir,
+            getHomeDir,
+            getSandboxSession: sandboxMode,
+          });
+
+        for (const filePath of [
+          `${workDir}/protected/a${terminator}b`,
+          `${workDir}/protected/a${terminator}b/c.ts`,
+        ]) {
+          await expect(
+            evaluate({ kind: 'editFile', filePath }),
+          ).resolves.toEqual({ type: 'user-approval' });
+          await expect(
+            evaluate({ kind: 'readFile', filePath }),
+          ).resolves.toEqual({ type: 'user-approval' });
+        }
+
+        await expect(
+          evaluate({
+            kind: 'editFile',
+            filePath: `${workDir}/a${terminator}b/AGENTS.md`,
+          }),
+        ).resolves.toEqual({ type: 'denied' });
+
+        await expect(
+          evaluate({
+            kind: 'editFile',
+            filePath: `${workDir}/src/a${terminator}b.ts`,
+          }),
+        ).resolves.toEqual({ type: 'approved' });
+      }
+    }
+  });
+
+  const workDirPolicy = validateBuiltinToolApprovalPolicy({
+    policy: {
+      status: 'approved',
+      overrides: {
+        fileEdits: {
+          status: 'approved',
+          rules: [{ path: '$WORKDIR/protected/**', status: 'denied' }],
+        },
+      },
+    },
+  });
+
+  const homeDirPolicy = validateBuiltinToolApprovalPolicy({
+    policy: {
+      status: 'approved',
+      overrides: {
+        fileReads: {
+          status: 'approved',
+          rules: [{ path: '$HOME/.ssh/**', status: 'denied' }],
+        },
+      },
+    },
+  });
+
+  test('keeps workDir and homeDir roots with glob syntax literal', async () => {
+    for (const root of ['[app]', '*', '?']) {
+      for (const sandboxMode of evaluationModes) {
+        const workDir = `/workspace/${root}`;
+        const evaluateEdit = (filePath: string) =>
+          evaluateBuiltinToolApprovalPolicy({
+            policy: workDirPolicy,
+            canonicalTool: { kind: 'editFile', filePath },
+            getWorkDir: async () => workDir,
+            getHomeDir,
+            getSandboxSession: sandboxMode,
+          });
+        await expect(
+          evaluateEdit(`${workDir}/protected/x.ts`),
+        ).resolves.toEqual({ type: 'denied' });
+        await expect(
+          evaluateEdit('/workspace/sibling/protected/x.ts'),
+        ).resolves.toEqual({ type: 'approved' });
+
+        const homeDir = `/home/${root}`;
+        const evaluateRead = (filePath: string) =>
+          evaluateBuiltinToolApprovalPolicy({
+            policy: homeDirPolicy,
+            canonicalTool: { kind: 'readFile', filePath },
+            getWorkDir: async () => '/workspace/project',
+            getHomeDir: async () => homeDir,
+            getSandboxSession: sandboxMode,
+          });
+        await expect(evaluateRead(`${homeDir}/.ssh/id_rsa`)).resolves.toEqual({
+          type: 'denied',
+        });
+        await expect(
+          evaluateRead('/home/sibling/.ssh/id_rsa'),
+        ).resolves.toEqual({ type: 'approved' });
+      }
+    }
+  });
+
+  test('fails closed when $HOME rules are configured and homeDir cannot be resolved', async () => {
+    const denyHomePolicy = validateBuiltinToolApprovalPolicy({
+      policy: {
+        status: 'approved',
+        overrides: {
+          fileReads: {
+            status: 'approved',
+            rules: [{ path: '$HOME/.ssh/**', status: 'denied' }],
+          },
+          fileEdits: {
+            status: 'approved',
+            rules: [{ path: '$HOME/.config/**', status: 'user-approval' }],
+          },
+        },
+      },
+    });
+
+    const failingHomeResolvers: Array<() => Promise<string | undefined>> = [
+      async () => undefined,
+      async () => {
+        throw new Error('HOME resolution failed');
+      },
+      async () => '',
+      async () => 'relative/home',
+    ];
+
+    for (const failingGetHomeDir of failingHomeResolvers) {
+      for (const sandboxMode of evaluationModes) {
+        await expect(
+          evaluateBuiltinToolApprovalPolicy({
+            policy: denyHomePolicy,
+            canonicalTool: {
+              kind: 'readFile',
+              filePath: '/home/user/.ssh/id_rsa',
+            },
+            getWorkDir: async () => '/workspace/project',
+            getHomeDir: failingGetHomeDir,
+            getSandboxSession: sandboxMode,
+          }),
+        ).resolves.toEqual({ type: 'denied' });
+
+        await expect(
+          evaluateBuiltinToolApprovalPolicy({
+            policy: denyHomePolicy,
+            canonicalTool: { kind: 'readFile', filePath: 'src/app.ts' },
+            getWorkDir: async () => '/workspace/project',
+            getHomeDir: failingGetHomeDir,
+            getSandboxSession: sandboxMode,
+          }),
+        ).resolves.toEqual({ type: 'denied' });
+
+        await expect(
+          evaluateBuiltinToolApprovalPolicy({
+            policy: denyHomePolicy,
+            canonicalTool: {
+              kind: 'editFile',
+              filePath: '/home/user/.config/app.json',
+            },
+            getWorkDir: async () => '/workspace/project',
+            getHomeDir: failingGetHomeDir,
+            getSandboxSession: sandboxMode,
+          }),
+        ).resolves.toEqual({ type: 'user-approval' });
+      }
+    }
+
+    const permissiveHomePolicy = validateBuiltinToolApprovalPolicy({
+      policy: {
+        status: 'user-approval',
+        overrides: {
+          fileReads: {
+            status: 'user-approval',
+            rules: [{ path: '$HOME/safe/**', status: 'approved' }],
+          },
+        },
+      },
+    });
+
+    await expect(
+      evaluateBuiltinToolApprovalPolicy({
+        policy: permissiveHomePolicy,
+        canonicalTool: {
+          kind: 'readFile',
+          filePath: '/home/user/safe/readme.md',
+        },
+        getWorkDir: async () => '/workspace/project',
+        getHomeDir: async () => undefined,
+      }),
+    ).resolves.toEqual({ type: 'user-approval' });
+
+    const tildeTargetWithoutHomeRulePolicy = validateBuiltinToolApprovalPolicy({
+      policy: {
+        status: 'approved',
+        overrides: {
+          fileReads: {
+            status: 'approved',
+            rules: [{ path: '/**/.env*', status: 'denied' }],
+          },
+        },
+      },
+    });
+
+    await expect(
+      evaluateBuiltinToolApprovalPolicy({
+        policy: tildeTargetWithoutHomeRulePolicy,
+        canonicalTool: { kind: 'readFile', filePath: '~/.env' },
+        getWorkDir: async () => '/workspace/project',
+        getHomeDir: async () => {
+          throw new Error('HOME resolution failed');
+        },
+      }),
+    ).resolves.toEqual({ type: 'denied' });
+
+    const unusedHomeDir = vi.fn(async () => '/home/user');
+    await expect(
+      evaluateBuiltinToolApprovalPolicy({
+        policy: tildeTargetWithoutHomeRulePolicy,
+        canonicalTool: { kind: 'readFile', filePath: 'src/index.ts' },
+        getWorkDir: async () => '/workspace/project',
+        getHomeDir: unusedHomeDir,
+      }),
+    ).resolves.toEqual({ type: 'approved' });
+    expect(unusedHomeDir).not.toHaveBeenCalled();
+  });
+
+  test('fails closed for bashCommands with approved default when restrictive rules exist', async () => {
+    const bashPolicy = validateBuiltinToolApprovalPolicy({
+      policy: {
+        status: 'approved',
+        overrides: {
+          bashCommands: {
+            status: 'approved',
+            rules: [{ prefix: ['rm'], status: 'denied' }],
+          },
+        },
+      },
+    });
+
+    const evaluateShell = (command: string) =>
+      evaluateBuiltinToolApprovalPolicy({
+        policy: bashPolicy,
+        canonicalTool: { kind: 'shell', command },
+        getWorkDir: async () => '/workspace/project',
+        getHomeDir,
+      });
+
+    await expect(evaluateShell('ls -la')).resolves.toEqual({
+      type: 'approved',
+    });
+    for (const command of [
+      'rm -rf target',
+      'rm -rf target > /dev/null',
+      'if rm -rf target; then true; fi',
+      'command rm -rf target',
+      'eval "rm -rf target"',
+      'exec rm -rf target',
+      'time rm -rf target',
+      '! rm -rf target',
+      'source ./script.sh',
+      '. ./script.sh',
+    ]) {
+      await expect(evaluateShell(command)).resolves.toEqual({
+        type: 'denied',
+      });
     }
   });
 });

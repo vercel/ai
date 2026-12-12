@@ -1,7 +1,9 @@
 import type { HarnessV2 } from '@ai-sdk/harness';
-import { PI_AUTHENTICATION_CONFIG } from './pi-auth';
+import { PI_AUTHENTICATION } from './pi-auth';
 import { PI_BUILTIN_TOOLS } from './pi-builtin-tools';
 import { PiDrive } from './pi-drive';
+
+const PI_HARNESS_ID = 'pi' as const;
 
 /**
  * Creates the Pi harness adapter, which drives durable `HarnessAgent`
@@ -20,7 +22,7 @@ import { PiDrive } from './pi-drive';
 export function createPi(): HarnessV2<typeof PI_BUILTIN_TOOLS> {
   return {
     specificationVersion: 'harness-v2',
-    harnessId: 'pi',
+    harnessId: PI_HARNESS_ID,
     builtinTools: PI_BUILTIN_TOOLS,
     capabilities: {
       vision: true,
@@ -30,7 +32,7 @@ export function createPi(): HarnessV2<typeof PI_BUILTIN_TOOLS> {
       browserRuntime: true,
       builtinToolFiltering: true,
     },
-    authentication: PI_AUTHENTICATION_CONFIG,
+    authentication: PI_AUTHENTICATION,
     async drive({ sessionId, context }) {
       await new PiDrive({ sessionId, context }).run();
     },

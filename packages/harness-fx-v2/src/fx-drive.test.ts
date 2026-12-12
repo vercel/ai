@@ -607,8 +607,8 @@ describe('FxDrive', () => {
     expect(runtime.requests[0].body).toContain('Answer in capital letters.');
   });
 
-  test('passes configured skills and reference files to libfx in-memory without touching the sandbox', async () => {
-    const { agent, session, runtime, hooks } = await setup({
+  test('hydrates configured skills into the sandbox and passes them to libfx', async () => {
+    const { agent, session, runtime, sandboxSession } = await setup({
       skills: [
         {
           name: 'release-notes',
@@ -619,18 +619,21 @@ describe('FxDrive', () => {
       ],
       responses: [await readFixture({ name: 'gateway-text.sse.txt' })],
     });
-    const sandboxSpy = vi.fn();
-    hooks.wrapContext = context => ({
-      ...context,
-      sandbox: async () => {
-        sandboxSpy();
-        return context.sandbox();
-      },
-    });
 
     await agent.generate({ prompt: 'Reply READY', session });
 
-    expect(sandboxSpy).not.toHaveBeenCalled();
+    const hydratedSkill = await sandboxSession.run({
+      command:
+        'cat "$HOME/.ai-sdk-harness/agent-runs/"*/skills/release-notes/SKILL.md',
+    });
+    expect(hydratedSkill.exitCode).toBe(0);
+    expect(hydratedSkill.stdout).toContain('Follow template.md carefully.');
+    const hydratedFile = await sandboxSession.run({
+      command:
+        'cat "$HOME/.ai-sdk-harness/agent-runs/"*/skills/release-notes/template.md',
+    });
+    expect(hydratedFile.exitCode).toBe(0);
+    expect(hydratedFile.stdout).toContain('# Release Notes Template');
     expect(runtime.requests[0].body).toContain(
       'read the matching `<resource>` block directly instead of calling filesystem tools.',
     );

@@ -358,13 +358,385 @@
       "name": "harness-package-must-export-required-symbols",
       "description": "Every harness package must have specific files that export a specific set of symbols.",
       "paths": [
+        "packages/harness-{harnessId}-v2/src/index.ts",
+        "packages/harness-{harnessId:matches(^ai-sdk$)}/src/index.ts"
+      ],
+      "must": [
+        {
+          "name": "harness-package-must-export-harness-const-creator-version",
+          "description": "Every harness package must export a harness constant, creator function, and VERSION constant from its index.ts file.",
+          "must": {
+            "exportValues": [
+              {
+                "name": "${harnessId.toCamelCase()}",
+                "from": "./${harnessId}-harness"
+              },
+              {
+                "name": "create${harnessId.toPascalCase()}",
+                "from": "./${harnessId}-harness"
+              },
+              {
+                "name": "VERSION",
+                "from": "./version"
+              }
+            ],
+            "haveFiles": [
+              "${harnessId}-drive.ts",
+              "${harnessId}-harness.ts",
+              "${harnessId}-skills.ts",
+              "${harnessId}-usage.ts",
+              "version.ts"
+            ]
+          }
+        },
+        {
+          "name": "harness-version-file-must-export-version",
+          "description": "Every harness version file must export the package version.",
+          "for": { "files": ["version.ts"] },
+          "must": {
+            "exportConstants": ["VERSION"]
+          }
+        },
+        {
+          "name": "harness-file-must-export-harness-const-creator",
+          "description": "Every harness file must export a harness constant and creator function.",
+          "for": { "files": ["${harnessId}-harness.ts"] },
+          "must": {
+            "importTypes": [
+              {
+                "name": "HarnessV2",
+                "from": "@ai-sdk/harness"
+              }
+            ],
+            "importValues": [
+              {
+                "name": "${harnessId.toPascalCase()}Drive",
+                "from": "./${harnessId}-drive"
+              }
+            ],
+            "declareConstants": ["${harnessId.toConstantCase()}_HARNESS_ID"],
+            "exportFunctions": [
+              {
+                "name": "create${harnessId.toPascalCase()}",
+                "receiveParamsOfTypes": [],
+                "returnValueOfType": "HarnessV2"
+              }
+            ],
+            "exportConstants": ["${harnessId.toCamelCase()}"],
+            "callFunction": ["create${harnessId.toPascalCase()}"]
+          }
+        },
+        {
+          "name": "harness-file-harness-must-express-builtin-tools",
+          "description": "Every harness file's harness must express its built-in tools.",
+          "for": { "files": ["${harnessId}-harness.ts"] },
+          "excludeFiles": ["ai-sdk-harness.ts", "claude-code-harness.ts"],
+          "must": {
+            "importValues": [
+              {
+                "name": "${harnessId.toConstantCase()}_BUILTIN_TOOLS",
+                "from": "./${harnessId}-builtin-tools"
+              }
+            ],
+            "exportFunctions": [
+              {
+                "name": "create${harnessId.toPascalCase()}",
+                "receiveParamsOfTypes": [],
+                "returnValueOfType": "HarnessV2<typeof ${harnessId.toConstantCase()}_BUILTIN_TOOLS>"
+              }
+            ]
+          }
+        },
+        {
+          "name": "harness-file-harness-must-define-builtin-tools",
+          "description": "Every harness file's harness must define its built-in tools.",
+          "for": { "files": ["${harnessId}-builtin-tools.ts"] },
+          "must": {
+            "importValues": [
+              {
+                "name": "harnessV2BuiltinTool",
+                "from": "@ai-sdk/harness"
+              },
+              {
+                "name": "HARNESS_V2_QUESTIONS_TOOL",
+                "from": "@ai-sdk/harness"
+              }
+            ],
+            "exportConstants": [
+              {
+                "name": "${harnessId.toConstantCase()}_BUILTIN_TOOLS"
+              }
+            ],
+            "callFunction": ["harnessV2BuiltinTool"]
+          }
+        },
+        {
+          "name": "harness-file-harness-must-express-authentication",
+          "description": "Every harness file's harness must express its authentication configuration.",
+          "for": { "files": ["${harnessId}-harness.ts"] },
+          "excludeFiles": ["ai-sdk-harness.ts"],
+          "must": {
+            "importValues": [
+              {
+                "name": "${harnessId.toConstantCase()}_AUTHENTICATION",
+                "from": "./${harnessId}-auth"
+              }
+            ]
+          }
+        },
+        {
+          "name": "harness-auth-file-must-define-authentication",
+          "description": "Every harness auth file must define its authentication configuration.",
+          "for": { "files": ["${harnessId}-auth.ts"] },
+          "must": {
+            "importTypes": [
+              {
+                "name": "HarnessV2Authentication",
+                "from": "@ai-sdk/harness"
+              }
+            ],
+            "exportConstants": [
+              {
+                "name": "${harnessId.toConstantCase()}_AUTHENTICATION",
+                "type": "HarnessV2Authentication"
+              }
+            ]
+          }
+        },
+        {
+          "name": "harness-drive-file-must-export-class-and-options-type",
+          "description": "Every harness drive file must export its drive class and options type.",
+          "for": { "files": ["${harnessId}-drive.ts"] },
+          "must": {
+            "importValues": [
+              {
+                "name": "createEmptyHarnessV2Usage",
+                "from": "@ai-sdk/harness"
+              },
+              {
+                "name": "mergeHarnessV2Usage",
+                "from": "@ai-sdk/harness"
+              },
+              {
+                "name": "mergeSkillsV2",
+                "from": "@ai-sdk/harness/utils"
+              },
+              {
+                "name": "readWorkDirInstructionsV2",
+                "from": "@ai-sdk/harness/utils"
+              },
+              {
+                "name": "readWorkDirSkillsV2",
+                "from": "@ai-sdk/harness/utils"
+              },
+              {
+                "name": "create${harnessId.toPascalCase()}McpRuntime",
+                "from": "./${harnessId}-mcp"
+              },
+              {
+                "name": "hydrate${harnessId.toPascalCase()}SandboxSkills",
+                "from": "./${harnessId}-skills"
+              },
+              {
+                "name": "toHarnessFinishReason",
+                "from": "./${harnessId}-usage"
+              },
+              {
+                "name": "toHarnessUsage",
+                "from": "./${harnessId}-usage"
+              }
+            ],
+            "importTypes": [
+              {
+                "name": "HarnessV2DriveContext",
+                "from": "@ai-sdk/harness"
+              },
+              {
+                "name": "HarnessV2TurnSettings",
+                "from": "@ai-sdk/harness"
+              }
+            ],
+            "exportClasses": [
+              {
+                "name": "${harnessId.toPascalCase()}Drive"
+              }
+            ],
+            "exportTypes": [
+              {
+                "name": "${harnessId.toPascalCase()}DriveOptions",
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "context": "HarnessV2DriveContext",
+                    "sessionId": "string"
+                  },
+                  "required": ["context", "sessionId"],
+                  "additionalProperties": true
+                }
+              }
+            ]
+          }
+        },
+        {
+          "name": "harness-skills-file-must-forward-skills-into-sandbox",
+          "description": "Every harness that uses an in-sandbox runtime must forward given skills into the sandbox.",
+          "for": { "files": ["${harnessId}-skills.ts"] },
+          "must": {
+            "importTypes": [
+              {
+                "name": "HarnessV2Skill",
+                "from": "@ai-sdk/harness"
+              }
+            ],
+            "importValues": [
+              {
+                "name": "writeSkills",
+                "from": "@ai-sdk/harness/utils"
+              }
+            ],
+            "exportFunctions": [
+              {
+                "name": "hydrate${harnessId.toPascalCase()}SandboxSkills"
+              }
+            ],
+            "callFunction": ["writeSkills"]
+          }
+        },
+        {
+          "name": "harness-usage-file-must-rely-on-required-primitives",
+          "description": "Every harness usage file must rely on the required primitives.",
+          "for": { "files": ["${harnessId}-usage.ts"] },
+          "must": {
+            "importTypes": [
+              {
+                "name": "HarnessV2FinishReason",
+                "from": "@ai-sdk/harness"
+              },
+              {
+                "name": "HarnessV2Usage",
+                "from": "@ai-sdk/harness"
+              }
+            ],
+            "exportFunctions": [
+              {
+                "name": "toHarnessFinishReason",
+                "returnValueOfType": "HarnessV2FinishReason"
+              },
+              {
+                "name": "toHarnessUsage",
+                "returnValueOfType": "HarnessV2Usage"
+              }
+            ]
+          }
+        },
+        {
+          "name": "harness-without-sandbox-runtime-must-not-use-unsafe-emit-and-not-use-forbidden-files",
+          "description": "Every harness that doesn't use an in-sandbox runtime must not use unsafeEmit.",
+          "ifNot": { "hasFile": "${harnessId}-binary.ts" },
+          "for": { "files": ["${harnessId}-*.ts"] },
+          "mustNot": {
+            "callFunction": ["unsafeEmit"]
+          }
+        },
+        {
+          "name": "harness-with-sandbox-runtime-must-express-bootstrap-config",
+          "description": "Every harness that uses an in-sandbox runtime must express its bootstrap configuration.",
+          "if": { "hasFile": "${harnessId}-binary.ts" },
+          "for": { "files": ["${harnessId}-harness.ts"] },
+          "must": {
+            "importValues": [
+              {
+                "name": "${harnessId.toConstantCase()}_BOOTSTRAP",
+                "from": "./${harnessId}-binary"
+              }
+            ]
+          }
+        },
+        {
+          "name": "harness-with-sandbox-runtime-must-define-bootstrap-config",
+          "description": "Every harness that uses an in-sandbox runtime must define its bootstrap configuration.",
+          "if": { "hasFile": "${harnessId}-binary.ts" },
+          "for": { "files": ["${harnessId}-binary.ts"] },
+          "must": {
+            "importTypes": [
+              {
+                "name": "HarnessV2Bootstrap",
+                "from": "@ai-sdk/harness"
+              }
+            ],
+            "exportConstants": [
+              "${harnessId.toConstantCase()}_BINARY_VERSION",
+              "${harnessId.toConstantCase()}_BOOTSTRAP_DIR",
+              {
+                "name": "${harnessId.toConstantCase()}_BOOTSTRAP",
+                "type": "HarnessV2Bootstrap"
+              }
+            ]
+          }
+        },
+        {
+          "name": "harness-with-sandbox-runtime-must-prepare-sandbox-authentication",
+          "description": "Every harness that uses an in-sandbox runtime must use its sandbox authentication preparation function.",
+          "if": { "hasFile": "${harnessId}-binary.ts" },
+          "for": { "files": ["${harnessId}-drive.ts"] },
+          "must": {
+            "importValues": [
+              {
+                "name": "prepare${harnessId.toPascalCase()}SandboxAuth",
+                "from": "./${harnessId}-auth"
+              }
+            ],
+            "callFunction": ["prepare${harnessId.toPascalCase()}SandboxAuth"]
+          }
+        },
+        {
+          "name": "harness-with-sandbox-runtime-must-prepare-sandbox-authentication",
+          "description": "Every harness that uses an in-sandbox runtime must prepare its sandbox for authentication, without injecting real credentials.",
+          "if": { "hasFile": "${harnessId}-binary.ts" },
+          "for": { "files": ["${harnessId}-auth.ts"] },
+          "must": {
+            "importTypes": [
+              {
+                "name": "HarnessV2ResolvedAuthentication",
+                "from": "@ai-sdk/harness"
+              },
+              {
+                "name": "Experimental_SandboxSession",
+                "alias": "SandboxSession",
+                "from": "@ai-sdk/provider-utils"
+              },
+              {
+                "name": "HarnessV2NetworkSandboxSession",
+                "from": "@ai-sdk/harness"
+              }
+            ],
+            "importValues": [
+              {
+                "name": "createCredentialRequestTransformation",
+                "from": "@ai-sdk/harness/utils"
+              }
+            ],
+            "callFunction": ["createCredentialRequestTransformation"],
+            "exportFunctions": [
+              {
+                "name": "prepare${harnessId.toPascalCase()}SandboxAuth"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "legacy-harness-package-must-export-required-symbols",
+      "description": "Every harness package must have specific files that export a specific set of symbols.",
+      "paths": [
         "packages/harness-{harnessId}/src/index.ts",
         "!packages/harness-*-v2/src/index.ts",
         "!packages/harness-ai-sdk/src/index.ts"
       ],
       "must": [
         {
-          "name": "harness-package-must-export-harness-creator-and-settings",
+          "name": "legacy-harness-package-must-export-harness-creator-and-settings",
           "description": "Every harness package must export a harness creator function and settings from its index.ts file.",
           "must": {
             "exportValues": [
@@ -387,7 +759,7 @@
           }
         },
         {
-          "name": "harness-package-must-export-default-instance",
+          "name": "legacy-harness-package-must-export-default-instance",
           "description": "Every fixed-runtime harness package must export its default instance.",
           "excludeFiles": ["packages/harness-acp/src/index.ts"],
           "must": {
@@ -395,7 +767,7 @@
           }
         },
         {
-          "name": "harness-version-file-must-export-version",
+          "name": "legacy-harness-version-file-must-export-version",
           "description": "Every harness version file must export the package version.",
           "for": { "files": ["version.ts"] },
           "must": {
@@ -403,7 +775,7 @@
           }
         },
         {
-          "name": "harness-file-must-export-harness-creator-and-settings-type",
+          "name": "legacy-harness-file-must-export-harness-creator-and-settings-type",
           "description": "Every harness file must export a harness creator function and a harness settings type.",
           "for": { "files": ["${harnessId}-harness.ts"] },
           "must": {
@@ -437,7 +809,7 @@
           }
         },
         {
-          "name": "harness-file-must-declare-builtin-tools",
+          "name": "legacy-harness-file-must-declare-builtin-tools",
           "description": "Every harness file must declare its built-in tools.",
           "for": { "files": ["${harnessId}-harness.ts"] },
           "must": {
@@ -448,7 +820,7 @@
           }
         },
         {
-          "name": "harness-file-with-bridge-must-declare-bridge-contracts",
+          "name": "legacy-harness-file-with-bridge-must-declare-bridge-contracts",
           "description": "Every harness file for a bridge harness must declare its bridge contracts.",
           "for": { "files": ["${harnessId}-harness.ts"] },
           "if": { "hasFile": "bridge/index.ts" },
@@ -512,7 +884,7 @@
           }
         },
         {
-          "name": "harness-file-acp-backed-must-declare-bridge-contracts",
+          "name": "legacy-harness-file-acp-backed-must-declare-bridge-contracts",
           "description": "Every harness file for an ACP backed harness must declare its bridge contracts.",
           "for": { "files": ["${harnessId}-harness.ts"] },
           "if": {
@@ -544,7 +916,7 @@
           }
         },
         {
-          "name": "harness-file-with-nested-bridge-must-declare-bridge-contracts",
+          "name": "legacy-harness-file-with-nested-bridge-must-declare-bridge-contracts",
           "description": "Every harness file for a bridge harness must declare its bridge contracts.",
           "for": { "files": ["${harnessId}-harness.ts"] },
           "if": { "hasFile": "v1/bridge/index.ts" },
@@ -581,7 +953,7 @@
           }
         },
         {
-          "name": "versioned-harness-file-with-nested-bridge-must-declare-bridge-contracts",
+          "name": "versioned-legacy-harness-file-with-nested-bridge-must-declare-bridge-contracts",
           "description": "Every harness file for a bridge harness must declare its bridge contracts.",
           "for": { "files": ["{version}/${harnessId}-{version}-harness.ts"] },
           "if": { "hasFile": "v1/bridge/index.ts" },
@@ -604,7 +976,7 @@
           }
         },
         {
-          "name": "harness-file-with-bridge-must-materialize-skills",
+          "name": "legacy-harness-file-with-bridge-must-materialize-skills",
           "description": "Every harness file for a bridge harness must support materializing skills.",
           "for": { "files": ["${harnessId}-harness.ts"] },
           "if": { "hasFile": "bridge/index.ts" },
@@ -618,7 +990,7 @@
           }
         },
         {
-          "name": "versioned-harness-file-with-nested-bridge-must-materialize-skills",
+          "name": "versioned-legacy-harness-file-with-nested-bridge-must-materialize-skills",
           "description": "Every harness file for a bridge harness must support materializing skills.",
           "for": { "files": ["{version}/${harnessId}-{version}-harness.ts"] },
           "if": { "hasFile": "v1/bridge/index.ts" },
@@ -632,7 +1004,7 @@
           }
         },
         {
-          "name": "harness-file-must-use-consistent-declaration-order",
+          "name": "legacy-harness-file-must-use-consistent-declaration-order",
           "description": "Every harness file must use a consistent declaration order.",
           "for": { "files": ["${harnessId}-harness.ts"] },
           "must": {
@@ -648,7 +1020,7 @@
           }
         },
         {
-          "name": "harness-file-must-have-corresponding-auth-file",
+          "name": "legacy-harness-file-must-have-corresponding-auth-file",
           "description": "Every harness file must be accompanied by its corresponding auth file.",
           "for": { "files": ["${harnessId}-harness.ts"] },
           "excludeFiles": [
@@ -662,7 +1034,7 @@
           }
         },
         {
-          "name": "harness-auth-file-must-export-relevant-symbols",
+          "name": "legacy-harness-auth-file-must-export-relevant-symbols",
           "description": "Every harness auth file must export the relevant symbols.",
           "for": { "files": ["${harnessId}-auth.ts"] },
           "must": {
@@ -686,7 +1058,7 @@
           }
         },
         {
-          "name": "harness-auth-file-for-bridge-harness-must-export-relevant-symbols",
+          "name": "legacy-harness-auth-file-for-bridge-harness-must-export-relevant-symbols",
           "description": "Every harness auth file for a bridge based harness must export the relevant symbols.",
           "for": { "files": ["${harnessId}-auth.ts"] },
           "if": { "hasFile": "bridge/index.ts" },
@@ -716,7 +1088,7 @@
           }
         },
         {
-          "name": "harness-bridge-protocol-file-must-export-relevant-symbols",
+          "name": "legacy-harness-bridge-protocol-file-must-export-relevant-symbols",
           "description": "Every harness bridge protocol file must export the relevant symbols.",
           "for": { "files": ["${harnessId}-bridge-protocol.ts"] },
           "must": {
@@ -745,7 +1117,7 @@
           }
         },
         {
-          "name": "harness-sandbox-bootstrap-file-must-export-relevant-symbols",
+          "name": "legacy-harness-sandbox-bootstrap-file-must-export-relevant-symbols",
           "description": "Every harness sandbox bootstrap file must export the relevant symbols.",
           "for": { "files": ["${harnessId}-bootstrap.ts"] },
           "must": {
@@ -773,7 +1145,7 @@
           }
         },
         {
-          "name": "harness-bridge-must-declare-and-use-relevant-symbols",
+          "name": "legacy-harness-bridge-must-declare-and-use-relevant-symbols",
           "description": "Every harness bridge index file must declare and use the relevant symbols.",
           "for": { "files": ["bridge/index.ts"] },
           "must": {
@@ -812,7 +1184,7 @@
           }
         },
         {
-          "name": "harness-nested-bridge-must-declare-and-use-relevant-symbols",
+          "name": "legacy-harness-nested-bridge-must-declare-and-use-relevant-symbols",
           "description": "Every harness bridge index file must declare and use the relevant symbols.",
           "for": { "files": ["{harnessSubId}/bridge/index.ts"] },
           "must": {
@@ -851,7 +1223,7 @@
           }
         },
         {
-          "name": "harness-stream-event-emitter-must-export-factory",
+          "name": "legacy-harness-stream-event-emitter-must-export-factory",
           "description": "Every harness stream event emitter file must export its factory function.",
           "for": {
             "files": [
@@ -864,7 +1236,7 @@
           }
         },
         {
-          "name": "harness-bridge-must-not-use-parent-imports",
+          "name": "legacy-harness-bridge-must-not-use-parent-imports",
           "description": "Every harness bridge file must not use parent imports, only local and external imports.",
           "for": { "files": ["bridge/*.ts", "*/bridge/*.ts"] },
           "mustNot": {

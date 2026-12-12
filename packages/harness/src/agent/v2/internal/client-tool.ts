@@ -1,9 +1,11 @@
 import type { JSONValue, SerializableValue } from '@ai-sdk/provider';
 import {
   generateId,
+  safeValidateTypes,
   type ModelMessage,
   type ToolResultOutput,
   type ToolResultPart,
+  type ToolSet,
 } from '@ai-sdk/provider-utils';
 import type {
   HarnessV2ToolExecutionOutput,
@@ -61,19 +63,27 @@ export function isPendingClientToolCall(
 }
 
 /**
- * Validates client tool results against the session's log and returns the new
- * ones to append, in their given order.
+ * Validates client tool results against the session's log (and any declared
+ * `outputSchema` on the tool) and returns the new ones to append, in their
+ * given order.
  *
  * Results for client tool calls that already have a submission or an applied
- * result are skipped. Throws for malformed results, duplicate `toolCallId`s,
- * unknown `toolCallId`s, calls from finished turns, and (with `requireAll`)
- * any pending client tool call of the current turn still unanswered.
+ * result are skipped. Throws for malformed results, invalid outputs against
+ * `outputSchema`, duplicate `toolCallId`s, unknown `toolCallId`s, calls from
+ * finished turns, and (with `requireAll`) any pending client tool call of the
+ * current turn still unanswered.
  */
-export function selectClientToolResults(options: {
+export async function selectClientToolResults(options: {
   /**
    * Engine log of the session.
    */
   log: HarnessAgentLog;
+
+  /**
+   * The agent's merged tools (built-in and host), used to validate client tool
+   * results against `outputSchema` when declared.
+   */
+  tools: ToolSet;
 
   /**
    * Client tool results provided by the caller.
@@ -90,8 +100,8 @@ export function selectClientToolResults(options: {
    * Name of the called method, for error messages.
    */
   functionName: string;
-}): ClientToolResultInput[] {
-  const { log, results, requireAll, functionName } = options;
+}): Promise<ClientToolResultInput[]> {
+  const { log, tools, results, requireAll, functionName } = options;
   const runningTurnId = log.getCurrentTurn()?.start.data.turnId;
   const seen = new Set<string>();
   const selected: ClientToolResultInput[] = [];
@@ -128,6 +138,26 @@ export function selectClientToolResults(options: {
       );
     }
     if (!isPendingClientToolCall(call)) continue;
+
+    const toolName = call.request.data.toolName;
+    const tool = Object.hasOwn(tools, toolName) ? tools[toolName] : undefined;
+    if (
+      tool?.outputSchema != null &&
+      (result.output.type === 'json' ||
+        result.output.type === 'text' ||
+        result.output.type === 'content')
+    ) {
+      const parsed = await safeValidateTypes({
+        value: result.output.value,
+        schema: tool.outputSchema,
+      });
+      if (!parsed.success) {
+        throw new Error(
+          `HarnessAgent.${functionName}: invalid client tool result output for '${toolName}' ('${result.toolCallId}'): ${parsed.error.message}`,
+        );
+      }
+    }
+
     selected.push(result);
   }
 

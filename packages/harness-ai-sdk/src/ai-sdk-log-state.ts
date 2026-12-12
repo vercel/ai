@@ -34,7 +34,37 @@ export type RecordedAiSdkToolCall = {
    * Parsed JSON input of the tool call.
    */
   readonly input: JSONValue;
+
+  /**
+   * Whether the AI SDK rejected this call's input against the tool's input
+   * schema. An invalid call is never dispatched: the AI SDK already recorded
+   * its validation error as the only tool result for this call in the step's
+   * response messages.
+   *
+   * Omitted on step outputs recorded before this field existed, which replay
+   * as valid calls.
+   */
+  readonly invalid?: boolean;
+
+  /**
+   * Message of the validation error that made the call invalid.
+   */
+  readonly errorMessage?: string;
 };
+
+/**
+ * Returns whether a recorded tool call is one the AI SDK rejected before
+ * execution, so the drive must not dispatch it.
+ *
+ * Records written before the `invalid` field existed carry no marker and stay
+ * dispatchable, which is how those recorded steps behaved when they were
+ * written.
+ */
+export function isRejectedRecordedToolCall(
+  toolCall: RecordedAiSdkToolCall,
+): boolean {
+  return toolCall.invalid === true;
+}
 
 /**
  * Serializable input recorded on each `model:${turnIndex}:${stepOrdinal}` effect.

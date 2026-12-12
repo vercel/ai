@@ -1,103 +1,69 @@
+import { createEmptyHarnessV2Usage } from '@ai-sdk/harness';
 import { describe, expect, test } from 'vitest';
 import {
-  addHarnessUsage,
   createErrorStepSummary,
-  createUnknownHarnessUsage,
-  toFxStepSummary,
-  toFxTurnFinishReason,
+  toFxStepFinishReason,
+  toHarnessFinishReason,
+  toHarnessUsage,
 } from './fx-usage';
 
-describe('toFxStepSummary', () => {
-  test('reads the finish reason and usage of a finish part', () => {
+describe('toHarnessUsage', () => {
+  test('reads the usage of a finish part', () => {
     expect(
-      toFxStepSummary({
-        finishPart: {
-          type: 'finish',
-          finishReason: { unified: 'tool-calls', raw: 'tool_use' },
-          usage: {
-            inputTokens: { total: 10, noCache: 8, cacheRead: 2 },
-            outputTokens: { total: 5, reasoning: 1 },
-            raw: { input_tokens: 10 },
-          },
+      toHarnessUsage({
+        usage: {
+          inputTokens: { total: 10, noCache: 8, cacheRead: 2 },
+          outputTokens: { total: 5, reasoning: 1 },
+          raw: { input_tokens: 10 },
         },
       }),
     ).toMatchInlineSnapshot(`
       {
-        "finishReason": {
-          "raw": "tool_use",
-          "unified": "tool-calls",
+        "inputTokens": {
+          "cacheRead": 2,
+          "cacheWrite": undefined,
+          "noCache": 8,
+          "total": 10,
         },
-        "usage": {
-          "inputTokens": {
-            "cacheRead": 2,
-            "cacheWrite": undefined,
-            "noCache": 8,
-            "total": 10,
-          },
-          "outputTokens": {
-            "reasoning": 1,
-            "text": undefined,
-            "total": 5,
-          },
-          "raw": {
-            "input_tokens": 10,
-          },
+        "outputTokens": {
+          "reasoning": 1,
+          "text": undefined,
+          "total": 5,
+        },
+        "raw": {
+          "input_tokens": 10,
         },
       }
     `);
+  });
+});
+
+describe('toFxStepFinishReason', () => {
+  test('reads the finish reason of a finish part', () => {
+    expect(
+      toFxStepFinishReason({
+        finishReason: { unified: 'tool-calls', raw: 'tool_use' },
+      }),
+    ).toEqual({ unified: 'tool-calls', raw: 'tool_use' });
   });
 
   test('maps an unknown finish reason to other', () => {
     expect(
-      toFxStepSummary({
-        finishPart: { type: 'finish', finishReason: { unified: 'odd' } },
-      }).finishReason,
+      toFxStepFinishReason({
+        finishReason: { unified: 'odd' },
+      }),
     ).toEqual({ unified: 'other', raw: undefined });
   });
 });
 
-describe('addHarnessUsage', () => {
-  test('sums known counts and keeps unknown counts unknown', () => {
-    const left = toFxStepSummary({
-      finishPart: {
-        usage: { inputTokens: { total: 10 }, outputTokens: { total: 5 } },
-      },
-    }).usage;
-    const right = toFxStepSummary({
-      finishPart: {
-        usage: { inputTokens: { total: 3 }, outputTokens: { text: 2 } },
-      },
-    }).usage;
-
-    expect(addHarnessUsage({ left, right })).toMatchInlineSnapshot(`
-      {
-        "inputTokens": {
-          "cacheRead": undefined,
-          "cacheWrite": undefined,
-          "noCache": undefined,
-          "total": 13,
-        },
-        "outputTokens": {
-          "reasoning": undefined,
-          "text": 2,
-          "total": 5,
-        },
-      }
-    `);
-    expect(
-      addHarnessUsage({ left: createUnknownHarnessUsage(), right: left }),
-    ).toMatchObject({ inputTokens: { total: 10 } });
-  });
-});
-
-describe('toFxTurnFinishReason', () => {
+describe('toHarnessFinishReason', () => {
   test('uses the last step reason for a normal end of turn', () => {
     expect(
-      toFxTurnFinishReason({
+      toHarnessFinishReason({
         stopReason: 'end_turn',
         lastStep: {
           finishReason: { unified: 'stop', raw: 'end_turn' },
-          usage: createUnknownHarnessUsage(),
+          usage: createEmptyHarnessV2Usage(),
         },
       }),
     ).toEqual({ unified: 'stop', raw: 'end_turn' });
@@ -105,7 +71,7 @@ describe('toFxTurnFinishReason', () => {
 
   test('finishes with an error when the last model call failed', () => {
     expect(
-      toFxTurnFinishReason({
+      toHarnessFinishReason({
         stopReason: 'refused',
         lastStep: createErrorStepSummary(),
       }),
@@ -115,7 +81,7 @@ describe('toFxTurnFinishReason', () => {
   test('maps the other libfx stop reasons', () => {
     expect(
       ['max_output_tokens', 'refused', 'cancelled', 'max_turns'].map(
-        stopReason => toFxTurnFinishReason({ stopReason }),
+        stopReason => toHarnessFinishReason({ stopReason }),
       ),
     ).toMatchInlineSnapshot(`
       [

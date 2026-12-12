@@ -3,7 +3,7 @@ import {
   zodSchema,
   type InferSchema,
 } from '@ai-sdk/provider-utils';
-import { z } from 'zod/v4';
+import { z } from './zod';
 import type { XaiModelIds } from './xai-model-catalog';
 
 export type XaiTranscriptionModelId =

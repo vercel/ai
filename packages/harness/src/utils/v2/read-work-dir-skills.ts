@@ -3,6 +3,7 @@ import type {
   HarnessV2Skill,
   HarnessV2SkillFile,
 } from '../../v2/harness-v2-turn-settings';
+import { normalizeSkillNameKey } from './merge-skills';
 import {
   decodeBase64Utf8,
   normalizeRelativeWorkDirPath,
@@ -310,10 +311,14 @@ export async function readWorkDirSkills(options: {
       source: entry.source,
       folderName: entry.folder,
     });
-    if (parsed == null || seenSkillNames.has(parsed.name)) {
+    if (parsed == null) {
       continue;
     }
-    seenSkillNames.add(parsed.name);
+    const skillNameKey = normalizeSkillNameKey(parsed.name);
+    if (seenSkillNames.has(skillNameKey)) {
+      continue;
+    }
+    seenSkillNames.add(skillNameKey);
     const sortedFiles = [...entry.files].sort((a, b) =>
       a.path.localeCompare(b.path),
     );

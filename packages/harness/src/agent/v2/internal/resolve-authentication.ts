@@ -1,8 +1,8 @@
 import { getVercelOidcToken } from '@vercel/oidc';
 import type {
-  HarnessV2AuthenticationConfig,
-  HarnessV2DirectProviderAuthenticationConfig,
-  HarnessV2LoginProviderAuthenticationConfig,
+  HarnessV2Authentication,
+  HarnessV2DirectProviderAuthentication,
+  HarnessV2LoginProviderAuthentication,
   HarnessV2LoginToken,
   HarnessV2ResolvedAuthentication,
 } from '../../../v2/harness-v2-authentication';
@@ -13,6 +13,7 @@ import type {
 import {
   isAccessTokenExpiringSoon,
   refreshOAuthAccessToken,
+  validateOAuthUrl,
 } from '../../../utils/oauth-access-token';
 import { parseLoginToken } from '../../../utils/v2/login-token';
 import type { HarnessAgentStore } from './create-store';
@@ -42,6 +43,32 @@ type ResolvedLoginAuthentication = Extract<
   HarnessV2ResolvedAuthentication,
   Record<'mode', 'login'>
 >;
+
+/**
+ * Wraps a fetch implementation so OAuth discovery requests made inside a
+ * dynamic `tokenUrl` resolver are validated against SSRF and never follow
+ * redirects.
+ */
+function createValidatedOAuthFetch(options: {
+  readonly fetch: typeof globalThis.fetch;
+}): typeof globalThis.fetch {
+  return async (input, init) => {
+    const url =
+      typeof input === 'string'
+        ? input
+        : input instanceof URL
+          ? input.href
+          : input.url;
+    const validated = validateOAuthUrl({
+      url,
+      label: 'OAuth discovery URL',
+    });
+    return options.fetch(input instanceof Request ? input : validated.href, {
+      ...init,
+      redirect: 'error',
+    });
+  };
+}
 
 /**
  * Checks whether a value is a non-empty string.
@@ -116,7 +143,7 @@ async function resolveAiGateway(options: {
  */
 async function resolveDirectProvider(options: {
   readonly provider: string;
-  readonly providerConfig: HarnessV2DirectProviderAuthenticationConfig;
+  readonly providerConfig: HarnessV2DirectProviderAuthentication;
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly isExplicitEnv: boolean;
 }): Promise<ResolvedDirectAuthentication | undefined> {
@@ -211,7 +238,7 @@ function getOrderedProviderNames(options: {
  * Resolves direct API-key authentication across declared providers.
  */
 async function resolveDirect(options: {
-  readonly directConfig: NonNullable<HarnessV2AuthenticationConfig['direct']>;
+  readonly directConfig: NonNullable<HarnessV2Authentication['direct']>;
   readonly explicitProvider?: string;
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly isExplicitEnv: boolean;
@@ -248,7 +275,7 @@ async function resolveDirect(options: {
  */
 async function resolveLoginProvider(options: {
   readonly provider: string;
-  readonly providerConfig: HarnessV2LoginProviderAuthenticationConfig;
+  readonly providerConfig: HarnessV2LoginProviderAuthentication;
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly readHostUserCredentials: boolean;
   readonly sessionId: string;
@@ -312,16 +339,20 @@ async function resolveLoginProvider(options: {
       typeof oauthConfig.tokenUrl === 'function'
         ? await oauthConfig.tokenUrl({
             token: currentToken,
-            fetch: fetchImplementation,
+            fetch: createValidatedOAuthFetch({ fetch: fetchImplementation }),
           })
         : oauthConfig.tokenUrl;
+    const validatedTokenUrl = validateOAuthUrl({
+      url: tokenUrl,
+      label: 'OAuth token URL',
+    }).href;
     const clientId =
       typeof oauthConfig.clientId === 'function'
         ? oauthConfig.clientId({ token: currentToken, env })
         : oauthConfig.clientId;
 
     const refreshed = await refreshOAuthAccessToken({
-      tokenUrl,
+      tokenUrl: validatedTokenUrl,
       clientId,
       refreshToken: currentToken.refreshToken,
       requestFormat: oauthConfig.requestFormat ?? 'form',
@@ -390,7 +421,7 @@ async function resolveLoginProvider(options: {
  * Resolves login authentication across declared providers.
  */
 async function resolveLogin(options: {
-  readonly loginConfig: NonNullable<HarnessV2AuthenticationConfig['login']>;
+  readonly loginConfig: NonNullable<HarnessV2Authentication['login']>;
   readonly explicitProvider?: string;
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly readHostUserCredentials: boolean;
@@ -440,7 +471,7 @@ async function resolveLogin(options: {
  */
 export async function resolveAuthentication(options: {
   readonly auth?: HarnessAgentAuthentication;
-  readonly spec?: HarnessV2AuthenticationConfig;
+  readonly spec?: HarnessV2Authentication;
   readonly harnessId: string;
   readonly sessionId: string;
   readonly store: HarnessAgentStore;

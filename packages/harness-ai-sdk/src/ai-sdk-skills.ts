@@ -31,12 +31,7 @@ const SKILLS_HOW_TO_USE_WITH_ABSOLUTE_PATHS = `- Discovery: The list above is th
  * Resolved skill entry pairing a `HarnessV2Skill` with its hydrated `SKILL.md`
  * path inside the sandbox.
  */
-export type ResolvedAiSdkSkill = {
-  /**
-   * Original skill definition from `HarnessV2TurnSettings.skills`.
-   */
-  readonly skill: HarnessV2Skill;
-
+export type ResolvedAiSdkSkill = HarnessV2Skill & {
   /**
    * Absolute POSIX path to the hydrated `SKILL.md` file in the sandbox.
    */
@@ -49,7 +44,7 @@ export type ResolvedAiSdkSkill = {
  *
  * Skips acquiring a sandbox session when `skills` is empty.
  */
-export async function hydrateAiSdkSkills(options: {
+export async function hydrateAiSdkSandboxSkills(options: {
   /**
    * Current session identifier.
    */
@@ -93,7 +88,7 @@ export async function hydrateAiSdkSkills(options: {
   });
 
   return skills.map(skill => ({
-    skill,
+    ...skill,
     filePath: path.posix
       .join(skillsRootDir, skill.name, 'SKILL.md')
       .replace(/\\/g, '/'),
@@ -117,8 +112,8 @@ export function formatAiSdkSkillsInstructions(options: {
     return undefined;
   }
 
-  const skillLines = skills.map(({ skill, filePath }) => {
-    const normalizedPath = filePath.replace(/\\/g, '/');
+  const skillLines = skills.map(skill => {
+    const normalizedPath = skill.filePath.replace(/\\/g, '/');
     const description = skill.description.trim();
     return description.length > 0
       ? `- ${skill.name}: ${description} (file: ${normalizedPath})`
@@ -185,38 +180,6 @@ export function formatWorkDirInstructions(options: {
 }
 
 /**
- * Merges configured turn skills with work directory skills discovered under
- * `trustPolicy.workDirAgentSkills`. Configured skills take precedence on name
- * collision.
- */
-export function mergeResolvedAiSdkSkills(options: {
-  /**
-   * Explicitly configured skills hydrated from `HarnessV2TurnSettings.skills`.
-   */
-  configured: ReadonlyArray<ResolvedAiSdkSkill>;
-
-  /**
-   * Skills discovered from the sandbox work directory.
-   */
-  workDir: ReadonlyArray<ResolvedAiSdkSkill>;
-}): ReadonlyArray<ResolvedAiSdkSkill> {
-  if (options.workDir.length === 0) {
-    return options.configured;
-  }
-  if (options.configured.length === 0) {
-    return options.workDir;
-  }
-
-  const configuredNames = new Set(
-    options.configured.map(entry => entry.skill.name),
-  );
-  return [
-    ...options.configured,
-    ...options.workDir.filter(entry => !configuredNames.has(entry.skill.name)),
-  ];
-}
-
-/**
  * Formats a loaded skill body for model consumption, mirroring Codex CLI's
  * `<skill>` wrapper so the model sees the skill name, path, and full content.
  */
@@ -229,9 +192,9 @@ export function formatLoadedAiSdkSkill(options: {
   const { resolved } = options;
   return [
     '<skill>',
-    `<name>${resolved.skill.name}</name>`,
+    `<name>${resolved.name}</name>`,
     `<path>${resolved.filePath}</path>`,
-    resolved.skill.content,
+    resolved.content,
     '</skill>',
   ].join('\n');
 }

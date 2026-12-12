@@ -409,6 +409,67 @@ describe('findSandboxFiles', () => {
       }),
     ).toEqual(['src/a.ts']);
   });
+
+  test('supports brace expansion and rejects oversized patterns before running find', async () => {
+    const { session, root } = await setup();
+
+    expect(
+      await findSandboxFiles({
+        session,
+        pattern: '*.{ts,md}',
+        directory: root,
+        ignore: ['**/node_modules/**'],
+        limit: 10,
+      }),
+    ).toEqual(['README.md', 'src/a.ts', 'src/b.test.ts']);
+
+    let ran = false;
+    const stubSession = {
+      description: 'should not run',
+      async run() {
+        ran = true;
+        return { exitCode: 0, stdout: '', stderr: '' };
+      },
+    };
+
+    await expect(
+      findSandboxFiles({
+        // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox session for a test.
+        session: stubSession as never,
+        pattern: 'a'.repeat(5000),
+        directory: '/home/user',
+        ignore: [],
+        limit: 10,
+      }),
+    ).rejects.toThrow('exceeds the maximum length');
+    expect(ran).toBe(false);
+  });
+
+  test('bounds glob matching work on pathological multi-wildcard patterns', async () => {
+    const stdout = Array.from(
+      { length: 200 },
+      (_, i) => `/home/user/${'a/'.repeat(20)}file-${i}.txt`,
+    ).join('\n');
+    const stubSession = {
+      description: 'pathological glob sandbox',
+      async run() {
+        return { exitCode: 0, stdout: `${stdout}\n`, stderr: '' };
+      },
+    };
+
+    const start = performance.now();
+    expect(
+      await findSandboxFiles({
+        // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox session for a test.
+        session: stubSession as never,
+        pattern: '**/**/**/**/**/a*a*a*a*b',
+        directory: '/home/user',
+        ignore: [],
+        limit: 10,
+      }),
+    ).toEqual([]);
+    expect(performance.now() - start).toBeLessThan(250);
+  });
 });
 
 describe('listSandboxDirectory', () => {
