@@ -43,7 +43,7 @@ import {
 } from '../types/usage';
 import { isDeepEqualData, parsePartialJson, type DeepPartial } from '../util';
 import {
-  createAsyncIterableStream,
+  asAsyncIterableStream,
   type AsyncIterableStream,
 } from '../util/async-iterable-stream';
 import type { Callback } from '../util/callback';
@@ -471,6 +471,7 @@ class DefaultStreamObjectResult<
   private readonly _finishReason = new DelayedPromise<FinishReason>();
 
   private readonly baseStream: ReadableStream<ObjectStreamPart<PARTIAL>>;
+  private readonly handleCancel: (reason: unknown) => Promise<void>;
 
   private readonly outputStrategy: OutputStrategy<
     PARTIAL,
@@ -568,6 +569,42 @@ class DefaultStreamObjectResult<
     this.baseStream = stitchableStream.stream.pipeThrough(eventProcessor);
 
     const callId = generateId();
+
+    let isCancelled = false;
+    let hasErrored = false;
+    let hasFinished = false;
+    let finishFinalized = false;
+    let finalizeFinish: (() => Promise<void>) | undefined;
+
+    this.handleCancel = async reason => {
+      if (hasFinished) {
+        await finalizeFinish?.();
+        return;
+      }
+
+      if (hasErrored || isCancelled) {
+        return;
+      }
+
+      isCancelled = true;
+
+      const cancelError = wrapGatewayError(
+        reason ??
+          (abortSignal?.aborted ? abortSignal.reason : undefined) ??
+          new DOMException('The stream was cancelled.', 'AbortError'),
+      );
+
+      self.rejectResultPromises(cancelError);
+
+      await notify({
+        event: { error: cancelError },
+        callbacks: onError,
+      });
+      await notify({
+        event: { callId, error: cancelError },
+        callbacks: telemetryDispatcher.onError,
+      });
+    };
 
     (async () => {
       const jsonSchema = await outputStrategy.jsonSchema();
@@ -668,7 +705,9 @@ class DefaultStreamObjectResult<
       } = await retry(() => model.doStream(callOptions));
 
       const request = sanitizeRequestMetadata(rawRequest);
-      self._request.resolve(request ?? {});
+      if (!isCancelled) {
+        self._request.resolve(request ?? {});
+      }
 
       let warnings: SharedV4Warning[] | undefined;
       let usage: LanguageModelUsage = createNullLanguageModelUsage();
@@ -696,6 +735,60 @@ class DefaultStreamObjectResult<
       let latestObject: PARTIAL | undefined;
       let isFirstChunk = true;
       let isFirstDelta = true;
+
+      finalizeFinish = async () => {
+        if (finishFinalized || isCancelled) {
+          return;
+        }
+        finishFinalized = true;
+
+        const finalUsage = usage ?? {
+          promptTokens: NaN,
+          completionTokens: NaN,
+          totalTokens: NaN,
+        };
+
+        await notify({
+          event: {
+            callId,
+            stepNumber: 0 as const,
+            provider: model.provider,
+            modelId: model.modelId,
+            finishReason: finishReason ?? 'other',
+            usage: finalUsage,
+            objectText: accumulatedText,
+            msToFirstChunk,
+            reasoning: undefined,
+            warnings,
+            request: request ?? {},
+            response: {
+              ...fullResponse,
+              headers: response?.headers,
+            },
+            providerMetadata,
+          },
+          callbacks: [onStepFinish, telemetryDispatcher.onObjectStepEnd],
+        });
+
+        await notify({
+          event: {
+            callId,
+            object,
+            error,
+            reasoning: undefined,
+            finishReason: finishReason ?? 'other',
+            usage: finalUsage,
+            warnings,
+            request: request ?? {},
+            response: {
+              ...fullResponse,
+              headers: response?.headers,
+            },
+            providerMetadata,
+          },
+          callbacks: [onFinish, telemetryDispatcher.onEnd],
+        });
+      };
 
       const transformedStream = stream
         .pipeThrough(new TransformStream(transformer))
@@ -795,9 +888,10 @@ class DefaultStreamObjectResult<
                 }
 
                 case 'error': {
-                  if (terminalError === undefined) {
+                  if (terminalError === undefined && !isCancelled) {
                     const wrappedError = wrapGatewayError(chunk.error);
                     terminalError = { error: wrappedError };
+                    hasErrored = true;
                     error = wrappedError;
                     finishReason = 'error';
                     self.rejectResultPromises(wrappedError);
@@ -808,6 +902,10 @@ class DefaultStreamObjectResult<
                 }
 
                 case 'finish': {
+                  if (isCancelled) {
+                    break;
+                  }
+
                   if (textDelta !== '') {
                     controller.enqueue({ type: 'text-delta', textDelta });
                   }
@@ -820,13 +918,6 @@ class DefaultStreamObjectResult<
                   usage = asLanguageModelUsage(chunk.usage);
                   providerMetadata = chunk.providerMetadata;
 
-                  controller.enqueue({
-                    ...chunk,
-                    finishReason,
-                    usage,
-                    response: fullResponse,
-                  });
-
                   logWarnings({
                     warnings: warnings ?? [],
                     provider: model.provider,
@@ -834,9 +925,17 @@ class DefaultStreamObjectResult<
                   });
 
                   if (terminalError !== undefined) {
+                    controller.enqueue({
+                      ...chunk,
+                      finishReason,
+                      usage,
+                      response: fullResponse,
+                    });
                     break;
                   }
 
+                  // Finish metadata must be available to repairText and
+                  // schema validation.
                   self._usage.resolve(usage);
                   self._providerMetadata.resolve(providerMetadata);
                   self._warnings.resolve(warnings);
@@ -847,7 +946,7 @@ class DefaultStreamObjectResult<
                   self._finishReason.resolve(finishReason ?? 'other');
 
                   try {
-                    object = await parseAndValidateObjectResultWithRepair(
+                    const parsedObject = await parseAndValidateObjectResultWithRepair(
                       accumulatedText,
                       outputStrategy,
                       repairText,
@@ -857,11 +956,30 @@ class DefaultStreamObjectResult<
                         finishReason,
                       },
                     );
-                    self._object.resolve(object);
+                    if (isCancelled) {
+                      break;
+                    }
+                    object = parsedObject;
+                    self._object.resolve(parsedObject);
                   } catch (e) {
+                    if (isCancelled) {
+                      break;
+                    }
                     error = e;
-                    self._object.reject(e);
+                    self.rejectResultPromise({
+                      delayedPromise: self._object,
+                      error: e,
+                    });
                   }
+
+                  hasFinished = true;
+
+                  controller.enqueue({
+                    ...chunk,
+                    finishReason,
+                    usage,
+                    response: fullResponse,
+                  });
                   break;
                 }
 
@@ -874,55 +992,7 @@ class DefaultStreamObjectResult<
 
             async flush(controller) {
               try {
-                const finalUsage = usage ?? {
-                  promptTokens: NaN,
-                  completionTokens: NaN,
-                  totalTokens: NaN,
-                };
-
-                await notify({
-                  event: {
-                    callId,
-                    stepNumber: 0 as const,
-                    provider: model.provider,
-                    modelId: model.modelId,
-                    finishReason: finishReason ?? 'other',
-                    usage: finalUsage,
-                    objectText: accumulatedText,
-                    msToFirstChunk,
-                    reasoning: undefined,
-                    warnings,
-                    request: request ?? {},
-                    response: {
-                      ...fullResponse,
-                      headers: response?.headers,
-                    },
-                    providerMetadata,
-                  },
-                  callbacks: [
-                    onStepFinish,
-                    telemetryDispatcher.onObjectStepEnd,
-                  ],
-                });
-
-                await notify({
-                  event: {
-                    callId,
-                    object,
-                    error,
-                    reasoning: undefined,
-                    finishReason: finishReason ?? 'other',
-                    usage: finalUsage,
-                    warnings,
-                    request: request ?? {},
-                    response: {
-                      ...fullResponse,
-                      headers: response?.headers,
-                    },
-                    providerMetadata,
-                  },
-                  callbacks: [onFinish, telemetryDispatcher.onEnd],
-                });
+                await finalizeFinish?.();
               } catch (error) {
                 controller.enqueue({ type: 'error', error });
               }
@@ -932,6 +1002,10 @@ class DefaultStreamObjectResult<
 
       stitchableStream.addStream(transformedStream, {
         onError(error) {
+          if (isCancelled) {
+            return;
+          }
+          hasErrored = true;
           const wrappedError = wrapGatewayError(error);
           self.rejectResultPromises(wrappedError);
           void notify({
@@ -942,8 +1016,16 @@ class DefaultStreamObjectResult<
       });
     })()
       .catch(async error => {
-        self.rejectResultPromises(error);
-        await telemetryDispatcher.onError?.({ callId, error });
+        if (isCancelled) {
+          return;
+        }
+        hasErrored = true;
+        const wrappedError = wrapGatewayError(error);
+        self.rejectResultPromises(wrappedError);
+        await notify({
+          event: { callId, error: wrappedError },
+          callbacks: telemetryDispatcher.onError,
+        });
 
         stitchableStream.addStream(
           new ReadableStream({
@@ -959,6 +1041,44 @@ class DefaultStreamObjectResult<
       });
 
     this.outputStrategy = outputStrategy;
+  }
+
+  private createConsumerStream<STREAM_PART>(
+    stream: ReadableStream<STREAM_PART>,
+  ): AsyncIterableStream<STREAM_PART> {
+    const handleCancel = (reason: unknown) => this.handleCancel(reason);
+    const reader = stream.getReader();
+
+    return asAsyncIterableStream(
+      new ReadableStream<STREAM_PART>(
+        {
+          async pull(controller) {
+            try {
+              const { done, value } = await reader.read();
+              if (done) {
+                reader.releaseLock();
+                controller.close();
+              } else {
+                controller.enqueue(value);
+              }
+            } catch (error) {
+              reader.releaseLock();
+              controller.error(error);
+            }
+          },
+          async cancel(reason) {
+            const cancelPromise = handleCancel(reason);
+            try {
+              await reader.cancel(reason);
+            } finally {
+              reader.releaseLock();
+            }
+            await cancelPromise;
+          },
+        },
+        { highWaterMark: 0 },
+      ),
+    );
   }
 
   private rejectResultPromises(error: unknown) {
@@ -1013,7 +1133,7 @@ class DefaultStreamObjectResult<
   }
 
   get partialObjectStream(): AsyncIterableStream<PARTIAL> {
-    return createAsyncIterableStream(
+    return this.createConsumerStream(
       this.baseStream.pipeThrough(
         new TransformStream<ObjectStreamPart<PARTIAL>, PARTIAL>({
           transform(chunk, controller) {
@@ -1039,11 +1159,15 @@ class DefaultStreamObjectResult<
   }
 
   get elementStream(): ELEMENT_STREAM {
-    return this.outputStrategy.createElementStream(this.baseStream);
+    return this.createConsumerStream(
+      this.outputStrategy.createElementStream(
+        this.baseStream,
+      ) as ReadableStream<unknown>,
+    ) as ELEMENT_STREAM;
   }
 
   get textStream(): AsyncIterableStream<string> {
-    return createAsyncIterableStream(
+    return this.createConsumerStream(
       this.baseStream.pipeThrough(
         new TransformStream<ObjectStreamPart<PARTIAL>, string>({
           transform(chunk, controller) {
@@ -1069,7 +1193,7 @@ class DefaultStreamObjectResult<
   }
 
   get fullStream(): AsyncIterableStream<ObjectStreamPart<PARTIAL>> {
-    return createAsyncIterableStream(this.baseStream);
+    return this.createConsumerStream(this.baseStream);
   }
 
   pipeTextStreamToResponse(response: ServerResponse, init?: ResponseInit) {

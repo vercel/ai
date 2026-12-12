@@ -26,6 +26,7 @@ export function createStitchableStream<T>(): {
   let controller: ReadableStreamDefaultController<T> | null = null;
   let isClosed = false;
   let isCancelled = false;
+  let cancelReason: unknown;
   let waitForNewStream = createResolvablePromise<void>();
 
   const terminate = () => {
@@ -106,14 +107,15 @@ export function createStitchableStream<T>(): {
         controller = controllerParam;
       },
       pull: processPull,
-      async cancel() {
+      async cancel(reason) {
         isCancelled = true;
+        cancelReason = reason;
         isClosed = true;
         waitForNewStream.resolve();
 
         for (const { reader, onCancel } of innerStreams) {
           onCancel?.();
-          await reader.cancel();
+          await reader.cancel(reason);
         }
         innerStreams = [];
       },
@@ -127,7 +129,7 @@ export function createStitchableStream<T>(): {
     ) => {
       if (isCancelled) {
         callbacks?.onCancel?.();
-        void innerStream.cancel().catch(() => {});
+        void innerStream.cancel(cancelReason).catch(() => {});
         return;
       }
 
