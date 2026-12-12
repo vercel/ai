@@ -351,7 +351,7 @@ describe('Output.array', () => {
             [keyword]: {
               Shared: { type: 'string' },
             },
-          } as JSONSchema7),
+          }),
         });
 
         const result = await arrayWithDefinitions.responseFormat;

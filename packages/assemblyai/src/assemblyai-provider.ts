@@ -140,7 +140,7 @@ export function createAssemblyAI(
     throw new NoSuchModelError({ modelId, modelType: 'imageModel' });
   };
 
-  return provider as AssemblyAIProvider;
+  return provider;
 }
 
 /**

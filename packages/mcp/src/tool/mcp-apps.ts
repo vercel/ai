@@ -125,7 +125,7 @@ function getResourceUiMeta(meta: unknown): MCPAppResourceMeta | undefined {
   }
 
   const parsed = MCPAppResourceMetaSchema.safeParse(rawUiMeta);
-  return parsed.success ? (parsed.data as MCPAppResourceMeta) : undefined;
+  return parsed.success ? parsed.data : undefined;
 }
 
 function parseVisibility(value: unknown): MCPAppToolVisibility[] | undefined {

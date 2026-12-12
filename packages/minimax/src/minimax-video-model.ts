@@ -29,7 +29,6 @@ import {
   minimaxVideoModelOptionsSchema,
   minimaxVideoRatios,
   minimaxVideoResolutions,
-  type MiniMaxVideoModelOptions,
 } from './minimax-video-model-options';
 import type { MiniMaxVideoModelId } from './minimax-video-settings';
 
@@ -144,11 +143,11 @@ export class MiniMaxVideoModel implements VideoModelV4 {
   private async getArgs(options: MiniMaxVideoDoGenerateOptions) {
     const warnings: SharedV4Warning[] = [];
 
-    const minimaxOptions = (await parseProviderOptions({
+    const minimaxOptions = await parseProviderOptions({
       provider: 'minimax',
       providerOptions: options.providerOptions,
       schema: minimaxVideoModelOptionsSchema,
-    })) as MiniMaxVideoModelOptions | undefined;
+    });
 
     if (options.fps != null) {
       warnings.push({

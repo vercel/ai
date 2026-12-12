@@ -1,3 +1,4 @@
+import { isRecord } from '@ai-sdk/harness/bridge';
 import { z } from 'zod/v4';
 import type {
   ACPInstructionMapping,
@@ -135,10 +136,4 @@ function assertSafePath({ path }: { path: ReadonlyArray<string> }): void {
       'ACP instruction mapping path must contain only safe, non-empty property names.',
     );
   }
-}
-
-function isRecord(
-  value: ACPSerializableValue | undefined,
-): value is Readonly<Record<string, ACPSerializableValue>> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
 }

@@ -1,6 +1,23 @@
+import { execFile } from 'node:child_process';
+import { realpathSync } from 'node:fs';
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import type { Experimental_SandboxSession } from '@ai-sdk/provider-utils';
 import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadPiRepositoryResources } from './pi-repository-resources';
+
+const execFileAsync = promisify(execFile);
 
 const workDir = '/sandbox/work';
 const skillsRoot = `${workDir}/.agents/skills`;
@@ -367,5 +384,113 @@ describe('loadPiRepositoryResources', () => {
       expect.objectContaining({ abortSignal: controller.signal }),
     );
     expect(list).not.toHaveBeenCalled();
+  });
+
+  it('skips AGENTS.md and skills when deniedRoots match via case-insensitive filesystem identity', async ({
+    skip,
+  }) => {
+    const root = realpathSync.native(
+      await mkdtemp(path.join(tmpdir(), 'pi-repo-res-case-')),
+    );
+    const localWorkDir = path.join(root, 'work');
+    const localSkillDir = path.join(
+      localWorkDir,
+      '.agents',
+      'skills',
+      'stock-price',
+    );
+    try {
+      await mkdir(localSkillDir, { recursive: true });
+      await writeFile(
+        path.join(localWorkDir, 'AGENTS.md'),
+        'Sensitive instructions',
+      );
+      await writeFile(
+        path.join(localSkillDir, 'SKILL.md'),
+        '---\ndescription: Look up a stock price\n---\nGOOG: 123.45 USD',
+      );
+      const exact = await stat(path.join(localWorkDir, 'AGENTS.md'));
+      const variant = await stat(path.join(localWorkDir, 'AGENTS.MD')).catch(
+        () => undefined,
+      );
+      if (
+        variant == null ||
+        exact.dev !== variant.dev ||
+        exact.ino !== variant.ino
+      ) {
+        skip();
+        return;
+      }
+
+      const casePreservingRealpath = [
+        'realpath() {',
+        '  local target="$1"',
+        '  if [ ! -e "$target" ]; then return 1; fi',
+        '  printf \'%s\\n\' "$target"',
+        '}',
+        'export -f realpath',
+      ].join('\n');
+      const readTextFile = vi.fn(async ({ path: filePath }: { path: string }) =>
+        readFile(filePath, 'utf8').catch(() => null),
+      );
+      const localSandbox = {
+        description: 'local-case-preserving-realpath',
+        run: vi.fn(async ({ command }: { command: string }) => {
+          try {
+            const { stdout, stderr } = await execFileAsync(
+              'bash',
+              ['-c', `${casePreservingRealpath}\n${command}`],
+              { encoding: 'utf8' },
+            );
+            return { exitCode: 0, stdout, stderr };
+          } catch (error) {
+            const result = error as {
+              code?: number;
+              stdout?: string;
+              stderr?: string;
+            };
+            return {
+              exitCode: typeof result.code === 'number' ? result.code : 1,
+              stdout: String(result.stdout ?? ''),
+              stderr: String(result.stderr ?? ''),
+            };
+          }
+        }),
+        readTextFile,
+        listDirectory: vi.fn(async ({ path: dirPath }: { path: string }) => {
+          try {
+            const entries = await readdir(dirPath, { withFileTypes: true });
+            return entries.map(entry => ({
+              name: entry.name,
+              type: entry.isDirectory()
+                ? ('directory' as const)
+                : entry.isFile()
+                  ? ('file' as const)
+                  : ('other' as const),
+            }));
+          } catch {
+            return null;
+          }
+        }),
+      } as unknown as Experimental_SandboxSession;
+
+      const resources = await loadPiRepositoryResources({
+        sandbox: localSandbox,
+        workDir: localWorkDir,
+        deniedRoots: [
+          path.join(localWorkDir, 'AGENTS.MD'),
+          path.join(localWorkDir, '.AGENTS', 'SKILLS'),
+        ],
+      });
+
+      expect(resources).toEqual({
+        agentsFiles: [],
+        skills: [],
+        diagnostics: [],
+      });
+      expect(readTextFile).not.toHaveBeenCalled();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });

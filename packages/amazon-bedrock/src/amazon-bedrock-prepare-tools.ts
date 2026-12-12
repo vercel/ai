@@ -309,9 +309,7 @@ function isStrictToolSchemaCompatible(schema: JSONSchema7Definition): boolean {
     return true;
   }
 
-  const schemaWithDefs = schema as typeof schema & {
-    $defs?: Record<string, JSONSchema7Definition>;
-  };
+  const schemaWithDefs = schema;
 
   if (
     (schema.type === 'object' ||

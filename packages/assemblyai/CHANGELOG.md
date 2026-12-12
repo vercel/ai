@@ -1,5 +1,63 @@
 # @ai-sdk/assemblyai
 
+## 3.0.96
+
+### Patch Changes
+
+- Updated dependencies [9ac8756]
+  - @ai-sdk/provider-utils@5.0.92
+
+## 3.0.95
+
+### Patch Changes
+
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/provider-utils@5.0.91
+
+## 3.0.94
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+
+## 3.0.93
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [4c55494]
+  - @ai-sdk/provider-utils@5.0.89
+
+## 3.0.92
+
+### Patch Changes
+
+- 52a423f: Export provider-specific model capability lookup functions with typed model IDs, endpoint-specific capabilities, and provider option descriptions and support, without API requests or configuration.
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+
+## 3.0.91
+
+### Patch Changes
+
+- f958ef0: Promote `streamTranscription` (formerly `experimental_streamTranscribe`) and the `TranscriptionModelV4Stream*` provider types to stable, with deprecated experimental aliases for backwards compatibility.
+- Updated dependencies [f958ef0]
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+
+## 3.0.90
+
+### Patch Changes
+
+- 0ebc3a9: fix(assemblyai): escape control characters in speech warnings that repeat caller values
+
+  The text-to-speech warnings for an unknown `outputFormat` or `language` repeated the caller's value verbatim, so a value containing control characters could add text to the AI SDK's warning log output. Control characters are now escaped in those messages.
+
+- 0ebc3a9: fix(assemblyai): stop echoing unknown provider option names in streaming transcription warnings
+
+  Streaming transcription warned about every non-streaming provider option by repeating its raw key, so a caller-supplied option name could add arbitrary text, including newlines, to the AI SDK's warning log output. The warnings are now built from the parsed provider options, which only contain the option names the provider defines.
+
 ## 3.0.89
 
 ### Patch Changes

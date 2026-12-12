@@ -1,4 +1,11 @@
+import { OpenAISpeechTranslationModel } from './speech-translation/openai-speech-translation-model';
+import type {
+  OpenAISpeechTranslationModelId,
+  OpenAISpeechTranslationModelOptions,
+} from './speech-translation/openai-speech-translation-model-options';
+
 export { createOpenAI, openai } from './openai-provider';
+export { openaiModelCapabilities } from './openai-model-catalog';
 export type { OpenAIProvider, OpenAIProviderSettings } from './openai-provider';
 export type {
   OpenAIRealtimeFactory as Experimental_OpenAIRealtimeFactory,
@@ -14,6 +21,8 @@ export { OpenAIRealtimeModel as Experimental_OpenAIRealtimeModel } from './realt
 export type { OpenAIRealtimeModelConfig as Experimental_OpenAIRealtimeModelConfig } from './realtime/openai-realtime-model';
 export type {
   OpenAILanguageModelResponsesOptions,
+  OpenAIResponsesAudioFormat,
+  OpenAIResponsesFilePartOptions,
   OpenAIResponsesSystemMessageOptions,
   OpenAIResponsesToolResultOptions,
   /** @deprecated Use `OpenAILanguageModelResponsesOptions` instead. */
@@ -35,24 +44,21 @@ export type { OpenAILanguageModelCompletionOptions } from './completion/openai-c
 export type { OpenAIEmbeddingModelOptions } from './embedding/openai-embedding-model-options';
 export type { OpenAISpeechModelOptions } from './speech/openai-speech-model-options';
 export type { OpenAITranscriptionModelOptions } from './transcription/openai-transcription-model-options';
-export {
-  OpenAISpeechTranslationModel as Experimental_OpenAISpeechTranslationModel,
-  /** @deprecated Use `Experimental_OpenAISpeechTranslationModel` instead. */
-  OpenAISpeechTranslationModel as Experimental_OpenAITranslationModel,
-} from './speech-translation/openai-speech-translation-model';
+export { OpenAISpeechTranslationModel } from './speech-translation/openai-speech-translation-model';
 export type {
-  OpenAISpeechTranslationModelId as Experimental_OpenAISpeechTranslationModelId,
-  /** @deprecated Use `Experimental_OpenAISpeechTranslationModelId` instead. */
-  OpenAISpeechTranslationModelId as Experimental_OpenAITranslationModelId,
-  OpenAISpeechTranslationModelOptions as Experimental_OpenAISpeechTranslationModelOptions,
-  /** @deprecated Use `Experimental_OpenAISpeechTranslationModelOptions` instead. */
-  OpenAISpeechTranslationModelOptions as Experimental_OpenAITranslationModelOptions,
+  OpenAISpeechTranslationModelId,
+  OpenAISpeechTranslationModelOptions,
 } from './speech-translation/openai-speech-translation-model-options';
 export type { OpenAIFilesOptions } from './files/openai-files-options';
 export type {
   OpenAIComputerAction,
   OpenAIComputerSafetyCheck,
 } from './tool/computer';
+export type {
+  OpenAIVideoReadArgs,
+  OpenAIVideoReadInput,
+  OpenAIVideoReadOutput,
+} from './tool/video-read';
 export type {
   OpenaiResponsesCompactionProviderMetadata,
   OpenaiResponsesProviderMetadata,
@@ -64,3 +70,43 @@ export type {
 export { VERSION } from './version';
 export type { OpenAIDecisionModelId } from './openai-decision-model';
 export type { OpenAIDecisionModelOptions } from './openai-decision-model-options';
+
+// deprecated exports
+
+/**
+ * @deprecated Use `OpenAISpeechTranslationModel` instead.
+ */
+const Experimental_OpenAISpeechTranslationModel = OpenAISpeechTranslationModel;
+type Experimental_OpenAISpeechTranslationModel = OpenAISpeechTranslationModel;
+export { Experimental_OpenAISpeechTranslationModel };
+
+/**
+ * @deprecated Use `OpenAISpeechTranslationModel` instead.
+ */
+const Experimental_OpenAITranslationModel = OpenAISpeechTranslationModel;
+type Experimental_OpenAITranslationModel = OpenAISpeechTranslationModel;
+export { Experimental_OpenAITranslationModel };
+
+/**
+ * @deprecated Use `OpenAISpeechTranslationModelId` instead.
+ */
+export type Experimental_OpenAISpeechTranslationModelId =
+  OpenAISpeechTranslationModelId;
+
+/**
+ * @deprecated Use `OpenAISpeechTranslationModelId` instead.
+ */
+export type Experimental_OpenAITranslationModelId =
+  OpenAISpeechTranslationModelId;
+
+/**
+ * @deprecated Use `OpenAISpeechTranslationModelOptions` instead.
+ */
+export type Experimental_OpenAISpeechTranslationModelOptions =
+  OpenAISpeechTranslationModelOptions;
+
+/**
+ * @deprecated Use `OpenAISpeechTranslationModelOptions` instead.
+ */
+export type Experimental_OpenAITranslationModelOptions =
+  OpenAISpeechTranslationModelOptions;

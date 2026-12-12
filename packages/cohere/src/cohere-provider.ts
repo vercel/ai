@@ -4,6 +4,7 @@ import {
   type LanguageModelV4,
   type RerankingModelV4,
   type ProviderV4,
+  type TranscriptionModelV4,
 } from '@ai-sdk/provider';
 import {
   resolveWith,
@@ -20,6 +21,8 @@ import { CohereEmbeddingModel } from './cohere-embedding-model';
 import type { CohereRerankingModelId } from './reranking/cohere-reranking-model-options';
 import { CohereRerankingModel } from './reranking/cohere-reranking-model';
 import type { CohereEmbeddingModelId } from './cohere-embedding-model-options';
+import { CohereTranscriptionModel } from './transcription/cohere-transcription-model';
+import type { CohereTranscriptionModelId } from './transcription/cohere-transcription-model-options';
 import { VERSION } from './version';
 
 export interface CohereProvider extends ProviderV4 {
@@ -59,6 +62,16 @@ export interface CohereProvider extends ProviderV4 {
    * Creates a model for reranking.
    */
   rerankingModel(modelId: CohereRerankingModelId): RerankingModelV4;
+
+  /**
+   * Creates a model for transcription.
+   */
+  transcription(modelId: CohereTranscriptionModelId): TranscriptionModelV4;
+
+  /**
+   * Creates a model for transcription.
+   */
+  transcriptionModel(modelId: CohereTranscriptionModelId): TranscriptionModelV4;
 }
 
 export interface CohereProviderSettings {
@@ -140,6 +153,14 @@ export function createCohere(
       fetch: options.fetch,
     });
 
+  const createTranscriptionModel = (modelId: CohereTranscriptionModelId) =>
+    new CohereTranscriptionModel(modelId, {
+      provider: 'cohere.transcription',
+      baseURL,
+      headers: getHeaders,
+      fetch: options.fetch,
+    });
+
   const provider = function (modelId: CohereChatModelId) {
     if (new.target) {
       throw new Error(
@@ -158,6 +179,8 @@ export function createCohere(
   provider.textEmbeddingModel = createEmbeddingModel;
   provider.reranking = createRerankingModel;
   provider.rerankingModel = createRerankingModel;
+  provider.transcription = createTranscriptionModel;
+  provider.transcriptionModel = createTranscriptionModel;
 
   provider.imageModel = (modelId: string) => {
     throw new NoSuchModelError({ modelId, modelType: 'imageModel' });

@@ -1,3 +1,5 @@
+import { isRecord } from '@ai-sdk/provider-utils';
+
 export type MediaKind = 'image' | 'audio' | 'video' | 'file';
 
 export interface MediaPreviewData {
@@ -61,10 +63,6 @@ const mediaTypesByExtension: Record<string, string> = {
   webm: 'video/webm',
   webp: 'image/webp',
 };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
-}
 
 function getKind(mediaType: string): MediaKind {
   const topLevelType = mediaType.toLowerCase().split('/')[0];

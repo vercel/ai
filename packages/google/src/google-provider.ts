@@ -47,10 +47,7 @@ import { GoogleVideoModel } from './google-video-model';
 import type { GoogleVideoModelId } from './google-video-settings';
 import { GoogleSpeechModel } from './google-speech-model';
 import type { GoogleSpeechModelId } from './google-speech-model-options';
-import {
-  GoogleInteractionsLanguageModel,
-  type GoogleInteractionsModelInput,
-} from './interactions/google-interactions-language-model';
+import { GoogleInteractionsLanguageModel } from './interactions/google-interactions-language-model';
 import type { GoogleInteractionsModelId } from './interactions/google-interactions-language-model-options';
 import type { GoogleInteractionsAgentName } from './interactions/google-interactions-agent';
 import { GoogleRealtimeModel } from './realtime/google-realtime-model';
@@ -127,14 +124,21 @@ export interface GoogleProvider extends ProviderV4 {
   videoModel(modelId: GoogleVideoModelId): Experimental_VideoModelV4;
 
   /**
-   * Creates an experimental model for streaming speech translation.
+   * Creates a model for streaming speech translation.
+   */
+  speechTranslation(
+    modelId: GoogleSpeechTranslationModelId,
+  ): SpeechTranslationModelV4;
+
+  /**
+   * @deprecated Use `speechTranslation` instead.
    */
   translation(
     modelId: GoogleSpeechTranslationModelId,
   ): SpeechTranslationModelV4;
 
   /**
-   * Creates an experimental model for streaming speech translation.
+   * Creates a model for streaming speech translation.
    */
   speechTranslationModel(
     modelId: GoogleSpeechTranslationModelId,
@@ -154,7 +158,7 @@ export interface GoogleProvider extends ProviderV4 {
    * Creates a model for transcription (speech-to-text). Unary models
    * (e.g. `gemini-3.5-transcribe`) transcribe audio files; live models
    * (e.g. `gemini-3.5-transcribe-live`) stream transcription over the
-   * Gemini Live API WebSocket via `experimental_streamTranscribe`.
+   * Gemini Live API WebSocket via `streamTranscription`.
    */
   transcription(modelId: GoogleTranscriptionModelId): TranscriptionModelV4;
 
@@ -429,16 +433,13 @@ export function createGoogle(
       | { agent: GoogleInteractionsAgentName }
       | { managedAgent: string },
   ) =>
-    new GoogleInteractionsLanguageModel(
-      modelIdOrAgent as GoogleInteractionsModelInput,
-      {
-        provider: `${providerName}.interactions`,
-        baseURL,
-        headers: getHeaders,
-        generateId: options.generateId ?? generateId,
-        fetch: options.fetch,
-      },
-    );
+    new GoogleInteractionsLanguageModel(modelIdOrAgent, {
+      provider: `${providerName}.interactions`,
+      baseURL,
+      headers: getHeaders,
+      generateId: options.generateId ?? generateId,
+      fetch: options.fetch,
+    });
 
   const provider = function (modelId: GoogleModelId) {
     if (new.target) {
@@ -483,12 +484,13 @@ export function createGoogle(
   provider.speechModel = createSpeechModel;
   provider.transcription = createTranscriptionModel;
   provider.transcriptionModel = createTranscriptionModel;
+  provider.speechTranslation = createSpeechTranslationModel;
   provider.translation = createSpeechTranslationModel;
   provider.speechTranslationModel = createSpeechTranslationModel;
   provider.interactions = createInteractionsModel;
   provider.tools = googleTools;
 
-  return provider as GoogleProvider;
+  return provider;
 }
 
 /**

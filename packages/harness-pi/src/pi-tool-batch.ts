@@ -56,9 +56,7 @@ export function takeToolBatchForReplay(input: {
    * The replayed message is not a new model call, so it reports no usage.
    * The original entry (now on the inactive branch) keeps the real usage.
    */
-  const assistantMessage = structuredClone(
-    input.expectedAssistantMessage,
-  ) as unknown as PiAssistantMessage & { usage?: unknown };
+  const assistantMessage = structuredClone(input.expectedAssistantMessage);
   if (assistantMessage.usage != null) {
     assistantMessage.usage = zeroNumbers(assistantMessage.usage);
   }
@@ -219,7 +217,7 @@ function findLastIndex<T>(
   predicate: (value: T) => boolean,
 ): number {
   for (let index = values.length - 1; index >= 0; index -= 1) {
-    if (predicate(values[index]!)) return index;
+    if (predicate(values[index])) return index;
   }
   return -1;
 }

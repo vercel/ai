@@ -96,6 +96,30 @@ const onlyWithoutThinking = {
   condition: 'Only supported when thinking is disabled.',
 } as const;
 
+const computerToolsetOnly = {
+  condition: 'Requires computer_toolset_20260801.',
+} as const;
+
+const recentComputerProtocols = {
+  condition: 'Requires computer_20251124 or computer_toolset_20260801.',
+} as const;
+
+const computer20250124Only = {
+  condition: 'Requires computer_20250124.',
+} as const;
+
+const computer20251124Only = {
+  condition: 'Requires computer_20251124.',
+} as const;
+
+const computer2025Protocols = {
+  condition: 'Requires computer_20250124 or computer_20251124.',
+} as const;
+
+const contextManagementWithoutCompaction = {
+  condition: 'Use clear_tool_uses_20250919; compaction edits are unsupported.',
+} as const;
+
 type AnthropicThinkingMode = 'adaptive' | 'budget' | 'between-tools';
 
 /**
@@ -129,15 +153,23 @@ export type AnthropicLanguageModelRow = {
         canBeDisabled: false | 'up-to-high-effort' | 'always';
       };
   /**
-   * Declared reasoning efforts. `undefined` means no exhaustive list. `xhigh`
+   * Native effort levels. `[]` means the effort option is unsupported;
+   * `undefined` means no exhaustive list is verified. `xhigh`
    * is supported only when it is listed here.
    */
   reasoningEfforts: readonly string[] | undefined;
-  /** Temperature, topP, and topK support. */
+  /**
+   * Configurable temperature, topP, and topK support. Acceptance of a fixed
+   * default (temperature 1) does not establish configurable sampling support.
+   */
   sampling: ModelCapability;
   forcedToolUse: boolean;
+  computerUse: ModelCapability;
   toolSearch: ModelCapability;
   compaction: ModelCapability;
+  contextManagement: ModelCapability;
+  midConversationSystemMessages: ModelCapability;
+  inferenceGeo: ModelCapability;
   /** `effort` provider option. It was introduced with claude-opus-4-5. */
   effort: ModelCapability;
   /** `speed` provider option (fast mode). */
@@ -158,12 +190,16 @@ const languageModelDefinitions = {
     nativeStructuredOutput: true,
     thinking: { modes: ['adaptive'], canBeDisabled: false },
     reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
-    sampling: onlyWithoutThinking,
+    sampling: false,
     forcedToolUse: false,
+    computerUse: computerToolsetOnly,
     toolSearch: true,
     compaction: true,
+    contextManagement: true,
+    midConversationSystemMessages: true,
+    inferenceGeo: true,
     effort: true,
-    speed: false,
+    speed: true,
     taskBudget: 'unknown',
   },
   'claude-opus-5': {
@@ -172,16 +208,20 @@ const languageModelDefinitions = {
     knownModel: true,
     nativeStructuredOutput: true,
     thinking: {
-      modes: ['adaptive', 'budget'],
+      modes: ['adaptive'],
       canBeDisabled: 'up-to-high-effort',
     },
     reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
-    sampling: onlyWithoutThinking,
+    sampling: false,
     forcedToolUse: true,
+    computerUse: recentComputerProtocols,
     toolSearch: true,
     compaction: true,
+    contextManagement: true,
+    midConversationSystemMessages: true,
+    inferenceGeo: true,
     effort: true,
-    speed: false,
+    speed: true,
     taskBudget: 'unknown',
   },
   'claude-sonnet-5-5': {
@@ -191,10 +231,14 @@ const languageModelDefinitions = {
     nativeStructuredOutput: true,
     thinking: { modes: ['adaptive', 'between-tools'], canBeDisabled: false },
     reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
-    sampling: onlyWithoutThinking,
+    sampling: false,
     forcedToolUse: false,
+    computerUse: computerToolsetOnly,
     toolSearch: true,
     compaction: true,
+    contextManagement: true,
+    midConversationSystemMessages: true,
+    inferenceGeo: true,
     effort: true,
     speed: false,
     taskBudget: 'unknown',
@@ -204,12 +248,16 @@ const languageModelDefinitions = {
     maxOutputTokens: 128000,
     knownModel: true,
     nativeStructuredOutput: true,
-    thinking: { modes: ['adaptive', 'budget'], canBeDisabled: 'always' },
+    thinking: { modes: ['adaptive'], canBeDisabled: 'always' },
     reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
-    sampling: onlyWithoutThinking,
+    sampling: false,
     forcedToolUse: true,
+    computerUse: recentComputerProtocols,
     toolSearch: true,
     compaction: true,
+    contextManagement: true,
+    midConversationSystemMessages: true,
+    inferenceGeo: true,
     effort: true,
     speed: false,
     taskBudget: 'unknown',
@@ -221,10 +269,14 @@ const languageModelDefinitions = {
     nativeStructuredOutput: true,
     thinking: { modes: ['adaptive'], canBeDisabled: 'up-to-high-effort' },
     reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
-    sampling: onlyWithoutThinking,
+    sampling: false,
     forcedToolUse: true,
+    computerUse: computerToolsetOnly,
     toolSearch: true,
     compaction: true,
+    contextManagement: true,
+    midConversationSystemMessages: true,
+    inferenceGeo: true,
     effort: true,
     speed: false,
     taskBudget: 'unknown',
@@ -236,12 +288,16 @@ const languageModelDefinitions = {
     nativeStructuredOutput: true,
     thinking: { modes: ['adaptive'], canBeDisabled: false },
     reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
-    sampling: onlyWithoutThinking,
+    sampling: false,
     forcedToolUse: false,
+    computerUse: computerToolsetOnly,
     toolSearch: true,
     compaction: true,
+    contextManagement: true,
+    midConversationSystemMessages: true,
+    inferenceGeo: true,
     effort: true,
-    speed: false,
+    speed: true,
     taskBudget: 'unknown',
   },
   'claude-fable-5-1': {
@@ -251,10 +307,14 @@ const languageModelDefinitions = {
     nativeStructuredOutput: true,
     thinking: { modes: ['adaptive'], canBeDisabled: false },
     reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
-    sampling: onlyWithoutThinking,
+    sampling: false,
     forcedToolUse: false,
+    computerUse: recentComputerProtocols,
     toolSearch: true,
     compaction: true,
+    contextManagement: true,
+    midConversationSystemMessages: true,
+    inferenceGeo: true,
     effort: true,
     speed: false,
     taskBudget: 'unknown',
@@ -266,10 +326,14 @@ const languageModelDefinitions = {
     nativeStructuredOutput: true,
     thinking: { modes: ['adaptive'], canBeDisabled: false },
     reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
-    sampling: onlyWithoutThinking,
+    sampling: false,
     forcedToolUse: true,
+    computerUse: recentComputerProtocols,
     toolSearch: true,
     compaction: true,
+    contextManagement: true,
+    midConversationSystemMessages: true,
+    inferenceGeo: true,
     effort: true,
     speed: false,
     taskBudget: 'unknown',
@@ -279,14 +343,18 @@ const languageModelDefinitions = {
     maxOutputTokens: 128000,
     knownModel: true,
     nativeStructuredOutput: true,
-    thinking: { modes: ['adaptive', 'budget'], canBeDisabled: 'always' },
+    thinking: { modes: ['adaptive'], canBeDisabled: 'always' },
     reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
-    sampling: onlyWithoutThinking,
+    sampling: false,
     forcedToolUse: true,
+    computerUse: recentComputerProtocols,
     toolSearch: true,
     compaction: true,
+    contextManagement: true,
+    midConversationSystemMessages: true,
+    inferenceGeo: true,
     effort: true,
-    speed: false,
+    speed: true,
     taskBudget: 'unknown',
   },
   'claude-opus-4-7': {
@@ -294,12 +362,16 @@ const languageModelDefinitions = {
     maxOutputTokens: 128000,
     knownModel: true,
     nativeStructuredOutput: true,
-    thinking: { modes: ['adaptive', 'budget'], canBeDisabled: 'always' },
+    thinking: { modes: ['adaptive'], canBeDisabled: 'always' },
     reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
-    sampling: onlyWithoutThinking,
+    sampling: false,
     forcedToolUse: true,
+    computerUse: computer20251124Only,
     toolSearch: true,
     compaction: true,
+    contextManagement: true,
+    midConversationSystemMessages: false,
+    inferenceGeo: true,
     effort: true,
     speed: false,
     taskBudget: true,
@@ -310,14 +382,18 @@ const languageModelDefinitions = {
     knownModel: true,
     nativeStructuredOutput: true,
     thinking: { modes: ['adaptive', 'budget'], canBeDisabled: 'always' },
-    reasoningEfforts: undefined,
-    sampling: true,
+    reasoningEfforts: ['low', 'medium', 'high', 'max'],
+    sampling: onlyWithoutThinking,
     forcedToolUse: true,
+    computerUse: computer20251124Only,
     toolSearch: true,
     compaction: true,
+    contextManagement: true,
+    midConversationSystemMessages: false,
+    inferenceGeo: true,
     effort: true,
     speed: true,
-    taskBudget: 'unknown',
+    taskBudget: false,
   },
   'claude-sonnet-4-6': {
     documented: true,
@@ -325,14 +401,18 @@ const languageModelDefinitions = {
     knownModel: true,
     nativeStructuredOutput: true,
     thinking: { modes: ['adaptive', 'budget'], canBeDisabled: 'always' },
-    reasoningEfforts: undefined,
-    sampling: true,
+    reasoningEfforts: ['low', 'medium', 'high', 'max'],
+    sampling: onlyWithoutThinking,
     forcedToolUse: true,
+    computerUse: computer20251124Only,
     toolSearch: true,
     compaction: true,
+    contextManagement: true,
+    midConversationSystemMessages: false,
+    inferenceGeo: true,
     effort: true,
     speed: false,
-    taskBudget: 'unknown',
+    taskBudget: false,
   },
   'claude-opus-4-5': {
     documented: true,
@@ -340,14 +420,18 @@ const languageModelDefinitions = {
     knownModel: true,
     nativeStructuredOutput: true,
     thinking: { modes: ['budget'], canBeDisabled: 'always' },
-    reasoningEfforts: undefined,
-    sampling: true,
+    reasoningEfforts: ['low', 'medium', 'high'],
+    sampling: onlyWithoutThinking,
     forcedToolUse: true,
+    computerUse: computer2025Protocols,
     toolSearch: true,
     compaction: false,
+    contextManagement: contextManagementWithoutCompaction,
+    midConversationSystemMessages: false,
+    inferenceGeo: false,
     effort: true,
     speed: false,
-    taskBudget: 'unknown',
+    taskBudget: false,
   },
   'claude-haiku-4-5': {
     documented: true,
@@ -355,14 +439,18 @@ const languageModelDefinitions = {
     knownModel: true,
     nativeStructuredOutput: true,
     thinking: { modes: ['budget'], canBeDisabled: 'always' },
-    reasoningEfforts: undefined,
-    sampling: true,
+    reasoningEfforts: [],
+    sampling: onlyWithoutThinking,
     forcedToolUse: true,
+    computerUse: computer20250124Only,
     toolSearch: true,
     compaction: false,
+    contextManagement: contextManagementWithoutCompaction,
+    midConversationSystemMessages: false,
+    inferenceGeo: false,
     effort: false,
     speed: false,
-    taskBudget: 'unknown',
+    taskBudget: false,
   },
   'claude-sonnet-4-5': {
     documented: true,
@@ -370,17 +458,25 @@ const languageModelDefinitions = {
     knownModel: true,
     nativeStructuredOutput: true,
     thinking: { modes: ['budget'], canBeDisabled: 'always' },
-    reasoningEfforts: undefined,
-    sampling: true,
+    reasoningEfforts: [],
+    sampling: onlyWithoutThinking,
     forcedToolUse: true,
+    computerUse: computer20250124Only,
     toolSearch: true,
     compaction: false,
+    contextManagement: contextManagementWithoutCompaction,
+    midConversationSystemMessages: false,
+    inferenceGeo: false,
     effort: false,
     speed: false,
-    taskBudget: 'unknown',
+    taskBudget: false,
   },
+  // Hidden after the 2026-11-30 audit returned 404s for these IDs. Their
+  // historical capability declarations could not be revalidated and may be
+  // outdated. Retain the rows for request compatibility; hiding a model does
+  // not establish unsupported capabilities or confirm its retirement.
   'claude-opus-4-1': {
-    documented: true,
+    documented: false,
     maxOutputTokens: 32000,
     knownModel: true,
     nativeStructuredOutput: true,
@@ -388,14 +484,18 @@ const languageModelDefinitions = {
     reasoningEfforts: undefined,
     sampling: true,
     forcedToolUse: true,
+    computerUse: true,
     toolSearch: false,
     compaction: false,
+    contextManagement: true,
+    midConversationSystemMessages: true,
+    inferenceGeo: true,
     effort: false,
     speed: false,
     taskBudget: 'unknown',
   },
   'claude-opus-4-0': {
-    documented: true,
+    documented: false,
     maxOutputTokens: 32000,
     knownModel: true,
     nativeStructuredOutput: false,
@@ -403,14 +503,18 @@ const languageModelDefinitions = {
     reasoningEfforts: undefined,
     sampling: true,
     forcedToolUse: true,
+    computerUse: true,
     toolSearch: false,
     compaction: false,
+    contextManagement: true,
+    midConversationSystemMessages: true,
+    inferenceGeo: true,
     effort: false,
     speed: false,
     taskBudget: 'unknown',
   },
   'claude-sonnet-4-0': {
-    documented: true,
+    documented: false,
     maxOutputTokens: 64000,
     knownModel: true,
     nativeStructuredOutput: false,
@@ -418,8 +522,12 @@ const languageModelDefinitions = {
     reasoningEfforts: undefined,
     sampling: true,
     forcedToolUse: true,
+    computerUse: true,
     toolSearch: false,
     compaction: false,
+    contextManagement: true,
+    midConversationSystemMessages: true,
+    inferenceGeo: true,
     effort: false,
     speed: false,
     taskBudget: 'unknown',
@@ -433,8 +541,12 @@ const languageModelDefinitions = {
     reasoningEfforts: undefined,
     sampling: true,
     forcedToolUse: true,
+    computerUse: 'unknown',
     toolSearch: 'unknown',
     compaction: 'unknown',
+    contextManagement: 'unknown',
+    midConversationSystemMessages: 'unknown',
+    inferenceGeo: 'unknown',
     effort: 'unknown',
     speed: 'unknown',
     taskBudget: 'unknown',
@@ -445,11 +557,15 @@ const languageModelDefinitions = {
     knownModel: true,
     nativeStructuredOutput: true,
     thinking: { modes: ['budget'], canBeDisabled: 'always' },
-    reasoningEfforts: undefined,
-    sampling: true,
+    reasoningEfforts: [],
+    sampling: onlyWithoutThinking,
     forcedToolUse: true,
+    computerUse: 'unknown',
     toolSearch: 'unknown',
     compaction: 'unknown',
+    contextManagement: 'unknown',
+    midConversationSystemMessages: 'unknown',
+    inferenceGeo: 'unknown',
     effort: 'unknown',
     speed: 'unknown',
     taskBudget: 'unknown',
@@ -463,8 +579,12 @@ const languageModelDefinitions = {
     reasoningEfforts: undefined,
     sampling: true,
     forcedToolUse: true,
+    computerUse: 'unknown',
     toolSearch: 'unknown',
     compaction: 'unknown',
+    contextManagement: 'unknown',
+    midConversationSystemMessages: 'unknown',
+    inferenceGeo: 'unknown',
     effort: 'unknown',
     speed: 'unknown',
     taskBudget: 'unknown',
@@ -478,8 +598,12 @@ const languageModelDefinitions = {
     reasoningEfforts: undefined,
     sampling: true,
     forcedToolUse: true,
+    computerUse: 'unknown',
     toolSearch: 'unknown',
     compaction: 'unknown',
+    contextManagement: 'unknown',
+    midConversationSystemMessages: 'unknown',
+    inferenceGeo: 'unknown',
     effort: 'unknown',
     speed: 'unknown',
     taskBudget: 'unknown',
@@ -490,11 +614,15 @@ const languageModelDefinitions = {
     knownModel: true,
     nativeStructuredOutput: true,
     thinking: { modes: ['budget'], canBeDisabled: 'always' },
-    reasoningEfforts: undefined,
-    sampling: true,
+    reasoningEfforts: ['low', 'medium', 'high'],
+    sampling: onlyWithoutThinking,
     forcedToolUse: true,
+    computerUse: 'unknown',
     toolSearch: 'unknown',
     compaction: 'unknown',
+    contextManagement: 'unknown',
+    midConversationSystemMessages: 'unknown',
+    inferenceGeo: 'unknown',
     effort: 'unknown',
     speed: 'unknown',
     taskBudget: 'unknown',
@@ -508,8 +636,12 @@ const languageModelDefinitions = {
     reasoningEfforts: undefined,
     sampling: true,
     forcedToolUse: true,
+    computerUse: 'unknown',
     toolSearch: 'unknown',
     compaction: 'unknown',
+    contextManagement: 'unknown',
+    midConversationSystemMessages: 'unknown',
+    inferenceGeo: 'unknown',
     effort: 'unknown',
     speed: 'unknown',
     taskBudget: 'unknown',
@@ -520,11 +652,15 @@ const languageModelDefinitions = {
     knownModel: true,
     nativeStructuredOutput: true,
     thinking: { modes: ['budget'], canBeDisabled: 'always' },
-    reasoningEfforts: undefined,
-    sampling: true,
+    reasoningEfforts: [],
+    sampling: onlyWithoutThinking,
     forcedToolUse: true,
+    computerUse: 'unknown',
     toolSearch: 'unknown',
     compaction: 'unknown',
+    contextManagement: 'unknown',
+    midConversationSystemMessages: 'unknown',
+    inferenceGeo: 'unknown',
     effort: 'unknown',
     speed: 'unknown',
     taskBudget: 'unknown',
@@ -552,6 +688,48 @@ export const anthropicModelCatalog: Readonly<
     .filter(([, row]) => row.documented)
     .map(([modelId]) => [modelId, listedLanguageModelEntries[modelId]]),
 );
+
+/**
+ * Returns Messages API catalog metadata, or `undefined` for unlisted IDs.
+ */
+export function anthropicModelCapabilities(
+  modelId: AnthropicModelIds['language'] | (string & {}),
+) {
+  if (!Object.prototype.hasOwnProperty.call(anthropicModelCatalog, modelId)) {
+    return;
+  }
+
+  const entry = anthropicModelCatalog[modelId];
+  const { supportsXhighEffort: _supportsXhighEffort, ...reasoning } =
+    entry.capabilities.language.reasoning;
+  return {
+    provider: 'anthropic' as const,
+    modelId,
+    endpoints: {
+      messages: {
+        operation: 'language' as const,
+        capabilities: { ...entry.capabilities.language, reasoning },
+        providerOptions: Object.fromEntries(
+          Object.entries(anthropicProviderOptions.language).map(
+            ([name, definition]) => [
+              name,
+              {
+                ...definition,
+                support:
+                  entry.providerOptions.language[
+                    name as AnthropicLanguageProviderOption
+                  ],
+              },
+            ],
+          ),
+        ) as Record<
+          AnthropicLanguageProviderOption,
+          ProviderOptionDefinition & { support: ModelCapability }
+        >,
+      },
+    },
+  };
+}
 
 export function getAnthropicLanguageModelEntry(
   modelId: string,
@@ -585,7 +763,7 @@ function createAnthropicLanguageModelEntry(
           usage: documentedSupport,
           streaming: documentedSupport,
           forcedChoice: row.forcedToolUse,
-          computerUse: documentedSupport,
+          computerUse: row.computerUse,
           webSearch: documentedSupport,
           toolSearch: row.toolSearch,
         },
@@ -614,6 +792,17 @@ function createAnthropicLanguageModelEntry(
         anthropicProviderOptions.language,
         documentedSupport,
         {
+          structuredOutputMode:
+            row.documented && !row.forcedToolUse
+              ? {
+                  condition:
+                    'Use auto or outputFormat; jsonTool is converted to outputFormat.',
+                }
+              : documentedSupport,
+          compaction: row.compaction,
+          contextManagement: row.contextManagement,
+          midConversationSystemMessages: row.midConversationSystemMessages,
+          inferenceGeo: row.inferenceGeo,
           includePings: true,
           thinking: row.thinking !== false,
           effort: row.effort,
@@ -659,10 +848,14 @@ const unknownClaudeModel: AnthropicLanguageModelRow = {
     canBeDisabled: 'up-to-high-effort',
   },
   reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
-  sampling: onlyWithoutThinking,
+  sampling: 'unknown',
   forcedToolUse: true,
+  computerUse: 'unknown',
   toolSearch: 'unknown',
   compaction: 'unknown',
+  contextManagement: 'unknown',
+  midConversationSystemMessages: 'unknown',
+  inferenceGeo: 'unknown',
   effort: 'unknown',
   speed: 'unknown',
   taskBudget: 'unknown',
@@ -678,8 +871,12 @@ const unknownLegacyModel: AnthropicLanguageModelRow = {
   reasoningEfforts: undefined,
   sampling: true,
   forcedToolUse: true,
+  computerUse: 'unknown',
   toolSearch: 'unknown',
   compaction: 'unknown',
+  contextManagement: 'unknown',
+  midConversationSystemMessages: 'unknown',
+  inferenceGeo: 'unknown',
   effort: 'unknown',
   speed: 'unknown',
   taskBudget: 'unknown',
@@ -793,8 +990,12 @@ function getUnlistedModelRow(modelId: string): AnthropicLanguageModelRow {
   return {
     ...row,
     documented: false,
+    computerUse: 'unknown',
     toolSearch: 'unknown',
     compaction: 'unknown',
+    contextManagement: 'unknown',
+    midConversationSystemMessages: 'unknown',
+    inferenceGeo: 'unknown',
     effort: 'unknown',
     speed: 'unknown',
     taskBudget: 'unknown',
@@ -812,7 +1013,10 @@ export function getAnthropicModelCapabilities(modelId: string) {
     maxOutputTokens: requestConfig.maxOutputTokens,
     supportsStructuredOutput: language.structuredOutput.native,
     supportsAdaptiveThinking: language.reasoning.adaptive,
-    rejectsSamplingParameters: language.sampling.temperature !== true,
+    // Conditional support is enforced by the thinking-specific request checks.
+    rejectsSamplingParameters:
+      language.sampling.temperature === false ||
+      language.sampling.temperature === 'unknown',
     supportsXhighEffort: language.reasoning.supportsXhighEffort,
     rejectsThinkingDisabledAboveHighEffort:
       !language.reasoning.canDisableAboveHighEffort,
