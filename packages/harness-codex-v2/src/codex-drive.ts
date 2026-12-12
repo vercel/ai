@@ -200,6 +200,15 @@ const CANCELLED_REASON = 'The user cancelled the turn.';
 const DEFAULT_MODEL = 'gpt-5.5';
 
 /**
+ * How long to wait after the last known running tool call suspends for
+ * approval before stopping Codex. Codex streams tool calls as the model emits
+ * them and withholds `thread/tokenUsage/updated` until all in-flight tool
+ * calls finish, so waiting briefly lets trailing parallel tool calls from the
+ * same model response arrive before closing the app-server.
+ */
+const DEFAULT_SUSPEND_SETTLE_MS = 1_500;
+
+/**
  * Message that continues a turn that a stopped or crashed drive left behind.
  */
 const CONTINUE_MESSAGE =
@@ -431,6 +440,11 @@ type ActiveTurn = {
   step?: Step;
 
   /**
+   * Pending timer waiting for trailing parallel tool calls before suspending.
+   */
+  suspendTimer?: ReturnType<typeof setTimeout>;
+
+  /**
    * Ends the turn's wait.
    */
   settle: (outcome: TurnOutcome) => void;
@@ -449,6 +463,12 @@ export type CodexDriveOptions = {
    * ID of the session the drive runs.
    */
   sessionId: string;
+
+  /**
+   * How long to wait for trailing parallel tool calls before closing Codex on
+   * approval suspension.
+   */
+  suspendSettleMs?: number;
 };
 
 /**
@@ -463,6 +483,8 @@ export class CodexDrive {
   private readonly context: HarnessV2DriveContext;
 
   private readonly sessionId: string;
+
+  private readonly suspendSettleMs: number;
 
   private halted = false;
 
@@ -526,6 +548,7 @@ export class CodexDrive {
   constructor(options: CodexDriveOptions) {
     this.context = options.context;
     this.sessionId = options.sessionId;
+    this.suspendSettleMs = options.suspendSettleMs ?? DEFAULT_SUSPEND_SETTLE_MS;
   }
 
   /**
@@ -976,6 +999,7 @@ export class CodexDrive {
       if (this.halted || this.suspended) return;
       throw error;
     } finally {
+      this.clearSuspendTimer({ active });
       for (const running of active.gates.values()) {
         await running.gate.error({
           message: 'The tool call did not complete before Codex stopped.',
@@ -1353,6 +1377,7 @@ export class CodexDrive {
     ) {
       return { answers: {} };
     }
+    this.clearSuspendTimer({ active });
     await this.notifications;
     if (this.cancelled) return { answers: {} };
 
@@ -1451,6 +1476,7 @@ export class CodexDrive {
     const { callId, tool, arguments: input } = parsed.data;
     const toolName = active.toolNames.get(tool);
     if (toolName == null) throw new Error(`Unknown tool: ${tool}`);
+    this.clearSuspendTimer({ active });
     if (!active.activeToolNames.has(toolName)) {
       return toCodexToolResponse({
         type: 'denied',
@@ -1600,6 +1626,7 @@ export class CodexDrive {
       return { decision: 'decline' };
     }
     const { itemId, command, cwd } = parsed.data;
+    this.clearSuspendTimer({ active });
     await this.notifications;
     if (this.cancelled) return { decision: 'decline' };
     const item = active.builtinCalls.get(itemId);
@@ -1780,6 +1807,7 @@ export class CodexDrive {
         return;
       }
       if (turn.id !== active.codexTurnId) return;
+      this.clearSuspendTimer({ active });
       this.emit(active.parts.close());
       await this.completeTurn({
         active,
@@ -1808,6 +1836,7 @@ export class CodexDrive {
       }
       const step = await this.getItemStep({ active, itemId: item.id });
       if (method === 'item/started') {
+        this.clearSuspendTimer({ active });
         if (TOOL_ITEM_TYPES.has(item.type)) {
           step.toolItemIds.add(item.id);
           step.runningToolItemIds.add(item.id);
@@ -1868,6 +1897,7 @@ export class CodexDrive {
       }
       await this.getItemStep({ active, itemId: parsed.data.itemId });
       this.emit(active.parts.textDelta(parsed.data));
+      if (active.suspendTimer != null) await this.suspendIfWaiting({ active });
       return;
     }
 
@@ -1878,6 +1908,7 @@ export class CodexDrive {
       }
       await this.getItemStep({ active, itemId: parsed.data.itemId });
       this.emit(active.parts.reasoningDelta(parsed.data));
+      if (active.suspendTimer != null) await this.suspendIfWaiting({ active });
       return;
     }
 
@@ -1892,27 +1923,55 @@ export class CodexDrive {
         return;
       }
       active.step.usage = parsed.data.tokenUsage.last;
+      if (await this.suspendIfWaiting({ active })) return;
       await this.finishStepIfDone({ active });
     }
   }
 
   /**
+   * Cancels any pending suspension settle timer of the turn.
+   */
+  private clearSuspendTimer(options: { active: ActiveTurn }): void {
+    const { active } = options;
+    if (active.suspendTimer == null) return;
+    clearTimeout(active.suspendTimer);
+    active.suspendTimer = undefined;
+  }
+
+  /**
    * Stops Codex once the only tool calls of the step that still run wait for
    * approval: the step finishes, and the turn stays unfinished until a later
-   * drive passes the outcomes of the waiting calls on.
+   * drive passes the outcomes of the waiting calls on. When the model response
+   * has not reported token usage yet, waits briefly so trailing parallel tool
+   * calls from the same response can arrive before Codex is closed.
    */
   private async suspendIfWaiting(options: {
     active: ActiveTurn;
+    settled?: boolean;
   }): Promise<boolean> {
-    const { active } = options;
+    const { active, settled = false } = options;
     const { step } = active;
     if (
       active.suspendedItemIds.size === 0 ||
       step == null ||
       [...step.runningToolItemIds].some(id => !active.suspendedItemIds.has(id))
     ) {
+      this.clearSuspendTimer({ active });
       return false;
     }
+    if (!settled && step.usage == null && this.suspendSettleMs > 0) {
+      this.clearSuspendTimer({ active });
+      active.suspendTimer = setTimeout(() => {
+        active.suspendTimer = undefined;
+        this.enqueue(async () => {
+          if (this.active === active && !this.halted && !this.suspended) {
+            await this.suspendIfWaiting({ active, settled: true });
+          }
+        });
+      }, this.suspendSettleMs);
+      return false;
+    }
+    this.clearSuspendTimer({ active });
     this.suspended = true;
     this.emit(active.parts.close());
     await this.finishOpenStep({
