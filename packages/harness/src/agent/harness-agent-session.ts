@@ -12,8 +12,9 @@ import type {
   StreamTextResult,
   TelemetryOptions,
 } from 'ai';
-import type { HarnessAgentToolApprovalConfiguration } from './harness-agent-settings';
+import type { HarnessAgentToolApprovalStatuses } from './harness-agent-settings';
 import type {
+  HarnessV1,
   HarnessV1BuiltinToolFiltering,
   HarnessV1NetworkSandboxSession,
   HarnessV1PromptControl,
@@ -24,7 +25,6 @@ import type {
 } from '../v1';
 import { HarnessCapabilityUnsupportedError } from '../errors/harness-capability-unsupported-error';
 import type {
-  HarnessAgentAdapter,
   HarnessAgentAdapterSession,
   HarnessAgentContinueTurnState,
   HarnessAgentPendingToolApproval,
@@ -93,16 +93,14 @@ export class HarnessAgentSession {
    */
   readonly sessionId: string;
 
-  private readonly harness: HarnessAgentAdapter;
+  private readonly harness: HarnessV1;
   private readonly sessionWorkDir: string;
   private underlyingSession: HarnessAgentAdapterSession | undefined;
   private sandboxSession:
     | HarnessV1NetworkSandboxSession
     | SandboxSession
     | undefined;
-  private readonly toolApproval:
-    | HarnessAgentToolApprovalConfiguration
-    | undefined;
+  private readonly toolApproval: HarnessAgentToolApprovalStatuses | undefined;
   private readonly pendingToolApprovals = new Map<
     string,
     HarnessAgentPendingToolApproval
@@ -135,11 +133,11 @@ export class HarnessAgentSession {
 
   constructor(options: {
     sessionId: string;
-    harness: HarnessAgentAdapter;
+    harness: HarnessV1;
     underlyingSession: HarnessAgentAdapterSession;
     sandboxSession: HarnessV1NetworkSandboxSession | SandboxSession;
     sessionWorkDir: string;
-    toolApproval: HarnessAgentToolApprovalConfiguration | undefined;
+    toolApproval: HarnessAgentToolApprovalStatuses | undefined;
     pendingToolApprovals?: readonly HarnessAgentPendingToolApproval[];
     pendingToolResults?: readonly HarnessAgentPendingToolResult[];
     turnSettings?: HarnessV1TurnSettings;

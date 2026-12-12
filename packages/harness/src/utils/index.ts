@@ -13,6 +13,29 @@ export {
 } from './bridge-user-message-submitter';
 export { classifyDiskLog, type DiskLogRecoveryMode } from './classify-disk-log';
 export { getAiGatewayAuthFromEnv } from './ai-gateway-auth';
+export {
+  harnessDataDirectoryPath as harnessDataDirectoryPathV2,
+  harnessSessionDataDirectoryPath as harnessSessionDataDirectoryPathV2,
+} from './v2/harness-state-directory';
+export { readWorkDirInstructions as readWorkDirInstructionsV2 } from './v2/read-work-dir-instructions';
+export { readWorkDirSkills as readWorkDirSkillsV2 } from './v2/read-work-dir-skills';
+export { mergeSkills as mergeSkillsV2 } from './v2/merge-skills';
+export {
+  createGlobMatcher as createGlobMatcherV2,
+  type GlobMatcher as GlobMatcherV2,
+  type GlobMatcherOptions as GlobMatcherOptionsV2,
+} from './v2/glob-matcher';
+export {
+  listMcpToolsBounded as listMcpToolsBoundedV2,
+  type ListMcpToolsBoundedOptions as ListMcpToolsBoundedOptionsV2,
+  type ListMcpToolsPage as ListMcpToolsPageV2,
+} from './v2/list-mcp-tools-bounded';
+export { parseLoginToken as parseLoginTokenV2 } from './v2/login-token';
+export {
+  isCustomReasoning as isCustomReasoningV2,
+  mapReasoningToHarnessEffort as mapReasoningToHarnessEffortV2,
+  type HarnessReasoningLevel as HarnessReasoningLevelV2,
+} from './v2/map-reasoning-to-harness-effort';
 export { isHarnessAuthenticationEnvironment } from './authentication-environment';
 export { getJwtExpiresAt, parseJwtPayload } from './native-subscription/jwt';
 export { readLinuxSecretServicePassword } from './native-subscription/linux-secret-service';

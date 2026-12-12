@@ -2,10 +2,21 @@ export { HarnessAgent } from './harness-agent';
 export { createHarnessSandboxTemplate } from './create-harness-sandbox-template';
 export type { HarnessAllTools } from './harness-agent-tool-types';
 export type {
+  AbsoluteFilePathGlobPattern,
+  BashCommandRule,
+  BashCommandToken,
+  BuiltinToolApprovalPolicy,
+  BuiltinToolCategoryPolicy,
+  FilePathRule,
+  HarnessAgentAuthentication,
+  HarnessAgentAuthenticationConfig,
+  HarnessAgentAuthenticationMode,
+  HarnessAgentMcpServerConfig,
   HarnessAgentSandboxConfig,
   HarnessAgentSandboxCreator,
   HarnessAgentSettings,
   HarnessAgentToolApprovalConfiguration,
+  HarnessAgentTrustPolicy,
 } from './harness-agent-settings';
 export type {
   HarnessAgentAdapter,
@@ -31,6 +42,17 @@ export type {
   HarnessSandboxTemplate,
 } from './harness-agent-types';
 export { HarnessAgentSession } from './harness-agent-session';
+export type {
+  HarnessAgentDriveOutcome,
+  HarnessAgentReadStreamEnd,
+  HarnessAgentReadStreamStart,
+  HarnessAgentWithdrawResult,
+} from './v2/harness-agent';
+export { InMemoryWorld } from './v2/in-memory-world';
+export {
+  createDurableHarnessAgentQueueHandler,
+  DURABLE_HARNESS_AGENT_QUEUE_HANDLER_ROUTE,
+} from './v2/internal/durable-agent-queue';
 export { collectHarnessAgentToolApprovalContinuations } from './harness-agent-tool-approval-continuation';
 export { collectHarnessAgentToolResultContinuations } from './harness-agent-tool-result-continuation';
 export type {

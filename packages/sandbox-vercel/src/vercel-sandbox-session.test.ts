@@ -9,6 +9,7 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import type { Sandbox } from '@vercel/sandbox';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { VercelSandboxSession } from './vercel-sandbox-session';
@@ -80,20 +81,26 @@ function makeMockSandbox(overrides: Partial<Sandbox> = {}): {
   spies: {
     runCommand: ReturnType<typeof vi.fn>;
     writeFiles: ReturnType<typeof vi.fn>;
+    readFile: ReturnType<typeof vi.fn>;
     readFileToBuffer: ReturnType<typeof vi.fn>;
   };
 } {
   const runCommand = vi.fn();
   const writeFiles = vi.fn(async () => {});
+  const readFile = vi.fn();
   const readFileToBuffer = vi.fn();
   const sandbox = {
     name: 'sbx_test',
     runCommand,
     writeFiles,
+    readFile,
     readFileToBuffer,
     ...overrides,
   } as unknown as Sandbox;
-  return { sandbox, spies: { runCommand, writeFiles, readFileToBuffer } };
+  return {
+    sandbox,
+    spies: { runCommand, writeFiles, readFile, readFileToBuffer },
+  };
 }
 
 describe('VercelSandboxSession', () => {
@@ -488,12 +495,43 @@ describe('VercelSandboxSession', () => {
       const [files] = spies.writeFiles.mock.calls[0];
       expect(files[0].content).toEqual(payload);
 
-      spies.readFileToBuffer.mockResolvedValueOnce(Buffer.from(payload));
+      spies.readFile.mockResolvedValueOnce(
+        Readable.from([Buffer.from(payload)]),
+      );
       const stream = await new VercelSandboxSession(sandbox).readFile({
         path: '/work/streamed.txt',
       });
       expect(stream).not.toBeNull();
       expect(await collect(stream!)).toBe('streamed');
+      expect(spies.readFileToBuffer).not.toHaveBeenCalled();
+    });
+
+    it('readFile destroys the underlying Node stream on cancel and maps ENOENT to null', async () => {
+      const { sandbox, spies } = makeMockSandbox();
+      const destroy = vi.fn();
+      const nodeStream = new Readable({
+        read() {},
+      });
+      nodeStream.destroy = destroy;
+      spies.readFile.mockResolvedValueOnce(nodeStream);
+
+      const stream = await new VercelSandboxSession(sandbox).readFile({
+        path: '/work/large.bin',
+      });
+      expect(stream).not.toBeNull();
+      const reader = stream!.getReader();
+      nodeStream.push(Buffer.from('first'));
+      const first = await reader.read();
+      expect(decoder.decode(first.value)).toBe('first');
+      await reader.cancel();
+      expect(destroy).toHaveBeenCalledTimes(1);
+
+      spies.readFile.mockRejectedValueOnce(
+        Object.assign(new Error('ENOENT: no such file'), { code: 'ENOENT' }),
+      );
+      expect(
+        await new VercelSandboxSession(sandbox).readFile({ path: '/missing' }),
+      ).toBeNull();
     });
   });
 
@@ -1159,6 +1197,16 @@ function createLocalSandbox(
         exitCode: result.status ?? 1,
         stdout: async () => result.stdout,
         stderr: async () => result.stderr,
+        wait: async () => ({ exitCode: result.status ?? 1 }),
+        kill: async () => {},
+        logs: async function* () {
+          if (result.stdout) {
+            yield { stream: 'stdout' as const, data: result.stdout };
+          }
+          if (result.stderr) {
+            yield { stream: 'stderr' as const, data: result.stderr };
+          }
+        },
       };
     },
   } as unknown as Sandbox;
