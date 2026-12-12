@@ -1,5 +1,11 @@
 # @ai-sdk/google
 
+## 3.0.155
+
+### Patch Changes
+
+- 8ffe16c: fix(google): close streamed Vertex string args and handle trailing {} object terminators
+
 ## 3.0.154
 
 ### Patch Changes
