@@ -12,6 +12,7 @@ import {
 } from '@ai-sdk/provider';
 import { isRecord, removeUndefinedEntries } from '@ai-sdk/provider-utils';
 import { getGatewayRealtimeProtocols } from './gateway-realtime-auth';
+import { z } from './zod';
 
 export type GatewayRealtimeModelLiveConfig = {
   provider: string;
@@ -25,14 +26,6 @@ export type GatewayRealtimeModelLiveConfig = {
     routeKind: 'live';
   }) => PromiseLike<{ token: string; expiresAt?: number }>;
 };
-
-const supportedOpenAILiveOptions = new Set([
-  'delegation',
-  'input',
-  'store',
-  'voice',
-]);
-const contextChannels = new Set(['commentary', 'instructions', 'thinking']);
 
 const supportedSessionSettings = new Set([
   'instructions',
@@ -116,25 +109,25 @@ export class GatewayRealtimeModelLive implements RealtimeModelV4 {
     };
   }
 
-  parseServerEvent(raw: unknown): RealtimeModelV4ServerEvent {
-    if (
-      raw == null ||
-      typeof raw !== 'object' ||
-      Array.isArray(raw) ||
-      typeof (raw as { type?: unknown }).type !== 'string'
-    ) {
+  parseServerEvent(frame: unknown): RealtimeModelV4ServerEvent {
+    // AI Gateway already normalizes upstream events server-side, so we trust
+    // its payloads instead of running full Zod validation on every audio/event
+    // frame (which also keeps forward compatibility with new Gateway events).
+    if (!isRecord(frame) || typeof frame.type !== 'string') {
       return {
         type: 'error',
         code: 'invalid_server_event',
         message: 'Invalid AI Gateway Live server event.',
-        raw,
+        raw: frame,
       };
     }
-    // Gateway-originated errors carry no provider payload; keep the frame as `raw`.
-    if ((raw as { type: string }).type === 'error' && !('raw' in raw)) {
-      return { ...raw, raw } as RealtimeModelV4ServerEvent;
+    // RealtimeModelV4ServerEvent requires a `raw` field, but Gateway-originated
+    // errors have no upstream provider payload so Gateway omits it; backfill it
+    // with the error frame itself.
+    if (frame.type === 'error' && !('raw' in frame)) {
+      return { ...frame, raw: frame } as RealtimeModelV4ServerEvent;
     }
-    return raw as RealtimeModelV4ServerEvent;
+    return frame as RealtimeModelV4ServerEvent;
   }
 
   serializeClientEvent(
@@ -232,6 +225,78 @@ export class GatewayRealtimeModelLive implements RealtimeModelV4 {
   }
 }
 
+type LiveSchemas = ReturnType<typeof createLiveSchemas>;
+let cachedLiveSchemas: LiveSchemas | undefined;
+
+function getLiveSchemas(): LiveSchemas {
+  return (cachedLiveSchemas ??= createLiveSchemas());
+}
+
+// Ideally `@ai-sdk/gateway` would not duplicate provider-specific option
+// validation for OpenAI Live here; this lives client-side as a fail-fast guard
+// for Gateway's WebSocket-only Live subset until centralized providerOptions /
+// model capabilities handling replaces it.
+function createLiveSchemas() {
+  const closedObject = <T extends Parameters<typeof z.object>[0]>(shape: T) =>
+    // Reject any defined unknown keys while still ignoring keys set to undefined.
+    z.catchall(z.object(shape), z.optional(z.never()));
+
+  const inputMessageSchema = z.discriminatedUnion('role', [
+    closedObject({
+      type: z.literal('message'),
+      role: z.enum(['developer', 'user']),
+      content: z
+        .array(
+          closedObject({
+            type: z.literal('input_text'),
+            text: z.string(),
+          }),
+        )
+        .check(z.length(1)),
+    }),
+    closedObject({
+      type: z.literal('message'),
+      role: z.literal('assistant'),
+      content: z
+        .array(
+          closedObject({
+            type: z.enum(['text', 'output_text']),
+            text: z.string(),
+          }),
+        )
+        .check(z.length(1)),
+    }),
+  ]);
+
+  return {
+    openaiOptions: {
+      delegation: z.nullable(closedObject({ type: z.literal('client') })),
+      input: z.array(inputMessageSchema).check(z.maxLength(128)),
+      store: z.boolean(),
+      voice: closedObject({ id: z.string().check(z.minLength(1)) }),
+    },
+    contextProviderOptions: closedObject({
+      openai: z.optional(
+        closedObject({
+          channel: z.optional(
+            z.enum(['commentary', 'instructions', 'thinking']),
+          ),
+        }),
+      ),
+    }),
+  };
+}
+
+const openaiLiveOptionMessages: Record<
+  Exclude<keyof LiveSchemas['openaiOptions'], 'delegation'>,
+  string
+> = {
+  input:
+    'input must be at most 128 messages, each { type: "message", role, content: [{ type, text }] }.',
+  store: 'store must be a boolean.',
+  voice: 'voice must be { id: string } with a nonempty id.',
+};
+
 /** Gateway options stay service-owned; OpenAI Live options are WebSocket-only. */
 function validateSessionProviderOptions(providerOptions: unknown): void {
   if (providerOptions == null) return;
@@ -254,107 +319,33 @@ function validateSessionProviderOptions(providerOptions: unknown): void {
   }
   const openai = providerOptions.openai;
   if (!isRecord(openai)) return;
+  const { openaiOptions } = getLiveSchemas();
   for (const [key, value] of Object.entries(openai)) {
     if (value === undefined) continue;
-    if (!supportedOpenAILiveOptions.has(key))
+    if (!Object.hasOwn(openaiOptions, key))
       throw new UnsupportedFunctionalityError({
         functionality: `AI Gateway Live OpenAI option: ${key}`,
       });
-    if (
-      key === 'delegation' &&
-      value !== null &&
-      !(hasExactKeys(value, ['type']) && value.type === 'client')
-    )
-      throw new UnsupportedFunctionalityError({
-        functionality:
-          'AI Gateway Live delegation other than { type: "client" } or null',
-      });
-    if (!isValidOpenAILiveOption(key, value))
+    const optionKey = key as keyof typeof openaiOptions;
+    if (!openaiOptions[optionKey].safeParse(value).success) {
+      if (optionKey === 'delegation')
+        throw new UnsupportedFunctionalityError({
+          functionality:
+            'AI Gateway Live delegation other than { type: "client" } or null',
+        });
       throw new InvalidArgumentError({
-        argument: `providerOptions.openai.${key}`,
-        message: openaiLiveOptionMessages[key],
+        argument: `providerOptions.openai.${optionKey}`,
+        message: openaiLiveOptionMessages[optionKey],
       });
+    }
   }
-}
-
-const openaiLiveOptionMessages: Record<string, string> = {
-  delegation: 'delegation must be { type: "client" } or null.',
-  input:
-    'input must be at most 128 messages, each { type: "message", role, content: [{ type, text }] }.',
-  store: 'store must be a boolean.',
-  voice: 'voice must be { id: string } with a nonempty id.',
-};
-
-function isValidOpenAILiveOption(key: string, value: unknown): boolean {
-  switch (key) {
-    case 'delegation':
-      return true;
-    case 'store':
-      return typeof value === 'boolean';
-    case 'voice':
-      return (
-        hasExactKeys(value, ['id']) &&
-        typeof value.id === 'string' &&
-        value.id.length > 0
-      );
-    case 'input':
-      return (
-        Array.isArray(value) &&
-        value.length <= 128 &&
-        // Array.from visits holes, which `every` would skip.
-        Array.from(value).every(isInputMessage)
-      );
-    default:
-      return false;
-  }
-}
-
-function isInputMessage(message: unknown): boolean {
-  if (
-    !hasExactKeys(message, ['type', 'role', 'content']) ||
-    message.type !== 'message' ||
-    !Array.isArray(message.content) ||
-    message.content.length !== 1
-  )
-    return false;
-  const [part] = message.content;
-  if (!hasExactKeys(part, ['type', 'text']) || typeof part.text !== 'string')
-    return false;
-  return message.role === 'assistant'
-    ? part.type === 'text' || part.type === 'output_text'
-    : (message.role === 'developer' || message.role === 'user') &&
-        part.type === 'input_text';
-}
-
-function hasExactKeys(
-  value: unknown,
-  keys: string[],
-): value is Record<string, unknown> {
-  if (!isRecord(value)) return false;
-  const present = Object.keys(value).filter(key => value[key] !== undefined);
-  return (
-    present.length === keys.length && keys.every(key => present.includes(key))
-  );
 }
 
 function validateContextOptions(providerOptions: unknown): void {
   if (providerOptions == null) return;
-  const valid =
-    isRecord(providerOptions) &&
-    Object.entries(providerOptions).every(
-      ([namespace, options]) =>
-        options === undefined ||
-        (namespace === 'openai' &&
-          isRecord(options) &&
-          Object.entries(options).every(
-            ([key, value]) =>
-              value === undefined ||
-              (key === 'channel' &&
-                typeof value === 'string' &&
-                contextChannels.has(value)),
-          )),
-    );
-  if (!valid)
+  if (
+    !getLiveSchemas().contextProviderOptions.safeParse(providerOptions).success
+  )
     throw new UnsupportedFunctionalityError({
       functionality:
         'AI Gateway Live context options other than openai.channel commentary, instructions, or thinking',

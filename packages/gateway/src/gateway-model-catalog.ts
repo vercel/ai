@@ -253,6 +253,7 @@ export const gatewayModelIds = {
     'openai/gpt-6.2-astra-fast',
     'openai/gpt-6.2-sol',
     'openai/gpt-6.2-sol-fast',
+    'openai/gpt-6.3-astra',
     'openai/gpt-oss-120b',
     'openai/gpt-oss-20b',
     'openai/gpt-oss-safeguard-120b',
