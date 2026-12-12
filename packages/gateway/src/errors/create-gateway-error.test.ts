@@ -51,6 +51,55 @@ describe('Valid error responses', () => {
     expect(error.statusCode).toBe(400);
   });
 
+  it('should create GatewayInvalidRequestError for no_zdr_providers_available type', async () => {
+    const response: GatewayErrorResponse = {
+      error: {
+        message: 'No ZDR providers available for model.',
+        type: 'no_zdr_providers_available',
+      },
+      generationId: 'gen_zdr',
+    };
+
+    const error = await createGatewayErrorFromResponse({
+      response,
+      statusCode: 400,
+    });
+
+    expect(error).toBeInstanceOf(GatewayInvalidRequestError);
+    expect(GatewayInvalidRequestError.isInstance(error)).toBe(true);
+    expect(error.message).toBe(
+      'No ZDR providers available for model. [gen_zdr]',
+    );
+    expect(error.statusCode).toBe(400);
+    expect(error.isRetryable).toBe(false);
+    expect(error.generationId).toBe('gen_zdr');
+  });
+
+  it('should create GatewayForbiddenError for no_providers_available type', async () => {
+    const response: GatewayErrorResponse = {
+      error: {
+        message:
+          "No usable BYOK credential for provider 'openai'; fallback to Vercel-provided inference is disabled.",
+        type: 'no_providers_available',
+      },
+      generationId: 'gen_byok',
+    };
+
+    const error = await createGatewayErrorFromResponse({
+      response,
+      statusCode: 403,
+    });
+
+    expect(error).toBeInstanceOf(GatewayForbiddenError);
+    expect(GatewayForbiddenError.isInstance(error)).toBe(true);
+    expect(error.message).toBe(
+      "No usable BYOK credential for provider 'openai'; fallback to Vercel-provided inference is disabled. [gen_byok]",
+    );
+    expect(error.statusCode).toBe(403);
+    expect(error.isRetryable).toBe(false);
+    expect(error.generationId).toBe('gen_byok');
+  });
+
   it('should create GatewayForbiddenError for forbidden type', async () => {
     const response: GatewayErrorResponse = {
       error: {

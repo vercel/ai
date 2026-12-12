@@ -80,6 +80,7 @@ export async function createGatewayErrorFromResponse({
         generationId,
       });
     case 'invalid_request_error':
+    case 'no_zdr_providers_available':
       return new GatewayInvalidRequestError({
         message,
         statusCode,
@@ -123,6 +124,13 @@ export async function createGatewayErrorFromResponse({
       });
     case 'failed_dependency':
       return new GatewayFailedDependencyError({
+        message,
+        statusCode,
+        cause,
+        generationId,
+      });
+    case 'no_providers_available':
+      return new GatewayForbiddenError({
         message,
         statusCode,
         cause,
