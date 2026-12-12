@@ -112,8 +112,8 @@ export async function POST(req: Request) {
     stream: toUIMessageStream({
       stream: result.stream,
       originalMessages: messages,
-      onFinish: ({ messages: newMessages }) => {
-        saveMessages(id, newMessages);
+      onEnd: ({ messages: newMessages }) => {
+        return saveMessages(id, newMessages);
       },
     }),
   });
