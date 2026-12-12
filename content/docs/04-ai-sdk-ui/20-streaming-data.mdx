@@ -209,7 +209,6 @@ import { useChat } from '@ai-sdk/react';
 import type { MyUIMessage } from '@/ai/types';
 
 const { messages } = useChat<MyUIMessage>({
-  api: '/api/chat',
   onData: dataPart => {
     // Handle all data parts as they arrive (including transient parts)
     console.log('Received data part:', dataPart);
@@ -287,7 +286,6 @@ export default function Chat() {
   const [input, setInput] = useState('');
 
   const { messages, sendMessage } = useChat<MyUIMessage>({
-    api: '/api/chat',
     onData: dataPart => {
       // Handle transient notifications
       if (dataPart.type === 'data-notification') {
