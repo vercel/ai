@@ -1,5 +1,12 @@
 # @ai-sdk/gateway
 
+## 2.0.190
+
+### Patch Changes
+
+- 3d59d7f: Backport: chore(provider/gateway): update gateway model settings files
+- 597a4d2: Add the GPT-6.3 Astra model ID to OpenAI and AI Gateway.
+
 ## 2.0.189
 
 ### Patch Changes

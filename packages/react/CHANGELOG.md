@@ -1,5 +1,11 @@
 # @ai-sdk/react
 
+## 2.0.302
+
+### Patch Changes
+
+- ai@5.0.299
+
 ## 2.0.301
 
 ### Patch Changes
