@@ -1062,4 +1062,38 @@ console.log(text);`,
     websiteUrl: 'https://github-tools.com',
     npmUrl: 'https://www.npmjs.com/package/@github-tools/sdk',
   },
+  {
+    slug: 'cloro',
+    name: 'cloro',
+    description:
+      'cloro gives agents live Google or Bing search results: the AI Overview and the top organic results with title, link and snippet, for a country you choose. A second tool returns the answer of ChatGPT, Gemini, Google AI Mode, Bing AI Mode or Meta AI with the sources it cites.',
+    packageName: '@cloro-dev/ai-sdk',
+    tags: ['search', 'web-search', 'google', 'bing', 'ai-overview'],
+    apiKeyEnvName: 'CLORO_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add @cloro-dev/ai-sdk',
+      npm: 'npm install @cloro-dev/ai-sdk',
+      yarn: 'yarn add @cloro-dev/ai-sdk',
+      bun: 'bun add @cloro-dev/ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { webSearch } from '@cloro-dev/ai-sdk';
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  prompt: 'What is the boiling point of water at 2,000 meters?',
+  tools: {
+    webSearch: webSearch(),
+  },
+  stopWhen: isStepCount(3),
+});
+
+console.log(text);`,
+    docsUrl:
+      'https://cloro.com/docs/integrations/vercel-ai-sdk?utm_source=ai-sdk&utm_medium=byok',
+    apiKeyUrl:
+      'https://dashboard.cloro.com/api-keys?utm_source=ai-sdk&utm_medium=byok',
+    websiteUrl: 'https://cloro.com/?utm_source=ai-sdk&utm_medium=byok',
+    npmUrl: 'https://www.npmjs.com/package/@cloro-dev/ai-sdk',
+  },
 ];
