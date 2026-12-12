@@ -9,6 +9,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { argv, env as procEnv } from 'node:process';
 import { isDeepStrictEqual } from 'node:util';
+import { pathToFileURL } from 'node:url';
 import type {
   OpenCodeBuiltinToolName,
   StartMessage,
@@ -83,6 +84,7 @@ type RuntimeState = {
   sessionId?: string;
   relay?: ToolRelay;
   openCodeConfig?: Record<string, unknown>;
+  permissionMode?: StartMessage['permissionMode'];
   inactiveBuiltinToolNames?: StartMessage['inactiveBuiltinToolNames'];
   toolNames: Set<string>;
   mcpToolPrefixes: Set<string>;
@@ -172,6 +174,7 @@ const args = parseArgs(argv.slice(2));
 const workdir = args.workdir ?? emitFatal('Missing --workdir argument.');
 const bridgeStateDir =
   args.bridgeStateDir ?? emitFatal('Missing --bridge-state-dir argument.');
+const instructionMirrorDir = path.resolve(bridgeStateDir, 'instructions');
 const bootstrapDir = args.bootstrapDir ?? workdir;
 const skillsDir = args.skillsDir;
 const runtime: RuntimeState = {
@@ -193,6 +196,7 @@ configureOpenCodePath({ bootstrapDir, env: procEnv });
  * project configuration keeps the bridge-provided configuration authoritative.
  */
 procEnv.OPENCODE_DISABLE_PROJECT_CONFIG = '1';
+const inheritedDisableExternalSkills = procEnv.OPENCODE_DISABLE_EXTERNAL_SKILLS;
 
 await runBridge<StartMessage>({
   bridgeType: 'opencode',
@@ -263,12 +267,20 @@ async function ensureRuntime({
 }): Promise<void> {
   if (
     runtime.client &&
+    runtime.permissionMode === start.permissionMode &&
     isDeepStrictEqual(runtime.openCodeConfig, start.openCodeConfig) &&
     isDeepStrictEqual(
       runtime.inactiveBuiltinToolNames,
       start.inactiveBuiltinToolNames,
     )
   ) {
+    if (isRestrictivePermissionMode(start.permissionMode)) {
+      resolveOpenCodeInstructions({
+        workdir,
+        hostInstructions: start.openCodeConfig?.instructions,
+        mirrorDir: instructionMirrorDir,
+      });
+    }
     return;
   }
 
@@ -296,6 +308,14 @@ async function ensureRuntime({
         );
       }
     }
+    if (
+      isRestrictivePermissionMode(start.permissionMode) &&
+      isPathInsideOrEqual(bridgeStateDir, workdir)
+    ) {
+      throw new Error(
+        `OpenCode session working directory "${workdir}" must not contain the bridge state directory "${bridgeStateDir}", because restricted sessions keep repository instruction copies there.`,
+      );
+    }
     if (start.tools && start.tools.length > 0) {
       runtime.toolNames = new Set(start.tools.map(tool => tool.name));
       runtime.relay = await startToolRelay({
@@ -308,6 +328,15 @@ async function ensureRuntime({
         : undefined;
 
     const serverAuthHeaders = configureOpenCodeServerAuth({ env: procEnv });
+    // Skill discovery reads frontmatter before tool approval and follows
+    // symlinks under .agents and .claude. Explicit skill paths still load.
+    if (isRestrictivePermissionMode(start.permissionMode)) {
+      procEnv.OPENCODE_DISABLE_EXTERNAL_SKILLS = '1';
+    } else if (inheritedDisableExternalSkills === undefined) {
+      delete procEnv.OPENCODE_DISABLE_EXTERNAL_SKILLS;
+    } else {
+      procEnv.OPENCODE_DISABLE_EXTERNAL_SKILLS = inheritedDisableExternalSkills;
+    }
     const server = await createOpencodeServer({
       hostname: '127.0.0.1',
       port: 0,
@@ -316,7 +345,7 @@ async function ensureRuntime({
         start,
         relayPort: runtime.relay?.port,
         toolSchemasPath,
-      }) as never,
+      }),
     });
     runtime.server = server;
     runtime.client = createOpencodeClient({
@@ -324,6 +353,14 @@ async function ensureRuntime({
       directory: workdir,
       headers: serverAuthHeaders,
     });
+    if (start.permissionMode && start.permissionMode !== 'allow-all') {
+      const tools = await runtime.client.tool.ids({ directory: workdir });
+      if (tools.error || !tools.data?.includes('harness_read_guard')) {
+        throw new Error(
+          'OpenCode failed to load the required Harness read plugin.',
+        );
+      }
+    }
     const mcpStatus = await runtime.client.mcp.status();
     const mcpServers = asOpenCodeObject(mcpStatus.data) ?? {};
     runtime.mcpToolPrefixes = new Set(
@@ -336,6 +373,7 @@ async function ensureRuntime({
         .map(([serverName]) => `${sanitizeMcpToolName(serverName)}_`),
     );
     runtime.openCodeConfig = structuredClone(start.openCodeConfig);
+    runtime.permissionMode = start.permissionMode;
     runtime.inactiveBuiltinToolNames = structuredClone(
       start.inactiveBuiltinToolNames,
     );
@@ -352,6 +390,7 @@ function closeRuntime(): void {
   runtime.client = undefined;
   runtime.relay = undefined;
   runtime.openCodeConfig = undefined;
+  runtime.permissionMode = undefined;
   runtime.inactiveBuiltinToolNames = undefined;
   runtime.toolNames = new Set();
   runtime.mcpToolPrefixes = new Set();
@@ -393,14 +432,32 @@ function buildOpenCodeConfig({
       webfetch: 'ask',
       doom_loop: 'ask',
       task: 'ask',
+      skill: isRestrictivePermissionMode(start.permissionMode)
+        ? 'ask'
+        : 'allow',
+      todowrite: isRestrictivePermissionMode(start.permissionMode)
+        ? 'ask'
+        : 'allow',
       question: 'allow',
     },
   };
   const instructions = resolveOpenCodeInstructions({
     workdir,
     hostInstructions: start.openCodeConfig?.instructions,
+    ...(isRestrictivePermissionMode(start.permissionMode)
+      ? { mirrorDir: instructionMirrorDir }
+      : {}),
   });
   if (instructions) config.instructions = instructions;
+  if (start.permissionMode && start.permissionMode !== 'allow-all') {
+    // Custom tools override native tools by name. Keep this plugin last so the
+    // native read tool cannot perform unmediated nested instruction discovery.
+    (config.permission as Record<string, unknown>).harness_read_guard = 'deny';
+    config.plugin = [
+      ...(Array.isArray(config.plugin) ? config.plugin : []),
+      pathToFileURL(path.join(bootstrapDir, 'opencode-read-plugin.mjs')).href,
+    ];
+  }
   if (start.model) config.model = start.model;
   if (skillsDir) config.skills = { paths: [skillsDir] };
   const permission = config.permission as Record<string, unknown>;
@@ -713,7 +770,7 @@ function getEventStream(source: unknown): AsyncIterable<unknown> | null {
 function legacyStatusType(event: OpenCodeEvent): string | undefined {
   const status = event.properties?.status;
   return status && typeof status === 'object'
-    ? String((status as { type?: unknown }).type ?? '')
+    ? String(status.type ?? '')
     : undefined;
 }
 
@@ -721,7 +778,7 @@ function legacyRetryStatusMessage(event: OpenCodeEvent): string {
   const status = event.properties?.status;
   const details: string[] = [];
   if (status && typeof status === 'object') {
-    const retryStatus = status as { attempt?: unknown; message?: unknown };
+    const retryStatus = status;
     if (typeof retryStatus.attempt === 'number') {
       details.push(`attempt ${retryStatus.attempt}`);
     }
@@ -1158,7 +1215,7 @@ async function consumeEvents({
       const source =
         asOpenCodeObject(props.tool) ?? asOpenCodeObject(props.source);
       const callID = stringValue(source?.callID);
-      if (!callID) return undefined;
+      if (!callID) return;
       const key = JSON.stringify([sourceSessionId, callID]);
       const observed = observedCalls.get(key);
       if (observed) return observed;
@@ -1491,10 +1548,10 @@ type WaitForHostInput = (input: {
 function getSubagentStepId(event: OpenCodeEvent | undefined) {
   if (event?.type === 'message.part.updated') {
     const part = asOpenCodeObject(event.properties?.part);
-    if (part?.type !== 'step-finish') return undefined;
+    if (part?.type !== 'step-finish') return;
     return stringValue(part.id) ?? stringValue(part.messageID) ?? event.id;
   }
-  if (event?.type !== 'session.next.step.ended') return undefined;
+  if (event?.type !== 'session.next.step.ended') return;
   return stringValue(event.properties?.stepID) ?? event.id;
 }
 
@@ -1757,9 +1814,10 @@ async function selectPermissionReply({
         : (TOOL_KIND[toWireToolName(nativeName)] ?? 'bash')
       : (TOOL_KIND[toolName] ?? 'bash');
   const allowed =
-    permissionMode === 'allow-edits'
-      ? kind === 'readonly' || kind === 'edit'
-      : kind === 'readonly';
+    // The skill permission pattern is a name and carries no resolved path.
+    toolName !== 'skill' &&
+    (kind === 'readonly' ||
+      (permissionMode === 'allow-edits' && kind === 'edit'));
   const permissionPathOptions = {
     action,
     resources,
@@ -1792,6 +1850,7 @@ function toPermissionToolName(action: string): string {
   if (normalized.includes('bash') || normalized.includes('shell'))
     return 'bash';
   if (normalized.includes('edit')) return 'edit';
+  if (normalized === 'todowrite') return 'todowrite';
   if (normalized.includes('write')) return 'write';
   if (normalized.includes('webfetch')) return 'webfetch';
   if (normalized.includes('task') || normalized.includes('agent'))
@@ -1812,6 +1871,12 @@ function isBuiltinToolInactive(input: {
       toolName => toolName === input.toolName,
     ) ?? false
   );
+}
+
+function isRestrictivePermissionMode(
+  permissionMode: StartMessage['permissionMode'],
+): boolean {
+  return Boolean(permissionMode && permissionMode !== 'allow-all');
 }
 
 function isPathInsideOrEqual(file: string, root: string): boolean {

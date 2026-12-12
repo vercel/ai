@@ -1,5 +1,125 @@
 # @ai-sdk/xai
 
+## 5.0.62
+
+### Patch Changes
+
+- Updated dependencies [9ac8756]
+  - @ai-sdk/provider-utils@5.0.92
+
+## 5.0.61
+
+### Patch Changes
+
+- 738d87e: Reduce bundle size by making internal Zod v4 imports tree-shakeable.
+
+## 5.0.60
+
+### Patch Changes
+
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/provider-utils@5.0.91
+
+## 5.0.59
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+
+## 5.0.58
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [4c55494]
+  - @ai-sdk/provider-utils@5.0.89
+
+## 5.0.57
+
+### Patch Changes
+
+- 2404f77: Correct xAI model capability metadata using the provider audit: describe opt-in reasoning on fast non-reasoning models, unverified log probabilities, image resolution/aspect-ratio and quality restrictions, output-format limitations, and word-level transcription timings.
+
+## 5.0.56
+
+### Patch Changes
+
+- 52a423f: Export provider-specific model capability lookup functions with typed model IDs, endpoint-specific capabilities, and provider option descriptions and support, without API requests or configuration.
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+
+## 5.0.55
+
+### Patch Changes
+
+- cb13b44: feat(xai): add the `responseFormat` and `storageOptions` image provider options and expose image URLs and stored-file details in `providerMetadata.xai.images`
+
+## 5.0.54
+
+### Patch Changes
+
+- f958ef0: Promote `streamTranscription` (formerly `experimental_streamTranscribe`) and the `TranscriptionModelV4Stream*` provider types to stable, with deprecated experimental aliases for backwards compatibility.
+- Updated dependencies [f958ef0]
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+
+## 5.0.53
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+
+## 5.0.52
+
+### Patch Changes
+
+- 80d778a: fix(openai, xai): accept Responses stream events larger than 64 MiB
+
+  `createEventSourceResponseHandler` has a new `maxEventSize` option. The OpenAI and xAI Responses language models use it to accept events of up to 512 MiB, because `response.completed` repeats every output item, including base64 image generation results. Streams with several large generated images exceeded the default limit and failed after all images were delivered.
+
+- Updated dependencies [80d778a]
+  - @ai-sdk/provider-utils@5.0.85
+
+## 5.0.51
+
+### Patch Changes
+
+- Updated dependencies [aa7cb79]
+  - @ai-sdk/provider-utils@5.0.84
+
+## 5.0.50
+
+### Patch Changes
+
+- 565db6d: refactor(xai): declare language model capabilities per model ID in the model catalog
+
+## 5.0.49
+
+### Patch Changes
+
+- 6f56c29: keep the mcp call arguments in the `input` of mcpServer tool calls instead of returning an empty object
+- 61ce23e: fix(xai): keep the search arguments in the `input` of xSearch tool calls instead of returning an empty object
+
+## 5.0.48
+
+### Patch Changes
+
+- d30fae5: Derive video and default speech model IDs from the model catalog without changing supported models or audio defaults.
+- Updated dependencies [1d2c2ff]
+  - @ai-sdk/provider-utils@5.0.83
+
+## 5.0.47
+
+### Patch Changes
+
+- Updated dependencies [10ff0b1]
+- Updated dependencies [e878ab3]
+- Updated dependencies [d99098a]
+  - @ai-sdk/provider@4.0.39
+  - @ai-sdk/provider-utils@5.0.82
+
 ## 5.0.46
 
 ### Patch Changes

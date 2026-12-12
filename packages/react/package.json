@@ -1,17 +1,21 @@
 {
   "name": "@ai-sdk/react",
-  "version": "4.0.177",
+  "version": "4.0.201",
+  "description": "React hooks for the AI SDK — optional frontend integration for streaming chat, tool calls, and structured outputs.",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "scripts": {
-    "build": "pnpm clean && tsdown",
-    "build:watch": "pnpm clean && tsdown --watch",
-    "clean": "del-cli *.tsbuildinfo",
-    "type-check": "tsc --build",
+    "build": "tsdown",
+    "build:watch": "tsdown --watch",
+    "type-check": "tsc --noEmit --rootDir ..",
+    "lint:types": "cd ../.. && oxlint --type-aware packages/react",
     "test": "vitest --config vitest.config.js --run",
+    "test:node22": "node ../../tools/with-node.mjs 22 pnpm test",
+    "test:node24": "node ../../tools/with-node.mjs 24 pnpm test",
+    "test:node26": "node ../../tools/with-node.mjs 26 pnpm test",
     "test:update": "vitest --config vitest.config.js --run -u",
     "test:watch": "vitest --config vitest.config.js"
   },
@@ -50,6 +54,7 @@
     "@types/node": "22.19.19",
     "@types/react": "^18.3.28",
     "@types/react-dom": "^18.3.7",
+    "@typescript/native": "npm:typescript@7.0.2",
     "@vercel/ai-tsconfig": "workspace:*",
     "@vercel/ai-tsdown-config": "workspace:*",
     "@vitejs/plugin-react": "^4.7.0",
@@ -58,7 +63,7 @@
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "tsdown": "^0.23.0",
-    "typescript": "6.0.3",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
     "zod": "4.6.7"
   },
   "peerDependencies": {
@@ -82,6 +87,11 @@
   },
   "keywords": [
     "ai",
-    "react"
+    "ai-sdk",
+    "react",
+    "typescript",
+    "streaming",
+    "chat",
+    "hooks"
   ]
 }

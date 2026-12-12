@@ -4,6 +4,7 @@ import {
   type ACPSource,
 } from '@ai-sdk/harness-acp';
 import type { HarnessV1PortEndpoint } from '@ai-sdk/harness';
+import { isRecord } from '@ai-sdk/provider-utils';
 
 const CURSOR_ACP_SOURCE = {
   type: 'install-command',
@@ -27,7 +28,7 @@ const resolveCursorACPHostToolCall: ACPResolveHostToolCall = ({
     !toolNames.includes(rawInput.toolName) ||
     !isRecord(rawInput.args)
   ) {
-    return undefined;
+    return;
   }
   return { toolName: rawInput.toolName, input: rawInput.args };
 };
@@ -96,8 +97,4 @@ export function createCursorACP({
       ];
     },
   });
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
 }

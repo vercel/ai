@@ -116,7 +116,7 @@ describe('DevToolsTelemetry', () => {
       'ai.generateSpeech',
       'ai.transcribe',
     ]) {
-      await integration.onStart!({ operationId, callId: 'x' } as any);
+      await integration.onStart!({ operationId, callId: 'x' });
     }
 
     expect(mockCreateRun).not.toHaveBeenCalled();
@@ -382,7 +382,7 @@ describe('DevToolsTelemetry', () => {
         modelId: 'test-model',
         promptMessages: [{ role: 'user', content: 'give me json' }],
         providerOptions: undefined,
-      } as any);
+      });
 
       expect(mockCreateStep.mock.calls[0][0].type).toBe('stream');
 
@@ -398,7 +398,7 @@ describe('DevToolsTelemetry', () => {
           modelId: 'test-model',
           timestamp: new Date('2025-01-01'),
         },
-      } as any);
+      });
 
       const output = JSON.parse(mockUpdateStepResult.mock.calls[0][1].output);
       expect(output).toMatchInlineSnapshot(`
@@ -425,7 +425,7 @@ describe('DevToolsTelemetry', () => {
       await integration.onStepError!({
         ...makeStepStartEvent({ stepNumber: 0 }),
         error: new Error('step failed'),
-      } as any);
+      });
       await integration.onError!({
         callId: 'call-1',
         error: new Error('call failed'),
@@ -484,7 +484,7 @@ describe('DevToolsTelemetry', () => {
       await integration.onStart!(makeStartEvent());
       await integration.onStepStart!(makeStepStartEvent());
       await integration.onStepEnd!(makeStepFinishEvent());
-      await integration.onEnd!({ callId: 'call-1' } as any);
+      await integration.onEnd!({ callId: 'call-1' });
 
       mockCreateStep.mockClear();
       await integration.onStepStart!(makeStepStartEvent());

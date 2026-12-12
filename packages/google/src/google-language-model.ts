@@ -62,10 +62,7 @@ import {
 import { getGoogleLanguageModelEntry } from './google-model-catalog';
 import type { GoogleProviderMetadata } from './google-prompt';
 import { prepareTools } from './google-prepare-tools';
-import {
-  GoogleJSONAccumulator,
-  type PartialArg,
-} from './google-json-accumulator';
+import { GoogleJSONAccumulator } from './google-json-accumulator';
 import { mapGoogleFinishReason } from './map-google-finish-reason';
 
 const configurableSafetySettingCategories = [
@@ -288,29 +285,26 @@ export class GoogleLanguageModel implements LanguageModelV4 {
     }
 
     const entry = getGoogleLanguageModelEntry(modelId);
-    const isGemmaModel =
+    const { tools: toolCapabilities, sampling } = entry.capabilities.language;
+    const systemInstructionAsUserMessage =
       entry.requestConfig.language.systemInstruction === 'user';
-    const isGemini25DeveloperApiModel =
-      !isVertexProvider &&
-      entry.capabilities.language.sampling.penalties !== true;
+    const supportsPenalties = isVertexProvider || sampling.penalties === true;
 
-    if (isGemini25DeveloperApiModel && frequencyPenalty != null) {
+    if (!supportsPenalties && frequencyPenalty != null) {
       warnings.push({
         type: 'unsupported',
         feature: 'frequencyPenalty',
       });
     }
-    if (isGemini25DeveloperApiModel && presencePenalty != null) {
+    if (!supportsPenalties && presencePenalty != null) {
       warnings.push({
         type: 'unsupported',
         feature: 'presencePenalty',
       });
     }
 
-    const usesGemini3Features =
-      entry.capabilities.language.tools.functionResponseParts;
     const supportedFunctionResponseUrls =
-      usesGemini3Features &&
+      toolCapabilities.functionResponseParts &&
       config.downloadToolResultFiles?.supportsGoogleCloudStorageUrls
         ? googleCloudStorageFunctionResponseUrls
         : undefined;
@@ -327,11 +321,11 @@ export class GoogleLanguageModel implements LanguageModelV4 {
     const { contents, systemInstruction } = convertToGoogleMessages(
       promptWithDownloadedToolResultFiles,
       {
-        isGemmaModel,
-        isGemini3Model: usesGemini3Features,
+        systemInstructionAsUserMessage,
+        requiresThoughtSignatures: toolCapabilities.thoughtSignatures,
         onWarning: warning => warnings.push(warning),
         providerOptionsNames,
-        supportsFunctionResponseParts: usesGemini3Features,
+        supportsFunctionResponseParts: toolCapabilities.functionResponseParts,
         includeFunctionCallIds: !isVertexProvider,
         supportedFunctionResponseUrls,
       },
@@ -405,12 +399,8 @@ export class GoogleLanguageModel implements LanguageModelV4 {
           temperature,
           topK,
           topP,
-          frequencyPenalty: isGemini25DeveloperApiModel
-            ? undefined
-            : frequencyPenalty,
-          presencePenalty: isGemini25DeveloperApiModel
-            ? undefined
-            : presencePenalty,
+          frequencyPenalty: supportsPenalties ? frequencyPenalty : undefined,
+          presencePenalty: supportsPenalties ? presencePenalty : undefined,
           stopSequences,
           seed,
 
@@ -439,7 +429,9 @@ export class GoogleLanguageModel implements LanguageModelV4 {
           ...(imageConfig && { imageConfig }),
         },
         contents,
-        systemInstruction: isGemmaModel ? undefined : systemInstruction,
+        systemInstruction: systemInstructionAsUserMessage
+          ? undefined
+          : systemInstruction,
         safetySettings,
         tools: googleTools,
         toolConfig,
@@ -563,8 +555,6 @@ export class GoogleLanguageModel implements LanguageModelV4 {
 
     // Associates code execution results with their preceding call.
     let lastCodeExecutionToolCallId: string | undefined;
-    // Associates a server-side tool response with its preceding call (tool combination).
-    let lastServerToolCallId: string | undefined;
 
     // Build content array from all parts
     for (const part of parts) {
@@ -657,8 +647,7 @@ export class GoogleLanguageModel implements LanguageModelV4 {
             : undefined,
         });
       } else if ('toolCall' in part && part.toolCall) {
-        const toolCallId = part.toolCall.id || config.generateId();
-        lastServerToolCallId = toolCallId;
+        const toolCallId = part.toolCall.id;
         content.push({
           type: 'tool-call',
           toolCallId,
@@ -678,8 +667,7 @@ export class GoogleLanguageModel implements LanguageModelV4 {
               }),
         });
       } else if ('toolResponse' in part && part.toolResponse) {
-        const responseToolCallId =
-          lastServerToolCallId || part.toolResponse.id || config.generateId();
+        const responseToolCallId = part.toolResponse.id;
         content.push({
           type: 'tool-result',
           toolCallId: responseToolCallId,
@@ -696,7 +684,6 @@ export class GoogleLanguageModel implements LanguageModelV4 {
                 serverToolType: part.toolResponse.toolType,
               }),
         });
-        lastServerToolCallId = undefined;
       }
     }
 
@@ -965,8 +952,6 @@ export class GoogleLanguageModel implements LanguageModelV4 {
     const emittedSourceKeys = new Set<string>();
     // Associates code execution results with their preceding call.
     let lastCodeExecutionToolCallId: string | undefined;
-    // Associates a server-side tool response with its preceding call (tool combination).
-    let lastServerToolCallId: string | undefined;
 
     const activeStreamingToolCalls: Array<{
       toolCallId: string;
@@ -1313,8 +1298,7 @@ export class GoogleLanguageModel implements LanguageModelV4 {
                     providerMetadata: fileMeta,
                   });
                 } else if ('toolCall' in part && part.toolCall) {
-                  const toolCallId = part.toolCall.id || generateId();
-                  lastServerToolCallId = toolCallId;
+                  const toolCallId = part.toolCall.id;
                   const serverMeta = wrapProviderMetadata({
                     ...(part.thoughtSignature
                       ? { thoughtSignature: part.thoughtSignature }
@@ -1333,10 +1317,7 @@ export class GoogleLanguageModel implements LanguageModelV4 {
                     providerMetadata: serverMeta,
                   });
                 } else if ('toolResponse' in part && part.toolResponse) {
-                  const responseToolCallId =
-                    lastServerToolCallId ||
-                    part.toolResponse.id ||
-                    generateId();
+                  const responseToolCallId = part.toolResponse.id;
                   const serverMeta = wrapProviderMetadata({
                     ...(part.thoughtSignature
                       ? { thoughtSignature: part.thoughtSignature }
@@ -1352,7 +1333,6 @@ export class GoogleLanguageModel implements LanguageModelV4 {
                     result: (part.toolResponse.response ?? {}) as JSONObject,
                     providerMetadata: serverMeta,
                   });
-                  lastServerToolCallId = undefined;
                 } else if ('functionCall' in part) {
                   const providerMeta = part.thoughtSignature
                     ? wrapProviderMetadata({
@@ -1420,8 +1400,7 @@ export class GoogleLanguageModel implements LanguageModelV4 {
                       });
 
                       if (part.functionCall.partialArgs != null) {
-                        const partialArgs = part.functionCall
-                          .partialArgs as PartialArg[];
+                        const partialArgs = part.functionCall.partialArgs;
                         const { textDelta } =
                           accumulator.processPartialArgs(partialArgs);
                         if (textDelta.length > 0) {
@@ -1447,8 +1426,7 @@ export class GoogleLanguageModel implements LanguageModelV4 {
                         activeStreamingToolCalls[
                           activeStreamingToolCalls.length - 1
                         ];
-                      const partialArgs = part.functionCall
-                        .partialArgs as PartialArg[];
+                      const partialArgs = part.functionCall.partialArgs;
                       const { textDelta } =
                         active.accumulator.processPartialArgs(partialArgs);
                       if (textDelta.length > 0) {
@@ -1651,13 +1629,13 @@ function resolveThinkingConfig({
     getGoogleLanguageModelEntry(modelId).requestConfig.language
       .thinkingFormat === 'level'
   ) {
-    return resolveGemini3ThinkingConfig({ reasoning, modelId, warnings });
+    return resolveThinkingLevelConfig({ reasoning, modelId, warnings });
   }
 
-  return resolveGemini25ThinkingConfig({ reasoning, modelId, warnings });
+  return resolveThinkingBudgetConfig({ reasoning, modelId, warnings });
 }
 
-function resolveGemini3ThinkingConfig({
+function resolveThinkingLevelConfig({
   reasoning,
   modelId,
   warnings,
@@ -1692,7 +1670,7 @@ function resolveGemini3ThinkingConfig({
   return { thinkingLevel };
 }
 
-function resolveGemini25ThinkingConfig({
+function resolveThinkingBudgetConfig({
   reasoning,
   modelId,
   warnings,
@@ -2061,7 +2039,7 @@ export const getUrlContextMetadataSchema = () =>
       .array(
         z.object({
           retrievedUrl: z.string(),
-          urlRetrievalStatus: z.string(),
+          urlRetrievalStatus: z.string().nullish(),
         }),
       )
       .nullish(),
@@ -2088,6 +2066,7 @@ export const responseSchema = lazySchema(() =>
       promptFeedback: z
         .object({
           blockReason: z.string().nullish(),
+          blockReasonMessage: z.string().nullish(),
           safetyRatings: z.array(getSafetyRatingSchema()).nullish(),
         })
         .nullish(),
@@ -2143,6 +2122,7 @@ const chunkSchema = lazySchema(() =>
       promptFeedback: z
         .object({
           blockReason: z.string().nullish(),
+          blockReasonMessage: z.string().nullish(),
           safetyRatings: z.array(getSafetyRatingSchema()).nullish(),
         })
         .nullish(),

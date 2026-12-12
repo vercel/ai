@@ -57,6 +57,7 @@ import {
   ToolChoiceViolationError,
 } from '../error';
 import * as logWarningsModule from '../logger/log-warnings';
+import { RetryError } from '../util/retry-error';
 import type { Instructions, LanguageModelCallOptions } from '../prompt';
 import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
 import { createMockServerResponse } from '../test/mock-server-response';
@@ -72,6 +73,7 @@ import { validateUIMessages } from '../ui/validate-ui-messages';
 import type { StepResult } from './step-result';
 import { isLoopFinished, isStepCount } from './stop-condition';
 import { streamText } from './stream-text';
+import { signToolApproval } from './tool-approval-signature';
 import type {
   StreamTextResult,
   TextStreamPart,
@@ -791,6 +793,7 @@ describe('streamText', () => {
             {
               "finishReason": "stop",
               "rawFinishReason": "stop",
+              "stoppedBy": "model",
               "totalUsage": {
                 "inputTokenDetails": {
                   "cacheReadTokens": undefined,
@@ -1038,6 +1041,7 @@ describe('streamText', () => {
             {
               "finishReason": "stop",
               "rawFinishReason": "stop",
+              "stoppedBy": "model",
               "totalUsage": {
                 "inputTokenDetails": {
                   "cacheReadTokens": undefined,
@@ -1157,6 +1161,7 @@ describe('streamText', () => {
             {
               "finishReason": "stop",
               "rawFinishReason": "stop",
+              "stoppedBy": "model",
               "totalUsage": {
                 "inputTokenDetails": {
                   "cacheReadTokens": undefined,
@@ -1261,6 +1266,7 @@ describe('streamText', () => {
             {
               "finishReason": "stop",
               "rawFinishReason": "stop",
+              "stoppedBy": "model",
               "totalUsage": {
                 "inputTokenDetails": {
                   "cacheReadTokens": undefined,
@@ -1385,6 +1391,7 @@ describe('streamText', () => {
             {
               "finishReason": "stop",
               "rawFinishReason": "stop",
+              "stoppedBy": "model",
               "totalUsage": {
                 "inputTokenDetails": {
                   "cacheReadTokens": undefined,
@@ -1568,6 +1575,7 @@ describe('streamText', () => {
             {
               "finishReason": "stop",
               "rawFinishReason": "stop",
+              "stoppedBy": "model",
               "totalUsage": {
                 "inputTokenDetails": {
                   "cacheReadTokens": undefined,
@@ -1711,6 +1719,7 @@ describe('streamText', () => {
             {
               "finishReason": "stop",
               "rawFinishReason": "stop",
+              "stoppedBy": "model",
               "totalUsage": {
                 "inputTokenDetails": {
                   "cacheReadTokens": undefined,
@@ -2546,6 +2555,7 @@ describe('streamText', () => {
             {
               "finishReason": "tool-calls",
               "rawFinishReason": undefined,
+              "stoppedBy": "tool-without-execute",
               "totalUsage": {
                 "inputTokenDetails": {
                   "cacheReadTokens": 0,
@@ -2828,6 +2838,7 @@ describe('streamText', () => {
             {
               "finishReason": "stop",
               "rawFinishReason": "stop",
+              "stoppedBy": "model",
               "totalUsage": {
                 "inputTokenDetails": {
                   "cacheReadTokens": undefined,
@@ -4355,13 +4366,960 @@ describe('streamText', () => {
       expect(onErrorValue).toBe(errorPart.error);
     });
 
+    it('should retry a retryable pre-output stream error using maxRetries without streamRetries', async () => {
+      let callCount = 0;
+      const onError = vi.fn();
+
+      const result = streamText({
+        model: new MockLanguageModelV4({
+          doStream: async () => {
+            if (callCount++ === 0) {
+              return {
+                response: { headers: { 'retry-after-ms': '0' } },
+                stream: convertArrayToReadableStream([
+                  { type: 'stream-start', warnings: [] },
+                  {
+                    type: 'response-metadata',
+                    id: 'failed-id',
+                    modelId: 'm',
+                    timestamp: new Date(1),
+                  },
+                  {
+                    type: 'error',
+                    error: createProviderStreamError({
+                      message: 'Overloaded',
+                      code: 'server_is_overloaded',
+                      statusCode: 503,
+                      isRetryable: true,
+                      data: {
+                        code: 'server_is_overloaded',
+                        message: 'Overloaded',
+                      },
+                    }),
+                  },
+                ]),
+              };
+            }
+
+            return {
+              stream: convertArrayToReadableStream([
+                {
+                  type: 'response-metadata',
+                  id: 'recovered-id',
+                  modelId: 'm',
+                  timestamp: new Date(2),
+                },
+                { type: 'text-start', id: '1' },
+                { type: 'text-delta', id: '1', delta: 'recovered' },
+                { type: 'text-end', id: '1' },
+                {
+                  type: 'finish',
+                  finishReason: { unified: 'stop', raw: 'stop' },
+                  usage: testUsage,
+                },
+              ]),
+            };
+          },
+        }),
+        prompt: 'test-input',
+        maxRetries: 2,
+        onError,
+      });
+
+      const parts = await convertAsyncIterableToArray(result.fullStream);
+
+      expect(callCount).toBe(2);
+      expect(await result.text).toBe('recovered');
+      expect(onError).not.toHaveBeenCalled();
+      expect((await result.finalStep).response.id).toBe('recovered-id');
+      expect(parts.some(part => part.type === 'error')).toBe(false);
+    });
+
+    it('should not retry a retryable stream error under maxRetries once content has started', async () => {
+      let callCount = 0;
+      const onError = vi.fn();
+
+      const result = streamText({
+        model: new MockLanguageModelV4({
+          doStream: async () => {
+            callCount++;
+            return {
+              response: { headers: { 'retry-after-ms': '0' } },
+              stream: convertArrayToReadableStream([
+                { type: 'text-start', id: '1' },
+                { type: 'text-delta', id: '1', delta: 'partial' },
+                {
+                  type: 'error',
+                  error: createProviderStreamError({
+                    message: 'Overloaded',
+                    statusCode: 503,
+                    isRetryable: true,
+                    data: { message: 'Overloaded' },
+                  }),
+                },
+              ]),
+            };
+          },
+        }),
+        prompt: 'test-input',
+        maxRetries: 2,
+        onError,
+      });
+
+      await result.consumeStream();
+
+      expect(callCount).toBe(1);
+      expect(onError).toHaveBeenCalledTimes(1);
+    });
+
+    it('should share the maxRetries budget across request throws and pre-output stream errors', async () => {
+      let callCount = 0;
+      const onError = vi.fn();
+
+      const result = streamText({
+        model: new MockLanguageModelV4({
+          doStream: async () => {
+            const call = ++callCount;
+            if (call === 1) {
+              throw new APICallError({
+                message: 'initial overload',
+                url: 'https://api.test.com',
+                requestBodyValues: {},
+                statusCode: 503,
+                responseHeaders: { 'retry-after-ms': '0' },
+                isRetryable: true,
+              });
+            }
+
+            if (call === 2) {
+              return {
+                response: { headers: { 'retry-after-ms': '0' } },
+                stream: convertArrayToReadableStream([
+                  { type: 'stream-start', warnings: [] },
+                  {
+                    type: 'error',
+                    error: createProviderStreamError({
+                      message: 'second overload',
+                      statusCode: 503,
+                      isRetryable: true,
+                      data: { message: 'second overload' },
+                    }),
+                  },
+                ]),
+              };
+            }
+
+            return {
+              response: { headers: { 'retry-after-ms': '0' } },
+              stream: convertArrayToReadableStream([
+                { type: 'stream-start', warnings: [] },
+                {
+                  type: 'error',
+                  error: createProviderStreamError({
+                    message: 'final overload',
+                    statusCode: 503,
+                    isRetryable: true,
+                    data: { message: 'final overload' },
+                  }),
+                },
+              ]),
+            };
+          },
+        }),
+        prompt: 'test-input',
+        maxRetries: 2,
+        onError,
+      });
+
+      const parts = await convertAsyncIterableToArray(result.fullStream);
+
+      expect(callCount).toBe(3);
+      expect(onError).toHaveBeenCalledTimes(1);
+      expect(
+        StreamProviderError.isInstance(onError.mock.calls[0][0].error),
+      ).toBe(true);
+      expect(onError.mock.calls[0][0].error).toMatchObject({
+        message: 'final overload',
+      });
+      expect(parts).toContainEqual({
+        type: 'error',
+        error: expect.objectContaining({ message: 'final overload' }),
+      });
+    });
+
+    it('should not retry a pre-output retryable stream error when maxRetries is 0', async () => {
+      let callCount = 0;
+      const onError = vi.fn();
+
+      const result = streamText({
+        model: new MockLanguageModelV4({
+          doStream: async () => {
+            callCount++;
+            return {
+              response: { headers: { 'retry-after-ms': '0' } },
+              stream: convertArrayToReadableStream([
+                { type: 'stream-start', warnings: [] },
+                {
+                  type: 'error',
+                  error: createProviderStreamError({
+                    message: 'Overloaded',
+                    statusCode: 503,
+                    isRetryable: true,
+                    data: { message: 'Overloaded' },
+                  }),
+                },
+              ]),
+            };
+          },
+        }),
+        prompt: 'test-input',
+        maxRetries: 0,
+        onError,
+      });
+
+      await result.consumeStream();
+
+      expect(callCount).toBe(1);
+      expect(onError).toHaveBeenCalledTimes(1);
+    });
+
+    it('should continue the exponential backoff schedule after a pre-output stream retry', async () => {
+      vi.useFakeTimers();
+      let callCount = 0;
+
+      const result = streamText({
+        model: new MockLanguageModelV4({
+          doStream: async () => {
+            const call = ++callCount;
+            if (call === 1) {
+              return {
+                stream: convertArrayToReadableStream([
+                  { type: 'stream-start', warnings: [] },
+                  {
+                    type: 'error',
+                    error: createProviderStreamError({
+                      message: 'initial stream overload',
+                      statusCode: 503,
+                      isRetryable: true,
+                      data: { message: 'initial stream overload' },
+                    }),
+                  },
+                ]),
+              };
+            }
+
+            if (call === 2) {
+              throw new APICallError({
+                message: 'subsequent request overload',
+                url: 'https://api.test.com',
+                requestBodyValues: {},
+                statusCode: 503,
+                isRetryable: true,
+              });
+            }
+
+            return {
+              stream: convertArrayToReadableStream([
+                { type: 'text-start', id: '1' },
+                { type: 'text-delta', id: '1', delta: 'recovered' },
+                { type: 'text-end', id: '1' },
+                {
+                  type: 'finish',
+                  finishReason: { unified: 'stop', raw: 'stop' },
+                  usage: testUsage,
+                },
+              ]),
+            };
+          },
+        }),
+        prompt: 'test-input',
+        maxRetries: 2,
+      });
+
+      const textPromise = result.text;
+
+      await vi.advanceTimersByTimeAsync(1999);
+      expect(callCount).toBe(1);
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(callCount).toBe(2);
+
+      // Next retry must wait 4000ms rather than restarting at 2000ms.
+      await vi.advanceTimersByTimeAsync(3999);
+      expect(callCount).toBe(2);
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(callCount).toBe(3);
+      expect(await textPromise).toBe('recovered');
+    });
+
+    it('should give explicit stream retries a fresh maxRetries budget', async () => {
+      let callCount = 0;
+
+      const result = streamText({
+        model: new MockLanguageModelV4({
+          doStream: async () => {
+            const call = ++callCount;
+            if (call === 1 || call === 3) {
+              throw new APICallError({
+                message: 'transient request error',
+                url: 'https://api.test.com',
+                requestBodyValues: {},
+                statusCode: 503,
+                responseHeaders: { 'retry-after-ms': '0' },
+                isRetryable: true,
+              });
+            }
+
+            if (call === 2) {
+              return {
+                stream: convertArrayToReadableStream([
+                  { type: 'text-start', id: '1' },
+                  { type: 'text-delta', id: '1', delta: 'partial' },
+                  { type: 'error', error: new Error('mid-stream failure') },
+                ]),
+              };
+            }
+
+            return {
+              stream: convertArrayToReadableStream([
+                { type: 'text-start', id: '2' },
+                { type: 'text-delta', id: '2', delta: 'recovered' },
+                { type: 'text-end', id: '2' },
+                {
+                  type: 'finish',
+                  finishReason: { unified: 'stop', raw: 'stop' },
+                  usage: testUsage,
+                },
+              ]),
+            };
+          },
+        }),
+        prompt: 'test-input',
+        maxRetries: 1,
+        streamRetries: 1,
+        onError: () => {},
+      });
+
+      await result.consumeStream();
+
+      expect(callCount).toBe(4);
+      expect(await result.text).toBe('recovered');
+    });
+
+    it('should give callback stream retries a fresh maxRetries budget', async () => {
+      let callCount = 0;
+
+      const result = streamText({
+        model: new MockLanguageModelV4({
+          doStream: async () => {
+            const call = ++callCount;
+            if (call === 1 || call === 3) {
+              throw new APICallError({
+                message: 'transient request error',
+                url: 'https://api.test.com',
+                requestBodyValues: {},
+                statusCode: 503,
+                responseHeaders: { 'retry-after-ms': '0' },
+                isRetryable: true,
+              });
+            }
+
+            if (call === 2) {
+              return {
+                stream: convertArrayToReadableStream([
+                  { type: 'text-start', id: '1' },
+                  { type: 'text-delta', id: '1', delta: 'partial' },
+                  { type: 'error', error: new Error('mid-stream failure') },
+                ]),
+              };
+            }
+
+            return {
+              stream: convertArrayToReadableStream([
+                { type: 'text-start', id: '2' },
+                { type: 'text-delta', id: '2', delta: 'recovered' },
+                { type: 'text-end', id: '2' },
+                {
+                  type: 'finish',
+                  finishReason: { unified: 'stop', raw: 'stop' },
+                  usage: testUsage,
+                },
+              ]),
+            };
+          },
+        }),
+        prompt: 'test-input',
+        maxRetries: 1,
+        streamRetries: 0,
+        onError: () => ({ retry: true }),
+      });
+
+      await result.consumeStream();
+
+      expect(callCount).toBe(4);
+      expect(await result.text).toBe('recovered');
+    });
+
+    describe('pre-output stream retries', () => {
+      const retryableStreamError = () =>
+        createProviderStreamError({
+          message: 'Overloaded',
+          code: 'server_is_overloaded',
+          statusCode: 503,
+          isRetryable: true,
+          data: { message: 'Overloaded' },
+        });
+
+      const healthyStream = () =>
+        convertArrayToReadableStream<LanguageModelV4StreamPart>([
+          { type: 'text-start', id: '1' },
+          { type: 'text-delta', id: '1', delta: 'recovered' },
+          { type: 'text-end', id: '1' },
+          {
+            type: 'finish',
+            finishReason: { unified: 'stop', raw: 'stop' },
+            usage: testUsage,
+          },
+        ]);
+
+      it.each([
+        ['text-start', { type: 'text-start', id: 'part-1' }],
+        ['text-delta', { type: 'text-delta', id: 'part-1', delta: 'partial' }],
+        ['reasoning-delta', { type: 'reasoning-delta', id: 'r1', delta: 'x' }],
+        [
+          'tool-input-start',
+          { type: 'tool-input-start', id: 'call-1', toolName: 'tool1' },
+        ],
+        [
+          'source',
+          {
+            type: 'source',
+            sourceType: 'url',
+            id: 'source-1',
+            url: 'https://example.com',
+          },
+        ],
+        [
+          'file',
+          {
+            type: 'file',
+            mediaType: 'image/png',
+            data: { type: 'data', data: new Uint8Array([1]) },
+          },
+        ],
+        ['custom', { type: 'custom', kind: 'test.kind' }],
+      ] as Array<[string, LanguageModelV4StreamPart]>)(
+        'should not replace an attempt that already forwarded a %s part',
+        async (_, part) => {
+          let callCount = 0;
+          const onError = vi.fn();
+
+          const result = streamText({
+            model: new MockLanguageModelV4({
+              doStream: async () => {
+                if (callCount++ === 0) {
+                  return {
+                    response: { headers: { 'retry-after-ms': '0' } },
+                    stream:
+                      convertArrayToReadableStream<LanguageModelV4StreamPart>([
+                        part,
+                        { type: 'error', error: retryableStreamError() },
+                      ]),
+                  };
+                }
+
+                return { stream: healthyStream() };
+              },
+            }),
+            prompt: 'test-input',
+            maxRetries: 2,
+            onError,
+          });
+
+          const parts = await convertAsyncIterableToArray(result.fullStream);
+
+          expect(callCount).toBe(1);
+          expect(onError).toHaveBeenCalledTimes(1);
+          expect(parts.some(current => current.type === 'error')).toBe(true);
+        },
+      );
+
+      it('should replace an attempt that only forwarded pings', async () => {
+        let callCount = 0;
+
+        const result = streamText({
+          model: new MockLanguageModelV4({
+            doStream: async () => {
+              if (callCount++ === 0) {
+                return {
+                  response: { headers: { 'retry-after-ms': '0' } },
+                  stream:
+                    convertArrayToReadableStream<LanguageModelV4StreamPart>([
+                      { type: 'stream-start', warnings: [] },
+                      { type: 'ping' },
+                      { type: 'error', error: retryableStreamError() },
+                    ]),
+                };
+              }
+
+              return { stream: healthyStream() };
+            },
+          }),
+          prompt: 'test-input',
+          maxRetries: 2,
+        });
+
+        expect(await result.text).toBe('recovered');
+        expect(callCount).toBe(2);
+      });
+
+      it('should replace an attempt that only forwarded raw chunks and keep the raw chunks of both attempts', async () => {
+        let callCount = 0;
+
+        const result = streamText({
+          model: new MockLanguageModelV4({
+            doStream: async () => {
+              const call = ++callCount;
+              return {
+                response: { headers: { 'retry-after-ms': '0' } },
+                stream:
+                  call === 1
+                    ? convertArrayToReadableStream<LanguageModelV4StreamPart>([
+                        { type: 'stream-start', warnings: [] },
+                        { type: 'raw', rawValue: { attempt: 1 } },
+                        { type: 'error', error: retryableStreamError() },
+                      ])
+                    : convertArrayToReadableStream<LanguageModelV4StreamPart>([
+                        { type: 'stream-start', warnings: [] },
+                        { type: 'raw', rawValue: { attempt: 2 } },
+                        { type: 'text-start', id: '1' },
+                        { type: 'text-delta', id: '1', delta: 'recovered' },
+                        { type: 'text-end', id: '1' },
+                        {
+                          type: 'finish',
+                          finishReason: { unified: 'stop', raw: 'stop' },
+                          usage: testUsage,
+                        },
+                      ]),
+              };
+            },
+          }),
+          prompt: 'test-input',
+          maxRetries: 2,
+          include: { rawChunks: true },
+        });
+
+        const parts = await convertAsyncIterableToArray(result.fullStream);
+
+        expect(callCount).toBe(2);
+        expect(await result.text).toBe('recovered');
+        // raw chunks are observations of the provider stream, one per attempt:
+        expect(
+          parts
+            .filter(part => part.type === 'raw')
+            .map(part => (part as { rawValue: { attempt: number } }).rawValue),
+        ).toEqual([{ attempt: 1 }, { attempt: 2 }]);
+      });
+
+      it('should retry a retryable APICallError received in the stream', async () => {
+        let callCount = 0;
+
+        const result = streamText({
+          model: new MockLanguageModelV4({
+            doStream: async () => {
+              if (callCount++ === 0) {
+                return {
+                  response: { headers: { 'retry-after-ms': '0' } },
+                  stream:
+                    convertArrayToReadableStream<LanguageModelV4StreamPart>([
+                      {
+                        type: 'error',
+                        error: new APICallError({
+                          message: 'Overloaded',
+                          url: 'https://api.test.com',
+                          requestBodyValues: {},
+                          statusCode: 503,
+                          isRetryable: true,
+                        }),
+                      },
+                    ]),
+                };
+              }
+
+              return { stream: healthyStream() };
+            },
+          }),
+          prompt: 'test-input',
+          maxRetries: 2,
+        });
+
+        expect(await result.text).toBe('recovered');
+        expect(callCount).toBe(2);
+      });
+
+      it('should keep the consumer stream shape, response metadata, and callbacks of the recovered attempt', async () => {
+        let callCount = 0;
+        const onChunk = vi.fn();
+        const onError = vi.fn();
+        const onStepError = vi.fn();
+        const onStepStart = vi.fn();
+
+        const result = streamText({
+          model: new MockLanguageModelV4({
+            doStream: async () => {
+              if (callCount++ === 0) {
+                return {
+                  response: { headers: { 'retry-after-ms': '0' } },
+                  stream:
+                    convertArrayToReadableStream<LanguageModelV4StreamPart>([
+                      { type: 'stream-start', warnings: [] },
+                      {
+                        type: 'response-metadata',
+                        id: 'failed-id',
+                        modelId: 'failed-model',
+                        timestamp: new Date(1),
+                      },
+                      { type: 'error', error: retryableStreamError() },
+                    ]),
+                };
+              }
+
+              return {
+                response: { headers: { 'retry-after-ms': '0' } },
+                stream: convertArrayToReadableStream<LanguageModelV4StreamPart>(
+                  [
+                    { type: 'stream-start', warnings: [] },
+                    {
+                      type: 'response-metadata',
+                      id: 'recovered-id',
+                      modelId: 'recovered-model',
+                      timestamp: new Date(2),
+                    },
+                    { type: 'text-start', id: '1' },
+                    { type: 'text-delta', id: '1', delta: 'recovered' },
+                    { type: 'text-end', id: '1' },
+                    {
+                      type: 'finish',
+                      finishReason: { unified: 'stop', raw: 'stop' },
+                      usage: testUsage,
+                    },
+                  ],
+                ),
+              };
+            },
+          }),
+          prompt: 'test-input',
+          maxRetries: 2,
+          onChunk,
+          onError,
+          onStepError,
+          onStepStart,
+        });
+
+        const parts = await convertAsyncIterableToArray(result.fullStream);
+
+        expect(parts.map(part => part.type)).toStrictEqual([
+          'start',
+          'start-step',
+          'text-start',
+          'text-delta',
+          'text-end',
+          'finish-step',
+          'finish',
+        ]);
+        expect(await result.text).toBe('recovered');
+        expect(await result.steps).toHaveLength(1);
+
+        const step = await result.finalStep;
+        expect(step.response).toMatchObject({
+          id: 'recovered-id',
+          modelId: 'recovered-model',
+          timestamp: new Date(2),
+        });
+        expect(step.usage).toMatchObject({
+          inputTokens: 3,
+          outputTokens: 10,
+          totalTokens: 13,
+        });
+
+        // the discarded attempt is not reported to any callback:
+        expect(onStepStart).toHaveBeenCalledTimes(1);
+        expect(onError).not.toHaveBeenCalled();
+        expect(onStepError).not.toHaveBeenCalled();
+        expect(
+          onChunk.mock.calls.filter(([event]) => event.chunk.type === 'error'),
+        ).toHaveLength(0);
+      });
+
+      it('should report the last error once when the pre-output retries are exhausted', async () => {
+        let callCount = 0;
+        const onChunk = vi.fn();
+        const onError = vi.fn();
+
+        const result = streamText({
+          model: new MockLanguageModelV4({
+            doStream: async () => {
+              callCount++;
+              return {
+                response: { headers: { 'retry-after-ms': '0' } },
+                stream: convertArrayToReadableStream<LanguageModelV4StreamPart>(
+                  [
+                    { type: 'stream-start', warnings: [] },
+                    { type: 'error', error: retryableStreamError() },
+                  ],
+                ),
+              };
+            },
+          }),
+          prompt: 'test-input',
+          maxRetries: 1,
+          onChunk,
+          onError,
+        });
+
+        const parts = await convertAsyncIterableToArray(result.fullStream);
+
+        expect(callCount).toBe(2);
+        expect(parts.filter(part => part.type === 'error')).toHaveLength(1);
+        expect(onError).toHaveBeenCalledTimes(1);
+        expect(
+          StreamProviderError.isInstance(onError.mock.calls[0][0].error),
+        ).toBe(true);
+        expect(
+          onChunk.mock.calls.filter(([event]) => event.chunk.type === 'error'),
+        ).toHaveLength(1);
+      });
+
+      it('should retry a pre-output stream error by default when maxRetries is not set', async () => {
+        let callCount = 0;
+
+        const result = streamText({
+          model: new MockLanguageModelV4({
+            doStream: async () => {
+              if (callCount++ === 0) {
+                return {
+                  response: { headers: { 'retry-after-ms': '0' } },
+                  stream:
+                    convertArrayToReadableStream<LanguageModelV4StreamPart>([
+                      { type: 'stream-start', warnings: [] },
+                      { type: 'error', error: retryableStreamError() },
+                    ]),
+                };
+              }
+
+              return { stream: healthyStream() };
+            },
+          }),
+          prompt: 'test-input',
+        });
+
+        expect(await result.text).toBe('recovered');
+        expect(callCount).toBe(2);
+      });
+
+      it('should use the retry-after-ms header of the failing attempt for the retry delay', async () => {
+        vi.useFakeTimers();
+        let callCount = 0;
+
+        const result = streamText({
+          model: new MockLanguageModelV4({
+            doStream: async () => {
+              if (callCount++ === 0) {
+                return {
+                  response: { headers: { 'retry-after-ms': '1500' } },
+                  stream:
+                    convertArrayToReadableStream<LanguageModelV4StreamPart>([
+                      { type: 'stream-start', warnings: [] },
+                      { type: 'error', error: retryableStreamError() },
+                    ]),
+                };
+              }
+
+              return { stream: healthyStream() };
+            },
+          }),
+          prompt: 'test-input',
+          maxRetries: 2,
+        });
+
+        const textPromise = result.text;
+
+        await vi.advanceTimersByTimeAsync(1499);
+        expect(callCount).toBe(1);
+
+        await vi.advanceTimersByTimeAsync(1);
+        expect(callCount).toBe(2);
+        expect(await textPromise).toBe('recovered');
+      });
+
+      it('should keep wrapping exhausted request retries in a RetryError', async () => {
+        let callCount = 0;
+        const onError = vi.fn();
+
+        const result = streamText({
+          model: new MockLanguageModelV4({
+            doStream: async () => {
+              callCount++;
+              throw new APICallError({
+                message: 'transient request error',
+                url: 'https://api.test.com',
+                requestBodyValues: {},
+                statusCode: 503,
+                responseHeaders: { 'retry-after-ms': '0' },
+                isRetryable: true,
+              });
+            },
+          }),
+          prompt: 'test-input',
+          maxRetries: 2,
+          onError,
+        });
+
+        const parts = await convertAsyncIterableToArray(result.fullStream);
+        const errorPart = parts.find(part => part.type === 'error');
+
+        expect(callCount).toBe(3);
+        expect(errorPart?.type).toBe('error');
+        if (errorPart?.type !== 'error') {
+          expect.fail('Expected an error part');
+        }
+        expect(RetryError.isInstance(errorPart.error)).toBe(true);
+        expect(errorPart.error).toMatchObject({
+          reason: 'maxRetriesExceeded',
+          errors: expect.any(Array),
+        });
+        expect(onError).toHaveBeenCalledTimes(1);
+      });
+
+      it('should surface the last request failure unwrapped when pre-output retries used the whole budget', async () => {
+        let callCount = 0;
+        const requestError = new APICallError({
+          message: 'transient request error',
+          url: 'https://api.test.com',
+          requestBodyValues: {},
+          statusCode: 503,
+          isRetryable: true,
+        });
+        const onError = vi.fn();
+
+        const result = streamText({
+          model: new MockLanguageModelV4({
+            doStream: async () => {
+              if (callCount++ < 2) {
+                return {
+                  response: { headers: { 'retry-after-ms': '0' } },
+                  stream:
+                    convertArrayToReadableStream<LanguageModelV4StreamPart>([
+                      { type: 'stream-start', warnings: [] },
+                      { type: 'error', error: retryableStreamError() },
+                    ]),
+                };
+              }
+
+              throw requestError;
+            },
+          }),
+          prompt: 'test-input',
+          maxRetries: 2,
+          onError,
+        });
+
+        const parts = await convertAsyncIterableToArray(result.fullStream);
+        const errorPart = parts.find(part => part.type === 'error');
+
+        // the step has no retries left, so the failing call reports its own
+        // error, like a call made with `maxRetries: 0`:
+        expect(callCount).toBe(3);
+        expect(errorPart?.type).toBe('error');
+        if (errorPart?.type !== 'error') {
+          expect.fail('Expected an error part');
+        }
+        expect(errorPart.error).toBe(requestError);
+        expect(onError).toHaveBeenCalledTimes(1);
+      });
+
+      it('should bound request-level and pre-output stream retries to maxRetries together', async () => {
+        let callCount = 0;
+
+        const result = streamText({
+          model: new MockLanguageModelV4({
+            doStream: async () => {
+              const call = ++callCount;
+              if (call === 1) {
+                throw new APICallError({
+                  message: 'transient request error',
+                  url: 'https://api.test.com',
+                  requestBodyValues: {},
+                  statusCode: 503,
+                  responseHeaders: { 'retry-after-ms': '0' },
+                  isRetryable: true,
+                });
+              }
+
+              return {
+                response: { headers: { 'retry-after-ms': '0' } },
+                stream: convertArrayToReadableStream<LanguageModelV4StreamPart>(
+                  [
+                    { type: 'stream-start', warnings: [] },
+                    { type: 'error', error: retryableStreamError() },
+                  ],
+                ),
+              };
+            },
+          }),
+          prompt: 'test-input',
+          maxRetries: 1,
+          onError: () => {},
+        });
+
+        await result.consumeStream();
+
+        expect(callCount).toBe(2);
+      });
+
+      it('should stop a pending retry delay when the call is aborted', async () => {
+        const abortController = new AbortController();
+        let callCount = 0;
+
+        const result = streamText({
+          model: new MockLanguageModelV4({
+            doStream: async () => {
+              callCount++;
+              return {
+                // a long retry-after keeps the retry waiting until the abort
+                response: { headers: { 'retry-after-ms': '10000' } },
+                stream: convertArrayToReadableStream<LanguageModelV4StreamPart>(
+                  [
+                    { type: 'stream-start', warnings: [] },
+                    { type: 'error', error: retryableStreamError() },
+                  ],
+                ),
+              };
+            },
+          }),
+          prompt: 'test-input',
+          maxRetries: 2,
+          abortSignal: abortController.signal,
+        });
+
+        const partsPromise = convertAsyncIterableToArray(result.fullStream);
+        setTimeout(() => abortController.abort(), 50);
+        const parts = await partsPromise;
+
+        expect(callCount).toBe(1);
+        // the abort ends the run while the retry is still waiting:
+        expect(parts.map(part => part.type)).toStrictEqual(['start', 'abort']);
+      });
+    });
+
     it('should invoke onError callback when error is thrown in 2nd step', async () => {
       const onError = vi.fn();
       let responseCount = 0;
 
       const result = streamText({
         model: new MockLanguageModelV4({
-          doStream: async ({ prompt, tools, toolChoice }) => {
+          doStream: async () => {
             if (responseCount++ === 0) {
               return {
                 stream: convertArrayToReadableStream([
@@ -4743,7 +5701,9 @@ describe('streamText', () => {
         onStepError,
       });
 
-      await result.consumeStream();
+      const consuming = result.consumeStream();
+      await vi.advanceTimersByTimeAsync(6000);
+      await consuming;
 
       expect(attempts).toBe(3);
       expect(onStepStart).toHaveBeenCalledTimes(1);
@@ -7149,15 +8109,11 @@ describe('streamText', () => {
           });
 
           // Get the UI message stream and break after third chunk
-          const stream = result.toUIMessageStream();
-          let chunkCount = 0;
-
-          for await (const chunk of stream) {
-            chunkCount++;
-            if (chunkCount === 3) {
-              break; // Break the iteration early, simulating cancellation
-            }
+          const reader = result.toUIMessageStream().getReader();
+          for (let i = 0; i < 3; i++) {
+            await reader.read();
           }
+          await reader.cancel(); // simulate cancellation
 
           // Verify that onFinish was NOT called when stream was cancelled
           expect(onFinish).not.toHaveBeenCalled();
@@ -7638,6 +8594,7 @@ describe('streamText', () => {
             {
               "finishReason": "stop",
               "rawFinishReason": "stop",
+              "stoppedBy": "model",
               "totalUsage": {
                 "inputTokenDetails": {
                   "cacheReadTokens": undefined,
@@ -10299,7 +11256,6 @@ describe('streamText', () => {
       let endModel: StepResult<any>['model'] | undefined;
       let endStepModels: Array<StepResult<any>['model']> = [];
       let endResponseModelId: string | undefined;
-      let responseCount = 0;
 
       const alternateModel = new MockLanguageModelV4({
         provider: 'alternate-provider',
@@ -10321,7 +11277,6 @@ describe('streamText', () => {
       const result = streamText({
         model: new MockLanguageModelV4({
           doStream: async () => {
-            responseCount++;
             return {
               stream: convertArrayToReadableStream([
                 {
@@ -12416,6 +13371,7 @@ describe('streamText', () => {
           {
             "finishReason": "stop",
             "rawFinishReason": "stop",
+            "stoppedBy": "stop-condition",
             "totalUsage": {
               "inputTokenDetails": {
                 "cacheReadTokens": 0,
@@ -12530,6 +13486,7 @@ describe('streamText', () => {
           {
             "finishReason": "stop",
             "rawFinishReason": "stop",
+            "stoppedBy": "model",
             "totalUsage": {
               "inputTokenDetails": {
                 "cacheReadTokens": undefined,
@@ -12687,7 +13644,7 @@ describe('streamText', () => {
           },
         },
         onEnd: async event => {
-          result = event as unknown as typeof result;
+          result = event;
         },
         ...defaultSettings(),
       });
@@ -13113,6 +14070,7 @@ describe('streamText', () => {
               "warnings": [],
             },
           ],
+          "stoppedBy": "stop-condition",
           "text": "Hello, world!",
           "toolCalls": [
             {
@@ -13181,7 +14139,7 @@ describe('streamText', () => {
       const resultObject = streamText({
         model: modelWithSources,
         onFinish: async event => {
-          result = event as unknown as typeof result;
+          result = event;
         },
         ...defaultSettings(),
       });
@@ -13486,6 +14444,7 @@ describe('streamText', () => {
               "warnings": [],
             },
           ],
+          "stoppedBy": "model",
           "text": "Hello!",
           "toolCalls": [],
           "toolResults": [],
@@ -13531,7 +14490,7 @@ describe('streamText', () => {
       const resultObject = streamText({
         model: modelWithCustom,
         onFinish: async event => {
-          result = event as unknown as typeof result;
+          result = event;
         },
         ...defaultSettings(),
       });
@@ -13562,7 +14521,7 @@ describe('streamText', () => {
       const resultObject = streamText({
         model: modelWithFiles,
         onFinish: async event => {
-          result = event as unknown as typeof result;
+          result = event;
         },
         ...defaultSettings(),
       });
@@ -13907,6 +14866,7 @@ describe('streamText', () => {
               "warnings": [],
             },
           ],
+          "stoppedBy": "model",
           "text": "Hello!",
           "toolCalls": [],
           "toolResults": [],
@@ -14212,7 +15172,7 @@ describe('streamText', () => {
           },
           prompt: 'test-input',
           onFinish: async event => {
-            onFinishResult = event as unknown as typeof onFinishResult;
+            onFinishResult = event;
           },
           onStepFinish: async event => {
             onStepFinishResults.push(event);
@@ -14521,6 +15481,7 @@ describe('streamText', () => {
               {
                 "finishReason": "stop",
                 "rawFinishReason": "stop",
+                "stoppedBy": "model",
                 "totalUsage": {
                   "inputTokenDetails": {
                     "cacheReadTokens": 0,
@@ -14976,6 +15937,7 @@ describe('streamText', () => {
                   "warnings": [],
                 },
               ],
+              "stoppedBy": "model",
               "text": "Hello, world!",
               "toolCalls": [
                 {
@@ -16402,7 +17364,7 @@ describe('streamText', () => {
         let responseCount = 0;
         result = streamText({
           model: new MockLanguageModelV4({
-            doStream: async ({ prompt, tools, toolChoice }) => {
+            doStream: async () => {
               switch (responseCount++) {
                 case 0: {
                   return {
@@ -16474,7 +17436,7 @@ describe('streamText', () => {
           prompt: 'test-input',
           onFinish: async event => {
             expect(onFinishResult).to.be.undefined;
-            onFinishResult = event as unknown as typeof onFinishResult;
+            onFinishResult = event;
           },
           onStepFinish: async event => {
             onStepFinishResults.push(event);
@@ -16665,6 +17627,7 @@ describe('streamText', () => {
               {
                 "finishReason": "stop",
                 "rawFinishReason": "stop",
+                "stoppedBy": "model",
                 "totalUsage": {
                   "inputTokenDetails": {
                     "cacheReadTokens": 0,
@@ -17120,6 +18083,7 @@ describe('streamText', () => {
                   "warnings": [],
                 },
               ],
+              "stoppedBy": "model",
               "text": "Hello, world!",
               "toolCalls": [
                 {
@@ -18864,6 +19828,7 @@ describe('streamText', () => {
               {
                 "finishReason": "stop",
                 "rawFinishReason": "stop",
+                "stoppedBy": "model",
                 "totalUsage": {
                   "inputTokenDetails": {
                     "cacheReadTokens": undefined,
@@ -18954,6 +19919,108 @@ describe('streamText', () => {
               },
             ]
           `);
+      });
+    });
+
+    describe('provider-executed tool with preliminary result', () => {
+      let result: StreamTextResult<any, any, any>;
+
+      beforeEach(async () => {
+        result = streamText({
+          model: createTestModel({
+            stream: convertArrayToReadableStream([
+              {
+                type: 'tool-call',
+                toolCallId: 'call-1',
+                toolName: 'image_generation',
+                input: `{}`,
+                providerExecuted: true,
+              },
+              {
+                type: 'tool-result',
+                toolCallId: 'call-1',
+                toolName: 'image_generation',
+                result: { result: 'partial-image' },
+                preliminary: true,
+              },
+              {
+                type: 'tool-result',
+                toolCallId: 'call-1',
+                toolName: 'image_generation',
+                result: { result: 'final-image' },
+              },
+              {
+                type: 'finish',
+                finishReason: { unified: 'stop', raw: 'stop' },
+                usage: testUsage,
+              },
+            ]),
+          }),
+          tools: {
+            image_generation: {
+              type: 'provider',
+              isProviderExecuted: true,
+              id: 'test.image_generation',
+              inputSchema: z.object({}),
+              outputSchema: z.object({ result: z.string() }),
+              args: {},
+            },
+          },
+          ...defaultSettings(),
+        });
+      });
+
+      it('should include the preliminary flag in the full stream', async () => {
+        const parts = await convertAsyncIterableToArray(result.stream);
+
+        expect(parts.filter(part => part.type === 'tool-result'))
+          .toMatchInlineSnapshot(`
+            [
+              {
+                "dynamic": undefined,
+                "input": {},
+                "output": {
+                  "result": "partial-image",
+                },
+                "preliminary": true,
+                "providerExecuted": true,
+                "toolCallId": "call-1",
+                "toolName": "image_generation",
+                "type": "tool-result",
+              },
+              {
+                "dynamic": undefined,
+                "input": {},
+                "output": {
+                  "result": "final-image",
+                },
+                "providerExecuted": true,
+                "toolCallId": "call-1",
+                "toolName": "image_generation",
+                "type": "tool-result",
+              },
+            ]
+          `);
+      });
+
+      it('should only include the final tool result in content', async () => {
+        expect(
+          (await result.content).filter(part => part.type === 'tool-result'),
+        ).toMatchInlineSnapshot(`
+          [
+            {
+              "dynamic": undefined,
+              "input": {},
+              "output": {
+                "result": "final-image",
+              },
+              "providerExecuted": true,
+              "toolCallId": "call-1",
+              "toolName": "image_generation",
+              "type": "tool-result",
+            },
+          ]
+        `);
       });
     });
 
@@ -19423,6 +20490,7 @@ describe('streamText', () => {
               {
                 "finishReason": "tool-calls",
                 "rawFinishReason": undefined,
+                "stoppedBy": "stop-condition",
                 "totalUsage": {
                   "inputTokenDetails": {
                     "cacheReadTokens": undefined,
@@ -20622,14 +21690,11 @@ describe('streamText', () => {
       class MockLanguageModelWithImageSupport extends MockLanguageModelV4 {
         constructor() {
           super({
-            supportedUrls() {
+            supportedUrls(): Record<string, RegExp[]> {
               supportedUrlsCalled = true;
               // Reference 'this' to verify context
               return this.modelId === 'mock-model-id'
-                ? ({ 'image/*': [/^https:\/\/.*$/] } as Record<
-                    string,
-                    RegExp[]
-                  >)
+                ? { 'image/*': [/^https:\/\/.*$/] }
                 : {};
             },
             doStream: async () => ({
@@ -20780,6 +21845,7 @@ describe('streamText', () => {
             {
               "finishReason": "stop",
               "rawFinishReason": "stop",
+              "stoppedBy": "stop-condition",
               "totalUsage": {
                 "inputTokenDetails": {
                   "cacheReadTokens": undefined,
@@ -21558,7 +22624,7 @@ describe('streamText', () => {
           },
           prompt: 'test-input',
           onFinish: async event => {
-            result = event as unknown as typeof result;
+            result = event;
           },
           experimental_transform: upperCaseTransform,
           _internal: {
@@ -21988,6 +23054,7 @@ describe('streamText', () => {
                 "warnings": [],
               },
             ],
+            "stoppedBy": "stop-condition",
             "text": "HELLO, WORLD!",
             "toolCalls": [
               {
@@ -22092,7 +23159,7 @@ describe('streamText', () => {
           },
           prompt: 'test-input',
           onStepFinish: async event => {
-            result = event as unknown as typeof result;
+            result = event;
           },
           experimental_transform: upperCaseTransform,
           _internal: {
@@ -22430,6 +23497,7 @@ describe('streamText', () => {
             {
               "finishReason": "stop",
               "rawFinishReason": "stop",
+              "stoppedBy": "stop-condition",
               "totalUsage": {
                 "inputTokenDetails": {
                   "cacheReadTokens": undefined,
@@ -22451,10 +23519,29 @@ describe('streamText', () => {
       });
     });
 
+    describe('with transformation that reads tools', () => {
+      it('should pass an empty tool set when no tools are provided', async () => {
+        let receivedTools: unknown;
+
+        const result = streamText({
+          model: createTestModel(),
+          experimental_transform: ({ tools }) => {
+            receivedTools = tools;
+            return new TransformStream();
+          },
+          prompt: 'test-input',
+        });
+
+        await result.consumeStream();
+
+        expect(receivedTools).toStrictEqual({});
+      });
+    });
+
     describe('with multiple transformations', () => {
       const toUppercaseAndAddCommaTransform =
         <TOOLS extends ToolSet>() =>
-        (options: { tools: TOOLS }) =>
+        () =>
           new TransformStream<TextStreamPart<TOOLS>, TextStreamPart<TOOLS>>({
             transform(chunk, controller) {
               if (chunk.type !== 'text-delta') {
@@ -22471,7 +23558,7 @@ describe('streamText', () => {
 
       const omitCommaTransform =
         <TOOLS extends ToolSet>() =>
-        (options: { tools: TOOLS }) =>
+        () =>
           new TransformStream<TextStreamPart<TOOLS>, TextStreamPart<TOOLS>>({
             transform(chunk, controller) {
               if (chunk.type !== 'text-delta') {
@@ -22697,7 +23784,7 @@ describe('streamText', () => {
           }),
           prompt: 'test-input',
           onStepEnd: async event => {
-            result = event as unknown as typeof result;
+            result = event;
           },
           _internal: {
             generateId: () => 'test-call-id',
@@ -22764,7 +23851,7 @@ describe('streamText', () => {
               }),
               prompt: 'test-input',
               onStepFinish: async event => {
-                result = event as unknown as typeof result;
+                result = event;
               },
               experimental_transform: stopWordTransform(),
               _internal: {
@@ -23529,7 +24616,7 @@ describe('streamText', () => {
           }),
           prompt: 'prompt',
           onFinish: async event => {
-            result = event as unknown as typeof result;
+            result = event;
           },
           _internal: {
             generateId: mockId({ prefix: 'id' }),
@@ -23759,6 +24846,7 @@ describe('streamText', () => {
                 "warnings": [],
               },
             ],
+            "stoppedBy": "model",
             "text": "{ "value": "Hello, world!" }",
             "toolCalls": [],
             "toolResults": [],
@@ -23800,13 +24888,8 @@ describe('streamText', () => {
     describe('array output', () => {
       let result: StreamTextResult<any, any, any> | undefined;
 
-      let onFinishResult:
-        | Parameters<Required<Parameters<typeof streamText>[0]>['onFinish']>[0]
-        | undefined;
-
       beforeEach(async () => {
         result = undefined;
-        onFinishResult = undefined;
       });
 
       describe('array with 3 elements', () => {
@@ -23847,9 +24930,6 @@ describe('streamText', () => {
               element: z.object({ content: z.string() }),
             }),
             prompt: 'prompt',
-            onFinish: async event => {
-              onFinishResult = event as unknown as typeof onFinishResult;
-            },
           });
         });
 
@@ -23948,9 +25028,6 @@ describe('streamText', () => {
               element: z.object({ content: z.string() }),
             }),
             prompt: 'prompt',
-            onFinish: async event => {
-              onFinishResult = event as unknown as typeof onFinishResult;
-            },
           });
         });
 
@@ -25114,6 +26191,7 @@ describe('streamText', () => {
           {
             "finishReason": "stop",
             "rawFinishReason": "stop",
+            "stoppedBy": "model",
             "totalUsage": {
               "inputTokenDetails": {
                 "cacheReadTokens": undefined,
@@ -25510,6 +26588,7 @@ describe('streamText', () => {
               {
                 "finishReason": "stop",
                 "rawFinishReason": "stop",
+                "stoppedBy": "model",
                 "totalUsage": {
                   "inputTokenDetails": {
                     "cacheReadTokens": undefined,
@@ -26017,7 +27096,7 @@ describe('streamText', () => {
           model: new MockLanguageModelV4({
             doStream: async () => ({
               stream: new ReadableStream({
-                start(controller) {
+                start() {
                   streamCalls++;
                   pullCalls = 0;
                 },
@@ -26387,7 +27466,7 @@ describe('streamText', () => {
           model: new MockLanguageModelV4({
             doStream: async () => ({
               stream: new ReadableStream({
-                start(controller) {
+                start() {
                   streamCalls++;
                   pullCalls = 0;
                 },
@@ -26567,7 +27646,7 @@ describe('streamText', () => {
           t1: tool({
             inputSchema: z.object({ value: z.string() }),
             contextSchema: z.object({ context: z.string() }),
-            execute: async ({ value }, { context }) => {
+            execute: async (input, { context }) => {
               recordedContext = context;
               return { value: 'test-result' };
             },
@@ -26657,7 +27736,6 @@ describe('streamText', () => {
         runtimeContext: { myData: 'test-value' },
         prepareStep: async ({ runtimeContext }) => {
           capturedContext = runtimeContext;
-          return undefined;
         },
         prompt: 'test',
       });
@@ -26697,7 +27775,6 @@ describe('streamText', () => {
         experimental_sandbox: sandbox,
         prepareStep: async ({ experimental_sandbox: sandbox }) => {
           capturedSandbox = sandbox;
-          return undefined;
         },
         prompt: 'test',
       });
@@ -27065,6 +28142,7 @@ describe('streamText', () => {
               {
                 "finishReason": "stop",
                 "rawFinishReason": "stop",
+                "stoppedBy": "stop-condition",
                 "totalUsage": {
                   "inputTokenDetails": {
                     "cacheReadTokens": undefined,
@@ -27301,6 +28379,7 @@ describe('streamText', () => {
               {
                 "finishReason": "stop",
                 "rawFinishReason": "stop",
+                "stoppedBy": "stop-condition",
                 "totalUsage": {
                   "inputTokenDetails": {
                     "cacheReadTokens": undefined,
@@ -27727,6 +28806,7 @@ describe('streamText', () => {
               {
                 "finishReason": "stop",
                 "rawFinishReason": "stop",
+                "stoppedBy": "model",
                 "totalUsage": {
                   "inputTokenDetails": {
                     "cacheReadTokens": undefined,
@@ -28289,7 +29369,7 @@ describe('streamText', () => {
           prompt: 'Play a dice game between two players.',
           stopWhen: isStepCount(10),
           onFinish: async event => {
-            onFinishResult = event as unknown as typeof onFinishResult;
+            onFinishResult = event;
           },
           onStepFinish: async event => {
             onStepFinishResults.push(event);
@@ -29587,6 +30667,7 @@ describe('streamText', () => {
                 {
                   "finishReason": "stop",
                   "rawFinishReason": "stop",
+                  "stoppedBy": "model",
                   "totalUsage": {
                     "inputTokenDetails": {
                       "cacheReadTokens": undefined,
@@ -29999,6 +31080,98 @@ describe('streamText', () => {
   });
 
   describe('tool execution approval', () => {
+    describe('messages array passed to the approval function', () => {
+      async function collectApprovalMessages({
+        prepareStep,
+      }: {
+        prepareStep?: () => { messages: ModelMessage[] };
+      } = {}) {
+        const approvalMessages: ModelMessage[][] = [];
+        let responseCount = 0;
+
+        const result = streamText({
+          model: new MockLanguageModelV4({
+            doStream: async () => {
+              const step = responseCount++;
+              return {
+                stream: convertArrayToReadableStream([
+                  { type: 'stream-start' as const, warnings: [] },
+                  ...(step < 2
+                    ? [1, 2].map(index => ({
+                        type: 'tool-call' as const,
+                        toolCallId: `call-${step}-${index}`,
+                        toolName: 'tool1',
+                        input: `{ "value": "value" }`,
+                      }))
+                    : [
+                        { type: 'text-start' as const, id: '1' },
+                        { type: 'text-delta' as const, id: '1', delta: 'done' },
+                        { type: 'text-end' as const, id: '1' },
+                      ]),
+                  {
+                    type: 'finish' as const,
+                    finishReason:
+                      step < 2
+                        ? { unified: 'tool-calls' as const, raw: undefined }
+                        : { unified: 'stop' as const, raw: 'stop' },
+                    usage: testUsage,
+                  },
+                ]),
+              };
+            },
+          }),
+          tools: {
+            tool1: tool({
+              inputSchema: z.object({ value: z.string() }),
+              execute: async () => 'result1',
+            }),
+          },
+          toolApproval: ({ messages }) => {
+            approvalMessages.push(messages);
+            return 'approved';
+          },
+          prepareStep,
+          stopWhen: isStepCount(3),
+          prompt: 'test-input',
+        });
+
+        await result.consumeStream();
+
+        return approvalMessages;
+      }
+
+      it('should be the same for all tool calls of a step and new for every step', async () => {
+        const approvalMessages = await collectApprovalMessages();
+
+        expect(approvalMessages).toHaveLength(4);
+        expect(approvalMessages[1]).toBe(approvalMessages[0]);
+        expect(approvalMessages[3]).toBe(approvalMessages[2]);
+        expect(approvalMessages[2]).not.toBe(approvalMessages[0]);
+      });
+
+      it('should be new for every step when prepareStep returns the same messages array', async () => {
+        const preparedMessages: ModelMessage[] = [
+          { role: 'user', content: 'prepared-input' },
+        ];
+
+        const approvalMessages = await collectApprovalMessages({
+          prepareStep: () => ({ messages: preparedMessages }),
+        });
+
+        expect(approvalMessages).toEqual([
+          preparedMessages,
+          preparedMessages,
+          preparedMessages,
+          preparedMessages,
+        ]);
+        expect(approvalMessages[0]).not.toBe(preparedMessages);
+        expect(approvalMessages[1]).toBe(approvalMessages[0]);
+        expect(approvalMessages[2]).not.toBe(preparedMessages);
+        expect(approvalMessages[2]).not.toBe(approvalMessages[0]);
+        expect(approvalMessages[3]).toBe(approvalMessages[2]);
+      });
+    });
+
     it('should settle automatically denied tool calls in the UI message stream', async () => {
       const execute = vi.fn();
       const result = streamText({
@@ -30461,6 +31634,7 @@ describe('streamText', () => {
               {
                 "finishReason": "tool-calls",
                 "rawFinishReason": undefined,
+                "stoppedBy": "approval",
                 "totalUsage": {
                   "inputTokenDetails": {
                     "cacheReadTokens": undefined,
@@ -31127,6 +32301,201 @@ describe('streamText', () => {
       });
     });
 
+    describe('when experimental_toolApprovalSecret is configured', () => {
+      const testSecret = 'test-hmac-secret-do-not-use-in-production';
+
+      type Status = 'user-approval' | 'approved' | 'denied' | 'not-applicable';
+
+      const callTool = ({
+        getStatus,
+        executeFunction,
+        messages = [{ role: 'user', content: 'test' }],
+        onError = () => {},
+      }: {
+        getStatus: () => Status;
+        executeFunction: ToolExecuteFunction<any, any, any>;
+        messages?: ModelMessage[];
+        onError?: (event: { error: unknown }) => void;
+      }) => {
+        let step = 0;
+
+        return streamText({
+          model: new MockLanguageModelV4({
+            doStream: async () => {
+              if (step++ === 0) {
+                return {
+                  stream: convertArrayToReadableStream([
+                    { type: 'stream-start', warnings: [] },
+                    {
+                      type: 'tool-call',
+                      toolCallType: 'function',
+                      toolCallId: 'call-1',
+                      toolName: 'tool1',
+                      input: `{ "value": "test" }`,
+                    },
+                    {
+                      type: 'finish',
+                      finishReason: { unified: 'tool-calls', raw: undefined },
+                      usage: testUsage,
+                    },
+                  ]),
+                };
+              }
+
+              return {
+                stream: convertArrayToReadableStream([
+                  { type: 'stream-start', warnings: [] },
+                  { type: 'text-start', id: '1' },
+                  { type: 'text-delta', id: '1', delta: 'done' },
+                  { type: 'text-end', id: '1' },
+                  {
+                    type: 'finish',
+                    finishReason: { unified: 'stop', raw: 'stop' },
+                    usage: testUsage,
+                  },
+                ]),
+              };
+            },
+          }),
+          tools: {
+            tool1: tool({
+              inputSchema: z.object({ value: z.string() }),
+              execute: executeFunction,
+            }),
+          },
+          toolApproval: { tool1: () => getStatus() },
+          experimental_toolApprovalSecret: testSecret,
+          stopWhen: isStepCount(3),
+          messages,
+          onError,
+        });
+      };
+
+      const getApprovalRequest = (messages: ModelMessage[]) =>
+        messages
+          .flatMap(message =>
+            message.role === 'assistant' && typeof message.content !== 'string'
+              ? message.content
+              : [],
+          )
+          .find(part => part.type === 'tool-approval-request');
+
+      it.each(['user-approval', 'approved'] as const)(
+        'should sign the approval request when the tool approval status is %s',
+        async status => {
+          const result = callTool({
+            getStatus: () => status,
+            executeFunction: vi.fn().mockReturnValue('result1'),
+          });
+
+          const approvalRequest = getApprovalRequest(
+            await result.responseMessages,
+          );
+
+          expect(approvalRequest?.signature).toBe(
+            await signToolApproval({
+              secret: testSecret,
+              approvalId: approvalRequest!.approvalId,
+              toolCallId: 'call-1',
+              toolName: 'tool1',
+              input: { value: 'test' },
+            }),
+          );
+        },
+      );
+
+      it('should not sign the approval request when the tool call is denied automatically', async () => {
+        const result = callTool({
+          getStatus: () => 'denied',
+          executeFunction: vi.fn().mockReturnValue('result1'),
+        });
+
+        const approvalRequest = getApprovalRequest(
+          await result.responseMessages,
+        );
+
+        expect(approvalRequest).toMatchObject({
+          toolCallId: 'call-1',
+          isAutomatic: true,
+        });
+        expect(approvalRequest).not.toHaveProperty('signature');
+      });
+
+      it('should reject an approved response to a tool call that was denied automatically', async () => {
+        const executeFunction = vi.fn().mockReturnValue('result1');
+        let status: Status = 'denied';
+
+        const responseMessages = await callTool({
+          getStatus: () => status,
+          executeFunction,
+        }).responseMessages;
+
+        // The client omits the history that caused the denial, so the policy
+        // no longer denies the tool call when the approval is checked again.
+        status = 'not-applicable';
+
+        const errors: unknown[] = [];
+
+        await callTool({
+          getStatus: () => status,
+          executeFunction,
+          messages: [
+            { role: 'user', content: 'test' },
+            responseMessages[0],
+            {
+              role: 'tool',
+              content: [
+                {
+                  type: 'tool-approval-response',
+                  approvalId: getApprovalRequest(responseMessages)!.approvalId,
+                  approved: true,
+                },
+              ],
+            },
+          ],
+          onError: ({ error }) => {
+            errors.push(error);
+          },
+        }).consumeStream();
+
+        expect(errors).toMatchObject([
+          {
+            name: 'AI_InvalidToolApprovalSignatureError',
+            message: expect.stringMatching(/missing signature/),
+          },
+        ]);
+        expect(executeFunction).not.toHaveBeenCalled();
+      });
+
+      it('should continue a conversation that ends with an automatic denial', async () => {
+        const executeFunction = vi.fn().mockReturnValue('result1');
+
+        const [assistantMessage, toolMessage] = await callTool({
+          getStatus: () => 'denied',
+          executeFunction,
+        }).responseMessages;
+
+        const errors: unknown[] = [];
+
+        const continued = callTool({
+          getStatus: () => 'denied',
+          executeFunction,
+          messages: [
+            { role: 'user', content: 'test' },
+            assistantMessage,
+            toolMessage,
+          ],
+          onError: ({ error }) => {
+            errors.push(error);
+          },
+        });
+
+        expect(await continued.text).toBe('done');
+        expect(errors).toStrictEqual([]);
+        expect(executeFunction).not.toHaveBeenCalled();
+      });
+    });
+
     describe('when a single tool has a user-defined approval function', () => {
       let result: StreamTextResult<any, any, any>;
       let needsApprovalCalls: Array<{ input: any; options: any }> = [];
@@ -31293,6 +32662,7 @@ describe('streamText', () => {
               {
                 "finishReason": "tool-calls",
                 "rawFinishReason": undefined,
+                "stoppedBy": "approval",
                 "totalUsage": {
                   "inputTokenDetails": {
                     "cacheReadTokens": undefined,
@@ -31778,7 +33148,6 @@ describe('streamText', () => {
           ],
           prepareStep: ({ responseMessages }) => {
             prepareStepResponseMessages.push([...responseMessages]);
-            return undefined;
           },
         });
 
@@ -31886,6 +33255,7 @@ describe('streamText', () => {
               {
                 "finishReason": "stop",
                 "rawFinishReason": "stop",
+                "stoppedBy": "model",
                 "totalUsage": {
                   "inputTokenDetails": {
                     "cacheReadTokens": undefined,
@@ -32343,6 +33713,7 @@ describe('streamText', () => {
               {
                 "finishReason": "stop",
                 "rawFinishReason": "stop",
+                "stoppedBy": "model",
                 "totalUsage": {
                   "inputTokenDetails": {
                     "cacheReadTokens": undefined,
@@ -32659,6 +34030,7 @@ describe('streamText', () => {
               {
                 "finishReason": "stop",
                 "rawFinishReason": "stop",
+                "stoppedBy": "model",
                 "totalUsage": {
                   "inputTokenDetails": {
                     "cacheReadTokens": undefined,
@@ -32955,6 +34327,7 @@ describe('streamText', () => {
                 {
                   "finishReason": "tool-calls",
                   "rawFinishReason": undefined,
+                  "stoppedBy": "approval",
                   "totalUsage": {
                     "inputTokenDetails": {
                       "cacheReadTokens": undefined,

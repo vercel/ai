@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/valibot",
-  "version": "3.0.81",
+  "version": "3.0.92",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
@@ -17,11 +17,14 @@
     "README.md"
   ],
   "scripts": {
-    "build": "pnpm clean && tsdown",
-    "build:watch": "pnpm clean && tsdown --watch",
-    "clean": "del-cli *.tsbuildinfo",
-    "type-check": "tsc --build",
+    "build": "tsdown",
+    "build:watch": "tsdown --watch",
+    "type-check": "tsc --noEmit",
+    "lint:types": "cd ../.. && oxlint --type-aware packages/valibot",
     "test": "pnpm test:node && pnpm test:edge",
+    "test:node22": "node ../../tools/with-node.mjs 22 pnpm test",
+    "test:node24": "node ../../tools/with-node.mjs 24 pnpm test",
+    "test:node26": "node ../../tools/with-node.mjs 26 pnpm test",
     "test:update": "pnpm test:node -u",
     "test:watch": "vitest --config vitest.node.config.js",
     "test:edge": "vitest --config vitest.edge.config.js --run",
@@ -40,11 +43,12 @@
   },
   "devDependencies": {
     "@types/node": "22.19.19",
+    "@typescript/native": "npm:typescript@7.0.2",
     "@valibot/to-json-schema": "^1.7.0",
     "@vercel/ai-tsconfig": "workspace:*",
     "@vercel/ai-tsdown-config": "workspace:*",
     "tsdown": "^0.23.0",
-    "typescript": "6.0.3",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
     "valibot": "^1.4.0"
   },
   "peerDependencies": {

@@ -4,6 +4,7 @@ import {
   type InferSchema,
 } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
+import type { GoogleModelIds } from '../google-model-catalog';
 
 /**
  * Type-only union of Gemini model IDs that the Interactions API accepts via
@@ -15,34 +16,7 @@ import { z } from 'zod/v4';
  * may diverge over time.
  */
 export type GoogleInteractionsModelId =
-  | 'gemini-2.5-computer-use-preview-10-2025'
-  | 'gemini-2.5-flash'
-  | 'gemini-2.5-flash-image'
-  | 'gemini-2.5-flash-lite'
-  | 'gemini-2.5-flash-lite-preview-09-2025'
-  | 'gemini-2.5-flash-native-audio-preview-12-2025'
-  | 'gemini-2.5-flash-preview-09-2025'
-  | 'gemini-2.5-flash-preview-tts'
-  | 'gemini-2.5-pro'
-  | 'gemini-2.5-pro-preview-tts'
-  | 'gemini-3-flash-preview'
-  | 'gemini-3-pro-image-preview'
-  | 'gemini-3-pro-preview'
-  | 'gemini-3.1-pro-preview'
-  | 'gemini-3.1-flash-image-preview'
-  | 'gemini-3.1-flash-lite-preview'
-  | 'gemini-3.1-flash-tts-preview'
-  | 'gemini-3.5-flash'
-  | 'gemini-3.5-flash-lite'
-  | 'gemini-3.6-flash'
-  | 'gemini-3.7-flash'
-  | 'gemini-3.8-flash'
-  | 'gemini-4-argon'
-  | 'gemini-4-carbon'
-  | 'gemini-4-hydrogen'
-  | 'gemini-nano-banana-2.1'
-  | 'lyria-3-clip-preview'
-  | 'lyria-3-pro-preview'
+  | GoogleModelIds['interactions']
   | (string & {});
 
 /**
@@ -146,7 +120,13 @@ export const googleInteractionsLanguageModelOptions = lazySchema(() =>
                     '4:1',
                   ])
                   .nullish(),
-                imageSize: z.enum(['1K', '2K', '4K', '512']).nullish(),
+                imageSize: z.enum(['1K', '2K', '4K', '8K', '512']).nullish(),
+                /**
+                 * Alpha handling for generated images. `transparent` forces an
+                 * RGBA PNG, `opaque` forces an opaque background, and `auto`
+                 * lets the model decide from the prompt and input images.
+                 */
+                background: z.enum(['auto', 'transparent', 'opaque']).nullish(),
               })
               .loose(),
             z
@@ -201,6 +181,14 @@ export const googleInteractionsLanguageModelOptions = lazySchema(() =>
       mediaResolution: z
         .enum(['low', 'medium', 'high', 'ultra_high'])
         .nullish(),
+
+      /**
+       * Image task routing, sent as `generation_config.image_config.task`.
+       * `upscale` enlarges the input images to the requested `imageSize`
+       * without changing their content;
+       * `svg_layering` returns a layered SVG plus a flattened preview.
+       */
+      imageTask: z.enum(['upscale', 'svg_layering']).nullish(),
 
       responseModalities: z
         .array(z.enum(['text', 'image', 'audio', 'video', 'document']))

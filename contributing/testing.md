@@ -17,18 +17,27 @@ coverage, and the limitations of the historical Zod regression reproduction.
 
 # Unit Testing
 
-## CI parallelism
+## CI
 
-`pnpm test:ci` uses Turbo to run at most one package per available CPU. In the
-package-test CI matrix, `VITEST_MAX_WORKERS=2` limits each package's Vitest worker
-pool. On a four-CPU runner, this permits four packages and up to eight test
-workers. Full-suite CI benchmarks selected this balance to reduce contention
-while retaining file parallelism. Individual package tests retain their default
-parallelism locally.
+CI is defined in `turbo.json`. [Vercel CI](https://vercel.com/docs/ci) runs every
+task tagged `ci` on Linux and skips tasks whose inputs haven't
+changed since a cached run. `.github/workflows/ci.yml` covers what Vercel CI
+can't: `test:windows` on Windows.
 
-Both `VITEST_MAX_WORKERS` and `TEST_NODE_VERSION` are included in the Turbo test
-environment and cache key. The workflow sets `TEST_NODE_VERSION` to the matrix
-Node version so a passing result from one Node major cannot satisfy another.
+To add a check to CI, add a script to the package and a task with the `ci` tag
+in `turbo.json`. Declare every file the task reads outside its package in
+`inputs`, so cached results can't hide a failure.
+
+Tests run once per supported Node.js version. Every package with a `test`
+script also has `test:node22`, `test:node24` and `test:node26` scripts, and CI
+runs those instead of `test`. They run `test` through `tools/with-node.mjs`,
+which puts the Node.js version from `tools/node-<major>` first on `PATH`.
+`pnpm install` installs each version through the `devEngines.runtime` field of
+that package, pinned in `pnpm-lock.yaml`. To update a version, change it in
+`tools/node-<major>/package.json` and run `pnpm install`.
+
+A package that overrides `test` in its own `turbo.json` needs the same override
+for each `test:node*` task.
 
 ## Providers
 

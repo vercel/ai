@@ -1,3 +1,4 @@
+import { isRecord } from '@ai-sdk/harness/bridge';
 import { z } from 'zod/v4';
 
 type JsonLiteral = string | number | boolean | null;
@@ -28,7 +29,7 @@ export type JsonSchemaObject = {
 type ZodShape = Record<string, z.ZodTypeAny>;
 
 export function jsonSchemaToZodObject(input: unknown) {
-  const schema = isJsonSchemaObject(input) ? input : {};
+  const schema: JsonSchemaObject = isRecord(input) ? input : {};
   return withJsonSchemaMetadata(toZodObject(schema), schema);
 }
 
@@ -38,7 +39,7 @@ function toZodObject(schema: JsonSchemaObject) {
 
   // JSON Schema allows additional properties by default; Zod strips them.
   return object.catchall(
-    isJsonSchemaObject(schema.additionalProperties)
+    isRecord(schema.additionalProperties)
       ? toZodType(schema.additionalProperties)
       : z.unknown(),
   );
@@ -168,10 +169,6 @@ function isNullable(schema: JsonSchemaObject): boolean {
     schema.nullable === true ||
     (Array.isArray(schema.type) && schema.type.includes('null'))
   );
-}
-
-function isJsonSchemaObject(input: unknown): input is JsonSchemaObject {
-  return input != null && typeof input === 'object' && !Array.isArray(input);
 }
 
 function isJsonLiteral(value: unknown): value is JsonLiteral {

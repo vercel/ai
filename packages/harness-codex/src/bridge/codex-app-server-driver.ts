@@ -1,5 +1,6 @@
 import {
   convertHarnessToolModelOutput,
+  isRecord,
   type BridgeTurn,
 } from '@ai-sdk/harness/bridge';
 import { createHash } from 'node:crypto';
@@ -28,6 +29,7 @@ type Emit = (message: Record<string, unknown>) => void;
 const CODEX_CLI_PATH = fileURLToPath(
   new URL('./node_modules/@openai/codex/bin/codex.js', import.meta.url),
 );
+const BACKGROUND_TERMINAL_POLL_INTERVAL_MS = 1_000;
 
 type RunTurnOptions = {
   start: StartMessage;
@@ -238,6 +240,33 @@ export function createCodexAppServerRuntime(): {
         clientFailure,
         exitFailure,
       ]);
+    const waitForBackgroundTerminals = async (): Promise<void> => {
+      while (true) {
+        const response = await raceWithProcess({
+          operation: runningClient.request({
+            method: 'thread/backgroundTerminals/list',
+            params: { threadId: currentTurn.threadId!, limit: 1 },
+          }),
+        });
+        const terminals = asRecord(response)?.data;
+        if (!Array.isArray(terminals)) {
+          throw new Error(
+            'Codex app-server thread/backgroundTerminals/list returned an invalid response.',
+          );
+        }
+        if (terminals.length === 0) return;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          await raceWithProcess({
+            operation: new Promise<void>(resolve => {
+              timer = setTimeout(resolve, BACKGROUND_TERMINAL_POLL_INTERVAL_MS);
+            }),
+          });
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+    };
     let stopSteering = () => {};
     const steeringStopped = new Promise<void>(resolve => {
       stopSteering = resolve;
@@ -382,8 +411,19 @@ export function createCodexAppServerRuntime(): {
       const result = await raceWithProcess({
         operation: handler.waitForCompletion(),
       });
+      if (result.status !== 'completed') {
+        keepClient = true;
+        assertSuccessfulTurn(result);
+      }
+      /*
+       * Codex reports turn completion while background terminals started by
+       * the turn may still be running. They belong to this app-server process,
+       * so the turn stays open until they exit. The client is kept only after
+       * this wait; an app-server failure or invalid response while waiting
+       * closes it, while an abort keeps it through the abort handling below.
+       */
+      await waitForBackgroundTerminals();
       keepClient = true;
-      assertSuccessfulTurn(result);
     } catch (error) {
       if (turn.abortSignal.aborted && currentTurn.turnId != null) {
         let timer: ReturnType<typeof setTimeout> | undefined;
@@ -551,11 +591,18 @@ export function assertCodexThreadPermissions({
   }
 }
 
+/**
+ * Codex only accepts deferred dynamic tools inside a namespace, so deferred
+ * tools are grouped under this one.
+ */
+const DEFERRED_TOOLS_NAMESPACE = 'host_tools';
+
 export function createDynamicTools(
   tools: ReadonlyArray<{
     name: string;
     description?: string;
     inputSchema?: unknown;
+    deferLoading?: boolean;
   }>,
 ): {
   specs: Array<Record<string, unknown>>;
@@ -566,7 +613,9 @@ export function createDynamicTools(
   );
   const usedAliases = new Set<string>();
   const originalNameByAlias = new Map<string, string>();
-  const specs = tools.map((tool, index) => {
+  const specs: Array<Record<string, unknown>> = [];
+  const deferredSpecs: Array<Record<string, unknown>> = [];
+  tools.forEach((tool, index) => {
     let alias = tool.name;
     if (!isValidDynamicToolName(alias) || usedAliases.has(alias)) {
       const digest = createHash('sha256')
@@ -582,13 +631,26 @@ export function createDynamicTools(
     }
     usedAliases.add(alias);
     originalNameByAlias.set(alias, tool.name);
-    return {
+    const spec = {
       type: 'function',
       name: alias,
       description: tool.description ?? '',
       inputSchema: tool.inputSchema ?? {},
     };
+    if (tool.deferLoading === true) {
+      deferredSpecs.push({ ...spec, deferLoading: true });
+    } else {
+      specs.push(spec);
+    }
   });
+  if (deferredSpecs.length > 0) {
+    specs.push({
+      type: 'namespace',
+      name: DEFERRED_TOOLS_NAMESPACE,
+      description: 'Host tools, loaded on demand through tool search.',
+      tools: deferredSpecs,
+    });
+  }
   return { specs, originalNameByAlias };
 }
 
@@ -714,9 +776,7 @@ function assertSuccessfulTurn(result: AppServerTurnResult): void {
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return value != null && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
+  return isRecord(value) ? value : undefined;
 }
 
 function readOptionalString(value: unknown): string | undefined {

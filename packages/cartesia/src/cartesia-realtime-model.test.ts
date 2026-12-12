@@ -25,7 +25,7 @@ describe('CartesiaRealtimeModel', () => {
           headers: { 'Content-Type': 'application/json' },
         }),
       );
-      const model = createModel(mockFetch as unknown as typeof fetch);
+      const model = createModel(mockFetch);
 
       const result = await model.doCreateClientSecret({
         expiresAfterSeconds: 60,
@@ -64,7 +64,7 @@ describe('CartesiaRealtimeModel', () => {
           status: 200,
         }),
       );
-      const model = createModel(mockFetch as unknown as typeof fetch);
+      const model = createModel(mockFetch);
 
       const result = await model.doCreateClientSecret({
         sessionConfig: {

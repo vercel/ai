@@ -3,6 +3,7 @@
 .env
 .envrc
 .memory-benchmark-context-*
+.model-capabilities-audit/
 .next
 .pnpm-store
 .turbo
@@ -16,10 +17,13 @@ node_modules
 public/dist
 server/dist
 test-results
+test-results.json
+playwright-report
 tsconfig.vitest-temp.json
 *.log
 *.local
 *.tsbuildinfo
 packages/ai/docs
+packages/ai/skills
 .vercel
 .devtools

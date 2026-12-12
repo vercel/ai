@@ -1,5 +1,185 @@
 # @ai-sdk/amazon-bedrock
 
+## 5.0.161
+
+### Patch Changes
+
+- Updated dependencies [958a7bf]
+- Updated dependencies [9ac8756]
+- Updated dependencies [d18fcc9]
+- Updated dependencies [ae3beec]
+- Updated dependencies [d3ac4a7]
+- Updated dependencies [6cba764]
+- Updated dependencies [d3ac4a7]
+- Updated dependencies [9019102]
+  - @ai-sdk/openai@4.0.134
+  - @ai-sdk/provider-utils@5.0.92
+  - @ai-sdk/anthropic@4.0.120
+
+## 5.0.160
+
+### Patch Changes
+
+- 6df3f0b: chore: remove unnecessary template expression
+
+## 5.0.159
+
+### Patch Changes
+
+- 93b8ff6: chore: remove unnecessary type arguments
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/provider-utils@5.0.91
+  - @ai-sdk/anthropic@4.0.119
+  - @ai-sdk/openai@4.0.133
+
+## 5.0.158
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+- Updated dependencies [8686d07]
+  - @ai-sdk/provider-utils@5.0.90
+  - @ai-sdk/anthropic@4.0.118
+  - @ai-sdk/openai@4.0.132
+
+## 5.0.157
+
+### Patch Changes
+
+- Updated dependencies [9415f5c]
+  - @ai-sdk/anthropic@4.0.117
+
+## 5.0.156
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [4c55494]
+  - @ai-sdk/anthropic@4.0.116
+  - @ai-sdk/openai@4.0.131
+  - @ai-sdk/provider-utils@5.0.89
+
+## 5.0.155
+
+### Patch Changes
+
+- Updated dependencies [710c9e5]
+- Updated dependencies [67f696f]
+  - @ai-sdk/openai@4.0.130
+  - @ai-sdk/anthropic@4.0.115
+
+## 5.0.154
+
+### Patch Changes
+
+- Updated dependencies [52a423f]
+  - @ai-sdk/anthropic@4.0.114
+  - @ai-sdk/openai@4.0.129
+  - @ai-sdk/provider-utils@5.0.88
+
+## 5.0.153
+
+### Patch Changes
+
+- f82fe83: feat(amazon-bedrock): add Amazon Ergo 1.0 (`us.amazon.ergo-1.0`, `global.amazon.ergo-1.0`) on the Converse API. The `reasoning` setting is sent as `reasoning.effort`, and the `temperature`, `topP`, and `stopSequences` settings that the model rejects are removed with a warning.
+- Updated dependencies [968673e]
+  - @ai-sdk/openai@4.0.128
+
+## 5.0.152
+
+### Patch Changes
+
+- Updated dependencies [13b242c]
+- Updated dependencies [8246e9a]
+- Updated dependencies [f958ef0]
+  - @ai-sdk/anthropic@4.0.113
+  - @ai-sdk/openai@4.0.127
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+
+## 5.0.151
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+  - @ai-sdk/anthropic@4.0.112
+  - @ai-sdk/openai@4.0.126
+
+## 5.0.150
+
+### Patch Changes
+
+- da02251: refactor(amazon-bedrock): declare model capabilities per model ID
+- Updated dependencies [55d9909]
+  - @ai-sdk/anthropic@4.0.111
+
+## 5.0.149
+
+### Patch Changes
+
+- Updated dependencies [80d778a]
+  - @ai-sdk/provider-utils@5.0.85
+  - @ai-sdk/openai@4.0.125
+  - @ai-sdk/anthropic@4.0.110
+
+## 5.0.148
+
+### Patch Changes
+
+- Updated dependencies [aa7cb79]
+- Updated dependencies [47c1403]
+- Updated dependencies [2c7a5a0]
+  - @ai-sdk/provider-utils@5.0.84
+  - @ai-sdk/openai@4.0.124
+  - @ai-sdk/anthropic@4.0.109
+
+## 5.0.147
+
+### Patch Changes
+
+- Updated dependencies [ad5f2ad]
+- Updated dependencies [c3ee424]
+  - @ai-sdk/anthropic@4.0.108
+  - @ai-sdk/openai@4.0.123
+
+## 5.0.146
+
+### Patch Changes
+
+- Updated dependencies [1d2c2ff]
+- Updated dependencies [2af50d0]
+  - @ai-sdk/provider-utils@5.0.83
+  - @ai-sdk/anthropic@4.0.107
+  - @ai-sdk/openai@4.0.122
+
+## 5.0.145
+
+### Patch Changes
+
+- Updated dependencies [1a7440b]
+  - @ai-sdk/openai@4.0.121
+
+## 5.0.144
+
+### Patch Changes
+
+- Updated dependencies [ed981f8]
+  - @ai-sdk/openai@4.0.120
+
+## 5.0.143
+
+### Patch Changes
+
+- Updated dependencies [5aa836f]
+- Updated dependencies [10ff0b1]
+- Updated dependencies [e878ab3]
+- Updated dependencies [d99098a]
+  - @ai-sdk/openai@4.0.119
+  - @ai-sdk/provider@4.0.39
+  - @ai-sdk/provider-utils@5.0.82
+  - @ai-sdk/anthropic@4.0.106
+
 ## 5.0.142
 
 ### Patch Changes

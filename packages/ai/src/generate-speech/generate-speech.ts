@@ -324,7 +324,7 @@ function getResponseAudioMediaType(
 
 function getOutputFormatMediaType(outputFormat: string | undefined) {
   if (outputFormat == null) {
-    return undefined;
+    return;
   }
 
   const normalizedOutputFormat = outputFormat.trim().toLowerCase();
@@ -342,7 +342,6 @@ function getOutputFormatMediaType(outputFormat: string | undefined) {
     case 'audio/alaw':
       return 'audio/alaw';
     default:
-      return undefined;
   }
 }
 

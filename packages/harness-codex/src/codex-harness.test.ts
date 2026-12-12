@@ -23,6 +23,7 @@ const channelMocks = vi.hoisted(() => ({
     }) => Promise<unknown>
   >,
   reconnects: [] as Array<unknown>,
+  keepalives: [] as Array<number | undefined>,
 }));
 const webSocketMocks = vi.hoisted(() => {
   type Listener = (...args: unknown[]) => void;
@@ -100,15 +101,18 @@ vi.mock('@ai-sdk/harness/utils', async importOriginal => {
     constructor({
       connect,
       reconnect,
+      keepAliveMs,
     }: {
       connect: (options: {
         abortSignal: AbortSignal;
         reason: 'open' | 'reconnect';
       }) => Promise<unknown>;
       reconnect?: unknown;
+      keepAliveMs?: number;
     }) {
       channelMocks.connects.push(connect);
       channelMocks.reconnects.push(reconnect);
+      channelMocks.keepalives.push(keepAliveMs);
       channelMocks.channels.push(this);
     }
     async open(): Promise<void> {
@@ -243,9 +247,6 @@ function fakeNetworkSandboxSessionForStartupSuccess({
       return { url: bridgePortUrl, headers: bridgePortHeaders };
     },
     addRequestTransformations,
-    async getPortUrl() {
-      return bridgePortUrl;
-    },
     async stop() {},
     ...session,
   } as unknown as HarnessV1NetworkSandboxSession;
@@ -258,6 +259,7 @@ describe('createCodex adapter', () => {
     channelMocks.connects.length = 0;
     channelMocks.channels.length = 0;
     channelMocks.reconnects.length = 0;
+    channelMocks.keepalives.length = 0;
     webSocketMocks.calls.length = 0;
   });
 
@@ -355,9 +357,6 @@ describe('createCodex adapter', () => {
       ports: [] as ReadonlyArray<number>,
       async getPortEndpoint() {
         return { url: '' };
-      },
-      async getPortUrl() {
-        return '';
       },
       async stop() {},
     } as unknown as HarnessV1NetworkSandboxSession;
@@ -662,6 +661,45 @@ describe('createCodex adapter', () => {
         (sentMessages.at(-1) as { builtinToolFiltering?: unknown })
           .builtinToolFiltering,
       ).toEqual(builtinToolFiltering);
+    });
+    await session.doDestroy();
+  });
+
+  it('forwards deferLoading on tools to the bridge', async () => {
+    const session = await createCodex().doStart({
+      sessionId: 's1',
+      sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+        bridgePortUrl: 'ws://127.0.0.1:1',
+        runs: [],
+        spawns: [],
+        writes: [],
+      }),
+      sessionWorkDir: '/vercel/sandbox/codex-s1',
+    });
+    const control = await session.doPromptTurn({
+      skills: [],
+      tools: [
+        { name: 'lookup', inputSchema: { type: 'object' }, deferLoading: true },
+        { name: 'echo', inputSchema: { type: 'object' } },
+      ],
+      prompt: 'Hello',
+      emit: () => {},
+    });
+    void Promise.resolve(control.done).catch(() => {});
+    await vi.waitFor(() => {
+      expect((sentMessages.at(-1) as { tools?: unknown }).tools).toEqual([
+        {
+          name: 'lookup',
+          description: undefined,
+          inputSchema: { type: 'object' },
+          deferLoading: true,
+        },
+        {
+          name: 'echo',
+          description: undefined,
+          inputSchema: { type: 'object' },
+        },
+      ]);
     });
     await session.doDestroy();
   });
@@ -1034,7 +1072,7 @@ describe('createCodex adapter', () => {
       initialDelayMs: 100,
       maxDelayMs: 5_000,
     };
-    const harness = createCodex({ reconnect });
+    const harness = createCodex({ reconnect, keepAliveMs: 100 });
     const sandboxSession = fakeNetworkSandboxSessionForStartupSuccess({
       bridgePortUrl: 'ws://127.0.0.1:1',
       runs,
@@ -1065,6 +1103,7 @@ describe('createCodex adapter', () => {
       resumeFrom,
     });
     expect(channelMocks.reconnects).toEqual([reconnect, reconnect]);
+    expect(channelMocks.keepalives).toEqual([100, 100]);
     const attachedResumeFrom = await attachedSession.doDetach();
     expect(attachedResumeFrom.data).toMatchObject({ bridge: { privateKey } });
   });

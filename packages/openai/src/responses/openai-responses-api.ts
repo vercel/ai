@@ -25,6 +25,18 @@ const jsonValueSchema = (): z.ZodType<JSONValue> =>
 const jsonObjectSchema = () =>
   z.record(z.string(), jsonValueSchema().optional());
 
+const openaiResponsesInputTransformationSchema = () =>
+  z.object({
+    id: z.string().nullish(),
+    type: z.string(),
+    action: z.string(),
+    reason: z.string(),
+  });
+
+export type OpenAIResponsesInputTransformation = z.infer<
+  ReturnType<typeof openaiResponsesInputTransformationSchema>
+>;
+
 const openaiResponsesPromptCacheDiagnosticsSchema = () =>
   z.object({
     type: z.string(),
@@ -173,6 +185,104 @@ const openaiResponsesProgramOutputSchema = () =>
     status: z.enum(['completed', 'incomplete']),
   });
 
+const openaiResponsesVideoFrameCropSchema = () =>
+  z.object({
+    x: z.number(),
+    y: z.number(),
+    width: z.number(),
+    height: z.number(),
+  });
+
+const openaiResponsesVideoFrameSizeSchema = () =>
+  z.object({
+    width: z.number(),
+    height: z.number(),
+  });
+
+const openaiResponsesVideoMetadataCallSchema = () =>
+  z.object({
+    type: z.literal('video_metadata_call'),
+    id: z.string(),
+    call_id: z.string(),
+    execution: z.enum(['client', 'server']),
+    file_id: z.string().nullish(),
+    video_id: z.string().nullish(),
+  });
+
+const openaiResponsesVideoMetadataOutputSchema = () =>
+  z.union([
+    z.string(),
+    z.object({
+      duration_seconds: z.number(),
+      has_audio: z.boolean(),
+      height: z.number(),
+      width: z.number(),
+      source_fps: z.number().nullish(),
+    }),
+  ]);
+
+const openaiResponsesVideoMetadataCallOutputSchema = () =>
+  z.object({
+    type: z.literal('video_metadata_call_output'),
+    id: z.string(),
+    call_id: z.string(),
+    execution: z.enum(['client', 'server']),
+    output: openaiResponsesVideoMetadataOutputSchema().nullish(),
+  });
+
+const openaiResponsesVideoReadCallSchema = () =>
+  z.object({
+    type: z.literal('video_read_call'),
+    id: z.string(),
+    call_id: z.string(),
+    status: z.enum(['in_progress', 'completed', 'incomplete']),
+    execution: z.enum(['client', 'server']).nullish(),
+    file_id: z.string().nullish(),
+    video_id: z.string().nullish(),
+    start_seconds: z.number().nullish(),
+    end_seconds: z.number().nullish(),
+    modalities: z.array(z.enum(['frames', 'audio'])).nullish(),
+    frames: z
+      .object({
+        fps: z.number(),
+        crop: openaiResponsesVideoFrameCropSchema().nullish(),
+        size: openaiResponsesVideoFrameSizeSchema().nullish(),
+      })
+      .nullish(),
+    compression: z.number().nullish(),
+  });
+
+const openaiResponsesVideoReadOutputSchema = () =>
+  z.union([
+    z.string(),
+    z.object({
+      frames: z
+        .array(
+          z.object({
+            timestamp_seconds: z.number(),
+            image_url: z.string().nullish(),
+          }),
+        )
+        .nullish(),
+      audio: z
+        .object({
+          start_seconds: z.number(),
+          audio_url: z.string().nullish(),
+        })
+        .nullish(),
+    }),
+  ]);
+
+const openaiResponsesVideoReadCallOutputSchema = () =>
+  z.object({
+    type: z.literal('video_read_call_output'),
+    id: z.string(),
+    call_id: z.string(),
+    execution: z.enum(['client', 'server']),
+    status: z.enum(['in_progress', 'completed', 'incomplete']),
+    output: openaiResponsesVideoReadOutputSchema().nullish(),
+  });
+
 const openaiResponsesLocalShellCallSchema = () =>
   z.object({
     type: z.literal('local_shell_call'),
@@ -216,6 +326,10 @@ export type OpenAIResponsesInputItem =
   | OpenAIResponsesApplyPatchCallOutput
   | OpenAIResponsesToolSearchCall
   | OpenAIResponsesToolSearchOutput
+  | OpenAIResponsesVideoMetadataCall
+  | OpenAIResponsesVideoMetadataCallOutput
+  | OpenAIResponsesVideoReadCall
+  | OpenAIResponsesVideoReadCallOutput
   | OpenAIResponsesWebSearchCall
   | OpenAIResponsesReasoning
   | OpenAIResponsesItemReference
@@ -270,6 +384,20 @@ export type OpenAIResponsesSystemMessage = {
       }>;
 };
 
+export type OpenAIResponsesInputAudioFormat =
+  | {
+      type:
+        | 'audio/wav'
+        | 'audio/mpeg'
+        | 'audio/mp4'
+        | 'audio/webm'
+        | 'audio/ogg';
+    }
+  | {
+      type: 'audio/pcm';
+      sample_rate: number;
+    };
+
 export type OpenAIResponsesUserMessage = {
   type?: 'message';
   role: 'user';
@@ -304,6 +432,28 @@ export type OpenAIResponsesUserMessage = {
         type: 'input_file';
         file_id: string;
         prompt_cache_breakpoint?: OpenAIResponsesPromptCacheBreakpoint;
+      }
+    | {
+        type: 'input_audio';
+        audio_url: string;
+        format?: OpenAIResponsesInputAudioFormat;
+        prompt_cache_breakpoint?: OpenAIResponsesPromptCacheBreakpoint;
+      }
+    | {
+        type: 'input_audio';
+        file_id: string;
+        format?: OpenAIResponsesInputAudioFormat;
+        prompt_cache_breakpoint?: OpenAIResponsesPromptCacheBreakpoint;
+      }
+    | {
+        type: 'input_video_reference';
+        execution: 'server';
+        file_id: string;
+      }
+    | {
+        type: 'input_video_reference';
+        execution: 'client';
+        video_id: string;
       }
   >;
 };
@@ -524,6 +674,70 @@ export type OpenAIResponsesToolSearchOutput = {
   tools: Array<JSONObject>;
 };
 
+export type OpenAIResponsesVideoMetadataCall = {
+  type: 'video_metadata_call';
+  id: string;
+  call_id: string;
+  execution: 'client' | 'server';
+  file_id?: string | null;
+  video_id?: string | null;
+};
+
+export type OpenAIResponsesVideoMetadataCallOutput = {
+  type: 'video_metadata_call_output';
+  id?: string | null;
+  call_id: string;
+  execution?: 'client' | 'server';
+  output:
+    | string
+    | {
+        duration_seconds: number;
+        has_audio: boolean;
+        height: number;
+        width: number;
+        source_fps?: number | null;
+      };
+};
+
+export type OpenAIResponsesVideoReadCall = {
+  type: 'video_read_call';
+  id: string;
+  call_id: string;
+  execution: 'client' | 'server';
+  status: 'completed';
+  start_seconds: number;
+  end_seconds: number;
+  modalities: Array<'frames' | 'audio'>;
+  file_id?: string | null;
+  video_id?: string | null;
+  frames?: {
+    fps: number;
+    crop?: { x: number; y: number; width: number; height: number } | null;
+    size?: { width: number; height: number } | null;
+  } | null;
+  compression?: number | null;
+};
+
+export type OpenAIResponsesVideoReadCallOutput = {
+  type: 'video_read_call_output';
+  id?: string | null;
+  call_id: string;
+  execution: 'client' | 'server';
+  status: 'completed';
+  output:
+    | string
+    | {
+        frames?: Array<{
+          timestamp_seconds: number;
+          image_url: string;
+        }> | null;
+        audio?: {
+          start_seconds: number;
+          audio_url: string;
+        } | null;
+      };
+};
+
 export type OpenAIResponsesItemReference = {
   type: 'item_reference';
   id: string;
@@ -608,7 +822,12 @@ export type OpenAIResponsesAllowedTool =
   | {
       type: Exclude<
         OpenAIResponsesTool['type'],
-        'function' | 'custom' | 'mcp' | 'namespace' | 'tool_search'
+        | 'function'
+        | 'custom'
+        | 'mcp'
+        | 'namespace'
+        | 'tool_search'
+        | 'video_read'
       >;
     };
 
@@ -820,6 +1039,10 @@ export type OpenAIResponsesTool =
     }
   | {
       type: 'programmatic_tool_calling';
+    }
+  | {
+      type: 'video_read';
+      execution: 'server' | 'client';
     };
 
 export type OpenAIResponsesReasoning = {
@@ -916,6 +1139,10 @@ const openaiResponsesModeledOutputItemTypes = new Set([
   'shell_call_output',
   'tool_search_call',
   'tool_search_output',
+  'video_metadata_call',
+  'video_metadata_call_output',
+  'video_read_call',
+  'video_read_call_output',
   'web_search_call',
 ]);
 
@@ -983,6 +1210,9 @@ export const openaiResponsesChunkSchema = lazySchema(() =>
         response: z.object({
           prompt_cache_diagnostics:
             openaiResponsesPromptCacheDiagnosticsSchema().nullish(),
+          input_transformations: z
+            .array(openaiResponsesInputTransformationSchema())
+            .nullish(),
           incomplete_details: z.object({ reason: z.string() }).nullish(),
           usage: openaiResponsesUsageSchema().nullish(),
           reasoning: z
@@ -999,6 +1229,9 @@ export const openaiResponsesChunkSchema = lazySchema(() =>
         response: z.object({
           prompt_cache_diagnostics:
             openaiResponsesPromptCacheDiagnosticsSchema().nullish(),
+          input_transformations: z
+            .array(openaiResponsesInputTransformationSchema())
+            .nullish(),
           error: z
             .object({
               code: z.string().nullish(),
@@ -1185,6 +1418,10 @@ export const openaiResponsesChunkSchema = lazySchema(() =>
             status: z.enum(['in_progress', 'completed', 'incomplete']),
             tools: z.array(z.record(z.string(), jsonValueSchema().optional())),
           }),
+          openaiResponsesVideoMetadataCallSchema(),
+          openaiResponsesVideoMetadataCallOutputSchema(),
+          openaiResponsesVideoReadCallSchema(),
+          openaiResponsesVideoReadCallOutputSchema(),
         ]),
       }),
       z.object({
@@ -1423,6 +1660,10 @@ export const openaiResponsesChunkSchema = lazySchema(() =>
             status: z.enum(['in_progress', 'completed', 'incomplete']),
             tools: z.array(z.record(z.string(), jsonValueSchema().optional())),
           }),
+          openaiResponsesVideoMetadataCallSchema(),
+          openaiResponsesVideoMetadataCallOutputSchema(),
+          openaiResponsesVideoReadCallSchema(),
+          openaiResponsesVideoReadCallOutputSchema(),
         ]),
       }),
       z.object({
@@ -1876,12 +2117,19 @@ export const openaiResponsesResponseSchema = lazySchema(() =>
                 z.record(z.string(), jsonValueSchema().optional()),
               ),
             }),
+            openaiResponsesVideoMetadataCallSchema(),
+            openaiResponsesVideoMetadataCallOutputSchema(),
+            openaiResponsesVideoReadCallSchema(),
+            openaiResponsesVideoReadCallOutputSchema(),
           ]),
         )
         .optional(),
       service_tier: z.string().nullish(),
       prompt_cache_diagnostics:
         openaiResponsesPromptCacheDiagnosticsSchema().nullish(),
+      input_transformations: z
+        .array(openaiResponsesInputTransformationSchema())
+        .nullish(),
       reasoning: z
         .object({
           context: z.string().nullish(),

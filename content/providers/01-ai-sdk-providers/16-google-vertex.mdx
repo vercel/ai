@@ -372,6 +372,11 @@ The following optional provider options are available for Google Vertex models:
     - `HARM_CATEGORY_HARASSMENT`
     - `HARM_CATEGORY_SEXUALLY_EXPLICIT`
     - `HARM_CATEGORY_CIVIC_INTEGRITY`
+    - `HARM_CATEGORY_IMAGE_HATE`
+    - `HARM_CATEGORY_IMAGE_DANGEROUS_CONTENT`
+    - `HARM_CATEGORY_IMAGE_HARASSMENT`
+    - `HARM_CATEGORY_IMAGE_SEXUALLY_EXPLICIT`
+    - `HARM_CATEGORY_JAILBREAK`
 
   - **threshold** _string_
 
@@ -381,6 +386,7 @@ The following optional provider options are available for Google Vertex models:
     - `BLOCK_MEDIUM_AND_ABOVE`
     - `BLOCK_ONLY_HIGH`
     - `BLOCK_NONE`
+    - `OFF`
 
 - **audioTimestamp** _boolean_
 
@@ -1081,10 +1087,11 @@ The following Zod features are known to not work with Google Vertex:
 
 | Model                            | Image Input | Object Generation | Tool Usage | Tool Streaming |
 | -------------------------------- | ----------- | ----------------- | ---------- | -------------- |
-| `gemini-nano-banana-2.1`         | <Check />   | <Cross />         | <Cross />  | <Cross />      |
+| `gemini-nano-banana-2.1`         | <Check />   | <Check />         | <Check />  | <Check />      |
 | `gemini-4-argon`                 | <Check />   | <Check />         | <Check />  | <Check />      |
 | `gemini-4-carbon`                | <Check />   | <Check />         | <Check />  | <Check />      |
 | `gemini-4-hydrogen`              | <Check />   | <Check />         | <Check />  | <Check />      |
+| `gemini-4-neon`                  | <Check />   | <Check />         | <Check />  | <Check />      |
 | `gemini-3.8-flash`               | <Check />   | <Check />         | <Check />  | <Check />      |
 | `gemini-3.7-flash`               | <Check />   | <Check />         | <Check />  | <Check />      |
 | `gemini-3.6-flash`               | <Check />   | <Check />         | <Check />  | <Check />      |
@@ -1093,8 +1100,6 @@ The following Zod features are known to not work with Google Vertex:
 | `gemini-2.5-pro`                 | <Check />   | <Check />         | <Check />  | <Check />      |
 | `gemini-2.5-flash`               | <Check />   | <Check />         | <Check />  | <Check />      |
 | `gemini-2.5-flash-lite`          | <Check />   | <Check />         | <Check />  | <Check />      |
-| `gemini-2.0-flash`               | <Check />   | <Check />         | <Check />  | <Check />      |
-| `gemini-3-pro-preview`           | <Check />   | <Check />         | <Check />  | <Check />      |
 | `gemini-3-pro-image-preview`     | <Check />   | <Check />         | <Check />  | <Check />      |
 | `gemini-3-flash-preview`         | <Check />   | <Check />         | <Check />  | <Check />      |
 | `gemini-3.1-pro-preview`         | <Check />   | <Check />         | <Check />  | <Check />      |
@@ -1167,6 +1172,48 @@ The following optional provider options are available for Google Vertex AI embed
 - **autoTruncate**: _boolean_
 
   Optional. When set to `true`, input text will be truncated if it exceeds the maximum length. When set to `false`, an error is returned if the input text is too long. Defaults to `true`.
+
+- **content**: _array_
+
+  Optional. Per-value multimodal content parts for embedding non-text content (images, video, PDF, audio). Each entry corresponds to the embedding value at the same index, and its parts are merged with the text value in the request. Use `null` for entries that are text-only. The array length must match the number of values being embedded. Each non-null entry is an array of parts, where each part can be `{ text: string }`, `{ inlineData: { mimeType: string, data: string } }` for inline base64 data, or `{ fileData: { fileUri: string, mimeType: string } }` to reference remote content, such as a Google Cloud Storage URI (`gs://...`). Supported by models that use the `:embedContent` endpoint, such as `gemini-embedding-2`. Other models ignore it and return an `unsupported` warning.
+
+#### Multimodal Embeddings
+
+Gemini embedding models such as `gemini-embedding-2` can embed images, video, PDF and audio through the `content` option. Vertex AI reports a per-modality breakdown of the input tokens, which is available in the provider metadata:
+
+```ts
+import {
+  googleVertex,
+  type GoogleVertexEmbeddingModelOptions,
+} from '@ai-sdk/google-vertex';
+import { embed } from 'ai';
+import { readFileSync } from 'node:fs';
+
+const { embedding, usage, providerMetadata } = await embed({
+  model: googleVertex.embeddingModel('gemini-embedding-2'),
+  value: 'a photo of a beach',
+  providerOptions: {
+    googleVertex: {
+      content: [
+        [
+          {
+            inlineData: {
+              mimeType: 'image/png',
+              data: readFileSync('./beach.png').toString('base64'),
+            },
+          },
+        ],
+      ],
+    } satisfies GoogleVertexEmbeddingModelOptions,
+  },
+});
+
+console.log(usage.tokens); // total input tokens
+console.log(providerMetadata?.googleVertex?.usageMetadata);
+// { promptTokenCount: 261, promptTokensDetails: [{ modality: 'IMAGE', tokenCount: 258 }, { modality: 'TEXT', tokenCount: 3 }] }
+```
+
+`gemini-embedding-2` embeds one value per call. With `embedMany`, each call receives the `content` entry that matches its value.
 
 #### Model Capabilities
 
@@ -1492,6 +1539,40 @@ compatibility, `result.segments` continues to contain the same word timings.
 Gemini does not provide separate caption segments and warns if `'segment'` is
 requested. These shared timing controls currently apply to Gemini transcription;
 Chirp and telephony use their provider settings below.
+
+`gemini-3.5-transcribe-live` transcribes live audio with
+[`streamTranscription`](/docs/ai-sdk-core/transcription#streaming-transcription)
+over the Vertex Live API. It authenticates with an `Authorization` header, which
+native WebSockets cannot send, so pass a header-capable implementation such as
+the `ws` package:
+
+```ts
+import {
+  createVertex,
+  type GoogleVertexProviderSettings,
+} from '@ai-sdk/google-vertex';
+import { streamTranscription } from 'ai';
+import { WebSocket } from 'ws';
+
+const vertex = createVertex({
+  // `ws`'s WebSocket type differs from the DOM-style WebSocketConstructor.
+  webSocket: WebSocket as unknown as GoogleVertexProviderSettings['webSocket'],
+});
+
+const result = streamTranscription({
+  model: vertex.transcription('gemini-3.5-transcribe-live'),
+  audio, // ReadableStream of 16kHz 16-bit mono PCM chunks
+  inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
+});
+```
+
+By default, server-side voice activity detection splits the audio into segments
+at pauses, and each segment is emitted as a `transcript-final` part. For
+push-to-talk input, set
+`providerOptions.googleVertex.streaming.automaticActivityDetection.disabled` to
+`true`: the whole audio stream is then transcribed as a single turn without
+splitting at pauses, and the transcript is finalized as soon as the audio input
+closes.
 
 #### Speech-to-Text transcription
 
@@ -2578,6 +2659,7 @@ The following option definitions are generated from the provider catalog.
 | embedding     | `taskType`                    | Task for which embeddings are optimized.              |
 | embedding     | `title`                       | Document title; requires RETRIEVAL_DOCUMENT.          |
 | embedding     | `autoTruncate`                | Truncate inputs exceeding the model context.          |
+| embedding     | `content`                     | Per-value multimodal parts; embedContent models only. |
 | speech        | `speechMetadata`              | Directions for Gemini 3.8 speech.                     |
 | speech        | `turns`                       | Structured transcript for Gemini 3.8 speech.          |
 | speech        | `multiSpeakerVoiceConfig`     | Voice configuration for dialogue speakers.            |
@@ -2589,6 +2671,7 @@ The following option definitions are generated from the provider catalog.
 | transcription | `wordTimestamp`               | Include Gemini word timestamps.                       |
 | transcription | `diarization`                 | Enable Gemini speaker diarization.                    |
 | transcription | `mode`                        | Verbatim or smart Gemini transcription formatting.    |
+| transcription | `streaming`                   | Live Gemini voice activity detection.                 |
 | video         | `pollIntervalMs`              | Polling interval.                                     |
 | video         | `pollTimeoutMs`               | Polling timeout.                                      |
 | video         | `personGeneration`            | Policy for generating people.                         |

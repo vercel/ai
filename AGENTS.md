@@ -55,18 +55,18 @@ pnpm build          # Build all packages
 
 ### Root-Level Commands
 
-| Command                  | Description                                                       |
-| ------------------------ | ----------------------------------------------------------------- |
-| `pnpm install`           | Install dependencies                                              |
-| `pnpm build`             | Build all packages                                                |
-| `pnpm test`              | Run all tests (excludes examples)                                 |
-| `pnpm check`             | Run linting (oxlint) and formatting (oxfmt) checks                |
-| `pnpm fix`               | Fix linting and formatting issues                                 |
-| `pnpm konsistent`        | Run code consistency validation and checks                        |
-| `pnpm run-verifiers`     | Run agent verifier checks                                         |
-| `pnpm type-check:full`   | TypeScript type checking (includes examples)                      |
-| `pnpm changeset`         | Add a changeset for your PR                                       |
-| `pnpm update-references` | Update tsconfig.json references after adding package dependencies |
+| Command              | Description                                        |
+| -------------------- | -------------------------------------------------- |
+| `pnpm install`       | Install dependencies                               |
+| `pnpm build`         | Build all packages                                 |
+| `pnpm test`          | Run all tests (excludes examples)                  |
+| `pnpm check`         | Run linting (oxlint) and formatting (oxfmt) checks |
+| `pnpm lint:types`    | Run type-aware lint rules (builds packages first)  |
+| `pnpm fix`           | Fix linting and formatting issues                  |
+| `pnpm konsistent`    | Run code consistency validation and checks         |
+| `pnpm run-verifiers` | Run agent verifier checks                          |
+| `pnpm type-check`    | TypeScript type checking (includes examples)       |
+| `pnpm changeset`     | Add a changeset for your PR                        |
 
 ### Package-Level Commands
 
@@ -130,7 +130,7 @@ pnpm tsx src/stream-text/openai/basic.ts    # Run a specific example
 ### Formatting
 
 - **Formatter**: oxfmt (via `pnpm fix` or `ultracite fix`)
-- **Linter**: oxlint (via `pnpm check` or `ultracite check`)
+- **Linter**: oxlint (via `pnpm check` or `ultracite check`). Type-aware rules (e.g. `typescript/no-unnecessary-type-assertion`) need built packages, so they only run in the per-package `lint:types` task (`pnpm lint:types` from the root)
 - **Config**: `.oxfmtrc.jsonc` (formatter) and `.oxlintrc.json` (linter)
 - **Pre-commit hook**: Runs `pnpm install` if `package.json` changes are staged
 
@@ -167,10 +167,10 @@ Instead use `parseJSON` or `safeParseJSON` from `@ai-sdk/provider-utils`.
 Always run type checking after making code changes:
 
 ```bash
-pnpm type-check:full    # Run from workspace root
+pnpm type-check    # Run from workspace root
 ```
 
-This ensures your changes don't introduce type errors across the codebase, including examples.
+This ensures your changes don't introduce type errors across the codebase, including examples. Each package type-checks against the built type declarations of its dependencies, so Turborepo builds those first.
 
 ### File Naming Conventions
 
@@ -218,6 +218,12 @@ To propose or create a new ADR, use the ADR skill.
 
 For an overview of the project's key philosophies that guide decision making, see `contributing/project-philosophies.md`.
 
+## Glossary
+
+Developing and documenting AI SDK requires familiarity with several terms, some of which do not yet have industry-wide agreement on and are frequently used without clear meaning.
+
+AI SDK relies on terminology documented in `contributing/glossary.md`. When explaining concepts or considering naming new symbols, stick to the terminology established there.
+
 ## Architecture
 
 ### Provider Pattern
@@ -260,8 +266,8 @@ For a focused conceptual walkthrough of AI functions, model specifications, and 
 ### Adding New Packages
 
 1. Create folder under `packages/<name>`
-2. Add to root `tsconfig.json` references
-3. Run `pnpm update-references` if adding dependencies between packages
+2. Add a `type-check` script (`tsc --noEmit`) to its `package.json`
+3. Add a `lint:types` script (`cd ../.. && oxlint --type-aware packages/<name>`) to its `package.json`
 
 ## Contributing Guides
 
@@ -361,5 +367,4 @@ When uncertain about expected artifacts, ask for clarification.
 - Add minor/major changesets
 - Change public APIs without updating documentation
 - Use `require()` for imports
-- Add new dependencies without running `pnpm update-references`
 - Modify `content/docs/08-migration-guides` or `packages/codemod` as part of broader codebase changes
