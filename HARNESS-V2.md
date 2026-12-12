@@ -845,7 +845,7 @@ const result = agent.stream({ prompt, session });
 
 ## Glossary
 
-See [GLOSSARY.md](./GLOSSARY.md).
+See the [AI SDK glossary](./contributing/glossary.md).
 
 ## Misc decisions
 
