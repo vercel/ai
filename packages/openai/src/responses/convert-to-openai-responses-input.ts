@@ -24,6 +24,7 @@ import {
 } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
 import {
+  openaiResponsesFilePartOptionsSchema,
   openaiResponsesSystemMessageOptionsSchema,
   openaiResponsesToolResultOptionsSchema,
   type OpenAIResponsesAdditionalTool,
@@ -41,6 +42,10 @@ import {
   toolSearchInputSchema,
   toolSearchOutputSchema,
 } from '../tool/tool-search';
+import {
+  videoReadInputSchema,
+  videoReadOutputSchema,
+} from '../tool/video-read';
 import { webSearchOutputSchema } from '../tool/web-search';
 import type {
   OpenAIResponsesCompactionItem,
@@ -49,6 +54,8 @@ import type {
   OpenAIResponsesInput,
   OpenAIResponsesPromptCacheBreakpoint,
   OpenAIResponsesReasoning,
+  OpenAIResponsesVideoMetadataCallOutput,
+  OpenAIResponsesVideoReadCallOutput,
   OpenAIResponsesWebSearchCall,
 } from './openai-responses-api';
 import {
@@ -403,6 +410,123 @@ function getScalarToolResultPromptCacheBreakpoint({
         ));
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value != null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function getTopLevelMediaType(mediaType: string): string {
+  const slashIndex = mediaType.indexOf('/');
+  return slashIndex === -1 ? mediaType : mediaType.substring(0, slashIndex);
+}
+
+async function toOpenAIResponsesVideoCallOutput({
+  value,
+  callKind,
+  callId,
+  itemId,
+  execution,
+}: {
+  value: unknown;
+  callKind?: 'metadata' | 'read';
+  callId: string;
+  itemId?: string;
+  execution: 'server' | 'client';
+}): Promise<
+  OpenAIResponsesVideoMetadataCallOutput | OpenAIResponsesVideoReadCallOutput
+> {
+  const parsedOutput = await validateTypes({
+    value: isRecord(value) ? { ...value, execution } : value,
+    schema: videoReadOutputSchema,
+  });
+  if (callKind != null && parsedOutput.type !== callKind) {
+    throw new UnsupportedFunctionalityError({
+      functionality: 'mismatched video tool result',
+      message: `Expected a ${callKind} result for the client video call.`,
+    });
+  }
+
+  if (parsedOutput.type === 'metadata') {
+    const output =
+      typeof parsedOutput.output === 'string'
+        ? parsedOutput.output
+        : {
+            duration_seconds: parsedOutput.output.durationSeconds,
+            width: parsedOutput.output.width,
+            height: parsedOutput.output.height,
+            has_audio: parsedOutput.output.hasAudio,
+            ...(parsedOutput.output.sourceFps != null && {
+              source_fps: parsedOutput.output.sourceFps,
+            }),
+          };
+
+    return {
+      type: 'video_metadata_call_output',
+      ...(itemId != null && { id: itemId }),
+      call_id: callId,
+      execution,
+      output,
+    };
+  }
+
+  const output =
+    parsedOutput.output == null
+      ? {}
+      : typeof parsedOutput.output === 'string'
+        ? parsedOutput.output
+        : {
+            ...(parsedOutput.output.frames != null && {
+              frames: parsedOutput.output.frames
+                .filter(
+                  (
+                    frame,
+                  ): frame is { timestampSeconds: number; imageUrl: string } =>
+                    frame.imageUrl != null,
+                )
+                .map(frame => ({
+                  timestamp_seconds: frame.timestampSeconds,
+                  image_url: frame.imageUrl,
+                })),
+            }),
+            ...(parsedOutput.output.audio?.audioUrl != null && {
+              audio: {
+                start_seconds: parsedOutput.output.audio.startSeconds,
+                audio_url: parsedOutput.output.audio.audioUrl,
+              },
+            }),
+          };
+
+  return {
+    type: 'video_read_call_output',
+    ...(itemId != null && { id: itemId }),
+    call_id: callId,
+    execution,
+    status: 'completed',
+    output,
+  };
+}
+
+async function parseFilePartOptions({
+  providerOptions,
+  providerOptionsName,
+}: {
+  providerOptions: SharedV3ProviderOptions | undefined;
+  providerOptionsName: string;
+}) {
+  let options = await parseProviderOptions({
+    provider: providerOptionsName,
+    providerOptions,
+    schema: openaiResponsesFilePartOptionsSchema,
+  });
+  if (options == null && providerOptionsName !== 'openai') {
+    options = await parseProviderOptions({
+      provider: 'openai',
+      providerOptions,
+      schema: openaiResponsesFilePartOptionsSchema,
+    });
+  }
+  return options;
+}
+
 /**
  * Check if a string is a file ID based on the given prefixes
  * Returns false if prefixes is undefined (disables file ID detection)
@@ -439,6 +563,9 @@ export async function convertToOpenAIResponsesInput({
   hasShellTool = false,
   hasApplyPatchTool = false,
   toolSearchToolName,
+  videoReadToolName,
+  videoReadExecution,
+  supportsVideoUnderstanding = false,
   customProviderToolNames,
   findAdditionalToolDefinition,
 }: {
@@ -458,6 +585,9 @@ export async function convertToOpenAIResponsesInput({
   hasShellTool?: boolean;
   hasApplyPatchTool?: boolean;
   toolSearchToolName?: string;
+  videoReadToolName?: string;
+  videoReadExecution?: 'server' | 'client';
+  supportsVideoUnderstanding?: boolean;
   customProviderToolNames?: Set<string>;
   /**
    * Resolves an `additionalTools` entry from the prompt to the definition of
@@ -476,6 +606,7 @@ export async function convertToOpenAIResponsesInput({
   const seenAdditionalToolWarnings = new Set<string>();
   const droppedAdditionalToolNames = new Set<string>();
   const processedApprovalIds = new Set<string>();
+  const videoReadCallKinds = new Map<string, 'metadata' | 'read'>();
   const parallelToolResultGroups =
     hasConversation || hasPreviousResponseId
       ? collectCompleteParallelToolResultGroups({
@@ -621,87 +752,173 @@ export async function convertToOpenAIResponsesInput({
         input.push({
           ...(explicitMessageItemType && { type: 'message' as const }),
           role: 'user',
-          content: content.map((part, index) => {
-            switch (part.type) {
-              case 'text': {
-                const promptCacheBreakpoint = getPromptCacheBreakpoint(
-                  part.providerOptions,
-                  providerOptionsName,
-                );
-                return {
-                  type: 'input_text',
-                  text: part.text,
-                  ...(promptCacheBreakpoint != null && {
-                    prompt_cache_breakpoint: promptCacheBreakpoint,
-                  }),
-                };
-              }
-              case 'file': {
-                const promptCacheBreakpoint = getPromptCacheBreakpoint(
-                  part.providerOptions,
-                  providerOptionsName,
-                );
-                const mediaType =
-                  part.mediaType === 'image/*' ? 'image/jpeg' : part.mediaType;
-
-                if (mediaType.startsWith('image/')) {
+          content: await Promise.all(
+            content.map(async (part, index) => {
+              switch (part.type) {
+                case 'text': {
+                  const promptCacheBreakpoint = getPromptCacheBreakpoint(
+                    part.providerOptions,
+                    providerOptionsName,
+                  );
                   return {
-                    type: 'input_image',
-                    ...(part.data instanceof URL
-                      ? { image_url: part.data.toString() }
-                      : typeof part.data === 'string' &&
-                          isFileId(part.data, fileIdPrefixes)
-                        ? { file_id: part.data }
-                        : {
-                            image_url: `data:${mediaType};base64,${convertToBase64(part.data)}`,
-                          }),
-                    detail:
-                      part.providerOptions?.[providerOptionsName]?.imageDetail,
+                    type: 'input_text' as const,
+                    text: part.text,
                     ...(promptCacheBreakpoint != null && {
                       prompt_cache_breakpoint: promptCacheBreakpoint,
                     }),
                   };
                 }
+                case 'file': {
+                  const promptCacheBreakpoint = getPromptCacheBreakpoint(
+                    part.providerOptions,
+                    providerOptionsName,
+                  );
+                  const topLevel = getTopLevelMediaType(part.mediaType);
 
-                if (part.data instanceof URL) {
-                  return {
-                    type: 'input_file',
-                    file_url: part.data.toString(),
-                    ...(promptCacheBreakpoint != null && {
-                      prompt_cache_breakpoint: promptCacheBreakpoint,
-                    }),
-                  };
-                }
+                  if (topLevel === 'video') {
+                    if (!supportsVideoUnderstanding) {
+                      throw new UnsupportedFunctionalityError({
+                        functionality: 'video understanding',
+                        message:
+                          'Video understanding is only supported by gpt-6.3-astra in the Responses API.',
+                      });
+                    }
 
-                if (
-                  mediaType !== 'application/pdf' &&
-                  !passThroughUnsupportedFiles
-                ) {
-                  throw new UnsupportedFunctionalityError({
-                    functionality: `file part media type ${mediaType}`,
-                  });
-                }
+                    const filePartOptions = await parseFilePartOptions({
+                      providerOptions: part.providerOptions,
+                      providerOptionsName,
+                    });
+                    const requestedExecution = filePartOptions?.execution;
 
-                return {
-                  type: 'input_file',
-                  ...(typeof part.data === 'string' &&
-                  isFileId(part.data, fileIdPrefixes)
-                    ? { file_id: part.data }
-                    : {
-                        filename:
-                          part.filename ??
-                          (mediaType === 'application/pdf'
-                            ? `part-${index}.pdf`
-                            : `part-${index}`),
-                        file_data: `data:${mediaType};base64,${convertToBase64(part.data)}`,
+                    if (
+                      requestedExecution != null &&
+                      videoReadExecution != null &&
+                      requestedExecution !== videoReadExecution
+                    ) {
+                      throw new UnsupportedFunctionalityError({
+                        functionality: 'video reference execution mismatch',
+                        message: `Video reference execution "${requestedExecution}" does not match video_read tool execution "${videoReadExecution}".`,
+                      });
+                    }
+
+                    const execution =
+                      requestedExecution ?? videoReadExecution ?? 'server';
+
+                    if (promptCacheBreakpoint != null) {
+                      warnings.push({
+                        type: 'unsupported',
+                        feature: 'promptCacheBreakpoint on video inputs',
+                        details:
+                          'OpenAI input_video_reference items do not support prompt_cache_breakpoint.',
+                      });
+                    }
+
+                    if (part.data instanceof URL) {
+                      throw new UnsupportedFunctionalityError({
+                        functionality: 'video file parts with URLs',
+                        message:
+                          'OpenAI video understanding does not accept remote video URLs. Upload the video with the Files API for server execution or pass a client video ID string for client execution.',
+                      });
+                    }
+
+                    if (typeof part.data === 'string') {
+                      if (execution === 'client') {
+                        if (part.data.length === 0) {
+                          throw new UnsupportedFunctionalityError({
+                            functionality: 'empty client video reference',
+                            message:
+                              'Client video execution requires a non-empty video ID string.',
+                          });
+                        }
+
+                        return {
+                          type: 'input_video_reference' as const,
+                          execution: 'client' as const,
+                          video_id: part.data,
+                        };
+                      }
+
+                      if (isFileId(part.data, fileIdPrefixes)) {
+                        return {
+                          type: 'input_video_reference' as const,
+                          execution: 'server' as const,
+                          file_id: part.data,
+                        };
+                      }
+                    }
+
+                    throw new UnsupportedFunctionalityError({
+                      functionality: 'inline video file data',
+                      message:
+                        'OpenAI video understanding requires an uploaded Files API file ID (server execution) or a client video ID string (client execution), not inline video data.',
+                    });
+                  }
+
+                  const mediaType =
+                    part.mediaType === 'image/*'
+                      ? 'image/jpeg'
+                      : part.mediaType;
+
+                  if (mediaType.startsWith('image/')) {
+                    return {
+                      type: 'input_image' as const,
+                      ...(part.data instanceof URL
+                        ? { image_url: part.data.toString() }
+                        : typeof part.data === 'string' &&
+                            isFileId(part.data, fileIdPrefixes)
+                          ? { file_id: part.data }
+                          : {
+                              image_url: `data:${mediaType};base64,${convertToBase64(part.data)}`,
+                            }),
+                      detail:
+                        part.providerOptions?.[providerOptionsName]
+                          ?.imageDetail,
+                      ...(promptCacheBreakpoint != null && {
+                        prompt_cache_breakpoint: promptCacheBreakpoint,
                       }),
-                  ...(promptCacheBreakpoint != null && {
-                    prompt_cache_breakpoint: promptCacheBreakpoint,
-                  }),
-                };
+                    };
+                  }
+
+                  if (part.data instanceof URL) {
+                    return {
+                      type: 'input_file' as const,
+                      file_url: part.data.toString(),
+                      ...(promptCacheBreakpoint != null && {
+                        prompt_cache_breakpoint: promptCacheBreakpoint,
+                      }),
+                    };
+                  }
+
+                  if (
+                    mediaType !== 'application/pdf' &&
+                    !passThroughUnsupportedFiles
+                  ) {
+                    throw new UnsupportedFunctionalityError({
+                      functionality: `file part media type ${mediaType}`,
+                    });
+                  }
+
+                  return {
+                    type: 'input_file' as const,
+                    ...(typeof part.data === 'string' &&
+                    isFileId(part.data, fileIdPrefixes)
+                      ? { file_id: part.data }
+                      : {
+                          filename:
+                            part.filename ??
+                            (mediaType === 'application/pdf'
+                              ? `part-${index}.pdf`
+                              : `part-${index}`),
+                          file_data: `data:${mediaType};base64,${convertToBase64(part.data)}`,
+                        }),
+                    ...(promptCacheBreakpoint != null && {
+                      prompt_cache_breakpoint: promptCacheBreakpoint,
+                    }),
+                  };
+                }
               }
-            }
-          }),
+            }),
+          ),
         });
 
         break;
@@ -832,6 +1049,83 @@ export async function convertToOpenAIResponsesInput({
                 ).providerMetadata?.[providerOptionsName]?.async) as
                 | boolean
                 | undefined;
+
+              if (
+                videoReadToolName != null &&
+                part.toolName === videoReadToolName
+              ) {
+                const parsedInput =
+                  typeof part.input === 'string'
+                    ? await parseJSON({
+                        text: part.input,
+                        schema: videoReadInputSchema,
+                      })
+                    : await validateTypes({
+                        value: part.input,
+                        schema: videoReadInputSchema,
+                      });
+
+                videoReadCallKinds.set(part.toolCallId, parsedInput.type);
+
+                if (
+                  (hasConversation || (hasPreviousResponseId && store)) &&
+                  id != null
+                ) {
+                  break;
+                }
+
+                if (store && id != null) {
+                  input.push({ type: 'item_reference', id });
+                  break;
+                }
+
+                if (parsedInput.type === 'metadata') {
+                  input.push({
+                    type: 'video_metadata_call',
+                    id: id ?? part.toolCallId,
+                    call_id: part.toolCallId,
+                    execution: parsedInput.execution,
+                    ...(parsedInput.fileId != null && {
+                      file_id: parsedInput.fileId,
+                    }),
+                    ...(parsedInput.videoId != null && {
+                      video_id: parsedInput.videoId,
+                    }),
+                  });
+                } else {
+                  input.push({
+                    type: 'video_read_call',
+                    id: id ?? part.toolCallId,
+                    call_id: part.toolCallId,
+                    execution: parsedInput.execution,
+                    status: 'completed',
+                    start_seconds: parsedInput.startSeconds,
+                    end_seconds: parsedInput.endSeconds,
+                    modalities: parsedInput.modalities,
+                    ...(parsedInput.fileId != null && {
+                      file_id: parsedInput.fileId,
+                    }),
+                    ...(parsedInput.videoId != null && {
+                      video_id: parsedInput.videoId,
+                    }),
+                    ...(parsedInput.frames != null && {
+                      frames: {
+                        fps: parsedInput.frames.fps,
+                        ...(parsedInput.frames.crop != null && {
+                          crop: parsedInput.frames.crop,
+                        }),
+                        ...(parsedInput.frames.size != null && {
+                          size: parsedInput.frames.size,
+                        }),
+                      },
+                    }),
+                    ...(parsedInput.compression != null && {
+                      compression: parsedInput.compression,
+                    }),
+                  });
+                }
+                break;
+              }
 
               if (hasConversation && id != null) {
                 break;
@@ -1079,6 +1373,41 @@ export async function convertToOpenAIResponsesInput({
                     status: 'completed',
                     tools: parsedOutput.tools,
                   });
+                }
+
+                break;
+              }
+
+              if (
+                videoReadToolName != null &&
+                part.toolName === videoReadToolName
+              ) {
+                const itemId = (part.providerOptions?.[providerOptionsName]
+                  ?.itemId ??
+                  (
+                    part as {
+                      providerMetadata?: {
+                        [providerOptionsName]?: { itemId?: string };
+                      };
+                    }
+                  ).providerMetadata?.[providerOptionsName]?.itemId ??
+                  part.toolCallId) as string;
+
+                if (hasPreviousResponseId && store) {
+                  break;
+                }
+
+                if (store) {
+                  input.push({ type: 'item_reference', id: itemId });
+                } else if (part.output.type === 'json') {
+                  input.push(
+                    await toOpenAIResponsesVideoCallOutput({
+                      value: part.output.value,
+                      callId: part.toolCallId,
+                      itemId,
+                      execution: 'server',
+                    }),
+                  );
                 }
 
                 break;
@@ -1419,6 +1748,39 @@ export async function convertToOpenAIResponsesInput({
               status: 'completed',
               tools: parsedOutput.tools,
             });
+            continue;
+          }
+
+          if (
+            videoReadToolName != null &&
+            part.toolName === videoReadToolName
+          ) {
+            const callKind = videoReadCallKinds.get(part.toolCallId);
+            if (output.type !== 'json' && callKind == null) {
+              throw new UnsupportedFunctionalityError({
+                functionality: 'unmatched non-JSON video tool result',
+                message:
+                  'Cannot determine whether a non-JSON video_read tool result belongs to a metadata or read call without the matching tool call in the prompt.',
+              });
+            }
+            const value =
+              output.type === 'json'
+                ? output.value
+                : {
+                    type: callKind,
+                    output:
+                      output.type === 'text'
+                        ? output.value
+                        : 'The requested video segment is unavailable.',
+                  };
+            input.push(
+              await toOpenAIResponsesVideoCallOutput({
+                value,
+                execution: 'client',
+                callKind,
+                callId: part.toolCallId,
+              }),
+            );
             continue;
           }
 

@@ -1994,6 +1994,121 @@ respond to questions about it.
 The PDF file should be passed using the `data` field,
 and the `mediaType` should be set to `'application/pdf'`.
 
+#### Video Understanding
+
+`gpt-6.3-astra` supports video understanding in the OpenAI Responses API through the `openai.tools.videoRead` tool and `video/*` file references in user messages.
+
+Video understanding is gated to `gpt-6.3-astra` in the Responses API. Other models and the Chat Completions API reject video understanding requests.
+
+##### Hosted Video Reads (`execution: 'server'`)
+
+Upload the video with `purpose: 'user_data'` using the OpenAI Files API, pass the returned file ID (`file-...`) as the `data` of a `video/*` file part, and include `openai.tools.videoRead({ execution: 'server' })`.
+For a follow-up on a stored response, pass its ID as `previousResponseId` and send only the new question.
+
+```ts
+import { openai } from '@ai-sdk/openai';
+import { generateText } from 'ai';
+
+const firstTurn = await generateText({
+  model: openai('gpt-6.3-astra'),
+  tools: {
+    video_read: openai.tools.videoRead({ execution: 'server' }),
+  },
+  messages: [
+    {
+      role: 'user',
+      content: [
+        {
+          type: 'file',
+          mediaType: 'video/mp4',
+          data: 'file-8EFBcWHsQxZV7YGezBC1fq',
+        },
+        {
+          type: 'text',
+          text: 'What happens in this video? Include approximate timestamps.',
+        },
+      ],
+    },
+  ],
+});
+
+const followUp = await generateText({
+  model: openai('gpt-6.3-astra'),
+  tools: {
+    video_read: openai.tools.videoRead({ execution: 'server' }),
+  },
+  prompt: 'What is the most notable detail from the second half of the clip?',
+  providerOptions: {
+    openai: { previousResponseId: firstTurn.response.id },
+  },
+});
+
+console.log(followUp.text);
+```
+
+##### Client-Side Video Reads (`execution: 'client'`)
+
+Client video reads default to `store: false` when `conversation` is omitted.
+Omit `previousResponseId` when using client video reads so the SDK can replay calls and results in its stateless tool loop.
+Return the duration, frame dimensions, source frame rate, and audio flag for metadata calls. For an unavailable segment, a read result can contain a short, user-safe explanation.
+
+To keep video files in your own storage, set `execution: 'client'` on `openai.tools.videoRead`, pass a client `video_id` string as `data`, and handle both `metadata` and `read` requests in `execute`:
+
+```ts
+import { openai } from '@ai-sdk/openai';
+import { generateText, stepCountIs } from 'ai';
+
+const result = await generateText({
+  model: openai('gpt-6.3-astra'),
+  stopWhen: stepCountIs(5),
+  tools: {
+    video_read: openai.tools.videoRead({
+      execution: 'client',
+      execute: async input => {
+        if (input.type === 'metadata') {
+          return {
+            type: 'metadata',
+            output: {
+              durationSeconds: 12,
+              width: 1920,
+              height: 1080,
+              sourceFps: 30,
+              hasAudio: true,
+            },
+          };
+        }
+
+        return {
+          type: 'read',
+          output: {
+            frames: [
+              {
+                timestampSeconds: input.startSeconds ?? 0,
+                imageUrl: 'data:image/jpeg;base64,...',
+              },
+            ],
+          },
+        };
+      },
+    }),
+  },
+  messages: [
+    {
+      role: 'user',
+      content: [
+        {
+          type: 'file',
+          mediaType: 'video/mp4',
+          data: 'checkout',
+          providerOptions: { openai: { execution: 'client' } },
+        },
+        { type: 'text', text: 'What happens between 0:01 and 0:03?' },
+      ],
+    },
+  ],
+});
+```
+
 #### Structured Outputs
 
 The OpenAI Responses API supports structured outputs. You can use `generateText` or `streamText` with [`Output`](/docs/reference/ai-sdk-core/output) to enforce structured outputs.
