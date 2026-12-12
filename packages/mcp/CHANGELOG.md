@@ -1,5 +1,12 @@
 # @ai-sdk/mcp
 
+## 2.0.115
+
+### Patch Changes
+
+- Updated dependencies [9ac8756]
+  - @ai-sdk/provider-utils@5.0.92
+
 ## 2.0.114
 
 ### Patch Changes

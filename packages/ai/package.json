@@ -1,6 +1,6 @@
 {
   "name": "ai",
-  "version": "7.1.4",
+  "version": "7.1.5",
   "type": "module",
   "description": "The TypeScript AI library by Vercel. Type-safe text, streaming, structured outputs, tool calling, agents, embeddings, images, audio, and video for any model via Vercel AI Gateway or direct provider packages.",
   "license": "Apache-2.0",

@@ -1,6 +1,6 @@
 {
   "name": "ai-sdk-playground",
-  "version": "0.0.0",
+  "version": "0.0.1",
   "private": true,
   "description": "AI SDK playground where users sign in with Vercel and use their own AI Gateway account.",
   "scripts": {
