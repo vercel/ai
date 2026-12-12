@@ -707,7 +707,7 @@ const result = streamText({
 ## Sources
 
 Some providers such as [Perplexity](/providers/ai-sdk-providers/perplexity#sources) and
-[Google](/providers/ai-sdk-providers/google#sources) include sources in the response.
+[Google with Search grounding](/providers/ai-sdk-providers/google#google-search) include sources in the response.
 
 Sources can reference URLs or documents. You can access them using the `sources`
 property of the result. For OpenAI Responses and Anthropic web search, sources
@@ -716,12 +716,11 @@ model cites in its answer. OpenAI file-search results are also exposed as docume
 sources when the API returns those results. If retrieval data is unavailable,
 citation-derived references remain available as sources for compatibility.
 
-Each `url` source contains the following properties:
+Use `sourceType` to distinguish between the two kinds of sources. Both have an
+`id` and can include `providerMetadata`.
 
-- `id`: The ID of the source.
-- `url`: The URL of the source.
-- `title`: The optional title of the source.
-- `providerMetadata`: Provider metadata for the source.
+- A `url` source has a `url` and an optional `title`.
+- A `document` source has a `title`, a `mediaType` (such as `application/pdf`), and an optional `filename`.
 
 When you use `generateText`, you can access the sources using the `sources` property:
 
@@ -735,13 +734,15 @@ const result = await generateText({
 });
 
 for (const source of result.sources) {
+  console.log('ID:', source.id);
+  console.log('Title:', source.title);
   if (source.sourceType === 'url') {
-    console.log('ID:', source.id);
-    console.log('Title:', source.title);
     console.log('URL:', source.url);
-    console.log('Provider metadata:', source.providerMetadata);
-    console.log();
+  } else {
+    console.log('Media type:', source.mediaType);
+    console.log('Filename:', source.filename);
   }
+  console.log('Provider metadata:', source.providerMetadata);
 }
 ```
 
@@ -757,13 +758,17 @@ const result = streamText({
 });
 
 for await (const part of result.stream) {
-  if (part.type === 'source' && part.sourceType === 'url') {
-    console.log('ID:', part.id);
-    console.log('Title:', part.title);
+  if (part.type !== 'source') continue;
+
+  console.log('ID:', part.id);
+  console.log('Title:', part.title);
+  if (part.sourceType === 'url') {
     console.log('URL:', part.url);
-    console.log('Provider metadata:', part.providerMetadata);
-    console.log();
+  } else {
+    console.log('Media type:', part.mediaType);
+    console.log('Filename:', part.filename);
   }
+  console.log('Provider metadata:', part.providerMetadata);
 }
 ```
 
