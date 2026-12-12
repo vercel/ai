@@ -1,8 +1,8 @@
 import {
   InvalidArgumentError,
-  type Experimental_TranscriptionModelV4StreamPart as TranscriptionModelV4StreamPart,
   type SharedV4Warning,
   type TranscriptionModelV4,
+  type TranscriptionModelV4StreamPart,
 } from '@ai-sdk/provider';
 import {
   connectToWebSocket,
@@ -20,7 +20,10 @@ import {
 import { z } from 'zod/v4';
 import type { DeepgramConfig } from './deepgram-config';
 import { getDeepgramTranscriptionModelEntry } from './deepgram-model-catalog';
-import { deepgramTranscriptionModelOptionsSchema } from './deepgram-transcription-model-options';
+import {
+  deepgramTranscriptionModelOptionsSchema,
+  getDeepgramKeyterms,
+} from './deepgram-transcription-model-options';
 import { sanitizeWarningText } from './deepgram-warning-text';
 import { resolveDeepgramWebSocketAuth } from './deepgram-websocket-auth';
 
@@ -102,6 +105,7 @@ export async function streamDeepgramFluxTranscription(
     redact: 'redact',
     keyterm: 'keyterm',
     mipOptOut: 'mip_opt_out',
+    redactUsage: 'redact_usage',
   } as const;
   for (const [key, value] of Object.entries(providerOptions ?? {})) {
     if (value == null || key === 'streaming' || key === 'language') continue;
@@ -119,7 +123,13 @@ export async function streamDeepgramFluxTranscription(
       });
       continue;
     }
-    for (const entry of Array.isArray(value) ? value : [value]) {
+    const sent =
+      key === 'keyterm' ? getDeepgramKeyterms(providerOptions?.keyterm) : value;
+    for (const entry of Array.isArray(sent)
+      ? sent
+      : sent == null
+        ? []
+        : [sent]) {
       url.searchParams.append(parameter, String(entry));
     }
   }

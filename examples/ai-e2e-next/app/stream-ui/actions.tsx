@@ -16,7 +16,7 @@ const getMutableAIState = $getMutableAIState<AIProviderNoActions>;
 // mock function to fetch weather data
 const fetchWeatherData = async (location: string) => {
   await new Promise(resolve => setTimeout(resolve, 1000));
-  return { temperature: '72°F' };
+  return { location, temperature: '72°F' };
 };
 
 export async function submitUserMessage(content: string) {

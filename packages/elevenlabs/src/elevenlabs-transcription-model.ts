@@ -1,10 +1,10 @@
 import { getElevenLabsTranscriptionModelEntry } from './elevenlabs-model-catalog';
 import {
   InvalidArgumentError,
-  UnsupportedFunctionalityError,
-  type Experimental_TranscriptionModelV4StreamOptions as TranscriptionModelV4StreamOptions,
   type SharedV4Warning,
   type TranscriptionModelV4,
+  type TranscriptionModelV4StreamOptions,
+  UnsupportedFunctionalityError,
 } from '@ai-sdk/provider';
 import {
   resolve,

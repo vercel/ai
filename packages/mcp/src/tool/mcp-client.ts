@@ -46,6 +46,7 @@ import {
 } from './mcp-http-headers';
 import {
   CallToolResultSchema,
+  CancelledNotificationParamsSchema,
   CompleteResultSchema,
   DiscoverResultSchema,
   ElicitationRequestSchema,
@@ -59,10 +60,18 @@ import {
   ListResourcesResultSchema,
   ListPromptsResultSchema,
   ListToolsResultSchema,
+  ProgressNotificationParamsSchema,
+  PromptListChangedNotificationSchema,
   ReadResourceResultSchema,
+  ResourceListChangedNotificationSchema,
+  ResourceUpdatedNotificationSchema,
   ResultSchema,
   GetPromptResultSchema,
   SUPPORTED_PROTOCOL_VERSIONS,
+  SubscriptionFilterSchema,
+  SubscriptionsAcknowledgedNotificationParamsSchema,
+  SubscriptionsListenResultSchema,
+  ToolListChangedNotificationSchema,
   type CallToolResult,
   type ClientCapabilities,
   type CompleteRequestParams,
@@ -75,14 +84,20 @@ import {
   type ListResourcesResult,
   type ListPromptsResult,
   type ListToolsResult,
+  type MCPSubscription,
+  type MCPSubscriptionCloseResult,
+  type MCPSubscriptionNotification,
   type McpToolSet,
   type Notification,
   type PaginatedRequest,
+  type ProgressNotificationParams,
+  type ProgressToken,
   type ReadResourceResult,
   type GetPromptResult,
   type Request,
   type RequestOptions,
   type ServerCapabilities,
+  type SubscriptionFilter,
   type ToolSchemas,
   type ToolMeta,
   type InitializeResult,
@@ -92,6 +107,14 @@ const CLIENT_VERSION = '1.0.0';
 const DEFAULT_MAX_TOOL_CALL_RETRIES = 0;
 const DEFAULT_PROTOCOL_DISCOVERY_TIMEOUT = 1000;
 const MAX_INPUT_REQUIRED_ROUNDS = 10;
+// Upper bound for the tool-list pages that tools() fetches automatically.
+// The server controls the continuation cursors, so an unbounded loop would let
+// it stream pages (and retained tool definitions) forever.
+const MAX_AUTOMATIC_TOOL_PAGES = 100;
+// Upper bound and expiry for cancelled-request tombstones so repeated
+// cancellations on a long-lived client cannot grow memory without bound.
+const MAX_CANCELLED_REQUEST_IDS = 1024;
+const CANCELLED_REQUEST_TTL_MS = 60_000;
 const INPUT_REQUIRED_RETRY_DELAY = 250;
 const MODERN_PROTOCOL_ERROR_CODES = [-32020, -32021, -32022];
 
@@ -179,6 +202,41 @@ function getEffectiveTimeout({
   }
 
   return Math.min(timeout, maxTotalTimeout);
+}
+
+function parseNumericId(id: string | number | undefined): number | undefined {
+  if (typeof id === 'number') {
+    return Number.isInteger(id) ? id : undefined;
+  }
+
+  if (typeof id === 'string' && id.trim().length > 0) {
+    const parsed = Number(id);
+    return Number.isInteger(parsed) ? parsed : undefined;
+  }
+
+  return undefined;
+}
+
+function getCancellationReason(reason: unknown): string | undefined {
+  if (typeof reason === 'string') {
+    return reason.length > 0 ? reason : undefined;
+  }
+
+  if (reason instanceof Error) {
+    return reason.message.length > 0 ? reason.message : undefined;
+  }
+
+  if (
+    reason != null &&
+    typeof reason === 'object' &&
+    'message' in reason &&
+    typeof reason.message === 'string' &&
+    reason.message.length > 0
+  ) {
+    return reason.message;
+  }
+
+  return undefined;
 }
 
 function waitForAbort<T>(
@@ -404,6 +462,26 @@ export interface MCPClient {
     ) => Promise<ElicitResult> | ElicitResult,
   ): void;
 
+  /**
+   * Registers a handler for incoming JSON-RPC notifications from the MCP server.
+   * Returns an unsubscribe function.
+   */
+  onNotification(
+    handler: (notification: JSONRPCNotification) => void | Promise<void>,
+  ): () => void;
+
+  /**
+   * Opens a `subscriptions/listen` subscription (MCP `2026-07-28`) and resolves
+   * once the server sends `notifications/subscriptions/acknowledged`.
+   */
+  subscribe(args: {
+    notifications: SubscriptionFilter;
+    onNotification: (
+      notification: MCPSubscriptionNotification,
+    ) => void | Promise<void>;
+    options?: RequestOptions;
+  }): Promise<MCPSubscription>;
+
   close: () => Promise<void>;
 }
 
@@ -419,7 +497,6 @@ export interface MCPClient {
  * This client is meant to be used to communicate with a single server. To communicate and fetch tools across multiple servers, it's recommended to create a new client instance per server.
  *
  * Not supported:
- * - Accepting in-band notifications (webhook events use a separate HTTP handler)
  * - Automatic session persistence for Streamable HTTP transport
  * - Resumable SSE streams
  */
@@ -438,6 +515,29 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
     number,
     (response: JSONRPCResponse | Error) => void
   > = new Map();
+  private progressHandlers = new Map<
+    ProgressToken,
+    {
+      onProgress: (progress: ProgressNotificationParams) => void;
+      resetTimeout?: () => void;
+    }
+  >();
+  private cancelledRequestIds = new Map<number, number>();
+  private subscriptions = new Map<
+    number,
+    {
+      acknowledged: boolean;
+      onNotification: (
+        notification: MCPSubscriptionNotification,
+      ) => void | Promise<void>;
+      onAcknowledged: (notifications: SubscriptionFilter) => void;
+      onCancelled: (reason?: string) => void;
+      onError: (error: unknown) => void;
+    }
+  >();
+  private notificationHandlers = new Set<
+    (notification: JSONRPCNotification) => void | Promise<void>
+  >();
   private serverCapabilities: ServerCapabilities = {};
   private _serverInfo: Configuration = { name: '', version: '' };
   private _initializeResult: InitializeResult = {
@@ -515,11 +615,7 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
         if ('id' in message) {
           this.onRequestMessage(message);
         } else {
-          this.onError(
-            new MCPClientError({
-              message: 'Unsupported message type',
-            }),
-          );
+          this.onNotificationMessage(message);
         }
         return;
       }
@@ -852,6 +948,14 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
           });
         }
         break;
+      case 'subscriptions/listen':
+        if (this.protocolEra !== 'modern') {
+          throw new MCPClientError({
+            message:
+              'subscriptions/listen requires MCP protocol version 2026-07-28',
+          });
+        }
+        break;
       default:
         throw new MCPClientError({
           message: `Unsupported method: ${method}`,
@@ -877,39 +981,52 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
     }
 
     options?.signal?.throwIfAborted();
-    const startedAt = Date.now();
+    const maxTotalTimeout = options?.maxTotalTimeout;
+    const maxTotalTimeoutController =
+      maxTotalTimeout == null ? undefined : new AbortController();
+    const maxTotalTimeoutError =
+      maxTotalTimeout == null
+        ? undefined
+        : new MCPClientError({
+            message: `Request timed out after ${maxTotalTimeout}ms`,
+          });
+
+    if (maxTotalTimeout != null && maxTotalTimeout <= 0) {
+      throw maxTotalTimeoutError;
+    }
+
+    const maxTotalTimeoutId =
+      maxTotalTimeout == null
+        ? undefined
+        : setTimeout(
+            () => maxTotalTimeoutController?.abort(maxTotalTimeoutError),
+            maxTotalTimeout,
+          );
+
+    const requestSignal = AbortSignal.any([
+      this.closeController.signal,
+      ...(maxTotalTimeoutController == null
+        ? []
+        : [maxTotalTimeoutController.signal]),
+      ...(options?.signal == null ? [] : [options.signal]),
+    ]);
+
     let nextRequest = request;
 
-    for (let round = 0; ; round++) {
-      const timeout = getEffectiveTimeout({
-        timeout: options?.timeout,
-        maxTotalTimeout:
-          options?.maxTotalTimeout == null
-            ? undefined
-            : Math.max(0, options.maxTotalTimeout - (Date.now() - startedAt)),
-      });
-      const timeoutController = new AbortController();
-      const signal = AbortSignal.any([
-        this.closeController.signal,
-        timeoutController.signal,
-        ...(options?.signal == null ? [] : [options.signal]),
-      ]);
-      const timeoutError = new MCPClientError({
-        message: `Request timed out after ${timeout}ms`,
-      });
-      const timeoutId =
-        timeout == null
-          ? undefined
-          : setTimeout(() => timeoutController.abort(timeoutError), timeout);
+    try {
+      for (let round = 0; ; round++) {
+        requestSignal.throwIfAborted();
 
-      try {
-        signal.throwIfAborted();
-        if (timeout === 0) throw timeoutError;
-
+        const roundStartedAt = Date.now();
         const result = await this.requestOnce({
           request: nextRequest,
           resultSchema: ResultSchema,
-          options: { signal },
+          options: {
+            signal: requestSignal,
+            timeout: options?.timeout,
+            onProgress: options?.onProgress,
+            resetTimeoutOnProgress: options?.resetTimeoutOnProgress,
+          },
           allowInputRequired: true,
         });
 
@@ -925,67 +1042,120 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
           });
         }
 
-        const responses: Record<string, ElicitResult> = Object.create(null);
-        for (const [key, inputRequest] of Object.entries(inputRequests ?? {})) {
-          signal.throwIfAborted();
-          if (
-            inputRequest.method !== 'elicitation/create' ||
-            (inputRequest.params?.mode != null &&
-              inputRequest.params.mode !== 'form')
-          ) {
-            throw new MCPClientError({
-              message: `Unsupported input request: ${inputRequest.method}. Only form elicitation is supported.`,
+        const inputTimeout =
+          options?.timeout == null
+            ? undefined
+            : options.resetTimeoutOnProgress
+              ? options.timeout
+              : Math.max(0, options.timeout - (Date.now() - roundStartedAt));
+        const inputTimeoutController =
+          inputTimeout == null ? undefined : new AbortController();
+        const inputTimeoutError =
+          inputTimeout == null
+            ? undefined
+            : new MCPClientError({
+                message: `Request timed out after ${options?.timeout}ms`,
+              });
+        const roundSignal =
+          inputTimeoutController == null
+            ? requestSignal
+            : AbortSignal.any([requestSignal, inputTimeoutController.signal]);
+        const inputTimeoutId =
+          inputTimeout == null
+            ? undefined
+            : setTimeout(
+                () => inputTimeoutController?.abort(inputTimeoutError),
+                inputTimeout,
+              );
+
+        try {
+          roundSignal.throwIfAborted();
+          if (inputTimeout != null && inputTimeout <= 0) {
+            throw inputTimeoutError;
+          }
+
+          const responses: Record<string, ElicitResult> = Object.create(null);
+          for (const [key, inputRequest] of Object.entries(
+            inputRequests ?? {},
+          )) {
+            roundSignal.throwIfAborted();
+            if (
+              inputRequest.method !== 'elicitation/create' ||
+              (inputRequest.params?.mode != null &&
+                inputRequest.params.mode !== 'form')
+            ) {
+              throw new MCPClientError({
+                message: `Unsupported input request: ${inputRequest.method}. Only form elicitation is supported.`,
+              });
+            }
+            if (!this.elicitationRequestHandler) {
+              throw new MCPClientError({
+                message:
+                  'Server requested input, but no handler is registered. Use onElicitationRequest to handle elicitation.',
+              });
+            }
+
+            const parsedRequest =
+              InputRequiredElicitationSchema.parse(inputRequest);
+            const answer = await waitForAbort(
+              Promise.resolve(this.elicitationRequestHandler(parsedRequest)),
+              roundSignal,
+            );
+            responses[key] = ElicitResultSchema.parse(answer);
+          }
+
+          const hasResponses = Object.keys(responses).length > 0;
+          if (!hasResponses) {
+            await delay(INPUT_REQUIRED_RETRY_DELAY, {
+              abortSignal: roundSignal,
             });
           }
-          if (!this.elicitationRequestHandler) {
-            throw new MCPClientError({
-              message:
-                'Server requested input, but no handler is registered. Use onElicitationRequest to handle elicitation.',
-            });
+          roundSignal.throwIfAborted();
+
+          // Rebuild from the original request so state and answers never leak
+          // from an earlier round into a later one.
+          nextRequest = {
+            ...request,
+            params: {
+              ...request.params,
+              ...(hasResponses ? { inputResponses: responses } : {}),
+              ...(requestState !== undefined ? { requestState } : {}),
+            },
+          };
+        } catch (error) {
+          if (roundSignal.aborted) {
+            throw options?.signal?.aborted
+              ? new MCPClientError({
+                  message: 'Request was aborted',
+                  cause: options.signal.reason,
+                })
+              : roundSignal.reason;
           }
-
-          const parsedRequest =
-            InputRequiredElicitationSchema.parse(inputRequest);
-          const answer = await waitForAbort(
-            Promise.resolve(this.elicitationRequestHandler(parsedRequest)),
-            signal,
-          );
-          responses[key] = ElicitResultSchema.parse(answer);
+          throw error;
+        } finally {
+          if (inputTimeoutId != null) {
+            clearTimeout(inputTimeoutId);
+          }
         }
-
-        const hasResponses = Object.keys(responses).length > 0;
-        if (!hasResponses) {
-          await delay(INPUT_REQUIRED_RETRY_DELAY, { abortSignal: signal });
-        }
-        signal.throwIfAborted();
-
-        // Rebuild from the original request so state and answers never leak
-        // from an earlier round into a later one.
-        nextRequest = {
-          ...request,
-          params: {
-            ...request.params,
-            ...(hasResponses ? { inputResponses: responses } : {}),
-            ...(requestState !== undefined ? { requestState } : {}),
-          },
-        };
-      } catch (error) {
-        if (signal.aborted) {
-          throw options?.signal?.aborted
-            ? new MCPClientError({
-                message: 'Request was aborted',
-                cause: options.signal.reason,
-              })
-            : signal.reason;
-        }
-        throw MCPClientError.isInstance(error)
-          ? error
-          : new MCPClientError({
-              message: 'Failed to process server response',
-              cause: error,
-            });
-      } finally {
-        clearTimeout(timeoutId);
+      }
+    } catch (error) {
+      if (requestSignal.aborted) {
+        throw options?.signal?.aborted
+          ? new MCPClientError({
+              message: 'Request was aborted',
+              cause: options.signal.reason,
+            })
+          : requestSignal.reason;
+      }
+      throw MCPClientError.isInstance(error)
+        ? error
+        : new MCPClientError({
+            message: 'Failed to process server response',
+            cause: error,
+          });
+    } finally {
+      if (maxTotalTimeoutId != null) {
+        clearTimeout(maxTotalTimeoutId);
       }
     }
   }
@@ -1014,10 +1184,52 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
 
       const signal = options?.signal;
       signal?.throwIfAborted();
-      const timeout =
-        options == null ? undefined : getEffectiveTimeout(options);
-      const timeoutController =
-        timeout == null ? undefined : new AbortController();
+      const resetTimeoutOnProgress = Boolean(options?.resetTimeoutOnProgress);
+      const hasResettableTimeout =
+        resetTimeoutOnProgress && options?.timeout != null;
+      const resettableTimeout = hasResettableTimeout
+        ? options.timeout
+        : undefined;
+      const maxTotalTimeout = hasResettableTimeout
+        ? options?.maxTotalTimeout
+        : undefined;
+      const effectiveTimeout = hasResettableTimeout
+        ? undefined
+        : options == null
+          ? undefined
+          : getEffectiveTimeout(options);
+
+      if (maxTotalTimeout != null && maxTotalTimeout <= 0) {
+        return reject(
+          new MCPClientError({
+            message: `Request timed out after ${maxTotalTimeout}ms`,
+          }),
+        );
+      }
+
+      if (resettableTimeout != null && resettableTimeout <= 0) {
+        return reject(
+          new MCPClientError({
+            message: `Request timed out after ${resettableTimeout}ms`,
+          }),
+        );
+      }
+
+      if (effectiveTimeout != null && effectiveTimeout <= 0) {
+        return reject(
+          new MCPClientError({
+            message: `Request timed out after ${effectiveTimeout}ms`,
+          }),
+        );
+      }
+
+      const hasAnyTimeout =
+        effectiveTimeout != null ||
+        resettableTimeout != null ||
+        maxTotalTimeout != null;
+      const timeoutController = hasAnyTimeout
+        ? new AbortController()
+        : undefined;
       const transportSignal =
         signal == null
           ? timeoutController?.signal
@@ -1025,8 +1237,11 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
             ? signal
             : AbortSignal.any([signal, timeoutController.signal]);
       let timeoutId: ReturnType<typeof setTimeout> | undefined;
+      let maxTotalTimeoutId: ReturnType<typeof setTimeout> | undefined;
+      let settled = false;
 
       const messageId = this.requestMessageId++;
+      const progressToken = options?.onProgress != null ? messageId : undefined;
       const preparedRequest =
         this.protocolEra === 'modern'
           ? {
@@ -1035,6 +1250,7 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
                 ...request.params,
                 _meta: {
                   ...request.params?._meta,
+                  ...(progressToken !== undefined ? { progressToken } : {}),
                   'io.modelcontextprotocol/protocolVersion':
                     this.protocolVersion,
                   'io.modelcontextprotocol/clientCapabilities':
@@ -1043,7 +1259,18 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
                 },
               },
             }
-          : request;
+          : progressToken !== undefined
+            ? {
+                ...request,
+                params: {
+                  ...request.params,
+                  _meta: {
+                    ...request.params?._meta,
+                    progressToken,
+                  },
+                },
+              }
+            : request;
       const jsonrpcRequest: JSONRPCRequest = {
         ...preparedRequest,
         jsonrpc: '2.0',
@@ -1061,10 +1288,19 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
       };
 
       const cleanup = () => {
+        settled = true;
         this.responseHandlers.delete(messageId);
+        if (progressToken !== undefined) {
+          this.progressHandlers.delete(progressToken);
+        }
         signal?.removeEventListener('abort', onAbort);
         if (timeoutId != null) {
           clearTimeout(timeoutId);
+          timeoutId = undefined;
+        }
+        if (maxTotalTimeoutId != null) {
+          clearTimeout(maxTotalTimeoutId);
+          maxTotalTimeoutId = undefined;
         }
       };
 
@@ -1074,16 +1310,43 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
       };
 
       const onAbort = () => {
+        if (settled) {
+          return;
+        }
+        this.recordCancelledRequestId(messageId);
         cleanup();
+        this.sendCancellationNotification(
+          messageId,
+          getCancellationReason(signal?.reason),
+        );
         rejectWithAbortError();
       };
 
-      const onTimeout = () => {
+      const onTimeout = (timedOutAfterMs: number) => {
+        if (settled) {
+          return;
+        }
         const error = new MCPClientError({
-          message: `Request timed out after ${timeout}ms`,
+          message: `Request timed out after ${timedOutAfterMs}ms`,
         });
+        this.recordCancelledRequestId(messageId);
+        cleanup();
         timeoutController?.abort(error);
-        rejectAndCleanup(error);
+        this.sendCancellationNotification(messageId, error.message);
+        reject(error);
+      };
+
+      const scheduleResettableTimeout = () => {
+        if (settled || resettableTimeout == null) {
+          return;
+        }
+        if (timeoutId != null) {
+          clearTimeout(timeoutId);
+        }
+        timeoutId = setTimeout(
+          () => onTimeout(resettableTimeout),
+          resettableTimeout,
+        );
       };
 
       this.responseHandlers.set(messageId, response => {
@@ -1128,10 +1391,30 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
         }
       });
 
+      if (progressToken !== undefined && options?.onProgress != null) {
+        this.progressHandlers.set(progressToken, {
+          onProgress: options.onProgress,
+          ...(hasResettableTimeout
+            ? { resetTimeout: scheduleResettableTimeout }
+            : {}),
+        });
+      }
+
       signal?.addEventListener('abort', onAbort, { once: true });
 
-      if (timeout != null) {
-        timeoutId = setTimeout(onTimeout, timeout);
+      if (hasResettableTimeout) {
+        scheduleResettableTimeout();
+        if (maxTotalTimeout != null) {
+          maxTotalTimeoutId = setTimeout(
+            () => onTimeout(maxTotalTimeout),
+            maxTotalTimeout,
+          );
+        }
+      } else if (effectiveTimeout != null) {
+        timeoutId = setTimeout(
+          () => onTimeout(effectiveTimeout),
+          effectiveTimeout,
+        );
       }
 
       const sendOptions: MCPTransportSendOptions = {
@@ -1376,6 +1659,55 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
     );
   }
 
+  private pruneCancelledRequestIds(now: number): void {
+    const cutoff = now - CANCELLED_REQUEST_TTL_MS;
+    for (const [id, cancelledAt] of this.cancelledRequestIds) {
+      if (cancelledAt > cutoff) {
+        break;
+      }
+      this.cancelledRequestIds.delete(id);
+    }
+  }
+
+  private recordCancelledRequestId(requestId: number): void {
+    if (this.transport.dropsAbortedResponses) {
+      return;
+    }
+
+    const now = Date.now();
+    this.pruneCancelledRequestIds(now);
+    while (this.cancelledRequestIds.size >= MAX_CANCELLED_REQUEST_IDS) {
+      const oldestId = this.cancelledRequestIds.keys().next().value;
+      if (oldestId === undefined) {
+        break;
+      }
+      this.cancelledRequestIds.delete(oldestId);
+    }
+    this.cancelledRequestIds.set(requestId, now);
+  }
+
+  private consumeCancelledRequestId(requestId: number): boolean {
+    this.pruneCancelledRequestIds(Date.now());
+    return this.cancelledRequestIds.delete(requestId);
+  }
+
+  private sendCancellationNotification(
+    requestId: number,
+    reason?: string,
+  ): void {
+    if (!this.transport.sendsCancellationNotification || this.isClosed) {
+      return;
+    }
+
+    void this.notification({
+      method: 'notifications/cancelled',
+      params: {
+        requestId,
+        ...(reason !== undefined ? { reason } : {}),
+      },
+    }).catch(() => {});
+  }
+
   /**
    * Returns a set of AI SDK tools from the MCP server.
    * This fetches tool definitions and wraps them with execute functions.
@@ -1388,10 +1720,33 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
   } = {}): Promise<McpToolSet<TOOL_SCHEMAS>> {
     let definitions = await this.listTools();
     const tools = [...definitions.tools];
+    const requestedCursors = new Set<string>();
+    let pageCount = 1;
 
     while (definitions.nextCursor != null) {
+      const cursor = definitions.nextCursor;
+
+      // A server that hands back a cursor it already received never makes
+      // progress, so reject it instead of requesting the same page again.
+      if (requestedCursors.has(cursor)) {
+        throw new MCPClientError({
+          message: 'Repeated MCP tools pagination cursor',
+        });
+      }
+
+      if (pageCount >= MAX_AUTOMATIC_TOOL_PAGES) {
+        throw new MCPClientError({
+          message:
+            `MCP tools pagination exceeded ${MAX_AUTOMATIC_TOOL_PAGES} pages. ` +
+            'Paginate manually with listTools({ params: { cursor } }) and toolsFromDefinitions().',
+        });
+      }
+
+      requestedCursors.add(cursor);
+      pageCount++;
+
       definitions = await this.listTools({
-        params: { cursor: definitions.nextCursor },
+        params: { cursor },
       });
       tools.push(...definitions.tools);
     }
@@ -1406,9 +1761,7 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
    */
   toolsFromDefinitions<TOOL_SCHEMAS extends ToolSchemas = 'automatic'>(
     definitions: ListToolsResult,
-    { schemas = 'automatic' }: { schemas?: TOOL_SCHEMAS } = {} as {
-      schemas?: TOOL_SCHEMAS;
-    },
+    { schemas = 'automatic' }: { schemas?: TOOL_SCHEMAS } = {},
   ): McpToolSet<TOOL_SCHEMAS> {
     definitions = this.prepareToolDefinitions(definitions);
     const tools: Record<string, Tool & { _meta?: ToolMeta }> =
@@ -1612,6 +1965,474 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
     this.elicitationRequestHandler = handler;
   }
 
+  onNotification(
+    handler: (notification: JSONRPCNotification) => void | Promise<void>,
+  ): () => void {
+    this.notificationHandlers.add(handler);
+    return () => {
+      this.notificationHandlers.delete(handler);
+    };
+  }
+
+  subscribe({
+    notifications,
+    onNotification,
+    options,
+  }: {
+    notifications: SubscriptionFilter;
+    onNotification: (
+      notification: MCPSubscriptionNotification,
+    ) => void | Promise<void>;
+    options?: RequestOptions;
+  }): Promise<MCPSubscription> {
+    return new Promise((resolve, reject) => {
+      if (this.isClosed) {
+        return reject(
+          new MCPClientError({
+            message: 'Attempted to send a request from a closed client',
+          }),
+        );
+      }
+
+      this.assertCapability('subscriptions/listen');
+
+      const externalSignal = options?.signal;
+      if (externalSignal?.aborted) {
+        return reject(
+          new MCPClientError({
+            message: 'Request was aborted',
+            cause: externalSignal.reason,
+          }),
+        );
+      }
+
+      const ackTimeout =
+        options == null ? undefined : getEffectiveTimeout(options);
+      if (ackTimeout != null && ackTimeout <= 0) {
+        return reject(
+          new MCPClientError({
+            message: `Request timed out after ${ackTimeout}ms`,
+          }),
+        );
+      }
+
+      const parsedNotifications = SubscriptionFilterSchema.parse(notifications);
+      const subscriptionId = this.requestMessageId++;
+      const subscriptionController = new AbortController();
+      let ackTimeoutId: ReturnType<typeof setTimeout> | undefined;
+      let terminated = false;
+      let closePromise: Promise<void> | undefined;
+
+      let resolveClosed!: (result: MCPSubscriptionCloseResult) => void;
+      const closed = new Promise<MCPSubscriptionCloseResult>(res => {
+        resolveClosed = res;
+      });
+
+      const clearAckTimer = () => {
+        if (ackTimeoutId != null) {
+          clearTimeout(ackTimeoutId);
+          ackTimeoutId = undefined;
+        }
+      };
+
+      const cleanup = () => {
+        clearAckTimer();
+        this.subscriptions.delete(subscriptionId);
+        this.responseHandlers.delete(subscriptionId);
+        this.closeController.signal.removeEventListener('abort', onClientClose);
+        externalSignal?.removeEventListener('abort', onExternalAbort);
+      };
+
+      const terminateWithError = (error: unknown) => {
+        if (terminated) {
+          return;
+        }
+        terminated = true;
+        const wasAcknowledged = subscriptionEntry.acknowledged;
+        cleanup();
+        if (!subscriptionController.signal.aborted) {
+          subscriptionController.abort(error);
+        }
+        resolveClosed({ graceful: false, error });
+        if (!wasAcknowledged) {
+          reject(error);
+        }
+      };
+
+      const terminateCancelled = (reason?: string) => {
+        if (terminated) {
+          return;
+        }
+        terminated = true;
+        const wasAcknowledged = subscriptionEntry.acknowledged;
+        this.recordCancelledRequestId(subscriptionId);
+        cleanup();
+        const cancelError = new MCPClientError({
+          message:
+            reason != null && reason.length > 0
+              ? `Subscription was cancelled by server: ${reason}`
+              : 'Subscription was cancelled by server',
+        });
+        if (!subscriptionController.signal.aborted) {
+          subscriptionController.abort(cancelError);
+        }
+        resolveClosed({
+          graceful: false,
+          ...(reason !== undefined ? { reason } : {}),
+        });
+        if (!wasAcknowledged) {
+          reject(cancelError);
+        }
+      };
+
+      const closeSubscription = (
+        reason = 'Subscription closed by client',
+      ): Promise<void> => {
+        if (closePromise != null) {
+          return closePromise;
+        }
+        if (terminated) {
+          if (!subscriptionController.signal.aborted) {
+            subscriptionController.abort(new Error(reason));
+          }
+          return Promise.resolve();
+        }
+        terminated = true;
+        this.recordCancelledRequestId(subscriptionId);
+        cleanup();
+        if (!subscriptionController.signal.aborted) {
+          subscriptionController.abort(new Error(reason));
+        }
+        resolveClosed({ graceful: false, reason });
+        closePromise =
+          this.transport.sendsCancellationNotification && !this.isClosed
+            ? this.notification({
+                method: 'notifications/cancelled',
+                params: {
+                  requestId: subscriptionId,
+                  reason,
+                },
+              }).catch(() => {})
+            : Promise.resolve();
+        return closePromise;
+      };
+
+      const onClientClose = () => {
+        terminateWithError(
+          this.closeController.signal.reason ??
+            new MCPClientError({ message: 'Connection closed' }),
+        );
+      };
+
+      const onExternalAbort = () => {
+        if (terminated) {
+          return;
+        }
+        if (!subscriptionEntry.acknowledged) {
+          terminated = true;
+          const abortError = new MCPClientError({
+            message: 'Request was aborted',
+            cause: externalSignal?.reason,
+          });
+          this.recordCancelledRequestId(subscriptionId);
+          cleanup();
+          if (!subscriptionController.signal.aborted) {
+            subscriptionController.abort(abortError);
+          }
+          this.sendCancellationNotification(
+            subscriptionId,
+            getCancellationReason(externalSignal?.reason),
+          );
+          resolveClosed({ graceful: false, error: abortError });
+          reject(abortError);
+          return;
+        }
+
+        void closeSubscription(
+          getCancellationReason(externalSignal?.reason) ??
+            'Subscription closed by client',
+        );
+      };
+
+      const subscriptionEntry = {
+        acknowledged: false,
+        onNotification,
+        onAcknowledged: (acknowledgedNotifications: SubscriptionFilter) => {
+          if (terminated || subscriptionEntry.acknowledged) {
+            return;
+          }
+          subscriptionEntry.acknowledged = true;
+          clearAckTimer();
+          resolve({
+            id: subscriptionId,
+            notifications: acknowledgedNotifications,
+            closed,
+            close: () => closeSubscription(),
+          });
+        },
+        onCancelled: (reason?: string) => {
+          terminateCancelled(reason);
+        },
+        onError: (error: unknown) => {
+          terminateWithError(error);
+        },
+      };
+
+      this.subscriptions.set(subscriptionId, subscriptionEntry);
+
+      this.responseHandlers.set(subscriptionId, response => {
+        if (terminated) {
+          return;
+        }
+
+        if (response instanceof Error) {
+          terminateWithError(response);
+          return;
+        }
+
+        if (!subscriptionEntry.acknowledged) {
+          terminateWithError(
+            new MCPClientError({
+              message:
+                'Server closed subscription before sending acknowledgment',
+            }),
+          );
+          return;
+        }
+
+        const parsedResult = SubscriptionsListenResultSchema.safeParse(
+          response.result,
+        );
+        if (!parsedResult.success) {
+          terminateWithError(
+            new MCPClientError({
+              message: 'Failed to parse server response',
+              cause: parsedResult.error,
+            }),
+          );
+          return;
+        }
+
+        terminated = true;
+        cleanup();
+        if (!subscriptionController.signal.aborted) {
+          subscriptionController.abort();
+        }
+        resolveClosed({ graceful: true });
+      });
+
+      this.closeController.signal.addEventListener('abort', onClientClose, {
+        once: true,
+      });
+      externalSignal?.addEventListener('abort', onExternalAbort, {
+        once: true,
+      });
+
+      if (ackTimeout != null) {
+        ackTimeoutId = setTimeout(() => {
+          if (terminated || subscriptionEntry.acknowledged) {
+            return;
+          }
+          terminated = true;
+          const timeoutError = new MCPClientError({
+            message: `Request timed out after ${ackTimeout}ms`,
+          });
+          this.recordCancelledRequestId(subscriptionId);
+          cleanup();
+          if (!subscriptionController.signal.aborted) {
+            subscriptionController.abort(timeoutError);
+          }
+          this.sendCancellationNotification(
+            subscriptionId,
+            timeoutError.message,
+          );
+          resolveClosed({ graceful: false, error: timeoutError });
+          reject(timeoutError);
+        }, ackTimeout);
+      }
+
+      const jsonrpcRequest: JSONRPCRequest = {
+        jsonrpc: '2.0',
+        id: subscriptionId,
+        method: 'subscriptions/listen',
+        params: {
+          notifications: parsedNotifications,
+          _meta: {
+            'io.modelcontextprotocol/protocolVersion': this.protocolVersion,
+            'io.modelcontextprotocol/clientCapabilities':
+              this.clientCapabilities,
+            'io.modelcontextprotocol/clientInfo': this.clientInfo,
+          },
+        },
+      };
+
+      this.send(jsonrpcRequest, {
+        signal: subscriptionController.signal,
+      }).catch(error => {
+        terminateWithError(error);
+      });
+    });
+  }
+
+  private handleSubscriptionChangeNotification(
+    notification: MCPSubscriptionNotification,
+  ): void {
+    const subscriptionId = parseNumericId(
+      notification.params?._meta?.['io.modelcontextprotocol/subscriptionId'],
+    );
+    if (subscriptionId === undefined) {
+      return;
+    }
+
+    const subscription = this.subscriptions.get(subscriptionId);
+    if (subscription == null) {
+      return;
+    }
+
+    if (!subscription.acknowledged) {
+      this.onError(
+        new MCPClientError({
+          message: `Received ${notification.method} before acknowledgment for subscription ${subscriptionId}`,
+        }),
+      );
+      return;
+    }
+
+    try {
+      void Promise.resolve(subscription.onNotification(notification)).catch(
+        error => {
+          this.onError(error);
+        },
+      );
+    } catch (error) {
+      this.onError(error);
+    }
+  }
+
+  private onNotificationMessage(notification: JSONRPCNotification): void {
+    switch (notification.method) {
+      case 'notifications/progress': {
+        const parsed = ProgressNotificationParamsSchema.safeParse(
+          notification.params,
+        );
+        if (parsed.success) {
+          const entry = this.progressHandlers.get(parsed.data.progressToken);
+          if (entry != null) {
+            entry.resetTimeout?.();
+            try {
+              void Promise.resolve(entry.onProgress(parsed.data)).catch(
+                error => {
+                  this.onError(error);
+                },
+              );
+            } catch (error) {
+              this.onError(error);
+            }
+          }
+        }
+        break;
+      }
+
+      case 'notifications/cancelled': {
+        const parsed = CancelledNotificationParamsSchema.safeParse(
+          notification.params,
+        );
+        if (parsed.success) {
+          const requestId = parseNumericId(parsed.data.requestId);
+          if (requestId !== undefined) {
+            this.subscriptions.get(requestId)?.onCancelled(parsed.data.reason);
+          }
+        }
+        break;
+      }
+
+      case 'notifications/subscriptions/acknowledged': {
+        const parsed =
+          SubscriptionsAcknowledgedNotificationParamsSchema.safeParse(
+            notification.params,
+          );
+        if (parsed.success) {
+          const subscriptionId = parseNumericId(
+            parsed.data._meta?.['io.modelcontextprotocol/subscriptionId'],
+          );
+          if (subscriptionId !== undefined) {
+            const subscription = this.subscriptions.get(subscriptionId);
+            if (subscription != null) {
+              if (subscription.acknowledged) {
+                this.onError(
+                  new MCPClientError({
+                    message: `Received duplicate acknowledgment for subscription ${subscriptionId}`,
+                  }),
+                );
+              } else {
+                subscription.onAcknowledged(parsed.data.notifications);
+              }
+            }
+          }
+        }
+        break;
+      }
+
+      case 'notifications/tools/list_changed': {
+        const parsed = ToolListChangedNotificationSchema.safeParse({
+          method: notification.method,
+          params: notification.params,
+        });
+        if (parsed.success) {
+          this.handleSubscriptionChangeNotification(parsed.data);
+        }
+        break;
+      }
+
+      case 'notifications/prompts/list_changed': {
+        const parsed = PromptListChangedNotificationSchema.safeParse({
+          method: notification.method,
+          params: notification.params,
+        });
+        if (parsed.success) {
+          this.handleSubscriptionChangeNotification(parsed.data);
+        }
+        break;
+      }
+
+      case 'notifications/resources/list_changed': {
+        const parsed = ResourceListChangedNotificationSchema.safeParse({
+          method: notification.method,
+          params: notification.params,
+        });
+        if (parsed.success) {
+          this.handleSubscriptionChangeNotification(parsed.data);
+        }
+        break;
+      }
+
+      case 'notifications/resources/updated': {
+        const parsed = ResourceUpdatedNotificationSchema.safeParse({
+          method: notification.method,
+          params: notification.params,
+        });
+        if (parsed.success) {
+          this.handleSubscriptionChangeNotification(parsed.data);
+        }
+        break;
+      }
+    }
+
+    this.dispatchNotification(notification);
+  }
+
+  private dispatchNotification(notification: JSONRPCNotification): void {
+    for (const handler of [...this.notificationHandlers]) {
+      try {
+        void Promise.resolve(handler(notification)).catch(error => {
+          this.onError(error);
+        });
+      } catch (error) {
+        this.onError(error);
+      }
+    }
+  }
+
   private async onRequestMessage(request: JSONRPCRequest): Promise<void> {
     try {
       if (request.method === 'ping') {
@@ -1708,6 +2529,13 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
     }
 
     this.responseHandlers.clear();
+    this.progressHandlers.clear();
+    this.cancelledRequestIds.clear();
+
+    for (const subscription of [...this.subscriptions.values()]) {
+      subscription.onError(error);
+    }
+    this.subscriptions.clear();
   }
 
   private onError(error: unknown): void {
@@ -1732,6 +2560,10 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
     const handler = this.responseHandlers.get(messageId);
 
     if (handler === undefined) {
+      if (this.consumeCancelledRequestId(messageId)) {
+        return;
+      }
+
       throw new MCPClientError({
         message: `Protocol error: Received a response for an unknown message ID: ${JSON.stringify(
           response,

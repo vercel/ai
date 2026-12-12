@@ -30,8 +30,7 @@ run(async () => {
     },
   });
 
-  for await (const textPart of result.textStream) {
-  }
+  await result.consumeStream();
 
   console.log();
   console.log('Summary:');

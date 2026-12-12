@@ -24,6 +24,16 @@ import {
 import type { ToolLoopAgentSettings } from './tool-loop-agent-settings';
 
 describe('ToolLoopAgent', () => {
+  describe('settings', () => {
+    it('should expose the settings as read-only', () => {
+      const agent = new ToolLoopAgent({ model: new MockLanguageModelV4() });
+
+      expectTypeOf(agent.settings).toEqualTypeOf<
+        Readonly<ToolLoopAgentSettings>
+      >();
+    });
+  });
+
   describe('onFinish callback type compatibility', () => {
     it('should allow StreamTextOnFinishCallback where ToolLoopAgentOnFinishCallback is expected', () => {
       const streamTextCallback: GenerateTextOnEndCallback<

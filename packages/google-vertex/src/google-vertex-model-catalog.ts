@@ -51,6 +51,9 @@ export const googleVertexProviderOptions = {
     autoTruncate: {
       description: 'Truncate inputs exceeding the model context.',
     },
+    content: {
+      description: 'Per-value multimodal parts; embedContent models only.',
+    },
   } satisfies Record<
     keyof GoogleVertexEmbeddingModelOptions,
     ProviderOptionDefinition

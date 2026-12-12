@@ -1,19 +1,28 @@
 import { describe, expect, it } from 'vitest';
 import type { Experimental_SandboxSession } from '@ai-sdk/provider-utils';
+import { MAX_DIAGNOSTIC_OUTPUT_LENGTH } from './sandbox-output-limits';
 import { writeInstructions } from './write-instructions';
 
 function makeSandbox() {
   const files = new Map<string, string>();
   const runs: string[] = [];
+  const runOptions: Array<{ command: string; maxOutputLength?: number }> = [];
   const writes: Array<{ path: string; content: string }> = [];
 
   const sandbox = {
-    async run({ command }: { command: string }) {
+    async run({
+      command,
+      maxOutputLength,
+    }: {
+      command: string;
+      maxOutputLength?: number;
+    }) {
       runs.push(command);
+      runOptions.push({ command, maxOutputLength });
       if (command.startsWith('mv -f ')) {
         const [source, target] = quotedValues(command);
-        files.set(target!, files.get(source!)!);
-        files.delete(source!);
+        files.set(target, files.get(source)!);
+        files.delete(source);
       }
       if (command.startsWith('rm -f -- ')) {
         for (const target of quotedValues(command)) {
@@ -31,11 +40,11 @@ function makeSandbox() {
     },
   } as unknown as Experimental_SandboxSession;
 
-  return { sandbox, files, runs, writes };
+  return { sandbox, files, runs, runOptions, writes };
 }
 
 function quotedValues(command: string): string[] {
-  return Array.from(command.matchAll(/'([^']*)'/g), match => match[1]!);
+  return Array.from(command.matchAll(/'([^']*)'/g), match => match[1]);
 }
 
 describe('writeInstructions', () => {
@@ -65,6 +74,22 @@ describe('writeInstructions', () => {
       instructions: 'Always run tests.',
       appliedContent: 'Always run tests.\n',
     });
+  });
+
+  it('bounds the output of its bookkeeping commands', async () => {
+    const state = makeSandbox();
+    await writeInstructions({
+      sandbox: state.sandbox,
+      homePath: '/home/user',
+      instructionsFile: 'AGENTS.md',
+      instructions: 'Always run tests.',
+    });
+
+    expect(state.runOptions.length).toBeGreaterThan(0);
+    for (const options of state.runOptions) {
+      // The output only ever ends up in an error message.
+      expect(options.maxOutputLength).toBe(MAX_DIAGNOSTIC_OUTPUT_LENGTH);
+    }
   });
 
   it('appends instructions to an existing file without overriding pre-existing content', async () => {

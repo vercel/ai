@@ -27,7 +27,7 @@ import {
   type ParseResult,
   type ResponseHandler,
 } from '@ai-sdk/provider-utils';
-import { z } from 'zod/v4';
+import { z, type $ZodType, type ZodInfer } from '../zod';
 import {
   toCamelCase,
   warnIfDeprecatedProviderOptionsKey,
@@ -306,7 +306,7 @@ export class OpenAICompatibleCompletionLanguageModel implements LanguageModelV4 
     return {
       stream: response.pipeThrough(
         new TransformStream<
-          ParseResult<z.infer<typeof this.chunkSchema>>,
+          ParseResult<ZodInfer<typeof this.chunkSchema>>,
           LanguageModelV4StreamPart
         >({
           start(controller) {
@@ -419,7 +419,7 @@ const openaiCompatibleCompletionResponseSchema = lazySchema(() =>
 // limited version of the schema, focussed on what is needed for the implementation
 // this approach limits breakages when the API changes and increases efficiency
 const createOpenAICompatibleCompletionChunkSchema = <
-  ERROR_SCHEMA extends z.core.$ZodType,
+  ERROR_SCHEMA extends $ZodType,
 >(
   errorSchema: ERROR_SCHEMA,
 ) =>

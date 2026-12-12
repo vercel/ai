@@ -282,7 +282,7 @@ describe('doGenerate', () => {
     `);
   });
 
-  it('should preserve the complete raw usage object without changing normalized usage', async () => {
+  it('should map reasoning tokens and preserve the complete raw usage object', async () => {
     prepareJsonFixtureResponse('mistral-usage-details');
 
     const { usage } = await model.doGenerate({
@@ -298,8 +298,8 @@ describe('doGenerate', () => {
       },
       outputTokens: {
         total: 2,
-        text: 2,
-        reasoning: undefined,
+        text: 1,
+        reasoning: 1,
       },
       raw: {
         prompt_tokens: 20,
@@ -329,7 +329,7 @@ describe('doGenerate', () => {
           additional_prompt_token_detail: ['value'],
         },
         completion_tokens_details: {
-          reasoning_tokens: 7,
+          reasoning_tokens: 1,
           additional_completion_detail: 'value',
         },
         additional_usage_field: { nested: true },
@@ -902,6 +902,55 @@ describe('doGenerate', () => {
           feature: 'reasoning',
         }),
       );
+    });
+
+    it('should warn and drop unsupported tool-result content parts', async () => {
+      const result = await model.doGenerate({
+        prompt: [
+          {
+            role: 'user',
+            content: [{ type: 'text', text: 'Read the file' }],
+          },
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'tool-call',
+                toolCallId: 'call-1',
+                toolName: 'read_file',
+                input: {},
+              },
+            ],
+          },
+          {
+            role: 'tool',
+            content: [
+              {
+                type: 'tool-result',
+                toolCallId: 'call-1',
+                toolName: 'read_file',
+                output: {
+                  type: 'content',
+                  value: [
+                    { type: 'text', text: 'Loaded file' },
+                    {
+                      type: 'file',
+                      mediaType: 'text/plain',
+                      data: { type: 'data', data: 'aGVsbG8=' },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      });
+
+      expect(result.warnings).toContainEqual({
+        type: 'other',
+        message:
+          'unsupported tool content part type: file with media type: text/plain',
+      });
     });
 
     it.each([
@@ -1478,7 +1527,7 @@ describe('doStream', () => {
     `);
   });
 
-  it('should preserve the final complete raw usage object without changing normalized usage', async () => {
+  it('should map reasoning tokens and preserve the final complete raw usage object', async () => {
     prepareChunksFixtureResponse('mistral-usage-details');
 
     const { stream } = await model.doStream({
@@ -1502,8 +1551,8 @@ describe('doStream', () => {
         },
         outputTokens: {
           total: 2,
-          text: 2,
-          reasoning: undefined,
+          text: 1,
+          reasoning: 1,
         },
         raw: {
           prompt_tokens: 20,
@@ -1533,7 +1582,7 @@ describe('doStream', () => {
             additional_prompt_token_detail: ['value'],
           },
           completion_tokens_details: {
-            reasoning_tokens: 7,
+            reasoning_tokens: 1,
             additional_completion_detail: 'value',
           },
           additional_usage_field: { nested: true },

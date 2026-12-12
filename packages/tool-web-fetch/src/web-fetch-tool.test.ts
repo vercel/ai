@@ -59,7 +59,7 @@ async function toModelOutput(webFetch: WebFetchTool, output: WebFetchOutput) {
   return webFetch.toModelOutput!({
     toolCallId: 'test-call',
     input: { url: 'https://example.com' },
-    output: output as never,
+    output: output,
   });
 }
 

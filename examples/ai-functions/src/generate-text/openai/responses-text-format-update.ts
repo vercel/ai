@@ -53,7 +53,7 @@ run(async () => {
     providerOptions: {
       openai: {
         ...providerOptions.openai,
-        promptCacheOptions: { comparisonResponseId: first.response.id! },
+        promptCacheOptions: { comparisonResponseId: first.response.id },
       },
     },
   });

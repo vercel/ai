@@ -1,7 +1,6 @@
 import { describe, expectTypeOf, it } from 'vitest';
 import { z } from 'zod/v4';
 import { executeTool } from './execute-tool';
-import type { ExecutableTool } from './executable-tool';
 import { tool } from './tool';
 
 describe('executeTool', () => {
@@ -25,7 +24,7 @@ describe('executeTool', () => {
     });
 
     const result = executeTool({
-      tool: weatherTool as ExecutableTool<typeof weatherTool>,
+      tool: weatherTool,
       input: { city: 'Berlin' },
       options: {
         toolCallId: 'tool-call-1',
@@ -69,7 +68,7 @@ describe('executeTool', () => {
     });
 
     const result = executeTool({
-      tool: weatherTool as ExecutableTool<typeof weatherTool>,
+      tool: weatherTool,
       input: { city: 'Berlin' },
       options: {
         toolCallId: 'tool-call-2',

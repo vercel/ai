@@ -8,7 +8,6 @@
  */
 import type {
   LanguageModelV4Prompt,
-  LanguageModelV4StreamPart,
   LanguageModelV4ToolCall,
   LanguageModelV4ToolResultPart,
 } from '@ai-sdk/provider';
@@ -16,7 +15,6 @@ import {
   tool,
   type Experimental_LanguageModelStreamPart,
   type ModelMessage,
-  type StepResult,
   type ToolSet,
 } from 'ai';
 import { jsonSchema } from '@ai-sdk/provider-utils';
@@ -42,9 +40,7 @@ const { doStreamStep } = await import('./do-stream-step.js');
 /**
  * Helper to create a mock writable stream
  */
-function createMockWritable(): WritableStream<
-  Experimental_LanguageModelStreamPart<ToolSet>
-> {
+function createMockWritable(): WritableStream<Experimental_LanguageModelStreamPart> {
   return new WritableStream({
     write: vi.fn(),
     close: vi.fn(),
@@ -82,7 +78,7 @@ function createMockFinish(
 function createMockDoStreamStepResult({
   toolCalls = [] as ParsedToolCall[],
   toolInputLifecycleEvents = [],
-  finishReason = 'stop' as 'stop' | 'tool-calls',
+  finishReason = 'stop',
   finishRaw = 'stop',
   providerMetadata,
   rawOverrides = {},
@@ -154,7 +150,7 @@ describe('modelCallIterator', () => {
             properties: { query: { type: 'string' } },
           }),
           onInputStart: ({ context }) => {
-            callbacks.push(`start:${String((context as any).requestId)}`);
+            callbacks.push(`start:${String(context.requestId)}`);
           },
           onInputDelta: ({ inputTextDelta }) => {
             callbacks.push(`delta:${inputTextDelta}`);
@@ -528,7 +524,7 @@ describe('modelCallIterator', () => {
           onInputStart: callback,
         }),
       },
-      toolsContext: { search: { requestId: 123 } as any },
+      toolsContext: { search: { requestId: 123 } },
       model: vi.fn() as any,
     });
 
@@ -698,6 +694,91 @@ describe('modelCallIterator', () => {
     });
   });
 
+  describe('tool set passed to model steps', () => {
+    it('follows the active tools and tools context of each step', async () => {
+      vi.mocked(doStreamStep)
+        .mockResolvedValueOnce(
+          createMockDoStreamStepResult({
+            toolCalls: [
+              {
+                type: 'tool-call',
+                toolCallId: 'call-1',
+                toolName: 'weather',
+                input: { city: 'Berlin' },
+              },
+            ],
+            finishReason: 'tool-calls',
+            finishRaw: 'tool_calls',
+            rawOverrides: {
+              content: [{ type: 'tool-call', toolCallIndex: 0 }],
+            },
+          }),
+        )
+        .mockResolvedValue(createMockDoStreamStepResult());
+
+      const weatherInput = z.object({ city: z.string() });
+      const searchInput = z.object({ query: z.string() });
+      const weatherResult: LanguageModelV4ToolResultPart = {
+        type: 'tool-result',
+        toolCallId: 'call-1',
+        toolName: 'weather',
+        output: { type: 'text', value: 'sunny' },
+      };
+
+      const iterator = modelCallIterator({
+        prompt: [{ role: 'user', content: [{ type: 'text', text: 'test' }] }],
+        tools: {
+          weather: tool({
+            description: ({ context }) => `Weather, unit ${context.unit}`,
+            inputSchema: weatherInput,
+            contextSchema: z.object({ unit: z.string() }),
+            execute: async () => 'sunny',
+          }),
+          search: tool({ description: 'Search', inputSchema: searchInput }),
+        },
+        model: vi.fn() as any,
+        stopConditions: ({ steps }) => steps.length === 3,
+        prepareStep: ({ stepNumber }) =>
+          stepNumber === 0
+            ? {
+                activeTools: ['weather'],
+                toolsContext: { weather: { unit: 'celsius' } },
+              }
+            : stepNumber === 1
+              ? { toolsContext: { weather: { unit: 'fahrenheit' } } }
+              : { activeTools: ['search'] },
+      });
+
+      await iterator.next();
+      await iterator.next([weatherResult]);
+
+      const serializedTools = vi
+        .mocked(doStreamStep)
+        .mock.calls.map(call => call[3]);
+      expect(serializedTools).toHaveLength(2);
+      expect(Object.keys(serializedTools[0]!)).toEqual(['weather']);
+      expect(serializedTools[0]!.weather.description).toBe(
+        'Weather, unit celsius',
+      );
+      expect(Object.keys(serializedTools[1]!)).toEqual(['weather', 'search']);
+      expect(serializedTools[1]!.weather.description).toBe(
+        'Weather, unit fahrenheit',
+      );
+      // The input schema is the same in every step, the rest is not reused.
+      expect(serializedTools[1]!.weather.inputSchema).toEqual(
+        serializedTools[0]!.weather.inputSchema,
+      );
+      expect(serializedTools[1]!.weather.inputSchema).toMatchObject({
+        type: 'object',
+        properties: { city: { type: 'string' } },
+        required: ['city'],
+      });
+      expect(serializedTools[1]!.search.inputSchema).toMatchObject({
+        properties: { query: { type: 'string' } },
+      });
+    });
+  });
+
   describe('telemetry', () => {
     afterEach(() => {
       vi.unstubAllGlobals();
@@ -810,6 +891,171 @@ describe('modelCallIterator', () => {
         ['onLanguageModelCallStart', 5_000],
       ]);
       vi.useRealTimers();
+    });
+
+    describe('durable contexts', () => {
+      const context = {
+        traceId: '1'.repeat(32),
+        rootSpanId: '2'.repeat(16),
+        traceFlags: 1,
+        samplingDecision: 2 as const,
+      };
+      const toolCall: ParsedToolCall = {
+        type: 'tool-call',
+        toolCallId: 'call-1',
+        toolName: 'testTool',
+        input: {},
+      };
+      const tools = {
+        testTool: { description: 'A test tool', inputSchema: z.object({}) },
+      } as unknown as ToolSet;
+
+      function createRun() {
+        const recorder = createWorkflowAgentTelemetryRecorder();
+        recorder.integration.onStart!({
+          operationId: 'ai.workflowAgent.stream',
+          messages: [{ role: 'user', content: 'test' }],
+        } as never);
+        return recorder;
+      }
+
+      function modelStepTelemetry(call: number) {
+        return vi.mocked(doStreamStep).mock.calls[call][4]?.telemetry;
+      }
+
+      const toolResult = {
+        type: 'tool-result' as const,
+        toolCallId: 'call-1',
+        toolName: 'testTool',
+        output: { type: 'text' as const, value: 'done' },
+      };
+
+      function createIterator(
+        recorder: ReturnType<typeof createRun>,
+        iteratorTools: ToolSet = tools,
+      ) {
+        return modelCallIterator({
+          prompt: [{ role: 'user', content: [{ type: 'text', text: 'test' }] }],
+          tools: iteratorTools,
+          model: vi.fn() as any,
+          telemetryRecorder: recorder.integration,
+          telemetryRun: recorder,
+        });
+      }
+
+      it('runs the model step again with a durable context that the first step returned', async () => {
+        vi.stubGlobal('AI_SDK_TELEMETRY_INTEGRATIONS', undefined);
+        vi.mocked(doStreamStep)
+          .mockResolvedValueOnce({
+            aborted: true,
+            deferred: true,
+            telemetryContexts: [context],
+          })
+          .mockResolvedValueOnce(
+            createMockDoStreamStepResult({
+              toolCalls: [toolCall],
+              finishReason: 'tool-calls',
+            }),
+          )
+          .mockResolvedValueOnce(createMockDoStreamStepResult());
+        const recorder = createRun();
+        const iterator = createIterator(recorder);
+
+        const first = await iterator.next();
+        // The deferred step is not a step of the run.
+        expect(first.done).toBe(false);
+        expect(
+          recorder.events.filter(({ type }) => type === 'onStepStart'),
+        ).toHaveLength(1);
+        expect(modelStepTelemetry(0)).toMatchObject({
+          callId: recorder.callId,
+          startEvent: recorder.events[0].event,
+          stepNumber: 0,
+        });
+        expect(modelStepTelemetry(0)).not.toHaveProperty('contexts');
+        expect(modelStepTelemetry(1)).toMatchObject({
+          callId: recorder.callId,
+          contexts: [context],
+          stepNumber: 0,
+        });
+        expect(modelStepTelemetry(1)).not.toHaveProperty('startEvent');
+        // Apart from the telemetry settings, both dispatches are the same.
+        const [firstCall, secondCall] = vi.mocked(doStreamStep).mock.calls;
+        expect({ ...secondCall[4], telemetry: undefined }).toEqual({
+          ...firstCall[4],
+          telemetry: undefined,
+        });
+        expect(secondCall.slice(0, 4)).toEqual(firstCall.slice(0, 4));
+        expect(recorder.contexts).toEqual([context]);
+
+        await iterator.next([toolResult]);
+        expect(vi.mocked(doStreamStep)).toHaveBeenCalledTimes(3);
+        expect(modelStepTelemetry(2)).toMatchObject({
+          callId: recorder.callId,
+          contexts: [context],
+          stepNumber: 1,
+        });
+        expect(modelStepTelemetry(2)).not.toHaveProperty('startEvent');
+      });
+
+      it.each([
+        ['no integration is registered', []],
+        ['no integration has a durable context', [undefined]],
+      ])(
+        'sends the start event to the first model step only when %s',
+        async (_name, contexts) => {
+          vi.stubGlobal('AI_SDK_TELEMETRY_INTEGRATIONS', undefined);
+          vi.mocked(doStreamStep)
+            .mockResolvedValueOnce({
+              ...createMockDoStreamStepResult({
+                toolCalls: [toolCall],
+                finishReason: 'tool-calls',
+              }),
+              telemetryContexts: contexts,
+            })
+            .mockResolvedValueOnce(createMockDoStreamStepResult());
+          const recorder = createRun();
+          const iterator = createIterator(recorder);
+
+          await iterator.next();
+          expect(modelStepTelemetry(0)).toMatchObject({
+            startEvent: recorder.events[0].event,
+          });
+          await iterator.next([toolResult]);
+          expect(vi.mocked(doStreamStep)).toHaveBeenCalledTimes(2);
+          expect(modelStepTelemetry(1)).toMatchObject({ contexts });
+          expect(modelStepTelemetry(1)).not.toHaveProperty('startEvent');
+          expect(recorder.contexts).toEqual(contexts);
+        },
+      );
+
+      it('marks the run when its first model step fails', async () => {
+        vi.stubGlobal('AI_SDK_TELEMETRY_INTEGRATIONS', undefined);
+        vi.mocked(doStreamStep).mockRejectedValue(new Error('rejected'));
+        const recorder = createRun();
+        expect(recorder.hasModelStepStarted).toBeUndefined();
+        const iterator = createIterator(recorder, {});
+
+        await expect(iterator.next()).rejects.toThrow('rejected');
+        // The failed step called the model without a durable context, so the
+        // report must not capture one.
+        expect(recorder.contexts).toBeUndefined();
+        expect(recorder.hasModelStepStarted).toBe(true);
+      });
+
+      it('accepts a model step result without contexts', async () => {
+        vi.stubGlobal('AI_SDK_TELEMETRY_INTEGRATIONS', undefined);
+        // A result persisted by a version that did not capture in the step.
+        vi.mocked(doStreamStep).mockResolvedValue(
+          createMockDoStreamStepResult(),
+        );
+        const recorder = createRun();
+        const iterator = createIterator(recorder, {});
+
+        await iterator.next();
+        expect(recorder.contexts).toBeUndefined();
+        expect(recorder.hasModelStepStarted).toBe(true);
+      });
     });
   });
 
@@ -2050,7 +2296,7 @@ describe('modelCallIterator', () => {
 
       const iterator = modelCallIterator({
         prompt: [{ role: 'user', content: [{ type: 'text', text: 'test' }] }],
-        tools: {} as ToolSet,
+        tools: {},
         writable: createMockWritable(),
         model: vi.fn() as any,
         runtimeContext,

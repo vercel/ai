@@ -23,6 +23,7 @@ import {
   installNames,
   packageFile,
   packagePath,
+  packages,
   packageUrl,
   previewVersion,
   rewriteManifest,
@@ -74,6 +75,30 @@ test('package paths cannot escape static downloads', () => {
     '@ai-sdk/foo/bar',
   ]) {
     assert.throws(() => packagePath(name));
+  }
+});
+
+test('packages skips directories without a package.json', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'tarballs-packages-'));
+  try {
+    await mkdir(join(root, 'packages', 'stale', 'dist'), { recursive: true });
+    await mkdir(join(root, 'packages', 'private'), { recursive: true });
+    await mkdir(join(root, 'packages', 'ai'), { recursive: true });
+    await writeFile(
+      join(root, 'packages', 'private', 'package.json'),
+      JSON.stringify({ name: 'private', private: true }),
+    );
+    await writeFile(
+      join(root, 'packages', 'ai', 'package.json'),
+      JSON.stringify({ name: 'ai' }),
+    );
+    const result = await packages(root);
+    assert.deepEqual(
+      result.map(({ manifest }) => manifest.name),
+      ['ai'],
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });
 

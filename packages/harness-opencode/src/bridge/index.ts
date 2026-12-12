@@ -196,6 +196,7 @@ configureOpenCodePath({ bootstrapDir, env: procEnv });
  * project configuration keeps the bridge-provided configuration authoritative.
  */
 procEnv.OPENCODE_DISABLE_PROJECT_CONFIG = '1';
+const inheritedDisableExternalSkills = procEnv.OPENCODE_DISABLE_EXTERNAL_SKILLS;
 
 await runBridge<StartMessage>({
   bridgeType: 'opencode',
@@ -327,6 +328,15 @@ async function ensureRuntime({
         : undefined;
 
     const serverAuthHeaders = configureOpenCodeServerAuth({ env: procEnv });
+    // Skill discovery reads frontmatter before tool approval and follows
+    // symlinks under .agents and .claude. Explicit skill paths still load.
+    if (isRestrictivePermissionMode(start.permissionMode)) {
+      procEnv.OPENCODE_DISABLE_EXTERNAL_SKILLS = '1';
+    } else if (inheritedDisableExternalSkills === undefined) {
+      delete procEnv.OPENCODE_DISABLE_EXTERNAL_SKILLS;
+    } else {
+      procEnv.OPENCODE_DISABLE_EXTERNAL_SKILLS = inheritedDisableExternalSkills;
+    }
     const server = await createOpencodeServer({
       hostname: '127.0.0.1',
       port: 0,
@@ -335,7 +345,7 @@ async function ensureRuntime({
         start,
         relayPort: runtime.relay?.port,
         toolSchemasPath,
-      }) as never,
+      }),
     });
     runtime.server = server;
     runtime.client = createOpencodeClient({
@@ -422,6 +432,12 @@ function buildOpenCodeConfig({
       webfetch: 'ask',
       doom_loop: 'ask',
       task: 'ask',
+      skill: isRestrictivePermissionMode(start.permissionMode)
+        ? 'ask'
+        : 'allow',
+      todowrite: isRestrictivePermissionMode(start.permissionMode)
+        ? 'ask'
+        : 'allow',
       question: 'allow',
     },
   };
@@ -754,7 +770,7 @@ function getEventStream(source: unknown): AsyncIterable<unknown> | null {
 function legacyStatusType(event: OpenCodeEvent): string | undefined {
   const status = event.properties?.status;
   return status && typeof status === 'object'
-    ? String((status as { type?: unknown }).type ?? '')
+    ? String(status.type ?? '')
     : undefined;
 }
 
@@ -762,7 +778,7 @@ function legacyRetryStatusMessage(event: OpenCodeEvent): string {
   const status = event.properties?.status;
   const details: string[] = [];
   if (status && typeof status === 'object') {
-    const retryStatus = status as { attempt?: unknown; message?: unknown };
+    const retryStatus = status;
     if (typeof retryStatus.attempt === 'number') {
       details.push(`attempt ${retryStatus.attempt}`);
     }
@@ -1199,7 +1215,7 @@ async function consumeEvents({
       const source =
         asOpenCodeObject(props.tool) ?? asOpenCodeObject(props.source);
       const callID = stringValue(source?.callID);
-      if (!callID) return undefined;
+      if (!callID) return;
       const key = JSON.stringify([sourceSessionId, callID]);
       const observed = observedCalls.get(key);
       if (observed) return observed;
@@ -1532,10 +1548,10 @@ type WaitForHostInput = (input: {
 function getSubagentStepId(event: OpenCodeEvent | undefined) {
   if (event?.type === 'message.part.updated') {
     const part = asOpenCodeObject(event.properties?.part);
-    if (part?.type !== 'step-finish') return undefined;
+    if (part?.type !== 'step-finish') return;
     return stringValue(part.id) ?? stringValue(part.messageID) ?? event.id;
   }
-  if (event?.type !== 'session.next.step.ended') return undefined;
+  if (event?.type !== 'session.next.step.ended') return;
   return stringValue(event.properties?.stepID) ?? event.id;
 }
 
@@ -1798,9 +1814,10 @@ async function selectPermissionReply({
         : (TOOL_KIND[toWireToolName(nativeName)] ?? 'bash')
       : (TOOL_KIND[toolName] ?? 'bash');
   const allowed =
-    permissionMode === 'allow-edits'
-      ? kind === 'readonly' || kind === 'edit'
-      : kind === 'readonly';
+    // The skill permission pattern is a name and carries no resolved path.
+    toolName !== 'skill' &&
+    (kind === 'readonly' ||
+      (permissionMode === 'allow-edits' && kind === 'edit'));
   const permissionPathOptions = {
     action,
     resources,
@@ -1833,6 +1850,7 @@ function toPermissionToolName(action: string): string {
   if (normalized.includes('bash') || normalized.includes('shell'))
     return 'bash';
   if (normalized.includes('edit')) return 'edit';
+  if (normalized === 'todowrite') return 'todowrite';
   if (normalized.includes('write')) return 'write';
   if (normalized.includes('webfetch')) return 'webfetch';
   if (normalized.includes('task') || normalized.includes('agent'))

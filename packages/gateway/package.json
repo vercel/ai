@@ -1,7 +1,8 @@
 {
   "name": "@ai-sdk/gateway",
   "private": false,
-  "version": "4.0.158",
+  "version": "4.0.167",
+  "description": "Vercel AI Gateway provider for the AI SDK — call 100+ models from OpenAI, Anthropic, Google, and more with one API key, fallbacks, and observability.",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
@@ -29,7 +30,11 @@
     "postpack": "del-cli docs",
     "generate-model-settings": "tsx scripts/generate-model-settings.ts",
     "type-check": "tsc --noEmit",
+    "lint:types": "cd ../.. && oxlint --type-aware packages/gateway",
     "test": "pnpm test:node && pnpm test:edge",
+    "test:node22": "node ../../tools/with-node.mjs 22 pnpm test",
+    "test:node24": "node ../../tools/with-node.mjs 24 pnpm test",
+    "test:node26": "node ../../tools/with-node.mjs 26 pnpm test",
     "test:update": "pnpm test:node -u",
     "test:watch": "vitest --config vitest.node.config.js",
     "test:edge": "vitest --config vitest.edge.config.js --run",
@@ -51,11 +56,12 @@
   "devDependencies": {
     "@ai-sdk/test-server": "workspace:*",
     "@types/node": "22.19.19",
+    "@typescript/native": "npm:typescript@7.0.2",
     "@vercel/ai-tsconfig": "workspace:*",
     "@vercel/ai-tsdown-config": "workspace:*",
     "tsdown": "^0.23.0",
     "tsx": "4.23.12",
-    "typescript": "6.0.3",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
     "zod": "4.6.7"
   },
   "peerDependencies": {
@@ -78,6 +84,15 @@
     "url": "https://github.com/vercel/ai/issues"
   },
   "keywords": [
-    "ai"
+    "ai",
+    "ai-sdk",
+    "gateway",
+    "ai-gateway",
+    "vercel",
+    "typescript",
+    "llm",
+    "openai",
+    "anthropic",
+    "google"
   ]
 }

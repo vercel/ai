@@ -384,7 +384,7 @@ describe('useChat', () => {
         type: 'data-notification',
         data: { message: 'processing' },
         transient: true,
-      } as UIMessageChunk);
+      });
 
       await waitForCondition(
         () =>
@@ -406,7 +406,7 @@ describe('useChat', () => {
         type: 'data-notification',
         data: { message: 'still processing' },
         transient: true,
-      } as UIMessageChunk);
+      });
       await waitForCondition(() => onData.mock.calls.length === 2);
 
       // Published parts are snapshots, so unrelated reactive reads cannot
@@ -462,7 +462,7 @@ describe('useChat', () => {
         const { unmount } = render(
           defineComponent({
             setup() {
-              chat = useChat<UIMessage>({
+              chat = useChat({
                 generateId: mockId(),
                 throttle,
                 transport,
@@ -508,6 +508,18 @@ describe('useChat', () => {
       const { controller, transport } = createControlledTransport();
       const renderCounts = new Map<string, number>();
       let chat!: ReturnType<typeof useChat>;
+      const initialMessages: UIMessage[] = [
+        {
+          id: 'history-1',
+          role: 'user',
+          parts: [{ type: 'text', text: 'first' }],
+        },
+        {
+          id: 'history-2',
+          role: 'assistant',
+          parts: [{ type: 'text', text: 'second' }],
+        },
+      ];
 
       const RenderCountingMessage = defineComponent({
         props: {
@@ -531,20 +543,9 @@ describe('useChat', () => {
       const { unmount } = render(
         defineComponent({
           setup() {
-            chat = useChat<UIMessage>({
+            chat = useChat({
               generateId: mockId(),
-              messages: [
-                {
-                  id: 'history-1',
-                  role: 'user',
-                  parts: [{ type: 'text', text: 'first' }],
-                },
-                {
-                  id: 'history-2',
-                  role: 'assistant',
-                  parts: [{ type: 'text', text: 'second' }],
-                },
-              ],
+              messages: initialMessages,
               throttle: 50,
               transport,
             });
@@ -650,7 +651,7 @@ describe('useChat', () => {
         type: 'data-notification',
         data: { message: 'processed' },
         transient: true,
-      } as UIMessageChunk);
+      });
       await waitForCondition(() => onData.mock.calls.length === 1);
       expect(chat.messages.value).toHaveLength(1);
 
