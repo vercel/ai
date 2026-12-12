@@ -1,12 +1,14 @@
 # Glossary
 
+This glossary documents the terminology to clearly distinguish between different concepts in AI SDK. It reflects the perspective of the SDK’s foundational abstraction layers for building agents, rather than that of provider or adapter implementations, and therefore emphasizes precise, low-level terminology.
+
 ## Agents
 
 - **Model**: A specific AI model that generates output, such as text, reasoning or tool calls, from the input it receives. Models are identified by an ID and accessed through a provider.
-- **Provider:** A service that offers that offers certain capabilities or features through an API. This can be an AI model provider, a sandbox provider, or a mix of different capabilities.
+- **Provider:** A service that offers certain capabilities or features through an API. This can be an AI model provider, a sandbox provider, or a mix of different capabilities. Packages in AI SDK which implement a provider are technically provider adapters (each for an external provider), though colloquially they’re often referred to as just “providers” too.
 - **Agent**: A model-driven software component that interprets input and chooses responses or actions toward a goal. Its behavior is non-deterministic because it depends on AI model outputs, and it may work across multiple steps or request tool calls.
 - **Harness**: The application or software runtime that powers an agent and coordinates its execution. It handles deterministic logic such as constructing and passing prompts, running the agent loop, and executing tool calls; the agent's choices are driven by the model.
-- **Session**: A long-lived conversation between an application and an agent, which keeps history and state across many turns. A session is tied to one sandbox. At any point, a session is in one of three states:
+- **Session**: A long-lived conversation between an application and an agent, which keeps history and state across many turns. At any point, a session is in one of three states:
   - **Running**: The agent is actively executing work for the session.
   - **Pending**: Nothing is actively running, but unfinished work remains (such as an interrupted turn or a queued prompt waiting to start a turn), so resuming execution will continue without new user input.
   - **Idle**: No further progress can be made until external user input arrives (no unfinished turn and no queued prompt, or the current turn is waiting for tool approval responses).
@@ -30,7 +32,7 @@
 - **Tool approval**: The decision to allow or deny a tool call before it runs, made by a policy or by a person.
 - **Reasoning**: Text the model produces while thinking through a problem, separate from the response shown as the answer.
 - **Sandbox**: An isolated environment, such as a virtual machine or container, where the agent runs commands and changes files without affecting the host.
-  - **Sandbox session**: An open connection to a specific sandbox that can run commands and access files in it.
+  - **Sandbox workspace**: A sandbox’s representation of a filesystem and shell environment. It is a separate layer from the sandbox API surface itself, which covers sandbox orchestration and configuration.
   - **Default working directory**: The directory that commands in a sandbox run in when no other directory is given, as set up by the sandbox itself.
   - **Work directory**: The directory inside the sandbox where the agent works on a session's files. It may be the same directory as the sandbox's default working directory, but conceptually it's separate and may be another directory, e.g. a subdirectory of the sandbox's default working directory.
 - **Stream**: The append-only sequence of a session's output, which readers follow live or read back later.
@@ -67,4 +69,4 @@
 - **Backstop**: A queue job sent when a drive starts and delayed until just past that drive's deadline, which starts a background drive of the same session. If the drive finished, the background drive finds nothing to do; if it yielded or crashed, the background drive continues the turn.
 - **Queue**: The world's mechanism for scheduling future work, such as background drives, so it still happens when no request is waiting for it.
 - **Queue job**: A unit of work delivered through a World's queue: a payload plus the queue name it was sent on. A queue job for a durable agent asks for a background drive of one session. The Workflow SDK calls a queue job a "queue message".
-- **Fencing**: Preventing a drive that lost ownership of a session from making further changes, for example by having the sandbox refuse its operations.
+- **Fencing**: Preventing a drive that lost ownership of a session from making further changes, for example by having the world run or sandbox refuse its operations.

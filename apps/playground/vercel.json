@@ -1,0 +1,16 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "cd ../.. && pnpm exec turbo build --filter='ai-sdk-playground^...' && pnpm --filter ai-sdk-playground build:site",
+  "functions": {
+    "app/api/chat/route.ts": {
+      "supportsCancellation": true
+    }
+  },
+  "git": {
+    "deploymentEnabled": {
+      "release-v*": false,
+      "changeset-release/release-v*": false,
+      "changesets-ghcommit-temp/**": false
+    }
+  }
+}
