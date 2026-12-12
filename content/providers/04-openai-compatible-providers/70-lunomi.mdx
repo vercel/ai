@@ -1,0 +1,50 @@
+---
+title: Lunomi
+description: Use the Lunomi Chat Completions API with the AI SDK.
+---
+
+# Lunomi Provider
+
+[Lunomi](https://lunomi.io/docs) exposes an OpenAI-compatible Chat Completions endpoint. Use the `@ai-sdk/openai-compatible` package to access it.
+
+## Setup
+
+<InstallPackages packages="ai @ai-sdk/openai-compatible" />
+
+Set `LUNOMI_API_KEY` in your server-side environment.
+
+## Generate Text
+
+Set `baseURL` to `https://api.lunomi.io/v1`. The provider appends `/chat/completions` when you call the model.
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const lunomi = createOpenAICompatible({
+  name: 'lunomi',
+  apiKey: process.env.LUNOMI_API_KEY,
+  baseURL: 'https://api.lunomi.io/v1',
+});
+
+const { text, usage } = await generateText({
+  model: lunomi('deepseek-v4.1-flash-uncensored-nothink'),
+  maxOutputTokens: 96,
+  prompt: 'Explain the difference between a queue and a stack in one sentence.',
+});
+
+console.log(text);
+console.log(usage.inputTokens, usage.outputTokens);
+```
+
+## Model Selection
+
+Lunomi exposes thinking and direct responses under separate model IDs.
+The example uses the direct variant. To enable reasoning, use
+`deepseek-v4.1-flash-uncensored` and allow room for reasoning tokens in
+`maxOutputTokens`.
+
+To list the IDs available to your key, send an authenticated
+`GET` request to `https://api.lunomi.io/v1/models`. Pass the exact
+`id` from the response to `lunomi()`. See the [Lunomi API documentation](https://lunomi.io/docs)
+for context and output limits.
