@@ -14,6 +14,7 @@ import {
   type InferSchema,
   convertToBase64,
   getTopLevelMediaType,
+  isFullMediaType,
   isNonNullable,
   isRecord,
   parseJSON,
@@ -47,6 +48,7 @@ import type {
   OpenAIResponsesCustomToolCallOutput,
   OpenAIResponsesFunctionCallOutput,
   OpenAIResponsesInput,
+  OpenAIResponsesInputAudioFormat,
   OpenAIResponsesPromptCacheBreakpoint,
   OpenAIResponsesReasoning,
   OpenAIResponsesToolCaller,
@@ -513,6 +515,90 @@ async function toOpenAIResponsesVideoCallOutput({
   };
 }
 
+type OpenAIResponsesAudioMediaType =
+  | 'audio/wav'
+  | 'audio/mpeg'
+  | 'audio/mp4'
+  | 'audio/webm'
+  | 'audio/ogg'
+  | 'audio/pcm';
+
+function normalizeOpenAIResponsesAudioMediaType(
+  mediaType: string,
+): OpenAIResponsesAudioMediaType | undefined {
+  const baseMediaType = mediaType.split(';')[0].trim().toLowerCase();
+  switch (baseMediaType) {
+    case 'audio/wav':
+    case 'audio/wave':
+    case 'audio/x-wav':
+      return 'audio/wav';
+    case 'audio/mpeg':
+    case 'audio/mp3':
+      return 'audio/mpeg';
+    case 'audio/mp4':
+    case 'audio/m4a':
+    case 'audio/x-m4a':
+      return 'audio/mp4';
+    case 'audio/webm':
+      return 'audio/webm';
+    case 'audio/ogg':
+      return 'audio/ogg';
+    case 'audio/pcm':
+      return 'audio/pcm';
+    default:
+      return undefined;
+  }
+}
+
+function resolveOpenAIResponsesAudioFormat({
+  mediaType,
+  audioFormat,
+}: {
+  mediaType: OpenAIResponsesAudioMediaType | undefined;
+  audioFormat:
+    | {
+        type:
+          | 'audio/wav'
+          | 'audio/mpeg'
+          | 'audio/mp4'
+          | 'audio/webm'
+          | 'audio/ogg';
+      }
+    | {
+        type: 'audio/pcm';
+        sampleRate: number;
+      }
+    | undefined;
+}): OpenAIResponsesInputAudioFormat | undefined {
+  const mappedFormat: OpenAIResponsesInputAudioFormat | undefined =
+    audioFormat == null
+      ? undefined
+      : audioFormat.type === 'audio/pcm'
+        ? { type: 'audio/pcm', sample_rate: audioFormat.sampleRate }
+        : { type: audioFormat.type };
+
+  if (
+    mediaType != null &&
+    mappedFormat != null &&
+    mediaType !== mappedFormat.type
+  ) {
+    throw new UnsupportedFunctionalityError({
+      functionality: 'conflicting audio media type and audioFormat',
+      message: `Audio media type "${mediaType}" conflicts with audioFormat type "${mappedFormat.type}".`,
+    });
+  }
+
+  if (mediaType === 'audio/pcm' && mappedFormat?.type !== 'audio/pcm') {
+    throw new UnsupportedFunctionalityError({
+      functionality: 'audio/pcm without sampleRate',
+      message:
+        'Raw PCM audio requires providerOptions.openai.audioFormat with type "audio/pcm" and an integer sampleRate between 8000 and 48000 Hz.',
+    });
+  }
+
+  return mappedFormat;
+}
+
 async function parseFilePartOptions({
   providerOptions,
   providerOptionsName,
@@ -603,6 +689,7 @@ export async function convertToOpenAIResponsesInput({
   videoReadToolName,
   videoReadExecution,
   supportsVideoUnderstanding = false,
+  supportsAudioUnderstanding = false,
   customProviderToolNames,
   outputSchemaToolNames,
   findAdditionalToolDefinition,
@@ -628,6 +715,7 @@ export async function convertToOpenAIResponsesInput({
   videoReadToolName?: string;
   videoReadExecution?: 'server' | 'client';
   supportsVideoUnderstanding?: boolean;
+  supportsAudioUnderstanding?: boolean;
   customProviderToolNames?: Set<string>;
   outputSchemaToolNames?: Set<string>;
   /**
@@ -910,6 +998,146 @@ export async function convertToOpenAIResponsesInput({
                           functionality: 'video file parts with URLs',
                           message:
                             'OpenAI video understanding does not accept remote video URLs. Upload the video with the Files API for server execution or pass a client video ID reference for client execution.',
+                        });
+                      }
+                      case 'text': {
+                        throw new UnsupportedFunctionalityError({
+                          functionality: 'text file parts',
+                        });
+                      }
+                    }
+                  }
+
+                  if (
+                    topLevel === 'audio' &&
+                    (supportsAudioUnderstanding || !passThroughUnsupportedFiles)
+                  ) {
+                    if (!supportsAudioUnderstanding) {
+                      throw new UnsupportedFunctionalityError({
+                        functionality: 'audio understanding',
+                        message:
+                          'Audio understanding is only supported by gpt-6.3-astra in the Responses API.',
+                      });
+                    }
+
+                    const filePartOptions = await parseFilePartOptions({
+                      providerOptions: part.providerOptions,
+                      providerOptionsName,
+                    });
+
+                    switch (part.data.type) {
+                      case 'reference': {
+                        const fileId = resolveProviderReference({
+                          reference: part.data.reference,
+                          provider: providerOptionsName,
+                        });
+                        const normalizedMediaType = isFullMediaType(
+                          part.mediaType,
+                        )
+                          ? normalizeOpenAIResponsesAudioMediaType(
+                              part.mediaType,
+                            )
+                          : undefined;
+
+                        if (
+                          isFullMediaType(part.mediaType) &&
+                          normalizedMediaType == null
+                        ) {
+                          throw new UnsupportedFunctionalityError({
+                            functionality: `audio file part media type ${part.mediaType}`,
+                            message:
+                              'OpenAI Responses API audio understanding supports audio/wav, audio/mpeg, audio/mp4, audio/webm, audio/ogg, and audio/pcm.',
+                          });
+                        }
+
+                        const format = resolveOpenAIResponsesAudioFormat({
+                          mediaType: normalizedMediaType,
+                          audioFormat: filePartOptions?.audioFormat,
+                        });
+
+                        return {
+                          type: 'input_audio' as const,
+                          file_id: fileId,
+                          ...(format != null && { format }),
+                          ...(promptCacheBreakpoint != null && {
+                            prompt_cache_breakpoint: promptCacheBreakpoint,
+                          }),
+                        };
+                      }
+                      case 'data': {
+                        if (
+                          typeof part.data.data === 'string' &&
+                          isFileId(part.data.data, fileIdPrefixes)
+                        ) {
+                          const normalizedMediaType = isFullMediaType(
+                            part.mediaType,
+                          )
+                            ? normalizeOpenAIResponsesAudioMediaType(
+                                part.mediaType,
+                              )
+                            : undefined;
+
+                          if (
+                            isFullMediaType(part.mediaType) &&
+                            normalizedMediaType == null
+                          ) {
+                            throw new UnsupportedFunctionalityError({
+                              functionality: `audio file part media type ${part.mediaType}`,
+                              message:
+                                'OpenAI Responses API audio understanding supports audio/wav, audio/mpeg, audio/mp4, audio/webm, audio/ogg, and audio/pcm.',
+                            });
+                          }
+
+                          const format = resolveOpenAIResponsesAudioFormat({
+                            mediaType: normalizedMediaType,
+                            audioFormat: filePartOptions?.audioFormat,
+                          });
+
+                          return {
+                            type: 'input_audio' as const,
+                            file_id: part.data.data,
+                            ...(format != null && { format }),
+                            ...(promptCacheBreakpoint != null && {
+                              prompt_cache_breakpoint: promptCacheBreakpoint,
+                            }),
+                          };
+                        }
+
+                        const fullMediaType =
+                          !isFullMediaType(part.mediaType) &&
+                          filePartOptions?.audioFormat != null
+                            ? filePartOptions.audioFormat.type
+                            : resolveFullMediaType({ part });
+                        const normalizedMediaType =
+                          normalizeOpenAIResponsesAudioMediaType(fullMediaType);
+
+                        if (normalizedMediaType == null) {
+                          throw new UnsupportedFunctionalityError({
+                            functionality: `audio file part media type ${fullMediaType}`,
+                            message:
+                              'OpenAI Responses API audio understanding supports audio/wav, audio/mpeg, audio/mp4, audio/webm, audio/ogg, and audio/pcm.',
+                          });
+                        }
+
+                        const format = resolveOpenAIResponsesAudioFormat({
+                          mediaType: normalizedMediaType,
+                          audioFormat: filePartOptions?.audioFormat,
+                        });
+
+                        return {
+                          type: 'input_audio' as const,
+                          audio_url: `data:${normalizedMediaType};base64,${convertToBase64(part.data.data)}`,
+                          ...(format != null && { format }),
+                          ...(promptCacheBreakpoint != null && {
+                            prompt_cache_breakpoint: promptCacheBreakpoint,
+                          }),
+                        };
+                      }
+                      case 'url': {
+                        throw new UnsupportedFunctionalityError({
+                          functionality: 'audio file parts with remote URLs',
+                          message:
+                            'OpenAI Responses API audio understanding does not accept remote audio URLs. Pass inline audio data or an uploaded Files API reference instead.',
                         });
                       }
                       case 'text': {

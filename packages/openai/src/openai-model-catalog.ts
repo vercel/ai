@@ -89,6 +89,7 @@ export type OpenAILanguageModelEntry = {
         responses: {
           logprobsRequireNonReasoning: boolean;
           videoUnderstanding: boolean;
+          audioUnderstanding: boolean;
         };
       };
     };
@@ -142,6 +143,8 @@ export type OpenAILanguageModelRow = {
   responsesLogprobsRequireNonReasoning: boolean;
   /** Responses API supports video understanding via the `video_read` tool. */
   videoUnderstanding?: boolean;
+  /** Responses API supports direct audio understanding via `input_audio`. */
+  audioUnderstanding?: boolean;
   systemMessageMode: OpenAILanguageModelEntry['requestConfig']['language']['systemMessageMode'];
   // Documented models support object generation and tools unless stated here.
   objectGeneration?: boolean;
@@ -206,6 +209,7 @@ export const openaiModelDefinitions = {
     chatFunctionToolsWithReasoning: false,
     responsesLogprobsRequireNonReasoning: true,
     videoUnderstanding: true,
+    audioUnderstanding: true,
     systemMessageMode: 'developer',
     providerOptions: {
       serviceTier: withoutUltrafast,
@@ -1922,6 +1926,7 @@ function createOpenAILanguageModelEntry(
 ): OpenAILanguageModelEntry {
   const documentedSupport: ModelCapability = row.documented ? true : 'unknown';
   const videoUnderstanding = row.videoUnderstanding === true;
+  const audioUnderstanding = row.audioUnderstanding === true;
 
   return withProviderOptions(
     {
@@ -1930,7 +1935,11 @@ function createOpenAILanguageModelEntry(
         language: {
           inputs: {
             image: documentedSupport,
-            audio: row.documented ? false : 'unknown',
+            audio: audioUnderstanding
+              ? responsesApiOnly
+              : row.documented
+                ? false
+                : 'unknown',
             video: videoUnderstanding
               ? responsesApiOnly
               : row.documented
@@ -1974,6 +1983,7 @@ function createOpenAILanguageModelEntry(
               logprobsRequireNonReasoning:
                 row.responsesLogprobsRequireNonReasoning,
               videoUnderstanding,
+              audioUnderstanding,
             },
           },
         },
@@ -2725,6 +2735,10 @@ export function openaiModelCapabilities(
       capabilities: {
         inputs: {
           ...language.inputs,
+          audio:
+            endpoint === 'responses'
+              ? language.endpoints.responses.audioUnderstanding
+              : false,
           video:
             endpoint === 'responses'
               ? language.endpoints.responses.videoUnderstanding
@@ -2842,7 +2856,10 @@ export function getOpenAILanguageModelEntry(
     )
   ) {
     const entry = openaiListedLanguageModelEntries[baseModelId];
-    if (!entry.capabilities.language.endpoints.responses.videoUnderstanding) {
+    if (
+      !entry.capabilities.language.endpoints.responses.videoUnderstanding &&
+      !entry.capabilities.language.endpoints.responses.audioUnderstanding
+    ) {
       return entry;
     }
 
@@ -2854,6 +2871,7 @@ export function getOpenAILanguageModelEntry(
           ...entry.capabilities.language,
           inputs: {
             ...entry.capabilities.language.inputs,
+            audio: false,
             video: false,
           },
           tools: {
@@ -2865,6 +2883,7 @@ export function getOpenAILanguageModelEntry(
             responses: {
               ...entry.capabilities.language.endpoints.responses,
               videoUnderstanding: false,
+              audioUnderstanding: false,
             },
           },
         },

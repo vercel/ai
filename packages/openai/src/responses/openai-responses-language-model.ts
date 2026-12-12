@@ -556,6 +556,8 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
     const outputSchemaToolNames = new Set<string>();
     const supportsVideoUnderstanding =
       modelCapabilities.endpoints.responses.videoUnderstanding;
+    const supportsAudioUnderstanding =
+      modelCapabilities.endpoints.responses.audioUnderstanding;
     const {
       tools: openaiTools,
       toolChoice: openaiToolChoice,
@@ -662,6 +664,7 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
         videoReadToolName: getOpenAIToolName('openai.video_read'),
         videoReadExecution,
         supportsVideoUnderstanding,
+        supportsAudioUnderstanding,
         customProviderToolNames:
           customProviderToolNames.size > 0
             ? customProviderToolNames
