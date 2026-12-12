@@ -1050,45 +1050,6 @@ export async function convertToOpenAIResponsesInput({
                 | boolean
                 | undefined;
 
-              if (hasConversation && id != null) {
-                break;
-              }
-
-              const resolvedToolName = toolNameMapping.toProviderToolName(
-                part.toolName,
-              );
-
-              if (part.toolName === toolSearchToolName) {
-                if (store && id != null) {
-                  input.push({ type: 'item_reference', id });
-                  break;
-                }
-
-                const parsedInput =
-                  typeof part.input === 'string'
-                    ? await parseJSON({
-                        text: part.input,
-                        schema: toolSearchInputSchema,
-                      })
-                    : await validateTypes({
-                        value: part.input,
-                        schema: toolSearchInputSchema,
-                      });
-
-                const execution =
-                  parsedInput.call_id != null ? 'client' : 'server';
-
-                input.push({
-                  type: 'tool_search_call',
-                  id: id ?? part.toolCallId,
-                  execution,
-                  call_id: parsedInput.call_id ?? null,
-                  status: 'completed',
-                  arguments: parsedInput.arguments,
-                });
-                break;
-              }
-
               if (
                 videoReadToolName != null &&
                 part.toolName === videoReadToolName
@@ -1106,7 +1067,10 @@ export async function convertToOpenAIResponsesInput({
 
                 videoReadCallKinds.set(part.toolCallId, parsedInput.type);
 
-                if (hasPreviousResponseId && store && id != null) {
+                if (
+                  (hasConversation || (hasPreviousResponseId && store)) &&
+                  id != null
+                ) {
                   break;
                 }
 
@@ -1160,6 +1124,45 @@ export async function convertToOpenAIResponsesInput({
                     }),
                   });
                 }
+                break;
+              }
+
+              if (hasConversation && id != null) {
+                break;
+              }
+
+              const resolvedToolName = toolNameMapping.toProviderToolName(
+                part.toolName,
+              );
+
+              if (part.toolName === toolSearchToolName) {
+                if (store && id != null) {
+                  input.push({ type: 'item_reference', id });
+                  break;
+                }
+
+                const parsedInput =
+                  typeof part.input === 'string'
+                    ? await parseJSON({
+                        text: part.input,
+                        schema: toolSearchInputSchema,
+                      })
+                    : await validateTypes({
+                        value: part.input,
+                        schema: toolSearchInputSchema,
+                      });
+
+                const execution =
+                  parsedInput.call_id != null ? 'client' : 'server';
+
+                input.push({
+                  type: 'tool_search_call',
+                  id: id ?? part.toolCallId,
+                  execution,
+                  call_id: parsedInput.call_id ?? null,
+                  status: 'completed',
+                  arguments: parsedInput.arguments,
+                });
                 break;
               }
 
@@ -1753,11 +1756,18 @@ export async function convertToOpenAIResponsesInput({
             part.toolName === videoReadToolName
           ) {
             const callKind = videoReadCallKinds.get(part.toolCallId);
+            if (output.type !== 'json' && callKind == null) {
+              throw new UnsupportedFunctionalityError({
+                functionality: 'unmatched non-JSON video tool result',
+                message:
+                  'Cannot determine whether a non-JSON video_read tool result belongs to a metadata or read call without the matching tool call in the prompt.',
+              });
+            }
             const value =
               output.type === 'json'
                 ? output.value
                 : {
-                    type: callKind ?? 'read',
+                    type: callKind,
                     output:
                       output.type === 'text'
                         ? output.value

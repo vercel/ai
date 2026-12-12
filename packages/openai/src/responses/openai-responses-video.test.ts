@@ -185,6 +185,137 @@ describe('OpenAI Responses video understanding', () => {
       },
     );
 
+    it('tracks client video call kinds when conversation is configured', async () => {
+      await expect(
+        convertToOpenAIResponsesInput({
+          prompt: [
+            {
+              role: 'assistant',
+              content: [
+                {
+                  type: 'tool-call',
+                  toolCallId: 'call_meta',
+                  toolName: 'video_read',
+                  input: {
+                    type: 'metadata',
+                    execution: 'client',
+                    videoId: 'checkout',
+                  },
+                  providerOptions: { openai: { itemId: 'vmc_1' } },
+                },
+              ],
+            },
+            {
+              role: 'tool',
+              content: [
+                {
+                  type: 'tool-result',
+                  toolCallId: 'call_meta',
+                  toolName: 'video_read',
+                  output: {
+                    type: 'error-text',
+                    value: 'Error: private decoder detail',
+                  },
+                },
+              ],
+            },
+          ],
+          toolNameMapping: defaultToolNameMapping,
+          systemMessageMode: 'developer',
+          providerOptionsName: 'openai',
+          store: true,
+          hasConversation: true,
+          videoReadToolName: 'video_read',
+          videoReadExecution: 'client',
+        }),
+      ).rejects.toThrow();
+
+      const readFailure = await convertToOpenAIResponsesInput({
+        prompt: [
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'tool-call',
+                toolCallId: 'call_read',
+                toolName: 'video_read',
+                input: {
+                  type: 'read',
+                  execution: 'client',
+                  videoId: 'checkout',
+                  startSeconds: 0,
+                  endSeconds: 2,
+                  modalities: ['frames'],
+                },
+                providerOptions: { openai: { itemId: 'vrc_1' } },
+              },
+            ],
+          },
+          {
+            role: 'tool',
+            content: [
+              {
+                type: 'tool-result',
+                toolCallId: 'call_read',
+                toolName: 'video_read',
+                output: {
+                  type: 'error-text',
+                  value: 'Error: private decoder detail',
+                },
+              },
+            ],
+          },
+        ],
+        toolNameMapping: defaultToolNameMapping,
+        systemMessageMode: 'developer',
+        providerOptionsName: 'openai',
+        store: true,
+        hasConversation: true,
+        videoReadToolName: 'video_read',
+        videoReadExecution: 'client',
+      });
+
+      expect(readFailure.input).toEqual([
+        {
+          type: 'video_read_call_output',
+          call_id: 'call_read',
+          execution: 'client',
+          status: 'completed',
+          output: 'The requested video segment is unavailable.',
+        },
+      ]);
+    });
+
+    it('rejects unmatched non-JSON client video tool results when no tool call is in the prompt', async () => {
+      await expect(
+        convertToOpenAIResponsesInput({
+          prompt: [
+            {
+              role: 'tool',
+              content: [
+                {
+                  type: 'tool-result',
+                  toolCallId: 'call_unknown',
+                  toolName: 'video_read',
+                  output: {
+                    type: 'error-text',
+                    value: 'Error: private decoder detail',
+                  },
+                },
+              ],
+            },
+          ],
+          toolNameMapping: defaultToolNameMapping,
+          systemMessageMode: 'developer',
+          providerOptionsName: 'openai',
+          store: true,
+          hasConversation: true,
+          videoReadToolName: 'video_read',
+          videoReadExecution: 'client',
+        }),
+      ).rejects.toThrow(UnsupportedFunctionalityError);
+    });
+
     it('converts hosted video file IDs to server input_video_reference', async () => {
       const result = await convertToOpenAIResponsesInput({
         prompt: [
