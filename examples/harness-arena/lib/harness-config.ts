@@ -37,6 +37,13 @@ export const HARNESS_OPTIONS = [
     invertInDark: false,
     wide: false,
   },
+  {
+    id: 'codex',
+    label: 'Codex',
+    iconSrc: '/harness-icons/codex.svg',
+    invertInDark: true,
+    wide: false,
+  },
 ] as const;
 
 export type HarnessOption = (typeof HARNESS_OPTIONS)[number];

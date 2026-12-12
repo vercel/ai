@@ -10,6 +10,12 @@ import { agent as claudeCodeMcpContext7Agent } from '@/agent/claude-code/mcp-con
 import { agent as claudeCodeRecipeStructuredOutputAgent } from '@/agent/claude-code/recipe-structured-output';
 import { agent as claudeCodeStockPriceSkillAgent } from '@/agent/claude-code/stock-price-skill';
 import { agent as claudeCodeWeatherToolApprovalAgent } from '@/agent/claude-code/weather-tool-approval';
+import { agent as codexAiSdkAgent } from '@/agent/codex/ai-sdk';
+import { agent as codexBasicAgent } from '@/agent/codex/basic';
+import { agent as codexMcpContext7Agent } from '@/agent/codex/mcp-context7';
+import { agent as codexRecipeStructuredOutputAgent } from '@/agent/codex/recipe-structured-output';
+import { agent as codexStockPriceSkillAgent } from '@/agent/codex/stock-price-skill';
+import { agent as codexWeatherToolApprovalAgent } from '@/agent/codex/weather-tool-approval';
 import { agent as fxAiSdkAgent } from '@/agent/fx/ai-sdk';
 import { agent as fxBasicAgent } from '@/agent/fx/basic';
 import { agent as fxMcpContext7Agent } from '@/agent/fx/mcp-context7';
@@ -65,7 +71,13 @@ export type AnyDurableHarnessAgent =
   | typeof claudeCodeStockPriceSkillAgent
   | typeof claudeCodeAiSdkAgent
   | typeof claudeCodeRecipeStructuredOutputAgent
-  | typeof claudeCodeMcpContext7Agent;
+  | typeof claudeCodeMcpContext7Agent
+  | typeof codexBasicAgent
+  | typeof codexWeatherToolApprovalAgent
+  | typeof codexStockPriceSkillAgent
+  | typeof codexAiSdkAgent
+  | typeof codexRecipeStructuredOutputAgent
+  | typeof codexMcpContext7Agent;
 
 const AGENTS: Record<HarnessId, Record<ScenarioId, AnyDurableHarnessAgent>> = {
   fx: {
@@ -107,6 +119,14 @@ const AGENTS: Record<HarnessId, Record<ScenarioId, AnyDurableHarnessAgent>> = {
     'ai-sdk': claudeCodeAiSdkAgent,
     'recipe-structured-output': claudeCodeRecipeStructuredOutputAgent,
     'mcp-context7': claudeCodeMcpContext7Agent,
+  },
+  codex: {
+    basic: codexBasicAgent,
+    'weather-tool-approval': codexWeatherToolApprovalAgent,
+    'stock-price-skill': codexStockPriceSkillAgent,
+    'ai-sdk': codexAiSdkAgent,
+    'recipe-structured-output': codexRecipeStructuredOutputAgent,
+    'mcp-context7': codexMcpContext7Agent,
   },
 };
 
