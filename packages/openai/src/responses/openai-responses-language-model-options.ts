@@ -340,6 +340,23 @@ export type OpenAIResponsesSystemMessageOptions = InferSchema<
   typeof openaiResponsesSystemMessageOptionsSchema
 >;
 
+export const openaiResponsesFilePartOptionsSchema = lazySchema(() =>
+  zodSchema(
+    z.object({
+      /**
+       * Video read execution mode for `video/*` file references in the Responses API.
+       * Must match the `execution` mode configured on `openai.tools.videoRead`.
+       * Defaults to the `video_read` tool's `execution` mode, or `'server'`.
+       */
+      execution: z.enum(['server', 'client']).optional(),
+    }),
+  ),
+);
+
+export type OpenAIResponsesFilePartOptions = InferSchema<
+  typeof openaiResponsesFilePartOptionsSchema
+>;
+
 export const openaiResponsesToolResultOptionsSchema = lazySchema(() =>
   zodSchema(
     z.object({

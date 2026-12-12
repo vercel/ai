@@ -21,6 +21,7 @@ export { OpenAIRealtimeModel as Experimental_OpenAIRealtimeModel } from './realt
 export type { OpenAIRealtimeModelConfig as Experimental_OpenAIRealtimeModelConfig } from './realtime/openai-realtime-model';
 export type {
   OpenAILanguageModelResponsesOptions,
+  OpenAIResponsesFilePartOptions,
   OpenAIResponsesSystemMessageOptions,
   OpenAIResponsesToolResultOptions,
   /** @deprecated Use `OpenAILanguageModelResponsesOptions` instead. */
@@ -52,6 +53,11 @@ export type {
   OpenAIComputerAction,
   OpenAIComputerSafetyCheck,
 } from './tool/computer';
+export type {
+  OpenAIVideoReadArgs,
+  OpenAIVideoReadInput,
+  OpenAIVideoReadOutput,
+} from './tool/video-read';
 export type {
   OpenaiResponsesCompactionProviderMetadata,
   OpenaiResponsesProviderMetadata,
