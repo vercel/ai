@@ -1,5 +1,14 @@
 # @ai-sdk/harness-codex
 
+## 1.0.211
+
+### Patch Changes
+
+- d18fcc9: refactor: replace remaining local record guards with shared `isRecord`
+- Updated dependencies [9ac8756]
+  - @ai-sdk/provider-utils@5.0.92
+  - @ai-sdk/harness@1.0.209
+
 ## 1.0.210
 
 ### Patch Changes

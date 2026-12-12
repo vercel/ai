@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/amazon-bedrock",
-  "version": "5.0.160",
+  "version": "5.0.161",
   "description": "Amazon Bedrock provider for the AI SDK — use Bedrock models in TypeScript with typed structured outputs, streaming, tool loops, and agents.",
   "type": "module",
   "license": "Apache-2.0",

@@ -1,5 +1,16 @@
 # @ai-sdk/gateway
 
+## 4.0.167
+
+### Patch Changes
+
+- 958a7bf: refactor: consolidate duplicate `isRecord` type guards
+- bf97671: refactor(gateway): validate Live provider options with Zod schemas
+- 6cba764: Add the GPT-6.3 Astra model ID to OpenAI and AI Gateway.
+- 29f62c4: chore(provider/gateway): update gateway model settings files
+- Updated dependencies [9ac8756]
+  - @ai-sdk/provider-utils@5.0.92
+
 ## 4.0.166
 
 ### Patch Changes

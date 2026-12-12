@@ -1,5 +1,11 @@
 # @ai-sdk/provider-utils
 
+## 5.0.92
+
+### Patch Changes
+
+- 9ac8756: refactor: avoid accumulating spreads in loops and reducers
+
 ## 5.0.91
 
 ### Patch Changes
