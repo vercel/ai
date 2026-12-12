@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod/v4';
 import { executeTool } from './execute-tool';
-import type { ExecutableTool } from './executable-tool';
 import { tool } from './tool';
 import type { ToolExecutionOptions } from './tool-execute-function';
 describe('executeTool', () => {
@@ -29,7 +28,7 @@ describe('executeTool', () => {
     }> = [];
 
     for await (const result of executeTool({
-      tool: calculatorTool as ExecutableTool<typeof calculatorTool>,
+      tool: calculatorTool,
       input: { a: 1, b: 2 },
       options: {
         toolCallId: 'tool-call-1',
@@ -65,7 +64,7 @@ describe('executeTool', () => {
     }> = [];
 
     for await (const result of executeTool({
-      tool: weatherTool as ExecutableTool<typeof weatherTool>,
+      tool: weatherTool,
       input: { city: 'Berlin' },
       options: {
         toolCallId: 'tool-call-1',
@@ -108,7 +107,7 @@ describe('executeTool', () => {
       [];
 
     for await (const result of executeTool({
-      tool: weatherTool as ExecutableTool<typeof weatherTool>,
+      tool: weatherTool,
       input: { city: 'Berlin' },
       options: executionOptions,
     })) {

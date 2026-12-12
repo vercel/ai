@@ -478,7 +478,7 @@ describe('StandardSchema (StandardJSONSchemaV1)', () => {
             }),
           },
         },
-      } as StandardSchema<{ text: string }>;
+      };
 
       const schema = asSchema(standardSchema);
       const jsonSchema = await schema.jsonSchema;
@@ -740,7 +740,7 @@ describe('StandardSchema (StandardJSONSchemaV1)', () => {
             }),
           },
         },
-      } as StandardSchema<{ text: string }>;
+      };
 
       const schema = asSchema(standardSchema);
 

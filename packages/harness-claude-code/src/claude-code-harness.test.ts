@@ -255,9 +255,6 @@ function fakeNetworkSandboxSessionForStartupFailure({
     async getPortEndpoint() {
       return { url: `ws://127.0.0.1:${port}` };
     },
-    async getPortUrl() {
-      return `ws://127.0.0.1:${port}`;
-    },
     async stop() {},
     ...session,
   } as unknown as HarnessV1NetworkSandboxSession;
@@ -327,9 +324,6 @@ function fakeNetworkSandboxSessionForStartupSuccess({
     async getPortEndpoint() {
       return { url: bridgePortUrl, headers: bridgePortHeaders };
     },
-    async getPortUrl() {
-      return bridgePortUrl;
-    },
     async stop() {},
     ...session,
   } as unknown as HarnessV1NetworkSandboxSession;
@@ -359,7 +353,7 @@ function fakeNetworkSandboxSessionWithRecordedBridge() {
         bridgeRunning = false;
         spawnsWhenStopped = spawns.length;
       }
-      if (!bridgeRunning) return undefined;
+      if (!bridgeRunning) return;
       if (command.includes('/proc/4242/cmdline')) {
         return `node bridge.mjs --bridge-state-dir ${bridgeStateDir}`;
       }
@@ -570,9 +564,6 @@ describe('createClaudeCode adapter', () => {
       ports: [] as ReadonlyArray<number>,
       async getPortEndpoint() {
         return { url: '' };
-      },
-      async getPortUrl() {
-        return '';
       },
       async stop() {},
     } as unknown as HarnessV1NetworkSandboxSession;

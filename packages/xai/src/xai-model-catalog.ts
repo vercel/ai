@@ -49,6 +49,12 @@ export const xaiProviderOptions = {
     resolution: { description: 'Output image resolution.' },
     quality: { description: 'Output image quality.' },
     user: { description: 'End-user identifier.' },
+    responseFormat: {
+      description: 'Format in which xAI returns the generated images.',
+    },
+    storageOptions: {
+      description: 'Store the generated images in the xAI Files API.',
+    },
   } satisfies Record<keyof XaiImageModelOptions, ProviderOptionDefinition>,
   speech: {
     sampleRate: { description: 'Output audio sample rate.' },
@@ -137,9 +143,8 @@ type XaiModelEntry = ModelEntry<XaiRequestConfig> & {
  * models is one flat cell, and every listed model fills in every cell. Nothing
  * is derived from the model ID.
  *
- * Facts that depend on each other share one cell, so a row cannot contradict
- * itself: a cell is a single value, one of a fixed set of values, or the list
- * of what the model supports.
+ * Reasoning support and accepted effort values are separate: some models
+ * disable reasoning by default but enable it for an explicit effort.
  */
 export type XaiLanguageModelRow = {
   /**
@@ -149,10 +154,12 @@ export type XaiLanguageModelRow = {
    */
   documented: boolean;
   image: ModelCapability;
+  /** Whether reasoning is returned, including any opt-in requirement. */
+  reasoningSupport: ModelCapability;
   /**
-   * `false`: the model does not reason and rejects a reasoning effort.
-   * Otherwise the model reasons, and the list holds the reasoning efforts it
-   * accepts. An empty list means it reasons, but its effort cannot be set.
+   * `false`: the model rejects a reasoning effort.
+   * Otherwise the list holds the reasoning efforts it accepts. An empty list
+   * means its effort cannot be set; reasoning support is declared separately.
    */
   reasoningEfforts: false | readonly XaiReasoningEffort[];
 };
@@ -165,81 +172,103 @@ const languageModelDefinitions = {
   'grok-4.7': {
     documented: true,
     image: true,
+    reasoningSupport: true,
     reasoningEfforts: ['low', 'medium', 'high', 'xhigh'],
   },
   'grok-4.6': {
     documented: true,
     image: true,
+    reasoningSupport: true,
     reasoningEfforts: ['low', 'medium', 'high', 'xhigh'],
   },
   'grok-4.5': {
     documented: true,
     image: true,
+    reasoningSupport: true,
     reasoningEfforts: ['low', 'medium', 'high', 'xhigh'],
   },
   'grok-4.20-reasoning': {
     documented: true,
     image: true,
+    reasoningSupport: true,
     reasoningEfforts: [],
   },
   'grok-4.20-non-reasoning': {
     documented: true,
     image: true,
+    reasoningSupport: false,
     reasoningEfforts: false,
   },
   'grok-4-1-fast-reasoning': {
     documented: true,
     image: true,
+    reasoningSupport: true,
     reasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh'],
   },
   'grok-4-1-fast-non-reasoning': {
     documented: true,
     image: true,
+    reasoningSupport: {
+      condition:
+        'Requires an explicit low, medium, high, or xhigh reasoning effort; disabled by default.',
+    },
     reasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh'],
   },
   'grok-4-1': {
     documented: true,
     image: false,
+    reasoningSupport: true,
     reasoningEfforts: ['none', 'low', 'medium', 'high'],
   },
   'grok-4-fast-reasoning': {
     documented: true,
     image: true,
+    reasoningSupport: true,
     reasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh'],
   },
   'grok-4-fast-non-reasoning': {
     documented: true,
     image: true,
+    reasoningSupport: {
+      condition:
+        'Requires an explicit low, medium, high, or xhigh reasoning effort; disabled by default.',
+    },
     reasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh'],
   },
   'grok-code-fast-1': {
     documented: true,
     image: false,
+    reasoningSupport: true,
     reasoningEfforts: ['none', 'low', 'medium', 'high'],
   },
   'grok-4': {
     documented: true,
     image: true,
+    reasoningSupport: true,
     reasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh'],
   },
   'grok-3': {
     documented: true,
     image: true,
+    reasoningSupport: true,
     reasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh'],
   },
   'grok-3-mini': {
     documented: true,
     image: true,
+    reasoningSupport: true,
     reasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh'],
   },
   'grok-4.3': {
     documented: false,
     image: 'unknown',
+    reasoningSupport: 'unknown',
     reasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh'],
   },
   'grok-latest': {
     documented: false,
     image: 'unknown',
+    reasoningSupport: 'unknown',
     reasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh'],
   },
 } satisfies Record<string, XaiLanguageModelRow>;
@@ -256,7 +285,7 @@ function createLanguageModelEntry(row: XaiLanguageModelRow) {
       streaming: documentedSupport,
     },
     reasoning: {
-      support: row.reasoningEfforts === false ? false : documentedSupport,
+      support: row.reasoningSupport,
       efforts: reasoningEfforts.length > 0 ? reasoningEfforts : undefined,
       portableEfforts: reasoningEfforts,
     },
@@ -272,6 +301,18 @@ function createLanguageModelEntry(row: XaiLanguageModelRow) {
           reasoningEffort:
             reasoningEfforts.length > 0 ? documentedSupport : false,
           reasoningSummary: false,
+          // Successful audit probes accepted these settings but returned no
+          // token probabilities. Acceptance alone does not establish support.
+          logprobs: 'unknown',
+          topLogprobs: 'unknown',
+          include: row.documented
+            ? {
+                condition:
+                  row.reasoningSupport === false
+                    ? 'Tool output data requires the corresponding tool; encrypted reasoning is unavailable.'
+                    : 'Encrypted reasoning requires reasoning to be enabled; tool output data requires the corresponding tool.',
+              }
+            : 'unknown',
         },
       ),
     },
@@ -304,6 +345,7 @@ function getUnlistedModelRow(modelId: string): XaiLanguageModelRow {
   return {
     documented: false,
     image: 'unknown',
+    reasoningSupport: 'unknown',
     reasoningEfforts: unlistedModelsWithoutReasoningEffort.test(modelId)
       ? []
       : unlistedModelsWithoutNoneReasoningEffort.test(modelId)
@@ -326,6 +368,9 @@ const commonAspectRatios = [
   '9:19.5',
   '20:9',
   '9:20',
+  '21:9',
+  '5:2',
+  'auto',
 ];
 
 function createImageModelEntry(definition?: {
@@ -352,6 +397,13 @@ function createImageModelEntry(definition?: {
         definition != null ? true : 'unknown',
         {
           quality: definition?.quality ?? 'unknown',
+          output_format:
+            definition != null
+              ? {
+                  condition:
+                    'jpeg output is verified at the default resolution; requesting png there still returns JPEG.',
+                }
+              : 'unknown',
         },
       ),
     },
@@ -383,7 +435,12 @@ function createTranscriptionModelEntry(modelId: string, declared: boolean) {
     transcription: support,
     streaming: support,
     duration: support,
-    segments: support,
+    segments: declared
+      ? {
+          condition:
+            'Word-level timings only; separate caption segments are not supported.',
+        }
+      : 'unknown',
     language: support,
     wordTimestamps: support,
     diarization: support,
@@ -419,18 +476,27 @@ const defaultTranscriptionModelEntry = createTranscriptionModelEntry('', true);
 const xaiImageModelEntries = {
   'grok-imagine-image-2.0': createImageModelEntry({
     resolutions: ['1k', '1.5k', '2k'],
-    aspectRatios: [...commonAspectRatios, '21:9', '5:2', 'auto'],
-    quality: true,
+    aspectRatios: commonAspectRatios,
+    quality: {
+      condition:
+        'Accepts low, medium, and auto; high is rejected. Quality differences were not verified.',
+    },
   }),
   'grok-imagine-image-pro': createImageModelEntry({
     resolutions: ['1k', '1.5k', '2k'],
-    aspectRatios: [...commonAspectRatios, 'auto'],
-    quality: 'unknown',
+    aspectRatios: commonAspectRatios,
+    quality: {
+      condition:
+        'Accepts low, medium, and high; auto is rejected. Quality differences were not verified.',
+    },
   }),
   'grok-imagine-image': createImageModelEntry({
-    resolutions: ['1k'],
-    aspectRatios: [...commonAspectRatios, 'auto'],
-    quality: 'unknown',
+    resolutions: ['1k', '2k'],
+    aspectRatios: commonAspectRatios,
+    quality: {
+      condition:
+        'Accepts low, medium, and high; auto is rejected. Quality differences were not verified.',
+    },
   }),
 };
 
@@ -550,3 +616,5 @@ export type XaiModelIds = {
   transcription: keyof typeof xaiTranscriptionModelEntries;
   realtime: keyof typeof xaiRealtimeModelEntries;
 };
+
+export { videoModelIds as xaiVideoModelIds };

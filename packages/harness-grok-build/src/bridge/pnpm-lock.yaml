@@ -15,8 +15,8 @@ importers:
         specifier: 1.32.2
         version: 1.32.2(zod@4.6.7)
       '@xai-official/grok':
-        specifier: 1.0.77
-        version: 1.0.77
+        specifier: 1.0.94
+        version: 1.0.94
       ws:
         specifier: 8.21.0
         version: 8.21.0
@@ -50,38 +50,38 @@ packages:
       '@cfworker/json-schema':
         optional: true
 
-  '@xai-official/grok-darwin-arm64@1.0.77':
-    resolution: {integrity: sha512-84xJbu3gT5CdY1o3uSxRXtcZyoPLdn2KmrkODUHyzB45+DnlpZDzZK33dSM3nlxh6X9NSeqWoqtO4eQnACo0Wg==}
+  '@xai-official/grok-darwin-arm64@1.0.94':
+    resolution: {integrity: sha512-hcpeM0Xo40ZBJaZDbRwx6gTbfyFz4NJCue+buO4MTj6PjIOszc2HlhoHZd5AsY6c7kL9NuJLJqNWLFhHtDr7pQ==}
     cpu: [arm64]
     os: [darwin]
 
-  '@xai-official/grok-darwin-x64@1.0.77':
-    resolution: {integrity: sha512-6nipHWpGs7+SOmA7rSBvykPwjL4e2cevlrvFcAD1uXBvVRxvTZoBB6GrwGYFEK8TZaE/jPj0LtaoZ4zNr889Uw==}
+  '@xai-official/grok-darwin-x64@1.0.94':
+    resolution: {integrity: sha512-A0H0GdeDZO+MzLTbift+8VgW4ezM4VJx0RBsMZ+0zbMLku1qa45PzCEUAKElXffH7YMPIyL79tQXbzynTdloSg==}
     cpu: [x64]
     os: [darwin]
 
-  '@xai-official/grok-linux-arm64@1.0.77':
-    resolution: {integrity: sha512-Kb4yKbVEztX07iM7cvKB2L/xiQP1M/kLjJnyRk84gNtr3IG7ahqJp6005uB/VLvw0isv1Cj50zJ9jYTK7NiOqw==}
+  '@xai-official/grok-linux-arm64@1.0.94':
+    resolution: {integrity: sha512-Pw3G0soPQ4LGnr81VXm3uC6eunjjnBt9bwmsflPnIrLzVBYxN+CwIDqVFhj5H9HcOEyC38Zgtas5r9zAqroJiA==}
     cpu: [arm64]
     os: [linux]
 
-  '@xai-official/grok-linux-x64@1.0.77':
-    resolution: {integrity: sha512-DuPSEw1NYj/bwLOCK/7LJw83N1rgKc8hEsIg4CggJ9y74yabAOUdamr4lfI+i2cKLPq9h8TQf2KNbyE/zX89yg==}
+  '@xai-official/grok-linux-x64@1.0.94':
+    resolution: {integrity: sha512-fkF0Vzo+SogTZGEdWu2THdwDtnwyc5CPYyX6+G2t2oPTuTBIbWbXZwvs2hFRc+ZJzrwBN4c/hJJczkwuo0QRTw==}
     cpu: [x64]
     os: [linux]
 
-  '@xai-official/grok-win32-arm64@1.0.77':
-    resolution: {integrity: sha512-eYZZkszz2Ki/EFQPBarVUTQROQAG984yVKzy5fJFo3sbFvhEIYbv3THJgemf5zW0XCgaYbAhx2H6GcpEUWyM3A==}
+  '@xai-official/grok-win32-arm64@1.0.94':
+    resolution: {integrity: sha512-vBbobGkSSOfvMCYf3jhDHJ2iWN0tI8lTXHx0mgk9Tt+ocs6B364ACXwrB/9lhd17BGiVeizc36NfO+QlHQ6Hng==}
     cpu: [arm64]
     os: [win32]
 
-  '@xai-official/grok-win32-x64@1.0.77':
-    resolution: {integrity: sha512-suC0MKHxQ5fQt7bVpAqFl1pdUMS35AOZiecDi+dIUKhYhrB+3cjpyLXUeCnUyS+nqZNyMnHl2dZMZpYM+chKfw==}
+  '@xai-official/grok-win32-x64@1.0.94':
+    resolution: {integrity: sha512-FCUfgfvLlUJnnA2KGUkNITcWfRqiEAz0Fs5n5HWlSG7pjYf4ZfBX9iX36Wcdkk95tELIshV6HoFDW+Wzj5fkaw==}
     cpu: [x64]
     os: [win32]
 
-  '@xai-official/grok@1.0.77':
-    resolution: {integrity: sha512-zNGi+PGXR/cxL3URtxEIHX91Lm06jOb28ra98FWEO9keIJOO83Pr67rpmLtwufp7A51NvMM4Nm0Kh77/9l9rQg==}
+  '@xai-official/grok@1.0.94':
+    resolution: {integrity: sha512-EzOiPFMFA67cDO3a02rkFAizrUVkm5jmJsMjhaBIaaKwoq1ROt4rmxCksvnDTCLEyDeBvS60FNp5JS5uqnTDvA==}
     engines: {node: '>=20'}
     cpu: [arm64, x64]
     os: [darwin, linux, win32]
@@ -487,34 +487,34 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@xai-official/grok-darwin-arm64@1.0.77':
+  '@xai-official/grok-darwin-arm64@1.0.94':
     optional: true
 
-  '@xai-official/grok-darwin-x64@1.0.77':
+  '@xai-official/grok-darwin-x64@1.0.94':
     optional: true
 
-  '@xai-official/grok-linux-arm64@1.0.77':
+  '@xai-official/grok-linux-arm64@1.0.94':
     optional: true
 
-  '@xai-official/grok-linux-x64@1.0.77':
+  '@xai-official/grok-linux-x64@1.0.94':
     optional: true
 
-  '@xai-official/grok-win32-arm64@1.0.77':
+  '@xai-official/grok-win32-arm64@1.0.94':
     optional: true
 
-  '@xai-official/grok-win32-x64@1.0.77':
+  '@xai-official/grok-win32-x64@1.0.94':
     optional: true
 
-  '@xai-official/grok@1.0.77':
+  '@xai-official/grok@1.0.94':
     dependencies:
       '@iarna/toml': 3.0.0
     optionalDependencies:
-      '@xai-official/grok-darwin-arm64': 1.0.77
-      '@xai-official/grok-darwin-x64': 1.0.77
-      '@xai-official/grok-linux-arm64': 1.0.77
-      '@xai-official/grok-linux-x64': 1.0.77
-      '@xai-official/grok-win32-arm64': 1.0.77
-      '@xai-official/grok-win32-x64': 1.0.77
+      '@xai-official/grok-darwin-arm64': 1.0.94
+      '@xai-official/grok-darwin-x64': 1.0.94
+      '@xai-official/grok-linux-arm64': 1.0.94
+      '@xai-official/grok-linux-x64': 1.0.94
+      '@xai-official/grok-win32-arm64': 1.0.94
+      '@xai-official/grok-win32-x64': 1.0.94
 
   accepts@2.0.0:
     dependencies:

@@ -45,7 +45,7 @@ export function createACPBridgeError({
       ? `ACP ${stage} failed.`
       : `ACP ${stage} failed: ${causeMessage}`,
   );
-  (error as Error & { cause?: unknown }).cause = cause;
+  error.cause = cause;
   return error;
 }
 

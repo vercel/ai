@@ -15,6 +15,7 @@ import {
   convertUint8ArrayToBase64,
   detectMediaType,
   isFullMediaType,
+  isRecord,
   createJsonResponseHandler,
   postJsonToApi,
   parseProviderOptions,
@@ -370,8 +371,8 @@ const INPUT_JSON_MAX_BYTES = 256 * 1024;
 
 function isInputJsonData(value: JSONValue): value is JSONObject | JSONObject[] {
   const hasInputJsonShape = Array.isArray(value)
-    ? value.length > 0 && value.every(isJSONObject)
-    : isJSONObject(value);
+    ? value.length > 0 && value.every(isRecord)
+    : isRecord(value);
   return hasInputJsonShape && fitsInputJsonLimits(value);
 }
 
@@ -392,8 +393,4 @@ function fitsInputJsonLimits(value: JSONValue): boolean {
     new TextEncoder().encode(JSON.stringify(value)).length <=
       INPUT_JSON_MAX_BYTES
   );
-}
-
-function isJSONObject(value: JSONValue): value is JSONObject {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

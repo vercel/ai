@@ -13,3 +13,5 @@ export type {
 } from './baseten-provider';
 export type { BasetenEmbeddingModelOptions } from './baseten-embedding-options';
 export { VERSION } from './version';
+
+export { basetenModelCapabilities } from './baseten-model-capabilities';

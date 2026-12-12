@@ -23,6 +23,7 @@ import {
   getMessageText,
   isImageGenerationOutput,
   extractImageOutputs,
+  extractChunkReasoning,
   processLangGraphEvent,
   isCitationContentBlock,
   extractCitationsFromContentBlocks,
@@ -43,7 +44,7 @@ function createMockController(
     close: () => {},
     error: () => {},
     desiredSize: 1,
-  } as ReadableStreamDefaultController<UIMessageChunk>;
+  };
 }
 
 const objectPrototypeProperties = ['text', 'reasoning', 'tool', '0'] as const;
@@ -650,7 +651,7 @@ describe('processModelChunk', () => {
 
     processModelChunk(chunk, state, controller);
 
-    expect(state.reasoningStarted).toBe(true);
+    expect(state.reasoningStarted).toBe(false);
     expect(chunks).toEqual([
       { type: 'reasoning-start', id: 'msg-1' },
       {
@@ -658,6 +659,7 @@ describe('processModelChunk', () => {
         delta: 'I need to analyze this question carefully...',
         id: 'msg-1',
       },
+      { type: 'reasoning-end', id: 'msg-1' },
     ]);
   });
 
@@ -1040,8 +1042,10 @@ describe('processLangGraphEvent', () => {
     emittedToolOutputsInCurrentStepByNamespace: new Map(),
     unfinishedToolCallsByNamespace: new Map(),
     emittedImages: new Set<string>(),
-    emittedReasoningIds: new Set<string>(),
+    streamedMessageIds: new Set<string>(),
+    reasoningEmittedIds: new Set<string>(),
     messageReasoningIds: new Map(),
+    inputMessageIdsByNamespace: new Map(),
     toolCallInfoByIndex: new Map(),
     currentStepsByNamespace: new Map(),
     emittedToolCallsByKey: new Map<string, string>(),
@@ -1875,8 +1879,21 @@ describe('processLangGraphEvent', () => {
     const chunks: unknown[] = [];
     const controller = createMockController(chunks);
 
+    // Initial input snapshot before node executes
+    processLangGraphEvent(
+      [
+        'values',
+        {
+          messages: [{ id: 'human-1', type: 'human', content: 'Analyze this' }],
+        },
+      ],
+      state,
+      controller,
+    );
+
     const valuesData = {
       messages: [
+        { id: 'human-1', type: 'human', content: 'Analyze this' },
         {
           id: 'msg-1',
           type: 'ai',
@@ -1912,11 +1929,25 @@ describe('processLangGraphEvent', () => {
 
   it('should not duplicate reasoning already emitted during streaming', () => {
     const state = createMockState();
-    // Mark reasoning ID as already emitted (simulates streaming having already emitted this reasoning)
-    state.emittedReasoningIds.add('rs_123');
-    state.messageSeen.set('msg-1', { reasoning: true });
     const chunks: unknown[] = [];
     const controller = createMockController(chunks);
+
+    const streamedChunk = new AIMessageChunk({
+      id: 'msg-1',
+      content: [],
+      additional_kwargs: {
+        reasoning: {
+          id: 'rs_123',
+          type: 'reasoning',
+          summary: [{ type: 'summary_text', text: 'Streamed reasoning...' }],
+        },
+      },
+    });
+    processLangGraphEvent(
+      ['messages', [streamedChunk, { langgraph_step: 1 }]],
+      state,
+      controller,
+    );
 
     const valuesData = {
       messages: [
@@ -1932,7 +1963,7 @@ describe('processLangGraphEvent', () => {
                 summary: [
                   {
                     type: 'summary_text',
-                    text: 'This should not be emitted again...',
+                    text: 'Streamed reasoning...',
                   },
                 ],
               },
@@ -1944,16 +1975,857 @@ describe('processLangGraphEvent', () => {
 
     processLangGraphEvent(['values', valuesData], state, controller);
 
-    // Should only emit reasoning-end (for finalization), not start/delta
-    // because we already emitted reasoning with ID 'rs_123' during streaming
-    const reasoningStartEvents = chunks.filter(
+    expect(chunks).toEqual([
+      { type: 'start-step' },
+      { type: 'reasoning-start', id: 'msg-1' },
+      {
+        type: 'reasoning-delta',
+        delta: 'Streamed reasoning...',
+        id: 'msg-1',
+      },
+      { type: 'reasoning-end', id: 'msg-1' },
+    ]);
+  });
+
+  it('should not duplicate reasoning when streaming chunks lacked rs_* ID but emitted contentBlocks reasoning', () => {
+    const state = createMockState();
+    const chunks: unknown[] = [];
+    const controller = createMockController(chunks);
+
+    // Streamed chunk has reasoning via contentBlocks without an rs_* ID
+    const streamedChunk = new AIMessageChunk({
+      id: 'msg-1',
+      content: [],
+    });
+    Object.defineProperty(streamedChunk, 'contentBlocks', {
+      get: () => [{ type: 'reasoning', reasoning: 'Thinking step by step...' }],
+    });
+    processLangGraphEvent(
+      ['messages', [streamedChunk, { langgraph_step: 1 }]],
+      state,
+      controller,
+    );
+
+    const textChunk = new AIMessageChunk({
+      id: 'msg-1',
+      content: 'Final answer',
+    });
+    processLangGraphEvent(
+      ['messages', [textChunk, { langgraph_step: 1 }]],
+      state,
+      controller,
+    );
+
+    // Values snapshot arrives with the real rs_* ID in response_metadata.output
+    const valuesData = {
+      messages: [
+        {
+          id: 'msg-1',
+          type: 'ai',
+          content: 'Final answer',
+          response_metadata: {
+            output: [
+              {
+                id: 'rs_999',
+                type: 'reasoning',
+                summary: [
+                  {
+                    type: 'summary_text',
+                    text: 'Thinking step by step...',
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+    };
+
+    processLangGraphEvent(['values', valuesData], state, controller);
+
+    const reasoningStarts = chunks.filter(
       (c: unknown) => (c as { type: string }).type === 'reasoning-start',
     );
-    const reasoningDeltaEvents = chunks.filter(
+    const reasoningDeltas = chunks.filter(
       (c: unknown) => (c as { type: string }).type === 'reasoning-delta',
     );
-    expect(reasoningStartEvents).toHaveLength(0);
-    expect(reasoningDeltaEvents).toHaveLength(0);
+    expect(reasoningStarts).toHaveLength(1);
+    expect(reasoningDeltas).toEqual([
+      {
+        type: 'reasoning-delta',
+        delta: 'Thinking step by step...',
+        id: 'msg-1',
+      },
+    ]);
+  });
+
+  it('should emit values reasoning for a streamed message with tool calls when reasoning was not streamed', () => {
+    const state = createMockState();
+    const chunks: unknown[] = [];
+    const controller = createMockController(chunks);
+
+    // Message streamed tool calls without streaming reasoning deltas
+    const toolChunk = new AIMessageChunk({
+      id: 'msg-tool-1',
+      content: '',
+      tool_call_chunks: [
+        {
+          id: 'call_1',
+          name: 'search',
+          args: '{"q":"ai"}',
+          index: 0,
+        },
+      ],
+    });
+    processLangGraphEvent(
+      ['messages', [toolChunk, { langgraph_step: 1 }]],
+      state,
+      controller,
+    );
+
+    // Values snapshot includes the tool call AND reasoning only present in response_metadata.output
+    const valuesData = {
+      messages: [
+        {
+          id: 'msg-tool-1',
+          type: 'ai',
+          content: '',
+          tool_calls: [{ id: 'call_1', name: 'search', args: { q: 'ai' } }],
+          response_metadata: {
+            output: [
+              {
+                id: 'rs_tool_1',
+                type: 'reasoning',
+                summary: [
+                  {
+                    type: 'summary_text',
+                    text: 'Need to search before answering.',
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+    };
+
+    processLangGraphEvent(['values', valuesData], state, controller);
+
+    expect(chunks).toContainEqual({
+      type: 'reasoning-start',
+      id: 'msg-tool-1',
+    });
+    expect(chunks).toContainEqual({
+      type: 'reasoning-delta',
+      delta: 'Need to search before answering.',
+      id: 'msg-tool-1',
+    });
+    expect(chunks).toContainEqual({ type: 'reasoning-end', id: 'msg-tool-1' });
+  });
+
+  it('should not emit terminal response.completed reasoning chunk synthesized into contentBlocks', () => {
+    const state = createMockState();
+    const chunks: unknown[] = [];
+    const controller = createMockController(chunks);
+
+    const deltaChunk = new AIMessageChunk({
+      id: 'resp_1',
+      content: [{ type: 'reasoning', reasoning: 'Thinking...' }],
+      additional_kwargs: {
+        reasoning: {
+          type: 'reasoning',
+          summary: [{ type: 'summary_text', text: 'Thinking...' }],
+        },
+      },
+    });
+    Object.defineProperty(deltaChunk, 'contentBlocks', {
+      get: () => [{ type: 'reasoning', reasoning: 'Thinking...' }],
+    });
+    processLangGraphEvent(
+      ['messages', [deltaChunk, { langgraph_step: 1 }]],
+      state,
+      controller,
+    );
+
+    const textChunk = new AIMessageChunk({
+      id: 'resp_1',
+      content: [{ type: 'text', text: '391' }],
+    });
+    processLangGraphEvent(
+      ['messages', [textChunk, { langgraph_step: 1 }]],
+      state,
+      controller,
+    );
+
+    // Simulate @langchain/core >=1.3 + @langchain/openai >=1.8 terminal response.completed chunk
+    const terminalChunk = new AIMessageChunk({
+      id: 'resp_1',
+      content: [],
+      response_metadata: {
+        model_provider: 'openai',
+        output: [
+          {
+            id: 'rs_1',
+            type: 'reasoning',
+            summary: [{ type: 'summary_text', text: 'Thinking...' }],
+          },
+        ],
+      },
+    });
+    Object.defineProperty(terminalChunk, 'contentBlocks', {
+      get: () => [{ type: 'reasoning', reasoning: 'Thinking...', id: 'rs_1' }],
+    });
+    processLangGraphEvent(
+      ['messages', [terminalChunk, { langgraph_step: 1 }]],
+      state,
+      controller,
+    );
+
+    const reasoningStarts = chunks.filter(
+      (c: unknown) => (c as { type: string }).type === 'reasoning-start',
+    );
+    const reasoningDeltas = chunks.filter(
+      (c: unknown) => (c as { type: string }).type === 'reasoning-delta',
+    );
+    expect(reasoningStarts).toHaveLength(1);
+    expect(reasoningDeltas).toEqual([
+      { type: 'reasoning-delta', delta: 'Thinking...', id: 'resp_1' },
+    ]);
+  });
+
+  it('should not re-emit historical reasoning from previous turns in multi-turn LangGraph values snapshots', () => {
+    const state = createMockState();
+    const chunks: unknown[] = [];
+    const controller = createMockController(chunks);
+
+    // Initial values snapshot at the start of Turn 2: [Human1, AI1, Human2]
+    processLangGraphEvent(
+      [
+        'values',
+        {
+          messages: [
+            { id: 'human-1', type: 'human', content: 'What is 17 * 23?' },
+            {
+              id: 'ai-turn-1',
+              type: 'ai',
+              content: '391',
+              response_metadata: {
+                output: [
+                  {
+                    id: 'rs_turn_1',
+                    type: 'reasoning',
+                    summary: [
+                      {
+                        type: 'summary_text',
+                        text: 'Turn 1 reasoning',
+                      },
+                    ],
+                  },
+                ],
+              },
+            },
+            { id: 'human-2', type: 'human', content: 'Add 9 to that.' },
+          ],
+        },
+      ],
+      state,
+      controller,
+    );
+
+    // Turn 2 completes with a non-streamed (or values-only) AI2 message
+    processLangGraphEvent(
+      [
+        'values',
+        {
+          messages: [
+            { id: 'human-1', type: 'human', content: 'What is 17 * 23?' },
+            {
+              id: 'ai-turn-1',
+              type: 'ai',
+              content: '391',
+              response_metadata: {
+                output: [
+                  {
+                    id: 'rs_turn_1',
+                    type: 'reasoning',
+                    summary: [
+                      {
+                        type: 'summary_text',
+                        text: 'Turn 1 reasoning',
+                      },
+                    ],
+                  },
+                ],
+              },
+            },
+            { id: 'human-2', type: 'human', content: 'Add 9 to that.' },
+            {
+              id: 'ai-turn-2',
+              type: 'ai',
+              content: '400',
+              response_metadata: {
+                output: [
+                  {
+                    id: 'rs_turn_2',
+                    type: 'reasoning',
+                    summary: [
+                      {
+                        type: 'summary_text',
+                        text: 'Turn 2 reasoning',
+                      },
+                    ],
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+      state,
+      controller,
+    );
+
+    expect(chunks).toEqual([
+      { type: 'reasoning-start', id: 'ai-turn-2' },
+      { type: 'reasoning-delta', delta: 'Turn 2 reasoning', id: 'ai-turn-2' },
+      { type: 'reasoning-end', id: 'ai-turn-2' },
+    ]);
+  });
+
+  it('should not re-emit historical reasoning or citations on interrupt resume without trailing HumanMessage', () => {
+    const state = createMockState();
+    const chunks: unknown[] = [];
+    const controller = createMockController(chunks);
+
+    // Resume snapshot right after a non-tool-call AI message (e.g. draft review interrupt)
+    processLangGraphEvent(
+      [
+        'values',
+        {
+          messages: [
+            { id: 'human-1', type: 'human', content: 'Draft an email' },
+            {
+              id: 'ai-draft',
+              type: 'ai',
+              content: [
+                {
+                  type: 'text',
+                  text: 'Here is a draft.',
+                  annotations: [
+                    { type: 'citation', url: 'https://old.example' },
+                  ],
+                },
+              ],
+              response_metadata: {
+                output: [
+                  {
+                    id: 'rs_draft',
+                    type: 'reasoning',
+                    summary: [
+                      {
+                        type: 'summary_text',
+                        text: 'Old turn-1 reasoning',
+                      },
+                    ],
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+      state,
+      controller,
+    );
+
+    expect(chunks).toEqual([]);
+  });
+
+  it('should emit output-only reasoning from terminal chunk in messages mode and not duplicate in values', () => {
+    const state = createMockState();
+    const chunks: unknown[] = [];
+    const controller = createMockController(chunks);
+
+    const textChunk = new AIMessageChunk({
+      id: 'resp_output_only',
+      content: '42',
+    });
+    processLangGraphEvent(
+      ['messages', [textChunk, { langgraph_step: 1 }]],
+      state,
+      controller,
+    );
+
+    const terminalChunk = new AIMessageChunk({
+      id: 'resp_output_only',
+      content: [],
+      response_metadata: {
+        model_provider: 'openai',
+        output: [
+          {
+            id: 'rs_output_only',
+            type: 'reasoning',
+            summary: [
+              {
+                type: 'summary_text',
+                text: 'Reasoning only present in final output',
+              },
+            ],
+          },
+        ],
+      },
+    });
+    processLangGraphEvent(
+      ['messages', [terminalChunk, { langgraph_step: 1 }]],
+      state,
+      controller,
+    );
+
+    processLangGraphEvent(
+      [
+        'values',
+        {
+          messages: [
+            {
+              id: 'resp_output_only',
+              type: 'ai',
+              content: '42',
+              response_metadata: {
+                output: [
+                  {
+                    id: 'rs_output_only',
+                    type: 'reasoning',
+                    summary: [
+                      {
+                        type: 'summary_text',
+                        text: 'Reasoning only present in final output',
+                      },
+                    ],
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+      state,
+      controller,
+    );
+
+    expect(chunks).toEqual([
+      { type: 'start-step' },
+      { type: 'text-start', id: 'resp_output_only' },
+      { type: 'text-delta', delta: '42', id: 'resp_output_only' },
+      { type: 'reasoning-start', id: 'resp_output_only' },
+      {
+        type: 'reasoning-delta',
+        delta: 'Reasoning only present in final output',
+        id: 'resp_output_only',
+      },
+      { type: 'reasoning-end', id: 'resp_output_only' },
+      { type: 'text-end', id: 'resp_output_only' },
+    ]);
+  });
+
+  it('should scope initial values input tracking independently per subgraph namespace', () => {
+    const state = createMockState();
+    const chunks: unknown[] = [];
+    const controller = createMockController(chunks);
+
+    // Root namespace initial snapshot
+    processLangGraphEvent(
+      [
+        [],
+        'values',
+        {
+          messages: [{ id: 'human-1', type: 'human', content: 'Hi' }],
+        },
+      ],
+      state,
+      controller,
+    );
+
+    // Subgraph namespace initial snapshot with its own pre-existing message
+    processLangGraphEvent(
+      [
+        ['sub:1'],
+        'values',
+        {
+          messages: [
+            {
+              id: 'sub-input-ai',
+              type: 'ai',
+              content: 'Prior sub turn',
+              response_metadata: {
+                output: [
+                  {
+                    id: 'rs_sub_old',
+                    type: 'reasoning',
+                    summary: [
+                      { type: 'summary_text', text: 'Old sub thought' },
+                    ],
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+      state,
+      controller,
+    );
+
+    // Subgraph produces a new non-streamed message
+    processLangGraphEvent(
+      [
+        ['sub:1'],
+        'values',
+        {
+          messages: [
+            {
+              id: 'sub-input-ai',
+              type: 'ai',
+              content: 'Prior sub turn',
+              response_metadata: {
+                output: [
+                  {
+                    id: 'rs_sub_old',
+                    type: 'reasoning',
+                    summary: [
+                      { type: 'summary_text', text: 'Old sub thought' },
+                    ],
+                  },
+                ],
+              },
+            },
+            {
+              id: 'sub-new-ai',
+              type: 'ai',
+              content: 'New sub answer',
+              response_metadata: {
+                output: [
+                  {
+                    id: 'rs_sub_new',
+                    type: 'reasoning',
+                    summary: [
+                      { type: 'summary_text', text: 'New sub thought' },
+                    ],
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+      state,
+      controller,
+    );
+
+    const reasoningDeltas = chunks.filter(
+      (c: unknown) => (c as { type: string }).type === 'reasoning-delta',
+    );
+    expect(reasoningDeltas).toEqual([
+      {
+        type: 'reasoning-delta',
+        delta: 'New sub thought',
+        id: 'sub-new-ai',
+        providerMetadata: { langchain: { namespace: ['sub:1'] } },
+      },
+    ]);
+  });
+
+  it('should record initial input snapshot even when first values event has no messages key', () => {
+    const state = createMockState();
+    const chunks: unknown[] = [];
+    const controller = createMockController(chunks);
+
+    // Custom Annotation state whose initial input snapshot omits `messages`
+    processLangGraphEvent(
+      ['values', { question: 'What is 17 * 23?' }],
+      state,
+      controller,
+    );
+
+    // Node finishes without streaming and adds an AI message with reasoning + citation
+    processLangGraphEvent(
+      [
+        'values',
+        {
+          question: 'What is 17 * 23?',
+          messages: [
+            {
+              id: 'ai-1',
+              type: 'ai',
+              content: [
+                {
+                  type: 'text',
+                  text: '391',
+                  annotations: [
+                    {
+                      type: 'citation',
+                      url: 'https://math.example',
+                      title: 'Math',
+                    },
+                  ],
+                },
+              ],
+              response_metadata: {
+                output: [
+                  {
+                    id: 'rs_1',
+                    type: 'reasoning',
+                    summary: [{ type: 'summary_text', text: '17 * 23 = 391' }],
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+      state,
+      controller,
+    );
+
+    expect(chunks).toEqual([
+      { type: 'reasoning-start', id: 'ai-1' },
+      { type: 'reasoning-delta', delta: '17 * 23 = 391', id: 'ai-1' },
+      { type: 'reasoning-end', id: 'ai-1' },
+      {
+        type: 'source-url',
+        sourceId: 'https://math.example',
+        url: 'https://math.example',
+        title: 'Math',
+      },
+    ]);
+  });
+
+  it('should not duplicate reasoning when streamed chunk ID differs from values message ID but rs_* ID matches', () => {
+    const state = createMockState();
+    const chunks: unknown[] = [];
+    const controller = createMockController(chunks);
+
+    // Initial input snapshot
+    processLangGraphEvent(
+      ['values', { messages: [{ id: 'h-1', type: 'human', content: 'Hi' }] }],
+      state,
+      controller,
+    );
+
+    // Early chunk carries rs_* ID with empty summary
+    const idChunk = new AIMessageChunk({
+      id: 'run-chunk-id',
+      content: [],
+      additional_kwargs: {
+        reasoning: {
+          id: 'rs_shared_1',
+          type: 'reasoning',
+          summary: [],
+        },
+      },
+    });
+    processLangGraphEvent(
+      ['messages', [idChunk, { langgraph_step: 1 }]],
+      state,
+      controller,
+    );
+
+    // Later delta chunk has reasoning text
+    const deltaChunk = new AIMessageChunk({
+      id: 'run-chunk-id',
+      content: [{ type: 'reasoning', reasoning: 'Thinking...' }],
+      additional_kwargs: {
+        reasoning: {
+          type: 'reasoning',
+          summary: [{ type: 'summary_text', text: 'Thinking...' }],
+        },
+      },
+    });
+    processLangGraphEvent(
+      ['messages', [deltaChunk, { langgraph_step: 1 }]],
+      state,
+      controller,
+    );
+
+    // Values snapshot has a different message ID (e.g. msg_...) but the same rs_* ID
+    processLangGraphEvent(
+      [
+        'values',
+        {
+          messages: [
+            { id: 'h-1', type: 'human', content: 'Hi' },
+            {
+              id: 'msg_different_id',
+              type: 'ai',
+              content: 'Hello',
+              response_metadata: {
+                output: [
+                  {
+                    id: 'rs_shared_1',
+                    type: 'reasoning',
+                    summary: [{ type: 'summary_text', text: 'Thinking...' }],
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+      state,
+      controller,
+    );
+
+    const reasoningDeltas = chunks.filter(
+      (c: unknown) => (c as { type: string }).type === 'reasoning-delta',
+    );
+    expect(reasoningDeltas).toEqual([
+      { type: 'reasoning-delta', delta: 'Thinking...', id: 'run-chunk-id' },
+    ]);
+  });
+
+  it('should not duplicate reasoning when rs_* ID first arrives after deltas and values has a different message ID', () => {
+    const state = createMockState();
+    const chunks: unknown[] = [];
+    const controller = createMockController(chunks);
+
+    // Initial input snapshot
+    processLangGraphEvent(
+      ['values', { messages: [{ id: 'h-1', type: 'human', content: 'Hi' }] }],
+      state,
+      controller,
+    );
+
+    // Delta chunk arrives before any chunk carries an rs_* ID
+    const deltaChunk = new AIMessageChunk({
+      id: 'run-chunk-id',
+      content: [{ type: 'reasoning', reasoning: 'Thinking...' }],
+    });
+    Object.defineProperty(deltaChunk, 'contentBlocks', {
+      get: () => [{ type: 'reasoning', reasoning: 'Thinking...' }],
+    });
+    processLangGraphEvent(
+      ['messages', [deltaChunk, { langgraph_step: 1 }]],
+      state,
+      controller,
+    );
+
+    // Terminal chunk is the first to carry the rs_* ID in response_metadata.output
+    const terminalChunk = new AIMessageChunk({
+      id: 'run-chunk-id',
+      content: [],
+      response_metadata: {
+        model_provider: 'openai',
+        output: [
+          {
+            id: 'rs_late_1',
+            type: 'reasoning',
+            summary: [{ type: 'summary_text', text: 'Thinking...' }],
+          },
+        ],
+      },
+    });
+    processLangGraphEvent(
+      ['messages', [terminalChunk, { langgraph_step: 1 }]],
+      state,
+      controller,
+    );
+
+    // Values snapshot has a different message ID but the same rs_* ID
+    processLangGraphEvent(
+      [
+        'values',
+        {
+          messages: [
+            { id: 'h-1', type: 'human', content: 'Hi' },
+            {
+              id: 'msg_different_id',
+              type: 'ai',
+              content: 'Hello',
+              response_metadata: {
+                output: [
+                  {
+                    id: 'rs_late_1',
+                    type: 'reasoning',
+                    summary: [{ type: 'summary_text', text: 'Thinking...' }],
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+      state,
+      controller,
+    );
+
+    const reasoningDeltas = chunks.filter(
+      (c: unknown) => (c as { type: string }).type === 'reasoning-delta',
+    );
+    expect(reasoningDeltas).toEqual([
+      { type: 'reasoning-delta', delta: 'Thinking...', id: 'run-chunk-id' },
+    ]);
+  });
+
+  it('should preserve reasoning and citations for complete AIMessage instances observed in messages events before first values', () => {
+    const state = createMockState();
+    const chunks: unknown[] = [];
+    const controller = createMockController(chunks);
+
+    const completeAiMessage = new AIMessage({
+      id: 'ai-complete-1',
+      content: [
+        {
+          type: 'text',
+          text: 'Answer',
+          annotations: [
+            {
+              type: 'citation',
+              url: 'https://complete.example',
+              title: 'Complete Source',
+            },
+          ],
+        },
+      ],
+      response_metadata: {
+        output: [
+          {
+            id: 'rs_complete_1',
+            type: 'reasoning',
+            summary: [{ type: 'summary_text', text: 'Complete thought' }],
+          },
+        ],
+      },
+    });
+
+    // Complete AIMessage (not AIMessageChunk) emitted in messages event
+    processLangGraphEvent(
+      ['messages', [completeAiMessage, { langgraph_step: 1 }]],
+      state,
+      controller,
+    );
+
+    // Filtered values stream starts with the node's output snapshot (no prior input snapshot)
+    processLangGraphEvent(
+      ['values', { messages: [completeAiMessage] }],
+      state,
+      controller,
+    );
+
+    expect(chunks).toEqual([
+      { type: 'start-step' },
+      { type: 'reasoning-start', id: 'ai-complete-1' },
+      {
+        type: 'reasoning-delta',
+        delta: 'Complete thought',
+        id: 'ai-complete-1',
+      },
+      { type: 'reasoning-end', id: 'ai-complete-1' },
+      {
+        type: 'source-url',
+        sourceId: 'https://complete.example',
+        url: 'https://complete.example',
+        title: 'Complete Source',
+      },
+    ]);
   });
 
   it('should handle tool calls in additional_kwargs format', () => {
@@ -3084,8 +3956,10 @@ describe('processLangGraphEvent - sources', () => {
     emittedToolOutputsInCurrentStepByNamespace: new Map(),
     unfinishedToolCallsByNamespace: new Map(),
     emittedImages: new Set<string>(),
-    emittedReasoningIds: new Set<string>(),
+    streamedMessageIds: new Set<string>(),
+    reasoningEmittedIds: new Set<string>(),
     messageReasoningIds: new Map(),
+    inputMessageIdsByNamespace: new Map(),
     toolCallInfoByIndex: new Map(),
     currentStepsByNamespace: new Map(),
     emittedToolCallsByKey: new Map<string, string>(),
@@ -3144,5 +4018,98 @@ describe('processLangGraphEvent - sources', () => {
     expect(
       chunks.filter(c => (c as { type: string }).type === 'source-url'),
     ).toHaveLength(1);
+  });
+});
+
+describe('extractChunkReasoning', () => {
+  it('should classify contentBlocks reasoning as a delta', () => {
+    const chunk = new AIMessageChunk({ id: 'c-1', content: '' });
+    Object.defineProperty(chunk, 'contentBlocks', {
+      get: () => [{ type: 'reasoning', reasoning: 'step 1' }],
+    });
+
+    expect(extractChunkReasoning(chunk)).toEqual({
+      type: 'delta',
+      text: 'step 1',
+    });
+  });
+
+  it('should fall back to additional_kwargs.reasoning.summary as a delta', () => {
+    const chunk = {
+      id: 'c-2',
+      additional_kwargs: {
+        reasoning: {
+          type: 'reasoning',
+          summary: [{ type: 'summary_text', text: 'kwarg delta' }],
+        },
+      },
+    };
+
+    expect(extractChunkReasoning(chunk)).toEqual({
+      type: 'delta',
+      text: 'kwarg delta',
+    });
+  });
+
+  it('should classify response_metadata.output reasoning as complete even when contentBlocks is populated', () => {
+    const chunk = new AIMessageChunk({
+      id: 'c-3',
+      content: [],
+      response_metadata: {
+        model_provider: 'openai',
+        output: [
+          {
+            id: 'rs_1',
+            type: 'reasoning',
+            summary: [{ type: 'summary_text', text: 'full summary' }],
+          },
+        ],
+      },
+    });
+    Object.defineProperty(chunk, 'contentBlocks', {
+      get: () => [{ type: 'reasoning', reasoning: 'full summary', id: 'rs_1' }],
+    });
+
+    expect(extractChunkReasoning(chunk)).toEqual({
+      type: 'complete',
+      text: 'full summary',
+    });
+  });
+
+  it('should return undefined for response_metadata.output reasoning with an empty summary', () => {
+    const chunk = {
+      id: 'c-4',
+      contentBlocks: [{ type: 'reasoning', reasoning: 'should be ignored' }],
+      response_metadata: {
+        output: [{ id: 'rs_empty', type: 'reasoning', summary: [] }],
+      },
+    };
+
+    expect(extractChunkReasoning(chunk)).toBeUndefined();
+  });
+
+  it('should support serialized LangChain constructor kwargs form', () => {
+    const serialized = {
+      lc: 1,
+      type: 'constructor',
+      id: ['langchain_core', 'messages', 'AIMessageChunk'],
+      kwargs: {
+        id: 'c-5',
+        response_metadata: {
+          output: [
+            {
+              id: 'rs_ser',
+              type: 'reasoning',
+              summary: [{ type: 'summary_text', text: 'serialized summary' }],
+            },
+          ],
+        },
+      },
+    };
+
+    expect(extractChunkReasoning(serialized)).toEqual({
+      type: 'complete',
+      text: 'serialized summary',
+    });
   });
 });

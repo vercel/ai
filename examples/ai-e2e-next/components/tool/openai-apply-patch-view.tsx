@@ -60,8 +60,7 @@ export default function OpenAIApplyPatchView({
             : 'bg-red-200 text-red-900';
 
       // Parse diff for visualization
-      const { lines, addedLines, removedLines, contextLines } =
-        parseDiffForVisualization(input.operation.diff || '');
+      const { lines } = parseDiffForVisualization(input.operation.diff || '');
 
       return (
         <div
@@ -165,10 +164,7 @@ export default function OpenAIApplyPatchView({
         };
       };
 
-      const output = invocation.output as {
-        status: 'completed' | 'failed';
-        output?: string;
-      };
+      const output = invocation.output;
 
       const operationType = input.operation.type;
       const operationLabel =
@@ -204,8 +200,7 @@ export default function OpenAIApplyPatchView({
         : 'bg-red-200 text-red-900';
 
       // Parse diff for visualization
-      const { lines, addedLines, removedLines, contextLines } =
-        parseDiffForVisualization(input.operation.diff || '');
+      const { lines } = parseDiffForVisualization(input.operation.diff || '');
 
       return (
         <div

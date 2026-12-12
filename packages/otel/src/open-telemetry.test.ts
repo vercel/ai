@@ -1758,7 +1758,7 @@ describe('OpenTelemetry', () => {
             ...telemetryFields(),
             recordInputs,
             recordOutputs,
-          } as Parameters<NonNullable<Telemetry['onStart']>>[0]);
+          });
           integration.onEnd!({
             callId,
             operationId: 'ai.generateSpeech',
@@ -1780,7 +1780,7 @@ describe('OpenTelemetry', () => {
             ...telemetryFields(),
             recordInputs,
             recordOutputs,
-          } as Parameters<NonNullable<Telemetry['onEnd']>>[0]);
+          });
 
           expect(tracer.startSpan).toHaveBeenCalledTimes(1);
           expect(tracer.startSpan).toHaveBeenCalledWith(
@@ -1846,7 +1846,7 @@ describe('OpenTelemetry', () => {
             ...telemetryFields(),
             recordInputs,
             recordOutputs,
-          } as Parameters<NonNullable<Telemetry['onStart']>>[0]);
+          });
           integration.onEnd!({
             callId,
             operationId: 'ai.transcribe',
@@ -1867,7 +1867,7 @@ describe('OpenTelemetry', () => {
             ...telemetryFields(),
             recordInputs,
             recordOutputs,
-          } as Parameters<NonNullable<Telemetry['onEnd']>>[0]);
+          });
 
           expect(tracer.startSpan).toHaveBeenCalledTimes(1);
           expect(tracer.startSpan).toHaveBeenCalledWith(
@@ -2498,7 +2498,7 @@ describe('OpenTelemetry', () => {
       integration.onStepError!({
         ...makeStepStartEvent(),
         error: new Error('step failed'),
-      } as any);
+      });
 
       expect(
         tracer.spans.map(s => ({
@@ -2947,6 +2947,105 @@ describe('OpenTelemetry', () => {
           ],
         }
       `);
+    });
+
+    it('serializes Uint8Array file data in content tool results as base64 in gen_ai.input.messages', async () => {
+      const sdkTrace = createSdkTracer();
+      integration = new OpenTelemetry({ tracer: sdkTrace.tracer });
+      const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0xff, 0xff]);
+      const base64 = Buffer.from(bytes).toString('base64');
+
+      const usage = {
+        inputTokens: {
+          total: 2,
+          noCache: 2,
+          cacheRead: undefined,
+          cacheWrite: undefined,
+        },
+        outputTokens: {
+          total: 1,
+          text: 1,
+          reasoning: undefined,
+        },
+      };
+
+      await generateText({
+        model: new MockLanguageModelV4({
+          provider: 'openai.chat',
+          modelId: 'gpt-4',
+          doGenerate: [
+            {
+              content: [
+                {
+                  type: 'tool-call',
+                  toolCallId: 'call-img',
+                  toolName: 'viewImage',
+                  input: '{}',
+                },
+              ],
+              finishReason: { raw: undefined, unified: 'tool-calls' },
+              usage,
+              warnings: [],
+            },
+            {
+              content: [{ type: 'text', text: 'Done.' }],
+              finishReason: { raw: undefined, unified: 'stop' },
+              usage,
+              warnings: [],
+            },
+          ],
+        }),
+        prompt: 'Inspect the image.',
+        tools: {
+          viewImage: tool({
+            inputSchema: z.object({}),
+            execute: async () => ({ ok: true }),
+            toModelOutput: () => ({
+              type: 'content',
+              value: [
+                {
+                  type: 'file',
+                  mediaType: 'image/png',
+                  data: { type: 'data', data: bytes },
+                },
+              ],
+            }),
+          }),
+        },
+        stopWhen: isStepCount(2),
+        telemetry: {
+          integrations: integration,
+        },
+      });
+
+      const [, secondChatSpan] = sdkTrace.exporter
+        .getFinishedSpans()
+        .filter(span => span.name === 'chat gpt-4');
+
+      const rawInputMessages = secondChatSpan.attributes[
+        'gen_ai.input.messages'
+      ] as string;
+      expect(rawInputMessages).toContain(base64);
+      expect(rawInputMessages).not.toContain('"0":137');
+
+      const parsed = parseJsonAttributes(
+        secondChatSpan.attributes,
+        'gen_ai.input.messages',
+      )['gen_ai.input.messages'] as Array<{
+        role: string;
+        parts: Array<{ response?: unknown }>;
+      }>;
+      const toolMessage = parsed.find(message => message.role === 'tool');
+      expect(toolMessage?.parts[0]?.response).toEqual({
+        type: 'content',
+        value: [
+          {
+            type: 'file',
+            mediaType: 'image/png',
+            data: { type: 'data', data: base64 },
+          },
+        ],
+      });
     });
   });
 
@@ -4528,4 +4627,203 @@ describe('OpenTelemetry integration with extract', () => {
       }
     },
   );
+});
+
+describe('OpenTelemetry integration with Anthropic compaction', () => {
+  const usage = {
+    inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
+    outputTokens: { total: 5, text: 5, reasoning: 0 },
+  };
+
+  const compactionPart = {
+    type: 'text' as const,
+    text: 'Summary of the earlier conversation.',
+    providerMetadata: {
+      anthropic: {
+        type: 'compaction',
+        signature: 'compaction-signature',
+      },
+    },
+  };
+
+  const toolCallPart = {
+    type: 'tool-call' as const,
+    toolCallId: 'call-1',
+    toolName: 'lookup',
+    input: '{"id":7}',
+  };
+
+  const tools = {
+    lookup: tool({
+      inputSchema: z.object({ id: z.number() }),
+      execute: async () => 'found',
+    }),
+  };
+
+  // Mirrors what @ai-sdk/anthropic returns for a compaction block followed by
+  // a tool call, then an ordinary reply in the next step.
+  function createCompactionModel() {
+    let call = 0;
+    return new MockLanguageModelV4({
+      doGenerate: async () =>
+        call++ === 0
+          ? {
+              content: [compactionPart, toolCallPart],
+              finishReason: { unified: 'tool-calls', raw: 'tool_use' },
+              usage,
+              warnings: [],
+            }
+          : {
+              content: [{ type: 'text', text: 'Done.' }],
+              finishReason: { unified: 'stop', raw: 'end_turn' },
+              usage,
+              warnings: [],
+            },
+    });
+  }
+
+  const recordedCompactionPart = {
+    type: 'text',
+    content: 'Summary of the earlier conversation.',
+    providerMetadata: { anthropic: { type: 'compaction' } },
+  };
+
+  it('records the compaction marker in the output and the following input', async () => {
+    const { tracer, exporter } = createSdkTracer();
+
+    const result = await generateText({
+      model: createCompactionModel(),
+      prompt: 'Find 7',
+      tools,
+      stopWhen: isStepCount(2),
+      telemetry: { integrations: new OpenTelemetry({ tracer }) },
+    });
+
+    // The SDK response keeps the full provider options.
+    expect(result.steps[0].response.messages[0].content[0]).toEqual({
+      type: 'text',
+      text: 'Summary of the earlier conversation.',
+      providerOptions: {
+        anthropic: { type: 'compaction', signature: 'compaction-signature' },
+      },
+    });
+
+    const chatSpans = exporter
+      .getFinishedSpans()
+      .filter(span => span.attributes['gen_ai.operation.name'] === 'chat');
+    expect(chatSpans).toHaveLength(2);
+
+    expect(
+      JSON.parse(chatSpans[0].attributes['gen_ai.output.messages'] as string),
+    ).toEqual([
+      {
+        role: 'assistant',
+        parts: [
+          recordedCompactionPart,
+          {
+            type: 'tool_call',
+            id: 'call-1',
+            name: 'lookup',
+            arguments: { id: 7 },
+          },
+        ],
+        finish_reason: 'tool_call',
+      },
+    ]);
+
+    const secondStepInput = JSON.parse(
+      chatSpans[1].attributes['gen_ai.input.messages'] as string,
+    );
+    expect(secondStepInput).toEqual([
+      { role: 'user', parts: [{ type: 'text', content: 'Find 7' }] },
+      {
+        role: 'assistant',
+        parts: [
+          recordedCompactionPart,
+          {
+            type: 'tool_call',
+            id: 'call-1',
+            name: 'lookup',
+            arguments: { id: 7 },
+          },
+        ],
+      },
+      {
+        role: 'tool',
+        parts: [
+          { type: 'tool_call_response', id: 'call-1', response: 'found' },
+        ],
+      },
+    ]);
+  });
+
+  it('records the compaction marker for streamed text parts', async () => {
+    const { tracer, exporter } = createSdkTracer();
+
+    const result = streamText({
+      model: new MockLanguageModelV4({
+        doStream: {
+          stream: convertArrayToReadableStream([
+            {
+              type: 'text-start',
+              id: '0',
+              providerMetadata: { anthropic: { type: 'compaction' } },
+            },
+            {
+              type: 'text-delta',
+              id: '0',
+              delta: 'Summary of the earlier conversation.',
+            },
+            { type: 'text-end', id: '0' },
+            {
+              type: 'finish',
+              finishReason: { unified: 'stop', raw: 'end_turn' },
+              usage,
+            },
+          ]),
+        },
+      }),
+      prompt: 'Find 7',
+      telemetry: { integrations: new OpenTelemetry({ tracer }) },
+    });
+
+    await result.text;
+
+    const chatSpan = exporter
+      .getFinishedSpans()
+      .find(span => span.attributes['gen_ai.operation.name'] === 'chat');
+    expect(chatSpan).toBeDefined();
+    expect(
+      JSON.parse(chatSpan!.attributes['gen_ai.output.messages'] as string),
+    ).toEqual([
+      {
+        role: 'assistant',
+        parts: [recordedCompactionPart],
+        finish_reason: 'stop',
+      },
+    ]);
+  });
+
+  it('does not record messages when input and output recording are disabled', async () => {
+    const { tracer, exporter } = createSdkTracer();
+
+    await generateText({
+      model: createCompactionModel(),
+      prompt: 'Find 7',
+      tools,
+      stopWhen: isStepCount(2),
+      telemetry: {
+        integrations: new OpenTelemetry({ tracer }),
+        recordInputs: false,
+        recordOutputs: false,
+      },
+    });
+
+    const spans = exporter.getFinishedSpans();
+    expect(spans.length).toBeGreaterThan(0);
+    for (const span of spans) {
+      expect(span.attributes).not.toHaveProperty('gen_ai.input.messages');
+      expect(span.attributes).not.toHaveProperty('gen_ai.output.messages');
+    }
+  });
 });

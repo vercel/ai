@@ -33,9 +33,6 @@ test('network sandbox session exposes port resolution and lifecycle as required'
   expectTypeOf<
     Awaited<ReturnType<HarnessV1NetworkSandboxSession['getPortEndpoint']>>
   >().toEqualTypeOf<HarnessV1PortEndpoint>();
-  expectTypeOf<
-    HarnessV1NetworkSandboxSession['getPortUrl']
-  >().not.toBeUndefined();
   expectTypeOf<HarnessV1NetworkSandboxSession['stop']>().not.toBeUndefined();
   expectTypeOf<HarnessV1NetworkSandboxSession['destroy']>().not.toBeUndefined();
 });

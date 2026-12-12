@@ -39,7 +39,7 @@ function NotificationsView({
 }: {
   notificationStream: StreamableValue<PartialNotification>;
 }) {
-  const [data, pending, error] = useStreamableValue(notificationStream);
+  const [data] = useStreamableValue(notificationStream);
 
   return (
     <div className="flex flex-col gap-4 mt-4">

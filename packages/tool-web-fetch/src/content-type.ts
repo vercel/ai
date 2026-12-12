@@ -72,7 +72,6 @@ function getCharsetFromBom(body: Uint8Array) {
   if (startsWithBytes(body, [0xef, 0xbb, 0xbf])) return 'utf-8';
   if (startsWithBytes(body, [0xfe, 0xff])) return 'utf-16be';
   if (startsWithBytes(body, [0xff, 0xfe])) return 'utf-16le';
-  return undefined;
 }
 
 // Simplified version of the WHATWG encoding prescan of the first 1024 bytes.

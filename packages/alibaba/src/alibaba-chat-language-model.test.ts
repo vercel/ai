@@ -26,6 +26,15 @@ const provider = createAlibaba({ apiKey: 'test-api-key' });
 const model = provider.chatModel('qwen-plus');
 const server = createTestServer({ [CHAT_COMPLETIONS_URL]: {} });
 
+describe('supportedUrls', () => {
+  it('should pass http(s) URLs for image and video parts to Alibaba', () => {
+    expect(model.supportedUrls).toEqual({
+      'image/*': [/^https?:\/\/.*$/],
+      'video/*': [/^https?:\/\/.*$/],
+    });
+  });
+});
+
 describe('doGenerate', () => {
   function prepareJsonFixtureResponse(filename: string) {
     server.urls[CHAT_COMPLETIONS_URL].response = {
@@ -319,6 +328,23 @@ describe('doGenerate', () => {
       expect(body.enable_thinking).toBe(true);
     });
 
+    it('should send reasoningEffort as reasoning_effort instead of a budget', async () => {
+      await model.doGenerate({
+        prompt: TEST_PROMPT,
+        reasoning: 'low',
+        providerOptions: {
+          alibaba: {
+            reasoningEffort: 'xhigh',
+          },
+        },
+      });
+
+      const body = await server.calls[0].requestBodyJson;
+      expect(body.reasoning_effort).toBe('xhigh');
+      expect(body.enable_thinking).toBeUndefined();
+      expect(body.thinking_budget).toBeUndefined();
+    });
+
     it('should not set thinking when reasoning is not specified', async () => {
       await model.doGenerate({
         prompt: TEST_PROMPT,
@@ -327,6 +353,95 @@ describe('doGenerate', () => {
       const body = await server.calls[0].requestBodyJson;
       expect(body.enable_thinking).toBeUndefined();
       expect(body.thinking_budget).toBeUndefined();
+    });
+
+    it.each([
+      ['qwen4-max', 'high'],
+      ['deepseek-v4-pro-0813', 'max'],
+      ['kimi-k3.1-pro', 'none'],
+      ['qwen3.7-max', 'none'],
+    ] as const)(
+      'should send top-level reasoning as reasoning_effort for %s (%s)',
+      async (modelId, reasoning) => {
+        const { warnings } = await provider.chatModel(modelId).doGenerate({
+          prompt: TEST_PROMPT,
+          reasoning,
+        });
+
+        const body = await server.calls[0].requestBodyJson;
+        expect(body.reasoning_effort).toBe(reasoning);
+        expect(body.enable_thinking).toBeUndefined();
+        expect(body.thinking_budget).toBeUndefined();
+        expect(warnings).toStrictEqual([]);
+      },
+    );
+
+    it.each([
+      ['glm-5.3', 'none', 'low'],
+      ['glm-5.3', 'xhigh', 'high'],
+      ['qwen3.7-max', 'max', 'xhigh'],
+      ['qwen3.7-max-2026-09-01', 'max', 'xhigh'],
+    ] as const)(
+      'should map top-level reasoning to an effort %s accepts (%s -> %s)',
+      async (modelId, reasoning, expected) => {
+        const { warnings } = await provider.chatModel(modelId).doGenerate({
+          prompt: TEST_PROMPT,
+          reasoning,
+        });
+
+        const body = await server.calls[0].requestBodyJson;
+        expect(body.reasoning_effort).toBe(expected);
+        expect(warnings).toStrictEqual([
+          {
+            type: 'compatibility',
+            feature: 'reasoning',
+            details: `reasoning "${reasoning}" is not directly supported by this model. mapped to effort "${expected}".`,
+          },
+        ]);
+      },
+    );
+
+    it('should send a thinking budget for unlisted older Qwen models', async () => {
+      await provider.chatModel('qwen3-max-2026-01-23').doGenerate({
+        prompt: TEST_PROMPT,
+        reasoning: 'high',
+      });
+
+      const body = await server.calls[0].requestBodyJson;
+      expect(body.enable_thinking).toBe(true);
+      expect(body.thinking_budget).toBeGreaterThan(0);
+      expect(body.reasoning_effort).toBeUndefined();
+    });
+
+    it('should send reasoningEffort and thinkingBudget together when both are set', async () => {
+      await provider.chatModel('qwen4-max').doGenerate({
+        prompt: TEST_PROMPT,
+        providerOptions: {
+          alibaba: { reasoningEffort: 'low', thinkingBudget: 2048 },
+        },
+      });
+
+      const body = await server.calls[0].requestBodyJson;
+      expect(body.reasoning_effort).toBe('low');
+      expect(body.thinking_budget).toBe(2048);
+    });
+
+    it('should prefer thinking providerOptions over top-level reasoning for reasoning_effort models', async () => {
+      await provider.chatModel('qwen4-max').doGenerate({
+        prompt: TEST_PROMPT,
+        reasoning: 'high',
+        providerOptions: {
+          alibaba: {
+            enableThinking: true,
+            thinkingBudget: 2048,
+          },
+        },
+      });
+
+      const body = await server.calls[0].requestBodyJson;
+      expect(body.enable_thinking).toBe(true);
+      expect(body.thinking_budget).toBe(2048);
+      expect(body.reasoning_effort).toBeUndefined();
     });
   });
 
@@ -352,6 +467,10 @@ describe('doGenerate', () => {
           prompt_tokens_details: {
             cached_tokens: 80,
             cache_creation_input_tokens: 20,
+            cache_creation: {
+              ephemeral_5m_input_tokens: 5,
+              ephemeral_1h_input_tokens: 15,
+            },
           },
           completion_tokens_details: {
             reasoning_tokens: 10,
@@ -384,6 +503,10 @@ describe('doGenerate', () => {
           },
           "prompt_tokens": 100,
           "prompt_tokens_details": {
+            "cache_creation": {
+              "ephemeral_1h_input_tokens": 15,
+              "ephemeral_5m_input_tokens": 5,
+            },
             "cache_creation_input_tokens": 20,
             "cached_tokens": 80,
           },
@@ -391,6 +514,35 @@ describe('doGenerate', () => {
         },
       }
     `);
+  });
+
+  it('should send promptCacheOptions and cache control ttl', async () => {
+    prepareJsonFixtureResponse('alibaba-text');
+
+    await model.doGenerate({
+      prompt: [
+        {
+          role: 'system',
+          content: 'You are a helpful assistant.',
+          providerOptions: {
+            alibaba: { cacheControl: { type: 'ephemeral', ttl: '1h' } },
+          },
+        },
+        { role: 'user', content: [{ type: 'text', text: 'Hello' }] },
+      ],
+      providerOptions: {
+        alibaba: {
+          promptCacheOptions: { mode: 'implicit', ttl: '1h' },
+        },
+      },
+    });
+
+    const body = await server.calls[0].requestBodyJson;
+    expect(body.prompt_cache_options).toEqual({ mode: 'implicit', ttl: '1h' });
+    expect(body.messages[0].content[0].cache_control).toEqual({
+      type: 'ephemeral',
+      ttl: '1h',
+    });
   });
 
   it('should preserve unmapped usage fields through raw', async () => {
@@ -739,6 +891,24 @@ describe('doStream', () => {
   describe('text', () => {
     beforeEach(() => {
       prepareChunksFixtureResponse('alibaba-text');
+    });
+
+    it('should send reasoning_effort and prompt_cache_options when streaming', async () => {
+      await provider.chatModel('qwen4-max').doStream({
+        prompt: TEST_PROMPT,
+        reasoning: 'high',
+        providerOptions: {
+          alibaba: { promptCacheOptions: { mode: 'implicit', ttl: '1h' } },
+        },
+      });
+
+      const body = await server.calls[0].requestBodyJson;
+      expect(body.stream).toBe(true);
+      expect(body.reasoning_effort).toBe('high');
+      expect(body.prompt_cache_options).toStrictEqual({
+        mode: 'implicit',
+        ttl: '1h',
+      });
     });
 
     it('should stream text', async () => {

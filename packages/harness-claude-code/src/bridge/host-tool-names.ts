@@ -6,7 +6,7 @@ export function resolveHostToolName(
 ): string | undefined {
   const resolvedName =
     toolAliases != null && Object.hasOwn(toolAliases, toolName)
-      ? toolAliases[toolName]!
+      ? toolAliases[toolName]
       : toolName;
   return resolvedName.startsWith(HOST_TOOL_PREFIX)
     ? resolvedName.slice(HOST_TOOL_PREFIX.length)

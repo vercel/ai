@@ -54,9 +54,7 @@ describe('OpenAIRealtimeModel', () => {
         json: async () => ({ value: 'secret', expires_at: 123 }),
       });
 
-      await createModel(
-        mockFetch as unknown as typeof fetch,
-      ).doCreateClientSecret({});
+      await createModel(mockFetch).doCreateClientSecret({});
 
       const body = JSON.parse(mockFetch.mock.calls[0][1].body);
       expect(body.expires_after).toBeUndefined();
@@ -68,9 +66,9 @@ describe('OpenAIRealtimeModel', () => {
         json: async () => ({ value: 'secret', expires_at: 123 }),
       });
 
-      await createModel(
-        mockFetch as unknown as typeof fetch,
-      ).doCreateClientSecret({ expiresAfterSeconds: 60 });
+      await createModel(mockFetch).doCreateClientSecret({
+        expiresAfterSeconds: 60,
+      });
 
       const body = JSON.parse(mockFetch.mock.calls[0][1].body);
       // The client secrets endpoint 400s without `anchor`.

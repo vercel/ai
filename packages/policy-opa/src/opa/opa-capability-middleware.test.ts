@@ -34,7 +34,7 @@ function baseParams(
   return {
     prompt: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }],
     tools,
-  } as LanguageModelV4CallOptions;
+  };
 }
 
 const fakeModel = {} as unknown as LanguageModelV4;
@@ -204,7 +204,7 @@ describe('opaCapabilityMiddleware', () => {
       model: fakeModel,
       params: {
         ...baseParams([tool('search')]),
-        providerOptions: { identity: { role: 'oncall' } } as never,
+        providerOptions: { identity: { role: 'oncall' } },
       },
     });
 

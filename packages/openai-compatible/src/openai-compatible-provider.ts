@@ -218,10 +218,5 @@ export function createOpenAICompatible<
   provider.textEmbeddingModel = createEmbeddingModel;
   provider.imageModel = createImageModel;
 
-  return provider as OpenAICompatibleProvider<
-    CHAT_MODEL_IDS,
-    COMPLETION_MODEL_IDS,
-    EMBEDDING_MODEL_IDS,
-    IMAGE_MODEL_IDS
-  >;
+  return provider;
 }

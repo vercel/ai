@@ -7,3 +7,5 @@ const modelIds = {
 export type ScaleDownModelIds = {
   [Type in keyof typeof modelIds]: (typeof modelIds)[Type][number];
 };
+
+export { modelIds as scaleDownModelIds };

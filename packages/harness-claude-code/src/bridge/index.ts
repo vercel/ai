@@ -410,7 +410,7 @@ function createQuestionPreToolUseHook(input: {
               permissionDecision: 'allow',
               updatedInput: {
                 ...nativeResult.updatedInput,
-              } as Record<string, unknown>,
+              },
             }
           : {
               permissionDecision: 'deny',
@@ -1453,7 +1453,7 @@ function createQueryInput({
   let pulling: Promise<void> | undefined;
   const takeMessage = async (inputId: number) => {
     for (;;) {
-      if (inputId !== liveInputId) return undefined;
+      if (inputId !== liveInputId) return;
       if (bufferedMessage != null) {
         const message = bufferedMessage;
         bufferedMessage = undefined;

@@ -49,10 +49,7 @@ import {
   type ElevenLabsStreamProtocol,
 } from './elevenlabs-speech-stream';
 import type { ElevenLabsSpeechAPITypes } from './elevenlabs-speech-api-types';
-import type {
-  ElevenLabsSpeechModelId,
-  ElevenLabsSpeechVoiceId,
-} from './elevenlabs-speech-options';
+import type { ElevenLabsSpeechModelId } from './elevenlabs-speech-options';
 
 interface ElevenLabsSpeechModelConfig extends ElevenLabsConfig {
   _internal?: {
@@ -259,7 +256,7 @@ export class ElevenLabsSpeechModel
     }
 
     return {
-      path: `/v1/text-to-speech/${encodeURIComponent(voice as ElevenLabsSpeechVoiceId)}`,
+      path: `/v1/text-to-speech/${encodeURIComponent(voice)}`,
       withTimestamps: elevenLabsOptions?.withTimestamps === true,
       requestBody,
       queryParams,

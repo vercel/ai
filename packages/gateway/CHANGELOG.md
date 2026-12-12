@@ -1,5 +1,77 @@
 # @ai-sdk/gateway
 
+## 4.0.167
+
+### Patch Changes
+
+- 958a7bf: refactor: consolidate duplicate `isRecord` type guards
+- bf97671: refactor(gateway): validate Live provider options with Zod schemas
+- 6cba764: Add the GPT-6.3 Astra model ID to OpenAI and AI Gateway.
+- 29f62c4: chore(provider/gateway): update gateway model settings files
+- Updated dependencies [9ac8756]
+  - @ai-sdk/provider-utils@5.0.92
+
+## 4.0.166
+
+### Patch Changes
+
+- eda9568: chore(provider/gateway): update gateway model settings files
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/provider-utils@5.0.91
+
+## 4.0.165
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+
+## 4.0.164
+
+### Patch Changes
+
+- d6fd347: chore(provider/gateway): update gateway model settings files
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [4c55494]
+  - @ai-sdk/provider-utils@5.0.89
+
+## 4.0.163
+
+### Patch Changes
+
+- 64f28b9: chore(provider/gateway): update gateway model settings files
+- 31eea5b: chore(provider/gateway): update gateway model settings files
+
+## 4.0.162
+
+### Patch Changes
+
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+
+## 4.0.161
+
+### Patch Changes
+
+- 8fa7bee: chore(provider/gateway): update gateway model settings files
+- 42a41f2: feat(provider/gateway): add Tako Contents tool
+
+## 4.0.160
+
+### Patch Changes
+
+- 7b2769c: chore(provider/gateway): update gateway model settings files
+- f958ef0: Promote `streamTranscription` (formerly `experimental_streamTranscribe`) and the `TranscriptionModelV4Stream*` provider types to stable, with deprecated experimental aliases for backwards compatibility.
+- Updated dependencies [f958ef0]
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+
+## 4.0.159
+
+### Patch Changes
+
+- a94c76e: chore(provider/gateway): update gateway model settings files
+
 ## 4.0.158
 
 ### Patch Changes

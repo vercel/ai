@@ -12,7 +12,7 @@ import {
   type ACPAuthenticationMode,
   type ACPResolveHostToolCall,
 } from '@ai-sdk/harness-acp';
-import { tool } from '@ai-sdk/provider-utils';
+import { isRecord, tool } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
 import { VERSION } from './version';
 import { resolveCursorSubscriptionEnvironment } from './cursor-subscription';
@@ -423,8 +423,19 @@ export function createCursor(
       path: 'model',
     },
     clientCapabilities: {
-      _meta: { parameterizedModelPicker: true },
+      /*
+       * Cursor enables background subagent draining during `session/prompt`
+       * when either top-level `subagents` or `_meta.subagents` is advertised.
+       * Both are sent so Cursor enables the behavior regardless of whether a
+       * release reads the top-level field or the ACP `_meta` extension map.
+       */
+      subagents: true,
+      _meta: {
+        parameterizedModelPicker: true,
+        subagents: true,
+      },
     },
+    customExtensionMethods: ['cursor/task'],
     credentialEnv: ['CURSOR_API_KEY'],
     credentialBrokering: ({ env, sandboxEnv, headers }) => {
       const transformations = [];
@@ -498,11 +509,7 @@ const resolveCursorHostToolCall: ACPResolveHostToolCall = ({
     !toolNames.includes(rawInput.toolName) ||
     !isRecord(rawInput.args)
   ) {
-    return undefined;
+    return;
   }
   return { toolName: rawInput.toolName, input: rawInput.args };
 };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
-}

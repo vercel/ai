@@ -1,7 +1,7 @@
 import type { HarnessV1ResumeSessionState } from '@ai-sdk/harness';
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { tool } from '@ai-sdk/provider-utils';
-import { createJustBashSandbox } from '@ai-sdk/sandbox-just-bash';
+import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod/v4';
 import {
@@ -197,9 +197,9 @@ describe('Pi with a session storage', () => {
 
   it('continues a suspended client tool call from the log', async () => {
     const { storage } = createMemoryStorage();
-    const sandboxSession = await createJustBashSandbox({
+    const sandboxSession = await createJustBashNetworkSandboxSession({
       cwd: '/sandbox/work',
-    }).createSession();
+    });
     const newAgent = () =>
       new HarnessAgent({
         harness: createFakePi(scripted.url, {
