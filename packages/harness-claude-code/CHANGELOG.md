@@ -1,5 +1,14 @@
 # @ai-sdk/harness-claude-code
 
+## 1.0.213
+
+### Patch Changes
+
+- d18fcc9: refactor: replace remaining local record guards with shared `isRecord`
+- Updated dependencies [9ac8756]
+  - @ai-sdk/provider-utils@5.0.92
+  - @ai-sdk/harness@1.0.209
+
 ## 1.0.212
 
 ### Patch Changes

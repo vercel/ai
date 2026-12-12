@@ -62,6 +62,9 @@ export type OpenAILanguageModelEntry = {
   discontinued?: boolean;
   capabilities: {
     language: NonNullable<ModelCapabilities['language']> & {
+      inputs: NonNullable<ModelCapabilities['language']>['inputs'] & {
+        video: ModelCapability;
+      };
       serviceTiers: {
         flex: boolean;
         priority: boolean;
@@ -69,6 +72,7 @@ export type OpenAILanguageModelEntry = {
       configurationUpdates: boolean;
       tools: NonNullable<ModelCapabilities['language']>['tools'] & {
         async: boolean;
+        videoRead: boolean;
       };
       reasoning: NonNullable<ModelCapabilities['language']>['reasoning'] & {
         sampling: 'unsupported' | 'reasoning-effort-none';
@@ -84,6 +88,8 @@ export type OpenAILanguageModelEntry = {
         };
         responses: {
           logprobsRequireNonReasoning: boolean;
+          videoUnderstanding: boolean;
+          audioUnderstanding: boolean;
         };
       };
     };
@@ -135,6 +141,10 @@ export type OpenAILanguageModelRow = {
   chatFunctionToolsWithReasoning: boolean;
   /** Responses only accepts logprobs when the model is not reasoning. */
   responsesLogprobsRequireNonReasoning: boolean;
+  /** Responses API supports video understanding via the `video_read` tool. */
+  videoUnderstanding?: boolean;
+  /** Responses API supports direct audio understanding via `input_audio`. */
+  audioUnderstanding?: boolean;
   systemMessageMode: OpenAILanguageModelEntry['requestConfig']['language']['systemMessageMode'];
   // Documented models support object generation and tools unless stated here.
   objectGeneration?: boolean;
@@ -172,12 +182,39 @@ const mediumTextVerbosity = { condition: 'Only medium verbosity.' } as const;
 const withoutUltrafast = {
   condition: 'ultrafast is not supported.',
 } as const;
+const responsesApiOnly = {
+  condition: 'Responses API only.',
+} as const;
 
 /**
  * Language model matrix: model IDs by capability. To add a model, add a row and
  * fill in every column.
  */
 export const openaiModelDefinitions = {
+  'gpt-6.3-astra': {
+    endpoints: ['chat', 'responses'],
+    documented: true,
+    reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+    samplingAtReasoningEffortNone: false,
+    temperature: false,
+    topP: false,
+    logprobs: false,
+    asyncTools: true,
+    flexProcessing: false,
+    priorityProcessing: true,
+    configurationUpdates: true,
+    promptCacheRetention: false,
+    promptCacheOptions: true,
+    chatTemperature: true,
+    chatFunctionToolsWithReasoning: false,
+    responsesLogprobsRequireNonReasoning: true,
+    videoUnderstanding: true,
+    audioUnderstanding: true,
+    systemMessageMode: 'developer',
+    providerOptions: {
+      serviceTier: withoutUltrafast,
+    },
+  },
   'gpt-6.2-astra': {
     endpoints: ['chat', 'responses'],
     documented: true,
@@ -1888,6 +1925,8 @@ function createOpenAILanguageModelEntry(
   row: OpenAILanguageModelRow,
 ): OpenAILanguageModelEntry {
   const documentedSupport: ModelCapability = row.documented ? true : 'unknown';
+  const videoUnderstanding = row.videoUnderstanding === true;
+  const audioUnderstanding = row.audioUnderstanding === true;
 
   return withProviderOptions(
     {
@@ -1896,13 +1935,23 @@ function createOpenAILanguageModelEntry(
         language: {
           inputs: {
             image: documentedSupport,
-            audio: row.documented ? false : 'unknown',
+            audio: audioUnderstanding
+              ? responsesApiOnly
+              : row.documented
+                ? false
+                : 'unknown',
+            video: videoUnderstanding
+              ? responsesApiOnly
+              : row.documented
+                ? false
+                : 'unknown',
           },
           objectGeneration: row.objectGeneration ?? documentedSupport,
           tools: {
             usage: row.tools?.usage ?? documentedSupport,
             streaming: row.tools?.streaming ?? documentedSupport,
             async: row.asyncTools,
+            videoRead: videoUnderstanding,
           },
           reasoning: {
             support: row.reasoningEfforts != null,
@@ -1933,6 +1982,8 @@ function createOpenAILanguageModelEntry(
             responses: {
               logprobsRequireNonReasoning:
                 row.responsesLogprobsRequireNonReasoning,
+              videoUnderstanding,
+              audioUnderstanding,
             },
           },
         },
@@ -2682,7 +2733,17 @@ export function openaiModelCapabilities(
     return {
       operation: 'language' as const,
       capabilities: {
-        inputs: language.inputs,
+        inputs: {
+          ...language.inputs,
+          audio:
+            endpoint === 'responses'
+              ? language.endpoints.responses.audioUnderstanding
+              : false,
+          video:
+            endpoint === 'responses'
+              ? language.endpoints.responses.videoUnderstanding
+              : false,
+        },
         objectGeneration: language.objectGeneration,
         tools: {
           usage,
@@ -2692,7 +2753,12 @@ export function openaiModelCapabilities(
             language.reasoning.support === true &&
             (endpoint === 'responses' ||
               language.endpoints.chat.functionToolsWithReasoning),
-          ...(endpoint === 'responses' ? { async: language.tools.async } : {}),
+          ...(endpoint === 'responses'
+            ? {
+                async: language.tools.async,
+                videoRead: language.tools.videoRead,
+              }
+            : {}),
         },
         reasoning: {
           support: language.reasoning.support,
@@ -2770,15 +2836,59 @@ export function openaiModelCapabilities(
 export function getOpenAILanguageModelEntry(
   modelId: string,
 ): OpenAILanguageModelEntry {
-  // A dated snapshot of a listed model uses that model's row.
-  const baseModelId = modelId.replace(/-\d{4}-\d{2}-\d{2}$/, '');
+  if (
+    Object.prototype.hasOwnProperty.call(
+      openaiListedLanguageModelEntries,
+      modelId,
+    )
+  ) {
+    return openaiListedLanguageModelEntries[modelId];
+  }
 
-  for (const id of [modelId, baseModelId]) {
+  // A dated snapshot of a listed model uses that model's row, except for
+  // capabilities gated to an exact model ID.
+  const baseModelId = modelId.replace(/-\d{4}-\d{2}-\d{2}$/, '');
+  if (
+    baseModelId !== modelId &&
+    Object.prototype.hasOwnProperty.call(
+      openaiListedLanguageModelEntries,
+      baseModelId,
+    )
+  ) {
+    const entry = openaiListedLanguageModelEntries[baseModelId];
     if (
-      Object.prototype.hasOwnProperty.call(openaiListedLanguageModelEntries, id)
+      !entry.capabilities.language.endpoints.responses.videoUnderstanding &&
+      !entry.capabilities.language.endpoints.responses.audioUnderstanding
     ) {
-      return openaiListedLanguageModelEntries[id];
+      return entry;
     }
+
+    return {
+      ...entry,
+      capabilities: {
+        ...entry.capabilities,
+        language: {
+          ...entry.capabilities.language,
+          inputs: {
+            ...entry.capabilities.language.inputs,
+            audio: false,
+            video: false,
+          },
+          tools: {
+            ...entry.capabilities.language.tools,
+            videoRead: false,
+          },
+          endpoints: {
+            ...entry.capabilities.language.endpoints,
+            responses: {
+              ...entry.capabilities.language.endpoints.responses,
+              videoUnderstanding: false,
+              audioUnderstanding: false,
+            },
+          },
+        },
+      },
+    };
   }
 
   return isUnlistedReasoningModelId(modelId)

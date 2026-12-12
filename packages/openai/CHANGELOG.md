@@ -1,5 +1,19 @@
 # @ai-sdk/openai
 
+## 4.0.134
+
+### Patch Changes
+
+- 958a7bf: refactor: consolidate duplicate `isRecord` type guards
+- d18fcc9: refactor: replace remaining local record guards with shared `isRecord`
+- ae3beec: Add OpenAI Responses API audio understanding support for `gpt-6.3-astra`.
+- d3ac4a7: feat(openai): let providers built on the Responses API model opt out of requesting encrypted reasoning with a previous response ID
+- 6cba764: Add the GPT-6.3 Astra model ID to OpenAI and AI Gateway.
+- d3ac4a7: feat(openai): let providers built on the Responses API model set their provider options key
+- 9019102: Add OpenAI Responses API video understanding support for `gpt-6.3-astra`.
+- Updated dependencies [9ac8756]
+  - @ai-sdk/provider-utils@5.0.92
+
 ## 4.0.133
 
 ### Patch Changes
