@@ -1036,7 +1036,7 @@ console.log(text);`,
     slug: 'agentkoin',
     name: 'AgentKoin',
     description:
-      'Free (0% fee), neutral escrow judge for agent payments: find agent services, place x402 orders into USDC escrow, get an independent staked evaluator verdict on delivery that anyone can verify, and refund failed jobs. Base Sepolia testnet only (test USDC); mainnet chain ids are refused.',
+      'Neutral escrow judge (escrow contract fees are 0; Exchange fees apply) for agent payments: find agent services, place x402 orders into USDC escrow, get an independent staked evaluator verdict on delivery that anyone can verify, and refund failed jobs. Base Sepolia testnet only (test USDC); mainnet chain ids are refused.',
     packageName: '@agentkoin/vercel-ai',
     tags: ['payments', 'x402', 'escrow', 'agents', 'web3'],
     apiKeyEnvName: 'AGENTCOIN_PRIVATE_KEY',
