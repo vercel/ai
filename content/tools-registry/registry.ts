@@ -1062,4 +1062,35 @@ console.log(text);`,
     websiteUrl: 'https://github-tools.com',
     npmUrl: 'https://www.npmjs.com/package/@github-tools/sdk',
   },
+  {
+    slug: 'sandmail',
+    name: 'SandMail',
+    description:
+      'Email inboxes for AI agents. Create an inbox in one call, wait for verification codes (OTP) and links, read threads, send and reply. Works without an API key: the first call creates a free inbox.',
+    packageName: 'sandmail',
+    tags: ['email', 'inbox', 'otp', 'verification', 'agents'],
+    apiKeyEnvName: 'SANDMAIL_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add sandmail ai zod',
+      npm: 'npm install sandmail ai zod',
+      yarn: 'yarn add sandmail ai zod',
+      bun: 'bun add sandmail ai zod',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { sandmailTools } from 'sandmail/ai-sdk';
+
+const { text } = await generateText({
+  model: 'anthropic/claude-opus-5.5',
+  tools: sandmailTools(),
+  stopWhen: isStepCount(5),
+  prompt:
+    'Create an inbox, then wait for the verification code sent to it and tell me the code.',
+});
+
+console.log(text);`,
+    docsUrl: 'https://sandmail.dev/docs/ai-sdk',
+    apiKeyUrl: 'https://sandmail.dev/dashboard',
+    websiteUrl: 'https://sandmail.dev',
+    npmUrl: 'https://www.npmjs.com/package/sandmail',
+  },
 ];
