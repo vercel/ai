@@ -7,7 +7,6 @@ import ChatInput from '@/components/chat-input';
 import DynamicToolView from '@/components/tool/dynamic-tool-view';
 import GetUserNameToolView from '@/components/tool/get-user-name-tool-view';
 import HarnessBashToolView from '@/components/tool/harness-bash-tool-view';
-import HarnessFileToolView from '@/components/tool/harness-file-tool-view';
 import HarnessToolView from '@/components/tool/harness-tool-view';
 import { useChat } from '@ai-sdk/react';
 import {
@@ -72,8 +71,8 @@ export default function CodexHarnessChat({
                     <img
                       key={index}
                       src={part.url}
-                      alt="Generated image"
-                      className="mb-2"
+                      alt="Image attachment"
+                      className="mb-2 max-w-full max-h-64 rounded"
                     />
                   );
                 }
@@ -175,7 +174,7 @@ export default function CodexHarnessChat({
       <ChatInput
         status={status}
         maxWidth="5xl"
-        onSubmit={text => sendMessage({ text })}
+        onSubmit={parts => sendMessage({ parts })}
       />
     </div>
   );

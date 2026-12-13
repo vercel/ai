@@ -1,4 +1,8 @@
 import {
+  typeSafeAiSupportedQuestionTypes,
+  type TypeSafeAiModelIds,
+} from './typesafe-ai-model-catalog';
+import {
   InvalidArgumentError,
   UnsupportedFunctionalityError,
   type Experimental_DecisionModelV4 as DecisionModelV4,
@@ -31,10 +35,7 @@ import { typesafeAiFilePartProviderOptions } from './typesafe-ai-file-part-optio
 import { typesafeAiDecisionModelOptions } from './typesafe-ai-decision-model-options';
 
 export type TypeSafeAiDecisionModelId =
-  | 'jev-1.13.0'
-  | 'jev-1.14.0'
-  | 'jev-latest'
-  | 'jev-preview'
+  | TypeSafeAiModelIds['decision']
   | (string & {});
 
 type TypeSafeAiDecisionModelConfig = {
@@ -46,7 +47,7 @@ type TypeSafeAiDecisionModelConfig = {
 
 export class DecisionTypeSafeAiModel implements DecisionModelV4 {
   readonly specificationVersion = 'v4';
-  readonly supportedQuestionTypes = ['choice', 'score', 'boolean'] as const;
+  readonly supportedQuestionTypes = typeSafeAiSupportedQuestionTypes;
 
   constructor(
     readonly modelId: TypeSafeAiDecisionModelId,
@@ -79,6 +80,8 @@ export class DecisionTypeSafeAiModel implements DecisionModelV4 {
   async doDecide({
     state,
     questions,
+    maxOutputTokens,
+    reasoning,
     headers,
     abortSignal,
     providerOptions,
@@ -88,17 +91,23 @@ export class DecisionTypeSafeAiModel implements DecisionModelV4 {
     for (const [id, question] of Object.entries(questions)) {
       if (
         question.type === 'choice' &&
-        Object.keys(question.criteria).length > 255
+        (Object.keys(question.criteria).length === 0 ||
+          Object.keys(question.criteria).length > 255)
       ) {
         throw new InvalidArgumentError({
           argument: `questions.${id}.criteria`,
-          message: 'TypeSafe Choice questions support at most 255 options.',
+          message: 'TypeSafe Choice questions require 1 to 255 options.',
         });
       }
-      if (question.type === 'score' && question.criteria.length > 10) {
+      if (
+        question.type === 'score' &&
+        (question.criteria.length === 0 ||
+          question.criteria.length > 10 ||
+          question.criteria.some(level => level == null))
+      ) {
         throw new InvalidArgumentError({
           argument: `questions.${id}.criteria`,
-          message: 'TypeSafe Score questions support at most 10 levels.',
+          message: 'TypeSafe Score questions require 1 to 10 non-null levels.',
         });
       }
     }
@@ -116,6 +125,12 @@ export class DecisionTypeSafeAiModel implements DecisionModelV4 {
         type: 'unsupported',
         feature: `providerOptions.typesafe.${option}`,
       }));
+    if (maxOutputTokens != null) {
+      warnings.push({ type: 'unsupported', feature: 'maxOutputTokens' });
+    }
+    if (reasoning != null) {
+      warnings.push({ type: 'unsupported', feature: 'reasoning' });
+    }
     const assets: Record<string, { type: 'image'; part: string }> =
       Object.create(null); // don't inherit from Object.prototype
     const imageParts: { name: string; blob: Blob; filename: string }[] = [];
@@ -192,9 +207,14 @@ export class DecisionTypeSafeAiModel implements DecisionModelV4 {
         }),
       )
     ).filter(part => part !== undefined);
-    const requestState =
+    const jsonState =
       stateParts.length === 1 && stateParts[0].type === 'json'
         ? stateParts[0].value
+        : undefined;
+    const requestState =
+      jsonState != null &&
+      (typeof jsonState === 'object' || typeof jsonState === 'string')
+        ? jsonState
         : stateParts
             .map(part =>
               part.type === 'text' ? part.text : JSON.stringify(part.value),
@@ -219,7 +239,9 @@ export class DecisionTypeSafeAiModel implements DecisionModelV4 {
           id,
           question.type === 'boolean'
             ? { ...question, type: 'noul' }
-            : question,
+            : question.type === 'box'
+              ? { type: 'box', instructions: question.instructions }
+              : question,
         ]),
       ),
     };
@@ -227,7 +249,10 @@ export class DecisionTypeSafeAiModel implements DecisionModelV4 {
       url: `${this.config.baseURL}/systemone`,
       headers: combineHeaders(
         modelHeaders,
-        hasImages ? { 'TypeSafe-Danger-Zone-Images': 'true' } : undefined,
+        hasImages ||
+          Object.values(questions).some(question => question.type === 'box')
+          ? { 'TypeSafe-Danger-Zone-Images': 'true' }
+          : undefined,
         typesafeOptions?.longContext
           ? { 'TypeSafe-Danger-Zone-Long-Context': 'true' }
           : undefined,
@@ -267,12 +292,21 @@ export class DecisionTypeSafeAiModel implements DecisionModelV4 {
           : [],
       ),
     );
+    const legend = Object.fromEntries(
+      Object.entries(response.answers).flatMap(([id, answer]) =>
+        answer.type === 'score' && answer.legend != null
+          ? [[id, answer.legend]]
+          : [],
+      ),
+    );
 
     return {
       answers: Object.fromEntries(
         Object.entries(response.answers).map(
           ([id, answer]): [string, DecisionModelV4Answer] => {
             switch (answer.type) {
+              case 'box':
+                return [id, { type: 'box', box: answer.box }];
               case 'noul':
                 return [id, { type: 'boolean', probability: answer.noul }];
               case 'choice':
@@ -304,7 +338,7 @@ export class DecisionTypeSafeAiModel implements DecisionModelV4 {
       // The API rounds displayed probabilities and scores to two decimal places.
       rounding: { probabilityDecimals: 2, scoreDecimals: 2 },
       warnings,
-      providerMetadata: { typesafe: { confidence } },
+      providerMetadata: { typesafe: { confidence, legend } },
       response: {
         modelId: response.model ?? this.modelId,
         headers: responseHeaders,

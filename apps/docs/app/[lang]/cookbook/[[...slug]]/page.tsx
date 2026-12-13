@@ -8,7 +8,8 @@ import { cookbookV7Source } from '@/lib/geistdocs/source';
 
 const cookbookPage = createDocsPage({
   config,
-  mdx: ({ link }) => getMdxComponents({ link, versionPrefix: '' }),
+  mdx: ({ link, page, source }) =>
+    getMdxComponents({ link, page, source, versionPrefix: '' }),
   metadata: ({ metadata, page }) =>
     withOgDefaults({
       ...metadata,

@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  inboundMessageSchema,
-  outboundMessageSchema,
-} from './opencode-bridge-protocol';
+import { inboundMessageSchema } from './opencode-bridge-protocol';
 
 describe('OpenCode bridge protocol', () => {
   it('accepts prompt and compact start operations', () => {
@@ -39,6 +36,26 @@ describe('OpenCode bridge protocol', () => {
         "type": "start",
       }
     `);
+  });
+
+  it('accepts text and image prompt content', () => {
+    expect(
+      inboundMessageSchema.parse({
+        type: 'start',
+        operation: 'prompt',
+        prompt: [
+          { type: 'text', text: 'What is in this image?' },
+          { type: 'image', mediaType: 'image/png', data: 'iVBORw0KGgo=' },
+        ],
+      }),
+    ).toMatchObject({
+      type: 'start',
+      operation: 'prompt',
+      prompt: [
+        { type: 'text', text: 'What is in this image?' },
+        { type: 'image', mediaType: 'image/png', data: 'iVBORw0KGgo=' },
+      ],
+    });
   });
 
   it('accepts shared bridge commands', () => {

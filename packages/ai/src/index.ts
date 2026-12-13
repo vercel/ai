@@ -26,6 +26,8 @@ export {
   type InferToolOutput,
   type Experimental_SandboxSession,
   type Experimental_SandboxProcess,
+  type Experimental_SandboxFileStat,
+  type Experimental_SandboxDirectoryEntry,
   type Experimental_ToolCallerTool,
   type Schema,
   type Tool,
@@ -42,12 +44,14 @@ export * from './batch';
 export * from './embed';
 export * from './error';
 export * from './decide';
+export * from './extract';
 export * from './generate-image';
 export * from './generate-object';
 export * from './generate-speech';
 export * from './generate-text';
 export * from './generate-video';
 export * from './logger';
+export * from './messages';
 export * from './middleware';
 export * from './prompt';
 export * from './realtime';

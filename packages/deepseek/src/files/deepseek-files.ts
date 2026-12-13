@@ -5,6 +5,8 @@ import {
   type FilesV4UploadFileResult,
 } from '@ai-sdk/provider';
 import {
+  type Resolvable,
+  resolve,
   combineHeaders,
   convertInlineFileDataToUint8Array,
   createJsonErrorResponseHandler,
@@ -17,15 +19,12 @@ import {
 } from '@ai-sdk/provider-utils';
 import { deepSeekErrorSchema } from '../chat/deepseek-chat-api-types';
 import { deepSeekFilesResponseSchema } from './deepseek-files-api';
-import {
-  deepSeekFilesOptionsSchema,
-  type DeepSeekFilesOptions,
-} from './deepseek-files-options';
+import { deepSeekFilesOptionsSchema } from './deepseek-files-options';
 
 interface DeepSeekFilesConfig {
   provider: string;
   baseURL: string;
-  headers: () => Record<string, string | undefined>;
+  headers: Resolvable<Record<string, string | undefined>>;
   fetch?: FetchFunction;
 }
 
@@ -80,11 +79,11 @@ export class DeepSeekFiles implements FilesV4 {
     headers,
     providerOptions,
   }: FilesV4UploadFileCallOptions): Promise<FilesV4UploadFileResult> {
-    const deepSeekOptions = (await parseProviderOptions({
+    const deepSeekOptions = await parseProviderOptions({
       provider: 'deepseek',
       providerOptions,
       schema: deepSeekFilesOptionsSchema,
-    })) as DeepSeekFilesOptions | undefined;
+    });
 
     const fileBytes = convertInlineFileDataToUint8Array(data);
     validateFileUpload({ fileBytes, mediaType, filename });
@@ -111,7 +110,7 @@ export class DeepSeekFiles implements FilesV4 {
 
     const { value: response } = await postFormDataToApi({
       url: `${this.config.baseURL}/files`,
-      headers: combineHeaders(this.config.headers(), headers),
+      headers: combineHeaders(await resolve(this.config.headers), headers),
       formData,
       failedResponseHandler: deepSeekFailedResponseHandler,
       successfulResponseHandler: createJsonResponseHandler(

@@ -104,6 +104,22 @@ describe('doGenerate', () => {
     `);
   });
 
+  it('should pass seed when it is 0', async () => {
+    await model.doGenerate({
+      prompt,
+      files: undefined,
+      mask: undefined,
+      n: 1,
+      size: undefined,
+      aspectRatio: undefined,
+      seed: 0,
+      providerOptions: {},
+    });
+
+    const requestBody = await server.calls[0].requestBodyJson;
+    expect(requestBody.imageGenerationConfig).toHaveProperty('seed', 0);
+  });
+
   it('should accept the new `amazonBedrock` providerOptions key', async () => {
     await model.doGenerate({
       prompt,
@@ -249,7 +265,7 @@ describe('doGenerate', () => {
     const defaultModel = provider.image('amazon.nova-canvas-v1:0');
     expect(defaultModel.maxImagesPerCall).toBe(5); // 'amazon.nova-canvas-v1:0','s default from settings
 
-    const unknownModel = provider.image('unknown-model' as any);
+    const unknownModel = provider.image('unknown-model');
     expect(unknownModel.maxImagesPerCall).toBe(1); // fallback for unknown models
   });
 

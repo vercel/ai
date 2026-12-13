@@ -72,7 +72,6 @@ export async function createHarnessSandboxTemplate(options: {
         workDir,
         onBootstrap: settings.onBootstrap,
         bootstrapHash: settings.bootstrapHash,
-        skipOnBootstrapIfMarked: true,
         abortSignal,
       });
     },

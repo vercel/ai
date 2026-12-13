@@ -6,10 +6,8 @@ import {
 import { openai } from '@ai-sdk/openai';
 import {
   convertToModelMessages,
-  createUIMessageStream,
   createUIMessageStreamResponse,
   generateId,
-  JsonToSseTransformStream,
   streamText,
   toUIMessageStream,
   type UIMessage,

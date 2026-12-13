@@ -18,7 +18,7 @@ type BaseToolCall = {
  * with an `input` type inferred from that tool's input schema.
  */
 export type StaticToolCall<TOOLS extends ToolSet> = ValueOf<{
-  [NAME in keyof TOOLS]: BaseToolCall & {
+  [NAME in keyof TOOLS]-?: BaseToolCall & {
     toolName: NAME & string;
     input: InferToolInput<TOOLS[NAME]>;
     dynamic?: false | undefined;
@@ -76,11 +76,7 @@ export function getToolCallInputSchemaInput<TOOLS extends ToolSet>(
 ): { value: unknown } | undefined {
   return inputSchemaInputSymbol in toolCall
     ? {
-        value: (
-          toolCall as TypedToolCall<TOOLS> & {
-            [inputSchemaInputSymbol]: unknown;
-          }
-        )[inputSchemaInputSymbol],
+        value: toolCall[inputSchemaInputSymbol],
       }
     : undefined;
 }

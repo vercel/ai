@@ -61,40 +61,67 @@ export type ACPResolvedProviderAuthentication = z.infer<
   typeof providerAuthenticationSchema
 >;
 
+/**
+ * Launch command of the ACP agent inside the sandbox. `home` is set for
+ * agents acquired with an install command, which run with a private `HOME`
+ * below the harness bootstrap directory.
+ */
+export type ACPAgentLaunch = {
+  readonly command: string;
+  readonly args: ReadonlyArray<string>;
+  readonly home?: string;
+};
+
+const agentLaunchSchema: z.ZodType<ACPAgentLaunch> = z.object({
+  command: z.string(),
+  args: z.array(z.string()),
+  home: z.string().optional(),
+});
+
 export type ACPBridgeConfiguration = {
+  readonly agent: ACPAgentLaunch;
   readonly authentication?: ACPAuthentication;
   readonly providerAuthentication?: ACPResolvedProviderAuthentication;
   readonly providerEnvironment?: Readonly<Record<string, string>>;
   readonly sessionMeta?: Readonly<Record<string, ACPSerializableValue>>;
   readonly clientCapabilities?: Readonly<Record<string, ACPSerializableValue>>;
   readonly askUserQuestionsRequestMethod?: string;
+  readonly customExtensionMethods?: ReadonlyArray<string>;
   readonly hostToolMcpTransport?: ACPHostToolMCPTransport;
   readonly nonTextContentTypes?: ACPV1Settings['nonTextContentTypes'];
+  readonly writeProtectedPaths?: ACPV1Settings['writeProtectedPaths'];
 };
 
 const bridgeConfigurationSchema: z.ZodType<ACPBridgeConfiguration> = z.object({
+  agent: agentLaunchSchema,
   authentication: authenticationSchema.optional(),
   providerAuthentication: providerAuthenticationSchema.optional(),
   providerEnvironment: z.record(z.string(), z.string()).optional(),
   sessionMeta: serializableRecordSchema.optional(),
   clientCapabilities: serializableRecordSchema.optional(),
   askUserQuestionsRequestMethod: z.string().optional(),
+  customExtensionMethods: z.array(z.string()).optional(),
   hostToolMcpTransport: hostToolMcpTransportSchema.optional(),
   nonTextContentTypes: z.array(z.literal('image')).optional(),
+  writeProtectedPaths: z.array(z.string()).optional(),
 });
 
 export function createACPBridgeEnvironment({
+  agent,
   authentication,
   providerAuthentication,
   providerEnvironment,
   sessionMeta,
   clientCapabilities,
   askUserQuestionsRequestMethod,
+  customExtensionMethods,
   hostToolMcpTransport,
   nonTextContentTypes,
+  writeProtectedPaths,
 }: ACPBridgeConfiguration): Record<string, string> {
   return {
     [ACP_BRIDGE_CONFIGURATION_ENV]: JSON.stringify({
+      agent,
       ...(authentication == null ? {} : { authentication }),
       ...(providerAuthentication == null ? {} : { providerAuthentication }),
       ...(providerEnvironment == null ? {} : { providerEnvironment }),
@@ -103,8 +130,10 @@ export function createACPBridgeEnvironment({
       ...(askUserQuestionsRequestMethod == null
         ? {}
         : { askUserQuestionsRequestMethod }),
+      ...(customExtensionMethods == null ? {} : { customExtensionMethods }),
       ...(hostToolMcpTransport == null ? {} : { hostToolMcpTransport }),
       ...(nonTextContentTypes == null ? {} : { nonTextContentTypes }),
+      ...(writeProtectedPaths == null ? {} : { writeProtectedPaths }),
     }),
   };
 }
@@ -114,10 +143,10 @@ export async function readACPBridgeEnvironment({
 }: {
   env: Readonly<Record<string, string | undefined>>;
 }): Promise<ACPBridgeConfiguration> {
-  const serialized = env[ACP_BRIDGE_CONFIGURATION_ENV];
-  if (serialized == null) return {};
   try {
-    const result = bridgeConfigurationSchema.safeParse(JSON.parse(serialized));
+    const result = bridgeConfigurationSchema.safeParse(
+      JSON.parse(env[ACP_BRIDGE_CONFIGURATION_ENV] ?? ''),
+    );
     if (result.success) return result.data;
   } catch {}
   throw new Error('ACP bridge configuration environment is invalid.');

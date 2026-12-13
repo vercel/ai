@@ -13,7 +13,7 @@ async function fileToBase64(filePath: string): Promise<string> {
 const imageAnalysisTool = tool({
   description: 'Give the image ',
   inputSchema: z.object({}),
-  execute: async ({}) => {
+  execute: async () => {
     try {
       const imagePath = path.join(__dirname, '../../../data/comic-cat.png');
       const base64Image = await fileToBase64(imagePath);
@@ -51,7 +51,7 @@ run(async () => {
   );
 
   const result = streamText({
-    model: google('gemini-2.5-flash'),
+    model: google('gemini-4-hydrogen'),
     tools: {
       analyzeImage: imageAnalysisTool,
     },

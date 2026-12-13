@@ -22,9 +22,7 @@ function createEvent(eventType: string, data: string): Uint8Array {
   });
 }
 
-function createStream(
-  chunks: Uint8Array[],
-): ReadableStream<Uint8Array<ArrayBufferLike>> {
+function createStream(chunks: Uint8Array[]): ReadableStream<Uint8Array> {
   return new ReadableStream({
     start(controller) {
       for (const chunk of chunks) {
@@ -122,7 +120,7 @@ describe('AmazonBedrockChatLanguageModel doStream', () => {
     );
   });
 
-  it('allows EOF at a complete frame boundary without messageStop', async () => {
+  it('reports interruption at a complete frame boundary without messageStop', async () => {
     const model = new AmazonBedrockChatLanguageModel(
       'anthropic.claude-3-haiku-20240307-v1:0',
       {
@@ -163,7 +161,7 @@ describe('AmazonBedrockChatLanguageModel doStream', () => {
         }),
         expect.objectContaining({
           type: 'finish',
-          finishReason: { unified: 'other' },
+          finishReason: { unified: 'interrupted' },
         }),
       ]),
     );

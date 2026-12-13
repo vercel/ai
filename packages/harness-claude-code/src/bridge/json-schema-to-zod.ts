@@ -1,3 +1,4 @@
+import { isRecord } from '@ai-sdk/harness/bridge';
 import { z } from 'zod/v4';
 
 type JsonLiteral = string | number | boolean | null;
@@ -5,6 +6,15 @@ type JsonLiteral = string | number | boolean | null;
 export type JsonSchemaObject = {
   type?: string | string[];
   description?: string;
+  minimum?: number;
+  maximum?: number;
+  exclusiveMinimum?: number;
+  exclusiveMaximum?: number;
+  minLength?: number;
+  maxLength?: number;
+  minItems?: number;
+  maxItems?: number;
+  default?: unknown;
   properties?: Record<string, JsonSchemaObject>;
   additionalProperties?: boolean | JsonSchemaObject;
   required?: string[];
@@ -19,8 +29,8 @@ export type JsonSchemaObject = {
 type ZodShape = Record<string, z.ZodTypeAny>;
 
 export function jsonSchemaToZodObject(input: unknown) {
-  const schema = isJsonSchemaObject(input) ? input : {};
-  return toZodObject(schema);
+  const schema: JsonSchemaObject = isRecord(input) ? input : {};
+  return withJsonSchemaMetadata(toZodObject(schema), schema);
 }
 
 function toZodObject(schema: JsonSchemaObject) {
@@ -29,7 +39,7 @@ function toZodObject(schema: JsonSchemaObject) {
 
   // JSON Schema allows additional properties by default; Zod strips them.
   return object.catchall(
-    isJsonSchemaObject(schema.additionalProperties)
+    isRecord(schema.additionalProperties)
       ? toZodType(schema.additionalProperties)
       : z.unknown(),
   );
@@ -61,7 +71,28 @@ function toZodType(schema: JsonSchemaObject | undefined): z.ZodTypeAny {
 
   if (isNullable(schema)) zType = zType.nullable();
   if (schema.description) zType = zType.describe(schema.description);
-  return zType;
+  return withJsonSchemaMetadata(zType, schema);
+}
+
+function withJsonSchemaMetadata<Schema extends z.ZodTypeAny>(
+  zType: Schema,
+  schema: JsonSchemaObject,
+): Schema {
+  const metadata: Record<string, unknown> = {};
+  for (const key of [
+    'minimum',
+    'maximum',
+    'exclusiveMinimum',
+    'exclusiveMaximum',
+    'minLength',
+    'maxLength',
+    'minItems',
+    'maxItems',
+    'default',
+  ] as const) {
+    if (schema[key] !== undefined) metadata[key] = schema[key];
+  }
+  return zType.meta(metadata);
 }
 
 function zodForType(schema: JsonSchemaObject): z.ZodTypeAny {
@@ -138,10 +169,6 @@ function isNullable(schema: JsonSchemaObject): boolean {
     schema.nullable === true ||
     (Array.isArray(schema.type) && schema.type.includes('null'))
   );
-}
-
-function isJsonSchemaObject(input: unknown): input is JsonSchemaObject {
-  return input != null && typeof input === 'object' && !Array.isArray(input);
 }
 
 function isJsonLiteral(value: unknown): value is JsonLiteral {
