@@ -8,6 +8,7 @@ import { MockLanguageModelV3 } from '../test/mock-language-model-v3';
 import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
 import { MockRerankingModelV3 } from '../test/mock-reranking-model-v3';
 import { MockRerankingModelV4 } from '../test/mock-reranking-model-v4';
+import { MockSpeechTranslationModelV4 } from '../test/mock-speech-translation-model-v4';
 import { MockSpeechModelV3 } from '../test/mock-speech-model-v3';
 import { MockSpeechModelV4 } from '../test/mock-speech-model-v4';
 import { MockTranscriptionModelV3 } from '../test/mock-transcription-model-v3';
@@ -22,9 +23,46 @@ import {
   resolveLanguageModel,
   resolveRerankingModel,
   resolveSpeechModel,
+  resolveSpeechTranslationModel,
   resolveTranscriptionModel,
   resolveVideoModel,
 } from './resolve-model';
+
+/**
+ * A class-based provider whose factories read private instance state, so they
+ * only work when called with the provider as their receiver.
+ */
+class ClassBasedProvider {
+  readonly specificationVersion = 'v4' as const;
+  readonly #providerName = 'class-based-provider';
+
+  languageModel(): never {
+    throw new Error('not implemented');
+  }
+
+  embeddingModel(): never {
+    throw new Error('not implemented');
+  }
+
+  imageModel(): never {
+    throw new Error('not implemented');
+  }
+
+  speechTranslationModel(modelId: string) {
+    return new MockSpeechTranslationModelV4({
+      provider: this.#providerName,
+      modelId,
+    });
+  }
+
+  videoModel(modelId: string) {
+    return new MockVideoModelV4({ provider: this.#providerName, modelId });
+  }
+
+  rerankingModel(modelId: string) {
+    return new MockRerankingModelV4({ provider: this.#providerName, modelId });
+  }
+}
 
 let mockProcessEmitWarning: ReturnType<typeof vi.spyOn>;
 
@@ -271,7 +309,7 @@ describe('resolveSpeechModel', () => {
 
       const speechModelSpy = vi
         .spyOn(gateway, 'speechModel')
-        .mockReturnValue(mockModel as any);
+        .mockReturnValue(mockModel);
 
       try {
         const resolvedModel = resolveSpeechModel('test-model-id');
@@ -385,7 +423,7 @@ describe('resolveTranscriptionModel', () => {
 
       const transcriptionModelSpy = vi
         .spyOn(gateway, 'transcriptionModel')
-        .mockReturnValue(mockModel as any);
+        .mockReturnValue(mockModel);
 
       try {
         const resolvedModel = resolveTranscriptionModel('test-model-id');
@@ -487,7 +525,7 @@ describe('resolveImageModel', () => {
       // gateway.imageModel returns V3 types; cast needed until gateway is updated to V4
       const imageModelSpy = vi
         .spyOn(gateway, 'imageModel')
-        .mockReturnValue(resolvedModel as any);
+        .mockReturnValue(resolvedModel);
 
       try {
         const resolvedModel = resolveImageModel('test-model-id');
@@ -566,7 +604,7 @@ describe('resolveVideoModel', () => {
       // gateway.videoModel returns V3 types; cast needed until gateway is updated to V4
       const videoModelSpy = vi
         .spyOn(gateway, 'videoModel')
-        .mockReturnValue(mockModel as any);
+        .mockReturnValue(mockModel);
 
       try {
         const resolvedModel = resolveVideoModel('test-model-id');
@@ -600,6 +638,23 @@ describe('resolveVideoModel', () => {
 
       expect(resolvedModel.provider).toBe('global-test-provider');
       expect(resolvedModel.modelId).toBe('actual-test-model-id');
+    });
+  });
+
+  describe('when a string is provided and the global default provider is a class instance', () => {
+    beforeEach(() => {
+      globalThis.AI_SDK_DEFAULT_PROVIDER = new ClassBasedProvider();
+    });
+
+    afterEach(() => {
+      delete globalThis.AI_SDK_DEFAULT_PROVIDER;
+    });
+
+    it('should call the video model factory with the provider as its receiver', () => {
+      const resolvedModel = resolveVideoModel('test-model-id');
+
+      expect(resolvedModel.provider).toBe('class-based-provider');
+      expect(resolvedModel.modelId).toBe('test-model-id');
     });
   });
 
@@ -692,7 +747,7 @@ describe('resolveRerankingModel', () => {
 
       const rerankingModelSpy = vi
         .spyOn(gateway, 'rerankingModel')
-        .mockReturnValue(mockModel as any);
+        .mockReturnValue(mockModel);
 
       try {
         const resolvedModel = resolveRerankingModel('test-model-id');
@@ -726,6 +781,23 @@ describe('resolveRerankingModel', () => {
 
       expect(resolvedModel.provider).toBe('global-test-provider');
       expect(resolvedModel.modelId).toBe('actual-test-model-id');
+    });
+  });
+
+  describe('when a string is provided and the global default provider is a class instance', () => {
+    beforeEach(() => {
+      globalThis.AI_SDK_DEFAULT_PROVIDER = new ClassBasedProvider();
+    });
+
+    afterEach(() => {
+      delete globalThis.AI_SDK_DEFAULT_PROVIDER;
+    });
+
+    it('should call the reranking model factory with the provider as its receiver', () => {
+      const resolvedModel = resolveRerankingModel('test-model-id');
+
+      expect(resolvedModel.provider).toBe('class-based-provider');
+      expect(resolvedModel.modelId).toBe('test-model-id');
     });
   });
 
@@ -775,6 +847,36 @@ describe('resolveRerankingModel', () => {
       } as any;
 
       expect(() => resolveRerankingModel(v2Model)).toThrow();
+    });
+  });
+});
+
+describe('resolveSpeechTranslationModel', () => {
+  describe('when a speech translation model v4 is provided', () => {
+    it('should return it as-is', () => {
+      const originalModel = new MockSpeechTranslationModelV4({
+        provider: 'test-provider',
+        modelId: 'test-model-id',
+      });
+
+      expect(resolveSpeechTranslationModel(originalModel)).toBe(originalModel);
+    });
+  });
+
+  describe('when a string is provided and the global default provider is a class instance', () => {
+    beforeEach(() => {
+      globalThis.AI_SDK_DEFAULT_PROVIDER = new ClassBasedProvider();
+    });
+
+    afterEach(() => {
+      delete globalThis.AI_SDK_DEFAULT_PROVIDER;
+    });
+
+    it('should call the speech translation model factory with the provider as its receiver', () => {
+      const resolvedModel = resolveSpeechTranslationModel('test-model-id');
+
+      expect(resolvedModel.provider).toBe('class-based-provider');
+      expect(resolvedModel.modelId).toBe('test-model-id');
     });
   });
 });

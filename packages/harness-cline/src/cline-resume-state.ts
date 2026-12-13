@@ -1,5 +1,8 @@
-import { createHash } from 'node:crypto';
 import path from 'node:path';
+import {
+  harnessSessionDataDirectoryPath,
+  harnessStateDirectoryPath,
+} from '@ai-sdk/harness/utils';
 import {
   safeParseJSON,
   type Experimental_SandboxSession,
@@ -43,12 +46,14 @@ export function resolveClinePrivateSessionDirectory(input: {
   readonly sessionWorkDir: string;
   readonly sessionId: string;
 }): string {
-  const sessionKey = createHash('sha256').update(input.sessionId).digest('hex');
   const privateSessionDir = path.posix.join(
-    input.sandboxHomeDir,
-    '.ai-sdk',
-    'harness-cline',
-    sessionKey,
+    harnessSessionDataDirectoryPath({
+      stateDirectory: harnessStateDirectoryPath({
+        sandboxHomeDir: input.sandboxHomeDir,
+      }),
+      sessionId: input.sessionId,
+    }),
+    'cline',
   );
   const relativePath = path.posix.relative(
     input.sessionWorkDir,
@@ -89,8 +94,7 @@ function resolveContainedSandboxPath(input: {
 
 /**
  * Persist the runtime's conversation history into private sandbox state so a
- * future process can resume the session after
- * `HarnessV1SandboxProvider.resume?.({ sessionId })` reattaches the sandbox.
+ * future process can resume the session after reattaching the sandbox.
  */
 export async function persistHistoryToSandbox(args: {
   readonly sandbox: Experimental_SandboxSession;
@@ -134,6 +138,6 @@ export async function pullHistoryFromSandbox(args: {
   if (content == null) return undefined;
   const parsed = await safeParseJSON({ text: content });
   return parsed.success && Array.isArray(parsed.value)
-    ? (parsed.value as unknown as AgentMessage[])
+    ? parsed.value
     : undefined;
 }

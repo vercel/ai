@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import path from 'node:path';
+import { isRecord } from '@ai-sdk/harness/bridge';
 
 const MATCHER = '^apply_patch$';
 const TIMEOUT_SECONDS = 10;
@@ -123,7 +124,7 @@ function canonicalize(value: unknown): unknown {
   return value;
 }
 
-function toTomlInline(value: unknown): string {
+export function toTomlInline(value: unknown): string {
   if (typeof value === 'string') return JSON.stringify(value);
   if (typeof value === 'boolean') return String(value);
   if (typeof value === 'number' && Number.isFinite(value)) {
@@ -138,11 +139,9 @@ function toTomlInline(value: unknown): string {
       .map(([key, item]) => `${JSON.stringify(key)}=${toTomlInline(item)}`)
       .join(',')}}`;
   }
-  throw new Error('Codex hook configuration contains an unsupported value.');
+  throw new Error('Codex configuration contains an unsupported value.');
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return value != null && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
+  return isRecord(value) ? value : undefined;
 }

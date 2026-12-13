@@ -9,6 +9,9 @@ import type {
   SharedV4Warning,
 } from '@ai-sdk/provider';
 import {
+  resolve,
+  lazySchema,
+  zodSchema,
   combineHeaders,
   createEventSourceResponseHandler,
   createJsonResponseHandler,
@@ -17,6 +20,7 @@ import {
   injectJsonInstructionIntoMessages,
   isCustomReasoning,
   mapReasoningToProviderBudget,
+  mapReasoningToProviderEffort,
   parseProviderOptions,
   postJsonToApi,
   serializeModelOptions,
@@ -26,13 +30,14 @@ import {
   type InferSchema,
   type ParseResult,
 } from '@ai-sdk/provider-utils';
-import { z } from 'zod/v4';
+import { z, type ZodInfer } from './zod';
 import {
   alibabaLanguageModelChatOptions,
   type AlibabaChatModelId,
 } from './alibaba-chat-language-model-options';
 import type { AlibabaConfig } from './alibaba-config';
 import { alibabaFailedResponseHandler } from './alibaba-error';
+import { getAlibabaLanguageModelEntry } from './alibaba-model-catalog';
 import { prepareTools } from './alibaba-prepare-tools';
 import { convertAlibabaUsage } from './convert-alibaba-usage';
 import { convertToAlibabaChatMessages } from './convert-to-alibaba-chat-messages';
@@ -81,6 +86,7 @@ export class AlibabaChatLanguageModel implements LanguageModelV4 {
 
   readonly supportedUrls: Record<string, RegExp[]> = {
     'image/*': [/^https?:\/\/.*$/],
+    'video/*': [/^https?:\/\/.*$/],
   };
 
   /**
@@ -175,12 +181,18 @@ export class AlibabaChatLanguageModel implements LanguageModelV4 {
 
       ...resolveAlibabaThinking({
         reasoning,
+        reasoningCapabilities: getAlibabaLanguageModelEntry(this.modelId)
+          .capabilities.language.reasoning,
         alibabaOptions,
         warnings,
       }),
 
       ...(preserveThinking != null
         ? { preserve_thinking: preserveThinking }
+        : {}),
+
+      ...(alibabaOptions?.promptCacheOptions != null
+        ? { prompt_cache_options: alibabaOptions.promptCacheOptions }
         : {}),
 
       // Convert messages with cache control support
@@ -225,7 +237,10 @@ export class AlibabaChatLanguageModel implements LanguageModelV4 {
       rawValue: rawResponse,
     } = await postJsonToApi({
       url: `${this.config.baseURL}/chat/completions`,
-      headers: combineHeaders(this.config.headers?.(), options.headers),
+      headers: combineHeaders(
+        await resolve(this.config.headers),
+        options.headers,
+      ),
       body: args,
       failedResponseHandler: alibabaFailedResponseHandler,
       successfulResponseHandler: createJsonResponseHandler(
@@ -238,12 +253,6 @@ export class AlibabaChatLanguageModel implements LanguageModelV4 {
     const choice = response.choices[0];
     const content: Array<LanguageModelV4Content> = [];
 
-    // text content:
-    const text = choice.message.content;
-    if (text != null && text.length > 0) {
-      content.push({ type: 'text', text });
-    }
-
     // reasoning content (Alibaba uses 'reasoning_content' field):
     const reasoning = choice.message.reasoning_content;
     if (reasoning != null && reasoning.length > 0) {
@@ -253,6 +262,12 @@ export class AlibabaChatLanguageModel implements LanguageModelV4 {
       });
     }
 
+    // text content:
+    const text = choice.message.content;
+    if (text != null && text.length > 0) {
+      content.push({ type: 'text', text });
+    }
+
     // tool calls:
     if (choice.message.tool_calls != null) {
       for (const toolCall of choice.message.tool_calls) {
@@ -260,7 +275,7 @@ export class AlibabaChatLanguageModel implements LanguageModelV4 {
           type: 'tool-call',
           toolCallId: toolCall.id || generateId(),
           toolName: toolCall.function.name,
-          input: toolCall.function.arguments!,
+          input: toolCall.function.arguments,
         });
       }
     }
@@ -296,7 +311,10 @@ export class AlibabaChatLanguageModel implements LanguageModelV4 {
 
     const { responseHeaders, value: response } = await postJsonToApi({
       url: `${this.config.baseURL}/chat/completions`,
-      headers: combineHeaders(this.config.headers?.(), options.headers),
+      headers: combineHeaders(
+        await resolve(this.config.headers),
+        options.headers,
+      ),
       body,
       failedResponseHandler: alibabaFailedResponseHandler,
       successfulResponseHandler: createEventSourceResponseHandler(
@@ -307,11 +325,13 @@ export class AlibabaChatLanguageModel implements LanguageModelV4 {
     });
 
     // Track state across chunks
+    // A clean end without the provider's completion signal is interrupted.
     let finishReason: LanguageModelV4FinishReason = {
-      unified: 'other',
+      unified: 'interrupted',
       raw: undefined,
     };
-    let usage: z.infer<typeof alibabaUsageSchema> | undefined = undefined;
+    let usage: ZodInfer<ReturnType<typeof alibabaUsageSchema>> | undefined =
+      undefined;
 
     let isFirstChunk = true;
     let activeText = false;
@@ -322,7 +342,7 @@ export class AlibabaChatLanguageModel implements LanguageModelV4 {
     return {
       stream: response.pipeThrough(
         new TransformStream<
-          ParseResult<z.infer<typeof alibabaChatChunkSchema>>,
+          ParseResult<InferSchema<typeof alibabaChatChunkSchema>>,
           LanguageModelV4StreamPart
         >({
           start(controller) {
@@ -340,6 +360,7 @@ export class AlibabaChatLanguageModel implements LanguageModelV4 {
 
             // Handle parse errors
             if (!chunk.success) {
+              finishReason = { unified: 'error', raw: undefined };
               controller.enqueue({ type: 'error', error: chunk.error });
               return;
             }
@@ -476,18 +497,25 @@ export class AlibabaChatLanguageModel implements LanguageModelV4 {
 
 function resolveAlibabaThinking({
   reasoning,
+  reasoningCapabilities,
   alibabaOptions,
   warnings,
 }: {
   reasoning: LanguageModelV4CallOptions['reasoning'];
+  reasoningCapabilities: { readonly portableEfforts?: readonly string[] };
   alibabaOptions:
     | InferSchema<typeof alibabaLanguageModelChatOptions>
     | undefined;
   warnings: SharedV4Warning[];
-}): { enable_thinking?: boolean; thinking_budget?: number } {
+}): {
+  enable_thinking?: boolean;
+  thinking_budget?: number;
+  reasoning_effort?: string;
+} {
   if (
     alibabaOptions?.enableThinking != null ||
-    alibabaOptions?.thinkingBudget != null
+    alibabaOptions?.thinkingBudget != null ||
+    alibabaOptions?.reasoningEffort != null
   ) {
     return {
       ...(alibabaOptions.enableThinking != null
@@ -496,11 +524,29 @@ function resolveAlibabaThinking({
       ...(alibabaOptions.thinkingBudget != null
         ? { thinking_budget: alibabaOptions.thinkingBudget }
         : {}),
+      ...(alibabaOptions.reasoningEffort != null
+        ? { reasoning_effort: alibabaOptions.reasoningEffort }
+        : {}),
     };
   }
 
   if (!isCustomReasoning(reasoning)) {
     return {};
+  }
+
+  const { portableEfforts: efforts } = reasoningCapabilities;
+
+  if (efforts == null) {
+    return { reasoning_effort: reasoning };
+  }
+
+  if (efforts.length > 0) {
+    const reasoningEffort = mapReasoningToProviderEffort({
+      reasoning,
+      effortMap: Object.fromEntries(efforts.map(effort => [effort, effort])),
+      warnings,
+    });
+    return reasoningEffort != null ? { reasoning_effort: reasoningEffort } : {};
   }
 
   if (reasoning === 'none') {
@@ -516,7 +562,7 @@ function resolveAlibabaThinking({
 
   return {
     enable_thinking: true,
-    ...(thinkingBudget != null ? { thinking_budget: thinkingBudget } : {}),
+    thinking_budget: thinkingBudget,
   };
 }
 
@@ -524,83 +570,98 @@ function resolveAlibabaThinking({
  * Reference for schemas below:
  * https://www.alibabacloud.com/help/en/model-studio/qwen-api-via-openai-chat-completions
  */
-const alibabaUsageSchema = z.looseObject({
-  prompt_tokens: z.number(),
-  completion_tokens: z.number(),
-  total_tokens: z.number(),
-  prompt_tokens_details: z
-    .looseObject({
-      cached_tokens: z.number().nullish(),
-      cache_creation_input_tokens: z.number().nullish(),
-      cache_type: z.string().nullish(),
-    })
-    .nullish(),
-  completion_tokens_details: z
-    .looseObject({
-      reasoning_tokens: z.number().nullish(),
-    })
-    .nullish(),
-});
-
-const alibabaChatResponseSchema = z.object({
-  id: z.string().nullish(),
-  created: z.number().nullish(),
-  model: z.string().nullish(),
-  choices: z.array(
-    z.object({
-      message: z.object({
-        role: z.literal('assistant').nullish(),
-        content: z.string().nullish(),
-        reasoning_content: z.string().nullish(), // Alibaba thinking mode
-        tool_calls: z
-          .array(
-            z.object({
-              id: z.string(),
-              type: z.literal('function'),
-              function: z.object({
-                name: z.string(),
-                arguments: z.string(),
-              }),
-            }),
-          )
+const alibabaUsageSchema = () =>
+  z.looseObject({
+    prompt_tokens: z.number(),
+    completion_tokens: z.number(),
+    total_tokens: z.number(),
+    prompt_tokens_details: z
+      .looseObject({
+        cached_tokens: z.number().nullish(),
+        cache_creation_input_tokens: z.number().nullish(),
+        cache_type: z.string().nullish(),
+        cache_creation: z
+          .looseObject({
+            ephemeral_5m_input_tokens: z.number().nullish(),
+            ephemeral_1h_input_tokens: z.number().nullish(),
+          })
           .nullish(),
-      }),
-      finish_reason: z.string().nullish(),
-      index: z.number(),
+      })
+      .nullish(),
+    completion_tokens_details: z
+      .looseObject({
+        reasoning_tokens: z.number().nullish(),
+      })
+      .nullish(),
+  });
+
+const alibabaChatResponseSchema = lazySchema(() =>
+  zodSchema(
+    z.object({
+      id: z.string().nullish(),
+      created: z.number().nullish(),
+      model: z.string().nullish(),
+      choices: z.array(
+        z.object({
+          message: z.object({
+            role: z.literal('assistant').nullish(),
+            content: z.string().nullish(),
+            reasoning_content: z.string().nullish(), // Alibaba thinking mode
+            tool_calls: z
+              .array(
+                z.object({
+                  id: z.string(),
+                  type: z.literal('function'),
+                  function: z.object({
+                    name: z.string(),
+                    arguments: z.string(),
+                  }),
+                }),
+              )
+              .nullish(),
+          }),
+          finish_reason: z.string().nullish(),
+          index: z.number(),
+        }),
+      ),
+      usage: alibabaUsageSchema().nullish(),
     }),
   ),
-  usage: alibabaUsageSchema.nullish(),
-});
+);
 
-const alibabaChatChunkSchema = z.object({
-  id: z.string().nullish(),
-  created: z.number().nullish(),
-  model: z.string().nullish(),
-  choices: z.array(
+const alibabaChatChunkSchema = lazySchema(() =>
+  zodSchema(
     z.object({
-      delta: z.object({
-        role: z.enum(['assistant']).nullish(),
-        content: z.string().nullish(),
-        reasoning_content: z.string().nullish(), // Alibaba thinking mode delta
-        tool_calls: z
-          .array(
-            z.object({
-              index: z.number().nullish(), // Index for accumulating tool calls
-              id: z.string().nullish(),
-              type: z.literal('function').nullish(),
-              function: z
-                .object({
-                  name: z.string().nullish(),
-                  arguments: z.string().nullish(),
-                })
-                .nullish(),
-            }),
-          )
-          .nullish(),
-      }),
-      finish_reason: z.string().nullish(),
-      index: z.number(),
+      id: z.string().nullish(),
+      created: z.number().nullish(),
+      model: z.string().nullish(),
+      choices: z.array(
+        z.object({
+          delta: z.object({
+            role: z.enum(['assistant']).nullish(),
+            content: z.string().nullish(),
+            reasoning_content: z.string().nullish(), // Alibaba thinking mode delta
+            tool_calls: z
+              .array(
+                z.object({
+                  index: z.number().nullish(), // Index for accumulating tool calls
+                  id: z.string().nullish(),
+                  type: z.literal('function').nullish(),
+                  function: z
+                    .object({
+                      name: z.string().nullish(),
+                      arguments: z.string().nullish(),
+                    })
+                    .nullish(),
+                }),
+              )
+              .nullish(),
+          }),
+          finish_reason: z.string().nullish(),
+          index: z.number(),
+        }),
+      ),
+      usage: alibabaUsageSchema().nullish(), // Usage only appears in final chunk
     }),
   ),
-  usage: alibabaUsageSchema.nullish(), // Usage only appears in final chunk
-});
+);

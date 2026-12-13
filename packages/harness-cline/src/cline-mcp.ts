@@ -1,3 +1,4 @@
+import { isRecord } from '@ai-sdk/provider-utils';
 import type { AgentTool } from '@cline/agents';
 import type {
   CreateMcpToolsOptions,
@@ -20,10 +21,6 @@ export interface ClineMcpRuntime {
   readonly tools: ReadonlyArray<AgentTool>;
   readonly toolNames: ReadonlySet<string>;
   dispose(): Promise<void>;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
 }
 
 function optionalStringArray(value: unknown): string[] | undefined {

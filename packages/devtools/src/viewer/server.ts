@@ -259,7 +259,7 @@ app.get('/api/events', c => {
 
 // Notification endpoint (called by middleware/integration)
 app.post('/api/notify', async c => {
-  const body = (await c.req.json()) as Record<string, unknown>;
+  const body = await c.req.json();
   if (body.dbPath !== undefined) {
     const validatedDbPath = validateRemoteDbPath(body.dbPath);
     if (!validatedDbPath) {

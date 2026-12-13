@@ -1,3 +1,4 @@
+import { isRecord } from '@ai-sdk/harness/bridge';
 import { z } from 'zod/v4';
 
 type JsonLiteral = string | number | boolean | null;
@@ -16,7 +17,7 @@ type JsonSchemaObject = {
 type ZodShape = Record<string, z.ZodTypeAny>;
 
 export function jsonSchemaToZodShape(input: unknown): ZodShape {
-  const schema = isJsonSchemaObject(input) ? input : {};
+  const schema: JsonSchemaObject = isRecord(input) ? input : {};
   return toZodShape(schema);
 }
 
@@ -75,10 +76,6 @@ function zodForType(schema: JsonSchemaObject): z.ZodTypeAny {
     default:
       return z.any();
   }
-}
-
-function isJsonSchemaObject(input: unknown): input is JsonSchemaObject {
-  return input != null && typeof input === 'object' && !Array.isArray(input);
 }
 
 function isJsonLiteral(value: unknown): value is JsonLiteral {

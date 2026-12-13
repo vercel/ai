@@ -437,7 +437,7 @@ describe('LegacyOpenTelemetry', () => {
         tracer: configuredTracer,
       });
 
-      configuredIntegration.onStart!(makeOnStartEvent());
+      configuredIntegration.onStart(makeOnStartEvent());
 
       expect(configuredTracer.startSpan).toHaveBeenCalledTimes(1);
     });
@@ -928,6 +928,23 @@ describe('LegacyOpenTelemetry', () => {
     });
   });
 
+  describe('onStepError', () => {
+    it('records error on the step span and keeps the root span open', () => {
+      otelIntegration.onStart!(makeOnStartEvent());
+      otelIntegration.onStepStart!(makeStepStartEvent());
+
+      const error = new Error('step failed');
+      otelIntegration.onStepError!({ ...makeStepStartEvent(), error });
+
+      const [rootSpan, stepSpan] = tracer.spans;
+      expect(stepSpan.recordException).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'step failed' }),
+      );
+      expect(stepSpan.end).toHaveBeenCalled();
+      expect(rootSpan.end).not.toHaveBeenCalled();
+    });
+  });
+
   describe('onError', () => {
     it('records error on root span and ends it', () => {
       otelIntegration.onStart!(makeOnStartEvent());
@@ -1333,7 +1350,7 @@ describe('LegacyOpenTelemetry integration with generateText', () => {
   it('should record telemetry data when isEnabled is not explicitly set', async () => {
     await generateText({
       model: new MockLanguageModelV4({
-        doGenerate: async ({}) => ({
+        doGenerate: async () => ({
           ...integrationDummyResponseValues,
           content: [{ type: 'text', text: 'Hello, world!' }],
           response: {
@@ -1355,7 +1372,7 @@ describe('LegacyOpenTelemetry integration with generateText', () => {
   it('should record telemetry data when enabled', async () => {
     await generateText({
       model: new MockLanguageModelV4({
-        doGenerate: async ({}) => ({
+        doGenerate: async () => ({
           ...integrationDummyResponseValues,
           content: [{ type: 'text', text: 'Hello, world!' }],
           response: {
@@ -1402,7 +1419,7 @@ describe('LegacyOpenTelemetry integration with generateText', () => {
   it('should record successful tool call', async () => {
     await generateText({
       model: new MockLanguageModelV4({
-        doGenerate: async ({}) => ({
+        doGenerate: async () => ({
           ...integrationDummyResponseValues,
           content: [
             {
@@ -1562,7 +1579,7 @@ describe('LegacyOpenTelemetry integration with generateText', () => {
   it('should record error on tool call', async () => {
     await generateText({
       model: new MockLanguageModelV4({
-        doGenerate: async ({}) => ({
+        doGenerate: async () => ({
           ...integrationDummyResponseValues,
           content: [
             {
@@ -1622,7 +1639,7 @@ describe('LegacyOpenTelemetry integration with generateText', () => {
   it('should not record telemetry inputs / outputs when disabled', async () => {
     await generateText({
       model: new MockLanguageModelV4({
-        doGenerate: async ({}) => ({
+        doGenerate: async () => ({
           ...integrationDummyResponseValues,
           content: [
             {
@@ -3310,7 +3327,7 @@ describe('LegacyOpenTelemetry integration with streamObject', () => {
       experimental_telemetry: {
         isEnabled: true,
         integrations: {
-          onStart(event: any) {
+          onStart() {
             onErrorCalls.length;
           },
           onError(event: any) {

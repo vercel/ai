@@ -1,7 +1,4 @@
-export type CartesiaSpeechModelId =
-  | 'sonic-3.6'
-  | 'sonic-3.5'
-  | 'sonic-3'
-  | (string & {});
+import type { CartesiaModelIds } from './cartesia-model-catalog';
+export type CartesiaSpeechModelId = CartesiaModelIds['speech'] | (string & {});
 
 export type CartesiaSpeechVoiceId = string;

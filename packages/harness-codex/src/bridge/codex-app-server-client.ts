@@ -1,4 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { isRecord } from '@ai-sdk/harness/bridge';
 
 type JsonRpcId = number | string;
 
@@ -301,10 +302,6 @@ export class CodexAppServerClient {
       }),
     ]);
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
 }
 
 function isJsonRpcId(value: unknown): value is JsonRpcId {

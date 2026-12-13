@@ -4,5 +4,6 @@ import { runTUI } from '../../lib/run-tui';
 await runTUI({
   agent: aiSdkCodingCodexHarnessAgent,
   entrypointUrl: import.meta.url,
+  ports: [4000],
   title: 'Codex — AI SDK Coding',
 });
