@@ -179,3 +179,37 @@ describe('doGenerate', () => {
     });
   });
 });
+
+describe('doGenerate abort signal', () => {
+  it('should stop waiting between polls when aborted', async () => {
+    const abortController = new AbortController();
+    const json = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { 'content-type': 'application/json' },
+      });
+
+    const model = createFal({
+      apiKey: 'test-api-key',
+      fetch: async (input, init) => {
+        init?.signal?.throwIfAborted();
+        if (init?.method === 'GET') {
+          setTimeout(() => abortController.abort(), 10);
+          return json({ detail: 'Request is still in progress' }, 400);
+        }
+        return json({ request_id: 'test-id' });
+      },
+    }).transcription('wizper');
+
+    await expect(
+      model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+        abortSignal: abortController.signal,
+      }),
+    ).rejects.toMatchObject({
+      name: 'AbortError',
+      message: 'Delay was aborted',
+    });
+  });
+});
