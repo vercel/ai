@@ -419,6 +419,10 @@ export function toUIMessageChunk<
       return { type: 'start-step' };
     }
 
+    case 'reset-step': {
+      return { type: 'reset-step' };
+    }
+
     case 'finish-step': {
       return { type: 'finish-step' };
     }

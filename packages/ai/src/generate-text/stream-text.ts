@@ -764,8 +764,9 @@ function streamTextInternal<
        * response streaming has started. Each retry reruns only the current model
        * step. Completed earlier steps and their tool results are preserved.
        *
-       * Partial output from a failed attempt that was already emitted cannot be
-       * retracted and remains in consumer-facing streams. It is excluded from
+       * Partial output from a failed attempt that was already emitted remains
+       * in consumer-facing streams. A `reset-step` stream part follows it, and
+       * UI message streams remove it from the message. It is excluded from
        * the recovered step result, structured output parsing, response messages,
        * and subsequent model steps.
        *
@@ -1105,6 +1106,16 @@ function isStreamRetryBoundaryPart(
 ): part is StreamRetryBoundaryPart {
   return streamRetryBoundarySymbol in part;
 }
+
+// Stream parts within a step that are not output of a model call attempt. A
+// stream retry does not invalidate them.
+const partTypesKeptOnStreamRetry = new Set<TextStreamPart<ToolSet>['type']>([
+  'abort',
+  'error',
+  'raw',
+  'ping',
+  'steering-message',
+]);
 
 async function markPromiseAsHandled<T>(promise: Promise<T>): Promise<void> {
   try {
@@ -1693,6 +1704,13 @@ class DefaultStreamTextResult<
     let recordedNoOutputError: NoOutputGeneratedError | undefined;
     const errorsHandledForStreamRetry = new Set<unknown>();
 
+    // whether a step has started in the stream, and whether it has streamed
+    // output of its current model call attempt, which a stream retry
+    // invalidates. Parts outside of a step, e.g. the results of tool calls
+    // that were approved before the first step, are not attempt output:
+    let isStepStreaming = false;
+    let hasStreamedAttemptOutput = false;
+
     // the step that has started but not ended and its last error that was not
     // handled by a stream retry, reported to onStepError when the stream ends
     // before the step produces a result:
@@ -1730,11 +1748,32 @@ class DefaultStreamTextResult<
           recordedRequest = retryBoundary.request;
           recordedRequestMessages = retryBoundary.request.messages ?? [];
           recordedWarnings = retryBoundary.warnings;
+
+          // The failed attempt's output has been streamed already. Consumers
+          // remove the output of the current step when they receive a
+          // reset-step part, so UI messages match the recovered step:
+          if (hasStreamedAttemptOutput) {
+            hasStreamedAttemptOutput = false;
+            controller.enqueue({
+              part: { type: 'reset-step' },
+              partialOutput: undefined,
+            });
+          }
           return;
         }
 
         const { part } = chunk;
         controller.enqueue(chunk); // forward the chunk to the next stream
+
+        if (part.type === 'start-step' || part.type === 'finish-step') {
+          isStepStreaming = part.type === 'start-step';
+          hasStreamedAttemptOutput = false;
+        } else if (
+          isStepStreaming &&
+          !partTypesKeptOnStreamRetry.has(part.type)
+        ) {
+          hasStreamedAttemptOutput = true;
+        }
 
         const callbacksHandledForStreamRetry =
           part.type === 'error' && errorsHandledForStreamRetry.has(part.error);

@@ -437,6 +437,10 @@ describe('toUIMessageChunk', () => {
       toUIMessageChunk({ type: 'start-step', request: {}, warnings: [] }),
     ).toEqual({ type: 'start-step' });
 
+    expect(toUIMessageChunk({ type: 'reset-step' })).toEqual({
+      type: 'reset-step',
+    });
+
     expect(
       toUIMessageChunk({
         type: 'finish-step',
