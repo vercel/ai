@@ -87,7 +87,7 @@ You can create language models using a provider instance.
 The first argument is the model ID, in the lowercase `owner/model` form:
 
 ```ts
-const model = wiro('openai/gpt-5-4-nano');
+const model = wiro('openai/gpt-6-luna');
 ```
 
 `wiro.languageModel()` and `wiro.chatModel()` return the same model.
@@ -101,7 +101,7 @@ import { wiro } from '@wiro-ai/wiro-llm';
 import { generateText } from 'ai';
 
 const { text } = await generateText({
-  model: wiro('openai/gpt-5-4-nano'),
+  model: wiro('openai/gpt-6-luna'),
   prompt: 'Explain what an API gateway does in one sentence.',
 });
 ```
@@ -131,7 +131,7 @@ import { generateText, isStepCount, Output, tool } from 'ai';
 import { z } from 'zod';
 
 const { text } = await generateText({
-  model: wiro('openai/gpt-5-4-nano'),
+  model: wiro('openai/gpt-6-luna'),
   tools: {
     getWeather: tool({
       description: 'Get the current weather for a city',
@@ -144,7 +144,7 @@ const { text } = await generateText({
 });
 
 const { output } = await generateText({
-  model: wiro('openai/gpt-5-4-nano'),
+  model: wiro('openai/gpt-6-luna'),
   output: Output.object({
     schema: z.object({ name: z.string(), country: z.string() }),
   }),
@@ -165,7 +165,7 @@ The following optional provider option is available for Wiro AI language models:
 
 ```ts
 const { text } = await generateText({
-  model: wiro('openai/gpt-5-4-nano'),
+  model: wiro('openai/gpt-6-luna'),
   providerOptions: { wiro: { reasoningEffort: 'low' } },
   prompt: 'Is 97 a prime number? Answer yes or no.',
 });
@@ -230,7 +230,7 @@ Each model's own settings, as listed on its page in the [model catalog](https://
 
 ```ts
 const { image } = await generateImage({
-  model: wiro.image('openai/gpt-image-2'),
+  model: wiro.image('openai/gpt-image-2-6-sunburst'),
   prompt: 'A product photo of a ceramic mug on a linen tablecloth',
   aspectRatio: '3:2',
   providerOptions: { wiro: { quality: 'medium' } },
@@ -327,7 +327,7 @@ import { wiro } from '@wiro-ai/wiro-llm';
 import { generateText } from 'ai';
 
 const { providerMetadata } = await generateText({
-  model: wiro('openai/gpt-5-4-nano'),
+  model: wiro('openai/gpt-6-luna'),
   prompt: 'Explain what an API gateway does in one sentence.',
 });
 
