@@ -1062,4 +1062,37 @@ console.log(text);`,
     websiteUrl: 'https://github-tools.com',
     npmUrl: 'https://www.npmjs.com/package/@github-tools/sdk',
   },
+  {
+    slug: 'suprsonic',
+    name: 'Suprsonic',
+    description:
+      'One API key for the web data an agent needs: Google web, News, Scholar, Shopping and Maps search (or a written answer with citations), page scraping to Markdown, multi-source research, screenshots, work email finding and verification, company enrichment, site intel, image generation and transcription. Each tool takes its description and arguments from the same registry as the Suprsonic MCP server, and a failed call costs nothing.',
+    packageName: 'suprsonic-ai-sdk',
+    tags: ['search', 'web', 'scraping', 'extraction', 'enrichment'],
+    apiKeyEnvName: 'SUPRSONIC_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add suprsonic-ai-sdk',
+      npm: 'npm install suprsonic-ai-sdk',
+      yarn: 'yarn add suprsonic-ai-sdk',
+      bun: 'bun add suprsonic-ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { webSearch, scrape } from 'suprsonic-ai-sdk';
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  prompt: 'What changed in the latest Next.js release? Read the release notes.',
+  tools: {
+    webSearch: webSearch(),
+    scrape: scrape(),
+  },
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl: 'https://suprsonic.ai/integrations/vercel-ai-sdk',
+    apiKeyUrl: 'https://suprsonic.ai/get-api-key',
+    websiteUrl: 'https://suprsonic.ai',
+    npmUrl: 'https://www.npmjs.com/package/suprsonic-ai-sdk',
+  },
 ];
