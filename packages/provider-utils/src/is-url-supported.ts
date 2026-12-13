@@ -60,6 +60,11 @@ function testRegExpFromStart(pattern: RegExp, value: string): boolean {
     return pattern.test(value);
   }
 
+  // Frozen patterns cannot update lastIndex, even when it starts at zero.
+  if (Object.isFrozen(pattern)) {
+    return new RegExp(pattern).test(value);
+  }
+
   // Global and sticky regexes retain match state in lastIndex.
   // Evaluate from the start without changing caller-owned state.
   const lastIndex = pattern.lastIndex;
