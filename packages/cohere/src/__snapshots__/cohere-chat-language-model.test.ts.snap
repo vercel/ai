@@ -1328,7 +1328,7 @@ exports[`doStream > tool call > should stream tool deltas 1`] = `
     "type": "tool-input-end",
   },
   {
-    "input": "{"location":"San Francisco"}",
+    "input": "{"location": "San Francisco"}",
     "toolCallId": "weather_e8p4pn45zt0t",
     "toolName": "weather",
     "type": "tool-call",
@@ -1378,7 +1378,7 @@ exports[`doStream > tool call > should stream tool deltas 1`] = `
     "type": "tool-input-end",
   },
   {
-    "input": "{"city":"San Francisco"}",
+    "input": "{"city": "San Francisco"}",
     "toolCallId": "cityAttractions_pyxssbwnq9fq",
     "toolName": "cityAttractions",
     "type": "tool-call",

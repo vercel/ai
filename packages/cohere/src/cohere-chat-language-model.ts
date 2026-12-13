@@ -19,7 +19,6 @@ import {
   isCustomReasoning,
   mapReasoningToProviderBudget,
   parseProviderOptions,
-  parseJSON,
   postJsonToApi,
   serializeModelOptions,
   WORKFLOW_SERIALIZE,
@@ -484,11 +483,12 @@ export class CohereChatLanguageModel implements LanguageModelV4 {
                     type: 'tool-call',
                     toolCallId: pendingToolCall.id,
                     toolName: pendingToolCall.name,
-                    input: JSON.stringify(
-                      (await parseJSON({
-                        text: pendingToolCall.arguments?.trim() || '{}',
-                      })) ?? {},
-                    ),
+                    // Arguments are passed through unparsed so that invalid
+                    // JSON becomes an invalid tool call. Cohere sometimes
+                    // returns empty or `null` arguments for tools without any.
+                    input: pendingToolCall.arguments
+                      .trim()
+                      .replace(/^(null)?$/, '{}'),
                   });
 
                   pendingToolCall.hasFinished = true;
