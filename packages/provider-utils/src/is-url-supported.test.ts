@@ -450,6 +450,27 @@ describe('isUrlSupported', () => {
       expect(pattern.lastIndex).toBe(5);
     });
 
+    it.each([/^https:/g, /^https:/y])(
+      'matches frozen %s from the start without changing lastIndex',
+      pattern => {
+        pattern.lastIndex = 5;
+        Object.freeze(pattern);
+        const supportedUrls = { 'image/*': [pattern] };
+
+        expect(
+          isUrlSupported({ mediaType: 'image/png', url, supportedUrls }),
+        ).toBe(true);
+        expect(
+          isUrlSupported({
+            mediaType: 'image/png',
+            url: 'http://example.com',
+            supportedUrls,
+          }),
+        ).toBe(false);
+        expect(pattern.lastIndex).toBe(5);
+      },
+    );
+
     it('preserves frozen non-stateful regexp behavior', () => {
       const pattern = /https:\/\/example\.com\/asset/;
       pattern.lastIndex = 5;
