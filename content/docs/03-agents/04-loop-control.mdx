@@ -63,8 +63,13 @@ When you provide `stopWhen`, the agent continues executing after tool calls unti
 The AI SDK provides several built-in stopping conditions:
 
 - `isStepCount(count)` — stops after a specified number of steps
+- `isToolCallCount(count)` — stops when the total number of tool calls across completed steps reaches or exceeds the threshold
 - `hasToolCall(...toolNames)` — stops when any of the specified tools is called
 - `isLoopFinished()` — never triggers, letting the loop run until the agent is naturally finished
+
+`isToolCallCount` counts every entry in `step.toolCalls`, including failed calls and calls that never execute.
+The SDK checks the condition after a step, so `stopWhen: isToolCallCount(10)` allows a batch of four calls after eight earlier calls and stops at twelve.
+A zero or negative threshold is met on the first check and still allows the initial step.
 
 ### Run Up to a Maximum Number of Steps
 
