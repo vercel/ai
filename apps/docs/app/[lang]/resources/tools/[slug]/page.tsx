@@ -58,6 +58,16 @@ const ToolPage = async ({ params }: { params: Promise<{ slug: string }> }) => {
                 Learn More
               </Link>
             ) : null}
+            {tool.privacyUrl ? (
+              <Link
+                className={linkButtonClass}
+                href={tool.privacyUrl}
+                rel="noopener noreferrer"
+                target="_blank"
+              >
+                Privacy Policy
+              </Link>
+            ) : null}
           </div>
         </div>
         {tool.tags && tool.tags.length > 0 ? (
