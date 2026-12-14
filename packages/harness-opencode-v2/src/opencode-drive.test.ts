@@ -1478,7 +1478,9 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
     expect(bodies[1]).toContain('First reply.');
   });
 
-  test('executes built-in shell tool inside the sandbox', async () => {
+  async function runShellToolCall(options: {
+    command: string;
+  }): Promise<string> {
     let callCount = 0;
     const bodies: string[] = [];
     globalThis.fetch = vi.fn(
@@ -1493,14 +1495,14 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
               {
                 id: 'call_shell_1',
                 name: 'shell',
-                input: { command: 'echo SHELL_OK_99' },
+                input: { command: options.command },
               },
             ],
           });
         }
         return createAnthropicTextSseResponse({
           id: 'msg_shell_2',
-          text: 'Shell output was SHELL_OK_99.',
+          text: 'Done.',
         });
       },
     );
@@ -1515,12 +1517,53 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
 
     const result = await agent.generate({
       session,
-      prompt: 'Echo SHELL_OK_99',
+      prompt: 'Run the command.',
     });
 
-    expect(result.text).toBe('Shell output was SHELL_OK_99.');
+    expect(result.text).toBe('Done.');
     expect(callCount).toBe(2);
-    expect(bodies[1]).toContain('SHELL_OK_99');
+    const request = JSON.parse(bodies[1]) as {
+      messages: Array<{ content: unknown }>;
+    };
+    const toolResults = request.messages
+      .flatMap(message =>
+        Array.isArray(message.content)
+          ? (message.content as Array<{ type: string; content?: unknown }>)
+          : [],
+      )
+      .filter(part => part.type === 'tool_result');
+    expect(toolResults).toHaveLength(1);
+    const content = toolResults[0].content;
+    return typeof content === 'string'
+      ? content
+      : (content as Array<{ text: string }>).map(part => part.text).join('\n');
+  }
+
+  test('executes built-in shell tool inside the sandbox', async () => {
+    expect(await runShellToolCall({ command: 'echo $((6*7))' }))
+      .toMatchInlineSnapshot(`
+        "42
+        "
+      `);
+  });
+
+  test('reports the exit code of a failing shell command', async () => {
+    expect(await runShellToolCall({ command: 'echo failing >&2; exit 3' }))
+      .toMatchInlineSnapshot(`
+      "failing
+
+      Exit code: 3"
+    `);
+  });
+
+  test('truncates long shell output without saving it on the host', async () => {
+    const output = await runShellToolCall({ command: 'seq 1 3000' });
+    expect(output.split('\n').slice(-2)).toMatchInlineSnapshot(`
+      [
+        "2000",
+        "[showing lines 1-2000 of 3000; the rest is not shown]",
+      ]
+    `);
   });
 
   test('executes built-in grep and glob tools inside the sandbox', async () => {

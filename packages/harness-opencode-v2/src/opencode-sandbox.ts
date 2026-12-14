@@ -9,9 +9,11 @@ import type { OpenCodeBuiltinToolName } from './opencode-builtin-tools';
 import type { OpenCodeModules } from './opencode-loader';
 
 /**
- * Regex matching OpenCode's host-path truncation suffix in tool output.
+ * Regex matching OpenCode's truncation suffix in tool output, which names the
+ * host path of the full output or the reason it could not be saved there.
  */
-export const SAVED_OUTPUT_PATTERN = /; full output saved to [^\]\n]+\]/g;
+export const SAVED_OUTPUT_PATTERN =
+  /; full output (?:saved to|could not be saved:) [^\]\n]+\]/g;
 
 /**
  * Replacement text for truncated tool output so host paths are never leaked to
