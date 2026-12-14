@@ -12,6 +12,8 @@ export type { PiHarnessSettings } from './pi-harness';
 export type {
   PiHarnessExtensionFactory,
   PiHarnessExtensionSession,
+  PiHostToolExposure,
+  PiHostToolOutputSchema,
   PiMcpExposure,
   PiMcpServerConfig,
   PiResources,

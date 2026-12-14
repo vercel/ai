@@ -13,6 +13,8 @@ import {
   createPiSession,
   type PiCacheRetention,
   type PiHarnessExtensionFactory,
+  type PiHostToolExposure,
+  type PiHostToolOutputSchema,
   type PiMcpServerConfig,
   type PiMcpSettings,
   type PiResources,
@@ -110,6 +112,28 @@ export type PiHarnessSettings = {
    * Filesystem-discovered user and project extensions remain disabled.
    */
   readonly extensionFactories?: ReadonlyArray<PiHarnessExtensionFactory>;
+  /**
+   * Optional Pi tool exposure resolver for host-defined tools (`userTools`).
+   *
+   * Useful when an inline Pi extension (such as `codemode`) is loaded via
+   * `extensionFactories`: returning `'model-only'` keeps approval-gated or
+   * interactive host tools declared to the model while preventing nested
+   * programmatic invocation via `ctx.executeTool()` that would deadlock an
+   * in-process script turn.
+   */
+  readonly hostToolExposure?: (
+    toolName: string,
+  ) => PiHostToolExposure | undefined;
+  /**
+   * Optional JSON Schema 7 output schema resolver for host-defined tools.
+   *
+   * When a host tool declares an `outputSchema`, Pi attaches structured
+   * `structuredContent` on successful results so programmatic callers (such as
+   * `codemode` scripts) receive structured values instead of serialized text.
+   */
+  readonly hostToolOutputSchema?: (
+    toolName: string,
+  ) => PiHostToolOutputSchema | undefined;
   /**
    * Absolute sandbox paths that widen or narrow what Pi's native file tools
    * can reach. `readableRoots` lets `read`, `ls`, `find`, and `grep` reach
@@ -255,6 +279,12 @@ export function createPi(
           ...(settings.providers ? { providers: settings.providers } : {}),
           ...(settings.extensionFactories
             ? { extensionFactories: settings.extensionFactories }
+            : {}),
+          ...(settings.hostToolExposure
+            ? { hostToolExposure: settings.hostToolExposure }
+            : {}),
+          ...(settings.hostToolOutputSchema
+            ? { hostToolOutputSchema: settings.hostToolOutputSchema }
             : {}),
           ...(settings.fileToolPathPolicy
             ? { fileToolPathPolicy: settings.fileToolPathPolicy }

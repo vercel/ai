@@ -3264,6 +3264,16 @@ describe('createPiSession', () => {
       settings: { mcpSettings: { outputGuard: true } },
       resumeStateType: 'continue-turn' as const,
     },
+    {
+      name: 'hostToolExposure changed',
+      settings: { hostToolExposure: () => 'model-only' as const },
+      resumeStateType: 'continue-turn' as const,
+    },
+    {
+      name: 'hostToolOutputSchema changed',
+      settings: { hostToolOutputSchema: () => ({ type: 'object' as const }) },
+      resumeStateType: 'continue-turn' as const,
+    },
   ])('cold-restores a parked session when $name', async input => {
     const toolStarted = createDeferred<void>();
     const {
@@ -4669,6 +4679,231 @@ describe('createPiSession', () => {
         await session.doDestroy();
       } finally {
         await rm(plantedSessionDir, { recursive: true, force: true });
+      }
+    });
+  });
+
+  describe('host tool exposure and outputSchema', () => {
+    it('passes configured exposure and outputSchema to defineTool and populates structuredContent on success', async () => {
+      const toolStarted = createDeferred<void>();
+      let structuredResult: unknown;
+      let plainResult: unknown;
+      const { session: fakePiSession } = createFakePiSession({
+        promptImplementation: async () => {
+          const fetchMetrics = piMock.customTools.find(
+            tool => tool.name === 'fetchMetrics',
+          );
+          const askApproval = piMock.customTools.find(
+            tool => tool.name === 'askApproval',
+          );
+          if (!fetchMetrics || !askApproval) {
+            throw new Error('Expected host tools to be registered.');
+          }
+          const p1 = fetchMetrics.execute(
+            'call-metrics',
+            {},
+            undefined,
+            undefined,
+            undefined as never,
+          );
+          const p2 = askApproval.execute(
+            'call-approval',
+            {},
+            undefined,
+            undefined,
+            undefined as never,
+          );
+          toolStarted.resolve();
+          [structuredResult, plainResult] = await Promise.all([p1, p2]);
+        },
+      });
+      piMock.session = fakePiSession;
+
+      const outputSchema = {
+        type: 'object' as const,
+        properties: {
+          latencyMs: { type: 'number' as const },
+          ok: { type: 'boolean' as const },
+        },
+        required: ['latencyMs', 'ok'],
+      };
+      const session = await createPiSession({
+        sessionId: 'session-host-tool-exposure-schema',
+        sandboxSession: createSandboxSession(),
+        sessionWorkDir: '/sandbox/work',
+        settings: {
+          hostToolExposure: name => {
+            if (name === 'askApproval') return 'model-only';
+            if (name === 'codemodeHelper') return 'codemode';
+            return undefined;
+          },
+          hostToolOutputSchema: name =>
+            name === 'fetchMetrics' ? outputSchema : undefined,
+        },
+        clientApp: 'ai-sdk-harness-pi/0.0.0-test',
+        isResume: false,
+      });
+
+      try {
+        const control = await session.doPromptTurn({
+          skills: [],
+          prompt: 'check system',
+          tools: [
+            { name: 'fetchMetrics' },
+            { name: 'askApproval' },
+            { name: 'codemodeHelper' },
+          ],
+          emit: vi.fn(),
+        });
+        await toolStarted.promise;
+
+        const fetchMetricsDef = piMock.customTools.find(
+          t => t.name === 'fetchMetrics',
+        );
+        const askApprovalDef = piMock.customTools.find(
+          t => t.name === 'askApproval',
+        );
+        const codemodeHelperDef = piMock.customTools.find(
+          t => t.name === 'codemodeHelper',
+        );
+
+        expect(fetchMetricsDef?.exposure).toBeUndefined();
+        expect(fetchMetricsDef?.outputSchema).toMatchObject(outputSchema);
+        expect(askApprovalDef?.exposure).toBe('model-only');
+        expect(askApprovalDef?.outputSchema).toBeUndefined();
+        expect(codemodeHelperDef?.exposure).toBe('codemode');
+
+        const createCallOptions = piMock.createAgentSession.mock.lastCall?.[0];
+        expect(createCallOptions?.tools).toContain('fetchMetrics');
+        expect(createCallOptions?.tools).toContain('askApproval');
+        expect(createCallOptions?.tools).not.toContain('codemodeHelper');
+
+        await control.submitToolResult({
+          toolCallId: 'call-metrics',
+          output: { latencyMs: 42, ok: true },
+        });
+        await control.submitToolResult({
+          toolCallId: 'call-approval',
+          output: { approved: true },
+        });
+        await control.done;
+
+        expect(structuredResult).toEqual({
+          content: [{ type: 'text', text: '{"latencyMs":42,"ok":true}' }],
+          details: null,
+          structuredContent: { latencyMs: 42, ok: true },
+        });
+        expect(plainResult).toEqual({
+          content: [{ type: 'text', text: '{"approved":true}' }],
+          details: null,
+        });
+      } finally {
+        await session.doDestroy();
+      }
+    });
+
+    it('uses redacted json toolResult for structuredContent and omits structuredContent on errors or non-json toModelOutput', async () => {
+      const toolStarted = createDeferred<void>();
+      let jsonModelResult: unknown;
+      let textModelResult: unknown;
+      let errorResult: unknown;
+      const { session: fakePiSession } = createFakePiSession({
+        promptImplementation: async () => {
+          const toolDef = piMock.customTools.find(t => t.name === 'queryUser');
+          if (!toolDef) throw new Error('Expected queryUser tool.');
+          const p1 = toolDef.execute(
+            'call-json',
+            {},
+            undefined,
+            undefined,
+            undefined as never,
+          );
+          const p2 = toolDef.execute(
+            'call-text',
+            {},
+            undefined,
+            undefined,
+            undefined as never,
+          );
+          const p3 = toolDef.execute(
+            'call-err',
+            {},
+            undefined,
+            undefined,
+            undefined as never,
+          );
+          toolStarted.resolve();
+          [jsonModelResult, textModelResult, errorResult] = await Promise.all([
+            p1,
+            p2,
+            p3,
+          ]);
+        },
+      });
+      piMock.session = fakePiSession;
+
+      const session = await createPiSession({
+        sessionId: 'session-host-tool-redacted-schema',
+        sandboxSession: createSandboxSession(),
+        sessionWorkDir: '/sandbox/work',
+        settings: {
+          hostToolOutputSchema: () => ({ type: 'object' }),
+        },
+        clientApp: 'ai-sdk-harness-pi/0.0.0-test',
+        isResume: false,
+      });
+
+      try {
+        const control = await session.doPromptTurn({
+          skills: [],
+          prompt: 'run',
+          tools: [{ name: 'queryUser' }],
+          emit: vi.fn(),
+        });
+        await toolStarted.promise;
+
+        await control.submitToolResult({
+          toolCallId: 'call-json',
+          output: { publicId: 'u1', secretToken: 'do-not-leak' },
+          toolResult: {
+            type: 'tool-result',
+            toolCallId: 'call-json',
+            toolName: 'queryUser',
+            output: { type: 'json', value: { publicId: 'u1' } },
+          },
+        });
+        await control.submitToolResult({
+          toolCallId: 'call-text',
+          output: { secretToken: 'do-not-leak' },
+          toolResult: {
+            type: 'tool-result',
+            toolCallId: 'call-text',
+            toolName: 'queryUser',
+            output: { type: 'text', value: 'redacted summary' },
+          },
+        });
+        await control.submitToolResult({
+          toolCallId: 'call-err',
+          output: { error: 'boom' },
+          isError: true,
+        });
+        await control.done;
+
+        expect(jsonModelResult).toEqual({
+          content: [{ type: 'text', text: '{"publicId":"u1"}' }],
+          details: undefined,
+          structuredContent: { publicId: 'u1' },
+        });
+        expect(textModelResult).toEqual({
+          content: [{ type: 'text', text: 'redacted summary' }],
+          details: undefined,
+        });
+        expect(errorResult).toEqual({
+          content: [{ type: 'text', text: '{"error":"boom"}' }],
+          details: null,
+        });
+      } finally {
+        await session.doDestroy();
       }
     });
   });

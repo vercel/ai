@@ -127,3 +127,16 @@ test('createPi accepts project resources', () => {
   // @ts-expect-error
   createPi({ resources: { skills: [{ name: 'brand-voice' }] } });
 });
+
+test('createPi accepts hostToolExposure and hostToolOutputSchema callbacks', () => {
+  createPi({
+    hostToolExposure: toolName =>
+      toolName === 'approveDeploy' ? 'model-only' : 'direct',
+    hostToolOutputSchema: toolName =>
+      toolName === 'getStatus'
+        ? { type: 'object', properties: { ok: { type: 'boolean' } } }
+        : undefined,
+  });
+  // @ts-expect-error
+  createPi({ hostToolExposure: () => 'invalid-exposure' });
+});

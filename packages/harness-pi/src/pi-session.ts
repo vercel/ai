@@ -19,6 +19,7 @@ import {
   type ProviderConfig,
   type Skill,
   type ToolDefinition,
+  type ToolExposure,
 } from '@earendil-works/pi-coding-agent';
 import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
@@ -274,6 +275,22 @@ export interface PiMcpSettings {
 export type PiCacheRetention = 'none' | 'short' | 'long';
 
 /**
+ * Pi exposure modes available for host-defined tools (for example marking
+ * approval-gated host tools `'model-only'` when an inline extension such as
+ * `codemode` is loaded via `extensionFactories`).
+ */
+export type PiHostToolExposure = ToolExposure;
+
+/**
+ * JSON Schema 7 describing the structured result (`structuredContent`) of a
+ * host-defined tool so programmatic callers such as Pi's `codemode` receive
+ * structured values instead of serialized text.
+ */
+export type PiHostToolOutputSchema = NonNullable<
+  HarnessV1ToolSpec['inputSchema']
+>;
+
+/**
  * The harness session a Pi extension factory runs in.
  */
 export interface PiHarnessExtensionSession {
@@ -351,6 +368,12 @@ export interface PiSessionSettings {
   readonly mcpSettings?: PiMcpSettings;
   readonly providers?: Readonly<Record<string, ProviderConfig>>;
   readonly extensionFactories?: ReadonlyArray<PiHarnessExtensionFactory>;
+  readonly hostToolExposure?: (
+    toolName: string,
+  ) => PiHostToolExposure | undefined;
+  readonly hostToolOutputSchema?: (
+    toolName: string,
+  ) => PiHostToolOutputSchema | undefined;
   readonly fileToolPathPolicy?: PiFileToolPathPolicy;
   readonly resources?: PiResources;
   readonly sessionStorage?: PiSessionStorage;
@@ -407,6 +430,9 @@ function hasCompatibleReattachSettings(
     parked.settings.providers === current.settings.providers &&
     parked.settings.extensionFactories ===
       current.settings.extensionFactories &&
+    parked.settings.hostToolExposure === current.settings.hostToolExposure &&
+    parked.settings.hostToolOutputSchema ===
+      current.settings.hostToolOutputSchema &&
     parked.settings.fileToolPathPolicy ===
       current.settings.fileToolPathPolicy &&
     parked.settings.resources === current.settings.resources &&
@@ -1371,6 +1397,8 @@ export async function createPiSession(
       ...userTools.map(spec =>
         buildUserToolDefinition({
           spec,
+          exposure: input.settings.hostToolExposure?.(spec.name),
+          outputSchema: input.settings.hostToolOutputSchema?.(spec.name),
           pending: pendingToolResults,
           onPending: emitEarlyFinishStepIfReady,
           takeEarlyResult: toolCallId => {
@@ -1436,7 +1464,14 @@ export async function createPiSession(
     }
 
     const { customTools, builtinNames } = buildToolDefinitions(userTools);
-    const toolNames = customTools.map(t => t.name);
+    const toolNames = customTools
+      .filter(
+        t =>
+          t.exposure === undefined ||
+          t.exposure === 'direct' ||
+          t.exposure === 'model-only',
+      )
+      .map(t => t.name);
 
     const { session } = await createAgentSession({
       cwd: sessionWorkDir,
@@ -2333,30 +2368,66 @@ function buildBuiltinToolDefinition(input: {
   }
 }
 
-function toPiHostToolResult(submission: HostToolSubmission): {
+type PiStructuredContent = NonNullable<
+  AgentToolResult<unknown>['structuredContent']
+>;
+
+function toStructuredJsonValue(
+  value: unknown,
+): PiStructuredContent | undefined {
+  if (value === undefined) return undefined;
+  try {
+    const serialized = JSON.stringify(value);
+    if (serialized === undefined) return undefined;
+    return secureJsonParse(serialized) as PiStructuredContent;
+  } catch {
+    return undefined;
+  }
+}
+
+function toPiHostToolResult(
+  submission: HostToolSubmission,
+  options?: { hasOutputSchema?: boolean },
+): {
   result: AgentToolResult<unknown>;
   isError: boolean;
 } {
   const continuation =
     'Call the tool again with narrower parameters to inspect the omitted output.';
+  const hasOutputSchema = options?.hasOutputSchema === true;
   if (submission.toolResult == null) {
+    const isError = submission.isError === true;
+    const structuredContent =
+      hasOutputSchema && !isError
+        ? toStructuredJsonValue(submission.output)
+        : undefined;
     return {
-      result: asPiToolResult(
-        truncatePiToolOutputHead(
-          serializeToolOutput(submission.output),
-          continuation,
+      result: {
+        ...asPiToolResult(
+          truncatePiToolOutputHead(
+            serializeToolOutput(submission.output),
+            continuation,
+          ),
         ),
-      ),
-      isError: submission.isError === true,
+        ...(structuredContent === undefined ? {} : { structuredContent }),
+      },
+      isError,
     };
   }
   const converted = convertHarnessToolModelOutput({
     output: submission.toolResult.output,
   });
+  const isError = submission.isError === true || converted.isError;
   const content = truncatePiToolModelOutput({
     content: converted.content,
     continuation,
   });
+  const structuredContent =
+    hasOutputSchema &&
+    !isError &&
+    submission.toolResult.output.type === 'json'
+      ? toStructuredJsonValue(submission.toolResult.output.value)
+      : undefined;
   return {
     result: {
       content: content.map(part =>
@@ -2369,18 +2440,23 @@ function toPiHostToolResult(submission: HostToolSubmission): {
             },
       ),
       details: undefined,
+      ...(structuredContent === undefined ? {} : { structuredContent }),
     },
-    isError: submission.isError === true || converted.isError,
+    isError,
   };
 }
 
 function buildUserToolDefinition({
   spec,
+  exposure,
+  outputSchema,
   pending,
   onPending,
   takeEarlyResult,
 }: {
   spec: HarnessV1ToolSpec;
+  exposure?: PiHostToolExposure | undefined;
+  outputSchema?: PiHostToolOutputSchema | undefined;
   pending: Map<string, PendingToolResult>;
   onPending: () => void;
   takeEarlyResult: (toolCallId: string) => HostToolSubmission | undefined;
@@ -2390,11 +2466,16 @@ function buildUserToolDefinition({
     properties: {},
     additionalProperties: true,
   };
+  const hasOutputSchema = outputSchema !== undefined;
   return defineTool({
     name: spec.name,
     label: spec.name,
     description: spec.description ?? `User-registered tool ${spec.name}`,
     parameters: toolSpecToTypeBoxParameters(schema),
+    ...(exposure !== undefined ? { exposure } : {}),
+    ...(hasOutputSchema
+      ? { outputSchema: toolSpecToTypeBoxParameters(outputSchema) }
+      : {}),
     async execute(toolCallId) {
       const early = takeEarlyResult(toolCallId);
       return (
@@ -2405,7 +2486,7 @@ function buildUserToolDefinition({
             })
           : Promise.resolve(early)
       ).then(submission => {
-        const converted = toPiHostToolResult(submission);
+        const converted = toPiHostToolResult(submission, { hasOutputSchema });
         if (submission.toolResult != null && converted.isError) {
           throw new Error(
             converted.result.content

@@ -208,4 +208,32 @@ describe('createPi adapter', () => {
     expect(input?.resumeEntries).toBeUndefined();
     expect(input?.resumePendingToolBatch).toBeUndefined();
   });
+
+  it('forwards hostToolExposure and hostToolOutputSchema to createPiSession', async () => {
+    mocks.createPiSession.mockClear();
+    const hostToolExposure = (toolName: string) =>
+      toolName === 'approveDeploy' ? ('model-only' as const) : undefined;
+    const hostToolOutputSchema = (toolName: string) =>
+      toolName === 'getStatus'
+        ? { type: 'object' as const, properties: { ok: { type: 'boolean' as const } } }
+        : undefined;
+
+    await createPi({
+      hostToolExposure,
+      hostToolOutputSchema,
+    }).doStart({
+      sessionId: 'session-host-tool-settings',
+      sandboxSession: {} as never,
+      sessionWorkDir: '/sandbox/work',
+    });
+
+    expect(mocks.createPiSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        settings: expect.objectContaining({
+          hostToolExposure,
+          hostToolOutputSchema,
+        }),
+      }),
+    );
+  });
 });
