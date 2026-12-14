@@ -19,6 +19,7 @@ import {
   createJsonResponseHandler,
   createProviderStreamError,
   generateId,
+  isRecord,
   parseProviderOptions,
   postJsonToApi,
   serializeModelOptions,
@@ -572,15 +573,22 @@ export class HuggingFaceResponsesLanguageModel implements LanguageModelV4 {
 function createHuggingFaceResponsesStreamError(
   event: unknown,
 ): ReturnType<typeof createProviderStreamError> | undefined {
-  const outer = asRecord(event);
-  if (outer?.type !== 'error' && outer?.type !== 'response.failed') {
+  if (
+    !isRecord(event) ||
+    (event.type !== 'error' && event.type !== 'response.failed')
+  ) {
     return undefined;
   }
 
+  const response = isRecord(event.response) ? event.response : undefined;
   const details =
-    outer.type === 'response.failed'
-      ? asRecord(asRecord(outer.response)?.error)
-      : (asRecord(outer.error) ?? outer);
+    event.type === 'response.failed'
+      ? isRecord(response?.error)
+        ? response.error
+        : undefined
+      : isRecord(event.error)
+        ? event.error
+        : event;
 
   if (details == null || typeof details.message !== 'string') {
     return undefined;
@@ -593,16 +601,10 @@ function createHuggingFaceResponsesStreamError(
 
   return createProviderStreamError({
     message: details.message,
-    type: outer.type,
+    type: event.type,
     code,
     data: event,
   });
-}
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === 'object' && value != null
-    ? (value as Record<string, unknown>)
-    : undefined;
 }
 
 const huggingfaceResponsesOutputSchema = () =>

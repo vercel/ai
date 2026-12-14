@@ -236,9 +236,7 @@ async function parseClaudeCredentialFile(
   text: string,
 ): Promise<ClaudeCredentialFile | undefined> {
   const parsed = await safeParseJSON({ text });
-  return parsed.success && isRecord(parsed.value)
-    ? (parsed.value as ClaudeCredentialFile)
-    : undefined;
+  return parsed.success && isRecord(parsed.value) ? parsed.value : undefined;
 }
 
 async function writeClaudeCredentialFile({

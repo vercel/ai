@@ -144,7 +144,7 @@ export function createElevenLabs(
     });
   };
 
-  return provider as ElevenLabsProvider;
+  return provider;
 }
 
 /**

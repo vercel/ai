@@ -29,7 +29,7 @@ describe('ToolLoopAgent', () => {
       const agent = new ToolLoopAgent({ model: new MockLanguageModelV4() });
 
       expectTypeOf(agent.settings).toEqualTypeOf<
-        Readonly<ToolLoopAgentSettings<never, {}, Context, never>>
+        Readonly<ToolLoopAgentSettings>
       >();
     });
   });

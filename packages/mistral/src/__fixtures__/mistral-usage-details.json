@@ -32,7 +32,7 @@
       "additional_prompt_token_detail": ["value"]
     },
     "completion_tokens_details": {
-      "reasoning_tokens": 7,
+      "reasoning_tokens": 1,
       "additional_completion_detail": "value"
     },
     "additional_usage_field": {

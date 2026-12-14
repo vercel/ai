@@ -1323,9 +1323,7 @@ export function runPrompt<
               true &&
             execution?.toolOutput != null
           ) {
-            stepProviderToolResults.push(
-              execution.toolOutput as ContentPart<TOOLS>,
-            );
+            stepProviderToolResults.push(execution.toolOutput);
           }
           if (execution != null) {
             await publishToolExecutionEnd(execution);
@@ -1476,7 +1474,7 @@ export function runPrompt<
                 input: parsedToolCall.input,
                 error: new Error(invalidToolInputMessage),
                 dynamic: true,
-              } as TextStreamPart<TOOLS>);
+              });
             });
             await submitToolResult({
               toolCallId: toolCall.toolCallId,
@@ -1765,7 +1763,7 @@ function asToolCallTextStreamPart<TOOLS extends ToolSet>(input: {
       `Expected parsed tool-call stream part, got '${input.part.type}'.`,
     );
   }
-  return input.part as ToolCallTextStreamPart;
+  return input.part;
 }
 
 function displayHostToolCall(input: {
@@ -1987,7 +1985,7 @@ export async function validateToolCall<TOOLS extends ToolSet>(args: {
     messages: [],
   });
 
-  return parsed as TextStreamPart<TOOLS>;
+  return parsed;
 }
 
 /** Best-effort plain text of the turn's prompt, for telemetry input messages. */

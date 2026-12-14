@@ -885,10 +885,11 @@ export class HarnessAgent<
         schema: this.settings.callOptionsSchema,
         context: { field: 'options' },
       });
-      callOptions = {
+      const validatedCallOptions = {
         ...options,
         options: validatedOptions,
-      } as unknown as typeof options;
+      };
+      callOptions = validatedCallOptions;
     }
 
     const {
@@ -1025,6 +1026,7 @@ export class HarnessAgent<
       const t = tool as {
         description?: ToolSet[string]['description'];
         inputSchema?: unknown;
+        deferLoading?: boolean;
       };
       let inputSchema: HarnessAgentToolSpec['inputSchema'];
       if (t.inputSchema != null) {
@@ -1041,6 +1043,7 @@ export class HarnessAgent<
         description:
           typeof t.description === 'string' ? t.description : undefined,
         inputSchema,
+        ...(t.deferLoading === true ? { deferLoading: true } : {}),
       });
     }
     return specs;

@@ -159,7 +159,7 @@ export function createGladia(
     });
   };
 
-  return provider as GladiaProvider;
+  return provider;
 }
 
 /**

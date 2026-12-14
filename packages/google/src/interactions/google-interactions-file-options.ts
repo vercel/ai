@@ -17,6 +17,11 @@ const spreadsheetOptionsSchema = z.object({
 
 export const googleInteractionsFileOptionsSchema = z.object({
   resolution: z.enum(['low', 'medium', 'high']).optional(),
+  /**
+   * Role of an input image in a mask-constrained edit: the editable
+   * `base_image`, or the binary PNG `mask` whose white pixels may change.
+   */
+  referenceType: z.enum(['base_image', 'mask']).optional(),
   processing: z
     .union([
       z.enum(['agentic', 'static']),

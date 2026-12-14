@@ -1,4 +1,4 @@
-import type { JSONObject, JSONSchema7, JSONValue } from '@ai-sdk/provider';
+import type { JSONSchema7, JSONValue } from '@ai-sdk/provider';
 import {
   dynamicTool,
   jsonSchema,
@@ -87,7 +87,7 @@ export function createMCPToolDefinition(
           app: {
             ...appMeta,
             mimeType: MCP_APP_MIME_TYPE,
-          } as JSONObject,
+          },
         }
       : {}),
   } satisfies McpProviderMetadata;
@@ -160,7 +160,7 @@ function mcpToModelOutput({
  */
 function mcpErrorToModelOutput(output: object): ToolResultOutput | undefined {
   if ('content' in output && Array.isArray(output.content)) {
-    const parts = output.content as Array<{ type?: string; text?: unknown }>;
+    const parts = output.content;
 
     if (
       parts.length > 0 &&

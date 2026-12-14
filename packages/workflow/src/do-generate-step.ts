@@ -1,11 +1,7 @@
 import { serializeTelemetryBody } from './serializable-telemetry-body.js';
 import type { LanguageModelV4Prompt } from '@ai-sdk/provider';
 import { generateId, convertUint8ArrayToBase64 } from '@ai-sdk/provider-utils';
-import {
-  ToolChoiceViolationError,
-  type LanguageModel,
-  type ModelMessage,
-} from 'ai';
+import { ToolChoiceViolationError, type LanguageModel } from 'ai';
 import {
   asLanguageModelUsage,
   convertToLanguageModelPrompt,
@@ -215,17 +211,13 @@ async function generateModelCall(
         parseToolCall({
           toolCall,
           tools,
-          repairToolCall: trackedRepairToolCall as Parameters<
-            typeof parseToolCall
-          >[0]['repairToolCall'],
+          repairToolCall: trackedRepairToolCall,
           instructions:
             modelPrompt
               .filter(message => message.role === 'system')
               .map(message => message.content)
               .join('\n') || undefined,
-          messages: prompt.filter(
-            message => message.role !== 'system',
-          ) as unknown as ModelMessage[],
+          messages: prompt.filter(message => message.role !== 'system'),
         }),
       ),
   );

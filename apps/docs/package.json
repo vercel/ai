@@ -11,7 +11,8 @@
     "start:site": "next start",
     "type-check:site": "pnpm sync-content && fumadocs-mdx && tsc --noEmit",
     "test:site": "node --test scripts/*.test.mjs",
-    "validate:site": "pnpm test:site && pnpm build:site"
+    "validate:site": "pnpm test:site && pnpm build:site",
+    "lint:types": "cd ../.. && oxlint --type-aware apps/docs"
   },
   "dependencies": {
     "@shikijs/langs": "3.23.0",

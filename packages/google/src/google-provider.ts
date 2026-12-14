@@ -47,10 +47,7 @@ import { GoogleVideoModel } from './google-video-model';
 import type { GoogleVideoModelId } from './google-video-settings';
 import { GoogleSpeechModel } from './google-speech-model';
 import type { GoogleSpeechModelId } from './google-speech-model-options';
-import {
-  GoogleInteractionsLanguageModel,
-  type GoogleInteractionsModelInput,
-} from './interactions/google-interactions-language-model';
+import { GoogleInteractionsLanguageModel } from './interactions/google-interactions-language-model';
 import type { GoogleInteractionsModelId } from './interactions/google-interactions-language-model-options';
 import type { GoogleInteractionsAgentName } from './interactions/google-interactions-agent';
 import { GoogleRealtimeModel } from './realtime/google-realtime-model';
@@ -436,16 +433,13 @@ export function createGoogle(
       | { agent: GoogleInteractionsAgentName }
       | { managedAgent: string },
   ) =>
-    new GoogleInteractionsLanguageModel(
-      modelIdOrAgent as GoogleInteractionsModelInput,
-      {
-        provider: `${providerName}.interactions`,
-        baseURL,
-        headers: getHeaders,
-        generateId: options.generateId ?? generateId,
-        fetch: options.fetch,
-      },
-    );
+    new GoogleInteractionsLanguageModel(modelIdOrAgent, {
+      provider: `${providerName}.interactions`,
+      baseURL,
+      headers: getHeaders,
+      generateId: options.generateId ?? generateId,
+      fetch: options.fetch,
+    });
 
   const provider = function (modelId: GoogleModelId) {
     if (new.target) {
@@ -496,7 +490,7 @@ export function createGoogle(
   provider.interactions = createInteractionsModel;
   provider.tools = googleTools;
 
-  return provider as GoogleProvider;
+  return provider;
 }
 
 /**

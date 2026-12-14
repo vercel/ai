@@ -410,7 +410,7 @@ function createQuestionPreToolUseHook(input: {
               permissionDecision: 'allow',
               updatedInput: {
                 ...nativeResult.updatedInput,
-              } as Record<string, unknown>,
+              },
             }
           : {
               permissionDecision: 'deny',

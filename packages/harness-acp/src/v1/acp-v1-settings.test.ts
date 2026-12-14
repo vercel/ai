@@ -62,13 +62,12 @@ describe('validateACPV1Settings', () => {
   it('requires tool call classification and host tool resolution callbacks', () => {
     expect(
       validate({
-        isMcpToolCall: undefined as unknown as ACPV1Settings['isMcpToolCall'],
+        isMcpToolCall: undefined,
       }),
     ).toThrow('ACP isMcpToolCall must be a function.');
     expect(
       validate({
-        resolveHostToolCall:
-          undefined as unknown as ACPV1Settings['resolveHostToolCall'],
+        resolveHostToolCall: undefined,
       }),
     ).toThrow('ACP resolveHostToolCall must be a function.');
   });

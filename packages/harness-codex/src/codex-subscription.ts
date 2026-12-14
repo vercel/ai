@@ -289,9 +289,7 @@ async function parseCodexAuthFile(
   text: string,
 ): Promise<CodexAuthFile | undefined> {
   const parsed = await safeParseJSON({ text });
-  return parsed.success && isRecord(parsed.value)
-    ? (parsed.value as CodexAuthFile)
-    : undefined;
+  return parsed.success && isRecord(parsed.value) ? parsed.value : undefined;
 }
 
 async function toCodexCredential(value: CodexAuthFile): Promise<

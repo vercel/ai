@@ -167,11 +167,8 @@ export function createTelemetryDispatcher({
         Callback<InferTelemetryEvent<TelemetryEvent<KEY>>>
       >
     ).map(
-      callback =>
-        ((event: TelemetryEvent<KEY>) =>
-          callback(augmentEvent(event, telemetryMetadata))) as Callback<
-          TelemetryEvent<KEY>
-        >,
+      callback => (event: TelemetryEvent<KEY>) =>
+        callback(augmentEvent(event, telemetryMetadata)),
     );
 
     if (integrationCallbacks.length === 0) {

@@ -376,7 +376,7 @@ describe('stopPreviousBridge', () => {
       run => run.slice('kill -TERM '.length).split(' ').length,
     );
     expect(batchSizes).toEqual([500, 500, 201]);
-    expect(killRuns[0]!.startsWith('kill -TERM 42 ')).toBe(true);
+    expect(killRuns[0].startsWith('kill -TERM 42 ')).toBe(true);
   });
 
   it('handles parent-child cycles without looping', async () => {
@@ -423,8 +423,11 @@ describe('stopPreviousBridge', () => {
       bridgeType: 'claude-code',
     });
 
-    expect(runOptions[0]?.maxOutputLength).toBeGreaterThan(0);
-    expect(runOptions[1]?.maxOutputLength).toBeGreaterThan(0);
+    // Every command, including the signal delivery, keeps host buffering bounded.
+    expect(runOptions.length).toBe(4);
+    for (const options of runOptions) {
+      expect(options.maxOutputLength).toBeGreaterThan(0);
+    }
     expect(runs).toEqual([
       bridgeProbe,
       processListing,
@@ -440,7 +443,7 @@ describe('stopPreviousBridge', () => {
       bridgeStateDir,
       bridgeType: 'claude-code',
     });
-    const listingCommand = runs[1]!;
+    const listingCommand = runs[1];
 
     const workDir = await mkdtemp(path.join(tmpdir(), 'proc-glob-test-'));
     try {

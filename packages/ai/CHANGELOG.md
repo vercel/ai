@@ -1,5 +1,60 @@
 # ai
 
+## 7.1.5
+
+### Patch Changes
+
+- 958a7bf: refactor: consolidate duplicate `isRecord` type guards
+- 9ac8756: refactor: avoid accumulating spreads in loops and reducers
+- d18fcc9: refactor: replace remaining local record guards with shared `isRecord`
+- 8f41d40: fix(ai): retry retryable provider stream errors that arrive before any output under `maxRetries`
+
+  Providers that hand the response stream over before the first output token can report a transient error in the stream, for example an OpenAI `server_is_overloaded` event that arrives after `response.in_progress`. `streamText` now retries such an error instead of surfacing an empty result, as long as the failed attempt produced no output, the error is retryable, and `maxRetries` has retries left. Request failures and pre-output stream errors share one `maxRetries` budget and the same backoff schedule, so one model call makes at most `maxRetries + 1` attempts. An explicit `streamRetries` or `onError` retry starts a new budget, as before.
+
+- 2a7964a: refactor(ai): validate WebSocket chat transport frames with Zod schemas
+- Updated dependencies [958a7bf]
+- Updated dependencies [9ac8756]
+- Updated dependencies [bf97671]
+- Updated dependencies [6cba764]
+- Updated dependencies [29f62c4]
+  - @ai-sdk/gateway@4.0.167
+  - @ai-sdk/provider-utils@5.0.92
+
+## 7.1.4
+
+### Patch Changes
+
+- c1966ec: fix(ai): ignore inherited prototype keys in `customProvider` model lookups
+- 93b8ff6: chore: remove unnecessary type arguments
+- Updated dependencies [eda9568]
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/gateway@4.0.166
+  - @ai-sdk/provider-utils@5.0.91
+
+## 7.1.3
+
+### Patch Changes
+
+- 8706855: feat(ai): add `mapToolResults` helper to truncate, redact, or offload tool result outputs in place without removing tool exchanges
+- f4b9fb9: feat(ai): add `groupMessageExchanges` and `splitMessages` to partition `ModelMessage[]` history along atomic tool-exchange and turn boundaries
+- 654dd0d: feat(ai): add `summary` field to `ModelMessage` and add summary message helpers (`markSummaryMessage`, `createSummaryMessage`, `isSummaryMessage`, `extractSummary`)
+- bbcb309: feat(ai): add `tokenUsage()` to aggregate actual per-request provider token consumption across steps and model calls
+- c7e6ee8: feat(ai): add `validateModelMessages` for structured validation of `ModelMessage[]` history rewrites, tool/approval pairing, and pending call preservation
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+  - @ai-sdk/gateway@4.0.165
+
+## 7.1.2
+
+### Patch Changes
+
+- f6c4ee4: fix(ai): recognize Firefox response-body disconnect errors
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [d6fd347]
+- Updated dependencies [4c55494]
+  - @ai-sdk/gateway@4.0.164
+  - @ai-sdk/provider-utils@5.0.89
+
 ## 7.1.1
 
 ### Patch Changes

@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "type-check": "tsc --noEmit"
+    "type-check": "tsc --noEmit",
+    "lint:types": "cd ../.. && oxlint --type-aware examples/harness-e2e-tui"
   },
   "dependencies": {
     "@ai-sdk/harness": "workspace:*",

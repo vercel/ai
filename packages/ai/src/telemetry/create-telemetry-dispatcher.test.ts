@@ -412,7 +412,7 @@ describe('createTelemetryDispatcher', () => {
 
       await telemetry.onStart!(dummyEvent);
 
-      const receivedEvent = onStart.mock.calls[0]![0];
+      const receivedEvent = onStart.mock.calls[0][0];
       expect(receivedEvent).not.toHaveProperty('isEnabled');
     });
   });
@@ -921,7 +921,7 @@ describe('recordInputs / recordOutputs filtering', () => {
       statusText: 'Payload Too Large',
     });
 
-    await telemetry.onError!({ callId: 'call-1', error } as any);
+    await telemetry.onError!({ callId: 'call-1', error });
 
     const delivered = vi.mocked(integration.onError!).mock.calls[0][0] as any;
     expect(DownloadError.isInstance(delivered.error)).toBe(true);
@@ -978,7 +978,7 @@ describe('recordInputs / recordOutputs filtering', () => {
     const original = {
       ...promptEvent,
       toolCall: { toolName: 'search', input: { q: 'secret' } },
-    } as any;
+    };
 
     await telemetry.onStart!(original);
 

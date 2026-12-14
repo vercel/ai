@@ -87,7 +87,7 @@ export function prepareGoogleInteractionsTools({
     }
 
     if (tool.type === 'provider') {
-      const args = (tool.args ?? {}) as Record<string, unknown>;
+      const args = tool.args ?? {};
       switch (tool.id) {
         case 'google.google_search': {
           const searchTypesArg = args.searchTypes as

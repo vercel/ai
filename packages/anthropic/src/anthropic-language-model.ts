@@ -45,10 +45,7 @@ import {
 } from '@ai-sdk/provider-utils';
 import { anthropicFailedResponseHandler } from './anthropic-error';
 import { getAnthropicModelCapabilities } from './anthropic-model-catalog';
-import type {
-  AnthropicMessageMetadata,
-  AnthropicUsageIteration,
-} from './anthropic-message-metadata';
+import type { AnthropicMessageMetadata } from './anthropic-message-metadata';
 import { mapAnthropicCitation } from './map-anthropic-citation';
 import type { AnthropicTextProviderMetadata } from './anthropic-provider-metadata';
 import {
@@ -79,6 +76,7 @@ import {
 } from './convert-to-anthropic-prompt';
 import { CacheControlValidator } from './get-cache-control';
 import { mapAnthropicStopReason } from './map-anthropic-stop-reason';
+import { mapAnthropicUsageIteration } from './map-anthropic-usage-iteration';
 import { sanitizeJsonSchema } from './sanitize-json-schema';
 import { supportsNativeStructuredOutputSchema } from './supports-native-structured-output-schema';
 import { computerToolset_20260801Members } from './tool/computer-toolset_20260801';
@@ -1540,9 +1538,7 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
       }
 
       const anthropic = part.providerOptions?.anthropic;
-      const citationsConfig = anthropic?.citations as
-        | { enabled?: boolean }
-        | undefined;
+      const citationsConfig = anthropic?.citations;
       return citationsConfig?.enabled ?? false;
     };
 
@@ -2177,28 +2173,8 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
             ? { safeguardResults: response.safeguard_results }
             : {}),
 
-          iterations: response.usage.iterations
-            ? response.usage.iterations.map(
-                iter =>
-                  ({
-                    type: iter.type,
-                    ...(iter.model != null ? { model: iter.model } : {}),
-                    inputTokens: iter.input_tokens,
-                    outputTokens: iter.output_tokens,
-                    ...(iter.cache_creation_input_tokens
-                      ? {
-                          cacheCreationInputTokens:
-                            iter.cache_creation_input_tokens,
-                        }
-                      : {}),
-                    ...(iter.cache_read_input_tokens
-                      ? {
-                          cacheReadInputTokens: iter.cache_read_input_tokens,
-                        }
-                      : {}),
-                  }) satisfies AnthropicUsageIteration,
-              )
-            : null,
+          iterations:
+            response.usage.iterations?.map(mapAnthropicUsageIteration) ?? null,
           container: response.container
             ? {
                 expiresAt: response.container.expires_at,
@@ -3538,29 +3514,8 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
                   ? { inputTransformations }
                   : {}),
                 ...(safeguardResults != null ? { safeguardResults } : {}),
-                iterations: usage.iterations
-                  ? usage.iterations.map(
-                      iter =>
-                        ({
-                          type: iter.type,
-                          ...(iter.model != null ? { model: iter.model } : {}),
-                          inputTokens: iter.input_tokens,
-                          outputTokens: iter.output_tokens,
-                          ...(iter.cache_creation_input_tokens
-                            ? {
-                                cacheCreationInputTokens:
-                                  iter.cache_creation_input_tokens,
-                              }
-                            : {}),
-                          ...(iter.cache_read_input_tokens
-                            ? {
-                                cacheReadInputTokens:
-                                  iter.cache_read_input_tokens,
-                              }
-                            : {}),
-                        }) satisfies AnthropicUsageIteration,
-                    )
-                  : null,
+                iterations:
+                  usage.iterations?.map(mapAnthropicUsageIteration) ?? null,
                 container,
                 contextManagement,
               } satisfies AnthropicMessageMetadata;

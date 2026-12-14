@@ -789,7 +789,7 @@ function createLanguageModelV4StreamPartToLanguageModelStreamPartTransform<
                   toolCallId: toolCall.toolCallId,
                   toolName: toolCall.toolName,
                   input: toolCall.input,
-                  error: getErrorMessage(toolCall.error!),
+                  error: getErrorMessage(toolCall.error),
                   dynamic: true,
                   title: toolCall.title,
                   ...(toolCall.toolMetadata != null
@@ -840,7 +840,7 @@ function createLanguageModelV4StreamPartToLanguageModelStreamPartTransform<
         case 'tool-result': {
           if (collectContent) rawModelCallContent.push(chunk);
 
-          const toolName = chunk.toolName as keyof TOOLS & string;
+          const toolName = chunk.toolName;
           const toolCall = toolCallsByToolCallId.get(chunk.toolCallId);
 
           const toolResultPart = chunk.isError

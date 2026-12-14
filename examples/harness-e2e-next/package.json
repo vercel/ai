@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "ultracite check",
-    "type-check": "next typegen && tsc --noEmit"
+    "type-check": "next typegen && tsc --noEmit",
+    "lint:types": "cd ../.. && oxlint --type-aware examples/harness-e2e-next"
   },
   "dependencies": {
     "@ai-sdk/harness": "workspace:*",

@@ -35,7 +35,7 @@ describe('Gateway BYOK credentials in telemetry', () => {
     ).rejects.toThrow();
 
     expect(onError).toHaveBeenCalledTimes(1);
-    const event = onError.mock.calls[0]![0];
+    const event = onError.mock.calls[0][0];
     expect(JSON.stringify(event)).not.toContain(BYOK_SECRET);
     expect(JSON.stringify(event.error)).not.toContain(BYOK_SECRET);
   });
@@ -55,7 +55,7 @@ describe('Gateway BYOK credentials in telemetry', () => {
     ).rejects.toThrow();
 
     expect(onError).toHaveBeenCalledTimes(1);
-    const event = onError.mock.calls[0]![0];
+    const event = onError.mock.calls[0][0];
     expect(JSON.stringify(event)).not.toContain(BYOK_SECRET);
     expect(JSON.stringify(event.error)).not.toContain(BYOK_SECRET);
   });
