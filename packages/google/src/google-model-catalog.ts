@@ -1667,6 +1667,8 @@ const modelDefinitions = {
   },
 } as const satisfies Record<string, GoogleModelDefinition>;
 
+export type GoogleModelDefinitions = typeof modelDefinitions;
+
 type GoogleModelDefinition = {
   types: readonly string[];
   /** Declared by every listed model ID whose `types` include `'language'`. */
