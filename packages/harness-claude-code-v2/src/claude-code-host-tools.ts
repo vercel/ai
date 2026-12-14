@@ -4,6 +4,7 @@ import type {
   HarnessV2ToolResultOutput,
   HarnessV2ToolSpec,
 } from '@ai-sdk/harness';
+import { convertUint8ArrayToBase64 } from '@ai-sdk/provider-utils';
 import type { McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
@@ -236,12 +237,17 @@ function toMcpContent(
           part.type === 'file' &&
           part.mediaType.startsWith('image/') &&
           part.data.type === 'data' &&
-          typeof part.data.data === 'string'
+          (typeof part.data.data === 'string' ||
+            part.data.data instanceof Uint8Array)
         ) {
+          const base64 =
+            typeof part.data.data === 'string'
+              ? part.data.data
+              : convertUint8ArrayToBase64(part.data.data);
           return [
             {
               type: 'image' as const,
-              data: part.data.data,
+              data: base64,
               mimeType: part.mediaType,
             },
           ];

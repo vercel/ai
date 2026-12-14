@@ -1,8 +1,10 @@
 import {
+  convertUint8ArrayToBase64,
   DelayedPromise,
   getErrorMessage,
   type Context,
   type InferToolSetContext,
+  type ToolResultOutput,
   type ToolSet,
 } from '@ai-sdk/provider-utils';
 import {
@@ -32,7 +34,9 @@ import {
   asLanguageModelUsage,
   createAsyncIterableStream,
   createNullLanguageModelUsage,
+  createToolModelOutput,
   DefaultStepResult,
+  toResponseMessages,
 } from 'ai/internal';
 import { HarnessEffectError } from '../../../errors/harness-effect-error';
 import type { HarnessV2BuiltinToolSet } from '../../../v2/harness-v2-builtin-tool';
@@ -205,8 +209,8 @@ type StepPart<TOOLS extends ToolSet> = {
  * accepts the next prompt as soon as the result is done.
  *
  * Promises settle once the result closed. Without any finished step,
- * they reject with `NoOutputGeneratedError`. `responseMessages`, structured
- * output and the Node.js response helpers are not implemented yet.
+ * they reject with `NoOutputGeneratedError`. The Node.js response helpers
+ * are not implemented yet.
  */
 export class HarnessStreamTextResult<
   TOOLS extends ToolSet,
@@ -246,6 +250,7 @@ export class HarnessStreamTextResult<
   private stepParts: Array<StepPart<TOOLS>> = [];
   private readonly seenKeys = new Set<string>();
   private readonly retractedStartIds = new Set<string>();
+  private readonly toolModelOutputs = new Map<string, ToolResultOutput>();
   private readonly excludeInitialTurnPrompts: boolean;
   private readonly resolveTurnContext?: (options: {
     submissionIds?: readonly string[];
@@ -519,7 +524,7 @@ export class HarnessStreamTextResult<
         return;
 
       case 'finish-step':
-        this.finishStep({ part });
+        await this.finishStep({ part });
         return;
 
       case 'start-turn':
@@ -596,6 +601,18 @@ export class HarnessStreamTextResult<
       }
     }
 
+    if (
+      part.type === 'tool-result' &&
+      !part.preliminary &&
+      'modelOutput' in part &&
+      part.modelOutput != null
+    ) {
+      this.toolModelOutputs.set(
+        part.toolCallId,
+        normalizeResponseMessageToolModelOutput({ output: part.modelOutput }),
+      );
+    }
+
     const translated = await translateStreamPart({
       part,
       tools: this.tools,
@@ -664,14 +681,36 @@ export class HarnessStreamTextResult<
   }
 
   /**
+   * Builds a tool map whose `toModelOutput` reuses any pre-computed model
+   * output recorded during tool execution so `toModelOutput` is not invoked
+   * a second time when constructing `responseMessages`.
+   */
+  private getResponseTools(): TOOLS {
+    const responseTools: ToolSet = {};
+    for (const [name, tool] of Object.entries(this.tools)) {
+      responseTools[name] = {
+        ...tool,
+        toModelOutput: (options: {
+          toolCallId: string;
+          input: unknown;
+          output: unknown;
+        }) =>
+          this.toolModelOutputs.get(options.toolCallId) ??
+          createToolModelOutput({ ...options, tool, errorMode: 'none' }),
+      };
+    }
+    return responseTools as TOOLS;
+  }
+
+  /**
    * Records the current step as a `StepResult` and forwards `finish-step`.
    */
-  private finishStep(options: {
+  private async finishStep(options: {
     /**
      * Engine `finish-step` part.
      */
     part: Extract<HarnessAgentStreamPart, { type: 'finish-step' }>;
-  }): void {
+  }): Promise<void> {
     const { part } = options;
     this.startStep();
 
@@ -684,6 +723,10 @@ export class HarnessStreamTextResult<
       | ProviderMetadata
       | undefined;
     const performance = createEmptyPerformance();
+    const messages = await toResponseMessages<TOOLS>({
+      content: this.stepContent,
+      tools: this.getResponseTools(),
+    });
     const step = new DefaultStepResult<TOOLS, RUNTIME_CONTEXT>({
       callId: this.callId,
       stepNumber,
@@ -703,7 +746,7 @@ export class HarnessStreamTextResult<
         id: `${this.callId}-${stepNumber}`,
         timestamp: new Date(),
         modelId: this.modelId,
-        messages: [],
+        messages,
       },
       providerMetadata,
     });
@@ -1011,14 +1054,14 @@ export class HarnessStreamTextResult<
   }
 
   /**
-   * Not implemented yet.
+   * Response messages produced across all recorded steps.
    */
   get responseMessages(): StreamTextResult<
     TOOLS,
     RUNTIME_CONTEXT,
     OUTPUT
   >['responseMessages'] {
-    return Promise.reject(notImplemented({ feature: 'responseMessages' }));
+    return this.fromAllSteps(step => step.response.messages);
   }
 
   /**
@@ -1451,6 +1494,41 @@ function createEmptyPerformance(): StepResult<ToolSet>['performance'] {
     responseTimeMs: 0,
     toolExecutionMs: {},
     timeToFirstOutputMs: undefined,
+  };
+}
+
+/**
+ * Converts inline binary file payloads in a `ToolResultOutput` to base64
+ * strings so `responseMessages` matches AI SDK's serialized message format.
+ */
+function normalizeResponseMessageToolModelOutput(options: {
+  /**
+   * Pre-computed model output recorded during tool execution.
+   */
+  output: ToolResultOutput;
+}): ToolResultOutput {
+  const { output } = options;
+  if (output.type !== 'content') {
+    return output;
+  }
+  return {
+    ...output,
+    value: output.value.map(part => {
+      if (
+        part.type === 'file' &&
+        part.data.type === 'data' &&
+        part.data.data instanceof Uint8Array
+      ) {
+        return {
+          ...part,
+          data: {
+            type: 'data' as const,
+            data: convertUint8ArrayToBase64(part.data.data),
+          },
+        };
+      }
+      return part;
+    }),
   };
 }
 

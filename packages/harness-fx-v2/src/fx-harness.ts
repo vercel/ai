@@ -39,7 +39,8 @@ export function createFx(): HarnessV2<typeof FX_BUILTIN_TOOLS> {
         authentication,
         headers: context.headers,
       });
-      await new FxDrive({ sessionId, context, runtime }).run();
+      const drive = new FxDrive({ sessionId, context, runtime });
+      await drive.run();
     },
   };
 }

@@ -36,10 +36,11 @@ export function createClaudeCode(): HarnessV2<
     },
     bootstrap: CLAUDE_CODE_BOOTSTRAP,
     async drive({ sessionId, context }) {
-      await new ClaudeCodeDrive({
+      const drive = new ClaudeCodeDrive({
         context,
         sessionId,
-      }).run();
+      });
+      await drive.run();
     },
   };
 }

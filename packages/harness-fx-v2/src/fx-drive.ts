@@ -800,7 +800,7 @@ export class FxDrive {
     run: FxTurnRun;
   }): Promise<boolean> {
     const { run } = options;
-    await Promise.allSettled([...run.inFlight]);
+    await Promise.allSettled(run.inFlight);
     if (this.halted) return false;
     const lastStepNumber = run.steps.length - 1;
     if (lastStepNumber >= 0) {

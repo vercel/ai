@@ -51,6 +51,39 @@ const PLUGIN_OPERATIONS = [
 ] as const;
 
 /**
+ * Content part returned by an OpenCode tool callback (`Tool.Content`).
+ */
+export type OpenCodeToolContentPart =
+  | {
+      /**
+       * Text content part discriminator.
+       */
+      readonly type: 'text';
+      /**
+       * Text payload.
+       */
+      readonly text: string;
+    }
+  | {
+      /**
+       * File content part discriminator (e.g. inline image data URI).
+       */
+      readonly type: 'file';
+      /**
+       * URI or data URI of the file payload.
+       */
+      readonly uri: string;
+      /**
+       * MIME media type of the file.
+       */
+      readonly mime: string;
+      /**
+       * Optional filename.
+       */
+      readonly name?: string;
+    };
+
+/**
  * Outcome returned by a host, MCP, or wrapped built-in tool callback into the
  * OpenCode plugin.
  */
@@ -67,16 +100,7 @@ export type OpenCodeToolCallbackResult =
       /**
        * Optional OpenCode content parts.
        */
-      readonly content?: ReadonlyArray<{
-        /**
-         * Text content part discriminator.
-         */
-        readonly type: 'text';
-        /**
-         * Text payload.
-         */
-        readonly text: string;
-      }>;
+      readonly content?: ReadonlyArray<OpenCodeToolContentPart>;
     }
   | {
       /**

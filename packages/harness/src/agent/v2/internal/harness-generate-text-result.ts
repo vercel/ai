@@ -18,8 +18,7 @@ import type {
  *
  * Collections (`content`, tool calls and results, files, sources, warnings)
  * span all steps; `text`, reasoning, usage and response data come from the
- * last step. `responseMessages` and structured `output` are not implemented
- * yet.
+ * last step.
  */
 export class HarnessGenerateTextResult<
   TOOLS extends ToolSet,
@@ -234,10 +233,14 @@ export class HarnessGenerateTextResult<
   }
 
   /**
-   * Not implemented yet.
+   * Response messages produced across all recorded steps.
    */
-  get responseMessages(): never {
-    throw new Error('HarnessAgent: `responseMessages` is not implemented yet.');
+  get responseMessages(): GenerateTextResult<
+    TOOLS,
+    RUNTIME_CONTEXT,
+    OUTPUT
+  >['responseMessages'] {
+    return this.steps.flatMap(step => step.response.messages);
   }
 
   /**

@@ -1,6 +1,6 @@
 import { expectTypeOf, test } from 'vitest';
 import type { SerializableValue } from '@ai-sdk/provider';
-import type { ToolSet } from '@ai-sdk/provider-utils';
+import type { ToolResultOutput, ToolSet } from '@ai-sdk/provider-utils';
 import type {
   StaticToolOutputDenied,
   ToolApprovalRequestOutput,
@@ -91,7 +91,12 @@ test('uses the AI SDK tool stream parts', () => {
   >();
   expectTypeOf<
     Extract<HarnessAgentStreamPart, { type: 'tool-result' }>
-  >().toEqualTypeOf<{ type: 'tool-result' } & TypedToolResult<ToolSet>>();
+  >().toEqualTypeOf<
+    {
+      type: 'tool-result';
+      modelOutput?: ToolResultOutput;
+    } & TypedToolResult<ToolSet>
+  >();
   expectTypeOf<
     Extract<HarnessAgentStreamPart, { type: 'tool-error' }>
   >().toEqualTypeOf<{ type: 'tool-error' } & TypedToolError<ToolSet>>();

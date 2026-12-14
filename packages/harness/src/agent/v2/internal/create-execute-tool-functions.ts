@@ -732,7 +732,22 @@ export function createExecuteToolFunctions(options: {
         );
       }
 
-      context.emit({ type: 'tool-result', ...toolCallFields, output: raw });
+      const toolResultPart: {
+        type: 'tool-result';
+        toolCallId: string;
+        toolName: string;
+        input: unknown;
+        output: JSONValue;
+        modelOutput?: typeof modelOutput;
+      } = {
+        type: 'tool-result',
+        ...toolCallFields,
+        output: raw,
+      };
+      if (modelOutput != null) {
+        toolResultPart.modelOutput = modelOutput;
+      }
+      context.emit(toolResultPart);
       /*
        * The cast is needed because `ToolResultOutput` contains interfaces,
        * which TypeScript never treats as `SerializableValue`; the value was

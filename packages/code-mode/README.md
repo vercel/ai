@@ -4,6 +4,10 @@
 AI SDK tools. The code runs in an isolated QuickJS sandbox and returns a
 JSON-serializable value.
 
+> **Note**: Code Mode starts a native `run` process per invocation. On Linux,
+> install Bubblewrap (`/usr/bin/bwrap`) and allow user and network namespaces.
+> Bundlers must preserve the matching executable in `run/dist/bin`.
+
 ## Setup
 
 ```bash
