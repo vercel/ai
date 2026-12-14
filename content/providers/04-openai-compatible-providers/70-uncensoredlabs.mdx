@@ -1,0 +1,112 @@
+---
+title: UncensoredLabs
+description: Use the UncensoredLabs OpenAI compatible API with the AI SDK.
+---
+
+# UncensoredLabs Provider
+
+[UncensoredLabs](https://uncensoredlabs.dev) provides prepaid, zero-prompt-logging
+access to abliterated and standard DeepSeek, GLM, Kimi, and MiniMax models through
+an OpenAI-compatible API. You can use its Chat Completions endpoint with the AI SDK
+through the `@ai-sdk/openai-compatible` module.
+
+## Setup
+
+Install the OpenAI Compatible provider:
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+Create an [UncensoredLabs API key](https://uncensoredlabs.dev/dashboard/keys) and
+set it as a server-side environment variable:
+
+```bash
+export UNCENSOREDLABS_API_KEY=your-api-key
+```
+
+## Provider Instance
+
+Create an UncensoredLabs provider instance with `createOpenAICompatible`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const uncensoredlabs = createOpenAICompatible({
+  name: 'uncensoredlabs',
+  apiKey: process.env.UNCENSOREDLABS_API_KEY,
+  baseURL: 'https://uncensoredlabs.dev/v1',
+  includeUsage: true,
+});
+```
+
+The `apiKey` setting sends the key as a Bearer token in the `Authorization`
+header. `includeUsage: true` requests token usage information in streaming
+responses.
+
+## Language Models
+
+Create a language model by passing an UncensoredLabs model ID to the provider
+instance:
+
+```ts
+const model = uncensoredlabs('deepseek-v4.1-flash-1017-abliterated');
+```
+
+### Example
+
+Use `generateText` to generate text with the model:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const uncensoredlabs = createOpenAICompatible({
+  name: 'uncensoredlabs',
+  apiKey: process.env.UNCENSOREDLABS_API_KEY,
+  baseURL: 'https://uncensoredlabs.dev/v1',
+  includeUsage: true,
+});
+
+const { text } = await generateText({
+  model: uncensoredlabs('deepseek-v4.1-flash-1017-abliterated'),
+  prompt: 'Summarize how HTTP streaming works in two sentences.',
+});
+
+console.log(text);
+```
+
+You can also use UncensoredLabs language models with `streamText`.
+
+## Supported Models and Capabilities
+
+UncensoredLabs exposes the following models through its OpenAI-compatible API
+(all with a `1,048,576`-token context window):
+
+| Model ID                               | Capabilities                         |
+| -------------------------------------- | ------------------------------------ |
+| `deepseek-v4.1-flash-fast`             | Text, streaming, tools, vision, reasoning |
+| `deepseek-v4.1-flash-1017-abliterated` | Text, streaming, tools, vision, reasoning |
+| `deepseek-v4.1-flash-abliterated-fast` | Text, streaming, tools, vision, reasoning |
+| `minimax-m3.1-flash`                   | Text, streaming, tools, vision, reasoning |
+| `kimi-k3.1-pro`                        | Text, streaming, tools, vision, reasoning |
+| `kimi-k3.1-pro-abliterated`            | Text, streaming, tools, vision, reasoning |
+| `glm-5.3-abliterated`                  | Text, streaming, tools, reasoning    |
+| `glm-5.3-flash-abliterated`            | Text, streaming, tools, vision, reasoning |
+
+Available models, capabilities, and pricing can change. Query the public
+[`GET /v1/models`](https://uncensoredlabs.dev/v1/models) endpoint or check the
+[UncensoredLabs model catalog](https://uncensoredlabs.dev/models) for the
+current list.
+
+UncensoredLabs also supports the stateless OpenAI Responses endpoint
+(`POST /v1/responses`) and Anthropic Messages endpoint (`POST /v1/messages`) on
+the same base URL, which can be used with `@ai-sdk/openai` or `@ai-sdk/anthropic`
+by pointing `baseURL` to `https://uncensoredlabs.dev/v1`. Audio and embedding
+endpoints are not supported.
+
+## Resources
+
+- [UncensoredLabs documentation](https://uncensoredlabs.dev/docs)
+- [UncensoredLabs model catalog](https://uncensoredlabs.dev/models)
+- [UncensoredLabs pricing](https://uncensoredlabs.dev/pricing)
+- [UncensoredLabs OpenAPI specification](https://uncensoredlabs.dev/openapi.json)
+- [AI SDK OpenAI Compatible provider](/providers/openai-compatible-providers)
