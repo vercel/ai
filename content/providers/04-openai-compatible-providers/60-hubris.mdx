@@ -5,7 +5,7 @@ description: Use Hubris OpenAI compatible API with the AI SDK.
 
 # Hubris Provider
 
-[Hubris](https://hubris.pro) is a ruble-billed LLM gateway giving access to 400+ models (OpenAI, Anthropic, Google, and more) behind a single API key. It offers an OpenAI-compatible API that you can use with the AI SDK.
+[Hubris](https://hubris.pro) is a ruble-billed LLM gateway giving access to 600+ models (OpenAI, Anthropic, Google, and more) behind a single API key. It offers an OpenAI-compatible API that you can use with the AI SDK.
 
 ## Setup
 
@@ -39,10 +39,10 @@ const hubris = createOpenAICompatible({
 You can interact with Hubris models using a provider instance. For example, to use a Claude model through Hubris:
 
 ```ts
-const model = hubris.chatModel('claude-sonnet-5');
+const model = hubris.chatModel('anthropic/claude-sonnet-5');
 ```
 
-See the full model catalog at [hubris.pro/models](https://hubris.pro/models).
+Model IDs use the full `vendor/model` form; see the full model catalog at [hubris.pro/models](https://hubris.pro/models).
 
 ### Example - Generate Text
 
@@ -59,7 +59,7 @@ const hubris = createOpenAICompatible({
 });
 
 const { text, usage, finishReason } = await generateText({
-  model: hubris.chatModel('claude-sonnet-5'),
+  model: hubris.chatModel('anthropic/claude-sonnet-5'),
   prompt: 'Write a vegetarian lasagna recipe for 4 people.',
 });
 
