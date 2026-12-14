@@ -5,7 +5,7 @@ description: 'Learn how to use the Speechmatics provider for the AI SDK.'
 
 # Speechmatics Provider
 
-The [Speechmatics provider](https://github.com/speechmatics/speechmatics-ai-sdk-provider) adds Speechmatics speech-to-text to the AI SDK, for files with `transcribe` and live audio with `experimental_streamTranscribe`.
+The [Speechmatics provider](https://github.com/speechmatics/speechmatics-ai-sdk-provider) adds Speechmatics speech-to-text to the AI SDK, for files with `transcribe` and live audio with `streamTranscription`.
 
 For more information, see the [Speechmatics documentation](https://docs.speechmatics.com).
 
@@ -41,9 +41,9 @@ Audio can also be a `URL`, which Speechmatics fetches itself.
 
 ```ts
 import { speechmatics } from '@speechmatics/ai-sdk-provider';
-import { experimental_streamTranscribe as streamTranscribe } from 'ai';
+import { streamTranscription } from 'ai';
 
-const result = streamTranscribe({
+const result = streamTranscription({
   model: speechmatics.transcription('linden-1'),
   audio, // ReadableStream of raw audio chunks
   inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
