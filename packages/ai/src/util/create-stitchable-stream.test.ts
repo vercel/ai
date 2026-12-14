@@ -157,6 +157,59 @@ describe('createStitchableStream', () => {
   });
 
   describe('cancellation & closing', () => {
+    it('starts all inner cancellations before waiting for cleanup', async () => {
+      const { stream, addStream } = createStitchableStream<number>();
+      const cancelled: number[] = [];
+      let finishFirstCancellation!: () => void;
+      const firstCancellation = new Promise<void>(resolve => {
+        finishFirstCancellation = resolve;
+      });
+
+      for (const index of [1, 2]) {
+        addStream(
+          new ReadableStream<number>({
+            cancel() {
+              cancelled.push(index);
+              return index === 1 ? firstCancellation : undefined;
+            },
+          }),
+        );
+      }
+
+      const cancellation = stream.cancel();
+      try {
+        expect(cancelled).toEqual([1, 2]);
+      } finally {
+        finishFirstCancellation();
+        await cancellation;
+      }
+    });
+
+    it('cancels later inner streams when an earlier cancellation rejects', async () => {
+      const { stream, addStream } = createStitchableStream<number>();
+      const cancellationError = new Error('Failed to cancel first stream');
+      const cancelled: number[] = [];
+
+      addStream(
+        new ReadableStream<number>({
+          cancel() {
+            cancelled.push(1);
+            throw cancellationError;
+          },
+        }),
+      );
+      addStream(
+        new ReadableStream<number>({
+          cancel() {
+            cancelled.push(2);
+          },
+        }),
+      );
+
+      await expect(stream.cancel()).rejects.toBe(cancellationError);
+      expect(cancelled).toEqual([1, 2]);
+    });
+
     it('should cancel all inner streams when cancelled', async () => {
       const { stream, addStream } = createStitchableStream<number>();
 
