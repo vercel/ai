@@ -3,6 +3,15 @@
   "tasks": {
     "build": {
       "outputs": ["**/dist/**"]
+    },
+    "test:node22": {
+      "tags": ["!ci"]
+    },
+    "test:node24": {
+      "tags": ["!ci"]
+    },
+    "test:node26": {
+      "tags": ["!ci"]
     }
   }
 }
