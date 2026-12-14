@@ -22,14 +22,6 @@ const xSearchOutputSchema = lazySchema(() =>
   zodSchema(
     z.object({
       query: z.string(),
-      posts: z.array(
-        z.object({
-          author: z.string(),
-          text: z.string(),
-          url: z.string(),
-          likes: z.number(),
-        }),
-      ),
     }),
   ),
 );
@@ -38,12 +30,6 @@ const xSearchToolFactory = createProviderExecutedToolFactory<
   Record<string, unknown>,
   {
     query: string;
-    posts: Array<{
-      author: string;
-      text: string;
-      url: string;
-      likes: number;
-    }>;
   },
   {
     allowedXHandles?: string[];
