@@ -422,6 +422,7 @@ export interface MCPClient {
   }): Promise<ReadResourceResult>;
 
   listResourceTemplates(options?: {
+    params?: PaginatedRequest['params'];
     options?: RequestOptions;
   }): Promise<ListResourceTemplatesResult>;
 
@@ -1588,12 +1589,14 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
   }
 
   private async listResourceTemplatesInternal({
+    params,
     options,
   }: {
+    params?: PaginatedRequest['params'];
     options?: RequestOptions;
   } = {}): Promise<ListResourceTemplatesResult> {
     return this.request({
-      request: { method: 'resources/templates/list' },
+      request: { method: 'resources/templates/list', params },
       resultSchema: ListResourceTemplatesResultSchema,
       options,
     });
@@ -1898,11 +1901,13 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
   }
 
   listResourceTemplates({
+    params,
     options,
   }: {
+    params?: PaginatedRequest['params'];
     options?: RequestOptions;
   } = {}): Promise<ListResourceTemplatesResult> {
-    return this.listResourceTemplatesInternal({ options });
+    return this.listResourceTemplatesInternal({ params, options });
   }
 
   listPrompts({
