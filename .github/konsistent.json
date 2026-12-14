@@ -423,14 +423,14 @@
               }
             ],
             "exportConstants": ["${harnessId.toCamelCase()}"],
-            "callFunction": ["create${harnessId.toPascalCase()}"]
+            "callFunctions": ["create${harnessId.toPascalCase()}"]
           }
         },
         {
           "name": "harness-file-harness-must-express-builtin-tools",
           "description": "Every harness file's harness must express its built-in tools.",
           "for": { "files": ["${harnessId}-harness.ts"] },
-          "excludeFiles": ["ai-sdk-harness.ts", "claude-code-harness.ts"],
+          "excludeFiles": ["ai-sdk-harness.ts"],
           "must": {
             "importValues": [
               {
@@ -467,7 +467,7 @@
                 "name": "${harnessId.toConstantCase()}_BUILTIN_TOOLS"
               }
             ],
-            "callFunction": ["harnessV2BuiltinTool"]
+            "callFunctions": ["harnessV2BuiltinTool"]
           }
         },
         {
@@ -599,7 +599,7 @@
                 "name": "hydrate${harnessId.toPascalCase()}SandboxSkills"
               }
             ],
-            "callFunction": ["writeSkills"]
+            "callFunctions": ["writeSkills"]
           }
         },
         {
@@ -635,7 +635,7 @@
           "ifNot": { "hasFile": "${harnessId}-binary.ts" },
           "for": { "files": ["${harnessId}-*.ts"] },
           "mustNot": {
-            "callFunction": ["unsafeEmit"]
+            "callFunctions": ["unsafeEmit"]
           }
         },
         {
@@ -686,7 +686,7 @@
                 "from": "./${harnessId}-auth"
               }
             ],
-            "callFunction": ["prepare${harnessId.toPascalCase()}SandboxAuth"]
+            "callFunctions": ["prepare${harnessId.toPascalCase()}SandboxAuth"]
           }
         },
         {
@@ -716,7 +716,7 @@
                 "from": "@ai-sdk/harness/utils"
               }
             ],
-            "callFunction": ["createCredentialRequestTransformation"],
+            "callFunctions": ["createCredentialRequestTransformation"],
             "exportFunctions": [
               {
                 "name": "prepare${harnessId.toPascalCase()}SandboxAuth"
