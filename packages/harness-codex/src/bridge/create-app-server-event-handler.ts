@@ -1,4 +1,4 @@
-import type { BridgeTurn } from '@ai-sdk/harness/bridge';
+import { isRecord, type BridgeTurn } from '@ai-sdk/harness/bridge';
 import type { CodexStepTracker } from './codex-step-tracker';
 import type { CodexEvent, CodexItem } from './create-emit-stream-event';
 import type { CodexAppServerNotification } from './codex-app-server-client';
@@ -470,9 +470,7 @@ function matchesActiveTurn({
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return value != null && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
+  return isRecord(value) ? value : undefined;
 }
 
 function stringArray(value: unknown): string[] {

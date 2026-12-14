@@ -1,5 +1,29 @@
 # @ai-sdk/harness-opencode
 
+## 1.0.212
+
+### Patch Changes
+
+- d18fcc9: refactor: replace remaining local record guards with shared `isRecord`
+- Updated dependencies [9ac8756]
+  - @ai-sdk/provider-utils@5.0.92
+  - @ai-sdk/harness@1.0.209
+
+## 1.0.211
+
+### Patch Changes
+
+- Updated dependencies [35d69c3]
+  - @ai-sdk/harness@1.0.208
+
+## 1.0.210
+
+### Patch Changes
+
+- 2d7c64f: Disable automatic external skill discovery in restrictive permission modes and enforce approval rules for skill and todo tool calls.
+- Updated dependencies [8bb09aa]
+  - @ai-sdk/harness@1.0.207
+
 ## 1.0.209
 
 ### Patch Changes

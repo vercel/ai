@@ -3,7 +3,7 @@ import {
   zodSchema,
   type InferSchema,
 } from '@ai-sdk/provider-utils';
-import { z } from 'zod/v4';
+import { z } from './zod';
 
 const expiresAfterSchema = () => z.number().int().min(3_600).max(2_592_000);
 

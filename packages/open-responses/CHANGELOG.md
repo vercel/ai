@@ -1,5 +1,18 @@
 # @ai-sdk/open-responses
 
+## 2.0.99
+
+### Patch Changes
+
+- Updated dependencies [9ac8756]
+  - @ai-sdk/provider-utils@5.0.92
+
+## 2.0.98
+
+### Patch Changes
+
+- 738d87e: Reduce bundle size by making internal Zod v4 imports tree-shakeable.
+
 ## 2.0.97
 
 ### Patch Changes

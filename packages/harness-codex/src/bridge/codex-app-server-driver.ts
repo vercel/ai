@@ -1,5 +1,6 @@
 import {
   convertHarnessToolModelOutput,
+  isRecord,
   type BridgeTurn,
 } from '@ai-sdk/harness/bridge';
 import { createHash } from 'node:crypto';
@@ -775,9 +776,7 @@ function assertSuccessfulTurn(result: AppServerTurnResult): void {
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return value != null && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
+  return isRecord(value) ? value : undefined;
 }
 
 function readOptionalString(value: unknown): string | undefined {

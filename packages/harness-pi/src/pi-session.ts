@@ -867,6 +867,14 @@ export async function createPiSession(
    */
   let suspending = false;
   const pendingToolResults = new Map<string, PendingToolResult>();
+  /*
+   * Host tool results delivered before Pi executed their tool call. Pi
+   * announces every call of a parallel batch before it executes the first
+   * one, so a host tool that answers at once delivers its result while its
+   * call is not waiting yet. The result is kept here until Pi executes the
+   * call.
+   */
+  const earlyToolResults = new Map<string, HostToolSubmission>();
   const pendingToolApprovals = new Map<string, PendingToolApproval>();
   let pendingToolBatchToReplay = input.resumePendingToolBatch;
   let replayBarrier: ToolBatchReplayBarrier | undefined;
@@ -922,6 +930,7 @@ export async function createPiSession(
       pending.resolve({ toolCallId, output: { error: reason }, isError: true });
     }
     pendingToolResults.clear();
+    earlyToolResults.clear();
   }
 
   function settlePendingToolApprovals(reason: string): void {
@@ -1241,7 +1250,11 @@ export async function createPiSession(
       async submitToolResult(args) {
         const pending = pendingToolResults.get(args.toolCallId);
         if (!pending) {
-          acceptReplayToolResult(args);
+          if (replayBarrier != null) {
+            acceptReplayToolResult(args);
+          } else if (activeTurn != null) {
+            earlyToolResults.set(args.toolCallId, args);
+          }
           return;
         }
         pendingToolResults.delete(args.toolCallId);
@@ -1360,6 +1373,15 @@ export async function createPiSession(
           spec,
           pending: pendingToolResults,
           onPending: emitEarlyFinishStepIfReady,
+          takeEarlyResult: toolCallId => {
+            const early = earlyToolResults.get(toolCallId);
+            if (early !== undefined) {
+              earlyToolResults.delete(toolCallId);
+              // See `submitToolResult`: keep the original output for the result.
+              translatorState?.hostToolResults.set(toolCallId, early.output);
+            }
+            return early;
+          },
         }),
       ),
     ];
@@ -1700,6 +1722,7 @@ export async function createPiSession(
       if (activeTurn?.token === activeTurnToken) {
         activeTurn = undefined;
         currentEmit = undefined;
+        earlyToolResults.clear();
       }
     });
     activeTurn = {
@@ -2355,10 +2378,12 @@ function buildUserToolDefinition({
   spec,
   pending,
   onPending,
+  takeEarlyResult,
 }: {
   spec: HarnessV1ToolSpec;
   pending: Map<string, PendingToolResult>;
   onPending: () => void;
+  takeEarlyResult: (toolCallId: string) => HostToolSubmission | undefined;
 }): ToolDefinition {
   const schema = spec.inputSchema ?? {
     type: 'object',
@@ -2371,10 +2396,15 @@ function buildUserToolDefinition({
     description: spec.description ?? `User-registered tool ${spec.name}`,
     parameters: toolSpecToTypeBoxParameters(schema),
     async execute(toolCallId) {
-      return new Promise<HostToolSubmission>(resolve => {
-        pending.set(toolCallId, { resolve });
-        onPending();
-      }).then(submission => {
+      const early = takeEarlyResult(toolCallId);
+      return (
+        early === undefined
+          ? new Promise<HostToolSubmission>(resolve => {
+              pending.set(toolCallId, { resolve });
+              onPending();
+            })
+          : Promise.resolve(early)
+      ).then(submission => {
         const converted = toPiHostToolResult(submission);
         if (submission.toolResult != null && converted.isError) {
           throw new Error(

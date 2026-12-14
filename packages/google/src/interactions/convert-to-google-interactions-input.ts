@@ -15,15 +15,17 @@ import {
   secureJsonParse,
 } from '@ai-sdk/provider-utils';
 import type {
+  GoogleInteractionsBuiltinToolCallStep,
+  GoogleInteractionsBuiltinToolResultInputStep,
   GoogleInteractionsContent,
   GoogleInteractionsContentBlock,
+  GoogleInteractionsFileProcessing,
   GoogleInteractionsFunctionResultContent,
   GoogleInteractionsFunctionResultPart,
   GoogleInteractionsInput,
   GoogleInteractionsStep,
-  GoogleInteractionsTextContent,
-  GoogleInteractionsFileProcessing,
   GoogleInteractionsSystemInputStep,
+  GoogleInteractionsTextContent,
 } from './google-interactions-prompt';
 import { googleInteractionsSystemMessageOptionsSchema } from './google-interactions-system-message-options';
 import {
@@ -108,6 +110,8 @@ export function convertToGoogleInteractionsInput({
 
   const systemTexts: Array<string> = [];
   const steps: Array<GoogleInteractionsStep> = [];
+  const mcpCallIds = new Set<string>();
+  const mcpServerNamesByCallId = new Map<string, string>();
   // Determine the baseline before compaction so dropping a stored assistant
   // message cannot promote a later instruction into the top-level instruction.
   const leadingSystemMessages = new Set<LanguageModelV4Prompt[number]>();
@@ -296,20 +300,58 @@ export function convertToGoogleInteractionsInput({
             }
           } else if (part.type === 'tool-call') {
             flushModelOutput();
-            const signature = part.providerOptions?.google?.signature as
-              | string
-              | undefined;
+            const google = part.providerOptions?.google;
+            const signature = getNonEmptyString(google?.signature);
             const args =
               typeof part.input === 'string'
                 ? safeParseToolArgs(part.input)
                 : ((part.input ?? {}) as Record<string, unknown>);
-            steps.push({
-              type: 'function_call',
-              id: part.toolCallId,
-              name: part.toolName,
-              arguments: args,
-              ...(signature != null ? { signature } : {}),
+
+            if (part.providerExecuted === true) {
+              const searchType = getNonEmptyString(google?.searchType);
+              const serverName = getNonEmptyString(google?.serverName);
+              const builtinStep = convertBuiltinToolCallPart({
+                toolCallId: part.toolCallId,
+                toolName: part.toolName,
+                args,
+                signature,
+                searchType,
+                serverName,
+                mcpCallIds,
+                mcpServerNamesByCallId,
+                warnings,
+              });
+              if (builtinStep != null) {
+                steps.push(builtinStep);
+              }
+            } else {
+              steps.push({
+                type: 'function_call',
+                id: part.toolCallId,
+                name: part.toolName,
+                arguments: args,
+                ...(signature != null ? { signature } : {}),
+              });
+            }
+          } else if (part.type === 'tool-result') {
+            flushModelOutput();
+            const google = part.providerOptions?.google;
+            const signature = getNonEmptyString(google?.signature);
+            const serverName =
+              getNonEmptyString(google?.serverName) ??
+              mcpServerNamesByCallId.get(part.toolCallId);
+            const builtinResultStep = convertBuiltinToolResultPart({
+              toolCallId: part.toolCallId,
+              toolName: part.toolName,
+              output: part.output,
+              signature,
+              serverName,
+              mcpCallIds,
+              warnings,
             });
+            if (builtinResultStep != null) {
+              steps.push(builtinResultStep);
+            }
           } else {
             warnings.push({
               type: 'other',
@@ -604,6 +646,208 @@ function compactPromptForPreviousInteraction({
   }
 
   return out;
+}
+
+function getNonEmptyString(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length > 0 ? value : undefined;
+}
+
+function convertBuiltinToolCallPart({
+  toolCallId,
+  toolName,
+  args,
+  signature,
+  searchType,
+  serverName,
+  mcpCallIds,
+  mcpServerNamesByCallId,
+  warnings,
+}: {
+  toolCallId: string;
+  toolName: string;
+  args: Record<string, unknown>;
+  signature: string | undefined;
+  searchType: string | undefined;
+  serverName: string | undefined;
+  mcpCallIds: Set<string>;
+  mcpServerNamesByCallId: Map<string, string>;
+  warnings: Array<SharedV4Warning>;
+}): GoogleInteractionsBuiltinToolCallStep | undefined {
+  const sigField = signature != null ? { signature } : {};
+
+  if (serverName != null || toolName === 'mcp_server_tool') {
+    mcpCallIds.add(toolCallId);
+    if (serverName != null) {
+      mcpServerNamesByCallId.set(toolCallId, serverName);
+    }
+    return {
+      type: 'mcp_server_tool_call',
+      id: toolCallId,
+      name: toolName,
+      ...(serverName != null ? { server_name: serverName } : {}),
+      arguments: args,
+      ...sigField,
+    };
+  }
+
+  switch (toolName) {
+    case 'google_search':
+      return {
+        type: 'google_search_call',
+        id: toolCallId,
+        arguments: args,
+        ...(searchType != null ? { search_type: searchType } : {}),
+        ...sigField,
+      };
+    case 'code_execution':
+      return {
+        type: 'code_execution_call',
+        id: toolCallId,
+        arguments: args,
+        ...sigField,
+      };
+    case 'url_context':
+      return {
+        type: 'url_context_call',
+        id: toolCallId,
+        arguments: args,
+        ...sigField,
+      };
+    case 'file_search':
+      return {
+        type: 'file_search_call',
+        id: toolCallId,
+        ...sigField,
+      };
+    case 'google_maps':
+      return {
+        type: 'google_maps_call',
+        id: toolCallId,
+        arguments: args,
+        ...sigField,
+      };
+    default: {
+      warnings.push({
+        type: 'other',
+        message: `google.interactions: unsupported provider-executed tool call "${toolName}"; part dropped.`,
+      });
+      return undefined;
+    }
+  }
+}
+
+function unwrapBuiltinToolResultOutput(
+  output: LanguageModelV4ToolResultOutput,
+): { value: unknown; isError: boolean } {
+  switch (output.type) {
+    case 'json':
+      return { value: output.value, isError: false };
+    case 'text':
+      return { value: output.value, isError: false };
+    case 'error-json':
+      return { value: output.value, isError: true };
+    case 'error-text':
+      return { value: output.value, isError: true };
+    case 'execution-denied':
+      return {
+        value: output.reason ?? 'Tool execution denied by user.',
+        isError: true,
+      };
+    case 'content':
+      return { value: output.value, isError: false };
+  }
+}
+
+function convertBuiltinToolResultPart({
+  toolCallId,
+  toolName,
+  output,
+  signature,
+  serverName,
+  mcpCallIds,
+  warnings,
+}: {
+  toolCallId: string;
+  toolName: string;
+  output: LanguageModelV4ToolResultOutput;
+  signature: string | undefined;
+  serverName: string | undefined;
+  mcpCallIds: Set<string>;
+  warnings: Array<SharedV4Warning>;
+}): GoogleInteractionsBuiltinToolResultInputStep | undefined {
+  const { value, isError } = unwrapBuiltinToolResultOutput(output);
+  const sigField = signature != null ? { signature } : {};
+  const errorField = isError ? { is_error: true } : {};
+
+  if (
+    serverName != null ||
+    mcpCallIds.has(toolCallId) ||
+    toolName === 'mcp_server_tool'
+  ) {
+    return {
+      type: 'mcp_server_tool_result',
+      call_id: toolCallId,
+      name: toolName,
+      ...(serverName != null ? { server_name: serverName } : {}),
+      ...(value !== undefined ? { result: value } : {}),
+      ...errorField,
+      ...sigField,
+    };
+  }
+
+  switch (toolName) {
+    case 'google_search':
+      return {
+        type: 'google_search_result',
+        call_id: toolCallId,
+        ...(Array.isArray(value) ? { result: value } : {}),
+        ...errorField,
+        ...sigField,
+      };
+    case 'code_execution':
+      return {
+        type: 'code_execution_result',
+        call_id: toolCallId,
+        ...(value != null
+          ? {
+              result: typeof value === 'string' ? value : JSON.stringify(value),
+            }
+          : {}),
+        ...errorField,
+        ...sigField,
+      };
+    case 'url_context':
+      return {
+        type: 'url_context_result',
+        call_id: toolCallId,
+        ...(Array.isArray(value) ? { result: value } : {}),
+        ...errorField,
+        ...sigField,
+      };
+    case 'file_search':
+      return {
+        type: 'file_search_result',
+        call_id: toolCallId,
+        ...(Array.isArray(value) ? { result: value } : {}),
+        ...errorField,
+        ...sigField,
+      };
+    case 'google_maps':
+      return {
+        type: 'google_maps_result',
+        call_id: toolCallId,
+        ...(Array.isArray(value) ? { result: value } : {}),
+        ...errorField,
+        ...sigField,
+      };
+    default: {
+      warnings.push({
+        type: 'other',
+        message: `google.interactions: unsupported assistant tool-result "${toolName}"; part dropped.`,
+      });
+      return undefined;
+    }
+  }
 }
 
 function safeParseToolArgs(input: string): Record<string, unknown> {

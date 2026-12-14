@@ -1,5 +1,5 @@
 import { lazySchema, zodSchema } from '@ai-sdk/provider-utils';
-import { z } from 'zod/v4';
+import { z } from './zod';
 
 export type AlibabaVideoModelOptions = {
   /** Negative prompt to specify what to avoid (max 500 chars). */

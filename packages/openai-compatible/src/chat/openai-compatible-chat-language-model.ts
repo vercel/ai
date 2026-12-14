@@ -39,7 +39,7 @@ import {
   type ParseResult,
   type ResponseHandler,
 } from '@ai-sdk/provider-utils';
-import { z } from 'zod/v4';
+import { z, type $ZodType, type ZodInfer } from '../zod';
 import {
   resolveProviderOptionsKey,
   toCamelCase,
@@ -122,7 +122,7 @@ export type OpenAICompatibleChatConfig = {
    * token accounting semantics.
    */
   convertUsage?: (
-    usage: z.infer<ReturnType<typeof openaiCompatibleTokenUsageSchema>>,
+    usage: ZodInfer<ReturnType<typeof openaiCompatibleTokenUsageSchema>>,
   ) => LanguageModelV4Usage;
 };
 
@@ -199,7 +199,7 @@ export class OpenAICompatibleChatLanguageModel implements LanguageModelV4 {
   }
 
   private convertUsage(
-    usage: z.infer<ReturnType<typeof openaiCompatibleTokenUsageSchema>>,
+    usage: ZodInfer<ReturnType<typeof openaiCompatibleTokenUsageSchema>>,
   ): LanguageModelV4Usage {
     return (
       this.config.convertUsage?.(usage) ??
@@ -674,20 +674,20 @@ export class OpenAICompatibleChatLanguageModel implements LanguageModelV4 {
     let finishReason: LanguageModelV4FinishReason | undefined;
     let rawFinishReason: string | undefined = undefined;
     let usage:
-      | z.infer<ReturnType<typeof openaiCompatibleTokenUsageSchema>>
+      | ZodInfer<ReturnType<typeof openaiCompatibleTokenUsageSchema>>
       | undefined = undefined;
     let metadataExtracted = false;
     let isActiveReasoning = false;
     let isActiveText = false;
     let hasRefusal = false;
     const convertUsage = (
-      usage: z.infer<ReturnType<typeof openaiCompatibleTokenUsageSchema>>,
+      usage: ZodInfer<ReturnType<typeof openaiCompatibleTokenUsageSchema>>,
     ) => this.convertUsage(usage);
 
     return {
       stream: response.pipeThrough(
         new TransformStream<
-          ParseResult<z.infer<typeof this.chunkSchema>>,
+          ParseResult<ZodInfer<typeof this.chunkSchema>>,
           LanguageModelV4StreamPart
         >({
           start(controller) {
@@ -739,7 +739,7 @@ export class OpenAICompatibleChatLanguageModel implements LanguageModelV4 {
 
             // TODO we lost type safety on Chunk, most likely due to the error schema. MUST FIX
             // remove this workaround when the issue is fixed
-            const value = chunk.value as z.infer<
+            const value = chunk.value as ZodInfer<
               ReturnType<typeof chunkBaseSchema>
             >;
 
@@ -978,7 +978,7 @@ const openAICompatibleContentSchema = () =>
     .nullish();
 
 function convertOpenAICompatibleContent(
-  content: z.infer<ReturnType<typeof openAICompatibleContentSchema>>,
+  content: ZodInfer<ReturnType<typeof openAICompatibleContentSchema>>,
 ): Array<Extract<LanguageModelV4Content, { type: 'text' | 'reasoning' }>> {
   if (content == null) {
     return [];
@@ -1134,8 +1134,6 @@ const chunkBaseSchema = () =>
 
 // limited version of the schema, focussed on what is needed for the implementation
 // this approach limits breakages when the API changes and increases efficiency
-const createOpenAICompatibleChatChunkSchema = <
-  ERROR_SCHEMA extends z.core.$ZodType,
->(
+const createOpenAICompatibleChatChunkSchema = <ERROR_SCHEMA extends $ZodType>(
   errorSchema: ERROR_SCHEMA,
 ) => z.union([chunkBaseSchema(), errorSchema]);

@@ -7,6 +7,7 @@ import {
 } from '@ai-sdk/provider';
 import {
   createIdGenerator,
+  isRecord,
   withUserAgentSuffix,
   type Context,
   type ProviderOptions,
@@ -15,7 +16,6 @@ import {
   prepareDecisionState,
   type DecisionState,
 } from '../decide/decision-state';
-import { isRecord } from '../decide/validate-decision';
 import { logWarnings } from '../logger/log-warnings';
 import { resolveExtractionModel } from '../model/resolve-model';
 import { prepareLanguageModelCallOptions } from '../prompt/prepare-language-model-call-options';

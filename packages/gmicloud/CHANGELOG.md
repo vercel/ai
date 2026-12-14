@@ -1,5 +1,20 @@
 # @ai-sdk/gmicloud
 
+## 3.0.78
+
+### Patch Changes
+
+- Updated dependencies [9ac8756]
+  - @ai-sdk/provider-utils@5.0.92
+  - @ai-sdk/openai-compatible@3.0.105
+
+## 3.0.77
+
+### Patch Changes
+
+- Updated dependencies [738d87e]
+  - @ai-sdk/openai-compatible@3.0.104
+
 ## 3.0.76
 
 ### Patch Changes

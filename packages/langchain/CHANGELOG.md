@@ -1,5 +1,27 @@
 # @ai-sdk/langchain
 
+## 3.0.196
+
+### Patch Changes
+
+- Updated dependencies [958a7bf]
+- Updated dependencies [9ac8756]
+- Updated dependencies [d18fcc9]
+- Updated dependencies [8f41d40]
+- Updated dependencies [2a7964a]
+  - ai@7.1.5
+  - @ai-sdk/provider-utils@5.0.92
+
+## 3.0.195
+
+### Patch Changes
+
+- 6864f54: Fix duplicate and historical reasoning blocks (and historical citations) emitted by `toUIMessageStream` with `@langchain/openai` >=1.8.0 and `@langchain/core` >=1.3.x.
+
+  - Distinguish incremental reasoning deltas from complete response snapshots on streaming chunks so terminal `response.completed` chunks only fill in reasoning when none was streamed.
+  - Record each LangGraph namespace's initial `values` snapshot as input state so prior turns' reasoning and citations are not re-emitted on follow-up turns or interrupt resumes.
+  - ai@7.1.4
+
 ## 3.0.194
 
 ### Patch Changes

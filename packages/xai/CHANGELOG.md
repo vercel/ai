@@ -1,5 +1,18 @@
 # @ai-sdk/xai
 
+## 5.0.62
+
+### Patch Changes
+
+- Updated dependencies [9ac8756]
+  - @ai-sdk/provider-utils@5.0.92
+
+## 5.0.61
+
+### Patch Changes
+
+- 738d87e: Reduce bundle size by making internal Zod v4 imports tree-shakeable.
+
 ## 5.0.60
 
 ### Patch Changes

@@ -1,5 +1,30 @@
 # @ai-sdk/harness
 
+## 1.0.209
+
+### Patch Changes
+
+- Updated dependencies [958a7bf]
+- Updated dependencies [9ac8756]
+- Updated dependencies [d18fcc9]
+- Updated dependencies [8f41d40]
+- Updated dependencies [2a7964a]
+  - ai@7.1.5
+  - @ai-sdk/provider-utils@5.0.92
+
+## 1.0.208
+
+### Patch Changes
+
+- 35d69c3: refactor(harness): centralize `isRecord` type guard across harness packages
+
+## 1.0.207
+
+### Patch Changes
+
+- 8bb09aa: fix(harness-codex): forward `deferLoading` on host tools so Codex can load them through tool search
+  - ai@7.1.4
+
 ## 1.0.206
 
 ### Patch Changes
