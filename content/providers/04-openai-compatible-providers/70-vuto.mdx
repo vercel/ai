@@ -1,0 +1,100 @@
+---
+title: Vuto
+description: Use the Vuto OpenAI compatible API with the AI SDK.
+---
+
+# Vuto Provider
+
+[Vuto](https://vuto.ai/developers) serves `vuto-2` (524,288-token context, 16,384 max output, vision, tool calling, structured outputs, and image generation) through an OpenAI-compatible API at `https://vuto.ai/v2`. You can use it with the AI SDK through the `@ai-sdk/openai-compatible` module.
+
+## Setup
+
+The Vuto provider is available via the `@ai-sdk/openai-compatible` module. You can install it with:
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+## Provider Instance
+
+To use Vuto, create a custom provider instance with the `createOpenAICompatible` function from `@ai-sdk/openai-compatible`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const vuto = createOpenAICompatible({
+  name: 'vuto',
+  baseURL: 'https://vuto.ai/v2',
+  apiKey: process.env.VUTO_API_KEY,
+  includeUsage: true,
+  supportsStructuredOutputs: true,
+});
+```
+
+<Note>
+  Create an API key in the [Vuto Console](https://vuto.ai/developers) and set
+  the `VUTO_API_KEY` environment variable.
+</Note>
+
+## Language Models
+
+You can create a Vuto language model using the provider instance with model ID `vuto-2`:
+
+```ts
+const model = vuto('vuto-2');
+```
+
+### Example
+
+Generate text with the `generateText` function:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const vuto = createOpenAICompatible({
+  name: 'vuto',
+  baseURL: 'https://vuto.ai/v2',
+  apiKey: process.env.VUTO_API_KEY,
+  includeUsage: true,
+  supportsStructuredOutputs: true,
+});
+
+const { text } = await generateText({
+  model: vuto('vuto-2'),
+  prompt: 'Summarize how prompt caching reduces inference latency in two sentences.',
+});
+
+console.log(text);
+```
+
+## Image Models
+
+Vuto supports image generation at `/v2/images/generations` via `vuto.imageModel('vuto-2')`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateImage } from 'ai';
+
+const vuto = createOpenAICompatible({
+  name: 'vuto',
+  baseURL: 'https://vuto.ai/v2',
+  apiKey: process.env.VUTO_API_KEY,
+});
+
+const { image } = await generateImage({
+  model: vuto.imageModel('vuto-2'),
+  prompt: 'A minimalist lighthouse at dusk, watercolor illustration',
+});
+```
+
+## Model Capabilities
+
+| Model | Image Input | Object Generation | Tool Usage | Tool Streaming |
+| --- | --- | --- | --- | --- |
+| `vuto-2` | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
+
+<Note>
+  See the [Vuto OpenAPI specification](https://vuto.ai/.well-known/openapi.json)
+  and [developer guides](https://vuto.ai/guides) for full endpoint details,
+  including the stateless Responses API (`/v2/responses`) and hosted MCP
+  (`/mcp`).
+</Note>
