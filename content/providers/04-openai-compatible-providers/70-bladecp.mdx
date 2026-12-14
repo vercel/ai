@@ -1,0 +1,130 @@
+---
+title: BladeCP
+description: Use the BladeCP OpenAI compatible API with the AI SDK.
+---
+
+# BladeCP Provider
+
+[BladeCP](https://bladecp.com) is a cloud platform for hosting, GPU machines and
+AI models, paid from one prepaid balance. Its AI models API serves open and
+proprietary models through an OpenAI-compatible Chat Completions endpoint. You
+can use it with the AI SDK through the `@ai-sdk/openai-compatible` module.
+
+## Setup
+
+Install the OpenAI Compatible provider:
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+Create a model key on the [AI models keys page](https://hub.bladecp.com/ai/keys)
+of the BladeCP Hub and set it as a server-side environment variable:
+
+```bash
+export BLADECP_AI_KEY=your-model-key
+```
+
+A model key opens only the AI models API, and each key has its own monthly
+spend cap. See the [BladeCP model keys guide](https://developers.bladecp.com/ai-models/keys)
+for details.
+
+## Provider Instance
+
+Create a BladeCP provider instance with `createOpenAICompatible`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const bladecp = createOpenAICompatible({
+  name: 'bladecp',
+  apiKey: process.env.BLADECP_AI_KEY,
+  baseURL: 'https://api.bladecp.com/api/v1/inference/v1',
+  includeUsage: true,
+});
+```
+
+The `apiKey` setting sends the key as a Bearer token in the `Authorization`
+header. `includeUsage: true` requests usage information in streaming responses.
+
+## Language Models
+
+Create a language model by passing a BladeCP model ID to the provider instance.
+Model IDs keep their vendor prefix:
+
+```ts
+const model = bladecp('deepseek-ai/DeepSeek-V4-Flash');
+```
+
+### Example
+
+Use `generateText` to generate text with the model:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const bladecp = createOpenAICompatible({
+  name: 'bladecp',
+  apiKey: process.env.BLADECP_AI_KEY,
+  baseURL: 'https://api.bladecp.com/api/v1/inference/v1',
+  includeUsage: true,
+});
+
+const { text } = await generateText({
+  model: bladecp('deepseek-ai/DeepSeek-V4-Flash'),
+  maxOutputTokens: 1000,
+  prompt: 'Explain what a token is in one sentence.',
+});
+
+console.log(text);
+```
+
+You can also use BladeCP language models with `streamText`.
+
+## Supported Models and Capabilities
+
+BladeCP serves more than 290 models. Some of the model IDs available through its
+Chat Completions endpoint:
+
+| Provider  | Model IDs                                                      |
+| --------- | -------------------------------------------------------------- |
+| Anthropic | `anthropic/claude-sonnet-5.5`, `anthropic/claude-haiku-5.5`    |
+| OpenAI    | `openai/gpt-6-luna`                                            |
+| Google    | `google/gemini-3.5-flash`                                      |
+| DeepSeek  | `deepseek-ai/DeepSeek-V4-Pro`, `deepseek-ai/DeepSeek-V4-Flash` |
+| Moonshot  | `moonshotai/Kimi-K3`                                           |
+| Qwen      | `Qwen/Qwen3.8-27B`                                             |
+| Zhipu AI  | `z-ai/glm-5.4`                                                 |
+| MiniMax   | `minimax/minimax-m4`                                           |
+| Mistral   | `mistralai/mistral-large-4-0`                                  |
+| Meta      | `meta-llama/Llama-4-Maverick-17B-128E-Instruct`                |
+
+The model list changes. Use the authenticated `GET /models` endpoint, described
+in the [BladeCP models guide](https://developers.bladecp.com/ai-models/models),
+for the current model IDs, prices, context sizes and output limits.
+
+Supported capabilities depend on the selected model and include:
+
+- text generation and streaming;
+- tool calling, including multi-step tool use with `stopWhen`, on models with
+  tool support;
+- image input on models with vision support;
+- reasoning content and reasoning token usage for reasoning models; and
+- structured output with JSON Schema.
+
+To send JSON Schema structured-output requests, enable
+`supportsStructuredOutputs`:
+
+```ts
+const bladecp = createOpenAICompatible({
+  name: 'bladecp',
+  apiKey: process.env.BLADECP_AI_KEY,
+  baseURL: 'https://api.bladecp.com/api/v1/inference/v1',
+  supportsStructuredOutputs: true,
+});
+```
+
+BladeCP accepts a defined set of Chat Completions parameters and answers `400`
+with the code `unsupported_parameter` for any other one. Most reasoning models
+take no `reasoning_effort`; send it only to models that list reasoning levels.
+See the [BladeCP Chat Completions reference](https://developers.bladecp.com/ai-models/chat-completions)
+for the accepted parameters and limits.
