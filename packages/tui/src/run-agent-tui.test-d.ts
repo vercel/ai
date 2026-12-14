@@ -12,7 +12,7 @@ import {
   tool,
   type Agent,
   type ChatTransport,
-  type Experimental_SandboxSession,
+  type Experimental_Sandbox,
   type UIMessage,
 } from 'ai';
 import { assertType, describe, expectTypeOf, it } from 'vitest';
@@ -104,7 +104,7 @@ describe('runAgentTUI types', () => {
     const agent = new ToolLoopAgent({
       model,
     });
-    const sandbox = null as unknown as Experimental_SandboxSession;
+    const sandbox = null as unknown as Experimental_Sandbox;
 
     expectTypeOf(
       runAgentTUI({ title: 'Sandbox Agent', agent, sandbox }),

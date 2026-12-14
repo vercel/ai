@@ -7,7 +7,6 @@ import {
   serializeToolSet,
   resolveSerializableTools,
 } from './serializable-schema';
-import { createTestSandbox } from './test/test-sandbox';
 
 describe('serializeToolSet', () => {
   it('serializes function tools with description and inputSchema', () => {
@@ -86,14 +85,10 @@ describe('serializeToolSet', () => {
     });
   });
 
-  it('resolves descriptions from tool context and sandbox', () => {
-    const sandbox = createTestSandbox({
-      description: 'request sandbox',
-    });
+  it('resolves descriptions from tool context', () => {
     const tools = {
       getWeather: tool({
-        description: ({ context, experimental_sandbox }) =>
-          `${context.city} via ${experimental_sandbox?.description}`,
+        description: ({ context }) => context.city,
         inputSchema: jsonSchema({
           type: 'object',
           properties: {},
@@ -110,12 +105,9 @@ describe('serializeToolSet', () => {
       toolsContext: {
         getWeather: { city: 'Berlin' },
       },
-      experimental_sandbox: sandbox,
     });
 
-    expect(serialized.getWeather.description).toBe(
-      'Berlin via request sandbox',
-    );
+    expect(serialized.getWeather.description).toBe('Berlin');
   });
 });
 
