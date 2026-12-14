@@ -50,6 +50,7 @@
     "zod": "^3.25.76 || ^4.1.8"
   },
   "devDependencies": {
+    "@anthropic-ai/claude-code": "2.1.319",
     "@types/node": "22.19.19",
     "@typescript/native": "npm:typescript@7.0.2",
     "@vercel/ai-tsconfig": "workspace:*",
