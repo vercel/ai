@@ -318,7 +318,7 @@ function resolveTurnSettings(options: {
 }): HarnessV2TurnSettings {
   const { submissions, allSubmissions } = options;
   for (let index = submissions.length - 1; index >= 0; index--) {
-    const submission = submissions[index]!;
+    const submission = submissions[index];
     if (submission.data.type === 'prompt') {
       return submission.data.settings;
     }
@@ -330,7 +330,7 @@ function resolveTurnSettings(options: {
       : allSubmissions.findIndex(submission => submission.id === lastId);
   const startIndex = anchorIndex >= 0 ? anchorIndex : allSubmissions.length - 1;
   for (let index = startIndex; index >= 0; index--) {
-    const submission = allSubmissions[index]!;
+    const submission = allSubmissions[index];
     if (submission.data.type === 'prompt') {
       return submission.data.settings;
     }

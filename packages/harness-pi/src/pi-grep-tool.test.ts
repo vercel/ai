@@ -143,7 +143,7 @@ describe('createPiGrepTool', () => {
     // Every match is still shown, while the context reads are capped.
     expect(text(result).match(/many\.txt:\d+: match/gm)).toHaveLength(501);
     expect(contextCommands).toHaveLength(1);
-    expect(contextCommands[0]!.match(/NR>=/g)).toHaveLength(500);
+    expect(contextCommands[0].match(/NR>=/g)).toHaveLength(500);
     expect(text(result)).toContain(
       'Some context lines omitted for large files',
     );
@@ -341,7 +341,7 @@ describe('createPiGrepTool', () => {
     const { session, grep } = await setup();
     const nul = '\u0000';
     // One frame whose match lines the byte cap cut, so the marker is missing.
-    const body = `${`1:${'x'.repeat(2000)}`}\n`.repeat(600);
+    const body = `1:${'x'.repeat(2000)}\n`.repeat(600);
     vi.spyOn(session, 'run').mockResolvedValue({
       exitCode: 0,
       stdout: ['./a.txt', body].join(nul),

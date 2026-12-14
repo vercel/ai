@@ -511,7 +511,7 @@ describe('ClaudeCodeDrive', () => {
       'CLAUDE.md': 'Use pnpm.',
       'AGENTS.md': 'Use pnpm.',
       '.claude/CLAUDE.md': 'Run the tests.',
-    } as never);
+    });
     const { context } = createContext({
       submissions: [prompt({ id: 'p1', text: 'Hi.' })],
       trustPolicy: { workDirAgentInstructions: true },
@@ -560,7 +560,7 @@ describe('ClaudeCodeDrive', () => {
       '.agents/skills': [
         { name: 'deploy', description: 'Duplicate.', content: 'Ignored.' },
       ],
-    } as never);
+    });
     const { context, sandboxSession } = createContext({
       submissions: [
         prompt({
@@ -744,7 +744,7 @@ describe('ClaudeCodeDrive', () => {
             },
           ],
         },
-      } as SDKMessage;
+      };
       yield result({
         result: '{"name":"Pancakes"}',
         structured_output: { name: 'Pancakes' },
@@ -1179,16 +1179,16 @@ describe('ClaudeCodeDrive', () => {
       result: vi.fn(),
       error: vi.fn(),
     };
-    vi.mocked(context.gateBuiltinTool).mockResolvedValueOnce(gate as never);
+    vi.mocked(context.gateBuiltinTool).mockResolvedValueOnce(gate);
     vi.mocked(context.gateBuiltinTool).mockResolvedValueOnce({
       type: 'denied',
       reason: 'Not allowed.',
-    } as never);
-    vi.mocked(context.gateBuiltinTool).mockResolvedValueOnce(gate as never);
+    });
+    vi.mocked(context.gateBuiltinTool).mockResolvedValueOnce(gate);
     vi.mocked(context.gateBuiltinTool).mockResolvedValueOnce({
       type: 'denied',
       reason: "Model tried to call unavailable tool 'FutureTool'.",
-    } as never);
+    });
     const decisions: unknown[] = [];
     scriptQuery(async function* (options) {
       yield sessionMessage('session-1');
@@ -1295,11 +1295,11 @@ describe('ClaudeCodeDrive', () => {
       partial: vi.fn(),
       result: vi.fn(),
       error: vi.fn(),
-    } as never);
+    });
     vi.mocked(context.gateBuiltinTool).mockResolvedValueOnce({
       type: 'suspended',
       reason: 'approval',
-    } as never);
+    });
     const decisions: unknown[] = [];
     scriptQuery(async function* (options) {
       yield sessionMessage('session-1');
@@ -1371,7 +1371,7 @@ describe('ClaudeCodeDrive', () => {
       result: vi.fn(),
       error: vi.fn(),
     };
-    vi.mocked(context.gateBuiltinTool).mockResolvedValueOnce(gate as never);
+    vi.mocked(context.gateBuiltinTool).mockResolvedValueOnce(gate);
     let permission: unknown;
     scriptQuery(async function* (options) {
       yield sessionMessage('session-1');
@@ -1507,7 +1507,7 @@ describe('ClaudeCodeDrive', () => {
       result: vi.fn(),
       error: vi.fn(),
     };
-    vi.mocked(context.gateBuiltinTool).mockResolvedValueOnce(gate as never);
+    vi.mocked(context.gateBuiltinTool).mockResolvedValueOnce(gate);
     const input = { plan: 'Create notes.txt.' };
     let permission: unknown;
     scriptQuery(async function* (options) {
@@ -1555,7 +1555,7 @@ describe('ClaudeCodeDrive', () => {
       partial: vi.fn(),
       result: vi.fn(),
       error: vi.fn(),
-    } as never);
+    });
     let finishedStepsBeforeNextCall: number | undefined;
     scriptQuery(async function* (options) {
       yield sessionMessage('session-1');
@@ -1607,7 +1607,7 @@ describe('ClaudeCodeDrive', () => {
             { type: 'tool_result', tool_use_id: 'toolu_1', content: 'a.txt' },
           ],
         },
-      } as SDKMessage;
+      };
       finishedStepsBeforeNextCall = vi.mocked(context.finishStep).mock.calls
         .length;
       yield* textResponse('Done.');
@@ -1715,7 +1715,7 @@ describe('ClaudeCodeDrive', () => {
             { type: 'tool_result', tool_use_id: 'toolu_1', content: 'waits' },
           ],
         },
-      } as SDKMessage;
+      };
       yield* textResponse('Should not be emitted.');
     });
     const sandbox = await context.sandbox();
@@ -1846,13 +1846,13 @@ describe('ClaudeCodeDrive', () => {
         type: 'steer',
         message: { role: 'user', content: 'Actually, Paris, Texas.' },
       },
-    } as HarnessV2LogSubmissionEvent;
+    };
     const { context } = createContext({
       submissions: [prompt({ id: 'p1', text: 'Weather in Paris?' }), steer],
       turns: [
         {
           submissions: [prompt({ id: 'p1', text: 'Weather in Paris?' })],
-        } as never,
+        },
       ],
       adapterEvents: [
         {
@@ -1965,7 +1965,7 @@ describe('ClaudeCodeDrive', () => {
             { type: 'tool_result', tool_use_id: 'toolu_1', content: 'Oslo' },
           ],
         },
-      } as SDKMessage;
+      };
       yield result();
     });
 
@@ -1982,9 +1982,7 @@ describe('ClaudeCodeDrive', () => {
   test('runs an app tool call that a crash interrupted again when the turn continues', async () => {
     const { context, adapterEvents } = createContext({
       submissions: [prompt({ id: 'p1', text: 'Add a note.' })],
-      turns: [
-        { submissions: [prompt({ id: 'p1', text: 'Add a note.' })] } as never,
-      ],
+      turns: [{ submissions: [prompt({ id: 'p1', text: 'Add a note.' })] }],
       adapterEvents: [
         {
           type: 'harness:claude-code-session',
@@ -2045,7 +2043,7 @@ describe('ClaudeCodeDrive', () => {
       turns: [
         {
           submissions: [prompt({ id: 'p1', text: 'Deploy the app.' })],
-        } as never,
+        },
       ],
       adapterEvents: [
         {
@@ -2105,7 +2103,7 @@ describe('ClaudeCodeDrive', () => {
       turns: [
         {
           submissions: [prompt({ id: 'p1', text: 'Deploy the app.' })],
-        } as never,
+        },
       ],
       adapterEvents: [
         {
@@ -2151,9 +2149,7 @@ describe('ClaudeCodeDrive', () => {
   test('answers a client-side app tool call that a crash interrupted with an error when the turn continues', async () => {
     const { context, adapterEvents } = createContext({
       submissions: [prompt({ id: 'p1', text: 'Pick a color.' })],
-      turns: [
-        { submissions: [prompt({ id: 'p1', text: 'Pick a color.' })] } as never,
-      ],
+      turns: [{ submissions: [prompt({ id: 'p1', text: 'Pick a color.' })] }],
       adapterEvents: [
         {
           type: 'harness:claude-code-session',
@@ -2213,9 +2209,7 @@ describe('ClaudeCodeDrive', () => {
     });
     const { context, adapterEvents } = createContext({
       submissions: [prompt({ id: 'p1', text: 'Weather?' })],
-      turns: [
-        { submissions: [prompt({ id: 'p1', text: 'Weather?' })] } as never,
-      ],
+      turns: [{ submissions: [prompt({ id: 'p1', text: 'Weather?' })] }],
       adapterEvents: [
         {
           type: 'harness:claude-code-session',
@@ -2276,9 +2270,7 @@ describe('ClaudeCodeDrive', () => {
   test('continues a turn whose app tool call waited, with its outcome', async () => {
     const { context } = createContext({
       submissions: [prompt({ id: 'p1', text: 'Weather?' })],
-      turns: [
-        { submissions: [prompt({ id: 'p1', text: 'Weather?' })] } as never,
-      ],
+      turns: [{ submissions: [prompt({ id: 'p1', text: 'Weather?' })] }],
       adapterEvents: [
         {
           type: 'harness:claude-code-session',

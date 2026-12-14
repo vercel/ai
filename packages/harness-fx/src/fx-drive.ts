@@ -193,7 +193,7 @@ function toMergedFxPromptInput(options: {
 }): FxPromptInput {
   const { messages } = options;
   if (messages.length === 1) {
-    return toFxPromptInput({ message: messages[0]! });
+    return toFxPromptInput({ message: messages[0] });
   }
   const extracted = messages.map(message =>
     extractHarnessPromptContent({ prompt: message }),
@@ -207,7 +207,7 @@ function toMergedFxPromptInput(options: {
   > = [];
   for (let index = 0; index < extracted.length; index++) {
     if (index > 0) parts.push({ type: 'text', text: '\n\n' });
-    const content = extracted[index]!;
+    const content = extracted[index];
     if (typeof content === 'string') {
       parts.push({ type: 'text', text: content });
     } else {

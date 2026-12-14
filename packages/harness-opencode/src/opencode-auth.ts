@@ -275,7 +275,7 @@ export function createOpenCodeHostUserStore(options: {
         homeDirectory,
         platform,
       });
-      let targetPath = authPaths[0]!;
+      let targetPath = authPaths[0];
       let existingStore: Record<string, unknown> = Object.create(null);
 
       for (const authPath of authPaths) {

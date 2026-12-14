@@ -82,7 +82,7 @@ export function toOpenCodeModelId(options: {
 
   if (mode === 'ai-gateway') {
     if (raw == null || raw.length === 0) {
-      return DEFAULT_PROVIDER_MODEL_IDS.vercel!;
+      return DEFAULT_PROVIDER_MODEL_IDS.vercel;
     }
     if (raw.startsWith('vercel/')) {
       return raw;
@@ -100,9 +100,9 @@ export function toOpenCodeModelId(options: {
       provider != null &&
       Object.hasOwn(DEFAULT_PROVIDER_MODEL_IDS, provider)
     ) {
-      return DEFAULT_PROVIDER_MODEL_IDS[provider]!;
+      return DEFAULT_PROVIDER_MODEL_IDS[provider];
     }
-    return DEFAULT_PROVIDER_MODEL_IDS.anthropic!;
+    return DEFAULT_PROVIDER_MODEL_IDS.anthropic;
   }
 
   const normalized = raw.startsWith('vercel/')

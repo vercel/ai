@@ -1807,7 +1807,7 @@ describe('PiDrive', () => {
     test('resolves Pi thinkingLevel with Pi default and shared reasoning mapping', () => {
       const runtime = createTestModelRuntime();
       const reasoningModel = {
-        ...runtime.faux.models[0]!,
+        ...runtime.faux.models[0],
         reasoning: true,
         thinkingLevelMap: {
           off: 'none',

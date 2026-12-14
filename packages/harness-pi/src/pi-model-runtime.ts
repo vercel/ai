@@ -150,7 +150,7 @@ export function createPiModelRuntime(options: {
         const modelId =
           requested != null && requested.length > 0
             ? requested
-            : DEFAULT_PI_PROVIDER_MODEL_IDS['vercel-ai-gateway']!;
+            : DEFAULT_PI_PROVIDER_MODEL_IDS['vercel-ai-gateway'];
         const model = models.getModel('vercel-ai-gateway', modelId);
         if (model == null) {
           throw new Error(

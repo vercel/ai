@@ -1,4 +1,3 @@
-import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
 import { describe, expect, test, vi } from 'vitest';
 import {
   CodexAppServer,
@@ -92,7 +91,7 @@ async function startServer(
   });
   const spawn = vi.fn(async () => fake.process);
   const server = await CodexAppServer.start({
-    sandboxSession: { spawn: spawn as SandboxSession['spawn'] },
+    sandboxSession: { spawn: spawn },
     command: 'codex app-server --stdio',
     workingDirectory: '/work',
     env: { CODEX_HOME: '/home/user/.codex' },

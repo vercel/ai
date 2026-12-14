@@ -139,13 +139,13 @@ export function createCodexMcpRuntime(options: {
     },
 
     async callTool({ server, tool, input, abortSignal: callAbortSignal }) {
-      const result = (await (
+      const result = await (
         await connect(server)
       ).callTool({
         name: tool,
         arguments: (input ?? {}) as Record<string, unknown>,
         options: { signal: AbortSignal.any([abortSignal, callAbortSignal]) },
-      })) as CallToolResult;
+      });
       const serialized = JSON.stringify(result);
       return {
         raw:

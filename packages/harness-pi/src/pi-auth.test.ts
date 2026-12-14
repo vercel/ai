@@ -70,7 +70,7 @@ describe('PI_AUTHENTICATION', () => {
   });
 
   test('decodes and encodes PI_AUTH_JSON oauth credentials', async () => {
-    const spec = PI_AUTHENTICATION.login!.providers.anthropic!;
+    const spec = PI_AUTHENTICATION.login!.providers.anthropic;
     const raw = JSON.stringify({
       anthropic: {
         type: 'oauth',
@@ -90,7 +90,7 @@ describe('PI_AUTHENTICATION', () => {
     });
 
     const encoded = spec.encodeEnv!({ token: decoded! });
-    const parsed = await parseJSON({ text: encoded[PI_AUTH_JSON_ENV]! });
+    const parsed = await parseJSON({ text: encoded[PI_AUTH_JSON_ENV] });
     expect(parsed).toEqual({
       anthropic: {
         type: 'oauth',
@@ -103,7 +103,7 @@ describe('PI_AUTHENTICATION', () => {
   });
 
   test('returns undefined when PI_AUTH_JSON is missing, invalid, or non-oauth', () => {
-    const spec = PI_AUTHENTICATION.login!.providers.anthropic!;
+    const spec = PI_AUTHENTICATION.login!.providers.anthropic;
 
     expect(spec.decodeEnv({ env: {} })).toBeUndefined();
     expect(
@@ -148,7 +148,7 @@ describe('PI_AUTHENTICATION', () => {
     const authPath = join(dir, 'auth.json');
     const env = { [PI_CODING_AGENT_DIR_ENV]: dir };
     const anthropicStore =
-      PI_AUTHENTICATION.login!.providers.anthropic!.hostUserStore!;
+      PI_AUTHENTICATION.login!.providers.anthropic.hostUserStore!;
 
     expect(await anthropicStore.read({ env })).toBeUndefined();
 

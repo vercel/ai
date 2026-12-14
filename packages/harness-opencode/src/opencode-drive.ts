@@ -1106,7 +1106,7 @@ export class OpenCodeDrive {
               const output = await this.context.executeBuiltinTool({
                 toolCallId,
                 toolName: HARNESS_V2_QUESTIONS_TOOL_NAME,
-                input: (translatedInput ?? {}) as JSONValue,
+                input: translatedInput ?? {},
               });
               if (output.type === 'suspended') {
                 suspended = true;

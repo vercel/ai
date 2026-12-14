@@ -217,7 +217,7 @@ function resolveTurnSettings(options: {
   fallbackSettings?: HarnessV2TurnSettings;
 }): HarnessV2TurnSettings {
   for (let index = options.submissions.length - 1; index >= 0; index--) {
-    const submission = options.submissions[index]!;
+    const submission = options.submissions[index];
     if (submission.data.type === 'prompt') {
       return submission.data.settings;
     }
@@ -287,7 +287,7 @@ function findPriorPromptSettings(options: {
       : options.allSubmissions.findIndex(item => item.id === lastSubmission.id);
   const end = cutoff === -1 ? options.allSubmissions.length : cutoff;
   for (let index = end - 1; index >= 0; index--) {
-    const submission = options.allSubmissions[index]!;
+    const submission = options.allSubmissions[index];
     if (submission.data.type === 'prompt') {
       return submission.data.settings;
     }

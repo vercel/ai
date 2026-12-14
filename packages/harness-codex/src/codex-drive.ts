@@ -1193,8 +1193,7 @@ export class CodexDrive {
       const path = WORK_DIR_INSTRUCTION_FILES.find(
         file => (files[file]?.trim().length ?? 0) > 0,
       );
-      if (path != null)
-        resources.instructions = { path, content: files[path]! };
+      if (path != null) resources.instructions = { path, content: files[path] };
     }
 
     if (trustPolicy.workDirAgentSkills) {
@@ -1400,13 +1399,13 @@ export class CodexDrive {
       turnKey: active.turnKey,
       toolCallId: itemId,
       toolName: HARNESS_V2_QUESTIONS_TOOL_NAME,
-      input: translatedInput as JSONValue,
+      input: translatedInput,
       builtin: true,
     });
     const output = await this.context.executeBuiltinTool({
       toolCallId: itemId,
       toolName: HARNESS_V2_QUESTIONS_TOOL_NAME,
-      input: translatedInput as JSONValue,
+      input: translatedInput,
     });
     if (this.cancelled) return { answers: {} };
     if (output.type === 'suspended') {
@@ -1575,7 +1574,7 @@ export class CodexDrive {
         this.mcp = {
           turnKey,
           runtime,
-          catalog: output.value as CodexMcpCatalog,
+          catalog: output.value,
         };
         return this.mcp;
       }

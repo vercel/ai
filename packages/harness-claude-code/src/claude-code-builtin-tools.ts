@@ -54,7 +54,7 @@ import type {
  * Output schema of the built-in tools. Claude Code reports each tool's output
  * in its own shape.
  */
-const CLAUDE_CODE_BUILTIN_TOOL_OUTPUT_SCHEMA = jsonSchema<unknown>({});
+const CLAUDE_CODE_BUILTIN_TOOL_OUTPUT_SCHEMA = jsonSchema({});
 
 /**
  * Declares one of Claude Code's built-in tools for the host. Claude Code runs

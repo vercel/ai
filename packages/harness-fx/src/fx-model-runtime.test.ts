@@ -40,8 +40,8 @@ describe('createFxModelRuntime', () => {
       'https://gateway.example/proxy/v4/ai/language-model',
       'https://example.com/other',
     ]);
-    const headers = new Headers(calls[0]![1]?.headers);
-    expect(calls[0]![1]?.method).toBe('POST');
+    const headers = new Headers(calls[0][1]?.headers);
+    expect(calls[0][1]?.method).toBe('POST');
     expect(headers.get('authorization')).toBe('Bearer test-key');
     expect(headers.get('user-agent')).toBe(FX_CLIENT_APP);
     expect(headers.get('x-client-app')).toBe(FX_CLIENT_APP);
@@ -113,12 +113,12 @@ describe('createFxModelRuntime', () => {
     });
     await runtime.fetch('https://example.com/other');
 
-    const gatewayHeaders = new Headers(fetch.mock.calls[0]![1]?.headers);
+    const gatewayHeaders = new Headers(fetch.mock.calls[0][1]?.headers);
     expect(gatewayHeaders.get('x-vercel-team-id')).toBe('team_123');
     expect(gatewayHeaders.get('user-agent')).toBe(FX_CLIENT_APP);
     expect(gatewayHeaders.get('x-client-app')).toBe(FX_CLIENT_APP);
 
-    const otherHeaders = new Headers(fetch.mock.calls[1]![1]?.headers);
+    const otherHeaders = new Headers(fetch.mock.calls[1][1]?.headers);
     expect(otherHeaders.get('x-vercel-team-id')).toBeNull();
   });
 

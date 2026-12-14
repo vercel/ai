@@ -143,7 +143,7 @@ describe('createPiBashTool', () => {
     });
 
     expect(writeTextFile).toHaveBeenCalledTimes(1);
-    expect(writeTextFile.mock.calls[0]![0]).toMatchObject({
+    expect(writeTextFile.mock.calls[0][0]).toMatchObject({
       path: '/tmp/pi-bash-call-1.log',
       abortSignal: abortController.signal,
     });
