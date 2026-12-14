@@ -21,8 +21,10 @@ coverage, and the limitations of the historical Zod regression reproduction.
 
 CI is defined in `turbo.json`. [Vercel CI](https://vercel.com/docs/ci) runs every
 task tagged `ci` on Linux and skips tasks whose inputs haven't
-changed since a cached run. `.github/workflows/ci.yml` runs `test:windows` on
-Windows and the `@ai-sdk/code-mode` Node.js tests on Ubuntu with Bubblewrap.
+changed since a cached run. GitHub Actions runs `test:windows` on Windows.
+
+The `@ai-sdk/code-mode` Node.js tests run on Ubuntu in Vercel CI. Each test
+task installs Bubblewrap because system packages don't persist across tasks.
 To run Code Mode tests locally on Linux, install Bubblewrap and ensure user
 and network namespaces are available.
 

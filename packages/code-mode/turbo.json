@@ -5,13 +5,13 @@
       "outputs": ["**/dist/**"]
     },
     "test:node22": {
-      "tags": ["!ci"]
+      "tags": ["$TURBO_EXTENDS$", "ci:os:ubuntu"]
     },
     "test:node24": {
-      "tags": ["!ci"]
+      "tags": ["$TURBO_EXTENDS$", "ci:os:ubuntu"]
     },
     "test:node26": {
-      "tags": ["!ci"]
+      "tags": ["$TURBO_EXTENDS$", "ci:os:ubuntu"]
     }
   }
 }
