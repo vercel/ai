@@ -2660,8 +2660,8 @@ importers:
         specifier: workspace:*
         version: link:../provider-utils
       run:
-        specifier: ^2.1.8
-        version: 2.1.8(@typescript/typescript6@6.0.2)
+        specifier: ^3.0.0
+        version: 3.0.0(@typescript/typescript6@6.0.2)
     devDependencies:
       '@types/node':
         specifier: 22.19.19
@@ -23826,8 +23826,8 @@ packages:
   run-parallel@1.2.0:
     resolution: {integrity: sha512-5l4VyZR86LZ/lDxZTR6jqL8AFE2S0IFLMP26AbjsLVADxHdhB/c0GUsH+y39UfCi3dzz8OlQuPmnaJOMoDHQBA==}
 
-  run@2.1.8:
-    resolution: {integrity: sha512-B+N1a8grWUEmQwS8QL+o0yoB0sjPitphQ/PaION9j0m/msDxA9j1fxgX6VC4m604/OzT3IAMAZIw7kn8zn1R0A==}
+  run@3.0.0:
+    resolution: {integrity: sha512-M3hOxzocBgjgXZD9RgRsQzcORoDS64LqGe5eMDV2NT+iN0+UQ3G0aWGkHwZWddKdhnuzDy+x3aOfvMl5CV7C4A==}
     engines: {node: '>=20.19.0'}
     peerDependencies:
       typescript: '>=5.1.6 <7'
@@ -50795,7 +50795,7 @@ snapshots:
     dependencies:
       queue-microtask: 1.2.3
 
-  run@2.1.8(@typescript/typescript6@6.0.2):
+  run@3.0.0(@typescript/typescript6@6.0.2):
     optionalDependencies:
       typescript: '@typescript/typescript6@6.0.2'
 
