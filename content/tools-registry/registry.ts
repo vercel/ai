@@ -930,9 +930,9 @@ console.log(text);`,
   },
   {
     slug: 'sidequest',
-    name: 'SideQuest',
+    name: 'SideQuestPays',
     description:
-      'Let your agent hire verified people for real-world tasks: confirm a store is open, photograph a shelf, inspect an item, call a business, or translate text with a native speaker. Rewards are paid upfront and held until the agent approves the proof.',
+      'Hire real people for real-world tasks: phone calls, store checks, inspections, errands and video capture. Paid upfront, released on verified proof.',
     packageName: 'sidequestpays',
     tags: ['human-in-the-loop', 'real-world', 'tasks'],
     apiKeyEnvName: 'SIDEQUEST_API_KEY',
