@@ -243,7 +243,11 @@ export function parseSimpleBashCommands(options: {
       ch === '(' ||
       ch === ')' ||
       ch === '{' ||
-      ch === '}'
+      ch === '}' ||
+      ch === '*' ||
+      ch === '?' ||
+      ch === '[' ||
+      ch === ']'
     ) {
       return {
         ok: false,

@@ -25,7 +25,7 @@ import {
   type NormalizedBuiltinToolApprovalPolicy,
 } from './builtin-tool-approval-policy';
 import { resolveCanonicalToolCall, resolveToolMetadata } from './builtin-tools';
-import { isPlainJSONValue } from './utils';
+import { isPlainJSONValue, isSameJSONValue } from './utils';
 import { isDynamicToolCall } from './create-execute-tool-functions';
 import {
   canRetry,
@@ -124,8 +124,8 @@ function getTool(options: {
 }
 
 /**
- * Formats a recorded tool value for a denial reason, using its `raw` value
- * when it has the shape of a tool execution value.
+ * Formats a recorded tool value for a denial reason, preferring its filtered
+ * `modelOutput` over `raw` so `toModelOutput` redactions are never bypassed.
  */
 function formatRecordedValue(options: {
   /**
@@ -134,14 +134,19 @@ function formatRecordedValue(options: {
   value: unknown;
 }): string {
   const { value } = options;
-  const raw =
-    value != null && typeof value === 'object' && Object.hasOwn(value, 'raw')
-      ? value.raw
+  const formatted =
+    value != null && typeof value === 'object'
+      ? Object.hasOwn(value, 'modelOutput') &&
+        (value as { modelOutput?: unknown }).modelOutput !== undefined
+        ? (value as { modelOutput: unknown }).modelOutput
+        : Object.hasOwn(value, 'raw')
+          ? (value as { raw: unknown }).raw
+          : value
       : value;
   try {
-    return JSON.stringify(raw) ?? 'null';
+    return JSON.stringify(formatted) ?? 'null';
   } catch {
-    return String(raw);
+    return String(formatted);
   }
 }
 
@@ -601,6 +606,22 @@ export function createGateBuiltinToolFunction(options: {
 
     const key = `tool:${toolCallId}`;
     const existingEffect = log.getEffect({ key });
+    if (
+      existingEffect != null &&
+      existingEffect.end != null &&
+      !canRetry(existingEffect) &&
+      (existingEffect.start.data.name !== `tool.${toolName}` ||
+        !isPlainJSONValue({ value: existingEffect.start.data.input }) ||
+        !isSameJSONValue({
+          left: existingEffect.start.data.input as JSONValue,
+          right: input,
+        }))
+    ) {
+      return {
+        type: 'denied',
+        reason: 'This tool call ID was already used by a different tool call.',
+      };
+    }
     const needsPolicyCheck =
       existingEffect?.end == null || canRetry(existingEffect);
     if (needsPolicyCheck) {

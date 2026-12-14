@@ -6,6 +6,7 @@ import { describe, expect, test } from 'vitest';
 import { isClaudeCodeBuiltinToolName } from './claude-code-builtin-tools';
 import { fromClaudeCodeHostToolName } from './claude-code-host-tools';
 import {
+  ClaudeCodeStreamOutputLimitError,
   ClaudeCodeStructuredOutputLimitError,
   createClaudeCodeStreamPartTranslator,
 } from './claude-code-stream-parts';
@@ -607,5 +608,22 @@ describe('createClaudeCodeStreamPartTranslator', () => {
         ),
       ),
     ]).toEqual([]);
+  });
+
+  test('throws ClaudeCodeStreamOutputLimitError when emitted text deltas exceed maxEmittedDeltaBytes', () => {
+    const translator = createClaudeCodeStreamPartTranslator({
+      toToolName: name => name,
+      isBuiltinTool: () => false,
+      maxEmittedDeltaBytes: 10,
+    });
+    translator.translate(messageStart);
+    translator.translate(textBlockStart(0));
+
+    expect(
+      translator.translate(textDelta({ index: 0, text: '12345' })),
+    ).toEqual([{ type: 'text-delta', id: 'msg_1:0', delta: '12345' }]);
+    expect(() =>
+      translator.translate(textDelta({ index: 0, text: '678901' })),
+    ).toThrow(ClaudeCodeStreamOutputLimitError);
   });
 });

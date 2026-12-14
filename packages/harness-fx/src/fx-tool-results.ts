@@ -4,6 +4,7 @@ import type {
 } from '@ai-sdk/harness';
 import {
   convertHarnessToolModelOutput,
+  formatToolExecutionValueTextV2,
   normalizeHarnessToolModelOutput,
 } from '@ai-sdk/harness/utils';
 import type { FxToolResult } from 'libfx/node';
@@ -37,7 +38,7 @@ export function describeToolFailure(options: {
     case 'interrupted': {
       const message = `The ${toolName} call was interrupted before it finished.`;
       if (output.partial == null) return message;
-      return `${message}\nPartial output before the interruption:\n${JSON.stringify(output.partial.raw)}`;
+      return `${message}\nPartial output before the interruption:\n${formatToolExecutionValueTextV2({ value: output.partial })}`;
     }
     case 'denied':
       return output.reason || `The ${toolName} call was denied.`;

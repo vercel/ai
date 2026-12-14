@@ -18,6 +18,7 @@ import {
 } from '@ai-sdk/harness';
 import {
   extractHarnessPromptContent,
+  formatToolExecutionValueTextV2,
   mergeSkillsV2,
   readWorkDirInstructionsV2,
   readWorkDirSkillsV2,
@@ -299,7 +300,7 @@ function toOpenCodeToolResult(options: {
       }
       return {
         ok: false,
-        message: `${message}\nPartial output before the interruption:\n${JSON.stringify(output.partial.raw)}`,
+        message: `${message}\nPartial output before the interruption:\n${formatToolExecutionValueTextV2({ value: output.partial })}`,
       };
     }
   }

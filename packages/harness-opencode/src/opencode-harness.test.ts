@@ -553,6 +553,20 @@ describe('opencode-sandbox helpers', () => {
     ).toBe('/sandbox/app/src/index.ts');
     expect(
       resolveSandboxWorkDirPath({
+        targetPath: '/WORKSPACE/private.txt',
+        workDir: '/workspace',
+        workspaceDir: '/workspace',
+      }),
+    ).toBe('/workspace/private.txt');
+    expect(
+      resolveSandboxWorkDirPath({
+        targetPath: '/WORKSPACE',
+        workDir: '/workspace',
+        workspaceDir: '/workspace',
+      }),
+    ).toBe('/workspace');
+    expect(
+      resolveSandboxWorkDirPath({
         targetPath: '/WORKSPACE/../etc/passwd',
         workDir: '/sandbox/app',
         workspaceDir: '/workspace',

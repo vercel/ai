@@ -19,6 +19,7 @@ export {
 } from './v2/harness-state-directory';
 export { readWorkDirInstructions as readWorkDirInstructionsV2 } from './v2/read-work-dir-instructions';
 export { readWorkDirSkills as readWorkDirSkillsV2 } from './v2/read-work-dir-skills';
+export { formatToolExecutionValueText as formatToolExecutionValueTextV2 } from './v2/format-tool-execution-value-text';
 export { mergeSkills as mergeSkillsV2 } from './v2/merge-skills';
 export {
   createGlobMatcher as createGlobMatcherV2,

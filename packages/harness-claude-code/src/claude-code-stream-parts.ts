@@ -96,17 +96,37 @@ type HeldBackText = {
 const MAX_HELD_BACK_TEXT_BYTES = 4 * 1024 * 1024;
 
 /**
- * Error thrown when the structured-output text that the translator holds back
- * exceeds what the host keeps for it, e.g. when the Claude Code process in the
- * sandbox streams more text or more text blocks than a message may have. The
- * drive fails the turn when it catches it.
+ * Maximum cumulative UTF-8 bytes of streamed delta text (`text-delta`,
+ * `reasoning-delta`, `tool-input-delta`) emitted during one Claude Code query.
  */
-export class ClaudeCodeStructuredOutputLimitError extends Error {
+const MAX_EMITTED_DELTA_BYTES = 32 * 1024 * 1024;
+
+/**
+ * Error thrown when a Claude Code query exceeds its host-side stream output
+ * byte budget. The drive terminates the subprocess and fails the turn.
+ */
+export class ClaudeCodeStreamOutputLimitError extends Error {
   /**
    * Creates the error with the message that names the exceeded limit.
    */
   constructor(options: { message: string }) {
     super(options.message);
+    this.name = 'ClaudeCodeStreamOutputLimitError';
+  }
+}
+
+/**
+ * Error thrown when the structured-output text that the translator holds back
+ * exceeds what the host keeps for it, e.g. when the Claude Code process in the
+ * sandbox streams more text or more text blocks than a message may have. The
+ * drive fails the turn when it catches it.
+ */
+export class ClaudeCodeStructuredOutputLimitError extends ClaudeCodeStreamOutputLimitError {
+  /**
+   * Creates the error with the message that names the exceeded limit.
+   */
+  constructor(options: { message: string }) {
+    super(options);
     this.name = 'ClaudeCodeStructuredOutputLimitError';
   }
 }
@@ -141,14 +161,33 @@ export function createClaudeCodeStreamPartTranslator(options: {
    * once. Defaults to 4 MiB.
    */
   maxHeldBackTextBytes?: number;
+
+  /**
+   * Maximum cumulative UTF-8 bytes of streamed deltas emitted across one query.
+   * Defaults to 32 MiB.
+   */
+  maxEmittedDeltaBytes?: number;
 }): ClaudeCodeStreamPartTranslator {
   const {
     toToolName,
     isBuiltinTool,
     structuredOutput = false,
     maxHeldBackTextBytes = MAX_HELD_BACK_TEXT_BYTES,
+    maxEmittedDeltaBytes = MAX_EMITTED_DELTA_BYTES,
   } = options;
   const MAX_OPEN_BLOCKS = 1024;
+  let emittedDeltaBytes = 0;
+
+  function recordEmittedDelta(text: unknown): void {
+    const deltaText = String(text);
+    const bytes = Buffer.byteLength(deltaText, 'utf8');
+    if (emittedDeltaBytes + bytes > maxEmittedDeltaBytes) {
+      throw new ClaudeCodeStreamOutputLimitError({
+        message: `Claude Code streamed output exceeded the maximum size of ${maxEmittedDeltaBytes} bytes.`,
+      });
+    }
+    emittedDeltaBytes += bytes;
+  }
   const openBlocks = new Map<number, OpenBlock>();
   const openToolBlockIndexById = new Map<string, number>();
   const heldBackText: HeldBackText[] = [];
@@ -308,19 +347,23 @@ export function createClaudeCodeStreamPartTranslator(options: {
             held.text += text;
             return [];
           }
+          recordEmittedDelta(delta.text);
           return [{ type: 'text-delta', id: block.id, delta: delta.text }];
         }
         if (delta.type === 'input_json_delta' && block.type === 'output') {
+          recordEmittedDelta(delta.partial_json);
           return [
             { type: 'text-delta', id: block.id, delta: delta.partial_json },
           ];
         }
         if (delta.type === 'thinking_delta' && block.type === 'reasoning') {
+          recordEmittedDelta(delta.thinking);
           return [
             { type: 'reasoning-delta', id: block.id, delta: delta.thinking },
           ];
         }
         if (delta.type === 'input_json_delta' && block.type === 'tool') {
+          recordEmittedDelta(delta.partial_json);
           return [
             {
               type: 'tool-input-delta',

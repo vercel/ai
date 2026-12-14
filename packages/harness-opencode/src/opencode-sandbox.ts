@@ -384,13 +384,10 @@ export function resolveSandboxWorkDirPath(options: {
 
   if (posix.isAbsolute(options.targetPath)) {
     const normalizedTarget = posix.resolve(options.targetPath);
-    const relative =
-      normalizedWorkspaceDir !== normalizedWorkDir
-        ? matchVirtualWorkspacePrefix({
-            normalizedTarget,
-            normalizedWorkspaceDir,
-          })
-        : undefined;
+    const relative = matchVirtualWorkspacePrefix({
+      normalizedTarget,
+      normalizedWorkspaceDir,
+    });
     if (relative !== undefined) {
       return relative.length === 0
         ? normalizedWorkDir

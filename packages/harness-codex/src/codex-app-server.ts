@@ -17,6 +17,16 @@ const MAX_LINE_LENGTH = 16 * 1024 * 1024;
 const MAX_STDERR_LENGTH = 8192;
 
 /**
+ * Maximum total UTF-8 bytes allowed to queue behind a stalled stdin pipe.
+ */
+const MAX_QUEUED_WRITE_BYTES = 16 * 1024 * 1024;
+
+/**
+ * Maximum number of concurrent incoming JSON-RPC requests answered at once.
+ */
+const MAX_INFLIGHT_REQUESTS = 256;
+
+/**
  * JSON-RPC error code for a server request that the client failed to handle.
  */
 const INTERNAL_ERROR_CODE = -32603;
@@ -136,15 +146,29 @@ export class CodexAppServer {
   /**
    * Wraps a spawned app-server process and starts reading its output.
    */
+  private readonly maxQueuedWriteBytes: number;
+  private readonly maxInflightRequests: number;
+  private queuedWriteBytes = 0;
+  private inflightRequests = 0;
+
+  /**
+   * Creates a client bound to a spawned Codex app-server process.
+   */
   private constructor(options: {
     process: WritableSandboxProcess;
     onNotification: (notification: CodexAppServerNotification) => void;
     onRequest: (request: CodexAppServerRequest) => Promise<unknown>;
+    maxQueuedWriteBytes?: number;
+    maxInflightRequests?: number;
   }) {
     this.process = options.process;
     this.writer = options.process.stdin.getWriter();
     this.onNotification = options.onNotification;
     this.onRequest = options.onRequest;
+    this.maxQueuedWriteBytes =
+      options.maxQueuedWriteBytes ?? MAX_QUEUED_WRITE_BYTES;
+    this.maxInflightRequests =
+      options.maxInflightRequests ?? MAX_INFLIGHT_REQUESTS;
     this.closed = new Promise(resolve => {
       this.resolveClosed = resolve;
     });
@@ -192,6 +216,16 @@ export class CodexAppServer {
      * error response.
      */
     onRequest: (request: CodexAppServerRequest) => Promise<unknown>;
+
+    /**
+     * Maximum queued write bytes before failing the connection. Defaults to 16 MiB.
+     */
+    maxQueuedWriteBytes?: number;
+
+    /**
+     * Maximum concurrent incoming requests before failing the connection. Defaults to 256.
+     */
+    maxInflightRequests?: number;
   }): Promise<CodexAppServer> {
     const process = await options.sandboxSession.spawn({
       command: options.command,
@@ -203,6 +237,8 @@ export class CodexAppServer {
       process,
       onNotification: options.onNotification,
       onRequest: options.onRequest,
+      maxQueuedWriteBytes: options.maxQueuedWriteBytes,
+      maxInflightRequests: options.maxInflightRequests,
     });
     try {
       await server.request({
@@ -255,8 +291,27 @@ export class CodexAppServer {
   private write(message: Record<string, unknown>): void {
     if (this.failure != null) return;
     const chunk = this.encoder.encode(`${JSON.stringify(message)}\n`);
+    if (this.queuedWriteBytes + chunk.byteLength > this.maxQueuedWriteBytes) {
+      this.fail(
+        new Error(
+          `Codex app-server write queue exceeded ${this.maxQueuedWriteBytes} bytes.`,
+        ),
+      );
+      return;
+    }
+    this.queuedWriteBytes += chunk.byteLength;
     this.writes = this.writes
-      .then(() => this.writer.write(chunk))
+      .then(async () => {
+        try {
+          if (this.failure != null) return;
+          await this.writer.write(chunk);
+        } finally {
+          this.queuedWriteBytes = Math.max(
+            0,
+            this.queuedWriteBytes - chunk.byteLength,
+          );
+        }
+      })
       .catch(error => this.fail(toError(error)));
   }
 
@@ -322,6 +377,15 @@ export class CodexAppServer {
     const { id, method, params } = message;
     if (typeof method === 'string') {
       if (typeof id === 'number' || typeof id === 'string') {
+        if (this.inflightRequests >= this.maxInflightRequests) {
+          this.fail(
+            new Error(
+              `Codex app-server exceeded ${this.maxInflightRequests} concurrent incoming requests.`,
+            ),
+          );
+          return;
+        }
+        this.inflightRequests += 1;
         void this.answer({ id, method, params });
       } else {
         this.onNotification({ method, params });
@@ -359,6 +423,8 @@ export class CodexAppServer {
         id: request.id,
         error: { code: INTERNAL_ERROR_CODE, message: toError(error).message },
       });
+    } finally {
+      this.inflightRequests = Math.max(0, this.inflightRequests - 1);
     }
   }
 

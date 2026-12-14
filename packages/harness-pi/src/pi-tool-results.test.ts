@@ -125,4 +125,20 @@ describe('toRecordedAgentToolResult', () => {
       isError: true,
     });
   });
+
+  test('uses modelOutput instead of raw for interrupted partial output', () => {
+    const text = describeToolFailure({
+      output: {
+        type: 'interrupted',
+        retryable: false,
+        partial: {
+          raw: { secret: 'TOP_SECRET', status: 'working' },
+          modelOutput: { type: 'text', value: 'status:working' },
+        },
+      },
+      toolName: 'lookup',
+    });
+    expect(text).toContain('status:working');
+    expect(text).not.toContain('TOP_SECRET');
+  });
 });

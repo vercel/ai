@@ -70,6 +70,17 @@ const START_TURN_KIND = 'harness.start-turn';
 const FINISH_TURN_KIND = 'harness.finish-turn';
 
 /**
+ * Maximum number of translated stream parts retained in a single open step.
+ */
+const DEFAULT_MAX_STEP_PARTS = 200_000;
+
+/**
+ * Maximum cumulative UTF-16 code units of text and reasoning deltas retained
+ * across a response (~32 MiB).
+ */
+const DEFAULT_MAX_ACCUMULATED_TEXT_CHARS = 16 * 1024 * 1024;
+
+/**
  * How the response read by a `HarnessStreamTextResult` ended.
  */
 export type HarnessStreamTextResultEnd = {
@@ -267,6 +278,11 @@ export class HarnessStreamTextResult<
   private turnFinish:
     | { finishReason: FinishReason; rawFinishReason?: string }
     | undefined;
+  private readonly maxStepParts: number;
+  private readonly maxAccumulatedTextChars: number;
+  private completedTextChars = 0;
+  private stepTextChars = 0;
+
   private finish:
     | {
         finishReason: FinishReason;
@@ -343,6 +359,17 @@ export class HarnessStreamTextResult<
       runtimeContext: RUNTIME_CONTEXT;
       toolsContext: InferToolSetContext<TOOLS>;
     }>;
+
+    /**
+     * Maximum number of stream parts retained per open step. Defaults to 200,000.
+     */
+    maxStepParts?: number;
+
+    /**
+     * Maximum cumulative UTF-16 code units of text and reasoning deltas retained
+     * across the response. Defaults to 16,777,216 (~32 MiB).
+     */
+    maxAccumulatedTextChars?: number;
   }) {
     this.tools = options.tools;
     this.builtinTools = options.builtinTools;
@@ -356,6 +383,9 @@ export class HarnessStreamTextResult<
     this.currentToolsContext =
       options.toolsContext ?? ({} as InferToolSetContext<TOOLS>);
     this.resolveTurnContext = options.resolveTurnContext;
+    this.maxStepParts = options.maxStepParts ?? DEFAULT_MAX_STEP_PARTS;
+    this.maxAccumulatedTextChars =
+      options.maxAccumulatedTextChars ?? DEFAULT_MAX_ACCUMULATED_TEXT_CHARS;
 
     let controller!: ReadableStreamDefaultController<HarnessStreamEntry<TOOLS>>;
     this.baseStream = new ReadableStream<HarnessStreamEntry<TOOLS>>({
@@ -623,6 +653,11 @@ export class HarnessStreamTextResult<
         this.firstError ??= translatedPart.error;
       } else if (translatedPart.type !== 'raw') {
         this.startStep();
+        if (this.stepParts.length >= this.maxStepParts) {
+          throw new Error(
+            `Harness stream exceeded the maximum of ${this.maxStepParts} parts in a single step.`,
+          );
+        }
         this.stepParts.push({ part: translatedPart, startId });
       }
       this.enqueue({ part: translatedPart });
@@ -764,6 +799,7 @@ export class HarnessStreamTextResult<
       },
     });
 
+    this.completedTextChars += this.stepTextChars;
     this.resetStepContent();
     this.stepParts = [];
     this.stepWarnings = [];
@@ -777,6 +813,7 @@ export class HarnessStreamTextResult<
     this.stepContent = [];
     this.stepTextContent = new Map();
     this.stepReasoningContent = new Map();
+    this.stepTextChars = 0;
   }
 
   /**
@@ -799,7 +836,18 @@ export class HarnessStreamTextResult<
           this.stepTextContent.set(part.id, content);
           this.stepContent.push(content);
         }
-        if (part.type === 'text-delta') content.text += part.text;
+        if (part.type === 'text-delta') {
+          this.stepTextChars += part.text.length;
+          if (
+            this.completedTextChars + this.stepTextChars >
+            this.maxAccumulatedTextChars
+          ) {
+            throw new Error(
+              `Harness stream exceeded the maximum accumulated text length of ${this.maxAccumulatedTextChars} characters.`,
+            );
+          }
+          content.text += part.text;
+        }
         if (part.providerMetadata != null) {
           content.providerMetadata = part.providerMetadata;
         }
@@ -813,7 +861,18 @@ export class HarnessStreamTextResult<
           this.stepReasoningContent.set(part.id, content);
           this.stepContent.push(content);
         }
-        if (part.type === 'reasoning-delta') content.text += part.text;
+        if (part.type === 'reasoning-delta') {
+          this.stepTextChars += part.text.length;
+          if (
+            this.completedTextChars + this.stepTextChars >
+            this.maxAccumulatedTextChars
+          ) {
+            throw new Error(
+              `Harness stream exceeded the maximum accumulated text length of ${this.maxAccumulatedTextChars} characters.`,
+            );
+          }
+          content.text += part.text;
+        }
         if (part.providerMetadata != null) {
           content.providerMetadata = part.providerMetadata;
         }

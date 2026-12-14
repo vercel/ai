@@ -81,7 +81,7 @@ import { createSandboxSpawn } from './claude-code-process';
 import { hydrateClaudeCodeSandboxSkills } from './claude-code-skills';
 import {
   CLAUDE_CODE_STRUCTURED_OUTPUT_TOOL_NAME,
-  ClaudeCodeStructuredOutputLimitError,
+  ClaudeCodeStreamOutputLimitError,
   createClaudeCodeStreamPartTranslator,
   type ClaudeCodeStreamPartTranslator,
 } from './claude-code-stream-parts';
@@ -962,7 +962,7 @@ export class ClaudeCodeDrive {
         try {
           parts = translator.translate(message);
         } catch (error) {
-          if (!(error instanceof ClaudeCodeStructuredOutputLimitError)) {
+          if (!(error instanceof ClaudeCodeStreamOutputLimitError)) {
             throw error;
           }
           await this.failTurnForExceededHeldBackText({

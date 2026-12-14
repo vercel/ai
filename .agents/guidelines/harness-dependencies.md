@@ -2,6 +2,7 @@
 fileMatcher:
   - 'packages/harness-*/package.json'
   - 'packages/harness-*/src/*-binary.ts'
+  - 'packages/harness-*/src/**/package.json'
   - '!packages/harness-acp/**'
   - '!packages/harness-cline/**'
   - '!packages/harness-cursor/**'

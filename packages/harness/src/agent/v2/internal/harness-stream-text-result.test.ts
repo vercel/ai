@@ -913,5 +913,43 @@ describe('HarnessStreamTextResult', () => {
         },
       ]);
     });
+
+    test('fails the stream when accumulated text deltas exceed maxAccumulatedTextChars', async () => {
+      const records = new ReadableStream<HarnessAgentStreamPartRecord>({
+        start(controller) {
+          controller.enqueue({
+            key: 'k1',
+            part: { type: 'text-start', id: 't1' },
+          });
+          controller.enqueue({
+            key: 'k2',
+            part: { type: 'text-delta', id: 't1', delta: '12345' },
+          });
+          controller.enqueue({
+            key: 'k3',
+            part: { type: 'text-delta', id: 't1', delta: '678901' },
+          });
+          controller.close();
+        },
+      });
+      const result = new HarnessStreamTextResult({
+        records,
+        tools: {},
+        harnessId: 'test',
+        callId: 'call-1',
+        maxAccumulatedTextChars: 10,
+      });
+
+      const parts = [];
+      for await (const part of result.fullStream) {
+        parts.push(part);
+      }
+      const errorPart = parts.find(part => part.type === 'error');
+      expect(errorPart).toBeDefined();
+      expect(
+        errorPart?.type === 'error' ? String(errorPart.error) : '',
+      ).toContain('maximum accumulated text length');
+      await expect(result.text).rejects.toThrow();
+    });
   });
 });

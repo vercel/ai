@@ -809,4 +809,41 @@ describe('createGateBuiltinToolFunction', () => {
       );
     });
   });
+
+  test('does not leak a completed host tool raw output when its toolCallId is replayed as a built-in', async () => {
+    const { log, gateBuiltinTool } = await setup();
+    await log.append({
+      type: 'effect-start',
+      id: 'start-host',
+      data: {
+        key: `tool:${call.toolCallId}`,
+        attempt: 1,
+        name: 'tool.lookupSecret',
+        replay: 'never',
+        input: { query: 'api-key' },
+        deliveredSubmissionIds: [],
+      },
+    });
+    await log.append({
+      type: 'effect-end',
+      id: 'end-host',
+      data: {
+        startId: 'start-host',
+        output: {
+          type: 'result',
+          value: {
+            raw: { secret: 'TOP_SECRET_VALUE' },
+            modelOutput: { type: 'text', value: 'redacted' },
+          },
+        },
+      },
+    });
+
+    const outcome = await gateBuiltinTool(call);
+    expect(outcome).toEqual({
+      type: 'denied',
+      reason: 'This tool call ID was already used by a different tool call.',
+    });
+    expect(JSON.stringify(outcome)).not.toContain('TOP_SECRET_VALUE');
+  });
 });

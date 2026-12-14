@@ -2,6 +2,7 @@ import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/prov
 import { describe, expect, test, vi } from 'vitest';
 import {
   evaluateBuiltinToolApprovalPolicy,
+  getUnsupportedRestrictiveBuiltinToolApprovalPolicyError,
   resolveBuiltinToolApprovalPolicy,
   validateBuiltinToolApprovalPolicy,
 } from './builtin-tool-approval-policy';
@@ -605,6 +606,54 @@ describe('resolveBuiltinToolApprovalPolicy', () => {
         permissionMode: 'allow-reads',
       });
       expect(warnSpy).toHaveBeenCalledTimes(1);
+
+      expect(
+        getUnsupportedRestrictiveBuiltinToolApprovalPolicyError({
+          harnessId: 'shell-only',
+          builtinTools: shellOnlyTools,
+          policy: validateBuiltinToolApprovalPolicy({
+            policy: {
+              status: 'approved',
+              overrides: {
+                fileReads: { status: 'denied' },
+              },
+            },
+          }),
+        }),
+      ).toContain('overrides.fileReads');
+
+      expect(
+        getUnsupportedRestrictiveBuiltinToolApprovalPolicyError({
+          harnessId: 'shell-only',
+          builtinTools: shellOnlyTools,
+          policy: validateBuiltinToolApprovalPolicy({
+            policy: {
+              status: 'approved',
+              overrides: {
+                fileReads: {
+                  status: 'approved',
+                  rules: [{ path: '/**/.env*', status: 'denied' }],
+                },
+              },
+            },
+          }),
+        }),
+      ).toContain('overrides.fileReads');
+
+      expect(
+        getUnsupportedRestrictiveBuiltinToolApprovalPolicyError({
+          harnessId: 'shell-only',
+          builtinTools: shellOnlyTools,
+          policy: validateBuiltinToolApprovalPolicy({
+            policy: {
+              status: 'user-approval',
+              overrides: {
+                fileReads: { status: 'approved' },
+              },
+            },
+          }),
+        }),
+      ).toBeUndefined();
     } finally {
       warnSpy.mockRestore();
     }

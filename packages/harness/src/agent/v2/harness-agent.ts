@@ -151,6 +151,7 @@ import {
   getNonDurableHarnessAgentWorkflowName,
 } from './internal/workflow-name';
 import {
+  getUnsupportedRestrictiveBuiltinToolApprovalPolicyError,
   resolveBuiltinToolApprovalPolicy,
   type NormalizedBuiltinToolApprovalPolicy,
 } from './internal/builtin-tool-approval-policy';
@@ -494,6 +495,14 @@ export class HarnessAgent<
   private readonly builtinToolApprovalPolicy: NormalizedBuiltinToolApprovalPolicy;
 
   /**
+   * Error deferred until invocation when an explicit `builtinToolApprovalPolicy`
+   * defines a restrictive override for a category this harness cannot enforce.
+   * Throwing at invocation time rather than in the constructor prevents queue
+   * routes that dynamically import all agents from crashing on unrelated agents.
+   */
+  private readonly unsupportedBuiltinToolApprovalPolicyError?: string;
+
+  /**
    * Pre-drive World stream offsets (`tailIndex + 1`) captured for in-process
    * drives, keyed by their drive promise so `readStream()` can anchor on a
    * `local-drive` start without exposing raw chunk indices.
@@ -716,6 +725,14 @@ export class HarnessAgent<
       harnessId: this.harnessId,
       builtinTools: this.harness.builtinTools,
     });
+    this.unsupportedBuiltinToolApprovalPolicyError =
+      settings.builtinToolApprovalPolicy !== undefined
+        ? getUnsupportedRestrictiveBuiltinToolApprovalPolicyError({
+            harnessId: this.harnessId,
+            builtinTools: this.harness.builtinTools,
+            policy: this.builtinToolApprovalPolicy,
+          })
+        : undefined;
     this.model = validateModel({ model: settings.model });
     this.reasoning = validateReasoning({ reasoning: settings.reasoning });
     this.instructions = normalizeInstructions({
@@ -828,6 +845,16 @@ export class HarnessAgent<
   }
 
   /**
+   * Throws when an explicit `builtinToolApprovalPolicy` has an unsupported
+   * restrictive category override for this harness.
+   */
+  private assertSupportedBuiltinToolApprovalPolicy(): void {
+    if (this.unsupportedBuiltinToolApprovalPolicyError != null) {
+      throw new Error(this.unsupportedBuiltinToolApprovalPolicyError);
+    }
+  }
+
+  /**
    * Creates a session associated with a sandbox and a stable sandbox ID, and
    * the World run that holds the session's log and stream.
    *
@@ -850,6 +877,7 @@ export class HarnessAgent<
     runId?: string;
     resumeFrom?: HarnessAgentNonDurableCheckpoint;
   }): Promise<HarnessAgentSession> {
+    this.assertSupportedBuiltinToolApprovalPolicy();
     if ((options as { toolsContext?: unknown }).toolsContext !== undefined) {
       throw new Error(
         'HarnessAgent.createSession: `toolsContext` is not supported with HarnessV2.',
@@ -1056,6 +1084,7 @@ export class HarnessAgent<
       OUTPUT
     >
   > {
+    this.assertSupportedBuiltinToolApprovalPolicy();
     const result = await this.startResponse({
       call: options,
       functionName: 'generate',
@@ -1145,6 +1174,7 @@ export class HarnessAgent<
       OUTPUT
     >
   > {
+    this.assertSupportedBuiltinToolApprovalPolicy();
     return this.startResponse({ call: options, functionName: 'stream' });
   }
 
@@ -2531,6 +2561,7 @@ export class HarnessAgent<
      */
     queueJobId?: string;
   }): Promise<SessionDriveOutcome> {
+    this.assertSupportedBuiltinToolApprovalPolicy();
     const agentId = this.durable ? this.id : undefined;
     const scheduleRetry =
       agentId != null && options.queueJobId == null
