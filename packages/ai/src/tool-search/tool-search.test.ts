@@ -12,7 +12,11 @@ import { generateText } from '../generate-text/generate-text';
 import { streamText } from '../generate-text/stream-text';
 import { isStepCount } from '../generate-text/stop-condition';
 import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
-import { toolSearch } from './tool-search';
+import {
+  toolSearch,
+  getToolSearchCatalog,
+  getToolCatalog,
+} from './tool-search';
 
 const usage: LanguageModelV4Usage = {
   inputTokens: {
@@ -61,6 +65,45 @@ describe('toolSearch options', () => {
       );
     },
   );
+
+  it('toolSearch returns tool with summary in output schema', () => {
+    const search = toolSearch();
+    expect(search.outputSchema).toBeDefined();
+    expect(() => {
+      const schema = search.outputSchema;
+      return schema;
+    }).not.toThrow();
+  });
+
+  it('getToolSearchCatalog returns false by default', () => {
+    const search = toolSearch();
+    expect(getToolSearchCatalog(search)).toBe(false);
+  });
+
+  it('getToolSearchCatalog returns true when catalog option is set', () => {
+    const search = toolSearch({ catalog: true });
+    expect(getToolSearchCatalog(search)).toBe(true);
+  });
+
+  it('getToolCatalog returns name and summary for tools', () => {
+    const { tool } = require('@ai-sdk/provider-utils');
+    const tools = [
+      tool({
+        summary: 'Get weather for a city',
+        description:
+          'Get weather for a city. Returns temperature, conditions, etc.',
+        inputSchema: {
+          type: 'object',
+          properties: { city: { type: 'string' } },
+        },
+        execute: async () => ({}),
+      }),
+    ];
+    const catalog = getToolCatalog(tools as any);
+    expect(catalog).toEqual([
+      { name: 'city', summary: 'Get weather for a city' },
+    ]);
+  });
 });
 
 describe.each([

@@ -74,6 +74,15 @@ type BaseTool<
   title?: string;
 
   /**
+   * A short, one-sentence summary of what the tool does.
+   *
+   * Used in tool search results and tool catalogs instead of the full description.
+   * The model never receives this field - it always gets the full `description`.
+   * Maximum 200 characters.
+   */
+  summary?: string;
+
+  /**
    * Additional provider-specific metadata. They are passed through
    * to the provider from the AI SDK and enable provider-specific
    * functionality that can be fully encapsulated in the provider.
