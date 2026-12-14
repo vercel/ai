@@ -1962,7 +1962,7 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
       }: Parameters<typeof baseHarness.drive>[0]) => {
         const wrappedContext: typeof context = {
           ...context,
-          effect: (async options => {
+          effect: async options => {
             if (options.name === 'model') {
               const outcome = await context.effect(options);
               markModelEffectReachedCommit();
@@ -1974,7 +1974,7 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
               events.push(`checkpoint-start:${options.key}`);
             }
             return context.effect(options);
-          }) as typeof context.effect,
+          },
           finishStep: async options => {
             events.push(`finish-step:${options.stepNumber}`);
             return context.finishStep(options);
@@ -2047,7 +2047,7 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
       }: Parameters<typeof baseHarness.drive>[0]) => {
         const wrappedContext: typeof context = {
           ...context,
-          effect: (async options => {
+          effect: async options => {
             if (options.name === 'model') {
               const outcome = await context.effect({
                 ...options,
@@ -2072,7 +2072,7 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
               events.push(`checkpoint-start:${options.key}`);
             }
             return context.effect(options);
-          }) as typeof context.effect,
+          },
           finishTurn: async options => {
             events.push('finish-turn');
             return context.finishTurn(options);

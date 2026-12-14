@@ -156,7 +156,7 @@ function toMergedPiUserMessage(options: {
 }): UserMessage {
   const { messages, timestamp } = options;
   if (messages.length === 1) {
-    return toPiUserMessage({ message: messages[0]!, timestamp });
+    return toPiUserMessage({ message: messages[0], timestamp });
   }
   const extracted = messages.map(message =>
     extractHarnessPromptContent({ prompt: message }),
@@ -170,7 +170,7 @@ function toMergedPiUserMessage(options: {
   > = [];
   for (let index = 0; index < extracted.length; index++) {
     if (index > 0) parts.push({ type: 'text', text: '\n\n' });
-    const content = extracted[index]!;
+    const content = extracted[index];
     if (typeof content === 'string') {
       parts.push({ type: 'text', text: content });
     } else {
@@ -1537,7 +1537,7 @@ export class PiDrive {
           JSON.stringify(entry.message) === JSON.stringify(message),
       );
       if (index !== -1) {
-        ids.push(...this.handed[index]!.ids);
+        ids.push(...this.handed[index].ids);
         this.handed.splice(index, 1);
       }
     }

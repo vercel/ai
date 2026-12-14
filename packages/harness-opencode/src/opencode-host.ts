@@ -1161,7 +1161,7 @@ export async function createOpenCodeHost(options: {
           if (wantedHashes.has(row.hash)) {
             blobs.push({
               hash: row.hash,
-              value: row.value as JSONValue,
+              value: row.value,
             });
           }
         }

@@ -564,7 +564,7 @@ export class ClaudeCodeDrive {
           const output = await this.context.executeBuiltinTool({
             toolCallId: deferredTool.toolUseId,
             toolName: HARNESS_V2_QUESTIONS_TOOL_NAME,
-            input: (translatedInput ?? {}) as JSONValue,
+            input: translatedInput ?? {},
           });
           if (output.type === 'suspended') {
             this.suspended = true;
@@ -1253,7 +1253,7 @@ export class ClaudeCodeDrive {
         const output = await this.context.executeBuiltinTool({
           toolCallId: toolUseId,
           toolName: HARNESS_V2_QUESTIONS_TOOL_NAME,
-          input: (translatedInput ?? {}) as JSONValue,
+          input: translatedInput ?? {},
         });
         if (output.type === 'suspended') {
           return await this.defer({
@@ -1416,7 +1416,7 @@ export class ClaudeCodeDrive {
       if (output.type === 'result') {
         return {
           runtime,
-          catalog: output.value as ClaudeCodeMcpCatalog,
+          catalog: output.value,
           results: new HostToolResults(),
         };
       }

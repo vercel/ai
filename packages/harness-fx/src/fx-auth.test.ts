@@ -90,7 +90,7 @@ describe('FX_AUTHENTICATION', () => {
 
 describe('vercel login provider', () => {
   test('decodes and encodes FX_VERCEL_AUTH_JSON', () => {
-    const vercel = FX_AUTHENTICATION.login!.providers.vercel!;
+    const vercel = FX_AUTHENTICATION.login!.providers.vercel;
     expect(vercel.envVars).toEqual(['FX_VERCEL_AUTH_JSON']);
 
     const raw = JSON.stringify({
@@ -122,7 +122,7 @@ describe('vercel login provider', () => {
     });
 
     const encoded = vercel.encodeEnv!({ token: decoded! });
-    expect(JSON.parse(encoded.FX_VERCEL_AUTH_JSON!)).toEqual(JSON.parse(raw));
+    expect(JSON.parse(encoded.FX_VERCEL_AUTH_JSON)).toEqual(JSON.parse(raw));
 
     expect(vercel.decodeEnv({ env: { FX_VERCEL_AUTH_JSON: 'not-json' } })).toBe(
       undefined,
@@ -140,7 +140,7 @@ describe('vercel login provider', () => {
   });
 
   test('resolves oauth clientId from token metadata, env, or default', () => {
-    const oauth = FX_AUTHENTICATION.login!.providers.vercel!.oauth!;
+    const oauth = FX_AUTHENTICATION.login!.providers.vercel.oauth!;
     expect(oauth.tokenUrl).toBe(VERCEL_OAUTH_TOKEN_URL);
     expect(oauth.requestFormat).toBe('form');
     const resolveClientId = oauth.clientId as (options: {
@@ -257,7 +257,7 @@ describe('vercel login provider', () => {
 
 describe('codex login provider', () => {
   test('decodes fx and native Codex JSON formats from FX_CODEX_AUTH_JSON', () => {
-    const codex = FX_AUTHENTICATION.login!.providers.codex!;
+    const codex = FX_AUTHENTICATION.login!.providers.codex;
     expect(codex.envVars).toEqual(['FX_CODEX_AUTH_JSON']);
     expect(codex.oauth).toEqual({
       tokenUrl: CODEX_OAUTH_TOKEN_URL,
@@ -390,7 +390,7 @@ describe('codex login provider', () => {
 
 describe('grok login provider', () => {
   test('decodes fx and Grok CLI formats from FX_GROK_AUTH_JSON', () => {
-    const grok = FX_AUTHENTICATION.login!.providers.grok!;
+    const grok = FX_AUTHENTICATION.login!.providers.grok;
     expect(grok.envVars).toEqual(['FX_GROK_AUTH_JSON']);
     expect(grok.oauth?.clientId).toBe(GROK_OAUTH_CLIENT_ID);
     expect(grok.oauth?.requestFormat).toBe('form');
@@ -439,7 +439,7 @@ describe('grok login provider', () => {
   });
 
   test('discovers OAuth token_endpoint via OIDC well-known configuration', async () => {
-    const tokenUrlResolver = FX_AUTHENTICATION.login!.providers.grok!.oauth!
+    const tokenUrlResolver = FX_AUTHENTICATION.login!.providers.grok.oauth!
       .tokenUrl as (options: {
       token: { accessToken: string; metadata?: Record<string, string> };
       fetch: typeof globalThis.fetch;

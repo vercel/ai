@@ -157,7 +157,7 @@ function getJwtExpiresAtSync(options: { token: string }): number | undefined {
   const segments = options.token.split('.');
   if (segments.length !== 3) return;
   const payload = parseJsonRecordSync({
-    text: Buffer.from(segments[1]!, 'base64url').toString('utf8'),
+    text: Buffer.from(segments[1], 'base64url').toString('utf8'),
   });
   const exp = payload?.exp;
   return typeof exp === 'number' && Number.isFinite(exp)

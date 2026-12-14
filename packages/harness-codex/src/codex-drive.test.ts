@@ -849,7 +849,7 @@ describe('CodexDrive', () => {
     `);
     expect(
       previousServer.stopPreviousBridge.mock.invocationCallOrder[0],
-    ).toBeLessThan(codex.spawn.mock.invocationCallOrder[0]!);
+    ).toBeLessThan(codex.spawn.mock.invocationCallOrder[0]);
   });
 
   test('starts the app-server with a placeholder key and a session Codex home', async () => {
@@ -1015,7 +1015,7 @@ describe('CodexDrive', () => {
     );
     expect(
       sandboxSession.writeTextFile.mock.invocationCallOrder[1],
-    ).toBeGreaterThan(sandboxSession.run.mock.invocationCallOrder[removal]!);
+    ).toBeGreaterThan(sandboxSession.run.mock.invocationCallOrder[removal]);
   });
 
   test('fails the turn without starting it when Codex keeps a skill on that the turn does not have', async () => {
@@ -1048,7 +1048,7 @@ describe('CodexDrive', () => {
     workDirFiles.readWorkDirInstructionsV2.mockResolvedValueOnce({
       'AGENTS.override.md': 'Use bun.',
       'AGENTS.md': 'Use pnpm.',
-    } as never);
+    });
     const codex = createFakeCodex({ turns: [textTurn('Hi')] });
     const { context } = createContext({
       submissions: [prompt({ id: 'p1', text: 'Hi' })],
@@ -1087,7 +1087,7 @@ describe('CodexDrive', () => {
       '.codex/skills': [
         { name: 'deploy', description: 'Duplicate.', content: 'Ignored.' },
       ],
-    } as never);
+    });
     const codex = createFakeCodex({ turns: [textTurn('Hi')] });
     const { context, sandboxSession } = createContext({
       submissions: [
@@ -1847,7 +1847,7 @@ describe('CodexDrive', () => {
     const codex = createFakeCodex({ turns: [textTurn('Continued')] });
     const { context } = createContext({
       submissions: turn.submissions,
-      turns: [turn as never],
+      turns: [turn],
       adapterEvents: [
         {
           type: 'harness:codex-thread',
@@ -1907,7 +1907,7 @@ describe('CodexDrive', () => {
     const codex = createFakeCodex({ turns: [textTurn('Done')] });
     const { context } = createContext({
       submissions: turn.submissions,
-      turns: [turn as never],
+      turns: [turn],
       codex,
     });
 
@@ -2174,7 +2174,7 @@ describe('CodexDrive', () => {
         },
       ]
     `);
-    expect(shellGate!.result.mock.calls).toMatchInlineSnapshot(`
+    expect(shellGate.result.mock.calls).toMatchInlineSnapshot(`
       [
         [
           {
@@ -2188,7 +2188,7 @@ describe('CodexDrive', () => {
         ],
       ]
     `);
-    expect(patchGate!.result.mock.calls).toMatchInlineSnapshot(`
+    expect(patchGate.result.mock.calls).toMatchInlineSnapshot(`
       [
         [
           {
@@ -3714,7 +3714,7 @@ describe('CodexDrive', () => {
     const codex = createFakeCodex({ turns: [] });
     const { context } = createContext({
       submissions: turn.submissions,
-      turns: [turn as never],
+      turns: [turn],
       adapterEvents: [
         {
           type: 'harness:codex-thread',
@@ -3769,7 +3769,7 @@ describe('CodexDrive', () => {
     const codex = createFakeCodex({ turns: [textTurn('Done')] });
     const { context } = createContext({
       submissions: turn.submissions,
-      turns: [turn as never],
+      turns: [turn],
       adapterEvents: [
         {
           type: 'harness:codex-thread',
@@ -4008,7 +4008,7 @@ describe('CodexDrive', () => {
         mode: 'ai-gateway',
         apiKey: 'vck-test',
         baseUrl: 'https://ai-gateway.vercel.sh',
-      } as HarnessV2ResolvedAuthentication,
+      },
       codex,
     });
 

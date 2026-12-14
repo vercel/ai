@@ -2672,7 +2672,7 @@ describe('HarnessAgent turns', () => {
         prompt: 'hello',
         session,
         experimental_sandbox: undefined,
-      } as never),
+      }),
     ).resolves.toBeDefined();
   });
 });

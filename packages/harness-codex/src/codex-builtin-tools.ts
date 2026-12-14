@@ -48,7 +48,7 @@ export type CodexApplyPatchInput = {
  * Output schema of the built-in tools. Codex reports each tool's output in
  * its own shape.
  */
-const OUTPUT_SCHEMA = jsonSchema<unknown>({});
+const OUTPUT_SCHEMA = jsonSchema({});
 
 /**
  * Codex's built-in tools that the host gates, keyed by the names Codex uses.
@@ -148,10 +148,10 @@ export function getShellScript(command: string): string {
   const words = splitShellWords(command);
   if (
     words?.length === 3 &&
-    SHELL_PATHS.has(words[0]!) &&
+    SHELL_PATHS.has(words[0]) &&
     (words[1] === '-lc' || words[1] === '-c')
   ) {
-    return words[2]!;
+    return words[2];
   }
   return command;
 }
@@ -166,7 +166,7 @@ function splitShellWords(command: string): string[] | undefined {
   let word: string | undefined;
   let index = 0;
   while (index < command.length) {
-    const char = command[index]!;
+    const char = command[index];
     if (char === ' ') {
       if (word != null) words.push(word);
       word = undefined;

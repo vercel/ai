@@ -39,7 +39,7 @@ function assistant(content: unknown[]): SDKMessage {
     parent_tool_use_id: null,
     uuid: '00000000-0000-4000-8000-000000000000',
     session_id: 'session-1',
-  } as SDKMessage;
+  };
 }
 
 function fromSubagent(message: SDKMessage): SDKMessage {

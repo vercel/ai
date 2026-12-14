@@ -87,7 +87,7 @@ describe('createFx', () => {
     expect(result.toolResults).toMatchObject([
       { toolCallId: 'toolu_01BEfCB8M29YcjDxsHPQxXER', toolName: 'read_file' },
     ]);
-    expect(runtime.current.requests[1]!.body).toContain('FIRST LINE');
+    expect(runtime.current.requests[1].body).toContain('FIRST LINE');
   });
 
   test('trims file paths in canonicalTool.getFilePath before approval evaluation', () => {

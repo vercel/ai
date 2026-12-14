@@ -93,7 +93,7 @@ describe('CLAUDE_CODE_BUILTIN_TOOLS', () => {
         NotebookEdit.canonicalTool.getFilePath({
           notebook_path: '/workspace/demo.ipynb',
           new_source: 'print(1)',
-        } as never),
+        }),
     ).toBe('/workspace/demo.ipynb');
 
     expect(PowerShell.canonicalTool?.kind).toBe('shell');
