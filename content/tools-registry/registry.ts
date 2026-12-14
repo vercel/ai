@@ -1062,4 +1062,34 @@ console.log(text);`,
     websiteUrl: 'https://github-tools.com',
     npmUrl: 'https://www.npmjs.com/package/@github-tools/sdk',
   },
+  {
+    slug: 'mind',
+    name: 'MIND',
+    description:
+      "Give agents long-term memory with MIND, a hosted knowledge graph. Tools to store entries, search the knowledge graph, load the user's context, and list and create to-dos, plus a helper that loads the user's context into the system prompt.",
+    packageName: '@astramindapp/ai-sdk',
+    tags: ['memory', 'knowledge-graph', 'semantic-search'],
+    apiKeyEnvName: 'MIND_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add @astramindapp/ai-sdk',
+      npm: 'npm install @astramindapp/ai-sdk',
+      yarn: 'yarn add @astramindapp/ai-sdk',
+      bun: 'bun add @astramindapp/ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { mindTools } from '@astramindapp/ai-sdk';
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  prompt: 'Remember that my favorite editor is Neovim.',
+  tools: mindTools({ apiKey: process.env.MIND_API_KEY! }),
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl: 'https://ai-sdk.dev/providers/community-providers/mind',
+    apiKeyUrl: 'https://m-i-n-d.ai/developer',
+    websiteUrl: 'https://m-i-n-d.ai',
+    npmUrl: 'https://www.npmjs.com/package/@astramindapp/ai-sdk',
+  },
 ];

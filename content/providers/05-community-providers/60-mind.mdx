@@ -1,0 +1,116 @@
+---
+title: MIND
+description: Learn how to use MIND with the AI SDK to give agents long-term memory, retrieval from a knowledge graph, and to-dos.
+---
+
+# MIND
+
+[MIND](https://m-i-n-d.ai) is a hosted long-term memory and knowledge graph for AI agents. It stores entries, people, projects, decisions, and to-dos, and keeps them available across sessions, tools, and agents.
+
+The [`@astramindapp/ai-sdk`](https://www.npmjs.com/package/@astramindapp/ai-sdk) package, maintained by Astra AI, is the AI SDK adapter.
+It does not provide a language model. It provides tools and a helper that work with `generateText`, `streamText`, `ToolLoopAgent`, and any model:
+
+| Export            | Description                                                                                           |
+| ----------------- | ----------------------------------------------------------------------------------------------------- |
+| `mindTools`       | Memory, retrieval, context, and to-do tools that let the model read and write the user's MIND.        |
+| `withMindContext` | Loads the user's identity, rules, priorities, and recent activity and prepends it to a system prompt. |
+| `MindClient`      | A small client for the MIND REST API, if you want to call it directly.                                |
+
+The package is ESM-only and supports AI SDK 6 and 7.
+
+Learn more in the [MIND developer documentation](https://m-i-n-d.ai/developer).
+
+## Setup
+
+<InstallPackages packages="@astramindapp/ai-sdk" />
+
+Create an API key at [m-i-n-d.ai](https://m-i-n-d.ai) under Settings, Developer, API Keys. Keys start with `mind_`. Set it as an environment variable:
+
+```bash
+MIND_API_KEY=your-mind-api-key
+```
+
+## Memory Tools
+
+`mindTools` returns a set of tools. The model decides when to save something and when to look it up.
+
+```ts
+import { mindTools } from '@astramindapp/ai-sdk';
+import { generateText, isStepCount } from 'ai';
+
+const { text } = await generateText({
+  model: 'anthropic/claude-sonnet-5.5',
+  tools: mindTools({ apiKey: process.env.MIND_API_KEY! }),
+  stopWhen: isStepCount(5),
+  prompt: 'Remember that my favorite editor is Neovim.',
+});
+```
+
+| Tool                 | Description                                                                           |
+| -------------------- | ------------------------------------------------------------------------------------- |
+| `mind_remember`      | Stores a private entry, such as a fact, preference, decision, or outcome.             |
+| `mind_query`         | Searches the knowledge graph and returns the retrieved context for the model to read. |
+| `mind_context`       | Loads the user's identity, rules, priorities, and recent activity.                    |
+| `mind_list_todos`    | Lists to-dos, filtered by project, workspace, status, or text.                        |
+| `mind_create_todo`   | Creates a to-do in a project.                                                         |
+| `mind_list_projects` | Lists projects and their IDs, so the model can create to-dos in the right project.    |
+
+To give the model only some of the tools, pick them from the set:
+
+```ts
+const { mind_query, mind_remember } = mindTools({
+  apiKey: process.env.MIND_API_KEY!,
+});
+
+const tools = { mind_query, mind_remember };
+```
+
+| Option    | Description                                                                      |
+| --------- | -------------------------------------------------------------------------------- |
+| `apiKey`  | Required. A MIND API key.                                                        |
+| `baseUrl` | Base URL of the MIND API. Defaults to `https://m-i-n-d.ai`.                      |
+| `tags`    | Tags added to every entry that `mind_remember` stores. Defaults to `['ai-sdk']`. |
+| `folder`  | MIND folder for entries that `mind_remember` stores.                             |
+| `fetch`   | Custom `fetch` implementation.                                                   |
+
+## System Prompt Context
+
+`withMindContext` loads context from MIND before the call and returns a system prompt with that context prepended:
+
+```ts
+import { mindTools, withMindContext } from '@astramindapp/ai-sdk';
+import { generateText, isStepCount } from 'ai';
+
+const apiKey = process.env.MIND_API_KEY!;
+
+const { text } = await generateText({
+  model: 'anthropic/claude-sonnet-5.5',
+  system: await withMindContext({
+    apiKey,
+    system: 'You are a helpful assistant.',
+    forTask: 'Plan my week',
+  }),
+  tools: mindTools({ apiKey }),
+  stopWhen: isStepCount(5),
+  prompt: 'What should I focus on this week?',
+});
+```
+
+| Option      | Description                                                                                                       |
+| ----------- | ----------------------------------------------------------------------------------------------------------------- |
+| `apiKey`    | Required. A MIND API key.                                                                                         |
+| `system`    | Your own system prompt. The MIND context is placed before it.                                                     |
+| `forTask`   | A short description of the task. MIND uses it to choose which context to return.                                  |
+| `sections`  | Which sections to load: `soul`, `user`, `rules`, `priorities`, `recent`. Defaults to all five.                    |
+| `maxTokens` | Approximate ceiling on the size of the returned context.                                                          |
+| `failOpen`  | If `true` (the default), returns `system` unchanged when MIND cannot be reached. If `false`, the error is thrown. |
+
+## User Scoping
+
+Each API key belongs to one MIND account. In a multi-user app, call `mindTools` and `withMindContext` inside your request handler with the signed-in user's own key, read from a verified server-side session.
+
+## More Information
+
+- [MIND developer documentation](https://m-i-n-d.ai/developer)
+- [`@astramindapp/ai-sdk` on GitHub](https://github.com/theastraway/mind-ai-sdk)
+- [`@astramindapp/ai-sdk` on npm](https://www.npmjs.com/package/@astramindapp/ai-sdk)
