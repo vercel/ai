@@ -41,6 +41,7 @@ export async function POST(request: Request) {
           toUIMessageStream({
             stream: result.stream,
             onError: getHarnessE2EErrorMessage,
+            originalMessages: body.messages,
             /*
              * Stop the harness and sandbox after the turn. The next request
              * resumes the sandbox before starting the harness again.
