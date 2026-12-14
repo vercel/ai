@@ -50,6 +50,12 @@ import { convertCohereUsage, type CohereUsage } from './convert-cohere-usage';
 import { convertToCohereChatPrompt } from './convert-to-cohere-chat-prompt';
 import { mapCohereFinishReason } from './map-cohere-finish-reason';
 
+// Cohere sometimes returns empty or `null` arguments for tools defined as
+// having no arguments.
+function normalizeToolCallArguments(args: string): string {
+  return args.trim().replace(/^(null)?$/, '{}');
+}
+
 type CohereChatConfig = {
   provider: string;
   baseURL: string;
@@ -248,9 +254,7 @@ export class CohereChatLanguageModel implements LanguageModelV4 {
         type: 'tool-call' as const,
         toolCallId: toolCall.id,
         toolName: toolCall.function.name,
-        // Cohere sometimes returns `null` for tool call arguments for tools
-        // defined as having no arguments.
-        input: toolCall.function.arguments.replace(/^null$/, '{}'),
+        input: normalizeToolCallArguments(toolCall.function.arguments),
       });
     }
 
@@ -484,11 +488,10 @@ export class CohereChatLanguageModel implements LanguageModelV4 {
                     toolCallId: pendingToolCall.id,
                     toolName: pendingToolCall.name,
                     // Arguments are passed through unparsed so that invalid
-                    // JSON becomes an invalid tool call. Cohere sometimes
-                    // returns empty or `null` arguments for tools without any.
-                    input: pendingToolCall.arguments
-                      .trim()
-                      .replace(/^(null)?$/, '{}'),
+                    // JSON becomes an invalid tool call.
+                    input: normalizeToolCallArguments(
+                      pendingToolCall.arguments,
+                    ),
                   });
 
                   pendingToolCall.hasFinished = true;

@@ -218,6 +218,33 @@ describe('doGenerate', () => {
 
       expect(content).toMatchSnapshot();
     });
+
+    it.each(['', '  ', ' null '])(
+      'should treat %j tool call arguments as an empty object',
+      async args => {
+        server.urls['https://api.cohere.com/v2/chat'].response = {
+          type: 'json-value',
+          body: {
+            finish_reason: 'TOOL_CALL',
+            message: {
+              role: 'assistant',
+              tool_calls: [
+                {
+                  id: 'call-1',
+                  type: 'function',
+                  function: { name: 'currentTime', arguments: args },
+                },
+              ],
+            },
+            usage: { tokens: { input_tokens: 1, output_tokens: 1 } },
+          },
+        };
+
+        const { content } = await model.doGenerate({ prompt: TEST_PROMPT });
+
+        expect(content).toMatchObject([{ type: 'tool-call', input: '{}' }]);
+      },
+    );
   });
 
   describe('reasoning', () => {
