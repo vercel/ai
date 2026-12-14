@@ -847,7 +847,7 @@
                 "from": "@ai-sdk/harness/utils"
               }
             ],
-            "callFunction": [
+            "callFunctions": [
               "createBridgeAuthKeyPair",
               "createBridgeWebSocketConnect",
               "resolveBridgeEndpoint"
@@ -894,7 +894,7 @@
             }
           },
           "must": {
-            "callFunction": ["createACP"],
+            "callFunctions": ["createACP"],
             "exportTypes": [
               {
                 "name": "${harnessId.toPascalCase()}HarnessSettings",
@@ -972,7 +972,7 @@
                 "from": "@ai-sdk/harness/utils"
               }
             ],
-            "callFunction": ["resolveBridgeEndpoint"]
+            "callFunctions": ["resolveBridgeEndpoint"]
           }
         },
         {
@@ -1526,7 +1526,7 @@
             "importValues": [
               { "name": "runVerifier", "from": "../../tools/verifiers/api.ts" }
             ],
-            "callFunction": ["runVerifier"]
+            "callFunctions": ["runVerifier"]
           },
           "mustNot": {
             "importValuesFrom": ["../../tools/verifiers/internal/*"]
