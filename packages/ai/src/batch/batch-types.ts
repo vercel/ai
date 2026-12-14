@@ -18,6 +18,7 @@ import type { InferCompleteOutput } from '../generate-text/output-utils';
 import type { ToolOrder } from '../generate-text/tool-order';
 import type { LanguageModelCallOptions } from '../prompt/language-model-call-options';
 import type { Prompt } from '../prompt/prompt';
+import type { TelemetryOptions } from '../telemetry/telemetry-options';
 import type { FinishReason, ToolChoice } from '../types/language-model';
 import type { ProviderMetadata } from '../types/provider-metadata';
 import type { ImageModelUsage, LanguageModelUsage } from '../types/usage';
@@ -143,6 +144,12 @@ export type StartBatchOptions<
    * unsupported warning.
    */
   webhookUrl?: string;
+
+  /** Telemetry settings for the batch submission tracing-channel span. */
+  telemetry?: Pick<
+    TelemetryOptions,
+    'isEnabled' | 'functionId' | 'recordInputs' | 'recordOutputs'
+  >;
 } & BatchCallOptions;
 
 /**

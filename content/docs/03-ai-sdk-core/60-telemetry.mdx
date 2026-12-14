@@ -411,6 +411,11 @@ tracingChannel(AI_SDK_TELEMETRY_TRACING_CHANNEL).subscribe({
 });
 ```
 
+Batch submission emits one `experimental_startBatch` span with operation ID
+`ai.startBatch`, the provider name, and the request count. The span ends when
+the submission returns a batch acknowledgement or throws. Individual requests
+and subsequent batch processing are outside the span.
+
 Tracing-channel events follow the same per-call telemetry settings as other
 telemetry integrations. Setting `telemetry: { isEnabled: false }` disables both
 registered integrations and tracing-channel events for that call.
