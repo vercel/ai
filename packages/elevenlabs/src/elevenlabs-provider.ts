@@ -1,8 +1,10 @@
 import {
   NoSuchModelError,
+  type ExtensibleProviderOptions,
   type TranscriptionModelV4,
   type SpeechModelV4,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   resolveWith,
@@ -13,28 +15,45 @@ import {
   type WebSocketConstructor,
 } from '@ai-sdk/provider-utils';
 import { ElevenLabsTranscriptionModel } from './elevenlabs-transcription-model';
+import type { ElevenLabsTranscriptionModelOptions } from './elevenlabs-transcription-model-options';
 import type { ElevenLabsTranscriptionModelId } from './elevenlabs-transcription-options';
 import { ElevenLabsSpeechModel } from './elevenlabs-speech-model';
+import type { ElevenLabsSpeechModelOptions } from './elevenlabs-speech-model-options';
 import type { ElevenLabsSpeechModelId } from './elevenlabs-speech-options';
 import { VERSION } from './version';
+
+type ElevenLabsTypedModel<MODEL, OPTIONS> = WithProviderOptions<
+  MODEL,
+  { elevenlabs?: ExtensibleProviderOptions<OPTIONS> }
+>;
 
 export interface ElevenLabsProvider extends ProviderV4 {
   (
     modelId: ElevenLabsTranscriptionModelId,
     settings?: {},
   ): {
-    transcription: ElevenLabsTranscriptionModel;
+    transcription: ElevenLabsTypedModel<
+      ElevenLabsTranscriptionModel,
+      Partial<ElevenLabsTranscriptionModelOptions>
+    >;
   };
 
   /**
    * Creates a model for transcription.
    */
-  transcription(modelId: ElevenLabsTranscriptionModelId): TranscriptionModelV4;
+  transcription(
+    modelId: ElevenLabsTranscriptionModelId,
+  ): ElevenLabsTypedModel<
+    TranscriptionModelV4,
+    Partial<ElevenLabsTranscriptionModelOptions>
+  >;
 
   /**
    * Creates a model for speech generation.
    */
-  speech(modelId: ElevenLabsSpeechModelId): SpeechModelV4;
+  speech(
+    modelId: ElevenLabsSpeechModelId,
+  ): ElevenLabsTypedModel<SpeechModelV4, ElevenLabsSpeechModelOptions>;
 
   /**
    * @deprecated Use `embeddingModel` instead.
