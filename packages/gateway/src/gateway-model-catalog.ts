@@ -719,6 +719,10 @@ export const gatewayModelDefinitions = {
       providers: ['fireworks'],
       reasoning: true,
     },
+    'deepseek/deepseek-v4.1-flash-1214': {
+      providers: ['deepseek', 'relace'],
+      reasoning: true,
+    },
     'deepseek/deepseek-v4.1-flash-fast': {
       providers: ['baseten'],
       reasoning: true,
@@ -1423,73 +1427,9 @@ export const gatewayModelDefinitions = {
         },
       },
     },
-    'openai/gpt-5-batch': {
-      providers: ['openai'],
-      variant: 'batch',
-      reasoning: true,
-      overrides: {
-        openai: {
-          include: {
-            condition: 'message.output_text.logprobs is not supported.',
-          },
-          logprobs: false,
-          reasoningMode: { condition: 'Only standard mode.' },
-          reasoningContext: { condition: 'Only auto and current_turn.' },
-        },
-      },
-    },
     'openai/gpt-5-codex': { providers: ['azure'], reasoning: true },
-    'openai/gpt-5-fast': {
-      providers: ['azure', 'openai'],
-      variant: 'fast',
-      reasoning: true,
-      fast: true,
-      tiers: { openai: 'flex+priority' },
-      overrides: {
-        openai: {
-          include: {
-            condition: 'message.output_text.logprobs is not supported.',
-          },
-          logprobs: false,
-          reasoningMode: { condition: 'Only standard mode.' },
-          reasoningContext: { condition: 'Only auto and current_turn.' },
-        },
-      },
-    },
     'openai/gpt-5-mini': {
       providers: ['azure', 'openai'],
-      reasoning: true,
-      fast: true,
-      tiers: { openai: 'flex+priority' },
-      overrides: {
-        openai: {
-          include: {
-            condition: 'message.output_text.logprobs is not supported.',
-          },
-          logprobs: false,
-          reasoningMode: { condition: 'Only standard mode.' },
-          reasoningContext: { condition: 'Only auto and current_turn.' },
-        },
-      },
-    },
-    'openai/gpt-5-mini-batch': {
-      providers: ['openai'],
-      variant: 'batch',
-      reasoning: true,
-      overrides: {
-        openai: {
-          include: {
-            condition: 'message.output_text.logprobs is not supported.',
-          },
-          logprobs: false,
-          reasoningMode: { condition: 'Only standard mode.' },
-          reasoningContext: { condition: 'Only auto and current_turn.' },
-        },
-      },
-    },
-    'openai/gpt-5-mini-fast': {
-      providers: ['azure', 'openai'],
-      variant: 'fast',
       reasoning: true,
       fast: true,
       tiers: { openai: 'flex+priority' },
@@ -1516,46 +1456,6 @@ export const gatewayModelDefinitions = {
           logprobs: false,
           reasoningMode: { condition: 'Only standard mode.' },
           reasoningContext: { condition: 'Only auto and current_turn.' },
-        },
-      },
-    },
-    'openai/gpt-5-nano-batch': {
-      providers: ['openai'],
-      variant: 'batch',
-      reasoning: true,
-      overrides: {
-        openai: {
-          include: {
-            condition: 'message.output_text.logprobs is not supported.',
-          },
-          logprobs: false,
-          reasoningMode: { condition: 'Only standard mode.' },
-          reasoningContext: { condition: 'Only auto and current_turn.' },
-        },
-      },
-    },
-    'openai/gpt-5-pro': {
-      providers: ['openai'],
-      reasoning: true,
-      overrides: {
-        openai: {
-          include: {
-            condition: 'message.output_text.logprobs is not supported.',
-          },
-          logprobs: false,
-        },
-      },
-    },
-    'openai/gpt-5-pro-batch': {
-      providers: ['openai'],
-      variant: 'batch',
-      reasoning: true,
-      overrides: {
-        openai: {
-          include: {
-            condition: 'message.output_text.logprobs is not supported.',
-          },
-          logprobs: false,
         },
       },
     },
@@ -2347,6 +2247,21 @@ export const gatewayModelDefinitions = {
         },
       },
     },
+    'openai/gpt-6.3-astra-fast': {
+      providers: ['openai'],
+      variant: 'fast',
+      reasoning: true,
+      fast: true,
+      tiers: { openai: 'priority' },
+      overrides: {
+        openai: {
+          logprobs: false,
+          promptCacheOptions: true,
+          promptCacheRetention: false,
+          reasoningEffortUpdate: true,
+        },
+      },
+    },
     'openai/gpt-oss-120b': {
       providers: [
         'baseten',
@@ -2372,48 +2287,7 @@ export const gatewayModelDefinitions = {
       reasoning: true,
     },
     'openai/o1': { providers: ['azure'], reasoning: true },
-    'openai/o3': {
-      providers: ['openai'],
-      reasoning: true,
-      fast: true,
-      tiers: { openai: 'flex+priority' },
-      overrides: {
-        openai: {
-          logprobs: false,
-          include: {
-            condition: 'message.output_text.logprobs is not supported.',
-          },
-        },
-      },
-    },
-    'openai/o3-fast': {
-      providers: ['openai'],
-      variant: 'fast',
-      reasoning: true,
-      fast: true,
-      tiers: { openai: 'flex+priority' },
-      overrides: {
-        openai: {
-          logprobs: false,
-          include: {
-            condition: 'message.output_text.logprobs is not supported.',
-          },
-        },
-      },
-    },
     'openai/o3-mini': { providers: ['azure'], reasoning: true },
-    'openai/o3-pro': {
-      providers: ['openai'],
-      reasoning: true,
-      overrides: {
-        openai: {
-          logprobs: false,
-          include: {
-            condition: 'message.output_text.logprobs is not supported.',
-          },
-        },
-      },
-    },
     'openai/o4-mini': { providers: ['azure'], reasoning: true },
     'paperinstruments/ultramarine-1-flash': {
       providers: ['fireworks'],
@@ -3096,6 +2970,7 @@ export const gatewayModelDefinitions = {
   },
   speech: {
     'assemblyai/tts-1': { providers: ['assemblyai'] },
+    'assemblyai/tts-1.1': { providers: ['assemblyai'] },
     'elevenlabs/eleven-flash-v2': { providers: ['elevenlabs'] },
     'elevenlabs/eleven-flash-v2.5': { providers: ['elevenlabs'] },
     'elevenlabs/eleven-multilingual-v2': { providers: ['elevenlabs'] },
@@ -3229,6 +3104,8 @@ export const gatewayModelDefinitions = {
     },
     'google/gemini-3.8-flash-lite-tts': { providers: ['google', 'vertex'] },
     'google/gemini-3.8-flash-tts': { providers: ['google', 'vertex'] },
+    'inworld/inworld-tts-2': { providers: ['inworld'] },
+    'inworld/inworld-tts-2-flash': { providers: ['inworld'] },
     'microsoft/mai-voice-2': { providers: ['azure'], azureMai: true },
     'microsoft/mai-voice-2-flash': { providers: ['azure'], azureMai: true },
     'microsoft/mai-voice-2.1': { providers: ['azure'], azureMai: true },
@@ -3276,6 +3153,7 @@ export const gatewayModelDefinitions = {
     'google/gemini-3.5-transcribe-live': { providers: ['google'] },
     'google/gemini-transcribe-1': { providers: ['google'] },
     'google/gemini-transcribe-live-1': { providers: ['google'] },
+    'inworld/inworld-stt-1': { providers: ['inworld'] },
     'microsoft/mai-transcribe-2': { providers: ['azure'], azureMai: true },
     'microsoft/mai-transcribe-2-streaming': {
       providers: ['azure'],

@@ -1,5 +1,12 @@
 # @ai-sdk/scaledown
 
+## 3.0.12
+
+### Patch Changes
+
+- Updated dependencies [9ac8756]
+  - @ai-sdk/provider-utils@5.0.92
+
 ## 3.0.11
 
 ### Patch Changes

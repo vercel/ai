@@ -1,5 +1,14 @@
 # @ai-sdk/huggingface
 
+## 2.0.107
+
+### Patch Changes
+
+- d18fcc9: refactor: replace remaining local record guards with shared `isRecord`
+- Updated dependencies [9ac8756]
+  - @ai-sdk/provider-utils@5.0.92
+  - @ai-sdk/openai-compatible@3.0.105
+
 ## 2.0.106
 
 ### Patch Changes

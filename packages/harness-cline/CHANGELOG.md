@@ -1,5 +1,13 @@
 # @ai-sdk/harness-cline
 
+## 1.0.137
+
+### Patch Changes
+
+- Updated dependencies [9ac8756]
+  - @ai-sdk/provider-utils@5.0.92
+  - @ai-sdk/harness@1.0.209
+
 ## 1.0.136
 
 ### Patch Changes

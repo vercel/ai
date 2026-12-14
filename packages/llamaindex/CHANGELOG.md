@@ -1,5 +1,16 @@
 # @ai-sdk/llamaindex
 
+## 3.0.195
+
+### Patch Changes
+
+- Updated dependencies [958a7bf]
+- Updated dependencies [9ac8756]
+- Updated dependencies [d18fcc9]
+- Updated dependencies [8f41d40]
+- Updated dependencies [2a7964a]
+  - ai@7.1.5
+
 ## 3.0.194
 
 ### Patch Changes

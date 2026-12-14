@@ -1,5 +1,17 @@
 # @ai-sdk/google-vertex
 
+## 5.0.161
+
+### Patch Changes
+
+- 9ac8756: refactor: avoid accumulating spreads in loops and reducers
+- Updated dependencies [958a7bf]
+- Updated dependencies [9ac8756]
+  - @ai-sdk/google@4.0.139
+  - @ai-sdk/provider-utils@5.0.92
+  - @ai-sdk/anthropic@4.0.120
+  - @ai-sdk/openai-compatible@3.0.105
+
 ## 5.0.160
 
 ### Patch Changes
