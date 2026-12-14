@@ -416,6 +416,53 @@ describe('HarnessAgent', () => {
     );
   });
 
+  test('defers throwing on unsupported restrictive approval overrides until invocation', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const shellOnlyHarness: HarnessV2 = {
+        ...harness,
+        builtinTools: {
+          shell: {
+            type: 'harness-builtin',
+            description: 'Run shell commands.',
+            inputSchema: z.object({ command: z.string() }),
+            canonicalTool: {
+              kind: 'shell',
+              getCommand: () => 'ls',
+            },
+          },
+        },
+      };
+
+      const agent = new HarnessAgent({
+        harness: shellOnlyHarness,
+        getSandboxSession,
+        builtinToolApprovalPolicy: {
+          status: 'approved',
+          overrides: {
+            fileReads: { status: 'denied' },
+          },
+        },
+      });
+      expect(warnSpy).toHaveBeenCalled();
+
+      await expect(agent.createSession({ sandboxId: 'sbx-1' })).rejects.toThrow(
+        'overrides.fileReads',
+      );
+      await expect(
+        agent.generate({
+          prompt: 'hello',
+          session: {
+            sessionId: 'session-id',
+            sandboxId: 'sandbox-id',
+          } as HarnessAgentSession,
+        }),
+      ).rejects.toThrow('overrides.fileReads');
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
   test('rejects non-serializable call properties before doing any work', async () => {
     const agent = new HarnessAgent({ harness, getSandboxSession });
 

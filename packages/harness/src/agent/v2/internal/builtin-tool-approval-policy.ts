@@ -822,6 +822,125 @@ function permissionModeToBuiltinToolApprovalPolicy(options: {
  * `canonicalTool.kind`. Emits a warning when a configured category cannot be
  * enforced by the harness.
  */
+/**
+ * Returns whether a category override's default status or any of its rules is
+ * strictly more restrictive than `defaultStatus`.
+ */
+function isCategoryOverrideMoreRestrictive(options: {
+  category: {
+    readonly status: ResolvedToolApprovalStatus;
+    readonly rules: ReadonlyArray<{
+      readonly status: ResolvedToolApprovalStatus;
+    }>;
+  };
+  defaultStatus: ResolvedToolApprovalStatus;
+}): boolean {
+  const { category, defaultStatus } = options;
+  const baseline = APPROVAL_STATUS_SEVERITY[defaultStatus.type];
+  if (APPROVAL_STATUS_SEVERITY[category.status.type] > baseline) {
+    return true;
+  }
+  return category.rules.some(
+    rule => APPROVAL_STATUS_SEVERITY[rule.status.type] > baseline,
+  );
+}
+
+/**
+ * Finds unsupported category overrides in `policy` relative to `builtinTools`,
+ * returning each unsupported message along with whether that override is more
+ * restrictive than `policy.status` (meaning ignoring it would fail open).
+ */
+function findUnsupportedBuiltinToolApprovalOverrides(options: {
+  harnessId: string;
+  builtinTools: HarnessV2BuiltinToolSet;
+  policy: NormalizedBuiltinToolApprovalPolicy;
+}): Array<{ message: string; isMoreRestrictive: boolean }> {
+  const { harnessId, builtinTools, policy } = options;
+  const kinds = new Set<string>();
+  for (const tool of Object.values(builtinTools)) {
+    const kind = tool.canonicalTool?.kind;
+    if (kind != null) {
+      kinds.add(kind);
+    }
+  }
+
+  const hasShell = kinds.has('shell');
+  const shellHint = hasShell
+    ? ' Configure `overrides.bashCommands` instead.'
+    : '';
+  const unsupported: Array<{ message: string; isMoreRestrictive: boolean }> =
+    [];
+
+  if (policy.overrides.fileReads != null && !kinds.has('readFile')) {
+    unsupported.push({
+      message: `HarnessAgent: harness '${harnessId}' has no built-in file-read tool, so \`builtinToolApprovalPolicy.overrides.fileReads\` cannot be enforced.${shellHint}`,
+      isMoreRestrictive: isCategoryOverrideMoreRestrictive({
+        category: policy.overrides.fileReads,
+        defaultStatus: policy.status,
+      }),
+    });
+  }
+
+  if (
+    policy.overrides.fileEdits != null &&
+    !kinds.has('writeFile') &&
+    !kinds.has('editFile') &&
+    !kinds.has('deleteFile') &&
+    !kinds.has('patchFiles')
+  ) {
+    unsupported.push({
+      message: `HarnessAgent: harness '${harnessId}' has no built-in file-edit tool, so \`builtinToolApprovalPolicy.overrides.fileEdits\` cannot be enforced.${shellHint}`,
+      isMoreRestrictive: isCategoryOverrideMoreRestrictive({
+        category: policy.overrides.fileEdits,
+        defaultStatus: policy.status,
+      }),
+    });
+  }
+
+  if (policy.overrides.bashCommands != null && !hasShell) {
+    unsupported.push({
+      message: `HarnessAgent: harness '${harnessId}' has no built-in shell tool, so \`builtinToolApprovalPolicy.overrides.bashCommands\` cannot be enforced.`,
+      isMoreRestrictive: isCategoryOverrideMoreRestrictive({
+        category: policy.overrides.bashCommands,
+        defaultStatus: policy.status,
+      }),
+    });
+  }
+
+  return unsupported;
+}
+
+/**
+ * Returns an error message when an explicit `builtinToolApprovalPolicy`
+ * contains an unsupported category override that is strictly more restrictive
+ * than `policy.status` (which would otherwise fail open). Returns `undefined`
+ * when all restrictive overrides are supported.
+ */
+export function getUnsupportedRestrictiveBuiltinToolApprovalPolicyError(options: {
+  /**
+   * Harness identifier, included in the error message.
+   */
+  harnessId: string;
+
+  /**
+   * Built-in tools declared by the harness adapter.
+   */
+  builtinTools: HarnessV2BuiltinToolSet;
+
+  /**
+   * Normalized `builtinToolApprovalPolicy` (when explicitly provided).
+   */
+  policy: NormalizedBuiltinToolApprovalPolicy;
+}): string | undefined {
+  return findUnsupportedBuiltinToolApprovalOverrides(options).find(
+    entry => entry.isMoreRestrictive,
+  )?.message;
+}
+
+/**
+ * Emits a warning for each category override in `policy` that has no matching
+ * built-in tool on the harness.
+ */
 export function warnUnsupportedBuiltinToolApprovalPolicy(options: {
   /**
    * Harness identifier, included in the warning message.
@@ -838,42 +957,8 @@ export function warnUnsupportedBuiltinToolApprovalPolicy(options: {
    */
   policy: NormalizedBuiltinToolApprovalPolicy;
 }): void {
-  const { harnessId, builtinTools, policy } = options;
-  const kinds = new Set<string>();
-  for (const tool of Object.values(builtinTools)) {
-    const kind = tool.canonicalTool?.kind;
-    if (kind != null) {
-      kinds.add(kind);
-    }
-  }
-
-  const hasShell = kinds.has('shell');
-  const shellHint = hasShell
-    ? ' Configure `overrides.bashCommands` instead.'
-    : '';
-
-  if (policy.overrides.fileReads != null && !kinds.has('readFile')) {
-    console.warn(
-      `[@ai-sdk/harness] HarnessAgent: harness '${harnessId}' has no built-in file-read tool, so \`builtinToolApprovalPolicy.overrides.fileReads\` cannot be enforced.${shellHint}`,
-    );
-  }
-
-  if (
-    policy.overrides.fileEdits != null &&
-    !kinds.has('writeFile') &&
-    !kinds.has('editFile') &&
-    !kinds.has('deleteFile') &&
-    !kinds.has('patchFiles')
-  ) {
-    console.warn(
-      `[@ai-sdk/harness] HarnessAgent: harness '${harnessId}' has no built-in file-edit tool, so \`builtinToolApprovalPolicy.overrides.fileEdits\` cannot be enforced.${shellHint}`,
-    );
-  }
-
-  if (policy.overrides.bashCommands != null && !hasShell) {
-    console.warn(
-      `[@ai-sdk/harness] HarnessAgent: harness '${harnessId}' has no built-in shell tool, so \`builtinToolApprovalPolicy.overrides.bashCommands\` cannot be enforced.`,
-    );
+  for (const entry of findUnsupportedBuiltinToolApprovalOverrides(options)) {
+    console.warn(`[@ai-sdk/harness] ${entry.message}`);
   }
 }
 
