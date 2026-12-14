@@ -48,7 +48,12 @@ function readInstalledManifest(
       claudeCodeVersion?: string;
     }
   | undefined {
-  const manifestPath = join(adapterDir, 'node_modules', packageName, 'package.json');
+  const manifestPath = join(
+    adapterDir,
+    'node_modules',
+    packageName,
+    'package.json',
+  );
   if (!existsSync(manifestPath)) return undefined;
   return JSON.parse(readFileSync(manifestPath, 'utf8'));
 }
