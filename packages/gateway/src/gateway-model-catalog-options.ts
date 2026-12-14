@@ -1964,6 +1964,23 @@ function buildSpeechOptionsForProvider(
         styleDegree: { condition: 'Requires a supported speaking style.' },
       };
       break;
+    case 'inworld':
+      out.inworld = {
+        sampleRate: true,
+        bitRate: {
+          condition: 'Applies to compressed formats (MP3 and OGG_OPUS) only.',
+        },
+        deliveryMode: true,
+        temperature: false,
+        timestampType: true,
+        applyTextNormalization: true,
+        enhanceGeneration: true,
+        synthesisContext: true,
+        enableCustomPronunciation: true,
+        pronunciationDictionarySettings: true,
+        lipsyncConfig: true,
+      };
+      break;
     case 'mistral':
       out.mistral = {
         expressiveness: true,
@@ -2087,6 +2104,20 @@ function buildTranscriptionOptionsForProvider(
         locales: true,
         diarization: true,
         phraseList: true,
+      };
+      break;
+    case 'inworld':
+      out.inworld = {
+        audioEncoding: true,
+        language: {
+          condition:
+            'A hint only. The model detects the spoken language without returning a language code.',
+        },
+        sampleRate: true,
+        numberOfChannels: true,
+        prompts: true,
+        includeWordTimestamps: true,
+        voiceProfile: true,
       };
       break;
     case 'mistral':

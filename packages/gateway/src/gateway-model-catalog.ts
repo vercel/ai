@@ -3105,7 +3105,21 @@ export const gatewayModelDefinitions = {
     'google/gemini-3.8-flash-lite-tts': { providers: ['google', 'vertex'] },
     'google/gemini-3.8-flash-tts': { providers: ['google', 'vertex'] },
     'inworld/inworld-tts-2': { providers: ['inworld'] },
-    'inworld/inworld-tts-2-flash': { providers: ['inworld'] },
+    'inworld/inworld-tts-2-flash': {
+      providers: ['inworld'],
+      overrides: {
+        inworld: {
+          deliveryMode: false,
+          temperature: true,
+          synthesisContext: {
+            condition:
+              'Flash supports only previousRequests. Use inworld-tts-2 for reasoning and reasoningContext.',
+          },
+          enableCustomPronunciation: false,
+          pronunciationDictionarySettings: false,
+        },
+      },
+    },
     'microsoft/mai-voice-2': { providers: ['azure'], azureMai: true },
     'microsoft/mai-voice-2-flash': { providers: ['azure'], azureMai: true },
     'microsoft/mai-voice-2.1': { providers: ['azure'], azureMai: true },

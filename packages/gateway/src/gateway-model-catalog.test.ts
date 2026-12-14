@@ -328,6 +328,54 @@ describe('gatewayModelCatalog', () => {
       }
     });
 
+    it('distinguishes Inworld TTS-2 and Flash speech options', () => {
+      const shared = {
+        sampleRate: true,
+        bitRate: { condition: expect.stringContaining('MP3') },
+        timestampType: true,
+        applyTextNormalization: true,
+        enhanceGeneration: true,
+        lipsyncConfig: true,
+      };
+      expect(
+        gatewayModelCatalog['inworld/inworld-tts-2'].providerOptions.inworld,
+      ).toEqual({
+        ...shared,
+        deliveryMode: true,
+        temperature: false,
+        synthesisContext: true,
+        enableCustomPronunciation: true,
+        pronunciationDictionarySettings: true,
+      });
+      expect(
+        gatewayModelCatalog['inworld/inworld-tts-2-flash'].providerOptions
+          .inworld,
+      ).toEqual({
+        ...shared,
+        deliveryMode: false,
+        temperature: true,
+        synthesisContext: {
+          condition: expect.stringContaining('previousRequests'),
+        },
+        enableCustomPronunciation: false,
+        pronunciationDictionarySettings: false,
+      });
+    });
+
+    it('exposes Inworld transcription options with language as a hint', () => {
+      expect(
+        gatewayModelCatalog['inworld/inworld-stt-1'].providerOptions.inworld,
+      ).toEqual({
+        audioEncoding: true,
+        language: { condition: expect.stringContaining('hint') },
+        sampleRate: true,
+        numberOfChannels: true,
+        prompts: true,
+        includeWordTimestamps: true,
+        voiceProfile: true,
+      });
+    });
+
     it('reflects Azure MAI image 2.6 vs 2.7 background and webGrounding rules', () => {
       const mai26 = gatewayModelCatalog['microsoft/mai-image-2.6'];
       expect(mai26.providerOptions.azure.webGrounding).toBe(false);
