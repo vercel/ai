@@ -36,6 +36,7 @@ import {
   SAVED_OUTPUT_REPLACEMENT,
   wrapRipgrepWithSandboxFallback,
 } from './opencode-sandbox';
+import { executeOpenCodeShellTool } from './opencode-shell-tool';
 
 /**
  * Plugin operations given to OpenCode's `ConfigPluginSource`: disables all
@@ -368,6 +369,7 @@ export async function createOpenCodeHost(options: {
     Layer,
     Logger,
     ManagedRuntime,
+    PlatformError,
     References,
     Stream,
     HttpEffect,
@@ -420,6 +422,16 @@ export async function createOpenCodeHost(options: {
       PlatformFileSystem.layerNoop({
         exists: () => Effect.succeed(false),
         watch: () => Stream.empty,
+        makeDirectory: path =>
+          Effect.fail(
+            PlatformError.systemError({
+              _tag: 'NotFound',
+              module: 'FileSystem',
+              method: 'makeDirectory',
+              pathOrDescriptor: path,
+              description: 'OpenCode has no host filesystem.',
+            }),
+          ),
       }),
     ),
     Ripgrep.node.replace(
@@ -811,27 +823,19 @@ export async function createOpenCodeHost(options: {
                               message: 'Tool execution aborted.',
                             };
                           }
-                          let normalizedInput: unknown = input;
-                          if (
-                            exposedName === 'shell' &&
-                            typeof input === 'object' &&
-                            input !== null
-                          ) {
-                            const stripped: Record<string, unknown> =
-                              Object.create(null);
-                            for (const [key, value] of Object.entries(
-                              input as Record<string, unknown>,
-                            )) {
-                              if (key !== 'background') {
-                                stripped[key] = value;
-                              }
-                            }
-                            normalizedInput = stripped;
-                          }
                           try {
-                            const nativeResult = await runtime.runPromise(
-                              nativeExecute(normalizedInput, execContext),
-                            );
+                            const nativeResult =
+                              exposedName === 'shell'
+                                ? await executeOpenCodeShellTool({
+                                    accessor: options.sandboxAccessor,
+                                    workspaceDir: options.workspaceDir,
+                                    sessionId: String(execContext.sessionID),
+                                    input,
+                                    abortSignal,
+                                  })
+                                : await runtime.runPromise(
+                                    nativeExecute(input, execContext),
+                                  );
                             return {
                               ok: true,
                               output: nativeResult.output,
