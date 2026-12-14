@@ -879,6 +879,7 @@ export class HarnessAgent<
     let sessionId = options.sessionId;
     let sandboxId = sandboxSessionId ?? options.sandboxId;
     let runId = options.runId;
+    let checkpointWorld: InMemoryWorld | undefined;
     if (options.resumeFrom != null) {
       if (this.durable || !isInMemoryWorld(this.world)) {
         throw new Error(
@@ -891,16 +892,18 @@ export class HarnessAgent<
         );
       }
       runId = options.resumeFrom.runId;
-      await this.world.seedJson({
+      checkpointWorld = new InMemoryWorld();
+      await checkpointWorld.seedJson({
         runId,
         data: options.resumeFrom.data,
       });
     }
     let encryption: HarnessAgentStorageEncryption;
     if (runId != null) {
-      const run = await this.world.runs.get(runId);
+      const targetWorld = checkpointWorld ?? this.world;
+      const run = await targetWorld.runs.get(runId);
       encryption = await createStorageEncryption({
-        world: this.world,
+        world: targetWorld,
         runId,
         deploymentId: run.deploymentId,
       });
@@ -928,6 +931,17 @@ export class HarnessAgent<
         throw new Error(
           'HarnessAgent.createSession: `sandboxId` does not match the session of the given `runId`.',
         );
+      }
+      if (options.resumeFrom != null && isInMemoryWorld(this.world)) {
+        await this.world.seedJson({
+          runId,
+          data: options.resumeFrom.data,
+        });
+        encryption = await createStorageEncryption({
+          world: this.world,
+          runId,
+          deploymentId: run.deploymentId,
+        });
       }
       sessionId = runInput.sessionId;
       sandboxId = runInput.sandboxId;

@@ -91,7 +91,13 @@ export default function WeatherACPHarnessChat({
                   />
                 );
               case 'dynamic-tool':
-                return <DynamicToolView invocation={part} key={index} />;
+                return (
+                  <DynamicToolView
+                    invocation={part}
+                    key={index}
+                    addToolApprovalResponse={addToolApprovalResponse}
+                  />
+                );
             }
           })}
         </div>

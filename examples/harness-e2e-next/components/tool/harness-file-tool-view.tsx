@@ -1,3 +1,9 @@
+'use client';
+
+import type { ChatAddToolApproveResponseFunction } from 'ai';
+import ToolApprovalControls, {
+  type ToolApproval,
+} from './tool-approval-controls';
 import ToolSpinner from './tool-spinner';
 
 type FileToolPart = {
@@ -13,6 +19,7 @@ type FileToolPart = {
     file_path?: string;
     path?: string;
   };
+  approval?: ToolApproval;
 };
 
 const LABELS = {
@@ -26,8 +33,10 @@ const LABELS = {
 
 export default function HarnessFileToolView({
   invocation,
+  addToolApprovalResponse,
 }: {
   invocation: FileToolPart;
+  addToolApprovalResponse?: ChatAddToolApproveResponseFunction;
 }) {
   const filePath = invocation.input?.file_path ?? invocation.input?.path;
   if (!filePath) {
@@ -35,12 +44,21 @@ export default function HarnessFileToolView({
   }
 
   const label = LABELS[invocation.type];
-  const running = invocation.state !== 'output-available';
+  const running =
+    invocation.state === 'input-streaming' ||
+    invocation.state === 'input-available';
 
   return (
     <div className="relative mb-2 text-sm text-gray-500">
       {running && <ToolSpinner />}
-      <strong>{label}</strong>(<code>{filePath}</code>)
+      <div>
+        <strong>{label}</strong>(<code>{filePath}</code>)
+      </div>
+      <ToolApprovalControls
+        state={invocation.state}
+        approval={invocation.approval}
+        addToolApprovalResponse={addToolApprovalResponse}
+      />
     </div>
   );
 }

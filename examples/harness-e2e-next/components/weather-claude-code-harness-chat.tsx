@@ -115,7 +115,13 @@ export default function WeatherClaudeCodeHarnessChat({
                 );
               }
               case 'tool-Bash': {
-                return <HarnessBashToolView invocation={part} key={index} />;
+                return (
+                  <HarnessBashToolView
+                    invocation={part}
+                    key={index}
+                    addToolApprovalResponse={addToolApprovalResponse}
+                  />
+                );
               }
               case 'tool-Agent': {
                 return (
@@ -124,6 +130,8 @@ export default function WeatherClaudeCodeHarnessChat({
                     toolName="Agent"
                     toolArg={part.input?.subagent_type}
                     state={part.state}
+                    approval={'approval' in part ? part.approval : undefined}
+                    addToolApprovalResponse={addToolApprovalResponse}
                     output={
                       part.state === 'output-available'
                         ? part.output
@@ -139,6 +147,8 @@ export default function WeatherClaudeCodeHarnessChat({
                     toolName="Skill"
                     toolArg={part.input?.skill}
                     state={part.state}
+                    approval={'approval' in part ? part.approval : undefined}
+                    addToolApprovalResponse={addToolApprovalResponse}
                     output={
                       part.state === 'output-available'
                         ? part.output
@@ -150,10 +160,22 @@ export default function WeatherClaudeCodeHarnessChat({
               case 'tool-Read':
               case 'tool-Write':
               case 'tool-Edit': {
-                return <HarnessFileToolView key={index} invocation={part} />;
+                return (
+                  <HarnessFileToolView
+                    key={index}
+                    invocation={part}
+                    addToolApprovalResponse={addToolApprovalResponse}
+                  />
+                );
               }
               case 'dynamic-tool': {
-                return <DynamicToolView invocation={part} key={index} />;
+                return (
+                  <DynamicToolView
+                    invocation={part}
+                    key={index}
+                    addToolApprovalResponse={addToolApprovalResponse}
+                  />
+                );
               }
             }
           })}

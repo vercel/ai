@@ -8411,4 +8411,46 @@ describe('non-durable checkpoints (exportCheckpoint / createSession({ resumeFrom
       }),
     ).rejects.toThrow('`sessionId` does not match');
   });
+
+  test('does not overwrite an existing run when restoring an older checkpoint with a mismatched sessionId or sandboxId', async () => {
+    const sandboxSession = createMockSandboxSession();
+    const seenPromptCounts: number[] = [];
+    const harness = createFakeHarness({
+      afterModel: async ({ context }) => {
+        seenPromptCounts.push(context.log.getTurns().length);
+      },
+    });
+    const agent = new HarnessAgent({
+      harness,
+      getSandboxSession: async () => sandboxSession,
+    });
+    const session = await agent.createSession({
+      sessionId: 'chat-live',
+      sandboxId: 'sbx-live',
+      sandboxSession,
+    });
+
+    await agent.generate({ session, prompt: 'turn 1' });
+    const olderCheckpoint = await agent.exportCheckpoint({ session });
+
+    await agent.generate({ session, prompt: 'turn 2' });
+
+    await expect(
+      agent.createSession({
+        resumeFrom: olderCheckpoint,
+        sessionId: 'chat-other',
+        sandboxSession,
+      }),
+    ).rejects.toThrow('`sessionId` does not match');
+
+    await expect(
+      agent.createSession({
+        resumeFrom: olderCheckpoint,
+        sandboxId: 'sbx-other',
+      }),
+    ).rejects.toThrow('`sandboxId` does not match');
+
+    await agent.generate({ session, prompt: 'turn 3' });
+    expect(seenPromptCounts).toEqual([1, 2, 3]);
+  });
 });
