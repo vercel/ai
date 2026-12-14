@@ -402,7 +402,7 @@ export async function resolveClientToolCall<
         toolCallId,
         toolName,
         input,
-        output: outcome.raw as SerializableValue,
+        output: outcome.raw,
       };
       if (outcome.value.modelOutput != null) {
         toolResultPart.modelOutput = outcome.value.modelOutput;
