@@ -34,7 +34,8 @@ export function createPi(): HarnessV2<typeof PI_BUILTIN_TOOLS> {
     },
     authentication: PI_AUTHENTICATION,
     async drive({ sessionId, context }) {
-      await new PiDrive({ sessionId, context }).run();
+      const drive = new PiDrive({ sessionId, context });
+      await drive.run();
     },
   };
 }

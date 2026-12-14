@@ -38,7 +38,8 @@ export function createCodex(): HarnessV2<typeof CODEX_BUILTIN_TOOLS> {
     },
     bootstrap: CODEX_BOOTSTRAP,
     async drive({ sessionId, context }) {
-      await new CodexDrive({ context, sessionId }).run();
+      const drive = new CodexDrive({ context, sessionId });
+      await drive.run();
     },
   };
 }

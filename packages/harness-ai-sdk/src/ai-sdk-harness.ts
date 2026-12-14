@@ -541,12 +541,13 @@ export function createAiSdk<TOOLS extends ToolSet = {}>(
     builtinTools,
     capabilities: AI_SDK_CAPABILITIES,
     async drive({ sessionId, context }) {
-      await new AiSdkDrive({
+      const drive = new AiSdkDrive({
         sessionId,
         context,
         defaultModel,
         baseOptions,
-      }).run();
+      });
+      await drive.run();
     },
   };
 }

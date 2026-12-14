@@ -24,7 +24,8 @@ export function createOpenCode(): HarnessV2<typeof OPENCODE_BUILTIN_TOOLS> {
     },
     authentication: OPENCODE_AUTHENTICATION,
     async drive({ sessionId, context }) {
-      await new OpenCodeDrive({ sessionId, context }).run();
+      const drive = new OpenCodeDrive({ sessionId, context });
+      await drive.run();
     },
   };
 }
