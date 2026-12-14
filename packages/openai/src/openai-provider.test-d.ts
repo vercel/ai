@@ -12,6 +12,7 @@ import {
   type OpenAIResponsesFilePartOptions,
   type OpenAISpeechTranslationModel,
 } from './index';
+import type { OpenAIImageModelProviderOptions } from './openai-provider-options';
 import type { OpenAIResponsesModelId } from './responses/openai-responses-language-model-options';
 
 it('types batch support on the OpenAI provider', () => {
@@ -36,6 +37,15 @@ it('types GPT Image 2.5 models', () => {
   expectTypeOf(
     openai.image('gpt-image-2.5-sunburst-2026-09-08'),
   ).toExtend<ImageModelV4>();
+});
+
+it('narrows gif and svg outputFormat to GPT Image 2.6 models', () => {
+  expectTypeOf<
+    OpenAIImageModelProviderOptions<'gpt-image-2.6-flare'>['outputFormat']
+  >().toEqualTypeOf<'png' | 'jpeg' | 'webp' | 'gif' | 'svg' | undefined>();
+  expectTypeOf<
+    OpenAIImageModelProviderOptions<'gpt-image-1.5'>['outputFormat']
+  >().not.toEqualTypeOf<'png' | 'jpeg' | 'webp' | 'gif' | 'svg' | undefined>();
 });
 
 it('types the explicit compaction trigger option', () => {

@@ -137,8 +137,8 @@ type OpenAIImageCombinedOptions = Omit<
 /**
  * Model-aware OpenAI image provider options combining generation and edit
  * options. Animated GIF options (`outputFormat: 'gif'`, `frameCount`,
- * `frameDurationMs`) and `complexity` are suggested only for GPT Image 2.6
- * models.
+ * `frameDurationMs`), vector SVG output (`outputFormat: 'svg'`), and
+ * `complexity` are suggested only for GPT Image 2.6 models.
  */
 export type OpenAIImageModelProviderOptions<MODEL_ID extends string = string> =
   string extends MODEL_ID
@@ -150,8 +150,8 @@ export type OpenAIImageModelProviderOptions<MODEL_ID extends string = string> =
           ? NarrowProviderOptions<
               OpenAIImageCombinedOptions,
               unknown,
-              'frameCount' | 'frameDurationMs' | 'complexity',
-              { outputFormat: { readonly exclude: 'gif' } }
+              'frameCount' | 'frameDurationMs' | 'complexity' | 'svg',
+              { outputFormat: { readonly exclude: 'gif' | 'svg' } }
             >
           : ExtensibleProviderOptions<OpenAIImageCombinedOptions>
       : never;
