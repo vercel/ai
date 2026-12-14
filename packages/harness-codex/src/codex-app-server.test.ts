@@ -76,6 +76,8 @@ async function startServer(
       fake: ReturnType<typeof createFakeProcess>,
     ) => void;
     blockWrites?: () => boolean;
+    maxQueuedWriteBytes?: number;
+    maxInflightRequests?: number;
   } = {},
 ) {
   const notifications: CodexAppServerNotification[] = [];
@@ -98,6 +100,8 @@ async function startServer(
     clientInfo: { name: 'test', version: '1.0.0' },
     onNotification: notification => notifications.push(notification),
     onRequest: options.onRequest ?? (async () => ({})),
+    maxQueuedWriteBytes: options.maxQueuedWriteBytes,
+    maxInflightRequests: options.maxInflightRequests,
   });
   return { server, fake, spawn, notifications };
 }
@@ -291,5 +295,43 @@ describe('CodexAppServer', () => {
       `[Error: Codex app-server connection closed.]`,
     );
     expect(fake.kill).toHaveBeenCalledTimes(1);
+  });
+
+  test('fails the connection when queued writes exceed maxQueuedWriteBytes behind a stalled pipe', async () => {
+    let blocked = false;
+    const { server, fake } = await startServer({
+      blockWrites: () => blocked,
+      maxQueuedWriteBytes: 256,
+    });
+    blocked = true;
+    const pending = server.request({ method: 'turn/start' });
+    const burst = Array.from({ length: 10 }, (_, i) =>
+      JSON.stringify({
+        id: `req-${i}`,
+        method: 'item/commandExecution/requestApproval',
+        params: {},
+      }),
+    ).join('\n');
+    await fake.sendRaw(`${burst}\n`);
+
+    await expect(pending).rejects.toThrow('write queue exceeded 256 bytes');
+    await vi.waitFor(() => expect(fake.kill).toHaveBeenCalledTimes(1));
+  });
+
+  test('fails the connection when concurrent incoming requests exceed maxInflightRequests', async () => {
+    const { server, fake } = await startServer({
+      onRequest: () => new Promise(() => {}),
+      maxInflightRequests: 2,
+    });
+    const pending = server.request({ method: 'turn/start' });
+
+    await fake.send({ id: 1, method: 'slow/1', params: {} });
+    await fake.send({ id: 2, method: 'slow/2', params: {} });
+    await fake.send({ id: 3, method: 'slow/3', params: {} });
+
+    await expect(pending).rejects.toThrow(
+      'exceeded 2 concurrent incoming requests',
+    );
+    await vi.waitFor(() => expect(fake.kill).toHaveBeenCalledTimes(1));
   });
 });
