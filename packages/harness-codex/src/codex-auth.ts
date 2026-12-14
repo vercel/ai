@@ -2,14 +2,13 @@ import {
   HarnessCapabilityUnsupportedError,
   type HarnessV2Authentication,
   type HarnessV2Log,
-  type HarnessV2NetworkSandboxSession,
   type HarnessV2ResolvedAuthentication,
+  type HarnessV2ScopedSandboxSession,
 } from '@ai-sdk/harness';
 import {
   createCredentialRequestTransformation,
   generateSandboxCredentialPlaceholder,
 } from '@ai-sdk/harness/utils';
-import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
 
 /**
  * Type of the adapter log event that stores the session's credential
@@ -71,9 +70,9 @@ export type CodexModelProvider = {
  */
 export async function prepareCodexSandboxAuth(options: {
   /**
-   * Sandbox session that runs Codex.
+   * Scoped sandbox session that runs Codex.
    */
-  sandboxSession: SandboxSession | HarnessV2NetworkSandboxSession;
+  sandboxSession: HarnessV2ScopedSandboxSession;
 
   /**
    * Log of the session, which stores the credential placeholder.

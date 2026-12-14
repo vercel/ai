@@ -1,4 +1,5 @@
 import { posix } from 'node:path';
+import type { HarnessV2ScopedSandboxSession } from '@ai-sdk/harness';
 import { createGlobMatcherV2, shellQuote } from '@ai-sdk/harness/utils';
 import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
 import type { Environment } from '@opencode/core/environment/index';
@@ -406,10 +407,10 @@ export function resolveSandboxWorkDirPath(options: {
  */
 export type OpenCodeSandboxAccessor = {
   /**
-   * Returns the sandbox session and its `workDir`.
+   * Returns the scoped sandbox session and its `workDir`.
    */
   getSandbox(): Promise<{
-    readonly session: SandboxSession;
+    readonly session: HarnessV2ScopedSandboxSession;
     readonly workDir: string;
   }>;
 
@@ -451,7 +452,7 @@ export function createOpenCodeSandboxEnvironment(options: {
   const onSandbox = <T, E = Environment.Failed>(params: {
     path: string;
     work: (ctx: {
-      session: SandboxSession;
+      session: HarnessV2ScopedSandboxSession;
       workDir: string;
       resolvedPath: string;
       abortSignal: AbortSignal;

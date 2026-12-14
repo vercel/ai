@@ -3,14 +3,10 @@ import {
   HARNESS_V2_QUESTIONS_TOOL,
   type HarnessV2BuiltinTool,
   type HarnessV2CanonicalTool,
-  type HarnessV2NetworkSandboxSession,
+  type HarnessV2ScopedSandboxSession,
 } from '@ai-sdk/harness';
 import type { JSONSchema7, JSONValue } from '@ai-sdk/provider';
-import {
-  isRecord,
-  jsonSchema,
-  type Experimental_SandboxSession as SandboxSession,
-} from '@ai-sdk/provider-utils';
+import { isRecord, jsonSchema } from '@ai-sdk/provider-utils';
 import type { AgentTool, AgentToolParams } from '@earendil-works/pi-agent-core';
 import type { ImageContent, TextContent } from '@earendil-works/pi-ai';
 import {
@@ -298,9 +294,9 @@ export function isPiBuiltinToolName(name: string): name is PiBuiltinToolName {
  */
 export type PiToolSandbox = {
   /**
-   * Sandbox session the tool acts on.
+   * Scoped sandbox session the tool acts on.
    */
-  session: SandboxSession | HarnessV2NetworkSandboxSession;
+  session: HarnessV2ScopedSandboxSession;
 
   /**
    * Working directory that relative paths resolve against.

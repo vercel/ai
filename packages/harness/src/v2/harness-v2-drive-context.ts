@@ -1,8 +1,5 @@
 import type { JSONValue, SerializableValue } from '@ai-sdk/provider';
-import type {
-  Experimental_SandboxSession as SandboxSession,
-  ToolResultOutput,
-} from '@ai-sdk/provider-utils';
+import type { ToolResultOutput } from '@ai-sdk/provider-utils';
 import type { HarnessV2ResolvedAuthentication } from './harness-v2-authentication';
 import type {
   HarnessV2Effect,
@@ -11,7 +8,7 @@ import type {
   HarnessV2EffectOutput,
 } from './harness-v2-effect';
 import type { HarnessV2Log } from './harness-v2-log';
-import type { HarnessV2NetworkSandboxSession } from './harness-v2-network-sandbox-session';
+import type { HarnessV2ScopedSandboxSession } from './harness-v2-scoped-sandbox-session';
 import type { HarnessV2Store } from './harness-v2-store';
 import type {
   HarnessV2FinishReason,
@@ -490,7 +487,7 @@ export interface HarnessV2DriveContext {
    * themselves.
    */
   sandbox(): Promise<{
-    session: SandboxSession | HarnessV2NetworkSandboxSession;
+    session: HarnessV2ScopedSandboxSession;
     workDir: string;
   }>;
 

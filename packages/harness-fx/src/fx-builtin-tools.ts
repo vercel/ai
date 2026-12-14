@@ -3,12 +3,9 @@ import {
   HARNESS_V2_QUESTIONS_TOOL,
   type HarnessV2BuiltinTool,
   type HarnessV2CanonicalTool,
-  type HarnessV2NetworkSandboxSession,
+  type HarnessV2ScopedSandboxSession,
 } from '@ai-sdk/harness';
-import {
-  jsonSchema,
-  type Experimental_SandboxSession as SandboxSession,
-} from '@ai-sdk/provider-utils';
+import { jsonSchema } from '@ai-sdk/provider-utils';
 import {
   FX_BUILTIN_TOOL_SPECS,
   type FxBuiltinToolInputs,
@@ -162,9 +159,9 @@ export function isFxBuiltinToolName(name: string): name is FxBuiltinToolName {
  */
 export type FxToolSandbox = {
   /**
-   * Sandbox session the tool acts on.
+   * Scoped sandbox session the tool acts on.
    */
-  session: SandboxSession | HarnessV2NetworkSandboxSession;
+  session: HarnessV2ScopedSandboxSession;
 
   /**
    * Working directory that relative paths resolve against.

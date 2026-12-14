@@ -714,12 +714,7 @@
                 "from": "@ai-sdk/harness"
               },
               {
-                "name": "Experimental_SandboxSession",
-                "alias": "SandboxSession",
-                "from": "@ai-sdk/provider-utils"
-              },
-              {
-                "name": "HarnessV2NetworkSandboxSession",
+                "name": "HarnessV2ScopedSandboxSession",
                 "from": "@ai-sdk/harness"
               }
             ],

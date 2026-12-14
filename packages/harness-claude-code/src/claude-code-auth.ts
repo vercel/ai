@@ -4,8 +4,8 @@ import {
   type HarnessV2Log,
   type HarnessV2LoginProviderAuthentication,
   type HarnessV2LoginToken,
-  type HarnessV2NetworkSandboxSession,
   type HarnessV2ResolvedAuthentication,
+  type HarnessV2ScopedSandboxSession,
 } from '@ai-sdk/harness';
 import {
   createCredentialRequestTransformation,
@@ -18,7 +18,6 @@ import {
   isRecord,
   safeParseJSON,
   secureJsonParse,
-  type Experimental_SandboxSession as SandboxSession,
 } from '@ai-sdk/provider-utils';
 import { spawn } from 'node:child_process';
 import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
@@ -373,9 +372,9 @@ export const CLAUDE_CODE_AUTHENTICATION: HarnessV2Authentication = {
  */
 export async function prepareClaudeCodeSandboxAuth(options: {
   /**
-   * Sandbox the `claude` process runs in.
+   * Scoped sandbox session the `claude` process runs in.
    */
-  sandboxSession: SandboxSession | HarnessV2NetworkSandboxSession;
+  sandboxSession: HarnessV2ScopedSandboxSession;
 
   /**
    * Session log that stores the placeholder.
