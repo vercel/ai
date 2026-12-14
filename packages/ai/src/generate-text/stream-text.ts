@@ -2397,6 +2397,20 @@ class DefaultStreamTextResult<
         self.addStream(toolExecutionStepStream);
 
         try {
+          // The client approved these tool calls, but the approval policy
+          // denied them when they were checked again. Send the denial and its
+          // reason, as for an automatic denial, so that UI messages record the
+          // tool call as not approved:
+          for (const toolApproval of revalidationDeniedToolApprovals) {
+            toolExecutionStepStreamController?.enqueue({
+              type: 'tool-approval-response',
+              approvalId: toolApproval.approvalResponse.approvalId,
+              approved: false,
+              toolCall: toolApproval.toolCall,
+              reason: toolApproval.approvalResponse.reason,
+            });
+          }
+
           for (const toolApproval of [
             ...localDeniedToolApprovals,
             ...deniedProviderExecutedToolApprovals,
