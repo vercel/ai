@@ -46,7 +46,10 @@ import {
   mockCanonicalPathResolution,
 } from './test-helpers';
 
-type FakePiTool = Pick<ToolDefinition, 'name' | 'execute'>;
+type FakePiTool = Pick<
+  ToolDefinition,
+  'name' | 'execute' | 'exposure' | 'outputSchema'
+>;
 type FakeExtensionsResult = {
   readonly errors: unknown[];
   readonly extensions: unknown[];
