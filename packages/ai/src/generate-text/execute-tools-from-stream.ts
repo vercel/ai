@@ -4,7 +4,7 @@ import type {
   IdGenerator,
   InferToolSetContext,
   ModelMessage,
-  Experimental_SandboxSession as SandboxSession,
+  Experimental_Sandbox as Sandbox,
   ToolSet,
 } from '@ai-sdk/provider-utils';
 import type { TimeoutConfiguration } from '../prompt/request-options';
@@ -72,7 +72,7 @@ export function executeToolsFromStream<
   messages: ModelMessage[];
   abortSignal: AbortSignal | undefined;
   timeout?: TimeoutConfiguration<TOOLS>;
-  experimental_sandbox?: SandboxSession;
+  experimental_sandbox?: Sandbox;
   toolsContext: InferToolSetContext<TOOLS>;
   toolApproval?: ToolApprovalConfiguration<TOOLS, RUNTIME_CONTEXT>;
   runtimeContext: RUNTIME_CONTEXT;

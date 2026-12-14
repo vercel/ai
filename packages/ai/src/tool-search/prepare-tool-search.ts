@@ -2,7 +2,6 @@ import {
   experimental_getToolCaller,
   type ToolSet,
   type InferToolSetContext,
-  type Experimental_SandboxSession as SandboxSession,
 } from '@ai-sdk/provider-utils';
 import { InvalidArgumentError } from '../error/invalid-argument-error';
 import {
@@ -28,7 +27,6 @@ export function createToolSearchState({
   activeTools: ToolSet | undefined,
   options?: {
     toolsContext?: InferToolSetContext<ToolSet>;
-    experimental_sandbox?: SandboxSession;
   },
 ) => ToolSet | undefined {
   const searchTools = Object.entries(tools ?? {}).filter(
@@ -63,7 +61,7 @@ export function createToolSearchState({
     }
   }
 
-  return (activeTools, { toolsContext = {}, experimental_sandbox } = {}) => {
+  return (activeTools, { toolsContext = {} } = {}) => {
     if (activeTools == null) {
       return;
     }
@@ -100,7 +98,6 @@ export function createToolSearchState({
                     tool: candidate,
                     toolName: name,
                     toolsContext,
-                    experimental_sandbox,
                   });
                   return {
                     name,

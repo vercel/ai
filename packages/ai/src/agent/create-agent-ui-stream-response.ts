@@ -1,7 +1,7 @@
 import type {
   Arrayable,
   Context,
-  Experimental_SandboxSession as SandboxSession,
+  Experimental_Sandbox as Sandbox,
   ToolSet,
 } from '@ai-sdk/provider-utils';
 import type { Output } from '../generate-text/output';
@@ -71,7 +71,7 @@ export async function createAgentUIStreamResponse<
   >['convertDataPart'];
   abortSignal?: AbortSignal;
   timeout?: TimeoutConfiguration<TOOLS>;
-  experimental_sandbox?: SandboxSession;
+  experimental_sandbox?: Sandbox;
   experimental_steering?: Steering;
   options?: CALL_OPTIONS;
   experimental_transform?: Arrayable<StreamTextTransform<TOOLS>>;

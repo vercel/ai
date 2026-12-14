@@ -1,214 +1,269 @@
+import type {
+  Experimental_SandboxV4KeyValueMatcher as SandboxV4KeyValueMatcher,
+  Experimental_SandboxV4NetworkPolicy as SandboxV4NetworkPolicy,
+  Experimental_SandboxV4PortEndpoint as SandboxV4PortEndpoint,
+  Experimental_SandboxV4Process as SandboxV4Process,
+  Experimental_SandboxV4ReadFileEntry as SandboxV4ReadFileEntry,
+  Experimental_SandboxV4RequestTransformation as SandboxV4RequestTransformation,
+  Experimental_SandboxV4RunResult as SandboxV4RunResult,
+  Experimental_SandboxV4Status as SandboxV4Status,
+  Experimental_SandboxV4StringMatcher as SandboxV4StringMatcher,
+} from '@ai-sdk/provider';
+import type { ProviderOptions } from './provider-options';
+
 /**
- * Options for executing a command in the sandbox via `run` or `spawn`.
+ * Common options accepted by every `Sandbox` and `SandboxWorkspace` method.
  */
-type SandboxProcessOptions = {
+export type SandboxCallOptions = {
   /**
-   * Command to execute in the sandbox.
+   * Signal that can be used to abort the operation.
    */
-  command: string;
+  readonly abortSignal?: AbortSignal;
+
+  /**
+   * Additional provider-specific options.
+   */
+  readonly providerOptions?: ProviderOptions;
+};
+
+/**
+ * Lifecycle status of a `Sandbox`. Unprovisioned lazy sandboxes report `'not-created'`.
+ */
+export type SandboxStatus = SandboxV4Status | 'not-created';
+
+/**
+ * Outbound network policy applied by the sandbox runtime.
+ */
+export type SandboxNetworkPolicy = SandboxV4NetworkPolicy;
+
+/**
+ * String matcher used in outbound request transformation rules.
+ */
+export type SandboxStringMatcher = SandboxV4StringMatcher;
+
+/**
+ * Key/value matcher used in outbound request transformation rules.
+ */
+export type SandboxKeyValueMatcher = SandboxV4KeyValueMatcher;
+
+/**
+ * Outbound HTTP/HTTPS request transformation applied outside the sandbox boundary.
+ */
+export type SandboxRequestTransformation = SandboxV4RequestTransformation;
+
+/**
+ * Connection details for a sandbox-exposed port.
+ */
+export type SandboxPortEndpoint = SandboxV4PortEndpoint;
+
+/**
+ * Handle to a process spawned in a sandbox.
+ */
+export type SandboxProcess = SandboxV4Process;
+
+/**
+ * Handle to a process spawned with `stdin: 'pipe'`.
+ */
+export type WritableSandboxProcess = SandboxProcess & {
+  /**
+   * Stream of bytes written to the process's standard input. Closing the stream
+   * delivers EOF after pending writes without terminating the process.
+   */
+  readonly stdin: WritableStream<Uint8Array>;
+};
+
+/**
+ * Options for spawning a command in a sandbox workspace.
+ */
+export type SandboxSpawnOptions = SandboxCallOptions & {
+  /**
+   * Command to execute via a fresh non-login `bash -c <command>`.
+   */
+  readonly command: string;
 
   /**
    * Working directory to execute the command in.
    */
-  workingDirectory?: string;
+  readonly workingDirectory?: string;
 
   /**
-   * Environment variables to set for this command. Merged with the
-   * sandbox's default environment; values here take precedence.
-   * Supporting environment variables as an option is preferable from a
-   * security perspective, e.g. to avoid them leaking in logs.
+   * Environment variables to set for this command. Merged over create-time env;
+   * values here take precedence.
    */
-  env?: Record<string, string>;
+  readonly env?: Readonly<Record<string, string>>;
 
   /**
-   * Signal that can be used to abort the command. When aborted, the running
-   * process is killed; for `spawn`, `wait()` rejects with the abort reason.
+   * Standard input handling. Defaults to `'ignore'`.
    */
-  abortSignal?: AbortSignal;
+  readonly stdin?: 'pipe' | 'ignore';
 };
 
-export type SandboxRunOptions = SandboxProcessOptions & {
-  /**
-   * Optional positive safe integer limiting each returned output stream to at
-   * most this many UTF-16 code units. The command still runs to completion and its
-   * remaining output is drained and discarded. Supporting implementations
-   * return `stdoutLength` and `stderrLength` with the original stream lengths.
-   * Older implementations may ignore this option and return the full output.
-   * Native sandbox runtimes may impose their own buffering and output limits.
-   */
-  maxOutputLength?: number;
+export type SandboxSpawnOptionsWithStdin = Omit<
+  SandboxSpawnOptions,
+  'stdin'
+> & {
+  readonly stdin: 'pipe';
 };
 
-type SandboxRunResult = {
-  /** Exit code returned by the command. */
-  exitCode: number;
-  /** Standard output produced by the command. */
-  stdout: string;
-  /** Standard error produced by the command. */
-  stderr: string;
-  /**
-   * Original stdout length in UTF-16 code units. Returned by implementations
-   * that support `maxOutputLength` when that option is set. If omitted,
-   * stdout contains the full output.
-   */
-  stdoutLength?: number;
-  /**
-   * Original stderr length in UTF-16 code units. Returned by implementations
-   * that support `maxOutputLength` when that option is set. If omitted,
-   * stderr contains the full output.
-   */
-  stderrLength?: number;
-};
-
-export type SandboxSpawnOptions = SandboxProcessOptions & {
-  stdin?: boolean;
-};
-
-export type SandboxSpawnOptionsWithStdin = SandboxProcessOptions & {
-  stdin: true;
-};
-
-export type SandboxSpawnOptionsWithoutStdin = SandboxProcessOptions & {
-  stdin?: false;
+export type SandboxSpawnOptionsWithoutStdin = Omit<
+  SandboxSpawnOptions,
+  'stdin'
+> & {
+  readonly stdin?: 'ignore';
 };
 
 /**
- * Options for reading, inspecting, or deleting one path in the sandbox.
+ * Options for running a command to completion in a sandbox workspace.
  */
-type PathOptions = {
-  /**
-   * Path to operate on.
-   */
-  path: string;
+export type SandboxRunOptions = Omit<SandboxSpawnOptions, 'stdin'>;
 
-  /**
-   * Signal that can be used to abort the operation.
-   */
-  abortSignal?: AbortSignal;
+/**
+ * Result of running a command to completion in a sandbox workspace.
+ */
+export type SandboxRunResult = SandboxV4RunResult;
+
+/**
+ * Options for reading multiple files from a sandbox workspace.
+ */
+export type SandboxReadFilesOptions = SandboxCallOptions & {
+  readonly paths: ReadonlyArray<string>;
 };
 
-export type SandboxReadFileOptions = PathOptions;
+/**
+ * One file entry returned by `SandboxWorkspace.readFiles`.
+ */
+export type SandboxReadFileEntry = SandboxV4ReadFileEntry;
 
-export type SandboxReadBinaryFileOptions = PathOptions;
+/**
+ * Options for reading one file from a sandbox workspace.
+ */
+export type SandboxReadFileOptions = SandboxCallOptions & {
+  readonly path: string;
+};
 
-export type SandboxReadTextFileOptions = PathOptions & {
+/**
+ * Options for reading one file as raw bytes from a sandbox workspace.
+ */
+export type SandboxReadBinaryFileOptions = SandboxReadFileOptions;
+
+/**
+ * Options for reading one text file from a sandbox workspace.
+ */
+export type SandboxReadTextFileOptions = SandboxReadFileOptions & {
   /**
    * Text encoding used to decode the file bytes. Defaults to `"utf-8"`.
    */
-  encoding?: string;
+  readonly encoding?: string;
 
   /**
    * 1-based inclusive start line. Defaults to 1.
    */
-  startLine?: number;
+  readonly startLine?: number;
 
   /**
    * 1-based inclusive end line. When past the file's line count, the read
    * returns through EOF without error.
    */
-  endLine?: number;
-};
-
-export type SandboxStatOptions = PathOptions;
-
-export type SandboxListDirectoryOptions = PathOptions;
-
-export type SandboxDeleteFileOptions = PathOptions;
-
-/**
- * Information about a file or directory in the sandbox, returned by
- * `SandboxSession.stat`. Symbolic links are followed.
- */
-export type SandboxFileStat = {
-  /**
-   * Type of the path. `other` covers devices, sockets, and named pipes.
-   */
-  type: 'file' | 'directory' | 'other';
-
-  /**
-   * Size in bytes. The size of a directory is implementation-defined.
-   */
-  size: number;
+  readonly endLine?: number;
 };
 
 /**
- * Entry in a directory listing, returned by `SandboxSession.listDirectory`.
+ * One file to write to a sandbox workspace.
  */
-export type SandboxDirectoryEntry = {
-  /**
-   * Name of the entry, without the directory path.
-   */
-  name: string;
-
-  /**
-   * Type of the entry. Symbolic links are reported as `symlink` and not
-   * followed. `other` covers devices, sockets, and named pipes.
-   */
-  type: 'file' | 'directory' | 'symlink' | 'other';
+export type SandboxWriteFile = {
+  readonly path: string;
+  readonly content: string | Uint8Array | ReadableStream<Uint8Array>;
 };
 
 /**
- * Options for writing a file to the sandbox. `CONTENT` is the payload written
- * to the file: a byte stream, raw bytes, or a string.
+ * Options for writing one or more files to a sandbox workspace.
  */
-type WriteFileOptions<CONTENT> = {
-  /**
-   * Path of the file to write.
-   */
-  path: string;
-
-  /**
-   * Content to write to the file.
-   */
-  content: CONTENT;
-
-  /**
-   * Signal that can be used to abort the write.
-   */
-  abortSignal?: AbortSignal;
-};
-
-export type SandboxWriteFileOptions = WriteFileOptions<
-  ReadableStream<Uint8Array>
->;
-
-export type SandboxWriteBinaryFileOptions = WriteFileOptions<Uint8Array>;
-
-export type SandboxWriteTextFileOptions = WriteFileOptions<string> & {
-  /**
-   * Text encoding used to encode the string to bytes. Defaults to `"utf-8"`.
-   */
-  encoding?: string;
+export type SandboxWriteFilesOptions = SandboxCallOptions & {
+  readonly files: ReadonlyArray<SandboxWriteFile>;
 };
 
 /**
- * Sandbox session that can execute commands and read/write files.
- *
- * Relative paths in every method, including the `workingDirectory` option of
- * `run` and `spawn`, resolve against the same base directory: the directory
- * that `run` and `spawn` start in when no `workingDirectory` is given. The
- * base directory does not change for the lifetime of the session; changing
- * the directory inside a command, e.g. with `cd`, only affects that command.
- * Absolute paths are used as is.
+ * Options for resolving a sandbox-exposed port endpoint.
  */
-export type SandboxSession = {
+export type SandboxGetPortEndpointOptions = SandboxCallOptions & {
+  readonly port: number;
+};
+
+/**
+ * Options for setting a sandbox's outbound network policy.
+ */
+export type SandboxSetNetworkPolicyOptions = SandboxCallOptions & {
+  readonly policy: SandboxNetworkPolicy;
+};
+
+/**
+ * Options for adding outbound request transformations to a sandbox.
+ */
+export type SandboxAddRequestTransformationsOptions = SandboxCallOptions & {
+  readonly transformations: ReadonlyArray<SandboxRequestTransformation>;
+};
+
+/**
+ * Provider-agnostic recipe for preparing a sandbox template.
+ */
+export type SandboxTemplate = {
   /**
-   * Description of the sandbox environment that can be added to the agent's instructions
-   * so that the agent knows about relevant details such as the root directory, exposed
-   * ports, the public hostname, etc.
+   * Cache key for the template. Change whenever `prepare` changes.
    */
-  readonly description: string;
+  readonly identity: string;
+
+  /**
+   * Callback that populates the sandbox before snapshotting or use.
+   */
+  readonly prepare: (options: {
+    readonly sandbox: Sandbox & { readonly id: string };
+    readonly abortSignal?: AbortSignal;
+  }) => Promise<void>;
+};
+
+/**
+ * Shell and filesystem surface exposed to tools via `experimental_sandboxWorkspace`.
+ * Does not expose sandbox id, lifecycle, or network configuration methods.
+ */
+export type SandboxWorkspace = {
+  /**
+   * Spawn a process in the sandbox.
+   */
+  readonly spawn: {
+    (options: SandboxSpawnOptionsWithStdin): Promise<WritableSandboxProcess>;
+    (options: SandboxSpawnOptionsWithoutStdin): Promise<SandboxProcess>;
+    (options: SandboxSpawnOptions): Promise<SandboxProcess>;
+  };
+
+  /**
+   * Run a command to completion in the sandbox. Falls back to `spawn` when the
+   * provider does not implement `doRun`.
+   */
+  readonly run: (options: SandboxRunOptions) => Promise<SandboxRunResult>;
+
+  /**
+   * Read multiple files from the sandbox as byte streams, preserving input order.
+   * Missing files have `content: null`.
+   */
+  readonly readFiles: (
+    options: SandboxReadFilesOptions,
+  ) => Promise<Array<SandboxReadFileEntry>>;
 
   /**
    * Read one file from the sandbox as a stream of bytes. Resolves to `null`
    * when the file does not exist.
-   *
-   * This is the lowest-level read primitive; prefer `readBinaryFile` or
-   * `readTextFile` unless you need to stream bytes.
    */
   readonly readFile: (
     options: SandboxReadFileOptions,
-  ) => PromiseLike<ReadableStream<Uint8Array> | null>;
+  ) => Promise<ReadableStream<Uint8Array> | null>;
+
+  /**
+   * Read one text file from the sandbox, decoded using the requested encoding.
+   * Resolves to `null` when the file does not exist.
+   */
+  readonly readTextFile: (
+    options: SandboxReadTextFileOptions,
+  ) => Promise<string | null>;
 
   /**
    * Read one file from the sandbox as raw bytes. Resolves to `null` when the
@@ -216,136 +271,40 @@ export type SandboxSession = {
    */
   readonly readBinaryFile: (
     options: SandboxReadBinaryFileOptions,
-  ) => PromiseLike<Uint8Array | null>;
+  ) => Promise<Uint8Array | null>;
 
   /**
-   * Read one text file from the sandbox, decoded using the requested encoding.
-   * Resolves to `null` when the file does not exist.
-   *
-   * Line ranges are 1-based and inclusive. When `endLine` is past EOF the read
-   * returns through EOF without error.
+   * Write one or more files to the sandbox. Creates missing parent directories.
    */
-  readonly readTextFile: (
-    options: SandboxReadTextFileOptions,
-  ) => PromiseLike<string | null>;
-
-  /**
-   * Write one file to the sandbox from a stream of bytes. Creates parent
-   * directories recursively and overwrites any existing file. Rejects when the
-   * path is a directory.
-   *
-   * This is the lowest-level write primitive; prefer `writeBinaryFile` or
-   * `writeTextFile` when the full content is already materialized in memory.
-   */
-  readonly writeFile: (options: SandboxWriteFileOptions) => PromiseLike<void>;
-
-  /**
-   * Write one file to the sandbox from raw bytes. Creates parent directories
-   * recursively and overwrites any existing file. Rejects when the path is a
-   * directory.
-   */
-  readonly writeBinaryFile: (
-    options: SandboxWriteBinaryFileOptions,
-  ) => PromiseLike<void>;
-
-  /**
-   * Write one file to the sandbox from a string, encoded using the requested
-   * encoding. Creates parent directories recursively and overwrites any
-   * existing file. Rejects when the path is a directory.
-   */
-  readonly writeTextFile: (
-    options: SandboxWriteTextFileOptions,
-  ) => PromiseLike<void>;
-
-  /**
-   * Get information about a file or directory. Symbolic links are followed.
-   * Resolves to `null` when the path does not exist.
-   */
-  readonly stat: (
-    options: SandboxStatOptions,
-  ) => PromiseLike<SandboxFileStat | null>;
-
-  /**
-   * List the entries of one directory, without descending into
-   * subdirectories. The order of entries is unspecified. Resolves to `null`
-   * when the directory does not exist and rejects when the path is not a
-   * directory.
-   */
-  readonly listDirectory: (
-    options: SandboxListDirectoryOptions,
-  ) => PromiseLike<Array<SandboxDirectoryEntry> | null>;
-
-  /**
-   * Delete one file. A symbolic link is deleted itself, not its target.
-   * Resolves to `true` when the file was deleted and `false` when it does not
-   * exist. Rejects when the path is a directory.
-   */
-  readonly deleteFile: (
-    options: SandboxDeleteFileOptions,
-  ) => PromiseLike<boolean>;
-
-  /**
-   * Spawn a long-running process in the sandbox. Returns immediately with a
-   * handle that streams stdout/stderr, can be waited on, and can be killed.
-   *
-   * `run` is conceptually a thin wrapper over this primitive: spawn,
-   * collect both streams to strings, await `wait()`, return the result.
-   *
-   * Set `stdin` to `true` to keep standard input open and expose a writable
-   * stream on the returned handle. Implementations that do not support writable
-   * stdin must reject before starting the command. When omitted or `false`,
-   * standard input is closed and the handle has no `stdin` property.
-   */
-  readonly spawn: {
-    (
-      options: SandboxSpawnOptionsWithStdin,
-    ): PromiseLike<WritableSandboxProcess>;
-    (options: SandboxSpawnOptionsWithoutStdin): PromiseLike<SandboxProcess>;
-    (
-      options: SandboxSpawnOptions,
-    ): PromiseLike<SandboxProcess | WritableSandboxProcess>;
-  };
-
-  /**
-   * Run a command in the sandbox.
-   */
-  readonly run: (options: SandboxRunOptions) => PromiseLike<SandboxRunResult>;
+  readonly writeFiles: (options: SandboxWriteFilesOptions) => Promise<void>;
 };
 
 /**
- * Handle to a long-running process started via `SandboxSession.spawn`.
+ * Full sandbox handle with lifecycle, configuration, and workspace access.
  */
-export type SandboxProcess = {
+export type Sandbox = {
   /**
-   * Process identifier, if the sandbox implementation exposes one.
+   * Sandbox identifier. `undefined` until a lazy sandbox is provisioned.
    */
-  readonly pid?: number;
+  readonly id: string | undefined;
 
   /**
-   * Stream of bytes written by the process to standard output.
+   * Shell and filesystem workspace for this sandbox.
    */
-  readonly stdout: ReadableStream<Uint8Array>;
+  readonly workspace: SandboxWorkspace;
 
-  /**
-   * Stream of bytes written by the process to standard error.
-   */
-  readonly stderr: ReadableStream<Uint8Array>;
+  // lifecycle
+  getStatus(options?: SandboxCallOptions): Promise<SandboxStatus>;
+  stop(options?: SandboxCallOptions): Promise<void>;
+  resume(options?: SandboxCallOptions): Promise<void>;
+  delete(options?: SandboxCallOptions): Promise<void>;
 
-  /**
-   * Resolve when the process exits, yielding its exit code.
-   */
-  wait(): PromiseLike<{ exitCode: number }>;
-
-  /**
-   * Terminate the process. Idempotent.
-   */
-  kill(): PromiseLike<void>;
-};
-
-export type WritableSandboxProcess = SandboxProcess & {
-  /**
-   * Stream of bytes written to the process's standard input. Closing the stream
-   * delivers EOF after pending writes without terminating the process.
-   */
-  readonly stdin: WritableStream<Uint8Array>;
+  // configuration
+  getPortEndpoint(
+    options: SandboxGetPortEndpointOptions,
+  ): Promise<SandboxPortEndpoint>;
+  setNetworkPolicy(options: SandboxSetNetworkPolicyOptions): Promise<void>;
+  addRequestTransformations(
+    options: SandboxAddRequestTransformationsOptions,
+  ): Promise<void>;
 };

@@ -5,7 +5,6 @@ import type { ToolResultOutput } from './content-part';
 import type { Context } from './context';
 import type { ExecutableTool } from './executable-tool';
 import type { ModelMessage } from './model-message';
-import type { SandboxSession } from './sandbox';
 import {
   dynamicTool,
   tool,
@@ -35,12 +34,7 @@ describe('DynamicTool', () => {
     };
 
     expectTypeOf(aTool.description).toEqualTypeOf<
-      | string
-      | ((options: {
-          context: Context;
-          experimental_sandbox?: SandboxSession;
-        }) => string)
-      | undefined
+      string | ((options: { context: Context }) => string) | undefined
     >();
     expectTypeOf(aTool.strict).toEqualTypeOf<boolean | undefined>();
     expectTypeOf(aTool.inputExamples).toEqualTypeOf<

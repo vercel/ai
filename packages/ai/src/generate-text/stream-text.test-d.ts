@@ -945,24 +945,29 @@ describe('streamText types', () => {
           prompt: 'Hello',
           prepareStep: () => ({
             experimental_sandbox: {
-              description: 'test sandbox',
-              run: async () => ({
-                exitCode: 0,
-                stdout: 'ok',
-                stderr: '',
-              }),
-              readFile: async () => null,
-              readBinaryFile: async () => null,
-              readTextFile: async () => null,
-              writeFile: async () => {},
-              writeBinaryFile: async () => {},
-              writeTextFile: async () => {},
-              stat: async () => null,
-              listDirectory: async () => null,
-              deleteFile: async () => false,
-              spawn: async () => {
-                throw new Error('spawn is not implemented in this mock.');
+              id: 'test-sandbox',
+              workspace: {
+                run: async () => ({
+                  exitCode: 0,
+                  stdout: 'ok',
+                  stderr: '',
+                }),
+                readFiles: async () => [],
+                readFile: async () => null,
+                readBinaryFile: async () => null,
+                readTextFile: async () => null,
+                writeFiles: async () => {},
+                spawn: async () => {
+                  throw new Error('spawn is not implemented in this mock.');
+                },
               },
+              getStatus: async () => 'running',
+              stop: async () => {},
+              resume: async () => {},
+              delete: async () => {},
+              getPortEndpoint: async () => ({ url: 'http://localhost:3000' }),
+              setNetworkPolicy: async () => {},
+              addRequestTransformations: async () => {},
             },
           }),
         });
