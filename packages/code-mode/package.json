@@ -80,6 +80,6 @@
   },
   "dependencies": {
     "@ai-sdk/provider-utils": "workspace:*",
-    "run": "^2.1.8"
+    "run": "^3.0.0"
   }
 }

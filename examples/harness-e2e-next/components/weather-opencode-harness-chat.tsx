@@ -114,23 +114,8 @@ export default function WeatherOpenCodeHarnessChat({
                   />
                 );
               }
-              case 'tool-bash': {
+              case 'tool-shell': {
                 return <HarnessBashToolView invocation={part} key={index} />;
-              }
-              case 'tool-agent': {
-                return (
-                  <HarnessToolView
-                    key={index}
-                    toolName="agent"
-                    toolArg={part.input?.agent ?? part.input?.description}
-                    state={part.state}
-                    output={
-                      part.state === 'output-available'
-                        ? part.output
-                        : undefined
-                    }
-                  />
-                );
               }
               case 'tool-read':
               case 'tool-write':
@@ -138,9 +123,7 @@ export default function WeatherOpenCodeHarnessChat({
                 return <HarnessFileToolView key={index} invocation={part} />;
               }
               case 'tool-glob':
-              case 'tool-grep':
-              case 'tool-ls':
-              case 'tool-webfetch': {
+              case 'tool-grep': {
                 return (
                   <HarnessToolView
                     key={index}

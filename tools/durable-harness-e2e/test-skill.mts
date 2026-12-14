@@ -11,8 +11,8 @@
  * (or `fx`), optionally with `--record [path]`. Without --harness, uses the
  * dialog's preselected harness. Run outside a sandbox, with agent-browser
  * installed and the example app's Vercel Sandbox and AI Gateway credentials
- * configured. Build @ai-sdk/harness, @ai-sdk/harness-pi-v2 and
- * @ai-sdk/harness-fx-v2 before running.
+ * configured. Build @ai-sdk/harness, @ai-sdk/harness-pi and
+ * @ai-sdk/harness-fx before running.
  *
  * Refuses to use an occupied port, keeps its local World in a fresh temporary
  * directory, and closes its browser and all servers it starts on exit.

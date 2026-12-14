@@ -2663,6 +2663,18 @@ describe('HarnessAgent turns', () => {
       agent.generate({ prompt: 'hello', session, temperature: 1 } as never),
     ).rejects.toThrow('call option `temperature` is not supported');
   });
+
+  test('ignores unsupported call options whose value is undefined', async () => {
+    const { agent, session } = await setup();
+
+    await expect(
+      agent.generate({
+        prompt: 'hello',
+        session,
+        experimental_sandbox: undefined,
+      } as never),
+    ).resolves.toBeDefined();
+  });
 });
 
 describe('HarnessAgent crash recovery', () => {
@@ -8075,5 +8087,328 @@ describe('HarnessAgent v2 pause() and continue()', () => {
     });
     expect(resumed.stoppedBy).toBe('model');
     expect(resumed.text).toBe('Chosen: option-1');
+  });
+});
+
+describe('responseMessages', () => {
+  test.each(['generate', 'stream'] as const)(
+    '%s returns responseMessages across steps and reuses toModelOutput once',
+    async mode => {
+      let conversionCount = 0;
+      const pngBytes = new Uint8Array([137, 80, 78, 71]);
+      const inspectImage = tool({
+        description: 'Inspect an image.',
+        inputSchema: z.object({}),
+        execute: async () => ({ status: 'ready' }),
+        toModelOutput: async () => {
+          conversionCount++;
+          return {
+            type: 'content',
+            value: [
+              { type: 'text', text: 'marker-abc' },
+              {
+                type: 'file',
+                mediaType: 'image/png',
+                data: { type: 'data', data: pngBytes },
+              },
+            ],
+          };
+        },
+      });
+
+      const harness: HarnessV2 = {
+        specificationVersion: 'harness-v2',
+        harnessId: 'response-messages-test',
+        capabilities: defaultCapabilities,
+        builtinTools: {},
+        async drive({ context }) {
+          const target = context.log
+            .getUndeliveredSubmissions()
+            .find(s => s.data.type === 'prompt');
+          if (target == null) return;
+
+          await context.effect({
+            key: `model:${target.id}:0`,
+            name: 'model',
+            replay: 'safe',
+            input: {},
+            deliveredSubmissionIds: [target.id],
+            fn: async effectContext => {
+              effectContext.emit({
+                type: 'tool-call',
+                toolCallId: 'call-1',
+                toolName: 'inspectImage',
+                input: '{}',
+              });
+              return { type: 'result', value: 'step-0' };
+            },
+          });
+          const toolOutcome = await context.executeHostTool({
+            toolCallId: 'call-1',
+            toolName: 'inspectImage',
+            input: {},
+          });
+          if (toolOutcome.type !== 'result') {
+            throw new Error(
+              `Expected host tool result, got: ${JSON.stringify(toolOutcome)}`,
+            );
+          }
+          await context.finishStep({
+            stepNumber: 0,
+            finishReason: { unified: 'tool-calls', raw: 'tool_use' },
+            usage,
+          });
+          await context.effect({
+            key: `model:${target.id}:1`,
+            name: 'model',
+            replay: 'safe',
+            input: {},
+            fn: async effectContext => {
+              effectContext.emit({ type: 'text-start', id: 'text-1' });
+              effectContext.emit({
+                type: 'text-delta',
+                id: 'text-1',
+                delta: 'Saw marker-abc',
+              });
+              effectContext.emit({ type: 'text-end', id: 'text-1' });
+              return { type: 'result', value: 'step-1' };
+            },
+          });
+          await context.finishStep({
+            stepNumber: 1,
+            finishReason: { unified: 'stop', raw: 'end_turn' },
+            usage,
+          });
+          await context.finishTurn({
+            finishReason: { unified: 'stop', raw: 'end_turn' },
+            totalUsage: usage,
+          });
+        },
+      };
+
+      const agent = new HarnessAgent({
+        harness,
+        tools: { inspectImage },
+        getSandboxSession: async () => createMockSandboxSession(),
+      });
+      const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+
+      const streamToolResultParts: Array<Record<string, unknown>> = [];
+      let responseMessages: Awaited<
+        Awaited<ReturnType<typeof agent.stream>>['responseMessages']
+      >;
+      let toolResults: Awaited<
+        Awaited<ReturnType<typeof agent.stream>>['toolResults']
+      >;
+
+      if (mode === 'generate') {
+        const result = await agent.generate({ session, prompt: 'Inspect it.' });
+        responseMessages = result.responseMessages;
+        toolResults = result.toolResults;
+      } else {
+        const result = await agent.stream({ session, prompt: 'Inspect it.' });
+        for await (const part of result.fullStream) {
+          if (part.type === 'tool-result') {
+            streamToolResultParts.push(part);
+          }
+        }
+        responseMessages = await result.responseMessages;
+        toolResults = await result.toolResults;
+      }
+
+      expect(conversionCount).toBe(1);
+      expect(toolResults).toEqual([
+        expect.objectContaining({
+          toolName: 'inspectImage',
+          output: { status: 'ready' },
+        }),
+      ]);
+      for (const part of streamToolResultParts) {
+        expect(part).not.toHaveProperty('modelOutput');
+      }
+      expect(responseMessages).toEqual([
+        {
+          role: 'assistant',
+          content: [
+            {
+              type: 'tool-call',
+              toolCallId: 'call-1',
+              toolName: 'inspectImage',
+              input: {},
+            },
+          ],
+        },
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-result',
+              toolCallId: 'call-1',
+              toolName: 'inspectImage',
+              output: {
+                type: 'content',
+                value: [
+                  { type: 'text', text: 'marker-abc' },
+                  {
+                    type: 'file',
+                    mediaType: 'image/png',
+                    data: { type: 'data', data: 'iVBORw==' },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+        {
+          role: 'assistant',
+          content: [{ type: 'text', text: 'Saw marker-abc' }],
+        },
+      ]);
+    },
+  );
+});
+
+describe('non-durable checkpoints (exportCheckpoint / createSession({ resumeFrom }))', () => {
+  function createDurableWorldWrapper(): World {
+    const inner = new InMemoryWorld();
+    return {
+      specVersion: inner.specVersion,
+      runs: inner.runs,
+      steps: inner.steps,
+      events: inner.events,
+      hooks: inner.hooks,
+      streams: inner.streams,
+      queue: inner.queue,
+      createQueueHandler: inner.createQueueHandler.bind(inner),
+      getDeploymentId: inner.getDeploymentId.bind(inner),
+      start: inner.start.bind(inner),
+      close: inner.close.bind(inner),
+    };
+  }
+
+  test('exports a checkpoint and restores it on a fresh non-durable HarnessAgent', async () => {
+    const seenPromptCounts: number[] = [];
+    const harness = createFakeHarness({
+      afterModel: async ({ context }) => {
+        seenPromptCounts.push(context.log.getTurns().length);
+      },
+    });
+    const sandboxSession = createMockSandboxSession();
+
+    const agent1 = new HarnessAgent({
+      harness,
+      getSandboxSession: async () => sandboxSession,
+    });
+    const session1 = await agent1.createSession({
+      sessionId: 'chat-1',
+      sandboxId: 'sbx-1',
+      sandboxSession,
+    });
+    await agent1.generate({ session: session1, prompt: 'First turn' });
+
+    const checkpoint = await agent1.exportCheckpoint({ session: session1 });
+    expect(checkpoint.runId).toBe(session1.runId);
+    const serialized = JSON.parse(JSON.stringify(checkpoint));
+
+    const agent2 = new HarnessAgent({
+      harness,
+      getSandboxSession: async () => sandboxSession,
+    });
+    const session2 = await agent2.createSession({
+      resumeFrom: serialized,
+      sessionId: 'chat-1',
+      sandboxId: 'sbx-1',
+      sandboxSession,
+    });
+    expect(session2.sessionId).toBe('chat-1');
+    expect(session2.sandboxId).toBe('sbx-1');
+    expect(session2.runId).toBe(session1.runId);
+
+    await agent2.generate({ session: session2, prompt: 'Second turn' });
+    expect(seenPromptCounts).toEqual([1, 2]);
+  });
+
+  test('evicts the run from the internal InMemoryWorld when evict: true is passed', async () => {
+    const sandboxSession = createMockSandboxSession();
+    const agent = new HarnessAgent({
+      harness: fakeHarness,
+      getSandboxSession: async () => sandboxSession,
+    });
+    const session = await agent.createSession({
+      sandboxId: 'sbx-evict',
+      sandboxSession,
+    });
+    await agent.generate({ session, prompt: 'Hello' });
+
+    const checkpoint = await agent.exportCheckpoint({
+      session,
+      evict: true,
+    });
+
+    await expect(
+      agent.createSession({ runId: session.runId, sandboxSession }),
+    ).rejects.toThrow();
+
+    const restored = await agent.createSession({
+      resumeFrom: checkpoint,
+      sandboxSession,
+    });
+    expect(restored.runId).toBe(session.runId);
+    expect(restored.sandboxId).toBe('sbx-evict');
+  });
+
+  test('rejects exportCheckpoint() and createSession({ resumeFrom }) in durable mode', async () => {
+    const sandboxSession = createMockSandboxSession();
+    const durableAgent = new HarnessAgent({
+      id: 'durable-checkpoint-test',
+      harness: fakeHarness,
+      world: createDurableWorldWrapper(),
+      getSandboxSession: async () => sandboxSession,
+    });
+    const session = await durableAgent.createSession({
+      sandboxId: 'sbx-durable',
+      sandboxSession,
+    });
+
+    await expect(durableAgent.exportCheckpoint({ session })).rejects.toThrow(
+      'only supported in non-durable mode',
+    );
+
+    await expect(
+      durableAgent.createSession({
+        resumeFrom: { runId: session.runId, data: {} },
+        sandboxSession,
+      }),
+    ).rejects.toThrow('only supported in non-durable mode');
+  });
+
+  test('rejects mismatched runId or sessionId when restoring from checkpoint', async () => {
+    const sandboxSession = createMockSandboxSession();
+    const agent = new HarnessAgent({
+      harness: fakeHarness,
+      getSandboxSession: async () => sandboxSession,
+    });
+    const session = await agent.createSession({
+      sessionId: 'chat-a',
+      sandboxId: 'sbx-a',
+      sandboxSession,
+    });
+    const checkpoint = await agent.exportCheckpoint({ session });
+
+    await expect(
+      agent.createSession({
+        resumeFrom: checkpoint,
+        runId: 'wrun_other',
+        sandboxSession,
+      }),
+    ).rejects.toThrow('`runId` must match `resumeFrom.runId`');
+
+    await expect(
+      agent.createSession({
+        resumeFrom: checkpoint,
+        sessionId: 'chat-b',
+        sandboxSession,
+      }),
+    ).rejects.toThrow('`sessionId` does not match');
   });
 });

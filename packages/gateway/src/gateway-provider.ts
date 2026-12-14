@@ -86,21 +86,28 @@ import {
   type Experimental_RealtimeModelV4 as RealtimeModelV4,
   type ProviderV4,
   type LanguageModelV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
+import type { GatewayProviderOptions } from './gateway-provider-options';
 import { VERSION } from './version';
 
+type GatewayTypedModel<MODEL> = WithProviderOptions<
+  MODEL,
+  { gateway?: GatewayProviderOptions }
+>;
+
 export interface GatewayProvider extends ProviderV4 {
-  (modelId: GatewayModelId): LanguageModelV4;
+  (modelId: GatewayModelId): GatewayTypedModel<LanguageModelV4>;
 
   /**
    * Creates a model for text generation.
    */
-  chat(modelId: GatewayModelId): LanguageModelV4;
+  chat(modelId: GatewayModelId): GatewayTypedModel<LanguageModelV4>;
 
   /**
    * Creates a model for text generation.
    */
-  languageModel(modelId: GatewayModelId): LanguageModelV4;
+  languageModel(modelId: GatewayModelId): GatewayTypedModel<LanguageModelV4>;
 
   /** Returns a BatchV4 interface for processing batches with AI Gateway. */
   experimental_batch(): BatchV4<{ text: GatewayModelId }>;
@@ -134,63 +141,81 @@ export interface GatewayProvider extends ProviderV4 {
   /**
    * Creates a model for generating text embeddings.
    */
-  embedding(modelId: GatewayEmbeddingModelId): EmbeddingModelV4;
+  embedding(
+    modelId: GatewayEmbeddingModelId,
+  ): GatewayTypedModel<EmbeddingModelV4>;
 
   /**
    * Creates a model for generating text embeddings.
    */
-  embeddingModel(modelId: GatewayEmbeddingModelId): EmbeddingModelV4;
+  embeddingModel(
+    modelId: GatewayEmbeddingModelId,
+  ): GatewayTypedModel<EmbeddingModelV4>;
 
   /**
    * @deprecated Use `embeddingModel` instead.
    */
-  textEmbeddingModel(modelId: GatewayEmbeddingModelId): EmbeddingModelV4;
+  textEmbeddingModel(
+    modelId: GatewayEmbeddingModelId,
+  ): GatewayTypedModel<EmbeddingModelV4>;
 
   /**
    * Creates a model for generating images.
    */
-  image(modelId: GatewayImageModelId): ImageModelV4;
+  image(modelId: GatewayImageModelId): GatewayTypedModel<ImageModelV4>;
 
   /**
    * Creates a model for generating images.
    */
-  imageModel(modelId: GatewayImageModelId): ImageModelV4;
+  imageModel(modelId: GatewayImageModelId): GatewayTypedModel<ImageModelV4>;
 
   /**
    * Creates a model for generating videos.
    */
-  video(modelId: GatewayVideoModelId): Experimental_VideoModelV4;
+  video(
+    modelId: GatewayVideoModelId,
+  ): GatewayTypedModel<Experimental_VideoModelV4>;
 
   /**
    * Creates a model for generating videos.
    */
-  videoModel(modelId: GatewayVideoModelId): Experimental_VideoModelV4;
+  videoModel(
+    modelId: GatewayVideoModelId,
+  ): GatewayTypedModel<Experimental_VideoModelV4>;
 
   /**
    * Creates a model for reranking documents.
    */
-  reranking(modelId: GatewayRerankingModelId): RerankingModelV4;
+  reranking(
+    modelId: GatewayRerankingModelId,
+  ): GatewayTypedModel<RerankingModelV4>;
 
   /**
    * Creates a model for reranking documents.
    */
-  rerankingModel(modelId: GatewayRerankingModelId): RerankingModelV4;
+  rerankingModel(
+    modelId: GatewayRerankingModelId,
+  ): GatewayTypedModel<RerankingModelV4>;
 
   /**
    * Creates a model for deciding answers to questions against shared state.
    */
-  decision(modelId: GatewayDecisionModelId): Experimental_DecisionModelV4;
-
-  /**
-   * Creates a model for deciding answers to questions against shared state.
-   */
-  decisionModel(modelId: GatewayDecisionModelId): Experimental_DecisionModelV4;
-  /** @deprecated Use `decisionModel` instead. */
-  evaluationModel(
+  decision(
     modelId: GatewayDecisionModelId,
-  ): Experimental_DecisionModelV4 & {
-    doEvaluate: Experimental_DecisionModelV4['doDecide'];
-  };
+  ): GatewayTypedModel<Experimental_DecisionModelV4>;
+
+  /**
+   * Creates a model for deciding answers to questions against shared state.
+   */
+  decisionModel(
+    modelId: GatewayDecisionModelId,
+  ): GatewayTypedModel<Experimental_DecisionModelV4>;
+  /** @deprecated Use `decisionModel` instead. */
+  evaluationModel(modelId: GatewayDecisionModelId): GatewayTypedModel<
+    Experimental_DecisionModelV4 & {
+      doEvaluate: Experimental_DecisionModelV4['doDecide'];
+    }
+  >;
   /** @deprecated Use `decision` instead. */
   evaluation(
     modelId: GatewayDecisionModelId,
@@ -199,36 +224,40 @@ export interface GatewayProvider extends ProviderV4 {
   /**
    * Creates a model for extracting typed field values from shared state.
    */
-  extraction(modelId: GatewayExtractionModelId): Experimental_ExtractionModelV4;
+  extraction(
+    modelId: GatewayExtractionModelId,
+  ): GatewayTypedModel<Experimental_ExtractionModelV4>;
 
   /**
    * Creates a model for extracting typed field values from shared state.
    */
   extractionModel(
     modelId: GatewayExtractionModelId,
-  ): Experimental_ExtractionModelV4;
+  ): GatewayTypedModel<Experimental_ExtractionModelV4>;
 
   /**
    * Creates a model for text-to-speech generation.
    */
-  speech(modelId: GatewaySpeechModelId): SpeechModelV4;
+  speech(modelId: GatewaySpeechModelId): GatewayTypedModel<SpeechModelV4>;
 
   /**
    * Creates a model for text-to-speech generation.
    */
-  speechModel(modelId: GatewaySpeechModelId): SpeechModelV4;
+  speechModel(modelId: GatewaySpeechModelId): GatewayTypedModel<SpeechModelV4>;
 
   /**
    * Creates a model for audio transcription.
    */
-  transcription(modelId: GatewayTranscriptionModelId): TranscriptionModelV4;
+  transcription(
+    modelId: GatewayTranscriptionModelId,
+  ): GatewayTypedModel<TranscriptionModelV4>;
 
   /**
    * Creates a model for audio transcription.
    */
   transcriptionModel(
     modelId: GatewayTranscriptionModelId,
-  ): TranscriptionModelV4;
+  ): GatewayTypedModel<TranscriptionModelV4>;
 
   /**
    * Creates an experimental realtime model for bidirectional audio/text

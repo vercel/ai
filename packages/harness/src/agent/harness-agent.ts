@@ -43,6 +43,7 @@ import type {
 import {
   HarnessAgent as HarnessAgentV2,
   type HarnessAgentDriveOutcome,
+  type HarnessAgentNonDurableCheckpoint,
   type HarnessAgentReadStreamEnd,
   type HarnessAgentReadStreamStart,
   type HarnessAgentWithdrawResult,
@@ -132,12 +133,13 @@ type HarnessAgentCreateSessionOptions<
    */
   sessionId?: string;
   /**
-   * Resume payload returned by a prior `session.detach()` or
-   * `session.stop()`. Must be accompanied by the original `sessionId`; the
-   * framework validates it against `harness.lifecycleStateSchema` before
-   * handing it to the adapter.
+   * Resume payload returned by a prior `session.detach()` or `session.stop()`
+   * (HarnessV1), or a checkpoint returned by `exportCheckpoint()` (non-durable
+   * HarnessV2).
    */
-  resumeFrom?: HarnessAgentResumeSessionState;
+  resumeFrom?:
+    | HarnessAgentResumeSessionState
+    | HarnessAgentNonDurableCheckpoint;
   /**
    * Continuation payload returned by a prior `session.suspendTurn()`. Must be
    * accompanied by the original `sessionId`; the framework validates it before
@@ -552,11 +554,26 @@ export class HarnessAgent<
         );
       }
 
+      let resumeFrom: HarnessAgentNonDurableCheckpoint | undefined;
+      if (options.resumeFrom != null) {
+        if (
+          !('runId' in options.resumeFrom) ||
+          typeof options.resumeFrom.runId !== 'string' ||
+          !('data' in options.resumeFrom)
+        ) {
+          throw new Error(
+            'HarnessAgent.createSession: HarnessV2 `resumeFrom` must be a checkpoint returned by `exportCheckpoint()`.',
+          );
+        }
+        resumeFrom = options.resumeFrom;
+      }
+
       return this.harnessAgentV2.createSession({
         sessionId: options.sessionId,
         sandboxId: options.sandboxId,
         sandboxSession: options.sandboxSession,
         runId: options.runId,
+        resumeFrom,
       });
     }
 
@@ -580,7 +597,19 @@ export class HarnessAgent<
     }
 
     const sessionId = options.sessionId ?? generateId();
-    const resumeFrom = options.resumeFrom;
+    const rawResumeFrom = options.resumeFrom;
+    if (
+      rawResumeFrom != null &&
+      'runId' in rawResumeFrom &&
+      !('type' in rawResumeFrom)
+    ) {
+      throw new Error(
+        'HarnessAgent.createSession: `HarnessAgentNonDurableCheckpoint` in `resumeFrom` is only supported with HarnessV2.',
+      );
+    }
+    const resumeFrom = rawResumeFrom as
+      | HarnessAgentResumeSessionState
+      | undefined;
     const continueFrom = options.continueFrom;
     const abortSignal = options.abortSignal;
     const harness = this.settings.harness;
@@ -1039,6 +1068,23 @@ export class HarnessAgent<
       );
     }
     return this.harnessAgentV2.sendToolResults(options);
+  }
+
+  /**
+   * Exports a serializable checkpoint for a non-durable HarnessV2 session so it
+   * can be restored later or in another process via `createSession({ resumeFrom })`.
+   * Only supported with HarnessV2 in non-durable mode.
+   */
+  async exportCheckpoint(options: {
+    session: HarnessAgentV2Session;
+    evict?: boolean;
+  }): Promise<HarnessAgentNonDurableCheckpoint> {
+    if (this.harnessAgentV2 == null) {
+      throw new Error(
+        'HarnessAgent: exportCheckpoint() is only supported with HarnessV2.',
+      );
+    }
+    return this.harnessAgentV2.exportCheckpoint(options);
   }
 
   /**

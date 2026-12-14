@@ -12,7 +12,11 @@
         "packages/harness/src/agent/v2/**",
         "packages/harness/src/v2/**",
         "packages/harness-ai-sdk/**",
-        "packages/harness-*-v2/**"
+        "packages/harness-claude-code/**",
+        "packages/harness-codex/**",
+        "packages/harness-fx/**",
+        "packages/harness-opencode/**",
+        "packages/harness-pi/**"
       ],
       "rules": {
         "@typescript-eslint/no-explicit-any": "error",

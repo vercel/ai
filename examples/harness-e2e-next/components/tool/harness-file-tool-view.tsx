@@ -1,7 +1,13 @@
 import ToolSpinner from './tool-spinner';
 
 type FileToolPart = {
-  type: 'tool-read' | 'tool-write' | 'tool-edit';
+  type:
+    | 'tool-read'
+    | 'tool-write'
+    | 'tool-edit'
+    | 'tool-Read'
+    | 'tool-Write'
+    | 'tool-Edit';
   state: string;
   input?: {
     file_path?: string;
@@ -13,6 +19,9 @@ const LABELS = {
   'tool-read': 'Read',
   'tool-write': 'Write',
   'tool-edit': 'Edit',
+  'tool-Read': 'Read',
+  'tool-Write': 'Write',
+  'tool-Edit': 'Edit',
 } as const;
 
 export default function HarnessFileToolView({

@@ -2,7 +2,7 @@ import { getSandboxSession } from '@/lib/sandbox';
 import { weatherTool } from '@/lib/weather-tool';
 import { getWorld } from '@/lib/world';
 import { HarnessAgent } from '@ai-sdk/harness/agent';
-import { pi } from '@ai-sdk/harness-pi-v2';
+import { pi } from '@ai-sdk/harness-pi';
 
 export const agent = new HarnessAgent({
   id: 'pi-weather-tool-approval',

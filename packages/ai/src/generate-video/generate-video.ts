@@ -7,6 +7,7 @@ import type {
   Experimental_VideoModelV4OperationWebhook,
   Experimental_VideoModelV4FrameImage,
   Experimental_VideoModelV4FrameType,
+  ModelProviderOptionsInput,
   SharedV4ProviderMetadata,
 } from '@ai-sdk/provider';
 import {
@@ -116,7 +117,11 @@ export type GenerateVideoWebhookFactory = () => PromiseLike<{
  */
 const defaultDownload = createDownload();
 
-export async function experimental_generateVideo({
+export async function experimental_generateVideo<
+  MODEL extends VideoModel = VideoModel,
+  const OPTIONS extends ModelProviderOptionsInput<MODEL, OPTIONS> =
+    ModelProviderOptionsInput<MODEL, never>,
+>({
   model: modelArg,
   prompt: promptArg,
   n = 1,
@@ -129,7 +134,7 @@ export async function experimental_generateVideo({
   frameImages,
   inputReferences,
   generateAudio,
-  providerOptions,
+  providerOptions: providerOptionsInput,
   maxRetries: maxRetriesArg,
   abortSignal,
   headers,
@@ -140,7 +145,7 @@ export async function experimental_generateVideo({
   /**
    * The video model to use.
    */
-  model: VideoModel;
+  model: MODEL;
 
   /**
    * The prompt that should be used to generate the video.
@@ -229,7 +234,7 @@ export async function experimental_generateVideo({
    * Additional provider-specific options that are passed through to the provider
    * as body parameters.
    */
-  providerOptions?: ProviderOptions;
+  providerOptions?: OPTIONS;
 
   /**
    * Maximum number of retries per video model call. Set to 0 to disable retries.
@@ -283,6 +288,7 @@ export async function experimental_generateVideo({
    */
   webhook?: GenerateVideoWebhookFactory;
 }): Promise<GenerateVideoResult> {
+  const providerOptions = providerOptionsInput as ProviderOptions | undefined;
   const model = resolveVideoModel(modelArg);
 
   const headersWithUserAgent = withUserAgentSuffix(

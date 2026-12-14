@@ -20,6 +20,17 @@ The [AI Gateway](https://vercel.com/docs/ai-gateway) provider connects you to mo
 
 The Vercel AI Gateway provider is part of the AI SDK.
 
+## Look up model capabilities
+
+Use `gatewayModelCapabilities` to look up a model's serving providers, declared capabilities, and supported option keys by namespace. The endpoint is keyed by modality. The lookup returns `undefined` for IDs outside the bundled catalog.
+
+```ts
+import { gatewayModelCapabilities } from '@ai-sdk/gateway';
+
+const model = gatewayModelCapabilities('openai/gpt-6-astra');
+console.log(model?.endpoints.language);
+```
+
 ## Basic Usage
 
 For most use cases, you can use the AI Gateway directly with a model string:

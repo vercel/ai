@@ -1,7 +1,7 @@
 import { getSandboxSession } from '@/lib/sandbox';
 import { getWorld } from '@/lib/world';
 import { HarnessAgent } from '@ai-sdk/harness/agent';
-import { codex } from '@ai-sdk/harness-codex-v2';
+import { codex } from '@ai-sdk/harness-codex';
 
 export const agent = new HarnessAgent({
   id: 'codex-basic',

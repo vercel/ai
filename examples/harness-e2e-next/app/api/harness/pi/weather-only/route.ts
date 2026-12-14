@@ -2,7 +2,7 @@ import { weatherPiHarnessAgent } from '@/agent/harness/pi/weather-only-agent';
 import { getHarnessE2EErrorMessage } from '@/util/harness-ui-stream';
 import {
   detachAndPersist,
-  resumeOrCreateSession,
+  resumeOrCreateV2Session,
 } from '@/util/harness-resume-store';
 import {
   convertToModelMessages,
@@ -27,7 +27,7 @@ export async function POST(request: Request) {
   return createUIMessageStreamResponse({
     stream: createUIMessageStream({
       execute: async ({ writer }) => {
-        const { session } = await resumeOrCreateSession({
+        const { session } = await resumeOrCreateV2Session({
           agent: weatherPiHarnessAgent,
           chatId,
         });
@@ -41,7 +41,13 @@ export async function POST(request: Request) {
           toUIMessageStream({
             stream: result.stream,
             onError: getHarnessE2EErrorMessage,
-            onFinish: () => detachAndPersist({ chatId, session }),
+            originalMessages: body.messages,
+            onFinish: () =>
+              detachAndPersist({
+                agent: weatherPiHarnessAgent,
+                chatId,
+                session,
+              }),
           }),
         );
       },

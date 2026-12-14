@@ -16,7 +16,7 @@
  * dialog's preselected harness. Run outside a sandbox, with agent-browser
  * installed and the example app's Vercel Sandbox and AI Gateway credentials
  * configured. Build @ai-sdk/harness, @ai-sdk/harness-ai-sdk, and
- * @ai-sdk/harness-fx-v2 before running.
+ * @ai-sdk/harness-fx before running.
  *
  * Refuses to use an occupied port, keeps its local World in a fresh temporary
  * directory, and closes its browser and all servers it starts on exit.

@@ -1,5 +1,5 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
-import { codex } from '@ai-sdk/harness-codex-v2';
+import { codex } from '@ai-sdk/harness-codex';
 import type { InferUITools, UIMessage } from 'ai';
 import {
   aiSdkInstructions,

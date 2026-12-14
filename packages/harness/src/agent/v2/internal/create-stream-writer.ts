@@ -5,6 +5,7 @@ import {
   jsonDecodeSerializableValue,
   jsonEncodeSerializableValue,
   parseJSON,
+  type ToolResultOutput,
   type ToolSet,
   type UserModelMessage,
 } from '@ai-sdk/provider-utils';
@@ -66,6 +67,14 @@ type HarnessAgentToolResultPart<TOOLS extends ToolSet> = {
    * Reports the result of a tool call.
    */
   type: 'tool-result';
+
+  /**
+   * Pre-computed model output from `tool.toModelOutput`, recorded by the
+   * engine so `responseMessages` can reuse it without invoking
+   * `toModelOutput` a second time. Stripped before surfacing to stream
+   * consumers.
+   */
+  modelOutput?: ToolResultOutput;
 } & TypedToolResult<TOOLS>;
 
 /**

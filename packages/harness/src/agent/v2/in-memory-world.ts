@@ -238,7 +238,7 @@ const IN_MEMORY_WORLD_BRAND = Symbol.for('@ai-sdk/harness//in-memory-world');
  * Returns whether `world` is an `InMemoryWorld`, from any copy of this
  * module.
  */
-export function isInMemoryWorld(world: World): boolean {
+export function isInMemoryWorld(world: World): world is InMemoryWorld {
   return (
     (world as { [IN_MEMORY_WORLD_BRAND]?: unknown })[IN_MEMORY_WORLD_BRAND] ===
     true
@@ -764,6 +764,15 @@ export class InMemoryWorld implements World, Storable {
       runId: options.runId,
       data: jsonDecodeSerializableValue({ value: options.data }),
     });
+  }
+
+  /**
+   * Removes all in-memory records owned by a single run, retaining all other
+   * runs. Rebuilds derived queue indexes after clearing the run's messages.
+   */
+  deleteRun(options: { runId: string }): void {
+    this.clearRun({ runId: options.runId });
+    this.rebuildQueueIdempotencyKeys();
   }
 
   /**

@@ -195,8 +195,8 @@ importers:
         specifier: ^9.1.7
         version: 9.1.7
       konsistent:
-        specifier: 1.0.0-beta.12
-        version: 1.0.0-beta.12
+        specifier: 1.0.0-beta.15
+        version: 1.0.0-beta.15
       konsistent-provider:
         specifier: workspace:*
         version: link:tools/konsistent-provider
@@ -656,18 +656,12 @@ importers:
       '@ai-sdk/harness-claude-code':
         specifier: workspace:*
         version: link:../../packages/harness-claude-code
-      '@ai-sdk/harness-claude-code-v2':
-        specifier: workspace:*
-        version: link:../../packages/harness-claude-code-v2
       '@ai-sdk/harness-cline':
         specifier: workspace:*
         version: link:../../packages/harness-cline
       '@ai-sdk/harness-codex':
         specifier: workspace:*
         version: link:../../packages/harness-codex
-      '@ai-sdk/harness-codex-v2':
-        specifier: workspace:*
-        version: link:../../packages/harness-codex-v2
       '@ai-sdk/harness-cursor':
         specifier: workspace:*
         version: link:../../packages/harness-cursor
@@ -677,9 +671,6 @@ importers:
       '@ai-sdk/harness-fx':
         specifier: workspace:*
         version: link:../../packages/harness-fx
-      '@ai-sdk/harness-fx-v2':
-        specifier: workspace:*
-        version: link:../../packages/harness-fx-v2
       '@ai-sdk/harness-github-copilot':
         specifier: workspace:*
         version: link:../../packages/harness-github-copilot
@@ -689,15 +680,9 @@ importers:
       '@ai-sdk/harness-opencode':
         specifier: workspace:*
         version: link:../../packages/harness-opencode
-      '@ai-sdk/harness-opencode-v2':
-        specifier: workspace:*
-        version: link:../../packages/harness-opencode-v2
       '@ai-sdk/harness-pi':
         specifier: workspace:*
         version: link:../../packages/harness-pi
-      '@ai-sdk/harness-pi-v2':
-        specifier: workspace:*
-        version: link:../../packages/harness-pi-v2
       '@ai-sdk/heygen':
         specifier: workspace:*
         version: link:../../packages/heygen
@@ -1018,21 +1003,21 @@ importers:
       '@ai-sdk/harness-ai-sdk':
         specifier: workspace:*
         version: link:../../packages/harness-ai-sdk
-      '@ai-sdk/harness-claude-code-v2':
+      '@ai-sdk/harness-claude-code':
         specifier: workspace:*
-        version: link:../../packages/harness-claude-code-v2
-      '@ai-sdk/harness-codex-v2':
+        version: link:../../packages/harness-claude-code
+      '@ai-sdk/harness-codex':
         specifier: workspace:*
-        version: link:../../packages/harness-codex-v2
-      '@ai-sdk/harness-fx-v2':
+        version: link:../../packages/harness-codex
+      '@ai-sdk/harness-fx':
         specifier: workspace:*
-        version: link:../../packages/harness-fx-v2
-      '@ai-sdk/harness-opencode-v2':
+        version: link:../../packages/harness-fx
+      '@ai-sdk/harness-opencode':
         specifier: workspace:*
-        version: link:../../packages/harness-opencode-v2
-      '@ai-sdk/harness-pi-v2':
+        version: link:../../packages/harness-opencode
+      '@ai-sdk/harness-pi':
         specifier: workspace:*
-        version: link:../../packages/harness-pi-v2
+        version: link:../../packages/harness-pi
       '@ai-sdk/provider-utils':
         specifier: workspace:*
         version: link:../../packages/provider-utils
@@ -1180,21 +1165,21 @@ importers:
       '@ai-sdk/harness-ai-sdk':
         specifier: workspace:*
         version: link:../../packages/harness-ai-sdk
-      '@ai-sdk/harness-claude-code-v2':
+      '@ai-sdk/harness-claude-code':
         specifier: workspace:*
-        version: link:../../packages/harness-claude-code-v2
-      '@ai-sdk/harness-codex-v2':
+        version: link:../../packages/harness-claude-code
+      '@ai-sdk/harness-codex':
         specifier: workspace:*
-        version: link:../../packages/harness-codex-v2
-      '@ai-sdk/harness-fx-v2':
+        version: link:../../packages/harness-codex
+      '@ai-sdk/harness-fx':
         specifier: workspace:*
-        version: link:../../packages/harness-fx-v2
-      '@ai-sdk/harness-opencode-v2':
+        version: link:../../packages/harness-fx
+      '@ai-sdk/harness-opencode':
         specifier: workspace:*
-        version: link:../../packages/harness-opencode-v2
-      '@ai-sdk/harness-pi-v2':
+        version: link:../../packages/harness-opencode
+      '@ai-sdk/harness-pi':
         specifier: workspace:*
-        version: link:../../packages/harness-pi-v2
+        version: link:../../packages/harness-pi
       '@ai-sdk/provider-utils':
         specifier: workspace:*
         version: link:../../packages/provider-utils
@@ -1304,12 +1289,12 @@ importers:
       '@ai-sdk/harness-ai-sdk':
         specifier: workspace:*
         version: link:../../packages/harness-ai-sdk
-      '@ai-sdk/harness-fx-v2':
+      '@ai-sdk/harness-fx':
         specifier: workspace:*
-        version: link:../../packages/harness-fx-v2
-      '@ai-sdk/harness-pi-v2':
+        version: link:../../packages/harness-fx
+      '@ai-sdk/harness-pi':
         specifier: workspace:*
-        version: link:../../packages/harness-pi-v2
+        version: link:../../packages/harness-pi
       '@ai-sdk/provider-utils':
         specifier: workspace:*
         version: link:../../packages/provider-utils
@@ -1443,9 +1428,6 @@ importers:
       '@ai-sdk/sandbox-vercel':
         specifier: workspace:*
         version: link:../../packages/sandbox-vercel
-      '@ai-sdk/workflow-harness':
-        specifier: workspace:*
-        version: link:../../packages/workflow-harness
       '@cline/agents':
         specifier: ^0.2.2
         version: 0.2.2(@aws-sdk/client-bedrock-runtime@3.1127.0)(debug@4.4.3(supports-color@10.2.2))(livekit-client@2.23.0(@types/dom-mediacapture-record@1.0.22))(supports-color@10.2.2)
@@ -1485,9 +1467,6 @@ importers:
       tailwindcss-animate:
         specifier: ^1.0.7
         version: 1.0.7(tailwindcss@3.4.19(tsx@4.23.12)(yaml@2.9.1))
-      workflow:
-        specifier: 5.1.0
-        version: 5.1.0(@aws-sdk/credential-provider-web-identity@3.972.49)(@nestjs/common@10.4.22(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@10.2.2))(@nestjs/core@11.1.18)(@opentelemetry/api@1.9.1)(@swc/cli@0.8.1(@swc/core@1.15.3(@swc/helpers@0.5.23))(chokidar@5.0.0)(supports-color@10.2.2))(@swc/core@1.15.3(@swc/helpers@0.5.23))(@swc/helpers@0.5.23)(@typescript/typescript6@6.0.2)(magicast@0.5.4)(next@16.4.6(@babel/core@7.29.7(supports-color@10.2.2))(@opentelemetry/api@1.9.1)(@playwright/test@1.61.1)(@types/node@22.19.19)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(sass@1.97.3))(react@18.3.1)(supports-color@10.2.2)(ws@8.21.3)
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -3005,8 +2984,8 @@ importers:
         specifier: workspace:*
         version: link:../provider-utils
       run:
-        specifier: ^2.1.8
-        version: 2.1.8(@typescript/typescript6@6.0.2)
+        specifier: ^3.0.0
+        version: 3.0.0(@typescript/typescript6@6.0.2)
     devDependencies:
       '@types/node':
         specifier: 22.19.19
@@ -3855,28 +3834,25 @@ importers:
       '@ai-sdk/harness':
         specifier: workspace:*
         version: link:../harness
+      '@ai-sdk/mcp':
+        specifier: workspace:*
+        version: link:../mcp
       '@ai-sdk/provider':
         specifier: workspace:*
         version: link:../provider
       '@ai-sdk/provider-utils':
         specifier: workspace:*
         version: link:../provider-utils
-      ws:
-        specifier: ^8.21.0
-        version: 8.21.3
-    devDependencies:
       '@anthropic-ai/claude-agent-sdk':
-        specifier: 0.3.332
-        version: 0.3.332(@anthropic-ai/sdk@1.14.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.1)(supports-color@10.2.2)(zod@4.6.7))(zod@4.6.7)
+        specifier: 0.3.319
+        version: 0.3.319(@anthropic-ai/sdk@1.14.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.1)(supports-color@10.2.2)(zod@4.6.7))(zod@4.6.7)
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
         version: 1.32.2(@cfworker/json-schema@4.1.1)(supports-color@10.2.2)(zod@4.6.7)
+    devDependencies:
       '@types/node':
         specifier: 22.19.19
         version: 22.19.19
-      '@types/ws':
-        specifier: ^8.5.13
-        version: 8.18.1
       '@typescript/native':
         specifier: npm:typescript@7.0.2
         version: typescript@7.0.2
@@ -3895,46 +3871,6 @@ importers:
       zod:
         specifier: 4.6.7
         version: 4.6.7
-
-  packages/harness-claude-code-v2:
-    dependencies:
-      '@ai-sdk/harness':
-        specifier: workspace:*
-        version: link:../harness
-      '@ai-sdk/mcp':
-        specifier: workspace:*
-        version: link:../mcp
-      '@ai-sdk/provider':
-        specifier: workspace:*
-        version: link:../provider
-      '@ai-sdk/provider-utils':
-        specifier: workspace:*
-        version: link:../provider-utils
-      '@anthropic-ai/claude-agent-sdk':
-        specifier: 0.3.319
-        version: 0.3.319(@anthropic-ai/sdk@1.14.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.1)(supports-color@10.2.2)(zod@4.6.7))(zod@4.6.7)
-      '@modelcontextprotocol/sdk':
-        specifier: 1.32.2
-        version: 1.32.2(@cfworker/json-schema@4.1.1)(supports-color@10.2.2)(zod@4.6.7)
-      zod:
-        specifier: 4.6.7
-        version: 4.6.7
-    devDependencies:
-      '@types/node':
-        specifier: 22.19.19
-        version: 22.19.19
-      '@vercel/ai-tsconfig':
-        specifier: workspace:*
-        version: link:../../tools/tsconfig
-      '@vercel/ai-tsdown-config':
-        specifier: workspace:*
-        version: link:../../tools/tsdown-config
-      tsdown:
-        specifier: ^0.23.0
-        version: 0.23.0(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)(typescript@6.0.3)
-      typescript:
-        specifier: 6.0.3
-        version: 6.0.3
 
   packages/harness-cline:
     dependencies:
@@ -3981,25 +3917,19 @@ importers:
       '@ai-sdk/harness':
         specifier: workspace:*
         version: link:../harness
+      '@ai-sdk/mcp':
+        specifier: workspace:*
+        version: link:../mcp
       '@ai-sdk/provider':
         specifier: workspace:*
         version: link:../provider
       '@ai-sdk/provider-utils':
         specifier: workspace:*
         version: link:../provider-utils
-      ws:
-        specifier: ^8.21.0
-        version: 8.21.3
     devDependencies:
-      '@openai/codex':
-        specifier: 0.172.0
-        version: 0.172.0
       '@types/node':
         specifier: 22.19.19
         version: 22.19.19
-      '@types/ws':
-        specifier: ^8.5.13
-        version: 8.18.1
       '@typescript/native':
         specifier: npm:typescript@7.0.2
         version: typescript@7.0.2
@@ -4018,40 +3948,6 @@ importers:
       zod:
         specifier: 4.6.7
         version: 4.6.7
-
-  packages/harness-codex-v2:
-    dependencies:
-      '@ai-sdk/harness':
-        specifier: workspace:*
-        version: link:../harness
-      '@ai-sdk/mcp':
-        specifier: workspace:*
-        version: link:../mcp
-      '@ai-sdk/provider':
-        specifier: workspace:*
-        version: link:../provider
-      '@ai-sdk/provider-utils':
-        specifier: workspace:*
-        version: link:../provider-utils
-      zod:
-        specifier: 4.6.7
-        version: 4.6.7
-    devDependencies:
-      '@types/node':
-        specifier: 22.19.19
-        version: 22.19.19
-      '@vercel/ai-tsconfig':
-        specifier: workspace:*
-        version: link:../../tools/tsconfig
-      '@vercel/ai-tsdown-config':
-        specifier: workspace:*
-        version: link:../../tools/tsdown-config
-      tsdown:
-        specifier: ^0.23.0
-        version: 0.23.0(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)(typescript@6.0.3)
-      typescript:
-        specifier: 6.0.3
-        version: 6.0.3
 
   packages/harness-cursor:
     dependencies:
@@ -4166,9 +4062,12 @@ importers:
         specifier: workspace:*
         version: link:../provider-utils
       libfx:
-        specifier: 0.0.18
-        version: 0.0.18
+        specifier: 0.0.16
+        version: 0.0.16
     devDependencies:
+      '@ai-sdk/sandbox-just-bash':
+        specifier: workspace:*
+        version: link:../sandbox-just-bash
       '@types/node':
         specifier: 22.19.19
         version: 22.19.19
@@ -4184,52 +4083,9 @@ importers:
       tsdown:
         specifier: ^0.23.0
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
-      tsx:
-        specifier: 4.23.12
-        version: 4.23.12
       typescript:
         specifier: npm:@typescript/typescript6@6.0.2
         version: '@typescript/typescript6@6.0.2'
-      zod:
-        specifier: 4.6.7
-        version: 4.6.7
-
-  packages/harness-fx-v2:
-    dependencies:
-      '@ai-sdk/harness':
-        specifier: workspace:*
-        version: link:../harness
-      '@ai-sdk/mcp':
-        specifier: workspace:*
-        version: link:../mcp
-      '@ai-sdk/provider':
-        specifier: workspace:*
-        version: link:../provider
-      '@ai-sdk/provider-utils':
-        specifier: workspace:*
-        version: link:../provider-utils
-      libfx:
-        specifier: 0.0.16
-        version: 0.0.16
-    devDependencies:
-      '@ai-sdk/sandbox-just-bash':
-        specifier: workspace:*
-        version: link:../sandbox-just-bash
-      '@types/node':
-        specifier: 22.19.19
-        version: 22.19.19
-      '@vercel/ai-tsconfig':
-        specifier: workspace:*
-        version: link:../../tools/tsconfig
-      '@vercel/ai-tsdown-config':
-        specifier: workspace:*
-        version: link:../../tools/tsdown-config
-      tsdown:
-        specifier: ^0.23.0
-        version: 0.23.0(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)(typescript@6.0.3)
-      typescript:
-        specifier: 6.0.3
-        version: 6.0.3
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -4325,55 +4181,6 @@ importers:
       '@ai-sdk/harness':
         specifier: workspace:*
         version: link:../harness
-      '@ai-sdk/provider':
-        specifier: workspace:*
-        version: link:../provider
-      '@ai-sdk/provider-utils':
-        specifier: workspace:*
-        version: link:../provider-utils
-      ws:
-        specifier: 8.21.0
-        version: 8.21.0
-    devDependencies:
-      '@modelcontextprotocol/sdk':
-        specifier: 1.32.2
-        version: 1.32.2(@cfworker/json-schema@4.1.1)(supports-color@10.2.2)(zod@4.6.7)
-      '@opencode-ai/sdk':
-        specifier: 1.19.6
-        version: 1.19.6
-      '@types/node':
-        specifier: 22.19.19
-        version: 22.19.19
-      '@types/ws':
-        specifier: ^8.5.13
-        version: 8.18.1
-      '@typescript/native':
-        specifier: npm:typescript@7.0.2
-        version: typescript@7.0.2
-      '@vercel/ai-tsconfig':
-        specifier: workspace:*
-        version: link:../../tools/tsconfig
-      '@vercel/ai-tsdown-config':
-        specifier: workspace:*
-        version: link:../../tools/tsdown-config
-      '@vscode/ripgrep':
-        specifier: 1.18.0
-        version: 1.18.0
-      tsdown:
-        specifier: ^0.23.0
-        version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
-      typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
-        version: '@typescript/typescript6@6.0.2'
-      zod:
-        specifier: 4.6.7
-        version: 4.6.7
-
-  packages/harness-opencode-v2:
-    dependencies:
-      '@ai-sdk/harness':
-        specifier: workspace:*
-        version: link:../harness
       '@ai-sdk/mcp':
         specifier: workspace:*
         version: link:../mcp
@@ -4388,59 +4195,22 @@ importers:
         version: 2.4.1(effect@4.1.0)
       '@opencode/core':
         specifier: 2.4.1
-        version: 2.4.1(@ai-sdk/provider-utils@packages+provider-utils)(@opentelemetry/api@1.9.0)(@opentelemetry/semantic-conventions@1.43.0)(@opentui/core@0.9.4(typescript@6.0.3)(web-tree-sitter@0.25.10))(@types/pg@8.15.6)(@upstash/redis@1.38.0)(arktype@2.1.28)(encoding@0.1.13)(graphql@16.14.0)(redis@6.4.0(@opentelemetry/api@1.9.0))(sql.js@1.14.1)(supports-color@10.2.2)(typebox@1.3.27)(valibot@1.4.0(typescript@6.0.3))(vite@7.3.7(@types/node@22.19.19)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(lightningcss@1.32.0)(sass@1.97.3)(terser@5.50.0)(tsx@4.23.12)(yaml@2.9.1))(ws@8.23.0)
+        version: 2.4.1(@ai-sdk/provider-utils@packages+provider-utils)(@opentelemetry/api@1.9.0)(@opentelemetry/semantic-conventions@1.43.0)(@opentui/core@0.9.4(@typescript/typescript6@6.0.2)(web-tree-sitter@0.25.10))(@types/pg@8.15.6)(@upstash/redis@1.38.0)(arktype@2.1.28)(encoding@0.1.13)(graphql@16.14.0)(redis@6.4.0(@opentelemetry/api@1.9.0))(sql.js@1.14.1)(supports-color@10.2.2)(typebox@1.3.27)(valibot@1.4.0(@typescript/typescript6@6.0.2))(vite@7.3.7(@types/node@22.19.19)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(lightningcss@1.32.0)(sass@1.97.3)(terser@5.50.0)(tsx@4.23.12)(yaml@2.9.1))(ws@8.23.0)
       '@opencode/plugin':
         specifier: 2.4.1
-        version: 2.4.1(@opentelemetry/semantic-conventions@1.43.0)(@opentui/core@0.9.4(typescript@6.0.3)(web-tree-sitter@0.25.10))(redis@6.4.0(@opentelemetry/api@1.9.0))(supports-color@10.2.2)(vite@7.3.7(@types/node@22.19.19)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(lightningcss@1.32.0)(sass@1.97.3)(terser@5.50.0)(tsx@4.23.12)(yaml@2.9.1))
+        version: 2.4.1(@opentelemetry/semantic-conventions@1.43.0)(@opentui/core@0.9.4(@typescript/typescript6@6.0.2)(web-tree-sitter@0.25.10))(redis@6.4.0(@opentelemetry/api@1.9.0))(supports-color@10.2.2)(vite@7.3.7(@types/node@22.19.19)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(lightningcss@1.32.0)(sass@1.97.3)(terser@5.50.0)(tsx@4.23.12)(yaml@2.9.1))
       '@opencode/schema':
         specifier: 2.4.1
         version: 2.4.1
       '@opencode/server':
         specifier: 2.4.1
-        version: 2.4.1(@ai-sdk/provider-utils@packages+provider-utils)(@opentelemetry/api@1.9.0)(@opentelemetry/semantic-conventions@1.43.0)(@opentui/core@0.9.4(typescript@6.0.3)(web-tree-sitter@0.25.10))(@types/pg@8.15.6)(@upstash/redis@1.38.0)(arktype@2.1.28)(encoding@0.1.13)(graphql@16.14.0)(redis@6.4.0(@opentelemetry/api@1.9.0))(sql.js@1.14.1)(supports-color@10.2.2)(typebox@1.3.27)(typescript@6.0.3)(valibot@1.4.0(typescript@6.0.3))(vite@7.3.7(@types/node@22.19.19)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(lightningcss@1.32.0)(sass@1.97.3)(terser@5.50.0)(tsx@4.23.12)(yaml@2.9.1))(web-tree-sitter@0.25.10)(ws@8.23.0)
+        version: 2.4.1(@ai-sdk/provider-utils@packages+provider-utils)(@opentelemetry/api@1.9.0)(@opentelemetry/semantic-conventions@1.43.0)(@opentui/core@0.9.4(@typescript/typescript6@6.0.2)(web-tree-sitter@0.25.10))(@types/pg@8.15.6)(@typescript/typescript6@6.0.2)(@upstash/redis@1.38.0)(arktype@2.1.28)(encoding@0.1.13)(graphql@16.14.0)(redis@6.4.0(@opentelemetry/api@1.9.0))(sql.js@1.14.1)(supports-color@10.2.2)(typebox@1.3.27)(valibot@1.4.0(@typescript/typescript6@6.0.2))(vite@7.3.7(@types/node@22.19.19)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(lightningcss@1.32.0)(sass@1.97.3)(terser@5.50.0)(tsx@4.23.12)(yaml@2.9.1))(web-tree-sitter@0.25.10)(ws@8.23.0)
       '@opencode/util':
         specifier: 2.4.1
         version: 2.4.1(@opentelemetry/semantic-conventions@1.43.0)(redis@6.4.0(@opentelemetry/api@1.9.0))(supports-color@10.2.2)
       effect:
         specifier: 4.1.0
         version: 4.1.0
-    devDependencies:
-      '@ai-sdk/sandbox-just-bash':
-        specifier: workspace:*
-        version: link:../sandbox-just-bash
-      '@types/node':
-        specifier: 22.19.19
-        version: 22.19.19
-      '@vercel/ai-tsconfig':
-        specifier: workspace:*
-        version: link:../../tools/tsconfig
-      '@vercel/ai-tsdown-config':
-        specifier: workspace:*
-        version: link:../../tools/tsdown-config
-      tsdown:
-        specifier: ^0.23.0
-        version: 0.23.0(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)(typescript@6.0.3)
-      typescript:
-        specifier: 6.0.3
-        version: 6.0.3
-      zod:
-        specifier: 4.6.7
-        version: 4.6.7
-
-  packages/harness-pi:
-    dependencies:
-      '@ai-sdk/harness':
-        specifier: workspace:*
-        version: link:../harness
-      '@ai-sdk/provider-utils':
-        specifier: workspace:*
-        version: link:../provider-utils
-      '@earendil-works/pi-coding-agent':
-        specifier: ^1.7.0
-        version: 1.7.0(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.1)(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(google-auth-library@11.3.1(supports-color@10.2.2))(supports-color@10.2.2)(ws@8.21.3)(zod@4.6.7)
-      typebox:
-        specifier: ^1.1.38
-        version: 1.2.2
     devDependencies:
       '@ai-sdk/sandbox-just-bash':
         specifier: workspace:*
@@ -4457,9 +4227,6 @@ importers:
       '@vercel/ai-tsdown-config':
         specifier: workspace:*
         version: link:../../tools/tsdown-config
-      just-bash:
-        specifier: ^2.14.5
-        version: 2.14.5(supports-color@10.2.2)
       tsdown:
         specifier: ^0.23.0
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
@@ -4470,7 +4237,7 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
 
-  packages/harness-pi-v2:
+  packages/harness-pi:
     dependencies:
       '@ai-sdk/harness':
         specifier: workspace:*
@@ -4500,6 +4267,9 @@ importers:
       '@types/node':
         specifier: 22.19.19
         version: 22.19.19
+      '@typescript/native':
+        specifier: npm:typescript@7.0.2
+        version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
         version: link:../../tools/tsconfig
@@ -4508,10 +4278,10 @@ importers:
         version: link:../../tools/tsdown-config
       tsdown:
         specifier: ^0.23.0
-        version: 0.23.0(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)(typescript@6.0.3)
+        version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: 6.0.3
-        version: 6.0.3
+        specifier: npm:@typescript/typescript6@6.0.2
+        version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -6431,8 +6201,8 @@ importers:
   tools/konsistent-provider:
     dependencies:
       '@konsistent/convention':
-        specifier: 1.0.0-beta.12
-        version: 1.0.0-beta.12(zod@4.6.7)
+        specifier: 1.0.0-beta.15
+        version: 1.0.0-beta.15(zod@4.6.7)
     devDependencies:
       '@types/node':
         specifier: 22.19.19
@@ -6950,29 +6720,13 @@ packages:
     cpu: [arm64]
     os: [darwin]
 
-  '@anthropic-ai/claude-agent-sdk-darwin-arm64@0.3.332':
-    resolution: {integrity: sha512-EFqYJyg1zpgQM3NxfOsOLCi2ktm8uYwgSR1DP9D6Z/InlQ0KSBbWAXL/s11itvLTAj6Pn15VeFtNJS7Ehw4xpg==}
-    cpu: [arm64]
-    os: [darwin]
-
   '@anthropic-ai/claude-agent-sdk-darwin-x64@0.3.319':
     resolution: {integrity: sha512-jM730Fl+cFotDnjF9cStIf+Xe57YdfDB3TXaSVVv8uVAXW4xoWFwIj2eDvmsciEEe5UMkKzjVqXu9kR21OrXng==}
     cpu: [x64]
     os: [darwin]
 
-  '@anthropic-ai/claude-agent-sdk-darwin-x64@0.3.332':
-    resolution: {integrity: sha512-vHanIaflUZ5OGgkefYjLjUBfQfiduETCqFlnpvh3DjelEdpphDkBvVmYnPLgH1Lx/eAQBLbIwR8z0qry30u8Dw==}
-    cpu: [x64]
-    os: [darwin]
-
   '@anthropic-ai/claude-agent-sdk-linux-arm64-musl@0.3.319':
     resolution: {integrity: sha512-8KDZQJAS2CEb5aGAvuXkpyHMc9TOM/zYTw2iKmbbVi4im0atw93EtJPapYyp0g/lQI/Xk8jMYdWU6Zlv9EWjLw==}
-    cpu: [arm64]
-    os: [linux]
-    libc: [musl]
-
-  '@anthropic-ai/claude-agent-sdk-linux-arm64-musl@0.3.332':
-    resolution: {integrity: sha512-dlt1/pFZ4PNTsmSa/cS3m/DD4D17c5S7LEtlD0I8Ue4jbTIdYaNZOIUOYulhy9iD4Eoa47rWfP9L8MkmCrCMUg==}
     cpu: [arm64]
     os: [linux]
     libc: [musl]
@@ -6983,20 +6737,8 @@ packages:
     os: [linux]
     libc: [glibc]
 
-  '@anthropic-ai/claude-agent-sdk-linux-arm64@0.3.332':
-    resolution: {integrity: sha512-sFApHjuWc+1+1cPoEvC9OpSKv+1LxWQJisjgGK2zIVXE+tBGYSodbsVvhLfLHFKc3pWEnqm90QqUqEQ+v+5vWA==}
-    cpu: [arm64]
-    os: [linux]
-    libc: [glibc]
-
   '@anthropic-ai/claude-agent-sdk-linux-x64-musl@0.3.319':
     resolution: {integrity: sha512-XkKYj3c1jVFjLATrZr4YTsmS5AIb5s2iphF9X670EcVQqDCCGIKKTVNLLg9mg1e7D+2xX8FU0XNlOJatWfpBeA==}
-    cpu: [x64]
-    os: [linux]
-    libc: [musl]
-
-  '@anthropic-ai/claude-agent-sdk-linux-x64-musl@0.3.332':
-    resolution: {integrity: sha512-weDfrdbgQVDuIKjk4kMoQA2x+/FPCpWno/5a9tDKeYg+jbqjIhlpvfvniteEjViL7GVf/U3SfTrjHljylsvSSg==}
     cpu: [x64]
     os: [linux]
     libc: [musl]
@@ -7007,19 +6749,8 @@ packages:
     os: [linux]
     libc: [glibc]
 
-  '@anthropic-ai/claude-agent-sdk-linux-x64@0.3.332':
-    resolution: {integrity: sha512-jcy9+qHfZp8chlyAzugVCDSVoMv3lNIrDxuWo8ukM2SkZWJn0pr4K8sXhJIKbUIvbGrZhZeY5E68zPHNfpv6Sw==}
-    cpu: [x64]
-    os: [linux]
-    libc: [glibc]
-
   '@anthropic-ai/claude-agent-sdk-win32-arm64@0.3.319':
     resolution: {integrity: sha512-YoP0lYHJCziENFCotHQq9qd/gaJrwUNkAcnZyVjXxg1OPmtKuyw31aG60s4cWXRDXXGm/m1siNSQaGGfAYBvrw==}
-    cpu: [arm64]
-    os: [win32]
-
-  '@anthropic-ai/claude-agent-sdk-win32-arm64@0.3.332':
-    resolution: {integrity: sha512-FWzNarl2AiOzNlF6FQZRFMN1t75elEdDsgVfrB+yIlMZeoMZG9OhFv38oWfgcVbZe4Hv+sR0VEQ5aYRtFDh0AQ==}
     cpu: [arm64]
     os: [win32]
 
@@ -7028,21 +6759,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@anthropic-ai/claude-agent-sdk-win32-x64@0.3.332':
-    resolution: {integrity: sha512-UgAe9yBXZJU3km8SY2/jRetE16HpPtWhEcfmQscS4PQFwqGvKHbpUjIZ6J917gAKA8jpJ2PRtDNpDHvCcgrOqg==}
-    cpu: [x64]
-    os: [win32]
-
   '@anthropic-ai/claude-agent-sdk@0.3.319':
     resolution: {integrity: sha512-7X+sh4uZv/u4OL4I4cQvMr9N3NM6FDiuyk829hFylgbrnNwVyiGElWEDWGuO26zwMIxmgpKdPoDILoFIHh1uwA==}
-    engines: {node: '>=18.14.0'}
-    peerDependencies:
-      '@anthropic-ai/sdk': '>=0.93.0'
-      '@modelcontextprotocol/sdk': ^1.29.0
-      zod: 4.6.7
-
-  '@anthropic-ai/claude-agent-sdk@0.3.332':
-    resolution: {integrity: sha512-N0ejnrTLMNJYXkvhdmLEy8QSfjym2ljJCkUBCrLKesYNGgqooi8zHDHawNsi+An6zav/ImPnpi27sbRsRjfcOw==}
     engines: {node: '>=18.14.0'}
     peerDependencies:
       '@anthropic-ai/sdk': '>=0.93.0'
@@ -10334,9 +10052,9 @@ packages:
     engines: {node: '>= 12'}
     deprecated: Please upgrade to v15 or higher. All reported bugs in this version are fixed in newer releases, dependencies have been updated, and security has been improved.
 
-  '@konsistent/convention@1.0.0-beta.12':
-    resolution: {integrity: sha512-pb5GHUVWgEmqaS4EVIbD9E6+JOrYbtWJ+c4/xydvRj1lsvGwrJ3MgMVOuWCyhP7jFnsTUxJVASgB9ZRNYNy/0w==}
-    engines: {node: '>=22.11.0'}
+  '@konsistent/convention@1.0.0-beta.15':
+    resolution: {integrity: sha512-rg7OZUAjqhHOoJOBtiF1TNGxL9/etj00L3V7sz1FIB2YIG4v8H98uQVlJbQieO5DSTrsg6P4Lh7wLVgzN08geg==}
+    engines: {node: ^22.18.0 || ^24.11.0 || >=26.0.0}
     hasBin: true
     peerDependencies:
       zod: 4.6.7
@@ -10556,20 +10274,8 @@ packages:
     cpu: [arm64]
     os: [darwin]
 
-  '@libfx/libfx-darwin-arm64@0.0.18':
-    resolution: {integrity: sha512-/kceXY20WGPyjWHbQoh8+N6/MwilgwTVtlbegwXc2cSWh7IjxfVsRrIWLhapo9kV/9WuVqJEuofLZ6AC+azSgw==}
-    engines: {node: ^20.19.0 || >=22.12.0}
-    cpu: [arm64]
-    os: [darwin]
-
   '@libfx/libfx-darwin-x64@0.0.16':
     resolution: {integrity: sha512-LsbtrtH+Qnk4hCOw03SvYxNlyBtU+aIGr2CHjsogbNI2lfN4QZLp5eP3l84EFouVAgJzwFrMzJGlUGmyIc/zkw==}
-    engines: {node: ^20.19.0 || >=22.12.0}
-    cpu: [x64]
-    os: [darwin]
-
-  '@libfx/libfx-darwin-x64@0.0.18':
-    resolution: {integrity: sha512-njuj4WPry2XGr4QjQ0IFDhIvlpr+AE7FiHDz4GmKIskZcQr2XuY0Akn15Gg8gkSUs23dksP02uAIMPUTgVSeOg==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
     os: [darwin]
@@ -10581,22 +10287,8 @@ packages:
     os: [linux]
     libc: [glibc]
 
-  '@libfx/libfx-linux-arm64-gnu@0.0.18':
-    resolution: {integrity: sha512-pmnrxPecH1ZQ+SlIBPWqiwvRBvvaIifGjWJUMivjK5zO5NykVm9Dpxvcq+wiIOBxq8ELlOHeus2AP8Erp2GV1Q==}
-    engines: {node: ^20.19.0 || >=22.12.0}
-    cpu: [arm64]
-    os: [linux]
-    libc: [glibc]
-
   '@libfx/libfx-linux-x64-gnu@0.0.16':
     resolution: {integrity: sha512-JAz5lUwGTTVqmVDT6p0a2o4m7lOFBPU+i3sYYYw3r+FQUPY+cV0r/AnXY40edA1ICf00EHlH9Okna5gWBr/Zyg==}
-    engines: {node: ^20.19.0 || >=22.12.0}
-    cpu: [x64]
-    os: [linux]
-    libc: [glibc]
-
-  '@libfx/libfx-linux-x64-gnu@0.0.18':
-    resolution: {integrity: sha512-juIjPE2K1mhh8Zliehqah4dSyAJfVuvv/zj0y3yYDwVTyiW3kP7aJsVkv4Ink9yCpaqI84XEDfUFHWQyZfFzJg==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
     os: [linux]
@@ -11458,47 +11150,6 @@ packages:
 
   '@open-policy-agent/ucast-prisma@0.1.6':
     resolution: {integrity: sha512-4bnz9aZzQQyfoo6OrXCWA8IH6Kp6pB34e4A2vGv2B0S/dbfFVN8TzmUn+WTJg7Eyr/NiF2EPFShiFgBwbUhhrA==}
-
-  '@openai/codex@0.172.0':
-    resolution: {integrity: sha512-yHf/6wbw4Zvha2M2ylDhDrU9FgfKLYgV6xSzSjlz3gxQNsiVLkXo+fPGwBqvP0A5geLtZs9wAbq+1v7+ZVWJ0g==}
-    engines: {node: '>=16'}
-    hasBin: true
-
-  '@openai/codex@0.172.0-darwin-arm64':
-    resolution: {integrity: sha512-B239wE7pGeOmjylfqLymDIwuL4QgQR7pQZc5phHpZ3t8UVkno9AS3dNPEprm7AzZHw3kf2I6Uf+uOFfjGegELQ==}
-    engines: {node: '>=16'}
-    cpu: [arm64]
-    os: [darwin]
-
-  '@openai/codex@0.172.0-darwin-x64':
-    resolution: {integrity: sha512-hrL9NQwH9E0WqK8Yofqe6fipE1XDSXx/C2fwSOagXdTRcjYXOrfQ9fSCKaKZXr/xm43ATdsRSjGGAn8IJhGmhA==}
-    engines: {node: '>=16'}
-    cpu: [x64]
-    os: [darwin]
-
-  '@openai/codex@0.172.0-linux-arm64':
-    resolution: {integrity: sha512-qLH5VdeTkPlknWgKkU11IlGMyyxKXp9vcj65libT3Zp4P3Kt7gEbK4YDXlDBqWtA09+fGnIUpWERs6BaNo86DA==}
-    engines: {node: '>=16'}
-    cpu: [arm64]
-    os: [linux]
-
-  '@openai/codex@0.172.0-linux-x64':
-    resolution: {integrity: sha512-YJq6Wz3PFXV5LZ0OQc3/o+gpM3pLmQ/8n8uM2zF/m0O/8zED+uSPT8Ln1KGRrqR8Q6eon9YdWlhueAunVTZ+eg==}
-    engines: {node: '>=16'}
-    cpu: [x64]
-    os: [linux]
-
-  '@openai/codex@0.172.0-win32-arm64':
-    resolution: {integrity: sha512-lO+hS8rLV3xS5ZZZCBVfPTAqpI1VENId12qhzZ1jNPUBSzKQBOGKs+GHNplak1RHXXXpgK9UHkPQ3A2IvQ8lJg==}
-    engines: {node: '>=16'}
-    cpu: [arm64]
-    os: [win32]
-
-  '@openai/codex@0.172.0-win32-x64':
-    resolution: {integrity: sha512-48pULjlTwpBZ/TfbOnpnmloHaTQAYELbaiKHEX7qmrtLFIcnPigaNN3omyetPdAuvrRXrmNFRlKfvQme19ZmRA==}
-    engines: {node: '>=16'}
-    cpu: [x64]
-    os: [win32]
 
   '@opencode-ai/sdk@1.19.6':
     resolution: {integrity: sha512-jYV7s+Tlc5jDILOyWFIgISkPlfk7z3ByqeC8/T9aESZBgSZosQR784U2UoM3ZrJ8S0LJ2cB+IA9xZN7Jj8tnhQ==}
@@ -20664,6 +20315,7 @@ packages:
   glob@13.0.5:
     resolution: {integrity: sha512-BzXxZg24Ibra1pbQ/zE7Kys4Ua1ks7Bn6pKLkVPZ9FZe4JQS6/Q7ef3LG1H+k7lUf5l4T3PLSyYyYJVYUvfgTw==}
     engines: {node: 20 || >=22}
+    deprecated: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
 
   glob@13.0.6:
     resolution: {integrity: sha512-Wjlyrolmm8uDpm/ogGyXZXb1Z+Ca2B8NbJwqBVg0axK9GbBeoS7yGV6vjXnYdGm6X53iehEuxxbyiKp8QmN4Vw==}
@@ -21942,9 +21594,9 @@ packages:
     resolution: {integrity: sha512-3An0GCLDSR34tsCO4H8Tef8Pp2ngtaZDAZnsWJYelqXUK5wyiHvGItgK/xcSkmHLSTn1Jcho1mRQs2ehRzvKKw==}
     engines: {node: ^4.8.4 || ^6.10.1 || ^7.10.1 || >= 8.1.4}
 
-  konsistent@1.0.0-beta.12:
-    resolution: {integrity: sha512-nQbpa53gOinXoKIpG/aliM+jrttdbI7wXIEhQZe2Bb+grqG/AcJtANouSebh0hOjx3wCrp/c23J6wc+tdUc3UQ==}
-    engines: {node: '>=22.11.0'}
+  konsistent@1.0.0-beta.15:
+    resolution: {integrity: sha512-71q90Vh7kHPtrh1lL0hF/8n6yn7W6VRXaMB0uWR02JZ0B08ArfGLELIOqIveipe9pOcANq37m54/31iIafR0pQ==}
+    engines: {node: ^22.18.0 || ^24.11.0 || >=26.0.0}
     hasBin: true
 
   kuler@2.0.0:
@@ -22066,10 +21718,6 @@ packages:
 
   libfx@0.0.16:
     resolution: {integrity: sha512-qA/b37rsJ8DNJXkg1+iyQCmzBbiXO+2lCXtdZzP6GjVPcStJEb3QkmhXEpOURb+VCfNc7L9gB6TiTXeS3/CPXQ==}
-    engines: {node: ^20.19.0 || >=22.12.0}
-
-  libfx@0.0.18:
-    resolution: {integrity: sha512-MH00vjVF1pqxcPzop/ZezSkIMENaLtHy8LCGJN7btsoTWW+OlzNXw1zm0aNJ6vRJBXfJ9x5D42GYhGUGbXdp2g==}
     engines: {node: ^20.19.0 || >=22.12.0}
 
   license-webpack-plugin@4.0.2:
@@ -25699,8 +25347,8 @@ packages:
   run-parallel@1.2.0:
     resolution: {integrity: sha512-5l4VyZR86LZ/lDxZTR6jqL8AFE2S0IFLMP26AbjsLVADxHdhB/c0GUsH+y39UfCi3dzz8OlQuPmnaJOMoDHQBA==}
 
-  run@2.1.8:
-    resolution: {integrity: sha512-B+N1a8grWUEmQwS8QL+o0yoB0sjPitphQ/PaION9j0m/msDxA9j1fxgX6VC4m604/OzT3IAMAZIw7kn8zn1R0A==}
+  run@3.0.0:
+    resolution: {integrity: sha512-M3hOxzocBgjgXZD9RgRsQzcORoDS64LqGe5eMDV2NT+iN0+UQ3G0aWGkHwZWddKdhnuzDy+x3aOfvMl5CV7C4A==}
     engines: {node: '>=20.19.0'}
     peerDependencies:
       typescript: '>=5.1.6 <7'
@@ -27023,9 +26671,6 @@ packages:
   type-is@2.1.0:
     resolution: {integrity: sha512-faYHw0anBbc/kWF3zFTEnxSFOAGUX9GFbOBthvDdLsIlEoWOFOtS0zgCiQYwIskL9iGXZL3kAXD8OoZ4GmMATA==}
     engines: {node: '>= 18'}
-
-  typebox@1.2.2:
-    resolution: {integrity: sha512-0nqIJFL+baWoAEtwa0l/vfbfXg0+3gEhiWGnHuoIiivXjlk/TpxDddG0WER34CojKNpHi4ZXku8XGEz9H55b5Q==}
 
   typebox@1.3.27:
     resolution: {integrity: sha512-zu+jc1pcy4UiNThxikUr36f0Rybk9PEeCg/NE6adeWr/SKsdNO4EzZHYRDlv2YCVAfj3Odq3dESSo/jNyoBXzA==}
@@ -29009,49 +28654,25 @@ snapshots:
   '@anthropic-ai/claude-agent-sdk-darwin-arm64@0.3.319':
     optional: true
 
-  '@anthropic-ai/claude-agent-sdk-darwin-arm64@0.3.332':
-    optional: true
-
   '@anthropic-ai/claude-agent-sdk-darwin-x64@0.3.319':
-    optional: true
-
-  '@anthropic-ai/claude-agent-sdk-darwin-x64@0.3.332':
     optional: true
 
   '@anthropic-ai/claude-agent-sdk-linux-arm64-musl@0.3.319':
     optional: true
 
-  '@anthropic-ai/claude-agent-sdk-linux-arm64-musl@0.3.332':
-    optional: true
-
   '@anthropic-ai/claude-agent-sdk-linux-arm64@0.3.319':
-    optional: true
-
-  '@anthropic-ai/claude-agent-sdk-linux-arm64@0.3.332':
     optional: true
 
   '@anthropic-ai/claude-agent-sdk-linux-x64-musl@0.3.319':
     optional: true
 
-  '@anthropic-ai/claude-agent-sdk-linux-x64-musl@0.3.332':
-    optional: true
-
   '@anthropic-ai/claude-agent-sdk-linux-x64@0.3.319':
-    optional: true
-
-  '@anthropic-ai/claude-agent-sdk-linux-x64@0.3.332':
     optional: true
 
   '@anthropic-ai/claude-agent-sdk-win32-arm64@0.3.319':
     optional: true
 
-  '@anthropic-ai/claude-agent-sdk-win32-arm64@0.3.332':
-    optional: true
-
   '@anthropic-ai/claude-agent-sdk-win32-x64@0.3.319':
-    optional: true
-
-  '@anthropic-ai/claude-agent-sdk-win32-x64@0.3.332':
     optional: true
 
   '@anthropic-ai/claude-agent-sdk@0.3.319(@anthropic-ai/sdk@1.14.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.1)(supports-color@10.2.2)(zod@4.6.7))(zod@4.6.7)':
@@ -29068,21 +28689,6 @@ snapshots:
       '@anthropic-ai/claude-agent-sdk-linux-x64-musl': 0.3.319
       '@anthropic-ai/claude-agent-sdk-win32-arm64': 0.3.319
       '@anthropic-ai/claude-agent-sdk-win32-x64': 0.3.319
-
-  '@anthropic-ai/claude-agent-sdk@0.3.332(@anthropic-ai/sdk@1.14.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.1)(supports-color@10.2.2)(zod@4.6.7))(zod@4.6.7)':
-    dependencies:
-      '@anthropic-ai/sdk': 1.14.0(zod@4.6.7)
-      '@modelcontextprotocol/sdk': 1.32.2(@cfworker/json-schema@4.1.1)(supports-color@10.2.2)(zod@4.6.7)
-      zod: 4.6.7
-    optionalDependencies:
-      '@anthropic-ai/claude-agent-sdk-darwin-arm64': 0.3.332
-      '@anthropic-ai/claude-agent-sdk-darwin-x64': 0.3.332
-      '@anthropic-ai/claude-agent-sdk-linux-arm64': 0.3.332
-      '@anthropic-ai/claude-agent-sdk-linux-arm64-musl': 0.3.332
-      '@anthropic-ai/claude-agent-sdk-linux-x64': 0.3.332
-      '@anthropic-ai/claude-agent-sdk-linux-x64-musl': 0.3.332
-      '@anthropic-ai/claude-agent-sdk-win32-arm64': 0.3.332
-      '@anthropic-ai/claude-agent-sdk-win32-x64': 0.3.332
 
   '@anthropic-ai/sdk@0.129.0(zod@4.6.7)':
     dependencies:
@@ -33592,7 +33198,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@konsistent/convention@1.0.0-beta.12(zod@4.6.7)':
+  '@konsistent/convention@1.0.0-beta.15(zod@4.6.7)':
     dependencies:
       citty: 0.2.2
       jiti: 2.7.0
@@ -33968,25 +33574,13 @@ snapshots:
   '@libfx/libfx-darwin-arm64@0.0.16':
     optional: true
 
-  '@libfx/libfx-darwin-arm64@0.0.18':
-    optional: true
-
   '@libfx/libfx-darwin-x64@0.0.16':
-    optional: true
-
-  '@libfx/libfx-darwin-x64@0.0.18':
     optional: true
 
   '@libfx/libfx-linux-arm64-gnu@0.0.16':
     optional: true
 
-  '@libfx/libfx-linux-arm64-gnu@0.0.18':
-    optional: true
-
   '@libfx/libfx-linux-x64-gnu@0.0.16':
-    optional: true
-
-  '@libfx/libfx-linux-x64-gnu@0.0.18':
     optional: true
 
   '@listr2/prompt-adapter-inquirer@3.0.5(@inquirer/prompts@7.10.1(@types/node@22.19.19))(@types/node@22.19.19)(listr2@9.0.5)':
@@ -34649,7 +34243,7 @@ snapshots:
     dependencies:
       '@npmcli/name-from-folder': 4.0.0
       '@npmcli/package-json': 7.0.5
-      glob: 13.0.6
+      glob: 13.0.5
       minimatch: 10.2.5
 
   '@npmcli/metavuln-calculator@9.0.3(supports-color@10.2.2)':
@@ -35782,33 +35376,6 @@ snapshots:
       '@ucast/core': 1.10.2
       lodash.merge: 4.6.2
 
-  '@openai/codex@0.172.0':
-    optionalDependencies:
-      '@openai/codex-darwin-arm64': '@openai/codex@0.172.0-darwin-arm64'
-      '@openai/codex-darwin-x64': '@openai/codex@0.172.0-darwin-x64'
-      '@openai/codex-linux-arm64': '@openai/codex@0.172.0-linux-arm64'
-      '@openai/codex-linux-x64': '@openai/codex@0.172.0-linux-x64'
-      '@openai/codex-win32-arm64': '@openai/codex@0.172.0-win32-arm64'
-      '@openai/codex-win32-x64': '@openai/codex@0.172.0-win32-x64'
-
-  '@openai/codex@0.172.0-darwin-arm64':
-    optional: true
-
-  '@openai/codex@0.172.0-darwin-x64':
-    optional: true
-
-  '@openai/codex@0.172.0-linux-arm64':
-    optional: true
-
-  '@openai/codex@0.172.0-linux-x64':
-    optional: true
-
-  '@openai/codex@0.172.0-win32-arm64':
-    optional: true
-
-  '@openai/codex@0.172.0-win32-x64':
-    optional: true
-
   '@opencode-ai/sdk@1.19.6':
     dependencies:
       cross-spawn: 7.0.6
@@ -35838,7 +35405,7 @@ snapshots:
       effect: 4.1.0
       psychoscript: 0.2.1(effect@4.1.0)
 
-  '@opencode/core@2.4.1(@ai-sdk/provider-utils@packages+provider-utils)(@opentelemetry/api@1.9.0)(@opentelemetry/semantic-conventions@1.43.0)(@opentui/core@0.9.4(typescript@6.0.3)(web-tree-sitter@0.25.10))(@types/pg@8.15.6)(@upstash/redis@1.38.0)(arktype@2.1.28)(encoding@0.1.13)(graphql@16.14.0)(redis@6.4.0(@opentelemetry/api@1.9.0))(sql.js@1.14.1)(supports-color@10.2.2)(typebox@1.3.27)(valibot@1.4.0(typescript@6.0.3))(vite@7.3.7(@types/node@22.19.19)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(lightningcss@1.32.0)(sass@1.97.3)(terser@5.50.0)(tsx@4.23.12)(yaml@2.9.1))(ws@8.21.0)':
+  '@opencode/core@2.4.1(@ai-sdk/provider-utils@packages+provider-utils)(@opentelemetry/api@1.9.0)(@opentelemetry/semantic-conventions@1.43.0)(@opentui/core@0.9.4(@typescript/typescript6@6.0.2)(web-tree-sitter@0.25.10))(@types/pg@8.15.6)(@upstash/redis@1.38.0)(arktype@2.1.28)(encoding@0.1.13)(graphql@16.14.0)(redis@6.4.0(@opentelemetry/api@1.9.0))(sql.js@1.14.1)(supports-color@10.2.2)(typebox@1.3.27)(valibot@1.4.0(@typescript/typescript6@6.0.2))(vite@7.3.7(@types/node@22.19.19)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(lightningcss@1.32.0)(sass@1.97.3)(terser@5.50.0)(tsx@4.23.12)(yaml@2.9.1))(ws@8.21.0)':
     dependencies:
       '@ai-sdk/provider': 3.0.19
       '@effect/platform-node': 4.1.0(effect@4.1.0)(redis@6.4.0(@opentelemetry/api@1.9.0))
@@ -35853,8 +35420,8 @@ snapshots:
       '@modelcontextprotocol/server': 2.4.0
       '@opencode/ai': 2.4.1(supports-color@10.2.2)
       '@opencode/codemode': 2.4.1
-      '@opencode/plugin': 2.4.1(@opentelemetry/semantic-conventions@1.43.0)(@opentui/core@0.9.4(typescript@6.0.3)(web-tree-sitter@0.25.10))(redis@6.4.0(@opentelemetry/api@1.9.0))(supports-color@10.2.2)(vite@7.3.7(@types/node@22.19.19)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(lightningcss@1.32.0)(sass@1.97.3)(terser@5.50.0)(tsx@4.23.12)(yaml@2.9.1))
-      '@opencode/plugin-browser': 2.4.1(@opentelemetry/semantic-conventions@1.43.0)(@opentui/core@0.9.4(typescript@6.0.3)(web-tree-sitter@0.25.10))(redis@6.4.0(@opentelemetry/api@1.9.0))(supports-color@10.2.2)(vite@7.3.7(@types/node@22.19.19)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(lightningcss@1.32.0)(sass@1.97.3)(terser@5.50.0)(tsx@4.23.12)(yaml@2.9.1))
+      '@opencode/plugin': 2.4.1(@opentelemetry/semantic-conventions@1.43.0)(@opentui/core@0.9.4(@typescript/typescript6@6.0.2)(web-tree-sitter@0.25.10))(redis@6.4.0(@opentelemetry/api@1.9.0))(supports-color@10.2.2)(vite@7.3.7(@types/node@22.19.19)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(lightningcss@1.32.0)(sass@1.97.3)(terser@5.50.0)(tsx@4.23.12)(yaml@2.9.1))
+      '@opencode/plugin-browser': 2.4.1(@opentelemetry/semantic-conventions@1.43.0)(@opentui/core@0.9.4(@typescript/typescript6@6.0.2)(web-tree-sitter@0.25.10))(redis@6.4.0(@opentelemetry/api@1.9.0))(supports-color@10.2.2)(vite@7.3.7(@types/node@22.19.19)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(lightningcss@1.32.0)(sass@1.97.3)(terser@5.50.0)(tsx@4.23.12)(yaml@2.9.1))
       '@opencode/pty': 0.6.0
       '@opencode/schema': 2.4.1
       '@opencode/util': 2.4.1(@opentelemetry/semantic-conventions@1.43.0)(redis@6.4.0(@opentelemetry/api@1.9.0))(supports-color@10.2.2)
@@ -35863,7 +35430,7 @@ snapshots:
       '@standard-schema/spec': 1.1.0
       bun-pty: 0.4.11
       diff: 8.0.4
-      drizzle-orm: 1.0.0-rc.5-169397b(@effect/sql-sqlite-bun@4.1.0(effect@4.1.0))(@effect/sql-sqlite-node@4.1.0(effect@4.1.0))(@opentelemetry/api@1.9.0)(@types/pg@8.15.6)(@upstash/redis@1.38.0)(arktype@2.1.28)(effect@4.1.0)(sql.js@1.14.1)(typebox@1.3.27)(valibot@1.4.0(typescript@6.0.3))(zod@4.6.7)
+      drizzle-orm: 1.0.0-rc.5-169397b(@effect/sql-sqlite-bun@4.1.0(effect@4.1.0))(@effect/sql-sqlite-node@4.1.0(effect@4.1.0))(@opentelemetry/api@1.9.0)(@types/pg@8.15.6)(@upstash/redis@1.38.0)(arktype@2.1.28)(effect@4.1.0)(sql.js@1.14.1)(typebox@1.3.27)(valibot@1.4.0(@typescript/typescript6@6.0.2))(zod@4.6.7)
       effect: 4.1.0
       fuzzysort: 3.1.0
       gitlab-ai-provider: 6.24.0(@ai-sdk/provider-utils@packages+provider-utils)(@ai-sdk/provider@3.0.19)(encoding@0.1.13)(graphql@16.14.0)(supports-color@10.2.2)(ws@8.21.0)
@@ -35943,7 +35510,7 @@ snapshots:
       - vite-plugin-solid
       - ws
 
-  '@opencode/core@2.4.1(@ai-sdk/provider-utils@packages+provider-utils)(@opentelemetry/api@1.9.0)(@opentelemetry/semantic-conventions@1.43.0)(@opentui/core@0.9.4(typescript@6.0.3)(web-tree-sitter@0.25.10))(@types/pg@8.15.6)(@upstash/redis@1.38.0)(arktype@2.1.28)(encoding@0.1.13)(graphql@16.14.0)(redis@6.4.0(@opentelemetry/api@1.9.0))(sql.js@1.14.1)(supports-color@10.2.2)(typebox@1.3.27)(valibot@1.4.0(typescript@6.0.3))(vite@7.3.7(@types/node@22.19.19)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(lightningcss@1.32.0)(sass@1.97.3)(terser@5.50.0)(tsx@4.23.12)(yaml@2.9.1))(ws@8.23.0)':
+  '@opencode/core@2.4.1(@ai-sdk/provider-utils@packages+provider-utils)(@opentelemetry/api@1.9.0)(@opentelemetry/semantic-conventions@1.43.0)(@opentui/core@0.9.4(@typescript/typescript6@6.0.2)(web-tree-sitter@0.25.10))(@types/pg@8.15.6)(@upstash/redis@1.38.0)(arktype@2.1.28)(encoding@0.1.13)(graphql@16.14.0)(redis@6.4.0(@opentelemetry/api@1.9.0))(sql.js@1.14.1)(supports-color@10.2.2)(typebox@1.3.27)(valibot@1.4.0(@typescript/typescript6@6.0.2))(vite@7.3.7(@types/node@22.19.19)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(lightningcss@1.32.0)(sass@1.97.3)(terser@5.50.0)(tsx@4.23.12)(yaml@2.9.1))(ws@8.23.0)':
     dependencies:
       '@ai-sdk/provider': 3.0.19
       '@effect/platform-node': 4.1.0(effect@4.1.0)(redis@6.4.0(@opentelemetry/api@1.9.0))
@@ -35958,8 +35525,8 @@ snapshots:
       '@modelcontextprotocol/server': 2.4.0
       '@opencode/ai': 2.4.1(supports-color@10.2.2)
       '@opencode/codemode': 2.4.1
-      '@opencode/plugin': 2.4.1(@opentelemetry/semantic-conventions@1.43.0)(@opentui/core@0.9.4(typescript@6.0.3)(web-tree-sitter@0.25.10))(redis@6.4.0(@opentelemetry/api@1.9.0))(supports-color@10.2.2)(vite@7.3.7(@types/node@22.19.19)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(lightningcss@1.32.0)(sass@1.97.3)(terser@5.50.0)(tsx@4.23.12)(yaml@2.9.1))
-      '@opencode/plugin-browser': 2.4.1(@opentelemetry/semantic-conventions@1.43.0)(@opentui/core@0.9.4(typescript@6.0.3)(web-tree-sitter@0.25.10))(redis@6.4.0(@opentelemetry/api@1.9.0))(supports-color@10.2.2)(vite@7.3.7(@types/node@22.19.19)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(lightningcss@1.32.0)(sass@1.97.3)(terser@5.50.0)(tsx@4.23.12)(yaml@2.9.1))
+      '@opencode/plugin': 2.4.1(@opentelemetry/semantic-conventions@1.43.0)(@opentui/core@0.9.4(@typescript/typescript6@6.0.2)(web-tree-sitter@0.25.10))(redis@6.4.0(@opentelemetry/api@1.9.0))(supports-color@10.2.2)(vite@7.3.7(@types/node@22.19.19)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(lightningcss@1.32.0)(sass@1.97.3)(terser@5.50.0)(tsx@4.23.12)(yaml@2.9.1))
+      '@opencode/plugin-browser': 2.4.1(@opentelemetry/semantic-conventions@1.43.0)(@opentui/core@0.9.4(@typescript/typescript6@6.0.2)(web-tree-sitter@0.25.10))(redis@6.4.0(@opentelemetry/api@1.9.0))(supports-color@10.2.2)(vite@7.3.7(@types/node@22.19.19)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(lightningcss@1.32.0)(sass@1.97.3)(terser@5.50.0)(tsx@4.23.12)(yaml@2.9.1))
       '@opencode/pty': 0.6.0
       '@opencode/schema': 2.4.1
       '@opencode/util': 2.4.1(@opentelemetry/semantic-conventions@1.43.0)(redis@6.4.0(@opentelemetry/api@1.9.0))(supports-color@10.2.2)
@@ -35968,7 +35535,7 @@ snapshots:
       '@standard-schema/spec': 1.1.0
       bun-pty: 0.4.11
       diff: 8.0.4
-      drizzle-orm: 1.0.0-rc.5-169397b(@effect/sql-sqlite-bun@4.1.0(effect@4.1.0))(@effect/sql-sqlite-node@4.1.0(effect@4.1.0))(@opentelemetry/api@1.9.0)(@types/pg@8.15.6)(@upstash/redis@1.38.0)(arktype@2.1.28)(effect@4.1.0)(sql.js@1.14.1)(typebox@1.3.27)(valibot@1.4.0(typescript@6.0.3))(zod@4.6.7)
+      drizzle-orm: 1.0.0-rc.5-169397b(@effect/sql-sqlite-bun@4.1.0(effect@4.1.0))(@effect/sql-sqlite-node@4.1.0(effect@4.1.0))(@opentelemetry/api@1.9.0)(@types/pg@8.15.6)(@upstash/redis@1.38.0)(arktype@2.1.28)(effect@4.1.0)(sql.js@1.14.1)(typebox@1.3.27)(valibot@1.4.0(@typescript/typescript6@6.0.2))(zod@4.6.7)
       effect: 4.1.0
       fuzzysort: 3.1.0
       gitlab-ai-provider: 6.24.0(@ai-sdk/provider-utils@packages+provider-utils)(@ai-sdk/provider@3.0.19)(encoding@0.1.13)(graphql@16.14.0)(supports-color@10.2.2)(ws@8.23.0)
@@ -36048,9 +35615,9 @@ snapshots:
       - vite-plugin-solid
       - ws
 
-  '@opencode/plugin-browser@2.4.1(@opentelemetry/semantic-conventions@1.43.0)(@opentui/core@0.9.4(typescript@6.0.3)(web-tree-sitter@0.25.10))(redis@6.4.0(@opentelemetry/api@1.9.0))(supports-color@10.2.2)(vite@7.3.7(@types/node@22.19.19)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(lightningcss@1.32.0)(sass@1.97.3)(terser@5.50.0)(tsx@4.23.12)(yaml@2.9.1))':
+  '@opencode/plugin-browser@2.4.1(@opentelemetry/semantic-conventions@1.43.0)(@opentui/core@0.9.4(@typescript/typescript6@6.0.2)(web-tree-sitter@0.25.10))(redis@6.4.0(@opentelemetry/api@1.9.0))(supports-color@10.2.2)(vite@7.3.7(@types/node@22.19.19)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(lightningcss@1.32.0)(sass@1.97.3)(terser@5.50.0)(tsx@4.23.12)(yaml@2.9.1))':
     dependencies:
-      '@opencode/plugin': 2.4.1(@opentelemetry/semantic-conventions@1.43.0)(@opentui/core@0.9.4(typescript@6.0.3)(web-tree-sitter@0.25.10))(redis@6.4.0(@opentelemetry/api@1.9.0))(supports-color@10.2.2)(vite@7.3.7(@types/node@22.19.19)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(lightningcss@1.32.0)(sass@1.97.3)(terser@5.50.0)(tsx@4.23.12)(yaml@2.9.1))
+      '@opencode/plugin': 2.4.1(@opentelemetry/semantic-conventions@1.43.0)(@opentui/core@0.9.4(@typescript/typescript6@6.0.2)(web-tree-sitter@0.25.10))(redis@6.4.0(@opentelemetry/api@1.9.0))(supports-color@10.2.2)(vite@7.3.7(@types/node@22.19.19)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(lightningcss@1.32.0)(sass@1.97.3)(terser@5.50.0)(tsx@4.23.12)(yaml@2.9.1))
       '@opencode/schema': 2.4.1
       '@opencode/util': 2.4.1(@opentelemetry/semantic-conventions@1.43.0)(redis@6.4.0(@opentelemetry/api@1.9.0))(supports-color@10.2.2)
       effect: 4.1.0
@@ -36069,7 +35636,7 @@ snapshots:
       - vite
       - vite-plugin-solid
 
-  '@opencode/plugin@2.4.1(@opentelemetry/semantic-conventions@1.43.0)(@opentui/core@0.9.4(typescript@6.0.3)(web-tree-sitter@0.25.10))(redis@6.4.0(@opentelemetry/api@1.9.0))(supports-color@10.2.2)(vite@7.3.7(@types/node@22.19.19)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(lightningcss@1.32.0)(sass@1.97.3)(terser@5.50.0)(tsx@4.23.12)(yaml@2.9.1))':
+  '@opencode/plugin@2.4.1(@opentelemetry/semantic-conventions@1.43.0)(@opentui/core@0.9.4(@typescript/typescript6@6.0.2)(web-tree-sitter@0.25.10))(redis@6.4.0(@opentelemetry/api@1.9.0))(supports-color@10.2.2)(vite@7.3.7(@types/node@22.19.19)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(lightningcss@1.32.0)(sass@1.97.3)(terser@5.50.0)(tsx@4.23.12)(yaml@2.9.1))':
     dependencies:
       '@ai-sdk/provider': 3.0.8
       '@opencode/ai': 2.4.1(supports-color@10.2.2)
@@ -36079,7 +35646,7 @@ snapshots:
       '@opencode/util': 2.4.1(@opentelemetry/semantic-conventions@1.43.0)(redis@6.4.0(@opentelemetry/api@1.9.0))(supports-color@10.2.2)
       effect: 4.1.0
     optionalDependencies:
-      '@opentui/core': 0.9.4(typescript@6.0.3)(web-tree-sitter@0.25.10)
+      '@opentui/core': 0.9.4(@typescript/typescript6@6.0.2)(web-tree-sitter@0.25.10)
       vite: 7.3.7(@types/node@22.19.19)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(lightningcss@1.32.0)(sass@1.97.3)(terser@5.50.0)(tsx@4.23.12)(yaml@2.9.1)
     transitivePeerDependencies:
       - '@opentelemetry/sdk-trace-web'
@@ -36134,14 +35701,14 @@ snapshots:
       '@standard-schema/spec': 1.1.0
       effect: 4.1.0
 
-  '@opencode/server@2.4.1(@ai-sdk/provider-utils@packages+provider-utils)(@opentelemetry/api@1.9.0)(@opentelemetry/semantic-conventions@1.43.0)(@opentui/core@0.9.4(typescript@6.0.3)(web-tree-sitter@0.25.10))(@types/pg@8.15.6)(@upstash/redis@1.38.0)(arktype@2.1.28)(encoding@0.1.13)(graphql@16.14.0)(redis@6.4.0(@opentelemetry/api@1.9.0))(sql.js@1.14.1)(supports-color@10.2.2)(typebox@1.3.27)(typescript@6.0.3)(valibot@1.4.0(typescript@6.0.3))(vite@7.3.7(@types/node@22.19.19)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(lightningcss@1.32.0)(sass@1.97.3)(terser@5.50.0)(tsx@4.23.12)(yaml@2.9.1))(web-tree-sitter@0.25.10)(ws@8.23.0)':
+  '@opencode/server@2.4.1(@ai-sdk/provider-utils@packages+provider-utils)(@opentelemetry/api@1.9.0)(@opentelemetry/semantic-conventions@1.43.0)(@opentui/core@0.9.4(@typescript/typescript6@6.0.2)(web-tree-sitter@0.25.10))(@types/pg@8.15.6)(@typescript/typescript6@6.0.2)(@upstash/redis@1.38.0)(arktype@2.1.28)(encoding@0.1.13)(graphql@16.14.0)(redis@6.4.0(@opentelemetry/api@1.9.0))(sql.js@1.14.1)(supports-color@10.2.2)(typebox@1.3.27)(valibot@1.4.0(@typescript/typescript6@6.0.2))(vite@7.3.7(@types/node@22.19.19)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(lightningcss@1.32.0)(sass@1.97.3)(terser@5.50.0)(tsx@4.23.12)(yaml@2.9.1))(web-tree-sitter@0.25.10)(ws@8.23.0)':
     dependencies:
       '@effect/platform-node': 4.1.0(effect@4.1.0)(redis@6.4.0(@opentelemetry/api@1.9.0))
       '@effect/platform-node-shared': 4.1.0(effect@4.1.0)
-      '@opencode/core': 2.4.1(@ai-sdk/provider-utils@packages+provider-utils)(@opentelemetry/api@1.9.0)(@opentelemetry/semantic-conventions@1.43.0)(@opentui/core@0.9.4(typescript@6.0.3)(web-tree-sitter@0.25.10))(@types/pg@8.15.6)(@upstash/redis@1.38.0)(arktype@2.1.28)(encoding@0.1.13)(graphql@16.14.0)(redis@6.4.0(@opentelemetry/api@1.9.0))(sql.js@1.14.1)(supports-color@10.2.2)(typebox@1.3.27)(valibot@1.4.0(typescript@6.0.3))(vite@7.3.7(@types/node@22.19.19)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(lightningcss@1.32.0)(sass@1.97.3)(terser@5.50.0)(tsx@4.23.12)(yaml@2.9.1))(ws@8.23.0)
+      '@opencode/core': 2.4.1(@ai-sdk/provider-utils@packages+provider-utils)(@opentelemetry/api@1.9.0)(@opentelemetry/semantic-conventions@1.43.0)(@opentui/core@0.9.4(@typescript/typescript6@6.0.2)(web-tree-sitter@0.25.10))(@types/pg@8.15.6)(@upstash/redis@1.38.0)(arktype@2.1.28)(encoding@0.1.13)(graphql@16.14.0)(redis@6.4.0(@opentelemetry/api@1.9.0))(sql.js@1.14.1)(supports-color@10.2.2)(typebox@1.3.27)(valibot@1.4.0(@typescript/typescript6@6.0.2))(vite@7.3.7(@types/node@22.19.19)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(lightningcss@1.32.0)(sass@1.97.3)(terser@5.50.0)(tsx@4.23.12)(yaml@2.9.1))(ws@8.23.0)
       '@opencode/protocol': 2.4.1
       '@opencode/schema': 2.4.1
-      '@opencode/simulation': 2.4.1(@ai-sdk/provider-utils@packages+provider-utils)(@opentelemetry/api@1.9.0)(@opentelemetry/semantic-conventions@1.43.0)(@types/pg@8.15.6)(@upstash/redis@1.38.0)(arktype@2.1.28)(encoding@0.1.13)(graphql@16.14.0)(redis@6.4.0(@opentelemetry/api@1.9.0))(sql.js@1.14.1)(supports-color@10.2.2)(typebox@1.3.27)(typescript@6.0.3)(valibot@1.4.0(typescript@6.0.3))(vite@7.3.7(@types/node@22.19.19)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(lightningcss@1.32.0)(sass@1.97.3)(terser@5.50.0)(tsx@4.23.12)(yaml@2.9.1))(web-tree-sitter@0.25.10)
+      '@opencode/simulation': 2.4.1(@ai-sdk/provider-utils@packages+provider-utils)(@opentelemetry/api@1.9.0)(@opentelemetry/semantic-conventions@1.43.0)(@types/pg@8.15.6)(@typescript/typescript6@6.0.2)(@upstash/redis@1.38.0)(arktype@2.1.28)(encoding@0.1.13)(graphql@16.14.0)(redis@6.4.0(@opentelemetry/api@1.9.0))(sql.js@1.14.1)(supports-color@10.2.2)(typebox@1.3.27)(valibot@1.4.0(@typescript/typescript6@6.0.2))(vite@7.3.7(@types/node@22.19.19)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(lightningcss@1.32.0)(sass@1.97.3)(terser@5.50.0)(tsx@4.23.12)(yaml@2.9.1))(web-tree-sitter@0.25.10)
       '@opencode/util': 2.4.1(@opentelemetry/semantic-conventions@1.43.0)(redis@6.4.0(@opentelemetry/api@1.9.0))(supports-color@10.2.2)
       effect: 4.1.0
     transitivePeerDependencies:
@@ -36210,14 +35777,14 @@ snapshots:
       - web-tree-sitter
       - ws
 
-  '@opencode/simulation@2.4.1(@ai-sdk/provider-utils@packages+provider-utils)(@opentelemetry/api@1.9.0)(@opentelemetry/semantic-conventions@1.43.0)(@types/pg@8.15.6)(@upstash/redis@1.38.0)(arktype@2.1.28)(encoding@0.1.13)(graphql@16.14.0)(redis@6.4.0(@opentelemetry/api@1.9.0))(sql.js@1.14.1)(supports-color@10.2.2)(typebox@1.3.27)(typescript@6.0.3)(valibot@1.4.0(typescript@6.0.3))(vite@7.3.7(@types/node@22.19.19)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(lightningcss@1.32.0)(sass@1.97.3)(terser@5.50.0)(tsx@4.23.12)(yaml@2.9.1))(web-tree-sitter@0.25.10)':
+  '@opencode/simulation@2.4.1(@ai-sdk/provider-utils@packages+provider-utils)(@opentelemetry/api@1.9.0)(@opentelemetry/semantic-conventions@1.43.0)(@types/pg@8.15.6)(@typescript/typescript6@6.0.2)(@upstash/redis@1.38.0)(arktype@2.1.28)(encoding@0.1.13)(graphql@16.14.0)(redis@6.4.0(@opentelemetry/api@1.9.0))(sql.js@1.14.1)(supports-color@10.2.2)(typebox@1.3.27)(valibot@1.4.0(@typescript/typescript6@6.0.2))(vite@7.3.7(@types/node@22.19.19)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(lightningcss@1.32.0)(sass@1.97.3)(terser@5.50.0)(tsx@4.23.12)(yaml@2.9.1))(web-tree-sitter@0.25.10)':
     dependencies:
       '@opencode/ai': 2.4.1(supports-color@10.2.2)
-      '@opencode/core': 2.4.1(@ai-sdk/provider-utils@packages+provider-utils)(@opentelemetry/api@1.9.0)(@opentelemetry/semantic-conventions@1.43.0)(@opentui/core@0.9.4(typescript@6.0.3)(web-tree-sitter@0.25.10))(@types/pg@8.15.6)(@upstash/redis@1.38.0)(arktype@2.1.28)(encoding@0.1.13)(graphql@16.14.0)(redis@6.4.0(@opentelemetry/api@1.9.0))(sql.js@1.14.1)(supports-color@10.2.2)(typebox@1.3.27)(valibot@1.4.0(typescript@6.0.3))(vite@7.3.7(@types/node@22.19.19)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(lightningcss@1.32.0)(sass@1.97.3)(terser@5.50.0)(tsx@4.23.12)(yaml@2.9.1))(ws@8.21.0)
-      '@opencode/plugin': 2.4.1(@opentelemetry/semantic-conventions@1.43.0)(@opentui/core@0.9.4(typescript@6.0.3)(web-tree-sitter@0.25.10))(redis@6.4.0(@opentelemetry/api@1.9.0))(supports-color@10.2.2)(vite@7.3.7(@types/node@22.19.19)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(lightningcss@1.32.0)(sass@1.97.3)(terser@5.50.0)(tsx@4.23.12)(yaml@2.9.1))
+      '@opencode/core': 2.4.1(@ai-sdk/provider-utils@packages+provider-utils)(@opentelemetry/api@1.9.0)(@opentelemetry/semantic-conventions@1.43.0)(@opentui/core@0.9.4(@typescript/typescript6@6.0.2)(web-tree-sitter@0.25.10))(@types/pg@8.15.6)(@upstash/redis@1.38.0)(arktype@2.1.28)(encoding@0.1.13)(graphql@16.14.0)(redis@6.4.0(@opentelemetry/api@1.9.0))(sql.js@1.14.1)(supports-color@10.2.2)(typebox@1.3.27)(valibot@1.4.0(@typescript/typescript6@6.0.2))(vite@7.3.7(@types/node@22.19.19)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(lightningcss@1.32.0)(sass@1.97.3)(terser@5.50.0)(tsx@4.23.12)(yaml@2.9.1))(ws@8.21.0)
+      '@opencode/plugin': 2.4.1(@opentelemetry/semantic-conventions@1.43.0)(@opentui/core@0.9.4(@typescript/typescript6@6.0.2)(web-tree-sitter@0.25.10))(redis@6.4.0(@opentelemetry/api@1.9.0))(supports-color@10.2.2)(vite@7.3.7(@types/node@22.19.19)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(lightningcss@1.32.0)(sass@1.97.3)(terser@5.50.0)(tsx@4.23.12)(yaml@2.9.1))
       '@opencode/protocol': 2.4.1
       '@opencode/util': 2.4.1(@opentelemetry/semantic-conventions@1.43.0)(redis@6.4.0(@opentelemetry/api@1.9.0))(supports-color@10.2.2)
-      '@opentui/core': 0.9.4(typescript@6.0.3)(web-tree-sitter@0.25.10)
+      '@opentui/core': 0.9.4(@typescript/typescript6@6.0.2)(web-tree-sitter@0.25.10)
       effect: 4.1.0
       ws: 8.21.0
     transitivePeerDependencies:
@@ -37338,9 +36905,9 @@ snapshots:
   '@opentui/core-win32-x64@0.9.4':
     optional: true
 
-  '@opentui/core@0.9.4(typescript@6.0.3)(web-tree-sitter@0.25.10)':
+  '@opentui/core@0.9.4(@typescript/typescript6@6.0.2)(web-tree-sitter@0.25.10)':
     dependencies:
-      bun-ffi-structs: 0.3.1(typescript@6.0.3)
+      bun-ffi-structs: 0.3.1(@typescript/typescript6@6.0.2)
       diff: 9.0.0
       string-width: 7.2.0
       web-tree-sitter: 0.25.10
@@ -43304,48 +42871,6 @@ snapshots:
       - utf-8-validate
       - ws
 
-  '@workflow/cli@5.0.2(@aws-sdk/credential-provider-web-identity@3.972.49)(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(react@18.3.1)(supports-color@10.2.2)(ws@8.21.3)':
-    dependencies:
-      '@oclif/core': 4.11.4
-      '@oclif/plugin-help': 6.2.37
-      '@swc/core': 1.15.3(@swc/helpers@0.5.23)
-      '@vercel/cli-auth': 0.0.1
-      '@workflow/builders': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(supports-color@10.2.2)(ws@8.21.3)
-      '@workflow/core': 5.1.0(@opentelemetry/api@1.9.1)(supports-color@10.2.2)(ws@8.21.3)
-      '@workflow/errors': 5.0.2
-      '@workflow/swc-plugin': 5.0.0(@swc/core@1.15.3(@swc/helpers@0.5.23))
-      '@workflow/utils': 5.0.1
-      '@workflow/web': 5.0.2(@opentelemetry/api@1.9.1)(react@18.3.1)
-      '@workflow/world': 5.0.2
-      '@workflow/world-local': 5.0.2(@opentelemetry/api@1.9.1)
-      '@workflow/world-vercel': 5.1.0(@aws-sdk/credential-provider-web-identity@3.972.49)(@opentelemetry/api@1.9.1)
-      boxen: 8.0.1
-      builtin-modules: 5.0.0
-      chalk: 5.6.2
-      chokidar: 4.0.3
-      date-fns: 4.1.0
-      dotenv: 17.4.2
-      easy-table: 1.2.0
-      enhanced-resolve: 5.19.0
-      esbuild: 0.28.2
-      find-up: 7.0.0
-      mixpart: 0.0.4
-      open: 10.2.0
-      ora: 8.2.0
-      terminal-link: 5.0.0
-      tinyglobby: 0.2.17
-      xdg-app-paths: 5.1.0
-      zod: 4.6.7
-    transitivePeerDependencies:
-      - '@aws-sdk/credential-provider-web-identity'
-      - '@opentelemetry/api'
-      - '@swc/helpers'
-      - bufferutil
-      - react
-      - supports-color
-      - utf-8-validate
-      - ws
-
   '@workflow/cli@5.0.2(@aws-sdk/credential-provider-web-identity@3.972.49)(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(react@19.0.0-rc-cc1ec60d0d-20240607)(supports-color@8.1.1)(ws@8.21.3)':
     dependencies:
       '@oclif/core': 4.11.4
@@ -45147,9 +44672,9 @@ snapshots:
 
   builtin-modules@5.0.0: {}
 
-  bun-ffi-structs@0.3.1(typescript@6.0.3):
+  bun-ffi-structs@0.3.1(@typescript/typescript6@6.0.2):
     dependencies:
-      typescript: 6.0.3
+      typescript: '@typescript/typescript6@6.0.2'
 
   bun-pty@0.4.11: {}
 
@@ -46589,7 +46114,7 @@ snapshots:
 
   dotenv@17.4.2: {}
 
-  drizzle-orm@1.0.0-rc.5-169397b(@effect/sql-sqlite-bun@4.1.0(effect@4.1.0))(@effect/sql-sqlite-node@4.1.0(effect@4.1.0))(@opentelemetry/api@1.9.0)(@types/pg@8.15.6)(@upstash/redis@1.38.0)(arktype@2.1.28)(effect@4.1.0)(sql.js@1.14.1)(typebox@1.3.27)(valibot@1.4.0(typescript@6.0.3))(zod@4.6.7):
+  drizzle-orm@1.0.0-rc.5-169397b(@effect/sql-sqlite-bun@4.1.0(effect@4.1.0))(@effect/sql-sqlite-node@4.1.0(effect@4.1.0))(@opentelemetry/api@1.9.0)(@types/pg@8.15.6)(@upstash/redis@1.38.0)(arktype@2.1.28)(effect@4.1.0)(sql.js@1.14.1)(typebox@1.3.27)(valibot@1.4.0(@typescript/typescript6@6.0.2))(zod@4.6.7):
     optionalDependencies:
       '@effect/sql-sqlite-bun': 4.1.0(effect@4.1.0)
       '@effect/sql-sqlite-node': 4.1.0(effect@4.1.0)
@@ -46600,7 +46125,7 @@ snapshots:
       effect: 4.1.0
       sql.js: 1.14.1
       typebox: 1.3.27
-      valibot: 1.4.0(typescript@6.0.3)
+      valibot: 1.4.0(@typescript/typescript6@6.0.2)
       zod: 4.6.7
 
   dts-resolver@3.0.0: {}
@@ -49902,15 +49427,18 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  konsistent@1.0.0-beta.12:
+  konsistent@1.0.0-beta.15:
     dependencies:
-      '@konsistent/convention': 1.0.0-beta.12(zod@4.6.7)
+      '@konsistent/convention': 1.0.0-beta.15(zod@4.6.7)
       citty: 0.2.2
       picocolors: 1.1.1
       picomatch: 4.0.7
       resolve.exports: 2.0.3
+      semver: 7.8.5
+      smol-toml: 1.9.0
       tinyglobby: 0.2.17
-      typescript: 5.8.3
+      typescript: 7.0.2
+      yaml: 2.9.1
       zod: 4.6.7
 
   kuler@2.0.0: {}
@@ -50040,13 +49568,6 @@ snapshots:
       '@libfx/libfx-darwin-x64': 0.0.16
       '@libfx/libfx-linux-arm64-gnu': 0.0.16
       '@libfx/libfx-linux-x64-gnu': 0.0.16
-
-  libfx@0.0.18:
-    optionalDependencies:
-      '@libfx/libfx-darwin-arm64': 0.0.18
-      '@libfx/libfx-darwin-x64': 0.0.18
-      '@libfx/libfx-linux-arm64-gnu': 0.0.18
-      '@libfx/libfx-linux-x64-gnu': 0.0.18
 
   license-webpack-plugin@4.0.2(webpack@5.105.2(@swc/core@1.15.3(@swc/helpers@0.5.23))(cssnano@7.1.9(postcss@8.5.23))(csso@5.0.5)(esbuild@0.28.1)(lightningcss@1.32.0)(postcss@8.5.23)(uglify-js@3.19.3)):
     dependencies:
@@ -55125,7 +54646,7 @@ snapshots:
     dependencies:
       queue-microtask: 1.2.3
 
-  run@2.1.8(@typescript/typescript6@6.0.2):
+  run@3.0.0(@typescript/typescript6@6.0.2):
     optionalDependencies:
       typescript: '@typescript/typescript6@6.0.2'
 
@@ -56816,8 +56337,6 @@ snapshots:
       media-typer: 1.1.0
       mime-types: 3.0.2
 
-  typebox@1.2.2: {}
-
   typebox@1.3.27: {}
 
   typed-assert@1.0.9: {}
@@ -57461,11 +56980,6 @@ snapshots:
   valibot@1.4.0(@typescript/typescript6@6.0.2):
     optionalDependencies:
       typescript: '@typescript/typescript6@6.0.2'
-
-  valibot@1.4.0(typescript@6.0.3):
-    optionalDependencies:
-      typescript: 6.0.3
-    optional: true
 
   validate-npm-package-license@3.0.4:
     dependencies:
@@ -58370,39 +57884,6 @@ snapshots:
       '@workflow/world': 5.0.0-beta.39
       fake-indexeddb: 6.2.9
       ulid: 3.0.2
-
-  workflow@5.1.0(@aws-sdk/credential-provider-web-identity@3.972.49)(@nestjs/common@10.4.22(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@10.2.2))(@nestjs/core@11.1.18)(@opentelemetry/api@1.9.1)(@swc/cli@0.8.1(@swc/core@1.15.3(@swc/helpers@0.5.23))(chokidar@5.0.0)(supports-color@10.2.2))(@swc/core@1.15.3(@swc/helpers@0.5.23))(@swc/helpers@0.5.23)(@typescript/typescript6@6.0.2)(magicast@0.5.4)(next@16.4.6(@babel/core@7.29.7(supports-color@10.2.2))(@opentelemetry/api@1.9.1)(@playwright/test@1.61.1)(@types/node@22.19.19)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(sass@1.97.3))(react@18.3.1)(supports-color@10.2.2)(ws@8.21.3):
-    dependencies:
-      '@workflow/astro': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(supports-color@10.2.2)(ws@8.21.3)
-      '@workflow/cli': 5.0.2(@aws-sdk/credential-provider-web-identity@3.972.49)(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(react@18.3.1)(supports-color@10.2.2)(ws@8.21.3)
-      '@workflow/core': 5.1.0(@opentelemetry/api@1.9.1)(supports-color@10.2.2)(ws@8.21.3)
-      '@workflow/errors': 5.0.2
-      '@workflow/nest': 5.1.0(@nestjs/common@10.4.22(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@10.2.2))(@nestjs/core@11.1.18)(@opentelemetry/api@1.9.1)(@swc/cli@0.8.1(@swc/core@1.15.3(@swc/helpers@0.5.23))(chokidar@5.0.0)(supports-color@10.2.2))(@swc/core@1.15.3(@swc/helpers@0.5.23))(@swc/helpers@0.5.23)(supports-color@10.2.2)(ws@8.21.3)
-      '@workflow/next': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(next@16.4.6(@babel/core@7.29.7(supports-color@10.2.2))(@opentelemetry/api@1.9.1)(@playwright/test@1.61.1)(@types/node@22.19.19)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(sass@1.97.3))(supports-color@10.2.2)(ws@8.21.3)
-      '@workflow/nitro': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(react@18.3.1)(supports-color@10.2.2)(ws@8.21.3)
-      '@workflow/nuxt': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(magicast@0.5.4)(react@18.3.1)(supports-color@10.2.2)(ws@8.21.3)
-      '@workflow/rollup': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(supports-color@10.2.2)(ws@8.21.3)
-      '@workflow/sveltekit': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(supports-color@10.2.2)(ws@8.21.3)
-      '@workflow/typescript-plugin': 5.0.0(@typescript/typescript6@6.0.2)
-      '@workflow/utils': 5.0.1
-      ms: 2.1.3
-    optionalDependencies:
-      '@opentelemetry/api': 1.9.1
-    transitivePeerDependencies:
-      - '@aws-sdk/credential-provider-web-identity'
-      - '@nestjs/common'
-      - '@nestjs/core'
-      - '@swc/cli'
-      - '@swc/core'
-      - '@swc/helpers'
-      - bufferutil
-      - magicast
-      - next
-      - react
-      - supports-color
-      - typescript
-      - utf-8-validate
-      - ws
 
   workflow@5.1.0(@aws-sdk/credential-provider-web-identity@3.972.49)(@nestjs/common@10.4.22(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@8.1.1))(@nestjs/core@11.1.18)(@opentelemetry/api@1.9.1)(@swc/cli@0.8.1(@swc/core@1.15.3(@swc/helpers@0.5.23))(chokidar@5.0.0)(supports-color@8.1.1))(@swc/core@1.15.3(@swc/helpers@0.5.23))(@swc/helpers@0.5.23)(@typescript/typescript6@6.0.2)(magicast@0.5.4)(next@16.4.6(@babel/core@7.29.7(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@playwright/test@1.61.1)(@types/node@22.19.19)(react-dom@19.0.0-rc-cc1ec60d0d-20240607(react@19.0.0-rc-cc1ec60d0d-20240607))(react@19.0.0-rc-cc1ec60d0d-20240607)(sass@1.97.3))(react@19.0.0-rc-cc1ec60d0d-20240607)(supports-color@8.1.1)(ws@8.21.3):
     dependencies:

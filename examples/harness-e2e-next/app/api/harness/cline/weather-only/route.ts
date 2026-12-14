@@ -41,6 +41,7 @@ export async function POST(request: Request) {
           toUIMessageStream({
             stream: result.stream,
             onError: getHarnessE2EErrorMessage,
+            originalMessages: body.messages,
             onFinish: () => detachAndPersist({ chatId, session }),
           }),
         );

@@ -11,8 +11,8 @@ import { getBrowserWorld } from '@/lib/world';
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createAiSdk } from '@ai-sdk/harness-ai-sdk';
 import { createAiSdkBuiltinTools } from '@ai-sdk/harness-ai-sdk/builtin-tools';
-import { fx } from '@ai-sdk/harness-fx-v2';
-import { pi } from '@ai-sdk/harness-pi-v2';
+import { fx } from '@ai-sdk/harness-fx';
+import { pi } from '@ai-sdk/harness-pi';
 
 /*
  * Next.js's built-in `path-browserify` polyfill sets `path.win32 = null`,

@@ -1,3 +1,4 @@
+import type { ModelProviderOptionsInput } from '@ai-sdk/provider';
 import {
   createIdGenerator,
   type Context,
@@ -44,11 +45,16 @@ const originalGenerateCallId = createIdGenerator({
  *
  * @returns A result object that contains the embedding, the value, and additional information.
  */
-export async function embed<RUNTIME_CONTEXT extends Context = Context>({
+export async function embed<
+  RUNTIME_CONTEXT extends Context = Context,
+  MODEL extends EmbeddingModel = EmbeddingModel,
+  const OPTIONS extends ModelProviderOptionsInput<MODEL, OPTIONS> =
+    ModelProviderOptionsInput<MODEL, never>,
+>({
   model: modelArg,
   value,
   dimensions,
-  providerOptions,
+  providerOptions: providerOptionsInput,
   maxRetries: maxRetriesArg,
   abortSignal,
   headers,
@@ -64,7 +70,7 @@ export async function embed<RUNTIME_CONTEXT extends Context = Context>({
   /**
    * The embedding model to use.
    */
-  model: EmbeddingModel;
+  model: MODEL;
 
   /**
    * The value that should be embedded.
@@ -101,7 +107,7 @@ export async function embed<RUNTIME_CONTEXT extends Context = Context>({
    * to the provider from the AI SDK and enable provider-specific
    * functionality that can be fully encapsulated in the provider.
    */
-  providerOptions?: ProviderOptions;
+  providerOptions?: OPTIONS;
 
   /**
    * Optional telemetry configuration.
@@ -155,6 +161,7 @@ export async function embed<RUNTIME_CONTEXT extends Context = Context>({
     generateCallId?: () => string;
   };
 }): Promise<EmbedResult> {
+  const providerOptions = providerOptionsInput as ProviderOptions | undefined;
   validateEmbeddingDimensions(dimensions);
 
   const model = resolveEmbeddingModel(modelArg);

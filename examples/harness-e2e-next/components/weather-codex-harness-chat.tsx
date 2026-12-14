@@ -93,7 +93,7 @@ export default function WeatherCodexHarnessChat({
                   />
                 );
               }
-              case 'tool-bash': {
+              case 'tool-shell': {
                 return <HarnessBashToolView invocation={part} key={index} />;
               }
               case 'dynamic-tool': {

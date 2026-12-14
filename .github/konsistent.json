@@ -358,8 +358,7 @@
       "name": "harness-package-must-export-required-symbols",
       "description": "Every harness package must have specific files that export a specific set of symbols.",
       "paths": [
-        "packages/harness-{harnessId}-v2/src/index.ts",
-        "packages/harness-{harnessId:matches(^ai-sdk$)}/src/index.ts"
+        "packages/harness-{harnessId:matches(^(ai-sdk|claude-code|codex|fx|opencode|pi)$)}/src/index.ts"
       ],
       "must": [
         {
@@ -423,14 +422,21 @@
               }
             ],
             "exportConstants": ["${harnessId.toCamelCase()}"],
-            "callFunction": ["create${harnessId.toPascalCase()}"]
+            "callFunctions": ["create${harnessId.toPascalCase()}"],
+            "callMethods": [
+              {
+                "name": "run",
+                "on": "drive",
+                "arguments": []
+              }
+            ]
           }
         },
         {
           "name": "harness-file-harness-must-express-builtin-tools",
           "description": "Every harness file's harness must express its built-in tools.",
           "for": { "files": ["${harnessId}-harness.ts"] },
-          "excludeFiles": ["ai-sdk-harness.ts", "claude-code-harness.ts"],
+          "excludeFiles": ["ai-sdk-harness.ts"],
           "must": {
             "importValues": [
               {
@@ -467,7 +473,7 @@
                 "name": "${harnessId.toConstantCase()}_BUILTIN_TOOLS"
               }
             ],
-            "callFunction": ["harnessV2BuiltinTool"]
+            "callFunctions": ["harnessV2BuiltinTool"]
           }
         },
         {
@@ -558,7 +564,14 @@
             ],
             "exportClasses": [
               {
-                "name": "${harnessId.toPascalCase()}Drive"
+                "name": "${harnessId.toPascalCase()}Drive",
+                "methods": [
+                  {
+                    "name": "run",
+                    "receiveParamsOfTypes": [],
+                    "returnValueOfType": "Promise<void>"
+                  }
+                ]
               }
             ],
             "exportTypes": [
@@ -599,7 +612,7 @@
                 "name": "hydrate${harnessId.toPascalCase()}SandboxSkills"
               }
             ],
-            "callFunction": ["writeSkills"]
+            "callFunctions": ["writeSkills"]
           }
         },
         {
@@ -635,7 +648,7 @@
           "ifNot": { "hasFile": "${harnessId}-binary.ts" },
           "for": { "files": ["${harnessId}-*.ts"] },
           "mustNot": {
-            "callFunction": ["unsafeEmit"]
+            "callFunctions": ["unsafeEmit"]
           }
         },
         {
@@ -686,7 +699,7 @@
                 "from": "./${harnessId}-auth"
               }
             ],
-            "callFunction": ["prepare${harnessId.toPascalCase()}SandboxAuth"]
+            "callFunctions": ["prepare${harnessId.toPascalCase()}SandboxAuth"]
           }
         },
         {
@@ -701,12 +714,7 @@
                 "from": "@ai-sdk/harness"
               },
               {
-                "name": "Experimental_SandboxSession",
-                "alias": "SandboxSession",
-                "from": "@ai-sdk/provider-utils"
-              },
-              {
-                "name": "HarnessV2NetworkSandboxSession",
+                "name": "HarnessV2ScopedSandboxSession",
                 "from": "@ai-sdk/harness"
               }
             ],
@@ -716,7 +724,7 @@
                 "from": "@ai-sdk/harness/utils"
               }
             ],
-            "callFunction": ["createCredentialRequestTransformation"],
+            "callFunctions": ["createCredentialRequestTransformation"],
             "exportFunctions": [
               {
                 "name": "prepare${harnessId.toPascalCase()}SandboxAuth"
@@ -730,9 +738,7 @@
       "name": "legacy-harness-package-must-export-required-symbols",
       "description": "Every harness package must have specific files that export a specific set of symbols.",
       "paths": [
-        "packages/harness-{harnessId}/src/index.ts",
-        "!packages/harness-*-v2/src/index.ts",
-        "!packages/harness-ai-sdk/src/index.ts"
+        "packages/harness-{harnessId:matches(^(acp|cline|cursor|deepagents|github-copilot|grok-build)$)}/src/index.ts"
       ],
       "must": [
         {
@@ -847,7 +853,7 @@
                 "from": "@ai-sdk/harness/utils"
               }
             ],
-            "callFunction": [
+            "callFunctions": [
               "createBridgeAuthKeyPair",
               "createBridgeWebSocketConnect",
               "resolveBridgeEndpoint"
@@ -894,7 +900,7 @@
             }
           },
           "must": {
-            "callFunction": ["createACP"],
+            "callFunctions": ["createACP"],
             "exportTypes": [
               {
                 "name": "${harnessId.toPascalCase()}HarnessSettings",
@@ -972,7 +978,7 @@
                 "from": "@ai-sdk/harness/utils"
               }
             ],
-            "callFunction": ["resolveBridgeEndpoint"]
+            "callFunctions": ["resolveBridgeEndpoint"]
           }
         },
         {
@@ -1526,7 +1532,7 @@
             "importValues": [
               { "name": "runVerifier", "from": "../../tools/verifiers/api.ts" }
             ],
-            "callFunction": ["runVerifier"]
+            "callFunctions": ["runVerifier"]
           },
           "mustNot": {
             "importValuesFrom": ["../../tools/verifiers/internal/*"]
