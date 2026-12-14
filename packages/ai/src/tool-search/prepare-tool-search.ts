@@ -113,8 +113,10 @@ export function createToolSearchState({
                     toolsContext,
                     experimental_sandbox,
                   });
+                  const summary = (candidate as { summary?: string }).summary;
                   return {
                     name,
+                    summary,
                     ...(description == null ? {} : { description }),
                   };
                 });
@@ -126,7 +128,10 @@ export function createToolSearchState({
                 const rankedNames = customSearch
                   ? await customSearch({
                       query,
-                      tools: availableTools.map(tool => ({ ...tool })),
+                      tools: availableTools.map(tool => ({
+                        name: tool.name,
+                        description: tool.description,
+                      })),
                     })
                   : availableTools
                       .map(({ name, description }) => {

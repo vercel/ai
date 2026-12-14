@@ -12,7 +12,7 @@ expectTypeOf<InferToolInput<typeof search>>().toEqualTypeOf<{
   query: string;
 }>();
 expectTypeOf<InferToolOutput<typeof search>>().toEqualTypeOf<{
-  tools: Array<{ name: string; description?: string }>;
+  tools: Array<{ name: string; summary?: string; description?: string }>;
 }>();
 
 const tools = {
