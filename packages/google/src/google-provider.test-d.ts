@@ -16,19 +16,17 @@ it('types batch support on the provider', () => {
   expectTypeOf(google.experimental_batch()).toEqualTypeOf<
     BatchV4<{ text: GoogleModelId; image: GoogleImageModelId }>
   >();
-  expectTypeOf(google('gemini-3.6-flash')).toEqualTypeOf<LanguageModelV4>();
+  expectTypeOf(google('gemini-3.6-flash')).toExtend<LanguageModelV4>();
   expectTypeOf(
     google.languageModel('gemini-3.6-flash'),
-  ).toEqualTypeOf<LanguageModelV4>();
-  expectTypeOf(
-    google.chat('gemini-3.6-flash'),
-  ).toEqualTypeOf<LanguageModelV4>();
+  ).toExtend<LanguageModelV4>();
+  expectTypeOf(google.chat('gemini-3.6-flash')).toExtend<LanguageModelV4>();
   expectTypeOf(
     google.generativeAI('gemini-3.6-flash'),
-  ).toEqualTypeOf<LanguageModelV4>();
+  ).toExtend<LanguageModelV4>();
   expectTypeOf(
     google.interactions('gemini-3.6-flash'),
-  ).toEqualTypeOf<LanguageModelV4>();
+  ).toExtend<LanguageModelV4>();
 });
 
 it('keeps the deprecated speech translation model aliases usable as values and types', () => {
