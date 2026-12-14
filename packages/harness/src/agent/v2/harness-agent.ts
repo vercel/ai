@@ -2,6 +2,7 @@ import { posix } from 'node:path';
 import {
   isSerializableValue,
   type JSONSchema7,
+  type JSONValue,
   type SerializableValue,
 } from '@ai-sdk/provider';
 import {
@@ -251,6 +252,23 @@ export type HarnessAgentWithdrawResult = 'withdrawn' | 'already-delivered';
  * work was pending.
  */
 export type HarnessAgentDriveOutcome = SessionDriveOutcome;
+
+/**
+ * Serializable checkpoint of a non-durable HarnessV2 session, returned by
+ * `exportCheckpoint()` and accepted by `createSession({ resumeFrom })` to
+ * restore the session in the same or another process.
+ */
+export type HarnessAgentNonDurableCheckpoint = {
+  /**
+   * ID of the in-memory World run that held the session's log and stream.
+   */
+  readonly runId: string;
+
+  /**
+   * JSON-encoded checkpoint payload exported from the in-memory World.
+   */
+  readonly data: JSONValue;
+};
 
 /**
  * Where `readStream()` starts reading a session's stream.
@@ -830,6 +848,7 @@ export class HarnessAgent<
     sandboxId?: string;
     sandboxSession?: SandboxSession | HarnessV2NetworkSandboxSession;
     runId?: string;
+    resumeFrom?: HarnessAgentNonDurableCheckpoint;
   }): Promise<HarnessAgentSession> {
     if ((options as { toolsContext?: unknown }).toolsContext !== undefined) {
       throw new Error(
@@ -860,6 +879,23 @@ export class HarnessAgent<
     let sessionId = options.sessionId;
     let sandboxId = sandboxSessionId ?? options.sandboxId;
     let runId = options.runId;
+    if (options.resumeFrom != null) {
+      if (this.durable || !isInMemoryWorld(this.world)) {
+        throw new Error(
+          'HarnessAgent.createSession: `resumeFrom` is only supported in non-durable mode.',
+        );
+      }
+      if (runId != null && runId !== options.resumeFrom.runId) {
+        throw new Error(
+          'HarnessAgent.createSession: `runId` must match `resumeFrom.runId` when both are provided.',
+        );
+      }
+      runId = options.resumeFrom.runId;
+      await this.world.seedJson({
+        runId,
+        data: options.resumeFrom.data,
+      });
+    }
     let encryption: HarnessAgentStorageEncryption;
     if (runId != null) {
       const run = await this.world.runs.get(runId);
@@ -916,6 +952,32 @@ export class HarnessAgent<
     this.bindSession({ session });
     this.storageEncryption.set(session, Promise.resolve(encryption!));
     return session;
+  }
+
+  /**
+   * Exports a serializable checkpoint for a non-durable session so it can be
+   * restored later or in another process via `createSession({ resumeFrom })`.
+   *
+   * Only supported in non-durable mode. Pass `evict: true` to remove the run
+   * from the agent's in-memory World after exporting so long-lived processes
+   * do not retain finished session state in memory.
+   */
+  async exportCheckpoint(options: {
+    session: HarnessAgentSession;
+    evict?: boolean;
+  }): Promise<HarnessAgentNonDurableCheckpoint> {
+    if (this.durable || !isInMemoryWorld(this.world)) {
+      throw new Error(
+        'HarnessAgent.exportCheckpoint: `exportCheckpoint()` is only supported in non-durable mode.',
+      );
+    }
+    const { runId } = options.session;
+    const data = await this.world.exportJson({ runId });
+    if (options.evict === true) {
+      this.world.deleteRun({ runId });
+      this.storageEncryption.delete(options.session);
+    }
+    return { runId, data };
   }
 
   /**

@@ -44,6 +44,7 @@ export type {
 export { HarnessAgentSession } from './harness-agent-session';
 export type {
   HarnessAgentDriveOutcome,
+  HarnessAgentNonDurableCheckpoint,
   HarnessAgentReadStreamEnd,
   HarnessAgentReadStreamStart,
   HarnessAgentWithdrawResult,
