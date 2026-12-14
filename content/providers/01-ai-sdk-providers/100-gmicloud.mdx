@@ -84,8 +84,13 @@ You can use the following optional settings to customize the GMI Cloud provider 
 
 - **baseURL** _string_
 
-  Use a different URL prefix for API calls.
+  Use a different URL prefix for chat API calls.
   The default prefix is `https://api.gmi-serving.com/v1`.
+
+- **imageBaseURL** _string_
+
+  Use a different URL prefix for image generation requests.
+  The default prefix is `https://console.gmicloud.ai/api/v1/ie/requestqueue/apikey`.
 
 - **apiKey** _string | PromiseLike&lt;string&gt; | (() =&gt; string | PromiseLike&lt;string&gt;)_
 
@@ -116,7 +121,25 @@ const { text } = await generateText({
 });
 ```
 
-GMI Cloud serves an evolving catalog of open-weight models, so model ids are typed as `string`. Embedding and image models are not supported.
+GMI Cloud serves an evolving catalog of open-weight language models, so chat model IDs are typed as `string`.
+
+## Image Models
+
+Use `gmicloud.imageModel()` with `generateImage` to generate an image from a text prompt.
+
+```ts
+import { gmicloud } from '@ai-sdk/gmicloud';
+import { generateImage } from 'ai';
+
+const { image } = await generateImage({
+  model: gmicloud.imageModel('gemini-3.1-flash-image-preview'),
+  prompt:
+    'Studio photograph of a brushed steel trail bottle on warm sandstone.',
+  aspectRatio: '4:3',
+});
+```
+
+Gemini 3.1 Flash Image Preview supports `aspectRatio` values listed in the [GMI Cloud API reference](https://docs.gmicloud.ai/model-quickstarts/image/gemini-3-1-flash-image-preview). The adapter uses the model's default resolution and returns one image per request.
 
 ## Error diagnostics
 
