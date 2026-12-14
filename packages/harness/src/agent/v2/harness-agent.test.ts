@@ -8197,7 +8197,7 @@ describe('responseMessages', () => {
         const result = await agent.stream({ session, prompt: 'Inspect it.' });
         for await (const part of result.fullStream) {
           if (part.type === 'tool-result') {
-            streamToolResultParts.push(part as Record<string, unknown>);
+            streamToolResultParts.push(part);
           }
         }
         responseMessages = await result.responseMessages;
