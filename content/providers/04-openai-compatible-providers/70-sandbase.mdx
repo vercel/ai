@@ -1,0 +1,136 @@
+---
+title: SandBase
+description: Use the SandBase OpenAI compatible API with the AI SDK.
+---
+
+# SandBase Provider
+
+[SandBase](https://www.sandbase.ai/) is an API platform that provides access to models from multiple AI labs through a single API key. Its language models are available through an OpenAI-compatible Chat Completions API, which you can use with the AI SDK through the `@ai-sdk/openai-compatible` module.
+
+## Setup
+
+Install the OpenAI Compatible provider:
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+Create a SandBase API key in the [SandBase console](https://www.sandbase.ai/console/keys) and set it as a server-side environment variable:
+
+```bash
+export SANDBASE_API_KEY=your-api-key
+```
+
+## Provider Instance
+
+Create a SandBase provider instance with `createOpenAICompatible`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const sandbase = createOpenAICompatible({
+  name: 'sandbase',
+  apiKey: process.env.SANDBASE_API_KEY,
+  baseURL: 'https://api.sandbase.ai/v1',
+});
+```
+
+The `apiKey` setting sends your key as a Bearer token in the `Authorization` header.
+
+## Language Models
+
+Create a language model by passing a SandBase model ID to the provider instance. Model IDs use the `vendor/model` format, for example `anthropic/claude-sonnet-5`, `openai/gpt-5.4-mini`, or `deepseek/deepseek-v4.1-flash`:
+
+```ts
+const model = sandbase('deepseek/deepseek-v4.1-flash');
+```
+
+### Generate Text
+
+Use `generateText` to generate text with the model:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const sandbase = createOpenAICompatible({
+  name: 'sandbase',
+  apiKey: process.env.SANDBASE_API_KEY,
+  baseURL: 'https://api.sandbase.ai/v1',
+});
+
+const { text } = await generateText({
+  model: sandbase('deepseek/deepseek-v4.1-flash'),
+  prompt: 'Explain what an API gateway does in one sentence.',
+});
+
+console.log(text);
+```
+
+### Stream Text
+
+Use `streamText` to stream text as it is generated:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { streamText } from 'ai';
+
+const sandbase = createOpenAICompatible({
+  name: 'sandbase',
+  apiKey: process.env.SANDBASE_API_KEY,
+  baseURL: 'https://api.sandbase.ai/v1',
+});
+
+const result = streamText({
+  model: sandbase('deepseek/deepseek-v4.1-flash'),
+  prompt: 'Count from 1 to 5, separated by spaces.',
+});
+
+for await (const textPart of result.textStream) {
+  process.stdout.write(textPart);
+}
+```
+
+### Tool Calling
+
+Models that support function calling can use AI SDK tools:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText, stepCountIs, tool } from 'ai';
+import { z } from 'zod';
+
+const sandbase = createOpenAICompatible({
+  name: 'sandbase',
+  apiKey: process.env.SANDBASE_API_KEY,
+  baseURL: 'https://api.sandbase.ai/v1',
+});
+
+const { text } = await generateText({
+  model: sandbase('openai/gpt-5.4-mini'),
+  tools: {
+    weather: tool({
+      description: 'Get the weather in a location',
+      inputSchema: z.object({
+        location: z.string().describe('The location to get the weather for'),
+      }),
+      execute: async ({ location }) => ({ location, temperature: 72 }),
+    }),
+  },
+  stopWhen: stepCountIs(2),
+  prompt: 'What is the weather in San Francisco?',
+});
+
+console.log(text);
+```
+
+## Supported Models and Capabilities
+
+This integration uses SandBase's OpenAI-compatible Chat Completions endpoint for text generation, streaming, and tool calling. Support for tools, vision, and other model-specific features depends on the selected model.
+
+The model catalog changes over time. Use the [SandBase model catalog](https://www.sandbase.ai/models) or the authenticated `GET https://api.sandbase.ai/v1/models` endpoint to find current model IDs. SandBase image, video, and audio models use a separate API that is not OpenAI-compatible and is outside the scope of this integration.
+
+## Resources
+
+- [SandBase documentation](https://www.sandbase.ai/docs)
+- [SandBase model catalog](https://www.sandbase.ai/models)
+- [SandBase API keys](https://www.sandbase.ai/console/keys)
+- [AI SDK OpenAI Compatible provider](/providers/openai-compatible-providers)
