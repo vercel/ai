@@ -24,6 +24,7 @@ import {
 } from '@ai-sdk/harness/utils';
 import type { JSONValue } from '@ai-sdk/provider';
 import {
+  convertUint8ArrayToBase64,
   getErrorMessage,
   safeParseJSON,
   type UserModelMessage,
@@ -33,6 +34,7 @@ import {
   createOpenCodeHost,
   type OpenCodeHostInstance,
   type OpenCodeToolCallbackResult,
+  type OpenCodeToolContentPart,
 } from './opencode-host';
 import {
   OPENCODE_NATIVE_QUESTION_TOOL_NAME,
@@ -261,14 +263,14 @@ function toOpenCodeToolResult(options: {
   switch (output.type) {
     case 'result': {
       const { raw, modelOutput, isError } = output.value;
-      const text = formatModelOutputText({ raw, modelOutput });
       if (isError) {
+        const text = formatModelOutputText({ raw, modelOutput });
         return { ok: false, message: text || `Tool "${toolName}" failed.` };
       }
       return {
         ok: true,
         output: raw,
-        content: [{ type: 'text', text: text || '(no output)' }],
+        content: formatModelOutputContent({ raw, modelOutput }),
       };
     }
     case 'denied':
@@ -301,6 +303,73 @@ function toOpenCodeToolResult(options: {
       };
     }
   }
+}
+
+/**
+ * Converts a `HarnessV2ToolExecutionValue` into OpenCode `Tool.Content` parts,
+ * preserving inline image files alongside text parts.
+ */
+function formatModelOutputContent(options: {
+  /**
+   * Raw tool result value.
+   */
+  raw: JSONValue;
+
+  /**
+   * Optional model-facing `ToolResultOutput`.
+   */
+  modelOutput?: {
+    /**
+     * Output variant discriminator.
+     */
+    readonly type: string;
+    /**
+     * Optional payload value.
+     */
+    readonly value?: unknown;
+  };
+}): ReadonlyArray<OpenCodeToolContentPart> {
+  const { raw, modelOutput } = options;
+  if (modelOutput?.type === 'content' && Array.isArray(modelOutput.value)) {
+    const parts: OpenCodeToolContentPart[] = [];
+    for (const part of modelOutput.value) {
+      if (typeof part !== 'object' || part === null) continue;
+      const record = part as Record<string, unknown>;
+      if (record.type === 'text' && typeof record.text === 'string') {
+        parts.push({ type: 'text', text: record.text });
+        continue;
+      }
+      if (
+        record.type === 'file' &&
+        typeof record.mediaType === 'string' &&
+        typeof record.data === 'object' &&
+        record.data !== null
+      ) {
+        const dataRecord = record.data as Record<string, unknown>;
+        if (
+          dataRecord.type === 'data' &&
+          (typeof dataRecord.data === 'string' ||
+            dataRecord.data instanceof Uint8Array)
+        ) {
+          const base64 =
+            typeof dataRecord.data === 'string'
+              ? dataRecord.data
+              : convertUint8ArrayToBase64(dataRecord.data);
+          parts.push({
+            type: 'file',
+            uri: `data:${record.mediaType};base64,${base64}`,
+            mime: record.mediaType,
+          });
+          continue;
+        }
+      }
+    }
+    if (parts.length > 0) {
+      return parts;
+    }
+  }
+  const text = formatModelOutputText({ raw, modelOutput });
+  return [{ type: 'text', text: text || '(no output)' }];
 }
 
 /**
@@ -1087,7 +1156,9 @@ export class OpenCodeDrive {
                   };
                 }
                 const text =
-                  nativeResult.content?.map(part => part.text).join('\n') ??
+                  nativeResult.content
+                    ?.flatMap(part => (part.type === 'text' ? [part.text] : []))
+                    .join('\n') ??
                   (typeof nativeResult.output === 'string'
                     ? nativeResult.output
                     : JSON.stringify(nativeResult.output ?? null));

@@ -3,6 +3,7 @@ import type {
   HarnessV2ToolResultOutput,
   HarnessV2ToolSpec,
 } from '@ai-sdk/harness';
+import { convertUint8ArrayToBase64 } from '@ai-sdk/provider-utils';
 import { createHash } from 'node:crypto';
 
 /**
@@ -231,11 +232,16 @@ function toContentItems(
           part.type === 'file' &&
           part.mediaType.startsWith('image/') &&
           part.data.type === 'data' &&
-          typeof part.data.data === 'string'
+          (typeof part.data.data === 'string' ||
+            part.data.data instanceof Uint8Array)
         ) {
+          const base64 =
+            typeof part.data.data === 'string'
+              ? part.data.data
+              : convertUint8ArrayToBase64(part.data.data);
           return {
             type: 'inputImage',
-            imageUrl: `data:${part.mediaType};base64,${part.data.data}`,
+            imageUrl: `data:${part.mediaType};base64,${base64}`,
           };
         }
         return { type: 'inputText', text: JSON.stringify(part) };

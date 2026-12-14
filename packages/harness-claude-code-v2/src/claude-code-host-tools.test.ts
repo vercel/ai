@@ -148,4 +148,35 @@ describe('toCallToolResult', () => {
       isError: true,
     });
   });
+
+  test('converts Uint8Array image file payloads in modelOutput to base64 image blocks', () => {
+    expect(
+      toCallToolResult({
+        type: 'result',
+        value: {
+          raw: { status: 'ready' },
+          modelOutput: {
+            type: 'content',
+            value: [
+              { type: 'text', text: 'marker-1' },
+              {
+                type: 'file',
+                mediaType: 'image/png',
+                data: {
+                  type: 'data',
+                  data: new Uint8Array([137, 80, 78, 71]),
+                },
+              },
+            ],
+          },
+        },
+      }),
+    ).toEqual({
+      content: [
+        { type: 'text', text: 'marker-1' },
+        { type: 'image', data: 'iVBORw==', mimeType: 'image/png' },
+      ],
+      isError: false,
+    });
+  });
 });
