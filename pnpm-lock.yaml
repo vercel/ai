@@ -195,8 +195,8 @@ importers:
         specifier: ^9.1.7
         version: 9.1.7
       konsistent:
-        specifier: 1.0.0-beta.12
-        version: 1.0.0-beta.12
+        specifier: 1.0.0-beta.15
+        version: 1.0.0-beta.15
       konsistent-provider:
         specifier: workspace:*
         version: link:tools/konsistent-provider
@@ -5804,8 +5804,8 @@ importers:
   tools/konsistent-provider:
     dependencies:
       '@konsistent/convention':
-        specifier: 1.0.0-beta.12
-        version: 1.0.0-beta.12(zod@4.6.7)
+        specifier: 1.0.0-beta.15
+        version: 1.0.0-beta.15(zod@4.6.7)
     devDependencies:
       '@types/node':
         specifier: 22.19.19
@@ -9438,9 +9438,9 @@ packages:
     engines: {node: '>= 12'}
     deprecated: Please upgrade to v15 or higher. All reported bugs in this version are fixed in newer releases, dependencies have been updated, and security has been improved.
 
-  '@konsistent/convention@1.0.0-beta.12':
-    resolution: {integrity: sha512-pb5GHUVWgEmqaS4EVIbD9E6+JOrYbtWJ+c4/xydvRj1lsvGwrJ3MgMVOuWCyhP7jFnsTUxJVASgB9ZRNYNy/0w==}
-    engines: {node: '>=22.11.0'}
+  '@konsistent/convention@1.0.0-beta.15':
+    resolution: {integrity: sha512-rg7OZUAjqhHOoJOBtiF1TNGxL9/etj00L3V7sz1FIB2YIG4v8H98uQVlJbQieO5DSTrsg6P4Lh7wLVgzN08geg==}
+    engines: {node: ^22.18.0 || ^24.11.0 || >=26.0.0}
     hasBin: true
     peerDependencies:
       zod: 4.6.7
@@ -20121,9 +20121,9 @@ packages:
     resolution: {integrity: sha512-3An0GCLDSR34tsCO4H8Tef8Pp2ngtaZDAZnsWJYelqXUK5wyiHvGItgK/xcSkmHLSTn1Jcho1mRQs2ehRzvKKw==}
     engines: {node: ^4.8.4 || ^6.10.1 || ^7.10.1 || >= 8.1.4}
 
-  konsistent@1.0.0-beta.12:
-    resolution: {integrity: sha512-nQbpa53gOinXoKIpG/aliM+jrttdbI7wXIEhQZe2Bb+grqG/AcJtANouSebh0hOjx3wCrp/c23J6wc+tdUc3UQ==}
-    engines: {node: '>=22.11.0'}
+  konsistent@1.0.0-beta.15:
+    resolution: {integrity: sha512-71q90Vh7kHPtrh1lL0hF/8n6yn7W6VRXaMB0uWR02JZ0B08ArfGLELIOqIveipe9pOcANq37m54/31iIafR0pQ==}
+    engines: {node: ^22.18.0 || ^24.11.0 || >=26.0.0}
     hasBin: true
 
   kuler@2.0.0:
@@ -31325,7 +31325,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@konsistent/convention@1.0.0-beta.12(zod@4.6.7)':
+  '@konsistent/convention@1.0.0-beta.15(zod@4.6.7)':
     dependencies:
       citty: 0.2.2
       jiti: 2.7.0
@@ -45720,15 +45720,18 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  konsistent@1.0.0-beta.12:
+  konsistent@1.0.0-beta.15:
     dependencies:
-      '@konsistent/convention': 1.0.0-beta.12(zod@4.6.7)
+      '@konsistent/convention': 1.0.0-beta.15(zod@4.6.7)
       citty: 0.2.2
       picocolors: 1.1.1
       picomatch: 4.0.7
       resolve.exports: 2.0.3
+      semver: 7.8.5
+      smol-toml: 1.9.0
       tinyglobby: 0.2.17
-      typescript: 5.8.3
+      typescript: 7.0.2
+      yaml: 2.9.1
       zod: 4.6.7
 
   kuler@2.0.0: {}
