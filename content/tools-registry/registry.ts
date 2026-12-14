@@ -1062,4 +1062,47 @@ console.log(text);`,
     websiteUrl: 'https://github-tools.com',
     npmUrl: 'https://www.npmjs.com/package/@github-tools/sdk',
   },
+  {
+    slug: 'unfragile-tool-search',
+    name: 'Unfragile Tool Search',
+    description:
+      "A ranker for the AI SDK's toolSearch. It decides which of your own deferred tools come back first, ranking by words (BM25) and by meaning (a small local model, about 34 MB, MIT licence). It only ever reorders tools you registered.",
+    packageName: '@unfragile/tool-search',
+    tags: ['tool-search', 'ranking', 'local'],
+    installCommand: {
+      pnpm: 'pnpm add @unfragile/tool-search @huggingface/transformers',
+      npm: 'npm install @unfragile/tool-search @huggingface/transformers',
+      yarn: 'yarn add @unfragile/tool-search @huggingface/transformers',
+      bun: 'bun add @unfragile/tool-search @huggingface/transformers',
+    },
+    codeExample: `import { generateText, isStepCount, tool, toolSearch } from 'ai';
+import { unfragileSearch } from '@unfragile/tool-search/ai-sdk';
+import { z } from 'zod';
+
+const { text } = await generateText({
+  model: 'anthropic/claude-sonnet-5-5',
+  tools: {
+    search: toolSearch({ search: unfragileSearch() }),
+    createCharge: tool({
+      deferLoading: true,
+      description: "Charge a customer's card.",
+      inputSchema: z.object({ customerId: z.string(), cents: z.number() }),
+      execute: async ({ customerId, cents }) => \`charged \${customerId} \${cents}\`,
+    }),
+    getWeather: tool({
+      deferLoading: true,
+      description: 'Get the weather forecast for a city.',
+      inputSchema: z.object({ city: z.string() }),
+      execute: async ({ city }) => \`sunny in \${city}\`,
+    }),
+  },
+  stopWhen: isStepCount(5),
+  prompt: 'Bill customer c_42 for 1,500 cents',
+});
+
+console.log(text);`,
+    docsUrl: 'https://unfragile.ai/docs/ai-sdk-tool-search',
+    websiteUrl: 'https://unfragile.ai',
+    npmUrl: 'https://www.npmjs.com/package/@unfragile/tool-search',
+  },
 ];
