@@ -193,6 +193,50 @@ describe('extractReasoningMiddleware', () => {
     });
 
     it.each([
+      {
+        name: 'opening delimiter split after repeated characters',
+        chunks: ['[[', 'think]]plan[[/think]]answer'],
+      },
+      {
+        name: 'closing delimiter split after repeated characters',
+        chunks: ['[[think]]plan[[', '/think]]answer'],
+      },
+    ])('handles $name', async ({ chunks }) => {
+      const result = streamText({
+        model: wrapLanguageModel({
+          model: new MockLanguageModelV4({
+            doStream: {
+              stream: convertArrayToReadableStream([
+                { type: 'text-start', id: 'text-0' },
+                ...chunks.map(delta => ({
+                  type: 'text-delta' as const,
+                  id: 'text-0',
+                  delta,
+                })),
+                { type: 'text-end', id: 'text-0' },
+                {
+                  type: 'finish',
+                  finishReason: { unified: 'stop', raw: 'stop' },
+                  usage: testUsage,
+                },
+              ]),
+            },
+          }),
+          middleware: extractReasoningMiddleware({
+            tagName: { opening: '[[think]]', closing: '[[/think]]' },
+          }),
+        }),
+        prompt: 'What is 2 + 2?',
+      });
+
+      const parts = await convertAsyncIterableToArray(result.fullStream);
+
+      expect(parts.filter(part => part.type === 'error')).toEqual([]);
+      expect(await result.reasoningText).toBe('plan');
+      expect(await result.text).toBe('answer');
+    });
+
+    it.each([
       { opening: '', closing: '<channel|>' },
       { opening: '<|channel>thought\n', closing: '' },
     ])('rejects empty delimiters: %j', tagName => {
