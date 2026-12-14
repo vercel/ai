@@ -203,7 +203,14 @@ export async function translateStreamPart<TOOLS extends ToolSet>(options: {
       ];
     }
 
-    case 'tool-result':
+    case 'tool-result': {
+      if ('modelOutput' in part && part.modelOutput !== undefined) {
+        const { modelOutput: _, ...rest } = part;
+        return [rest as TextStreamPart<TOOLS>];
+      }
+      return [part];
+    }
+
     case 'tool-error':
     case 'tool-approval-request':
     case 'tool-approval-response':

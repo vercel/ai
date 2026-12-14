@@ -390,14 +390,25 @@ export async function resolveClientToolCall<
         key: resultEventId,
       });
     } else {
+      const toolResultPart: {
+        type: 'tool-result';
+        toolCallId: string;
+        toolName: string;
+        input: unknown;
+        output: SerializableValue;
+        modelOutput?: typeof outcome.value.modelOutput;
+      } = {
+        type: 'tool-result',
+        toolCallId,
+        toolName,
+        input,
+        output: outcome.raw as SerializableValue,
+      };
+      if (outcome.value.modelOutput != null) {
+        toolResultPart.modelOutput = outcome.value.modelOutput;
+      }
       writer.emit({
-        part: {
-          type: 'tool-result',
-          toolCallId,
-          toolName,
-          input,
-          output: outcome.raw as SerializableValue,
-        },
+        part: toolResultPart,
         key: resultEventId,
       });
     }

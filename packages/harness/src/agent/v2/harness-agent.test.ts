@@ -8077,3 +8077,181 @@ describe('HarnessAgent v2 pause() and continue()', () => {
     expect(resumed.text).toBe('Chosen: option-1');
   });
 });
+
+describe('responseMessages', () => {
+  test.each(['generate', 'stream'] as const)(
+    '%s returns responseMessages across steps and reuses toModelOutput once',
+    async mode => {
+      let conversionCount = 0;
+      const pngBytes = new Uint8Array([137, 80, 78, 71]);
+      const inspectImage = tool({
+        description: 'Inspect an image.',
+        inputSchema: z.object({}),
+        execute: async () => ({ status: 'ready' }),
+        toModelOutput: async () => {
+          conversionCount++;
+          return {
+            type: 'content',
+            value: [
+              { type: 'text', text: 'marker-abc' },
+              {
+                type: 'file',
+                mediaType: 'image/png',
+                data: { type: 'data', data: pngBytes },
+              },
+            ],
+          };
+        },
+      });
+
+      const harness: HarnessV2 = {
+        specificationVersion: 'harness-v2',
+        harnessId: 'response-messages-test',
+        capabilities: defaultCapabilities,
+        builtinTools: {},
+        async drive({ context }) {
+          const target = context.log
+            .getUndeliveredSubmissions()
+            .find(s => s.data.type === 'prompt');
+          if (target == null) return;
+
+          await context.effect({
+            key: `model:${target.id}:0`,
+            name: 'model',
+            replay: 'safe',
+            input: {},
+            deliveredSubmissionIds: [target.id],
+            fn: async effectContext => {
+              effectContext.emit({
+                type: 'tool-call',
+                toolCallId: 'call-1',
+                toolName: 'inspectImage',
+                input: '{}',
+              });
+              return { type: 'result', value: 'step-0' };
+            },
+          });
+          const toolOutcome = await context.executeHostTool({
+            toolCallId: 'call-1',
+            toolName: 'inspectImage',
+            input: {},
+          });
+          if (toolOutcome.type !== 'result') {
+            throw new Error(
+              `Expected host tool result, got: ${JSON.stringify(toolOutcome)}`,
+            );
+          }
+          await context.finishStep({
+            stepNumber: 0,
+            finishReason: { unified: 'tool-calls', raw: 'tool_use' },
+            usage,
+          });
+          await context.effect({
+            key: `model:${target.id}:1`,
+            name: 'model',
+            replay: 'safe',
+            input: {},
+            fn: async effectContext => {
+              effectContext.emit({ type: 'text-start', id: 'text-1' });
+              effectContext.emit({
+                type: 'text-delta',
+                id: 'text-1',
+                delta: 'Saw marker-abc',
+              });
+              effectContext.emit({ type: 'text-end', id: 'text-1' });
+              return { type: 'result', value: 'step-1' };
+            },
+          });
+          await context.finishStep({
+            stepNumber: 1,
+            finishReason: { unified: 'stop', raw: 'end_turn' },
+            usage,
+          });
+          await context.finishTurn({
+            finishReason: { unified: 'stop', raw: 'end_turn' },
+            totalUsage: usage,
+          });
+        },
+      };
+
+      const agent = new HarnessAgent({
+        harness,
+        tools: { inspectImage },
+        getSandboxSession: async () => createMockSandboxSession(),
+      });
+      const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+
+      const streamToolResultParts: Array<Record<string, unknown>> = [];
+      let responseMessages: Awaited<
+        Awaited<ReturnType<typeof agent.stream>>['responseMessages']
+      >;
+      let toolResults: Awaited<
+        Awaited<ReturnType<typeof agent.stream>>['toolResults']
+      >;
+
+      if (mode === 'generate') {
+        const result = await agent.generate({ session, prompt: 'Inspect it.' });
+        responseMessages = result.responseMessages;
+        toolResults = result.toolResults;
+      } else {
+        const result = await agent.stream({ session, prompt: 'Inspect it.' });
+        for await (const part of result.fullStream) {
+          if (part.type === 'tool-result') {
+            streamToolResultParts.push(part as Record<string, unknown>);
+          }
+        }
+        responseMessages = await result.responseMessages;
+        toolResults = await result.toolResults;
+      }
+
+      expect(conversionCount).toBe(1);
+      expect(toolResults).toEqual([
+        expect.objectContaining({
+          toolName: 'inspectImage',
+          output: { status: 'ready' },
+        }),
+      ]);
+      for (const part of streamToolResultParts) {
+        expect(part).not.toHaveProperty('modelOutput');
+      }
+      expect(responseMessages).toEqual([
+        {
+          role: 'assistant',
+          content: [
+            {
+              type: 'tool-call',
+              toolCallId: 'call-1',
+              toolName: 'inspectImage',
+              input: {},
+            },
+          ],
+        },
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-result',
+              toolCallId: 'call-1',
+              toolName: 'inspectImage',
+              output: {
+                type: 'content',
+                value: [
+                  { type: 'text', text: 'marker-abc' },
+                  {
+                    type: 'file',
+                    mediaType: 'image/png',
+                    data: { type: 'data', data: 'iVBORw==' },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+        {
+          role: 'assistant',
+          content: [{ type: 'text', text: 'Saw marker-abc' }],
+        },
+      ]);
+    },
+  );
+});
