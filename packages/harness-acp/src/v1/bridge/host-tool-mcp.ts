@@ -3,12 +3,17 @@ import { readFile } from 'node:fs/promises';
 import { env } from 'node:process';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import type { HarnessV1BridgeToolWire } from '@ai-sdk/harness';
-import { isRecord } from '@ai-sdk/harness/bridge';
 import {
   createHostToolMCPServer,
   type HostToolMCPInvocationResult,
 } from './host-tool-mcp-server';
 import { postHostToolRelay } from './host-tool-relay-client';
+import {
+  hostToolCatalogSchema,
+  hostToolRelayCatalogNextResponseSchema,
+  hostToolRelayErrorResponseSchema,
+  hostToolRelayInvokeResponseSchema,
+} from './host-tool-relay-protocol';
 
 const catalogPath = requireEnvironmentVariable({
   name: 'AI_SDK_ACP_HOST_TOOLS_FILE',
@@ -72,17 +77,17 @@ async function watchCatalog({
       path: '/catalog/next',
       body: { afterRevision: revision },
     });
-    if (isRecord(value) && value.closed === true) return;
-    if (
-      !isRecord(value) ||
-      !Number.isSafeInteger(value.revision) ||
-      (value.revision as number) < revision
-    ) {
+    const parsed = hostToolRelayCatalogNextResponseSchema.safeParse(value);
+    if (!parsed.success) {
       throw new Error('Invalid host tool catalog poll response.');
     }
-    const nextRevision = value.revision as number;
+    if (parsed.data.closed === true) return;
+    const nextRevision = parsed.data.revision;
+    if (nextRevision < revision) {
+      throw new Error('Invalid host tool catalog poll response.');
+    }
     if (nextRevision === revision) continue;
-    const nextTools = validateToolCatalog({ value: value.tools });
+    const nextTools = validateToolCatalog({ value: parsed.data.tools });
     await updateCatalog({ revision: nextRevision, tools: nextTools });
     revision = nextRevision;
   }
@@ -113,10 +118,11 @@ function validateToolCatalog({
 }: {
   value: unknown;
 }): ReadonlyArray<HarnessV1BridgeToolWire> {
-  if (!Array.isArray(value) || !value.every(isTool)) {
+  const parsed = hostToolCatalogSchema.safeParse(value);
+  if (!parsed.success) {
     throw new Error('Invalid host tool catalog.');
   }
-  return value;
+  return parsed.data;
 }
 
 async function readToolCatalog({
@@ -131,45 +137,22 @@ async function readToolCatalog({
   return validateToolCatalog({ value });
 }
 
-function isTool(value: unknown): value is HarnessV1BridgeToolWire {
-  return (
-    isRecord(value) &&
-    typeof value.name === 'string' &&
-    (value.description === undefined ||
-      typeof value.description === 'string') &&
-    (value.inputSchema === undefined ||
-      (isRecord(value.inputSchema) && !Array.isArray(value.inputSchema)))
-  );
-}
-
 function validateInvocationResult({
   value,
 }: {
   value: unknown;
 }): HostToolMCPInvocationResult {
-  if (
-    !isRecord(value) ||
-    typeof value.correlationToken !== 'string' ||
-    (value.isError !== undefined && typeof value.isError !== 'boolean') ||
-    (value.toolResult !== undefined &&
-      (!isRecord(value.toolResult) ||
-        value.toolResult.type !== 'tool-result' ||
-        typeof value.toolResult.toolCallId !== 'string' ||
-        typeof value.toolResult.toolName !== 'string' ||
-        !isRecord(value.toolResult.output)))
-  ) {
+  const parsed = hostToolRelayInvokeResponseSchema.safeParse(value);
+  if (!parsed.success) {
     throw new Error('Invalid host tool relay response.');
   }
   return {
-    output: value.output,
-    ...(value.toolResult == null
+    output: parsed.data.output,
+    ...(parsed.data.toolResult == null
       ? {}
-      : {
-          toolResult:
-            value.toolResult as unknown as HostToolMCPInvocationResult['toolResult'],
-        }),
-    ...(value.isError ? { isError: true } : {}),
-    correlationToken: value.correlationToken,
+      : { toolResult: parsed.data.toolResult }),
+    ...(parsed.data.isError ? { isError: true } : {}),
+    correlationToken: parsed.data.correlationToken,
   };
 }
 
@@ -180,8 +163,9 @@ function readErrorMessage({
   value: unknown;
   status: number;
 }): string {
-  return isRecord(value) && typeof value.error === 'string'
-    ? value.error
+  const parsed = hostToolRelayErrorResponseSchema.safeParse(value);
+  return parsed.success
+    ? parsed.data.error
     : `Host tool relay returned HTTP ${status}.`;
 }
 

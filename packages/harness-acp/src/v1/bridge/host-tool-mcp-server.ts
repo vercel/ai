@@ -10,6 +10,7 @@ import {
 import type { HarnessV1BridgeToolWire } from '@ai-sdk/harness';
 import {
   convertHarnessToolModelOutput,
+  isRecord,
   type BridgeTurn,
 } from '@ai-sdk/harness/bridge';
 
@@ -143,11 +144,8 @@ function requireObjectSchema({
   schema: unknown;
 }): Tool['inputSchema'] {
   if (
-    schema == null ||
-    typeof schema !== 'object' ||
-    Array.isArray(schema) ||
-    (Reflect.get(schema, 'type') !== undefined &&
-      Reflect.get(schema, 'type') !== 'object')
+    !isRecord(schema) ||
+    (schema.type !== undefined && schema.type !== 'object')
   ) {
     throw new Error(
       `Host tool ${toolName} must use an object JSON Schema for MCP.`,

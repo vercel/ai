@@ -23,6 +23,19 @@ describe('ACP recovered session', () => {
         initialization: {
           protocolVersion: 1,
           agentCapabilities: {
+            sessionCapabilities: {
+              resume: false as unknown as Record<string, never>,
+            },
+          },
+        },
+        harnessId: 'codex-acp',
+      }),
+    ).toThrow(HarnessBridgeCapabilityUnsupportedError);
+    expect(() =>
+      assertACPResumeCapability({
+        initialization: {
+          protocolVersion: 1,
+          agentCapabilities: {
             sessionCapabilities: { resume: {} },
           },
         },
