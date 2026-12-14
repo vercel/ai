@@ -1,5 +1,5 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
-import { fx } from '@ai-sdk/harness-fx-v2';
+import { fx } from '@ai-sdk/harness-fx';
 import type { InferUITools, UIMessage } from 'ai';
 import { addNoteTool } from '@/lib/add-note-tool';
 import { badMarkerTool } from '@/lib/bad-marker-tool';

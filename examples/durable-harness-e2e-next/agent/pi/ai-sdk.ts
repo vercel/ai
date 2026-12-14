@@ -1,5 +1,5 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
-import { pi } from '@ai-sdk/harness-pi-v2';
+import { pi } from '@ai-sdk/harness-pi';
 import type { InferUITools, UIMessage } from 'ai';
 import {
   aiSdkInstructions,

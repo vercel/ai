@@ -29,16 +29,16 @@ export type HarnessSelection = {
    */
   harnessId: string;
   /**
-   * Name of the harness's package, `packages/harness-<id>-v2` (or
-   * `packages/harness-ai-sdk` for `ai-sdk`).
+   * Name of the harness's package, `packages/harness-<id>`.
    */
   packageName: string;
 };
 
 /**
  * Returns the harness given with `--harness <id>`, or `undefined` if the
- * flag was not passed. Throws if there is no `packages/harness-<id>-v2`
- * package for the given ID (or `packages/harness-ai-sdk` for `ai-sdk`).
+ * flag was not passed. Throws if there is no `packages/harness-<id>` package
+ * for the given ID or if its `src/<id>-harness.ts` file is not a `HarnessV2`
+ * adapter (e.g. if it imports `HarnessV1`).
  */
 export function parseHarnessArg(): HarnessSelection | undefined {
   const args = process.argv.slice(2);
@@ -48,12 +48,31 @@ export function parseHarnessArg(): HarnessSelection | undefined {
   if (harnessId == null || harnessId.startsWith('--')) {
     throw new Error('`--harness` must be followed by a harness ID, e.g. `pi`.');
   }
-  const packageDirName =
-    harnessId === 'ai-sdk' ? 'harness-ai-sdk' : `harness-${harnessId}-v2`;
+  const packageDirName = `harness-${harnessId}`;
   const packageJsonPath = `${packagesDir}${packageDirName}/package.json`;
   if (!existsSync(packageJsonPath)) {
     throw new Error(
       `Unknown harness \`${harnessId}\`: there is no packages/${packageDirName} package.`,
+    );
+  }
+  const harnessFilePath = `${packagesDir}${packageDirName}/src/${harnessId}-harness.ts`;
+  if (!existsSync(harnessFilePath)) {
+    throw new Error(
+      `Invalid harness \`${harnessId}\`: there is no packages/${packageDirName}/src/${harnessId}-harness.ts file.`,
+    );
+  }
+  const harnessSource = readFileSync(harnessFilePath, 'utf8');
+  const importsHarnessV2 =
+    /import\s+(?:type\s+)?\{[^}]*\bHarnessV2\b[^}]*\}\s+from\s+['"]@ai-sdk\/harness['"]/.test(
+      harnessSource,
+    );
+  const importsHarnessV1 =
+    /import\s+(?:type\s+)?\{[^}]*\bHarnessV1\b[^}]*\}\s+from\s+['"]@ai-sdk\/harness['"]/.test(
+      harnessSource,
+    );
+  if (importsHarnessV1 || !importsHarnessV2) {
+    throw new Error(
+      `Unsupported harness \`${harnessId}\`: packages/${packageDirName} is not a HarnessV2 adapter (this script only supports HarnessV2 adapters).`,
     );
   }
   const { name } = JSON.parse(readFileSync(packageJsonPath, 'utf8')) as {

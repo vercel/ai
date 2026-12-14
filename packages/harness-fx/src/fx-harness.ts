@@ -1,123 +1,51 @@
-import {
-  commonTool,
-  HARNESS_V1_BUILTIN_TOOLS,
-  type HarnessV1,
-} from '@ai-sdk/harness';
-import { tool } from '@ai-sdk/provider-utils';
-import { z } from 'zod/v4';
-import type { FxAuthenticationMode } from './fx-auth';
-import { fxResumeStateSchema } from './fx-resume-state';
-import { createFxSession } from './fx-session';
-import type { FxSessionStorage } from './fx-session-storage';
-import { VERSION } from './version';
+import type { HarnessV2 } from '@ai-sdk/harness';
+import { FX_AUTHENTICATION } from './fx-auth';
+import { FX_BUILTIN_TOOLS } from './fx-builtin-tools';
+import { FxDrive } from './fx-drive';
+import { createFxModelRuntime } from './fx-model-runtime';
 
-const FX_CLIENT_APP = `ai-sdk-harness-fx/${VERSION}`;
+const FX_HARNESS_ID = 'fx' as const;
 
-export type FxHarnessSettings = {
-  readonly auth?: FxAuthenticationMode;
-  readonly mcpServers?: Record<string, unknown>;
-  readonly headers?: Record<string, string>;
-  readonly effort?: string;
-  readonly serviceTier?: 'default' | 'fast' | 'ultrafast';
-  readonly backend?: 'auto' | 'native' | 'wasm';
-  /**
-   * Caller-provided append-only log for the fx session (see
-   * `FxSessionStorage`). Without it, the lifecycle state holds the whole
-   * session.
-   */
-  readonly sessionStorage?: FxSessionStorage;
-};
-
-const FX_BUILTIN_TOOLS = {
-  read: commonTool('read', {
-    nativeName: 'read',
-    toolUseKind: 'readonly',
-    description: 'Read a file in the sandbox workspace.',
-    inputSchema: z.object({ file_path: z.string() }),
-  }),
-  write: commonTool('write', {
-    nativeName: 'write',
-    toolUseKind: 'edit',
-    description: 'Create or overwrite a file in the sandbox workspace.',
-    inputSchema: z.object({ file_path: z.string(), content: z.string() }),
-  }),
-  edit: commonTool('edit', {
-    nativeName: 'edit',
-    toolUseKind: 'edit',
-    description: 'Replace an exact, unique string in a sandbox workspace file.',
-    inputSchema: z.object({
-      file_path: z.string(),
-      old_string: z.string(),
-      new_string: z.string(),
-    }),
-  }),
-  bash: commonTool('bash', {
-    nativeName: 'bash',
-    toolUseKind: 'bash',
-    description:
-      'Execute a shell command in the sandbox workspace. Timeout is in seconds.',
-    inputSchema: z.object({
-      command: z.string(),
-      timeout: z.number().optional(),
-    }),
-  }),
-  grep: commonTool('grep', {
-    nativeName: 'grep',
-    toolUseKind: 'readonly',
-    description: 'Search sandbox file contents.',
-    inputSchema: z.object({
-      pattern: z.string(),
-      path: z.string().optional(),
-      glob: z.string().optional(),
-      ignoreCase: z.boolean().optional(),
-      literal: z.boolean().optional(),
-      context: z.number().optional(),
-      limit: z.number().optional(),
-    }),
-  }),
-  glob: commonTool('glob', {
-    nativeName: 'glob',
-    toolUseKind: 'readonly',
-    description: 'Find files in the sandbox workspace.',
-    inputSchema: z.object({
-      pattern: z.string(),
-      path: z.string().optional(),
-      limit: z.number().optional(),
-    }),
-  }),
-  ls: {
-    ...tool({
-      description: 'List a sandbox workspace directory.',
-      inputSchema: z.object({
-        path: z.string().optional(),
-        limit: z.number().optional(),
-      }),
-      outputSchema: z.unknown(),
-    }),
-    toolUseKind: 'readonly',
-  },
-  askUserQuestions: {
-    ...HARNESS_V1_BUILTIN_TOOLS.askUserQuestions,
-    toolUseKind: 'readonly',
-  },
-} as const;
-
-export function createFx(
-  settings: FxHarnessSettings = {},
-): HarnessV1<typeof FX_BUILTIN_TOOLS> {
+/**
+ * Creates the fx harness adapter, which drives durable `HarnessAgent`
+ * sessions with fx's agent engine from libfx running in the host process.
+ *
+ * fx's conversation lives only in the session log: every turn runs on a new
+ * libfx engine restored from the checkpoint recorded after the previous
+ * turn, and every model call and tool call is recorded, so a session
+ * continues in any process. fx's kernel tools (`read_file`, `glob_files`,
+ * `grep_files`, `edit_file`, `write_file` and `shell`) operate on the
+ * session's sandbox. Models are reached through AI Gateway
+ * (`AI_GATEWAY_API_KEY` or `VERCEL_OIDC_TOKEN`); a turn's `model` setting
+ * selects the model, `spacexai/grok-4.7` (libfx's default) by default.
+ */
+export function createFx(): HarnessV2<typeof FX_BUILTIN_TOOLS> {
   return {
-    specificationVersion: 'harness-v1',
-    harnessId: 'fx',
+    specificationVersion: 'harness-v2',
+    harnessId: FX_HARNESS_ID,
     builtinTools: FX_BUILTIN_TOOLS,
-    supportsBuiltinToolApprovals: true,
-    supportsBuiltinToolFiltering: true,
-    lifecycleStateSchema: fxResumeStateSchema,
-    doStart: startOpts =>
-      createFxSession({
-        startOpts,
-        settings,
-        builtinTools: FX_BUILTIN_TOOLS,
-        clientApp: FX_CLIENT_APP,
-      }),
+    capabilities: {
+      vision: true,
+      steering: true,
+      structuredOutput: true,
+      manualCompaction: false,
+      browserRuntime: true,
+      builtinToolFiltering: true,
+    },
+    authentication: FX_AUTHENTICATION,
+    async drive({ sessionId, context }) {
+      const authentication = await context.authentication();
+      const runtime = createFxModelRuntime({
+        authentication,
+        headers: context.headers,
+      });
+      const drive = new FxDrive({ sessionId, context, runtime });
+      await drive.run();
+    },
   };
 }
+
+/**
+ * Default instance of the fx harness adapter.
+ */
+export const fx = createFx();

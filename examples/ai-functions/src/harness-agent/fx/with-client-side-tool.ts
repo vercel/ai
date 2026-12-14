@@ -1,86 +1,94 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
-import { createFx } from './_create';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
+import { createFx } from '@ai-sdk/harness-fx';
+import {
+  createVercelNetworkSandboxSession,
+  resumeVercelNetworkSandboxSession,
+} from '@ai-sdk/sandbox-vercel';
 import { tool } from 'ai';
-import { z } from 'zod';
-import { printFullStream } from '../../lib/print-full-stream';
+import { z } from 'zod/v4';
+import { getHarnessAgentAuth } from '../_auth';
 import { run } from '../../lib/run';
 
-const fx = createFx();
-
 run(async () => {
-  const getUserName = tool({
-    description: 'Ask the user to enter their name in the client.',
-    inputSchema: z.object({}),
-  });
-  const agent = new HarnessAgent({
-    harness: fx,
-    tools: { getUserName },
-  });
-
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
-    timeout: 10 * 60 * 1000,
-    template: await agent.getSandboxTemplate(),
-  });
-  let session = await agent.createSession({ sandboxSession });
+  const sandbox = await createVercelNetworkSandboxSession();
   try {
-    const first = await agent.stream({
+    const getUserName = tool({
+      description: 'Ask the user to enter their name in the client.',
+      inputSchema: z.object({}),
+    });
+
+    const agent = new HarnessAgent({
+      harness: createFx(),
+      auth: getHarnessAgentAuth(),
+      getSandboxSession: ({ sandboxId }) =>
+        resumeVercelNetworkSandboxSession({ sandboxId }),
+      tools: { getUserName },
+    });
+
+    const session = await agent.createSession({ sandboxSession: sandbox });
+    const first = await agent.generate({
       session,
       prompt:
         'Use the getUserName tool exactly once, then greet the user by name in one sentence.',
     });
-    await printFullStream({ result: first });
 
-    const toolCall = (await first.toolCalls).find(
-      toolCall => toolCall.toolName === 'getUserName',
+    console.log(
+      `First response: finishReason=${first.finishReason}, stoppedBy=${first.stoppedBy}`,
+    );
+    if (first.stoppedBy !== 'tool-without-execute') {
+      throw new Error(
+        `Expected stoppedBy='tool-without-execute', got ${first.stoppedBy}`,
+      );
+    }
+
+    const toolCall = first.toolCalls.find(
+      call => call.toolName === 'getUserName',
     );
     if (toolCall == null) {
       throw new Error('Expected a getUserName tool call.');
     }
-    if (!session.hasUnfinishedTurn()) {
-      throw new Error('Expected the turn to wait for a client tool result.');
-    }
 
-    const userName = 'Felix';
-
-    const sessionId = session.sessionId;
-    const continueFrom = await session.suspendTurn();
-    if (
-      !continueFrom.pendingToolResults?.some(
-        pendingResult => pendingResult.toolCallId === toolCall.toolCallId,
-      )
-    ) {
-      throw new Error('Expected serialized pending tool result state.');
-    }
-
-    session = await agent.createSession({
-      sandboxSession,
-      sessionId,
-      continueFrom,
-    });
-    const continued = await agent.continueStream({
+    const resumed = await agent.generate({
       session,
-      toolResultContinuations: [
+      messages: [
         {
-          type: 'tool-result',
-          toolCallId: toolCall.toolCallId,
-          toolName: toolCall.toolName,
-          output: { type: 'json', value: { name: userName } },
+          role: 'user',
+          content:
+            'Use the getUserName tool exactly once, then greet the user by name in one sentence.',
+        },
+        {
+          role: 'assistant',
+          content: [
+            {
+              type: 'tool-call',
+              toolCallId: toolCall.toolCallId,
+              toolName: toolCall.toolName,
+              input: toolCall.input,
+            },
+          ],
+        },
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-result',
+              toolCallId: toolCall.toolCallId,
+              toolName: toolCall.toolName,
+              output: { type: 'json', value: { name: 'Felix' } },
+            },
+          ],
         },
       ],
     });
-    await printFullStream({ result: continued });
-    const continuedText = await continued.text;
-    if (!continuedText.includes('Felix')) {
-      throw new Error('Expected the agent response to include Felix.');
-    }
 
-    if (session.hasUnfinishedTurn()) {
-      throw new Error('Expected the continued turn to finish.');
+    console.log('Final text:', resumed.text);
+    if (resumed.stoppedBy !== 'model') {
+      throw new Error(`Expected stoppedBy='model', got ${resumed.stoppedBy}`);
+    }
+    if (!resumed.text.includes('Felix')) {
+      throw new Error(`Expected greeting to include Felix: ${resumed.text}`);
     }
   } finally {
-    await session.destroy();
-    await sandboxSession.destroy();
+    await sandbox.stop();
   }
 });

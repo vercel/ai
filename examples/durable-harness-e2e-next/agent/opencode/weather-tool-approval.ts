@@ -1,5 +1,5 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
-import { openCode } from '@ai-sdk/harness-opencode-v2';
+import { openCode } from '@ai-sdk/harness-opencode';
 import type { InferUITools, UIMessage } from 'ai';
 import { addNoteTool } from '@/lib/add-note-tool';
 import { getSandboxSession } from '@/lib/sandbox';

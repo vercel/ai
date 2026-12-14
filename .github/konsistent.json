@@ -358,8 +358,7 @@
       "name": "harness-package-must-export-required-symbols",
       "description": "Every harness package must have specific files that export a specific set of symbols.",
       "paths": [
-        "packages/harness-{harnessId}-v2/src/index.ts",
-        "packages/harness-{harnessId:matches(^ai-sdk$)}/src/index.ts"
+        "packages/harness-{harnessId:matches(^(ai-sdk|claude-code|codex|fx|opencode|pi)$)}/src/index.ts"
       ],
       "must": [
         {
@@ -744,9 +743,7 @@
       "name": "legacy-harness-package-must-export-required-symbols",
       "description": "Every harness package must have specific files that export a specific set of symbols.",
       "paths": [
-        "packages/harness-{harnessId}/src/index.ts",
-        "!packages/harness-*-v2/src/index.ts",
-        "!packages/harness-ai-sdk/src/index.ts"
+        "packages/harness-{harnessId:matches(^(acp|cline|cursor|deepagents|github-copilot|grok-build)$)}/src/index.ts"
       ],
       "must": [
         {

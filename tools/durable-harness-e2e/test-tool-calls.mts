@@ -32,7 +32,7 @@
  * Usage: `./tools/durable-harness-e2e/test-tool-calls.mts [--harness <id>]
  * [--record [path]]`. Must run outside of any sandbox, since it starts a
  * server, a browser, and Vercel Sandboxes. With `--harness`, it starts the
- * session on the harness of `packages/harness-<id>-v2` (e.g. `pi` or `fx`),
+ * session on the harness of `packages/harness-<id>` (e.g. `pi` or `fx`),
  * and otherwise on the harness the new session dialog preselects. With
  * `--record`, it records the browser session as a video until it closes the
  * browser, saved to `path` (resolved against the current directory) or to

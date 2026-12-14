@@ -1,25 +1,22 @@
 /*
- * Cross-process resume smoke test for the Pi harness.
+ * Cross-process resume smoke test for HarnessV2.
  *
  * Within a single Node process this example simulates the REST-server
- * flow: turn 1 runs, the session is stopped, the agent reference is dropped,
- * and a fresh `HarnessAgent` instance picks the conversation back up using
- * the persisted `HarnessAgentResumeSessionState`. If resume works the second turn
- * answers from the Pi session file retained in the sandbox.
+ * flow: turn 1 runs against one `InMemoryWorld` and `HarnessAgent`, its
+ * run state is exported as JSON, and a fresh `InMemoryWorld` and
+ * `HarnessAgent` seed that checkpoint and resume the session with a
+ * reattached sandbox.
  */
-import {
-  HarnessAgent,
-  type HarnessAgentResumeSessionState,
-} from '@ai-sdk/harness/agent';
-import { createPi } from './_create';
+import { HarnessAgent, InMemoryWorld } from '@ai-sdk/harness/agent';
+import { createPi } from '@ai-sdk/harness-pi';
+import type { JSONValue } from '@ai-sdk/provider';
 import {
   createVercelNetworkSandboxSession,
   resumeVercelNetworkSandboxSession,
 } from '@ai-sdk/sandbox-vercel';
+import { getHarnessAgentAuth } from '../_auth';
 import { printFullStream } from '../../lib/print-full-stream';
 import { run } from '../../lib/run';
-
-const pi = createPi();
 
 run(async () => {
   const sandboxName = `harness-${crypto.randomUUID()}`;
@@ -30,35 +27,50 @@ run(async () => {
   });
   let activeSandboxSession = sandboxSession;
   try {
-    // Turn 1: introduce the name.
-    let sessionId: string;
-    let resumeState: HarnessAgentResumeSessionState;
+    let runId: string;
+    let checkpoint: JSONValue;
     {
-      const agent = new HarnessAgent({ harness: pi });
+      const world = new InMemoryWorld();
+      const agent = new HarnessAgent({
+        auth: getHarnessAgentAuth(),
+        harness: createPi(),
+        world,
+        getSandboxSession: ({ sandboxId }) =>
+          resumeVercelNetworkSandboxSession({ sandboxId }),
+      });
       const session = await agent.createSession({
         sandboxSession: activeSandboxSession,
       });
-      sessionId = session.sessionId;
+      runId = session.runId;
       console.log('--- turn 1 ---');
       const result = await agent.stream({
         session,
         prompt: 'My name is Felix. Remember it.',
       });
       await printFullStream({ result });
-      resumeState = await session.stop();
-      console.log('[stopped] resume state:');
+      checkpoint = await world.exportJson({ runId });
+      console.log(
+        '[exported] checkpoint size:',
+        JSON.stringify(checkpoint).length,
+      );
     }
 
-    // Turn 2: a new agent resumes with the persisted state and reattached sandbox.
     {
       activeSandboxSession = await resumeVercelNetworkSandboxSession({
         sandboxId: sandboxName,
       });
-      const agent = new HarnessAgent({ harness: pi });
+      const world = new InMemoryWorld();
+      await world.seedJson({ runId, data: checkpoint });
+      const agent = new HarnessAgent({
+        auth: getHarnessAgentAuth(),
+        harness: createPi(),
+        world,
+        getSandboxSession: ({ sandboxId }) =>
+          resumeVercelNetworkSandboxSession({ sandboxId }),
+      });
       const session = await agent.createSession({
+        runId,
         sandboxSession: activeSandboxSession,
-        sessionId,
-        resumeFrom: resumeState,
       });
       console.log('--- turn 2 (resumed) ---');
       const result = await agent.stream({
@@ -72,15 +84,12 @@ run(async () => {
           secondTurnText += text.text;
         },
       });
-      await session.destroy();
       if (!secondTurnText.includes('Felix')) {
         throw new Error(
           'Second turn did not retain context from previous turn',
         );
       }
     }
-
-    process.exitCode = 0;
   } finally {
     await activeSandboxSession.destroy();
   }
