@@ -1,7 +1,6 @@
 import { UnsupportedFunctionalityError } from '@ai-sdk/provider';
 import { describe, expect, it, vi } from 'vitest';
 import { createOpenAI } from '../index';
-import { openaiRealtimeModelLiveOptionsSchema } from './openai-realtime-model-live-options';
 import { buildOpenAILiveSessionConfig } from './openai-live-session-config';
 
 const model = createOpenAI().experimental_realtime('gpt-live-1');
@@ -67,7 +66,6 @@ describe('Live client delegation startup options', () => {
   );
 
   it.each([
-    { allowedServerEvents: ['session.started'] },
     { allowedServerEvents: [{ type: 'response.event' }] },
     {
       allowedServerEvents: [
@@ -79,8 +77,6 @@ describe('Live client delegation startup options', () => {
         { type: 'response.event', response_event: 'response.created' },
       ],
     },
-    { allowedClientEvents: true },
-    { extra: [] },
   ])('rejects malformed RTC selectors %j', dataChannel => {
     expect(() =>
       buildOpenAILiveSessionConfig(
@@ -94,9 +90,6 @@ describe('Live client delegation startup options', () => {
   it.each([{}, { delegation: null }, { delegation: { type: 'client' } }])(
     'accepts client startup options %j',
     options => {
-      expect(openaiRealtimeModelLiveOptionsSchema.parse(options)).toEqual(
-        options,
-      );
       expect(
         model.serializeClientEvent({
           type: 'session-start',
@@ -122,28 +115,6 @@ describe('Live client delegation startup options', () => {
   });
 
   it.each([
-    { client: { dataChannel: {} } },
-    { delegation: { type: 'client', client: {} } },
-    { delegation: { type: 'client', responses: {} } },
-    { tools: [] },
-    {
-      input: [
-        {
-          type: 'message',
-          role: 'user',
-          content: [
-            { type: 'input_image', image_url: 'https://example.com/image.png' },
-          ],
-        },
-      ],
-    },
-  ])('rejects unsupported startup fields: %j', options => {
-    expect(() =>
-      model.buildSessionConfig({ providerOptions: { openai: options } }),
-    ).toThrow();
-  });
-
-  it.each([
     {},
     { instructions: 'new instructions' },
     { providerOptions: { openai: { delegation: { type: 'client' } } } },
@@ -157,7 +128,7 @@ describe('Live client delegation startup options', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it('defaults context to thinking and validates OpenAI channel options', () => {
+  it('defaults context to thinking', () => {
     expect(
       model.serializeClientEvent({
         type: 'context-append',
@@ -169,13 +140,5 @@ describe('Live client delegation startup options', () => {
       content: '',
       delegation_id: null,
     });
-    expect(() =>
-      model.serializeClientEvent({
-        type: 'context-append',
-        content: 'context',
-        delegationId: null,
-        providerOptions: { openai: { channel: 'invalid' } },
-      }),
-    ).toThrow();
   });
 });

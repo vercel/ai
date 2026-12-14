@@ -182,11 +182,10 @@ You can use the OpenAI responses API with the `openai(modelId)` or `openai.respo
 const model = openai('gpt-6-astra');
 ```
 
-Further configuration can be done using OpenAI provider options.
-You can validate the provider options using the `OpenAILanguageModelResponsesOptions` type.
+Configure the Responses API by passing OpenAI-specific settings in `providerOptions.openai`:
 
 ```ts
-import { openai, OpenAILanguageModelResponsesOptions } from '@ai-sdk/openai';
+import { openai } from '@ai-sdk/openai';
 import { generateText } from 'ai';
 
 const result = await generateText({
@@ -197,7 +196,7 @@ const result = await generateText({
       store: false,
       user: 'user_123',
       // ...
-    } satisfies OpenAILanguageModelResponsesOptions,
+    },
   },
   // ...
 });
@@ -463,10 +462,7 @@ the response:
 </Note>
 
 ```ts
-import {
-  openai,
-  type OpenAIResponsesSystemMessageOptions,
-} from '@ai-sdk/openai';
+import { openai } from '@ai-sdk/openai';
 import { generateText, Output, zodSchema, type ModelMessage } from 'ai';
 import type { JSONValue } from '@ai-sdk/provider';
 import { z } from 'zod/v4';
@@ -497,7 +493,7 @@ messages.push(
             JSONValue
           >,
         },
-      } satisfies OpenAIResponsesSystemMessageOptions,
+      },
     },
   },
   { role: 'user', content: 'How many crates are there altogether?' },
@@ -582,10 +578,7 @@ In this example, the conversation starts at low effort and switches to high
 effort for the follow-up. Both requests keep `reasoning: 'low'`.
 
 ```ts
-import {
-  openai,
-  type OpenAIResponsesSystemMessageOptions,
-} from '@ai-sdk/openai';
+import { openai } from '@ai-sdk/openai';
 import { generateText, type ModelMessage } from 'ai';
 
 const messages: ModelMessage[] = [
@@ -606,7 +599,7 @@ messages.push(
     providerOptions: {
       openai: {
         reasoningEffortUpdate: 'high',
-      } satisfies OpenAIResponsesSystemMessageOptions,
+      },
     },
   },
   { role: 'user', content: 'Analyze the failure modes.' },
@@ -678,10 +671,7 @@ models or configurations.
 For reasoning models like `gpt-6-astra`, you can enable reasoning summaries to see the model's thought process. Different models support different summarizers—for example, `o4-mini` supports detailed summaries. Set `reasoningSummary: "auto"` to automatically receive the richest level available. When `reasoningEffort` is set to a value other than `'none'`, the OpenAI Responses provider defaults `reasoningSummary` to `'detailed'`; set `reasoningSummary: null` to omit reasoning summaries.
 
 ```ts highlight="10-14,17-23"
-import {
-  openai,
-  type OpenAILanguageModelResponsesOptions,
-} from '@ai-sdk/openai';
+import { openai } from '@ai-sdk/openai';
 import { streamText } from 'ai';
 
 const result = streamText({
@@ -690,7 +680,7 @@ const result = streamText({
   providerOptions: {
     openai: {
       reasoningSummary: 'detailed', // 'auto' for condensed or 'detailed' for comprehensive
-    } satisfies OpenAILanguageModelResponsesOptions,
+    },
   },
 });
 
@@ -706,10 +696,7 @@ for await (const part of result.stream) {
 For non-streaming calls with `generateText`, the reasoning summaries are available in the `reasoning` field of the response:
 
 ```ts highlight="8-9,13"
-import {
-  openai,
-  type OpenAILanguageModelResponsesOptions,
-} from '@ai-sdk/openai';
+import { openai } from '@ai-sdk/openai';
 import { generateText } from 'ai';
 
 const result = await generateText({
@@ -718,7 +705,7 @@ const result = await generateText({
   providerOptions: {
     openai: {
       reasoningSummary: 'auto',
-    } satisfies OpenAILanguageModelResponsesOptions,
+    },
   },
 });
 console.log('Reasoning:', result.reasoning);
@@ -779,10 +766,7 @@ in the [demo app](https://github.com/vercel-labs/ai-sdk-openai-websocket).
 You can control the length and detail of model responses using the `textVerbosity` parameter:
 
 ```ts
-import {
-  openai,
-  type OpenAILanguageModelResponsesOptions,
-} from '@ai-sdk/openai';
+import { openai } from '@ai-sdk/openai';
 import { generateText } from 'ai';
 
 const result = await generateText({
@@ -791,7 +775,7 @@ const result = await generateText({
   providerOptions: {
     openai: {
       textVerbosity: 'low', // 'low' for concise, 'medium' (default), or 'high' for verbose
-    } satisfies OpenAILanguageModelResponsesOptions,
+    },
   },
 });
 ```
@@ -845,7 +829,7 @@ tool and sends its result in a later request using the original tool call ID.
 Enable async calling on a function tool with `providerOptions.openai.async`:
 
 ```ts
-import { openai, type OpenAIToolOptions } from '@ai-sdk/openai';
+import { openai } from '@ai-sdk/openai';
 import { generateText, tool } from 'ai';
 import { z } from 'zod';
 
@@ -860,7 +844,7 @@ const result = await generateText({
         temperatureC: z.number(),
       }),
       providerOptions: {
-        openai: { async: true } satisfies OpenAIToolOptions,
+        openai: { async: true },
       },
     }),
   },
@@ -891,7 +875,7 @@ with `openai.tools.programmaticToolCalling()`, then opt each eligible function i
 programmatic calls with `allowedCallers`.
 
 ```ts
-import { openai, type OpenAIToolOptions } from '@ai-sdk/openai';
+import { openai } from '@ai-sdk/openai';
 import { generateText, isStepCount, tool } from 'ai';
 import { z } from 'zod';
 
@@ -917,7 +901,7 @@ const result = await generateText({
             required: ['sku', 'availableUnits'],
             additionalProperties: false,
           },
-        } satisfies OpenAIToolOptions,
+        },
       },
     }),
   },
@@ -1042,7 +1026,7 @@ const result = await generateText({
     openai: {
       // optional: include results
       include: ['file_search_call.results'],
-    } satisfies OpenAILanguageModelResponsesOptions,
+    },
   },
 });
 ```
@@ -1827,11 +1811,7 @@ it derives from that tool, including its description and input schema. Entries
 for tools that are not registered for the request are dropped with a warning.
 
 ```ts
-import {
-  openai,
-  type OpenAIResponsesToolResultOptions,
-  type OpenAIToolOptions,
-} from '@ai-sdk/openai';
+import { openai } from '@ai-sdk/openai';
 import { generateText, tool, type ModelMessage } from 'ai';
 import { z } from 'zod/v4';
 
@@ -1873,7 +1853,7 @@ const messages: ModelMessage[] = [
                 },
               },
             ],
-          } satisfies OpenAIResponsesToolResultOptions,
+          },
         },
       },
     ],
@@ -1887,7 +1867,7 @@ const tools = {
     inputSchema: z.object({}),
     execute: async () => ({ issues: ['Example issue'] }),
     providerOptions: {
-      openai: { omitFromRequestTools: true } satisfies OpenAIToolOptions,
+      openai: { omitFromRequestTools: true },
     },
   }),
 };
@@ -1943,10 +1923,7 @@ The same registration check applies: every entry must refer to a tool in `tools`
 and the provider sends the registered definition.
 
 ```ts
-import {
-  openai,
-  type OpenAIResponsesSystemMessageOptions,
-} from '@ai-sdk/openai';
+import { openai } from '@ai-sdk/openai';
 
 messages.push(
   {
@@ -1967,7 +1944,7 @@ messages.push(
             },
           },
         ],
-      } satisfies OpenAIResponsesSystemMessageOptions,
+      },
     },
   },
   { role: 'user', content: 'What is the weather in Rome?' },
@@ -2657,7 +2634,6 @@ This metadata includes the following fields:
 import {
   openai,
   type OpenaiResponsesReasoningProviderMetadata,
-  type OpenAILanguageModelResponsesOptions,
 } from '@ai-sdk/openai';
 import { generateText } from 'ai';
 
@@ -2668,7 +2644,7 @@ const result = await generateText({
     openai: {
       store: false,
       include: ['reasoning.encrypted_content'],
-    } satisfies OpenAILanguageModelResponsesOptions,
+    },
   },
 });
 
@@ -2774,10 +2750,7 @@ The OpenAI Responses API supports server-side context compaction. When enabled, 
 The compaction item returned by the server is opaque and encrypted — it carries forward key prior state and reasoning into the next turn using fewer tokens. The AI SDK handles this automatically: compaction items are returned as text parts with special `providerMetadata`, and when passed back in subsequent requests they are sent as compaction input items.
 
 ```ts highlight="7-11"
-import {
-  openai,
-  type OpenAILanguageModelResponsesOptions,
-} from '@ai-sdk/openai';
+import { openai } from '@ai-sdk/openai';
 import { generateText } from 'ai';
 
 const result = await generateText({
@@ -2787,7 +2760,7 @@ const result = await generateText({
     openai: {
       store: false,
       contextManagement: [{ type: 'compaction', compactThreshold: 50000 }],
-    } satisfies OpenAILanguageModelResponsesOptions,
+    },
   },
 });
 ```
@@ -2810,10 +2783,7 @@ For Responses-compatible endpoints that support explicit compaction, set
 and input items.
 
 ```ts highlight="9"
-import {
-  openai,
-  type OpenAILanguageModelResponsesOptions,
-} from '@ai-sdk/openai';
+import { openai } from '@ai-sdk/openai';
 import { generateText } from 'ai';
 
 const result = await generateText({
@@ -2823,7 +2793,7 @@ const result = await generateText({
     openai: {
       store: false,
       compactionTrigger: true,
-    } satisfies OpenAILanguageModelResponsesOptions,
+    },
   },
 });
 ```
@@ -2839,10 +2809,7 @@ vary.
 When using `streamText`, you can detect compaction by checking the `providerMetadata` on `text-start` and `text-end` events:
 
 ```ts
-import {
-  openai,
-  type OpenAILanguageModelResponsesOptions,
-} from '@ai-sdk/openai';
+import { openai } from '@ai-sdk/openai';
 import { streamText } from 'ai';
 
 const result = streamText({
@@ -2852,7 +2819,7 @@ const result = streamText({
     openai: {
       store: false,
       contextManagement: [{ type: 'compaction', compactThreshold: 50000 }],
-    } satisfies OpenAILanguageModelResponsesOptions,
+    },
   },
 });
 
@@ -2977,11 +2944,10 @@ that implements Chat Completions but not the Responses API.
 const model = openai.chat('gpt-6-astra');
 ```
 
-OpenAI chat models support also some model specific provider options that are not part of the [standard call settings](/docs/ai-sdk-core/settings).
-You can pass them in the `providerOptions` argument:
+Use `providerOptions.openai` for Chat Completions settings beyond the [standard call settings](/docs/ai-sdk-core/settings):
 
 ```ts
-import { openai, type OpenAILanguageModelChatOptions } from '@ai-sdk/openai';
+import { openai } from '@ai-sdk/openai';
 
 const model = openai.chat('gpt-5');
 
@@ -2994,7 +2960,7 @@ await generateText({
         '50256': -100,
       },
       user: 'test-user', // optional unique user identifier
-    } satisfies OpenAILanguageModelChatOptions,
+    },
   },
 });
 ```
@@ -3116,7 +3082,7 @@ of personal identifiers when possible; names are sent to the provider with the
 message.
 
 ```ts
-import { openai, type OpenAIChatMessageProviderOptions } from '@ai-sdk/openai';
+import { openai } from '@ai-sdk/openai';
 import { generateText } from 'ai';
 
 const result = await generateText({
@@ -3126,14 +3092,14 @@ const result = await generateText({
       role: 'user',
       content: 'My favorite color is blue.',
       providerOptions: {
-        openai: { name: 'alice' } satisfies OpenAIChatMessageProviderOptions,
+        openai: { name: 'alice' },
       },
     },
     {
       role: 'user',
       content: 'My favorite color is green. What are our favorite colors?',
       providerOptions: {
-        openai: { name: 'bob' } satisfies OpenAIChatMessageProviderOptions,
+        openai: { name: 'bob' },
       },
     },
   ],
@@ -3141,9 +3107,9 @@ const result = await generateText({
 ```
 
 Names also work with `streamText`. Configure them on the message, rather than on
-individual content parts or in the call-level provider options. Non-string values
-are rejected during provider option validation. Tool messages do not support
-participant names: a configured name is omitted with an `unsupported` warning.
+individual content parts or in the call-level provider options. Tool messages do
+not support participant names: a configured name is omitted with an `unsupported`
+warning.
 
 This option applies to Chat Completions through `openai.chat()`, including Azure
 Chat models using `providerOptions.openai.name`. The default OpenAI Responses
@@ -3166,7 +3132,7 @@ They support additional settings and response metadata:
 - You can use the response `usage` to access the number of reasoning tokens that the model generated via `usage.outputTokenDetails.reasoningTokens`.
 
 ```ts highlight="4,7-11,15"
-import { openai, type OpenAILanguageModelChatOptions } from '@ai-sdk/openai';
+import { openai } from '@ai-sdk/openai';
 import { generateText } from 'ai';
 
 const { text, usage } = await generateText({
@@ -3175,7 +3141,7 @@ const { text, usage } = await generateText({
   providerOptions: {
     openai: {
       reasoningEffort: 'low',
-    } satisfies OpenAILanguageModelChatOptions,
+    },
   },
 });
 
@@ -3194,7 +3160,7 @@ console.log('Reasoning tokens:', usage.outputTokenDetails.reasoningTokens);
   - `remove`: remove the system message from the messages.
 
 ```ts highlight="12"
-import { openai, type OpenAILanguageModelChatOptions } from '@ai-sdk/openai';
+import { openai } from '@ai-sdk/openai';
 import { generateText } from 'ai';
 
 const result = await generateText({
@@ -3206,7 +3172,7 @@ const result = await generateText({
   providerOptions: {
     openai: {
       systemMessageMode: 'system',
-    } satisfies OpenAILanguageModelChatOptions,
+    },
   },
 });
 ```
@@ -3228,7 +3194,7 @@ Strict structured outputs are enabled by default.
 You can disable them by setting the `strictJsonSchema` option to `false`.
 
 ```ts highlight="7"
-import { openai, OpenAILanguageModelChatOptions } from '@ai-sdk/openai';
+import { openai } from '@ai-sdk/openai';
 import { generateText, Output } from 'ai';
 import { z } from 'zod';
 
@@ -3237,7 +3203,7 @@ const result = await generateText({
   providerOptions: {
     openai: {
       strictJsonSchema: false,
-    } satisfies OpenAILanguageModelChatOptions,
+    },
   },
   output: Output.object({
     schema: z.object({
@@ -3303,7 +3269,7 @@ OpenAI provides logprobs information for completion/chat models.
 You can access it in the `providerMetadata` object.
 
 ```ts highlight="11"
-import { openai, type OpenAILanguageModelChatOptions } from '@ai-sdk/openai';
+import { openai } from '@ai-sdk/openai';
 import { generateText } from 'ai';
 
 const result = await generateText({
@@ -3314,7 +3280,7 @@ const result = await generateText({
       // this can also be a number,
       // refer to logprobs provider options section for more
       logprobs: true,
-    } satisfies OpenAILanguageModelChatOptions,
+    },
   },
 });
 
@@ -3442,7 +3408,7 @@ const result = streamText({
         type: 'content',
         content: existingCode,
       },
-    } satisfies OpenAILanguageModelChatOptions,
+    },
   },
 });
 ```
@@ -3508,7 +3474,7 @@ If you want to store a generation for use in the distillation process, you can a
 This will save the generation to the OpenAI platform for later use in distillation.
 
 ```typescript highlight="9-16"
-import { openai, type OpenAILanguageModelChatOptions } from '@ai-sdk/openai';
+import { openai } from '@ai-sdk/openai';
 import { generateText } from 'ai';
 import 'dotenv/config';
 
@@ -3522,7 +3488,7 @@ async function main() {
         metadata: {
           custom: 'value',
         },
-      } satisfies OpenAILanguageModelChatOptions,
+      },
     },
   });
 
@@ -3562,7 +3528,7 @@ If the number of cached tokens drops after you load the conversation history fro
 To improve cache hit rates, you can manually control caching using the `promptCacheKey` option:
 
 ```ts highlight="7-11"
-import { openai, type OpenAILanguageModelChatOptions } from '@ai-sdk/openai';
+import { openai } from '@ai-sdk/openai';
 import { generateText } from 'ai';
 
 const { text, usage } = await generateText({
@@ -3571,7 +3537,7 @@ const { text, usage } = await generateText({
   providerOptions: {
     openai: {
       promptCacheKey: 'my-custom-cache-key-123',
-    } satisfies OpenAILanguageModelChatOptions,
+    },
   },
 });
 
@@ -3581,10 +3547,7 @@ console.log('Cached tokens:', usage.inputTokenDetails.cacheReadTokens);
 GPT-5.6 and later models support explicit cache breakpoints on text, image, and file content blocks. Set a request-level cache key and mark the end of each reusable prefix with `promptCacheBreakpoint`. With Responses models, a breakpoint can set its own `ttl` (for example `{ mode: 'explicit', ttl: '12h' }`) to override the request-level `promptCacheOptions.ttl`:
 
 ```ts highlight="9-12,20-28"
-import {
-  openai,
-  type OpenAILanguageModelResponsesOptions,
-} from '@ai-sdk/openai';
+import { openai } from '@ai-sdk/openai';
 import { generateText } from 'ai';
 
 const { usage } = await generateText({
@@ -3593,7 +3556,7 @@ const { usage } = await generateText({
     openai: {
       promptCacheKey: 'tenant:acme:support-v1',
       promptCacheOptions: { mode: 'explicit', ttl: '30m' },
-    } satisfies OpenAILanguageModelResponsesOptions,
+    },
   },
   messages: [
     {
@@ -3623,7 +3586,7 @@ In `'implicit'` mode, OpenAI places an automatic breakpoint on the latest messag
 For models before GPT-5.6 that support extended caching, you can keep cached prefixes active for up to 24 hours:
 
 ```ts highlight="7-12"
-import { openai, type OpenAILanguageModelChatOptions } from '@ai-sdk/openai';
+import { openai } from '@ai-sdk/openai';
 import { generateText } from 'ai';
 
 const { text, usage } = await generateText({
@@ -3633,7 +3596,7 @@ const { text, usage } = await generateText({
     openai: {
       promptCacheKey: 'my-custom-cache-key-123',
       promptCacheRetention: '24h',
-    } satisfies OpenAILanguageModelChatOptions,
+    },
   },
 });
 
@@ -3681,8 +3644,7 @@ Currently only `gpt-3.5-turbo-instruct` is supported.
 const model = openai.completion('gpt-3.5-turbo-instruct');
 ```
 
-OpenAI completion models support also some model specific settings that are not part of the [standard call settings](/docs/ai-sdk-core/settings).
-You can pass them as an options argument:
+Use `providerOptions.openai` for completion settings beyond the [standard call settings](/docs/ai-sdk-core/settings):
 
 ```ts
 const model = openai.completion('gpt-3.5-turbo-instruct');
@@ -3697,7 +3659,7 @@ await model.doGenerate({
       },
       suffix: 'some text', // optional suffix that comes after a completion of inserted text
       user: 'test-user', // optional unique user identifier
-    } satisfies OpenAILanguageModelCompletionOptions,
+    },
   },
 });
 ```
@@ -3939,18 +3901,15 @@ for the `api.session` setup contract and the runnable example.
 
 ### Live session options
 
-Configure Live-specific settings through `sessionConfig.providerOptions.openai`,
-typed with `Experimental_OpenAIRealtimeModelLiveOptions`. For example:
+Configure Live-specific settings through `sessionConfig.providerOptions.openai`:
 
 ```ts
-import type { Experimental_OpenAIRealtimeModelLiveOptions as OpenAIRealtimeModelLiveOptions } from '@ai-sdk/openai';
-
 const sessionConfig = {
   instructions: 'Be concise. Delegate questions that need research or tools.',
   providerOptions: {
     openai: {
       delegation: { type: 'client' },
-    } satisfies OpenAIRealtimeModelLiveOptions,
+    },
   },
 };
 ```
@@ -4013,11 +3972,10 @@ using the `.embedding()` factory method.
 const model = openai.embedding('text-embedding-3-large');
 ```
 
-OpenAI embedding models support several additional provider options.
-You can pass them as an options argument:
+Configure OpenAI embedding models with `providerOptions.openai`:
 
 ```ts
-import { openai, type OpenAIEmbeddingModelOptions } from '@ai-sdk/openai';
+import { openai } from '@ai-sdk/openai';
 import { embed } from 'ai';
 
 const { embedding } = await embed({
@@ -4027,7 +3985,7 @@ const { embedding } = await embed({
     openai: {
       dimensions: 512, // optional, number of dimensions for the embedding
       user: 'test-user', // optional unique user identifier
-    } satisfies OpenAIEmbeddingModelOptions,
+    },
   },
 });
 ```
@@ -4120,7 +4078,7 @@ const { images } = await generateImage({
 Remove the background from an image by setting `background` to `transparent` on a model that supports transparent backgrounds:
 
 ```ts
-import { openai, type OpenAIImageModelEditOptions } from '@ai-sdk/openai';
+import { openai } from '@ai-sdk/openai';
 import { generateImage } from 'ai';
 
 const imageBuffer = readFileSync('./input-image.png');
@@ -4135,7 +4093,7 @@ const { images } = await generateImage({
     openai: {
       background: 'transparent',
       outputFormat: 'png',
-    } satisfies OpenAIImageModelEditOptions,
+    },
   },
 });
 ```
@@ -4146,7 +4104,7 @@ GPT Image models accept a `moderation` level on edits as well as on generations.
 
 ```ts
 import { readFileSync } from 'node:fs';
-import { openai, type OpenAIImageModelEditOptions } from '@ai-sdk/openai';
+import { openai } from '@ai-sdk/openai';
 import { generateImage } from 'ai';
 
 const imageBuffer = readFileSync('./input-image.png');
@@ -4160,7 +4118,7 @@ const { images } = await generateImage({
   providerOptions: {
     openai: {
       moderation: 'low',
-    } satisfies OpenAIImageModelEditOptions,
+    },
   },
 });
 ```
@@ -4219,14 +4177,14 @@ Resolutions above 2560x1440 are experimental.
 You can pass optional `providerOptions` to the image model. These are prone to change by OpenAI and are model dependent. For example, the `gpt-image-*` models support the `quality` option:
 
 ```ts
-import { openai, type OpenAIImageModelGenerationOptions } from '@ai-sdk/openai';
+import { openai } from '@ai-sdk/openai';
 import { generateImage } from 'ai';
 
 const { image, providerMetadata } = await generateImage({
   model: openai.image('gpt-image-2.5-flare'),
   prompt: 'A salamander at sunrise in a forest pond in the Seychelles.',
   providerOptions: {
-    openai: { quality: 'high' } satisfies OpenAIImageModelGenerationOptions,
+    openai: { quality: 'high' },
   },
 });
 ```
@@ -4239,7 +4197,7 @@ const { image } = await generateImage({
   model: openai.image('gpt-image-2.5-sunburst'),
   prompt: 'A salamander at sunrise in a forest pond in the Seychelles.',
   providerOptions: {
-    openai: { quality: 'max' } satisfies OpenAIImageModelGenerationOptions,
+    openai: { quality: 'max' },
   },
 });
 ```
@@ -4259,7 +4217,7 @@ const { image } = await generateImage({
       outputFormat: 'gif',
       frameCount: 9,
       frameDurationMs: 200,
-    } satisfies OpenAIImageModelGenerationOptions,
+    },
   },
 });
 ```
@@ -4299,13 +4257,13 @@ You can also pass additional provider-specific options using the `providerOption
 
 ```ts highlight="6"
 import { transcribe } from 'ai';
-import { openai, type OpenAITranscriptionModelOptions } from '@ai-sdk/openai';
+import { openai } from '@ai-sdk/openai';
 
 const result = await transcribe({
   model: openai.transcription('gpt-4o-transcribe'),
   audio: new Uint8Array([1, 2, 3, 4]),
   providerOptions: {
-    openai: { language: 'en' } satisfies OpenAITranscriptionModelOptions,
+    openai: { language: 'en' },
   },
 });
 ```
@@ -4316,7 +4274,7 @@ names, acronyms, and domain vocabulary. These hints are sent as repeated
 
 ```ts
 import { transcribe } from 'ai';
-import { openai, type OpenAITranscriptionModelOptions } from '@ai-sdk/openai';
+import { openai } from '@ai-sdk/openai';
 
 const result = await transcribe({
   model: openai.transcription('gpt-transcribe'),
@@ -4326,7 +4284,7 @@ const result = await transcribe({
       languages: ['en', 'fr'],
       keywords: ['premium plan', 'AC-42'],
       prompt: 'A customer support call.',
-    } satisfies OpenAITranscriptionModelOptions,
+    },
   },
 });
 ```
@@ -4515,7 +4473,7 @@ You can also pass additional provider-specific options using the `providerOption
 
 ```ts highlight="7-9"
 import { generateSpeech } from 'ai';
-import { openai, type OpenAISpeechModelOptions } from '@ai-sdk/openai';
+import { openai } from '@ai-sdk/openai';
 
 const result = await generateSpeech({
   model: openai.speech('gpt-4o-mini-tts'),
@@ -4524,7 +4482,7 @@ const result = await generateSpeech({
   providerOptions: {
     openai: {
       speed: 1.2,
-    } satisfies OpenAISpeechModelOptions,
+    },
   },
 });
 ```
@@ -4618,11 +4576,10 @@ providerOptions: {
   openai: {
     safetyIdentifier: 'user-123',
     promptCacheKey: 'tenant-42',
-  } satisfies OpenAIDecisionModelOptions,
+  },
 }
 ```
 
-Import `OpenAIDecisionModelOptions` from `@ai-sdk/openai` when using the type above.
 Other OpenAI options are unsupported and produce warnings. Native confidence
 values are available in `providerMetadata.openai.confidence`, keyed by question ID.
 Input and output token counts are available in `usage`. The full native token usage

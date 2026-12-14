@@ -3,7 +3,7 @@ import {
   resolve,
   combineHeaders,
   createBinaryResponseHandler,
-  parseProviderOptions,
+  getProviderOptions,
   postJsonToApi,
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
@@ -12,9 +12,9 @@ import {
 import type { OpenAIConfig } from '../openai-config';
 import { openaiFailedResponseHandler } from '../openai-error';
 import type { OpenAISpeechAPITypes } from './openai-speech-api';
-import {
-  openaiSpeechModelOptionsSchema,
-  type OpenAISpeechModelId,
+import type {
+  OpenAISpeechModelOptions,
+  OpenAISpeechModelId,
 } from './openai-speech-model-options';
 interface OpenAISpeechModelConfig extends OpenAIConfig {
   _internal?: {
@@ -48,7 +48,7 @@ export class OpenAISpeechModel implements SpeechModelV4 {
     private readonly config: OpenAISpeechModelConfig,
   ) {}
 
-  private async getArgs({
+  private getArgs({
     text,
     voice = 'alloy',
     outputFormat = 'mp3',
@@ -59,12 +59,10 @@ export class OpenAISpeechModel implements SpeechModelV4 {
   }: Parameters<SpeechModelV4['doGenerate']>[0]) {
     const warnings: SharedV4Warning[] = [];
 
-    // Parse provider options
-    const openAIOptions = await parseProviderOptions({
-      provider: 'openai',
+    const openAIOptions = getProviderOptions<OpenAISpeechModelOptions>(
       providerOptions,
-      schema: openaiSpeechModelOptionsSchema,
-    });
+      'openai',
+    );
 
     // Create request body
     const requestBody: Record<string, unknown> = {
@@ -121,7 +119,7 @@ export class OpenAISpeechModel implements SpeechModelV4 {
     options: Parameters<SpeechModelV4['doGenerate']>[0],
   ): Promise<Awaited<ReturnType<SpeechModelV4['doGenerate']>>> {
     const currentDate = this.config._internal?.currentDate?.() ?? new Date();
-    const { requestBody, warnings } = await this.getArgs(options);
+    const { requestBody, warnings } = this.getArgs(options);
 
     const {
       value: audio,

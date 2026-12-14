@@ -8,8 +8,12 @@ import {
   Experimental_OpenAISpeechTranslationModel,
   Experimental_OpenAITranslationModel,
   openai,
+  type OpenAIImageModelEditOptions,
+  type OpenAIImageModelGenerationOptions,
   type OpenAILanguageModelResponsesOptions,
   type OpenAIResponsesFilePartOptions,
+  type OpenAIResponsesSystemMessageOptions,
+  type OpenAIResponsesToolResultOptions,
   type OpenAISpeechTranslationModel,
 } from './index';
 import type { OpenAIResponsesModelId } from './responses/openai-responses-language-model-options';
@@ -42,6 +46,27 @@ it('types GPT Image 2.5 models', () => {
   expectTypeOf(
     openai.image('gpt-image-2.5-sunburst-2026-09-08'),
   ).toEqualTypeOf<ImageModelV4>();
+});
+
+it('restricts GIF output to image generation', () => {
+  expectTypeOf<{
+    outputFormat: 'gif';
+  }>().toExtend<OpenAIImageModelGenerationOptions>();
+  expectTypeOf<{
+    outputFormat: 'gif';
+  }>().not.toExtend<OpenAIImageModelEditOptions>();
+});
+
+it('checks Responses options on requests, messages and tool results', () => {
+  expectTypeOf<{
+    promptCacheOptions: { ttl: '24h' };
+  }>().not.toExtend<OpenAILanguageModelResponsesOptions>();
+  expectTypeOf<{
+    textFormatUpdate: { type: 'json_object' };
+  }>().not.toExtend<OpenAIResponsesSystemMessageOptions>();
+  expectTypeOf<{
+    additionalTools: [{ type: 'function'; name: 'missing_parameters' }];
+  }>().not.toExtend<OpenAIResponsesToolResultOptions>();
 });
 
 it('types the explicit compaction trigger option', () => {

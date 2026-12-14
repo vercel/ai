@@ -2,7 +2,6 @@ import {
   isJSONObject,
   type LanguageModelV4FunctionTool,
   type LanguageModelV4ToolCall,
-  type SharedV4ProviderOptions,
 } from '@ai-sdk/provider';
 import { safeParseJSON } from '@ai-sdk/provider-utils';
 
@@ -23,15 +22,9 @@ export type ParallelToolCallMetadata = {
   count: number;
 };
 
-export function getParallelToolCallMetadata({
-  providerOptions,
-  providerOptionsName,
-}: {
-  providerOptions: SharedV4ProviderOptions | undefined;
-  providerOptionsName: string;
-}): ParallelToolCallMetadata | undefined {
-  const metadata = providerOptions?.[providerOptionsName]?.parallelToolCall;
-
+export function getParallelToolCallMetadata(
+  metadata: unknown,
+): ParallelToolCallMetadata | undefined {
   if (
     !isJSONObject(metadata) ||
     typeof metadata.itemId !== 'string' ||

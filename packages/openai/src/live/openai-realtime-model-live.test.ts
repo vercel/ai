@@ -200,22 +200,7 @@ describe('OpenAIRealtimeModelLive', () => {
   it.each([
     { inputAudioFormat: { type: 'audio/pcm', rate: 48000 } },
     { inputAudioFormat: { type: 'audio/mp3' } },
-    {
-      providerOptions: {
-        openai: {
-          input: [
-            {
-              type: 'message',
-              role: 'system',
-              content: [{ type: 'input_text', text: 'Hello' }],
-            },
-          ],
-        },
-      },
-    },
-    { providerOptions: { openai: { store: 'yes' } } },
-    { providerOptions: { openai: { unknown: true } } },
-  ])('validates startup config %j', config => {
+  ])('validates startup audio formats %j', config => {
     expect(() => model.buildSessionConfig(config)).toThrow();
   });
 

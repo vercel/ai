@@ -1,65 +1,32 @@
-import { z } from 'zod/v4';
-
 export type OpenAIRealtimeModelLiveId = 'gpt-live-1' | (string & {});
 
-const serverEventSelectorSchema = z
-  .strictObject({
-    type: z.string(),
-    responseEvent: z.string().optional(),
-  })
-  .refine(
-    selector =>
-      (selector.type === 'response.event') ===
-      (selector.responseEvent !== undefined),
-    'responseEvent is required for response.event and forbidden for other event types.',
-  );
-
-export const openaiRealtimeModelLiveOptionsSchema = z.strictObject({
-  client: z
-    .strictObject({
-      dataChannel: z.strictObject({
-        allowedClientEvents: z
-          .union([z.literal('all'), z.array(z.string())])
-          .optional(),
-        allowedServerEvents: z
-          .union([z.literal('all'), z.array(serverEventSelectorSchema)])
-          .optional(),
-      }),
-    })
-    .optional(),
-  delegation: z
-    .strictObject({ type: z.literal('client') })
-    .nullable()
-    .optional(),
-  input: z
-    .array(
-      z.discriminatedUnion('role', [
-        z.strictObject({
-          type: z.literal('message'),
-          role: z.enum(['developer', 'user']),
-          content: z.tuple([
-            z.strictObject({ type: z.literal('input_text'), text: z.string() }),
-          ]),
-        }),
-        z.strictObject({
-          type: z.literal('message'),
-          role: z.literal('assistant'),
-          content: z.tuple([
-            z.strictObject({
-              type: z.enum(['text', 'output_text']),
-              text: z.string(),
-            }),
-          ]),
-        }),
-      ]),
-    )
-    .max(128)
-    .optional(),
-  store: z.boolean().optional(),
-  voice: z.strictObject({ id: z.string().min(1) }).optional(),
-});
+export type OpenAIRealtimeContextAppendOptions = {
+  channel?: 'instructions' | 'thinking' | 'commentary';
+};
 
 /** Experimental Live options under sessionConfig.providerOptions.openai. */
-export type OpenAIRealtimeModelLiveOptions = z.infer<
-  typeof openaiRealtimeModelLiveOptionsSchema
->;
+export type OpenAIRealtimeModelLiveOptions = {
+  client?: {
+    dataChannel: {
+      allowedClientEvents?: 'all' | string[];
+      allowedServerEvents?:
+        | 'all'
+        | Array<{ type: string; responseEvent?: string }>;
+    };
+  };
+  delegation?: { type: 'client' } | null;
+  input?: Array<
+    | {
+        type: 'message';
+        role: 'developer' | 'user';
+        content: [{ type: 'input_text'; text: string }];
+      }
+    | {
+        type: 'message';
+        role: 'assistant';
+        content: [{ type: 'text' | 'output_text'; text: string }];
+      }
+  >;
+  store?: boolean;
+  voice?: { id: string };
+};

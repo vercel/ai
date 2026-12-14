@@ -10,8 +10,8 @@ import {
   convertBase64ToUint8Array,
   convertToFormData,
   createJsonResponseHandler,
+  getProviderOptions,
   downloadBlob,
-  parseProviderOptions,
   postFormDataToApi,
   postJsonToApi,
   serializeModelOptions,
@@ -23,14 +23,25 @@ import type { OpenAIConfig } from '../openai-config';
 import { openaiFailedResponseHandler } from '../openai-error';
 import { getOpenAIImageModelEntry } from '../openai-model-catalog';
 import { openaiImageResponseSchema } from './openai-image-api';
-import {
-  getMaxImagesPerCall,
-  hasDefaultResponseFormat,
-  openaiImageModelEditOptions,
-  openaiImageModelGenerationOptions,
-  type OpenAIImageModelEditOptions,
-  type OpenAIImageModelId,
+import type {
+  OpenAIImageModelEditOptions,
+  OpenAIImageModelGenerationOptions,
+  OpenAIImageModelId,
 } from './openai-image-model-options';
+
+export function hasDefaultResponseFormat(modelId: string): boolean {
+  return (
+    getOpenAIImageModelEntry(modelId).requestConfig.image.responseFormat ===
+    'provider-default'
+  );
+}
+
+export function getMaxImagesPerCall(modelId: OpenAIImageModelId): number {
+  return (
+    getOpenAIImageModelEntry(modelId).capabilities.image.maxImagesPerCall ?? 1
+  );
+}
+
 interface OpenAIImageModelConfig extends OpenAIConfig {
   /** Transport for untrusted file URLs, without provider authentication. */
   downloadFetch?: FetchFunction;
@@ -126,11 +137,10 @@ export class OpenAIImageModel implements ImageModelV4 {
 
     if (files != null) {
       const openaiOptions =
-        (await parseProviderOptions({
-          provider: 'openai',
+        getProviderOptions<OpenAIImageModelEditOptions>(
           providerOptions,
-          schema: openaiImageModelEditOptions,
-        })) ?? {};
+          'openai',
+        ) ?? {};
 
       if (mask != null && openaiOptions.markup != null) {
         throw new InvalidArgumentError({
@@ -244,11 +254,10 @@ export class OpenAIImageModel implements ImageModelV4 {
     }
 
     const openaiOptions =
-      (await parseProviderOptions({
-        provider: 'openai',
+      getProviderOptions<OpenAIImageModelGenerationOptions>(
         providerOptions,
-        schema: openaiImageModelGenerationOptions,
-      })) ?? {};
+        'openai',
+      ) ?? {};
 
     const { value: response, responseHeaders } = await postJsonToApi({
       url: this.config.url({

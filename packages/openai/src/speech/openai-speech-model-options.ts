@@ -19,6 +19,7 @@ export const openaiSpeechModelOptionsShape = () => ({
   speed: z.number().min(0.25).max(4.0).nullish(),
 });
 
+/** @deprecated Use the `OpenAISpeechModelOptions` type instead. */
 export const openaiSpeechModelOptionsSchema = lazySchema(() =>
   zodSchema(z.object(openaiSpeechModelOptionsShape())),
 );

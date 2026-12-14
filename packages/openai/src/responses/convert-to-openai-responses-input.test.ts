@@ -470,23 +470,6 @@ describe('convertToOpenAIResponsesInput', () => {
       ]);
     });
 
-    it.each(
-      [
-        null,
-        'invalid',
-        [{ type: 'function', name: 'missing_parameters' }],
-        [{ ...definition, strict: 'yes' }],
-        [{ ...definition, unsupported: true }],
-      ].map(additionalTools => ({ additionalTools })),
-    )(
-      'rejects malformed definitions: $additionalTools',
-      async ({ additionalTools }) => {
-        await expect(
-          convert([{ role: 'tool', content: [result(additionalTools)] }]),
-        ).rejects.toThrow();
-      },
-    );
-
     it('reads openai options when using another provider name', async () => {
       const { registeredTools, resolveAdditionalTool } =
         registerAdditionalTools([
@@ -1183,19 +1166,6 @@ describe('convertToOpenAIResponsesInput', () => {
         }),
       );
     });
-
-    it.each(
-      [
-        [{ type: 'namespace', name: 'ns', description: 'd', tools: [] }],
-        [{ type: 'custom', name: 'c', format: { type: 'grammar' } }],
-        [{ type: 'web_search' }],
-      ].map(additionalTools => ({ additionalTools })),
-    )(
-      'rejects malformed definitions: $additionalTools',
-      async ({ additionalTools }) => {
-        await expect(convert([control({ additionalTools })])).rejects.toThrow();
-      },
-    );
   });
 
   describe('explicit message item types', () => {

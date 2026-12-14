@@ -330,29 +330,6 @@ describe('OpenAI Files - uploadFile (result fields)', () => {
   });
 });
 
-describe('OpenAI Files - uploadFile (pre-request rejection)', () => {
-  it('should cancel stream data when provider options are invalid', async () => {
-    const cancelSpy = vi.fn();
-    const stream = new ReadableStream<Uint8Array>({ cancel: cancelSpy });
-
-    const provider = createOpenAI({ apiKey: 'test-api-key' });
-    const files = provider.files();
-
-    await expect(
-      files.uploadFile({
-        data: { type: 'stream', stream },
-        mediaType: 'application/jsonl',
-        providerOptions: {
-          openai: { expiresAfter: 'not-a-number' },
-        },
-      }),
-    ).rejects.toThrow();
-
-    expect(cancelSpy).toHaveBeenCalled();
-    expect(server.calls.length).toBe(0);
-  });
-});
-
 describe('OpenAI Files - getFileMetadata', () => {
   function prepareRetrieveResponse({
     expires_at = null,

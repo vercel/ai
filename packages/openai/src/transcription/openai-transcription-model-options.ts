@@ -95,6 +95,7 @@ export const openAITranscriptionModelOptionsShape = () => ({
     .optional(),
 });
 
+/** @deprecated Use the `OpenAITranscriptionModelOptions` type instead. */
 export const openAITranscriptionModelOptions = lazySchema(() =>
   zodSchema(z.object(openAITranscriptionModelOptionsShape())),
 );

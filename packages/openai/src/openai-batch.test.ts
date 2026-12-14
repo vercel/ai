@@ -376,9 +376,14 @@ describe('OpenAI batch service', () => {
     },
   );
 
-  it.each([3599, 2_592_001, 3600.5])(
-    'rejects outputFileExpiresAfter %s before uploading the batch input file',
-    async outputFileExpiresAfter => {
+  it.each([
+    { inputFileExpiresAfter: 3599 },
+    { outputFileExpiresAfter: 3599 },
+    { outputFileExpiresAfter: 2_592_001 },
+    { outputFileExpiresAfter: 3600.5 },
+  ])(
+    'rejects invalid file expiry %j before uploading the batch input file',
+    async openai => {
       const fetchMock = vi.fn();
       const batch = createOpenAI({
         apiKey: 'test-api-key',
@@ -390,7 +395,7 @@ describe('OpenAI batch service', () => {
           requests: [
             { id: 'france', ...request('What is the capital of France?') },
           ],
-          providerOptions: { openai: { outputFileExpiresAfter } },
+          providerOptions: { openai },
         }),
       ).rejects.toMatchObject({ name: 'AI_InvalidArgumentError' });
       expect(fetchMock).not.toHaveBeenCalled();

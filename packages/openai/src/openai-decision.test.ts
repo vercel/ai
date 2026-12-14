@@ -1,7 +1,6 @@
 import {
   APICallError,
   InvalidResponseDataError,
-  InvalidArgumentError,
   type JSONObject,
 } from '@ai-sdk/provider';
 import {
@@ -542,7 +541,7 @@ it('keeps the deprecated evaluation factory and method backed by Decisions', asy
   expect(fetch.mock.calls[0][0]).toBe('https://api.openai.com/v1/decisions');
 });
 
-it.each(['', 'user-123', 'x'.repeat(128)])(
+it.each(['', 'user-123', 'x'.repeat(128), 'x'.repeat(129)])(
   'sends safetyIdentifier and warns only about unsupported options',
   async safetyIdentifier => {
     const { model, fetch } = setup();
@@ -561,20 +560,6 @@ it.each(['', 'user-123', 'x'.repeat(128)])(
         feature: 'providerOptions.openai.reasoningEffort',
       },
     ]);
-  },
-);
-
-it.each([123, null, 'x'.repeat(129)])(
-  'rejects invalid safety identifiers before HTTP',
-  async safetyIdentifier => {
-    const { model, fetch } = setup();
-    await expect(
-      model.doDecide({
-        ...options,
-        providerOptions: { openai: { safetyIdentifier } },
-      }),
-    ).rejects.toBeInstanceOf(InvalidArgumentError);
-    expect(fetch).not.toHaveBeenCalled();
   },
 );
 

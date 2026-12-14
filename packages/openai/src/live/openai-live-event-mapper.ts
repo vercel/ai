@@ -3,7 +3,9 @@ import {
   type Experimental_RealtimeModelV4ClientEvent as RealtimeModelV4ClientEvent,
   type Experimental_RealtimeModelV4ServerEvent as RealtimeModelV4ServerEvent,
 } from '@ai-sdk/provider';
+import { getProviderOptions } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
+import type { OpenAIRealtimeContextAppendOptions } from './openai-realtime-model-live-options';
 import { buildOpenAILiveSessionConfig } from './openai-live-session-config';
 
 const sessionSchema = z.object({ id: z.string().min(1) });
@@ -264,15 +266,12 @@ export function serializeOpenAILiveClientEvent(
           delegationId: z.string().min(1).nullable(),
         })
         .parse(event);
-      const options = z
-        .strictObject({
-          channel: z
-            .enum(['instructions', 'thinking', 'commentary'])
-            .optional(),
-        })
-        .parse(event.providerOptions?.openai ?? {});
+      const options = getProviderOptions<OpenAIRealtimeContextAppendOptions>(
+        event.providerOptions,
+        'openai',
+      );
       return {
-        type: `session.${options.channel ?? 'thinking'}.append`,
+        type: `session.${options?.channel ?? 'thinking'}.append`,
         content: context.content,
         delegation_id: context.delegationId,
         ...eventId,

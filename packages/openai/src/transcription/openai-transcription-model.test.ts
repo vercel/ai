@@ -507,6 +507,26 @@ describe('doGenerate', () => {
     });
   });
 
+  it.each([
+    { providerOptions: undefined, expected: undefined },
+    { providerOptions: { openai: {} }, expected: '0' },
+    { providerOptions: { openai: { temperature: 0.5 } }, expected: '0.5' },
+  ])(
+    'sends temperature $expected for $providerOptions',
+    async ({ providerOptions, expected }) => {
+      prepareJsonFixtureResponse('openai-transcription');
+
+      await model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+        providerOptions,
+      });
+
+      const body = await server.calls[0].requestBodyMultipart;
+      expect(body!.temperature).toBe(expected);
+    },
+  );
+
   it('should default whisper-1 to verbose_json response format', async () => {
     prepareJsonFixtureResponse('openai-transcription');
 

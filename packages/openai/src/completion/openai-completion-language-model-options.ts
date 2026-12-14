@@ -11,6 +11,7 @@ export type OpenAICompletionModelId =
   | OpenAIModelIds['completion']
   | (string & {});
 
+/** @deprecated Use the `OpenAILanguageModelCompletionOptions` type instead. */
 export const openaiLanguageModelCompletionOptions = lazySchema(() =>
   zodSchema(
     z.object({

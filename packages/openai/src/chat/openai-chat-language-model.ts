@@ -21,7 +21,6 @@ import {
   generateId,
   isCustomReasoning,
   postJsonToApi,
-  resolveProviderOptions,
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
@@ -47,9 +46,9 @@ import {
   openaiChatResponseSchema,
   type OpenAIChatChunk,
 } from './openai-chat-api';
-import {
-  openaiLanguageModelChatOptions,
-  type OpenAIChatModelId,
+import type {
+  OpenAILanguageModelChatOptions,
+  OpenAIChatModelId,
 } from './openai-chat-language-model-options';
 import { prepareChatTools } from './openai-chat-prepare-tools';
 import { normalizeOpenAIJsonSchema } from '../normalize-openai-json-schema';
@@ -106,7 +105,7 @@ export class OpenAIChatLanguageModel implements LanguageModelV4 {
     return this.config.provider;
   }
 
-  private async getArgs({
+  private getArgs({
     prompt,
     maxOutputTokens,
     temperature,
@@ -126,18 +125,10 @@ export class OpenAIChatLanguageModel implements LanguageModelV4 {
 
     // `openai` and the Azure key are merged; the Azure key wins (like Azure
     // completion models).
-    const providerOptionsNames = this.config.provider.includes('azure')
-      ? (['openai', 'azure'] as const)
-      : (['openai'] as const);
-    const openaiOptions =
-      (
-        await resolveProviderOptions({
-          providerOptions,
-          namespaces: providerOptionsNames,
-          resolution: 'merge',
-          schema: openaiLanguageModelChatOptions,
-        })
-      ).options ?? {};
+    const openaiOptions: OpenAILanguageModelChatOptions = {
+      ...providerOptions?.openai,
+      ...(this.config.provider.includes('azure') && providerOptions?.azure),
+    };
 
     const {
       capabilities: { language: modelCapabilities },
@@ -193,12 +184,9 @@ export class OpenAIChatLanguageModel implements LanguageModelV4 {
       warnings.push({ type: 'unsupported', feature: 'topK' });
     }
 
-    // reasoningSummary is a Responses API option that the chat options schema strips,
-    // so check the raw provider options to avoid silently ignoring it:
     if (
-      providerOptionsNames.some(
-        name => providerOptions?.[name]?.reasoningSummary != null,
-      )
+      'reasoningSummary' in openaiOptions &&
+      openaiOptions.reasoningSummary != null
     ) {
       warnings.push({
         type: 'unsupported',
@@ -208,15 +196,16 @@ export class OpenAIChatLanguageModel implements LanguageModelV4 {
       });
     }
 
-    const { messages, warnings: messageWarnings } =
-      await convertToOpenAIChatMessages({
+    const { messages, warnings: messageWarnings } = convertToOpenAIChatMessages(
+      {
         prompt,
         systemMessageMode:
           openaiOptions.systemMessageMode ??
           (isReasoningModel
             ? 'developer'
             : modelRequestConfig.systemMessageMode),
-      });
+      },
+    );
 
     warnings.push(...messageWarnings);
 
@@ -442,7 +431,7 @@ export class OpenAIChatLanguageModel implements LanguageModelV4 {
   async doGenerate(
     options: LanguageModelV4CallOptions,
   ): Promise<LanguageModelV4GenerateResult> {
-    const { args: body, warnings } = await this.getArgs(options);
+    const { args: body, warnings } = this.getArgs(options);
     const url = this.config.url({
       path: '/chat/completions',
       modelId: this.config.requestModelId ?? this.modelId,
@@ -563,7 +552,7 @@ export class OpenAIChatLanguageModel implements LanguageModelV4 {
   async doStream(
     options: LanguageModelV4CallOptions,
   ): Promise<LanguageModelV4StreamResult> {
-    const { args, warnings } = await this.getArgs(options);
+    const { args, warnings } = this.getArgs(options);
 
     const body = {
       ...args,

@@ -609,22 +609,26 @@ describe.each(['generate', 'stream'] as const)(
           {},
           'gpt-6-luna',
         ),
-      ).rejects.toMatchObject({ name: 'AI_InvalidArgumentError' });
+      ).rejects.toMatchObject({
+        name: 'AI_UnsupportedFunctionalityError',
+        functionality: 'Message-level reasoningEffortUpdate',
+      });
       expect(server.calls).toHaveLength(0);
     });
 
-    it('rejects minimal request-level updates even on Luna', async () => {
-      await expect(
-        request(
-          [user],
-          {
-            // @ts-expect-error minimal is not a supported update effort.
-            reasoningEffortUpdate: 'minimal',
-          },
-          'gpt-6-luna',
-        ),
-      ).rejects.toMatchObject({ name: 'AI_InvalidArgumentError' });
-      expect(server.calls).toHaveLength(0);
+    it('warns and omits minimal request-level updates on Luna', async () => {
+      const { body, warnings } = await request(
+        [user],
+        {
+          // @ts-expect-error minimal is not a supported update effort.
+          reasoningEffortUpdate: 'minimal',
+        },
+        'gpt-6-luna',
+      );
+      expect(body.input).toEqual([wireUser]);
+      expect(warnings).toMatchObject([
+        { type: 'unsupported', feature: 'reasoningEffortUpdate' },
+      ]);
     });
   },
 );

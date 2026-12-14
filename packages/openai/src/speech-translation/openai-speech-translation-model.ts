@@ -10,7 +10,6 @@ import {
   combineHeaders,
   connectToWebSocket,
   convertToBase64,
-  parseProviderOptions,
   safeParseJSON,
   serializeModelOptions,
   toWebSocketUrl,
@@ -21,10 +20,7 @@ import {
   type WebSocketLike,
 } from '@ai-sdk/provider-utils';
 import type { OpenAIConfig } from '../openai-config';
-import {
-  openAISpeechTranslationModelOptions,
-  type OpenAISpeechTranslationModelId,
-} from './openai-speech-translation-model-options';
+import type { OpenAISpeechTranslationModelId } from './openai-speech-translation-model-options';
 
 type OpenAIRealtimeSpeechTranslationEvent = {
   type?: string;
@@ -75,11 +71,6 @@ export class OpenAISpeechTranslationModel implements SpeechTranslationModelV4 {
     }
 
     const currentDate = this.config._internal?.currentDate?.() ?? new Date();
-    await parseProviderOptions({
-      provider: 'openai',
-      providerOptions: options.providerOptions,
-      schema: openAISpeechTranslationModelOptions,
-    });
     const warnings: SharedV4Warning[] = [];
 
     validateOpenAISpeechTranslationInputAudioFormat(options.inputAudioFormat);

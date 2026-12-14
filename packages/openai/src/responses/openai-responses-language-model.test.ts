@@ -1,5 +1,4 @@
 import {
-  InvalidArgumentError,
   type LanguageModelV4Content,
   type LanguageModelV4FunctionTool,
   type LanguageModelV4GenerateResult,
@@ -2287,15 +2286,17 @@ describe('OpenAIResponsesLanguageModel', () => {
         });
       });
 
-      it('should reject an unsupported promptCacheOptions ttl', async () => {
-        await expect(
-          createModel('gpt-6.1-sol').doGenerate({
-            prompt: TEST_PROMPT,
-            providerOptions: {
-              openai: { promptCacheOptions: { ttl: '24h' } },
-            },
-          }),
-        ).rejects.toThrow(InvalidArgumentError);
+      it('leaves prompt cache TTL validation to the API', async () => {
+        await createModel('gpt-6.1-sol').doGenerate({
+          prompt: TEST_PROMPT,
+          providerOptions: {
+            openai: { promptCacheOptions: { ttl: '24h' } },
+          },
+        });
+
+        expect(await server.calls[0].requestBodyJson).toMatchObject({
+          prompt_cache_options: { ttl: '24h' },
+        });
       });
 
       it('should return empty content for a prewarm response', async () => {
@@ -7796,11 +7797,12 @@ describe('OpenAIResponsesLanguageModel', () => {
       );
 
       it.each([
-        ['openai', 'openai'],
-        ['azure.responses', 'azure'],
+        ['openai', 'openai', 'openai'],
+        ['azure.responses', 'azure', 'azure'],
+        ['azure.responses', 'openai', 'azure'],
       ])(
-        'should preserve all content and response details while selecting structured output for %s',
-        async (provider, providerMetadataKey) => {
+        'should preserve all content and response details while selecting structured output for %s with %s options',
+        async (provider, providerOptionsKey, providerMetadataKey) => {
           const annotations = [
             {
               type: 'url_citation',
@@ -7891,7 +7893,7 @@ describe('OpenAIResponsesLanguageModel', () => {
                 additionalProperties: false,
               },
             },
-            providerOptions: { [providerMetadataKey]: { logprobs: 1 } },
+            providerOptions: { [providerOptionsKey]: { logprobs: 1 } },
           });
 
           expect(result.content).toEqual([

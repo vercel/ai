@@ -1,10 +1,12 @@
 import {
   createProviderExecutedToolFactory,
   experimental_toolCaller,
+  getProviderOptions,
   lazySchema,
   zodSchema,
 } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
+import type { OpenAIToolOptions } from '../responses/openai-responses-prepare-tools';
 
 export const programmaticToolCallingInputSchema = lazySchema(() =>
   zodSchema(
@@ -59,9 +61,10 @@ export const programmaticToolCalling = () =>
   experimental_toolCaller(programmaticToolCallingFactory({}), {
     type: 'provider',
     prepareProviderOptions: providerOptions => {
-      const openaiOptions = providerOptions?.openai as
-        | { allowedCallers?: Array<'direct' | 'programmatic'> }
-        | undefined;
+      const openaiOptions = getProviderOptions<OpenAIToolOptions>(
+        providerOptions,
+        'openai',
+      );
 
       return {
         ...providerOptions,

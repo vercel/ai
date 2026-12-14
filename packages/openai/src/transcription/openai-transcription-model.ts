@@ -13,7 +13,6 @@ import {
   createJsonResponseHandler,
   connectToWebSocket,
   mediaTypeToExtension,
-  parseProviderOptions,
   postFormDataToApi,
   safeParseJSON,
   serializeModelOptions,
@@ -28,10 +27,9 @@ import type { OpenAIConfig } from '../openai-config';
 import { openaiFailedResponseHandler } from '../openai-error';
 import { getOpenAITranscriptionModelEntry } from '../openai-model-catalog';
 import { openaiTranscriptionResponseSchema } from './openai-transcription-api';
-import {
-  openAITranscriptionModelOptions,
-  type OpenAITranscriptionModelId,
-  type OpenAITranscriptionModelOptions,
+import type {
+  OpenAITranscriptionModelId,
+  OpenAITranscriptionModelOptions,
 } from './openai-transcription-model-options';
 export type OpenAITranscriptionCallOptions = Omit<
   TranscriptionModelV4CallOptions,
@@ -158,7 +156,7 @@ export class OpenAITranscriptionModel implements TranscriptionModelV4 {
     private readonly config: OpenAITranscriptionModelConfig,
   ) {}
 
-  private async getArgs({
+  private getArgs({
     audio,
     mediaType,
     providerOptions,
@@ -166,12 +164,7 @@ export class OpenAITranscriptionModel implements TranscriptionModelV4 {
   }: OpenAITranscriptionCallOptions) {
     const warnings: SharedV4Warning[] = [];
 
-    // Parse provider options
-    const openAIOptions = await parseProviderOptions({
-      provider: 'openai',
-      providerOptions,
-      schema: openAITranscriptionModelOptions,
-    });
+    const openAIOptions = providerOptions?.openai;
 
     // Create form data with base fields
     const formData = new FormData();
@@ -241,7 +234,8 @@ export class OpenAITranscriptionModel implements TranscriptionModelV4 {
       languages: openAIOptions?.languages,
       keywords: openAIOptions?.keywords,
       prompt: openAIOptions?.prompt,
-      temperature: openAIOptions?.temperature,
+      temperature:
+        openAIOptions == null ? undefined : (openAIOptions.temperature ?? 0),
       timestamp_granularities:
         responseFormat === 'verbose_json' ? timestampGranularities : undefined,
     };
@@ -297,7 +291,7 @@ export class OpenAITranscriptionModel implements TranscriptionModelV4 {
     }
 
     const currentDate = this.config._internal?.currentDate?.() ?? new Date();
-    const { formData, warnings } = await this.getArgs(options);
+    const { formData, warnings } = this.getArgs(options);
 
     const {
       value: response,
@@ -409,16 +403,10 @@ export class OpenAITranscriptionModel implements TranscriptionModelV4 {
     }
 
     const currentDate = this.config._internal?.currentDate?.() ?? new Date();
-    const openAIOptions = await parseProviderOptions({
-      provider: 'openai',
-      providerOptions: options.providerOptions,
-      schema: openAITranscriptionModelOptions,
-    });
+    const openAIOptions = options.providerOptions?.openai;
     const warnings: SharedV4Warning[] = [];
 
     // options that only apply to the REST transcription endpoint
-    // (checked on the raw options because some have schema defaults):
-    const rawOpenAIOptions = options.providerOptions?.openai ?? {};
     for (const option of [
       'include',
       'languages',
@@ -426,8 +414,8 @@ export class OpenAITranscriptionModel implements TranscriptionModelV4 {
       'prompt',
       'temperature',
       'timestampGranularities',
-    ]) {
-      if (rawOpenAIOptions[option as keyof typeof rawOpenAIOptions] != null) {
+    ] as const) {
+      if (openAIOptions?.[option] != null) {
         warnings.push({
           type: 'unsupported',
           feature: `providerOptions.openai.${option}`,

@@ -276,22 +276,5 @@ describe.each(['generate', 'stream'] as const)(
         type: 'compaction_trigger',
       });
     });
-
-    it('rejects json_object as an update format', async () => {
-      await expect(
-        request({
-          prompt: [
-            {
-              role: 'system',
-              content: '',
-              providerOptions: {
-                openai: { textFormatUpdate: { type: 'json_object' } },
-              },
-            },
-            user,
-          ],
-        }),
-      ).rejects.toMatchObject({ name: 'AI_InvalidArgumentError' });
-    });
   },
 );

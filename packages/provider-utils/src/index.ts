@@ -54,6 +54,7 @@ export {
   getModelCapabilities,
   type ModelCapabilitiesResult,
 } from './get-model-capabilities';
+export { getProviderOptions } from './get-provider-options';
 export { getRuntimeEnvironmentUserAgent } from './get-runtime-environment-user-agent';
 export type { HasRequiredKey } from './has-required-key';
 export { injectJsonInstructionIntoMessages } from './inject-json-instruction';

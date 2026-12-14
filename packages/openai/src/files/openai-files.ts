@@ -21,7 +21,7 @@ import {
   deleteFromApi,
   encodePathSegment,
   getFromApi,
-  parseProviderOptions,
+  getProviderOptions,
   postFormDataToApi,
   postMultipartStreamToApi,
   type FetchFunction,
@@ -33,10 +33,7 @@ import {
   openaiFileDeleteResponseSchema,
   openaiFilesResponseSchema,
 } from './openai-files-api';
-import {
-  openaiFilesOptionsSchema,
-  type OpenAIFilesOptions,
-} from './openai-files-options';
+import type { OpenAIFilesOptions } from './openai-files-options';
 
 interface OpenAIFilesConfig {
   provider: string;
@@ -81,20 +78,10 @@ export class OpenAIFiles implements FilesV4 {
     headers,
     providerOptions,
   }: FilesV4UploadFileCallOptions): Promise<FilesV4UploadFileResult> {
-    let openaiOptions: OpenAIFilesOptions | undefined;
-    try {
-      openaiOptions = await parseProviderOptions({
-        provider: 'openai',
-        providerOptions,
-        schema: openaiFilesOptionsSchema,
-      });
-    } catch (error) {
-      // rejected before any request: release the caller's stream
-      if (data.type === 'stream') {
-        await data.stream.cancel(error).catch(() => {});
-      }
-      throw error;
-    }
+    const openaiOptions = getProviderOptions<OpenAIFilesOptions>(
+      providerOptions,
+      'openai',
+    );
 
     const purpose = openaiOptions?.purpose ?? 'assistants';
     const requestHeaders = await this.getHeaders(headers);

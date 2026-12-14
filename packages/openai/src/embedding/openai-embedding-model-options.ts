@@ -10,6 +10,7 @@ export type OpenAIEmbeddingModelId =
   | OpenAIModelIds['embedding']
   | (string & {});
 
+/** @deprecated Use the `OpenAIEmbeddingModelOptions` type instead. */
 export const openaiEmbeddingModelOptions = lazySchema(() =>
   zodSchema(
     z.object({

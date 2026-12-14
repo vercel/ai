@@ -5,7 +5,6 @@ import {
 } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
 import {
-  getOpenAIImageModelEntry,
   openaiImageModelMaxImagesPerCall,
   type OpenAIModelIds,
 } from '../openai-model-catalog';
@@ -14,19 +13,6 @@ export type OpenAIImageModelId = OpenAIModelIds['image'] | (string & {});
 
 export const modelMaxImagesPerCall: Record<OpenAIImageModelId, number> =
   openaiImageModelMaxImagesPerCall;
-
-export function hasDefaultResponseFormat(modelId: string): boolean {
-  return (
-    getOpenAIImageModelEntry(modelId).requestConfig.image.responseFormat ===
-    'provider-default'
-  );
-}
-
-export function getMaxImagesPerCall(modelId: OpenAIImageModelId): number {
-  return (
-    getOpenAIImageModelEntry(modelId).capabilities.image.maxImagesPerCall ?? 1
-  );
-}
 
 const baseImageModelOptionsObject = () =>
   z.object({
@@ -79,6 +65,7 @@ const baseImageModelOptionsObject = () =>
     safetyIdentifier: z.string().max(128).optional(),
   });
 
+/** @deprecated Use the `OpenAIImageModelOptions` type instead. */
 export const openaiImageModelOptions = lazySchema(() =>
   zodSchema(baseImageModelOptionsObject()),
 );
@@ -127,6 +114,7 @@ export const openaiImageModelGenerationOptionsShape = () =>
     moderation: z.enum(['auto', 'low']).optional(),
   }).shape;
 
+/** @deprecated Use the `OpenAIImageModelGenerationOptions` type instead. */
 export const openaiImageModelGenerationOptions = lazySchema(() =>
   zodSchema(z.object(openaiImageModelGenerationOptionsShape())),
 );
@@ -161,6 +149,7 @@ export const openaiImageModelEditOptionsShape = () =>
     moderation: z.enum(['auto', 'low']).optional(),
   }).shape;
 
+/** @deprecated Use the `OpenAIImageModelEditOptions` type instead. */
 export const openaiImageModelEditOptions = lazySchema(() =>
   zodSchema(z.object(openaiImageModelEditOptionsShape())),
 );

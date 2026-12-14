@@ -22,6 +22,7 @@ import { videoReadArgsSchema } from '../tool/video-read';
 import { webSearchArgsSchema } from '../tool/web-search';
 import { webSearchPreviewArgsSchema } from '../tool/web-search-preview';
 import { normalizeOpenAIJsonSchema } from '../normalize-openai-json-schema';
+import { getProviderOptionsWithOpenAIFallback } from '../get-provider-options-with-openai-fallback';
 import type {
   OpenAIResponsesAllowedTool,
   OpenAIResponsesFunctionTool,
@@ -151,8 +152,7 @@ export async function prepareResponsesTools({
   for (const tool of tools) {
     switch (tool.type) {
       case 'function': {
-        const openaiOptions = (tool.providerOptions?.[providerOptionsName] ??
-          tool.providerOptions?.openai) as OpenAIToolOptions | undefined;
+        const openaiOptions = getOpenAIToolOptions(tool, providerOptionsName);
         if (openaiOptions?.outputSchema != null) {
           outputSchemaToolNames?.add(tool.name);
         }
@@ -869,8 +869,9 @@ function getOpenAIToolOptions(
   tool: LanguageModelV4FunctionTool,
   providerOptionsName: string,
 ): OpenAIToolOptions | undefined {
-  return (
-    tool.providerOptions?.[providerOptionsName] ?? tool.providerOptions?.openai
+  return getProviderOptionsWithOpenAIFallback(
+    tool.providerOptions,
+    providerOptionsName,
   );
 }
 

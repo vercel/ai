@@ -3,8 +3,8 @@ import { convertToOpenAIChatMessages } from './convert-to-openai-chat-messages';
 import { describe, it, expect } from 'vitest';
 
 describe('system messages', () => {
-  it('should forward system messages', async () => {
-    const result = await convertToOpenAIChatMessages({
+  it('should forward system messages', () => {
+    const result = convertToOpenAIChatMessages({
       prompt: [{ role: 'system', content: 'You are a helpful assistant.' }],
     });
 
@@ -13,8 +13,8 @@ describe('system messages', () => {
     ]);
   });
 
-  it('should convert system messages to developer messages when requested', async () => {
-    const result = await convertToOpenAIChatMessages({
+  it('should convert system messages to developer messages when requested', () => {
+    const result = convertToOpenAIChatMessages({
       prompt: [{ role: 'system', content: 'You are a helpful assistant.' }],
       systemMessageMode: 'developer',
     });
@@ -24,8 +24,8 @@ describe('system messages', () => {
     ]);
   });
 
-  it('should add a prompt cache breakpoint to a system message', async () => {
-    const result = await convertToOpenAIChatMessages({
+  it('should add a prompt cache breakpoint to a system message', () => {
+    const result = convertToOpenAIChatMessages({
       prompt: [
         {
           role: 'system',
@@ -51,8 +51,8 @@ describe('system messages', () => {
     ]);
   });
 
-  it('should remove system messages when requested', async () => {
-    const result = await convertToOpenAIChatMessages({
+  it('should remove system messages when requested', () => {
+    const result = convertToOpenAIChatMessages({
       prompt: [{ role: 'system', content: 'You are a helpful assistant.' }],
       systemMessageMode: 'remove',
     });
@@ -62,8 +62,8 @@ describe('system messages', () => {
 });
 
 describe('user messages', () => {
-  it('should convert messages with only a text part to a string content', async () => {
-    const result = await convertToOpenAIChatMessages({
+  it('should convert messages with only a text part to a string content', () => {
+    const result = convertToOpenAIChatMessages({
       prompt: [
         {
           role: 'user',
@@ -75,9 +75,9 @@ describe('user messages', () => {
     expect(result.messages).toEqual([{ role: 'user', content: 'Hello' }]);
   });
 
-  it('should add prompt cache breakpoints to supported content blocks', async () => {
+  it('should add prompt cache breakpoints to supported content blocks', () => {
     const promptCacheBreakpoint = { mode: 'explicit' } as const;
-    const result = await convertToOpenAIChatMessages({
+    const result = convertToOpenAIChatMessages({
       prompt: [
         {
           role: 'user',
@@ -145,8 +145,8 @@ describe('user messages', () => {
     ]);
   });
 
-  it('should convert messages with image parts', async () => {
-    const result = await convertToOpenAIChatMessages({
+  it('should convert messages with image parts', () => {
+    const result = convertToOpenAIChatMessages({
       prompt: [
         {
           role: 'user',
@@ -179,8 +179,8 @@ describe('user messages', () => {
     ]);
   });
 
-  it('should convert messages with Uint8Array image parts to data URLs', async () => {
-    const result = await convertToOpenAIChatMessages({
+  it('should convert messages with Uint8Array image parts to data URLs', () => {
+    const result = convertToOpenAIChatMessages({
       prompt: [
         {
           role: 'user',
@@ -211,8 +211,8 @@ describe('user messages', () => {
     ]);
   });
 
-  it('should add image detail when specified through extension', async () => {
-    const result = await convertToOpenAIChatMessages({
+  it('should add image detail when specified through extension', () => {
+    const result = convertToOpenAIChatMessages({
       prompt: [
         {
           role: 'user',
@@ -252,8 +252,8 @@ describe('user messages', () => {
   });
 
   describe('file parts', () => {
-    it('should throw for unsupported mime types', async () => {
-      await expect(
+    it('should throw for unsupported mime types', () => {
+      expect(() =>
         convertToOpenAIChatMessages({
           prompt: [
             {
@@ -268,11 +268,11 @@ describe('user messages', () => {
             },
           ],
         }),
-      ).rejects.toThrow('file part media type application/something');
+      ).toThrow('file part media type application/something');
     });
 
-    it('should throw for URL data', async () => {
-      await expect(
+    it('should throw for URL data', () => {
+      expect(() =>
         convertToOpenAIChatMessages({
           prompt: [
             {
@@ -290,11 +290,11 @@ describe('user messages', () => {
             },
           ],
         }),
-      ).rejects.toThrow('audio file parts with URLs');
+      ).toThrow('audio file parts with URLs');
     });
 
-    it('should add audio content for audio/wav file parts', async () => {
-      const result = await convertToOpenAIChatMessages({
+    it('should add audio content for audio/wav file parts', () => {
+      const result = convertToOpenAIChatMessages({
         prompt: [
           {
             role: 'user',
@@ -322,8 +322,8 @@ describe('user messages', () => {
       ]);
     });
 
-    it('should add audio content for audio/mpeg file parts', async () => {
-      const result = await convertToOpenAIChatMessages({
+    it('should add audio content for audio/mpeg file parts', () => {
+      const result = convertToOpenAIChatMessages({
         prompt: [
           {
             role: 'user',
@@ -351,8 +351,8 @@ describe('user messages', () => {
       ]);
     });
 
-    it('should add audio content for audio/mp3 file parts', async () => {
-      const result = await convertToOpenAIChatMessages({
+    it('should add audio content for audio/mp3 file parts', () => {
+      const result = convertToOpenAIChatMessages({
         prompt: [
           {
             role: 'user',
@@ -380,10 +380,10 @@ describe('user messages', () => {
       ]);
     });
 
-    it('should convert messages with PDF file parts', async () => {
+    it('should convert messages with PDF file parts', () => {
       const base64Data = 'AQIDBAU='; // Base64 encoding of pdfData
 
-      const result = await convertToOpenAIChatMessages({
+      const result = convertToOpenAIChatMessages({
         prompt: [
           {
             role: 'user',
@@ -416,10 +416,10 @@ describe('user messages', () => {
       ]);
     });
 
-    it('should convert messages with binary PDF file parts', async () => {
+    it('should convert messages with binary PDF file parts', () => {
       const data = Uint8Array.from([1, 2, 3, 4, 5]);
 
-      const result = await convertToOpenAIChatMessages({
+      const result = convertToOpenAIChatMessages({
         prompt: [
           {
             role: 'user',
@@ -452,8 +452,8 @@ describe('user messages', () => {
       ]);
     });
 
-    it('should convert messages with PDF file parts using provider reference', async () => {
-      const result = await convertToOpenAIChatMessages({
+    it('should convert messages with PDF file parts using provider reference', () => {
+      const result = convertToOpenAIChatMessages({
         prompt: [
           {
             role: 'user',
@@ -486,8 +486,8 @@ describe('user messages', () => {
       ]);
     });
 
-    it('should convert messages with image parts using provider reference', async () => {
-      const result = await convertToOpenAIChatMessages({
+    it('should convert messages with image parts using provider reference', () => {
+      const result = convertToOpenAIChatMessages({
         prompt: [
           {
             role: 'user',
@@ -520,8 +520,8 @@ describe('user messages', () => {
       ]);
     });
 
-    it('should throw when provider reference does not contain openai', async () => {
-      await expect(
+    it('should throw when provider reference does not contain openai', () => {
+      expect(() =>
         convertToOpenAIChatMessages({
           prompt: [
             {
@@ -539,15 +539,15 @@ describe('user messages', () => {
             },
           ],
         }),
-      ).rejects.toThrow(
+      ).toThrow(
         "No provider reference found for provider 'openai'. Available providers: anthropic",
       );
     });
 
-    it('should use default filename for PDF file parts when not provided', async () => {
+    it('should use default filename for PDF file parts when not provided', () => {
       const base64Data = 'AQIDBAU=';
 
-      const result = await convertToOpenAIChatMessages({
+      const result = convertToOpenAIChatMessages({
         prompt: [
           {
             role: 'user',
@@ -579,10 +579,10 @@ describe('user messages', () => {
       ]);
     });
 
-    it('should throw error for unsupported file types', async () => {
+    it('should throw error for unsupported file types', () => {
       const base64Data = 'AQIDBAU=';
 
-      await expect(
+      expect(() =>
         convertToOpenAIChatMessages({
           prompt: [
             {
@@ -598,11 +598,11 @@ describe('user messages', () => {
           ],
           systemMessageMode: 'system',
         }),
-      ).rejects.toThrow('file part media type text/plain');
+      ).toThrow('file part media type text/plain');
     });
 
-    it('should throw error for file URLs', async () => {
-      await expect(
+    it('should throw error for file URLs', () => {
+      expect(() =>
         convertToOpenAIChatMessages({
           prompt: [
             {
@@ -621,14 +621,14 @@ describe('user messages', () => {
           ],
           systemMessageMode: 'system',
         }),
-      ).rejects.toThrow('PDF file parts with URLs');
+      ).toThrow('PDF file parts with URLs');
     });
 
     describe('top-level-only media type resolution', () => {
       const pngBase64 = 'iVBORw0KGgo=';
 
-      it('detects image subtype from inline bytes for top-level "image"', async () => {
-        const result = await convertToOpenAIChatMessages({
+      it('detects image subtype from inline bytes for top-level "image"', () => {
+        const result = convertToOpenAIChatMessages({
           prompt: [
             {
               role: 'user',
@@ -651,8 +651,8 @@ describe('user messages', () => {
         });
       });
 
-      it('normalizes image/* wildcard via detection', async () => {
-        const result = await convertToOpenAIChatMessages({
+      it('normalizes image/* wildcard via detection', () => {
+        const result = convertToOpenAIChatMessages({
           prompt: [
             {
               role: 'user',
@@ -675,8 +675,8 @@ describe('user messages', () => {
         });
       });
 
-      it('passes through URL source for top-level-only image (provider accepts raw URL)', async () => {
-        const result = await convertToOpenAIChatMessages({
+      it('passes through URL source for top-level-only image (provider accepts raw URL)', () => {
+        const result = convertToOpenAIChatMessages({
           prompt: [
             {
               role: 'user',
@@ -702,8 +702,8 @@ describe('user messages', () => {
         });
       });
 
-      it('throws for top-level-only application (PDF requires full resolution) with URL source', async () => {
-        await expect(
+      it('throws for top-level-only application (PDF requires full resolution) with URL source', () => {
+        expect(() =>
           convertToOpenAIChatMessages({
             prompt: [
               {
@@ -721,13 +721,11 @@ describe('user messages', () => {
               },
             ],
           }),
-        ).rejects.toThrow(
-          /media type "application".*not passed as inline bytes/,
-        );
+        ).toThrow(/media type "application".*not passed as inline bytes/);
       });
 
-      it('preserves full image/png pass-through', async () => {
-        const result = await convertToOpenAIChatMessages({
+      it('preserves full image/png pass-through', () => {
+        const result = convertToOpenAIChatMessages({
           prompt: [
             {
               role: 'user',
@@ -754,8 +752,8 @@ describe('user messages', () => {
 });
 
 describe('tool calls', () => {
-  it('should add a prompt cache breakpoint to assistant text content', async () => {
-    const result = await convertToOpenAIChatMessages({
+  it('should add a prompt cache breakpoint to assistant text content', () => {
+    const result = convertToOpenAIChatMessages({
       prompt: [
         {
           role: 'assistant',
@@ -787,8 +785,8 @@ describe('tool calls', () => {
     ]);
   });
 
-  it('should add a prompt cache breakpoint to tool text content', async () => {
-    const result = await convertToOpenAIChatMessages({
+  it('should add a prompt cache breakpoint to tool text content', () => {
+    const result = convertToOpenAIChatMessages({
       prompt: [
         {
           role: 'tool',
@@ -825,8 +823,8 @@ describe('tool calls', () => {
     ]);
   });
 
-  it('should stringify arguments to tool calls', async () => {
-    const result = await convertToOpenAIChatMessages({
+  it('should stringify arguments to tool calls', () => {
+    const result = convertToOpenAIChatMessages({
       prompt: [
         {
           role: 'assistant',
@@ -876,8 +874,8 @@ describe('tool calls', () => {
     ]);
   });
 
-  it('should preserve pre-serialized string tool arguments', async () => {
-    const result = await convertToOpenAIChatMessages({
+  it('should preserve pre-serialized string tool arguments', () => {
+    const result = convertToOpenAIChatMessages({
       prompt: [
         {
           role: 'assistant',
@@ -911,11 +909,11 @@ describe('tool calls', () => {
     ]);
   });
 
-  it('should serialize BigInt and circular structures in tool arguments without crashing', async () => {
+  it('should serialize BigInt and circular structures in tool arguments without crashing', () => {
     const circularArgs: Record<string, unknown> = { count: 9007199254740993n };
     circularArgs.self = circularArgs;
 
-    const result = await convertToOpenAIChatMessages({
+    const result = convertToOpenAIChatMessages({
       prompt: [
         {
           role: 'assistant',
@@ -949,8 +947,8 @@ describe('tool calls', () => {
     ]);
   });
 
-  it('should send empty string content for assistant messages with no tool calls', async () => {
-    const result = await convertToOpenAIChatMessages({
+  it('should send empty string content for assistant messages with no tool calls', () => {
+    const result = convertToOpenAIChatMessages({
       prompt: [
         {
           role: 'assistant',
@@ -970,8 +968,8 @@ describe('tool calls', () => {
     `);
   });
 
-  it('should default missing tool call input to an empty object', async () => {
-    const result = await convertToOpenAIChatMessages({
+  it('should default missing tool call input to an empty object', () => {
+    const result = convertToOpenAIChatMessages({
       prompt: [
         {
           role: 'assistant',
@@ -1007,8 +1005,8 @@ describe('tool calls', () => {
     `);
   });
 
-  it('should normalize malformed tool call input and preserve the tool error semantics', async () => {
-    const result = await convertToOpenAIChatMessages({
+  it('should normalize malformed tool call input and preserve the tool error semantics', () => {
+    const result = convertToOpenAIChatMessages({
       prompt: [
         {
           role: 'assistant',
@@ -1075,8 +1073,8 @@ describe('tool calls', () => {
   ] satisfies Array<{
     output: LanguageModelV4ToolResultOutput;
     expected: string;
-  }>)('should wrap tool errors $output', async ({ output, expected }) => {
-    const result = await convertToOpenAIChatMessages({
+  }>)('should wrap tool errors $output', ({ output, expected }) => {
+    const result = convertToOpenAIChatMessages({
       prompt: [
         {
           role: 'tool',
@@ -1097,8 +1095,8 @@ describe('tool calls', () => {
     ]);
   });
 
-  it('should handle different tool output types', async () => {
-    const result = await convertToOpenAIChatMessages({
+  it('should handle different tool output types', () => {
+    const result = convertToOpenAIChatMessages({
       prompt: [
         {
           role: 'tool',
@@ -1137,11 +1135,11 @@ describe('tool calls', () => {
   });
 });
 
-it('preserves shared tool argument objects while replacing real cycles', async () => {
+it('preserves shared tool argument objects while replacing real cycles', () => {
   const shared = { value: 42 };
   const input: Record<string, unknown> = { a: shared, b: shared };
   input.self = input;
-  const result = await convertToOpenAIChatMessages({
+  const result = convertToOpenAIChatMessages({
     prompt: [
       {
         role: 'assistant' as const,
@@ -1161,10 +1159,10 @@ it('preserves shared tool argument objects while replacing real cycles', async (
   );
 });
 
-it('serializes tool results with BigInt and real cycles', async () => {
+it('serializes tool results with BigInt and real cycles', () => {
   const value: any = { count: 42n };
   value.self = value;
-  const result = await convertToOpenAIChatMessages({
+  const result = convertToOpenAIChatMessages({
     prompt: [
       {
         role: 'tool',
@@ -1185,8 +1183,8 @@ it('serializes tool results with BigInt and real cycles', async () => {
 });
 
 describe('message names', () => {
-  it('preserves names on plain user and assistant messages', async () => {
-    const result = await convertToOpenAIChatMessages({
+  it('preserves names on plain user and assistant messages', () => {
+    const result = convertToOpenAIChatMessages({
       prompt: [
         {
           role: 'user',
@@ -1207,8 +1205,8 @@ describe('message names', () => {
     expect(result.warnings).toEqual([]);
   });
 
-  it('preserves names on user parts and assistant tool-only messages', async () => {
-    const result = await convertToOpenAIChatMessages({
+  it('preserves names on user parts and assistant tool-only messages', () => {
+    const result = convertToOpenAIChatMessages({
       prompt: [
         {
           role: 'user',
@@ -1256,8 +1254,8 @@ describe('message names', () => {
 
   it.each(['system', 'developer'] as const)(
     'preserves names and cache breakpoints in %s mode',
-    async systemMessageMode => {
-      const result = await convertToOpenAIChatMessages({
+    systemMessageMode => {
+      const result = convertToOpenAIChatMessages({
         systemMessageMode,
         prompt: [
           {
@@ -1313,8 +1311,8 @@ describe('message names', () => {
     },
   );
 
-  it('removes named system messages in remove mode', async () => {
-    const result = await convertToOpenAIChatMessages({
+  it('removes named system messages in remove mode', () => {
+    const result = convertToOpenAIChatMessages({
       systemMessageMode: 'remove',
       prompt: [
         {
@@ -1330,8 +1328,8 @@ describe('message names', () => {
     ]);
   });
 
-  it('warns and omits names on tool messages', async () => {
-    const result = await convertToOpenAIChatMessages({
+  it('warns and omits names on tool messages', () => {
+    const result = convertToOpenAIChatMessages({
       prompt: [
         {
           role: 'tool',
@@ -1355,22 +1353,8 @@ describe('message names', () => {
     ]);
   });
 
-  it.each([null, 42, true, {}, []])('rejects invalid names: %j', async name => {
-    await expect(
-      convertToOpenAIChatMessages({
-        prompt: [
-          {
-            role: 'user',
-            content: [{ type: 'text', text: 'Hello' }],
-            providerOptions: { openai: { name } },
-          },
-        ],
-      }),
-    ).rejects.toThrow('invalid openai provider options');
-  });
-
-  it('ignores names from unrelated namespaces and content parts', async () => {
-    const result = await convertToOpenAIChatMessages({
+  it('ignores names from unrelated namespaces and content parts', () => {
+    const result = convertToOpenAIChatMessages({
       prompt: [
         {
           role: 'user',

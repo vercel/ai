@@ -21,6 +21,8 @@ export type ProviderOptionsResolution = 'first' | 'merge';
  *
  * @returns the resolved options (`undefined` when no namespace is present)
  * and the namespaces that contributed to them, in resolution order.
+ *
+ * @deprecated Use `getProviderOptions` and resolve aliases in the provider.
  */
 export async function resolveProviderOptions<OPTIONS>({
   providerOptions,

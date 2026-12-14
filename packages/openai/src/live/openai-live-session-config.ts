@@ -3,8 +3,9 @@ import {
   UnsupportedFunctionalityError,
   type Experimental_RealtimeModelV4SessionConfig as RealtimeModelV4SessionConfig,
 } from '@ai-sdk/provider';
+import { getProviderOptions } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
-import { openaiRealtimeModelLiveOptionsSchema } from './openai-realtime-model-live-options';
+import type { OpenAIRealtimeModelLiveOptions } from './openai-realtime-model-live-options';
 
 const audioFormatSchema = z.union([
   z.strictObject({
@@ -38,22 +39,36 @@ export function buildOpenAILiveSessionConfig(
     }
   }
 
-  if (
-    z
-      .object({ delegation: z.object({ type: z.literal('responses') }) })
-      .safeParse(config.providerOptions?.openai).success
-  ) {
+  const options =
+    getProviderOptions<OpenAIRealtimeModelLiveOptions>(
+      config.providerOptions,
+      'openai',
+    ) ?? {};
+  if (options.delegation != null && options.delegation.type !== 'client') {
     throw new UnsupportedFunctionalityError({
       functionality:
         'OpenAI Live Responses delegation; only client delegation is supported',
     });
   }
-  const options = openaiRealtimeModelLiveOptionsSchema.parse(
-    config.providerOptions?.openai ?? {},
-  );
   if (options.client !== undefined && transport !== 'webrtc') {
     throw new UnsupportedFunctionalityError({
       functionality: 'OpenAI Live client permissions outside WebRTC startup',
+    });
+  }
+  const allowedServerEvents = options.client?.dataChannel.allowedServerEvents;
+  if (
+    allowedServerEvents != null &&
+    allowedServerEvents !== 'all' &&
+    allowedServerEvents.some(
+      selector =>
+        (selector.type === 'response.event') !==
+        (selector.responseEvent !== undefined),
+    )
+  ) {
+    throw new InvalidArgumentError({
+      argument: 'providerOptions.openai.client.dataChannel.allowedServerEvents',
+      message:
+        'responseEvent is required for response.event and forbidden for other event types.',
     });
   }
   if (options.voice != null && config.voice != null) {
@@ -120,19 +135,17 @@ export function buildOpenAILiveSessionConfig(
                       options.client.dataChannel.allowedClientEvents,
                   }
                 : {}),
-              ...(options.client.dataChannel.allowedServerEvents !== undefined
+              ...(allowedServerEvents !== undefined
                 ? {
                     allowed_server_events:
-                      options.client.dataChannel.allowedServerEvents === 'all'
+                      allowedServerEvents === 'all'
                         ? 'all'
-                        : options.client.dataChannel.allowedServerEvents.map(
-                            selector => ({
-                              type: selector.type,
-                              ...(selector.responseEvent !== undefined
-                                ? { response_event: selector.responseEvent }
-                                : {}),
-                            }),
-                          ),
+                        : allowedServerEvents.map(selector => ({
+                            type: selector.type,
+                            ...(selector.responseEvent !== undefined
+                              ? { response_event: selector.responseEvent }
+                              : {}),
+                          })),
                   }
                 : {}),
             },

@@ -712,29 +712,6 @@ describe('doGenerate - GPT Image 2.6 options', () => {
     });
   });
 
-  it('should reject gif for edits', async () => {
-    prepareEditFixtureResponse('openai-image-edit');
-
-    await expect(
-      provider.image('gpt-image-2.6-flare').doGenerate({
-        prompt,
-        files: [
-          {
-            type: 'file',
-            mediaType: 'image/png',
-            data: new Uint8Array([137, 80, 78, 71]),
-          },
-        ],
-        mask: undefined,
-        n: 1,
-        size: '1024x1024',
-        aspectRatio: undefined,
-        seed: undefined,
-        providerOptions: { openai: { outputFormat: 'gif' } },
-      }),
-    ).rejects.toThrow();
-  });
-
   it('should send complexity, safety identifier and markup for /images/edits', async () => {
     prepareEditFixtureResponse('openai-image-edit');
 

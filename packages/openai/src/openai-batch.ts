@@ -27,7 +27,6 @@ import {
   getFromApi,
   lazySchema,
   normalizeBatchRequestCounts,
-  parseProviderOptions,
   postJsonToApi,
   postToApi,
   safeValidateTypes,
@@ -40,6 +39,7 @@ import {
   openaiFailedResponseHandler,
 } from './openai-error';
 import type { OpenAIConfig } from './openai-config';
+import { getProviderOptionsWithOpenAIFallback } from './get-provider-options-with-openai-fallback';
 import { openaiFilesResponseSchema } from './files/openai-files-api';
 import { convertOpenAIResponsesUsage } from './responses/convert-openai-responses-usage';
 import { mapOpenAIResponseFinishReason } from './responses/map-openai-responses-finish-reason';
@@ -58,36 +58,12 @@ import type { ResponsesReasoningProviderMetadata } from './responses/openai-resp
 const openaiBatchEndpoint = '/v1/responses';
 const openaiBatchInputFileDefaultExpiresAfterSeconds = 48 * 60 * 60;
 
-const openaiBatchProviderOptionsSchema = lazySchema(() =>
-  zodSchema(
-    z.object({
-      /**
-       * TTL in seconds for the uploaded batch input file, measured from
-       * upload time. OpenAI accepts integers between 3600 (1 hour) and
-       * 2592000 (30 days) inclusive. Defaults to 48 hours.
-       */
-      inputFileExpiresAfter: z
-        .number()
-        .int()
-        .min(3600)
-        .max(2_592_000)
-        .optional(),
-
-      /**
-       * TTL in seconds for the batch output and error files, measured from
-       * when each file is created. OpenAI accepts integers between 3600
-       * (1 hour) and 2592000 (30 days) inclusive. Defaults to OpenAI's file
-       * retention.
-       */
-      outputFileExpiresAfter: z
-        .number()
-        .int()
-        .min(3600)
-        .max(2_592_000)
-        .optional(),
-    }),
-  ),
-);
+type OpenAIBatchProviderOptions = {
+  /** TTL in seconds for the uploaded batch input file. Defaults to 48 hours. */
+  inputFileExpiresAfter?: number;
+  /** TTL in seconds for batch output and error files. Defaults to OpenAI's file retention. */
+  outputFileExpiresAfter?: number;
+};
 
 type OpenAIBatchModelIds = {
   readonly text: OpenAIResponsesModelId;
@@ -222,9 +198,29 @@ export class OpenAIBatch implements BatchV4<OpenAIBatchModelIds> {
             },
           ];
 
-    const batchOptions = await this.parseBatchProviderOptions(
-      options.providerOptions,
-    );
+    const providerOptionsName = this.options.config.provider.includes('azure')
+      ? 'azure'
+      : 'openai';
+    const batchOptions =
+      getProviderOptionsWithOpenAIFallback<OpenAIBatchProviderOptions>(
+        options.providerOptions,
+        providerOptionsName,
+      );
+    for (const key of [
+      'inputFileExpiresAfter',
+      'outputFileExpiresAfter',
+    ] as const) {
+      const seconds = batchOptions?.[key];
+      if (
+        seconds != null &&
+        (!Number.isInteger(seconds) || seconds < 3600 || seconds > 2_592_000)
+      ) {
+        throw new InvalidArgumentError({
+          argument: key,
+          message: `${key} must be an integer between 3600 and 2592000 seconds.`,
+        });
+      }
+    }
     const inputFileExpiresAfterSeconds =
       batchOptions?.inputFileExpiresAfter ??
       openaiBatchInputFileDefaultExpiresAfterSeconds;
@@ -346,29 +342,6 @@ export class OpenAIBatch implements BatchV4<OpenAIBatchModelIds> {
       },
       warnings,
     };
-  }
-
-  private async parseBatchProviderOptions(
-    providerOptions: BatchV4StartOptions<OpenAIBatchModelIds>['providerOptions'],
-  ) {
-    const providerOptionsName = this.options.config.provider.includes('azure')
-      ? 'azure'
-      : 'openai';
-    let batchOptions = await parseProviderOptions({
-      provider: providerOptionsName,
-      providerOptions,
-      schema: openaiBatchProviderOptionsSchema,
-    });
-
-    if (batchOptions == null && providerOptionsName !== 'openai') {
-      batchOptions = await parseProviderOptions({
-        provider: 'openai',
-        providerOptions,
-        schema: openaiBatchProviderOptionsSchema,
-      });
-    }
-
-    return batchOptions;
   }
 
   async doGetBatchStatus(

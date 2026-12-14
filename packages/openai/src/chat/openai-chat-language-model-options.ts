@@ -9,6 +9,7 @@ import type { OpenAIModelIds } from '../openai-model-catalog';
 // https://platform.openai.com/docs/models
 export type OpenAIChatModelId = OpenAIModelIds['chat'] | (string & {});
 
+/** @deprecated Use the `OpenAILanguageModelChatOptions` type instead. */
 export const openaiLanguageModelChatOptions = lazySchema(() =>
   zodSchema(
     z.object({
@@ -165,6 +166,7 @@ export type OpenAILanguageModelChatOptions = InferSchema<
   typeof openaiLanguageModelChatOptions
 >;
 
+/** @deprecated Use the `OpenAIChatMessageProviderOptions` type instead. */
 export const openaiChatMessageProviderOptions = lazySchema(() =>
   zodSchema(
     z.object({
@@ -176,4 +178,11 @@ export const openaiChatMessageProviderOptions = lazySchema(() =>
 
 export type OpenAIChatMessageProviderOptions = InferSchema<
   typeof openaiChatMessageProviderOptions
->;
+> & {
+  promptCacheBreakpoint?: { mode: 'explicit' };
+};
+
+export type OpenAIChatContentPartOptions = {
+  promptCacheBreakpoint?: OpenAIChatMessageProviderOptions['promptCacheBreakpoint'];
+  imageDetail?: 'auto' | 'low' | 'high' | 'original';
+};

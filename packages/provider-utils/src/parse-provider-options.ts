@@ -2,6 +2,7 @@ import { InvalidArgumentError } from '@ai-sdk/provider';
 import { safeValidateTypes } from './validate-types';
 import type { FlexibleSchema } from './schema';
 
+/** @deprecated Use `getProviderOptions` to read typed options without schema validation. */
 export async function parseProviderOptions<OPTIONS>({
   provider,
   providerOptions,

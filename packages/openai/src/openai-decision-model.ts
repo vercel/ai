@@ -17,8 +17,8 @@ import {
   isFullMediaType,
   isRecord,
   createJsonResponseHandler,
+  getProviderOptions,
   postJsonToApi,
-  parseProviderOptions,
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
@@ -29,7 +29,7 @@ import {
   type OpenAIConfig,
 } from './openai-config';
 import { openaiFailedResponseHandler } from './openai-error';
-import { openaiDecisionModelOptions } from './openai-decision-model-options';
+import type { OpenAIDecisionModelOptions } from './openai-decision-model-options';
 import type { OpenAIModelIds } from './openai-model-catalog';
 
 export type OpenAIDecisionModelId = OpenAIModelIds['decision'] | (string & {});
@@ -138,11 +138,10 @@ export class DecisionOpenAIModel implements DecisionModelV4 {
   }: Parameters<DecisionModelV4['doDecide']>[0]): Promise<
     Awaited<ReturnType<DecisionModelV4['doDecide']>>
   > {
-    const openaiOptions = await parseProviderOptions({
-      provider: 'openai',
+    const openaiOptions = getProviderOptions<OpenAIDecisionModelOptions>(
       providerOptions,
-      schema: openaiDecisionModelOptions,
-    });
+      'openai',
+    );
     const {
       value: response,
       rawValue,
@@ -327,7 +326,7 @@ export class DecisionOpenAIModel implements DecisionModelV4 {
         ...(reasoning != null
           ? [{ type: 'unsupported' as const, feature: 'reasoning' }]
           : []),
-        ...Object.keys(providerOptions?.openai ?? {})
+        ...Object.keys(openaiOptions ?? {})
           .filter(option => !SUPPORTED_PROVIDER_OPTIONS.has(option))
           .map(option => ({
             type: 'unsupported' as const,

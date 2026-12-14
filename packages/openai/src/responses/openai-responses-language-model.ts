@@ -24,9 +24,9 @@ import {
   createJsonResponseHandler,
   createToolNameMapping,
   generateId,
+  getProviderOptions,
   isRecord,
   postJsonToApi,
-  resolveProviderOptions,
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
@@ -34,6 +34,7 @@ import {
   type ParseResult,
 } from '@ai-sdk/provider-utils';
 import { normalizeOpenAIJsonSchema } from '../normalize-openai-json-schema';
+import { getProviderOptionsWithOpenAIFallback } from '../get-provider-options-with-openai-fallback';
 import { withOpenAIResponseRedaction } from '../redact-openai-tool-credentials';
 import {
   prepareOpenAIConfigForWorkflowDeserialize,
@@ -97,11 +98,11 @@ import {
   type OpenAIResponsesWebSearchAction,
 } from './openai-responses-api';
 import {
-  openaiLanguageModelResponsesOptionsSchema,
   TOP_LOGPROBS_MAX,
   type OpenAILanguageModelResponsesOptions,
   type OpenAIResponsesAdditionalTool,
   type OpenAIResponsesModelId,
+  type OpenAIResponsesToolCallOptions,
 } from './openai-responses-language-model-options';
 import {
   findAdditionalToolDefinition,
@@ -138,8 +139,11 @@ function extractApprovalRequestIdToToolCallIdMapping(
     if (message.role !== 'assistant') continue;
     for (const part of message.content) {
       if (part.type !== 'tool-call') continue;
-      const approvalRequestId = part.providerOptions?.openai
-        ?.approvalRequestId as string | undefined;
+      const approvalRequestId =
+        getProviderOptions<OpenAIResponsesToolCallOptions>(
+          part.providerOptions,
+          'openai',
+        )?.approvalRequestId;
       if (approvalRequestId != null) {
         mapping[approvalRequestId] = part.toolCallId;
       }
@@ -497,12 +501,11 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
       (config.provider.includes('azure') ? 'azure' : 'openai');
     // The provider key (e.g. `azure`) and `openai` are alternatives: the first
     // present one is used as a whole.
-    const { options: openaiOptions } = await resolveProviderOptions({
-      providerOptions,
-      namespaces: [providerOptionsName, 'openai'],
-      resolution: 'first',
-      schema: openaiLanguageModelResponsesOptionsSchema,
-    });
+    const openaiOptions =
+      getProviderOptionsWithOpenAIFallback<OpenAILanguageModelResponsesOptions>(
+        providerOptions,
+        providerOptionsName,
+      );
 
     const resolvedReasoningEffort = resolveOpenAIReasoningEffort({
       providerReasoningEffort: openaiOptions?.reasoningEffort,
@@ -676,8 +679,6 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
 
     warnings.push(...inputWarnings);
 
-    // The schema accepts update efforts supported by any supported model. Check
-    // whether this specific model supports the requested effort.
     const supportedReasoningEfforts = modelCapabilities.reasoning.efforts;
     const getUpdateEffortUnsupportedReason = (effort: string | undefined) =>
       effort != null && supportedReasoningEfforts?.includes(effort) === false
@@ -1448,10 +1449,7 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
               continue;
             }
 
-            if (
-              options.providerOptions?.[providerOptionsName]?.logprobs &&
-              contentPart.logprobs
-            ) {
+            if (body.top_logprobs && contentPart.logprobs) {
               logprobs.push(contentPart.logprobs);
             }
 
@@ -3233,10 +3231,7 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
                 delta: value.delta,
               });
 
-              if (
-                options.providerOptions?.[providerOptionsName]?.logprobs &&
-                value.logprobs
-              ) {
+              if (body.top_logprobs && value.logprobs) {
                 logprobs.push(value.logprobs);
               }
             } else if (isRefusalDeltaChunk(value)) {

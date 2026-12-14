@@ -15,7 +15,6 @@ import {
   createEventSourceResponseHandler,
   createJsonResponseHandler,
   postJsonToApi,
-  resolveProviderOptions,
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
@@ -39,9 +38,9 @@ import {
   openaiCompletionResponseSchema,
   type OpenAICompletionChunk,
 } from './openai-completion-api';
-import {
-  openaiLanguageModelCompletionOptions,
-  type OpenAICompletionModelId,
+import type {
+  OpenAILanguageModelCompletionOptions,
+  OpenAICompletionModelId,
 } from './openai-completion-language-model-options';
 type OpenAICompletionConfig = {
   provider: string;
@@ -93,7 +92,7 @@ export class OpenAICompletionLanguageModel implements LanguageModelV4 {
     // No URLs are supported for completion models.
   };
 
-  private async getArgs({
+  private getArgs({
     prompt,
     maxOutputTokens,
     temperature,
@@ -110,17 +109,11 @@ export class OpenAICompletionLanguageModel implements LanguageModelV4 {
   }: LanguageModelV4CallOptions) {
     const warnings: SharedV4Warning[] = [];
 
-    // Parse provider options
     // `openai` and the provider key are merged; the provider key wins.
-    const openaiOptions =
-      (
-        await resolveProviderOptions({
-          providerOptions,
-          namespaces: ['openai', this.providerOptionsName],
-          resolution: 'merge',
-          schema: openaiLanguageModelCompletionOptions,
-        })
-      ).options ?? {};
+    const openaiOptions: OpenAILanguageModelCompletionOptions = {
+      ...providerOptions?.openai,
+      ...providerOptions?.[this.providerOptionsName],
+    };
 
     if (topK != null) {
       warnings.push({ type: 'unsupported', feature: 'topK' });
@@ -185,7 +178,7 @@ export class OpenAICompletionLanguageModel implements LanguageModelV4 {
   async doGenerate(
     options: LanguageModelV4CallOptions,
   ): Promise<LanguageModelV4GenerateResult> {
-    const { args, warnings } = await this.getArgs(options);
+    const { args, warnings } = this.getArgs(options);
 
     const {
       responseHeaders,
@@ -238,7 +231,7 @@ export class OpenAICompletionLanguageModel implements LanguageModelV4 {
   async doStream(
     options: LanguageModelV4CallOptions,
   ): Promise<LanguageModelV4StreamResult> {
-    const { args, warnings } = await this.getArgs(options);
+    const { args, warnings } = this.getArgs(options);
 
     const body = {
       ...args,

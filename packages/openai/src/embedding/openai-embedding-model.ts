@@ -6,8 +6,8 @@ import {
   resolve,
   combineHeaders,
   createJsonResponseHandler,
+  getProviderOptions,
   EXPERIMENTAL_EMBEDDING_MODEL_MAX_INPUT_BYTES_PER_CALL,
-  parseProviderOptions,
   postJsonToApi,
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
@@ -15,9 +15,9 @@ import {
 } from '@ai-sdk/provider-utils';
 import type { OpenAIConfig } from '../openai-config';
 import { openaiFailedResponseHandler } from '../openai-error';
-import {
-  openaiEmbeddingModelOptions,
-  type OpenAIEmbeddingModelId,
+import type {
+  OpenAIEmbeddingModelOptions,
+  OpenAIEmbeddingModelId,
 } from './openai-embedding-model-options';
 import { openaiTextEmbeddingResponseSchema } from './openai-embedding-api';
 
@@ -71,13 +71,10 @@ export class OpenAIEmbeddingModel implements EmbeddingModelV4 {
       });
     }
 
-    // Parse provider options
-    const openaiOptions =
-      (await parseProviderOptions({
-        provider: 'openai',
-        providerOptions,
-        schema: openaiEmbeddingModelOptions,
-      })) ?? {};
+    const openaiOptions = getProviderOptions<OpenAIEmbeddingModelOptions>(
+      providerOptions,
+      'openai',
+    );
 
     const {
       responseHeaders,
@@ -93,8 +90,8 @@ export class OpenAIEmbeddingModel implements EmbeddingModelV4 {
         model: this.modelId,
         input: values,
         encoding_format: 'float',
-        dimensions: openaiOptions.dimensions ?? dimensions,
-        user: openaiOptions.user,
+        dimensions: openaiOptions?.dimensions ?? dimensions,
+        user: openaiOptions?.user,
       },
       failedResponseHandler: openaiFailedResponseHandler,
       successfulResponseHandler: createJsonResponseHandler(
