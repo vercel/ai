@@ -90,14 +90,32 @@ export default function WeatherDeepAgentsHarnessChat({
                 );
               }
               case 'tool-bash': {
-                return <HarnessBashToolView invocation={part} key={index} />;
+                return (
+                  <HarnessBashToolView
+                    invocation={part}
+                    key={index}
+                    addToolApprovalResponse={addToolApprovalResponse}
+                  />
+                );
               }
               case 'tool-read':
               case 'tool-write': {
-                return <HarnessFileToolView invocation={part} key={index} />;
+                return (
+                  <HarnessFileToolView
+                    invocation={part}
+                    key={index}
+                    addToolApprovalResponse={addToolApprovalResponse}
+                  />
+                );
               }
               case 'dynamic-tool': {
-                return <DynamicToolView invocation={part} key={index} />;
+                return (
+                  <DynamicToolView
+                    invocation={part}
+                    key={index}
+                    addToolApprovalResponse={addToolApprovalResponse}
+                  />
+                );
               }
             }
           })}

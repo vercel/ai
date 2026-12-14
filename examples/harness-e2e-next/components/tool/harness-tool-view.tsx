@@ -1,7 +1,10 @@
 'use client';
 
-import type { DynamicToolUIPart } from 'ai';
+import type { ChatAddToolApproveResponseFunction, DynamicToolUIPart } from 'ai';
 import CollapsibleOutput from './collapsible-output';
+import ToolApprovalControls, {
+  type ToolApproval,
+} from './tool-approval-controls';
 import ToolSpinner from './tool-spinner';
 
 const PRE_CLASS =
@@ -19,6 +22,8 @@ export default function HarnessToolView({
   state,
   output,
   errorText,
+  approval,
+  addToolApprovalResponse,
 }: {
   toolName: string;
   toolArg?: string;
@@ -26,6 +31,8 @@ export default function HarnessToolView({
   state: DynamicToolUIPart['state'];
   output?: unknown;
   errorText?: string;
+  approval?: ToolApproval;
+  addToolApprovalResponse?: ChatAddToolApproveResponseFunction;
 }) {
   const running = state === 'input-streaming' || state === 'input-available';
 
@@ -54,6 +61,11 @@ export default function HarnessToolView({
           <CollapsibleOutput content={inputText} className={PRE_CLASS} />
         </div>
       )}
+      <ToolApprovalControls
+        state={state}
+        approval={approval}
+        addToolApprovalResponse={addToolApprovalResponse}
+      />
       {state !== 'output-error' && outputText && (
         <div className="mt-1 ml-4">
           {inputText && (

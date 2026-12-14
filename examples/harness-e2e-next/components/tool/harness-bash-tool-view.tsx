@@ -1,6 +1,10 @@
 'use client';
 
+import type { ChatAddToolApproveResponseFunction } from 'ai';
 import CollapsibleOutput from './collapsible-output';
+import ToolApprovalControls, {
+  type ToolApproval,
+} from './tool-approval-controls';
 import ToolSpinner from './tool-spinner';
 
 type BashInvocation = {
@@ -10,6 +14,7 @@ type BashInvocation = {
   };
   output?: unknown;
   errorText?: string;
+  approval?: ToolApproval;
 };
 
 const PRE_CLASS =
@@ -19,8 +24,10 @@ const PRE_CLASS_ERROR =
 
 export default function HarnessBashToolView({
   invocation,
+  addToolApprovalResponse,
 }: {
   invocation: BashInvocation;
+  addToolApprovalResponse?: ChatAddToolApproveResponseFunction;
 }) {
   const command = invocation.input?.command ?? '';
   const running =
@@ -33,6 +40,11 @@ export default function HarnessBashToolView({
       <div>
         <strong>Bash</strong>(<code>{command}</code>)
       </div>
+      <ToolApprovalControls
+        state={invocation.state}
+        approval={invocation.approval}
+        addToolApprovalResponse={addToolApprovalResponse}
+      />
       <BashOutput invocation={invocation} />
     </div>
   );
