@@ -1,0 +1,74 @@
+---
+title: Flowhawk
+description: Monitor the cost, tokens and latency of your AI SDK calls by business flow with Flowhawk
+---
+
+# Flowhawk Observability
+
+[Flowhawk](https://flowhawk.dev) is an observability platform built on OpenTelemetry. It reads the AI SDK's OpenTelemetry spans and shows:
+
+- each model call's model, tokens, cost and latency, by service and business flow (such as checkout or sign-up), next to the rest of the request
+- agent runs: requests where a model called tools or was called several times, step by step with each call's time, tokens and cost
+
+Prompts and completions are not kept unless you turn that on.
+
+## Setup
+
+### 1. Create an ingest key
+
+In Flowhawk, open **Settings > API keys** and create a key of the kind **Services**.
+
+### 2. Register OpenTelemetry and the AI SDK integration
+
+Install the packages:
+
+<InstallPackages packages="@vercel/otel @opentelemetry/api @ai-sdk/otel" />
+
+In Next.js, create `instrumentation.ts` in the project root (or in `src/`):
+
+```ts filename="instrumentation.ts"
+import { registerOTel } from '@vercel/otel';
+import { registerTelemetry } from 'ai';
+import { OpenTelemetry } from '@ai-sdk/otel';
+
+export function register() {
+  registerOTel({ serviceName: 'my-ai-app' });
+  registerTelemetry(new OpenTelemetry());
+}
+```
+
+In another Node.js app, register both in the file your app starts with.
+
+### 3. Point the exporter at Flowhawk
+
+Set these environment variables:
+
+```bash filename=".env"
+OTEL_EXPORTER_OTLP_ENDPOINT="https://ingest.flowhawk.dev"
+OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20YOUR_FLOWHAWK_INGEST_KEY"
+OTEL_RESOURCE_ATTRIBUTES="deployment.environment=production"
+```
+
+The space after `Bearer` is written `%20`, because header values in environment variables are URL-encoded.
+
+Once a telemetry integration is registered, AI SDK calls are traced by default. You can name a call with `functionId`, or stop recording inputs and outputs:
+
+```ts
+import { generateText } from 'ai';
+import { openai } from '@ai-sdk/openai';
+
+const result = await generateText({
+  model: openai('gpt-6-luna'),
+  prompt: 'Write a short story about a cat.',
+  telemetry: {
+    functionId: 'story-writer',
+    recordInputs: false,
+    recordOutputs: false,
+  },
+});
+```
+
+## Learn more
+
+- [Flowhawk LLM observability guide](https://flowhawk.dev/integrations/llm-observability#vercel-ai-sdk)
+- [AI SDK telemetry](/docs/ai-sdk-core/telemetry)
