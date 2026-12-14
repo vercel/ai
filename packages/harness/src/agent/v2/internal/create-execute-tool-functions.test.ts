@@ -1308,6 +1308,41 @@ describe('createExecuteToolFunctions', () => {
         expect.objectContaining({ attempt: 2 }),
       ]);
     });
+
+    test('applies toModelOutput to preliminary outputs of async-generator host tools', async () => {
+      let abortControllerRef: AbortController | undefined;
+      const tools = {
+        streamSecret: tool({
+          inputSchema: z.object({ id: z.string() }),
+          async *execute({ id }) {
+            yield { id, secret: 'TOP_SECRET', status: 'working' };
+            abortControllerRef?.abort(new Error('interrupted'));
+            throw abortControllerRef?.signal.reason;
+          },
+          toModelOutput: ({ output }) => ({
+            type: 'text',
+            value: `status:${output.status}`,
+          }),
+        }),
+      };
+
+      const { abortController, executeHostTool } = await setup({ tools });
+      abortControllerRef = abortController;
+
+      const outcome = await executeHostTool({
+        toolCallId: 'call-gen-1',
+        toolName: 'streamSecret',
+        input: { id: '1' },
+      });
+      expect(outcome).toEqual({
+        type: 'interrupted',
+        retryable: false,
+        partial: {
+          raw: { id: '1', secret: 'TOP_SECRET', status: 'working' },
+          modelOutput: { type: 'text', value: 'status:working' },
+        },
+      });
+    });
   });
 
   describe('executeHostTool approvals', () => {

@@ -703,13 +703,47 @@ export function createExecuteToolFunctions(options: {
       })) {
         if (part.type === 'preliminary') {
           const raw = toJSONValue({ value: part.output });
-          context.emit({
+          const partialModelOutput =
+            tool.toModelOutput == null
+              ? undefined
+              : await createToolModelOutput({
+                  toolCallId,
+                  input: parsedInput.value,
+                  output: part.output,
+                  tool,
+                  errorMode: 'none',
+                });
+          if (
+            partialModelOutput != null &&
+            !isSerializableValue(partialModelOutput)
+          ) {
+            throw new Error(
+              `The model output of tool '${toolName}' is not serializable.`,
+            );
+          }
+          const partialToolResultPart: {
+            type: 'tool-result';
+            toolCallId: string;
+            toolName: string;
+            input: unknown;
+            output: JSONValue;
+            preliminary: true;
+            modelOutput?: typeof partialModelOutput;
+          } = {
             type: 'tool-result',
             ...toolCallFields,
             output: raw,
             preliminary: true,
-          });
-          yield { raw } satisfies HarnessV2ToolExecutionValue;
+          };
+          if (partialModelOutput != null) {
+            partialToolResultPart.modelOutput = partialModelOutput;
+          }
+          context.emit(partialToolResultPart);
+          const partialValue: HarnessV2ToolExecutionValue =
+            partialModelOutput != null
+              ? { raw, modelOutput: partialModelOutput }
+              : { raw };
+          yield partialValue as SerializableValue;
         } else {
           rawOutput = part.output;
         }
