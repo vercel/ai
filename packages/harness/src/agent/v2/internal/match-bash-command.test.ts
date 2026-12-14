@@ -242,4 +242,38 @@ describe('evaluateBashCommandPolicy', () => {
     expect(evaluate('/usr/bin/git commit -m "x"')).toEqual({ type: 'denied' });
     expect(evaluate('./git status')).toEqual({ type: 'user-approval' });
   });
+
+  test('fails closed on unquoted shell glob metacharacters while allowing quoted literals', () => {
+    const denyRmPolicy: NormalizedBashCommandCategoryPolicy = {
+      status: { type: 'approved' },
+      rules: [
+        {
+          matchType: 'prefix',
+          tokens: [['rm']],
+          status: { type: 'denied' },
+        },
+      ],
+    };
+
+    for (const command of [
+      '/bin/r? -rf target',
+      '/usr/bin/r[m] -rf target',
+      '/bin/r* -rf target',
+      'rm -rf target*',
+    ]) {
+      expect(parseSimpleBashCommands({ command }).ok).toBe(false);
+      expect(
+        evaluateBashCommandPolicy({
+          command,
+          categoryPolicy: denyRmPolicy,
+          combineStatuses: mostRestrictiveApprovalStatus,
+        }),
+      ).toEqual({ type: 'denied' });
+    }
+
+    expect(parseSimpleBashCommands({ command: "echo '*.ts'" })).toEqual({
+      ok: true,
+      commands: [['echo', '*.ts']],
+    });
+  });
 });

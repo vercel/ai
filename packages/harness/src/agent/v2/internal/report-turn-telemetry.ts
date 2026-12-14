@@ -108,6 +108,55 @@ function findTurnPromptSubmission(options: {
 }
 
 /**
+ * Returns a shallow copy of `context` containing only top-level keys explicitly
+ * allowlisted (`true`) in `includeContext`.
+ */
+function filterTelemetryContext(options: {
+  context: Context;
+  includeContext?: Record<string, boolean | undefined>;
+}): Context {
+  const { context, includeContext } = options;
+  const result: Context = Object.create(null);
+  if (context == null || includeContext == null) {
+    return result;
+  }
+  for (const [key, value] of Object.entries(context)) {
+    if (Object.hasOwn(includeContext, key) && includeContext[key] === true) {
+      result[key] = value;
+    }
+  }
+  return result;
+}
+
+/**
+ * Returns a copy of `toolsContext` whose per-tool contexts contain only keys
+ * explicitly allowlisted in `includeToolsContext`.
+ */
+function filterTelemetryToolsContext(options: {
+  toolsContext: InferToolSetContext<ToolSet>;
+  includeToolsContext?: Record<
+    string,
+    Record<string, boolean | undefined> | undefined
+  >;
+}): InferToolSetContext<ToolSet> {
+  const { toolsContext, includeToolsContext } = options;
+  const result: Record<string, Context> = Object.create(null);
+  if (includeToolsContext == null) {
+    return result as InferToolSetContext<ToolSet>;
+  }
+  for (const [toolName, toolContext] of Object.entries(toolsContext)) {
+    const includeToolContext = Object.hasOwn(includeToolsContext, toolName)
+      ? includeToolsContext[toolName]
+      : undefined;
+    result[toolName] = filterTelemetryContext({
+      context: toolContext as Context,
+      includeContext: includeToolContext,
+    });
+  }
+  return result as InferToolSetContext<ToolSet>;
+}
+
+/**
  * Captures durable telemetry context for any per-agent integration implementing
  * `experimental_durable.captureContext` at turn start and persists it on the
  * session log (idempotent per `turnId`).
@@ -188,6 +237,19 @@ export async function captureTurnTelemetryContext(options: {
   const messages: Array<ModelMessage> =
     promptSubmission != null ? [promptSubmission.message] : [];
 
+  const filteredRuntimeContext = filterTelemetryContext({
+    context: runtimeContext,
+    includeContext: telemetry.includeRuntimeContext as
+      | Record<string, boolean | undefined>
+      | undefined,
+  });
+  const filteredToolsContext = filterTelemetryToolsContext({
+    toolsContext,
+    includeToolsContext: telemetry.includeToolsContext as
+      | Record<string, Record<string, boolean | undefined> | undefined>
+      | undefined,
+  });
+
   const contexts: Array<SerializableValue | null> = [];
   for (const integration of integrations) {
     const capture = integration.experimental_durable?.captureContext;
@@ -210,8 +272,8 @@ export async function captureTurnTelemetryContext(options: {
         headers,
         providerOptions: undefined,
         output,
-        toolsContext,
-        runtimeContext,
+        toolsContext: filteredToolsContext,
+        runtimeContext: filteredRuntimeContext,
         instructions: settings?.instructions,
         messages,
         functionId: telemetry.functionId,
@@ -400,8 +462,18 @@ export async function reportFinishedTurnTelemetry(options: {
   let toolsContext: InferToolSetContext<ToolSet> = {};
   try {
     const resolved = await resolveTurnContext({ submissionIds });
-    runtimeContext = resolved.runtimeContext;
-    toolsContext = resolved.toolsContext;
+    runtimeContext = filterTelemetryContext({
+      context: resolved.runtimeContext,
+      includeContext: telemetry?.includeRuntimeContext as
+        | Record<string, boolean | undefined>
+        | undefined,
+    });
+    toolsContext = filterTelemetryToolsContext({
+      toolsContext: resolved.toolsContext,
+      includeToolsContext: telemetry?.includeToolsContext as
+        | Record<string, Record<string, boolean | undefined> | undefined>
+        | undefined,
+    });
   } catch {
     // Fall back to empty contexts if resolution fails.
   }
