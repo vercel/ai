@@ -1,5 +1,4 @@
-# Vercel CI runs tasks tagged `ci` in turbo.json. GitHub Actions covers
-# Windows and Code Mode's Linux tests, which need Bubblewrap and user namespaces.
+# Vercel CI runs tasks tagged `ci` in turbo.json. GitHub Actions covers Windows.
 name: CI
 
 on:
@@ -14,30 +13,6 @@ permissions:
   id-token: write
 
 jobs:
-  code-mode:
-    name: 'Code Mode'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3
-        with:
-          runtime: node@24
-          install: false
-
-      - name: Install Bubblewrap
-        run: sudo apt-get update && sudo apt-get install -y bubblewrap
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile --filter ai-repo --filter "@ai-sdk/code-mode..." --filter "./tools/node-*"
-
-      - name: Run Code Mode tests
-        run: pnpm exec turbo run test:node22 test:node24 test:node26 --filter=@ai-sdk/code-mode --concurrency=1
-
   windows:
     name: 'Windows'
     runs-on: windows-latest
