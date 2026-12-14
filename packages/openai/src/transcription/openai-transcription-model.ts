@@ -421,9 +421,6 @@ export class OpenAITranscriptionModel implements TranscriptionModelV4 {
     const rawOpenAIOptions = options.providerOptions?.openai ?? {};
     for (const option of [
       'include',
-      'languages',
-      'keywords',
-      'prompt',
       'temperature',
       'timestampGranularities',
     ]) {
@@ -640,6 +637,30 @@ function createOpenAIRealtimeTranscriptionStream({
   });
 }
 
+function resolveRealtimeTranscriptionLanguage(
+  modelId: string,
+  providerOptions: OpenAITranscriptionModelOptions | undefined,
+): { language?: string; languages?: string[] } {
+  const usePluralLanguages =
+    getOpenAITranscriptionModelEntry(modelId).requestConfig.transcription
+      .languageField === 'languages';
+
+  if (
+    providerOptions?.languages != null &&
+    providerOptions.languages.length > 0
+  ) {
+    return { languages: providerOptions.languages };
+  }
+
+  if (providerOptions?.language != null) {
+    return usePluralLanguages
+      ? { languages: [providerOptions.language] }
+      : { language: providerOptions.language };
+  }
+
+  return {};
+}
+
 function buildOpenAIRealtimeTranscriptionSession({
   modelId,
   inputAudioFormat,
@@ -665,11 +686,13 @@ function buildOpenAIRealtimeTranscriptionSession({
           },
           transcription: {
             model: modelId,
-            ...(providerOptions?.language != null
-              ? getOpenAITranscriptionModelEntry(modelId).requestConfig
-                  .transcription.languageField === 'languages'
-                ? { languages: [providerOptions.language] }
-                : { language: providerOptions.language }
+            ...resolveRealtimeTranscriptionLanguage(modelId, providerOptions),
+            ...(providerOptions?.keywords != null &&
+            providerOptions.keywords.length > 0
+              ? { keywords: providerOptions.keywords }
+              : {}),
+            ...(providerOptions?.prompt != null
+              ? { prompt: providerOptions.prompt }
               : {}),
             ...(supportsDelay && providerOptions?.streaming?.delay != null
               ? { delay: providerOptions.streaming.delay }
