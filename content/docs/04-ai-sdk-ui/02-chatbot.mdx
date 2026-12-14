@@ -700,19 +700,19 @@ export default function Chat() {
     id: 'my-chat',
     transport: new DefaultChatTransport({
       prepareSendMessagesRequest: ({ id, messages, trigger, messageId }) => {
-        if (trigger === 'submit-user-message') {
+        if (trigger === 'submit-message') {
           return {
             body: {
-              trigger: 'submit-user-message',
+              trigger: 'submit-message',
               id,
               message: messages[messages.length - 1],
               messageId,
             },
           };
-        } else if (trigger === 'regenerate-assistant-message') {
+        } else if (trigger === 'regenerate-message') {
           return {
             body: {
-              trigger: 'regenerate-assistant-message',
+              trigger: 'regenerate-message',
               id,
               messageId,
             },
@@ -736,10 +736,10 @@ export async function POST(req: Request) {
   const chat = await readChat(id);
   let messages = chat.messages;
 
-  if (trigger === 'submit-user-message') {
+  if (trigger === 'submit-message') {
     // Handle new user message
     messages = [...messages, message];
-  } else if (trigger === 'regenerate-assistant-message') {
+  } else if (trigger === 'regenerate-message') {
     // Handle message regeneration - remove messages after messageId
     const messageIndex = messages.findIndex(m => m.id === messageId);
     if (messageIndex !== -1) {
