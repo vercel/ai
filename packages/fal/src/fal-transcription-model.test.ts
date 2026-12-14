@@ -194,7 +194,10 @@ describe('doGenerate abort signal', () => {
       fetch: async (input, init) => {
         init?.signal?.throwIfAborted();
         if (init?.method === 'GET') {
-          setTimeout(() => abortController.abort(), 10);
+          setTimeout(
+            () => abortController.abort(new Error('caller aborted')),
+            10,
+          );
           return json({ detail: 'Request is still in progress' }, 400);
         }
         return json({ request_id: 'test-id' });
@@ -207,9 +210,6 @@ describe('doGenerate abort signal', () => {
         mediaType: 'audio/wav',
         abortSignal: abortController.signal,
       }),
-    ).rejects.toMatchObject({
-      name: 'AbortError',
-      message: 'Delay was aborted',
-    });
+    ).rejects.toThrow('caller aborted');
   });
 });

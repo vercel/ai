@@ -345,7 +345,13 @@ export class AssemblyAITranscriptionModel implements TranscriptionModelV4 {
         );
       }
 
-      await delay(pollingInterval, { abortSignal });
+      // Prefer the caller's abort reason over the generic error from `delay`.
+      try {
+        await delay(pollingInterval, { abortSignal });
+      } catch (error) {
+        abortSignal?.throwIfAborted();
+        throw error;
+      }
     }
   }
 

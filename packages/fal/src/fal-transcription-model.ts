@@ -215,7 +215,13 @@ export class FalTranscriptionModel implements TranscriptionModelV4 {
       }
 
       // Wait before polling again
-      await delay(pollIntervalMs, { abortSignal: options.abortSignal });
+      // Prefer the caller's abort reason over the generic error from `delay`.
+      try {
+        await delay(pollIntervalMs, { abortSignal: options.abortSignal });
+      } catch (error) {
+        options.abortSignal?.throwIfAborted();
+        throw error;
+      }
     }
 
     return {
