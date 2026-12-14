@@ -1,5 +1,5 @@
 import { sanitizeRequestMetadata } from '../telemetry/get-request-origin';
-import type { JSONValue } from '@ai-sdk/provider';
+import type { JSONValue, ModelProviderOptionsInput } from '@ai-sdk/provider';
 import {
   createIdGenerator,
   withUserAgentSuffix,
@@ -127,6 +127,9 @@ export async function generateObject<
   RESULT = OUTPUT extends 'array'
     ? Array<InferSchema<SCHEMA>>
     : InferSchema<SCHEMA>,
+  MODEL extends LanguageModel = LanguageModel,
+  const OPTIONS extends ModelProviderOptionsInput<MODEL, OPTIONS> =
+    ModelProviderOptionsInput<MODEL, never>,
 >(
   options: Omit<LanguageModelCallOptions, 'stopSequences'> &
     Omit<RequestOptions, 'timeout'> &
@@ -166,7 +169,7 @@ export async function generateObject<
       /**
        * The language model to use.
        */
-      model: LanguageModel;
+      model: MODEL;
       /**
        * A function that attempts to repair the raw output of the model
        * to enable JSON parsing.
@@ -205,7 +208,7 @@ export async function generateObject<
        * to the provider from the AI SDK and enable provider-specific
        * functionality that can be fully encapsulated in the provider.
        */
-      providerOptions?: ProviderOptions;
+      providerOptions?: OPTIONS;
 
       /**
        * Callback that is called when the generateObject operation begins,
@@ -290,7 +293,7 @@ export async function generateObject<
     experimental_telemetry,
     telemetry = experimental_telemetry,
     experimental_download: download,
-    providerOptions,
+    providerOptions: providerOptionsInput,
     onStart,
     experimental_onStart,
     onStepStart,
@@ -304,6 +307,7 @@ export async function generateObject<
     } = {},
     ...settings
   } = options;
+  const providerOptions = providerOptionsInput as ProviderOptions | undefined;
 
   const model = resolveLanguageModel(modelArg);
 

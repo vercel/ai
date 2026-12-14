@@ -3,6 +3,7 @@ import {
   type Experimental_SpeechModelV4StreamPart,
   type Experimental_SpeechModelV4StreamTextPart,
   type JSONObject,
+  type ModelProviderOptionsInput,
   type SharedV4AudioFormat,
 } from '@ai-sdk/provider';
 import {
@@ -50,7 +51,11 @@ import type {
  *
  * @returns A result object with the audio stream and the final usage and metadata.
  */
-export function streamSpeech({
+export function streamSpeech<
+  MODEL extends SpeechModel = SpeechModel,
+  const OPTIONS extends ModelProviderOptionsInput<MODEL, OPTIONS> =
+    ModelProviderOptionsInput<MODEL, never>,
+>({
   model,
   text,
   voice,
@@ -58,7 +63,7 @@ export function streamSpeech({
   instructions,
   speed,
   language,
-  providerOptions = {},
+  providerOptions: providerOptionsInput,
   abortSignal,
   headers,
   includeRawChunks,
@@ -70,7 +75,7 @@ export function streamSpeech({
   /**
    * The speech model to use.
    */
-  model: SpeechModel;
+  model: MODEL;
 
   /**
    * The text to convert to speech: a complete string, or an array, iterable,
@@ -113,7 +118,7 @@ export function streamSpeech({
   /**
    * Additional provider-specific options.
    */
-  providerOptions?: ProviderOptions;
+  providerOptions?: OPTIONS;
 
   /**
    * Abort signal.
@@ -145,6 +150,7 @@ export function streamSpeech({
     currentDate?: () => Date;
   };
 }): StreamSpeechResult {
+  const providerOptions = (providerOptionsInput ?? {}) as ProviderOptions;
   const resolvedModel = resolveSpeechModel(model);
   if (!resolvedModel) {
     throw new Error('Model could not be resolved');
