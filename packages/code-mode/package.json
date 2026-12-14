@@ -45,7 +45,7 @@
     "test:node22": "node ../../tools/with-node.mjs 22 pnpm test:ci",
     "test:node24": "node ../../tools/with-node.mjs 24 pnpm test:ci",
     "test:node26": "node ../../tools/with-node.mjs 26 pnpm test:ci",
-    "test:ci": "node scripts/install-bubblewrap.mjs && pnpm test",
+    "test:ci": "if [ \"$CI\" = true ] && [ ! -x /usr/bin/bwrap ]; then apt-get update && apt-get install -y --no-install-recommends bubblewrap; fi && pnpm test",
     "test:watch": "vitest --config vitest.node.config.js",
     "test:node": "vitest --config vitest.node.config.js --run",
     "test:e2e": "vitest --config vitest.e2e.config.ts --run"
