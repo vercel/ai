@@ -60,8 +60,8 @@ function testRegExpFromStart(pattern: RegExp, value: string): boolean {
     return pattern.test(value);
   }
 
-  // Frozen patterns cannot update lastIndex, even when it starts at zero.
-  if (Object.isFrozen(pattern)) {
+  // lastIndex can be read-only even when the pattern is not frozen.
+  if (Object.getOwnPropertyDescriptor(pattern, 'lastIndex')?.writable === false) {
     return new RegExp(pattern).test(value);
   }
 
