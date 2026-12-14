@@ -1043,7 +1043,38 @@ export type OpenAIResponsesTool =
   | {
       type: 'video_read';
       execution: 'server' | 'client';
-    };
+    }
+  | { type: 'clock' };
+
+const openaiResponsesReasoningDeadlineSchema = () =>
+  z.object({
+    type: z.literal('reasoning_deadline'),
+    id: z.string(),
+    deadline: z.string(),
+    reason: z.string(),
+  });
+
+const openaiResponsesCurrentTimeReminderSchema = () =>
+  z.object({
+    type: z.literal('current_time_reminder'),
+    id: z.string(),
+    current_time: z.string(),
+  });
+
+const openaiResponsesClockCallSchema = () =>
+  z.object({
+    type: z.literal('clock_call'),
+    id: z.string(),
+    call_id: z.string(),
+  });
+
+const openaiResponsesClockCallOutputSchema = () =>
+  z.object({
+    type: z.literal('clock_call_output'),
+    id: z.string(),
+    call_id: z.string(),
+    output: z.string(),
+  });
 
 export type OpenAIResponsesReasoning = {
   type: 'reasoning';
@@ -1120,8 +1151,11 @@ const openaiResponsesModeledChunkTypes = new Set([
  */
 const openaiResponsesModeledOutputItemTypes = new Set([
   'apply_patch_call',
+  'clock_call',
+  'clock_call_output',
   'code_interpreter_call',
   'compaction',
+  'current_time_reminder',
   'computer_call',
   'custom_tool_call',
   'file_search_call',
@@ -1135,6 +1169,7 @@ const openaiResponsesModeledOutputItemTypes = new Set([
   'program',
   'program_output',
   'reasoning',
+  'reasoning_deadline',
   'shell_call',
   'shell_call_output',
   'tool_search_call',
@@ -1421,6 +1456,10 @@ export const openaiResponsesChunkSchema = lazySchema(() =>
           openaiResponsesVideoMetadataCallSchema(),
           openaiResponsesVideoMetadataCallOutputSchema(),
           openaiResponsesVideoReadCallSchema(),
+          openaiResponsesReasoningDeadlineSchema(),
+          openaiResponsesCurrentTimeReminderSchema(),
+          openaiResponsesClockCallSchema(),
+          openaiResponsesClockCallOutputSchema(),
           openaiResponsesVideoReadCallOutputSchema(),
         ]),
       }),
@@ -1663,6 +1702,10 @@ export const openaiResponsesChunkSchema = lazySchema(() =>
           openaiResponsesVideoMetadataCallSchema(),
           openaiResponsesVideoMetadataCallOutputSchema(),
           openaiResponsesVideoReadCallSchema(),
+          openaiResponsesReasoningDeadlineSchema(),
+          openaiResponsesCurrentTimeReminderSchema(),
+          openaiResponsesClockCallSchema(),
+          openaiResponsesClockCallOutputSchema(),
           openaiResponsesVideoReadCallOutputSchema(),
         ]),
       }),
@@ -2120,6 +2163,10 @@ export const openaiResponsesResponseSchema = lazySchema(() =>
             openaiResponsesVideoMetadataCallSchema(),
             openaiResponsesVideoMetadataCallOutputSchema(),
             openaiResponsesVideoReadCallSchema(),
+            openaiResponsesReasoningDeadlineSchema(),
+            openaiResponsesCurrentTimeReminderSchema(),
+            openaiResponsesClockCallSchema(),
+            openaiResponsesClockCallOutputSchema(),
             openaiResponsesVideoReadCallOutputSchema(),
           ]),
         )
