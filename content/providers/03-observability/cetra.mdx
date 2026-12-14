@@ -1,0 +1,89 @@
+---
+title: cetra
+description: Monitor, trace, and evaluate your AI SDK applications with cetra
+---
+
+# cetra Observability
+
+[cetra](https://cetra.sh) is an open-source, OpenTelemetry-native observability and evaluation platform for LLM and AI agent applications. It runs as a single Rust binary for local or self-hosted deployments (local disk or S3) and is also available as a hosted Cloud service.
+
+With the AI SDK, cetra captures:
+
+- `generateText`, `streamText`, `generateObject`, tool calls, and embeddings (`embed` / `embedMany`)
+- Streaming time-to-first-token (TTFT), token usage (including Anthropic cache tokens), and automatic cost calculation
+- Structured outputs, base64 prompt images, sessions, users, and custom metadata
+
+## Setup
+
+### Prerequisites
+
+1. Run cetra locally (`curl -fsSL https://cetra.sh/install.sh | sh && cetra serve`) or create a project on [cetra Cloud](https://app.cetra.sh/signup).
+2. Create an API key (`sk-cetra-...`) from your project settings and add it to your environment:
+
+```bash filename=".env"
+CETRA_API_KEY="sk-cetra-..."
+# Optional: set when self-hosting (defaults to cetra Cloud)
+# CETRA_BASE_URL="http://localhost:8080"
+```
+
+### Option 1: Using `@cetra-ai/sdk`
+
+Install the packages:
+
+<InstallPackages packages="@cetra-ai/sdk ai @ai-sdk/otel @ai-sdk/openai" />
+
+Register cetra as the global OpenTelemetry provider with `useGlobalProvider: true` and enable the `@ai-sdk/otel` integration:
+
+```ts
+import { init, flush } from '@cetra-ai/sdk';
+import { OpenTelemetry } from '@ai-sdk/otel';
+import { openai } from '@ai-sdk/openai';
+import { generateText } from 'ai';
+
+init({ apiKey: process.env.CETRA_API_KEY, useGlobalProvider: true });
+
+const result = await generateText({
+  model: openai('gpt-4o-mini'),
+  prompt: 'What is the weather in Paris?',
+  telemetry: {
+    isEnabled: true,
+    functionId: 'weather-reply',
+    integrations: new OpenTelemetry(),
+  },
+});
+
+await flush();
+```
+
+In Next.js, call `init({ apiKey: process.env.CETRA_API_KEY, useGlobalProvider: true })` from `instrumentation.node.ts` loaded via the `register()` hook in `instrumentation.ts` (when `process.env.NEXT_RUNTIME === 'nodejs'`).
+
+### Option 2: Plain OTLP/HTTP exporter (no cetra SDK)
+
+Because cetra ingests standard OTLP/HTTP traces, you can also send AI SDK spans directly with `@opentelemetry/sdk-node`:
+
+<InstallPackages packages="ai @ai-sdk/otel @opentelemetry/sdk-node @opentelemetry/exporter-trace-otlp-proto" />
+
+```ts filename="instrumentation.node.ts"
+import { NodeSDK } from '@opentelemetry/sdk-node';
+import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-proto';
+import { registerTelemetry } from 'ai';
+import { OpenTelemetry } from '@ai-sdk/otel';
+
+const baseUrl = process.env.CETRA_BASE_URL ?? 'https://eu1.cetra.sh';
+
+const sdk = new NodeSDK({
+  traceExporter: new OTLPTraceExporter({
+    url: `${baseUrl}/v1/traces`,
+    headers: { Authorization: `Bearer ${process.env.CETRA_API_KEY}` },
+  }),
+});
+sdk.start();
+
+registerTelemetry(new OpenTelemetry());
+```
+
+## Resources
+
+- [cetra Vercel AI SDK integration guide](https://cetra.sh/docs/integrations/vercel-ai-sdk/)
+- [cetra documentation](https://cetra.sh/docs/)
+- [cetra GitHub repository](https://github.com/cetra-ai/cetra)
