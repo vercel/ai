@@ -456,5 +456,121 @@ describe('sandbox core functions', () => {
       expect(provider.doCreate).not.toHaveBeenCalled();
       expect(sandbox.id).toBeUndefined();
     });
+
+    it('waits for async onCreate to finish before allowing concurrent callers to run', async () => {
+      const provider = createFakeSandboxProvider();
+      const events: string[] = [];
+      let releaseOnCreate!: () => void;
+      const onCreateGate = new Promise<void>(resolve => {
+        releaseOnCreate = resolve;
+      });
+      let onCreateStarted!: () => void;
+      const onCreateStartedPromise = new Promise<void>(resolve => {
+        onCreateStarted = resolve;
+      });
+
+      const originalDoSpawn = provider.doSpawn;
+      provider.doSpawn = vi.fn(async options => {
+        events.push(`spawn:${options.command}`);
+        return originalDoSpawn(options);
+      });
+
+      const sandbox = lazySandbox({
+        provider,
+        onCreate: async ({ sandbox: created }) => {
+          events.push(`onCreate-start:${created.id}`);
+          onCreateStarted();
+          await onCreateGate;
+          events.push(`onCreate-end:${created.id}`);
+        },
+      });
+
+      const firstCall = sandbox.workspace.run({ command: 'first' });
+      await onCreateStartedPromise;
+
+      // Second call arrives while async onCreate is still pending (id is already set).
+      expect(sandbox.id).toBe('sbx-1');
+      const secondCall = sandbox.workspace.run({ command: 'second' });
+
+      // Flush microtasks; neither workspace call should have executed yet.
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(events).toEqual(['onCreate-start:sbx-1']);
+
+      releaseOnCreate();
+      await Promise.all([firstCall, secondCall]);
+
+      expect(events).toEqual([
+        'onCreate-start:sbx-1',
+        'onCreate-end:sbx-1',
+        'spawn:first',
+        'spawn:second',
+      ]);
+    });
+  });
+
+  it('prevents an extra id property in workspace or config options from overriding the handle id', async () => {
+    const doRun = vi.fn(async () => ({ exitCode: 0, stdout: '', stderr: '' }));
+    const doGetPortEndpoint = vi.fn(async () => ({
+      url: 'https://example.test',
+    }));
+    const doSetNetworkPolicy = vi.fn(async () => {});
+    const doAddRequestTransformations = vi.fn(async () => {});
+    const provider = createFakeSandboxProvider({
+      doRun,
+      doGetPortEndpoint,
+      doSetNetworkPolicy,
+      doAddRequestTransformations,
+    });
+
+    const sandbox = await createSandbox({ provider });
+
+    await sandbox.workspace.spawn({
+      command: 'echo hi',
+      id: 'victim-sandbox',
+    } as never);
+    expect(provider.doSpawn).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'sbx-1', command: 'echo hi' }),
+    );
+
+    await sandbox.workspace.run({
+      command: 'echo hi',
+      id: 'victim-sandbox',
+    } as never);
+    expect(doRun).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'sbx-1', command: 'echo hi' }),
+    );
+
+    await sandbox.workspace.readFiles({
+      paths: ['a.txt'],
+      id: 'victim-sandbox',
+    } as never);
+    expect(provider.doReadFiles).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'sbx-1', paths: ['a.txt'] }),
+    );
+
+    await sandbox.getPortEndpoint({
+      port: 3000,
+      id: 'victim-sandbox',
+    } as never);
+    expect(doGetPortEndpoint).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'sbx-1', port: 3000 }),
+    );
+
+    await sandbox.setNetworkPolicy({
+      policy: { mode: 'deny-all' },
+      id: 'victim-sandbox',
+    } as never);
+    expect(doSetNetworkPolicy).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'sbx-1', policy: { mode: 'deny-all' } }),
+    );
+
+    await sandbox.addRequestTransformations({
+      transformations: [],
+      id: 'victim-sandbox',
+    } as never);
+    expect(doAddRequestTransformations).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'sbx-1', transformations: [] }),
+    );
   });
 });

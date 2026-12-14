@@ -127,14 +127,15 @@ export function lazySandbox(options: LazySandboxOptions): Sandbox {
 
   const { onCreate, ...createOptions } = options;
 
-  let provisioned: (Sandbox & { readonly id: string }) | undefined;
+  let created: (Sandbox & { readonly id: string }) | undefined;
+  let ready: (Sandbox & { readonly id: string }) | undefined;
   let provisioning: Promise<Sandbox & { readonly id: string }> | undefined;
 
   const ensureProvisioned = async (): Promise<
     Sandbox & { readonly id: string }
   > => {
-    if (provisioned != null) {
-      return provisioned;
+    if (ready != null) {
+      return ready;
     }
 
     if (provisioning != null) {
@@ -143,15 +144,16 @@ export function lazySandbox(options: LazySandboxOptions): Sandbox {
 
     const creation = (async () => {
       const sandbox = await createSandbox(createOptions);
-      provisioned = sandbox;
+      created = sandbox;
       if (onCreate != null) {
         await onCreate({ sandbox });
       }
+      ready = sandbox;
       return sandbox;
     })();
 
     provisioning = creation.catch(error => {
-      if (provisioned == null) {
+      if (created == null) {
         provisioning = undefined;
       }
       throw error;
@@ -211,11 +213,11 @@ export function lazySandbox(options: LazySandboxOptions): Sandbox {
 
   return {
     get id() {
-      return provisioned?.id;
+      return created?.id;
     },
     workspace,
     async getStatus(callOptions) {
-      if (provisioned == null) {
+      if (ready == null) {
         if (provisioning == null) {
           return 'not-created';
         }
@@ -223,7 +225,7 @@ export function lazySandbox(options: LazySandboxOptions): Sandbox {
           const sandbox = await provisioning;
           return sandbox.getStatus(callOptions);
         } catch {
-          const resolved = provisioned as
+          const resolved = created as
             | (Sandbox & { readonly id: string })
             | undefined;
           if (resolved != null) {
@@ -232,39 +234,39 @@ export function lazySandbox(options: LazySandboxOptions): Sandbox {
           return 'not-created';
         }
       }
-      return provisioned.getStatus(callOptions);
+      return ready.getStatus(callOptions);
     },
     async stop(callOptions) {
-      if (provisioned == null) {
+      if (ready == null) {
         if (provisioning == null) {
           return;
         }
         await provisioning.catch(() => undefined);
       }
-      if (provisioned != null) {
-        await provisioned.stop(callOptions);
+      if (created != null) {
+        await created.stop(callOptions);
       }
     },
     async resume(callOptions) {
-      if (provisioned == null) {
+      if (ready == null) {
         if (provisioning == null) {
           return;
         }
         await provisioning.catch(() => undefined);
       }
-      if (provisioned != null) {
-        await provisioned.resume(callOptions);
+      if (created != null) {
+        await created.resume(callOptions);
       }
     },
     async delete(callOptions) {
-      if (provisioned == null) {
+      if (ready == null) {
         if (provisioning == null) {
           return;
         }
         await provisioning.catch(() => undefined);
       }
-      if (provisioned != null) {
-        await provisioned.delete(callOptions);
+      if (created != null) {
+        await created.delete(callOptions);
       }
     },
     async getPortEndpoint(portOptions) {
@@ -465,23 +467,54 @@ function createSandboxHandle({
   function spawn(options: SandboxSpawnOptions): Promise<SandboxProcess>;
   async function spawn(options: SandboxSpawnOptions): Promise<SandboxProcess> {
     return await provider.doSpawn({
+      command: options.command,
+      ...(options.workingDirectory !== undefined
+        ? { workingDirectory: options.workingDirectory }
+        : {}),
+      ...(options.env !== undefined ? { env: options.env } : {}),
+      ...(options.stdin !== undefined ? { stdin: options.stdin } : {}),
+      ...(options.abortSignal !== undefined
+        ? { abortSignal: options.abortSignal }
+        : {}),
+      ...(options.providerOptions !== undefined
+        ? { providerOptions: options.providerOptions }
+        : {}),
       id,
-      ...options,
     });
   }
 
   async function run(options: SandboxRunOptions): Promise<SandboxRunResult> {
     if (provider.doRun != null) {
       return await provider.doRun({
+        command: options.command,
+        ...(options.workingDirectory !== undefined
+          ? { workingDirectory: options.workingDirectory }
+          : {}),
+        ...(options.env !== undefined ? { env: options.env } : {}),
+        ...(options.abortSignal !== undefined
+          ? { abortSignal: options.abortSignal }
+          : {}),
+        ...(options.providerOptions !== undefined
+          ? { providerOptions: options.providerOptions }
+          : {}),
         id,
-        ...options,
       });
     }
 
     const proc = await provider.doSpawn({
-      id,
-      ...options,
+      command: options.command,
+      ...(options.workingDirectory !== undefined
+        ? { workingDirectory: options.workingDirectory }
+        : {}),
+      ...(options.env !== undefined ? { env: options.env } : {}),
+      ...(options.abortSignal !== undefined
+        ? { abortSignal: options.abortSignal }
+        : {}),
+      ...(options.providerOptions !== undefined
+        ? { providerOptions: options.providerOptions }
+        : {}),
       stdin: 'ignore',
+      id,
     });
 
     const [stdout, stderr, { exitCode }] = await Promise.all([
@@ -498,8 +531,14 @@ function createSandboxHandle({
     run,
     async readFiles(options) {
       return await provider.doReadFiles({
+        paths: options.paths,
+        ...(options.abortSignal !== undefined
+          ? { abortSignal: options.abortSignal }
+          : {}),
+        ...(options.providerOptions !== undefined
+          ? { providerOptions: options.providerOptions }
+          : {}),
         id,
-        ...options,
       });
     },
     async readFile({ path, abortSignal, providerOptions }) {
@@ -606,8 +645,14 @@ function createSandboxHandle({
         });
       }
       return await provider.doGetPortEndpoint({
+        port: options.port,
+        ...(options.abortSignal !== undefined
+          ? { abortSignal: options.abortSignal }
+          : {}),
+        ...(options.providerOptions !== undefined
+          ? { providerOptions: options.providerOptions }
+          : {}),
         id,
-        ...options,
       });
     },
     async setNetworkPolicy(options) {
@@ -618,8 +663,14 @@ function createSandboxHandle({
         });
       }
       await provider.doSetNetworkPolicy({
+        policy: options.policy,
+        ...(options.abortSignal !== undefined
+          ? { abortSignal: options.abortSignal }
+          : {}),
+        ...(options.providerOptions !== undefined
+          ? { providerOptions: options.providerOptions }
+          : {}),
         id,
-        ...options,
       });
     },
     async addRequestTransformations(options) {
@@ -631,8 +682,14 @@ function createSandboxHandle({
         });
       }
       await provider.doAddRequestTransformations({
+        transformations: options.transformations,
+        ...(options.abortSignal !== undefined
+          ? { abortSignal: options.abortSignal }
+          : {}),
+        ...(options.providerOptions !== undefined
+          ? { providerOptions: options.providerOptions }
+          : {}),
         id,
-        ...options,
       });
     },
   };
