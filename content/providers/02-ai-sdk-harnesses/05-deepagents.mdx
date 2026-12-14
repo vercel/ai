@@ -163,8 +163,8 @@ const harness = createDeepAgents({ auth: 'ai-gateway' });
 const agent = new HarnessAgent({
   harness,
   model: 'google/gemini-4-hydrogen',
-  sandbox,
 });
+const session = await agent.createSession({ sandboxSession });
 ```
 
 Pass an authentication environment to use programmatically resolved

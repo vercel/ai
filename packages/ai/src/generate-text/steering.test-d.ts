@@ -67,7 +67,6 @@ describe('steering types', () => {
         expectTypeOf(experimental_steeringMessages).toEqualTypeOf<
           Array<UserModelMessage> | undefined
         >();
-        return undefined;
       },
     });
   });

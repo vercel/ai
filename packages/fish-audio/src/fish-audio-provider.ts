@@ -159,7 +159,7 @@ export function createFishAudio(
     });
   };
 
-  return provider as FishAudioProvider;
+  return provider;
 }
 
 /**

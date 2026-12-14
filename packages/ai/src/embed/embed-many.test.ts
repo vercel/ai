@@ -526,7 +526,7 @@ describe('options.headers', () => {
 describe('options.providerOptions', () => {
   it('should pass provider options to model', async () => {
     const model = new MockEmbeddingModelV4({
-      doEmbed: async ({ providerOptions }) => {
+      doEmbed: async () => {
         return { embeddings: [[1, 2, 3]], warnings: [] };
       },
     });
@@ -1004,7 +1004,7 @@ describe('options.onStart', () => {
     await embedMany({
       model: new MockEmbeddingModelV4({
         maxEmbeddingsPerCall: 5,
-        doEmbed: async ({ values }) => {
+        doEmbed: async () => {
           callOrder.push('doEmbed');
           return { embeddings: dummyEmbeddings, warnings: [] };
         },
@@ -1197,7 +1197,7 @@ describe('options.onEnd', () => {
     await embedMany({
       model: new MockEmbeddingModelV4({
         maxEmbeddingsPerCall: 5,
-        doEmbed: async ({ values }) => {
+        doEmbed: async () => {
           callOrder.push('doEmbed');
           return { embeddings: dummyEmbeddings, warnings: [] };
         },
@@ -1260,7 +1260,7 @@ describe('options.onStart and onEnd together', () => {
     await embedMany({
       model: new MockEmbeddingModelV4({
         maxEmbeddingsPerCall: 5,
-        doEmbed: async ({ values }) => {
+        doEmbed: async () => {
           callOrder.push('doEmbed');
           return { embeddings: dummyEmbeddings, warnings: [] };
         },

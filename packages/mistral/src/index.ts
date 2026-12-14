@@ -24,3 +24,5 @@ export type {
 } from './realtime/mistral-realtime-factory';
 export type { MistralRealtimeModelOptions as Experimental_MistralRealtimeModelOptions } from './realtime/mistral-realtime-model-options';
 export { VERSION } from './version';
+
+export { mistralModelCapabilities } from './mistral-model-capabilities';

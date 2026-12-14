@@ -105,7 +105,7 @@ export function createHume(options: HumeProviderSettings = {}): HumeProvider {
     });
   };
 
-  return provider as HumeProvider;
+  return provider;
 }
 
 /**

@@ -1,6 +1,7 @@
 import {
   NoSuchModelError,
   type Experimental_VideoModelV4 as VideoModelV4,
+  type ImageModelV4,
   type ProviderV4,
 } from '@ai-sdk/provider';
 import {
@@ -11,6 +12,9 @@ import {
   type FetchFunction,
 } from '@ai-sdk/provider-utils';
 import { resolveKlingAIAuthToken } from './klingai-auth';
+import { KlingAIImageModel } from './klingai-image-model';
+import type { KlingAIImageModelId } from './klingai-image-settings';
+import { isKlingV4VideoModel } from './klingai-model-catalog';
 import { KlingAIVideoModel } from './klingai-video-model';
 import type { KlingAIVideoModelId } from './klingai-video-settings';
 import { VERSION } from './version';
@@ -57,6 +61,16 @@ export interface KlingAIProviderSettings {
 
 export interface KlingAIProvider extends ProviderV4 {
   /**
+   * Creates a model for image generation.
+   */
+  image(modelId: KlingAIImageModelId): ImageModelV4;
+
+  /**
+   * Creates a model for image generation.
+   */
+  imageModel(modelId: KlingAIImageModelId): ImageModelV4;
+
+  /**
    * Creates a model for video generation.
    */
   video(modelId: KlingAIVideoModelId): VideoModelV4;
@@ -78,11 +92,12 @@ export function createKlingAI(
   const baseURL =
     withoutTrailingSlash(options.baseURL ?? defaultBaseURL) ?? defaultBaseURL;
 
-  const getHeaders = async () => {
+  const createGetHeaders = (apiKeyOnly: boolean) => async () => {
     const token = await resolveKlingAIAuthToken({
       apiKey: await resolve(options.apiKey),
       accessKey: options.accessKey,
       secretKey: options.secretKey,
+      ...(apiKeyOnly ? { apiKeyOnly: true } : {}),
     });
 
     return withUserAgentSuffix(
@@ -94,11 +109,22 @@ export function createKlingAI(
     );
   };
 
+  const getHeaders = createGetHeaders(false);
+  const getV4Headers = createGetHeaders(true);
+
+  const createImageModel = (modelId: KlingAIImageModelId): ImageModelV4 =>
+    new KlingAIImageModel(modelId, {
+      provider: 'klingai.image',
+      baseURL,
+      headers: getV4Headers,
+      fetch: options.fetch,
+    });
+
   const createVideoModel = (modelId: KlingAIVideoModelId): VideoModelV4 =>
     new KlingAIVideoModel(modelId, {
       provider: 'klingai.video',
       baseURL,
-      headers: getHeaders,
+      headers: isKlingV4VideoModel(modelId) ? getV4Headers : getHeaders,
       fetch: options.fetch,
     });
 
@@ -107,7 +133,6 @@ export function createKlingAI(
     modelType:
       | 'languageModel'
       | 'embeddingModel'
-      | 'imageModel'
       | 'transcriptionModel'
       | 'speechModel'
       | 'rerankingModel',
@@ -117,11 +142,12 @@ export function createKlingAI(
 
   const provider: KlingAIProvider = {
     specificationVersion: 'v4' as const,
+    image: createImageModel,
+    imageModel: createImageModel,
     video: createVideoModel,
     videoModel: createVideoModel,
     languageModel: (modelId: string) => noSuchModel(modelId, 'languageModel'),
     embeddingModel: (modelId: string) => noSuchModel(modelId, 'embeddingModel'),
-    imageModel: (modelId: string) => noSuchModel(modelId, 'imageModel'),
   };
 
   return provider;

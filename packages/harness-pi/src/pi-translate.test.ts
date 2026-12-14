@@ -193,7 +193,7 @@ describe('translatePiEvent', () => {
       {
         type: 'message_update',
         assistantMessageEvent: { type: 'text_delta', delta: 'hi' },
-      } as PiSessionEvent,
+      },
       state,
     );
     expect(out).toEqual([]);
@@ -203,15 +203,15 @@ describe('translatePiEvent', () => {
     const state = createPiTranslatorState();
     const out = emit(
       [
-        { type: 'turn_start' } as PiSessionEvent,
+        { type: 'turn_start' },
         {
           type: 'message_update',
           assistantMessageEvent: { type: 'text_delta', delta: 'Hello ' },
-        } as PiSessionEvent,
+        },
         {
           type: 'message_update',
           assistantMessageEvent: { type: 'text_delta', delta: 'world' },
-        } as PiSessionEvent,
+        },
       ],
       state,
     );
@@ -228,7 +228,7 @@ describe('translatePiEvent', () => {
     });
     const out = emit(
       [
-        { type: 'turn_start' } as PiSessionEvent,
+        { type: 'turn_start' },
         {
           type: 'message_update',
           assistantMessageEvent: {
@@ -236,7 +236,7 @@ describe('translatePiEvent', () => {
             contentIndex: 0,
             partial: partial(''),
           },
-        } as PiSessionEvent,
+        },
         {
           type: 'message_update',
           assistantMessageEvent: {
@@ -245,7 +245,7 @@ describe('translatePiEvent', () => {
             delta: '{"html":"<h1>',
             partial: partial('{"html":"<h1>'),
           },
-        } as PiSessionEvent,
+        },
         {
           type: 'message_update',
           assistantMessageEvent: {
@@ -254,7 +254,7 @@ describe('translatePiEvent', () => {
             delta: 'hi</h1>"}',
             partial: partial('{"html":"<h1>hi</h1>"}'),
           },
-        } as PiSessionEvent,
+        },
         {
           type: 'message_update',
           assistantMessageEvent: {
@@ -262,7 +262,7 @@ describe('translatePiEvent', () => {
             contentIndex: 0,
             partial: partial('{"html":"<h1>hi</h1>"}'),
           },
-        } as PiSessionEvent,
+        },
       ],
       state,
     );
@@ -279,7 +279,7 @@ describe('translatePiEvent', () => {
     const state = createPiTranslatorState({ builtinToolNames: ['read'] });
     const out = emit(
       [
-        { type: 'turn_start' } as PiSessionEvent,
+        { type: 'turn_start' },
         {
           type: 'message_update',
           assistantMessageEvent: {
@@ -289,13 +289,13 @@ describe('translatePiEvent', () => {
               content: [{ type: 'toolCall', id: 'call-1', name: 'read' }],
             },
           },
-        } as PiSessionEvent,
+        },
         {
           type: 'tool_execution_start',
           toolCallId: 'call-1',
           toolName: 'read',
           args: { path: 'a.txt' },
-        } as PiSessionEvent,
+        },
       ],
       state,
     );
@@ -316,7 +316,7 @@ describe('translatePiEvent', () => {
     const state = createPiTranslatorState();
     const out = emit(
       [
-        { type: 'turn_start' } as PiSessionEvent,
+        { type: 'turn_start' },
         {
           type: 'message_update',
           assistantMessageEvent: {
@@ -328,7 +328,7 @@ describe('translatePiEvent', () => {
               ],
             },
           },
-        } as PiSessionEvent,
+        },
       ],
       state,
     );
@@ -349,7 +349,7 @@ describe('translatePiEvent', () => {
     ];
     const out = emit(
       [
-        { type: 'turn_start' } as PiSessionEvent,
+        { type: 'turn_start' },
         {
           type: 'message_update',
           assistantMessageEvent: {
@@ -357,7 +357,7 @@ describe('translatePiEvent', () => {
             contentIndex: 0,
             partial: { content },
           },
-        } as PiSessionEvent,
+        },
         {
           type: 'message_update',
           assistantMessageEvent: {
@@ -365,7 +365,7 @@ describe('translatePiEvent', () => {
             contentIndex: 1,
             partial: { content },
           },
-        } as PiSessionEvent,
+        },
         {
           type: 'message_update',
           assistantMessageEvent: {
@@ -374,7 +374,7 @@ describe('translatePiEvent', () => {
             delta: 'b',
             partial: { content },
           },
-        } as PiSessionEvent,
+        },
         {
           type: 'message_update',
           assistantMessageEvent: {
@@ -383,13 +383,13 @@ describe('translatePiEvent', () => {
             delta: 'a',
             partial: { content },
           },
-        } as PiSessionEvent,
+        },
         {
           type: 'tool_execution_start',
           toolCallId: 'call-2',
           toolName: 'read',
           args: {},
-        } as PiSessionEvent,
+        },
       ],
       state,
     );
@@ -419,7 +419,7 @@ describe('translatePiEvent', () => {
     const state = createPiTranslatorState();
     const out = emit(
       [
-        { type: 'turn_start' } as PiSessionEvent,
+        { type: 'turn_start' },
         {
           type: 'message_update',
           assistantMessageEvent: {
@@ -427,7 +427,7 @@ describe('translatePiEvent', () => {
             contentIndex: 0,
             delta: '{"a":1}',
           },
-        } as PiSessionEvent,
+        },
       ],
       state,
     );
@@ -439,7 +439,7 @@ describe('translatePiEvent', () => {
     const state = createPiTranslatorState();
     const out = emit(
       [
-        { type: 'turn_start' } as PiSessionEvent,
+        { type: 'turn_start' },
         {
           type: 'message_update',
           assistantMessageEvent: {
@@ -447,7 +447,7 @@ describe('translatePiEvent', () => {
             contentIndex: 0,
             partial: { content: [{ type: 'toolCall', id: '', name: '' }] },
           },
-        } as PiSessionEvent,
+        },
         {
           type: 'message_update',
           assistantMessageEvent: {
@@ -455,7 +455,7 @@ describe('translatePiEvent', () => {
             contentIndex: 0,
             delta: '{',
           },
-        } as PiSessionEvent,
+        },
       ],
       state,
     );
@@ -468,7 +468,7 @@ describe('translatePiEvent', () => {
     const state = createPiTranslatorState();
     emit(
       [
-        { type: 'turn_start' } as PiSessionEvent,
+        { type: 'turn_start' },
         {
           type: 'message_update',
           assistantMessageEvent: {
@@ -478,7 +478,7 @@ describe('translatePiEvent', () => {
               content: [{ type: 'toolCall', id: 'call-1', name: 'read' }],
             },
           },
-        } as PiSessionEvent,
+        },
       ],
       state,
     );
@@ -487,7 +487,7 @@ describe('translatePiEvent', () => {
         {
           type: 'message_start',
           message: { role: 'assistant' },
-        } as PiSessionEvent,
+        },
         {
           type: 'message_update',
           assistantMessageEvent: {
@@ -495,7 +495,7 @@ describe('translatePiEvent', () => {
             contentIndex: 0,
             delta: '{',
           },
-        } as PiSessionEvent,
+        },
       ],
       state,
     );
@@ -507,11 +507,11 @@ describe('translatePiEvent', () => {
     const state = createPiTranslatorState();
     emit(
       [
-        { type: 'turn_start' } as PiSessionEvent,
+        { type: 'turn_start' },
         {
           type: 'message_update',
           assistantMessageEvent: { type: 'text_delta', delta: 'partial' },
-        } as PiSessionEvent,
+        },
       ],
       state,
     );
@@ -519,7 +519,7 @@ describe('translatePiEvent', () => {
       {
         type: 'turn_end',
         message: { role: 'assistant', content: 'partial and more' },
-      } as PiSessionEvent,
+      },
       state,
     );
     // gap-fill delta then text-end
@@ -534,11 +534,11 @@ describe('translatePiEvent', () => {
     const state = createPiTranslatorState();
     emit(
       [
-        { type: 'turn_start' } as PiSessionEvent,
+        { type: 'turn_start' },
         {
           type: 'message_update',
           assistantMessageEvent: { type: 'text_delta', delta: 'complete' },
-        } as PiSessionEvent,
+        },
       ],
       state,
     );
@@ -546,7 +546,7 @@ describe('translatePiEvent', () => {
       {
         type: 'message_end',
         message: { role: 'assistant', content: 'complete' },
-      } as PiSessionEvent,
+      },
       state,
     );
     expect(closing.find(p => p.type === 'text-delta')).toBeUndefined();
@@ -557,15 +557,15 @@ describe('translatePiEvent', () => {
     const state = createPiTranslatorState();
     emit(
       [
-        { type: 'turn_start' } as PiSessionEvent,
+        { type: 'turn_start' },
         {
           type: 'message_start',
           message: { role: 'assistant', content: [] },
-        } as PiSessionEvent,
+        },
         {
           type: 'message_update',
           assistantMessageEvent: { type: 'text_delta', delta: 'done' },
-        } as PiSessionEvent,
+        },
       ],
       state,
     );
@@ -577,16 +577,13 @@ describe('translatePiEvent', () => {
           role: 'assistant',
           content: [{ type: 'text', text: 'done' }],
         },
-      } as PiSessionEvent,
+      },
       state,
     );
 
     expect(closing.map(p => p.type)).toEqual(['text-end']);
 
-    const turnEnd = translatePiEvent(
-      { type: 'turn_end' } as PiSessionEvent,
-      state,
-    );
+    const turnEnd = translatePiEvent({ type: 'turn_end' }, state);
 
     expect(turnEnd.map(p => p.type)).toEqual(['finish-step']);
   });
@@ -595,15 +592,15 @@ describe('translatePiEvent', () => {
     const state = createPiTranslatorState();
     emit(
       [
-        { type: 'turn_start' } as PiSessionEvent,
+        { type: 'turn_start' },
         {
           type: 'message_start',
           message: { role: 'assistant', content: [] },
-        } as PiSessionEvent,
+        },
         {
           type: 'message_update',
           assistantMessageEvent: { type: 'text_delta', delta: 'partial' },
-        } as PiSessionEvent,
+        },
       ],
       state,
     );
@@ -617,7 +614,7 @@ describe('translatePiEvent', () => {
           stopReason: 'error',
           errorMessage: 'Provider rejection',
         },
-      } as PiSessionEvent,
+      },
       state,
     );
 
@@ -634,11 +631,11 @@ describe('translatePiEvent', () => {
     };
     emit(
       [
-        { type: 'turn_start' } as PiSessionEvent,
-        { type: 'message_start', message: failed } as PiSessionEvent,
-        { type: 'message_end', message: failed } as PiSessionEvent,
-        { type: 'turn_end', message: failed } as PiSessionEvent,
-        { type: 'agent_end', messages: [], willRetry: true } as PiSessionEvent,
+        { type: 'turn_start' },
+        { type: 'message_start', message: failed },
+        { type: 'message_end', message: failed },
+        { type: 'turn_end', message: failed },
+        { type: 'agent_end', messages: [], willRetry: true },
       ],
       state,
     );
@@ -651,11 +648,11 @@ describe('translatePiEvent', () => {
     };
     const parts = emit(
       [
-        { type: 'auto_retry_start', attempt: 1 } as PiSessionEvent,
-        { type: 'turn_start' } as PiSessionEvent,
-        { type: 'message_start', message: answer } as PiSessionEvent,
-        { type: 'message_end', message: answer } as PiSessionEvent,
-        { type: 'turn_end', message: answer } as PiSessionEvent,
+        { type: 'auto_retry_start', attempt: 1 },
+        { type: 'turn_start' },
+        { type: 'message_start', message: answer },
+        { type: 'message_end', message: answer },
+        { type: 'turn_end', message: answer },
       ],
       state,
     );
@@ -667,18 +664,18 @@ describe('translatePiEvent', () => {
     const state = createPiTranslatorState({ builtinToolNames: ['bash'] });
     emit(
       [
-        { type: 'turn_start' } as PiSessionEvent,
+        { type: 'turn_start' },
         {
           type: 'message_start',
           message: { role: 'assistant', content: [] },
-        } as PiSessionEvent,
+        },
         {
           type: 'message_end',
           message: {
             role: 'assistant',
             content: [{ type: 'toolCall', id: 'c-step', name: 'bash' }],
           },
-        } as PiSessionEvent,
+        },
       ],
       state,
     );
@@ -689,7 +686,7 @@ describe('translatePiEvent', () => {
         toolCallId: 'c-step',
         toolName: 'bash',
         args: { command: 'pwd' },
-      } as PiSessionEvent,
+      },
       state,
     );
     const end = translatePiEvent(
@@ -697,7 +694,7 @@ describe('translatePiEvent', () => {
         type: 'tool_execution_end',
         toolCallId: 'c-step',
         result: 'ok',
-      } as PiSessionEvent,
+      },
       state,
     );
 
@@ -713,11 +710,11 @@ describe('translatePiEvent', () => {
     ];
     const streamed = emit(
       [
-        { type: 'turn_start' } as PiSessionEvent,
+        { type: 'turn_start' },
         {
           type: 'message_start',
           message: { role: 'assistant', content: [] },
-        } as PiSessionEvent,
+        },
         ...[0, 1].flatMap(contentIndex => [
           {
             type: 'message_update',
@@ -726,7 +723,7 @@ describe('translatePiEvent', () => {
               contentIndex,
               partial: { content },
             },
-          } as PiSessionEvent,
+          },
           {
             type: 'message_update',
             assistantMessageEvent: {
@@ -734,12 +731,12 @@ describe('translatePiEvent', () => {
               contentIndex,
               partial: { content },
             },
-          } as PiSessionEvent,
+          },
         ]),
         {
           type: 'message_end',
           message: { role: 'assistant', content },
-        } as PiSessionEvent,
+        },
       ],
       state,
     );
@@ -754,7 +751,7 @@ describe('translatePiEvent', () => {
         toolCallId: 'call-2',
         toolName: 'deploy',
         args: { target: 'two' },
-      } as PiSessionEvent,
+      },
       state,
     );
     expect(second.map(p => p.type)).toEqual([
@@ -769,11 +766,11 @@ describe('translatePiEvent', () => {
     const state = createPiTranslatorState({ builtinToolNames: ['bash'] });
     const toolStep = emit(
       [
-        { type: 'turn_start' } as PiSessionEvent,
+        { type: 'turn_start' },
         {
           type: 'message_start',
           message: { role: 'assistant', content: [] },
-        } as PiSessionEvent,
+        },
         {
           type: 'message_end',
           message: {
@@ -787,18 +784,18 @@ describe('translatePiEvent', () => {
               totalTokens: 13484,
             },
           },
-        } as PiSessionEvent,
+        },
         {
           type: 'tool_execution_start',
           toolCallId: 'c-usage',
           toolName: 'bash',
           args: { command: 'pwd' },
-        } as PiSessionEvent,
+        },
         {
           type: 'tool_execution_end',
           toolCallId: 'c-usage',
           result: 'ok',
-        } as PiSessionEvent,
+        },
       ],
       state,
     );
@@ -807,7 +804,7 @@ describe('translatePiEvent', () => {
         {
           type: 'message_start',
           message: { role: 'assistant', content: [] },
-        } as PiSessionEvent,
+        },
         {
           type: 'message_end',
           message: {
@@ -822,8 +819,8 @@ describe('translatePiEvent', () => {
               totalTokens: 13542,
             },
           },
-        } as PiSessionEvent,
-        { type: 'turn_end' } as PiSessionEvent,
+        },
+        { type: 'turn_end' },
       ],
       state,
     );
@@ -857,11 +854,11 @@ describe('translatePiEvent', () => {
       const state = createPiTranslatorState({ hostToolNames: ['weather'] });
       emit(
         [
-          { type: 'turn_start' } as PiSessionEvent,
+          { type: 'turn_start' },
           {
             type: 'message_start',
             message: { role: 'assistant', content: [] },
-          } as PiSessionEvent,
+          },
           {
             type: 'message_end',
             message: {
@@ -872,7 +869,7 @@ describe('translatePiEvent', () => {
                 name: 'weather',
               })),
             },
-          } as PiSessionEvent,
+          },
         ],
         state,
       );
@@ -937,7 +934,7 @@ describe('translatePiEvent', () => {
           toolCallId: 'a',
           toolName: 'weather',
           result: 'ok',
-        } as PiSessionEvent,
+        },
         state,
       );
       expect(
@@ -953,14 +950,14 @@ describe('translatePiEvent', () => {
     const state = createPiTranslatorState();
     const out = emit(
       [
-        { type: 'turn_start' } as PiSessionEvent,
+        { type: 'turn_start' },
         {
           type: 'message_update',
           assistantMessageEvent: {
             type: 'thinking_delta',
             delta: 'pondering...',
           },
-        } as PiSessionEvent,
+        },
       ],
       state,
     );
@@ -975,11 +972,11 @@ describe('translatePiEvent', () => {
     const state = createPiTranslatorState();
     emit(
       [
-        { type: 'turn_start' } as PiSessionEvent,
+        { type: 'turn_start' },
         {
           type: 'message_update',
           assistantMessageEvent: { type: 'thinking_delta', delta: 'think' },
-        } as PiSessionEvent,
+        },
       ],
       state,
     );
@@ -987,7 +984,7 @@ describe('translatePiEvent', () => {
       {
         type: 'turn_end',
         message: { role: 'assistant', content: '' },
-      } as PiSessionEvent,
+      },
       state,
     );
     expect(closing.find(p => p.type === 'reasoning-end')).toBeDefined();
@@ -997,14 +994,14 @@ describe('translatePiEvent', () => {
     const state = createPiTranslatorState({
       builtinToolNames: ['bash'],
     });
-    emit([{ type: 'turn_start' } as PiSessionEvent], state);
+    emit([{ type: 'turn_start' }], state);
     const out = translatePiEvent(
       {
         type: 'tool_execution_start',
         toolCallId: 'call_1',
         toolName: 'bash',
         args: { command: 'ls' },
-      } as PiSessionEvent,
+      },
       state,
     );
     expect(out[0]).toMatchObject({
@@ -1021,14 +1018,14 @@ describe('translatePiEvent', () => {
       builtinToolNames: ['find'],
       nativeToCommon: { find: 'glob' },
     });
-    emit([{ type: 'turn_start' } as PiSessionEvent], state);
+    emit([{ type: 'turn_start' }], state);
     const out = translatePiEvent(
       {
         type: 'tool_execution_start',
         toolCallId: 'c2',
         toolName: 'find',
         args: { pattern: '*.ts' },
-      } as PiSessionEvent,
+      },
       state,
     );
     expect(out[0]).toMatchObject({
@@ -1044,14 +1041,14 @@ describe('translatePiEvent', () => {
       builtinToolNames: ['bash'],
       hostToolNames: ['deploy'],
     });
-    emit([{ type: 'turn_start' } as PiSessionEvent], state);
+    emit([{ type: 'turn_start' }], state);
     const out = translatePiEvent(
       {
         type: 'tool_execution_start',
         toolCallId: 'c3',
         toolName: 'deploy',
         args: { env: 'staging' },
-      } as PiSessionEvent,
+      },
       state,
     );
     const part = out[0] as { providerExecuted?: boolean };
@@ -1060,7 +1057,7 @@ describe('translatePiEvent', () => {
 
   it('marks MCP-prefixed tool calls and results as dynamic and parses JSON results', () => {
     const state = createPiTranslatorState();
-    emit([{ type: 'turn_start' } as PiSessionEvent], state);
+    emit([{ type: 'turn_start' }], state);
 
     const call = translatePiEvent(
       {
@@ -1068,7 +1065,7 @@ describe('translatePiEvent', () => {
         toolCallId: 'mcp-call',
         toolName: 'mcp__memory_search',
         args: { query: 'AI SDK' },
-      } as PiSessionEvent,
+      },
       state,
     );
     const result = translatePiEvent(
@@ -1083,7 +1080,7 @@ describe('translatePiEvent', () => {
             },
           ],
         },
-      } as PiSessionEvent,
+      },
       state,
     );
 
@@ -1115,7 +1112,7 @@ describe('translatePiEvent', () => {
 
   it('parses a JSON MCP result that carries native MCP details', () => {
     const state = createPiTranslatorState();
-    emit([{ type: 'turn_start' } as PiSessionEvent], state);
+    emit([{ type: 'turn_start' }], state);
     emit(
       [
         {
@@ -1123,7 +1120,7 @@ describe('translatePiEvent', () => {
           toolCallId: 'mcp-call',
           toolName: 'mcp__brand_ai__brand_check',
           args: {},
-        } as PiSessionEvent,
+        },
       ],
       state,
     );
@@ -1136,7 +1133,7 @@ describe('translatePiEvent', () => {
           content: [{ type: 'text', text: '{"ok":true,"issues":[]}' }],
           details: { server: 'brand_ai', tool: 'brand_check' },
         },
-      } as PiSessionEvent,
+      },
       state,
     );
 
@@ -1149,7 +1146,7 @@ describe('translatePiEvent', () => {
 
   it('keeps non-JSON MCP results and JSON native results as text', () => {
     const state = createPiTranslatorState({ builtinToolNames: ['read'] });
-    emit([{ type: 'turn_start' } as PiSessionEvent], state);
+    emit([{ type: 'turn_start' }], state);
 
     emit(
       [
@@ -1158,13 +1155,13 @@ describe('translatePiEvent', () => {
           toolCallId: 'mcp-call',
           toolName: 'mcp__memory_search',
           args: {},
-        } as PiSessionEvent,
+        },
         {
           type: 'tool_execution_start',
           toolCallId: 'native-call',
           toolName: 'read',
           args: {},
-        } as PiSessionEvent,
+        },
       ],
       state,
     );
@@ -1174,7 +1171,7 @@ describe('translatePiEvent', () => {
         type: 'tool_execution_end',
         toolCallId: 'mcp-call',
         result: { content: [{ type: 'text', text: 'not JSON' }] },
-      } as PiSessionEvent,
+      },
       state,
     );
     const nativeResult = translatePiEvent(
@@ -1182,7 +1179,7 @@ describe('translatePiEvent', () => {
         type: 'tool_execution_end',
         toolCallId: 'native-call',
         result: { content: [{ type: 'text', text: '{"path":"README.md"}' }] },
-      } as PiSessionEvent,
+      },
       state,
     );
 
@@ -1209,7 +1206,7 @@ describe('translatePiEvent', () => {
     const state = createPiTranslatorState({
       hostToolNames: ['mcp__custom_tool'],
     });
-    emit([{ type: 'turn_start' } as PiSessionEvent], state);
+    emit([{ type: 'turn_start' }], state);
 
     const out = translatePiEvent(
       {
@@ -1217,7 +1214,7 @@ describe('translatePiEvent', () => {
         toolCallId: 'host-call',
         toolName: 'mcp__custom_tool',
         args: {},
-      } as PiSessionEvent,
+      },
       state,
     );
 
@@ -1238,7 +1235,7 @@ describe('translatePiEvent', () => {
     });
     const out = emit(
       [
-        { type: 'turn_start' } as PiSessionEvent,
+        { type: 'turn_start' },
         {
           type: 'message_update',
           assistantMessageEvent: {
@@ -1248,18 +1245,18 @@ describe('translatePiEvent', () => {
               content: [{ type: 'toolCall', id: 'task-call', name: 'Task' }],
             },
           },
-        } as PiSessionEvent,
+        },
         {
           type: 'tool_execution_start',
           toolCallId: 'task-call',
           toolName: 'Task',
           args: { prompt: 'Summarize the repo' },
-        } as PiSessionEvent,
+        },
         {
           type: 'tool_execution_end',
           toolCallId: 'task-call',
           result: { content: [{ type: 'text', text: '{"not":"mcp"}' }] },
-        } as PiSessionEvent,
+        },
       ],
       state,
     );
@@ -1298,13 +1295,13 @@ describe('translatePiEvent', () => {
     });
     emit(
       [
-        { type: 'turn_start' } as PiSessionEvent,
+        { type: 'turn_start' },
         {
           type: 'tool_execution_start',
           toolCallId: 'c4',
           toolName: 'bash',
           args: { command: 'echo' },
-        } as PiSessionEvent,
+        },
       ],
       state,
     );
@@ -1313,7 +1310,7 @@ describe('translatePiEvent', () => {
         type: 'tool_execution_end',
         toolCallId: 'c4',
         result: 'hello',
-      } as PiSessionEvent,
+      },
       state,
     );
     expect(out[0]).toMatchObject({
@@ -1328,13 +1325,13 @@ describe('translatePiEvent', () => {
     const state = createPiTranslatorState();
     emit(
       [
-        { type: 'turn_start' } as PiSessionEvent,
+        { type: 'turn_start' },
         {
           type: 'tool_execution_start',
           toolCallId: 'c6',
           toolName: 'weather',
           args: { city: 'SF' },
-        } as PiSessionEvent,
+        },
       ],
       state,
     );
@@ -1351,7 +1348,7 @@ describe('translatePiEvent', () => {
         result: {
           content: [{ type: 'text', text: JSON.stringify(submitted) }],
         },
-      } as PiSessionEvent,
+      },
       state,
     );
 
@@ -1369,13 +1366,13 @@ describe('translatePiEvent', () => {
     const state = createPiTranslatorState();
     emit(
       [
-        { type: 'turn_start' } as PiSessionEvent,
+        { type: 'turn_start' },
         {
           type: 'tool_execution_start',
           toolCallId: 'c5',
           toolName: 'bash',
           args: {},
-        } as PiSessionEvent,
+        },
       ],
       state,
     );
@@ -1385,7 +1382,7 @@ describe('translatePiEvent', () => {
         toolCallId: 'c5',
         result: 'boom',
         isError: true,
-      } as PiSessionEvent,
+      },
       state,
     );
     expect(out[0]).toMatchObject({ type: 'tool-result', isError: true });
@@ -1393,10 +1390,8 @@ describe('translatePiEvent', () => {
 
   it('drops unrecognised event types', () => {
     const state = createPiTranslatorState();
-    emit([{ type: 'turn_start' } as PiSessionEvent], state);
-    expect(
-      translatePiEvent({ type: 'queue_update' } as PiSessionEvent, state),
-    ).toEqual([]);
+    emit([{ type: 'turn_start' }], state);
+    expect(translatePiEvent({ type: 'queue_update' }, state)).toEqual([]);
   });
 
   it('translates compaction_end into a compaction part (auto for threshold/overflow)', () => {
@@ -1407,7 +1402,7 @@ describe('translatePiEvent', () => {
         reason: 'threshold',
         aborted: false,
         result: { summary: 'Condensed history.', tokensBefore: 90000 },
-      } as PiSessionEvent,
+      },
       state,
     );
     expect(out).toEqual([
@@ -1425,15 +1420,15 @@ describe('translatePiEvent', () => {
     const state = createPiTranslatorState();
     emit(
       [
-        { type: 'turn_start' } as PiSessionEvent,
+        { type: 'turn_start' },
         {
           type: 'message_start',
           message: { role: 'assistant', content: [] },
-        } as PiSessionEvent,
+        },
         {
           type: 'turn_end',
           message: { role: 'assistant', content: [] },
-        } as PiSessionEvent,
+        },
       ],
       state,
     );
@@ -1444,7 +1439,7 @@ describe('translatePiEvent', () => {
         reason: 'threshold',
         aborted: false,
         result: { summary: 'Condensed history.', tokensBefore: 90000 },
-      } as PiSessionEvent,
+      },
       state,
     );
 
@@ -1459,11 +1454,11 @@ describe('translatePiEvent', () => {
     const state = createPiTranslatorState();
     emit(
       [
-        { type: 'turn_start' } as PiSessionEvent,
+        { type: 'turn_start' },
         {
           type: 'message_start',
           message: { role: 'assistant', content: [] },
-        } as PiSessionEvent,
+        },
       ],
       state,
     );
@@ -1474,7 +1469,7 @@ describe('translatePiEvent', () => {
         reason: 'threshold',
         aborted: false,
         result: { summary: 'Condensed history.' },
-      } as PiSessionEvent,
+      },
       state,
     );
 
@@ -1490,7 +1485,7 @@ describe('translatePiEvent', () => {
         reason: 'manual',
         aborted: false,
         result: { summary: 'Manual compaction.' },
-      } as PiSessionEvent,
+      },
       state,
     );
     expect(out[0]).toEqual({
@@ -1509,7 +1504,7 @@ describe('translatePiEvent', () => {
           reason: 'manual',
           aborted: true,
           result: { summary: 's' },
-        } as PiSessionEvent,
+        },
         state,
       ),
     ).toEqual([]);
@@ -1519,7 +1514,7 @@ describe('translatePiEvent', () => {
           type: 'compaction_end',
           reason: 'overflow',
           aborted: false,
-        } as PiSessionEvent,
+        },
         state,
       ),
     ).toEqual([]);
@@ -1533,7 +1528,7 @@ describe('translatePiEvent', () => {
         reason: 'threshold',
         aborted: false,
         result: { tokensBefore: 50000 },
-      } as PiSessionEvent,
+      },
       state,
     );
     expect(out).toEqual([

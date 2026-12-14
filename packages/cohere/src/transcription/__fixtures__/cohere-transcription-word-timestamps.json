@@ -1,0 +1,428 @@
+{
+  "duration": 36.7125,
+  "language": "auto",
+  "segments": [],
+  "text": "Galileo was an American robotic space program that studied the planet Jupiter and its moons, as well as several other solar system bodies. Named after the Italian astronomer Galileo Galilei, the Galileo spacecraft consisted of an orbiter and an atmospheric entry probe. It was delivered into Earth orbit on October 18, 1989, by Space Shuttle Atlantis on the STS-34 mission, and arrived at Jupiter on December 7, 1995, after gravity assist flybys of Venus and Earth. And became the first spacecraft to orbit Jupiter.",
+  "words": [
+    {
+      "end": 0.72,
+      "start": 0.16,
+      "word": "Galileo"
+    },
+    {
+      "end": 0.88,
+      "start": 0.72,
+      "word": "was"
+    },
+    {
+      "end": 0.96,
+      "start": 0.88,
+      "word": "an"
+    },
+    {
+      "end": 1.52,
+      "start": 0.96,
+      "word": "American"
+    },
+    {
+      "end": 2.08,
+      "start": 1.52,
+      "word": "robotic"
+    },
+    {
+      "end": 2.4,
+      "start": 2.08,
+      "word": "space"
+    },
+    {
+      "end": 2.88,
+      "start": 2.4,
+      "word": "program"
+    },
+    {
+      "end": 3.04,
+      "start": 2.88,
+      "word": "that"
+    },
+    {
+      "end": 3.52,
+      "start": 3.04,
+      "word": "studied"
+    },
+    {
+      "end": 3.6,
+      "start": 3.52,
+      "word": "the"
+    },
+    {
+      "end": 4.0,
+      "start": 3.6,
+      "word": "planet"
+    },
+    {
+      "end": 4.48,
+      "start": 4.0,
+      "word": "Jupiter"
+    },
+    {
+      "end": 4.72,
+      "start": 4.5600000000000005,
+      "word": "and"
+    },
+    {
+      "end": 4.88,
+      "start": 4.72,
+      "word": "its"
+    },
+    {
+      "end": 5.44,
+      "start": 4.88,
+      "word": "moons,"
+    },
+    {
+      "end": 5.84,
+      "start": 5.6000000000000005,
+      "word": "as"
+    },
+    {
+      "end": 6.0,
+      "start": 5.84,
+      "word": "well"
+    },
+    {
+      "end": 6.16,
+      "start": 6.0,
+      "word": "as"
+    },
+    {
+      "end": 6.5600000000000005,
+      "start": 6.16,
+      "word": "several"
+    },
+    {
+      "end": 6.8,
+      "start": 6.640000000000001,
+      "word": "other"
+    },
+    {
+      "end": 7.28,
+      "start": 6.8,
+      "word": "solar"
+    },
+    {
+      "end": 7.68,
+      "start": 7.28,
+      "word": "system"
+    },
+    {
+      "end": 8.16,
+      "start": 7.68,
+      "word": "bodies."
+    },
+    {
+      "end": 9.44,
+      "start": 9.120000000000001,
+      "word": "Named"
+    },
+    {
+      "end": 9.76,
+      "start": 9.44,
+      "word": "after"
+    },
+    {
+      "end": 9.92,
+      "start": 9.76,
+      "word": "the"
+    },
+    {
+      "end": 10.4,
+      "start": 9.92,
+      "word": "Italian"
+    },
+    {
+      "end": 10.96,
+      "start": 10.4,
+      "word": "astronomer"
+    },
+    {
+      "end": 11.52,
+      "start": 10.96,
+      "word": "Galileo"
+    },
+    {
+      "end": 12.24,
+      "start": 11.52,
+      "word": "Galilei,"
+    },
+    {
+      "end": 12.56,
+      "start": 12.4,
+      "word": "the"
+    },
+    {
+      "end": 13.200000000000001,
+      "start": 12.56,
+      "word": "Galileo"
+    },
+    {
+      "end": 13.92,
+      "start": 13.200000000000001,
+      "word": "spacecraft"
+    },
+    {
+      "end": 14.56,
+      "start": 13.92,
+      "word": "consisted"
+    },
+    {
+      "end": 14.72,
+      "start": 14.56,
+      "word": "of"
+    },
+    {
+      "end": 14.8,
+      "start": 14.72,
+      "word": "an"
+    },
+    {
+      "end": 15.36,
+      "start": 14.8,
+      "word": "orbiter"
+    },
+    {
+      "end": 15.52,
+      "start": 15.44,
+      "word": "and"
+    },
+    {
+      "end": 15.68,
+      "start": 15.52,
+      "word": "an"
+    },
+    {
+      "end": 16.48,
+      "start": 15.68,
+      "word": "atmospheric"
+    },
+    {
+      "end": 16.8,
+      "start": 16.48,
+      "word": "entry"
+    },
+    {
+      "end": 17.2,
+      "start": 16.8,
+      "word": "probe."
+    },
+    {
+      "end": 18.32,
+      "start": 18.16,
+      "word": "It"
+    },
+    {
+      "end": 18.48,
+      "start": 18.32,
+      "word": "was"
+    },
+    {
+      "end": 18.96,
+      "start": 18.48,
+      "word": "delivered"
+    },
+    {
+      "end": 19.2,
+      "start": 18.96,
+      "word": "into"
+    },
+    {
+      "end": 19.52,
+      "start": 19.28,
+      "word": "Earth"
+    },
+    {
+      "end": 19.84,
+      "start": 19.52,
+      "word": "orbit"
+    },
+    {
+      "end": 20.0,
+      "start": 19.92,
+      "word": "on"
+    },
+    {
+      "end": 20.56,
+      "start": 20.0,
+      "word": "October"
+    },
+    {
+      "end": 21.12,
+      "start": 20.56,
+      "word": "18,"
+    },
+    {
+      "end": 22.16,
+      "start": 21.12,
+      "word": "1989,"
+    },
+    {
+      "end": 22.56,
+      "start": 22.48,
+      "word": "by"
+    },
+    {
+      "end": 22.96,
+      "start": 22.56,
+      "word": "Space"
+    },
+    {
+      "end": 23.36,
+      "start": 22.96,
+      "word": "Shuttle"
+    },
+    {
+      "end": 23.92,
+      "start": 23.36,
+      "word": "Atlantis"
+    },
+    {
+      "end": 24.080000000000002,
+      "start": 23.92,
+      "word": "on"
+    },
+    {
+      "end": 24.240000000000002,
+      "start": 24.080000000000002,
+      "word": "the"
+    },
+    {
+      "end": 25.44,
+      "start": 24.240000000000002,
+      "word": "STS-34"
+    },
+    {
+      "end": 26.0,
+      "start": 25.52,
+      "word": "mission,"
+    },
+    {
+      "end": 26.560000000000002,
+      "start": 26.400000000000002,
+      "word": "and"
+    },
+    {
+      "end": 26.96,
+      "start": 26.560000000000002,
+      "word": "arrived"
+    },
+    {
+      "end": 27.12,
+      "start": 26.96,
+      "word": "at"
+    },
+    {
+      "end": 27.6,
+      "start": 27.12,
+      "word": "Jupiter"
+    },
+    {
+      "end": 27.76,
+      "start": 27.68,
+      "word": "on"
+    },
+    {
+      "end": 28.240000000000002,
+      "start": 27.76,
+      "word": "December"
+    },
+    {
+      "end": 28.64,
+      "start": 28.240000000000002,
+      "word": "7,"
+    },
+    {
+      "end": 29.84,
+      "start": 28.72,
+      "word": "1995,"
+    },
+    {
+      "end": 30.48,
+      "start": 30.16,
+      "word": "after"
+    },
+    {
+      "end": 30.96,
+      "start": 30.48,
+      "word": "gravity"
+    },
+    {
+      "end": 31.28,
+      "start": 30.96,
+      "word": "assist"
+    },
+    {
+      "end": 31.84,
+      "start": 31.28,
+      "word": "flybys"
+    },
+    {
+      "end": 31.92,
+      "start": 31.84,
+      "word": "of"
+    },
+    {
+      "end": 32.4,
+      "start": 31.92,
+      "word": "Venus"
+    },
+    {
+      "end": 32.480000000000004,
+      "start": 32.4,
+      "word": "and"
+    },
+    {
+      "end": 32.88,
+      "start": 32.480000000000004,
+      "word": "Earth."
+    },
+    {
+      "end": 33.32,
+      "start": 33.16,
+      "word": "And"
+    },
+    {
+      "end": 33.64,
+      "start": 33.32,
+      "word": "became"
+    },
+    {
+      "end": 33.72,
+      "start": 33.64,
+      "word": "the"
+    },
+    {
+      "end": 34.12,
+      "start": 33.72,
+      "word": "first"
+    },
+    {
+      "end": 34.84,
+      "start": 34.12,
+      "word": "spacecraft"
+    },
+    {
+      "end": 35.0,
+      "start": 34.84,
+      "word": "to"
+    },
+    {
+      "end": 35.32,
+      "start": 35.0,
+      "word": "orbit"
+    },
+    {
+      "end": 35.88,
+      "start": 35.32,
+      "word": "Jupiter."
+    }
+  ]
+}

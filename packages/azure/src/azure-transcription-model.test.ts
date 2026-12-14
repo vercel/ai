@@ -509,7 +509,7 @@ describe('Speech responses', () => {
       {},
       {
         ...response,
-        phrases: (locales as string[]).map(locale => ({
+        phrases: locales.map(locale => ({
           text: 'text',
           locale,
         })),

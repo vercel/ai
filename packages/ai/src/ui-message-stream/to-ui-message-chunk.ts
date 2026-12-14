@@ -9,14 +9,13 @@ import { convertDataContentToBase64String } from '../prompt/data-content';
 import { convertToLanguageModelV4FilePart } from '../prompt/file-part-data';
 import type {
   FileUIPart,
-  InferUIMessageData,
   InferUIMessageMetadata,
   TextUIPart,
   UIMessage,
 } from '../ui/ui-messages';
 import { isDeepEqualData } from '../util/is-deep-equal-data';
 import { getModelToolErrorText } from './get-model-tool-error-text';
-import type { InferUIMessageChunk, UIMessageChunk } from './ui-message-chunks';
+import type { InferUIMessageChunk } from './ui-message-chunks';
 
 export type ToUIMessageChunkOptions<
   TOOLS extends ToolSet = ToolSet,
@@ -433,10 +432,7 @@ export function toUIMessageChunk<
         type: 'start',
         ...(messageMetadata != null ? { messageMetadata } : {}),
         ...(responseMessageId != null ? { messageId: responseMessageId } : {}),
-      } as UIMessageChunk<
-        InferUIMessageMetadata<UI_MESSAGE>,
-        InferUIMessageData<UI_MESSAGE>
-      >;
+      };
     }
 
     case 'finish': {
@@ -448,10 +444,7 @@ export function toUIMessageChunk<
         type: 'finish',
         finishReason: part.finishReason,
         ...(messageMetadata != null ? { messageMetadata } : {}),
-      } as UIMessageChunk<
-        InferUIMessageMetadata<UI_MESSAGE>,
-        InferUIMessageData<UI_MESSAGE>
-      >;
+      };
     }
 
     case 'abort': {

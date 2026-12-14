@@ -267,6 +267,12 @@ export type ACPV1Settings = {
    */
   readonly nonTextContentTypes?: ReadonlyArray<'image'>;
   readonly askUserQuestions?: ACPAskUserQuestionsSettings;
+  /**
+   * Custom ACP extension methods sent as agent-to-client JSON-RPC requests
+   * that the bridge forwards as `raw` stream parts and answers with `{}`
+   * instead of JSON-RPC method-not-found errors.
+   */
+  readonly customExtensionMethods?: ReadonlyArray<string>;
   readonly permissionModeMapping?: ACPPermissionModeMapping;
   /**
    * Paths relative to the session working directory (files or directories)

@@ -16,7 +16,7 @@ export type JsonSchema7RecordType = {
 };
 
 export function parseRecordDef(
-  def: ZodRecordDef<ZodTypeAny, ZodTypeAny> | ZodMapDef,
+  def: ZodRecordDef<ZodTypeAny> | ZodMapDef,
   refs: Refs,
 ): JsonSchema7RecordType {
   const schema: JsonSchema7RecordType = {

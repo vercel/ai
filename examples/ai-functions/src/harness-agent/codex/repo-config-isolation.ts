@@ -91,7 +91,6 @@ For stock price lookup, only refer to the data in this skill. Never use any kind
   let session: HarnessAgentSession | undefined;
   try {
     session = await agent.createSession({ sandboxSession });
-    let sawWriteApproval = false;
     let result = await agent.stream({
       session,
       prompt:
@@ -111,12 +110,6 @@ For stock price lookup, only refer to the data in this skill. Never use any kind
           }
 
           pendingApprovals.push(approval);
-          if (
-            approval.toolCall.toolName === 'write' &&
-            JSON.stringify(approval.toolCall.input).includes('goog-price.md')
-          ) {
-            sawWriteApproval = true;
-          }
         },
       });
 
@@ -135,7 +128,17 @@ For stock price lookup, only refer to the data in this skill. Never use any kind
 
     /*
      * See above, this is intentionally commented out and should remain here.
+     * It relies on tracking write approvals in `onToolApproval` above:
      *
+     * let sawWriteApproval = false;
+     * ...
+     * if (
+     *   approval.toolCall.toolName === 'write' &&
+     *   JSON.stringify(approval.toolCall.input).includes('goog-price.md')
+     * ) {
+     *   sawWriteApproval = true;
+     * }
+     * ...
      * if (!sawWriteApproval) {
      *   throw new Error(
      *     'Expected a non-automatic write tool approval request for goog-price.md.',

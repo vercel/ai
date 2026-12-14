@@ -173,5 +173,5 @@ export function createOpenResponses(
     throw new NoSuchModelError({ modelId, modelType: 'imageModel' });
   };
 
-  return provider as OpenResponsesProvider;
+  return provider;
 }

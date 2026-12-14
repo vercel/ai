@@ -140,7 +140,7 @@ export function createCartesia(
     {
       getToken: async (tokenOptions: RealtimeFactoryV4GetTokenOptions) => {
         const secret = await createRealtimeModel(
-          tokenOptions.model as CartesiaRealtimeModelId,
+          tokenOptions.model,
         ).doCreateClientSecret({
           sessionConfig: tokenOptions.sessionConfig,
           expiresAfterSeconds: tokenOptions.expiresAfterSeconds,
@@ -194,7 +194,7 @@ export function createCartesia(
     });
   };
 
-  return provider as CartesiaProvider;
+  return provider;
 }
 
 /**

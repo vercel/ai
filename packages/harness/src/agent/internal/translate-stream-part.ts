@@ -14,8 +14,8 @@ import { generateId, type ToolSet } from '@ai-sdk/provider-utils';
  *   - tool-call events are not translated here — validation against the
  *     merged tool set is async and handled by `validateToolCall` in
  *     `run-prompt.ts`
- *   - a failed `tool-result` from a provider-executed tool becomes a
- *     `tool-error` (see `isProviderExecuted`)
+ *   - a failed `tool-result` becomes a `tool-error`, marked provider-executed
+ *     unless its tool call is a host tool's (see `isProviderExecuted`)
  *   - the harness `raw` part is forwarded as the AI SDK `raw` part
  *
  * Returns an array of zero or more AI SDK parts. Most harness events project
@@ -64,7 +64,7 @@ export function translateStreamPart<TOOLS extends ToolSet>(
           type: 'text-start',
           id: event.id,
           providerMetadata: event.harnessMetadata,
-        } as TextStreamPart<TOOLS>,
+        },
       ];
 
     case 'text-delta':
@@ -74,7 +74,7 @@ export function translateStreamPart<TOOLS extends ToolSet>(
           id: event.id,
           text: event.delta,
           providerMetadata: event.harnessMetadata,
-        } as TextStreamPart<TOOLS>,
+        },
       ];
 
     case 'text-end':
@@ -83,7 +83,7 @@ export function translateStreamPart<TOOLS extends ToolSet>(
           type: 'text-end',
           id: event.id,
           providerMetadata: event.harnessMetadata,
-        } as TextStreamPart<TOOLS>,
+        },
       ];
 
     case 'reasoning-start':
@@ -92,7 +92,7 @@ export function translateStreamPart<TOOLS extends ToolSet>(
           type: 'reasoning-start',
           id: event.id,
           providerMetadata: event.harnessMetadata,
-        } as TextStreamPart<TOOLS>,
+        },
       ];
 
     case 'reasoning-delta':
@@ -102,7 +102,7 @@ export function translateStreamPart<TOOLS extends ToolSet>(
           id: event.id,
           text: event.delta,
           providerMetadata: event.harnessMetadata,
-        } as TextStreamPart<TOOLS>,
+        },
       ];
 
     case 'reasoning-end':
@@ -111,13 +111,13 @@ export function translateStreamPart<TOOLS extends ToolSet>(
           type: 'reasoning-end',
           id: event.id,
           providerMetadata: event.harnessMetadata,
-        } as TextStreamPart<TOOLS>,
+        },
       ];
 
     case 'tool-input-start':
     case 'tool-input-delta':
     case 'tool-input-end':
-      return [event as TextStreamPart<TOOLS>];
+      return [event];
 
     case 'tool-call':
       // Tool-call validation is async (it parses input against the tool's
@@ -131,18 +131,14 @@ export function translateStreamPart<TOOLS extends ToolSet>(
 
     case 'tool-result':
       const toolCall = options.getToolCall?.(event.toolCallId);
-      if (
-        event.isError === true &&
-        (toolCall?.providerExecuted ??
-          options.isProviderExecuted?.(event.toolCallId) ??
-          true)
-      ) {
+      if (event.isError === true) {
         /*
          * `providerExecuted` decides whether the message survives when the
          * application redacts tool errors (`redactToolErrors`):
          * `toUIMessageChunk` then forwards the real error text only for
          * provider-executed errors, and replaces every other one with the
-         * `onError` string.
+         * `onError` string. A failed host tool is not provider-executed, so
+         * its error stays redactable.
          */
         return [
           {
@@ -151,7 +147,10 @@ export function translateStreamPart<TOOLS extends ToolSet>(
             toolName: event.toolName,
             input: toolCall?.input,
             error: event.result,
-            providerExecuted: true,
+            providerExecuted:
+              toolCall?.providerExecuted ??
+              options.isProviderExecuted?.(event.toolCallId) ??
+              true,
             ...(event.dynamic !== undefined ? { dynamic: event.dynamic } : {}),
             ...(event.providerMetadata !== undefined
               ? { providerMetadata: event.providerMetadata }
@@ -202,7 +201,7 @@ export function translateStreamPart<TOOLS extends ToolSet>(
           ...(event.harnessMetadata !== undefined
             ? { providerMetadata: event.harnessMetadata }
             : {}),
-        } as TextStreamPart<TOOLS>,
+        },
         {
           type: 'tool-result',
           toolCallId,
@@ -214,7 +213,7 @@ export function translateStreamPart<TOOLS extends ToolSet>(
           ...(event.harnessMetadata !== undefined
             ? { providerMetadata: event.harnessMetadata }
             : {}),
-        } as TextStreamPart<TOOLS>,
+        },
       ];
     }
 
@@ -250,7 +249,7 @@ export function translateStreamPart<TOOLS extends ToolSet>(
           ...(event.harnessMetadata !== undefined
             ? { providerMetadata: event.harnessMetadata }
             : {}),
-        } as TextStreamPart<TOOLS>,
+        },
         {
           type: 'tool-result',
           toolCallId,
@@ -262,17 +261,15 @@ export function translateStreamPart<TOOLS extends ToolSet>(
           ...(event.harnessMetadata !== undefined
             ? { providerMetadata: event.harnessMetadata }
             : {}),
-        } as TextStreamPart<TOOLS>,
+        },
       ];
     }
 
     case 'error':
-      return [{ type: 'error', error: event.error } as TextStreamPart<TOOLS>];
+      return [{ type: 'error', error: event.error }];
 
     case 'raw':
-      return [
-        { type: 'raw', rawValue: event.rawValue } as TextStreamPart<TOOLS>,
-      ];
+      return [{ type: 'raw', rawValue: event.rawValue }];
 
     case 'finish-step':
     case 'finish':

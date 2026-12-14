@@ -20,7 +20,7 @@ import {
   withUserAgentSuffix,
   type FetchFunction,
 } from '@ai-sdk/provider-utils';
-import { z } from 'zod/v4';
+import { z, type ZodInfer } from './zod';
 import type { FireworksChatModelId } from './fireworks-chat-options';
 import type { FireworksCompletionModelId } from './fireworks-completion-options';
 import type { FireworksEmbeddingModelId } from './fireworks-embedding-options';
@@ -28,7 +28,7 @@ import { FireworksImageModel } from './fireworks-image-model';
 import type { FireworksImageModelId } from './fireworks-image-options';
 import { VERSION } from './version';
 
-export type FireworksErrorData = z.infer<typeof fireworksErrorSchema>;
+export type FireworksErrorData = ZodInfer<typeof fireworksErrorSchema>;
 
 const fireworksErrorSchema = z.object({
   error: z.union([

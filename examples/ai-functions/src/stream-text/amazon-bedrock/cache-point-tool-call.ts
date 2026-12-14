@@ -142,12 +142,9 @@ run(async () => {
     },
   });
 
-  let fullResponse = '';
-
   for await (const delta of result.stream) {
     switch (delta.type) {
       case 'text-delta': {
-        fullResponse += delta.text;
         process.stdout.write(delta.text);
         break;
       }
