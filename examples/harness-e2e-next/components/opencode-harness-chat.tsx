@@ -110,30 +110,15 @@ export default function OpenCodeHarnessChat({
                   />
                 );
               }
-              case 'tool-bash': {
+              case 'tool-shell': {
                 return <HarnessBashToolView invocation={part} key={index} />;
-              }
-              case 'tool-agent': {
-                return (
-                  <HarnessToolView
-                    key={index}
-                    toolName="Agent"
-                    toolArg={part.input?.agent ?? part.input?.description}
-                    state={part.state}
-                    output={
-                      part.state === 'output-available'
-                        ? part.output
-                        : undefined
-                    }
-                  />
-                );
               }
               case 'tool-skill': {
                 return (
                   <HarnessToolView
                     key={index}
                     toolName="Skill"
-                    toolArg={part.input?.name}
+                    toolArg={part.input?.id}
                     state={part.state}
                     output={
                       part.state === 'output-available'

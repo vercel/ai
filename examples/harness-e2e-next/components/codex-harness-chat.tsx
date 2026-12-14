@@ -93,7 +93,7 @@ export default function CodexHarnessChat({
                   />
                 );
               }
-              case 'tool-bash': {
+              case 'tool-shell': {
                 return <HarnessBashToolView invocation={part} key={index} />;
               }
               case 'tool-apply_patch': {

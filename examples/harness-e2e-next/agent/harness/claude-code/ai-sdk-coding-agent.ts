@@ -1,5 +1,6 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { claudeCode } from '@ai-sdk/harness-claude-code';
+import { getOrCreateHarnessSandboxSession } from '@/util/harness-sandbox-session';
 import type { InferUITools, UIMessage } from 'ai';
 import {
   aiSdkCodingSandboxBootstrapHash,
@@ -19,12 +20,27 @@ will exceed sandbox memory. When asked to do this, use the corresponding
 
 export const aiSdkCodingHarnessAgent = new HarnessAgent({
   harness: claudeCode,
+  getSandboxSession: ({ sandboxId, abortSignal }) =>
+    getOrCreateHarnessSandboxSession({
+      harness: claudeCode,
+      sandboxConfig: {
+        workDir: aiSdkCodingSandboxWorkDir,
+        bootstrapHash: aiSdkCodingSandboxBootstrapHash,
+        onBootstrap: bootstrapAiSdkCodingRepo,
+      },
+      sandboxId,
+      abortSignal,
+    }),
   instructions,
   sandboxConfig: {
     workDir: aiSdkCodingSandboxWorkDir,
     bootstrapHash: aiSdkCodingSandboxBootstrapHash,
     onBootstrap: bootstrapAiSdkCodingRepo,
     onSession: refreshAiSdkCodingRepo,
+    trustPolicy: {
+      workDirAgentInstructions: true,
+      workDirAgentSkills: true,
+    },
   },
 });
 

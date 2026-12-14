@@ -1,6 +1,7 @@
 'use client';
 
-import type { ClaudeCodeHarnessAgentMessage } from '@/agent/harness/claude-code/basic-agent';
+import type { CodexACPHarnessAgentMessage } from '@/agent/harness/acp-codex/basic-agent';
+import type { GrokBuildACPHarnessAgentMessage } from '@/agent/harness/acp-grok-build/basic-agent';
 import { Response } from '@/components/ai-elements/response';
 import { useChatId } from '@/components/chat-id-provider';
 import ChatInput from '@/components/chat-input';
@@ -25,7 +26,7 @@ export default function ACPHarnessChat({
 }) {
   const { chatId, resetChatId } = useChatId();
   const { error, status, sendMessage, messages, regenerate, addToolOutput } =
-    useChat<ClaudeCodeHarnessAgentMessage>({
+    useChat<CodexACPHarnessAgentMessage | GrokBuildACPHarnessAgentMessage>({
       id: chatId,
       transport: new DefaultChatTransport({
         api: apiRoute,
@@ -94,7 +95,6 @@ export default function ACPHarnessChat({
                 );
               case 'tool-bash':
                 return <HarnessBashToolView invocation={part} key={index} />;
-              case 'tool-read':
               case 'tool-write':
               case 'tool-edit':
                 return <HarnessFileToolView key={index} invocation={part} />;

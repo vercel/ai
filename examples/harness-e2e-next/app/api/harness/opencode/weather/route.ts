@@ -2,7 +2,7 @@ import { weatherOpenCodeHarnessAgent } from '@/agent/harness/opencode/weather-ag
 import { getHarnessE2EErrorMessage } from '@/util/harness-ui-stream';
 import {
   detachAndPersist,
-  resumeOrCreateSession,
+  resumeOrCreateV2Session,
 } from '@/util/harness-resume-store';
 import {
   convertToModelMessages,
@@ -27,10 +27,9 @@ export async function POST(request: Request) {
   return createUIMessageStreamResponse({
     stream: createUIMessageStream({
       execute: async ({ writer }) => {
-        const { session } = await resumeOrCreateSession({
+        const { session } = await resumeOrCreateV2Session({
           agent: weatherOpenCodeHarnessAgent,
           chatId,
-          ports: [4000],
         });
 
         const result = await weatherOpenCodeHarnessAgent.stream({
@@ -42,7 +41,12 @@ export async function POST(request: Request) {
           toUIMessageStream({
             stream: result.stream,
             onError: getHarnessE2EErrorMessage,
-            onFinish: () => detachAndPersist({ chatId, session }),
+            onFinish: () =>
+              detachAndPersist({
+                agent: weatherOpenCodeHarnessAgent,
+                chatId,
+                session,
+              }),
           }),
         );
       },

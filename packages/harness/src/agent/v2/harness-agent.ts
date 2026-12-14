@@ -3912,11 +3912,15 @@ function assertUserMessageSupported(options: {
 
 /**
  * Rejects call options other than `prompt`, `messages`, `session`, `options`
- * and `abortSignal`.
+ * and `abortSignal` when set to a defined value. Own keys explicitly set to
+ * `undefined` (such as optional `AgentCallParameters` properties forwarded by
+ * wrappers like `@ai-sdk/tui`) are ignored.
  */
 function assertCallOptionsSupported(options: { callOptions: object }): void {
   const unsupported = Reflect.ownKeys(options.callOptions).find(
-    key => !supportedCallOptions.has(key),
+    key =>
+      !supportedCallOptions.has(key) &&
+      Reflect.get(options.callOptions, key) !== undefined,
   );
   if (unsupported !== undefined) {
     throw new Error(

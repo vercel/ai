@@ -2663,6 +2663,18 @@ describe('HarnessAgent turns', () => {
       agent.generate({ prompt: 'hello', session, temperature: 1 } as never),
     ).rejects.toThrow('call option `temperature` is not supported');
   });
+
+  test('ignores unsupported call options whose value is undefined', async () => {
+    const { agent, session } = await setup();
+
+    await expect(
+      agent.generate({
+        prompt: 'hello',
+        session,
+        experimental_sandbox: undefined,
+      } as never),
+    ).resolves.toBeDefined();
+  });
 });
 
 describe('HarnessAgent crash recovery', () => {

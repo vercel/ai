@@ -26,7 +26,6 @@
     "@ai-sdk/provider-utils": "workspace:*",
     "@ai-sdk/react": "workspace:*",
     "@ai-sdk/sandbox-vercel": "workspace:*",
-    "@ai-sdk/workflow-harness": "workspace:*",
     "@cline/agents": "^0.2.2",
     "@cline/core": "^0.2.2",
     "@earendil-works/pi-coding-agent": "^1.7.0",
@@ -40,7 +39,6 @@
     "streamdown": "^1.6.11",
     "tailwind-merge": "^3.6.0",
     "tailwindcss-animate": "^1.0.7",
-    "workflow": "5.1.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
