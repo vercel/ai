@@ -14,9 +14,9 @@ import type {
 
 /** The non-string arm of {@link HarnessV1Prompt} — a single `UserModelMessage`. */
 type HarnessV1UserMessage = Exclude<HarnessV1Prompt, string>;
-type WorkflowSandboxSession = NonNullable<
-  NonNullable<Parameters<HarnessAgent['createSession']>[0]>['sandboxSession']
->;
+type WorkflowSandboxSession = Parameters<
+  HarnessAgent['createSession']
+>[0]['sandboxSession'];
 
 /** A UI-message-stream chunk. Kept structural so this package need not depend on `ai`. */
 export interface HarnessWorkflowChunk {
@@ -46,11 +46,11 @@ export interface HarnessWorkflowStreamResult<OUTPUT = unknown> {
 export interface HarnessWorkflowAgent<OUTPUT = unknown> {
   /** Whether the agent exposes a parsed output for completed turns. */
   readonly hasOutput?: boolean;
-  createSession(options?: {
+  createSession(options: {
     sessionId?: string;
     resumeFrom?: HarnessV1ResumeSessionState;
     continueFrom?: HarnessV1ContinueTurnState;
-    sandboxSession?: WorkflowSandboxSession;
+    sandboxSession: WorkflowSandboxSession;
   }): Promise<HarnessAgentSession>;
   stream(
     options:
@@ -78,7 +78,7 @@ export interface HarnessWorkflowAgent<OUTPUT = unknown> {
 export interface RunHarnessAgentOptions<OUTPUT = unknown> {
   readonly agent: HarnessWorkflowAgent<OUTPUT>;
   readonly state: HarnessWorkflowState;
-  readonly sandboxSession?: WorkflowSandboxSession;
+  readonly sandboxSession: WorkflowSandboxSession;
   readonly timeSliceSeconds?: number;
   /**
    * When the run finishes or fails, whether to destroy the harness session.

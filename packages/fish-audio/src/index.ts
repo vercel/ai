@@ -13,3 +13,5 @@ export type { FishAudioSpeechModelOptions } from './fish-audio-speech-model-opti
 export type { FishAudioTranscriptionModelId } from './fish-audio-transcription-options';
 export type { FishAudioTranscriptionModelOptions } from './fish-audio-transcription-model-options';
 export { VERSION } from './version';
+
+export { fishAudioModelCapabilities } from './fish-audio-model-capabilities';

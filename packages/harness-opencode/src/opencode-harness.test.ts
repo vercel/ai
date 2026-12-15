@@ -289,9 +289,6 @@ async function startOpenCodeSession({
       async getPortEndpoint() {
         return { url: 'ws://sandbox.example' };
       },
-      async getPortUrl() {
-        return 'ws://sandbox.example';
-      },
       async stop() {},
     } as unknown as HarnessV1NetworkSandboxSession,
     sessionWorkDir: '/workspace/project',
@@ -366,9 +363,6 @@ describe('createOpenCode adapter', () => {
       ports: [] as ReadonlyArray<number>,
       async getPortEndpoint() {
         return { url: '' };
-      },
-      async getPortUrl() {
-        return '';
       },
       async stop() {},
     } as unknown as HarnessV1NetworkSandboxSession;
@@ -445,9 +439,6 @@ describe('createOpenCode adapter', () => {
       ports: [4000] as ReadonlyArray<number>,
       async getPortEndpoint() {
         return { url: 'ws://unused.example' };
-      },
-      async getPortUrl() {
-        return 'ws://sandbox.example';
       },
       async stop() {},
     } as unknown as HarnessV1NetworkSandboxSession;
@@ -561,9 +552,6 @@ describe('createOpenCode adapter', () => {
       addRequestTransformations,
       async getPortEndpoint() {
         return { url: 'ws://sandbox.example' };
-      },
-      async getPortUrl() {
-        return 'ws://sandbox.example';
       },
       async stop() {},
     } as unknown as HarnessV1NetworkSandboxSession;
@@ -719,9 +707,6 @@ describe('createOpenCode adapter', () => {
       async getPortEndpoint() {
         return { url: 'ws://sandbox.example' };
       },
-      async getPortUrl() {
-        return 'ws://sandbox.example';
-      },
       async stop() {},
     } as unknown as HarnessV1NetworkSandboxSession;
     const harness = createOpenCode({
@@ -857,9 +842,6 @@ describe('createOpenCode adapter', () => {
       async getPortEndpoint() {
         return { url: 'ws://sandbox.example' };
       },
-      async getPortUrl() {
-        return 'ws://sandbox.example';
-      },
       async stop() {},
     } as unknown as HarnessV1NetworkSandboxSession;
 
@@ -982,9 +964,6 @@ describe('createOpenCode adapter', () => {
       async getPortEndpoint() {
         return { url: 'ws://sandbox.example' };
       },
-      async getPortUrl() {
-        return 'ws://sandbox.example';
-      },
       async stop() {},
     } as unknown as HarnessV1NetworkSandboxSession;
 
@@ -1079,9 +1058,6 @@ describe('createOpenCode adapter', () => {
       ports: [4000] as ReadonlyArray<number>,
       async getPortEndpoint() {
         return { url: 'ws://sandbox.example' };
-      },
-      async getPortUrl() {
-        return 'ws://sandbox.example';
       },
       async stop() {},
     } as unknown as HarnessV1NetworkSandboxSession;
@@ -1185,9 +1161,6 @@ describe('createOpenCode adapter', () => {
       ports: [4000] as ReadonlyArray<number>,
       async getPortEndpoint() {
         return { url: 'ws://sandbox.example' };
-      },
-      async getPortUrl() {
-        return 'ws://sandbox.example';
       },
       async stop() {},
     } as unknown as HarnessV1NetworkSandboxSession;
@@ -1358,9 +1331,6 @@ describe('createOpenCode adapter', () => {
       async getPortEndpoint() {
         return { url: 'ws://sandbox.example' };
       },
-      async getPortUrl() {
-        return 'ws://sandbox.example';
-      },
       async stop() {},
     } as unknown as HarnessV1NetworkSandboxSession;
 
@@ -1512,9 +1482,6 @@ describe('createOpenCode adapter', () => {
       async getPortEndpoint() {
         return { url: 'ws://sandbox.example' };
       },
-      async getPortUrl() {
-        return 'ws://sandbox.example';
-      },
       async stop() {},
     } as unknown as HarnessV1NetworkSandboxSession;
     const session = await createOpenCode().doStart({
@@ -1587,9 +1554,6 @@ describe('createOpenCode adapter', () => {
       ports: [4000] as ReadonlyArray<number>,
       async getPortEndpoint() {
         return { url: 'ws://sandbox.example' };
-      },
-      async getPortUrl() {
-        return 'ws://sandbox.example';
       },
       async stop() {},
     } as unknown as HarnessV1NetworkSandboxSession;

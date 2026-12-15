@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/otel",
-  "version": "1.0.179",
+  "version": "1.0.196",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
@@ -21,7 +21,11 @@
     "build": "tsdown",
     "build:watch": "tsdown --watch",
     "type-check": "tsc --noEmit",
+    "lint:types": "cd ../.. && oxlint --type-aware packages/otel",
     "test": "vitest --config vitest.node.config.js --run",
+    "test:node22": "node ../../tools/with-node.mjs 22 pnpm test",
+    "test:node24": "node ../../tools/with-node.mjs 24 pnpm test",
+    "test:node26": "node ../../tools/with-node.mjs 26 pnpm test",
     "test:watch": "vitest --config vitest.node.config.js"
   },
   "exports": {
@@ -42,10 +46,11 @@
     "@opentelemetry/sdk-metrics": "2.8.0",
     "@opentelemetry/sdk-trace-base": "2.7.1",
     "@types/node": "22.19.19",
+    "@typescript/native": "npm:typescript@7.0.2",
     "@vercel/ai-tsconfig": "workspace:*",
     "@vercel/ai-tsdown-config": "workspace:*",
     "tsdown": "^0.23.0",
-    "typescript": "6.0.3",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
     "zod": "4.6.7"
   },
   "engines": {

@@ -96,3 +96,22 @@ export function safePiMetadataSegment(name: string, label: string): string {
 export function renderPiSkillFile(skill: HarnessV1Skill): string {
   return `---\nname: ${skill.name}\ndescription: ${skill.description}\n---\n\n${skill.content}`;
 }
+
+/** Encode a literal for Pi's shell-command / environment-template resolver. */
+export function escapePiConfigValue(value: string): string {
+  // Escape existing dollars first, including Pi's own literal escape syntax.
+  const escaped = value.replaceAll('$', () => '$$');
+  return escaped.startsWith('!') ? `$${escaped}` : escaped;
+}
+
+/** Copy string-valued settings without turning their values into Pi templates. */
+export function escapePiConfigValues(
+  values: Readonly<Record<string, string>>,
+): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(values).map(([name, value]) => [
+      name,
+      escapePiConfigValue(value),
+    ]),
+  );
+}

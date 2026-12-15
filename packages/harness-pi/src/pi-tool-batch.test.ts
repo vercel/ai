@@ -169,7 +169,7 @@ describe('runToolBatchReplay', () => {
           observed.push(
             await agent.state.tools
               .find(tool => tool.name === (id === 'a' ? 'read' : 'weather'))!
-              .execute(id, {} as never),
+              .execute(id, {}),
           );
           observed.push(await agent.afterToolCall!(context));
         }

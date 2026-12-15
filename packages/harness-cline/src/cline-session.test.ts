@@ -99,9 +99,9 @@ vi.mock('@cline/agents', () => ({
 }));
 
 vi.mock('@cline/core', async importOriginal => {
-  const original = (await importOriginal()) as Record<string, unknown> & {
-    Llms: Record<string, unknown>;
-  };
+  const original = await importOriginal<
+    Record<string, unknown> & { Llms: Record<string, unknown> }
+  >();
   return {
     ...original,
     createDefaultTools: vi.fn(
@@ -1395,7 +1395,6 @@ function createSandboxSession(): HarnessV1NetworkSandboxSession {
     defaultWorkingDirectory: '/sandbox',
     description: 'Test sandbox',
     destroy: vi.fn(async () => {}),
-    getPortUrl: vi.fn(),
     readBinaryFile: vi.fn(async () => undefined),
     readTextFile: vi.fn(async () => undefined),
     restricted: vi.fn(() => sandbox),

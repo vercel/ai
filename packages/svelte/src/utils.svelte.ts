@@ -59,7 +59,7 @@ export class KeyedStore<T> extends SvelteMap<string, T> {
       // Untrack here because this is technically a state mutation, meaning
       // deriveds downstream would fail. Because this is idempotent (even
       // though it's not pure), it's safe.
-      untrack(() => this.set(key, new this.#itemConstructor())).get(key)!;
+      untrack(() => this.set(key, new this.#itemConstructor())).get(key);
 
     return test;
   }

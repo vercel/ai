@@ -57,8 +57,32 @@ test('evaluation URLs permanently redirect to decision pages and preserve query 
   }
 });
 
+test('the stream translate reference URL permanently redirects to the stream speech translation page and preserves query parameters', async () => {
+  const response = await unstable_getResponseFromNextConfig({
+    url: 'https://ai-sdk.dev/docs/reference/ai-sdk-core/stream-translate?ref=bookmark',
+    nextConfig: { redirects: () => legacyRedirects },
+  });
+  assert.equal(response.status, 308);
+  assert.equal(
+    getRedirectUrl(response),
+    'https://ai-sdk.dev/docs/reference/ai-sdk-core/stream-speech-translation?ref=bookmark',
+  );
+});
+
+test('the stream transcribe reference URL permanently redirects to the stream transcription page and preserves query parameters', async () => {
+  const response = await unstable_getResponseFromNextConfig({
+    url: 'https://ai-sdk.dev/docs/reference/ai-sdk-core/stream-transcribe?ref=bookmark',
+    nextConfig: { redirects: () => legacyRedirects },
+  });
+  assert.equal(response.status, 308);
+  assert.equal(
+    getRedirectUrl(response),
+    'https://ai-sdk.dev/docs/reference/ai-sdk-core/stream-transcription?ref=bookmark',
+  );
+});
+
 test('legacy redirects are unique and cannot capture live or migrated routes', () => {
-  assert.equal(legacyRedirects.length, 286);
+  assert.equal(legacyRedirects.length, 288);
   assert.equal(redirects.size, legacyRedirects.length);
 
   for (const source of [

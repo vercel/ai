@@ -21,7 +21,7 @@ import {
   type ToolDefinition,
 } from '@earendil-works/pi-coding-agent';
 import { randomUUID } from 'node:crypto';
-import { mkdir, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { devNull, tmpdir } from 'node:os';
 import path from 'node:path';
 import { Type } from 'typebox';
@@ -45,7 +45,6 @@ import {
 import {
   getRestrictedSandboxSession,
   convertHarnessToolModelOutput,
-  encodeHarnessPathSegment,
   isSandboxWriteProtectedPath,
   resolveSandboxHomeDir,
   writeSkills,
@@ -103,6 +102,7 @@ import {
 } from './pi-translate';
 import { toolSpecToTypeBoxParameters } from './pi-typebox-adapter';
 import {
+  escapePiConfigValues,
   extractPiPromptContent,
   safePiMetadataSegment,
   serializeToolOutput,
@@ -491,12 +491,7 @@ export async function createPiSession(
   assertPiMcpSettingsSupported(input.settings.mcpSettings);
   const mcpServers = resolvePiMcpServers(input.settings.mcpServers);
 
-  const hostRoot = path.join(
-    tmpdir(),
-    'ai-sdk-harness',
-    'pi',
-    encodeHarnessPathSegment(input.sessionId),
-  );
+  const hostRoot = await mkdtemp(path.join(tmpdir(), 'ai-sdk-harness-pi-'));
   const hostAgentDir = path.join(hostRoot, 'agent');
   const toolSafeSandboxSession = getRestrictedSandboxSession(
     input.sandboxSession,
@@ -504,7 +499,7 @@ export async function createPiSession(
   const fileToolPathPolicy = input.settings.fileToolPathPolicy;
 
   const sessionWorkDir = input.sessionWorkDir;
-  await mkdir(hostAgentDir, { recursive: true });
+  await mkdir(hostAgentDir, { mode: 0o700 });
 
   const permissionMode = input.permissionMode ?? 'allow-all';
   const activeBuiltinNames = resolveActivePiBuiltinNames(
@@ -694,7 +689,6 @@ export async function createPiSession(
    * auth.json and models.json because both files can supply credentials from
    * outside that record. General Pi settings still use agentDir below.
    */
-  const agentDir = input.agentDir ?? hostAgentDir;
   const nativeAgentDir = resolvePiSubscriptionAgentDir({
     options: input.settings.auth,
     env: process.env,
@@ -703,15 +697,17 @@ export async function createPiSession(
   const modelRuntime = await createPiModelRuntime({
     auth: input.settings.auth,
     credentials: input.settings.credentials,
-    authPath: path.join(nativeAgentDir ?? hostAgentDir, 'auth.json'),
-    modelsPath: path.join(agentDir, 'models.json'),
+    authPath:
+      nativeAgentDir != null ? path.join(nativeAgentDir, 'auth.json') : null,
+    modelsPath:
+      input.agentDir != null ? path.join(input.agentDir, 'models.json') : null,
   });
   const modelRegistry = new ModelRegistry(modelRuntime);
   // An untrusted project keeps Pi from reading project `.pi/` settings and
   // resources under its working directory, which is `sessionWorkDir`.
   const settingsManager =
     input.agentDir != null
-      ? SettingsManager.create(path.join(hostRoot, 'project'), agentDir, {
+      ? SettingsManager.create(path.join(hostRoot, 'project'), input.agentDir, {
           projectTrusted: false,
         })
       : SettingsManager.inMemory({}, { projectTrusted: false });
@@ -797,6 +793,7 @@ export async function createPiSession(
     settingsManager,
     appendSystemPromptOverride: () =>
       sessionInstructions ? [sessionInstructions] : [],
+    systemPromptOverride: () => undefined,
     extensionFactories,
     ...(hasExtensionFactories
       ? {
@@ -870,6 +867,14 @@ export async function createPiSession(
    */
   let suspending = false;
   const pendingToolResults = new Map<string, PendingToolResult>();
+  /*
+   * Host tool results delivered before Pi executed their tool call. Pi
+   * announces every call of a parallel batch before it executes the first
+   * one, so a host tool that answers at once delivers its result while its
+   * call is not waiting yet. The result is kept here until Pi executes the
+   * call.
+   */
+  const earlyToolResults = new Map<string, HostToolSubmission>();
   const pendingToolApprovals = new Map<string, PendingToolApproval>();
   let pendingToolBatchToReplay = input.resumePendingToolBatch;
   let replayBarrier: ToolBatchReplayBarrier | undefined;
@@ -925,6 +930,7 @@ export async function createPiSession(
       pending.resolve({ toolCallId, output: { error: reason }, isError: true });
     }
     pendingToolResults.clear();
+    earlyToolResults.clear();
   }
 
   function settlePendingToolApprovals(reason: string): void {
@@ -952,7 +958,7 @@ export async function createPiSession(
   }
 
   function trackToolBatch(event: PiSessionEvent, rawEvent: unknown): void {
-    const message = event.message as Record<string, unknown> | undefined;
+    const message = event.message;
     if (event.type === 'message_end' && message?.role === 'assistant') {
       const toolNames = Array.isArray(message.content)
         ? message.content.flatMap(block =>
@@ -1244,7 +1250,11 @@ export async function createPiSession(
       async submitToolResult(args) {
         const pending = pendingToolResults.get(args.toolCallId);
         if (!pending) {
-          acceptReplayToolResult(args);
+          if (replayBarrier != null) {
+            acceptReplayToolResult(args);
+          } else if (activeTurn != null) {
+            earlyToolResults.set(args.toolCallId, args);
+          }
           return;
         }
         pendingToolResults.delete(args.toolCallId);
@@ -1363,6 +1373,15 @@ export async function createPiSession(
           spec,
           pending: pendingToolResults,
           onPending: emitEarlyFinishStepIfReady,
+          takeEarlyResult: toolCallId => {
+            const early = earlyToolResults.get(toolCallId);
+            if (early !== undefined) {
+              earlyToolResults.delete(toolCallId);
+              // See `submitToolResult`: keep the original output for the result.
+              translatorState?.hostToolResults.set(toolCallId, early.output);
+            }
+            return early;
+          },
         }),
       ),
     ];
@@ -1570,7 +1589,7 @@ export async function createPiSession(
          * before the Pi session builds its transcript from it.
          */
         const replayBatch = (() => {
-          if (turnOpts.replay == null || piSession != null) return undefined;
+          if (turnOpts.replay == null || piSession != null) return;
           if (seededEntries == null) {
             throw new Error(
               'Pi session journal is missing for the parked tool batch.',
@@ -1703,6 +1722,7 @@ export async function createPiSession(
       if (activeTurn?.token === activeTurnToken) {
         activeTurn = undefined;
         currentEmit = undefined;
+        earlyToolResults.clear();
       }
     });
     activeTurn = {
@@ -1983,6 +2003,12 @@ function resolvePiMcpServers(
       name,
       {
         ...config,
+        ...('url' in config && config.headers
+          ? { headers: escapePiConfigValues(config.headers) }
+          : {}),
+        ...('command' in config && config.env
+          ? { env: escapePiConfigValues(config.env) }
+          : {}),
         exposure: config.exposure === undefined ? 'direct' : config.exposure,
       },
     ];
@@ -2352,10 +2378,12 @@ function buildUserToolDefinition({
   spec,
   pending,
   onPending,
+  takeEarlyResult,
 }: {
   spec: HarnessV1ToolSpec;
   pending: Map<string, PendingToolResult>;
   onPending: () => void;
+  takeEarlyResult: (toolCallId: string) => HostToolSubmission | undefined;
 }): ToolDefinition {
   const schema = spec.inputSchema ?? {
     type: 'object',
@@ -2368,10 +2396,15 @@ function buildUserToolDefinition({
     description: spec.description ?? `User-registered tool ${spec.name}`,
     parameters: toolSpecToTypeBoxParameters(schema),
     async execute(toolCallId) {
-      return new Promise<HostToolSubmission>(resolve => {
-        pending.set(toolCallId, { resolve });
-        onPending();
-      }).then(submission => {
+      const early = takeEarlyResult(toolCallId);
+      return (
+        early === undefined
+          ? new Promise<HostToolSubmission>(resolve => {
+              pending.set(toolCallId, { resolve });
+              onPending();
+            })
+          : Promise.resolve(early)
+      ).then(submission => {
         const converted = toPiHostToolResult(submission);
         if (submission.toolResult != null && converted.isError) {
           throw new Error(

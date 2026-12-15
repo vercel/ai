@@ -11,13 +11,14 @@
     "start:site": "next start",
     "type-check:site": "pnpm sync-content && fumadocs-mdx && tsc --noEmit",
     "test:site": "node --test scripts/*.test.mjs",
-    "validate:site": "pnpm test:site && pnpm build:site"
+    "validate:site": "pnpm test:site && pnpm build:site",
+    "lint:types": "cd ../.. && oxlint --type-aware apps/docs"
   },
   "dependencies": {
     "@shikijs/langs": "3.23.0",
     "@shikijs/transformers": "3.23.0",
     "@vercel/analytics": "^2.0.1",
-    "@vercel/geistdocs": "2.15.2",
+    "@vercel/geistdocs": "3.0.4",
     "fumadocs-core": "16.2.2",
     "fumadocs-mdx": "14.0.4",
     "fumadocs-ui": "16.2.2",
@@ -37,10 +38,11 @@
     "@types/node": "22.19.19",
     "@types/react": "18.3.28",
     "@types/react-dom": "18.3.7",
-    "js-yaml": "4.2.0",
+    "@typescript/native": "npm:typescript@7.0.2",
+    "js-yaml": "4.3.2",
     "postcss": "^8.5.26",
     "tailwindcss": "^4.1.17",
     "tw-animate-css": "^1.4.0",
-    "typescript": "6.0.3"
+    "typescript": "npm:@typescript/typescript6@6.0.2"
   }
 }

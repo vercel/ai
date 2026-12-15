@@ -96,7 +96,7 @@ function asDynamicToolPart(toolPart: ToolUIPart): DynamicToolUIPart {
     ...part,
     type: 'dynamic-tool',
     toolName: type.slice(5),
-  } as DynamicToolUIPart);
+  });
 }
 
 function getToolPartInputSchemaInput(

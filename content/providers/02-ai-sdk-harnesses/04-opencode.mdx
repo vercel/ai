@@ -242,6 +242,11 @@ Approvals apply only to the current tool call, not subsequent calls.
 `allow-all` remains unrestricted. These approval rules are not a filesystem
 sandbox, and approved shell commands can access paths outside the workdir.
 
+In both approval modes, OpenCode skips automatic skill discovery in `.agents`
+and `.claude`. Skills supplied through the harness still load, and loading a
+skill with the `skill` tool requires host approval. The `todowrite` tool requires
+host approval in `allow-reads` and is automatically approved in `allow-edits`.
+
 Under `allow-edits`, file changes that touch `.agents/skills`, `.opencode`,
 `opencode.json`, `opencode.jsonc`, or `.claude/skills` in the session workdir
 always require host approval. These paths hold configuration and skills that

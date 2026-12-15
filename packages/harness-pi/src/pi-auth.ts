@@ -10,6 +10,7 @@ import {
 } from '@ai-sdk/harness/utils';
 import { access } from 'node:fs/promises';
 import { VERSION } from './version';
+import { escapePiConfigValue, escapePiConfigValues } from './pi-utils';
 
 type ProviderConfigInput = Parameters<ModelRegistry['registerProvider']>[1];
 /** Persistent credential storage consumed by Pi's model runtime. */
@@ -71,9 +72,7 @@ function createIsolatedPiCredentialStore(): {
     async list() {
       return [];
     },
-    async modify(..._input: Parameters<PiCredentialStore['modify']>) {
-      return undefined;
-    },
+    async modify(..._input: Parameters<PiCredentialStore['modify']>) {},
     async delete() {},
   };
 
@@ -125,12 +124,16 @@ export async function createPiModelRuntime({
 }: {
   auth: PiAuthenticationMode | undefined;
   credentials?: PiCredentialStore;
-  authPath: string;
-  modelsPath: string;
+  authPath: string | null;
+  modelsPath: string | null;
 }): Promise<ModelRuntime> {
   if (!isHarnessAuthenticationEnvironment(auth)) {
     return ModelRuntime.create({
-      ...(credentials ? { credentials } : { authPath }),
+      ...(credentials
+        ? { credentials }
+        : authPath != null
+          ? { authPath }
+          : { credentials: createEmptyPiCredentialStore() }),
       modelsPath,
       allowModelNetwork: false,
     });
@@ -176,6 +179,17 @@ export async function createPiModelRuntime({
   return modelRuntime;
 }
 
+function createEmptyPiCredentialStore(): PiCredentialStore {
+  return {
+    async read() {},
+    async list() {
+      return [];
+    },
+    async modify(..._input: Parameters<PiCredentialStore['modify']>) {},
+    async delete() {},
+  };
+}
+
 function createGatewayProviderConfig({
   apiKey,
   baseUrl,
@@ -215,7 +229,13 @@ async function register({
   apiKey: string;
   config: ProviderConfigInput;
 }): Promise<void> {
-  registries.modelRegistry.registerProvider(provider, config);
+  registries.modelRegistry.registerProvider(provider, {
+    ...config,
+    apiKey: escapePiConfigValue(apiKey),
+    ...(config.headers
+      ? { headers: escapePiConfigValues(config.headers) }
+      : {}),
+  });
   await registries.modelRuntime.setRuntimeApiKey(provider, apiKey);
 }
 

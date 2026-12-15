@@ -141,7 +141,7 @@ export function createArrayOutputStreamParser<ELEMENT>(
     }
 
     if (phase === Phase.Prefix || publishedCount === elements.length) {
-      return undefined;
+      return;
     }
 
     const previousCount = publishedCount ?? 0;

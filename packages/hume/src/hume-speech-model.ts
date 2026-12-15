@@ -42,10 +42,7 @@ export class HumeSpeechModel implements SpeechModelV4 {
     modelId: '';
     config: HumeSpeechModelConfig;
   }) {
-    return new HumeSpeechModel(
-      options.modelId as HumeModelIds['speech'],
-      options.config,
-    );
+    return new HumeSpeechModel(options.modelId, options.config);
   }
 
   constructor(
