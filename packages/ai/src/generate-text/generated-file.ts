@@ -52,7 +52,7 @@ export type Experimental_GeneratedImage = GeneratedFile;
 export class DefaultGeneratedFile implements GeneratedFile {
   private base64Data: string | undefined;
   private uint8ArrayData: Uint8Array | undefined;
-  #textData: string | undefined;
+  private textData: string | undefined;
 
   readonly mediaType: string;
   readonly providerMetadata?: Record<string, JSONObject>;
@@ -93,10 +93,10 @@ export class DefaultGeneratedFile implements GeneratedFile {
 
   // lazy conversion with caching to avoid unnecessary conversion overhead:
   get text() {
-    if (this.#textData == null) {
-      this.#textData = utf8Decoder.decode(this.uint8Array);
+    if (this.textData == null) {
+      this.textData = utf8Decoder.decode(this.uint8Array);
     }
-    return this.#textData;
+    return this.textData;
   }
 }
 
