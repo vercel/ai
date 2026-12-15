@@ -34,6 +34,7 @@ import {
   createOpenAIProviderStreamError,
   throwIfOpenAIStreamErrorBeforeOutput,
 } from '../openai-stream-error';
+import { removeUnsupportedPromptCacheBreakpoints } from '../remove-unsupported-prompt-cache-breakpoints';
 import { resolveOpenAIReasoningEffort } from '../resolve-openai-reasoning-effort';
 import {
   convertOpenAIChatUsage,
@@ -210,7 +211,12 @@ export class OpenAIChatLanguageModel implements LanguageModelV4 {
 
     const { messages, warnings: messageWarnings } =
       await convertToOpenAIChatMessages({
-        prompt,
+        prompt: removeUnsupportedPromptCacheBreakpoints({
+          prompt,
+          providerOptionsNames,
+          support: modelCapabilities.promptCache.breakpoints,
+          warnings,
+        }),
         systemMessageMode:
           openaiOptions.systemMessageMode ??
           (isReasoningModel
