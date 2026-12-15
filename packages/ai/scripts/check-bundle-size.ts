@@ -22,7 +22,8 @@ import { join } from 'path';
 // Exchange grouping and splitMessages add ~2.3 KiB to all exports (0 KiB to generateText/tool).
 // mapToolResults adds ~0.7 KiB to all exports (0 KiB to generateText/tool).
 // validateModelMessages adds ~8.5 KiB to all exports (0 KiB to generateText/tool).
-const LIMIT = 695 * 1024;
+// Environment variable references in serialized workflow model configs add ~1.5 KiB through the bundled Gateway models.
+const LIMIT = 697 * 1024;
 
 interface BundleResult {
   size: number;
@@ -73,7 +74,7 @@ async function bundleForNode(
       entry === 'tool'
         ? 8 * 1024
         : entry === 'generateText'
-          ? 310 * 1024
+          ? 312 * 1024
           : LIMIT,
   };
 }
@@ -121,7 +122,7 @@ async function bundleForBrowser(
       entry === 'tool'
         ? 8 * 1024
         : entry === 'generateText'
-          ? 298 * 1024
+          ? 300 * 1024
           : LIMIT,
   };
 }
