@@ -693,6 +693,17 @@ it('reads Vertex option namespaces when created by the Vertex provider', async (
   });
 });
 
+it('sends the gemini-decision-2 model ID to the Decisions endpoint', async () => {
+  const { provider, fetch } = setup();
+  const model = provider.decisionModel('gemini-decision-2');
+  const result = await model.doDecide(options);
+  expect(model.modelId).toBe('gemini-decision-2');
+  expect(result.response?.modelId).toBe('gemini-decision-2');
+  const [url, request] = fetch.mock.calls[0];
+  expect(url).toBe('https://example.com/v1beta/decisions');
+  expect(JSON.parse(request.body).model).toBe('gemini-decision-2');
+});
+
 it('preserves the deprecated factory and direct model method', async () => {
   const { provider, fetch } = setup();
   expect(provider.evaluationModel).toBe(provider.decisionModel);

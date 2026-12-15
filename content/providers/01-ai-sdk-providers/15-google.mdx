@@ -3302,7 +3302,7 @@ import { google } from '@ai-sdk/google';
 import { experimental_decide } from 'ai';
 
 const { answers } = await experimental_decide({
-  model: google.decisionModel('gemini-decision-1'),
+  model: google.decisionModel('gemini-decision-2'),
   state: 'I was charged twice.',
   questions: {
     requestsRefund: {
@@ -3325,9 +3325,24 @@ const { answers } = await experimental_decide({
 Choice and Score answers include native probability distributions. Scores are
 probability-weighted positions on the zero-based ordered rubric. Boolean questions
 map to Google's `noul` type, and answers expose its calibrated P(true) as
-`probability`. During EAP, that probability is between `0.01` and `0.99`.
+`probability`. `gemini-decision-1` keeps that probability between `0.01` and
+`0.99`; `gemini-decision-2` uses the full range from `0` to `1`.
 Apply thresholds in application code, for example
 `answers.requestsRefund.probability >= 0.5`.
+
+The following decision models are available:
+
+| Model               | Boolean probability | Score confidence                               |
+| ------------------- | ------------------- | ---------------------------------------------- |
+| `gemini-decision-2` | `0` to `1`          | How tightly the distribution clusters on score |
+| `gemini-decision-1` | `0.01` to `0.99`    | Probability of the most likely level           |
+
+Both models accept up to 1,000 questions and 262,144 input tokens per call.
+Switching from `gemini-decision-1` to `gemini-decision-2` changes thresholded
+logic: do not assume probabilities stay within `0.01` and `0.99`, and re-tune
+thresholds against labeled examples before switching models. To get the
+probability of the most likely Score level on `gemini-decision-2`, read the
+answer's `probabilities` instead of the confidence.
 
 Confidence values are available at `result.providerMetadata.google.confidence`,
 keyed by question ID. Score legends are at `result.providerMetadata.google.legend`.

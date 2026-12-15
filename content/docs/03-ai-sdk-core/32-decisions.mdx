@@ -108,7 +108,7 @@ Use a provider's `decisionModel` factory:
 | Perplexity    | `perplexity.decisionModel('pplx-decider-latest')`      |
 | OpenAI        | `openai.decisionModel('gpt-6-luna')`                   |
 | Anthropic     | `anthropic.decisionModel('claude-haiku-4-5-20251001')` |
-| Google        | `google.decisionModel('gemini-decision-1')`            |
+| Google        | `google.decisionModel('gemini-decision-2')`            |
 | Google Vertex | `googleVertex.decisionModel('gemini-decision-2')`      |
 | HeyGen        | `heygen.decisionModel('heygen-decision-1')`            |
 | Liquid        | `liquid.decisionModel('d1.2')`                         |
@@ -130,8 +130,8 @@ against your own labeled examples before choosing a model for a task.
 The Anthropic language-model adapter requests `reasoning: 'none'` by default.
 Pass supported reasoning settings through `providerOptions` to override this default.
 OpenAI and Google decision models use native Decisions endpoints and do not accept
-language-model reasoning options. Google's endpoint requires Decisions EAP access
-and the `gemini-decision-1` model on `v1beta`.
+language-model reasoning options. Google's endpoint requires a Gemini Decision
+model such as `gemini-decision-2` on `v1beta`.
 
 ## Model aliases and registries
 
