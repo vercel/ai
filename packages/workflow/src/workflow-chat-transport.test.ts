@@ -1175,6 +1175,48 @@ describe('WorkflowChatTransport', () => {
       },
     );
 
+    it('stops when aborted during a reconnect that received keep-alive comments', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const transport = new WorkflowChatTransport({ fetch: mockFetch });
+      const controller = new AbortController();
+      // A fetch that ignores the signal on later requests, so only the
+      // transport's own abort check can stop the reconnect loop.
+      mockFetch.mockImplementation(async (_url, init) => {
+        if (mockFetch.mock.calls.length > 1) {
+          return silentResponse({ keepAliveMs });
+        }
+        const response = silentResponse({ keepAliveMs });
+        const reader = response.body!.getReader();
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(streamController) {
+              init?.signal?.addEventListener('abort', () => {
+                void reader.cancel();
+                streamController.error(init.signal!.reason);
+              });
+            },
+            async pull(streamController) {
+              const result = await reader.read();
+              if (!result.done) streamController.enqueue(result.value);
+            },
+          }),
+        );
+      });
+
+      const stream = await transport.reconnectToStream({
+        chatId: 'test-chat',
+        abortSignal: controller.signal,
+      });
+      const read = stream!.getReader().read();
+      const assertion = expect(read).rejects.toThrow();
+      await vi.advanceTimersByTimeAsync(MIN_IDLE_RECONNECT_DURATION_MS * 2);
+      controller.abort();
+      await vi.advanceTimersByTimeAsync(cutAfterMs * 2);
+
+      await assertion;
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+    });
+
     it('counts a parse error after keep-alive comments as an error', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => {});
       const transport = new WorkflowChatTransport({

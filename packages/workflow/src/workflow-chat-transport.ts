@@ -567,6 +567,9 @@ export class WorkflowChatTransport<
         // Reset consecutive errors only after successful parsing with progress.
         consecutiveErrors = 0;
       } catch (error) {
+        if (options.abortSignal?.aborted) {
+          throw error;
+        }
         // The same applies when the connection is closed abruptly (the body
         // read rejects) after the response stayed open and kept receiving
         // bytes. Parse errors always count.
