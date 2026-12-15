@@ -12,7 +12,10 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ModelCallStreamPart } from './do-stream-step.js';
 import { createModelCallToUIChunkTransform } from './to-ui-message-chunk.js';
-import { WorkflowChatTransport } from './workflow-chat-transport.js';
+import {
+  MIN_IDLE_RECONNECT_DURATION_MS,
+  WorkflowChatTransport,
+} from './workflow-chat-transport.js';
 
 describe('WorkflowChatTransport', () => {
   let mockFetch: ReturnType<typeof vi.fn> & typeof fetch;
@@ -1072,6 +1075,183 @@ describe('WorkflowChatTransport', () => {
         chatId: 'test-chat',
         chunkIndex: 2,
       });
+    });
+  });
+
+  describe('silent reconnect streams', () => {
+    // A live run that writes nothing (e.g. a long tool call) while the
+    // reconnect response is cut by a function max duration or proxy timeout.
+    const keepAliveMs = MIN_IDLE_RECONNECT_DURATION_MS;
+    const cutAfterMs = MIN_IDLE_RECONNECT_DURATION_MS * 3;
+
+    function silentResponse({
+      keepAliveMs,
+      cut = 'close',
+    }: {
+      keepAliveMs: number | undefined;
+      cut?: 'close' | 'error';
+    }): Response {
+      const silent = new ReadableStream<UIMessageChunk>();
+      const body = createUIMessageStreamResponse({
+        stream: silent,
+        keepAliveMs,
+      }).body!;
+      const reader = body.getReader();
+      let timeout: ReturnType<typeof setTimeout> | undefined;
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            timeout = setTimeout(() => {
+              void reader.cancel();
+              if (cut === 'close') {
+                controller.close();
+              } else {
+                // What fetch reports when the connection closes mid-response.
+                controller.error(new TypeError('terminated'));
+              }
+            }, cutAfterMs);
+          },
+          async pull(controller) {
+            const result = await reader.read();
+            if (result.done) {
+              clearTimeout(timeout);
+              controller.close();
+            } else {
+              controller.enqueue(result.value);
+            }
+          },
+          cancel() {
+            clearTimeout(timeout);
+            return reader.cancel();
+          },
+        }),
+      );
+    }
+
+    function finishResponse() {
+      return new Response(`data: ${JSON.stringify({ type: 'finish' })}\n\n`);
+    }
+
+    it.each(['close', 'error'] as const)(
+      'keeps reconnecting while keep-alive comments arrive (cut: %s)',
+      async cut => {
+        const errorSpy = vi
+          .spyOn(console, 'error')
+          .mockImplementation(() => {});
+        const onChatEnd = vi.fn();
+        const transport = new WorkflowChatTransport({
+          fetch: mockFetch,
+          onChatEnd,
+        });
+        const silentReconnects = 5;
+        mockFetch.mockImplementation(async () =>
+          mockFetch.mock.calls.length <= silentReconnects
+            ? silentResponse({ keepAliveMs, cut })
+            : finishResponse(),
+        );
+
+        const stream = await transport.reconnectToStream({
+          chatId: 'test-chat',
+        });
+        const reader = stream!.getReader();
+        const read = reader.read();
+        await vi.advanceTimersByTimeAsync(cutAfterMs * silentReconnects);
+
+        await expect(read).resolves.toMatchObject({
+          value: { type: 'finish' },
+        });
+        await expect(reader.read()).resolves.toMatchObject({ done: true });
+        expect(mockFetch).toHaveBeenCalledTimes(silentReconnects + 1);
+        expect(
+          mockFetch.mock.calls.every(
+            ([url]) => url === '/api/chat/test-chat/stream?startIndex=0',
+          ),
+        ).toBe(true);
+        expect(errorSpy).not.toHaveBeenCalled();
+        expect(onChatEnd).toHaveBeenCalledExactlyOnceWith({
+          chatId: 'test-chat',
+          chunkIndex: 1,
+        });
+      },
+    );
+
+    it('counts a parse error after keep-alive comments as an error', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const transport = new WorkflowChatTransport({
+        fetch: mockFetch,
+        maxConsecutiveErrors: 1,
+      });
+      mockFetch.mockImplementation(async () => {
+        const encoder = new TextEncoder();
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(encoder.encode(': stream-open\n\n'));
+              setTimeout(() => {
+                controller.enqueue(encoder.encode('data: INVALID_JSON\n\n'));
+                controller.close();
+              }, MIN_IDLE_RECONNECT_DURATION_MS);
+            },
+          }),
+        );
+      });
+
+      const stream = await transport.reconnectToStream({ chatId: 'test-chat' });
+      const assertion = expect(stream!.getReader().read()).rejects.toThrow(
+        'Failed to reconnect after 1 consecutive errors',
+      );
+      await vi.advanceTimersByTimeAsync(MIN_IDLE_RECONNECT_DURATION_MS);
+
+      await assertion;
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('counts a silent response without keep-alive comments as an error', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const transport = new WorkflowChatTransport({
+        fetch: mockFetch,
+        maxConsecutiveErrors: 1,
+      });
+      mockFetch.mockImplementation(async () =>
+        silentResponse({ keepAliveMs: undefined }),
+      );
+
+      const stream = await transport.reconnectToStream({ chatId: 'test-chat' });
+      const read = stream!.getReader().read();
+      const assertion = expect(read).rejects.toThrow(
+        'Failed to reconnect after 1 consecutive errors',
+      );
+      await vi.advanceTimersByTimeAsync(cutAfterMs);
+
+      await assertion;
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('counts a keep-alive response that closes immediately as an error', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const transport = new WorkflowChatTransport({
+        fetch: mockFetch,
+        maxConsecutiveErrors: 1,
+      });
+      // The stream-open comment arrives, then the stream ends at once, as it
+      // does for a run whose stream is already closed.
+      mockFetch.mockImplementation(async () =>
+        createUIMessageStreamResponse({
+          stream: new ReadableStream<UIMessageChunk>({
+            start(controller) {
+              controller.close();
+            },
+          }),
+          keepAliveMs,
+        }),
+      );
+
+      const stream = await transport.reconnectToStream({ chatId: 'test-chat' });
+
+      await expect(stream!.getReader().read()).rejects.toThrow(
+        'Failed to reconnect after 1 consecutive errors',
+      );
+      expect(mockFetch).toHaveBeenCalledTimes(1);
     });
   });
 
