@@ -1,5 +1,16 @@
 # @ai-sdk/fireworks
 
+## 3.0.110
+
+### Patch Changes
+
+- caf9e56: Add model-aware typed `providerOptions` across all model types for Tier 2 providers.
+- Updated dependencies [0aa9b3f]
+- Updated dependencies [caf9e56]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/openai-compatible@3.0.106
+  - @ai-sdk/provider-utils@5.0.93
+
 ## 3.0.109
 
 ### Patch Changes

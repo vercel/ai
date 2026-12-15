@@ -1,5 +1,16 @@
 # @ai-sdk/minimax
 
+## 3.0.98
+
+### Patch Changes
+
+- fcf320a: Add model-aware typed `providerOptions` across all model types for Tier 3 providers.
+- Updated dependencies [0aa9b3f]
+- Updated dependencies [7827ef1]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/anthropic@4.0.121
+  - @ai-sdk/provider-utils@5.0.93
+
 ## 3.0.97
 
 ### Patch Changes

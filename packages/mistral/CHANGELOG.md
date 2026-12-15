@@ -1,5 +1,14 @@
 # @ai-sdk/mistral
 
+## 4.0.100
+
+### Patch Changes
+
+- caf9e56: Add model-aware typed `providerOptions` across all model types for Tier 2 providers.
+- Updated dependencies [0aa9b3f]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/provider-utils@5.0.93
+
 ## 4.0.99
 
 ### Patch Changes
