@@ -10,6 +10,7 @@ import {
   parseProviderOptions,
   postJsonToApi,
   resolve,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
@@ -42,6 +43,7 @@ export class XaiSpeechModel implements SpeechModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -49,7 +51,10 @@ export class XaiSpeechModel implements SpeechModelV4 {
     modelId: XaiModelIds['speech'];
     config: XaiSpeechModelConfig;
   }) {
-    return new XaiSpeechModel(options.modelId, options.config);
+    return new XaiSpeechModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   get provider(): string {

@@ -20,6 +20,7 @@ import {
   postFormDataToApi,
   postJsonToApi,
   safeParseJSON,
+  deserializeModelOptions,
   serializeModelOptions,
   toWebSocketUrl,
   waitForWebSocketBufferDrain,
@@ -66,6 +67,7 @@ export class CartesiaTranscriptionModel implements TranscriptionModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -73,7 +75,10 @@ export class CartesiaTranscriptionModel implements TranscriptionModelV4 {
     modelId: CartesiaTranscriptionModelId;
     config: CartesiaTranscriptionModelConfig;
   }) {
-    return new CartesiaTranscriptionModel(options.modelId, options.config);
+    return new CartesiaTranscriptionModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(

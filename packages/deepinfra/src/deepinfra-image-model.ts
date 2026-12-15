@@ -16,6 +16,7 @@ import {
   parseProviderOptions,
   postFormDataToApi,
   postJsonToApi,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_SERIALIZE,
   WORKFLOW_DESERIALIZE,
@@ -60,6 +61,7 @@ export class DeepInfraImageModel implements ImageModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -67,7 +69,10 @@ export class DeepInfraImageModel implements ImageModelV4 {
     modelId: DeepInfraImageModelId;
     config: DeepInfraImageModelConfig;
   }) {
-    return new DeepInfraImageModel(options.modelId, options.config);
+    return new DeepInfraImageModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(

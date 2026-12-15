@@ -11,6 +11,7 @@ import {
   createJsonResponseHandler,
   parseProviderOptions,
   postJsonToApi,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_SERIALIZE,
   WORKFLOW_DESERIALIZE,
@@ -46,6 +47,7 @@ export class MistralEmbeddingModel implements EmbeddingModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -53,7 +55,10 @@ export class MistralEmbeddingModel implements EmbeddingModelV4 {
     modelId: MistralEmbeddingModelId;
     config: MistralEmbeddingConfig;
   }) {
-    return new MistralEmbeddingModel(options.modelId, options.config);
+    return new MistralEmbeddingModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(

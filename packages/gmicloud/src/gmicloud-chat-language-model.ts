@@ -1,6 +1,7 @@
 import { OpenAICompatibleChatLanguageModel } from '@ai-sdk/openai-compatible';
 import type { LanguageModelV4 } from '@ai-sdk/provider';
 import {
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
@@ -25,6 +26,7 @@ export class GmicloudChatLanguageModel
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -32,6 +34,9 @@ export class GmicloudChatLanguageModel
     modelId: GmicloudChatModelId;
     config: GmicloudChatConfig;
   }) {
-    return new GmicloudChatLanguageModel(options.modelId, options.config);
+    return new GmicloudChatLanguageModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 }

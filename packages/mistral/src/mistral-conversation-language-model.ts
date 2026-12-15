@@ -28,6 +28,7 @@ import {
   mapReasoningToProviderEffort,
   parseProviderOptions,
   postJsonToApi,
+  deserializeModelOptions,
   serializeModelOptions,
   StreamingToolCallTracker,
   WORKFLOW_SERIALIZE,
@@ -73,6 +74,7 @@ export class MistralConversationLanguageModel implements LanguageModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -82,7 +84,7 @@ export class MistralConversationLanguageModel implements LanguageModelV4 {
   }) {
     return new MistralConversationLanguageModel(
       options.modelId,
-      options.config,
+      deserializeModelOptions(options.config),
     );
   }
 

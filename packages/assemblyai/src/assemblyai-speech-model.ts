@@ -5,6 +5,7 @@ import {
   createBinaryResponseHandler,
   parseProviderOptions,
   postJsonToApi,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_SERIALIZE,
   WORKFLOW_DESERIALIZE,
@@ -87,6 +88,7 @@ export class AssemblyAISpeechModel implements SpeechModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -94,7 +96,10 @@ export class AssemblyAISpeechModel implements SpeechModelV4 {
     modelId: AssemblyAISpeechModelId;
     config: AssemblyAISpeechModelConfig;
   }) {
-    return new AssemblyAISpeechModel(options.modelId, options.config);
+    return new AssemblyAISpeechModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(

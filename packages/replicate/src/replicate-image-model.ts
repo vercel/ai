@@ -20,6 +20,7 @@ import {
   parseProviderOptions,
   postJsonToApi,
   resolve,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_SERIALIZE,
   WORKFLOW_DESERIALIZE,
@@ -80,6 +81,7 @@ export class ReplicateImageModel implements ImageModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -87,7 +89,10 @@ export class ReplicateImageModel implements ImageModelV4 {
     modelId: ReplicateImageModelId;
     config: ReplicateImageModelConfig;
   }) {
-    return new ReplicateImageModel(options.modelId, options.config);
+    return new ReplicateImageModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(

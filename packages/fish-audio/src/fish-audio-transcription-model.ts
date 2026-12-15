@@ -10,6 +10,7 @@ import {
   mediaTypeToExtension,
   parseProviderOptions,
   postFormDataToApi,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
@@ -37,6 +38,7 @@ export class FishAudioTranscriptionModel implements TranscriptionModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -44,7 +46,10 @@ export class FishAudioTranscriptionModel implements TranscriptionModelV4 {
     modelId: FishAudioTranscriptionModelId;
     config: FishAudioTranscriptionModelConfig;
   }) {
-    return new FishAudioTranscriptionModel(options.modelId, options.config);
+    return new FishAudioTranscriptionModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(

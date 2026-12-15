@@ -13,6 +13,7 @@ import {
   parseProviderOptions,
   postJsonToApi,
   resolve,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_SERIALIZE,
   WORKFLOW_DESERIALIZE,
@@ -41,6 +42,7 @@ export class AmazonBedrockImageModel implements ImageModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -48,7 +50,10 @@ export class AmazonBedrockImageModel implements ImageModelV4 {
     modelId: string;
     config: AmazonBedrockImageModelConfig;
   }) {
-    return new AmazonBedrockImageModel(options.modelId, options.config);
+    return new AmazonBedrockImageModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   get maxImagesPerCall(): number {

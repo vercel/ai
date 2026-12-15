@@ -22,6 +22,7 @@ import {
   isRecord,
   parseProviderOptions,
   postJsonToApi,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_SERIALIZE,
   WORKFLOW_DESERIALIZE,
@@ -51,6 +52,7 @@ export class HuggingFaceResponsesLanguageModel implements LanguageModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -60,7 +62,7 @@ export class HuggingFaceResponsesLanguageModel implements LanguageModelV4 {
   }) {
     return new HuggingFaceResponsesLanguageModel(
       options.modelId,
-      options.config,
+      deserializeModelOptions(options.config),
     );
   }
 

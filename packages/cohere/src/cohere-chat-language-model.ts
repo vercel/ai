@@ -21,6 +21,7 @@ import {
   parseProviderOptions,
   parseJSON,
   postJsonToApi,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_SERIALIZE,
   WORKFLOW_DESERIALIZE,
@@ -74,6 +75,7 @@ export class CohereChatLanguageModel implements LanguageModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -81,7 +83,10 @@ export class CohereChatLanguageModel implements LanguageModelV4 {
     modelId: CohereChatModelId;
     config: CohereChatConfig;
   }) {
-    return new CohereChatLanguageModel(options.modelId, options.config);
+    return new CohereChatLanguageModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(modelId: CohereChatModelId, config: CohereChatConfig) {

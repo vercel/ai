@@ -18,6 +18,7 @@ import {
   parseProviderOptions,
   postJsonToApi,
   resolve,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_SERIALIZE,
   WORKFLOW_DESERIALIZE,
@@ -103,6 +104,7 @@ export class BlackForestLabsImageModel implements ImageModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -110,7 +112,10 @@ export class BlackForestLabsImageModel implements ImageModelV4 {
     modelId: BlackForestLabsImageModelId;
     config: BlackForestLabsImageModelConfig;
   }) {
-    return new BlackForestLabsImageModel(options.modelId, options.config);
+    return new BlackForestLabsImageModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(

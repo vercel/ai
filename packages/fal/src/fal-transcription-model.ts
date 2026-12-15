@@ -16,6 +16,7 @@ import {
   getFromApi,
   parseProviderOptions,
   postJsonToApi,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_SERIALIZE,
   WORKFLOW_DESERIALIZE,
@@ -44,6 +45,7 @@ export class FalTranscriptionModel implements TranscriptionModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -51,7 +53,10 @@ export class FalTranscriptionModel implements TranscriptionModelV4 {
     modelId: FalTranscriptionModelId;
     config: FalTranscriptionModelConfig;
   }) {
-    return new FalTranscriptionModel(options.modelId, options.config);
+    return new FalTranscriptionModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(

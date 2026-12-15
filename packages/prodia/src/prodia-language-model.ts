@@ -18,6 +18,7 @@ import {
   parseProviderOptions,
   postFormDataToApi,
   resolve,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_SERIALIZE,
   WORKFLOW_DESERIALIZE,
@@ -46,6 +47,7 @@ export class ProdiaLanguageModel implements LanguageModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -53,7 +55,10 @@ export class ProdiaLanguageModel implements LanguageModelV4 {
     modelId: ProdiaLanguageModelId;
     config: ProdiaModelConfig;
   }) {
-    return new ProdiaLanguageModel(options.modelId, options.config);
+    return new ProdiaLanguageModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(

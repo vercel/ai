@@ -10,6 +10,7 @@ import {
   parseProviderOptions,
   postJsonToApi,
   resolve,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
@@ -46,6 +47,7 @@ export class GoogleSpeechModel implements SpeechModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -53,7 +55,10 @@ export class GoogleSpeechModel implements SpeechModelV4 {
     modelId: GoogleSpeechModelId;
     config: GoogleSpeechModelConfig;
   }) {
-    return new GoogleSpeechModel(options.modelId, options.config);
+    return new GoogleSpeechModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   get provider(): string {

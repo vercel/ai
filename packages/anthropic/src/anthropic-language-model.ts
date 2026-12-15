@@ -35,6 +35,7 @@ import {
   resolveProviderOptions,
   resolveProviderReference,
   secureJsonParse,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_SERIALIZE,
   WORKFLOW_DESERIALIZE,
@@ -378,6 +379,7 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -385,7 +387,10 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
     modelId: AnthropicModelId;
     config: AnthropicLanguageModelConfig;
   }) {
-    return new AnthropicLanguageModel(options.modelId, options.config);
+    return new AnthropicLanguageModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(modelId: AnthropicModelId, config: AnthropicLanguageModelConfig) {

@@ -14,6 +14,7 @@ import {
   postJsonToApi,
   resolve,
   parseProviderOptions,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_SERIALIZE,
   WORKFLOW_DESERIALIZE,
@@ -64,6 +65,7 @@ export class GoogleVertexEmbeddingModel implements EmbeddingModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -71,7 +73,10 @@ export class GoogleVertexEmbeddingModel implements EmbeddingModelV4 {
     modelId: string;
     config: GoogleVertexConfig;
   }) {
-    return new GoogleVertexEmbeddingModel(options.modelId, options.config);
+    return new GoogleVertexEmbeddingModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   get provider(): string {

@@ -24,6 +24,7 @@ import {
   mapReasoningToProviderEffort,
   parseProviderOptions,
   postJsonToApi,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_SERIALIZE,
   WORKFLOW_DESERIALIZE,
@@ -74,6 +75,7 @@ export class DeepSeekResponsesLanguageModel implements LanguageModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -81,7 +83,10 @@ export class DeepSeekResponsesLanguageModel implements LanguageModelV4 {
     modelId: DeepSeekResponsesModelId;
     config: DeepSeekResponsesConfig;
   }) {
-    return new DeepSeekResponsesLanguageModel(options.modelId, options.config);
+    return new DeepSeekResponsesLanguageModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(

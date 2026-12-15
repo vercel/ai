@@ -20,6 +20,7 @@ import {
   createJsonResponseHandler,
   parseProviderOptions,
   postJsonToApi,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
@@ -73,6 +74,7 @@ export class QuiverAIImageModel implements ImageModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -80,7 +82,10 @@ export class QuiverAIImageModel implements ImageModelV4 {
     modelId: QuiverAIImageModelId;
     config: QuiverAIImageModelConfig;
   }) {
-    return new QuiverAIImageModel(options.modelId, options.config);
+    return new QuiverAIImageModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(

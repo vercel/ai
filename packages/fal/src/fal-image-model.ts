@@ -13,6 +13,7 @@ import {
   parseProviderOptions,
   postJsonToApi,
   resolve,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_SERIALIZE,
   WORKFLOW_DESERIALIZE,
@@ -60,6 +61,7 @@ export class FalImageModel implements ImageModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -67,7 +69,10 @@ export class FalImageModel implements ImageModelV4 {
     modelId: FalImageModelId;
     config: FalImageModelConfig;
   }) {
-    return new FalImageModel(options.modelId, options.config);
+    return new FalImageModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(

@@ -10,6 +10,7 @@ import {
   getFromApi,
   parseProviderOptions,
   postJsonToApi,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_SERIALIZE,
   WORKFLOW_DESERIALIZE,
@@ -37,6 +38,7 @@ export class FalSpeechModel implements SpeechModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -44,7 +46,10 @@ export class FalSpeechModel implements SpeechModelV4 {
     modelId: FalSpeechModelId;
     config: FalSpeechModelConfig;
   }) {
-    return new FalSpeechModel(options.modelId, options.config);
+    return new FalSpeechModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(

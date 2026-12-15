@@ -23,6 +23,7 @@ import {
   mapReasoningToProviderEffort,
   parseProviderOptions,
   postJsonToApi,
+  deserializeModelOptions,
   serializeModelOptions,
   StreamingToolCallTracker,
   WORKFLOW_SERIALIZE,
@@ -198,6 +199,7 @@ export class DeepSeekChatLanguageModel implements LanguageModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -205,7 +207,10 @@ export class DeepSeekChatLanguageModel implements LanguageModelV4 {
     modelId: DeepSeekChatModelId;
     config: DeepSeekChatConfig;
   }) {
-    return new DeepSeekChatLanguageModel(options.modelId, options.config);
+    return new DeepSeekChatLanguageModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(modelId: DeepSeekChatModelId, config: DeepSeekChatConfig) {

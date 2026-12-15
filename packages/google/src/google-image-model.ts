@@ -7,6 +7,7 @@ import {
   convertToBase64,
   generateId as defaultGenerateId,
   parseProviderOptions,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_SERIALIZE,
   WORKFLOW_DESERIALIZE,
@@ -47,6 +48,7 @@ export class GoogleImageModel implements ImageModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -54,7 +56,11 @@ export class GoogleImageModel implements ImageModelV4 {
     modelId: string;
     config: GoogleImageModelConfig;
   }) {
-    return new GoogleImageModel(options.modelId, {}, options.config);
+    return new GoogleImageModel(
+      options.modelId,
+      {},
+      deserializeModelOptions(options.config),
+    );
   }
 
   get maxImagesPerCall(): number {

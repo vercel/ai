@@ -27,6 +27,7 @@ import {
   postFormDataToApi,
   removeUndefinedEntries,
   resolve,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
@@ -61,6 +62,7 @@ export class TopazImageModel implements ImageModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -68,7 +70,10 @@ export class TopazImageModel implements ImageModelV4 {
     modelId: TopazImageModelId;
     config: TopazConfig;
   }) {
-    return new TopazImageModel(options.modelId, options.config);
+    return new TopazImageModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(

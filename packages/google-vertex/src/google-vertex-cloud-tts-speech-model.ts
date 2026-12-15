@@ -7,6 +7,7 @@ import {
   createJsonResponseHandler,
   postJsonToApi,
   resolve,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
@@ -55,6 +56,7 @@ export class GoogleVertexCloudTTSSpeechModel implements SpeechModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -62,7 +64,10 @@ export class GoogleVertexCloudTTSSpeechModel implements SpeechModelV4 {
     modelId: GoogleVertexSpeechModelId;
     config: GoogleVertexCloudTTSSpeechModelConfig;
   }) {
-    return new GoogleVertexCloudTTSSpeechModel(options.modelId, options.config);
+    return new GoogleVertexCloudTTSSpeechModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   get provider(): string {

@@ -16,6 +16,7 @@ import {
   parseProviderOptions,
   postJsonToApi,
   resolve,
+  deserializeModelOptions,
   serializeModelOptions,
   withUserAgentSuffix,
   WORKFLOW_DESERIALIZE,
@@ -58,6 +59,7 @@ export class DecisionParallelModel implements DecisionModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -65,7 +67,10 @@ export class DecisionParallelModel implements DecisionModelV4 {
     modelId: ParallelDecisionModelId;
     config: ParallelDecisionModelConfig;
   }) {
-    return new DecisionParallelModel(options.modelId, options.config);
+    return new DecisionParallelModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   async doDecide(

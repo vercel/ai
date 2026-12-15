@@ -14,6 +14,7 @@ import {
   parseProviderOptions,
   postFormDataToApi,
   postJsonToApi,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
@@ -50,6 +51,7 @@ export class OpenAIImageModel implements ImageModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -57,7 +59,10 @@ export class OpenAIImageModel implements ImageModelV4 {
     modelId: OpenAIImageModelId;
     config: OpenAIImageModelConfig;
   }) {
-    return new OpenAIImageModel(options.modelId, options.config);
+    return new OpenAIImageModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   get maxImagesPerCall(): number {

@@ -12,6 +12,7 @@ import {
   getFromApi,
   parseProviderOptions,
   postJsonToApi,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_SERIALIZE,
   WORKFLOW_DESERIALIZE,
@@ -96,6 +97,7 @@ export class FireworksImageModel implements ImageModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -103,7 +105,10 @@ export class FireworksImageModel implements ImageModelV4 {
     modelId: FireworksImageModelId;
     config: FireworksImageModelConfig;
   }) {
-    return new FireworksImageModel(options.modelId, options.config);
+    return new FireworksImageModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(

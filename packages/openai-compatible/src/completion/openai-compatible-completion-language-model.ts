@@ -20,6 +20,7 @@ import {
   createJsonResponseHandler,
   parseProviderOptions,
   postJsonToApi,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_SERIALIZE,
   WORKFLOW_DESERIALIZE,
@@ -70,6 +71,7 @@ export class OpenAICompatibleCompletionLanguageModel implements LanguageModelV4 
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -79,7 +81,7 @@ export class OpenAICompatibleCompletionLanguageModel implements LanguageModelV4 
   }) {
     return new OpenAICompatibleCompletionLanguageModel(
       options.modelId,
-      options.config,
+      deserializeModelOptions(options.config),
     );
   }
 

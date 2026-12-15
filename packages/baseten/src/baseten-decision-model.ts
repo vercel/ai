@@ -17,6 +17,7 @@ import {
   lazySchema,
   postJsonToApi,
   resolve,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
@@ -59,6 +60,7 @@ export class DecisionBasetenModel implements DecisionModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -66,7 +68,10 @@ export class DecisionBasetenModel implements DecisionModelV4 {
     modelId: BasetenDecisionModelId;
     config: BasetenDecisionModelConfig;
   }) {
-    return new DecisionBasetenModel(options.modelId, options.config);
+    return new DecisionBasetenModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   async doDecide({

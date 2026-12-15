@@ -18,6 +18,7 @@ import {
   parseProviderOptions,
   postJsonToApi,
   resolve,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
@@ -99,6 +100,7 @@ export class GoogleInteractionsLanguageModel implements LanguageModelV4 {
       ...serializeModelOptions({
         modelId: model.modelId,
         config: model.config,
+        referenceEnvironmentVariables: true,
       }),
       agent: model.agent,
     };
@@ -111,7 +113,7 @@ export class GoogleInteractionsLanguageModel implements LanguageModelV4 {
   }) {
     return new GoogleInteractionsLanguageModel(
       options.agent != null ? { agent: options.agent } : options.modelId,
-      options.config,
+      deserializeModelOptions(options.config),
     );
   }
 

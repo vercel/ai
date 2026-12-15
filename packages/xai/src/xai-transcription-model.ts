@@ -17,6 +17,7 @@ import {
   parseProviderOptions,
   postFormDataToApi,
   safeParseJSON,
+  deserializeModelOptions,
   serializeModelOptions,
   toWebSocketUrl,
   waitForWebSocketBufferDrain,
@@ -66,6 +67,7 @@ export class XaiTranscriptionModel implements TranscriptionModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -73,7 +75,10 @@ export class XaiTranscriptionModel implements TranscriptionModelV4 {
     modelId: XaiTranscriptionModelId;
     config: XaiTranscriptionModelConfig;
   }) {
-    return new XaiTranscriptionModel(options.modelId, options.config);
+    return new XaiTranscriptionModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   get provider(): string {

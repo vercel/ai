@@ -14,6 +14,7 @@ import {
   createJsonResponseHandler,
   parseProviderOptions,
   postJsonToApi,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_SERIALIZE,
   WORKFLOW_DESERIALIZE,
@@ -76,6 +77,7 @@ export class OpenAICompatibleEmbeddingModel implements EmbeddingModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -83,7 +85,10 @@ export class OpenAICompatibleEmbeddingModel implements EmbeddingModelV4 {
     modelId: string;
     config: OpenAICompatibleEmbeddingConfig;
   }) {
-    return new OpenAICompatibleEmbeddingModel(options.modelId, options.config);
+    return new OpenAICompatibleEmbeddingModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(

@@ -17,6 +17,7 @@ import {
   postJsonToApi,
   readResponseWithSizeLimit,
   resolve,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
@@ -84,6 +85,7 @@ export class KlingAIImageModel implements ImageModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -91,7 +93,10 @@ export class KlingAIImageModel implements ImageModelV4 {
     modelId: KlingAIImageModelId;
     config: KlingAIImageModelConfig;
   }) {
-    return new KlingAIImageModel(options.modelId, options.config);
+    return new KlingAIImageModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(

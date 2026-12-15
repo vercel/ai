@@ -21,6 +21,7 @@ import {
   lazySchema,
   parseProviderOptions,
   zodSchema,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_SERIALIZE,
   WORKFLOW_DESERIALIZE,
@@ -72,6 +73,7 @@ export class LumaImageModel implements ImageModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -79,7 +81,10 @@ export class LumaImageModel implements ImageModelV4 {
     modelId: string;
     config: LumaImageModelConfig;
   }) {
-    return new LumaImageModel(options.modelId, options.config);
+    return new LumaImageModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(

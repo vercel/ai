@@ -3,6 +3,7 @@ import type { LanguageModelV4 } from '@ai-sdk/provider';
 import {
   type FetchFunction,
   type Resolvable,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
@@ -36,6 +37,7 @@ export class TencentChatLanguageModel
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.tencentConfig,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -47,7 +49,7 @@ export class TencentChatLanguageModel
   }) {
     return new TencentChatLanguageModel(
       options.modelId,
-      options.config as unknown as TencentChatConfig,
+      deserializeModelOptions(options.config) as unknown as TencentChatConfig,
     );
   }
 

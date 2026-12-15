@@ -27,6 +27,7 @@ import {
   postJsonToApi,
   resolve,
   resolveProviderOptions,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_SERIALIZE,
   WORKFLOW_DESERIALIZE,
@@ -115,6 +116,7 @@ export class GoogleLanguageModel implements LanguageModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -122,7 +124,10 @@ export class GoogleLanguageModel implements LanguageModelV4 {
     modelId: string;
     config: GoogleLanguageModelConfig;
   }) {
-    return new GoogleLanguageModel(options.modelId, options.config);
+    return new GoogleLanguageModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(modelId: GoogleModelId, config: GoogleLanguageModelConfig) {

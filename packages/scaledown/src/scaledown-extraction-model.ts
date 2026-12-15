@@ -12,6 +12,7 @@ import {
   postJsonToApi,
   resolve,
   safeParseJSON,
+  deserializeModelOptions,
   serializeModelOptions,
   withUserAgentSuffix,
   WORKFLOW_DESERIALIZE,
@@ -56,6 +57,7 @@ export class ScaleDownExtractionModel implements ExtractionModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -63,7 +65,10 @@ export class ScaleDownExtractionModel implements ExtractionModelV4 {
     modelId: ScaleDownExtractionModelId;
     config: ScaleDownExtractionModelConfig;
   }) {
-    return new ScaleDownExtractionModel(options.modelId, options.config);
+    return new ScaleDownExtractionModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   async doExtract({

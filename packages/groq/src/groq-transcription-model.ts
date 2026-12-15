@@ -13,6 +13,7 @@ import {
   mediaTypeToExtension,
   parseProviderOptions,
   postFormDataToApi,
+  deserializeModelOptions,
   serializeModelOptions,
   type ResponseHandler,
   WORKFLOW_SERIALIZE,
@@ -50,6 +51,7 @@ export class GroqTranscriptionModel implements TranscriptionModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -57,7 +59,10 @@ export class GroqTranscriptionModel implements TranscriptionModelV4 {
     modelId: GroqTranscriptionModelId;
     config: GroqTranscriptionModelConfig;
   }) {
-    return new GroqTranscriptionModel(options.modelId, options.config);
+    return new GroqTranscriptionModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(

@@ -28,6 +28,7 @@ import {
   getFromApi,
   postFormDataToApi,
   postJsonToApi,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_SERIALIZE,
   WORKFLOW_DESERIALIZE,
@@ -73,6 +74,7 @@ export class OpenAICompatibleImageModel implements ImageModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -80,7 +82,10 @@ export class OpenAICompatibleImageModel implements ImageModelV4 {
     modelId: string;
     config: OpenAICompatibleImageModelConfig;
   }) {
-    return new OpenAICompatibleImageModel(options.modelId, options.config);
+    return new OpenAICompatibleImageModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(

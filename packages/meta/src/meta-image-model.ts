@@ -7,6 +7,7 @@ import {
   parseProviderOptions,
   postJsonToApi,
   resolve,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
@@ -39,6 +40,7 @@ export class MetaImageModel implements ImageModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -46,7 +48,10 @@ export class MetaImageModel implements ImageModelV4 {
     modelId: MetaImageModelId;
     config: MetaImageModelConfig;
   }) {
-    return new MetaImageModel(options.modelId, options.config);
+    return new MetaImageModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(

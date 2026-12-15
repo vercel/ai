@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   InvalidArgumentError,
+  LoadSettingError,
   type LanguageModelV4Prompt,
 } from '@ai-sdk/provider';
 import {
@@ -567,5 +568,48 @@ describe('anthropic provider - workflow serialization', () => {
   ])('rejects synchronous serialization of $name', ({ authToken }) => {
     expect(() => roundTrip({ authToken })).toThrow(SerializationError);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each<{ name: string; settings: () => AnthropicProviderSettings }>([
+    { name: 'an environment API key', settings: () => ({}) },
+    {
+      name: 'an API key passed from the environment',
+      settings: () => ({ apiKey: process.env.ANTHROPIC_API_KEY }),
+    },
+  ])(
+    'serializes $name as a reference read again on deserialization',
+    async ({ settings }) => {
+      const original = createAnthropic({ baseURL, ...settings() })(
+        modelId,
+      ) as AnthropicLanguageModel;
+      const serialized = JSON.parse(
+        JSON.stringify(AnthropicLanguageModel[WORKFLOW_SERIALIZE](original)),
+      );
+
+      expect(JSON.stringify(serialized)).not.toContain('environment-api-key');
+
+      vi.stubEnv('ANTHROPIC_API_KEY', 'step-environment-api-key');
+      const restored = AnthropicLanguageModel[WORKFLOW_DESERIALIZE](serialized);
+      await restored.doGenerate({ prompt: TEST_PROMPT });
+
+      expect(fetchMock.mock.calls[0][1].headers['x-api-key']).toBe(
+        'step-environment-api-key',
+      );
+    },
+  );
+
+  it('fails to deserialize when the referenced environment variable is missing', () => {
+    const original = createAnthropic({ baseURL })(
+      modelId,
+    ) as AnthropicLanguageModel;
+    const serialized = JSON.parse(
+      JSON.stringify(AnthropicLanguageModel[WORKFLOW_SERIALIZE](original)),
+    );
+
+    vi.stubEnv('ANTHROPIC_API_KEY', undefined);
+
+    expect(() =>
+      AnthropicLanguageModel[WORKFLOW_DESERIALIZE](serialized),
+    ).toThrow(LoadSettingError);
   });
 });

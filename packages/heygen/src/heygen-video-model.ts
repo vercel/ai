@@ -17,6 +17,7 @@ import {
   parseProviderOptions,
   postJsonToApi,
   resolve,
+  deserializeModelOptions,
   serializeModelOptions,
   validateTypes,
   WORKFLOW_DESERIALIZE,
@@ -82,6 +83,7 @@ export class HeyGenVideoModel implements VideoModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -89,7 +91,10 @@ export class HeyGenVideoModel implements VideoModelV4 {
     modelId: HeyGenVideoModelId;
     config: HeyGenConfig;
   }) {
-    return new HeyGenVideoModel(options.modelId, options.config);
+    return new HeyGenVideoModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   async doStart(

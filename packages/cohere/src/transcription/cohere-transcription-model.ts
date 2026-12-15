@@ -12,6 +12,7 @@ import {
   mediaTypeToExtension,
   parseProviderOptions,
   postFormDataToApi,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_SERIALIZE,
   WORKFLOW_DESERIALIZE,
@@ -45,6 +46,7 @@ export class CohereTranscriptionModel implements TranscriptionModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -52,7 +54,10 @@ export class CohereTranscriptionModel implements TranscriptionModelV4 {
     modelId: CohereTranscriptionModelId;
     config: CohereTranscriptionConfig;
   }) {
-    return new CohereTranscriptionModel(options.modelId, options.config);
+    return new CohereTranscriptionModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(

@@ -18,6 +18,7 @@ import {
   parseProviderOptions,
   postFormDataToApi,
   postJsonToApi,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_SERIALIZE,
   WORKFLOW_DESERIALIZE,
@@ -55,6 +56,7 @@ export class GladiaTranscriptionModel implements TranscriptionModelV4 {
     const serialized = serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
     return {
       ...serialized,
@@ -67,10 +69,11 @@ export class GladiaTranscriptionModel implements TranscriptionModelV4 {
     config: Omit<GladiaTranscriptionModelConfig, 'url'> &
       Partial<Pick<GladiaTranscriptionModelConfig, 'url'>>;
   }) {
+    const config = deserializeModelOptions(options.config);
     return new GladiaTranscriptionModel(options.modelId, {
-      ...options.config,
+      ...config,
       // The provider's fixed endpoint callback is omitted by serialization.
-      url: options.config.url ?? (({ path }) => `https://api.gladia.io${path}`),
+      url: config.url ?? (({ path }) => `https://api.gladia.io${path}`),
     });
   }
 

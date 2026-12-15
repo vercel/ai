@@ -23,6 +23,7 @@ import {
   mapReasoningToProviderEffort,
   parseProviderOptions,
   postJsonToApi,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
@@ -188,6 +189,7 @@ export class PerplexityLanguageModel implements LanguageModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -195,7 +197,10 @@ export class PerplexityLanguageModel implements LanguageModelV4 {
     modelId: PerplexityLanguageModelId;
     config: PerplexityAgentConfig;
   }) {
-    return new PerplexityLanguageModel(options.modelId, options.config);
+    return new PerplexityLanguageModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(

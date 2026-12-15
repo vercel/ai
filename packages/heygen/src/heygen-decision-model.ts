@@ -20,6 +20,7 @@ import {
   postJsonToApi,
   resolve,
   resolveProviderReference,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
@@ -53,6 +54,7 @@ export class DecisionHeyGenModel implements DecisionModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -60,7 +62,10 @@ export class DecisionHeyGenModel implements DecisionModelV4 {
     modelId: HeyGenDecisionModelId;
     config: HeyGenConfig;
   }) {
-    return new DecisionHeyGenModel(options.modelId, options.config);
+    return new DecisionHeyGenModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   async doDecide({

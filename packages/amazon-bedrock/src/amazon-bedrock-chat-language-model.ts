@@ -28,6 +28,7 @@ import {
   postJsonToApi,
   resolve,
   resolveProviderOptions,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_SERIALIZE,
   WORKFLOW_DESERIALIZE,
@@ -125,6 +126,7 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -132,7 +134,10 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
     modelId: string;
     config: AmazonBedrockChatConfig;
   }) {
-    return new AmazonBedrockChatLanguageModel(options.modelId, options.config);
+    return new AmazonBedrockChatLanguageModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(

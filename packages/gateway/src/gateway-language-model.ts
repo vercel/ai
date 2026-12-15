@@ -13,6 +13,7 @@ import {
   getErrorMessage,
   postJsonToApi,
   resolve,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_SERIALIZE,
   WORKFLOW_DESERIALIZE,
@@ -39,6 +40,7 @@ export class GatewayLanguageModel implements LanguageModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -46,7 +48,10 @@ export class GatewayLanguageModel implements LanguageModelV4 {
     modelId: GatewayModelId;
     config: GatewayChatConfig;
   }) {
-    return new GatewayLanguageModel(options.modelId, options.config);
+    return new GatewayLanguageModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(

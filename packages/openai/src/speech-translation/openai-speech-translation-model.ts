@@ -12,6 +12,7 @@ import {
   convertToBase64,
   parseProviderOptions,
   safeParseJSON,
+  deserializeModelOptions,
   serializeModelOptions,
   toWebSocketUrl,
   WORKFLOW_DESERIALIZE,
@@ -45,6 +46,7 @@ export class OpenAISpeechTranslationModel implements SpeechTranslationModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -52,7 +54,10 @@ export class OpenAISpeechTranslationModel implements SpeechTranslationModelV4 {
     modelId: OpenAISpeechTranslationModelId;
     config: OpenAISpeechTranslationModelConfig;
   }) {
-    return new OpenAISpeechTranslationModel(options.modelId, options.config);
+    return new OpenAISpeechTranslationModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   get provider(): string {
