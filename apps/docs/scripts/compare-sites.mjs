@@ -55,7 +55,9 @@ const expectedDifferences = [
   ["/docs/ai-sdk-core", "200", "308 /docs/ai-sdk-core/overview"],
   ["/docs/ai-sdk-ui", "200", "308 /docs/ai-sdk-ui/overview"],
   ["/docs/ai-sdk-rsc", "200", "308 /docs/ai-sdk-rsc/overview"],
-  // Next.js 15 expanded `/playground/:path*` with a trailing slash here.
+  // Only when the candidate runs with `next start`, which drops the trailing
+  // slash. A deployment on Vercel returns the same destination as the
+  // previous site.
   ["/playground", "308 https://ai-sdk.dev/playground/", "308 https://ai-sdk.dev/playground"],
 ];
 
