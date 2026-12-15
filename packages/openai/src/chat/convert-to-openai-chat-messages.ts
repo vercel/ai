@@ -44,18 +44,32 @@ type OpenAIPromptCacheBreakpoint = { mode: 'explicit' };
 
 function getPromptCacheBreakpoint(
   providerOptions: SharedV4ProviderOptions | undefined,
+  namespaces: readonly string[],
 ): OpenAIPromptCacheBreakpoint | undefined {
-  return providerOptions?.openai?.promptCacheBreakpoint as
-    | OpenAIPromptCacheBreakpoint
-    | undefined;
+  // Later namespaces win, like the request options that are merged in the
+  // same order.
+  let promptCacheBreakpoint: unknown;
+  for (const namespace of namespaces) {
+    promptCacheBreakpoint =
+      providerOptions?.[namespace]?.promptCacheBreakpoint ??
+      promptCacheBreakpoint;
+  }
+
+  return promptCacheBreakpoint as OpenAIPromptCacheBreakpoint | undefined;
 }
 
 export async function convertToOpenAIChatMessages({
   prompt,
   systemMessageMode = 'system',
+  promptCacheBreakpointNamespaces = ['openai'],
 }: {
   prompt: LanguageModelV4Prompt;
   systemMessageMode?: 'system' | 'developer' | 'remove';
+  /**
+   * `providerOptions` keys that `promptCacheBreakpoint` is read from. Later
+   * keys win. Other message and part options are read from `openai`.
+   */
+  promptCacheBreakpointNamespaces?: readonly string[];
 }): Promise<{
   messages: OpenAIChatPrompt;
   warnings: Array<SharedV4Warning>;
@@ -75,8 +89,10 @@ export async function convertToOpenAIChatMessages({
       case 'system': {
         switch (systemMessageMode) {
           case 'system': {
-            const promptCacheBreakpoint =
-              getPromptCacheBreakpoint(providerOptions);
+            const promptCacheBreakpoint = getPromptCacheBreakpoint(
+              providerOptions,
+              promptCacheBreakpointNamespaces,
+            );
             messages.push({
               role: 'system',
               ...(name != null && { name }),
@@ -94,8 +110,10 @@ export async function convertToOpenAIChatMessages({
             break;
           }
           case 'developer': {
-            const promptCacheBreakpoint =
-              getPromptCacheBreakpoint(providerOptions);
+            const promptCacheBreakpoint = getPromptCacheBreakpoint(
+              providerOptions,
+              promptCacheBreakpointNamespaces,
+            );
             messages.push({
               role: 'developer',
               ...(name != null && { name }),
@@ -133,7 +151,10 @@ export async function convertToOpenAIChatMessages({
         if (
           content.length === 1 &&
           content[0].type === 'text' &&
-          getPromptCacheBreakpoint(content[0].providerOptions) == null
+          getPromptCacheBreakpoint(
+            content[0].providerOptions,
+            promptCacheBreakpointNamespaces,
+          ) == null
         ) {
           messages.push({
             role: 'user',
@@ -151,6 +172,7 @@ export async function convertToOpenAIChatMessages({
               case 'text': {
                 const promptCacheBreakpoint = getPromptCacheBreakpoint(
                   part.providerOptions,
+                  promptCacheBreakpointNamespaces,
                 );
                 return {
                   type: 'text',
@@ -163,6 +185,7 @@ export async function convertToOpenAIChatMessages({
               case 'file': {
                 const promptCacheBreakpoint = getPromptCacheBreakpoint(
                   part.providerOptions,
+                  promptCacheBreakpointNamespaces,
                 );
                 switch (part.data.type) {
                   case 'reference': {
@@ -300,6 +323,7 @@ export async function convertToOpenAIChatMessages({
             case 'text': {
               const promptCacheBreakpoint = getPromptCacheBreakpoint(
                 part.providerOptions,
+                promptCacheBreakpointNamespaces,
               );
               text += part.text;
               textParts.push({
@@ -356,10 +380,21 @@ export async function convertToOpenAIChatMessages({
           const promptCacheBreakpoint =
             (output.type === 'content'
               ? output.value
-                  .map(part => getPromptCacheBreakpoint(part.providerOptions))
+                  .map(part =>
+                    getPromptCacheBreakpoint(
+                      part.providerOptions,
+                      promptCacheBreakpointNamespaces,
+                    ),
+                  )
                   .find(breakpoint => breakpoint != null)
-              : getPromptCacheBreakpoint(output.providerOptions)) ??
-            getPromptCacheBreakpoint(toolResponse.providerOptions);
+              : getPromptCacheBreakpoint(
+                  output.providerOptions,
+                  promptCacheBreakpointNamespaces,
+                )) ??
+            getPromptCacheBreakpoint(
+              toolResponse.providerOptions,
+              promptCacheBreakpointNamespaces,
+            );
 
           let contentValue: string;
           switch (output.type) {
