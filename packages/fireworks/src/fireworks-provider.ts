@@ -187,6 +187,7 @@ export function createFireworks(
       ...getCommonModelConfig('chat'),
       includeUsage: true,
       errorStructure: fireworksErrorStructure,
+      supportsMultiPartToolContent: true,
       supportsStructuredOutputs:
         getFireworksLanguageModelEntry(modelId).capabilities.language
           .structuredOutput.jsonSchema,

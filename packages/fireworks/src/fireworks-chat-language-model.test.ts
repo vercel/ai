@@ -149,6 +149,46 @@ describe('Fireworks chat prepareRequest', () => {
     'accounts/fireworks/models/gpt-oss-120b',
   ) as OpenAICompatibleChatLanguageModel;
 
+  it('should send tool result images as multipart image URLs', async () => {
+    const { body } = await chatModel.prepareRequest({
+      prompt: [
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-result',
+              toolCallId: 'call-1',
+              toolName: 'screenshot',
+              output: {
+                type: 'content',
+                value: [
+                  {
+                    type: 'file',
+                    data: { type: 'data', data: 'iVBORw0KGgo=' },
+                    mediaType: 'image/png',
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(body.messages).toEqual([
+      {
+        role: 'tool',
+        tool_call_id: 'call-1',
+        content: [
+          {
+            type: 'image_url',
+            image_url: { url: 'data:image/png;base64,iVBORw0KGgo=' },
+          },
+        ],
+      },
+    ]);
+  });
+
   it('should apply the Fireworks request body transform', async () => {
     const { body } = await chatModel.prepareRequest({
       prompt,
