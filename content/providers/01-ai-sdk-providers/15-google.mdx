@@ -1489,6 +1489,10 @@ emitted as custom events. Inspect `rawType` for `goAway`,
 `sessionResumptionUpdate`, and `generationComplete` and use the event's `raw`
 payload for provider-specific details.
 
+To hint at the spoken language, set `inputAudioTranscription.language` to a
+BCP-47 language tag such as `'ro'`. Use `inputAudioTranscription: {}` for
+automatic language detection.
+
 With input audio transcription enabled, `parseServerEvent` emits
 `input-transcription-completed` events with a stable `itemId` for each user
 utterance. Each `transcript` contains the accumulated text so far. If you consume

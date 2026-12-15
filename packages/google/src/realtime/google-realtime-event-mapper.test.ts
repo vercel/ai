@@ -1382,6 +1382,15 @@ describe('buildGoogleSessionConfig', () => {
     expect(result.inputAudioTranscription).toEqual({});
   });
 
+  it('forwards the input transcription language hint', () => {
+    const result = buildGoogleSessionConfig(
+      { inputAudioTranscription: { language: 'ro' } },
+      'model',
+    );
+
+    expect(result.inputAudioTranscription).toEqual({ languageCodes: ['ro'] });
+  });
+
   it('enables output audio transcription', () => {
     const result = buildGoogleSessionConfig(
       { outputAudioTranscription: {} },
