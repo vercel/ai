@@ -2035,6 +2035,16 @@ The following gateway provider options are available:
 
   Combine conditions with `{ any: [...] }`, `{ all: [...] }`, or `{ atLeast: { count, conditions: [...] } }`. Each condition list holds 1 to 20 conditions. `atLeast.count` must be an integer from `1` through the number of conditions. Conditions nest at most 5 levels deep. Question IDs are 1 to 256 characters, and the conditional `model` must not be empty. The SDK checks these bounds before sending the request, and the gateway also checks that each question exists and has a kind that matches its condition. String error fallbacks may follow the conditional entry.
 
+- **sessionId** _string_
+
+  A stable, opaque identifier for the conversation, agent run, or workflow that the request belongs to. AI Gateway groups requests with the same ID into a session and tries the provider that served the session's last request first, which keeps that provider's prompt cache warm. Without a session ID, AI Gateway derives the session from the start of the conversation. See [Session Affinity](#session-affinity).
+
+  Example: `sessionId: 'sess_8f3KQ2vXr9mT'`
+
+- **sessionAffinity** _boolean_
+
+  Set to `false` to stop AI Gateway from pinning and promoting providers for the request, for example to keep the exact provider sequence from `order`. Defaults to `true`. Applies to language models.
+
 - **user** _string_
 
   Optional identifier for the end user on whose behalf the request is being made. This is used for spend tracking and attribution purposes, allowing you to track usage per end-user in your application.
@@ -2125,6 +2135,10 @@ The following gateway provider options are available:
     },
   });
   ```
+
+- **caching** _'auto'_
+
+  Lets AI Gateway add cache markers to the request for providers that only cache a prompt when the request marks what to cache, such as Anthropic. Without it, AI Gateway doesn't add cache markers. See [Prompt Caching](#prompt-caching).
 
 You can combine these options to have fine-grained control over routing and tracking. For example, prefer Vertex AI while keeping fallbacks, and require zero data retention:
 
@@ -2332,6 +2346,119 @@ const { text } = await generateText({
   },
 });
 ```
+
+#### Session Affinity
+
+A provider's prompt cache belongs to the provider that served the request. Session affinity keeps a conversation on that provider: AI Gateway groups related requests into a session, remembers which provider served the session's last request, and tries that provider first on the next one. It is on by default for language models.
+
+Set `sessionId` to a value that stays the same for every request in a conversation, agent run, or workflow:
+
+```ts
+import type { GatewayProviderOptions } from '@ai-sdk/gateway';
+import { generateText } from 'ai';
+
+const result = await generateText({
+  model: 'anthropic/claude-sonnet-5.5',
+  prompt: 'Summarize this report...',
+  providerOptions: {
+    gateway: {
+      sessionId: 'sess_8f3KQ2vXr9mT',
+    } satisfies GatewayProviderOptions,
+  },
+});
+
+console.log(JSON.stringify(result.providerMetadata?.gateway?.routing, null, 2));
+```
+
+`providerMetadata.gateway.routing` reports the session that AI Gateway used:
+
+- **clientSessionId** _string_ - The session ID
+- **clientSessionIdSource** _string_ - `'explicit'` for an ID you send, `'agent'` for the session header that Claude Code sends, `'fingerprint'` for an ID that AI Gateway derived from the conversation
+- **affinity** _object_ - Present when AI Gateway tried the session's pinned provider first. `pinned` is `true` and `pinnedProvider` names that provider
+
+The pinned provider goes ahead of the providers in `order` and ahead of the provider that `sort` ranks first. Filters such as `only` and `zeroDataRetention` apply first, so session affinity never routes to a provider that they exclude. To keep your provider order exactly, set `sessionAffinity` to `false`:
+
+```ts
+import type { GatewayProviderOptions } from '@ai-sdk/gateway';
+import { generateText } from 'ai';
+
+const { text } = await generateText({
+  model: 'anthropic/claude-sonnet-5.5',
+  prompt: 'Summarize this report...',
+  providerOptions: {
+    gateway: {
+      order: ['bedrock', 'anthropic'],
+      sessionAffinity: false,
+    } satisfies GatewayProviderOptions,
+  },
+});
+```
+
+See the [AI Gateway session affinity documentation](https://vercel.com/docs/ai-gateway/models-and-providers/session-affinity) for how sessions are identified, how long a provider stays pinned, and how session affinity works with BYOK credentials.
+
+#### Prompt Caching
+
+Prompt caching lowers the cost of requests that repeat the start of an earlier prompt. Providers such as OpenAI and Google cache automatically. Others, such as Anthropic, only cache a prompt when the request marks what to cache. Set `caching` to `'auto'` to let AI Gateway add those markers:
+
+```ts
+import type { GatewayProviderOptions } from '@ai-sdk/gateway';
+import { generateText } from 'ai';
+
+const { usage } = await generateText({
+  model: 'anthropic/claude-sonnet-5.5',
+  system: `A long, stable system prompt...`,
+  prompt: 'What is required before a production deployment?',
+  providerOptions: {
+    gateway: {
+      caching: 'auto',
+    } satisfies GatewayProviderOptions,
+  },
+});
+
+console.log('Cache writes:', usage.inputTokenDetails.cacheWriteTokens);
+console.log('Cache reads:', usage.inputTokenDetails.cacheReadTokens);
+```
+
+The first request writes the prompt to the provider's cache. A later request that starts with the same prompt reports the tokens that it read from the cache in `usage.inputTokenDetails.cacheReadTokens`. [Session affinity](#session-affinity) keeps the conversation on the provider that holds the cache.
+
+To choose what is cached yourself, use the provider's own caching options with the provider name as the key, as described in [Provider-Specific Options](#provider-specific-options). For example, GPT-5.6 and later OpenAI models support explicit cache breakpoints:
+
+```ts
+import type { OpenAILanguageModelResponsesOptions } from '@ai-sdk/openai';
+import { generateText } from 'ai';
+
+const { usage } = await generateText({
+  model: 'openai/gpt-6-sol',
+  providerOptions: {
+    openai: {
+      promptCacheKey: 'tenant:acme:support-v1',
+      promptCacheOptions: { mode: 'explicit', ttl: '30m' },
+    } satisfies OpenAILanguageModelResponsesOptions,
+  },
+  messages: [
+    {
+      role: 'user',
+      content: [
+        {
+          type: 'text',
+          text: `A stable prefix of at least 1024 tokens...`,
+          providerOptions: {
+            openai: {
+              promptCacheBreakpoint: { mode: 'explicit' },
+            },
+          },
+        },
+        { type: 'text', text: 'What should I do next?' },
+      ],
+    },
+  ],
+});
+
+console.log('Cache writes:', usage.inputTokenDetails.cacheWriteTokens);
+console.log('Cache reads:', usage.inputTokenDetails.cacheReadTokens);
+```
+
+See [OpenAI prompt caching](/providers/ai-sdk-providers/openai#prompt-caching) and [Anthropic cache control](/providers/ai-sdk-providers/anthropic#cache-control) for the provider options, and the [AI Gateway caching documentation](https://vercel.com/docs/ai-gateway/models-and-providers/automatic-caching) for the providers that `caching: 'auto'` supports and the cost of cache writes.
 
 ### Provider-Specific Options
 
