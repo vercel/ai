@@ -367,8 +367,8 @@ const agent = new HarnessAgent({
       bashCommands: {
         status: 'user-approval',
         rules: [
-          { command: ['git', 'status'], status: 'approved' },
-          { command: ['rm', '*'], status: 'denied' },
+          { exact: ['git', 'status'], status: 'approved' },
+          { prefix: ['rm'], status: 'denied' },
         ],
       },
     },

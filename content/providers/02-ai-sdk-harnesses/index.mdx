@@ -81,7 +81,10 @@ and response primitives.
 All harness adapters are used with `HarnessAgent`:
 
 ```ts
-import { HarnessAgent } from '@ai-sdk/harness/agent';
+import {
+  createHarnessSandboxTemplate,
+  HarnessAgent,
+} from '@ai-sdk/harness/agent';
 import { codex } from '@ai-sdk/harness-codex';
 import {
   createVercelNetworkSandboxSession,
@@ -101,7 +104,7 @@ const agent = new HarnessAgent({
       return createVercelNetworkSandboxSession({
         sandboxId,
         runtime: 'node24',
-        template: await agent.getSandboxTemplate(),
+        template: await createHarnessSandboxTemplate({ harnesses: [codex] }),
       });
     }
   },

@@ -83,7 +83,9 @@ const agent = new HarnessAgent({
       return createVercelNetworkSandboxSession({
         sandboxId,
         runtime: 'node24',
-        template: await agent.getSandboxTemplate(),
+        template: await createHarnessSandboxTemplate({
+          harnesses: [claudeCode],
+        }),
       });
     }
   },

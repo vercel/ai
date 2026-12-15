@@ -36,7 +36,10 @@ import { pi, createPi } from '@ai-sdk/harness-pi';
 ## Basic Usage
 
 ```ts
-import { HarnessAgent } from '@ai-sdk/harness/agent';
+import {
+  createHarnessSandboxTemplate,
+  HarnessAgent,
+} from '@ai-sdk/harness/agent';
 import { pi } from '@ai-sdk/harness-pi';
 import {
   createVercelNetworkSandboxSession,
@@ -56,7 +59,7 @@ const agent = new HarnessAgent({
       return createVercelNetworkSandboxSession({
         sandboxId,
         runtime: 'node24',
-        template: await agent.getSandboxTemplate(),
+        template: await createHarnessSandboxTemplate({ harnesses: [pi] }),
       });
     }
   },

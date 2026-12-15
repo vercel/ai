@@ -476,25 +476,22 @@ const agent = new HarnessAgent({
   sandboxConfig: {
     workDir: '/workspace/app',
     bootstrapHash: 'v1',
-    onBootstrap: async ({ sandboxSession, sessionWorkDir }) => {
-      await sandboxSession.runCommand({
-        cmd: 'pnpm',
-        args: ['install'],
-        cwd: sessionWorkDir,
+    onBootstrap: async ({ session, workDir }) => {
+      await session.run({
+        command: 'pnpm install',
+        workingDirectory: workDir,
       });
     },
-    onSession: async ({ sandboxSession, sessionWorkDir }) => {
-      await sandboxSession.runCommand({
-        cmd: 'git',
-        args: ['status', '--short'],
-        cwd: sessionWorkDir,
+    onSession: async ({ session, sessionWorkDir }) => {
+      await session.run({
+        command: 'git status --short',
+        workingDirectory: sessionWorkDir,
       });
     },
     trustPolicy: {
-      instructions: false,
-      skills: false,
-      mcpServers: false,
-      hooks: false,
+      workDirAgentInstructions: false,
+      workDirAgentSkills: false,
+      workDirHarnessSettings: false,
     },
   },
 });
@@ -504,8 +501,10 @@ const agent = new HarnessAgent({
 - `onBootstrap` / `bootstrapHash`: runs once per sandbox (re-runs when
   `bootstrapHash` changes).
 - `onSession`: runs once per session before the first turn.
-- `trustPolicy`: controls whether repo-checked-in instructions, skills, MCP
-  configs, or hooks in `workDir` are trusted (all default to `false`).
+- `trustPolicy`: controls whether repo-checked-in agent instructions
+  (`workDirAgentInstructions`), skills (`workDirAgentSkills`), or
+  harness-specific settings (`workDirHarnessSettings`) in `workDir` are trusted
+  (all default to `false`).
 
 ### Prepare Reusable Sandboxes
 

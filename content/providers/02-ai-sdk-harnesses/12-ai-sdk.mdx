@@ -62,7 +62,10 @@ Configure the harness directly with `createAiSdk(...)` using settings that
 mirror `ToolLoopAgent`, then pass it to `HarnessAgent`:
 
 ```ts
-import { HarnessAgent } from '@ai-sdk/harness/agent';
+import {
+  createHarnessSandboxTemplate,
+  HarnessAgent,
+} from '@ai-sdk/harness/agent';
 import { createAiSdk } from '@ai-sdk/harness-ai-sdk';
 import { createAiSdkBuiltinTools } from '@ai-sdk/harness-ai-sdk/builtin-tools';
 import {
@@ -97,7 +100,7 @@ export const agent = new HarnessAgent({
       return createVercelNetworkSandboxSession({
         sandboxId,
         runtime: 'node24',
-        template: await agent.getSandboxTemplate(),
+        template: await createHarnessSandboxTemplate({ harnesses: [harness] }),
       });
     }
   },

@@ -39,7 +39,10 @@ import { createFx, fx } from '@ai-sdk/harness-fx';
 ## Basic Usage
 
 ```ts
-import { HarnessAgent } from '@ai-sdk/harness/agent';
+import {
+  createHarnessSandboxTemplate,
+  HarnessAgent,
+} from '@ai-sdk/harness/agent';
 import { fx } from '@ai-sdk/harness-fx';
 import {
   createVercelNetworkSandboxSession,
@@ -59,7 +62,7 @@ const agent = new HarnessAgent({
       return createVercelNetworkSandboxSession({
         sandboxId,
         runtime: 'node24',
-        template: await agent.getSandboxTemplate(),
+        template: await createHarnessSandboxTemplate({ harnesses: [fx] }),
       });
     }
   },

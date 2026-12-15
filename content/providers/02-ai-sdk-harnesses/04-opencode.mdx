@@ -36,7 +36,10 @@ import { openCode, createOpenCode } from '@ai-sdk/harness-opencode';
 ## Basic Usage
 
 ```ts
-import { HarnessAgent } from '@ai-sdk/harness/agent';
+import {
+  createHarnessSandboxTemplate,
+  HarnessAgent,
+} from '@ai-sdk/harness/agent';
 import { openCode } from '@ai-sdk/harness-opencode';
 import {
   createVercelNetworkSandboxSession,
@@ -56,7 +59,9 @@ const agent = new HarnessAgent({
       return createVercelNetworkSandboxSession({
         sandboxId,
         runtime: 'node24',
-        template: await agent.getSandboxTemplate(),
+        template: await createHarnessSandboxTemplate({
+          harnesses: [openCode],
+        }),
       });
     }
   },
