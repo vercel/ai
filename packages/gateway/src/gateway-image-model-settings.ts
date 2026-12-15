@@ -17,6 +17,7 @@ export type GatewayImageModelId =
   | 'bytedance/seedream-5.0-lite'
   | 'bytedance/seedream-5.0-pro'
   | 'bytedance/seedream-5.5'
+  | 'klingai/kling-image-4.0'
   | 'meta/muse-image-1.0'
   | 'microsoft/mai-image-2.6'
   | 'microsoft/mai-image-2.6-flash'
