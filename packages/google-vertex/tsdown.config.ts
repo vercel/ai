@@ -63,6 +63,26 @@ export default defineConfig(
       outDir: 'dist/maas/edge',
     },
     {
+      entry: ['src/openai/index.ts'],
+      define: {
+        __PACKAGE_VERSION__: JSON.stringify(
+          (await import('./package.json', { with: { type: 'json' } })).default
+            .version,
+        ),
+      },
+      outDir: 'dist/openai',
+    },
+    {
+      entry: ['src/openai/edge/index.ts'],
+      define: {
+        __PACKAGE_VERSION__: JSON.stringify(
+          (await import('./package.json', { with: { type: 'json' } })).default
+            .version,
+        ),
+      },
+      outDir: 'dist/openai/edge',
+    },
+    {
       entry: ['src/xai/index.ts'],
       define: {
         __PACKAGE_VERSION__: JSON.stringify(
