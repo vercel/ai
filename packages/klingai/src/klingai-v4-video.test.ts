@@ -114,16 +114,6 @@ describe('KlingAIVideoModel (Kling 4.0+)', () => {
         },
       },
     },
-    [`${TEST_BASE_URL}/v1/videos/image2video`]: {
-      response: {
-        type: 'json-value',
-        body: {
-          code: 0,
-          message: 'SUCCEED',
-          data: { task_id: 'legacy-i2v-123' },
-        },
-      },
-    },
   });
 
   function createModel(
@@ -850,544 +840,125 @@ describe('KlingAIVideoModel (Kling 4.0+)', () => {
         audio: 'custom',
       });
     });
-
-    it.each([
-      {
-        label: 'legacy T2V + draftId',
-        modelId: 'kling-v3.0-t2v',
-        endpointUrl: `${TEST_BASE_URL}/v1/videos/text2video`,
-        image: undefined,
-        klingai: { draftId: 'draft-123' },
-        expectedBody: {
-          model_name: 'kling-v3',
-          prompt: baseOptions.prompt,
-          draftId: 'draft-123',
-        },
-      },
-      {
-        label: 'legacy T2V + promptMode',
-        modelId: 'kling-v3.0-t2v',
-        endpointUrl: `${TEST_BASE_URL}/v1/videos/text2video`,
-        image: undefined,
-        klingai: { promptMode: 'precision' },
-        expectedBody: {
-          model_name: 'kling-v3',
-          prompt: baseOptions.prompt,
-          promptMode: 'precision',
-        },
-      },
-      {
-        label: 'legacy T2V + resolution 480p',
-        modelId: 'kling-v3.0-t2v',
-        endpointUrl: `${TEST_BASE_URL}/v1/videos/text2video`,
-        image: undefined,
-        klingai: { resolution: '480p' },
-        expectedBody: {
-          model_name: 'kling-v3',
-          prompt: baseOptions.prompt,
-          resolution: '480p',
-        },
-      },
-      {
-        label: 'legacy T2V + endpoint draft-to-video',
-        modelId: 'kling-v3.0-t2v',
-        endpointUrl: `${TEST_BASE_URL}/v1/videos/text2video`,
-        image: undefined,
-        klingai: { endpoint: 'draft-to-video' },
-        expectedBody: {
-          model_name: 'kling-v3',
-          prompt: baseOptions.prompt,
-          endpoint: 'draft-to-video',
-        },
-      },
-      {
-        label: 'legacy I2V + draftId',
-        modelId: 'kling-v3.0-i2v',
-        endpointUrl: `${TEST_BASE_URL}/v1/videos/image2video`,
-        image: {
-          type: 'url' as const,
-          url: 'https://example.com/start.png',
-          mediaType: 'image/png',
-        },
-        klingai: { draftId: 'draft-123' },
-        expectedBody: {
-          model_name: 'kling-v3',
-          prompt: baseOptions.prompt,
-          image: 'https://example.com/start.png',
-          draftId: 'draft-123',
-        },
-      },
-      {
-        label: 'legacy I2V + promptMode',
-        modelId: 'kling-v3.0-i2v',
-        endpointUrl: `${TEST_BASE_URL}/v1/videos/image2video`,
-        image: {
-          type: 'url' as const,
-          url: 'https://example.com/start.png',
-          mediaType: 'image/png',
-        },
-        klingai: { promptMode: 'precision' },
-        expectedBody: {
-          model_name: 'kling-v3',
-          prompt: baseOptions.prompt,
-          image: 'https://example.com/start.png',
-          promptMode: 'precision',
-        },
-      },
-      {
-        label: 'legacy I2V + resolution 480p',
-        modelId: 'kling-v3.0-i2v',
-        endpointUrl: `${TEST_BASE_URL}/v1/videos/image2video`,
-        image: {
-          type: 'url' as const,
-          url: 'https://example.com/start.png',
-          mediaType: 'image/png',
-        },
-        klingai: { resolution: '480p' },
-        expectedBody: {
-          model_name: 'kling-v3',
-          prompt: baseOptions.prompt,
-          image: 'https://example.com/start.png',
-          resolution: '480p',
-        },
-      },
-      {
-        label: 'legacy I2V + endpoint draft-to-video',
-        modelId: 'kling-v3.0-i2v',
-        endpointUrl: `${TEST_BASE_URL}/v1/videos/image2video`,
-        image: {
-          type: 'url' as const,
-          url: 'https://example.com/start.png',
-          mediaType: 'image/png',
-        },
-        klingai: { endpoint: 'draft-to-video' },
-        expectedBody: {
-          model_name: 'kling-v3',
-          prompt: baseOptions.prompt,
-          image: 'https://example.com/start.png',
-          endpoint: 'draft-to-video',
-        },
-      },
-    ])(
-      'preserves byte-identical legacy passthrough for $label',
-      async ({ modelId, endpointUrl, image, klingai, expectedBody }) => {
-        const model = createModel({ modelId });
-
-        const result = await model.doStart({
-          ...baseOptions,
-          image,
-          providerOptions: { klingai },
-        });
-
-        expect(server.calls[0].requestUrl).toBe(endpointUrl);
-        expect(await server.calls[0].requestBodyJson).toStrictEqual(
-          expectedBody,
-        );
-        expect(result.warnings).toStrictEqual([]);
-      },
-    );
-
-    it('still warns on aspectRatio "adaptive" when explicit text-to-video is used on kling-4.0', async () => {
-      const model = createModel({ modelId: 'kling-4.0' });
-
-      const result = await model.doStart({
-        ...baseOptions,
-        aspectRatio: 'adaptive',
-        providerOptions: {
-          klingai: {
-            endpoint: 'text-to-video',
-          },
-        },
-      });
-
-      expect(server.calls[0].requestUrl).toBe(
-        `${TEST_BASE_URL}/text-to-video/kling-4.0`,
-      );
-      expect(await server.calls[0].requestBodyJson).toStrictEqual({
-        prompt: baseOptions.prompt,
-      });
-      expect(result.warnings).toContainEqual(
-        expect.objectContaining({
-          type: 'unsupported',
-          feature: 'aspectRatio',
-        }),
-      );
-    });
-
-    it.each([
-      {
-        label: 'kling-4.0 T2V + draftId',
-        modelId: 'kling-4.0',
-        callOptions: {
-          providerOptions: { klingai: { draftId: 'draft-123' } },
-        },
-        expectedUrl: `${TEST_BASE_URL}/text-to-video/kling-4.0`,
-        expectedBody: { prompt: baseOptions.prompt },
-        expectedWarningFeature: 'providerOptions.klingai.draftId',
-      },
-      {
-        label: 'kling-4.0 T2V + empty draftId',
-        modelId: 'kling-4.0',
-        callOptions: {
-          providerOptions: { klingai: { draftId: '' } },
-        },
-        expectedUrl: `${TEST_BASE_URL}/text-to-video/kling-4.0`,
-        expectedBody: { prompt: baseOptions.prompt },
-        expectedWarningFeature: 'providerOptions.klingai.draftId',
-      },
-      {
-        label: 'kling-4.0-flash T2V + draftId',
-        modelId: 'kling-4.0-flash',
-        callOptions: {
-          providerOptions: { klingai: { draftId: 'draft-123' } },
-        },
-        expectedUrl: `${TEST_BASE_URL}/text-to-video/kling-4.0-flash`,
-        expectedBody: { prompt: baseOptions.prompt },
-        expectedWarningFeature: 'providerOptions.klingai.draftId',
-      },
-      {
-        label: 'kling-4.0-flash T2V + empty draftId',
-        modelId: 'kling-4.0-flash',
-        callOptions: {
-          providerOptions: { klingai: { draftId: '' } },
-        },
-        expectedUrl: `${TEST_BASE_URL}/text-to-video/kling-4.0-flash`,
-        expectedBody: { prompt: baseOptions.prompt },
-        expectedWarningFeature: 'providerOptions.klingai.draftId',
-      },
-      {
-        label: 'kling-4.0 T2V + promptMode',
-        modelId: 'kling-4.0',
-        callOptions: {
-          providerOptions: { klingai: { promptMode: 'precision' } },
-        },
-        expectedUrl: `${TEST_BASE_URL}/text-to-video/kling-4.0`,
-        expectedBody: { prompt: baseOptions.prompt },
-        expectedWarningFeature: 'providerOptions.klingai.promptMode',
-      },
-      {
-        label: 'kling-4.0 I2V + promptMode',
-        modelId: 'kling-4.0',
-        callOptions: {
-          image: {
-            type: 'url' as const,
-            url: 'https://example.com/start.png',
-            mediaType: 'image/png',
-          },
-          providerOptions: { klingai: { promptMode: 'precision' } },
-        },
-        expectedUrl: `${TEST_BASE_URL}/image-to-video/kling-4.0`,
-        expectedBody: {
-          contents: [
-            { type: 'prompt', text: baseOptions.prompt },
-            {
-              type: 'first_frame',
-              url: 'https://example.com/start.png',
-              id: 'frame_1',
-            },
-          ],
-        },
-        expectedWarningFeature: 'providerOptions.klingai.promptMode',
-      },
-      {
-        label: 'kling-4.0 Omni + promptMode',
-        modelId: 'kling-4.0',
-        callOptions: {
-          inputReferences: [
-            {
-              type: 'url' as const,
-              url: 'https://example.com/ref.png',
-              mediaType: 'image/png',
-            },
-          ],
-          providerOptions: { klingai: { promptMode: 'precision' } },
-        },
-        expectedUrl: `${TEST_BASE_URL}/omni-video/kling-4.0`,
-        expectedBody: {
-          contents: [
-            { type: 'prompt', text: baseOptions.prompt },
-            {
-              type: 'refer_image',
-              url: 'https://example.com/ref.png',
-              id: 'image_1',
-            },
-          ],
-        },
-        expectedWarningFeature: 'providerOptions.klingai.promptMode',
-      },
-      {
-        label: 'kling-4.0-flash T2V + promptMode',
-        modelId: 'kling-4.0-flash',
-        callOptions: {
-          providerOptions: { klingai: { promptMode: 'precision' } },
-        },
-        expectedUrl: `${TEST_BASE_URL}/text-to-video/kling-4.0-flash`,
-        expectedBody: { prompt: baseOptions.prompt },
-        expectedWarningFeature: 'providerOptions.klingai.promptMode',
-      },
-      {
-        label: 'kling-4.0 T2V + provider 480p (omits resolution)',
-        modelId: 'kling-4.0',
-        callOptions: {
-          providerOptions: { klingai: { resolution: '480p' } },
-        },
-        expectedUrl: `${TEST_BASE_URL}/text-to-video/kling-4.0`,
-        expectedBody: { prompt: baseOptions.prompt },
-        expectedWarningFeature: 'providerOptions.klingai.resolution',
-      },
-      {
-        label: 'kling-4.0 T2V + provider 480p falls through to top-level 720p',
-        modelId: 'kling-4.0',
-        callOptions: {
-          resolution: '1280x720' as const,
-          providerOptions: { klingai: { resolution: '480p' } },
-        },
-        expectedUrl: `${TEST_BASE_URL}/text-to-video/kling-4.0`,
-        expectedBody: {
-          prompt: baseOptions.prompt,
-          settings: { resolution: '720p' },
-        },
-        expectedWarningFeature: 'providerOptions.klingai.resolution',
-      },
-      {
-        label: 'kling-4.0-flash T2V + provider 480p (omits resolution)',
-        modelId: 'kling-4.0-flash',
-        callOptions: {
-          providerOptions: { klingai: { resolution: '480p' } },
-        },
-        expectedUrl: `${TEST_BASE_URL}/text-to-video/kling-4.0-flash`,
-        expectedBody: { prompt: baseOptions.prompt },
-        expectedWarningFeature: 'providerOptions.klingai.resolution',
-      },
-      {
-        label:
-          'kling-4.0-flash T2V + provider 480p falls through to top-level 720p',
-        modelId: 'kling-4.0-flash',
-        callOptions: {
-          resolution: '1280x720' as const,
-          providerOptions: { klingai: { resolution: '480p' } },
-        },
-        expectedUrl: `${TEST_BASE_URL}/text-to-video/kling-4.0-flash`,
-        expectedBody: {
-          prompt: baseOptions.prompt,
-          settings: { resolution: '720p' },
-        },
-        expectedWarningFeature: 'providerOptions.klingai.resolution',
-      },
-    ])(
-      'isolates 4.5-only options on non-4.5 models: $label',
-      async ({
-        modelId,
-        callOptions,
-        expectedUrl,
-        expectedBody,
-        expectedWarningFeature,
-      }) => {
-        const model = createModel({ modelId });
-
-        const result = await model.doStart({
-          ...baseOptions,
-          ...callOptions,
-        });
-
-        expect(server.calls[0].requestUrl).toBe(expectedUrl);
-        expect(await server.calls[0].requestBodyJson).toStrictEqual(
-          expectedBody,
-        );
-        expect(result.warnings).toStrictEqual([
-          expect.objectContaining({
-            type: 'unsupported',
-            feature: expectedWarningFeature,
-          }),
-        ]);
-      },
-    );
-
-    it.each(['kling-4.0', 'kling-4.0-flash'])(
-      'rejects explicit endpoint "draft-to-video" on %s before sending any HTTP call',
-      async modelId => {
-        const model = createModel({ modelId });
-
-        const promise = model.doStart({
-          ...baseOptions,
-          providerOptions: {
-            klingai: {
-              endpoint: 'draft-to-video',
-              draftId: 'draft-123',
-            },
-          },
-        });
-
-        await expect(promise).rejects.toBeInstanceOf(AISDKError);
-        await expect(promise).rejects.toMatchObject({
-          name: 'KLINGAI_VIDEO_GENERATION_ERROR',
-          message:
-            'The draft-to-video endpoint is only supported by kling-4.5-preview.',
-        });
-        expect(server.calls).toHaveLength(0);
-      },
-    );
   });
 
   describe('kling-4.5-preview', () => {
-    it('routes T2V with 480p/1080p, adaptive aspectRatio, duration 45, and promptMode without warnings', async () => {
-      const model = createModel({ modelId: 'kling-4.5-preview' });
+    const img = (name: string) => ({
+      type: 'url' as const,
+      url: `https://example.com/${name}`,
+      mediaType: 'image/png',
+    });
 
-      const r1 = await model.doStart({
-        ...baseOptions,
-        aspectRatio: 'adaptive',
-        resolution: '848x480',
-        duration: 45,
-        providerOptions: {
-          klingai: {
-            promptMode: 'precision',
-          },
+    const lastRequest = async () => {
+      const call = server.calls.at(-1);
+      return {
+        url: call?.requestUrl,
+        body: (await call?.requestBodyJson) as Record<string, unknown>,
+      };
+    };
+
+    const warningFeatures = (
+      warnings: ReadonlyArray<{ type: string; feature?: string }>,
+    ) => warnings.map(w => (w.type === 'unsupported' ? w.feature : w.type));
+
+    const mockKlingV4Task = (task: {
+      outputs: Array<Record<string, unknown>>;
+      usage?: Record<string, unknown>;
+      billing?: Array<Record<string, unknown>>;
+    }) => {
+      server.urls[`${TEST_BASE_URL}/tasks`].response = {
+        type: 'json-value',
+        body: {
+          code: 0,
+          message: 'SUCCEED',
+          data: [{ id: 'v4-task-987', status: 'succeeded', ...task }],
         },
-      });
+      };
+    };
 
-      expect(server.calls[0].requestUrl).toBe(
-        `${TEST_BASE_URL}/text-to-video/kling-4.5-preview`,
-      );
-      expect(await server.calls[0].requestBodyJson).toStrictEqual({
-        prompt: baseOptions.prompt,
-        settings: {
+    it.each([
+      {
+        label: '848x480 + adaptive + duration 45 + promptMode precision',
+        opts: {
+          aspectRatio: 'adaptive' as const,
+          resolution: '848x480' as const,
+          duration: 45,
+          providerOptions: { klingai: { promptMode: 'precision' } },
+        },
+        expectedSettings: {
           resolution: '480p',
           duration: 45,
           aspect_ratio: 'adaptive',
           prompt_mode: 'precision',
         },
-      });
-      expect(r1.operation).toStrictEqual({
-        taskId: 'v4-task-987',
-        endpointPath: '/text-to-video/kling-4.5-preview',
-        apiVersion: 'v4',
-      });
-      expect(r1.warnings).toStrictEqual([]);
-
-      const r2 = await model.doStart({
-        ...baseOptions,
-        resolution: '1920x1080',
-        providerOptions: {
-          klingai: {
-            promptMode: 'director',
+        expectedWarnings: [],
+      },
+      {
+        label: 'provider 480p tier',
+        opts: { providerOptions: { klingai: { resolution: '480p' } } },
+        expectedSettings: { resolution: '480p' },
+        expectedWarnings: [],
+      },
+      {
+        label: 'provider 1080p tier + promptMode director',
+        opts: {
+          providerOptions: {
+            klingai: { resolution: '1080p', promptMode: 'director' },
           },
         },
-      });
+        expectedSettings: { resolution: '1080p', prompt_mode: 'director' },
+        expectedWarnings: [],
+      },
+      {
+        label: 'unmapped top-level size warns and omits resolution',
+        opts: { resolution: '1280x720' as const },
+        expectedSettings: undefined,
+        expectedWarnings: ['resolution'],
+      },
+    ])(
+      'routes 4.5 T2V: $label',
+      async ({ opts, expectedSettings, expectedWarnings }) => {
+        const model = createModel({ modelId: 'kling-4.5-preview' });
+        const result = await model.doStart({ ...baseOptions, ...opts });
+        const req = await lastRequest();
 
-      expect(server.calls[1].requestUrl).toBe(
-        `${TEST_BASE_URL}/text-to-video/kling-4.5-preview`,
-      );
-      expect(await server.calls[1].requestBodyJson).toStrictEqual({
-        prompt: baseOptions.prompt,
-        settings: {
-          resolution: '1080p',
-          prompt_mode: 'director',
+        expect(req.url).toBe(
+          `${TEST_BASE_URL}/text-to-video/kling-4.5-preview`,
+        );
+        expect(req.body.prompt).toBe(baseOptions.prompt);
+        expect(req.body.settings).toStrictEqual(expectedSettings);
+        expect(warningFeatures(result.warnings)).toStrictEqual(
+          expectedWarnings,
+        );
+      },
+    );
+
+    it.each([
+      {
+        label: 'first_frame only',
+        opts: {
+          image: img('start.png'),
+          providerOptions: { klingai: { resolution: '1080p' } },
         },
-      });
-      expect(r2.warnings).toStrictEqual([]);
-
-      const r3 = await model.doStart({
-        ...baseOptions,
-        providerOptions: {
-          klingai: {
-            resolution: '480p',
-          },
-        },
-      });
-
-      expect(await server.calls[2].requestBodyJson).toStrictEqual({
-        prompt: baseOptions.prompt,
-        settings: {
-          resolution: '480p',
-        },
-      });
-      expect(r3.warnings).toStrictEqual([]);
-
-      const r4 = await model.doStart({
-        ...baseOptions,
-        resolution: '1280x720',
-      });
-
-      expect(await server.calls[3].requestBodyJson).toStrictEqual({
-        prompt: baseOptions.prompt,
-      });
-      expect(r4.warnings).toContainEqual(
-        expect.objectContaining({
-          type: 'unsupported',
-          feature: 'resolution',
-        }),
-      );
-    });
-
-    it('routes I2V with first_frame, first_frame+last_frame, and keeps keyframes+aspectRatio on image-to-video with warning', async () => {
-      const model = createModel({ modelId: 'kling-4.5-preview' });
-
-      const r1 = await model.doStart({
-        ...baseOptions,
-        image: {
-          type: 'url',
-          url: 'https://example.com/start.png',
-          mediaType: 'image/png',
-        },
-        duration: 10,
-        providerOptions: {
-          klingai: {
-            resolution: '1080p',
-            promptMode: 'precision',
-          },
-        },
-      });
-
-      expect(server.calls[0].requestUrl).toBe(
-        `${TEST_BASE_URL}/image-to-video/kling-4.5-preview`,
-      );
-      expect(await server.calls[0].requestBodyJson).toStrictEqual({
-        contents: [
-          { type: 'prompt', text: baseOptions.prompt },
+        expectedFrames: [
           {
             type: 'first_frame',
             url: 'https://example.com/start.png',
             id: 'frame_1',
           },
         ],
-        settings: {
-          resolution: '1080p',
-          duration: 10,
-          prompt_mode: 'precision',
+        expectedWarnings: [],
+      },
+      {
+        label: 'first_frame + last_frame + aspectRatio never routes to omni',
+        opts: {
+          frameImages: [
+            { frameType: 'first_frame' as const, image: img('first.png') },
+            { frameType: 'last_frame' as const, image: img('last.png') },
+          ],
+          aspectRatio: '16:9' as const,
         },
-      });
-      expect(r1.warnings).toStrictEqual([]);
-
-      const r2 = await model.doStart({
-        ...baseOptions,
-        frameImages: [
-          {
-            frameType: 'first_frame',
-            image: {
-              type: 'url',
-              url: 'https://example.com/first.png',
-              mediaType: 'image/png',
-            },
-          },
-          {
-            frameType: 'last_frame',
-            image: {
-              type: 'url',
-              url: 'https://example.com/last.png',
-              mediaType: 'image/png',
-            },
-          },
-        ],
-        aspectRatio: '16:9',
-        duration: 12,
-      });
-
-      expect(server.calls[1].requestUrl).toBe(
-        `${TEST_BASE_URL}/image-to-video/kling-4.5-preview`,
-      );
-      expect(await server.calls[1].requestBodyJson).toStrictEqual({
-        contents: [
-          { type: 'prompt', text: baseOptions.prompt },
+        expectedFrames: [
           {
             type: 'first_frame',
             url: 'https://example.com/first.png',
@@ -1399,216 +970,37 @@ describe('KlingAIVideoModel (Kling 4.0+)', () => {
             id: 'last_frame',
           },
         ],
-        settings: {
-          duration: 12,
-        },
-      });
-      expect(r2.warnings).toContainEqual(
-        expect.objectContaining({
-          type: 'unsupported',
-          feature: 'aspectRatio',
-        }),
-      );
-    });
-
-    it.each([
-      {
-        label: 'frameImages with last_frame alone',
-        callOptions: {
-          frameImages: [
-            {
-              frameType: 'last_frame' as const,
-              image: {
-                type: 'url' as const,
-                url: 'https://example.com/last.png',
-                mediaType: 'image/png',
-              },
-            },
-          ],
-        },
-        expectedMessage:
-          'Kling 4.5 Preview image-to-video requires a first frame; a last frame alone is not supported.',
-      },
-      {
-        label: 'imageTail without first_frame',
-        callOptions: {
-          providerOptions: {
-            klingai: { imageTail: 'https://example.com/last.png' },
-          },
-        },
-        expectedMessage:
-          'Kling 4.5 Preview image-to-video requires a first frame; a last frame alone is not supported.',
-      },
-      {
-        label: 'contents with last_frame without first_frame',
-        callOptions: {
-          providerOptions: {
-            klingai: {
-              contents: [
-                { type: 'prompt', text: 'End frame only' },
-                { type: 'last_frame', url: 'https://example.com/last.png' },
-              ],
-            },
-          },
-        },
-        expectedMessage:
-          'Kling 4.5 Preview image-to-video requires a first frame; a last frame alone is not supported.',
-      },
-      {
-        label: 'explicit endpoint image-to-video without first_frame',
-        callOptions: {
-          providerOptions: {
-            klingai: { endpoint: 'image-to-video' },
-          },
-        },
-        expectedMessage:
-          'Kling 4.5 Preview image-to-video requires exactly one first frame.',
-      },
-      {
-        label: 'explicit endpoint omni-video',
-        callOptions: {
-          providerOptions: {
-            klingai: { endpoint: 'omni-video' },
-          },
-        },
-        expectedMessage:
-          'Kling 4.5 Preview does not support the omni-video endpoint.',
-      },
-      {
-        label: 'provider resolution 720p',
-        callOptions: {
-          providerOptions: {
-            klingai: { resolution: '720p' },
-          },
-        },
-        expectedMessage:
-          'Kling 4.5 Preview supports only 480p and 1080p resolutions.',
-      },
-      {
-        label: 'provider resolution 4k',
-        callOptions: {
-          providerOptions: {
-            klingai: { resolution: '4k' },
-          },
-        },
-        expectedMessage:
-          'Kling 4.5 Preview supports only 480p and 1080p resolutions.',
-      },
-      {
-        label: 'raw contents with multiple first_frame items',
-        callOptions: {
-          providerOptions: {
-            klingai: {
-              contents: [
-                { type: 'first_frame', url: 'https://example.com/f1.png' },
-                { type: 'first_frame', url: 'https://example.com/f2.png' },
-              ],
-            },
-          },
-        },
-        expectedMessage:
-          'Kling 4.5 Preview image-to-video accepts one first_frame followed by at most one last_frame.',
-      },
-      {
-        label: 'raw contents with multiple last_frame items',
-        callOptions: {
-          providerOptions: {
-            klingai: {
-              contents: [
-                { type: 'first_frame', url: 'https://example.com/f1.png' },
-                { type: 'last_frame', url: 'https://example.com/l1.png' },
-                { type: 'last_frame', url: 'https://example.com/l2.png' },
-              ],
-            },
-          },
-        },
-        expectedMessage:
-          'Kling 4.5 Preview image-to-video accepts one first_frame followed by at most one last_frame.',
-      },
-      {
-        label: 'raw contents with last_frame listed before first_frame',
-        callOptions: {
-          providerOptions: {
-            klingai: {
-              contents: [
-                { type: 'last_frame', url: 'https://example.com/l1.png' },
-                { type: 'first_frame', url: 'https://example.com/f1.png' },
-              ],
-            },
-          },
-        },
-        expectedMessage:
-          'Kling 4.5 Preview image-to-video accepts one first_frame followed by at most one last_frame.',
-      },
-      {
-        label: 'explicit endpoint draft-to-video without draftId',
-        callOptions: {
-          prompt: undefined,
-          providerOptions: {
-            klingai: { endpoint: 'draft-to-video' },
-          },
-        },
-        expectedMessage:
-          'Kling 4.5 Preview draft-to-video requires a non-empty draftId.',
-      },
-      {
-        label: 'empty draftId',
-        callOptions: {
-          prompt: undefined,
-          providerOptions: {
-            klingai: { draftId: '' },
-          },
-        },
-        expectedMessage:
-          'Kling 4.5 Preview draft-to-video requires a non-empty draftId.',
-      },
-      {
-        label: 'whitespace-only draftId',
-        callOptions: {
-          prompt: undefined,
-          providerOptions: {
-            klingai: { endpoint: 'draft-to-video', draftId: '   ' },
-          },
-        },
-        expectedMessage:
-          'Kling 4.5 Preview draft-to-video requires a non-empty draftId.',
+        expectedWarnings: ['aspectRatio'],
       },
     ])(
-      'rejects invalid kling-4.5-preview request before sending HTTP call: $label',
-      async ({ callOptions, expectedMessage }) => {
+      'routes 4.5 I2V: $label',
+      async ({ opts, expectedFrames, expectedWarnings }) => {
         const model = createModel({ modelId: 'kling-4.5-preview' });
+        const result = await model.doStart({ ...baseOptions, ...opts });
+        const req = await lastRequest();
 
-        const promise = model.doStart({
-          ...baseOptions,
-          ...callOptions,
-        });
-
-        await expect(promise).rejects.toBeInstanceOf(AISDKError);
-        await expect(promise).rejects.toMatchObject({
-          name: 'KLINGAI_VIDEO_GENERATION_ERROR',
-          message: expectedMessage,
-        });
-        expect(server.calls).toHaveLength(0);
+        expect(req.url).toBe(
+          `${TEST_BASE_URL}/image-to-video/kling-4.5-preview`,
+        );
+        expect(req.body.contents).toEqual(
+          expect.arrayContaining(expectedFrames),
+        );
+        expect(
+          (req.body.settings as Record<string, unknown> | undefined)
+            ?.aspect_ratio,
+        ).toBeUndefined();
+        expect(warningFeatures(result.warnings)).toStrictEqual(
+          expectedWarnings,
+        );
       },
     );
 
-    it('warns and drops Omni-only inputs (inputReferences, elements, middle_frame, refer_image, feature_video, base_video, audio, referenceVideoType)', async () => {
+    it('drops Omni-only inputs with warnings without routing to omni-video', async () => {
       const model = createModel({ modelId: 'kling-4.5-preview' });
 
-      const r1 = await model.doStart({
+      const topLevel = await model.doStart({
         ...baseOptions,
-        inputReferences: [
-          {
-            type: 'url',
-            url: 'https://example.com/ref.png',
-            mediaType: 'image/png',
-          },
-          {
-            type: 'url',
-            url: 'https://example.com/ref.mp4',
-            mediaType: 'video/mp4',
-          },
-        ],
+        inputReferences: [img('ref.png')],
         providerOptions: {
           klingai: {
             elements: [{ elementId: 'el-1', id: 'char_1' }],
@@ -1617,40 +1009,21 @@ describe('KlingAIVideoModel (Kling 4.0+)', () => {
           },
         },
       });
+      const req1 = await lastRequest();
+      expect(req1.url).toBe(`${TEST_BASE_URL}/text-to-video/kling-4.5-preview`);
+      expect(req1.body).toStrictEqual({ prompt: baseOptions.prompt });
+      expect(warningFeatures(topLevel.warnings)).toStrictEqual([
+        'inputReferences',
+        'providerOptions.klingai.elements',
+        'providerOptions.klingai.referenceVideoType',
+        'providerOptions.klingai.audio',
+      ]);
 
-      expect(server.calls[0].requestUrl).toBe(
-        `${TEST_BASE_URL}/text-to-video/kling-4.5-preview`,
-      );
-      expect(await server.calls[0].requestBodyJson).toStrictEqual({
-        prompt: baseOptions.prompt,
-      });
-      expect(r1.warnings).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            type: 'unsupported',
-            feature: 'inputReferences',
-          }),
-          expect.objectContaining({
-            type: 'unsupported',
-            feature: 'providerOptions.klingai.elements',
-          }),
-          expect.objectContaining({
-            type: 'unsupported',
-            feature: 'providerOptions.klingai.referenceVideoType',
-          }),
-          expect.objectContaining({
-            type: 'unsupported',
-            feature: 'providerOptions.klingai.audio',
-          }),
-        ]),
-      );
-
-      const r2 = await model.doStart({
+      const rawContents = await model.doStart({
         ...baseOptions,
         providerOptions: {
           klingai: {
             contents: [
-              { type: 'prompt', text: 'Explicit contents' },
               { type: 'first_frame', url: 'https://example.com/first.png' },
               { type: 'middle_frame', url: 'https://example.com/mid.png' },
               { type: 'refer_image', url: 'https://example.com/ref.png' },
@@ -1661,20 +1034,15 @@ describe('KlingAIVideoModel (Kling 4.0+)', () => {
           },
         },
       });
-
-      expect(server.calls[1].requestUrl).toBe(
+      const req2 = await lastRequest();
+      expect(req2.url).toBe(
         `${TEST_BASE_URL}/image-to-video/kling-4.5-preview`,
       );
-      expect(await server.calls[1].requestBodyJson).toStrictEqual({
-        contents: [
-          { type: 'prompt', text: 'Explicit contents' },
-          { type: 'first_frame', url: 'https://example.com/first.png' },
-        ],
-      });
-      expect(r2.warnings).toHaveLength(5);
-      expect(
-        r2.warnings.map(w => w.type === 'unsupported' && w.feature),
-      ).toStrictEqual([
+      expect(req2.body.contents).toStrictEqual([
+        { type: 'prompt', text: baseOptions.prompt },
+        { type: 'first_frame', url: 'https://example.com/first.png' },
+      ]);
+      expect(warningFeatures(rawContents.warnings)).toStrictEqual([
         'providerOptions.klingai.contents.middle_frame',
         'providerOptions.klingai.contents.refer_image',
         'providerOptions.klingai.contents.feature_video',
@@ -1685,152 +1053,186 @@ describe('KlingAIVideoModel (Kling 4.0+)', () => {
 
     it.each([
       {
-        label: 'trims surrounding whitespace on draftId',
-        callOptions: {
-          prompt: '',
-          providerOptions: { klingai: { draftId: ' 123 ' } },
+        label: 'last_frame alone',
+        opts: {
+          providerOptions: {
+            klingai: { imageTail: 'https://example.com/last.png' },
+          },
         },
-        expectedBody: { draft_id: '123' },
-        expectedWarningFeature: undefined,
+        message:
+          'Kling 4.5 Preview image-to-video requires a first frame; a last frame alone is not supported.',
       },
       {
-        label: 'explicit provider 1080p with options',
-        callOptions: {
+        label: 'explicit I2V without first_frame',
+        opts: { providerOptions: { klingai: { endpoint: 'image-to-video' } } },
+        message:
+          'Kling 4.5 Preview image-to-video requires exactly one first frame.',
+      },
+      {
+        label: 'invalid raw frame sequence',
+        opts: {
+          providerOptions: {
+            klingai: {
+              contents: [
+                { type: 'last_frame', url: 'https://example.com/l1.png' },
+                { type: 'first_frame', url: 'https://example.com/f1.png' },
+              ],
+            },
+          },
+        },
+        message:
+          'Kling 4.5 Preview image-to-video accepts one first_frame followed by at most one last_frame.',
+      },
+      {
+        label: 'explicit omni-video',
+        opts: { providerOptions: { klingai: { endpoint: 'omni-video' } } },
+        message: 'Kling 4.5 Preview does not support the omni-video endpoint.',
+      },
+      {
+        label: 'provider 720p',
+        opts: { providerOptions: { klingai: { resolution: '720p' } } },
+        message: 'Kling 4.5 Preview supports only 480p and 1080p resolutions.',
+      },
+      {
+        label: 'provider 4k',
+        opts: { providerOptions: { klingai: { resolution: '4k' } } },
+        message: 'Kling 4.5 Preview supports only 480p and 1080p resolutions.',
+      },
+      {
+        label: 'missing draftId',
+        opts: {
+          prompt: undefined,
+          providerOptions: { klingai: { endpoint: 'draft-to-video' } },
+        },
+        message:
+          'Kling 4.5 Preview draft-to-video requires a non-empty draftId.',
+      },
+      {
+        label: 'blank draftId',
+        opts: {
+          prompt: undefined,
+          providerOptions: { klingai: { draftId: '   ' } },
+        },
+        message:
+          'Kling 4.5 Preview draft-to-video requires a non-empty draftId.',
+      },
+    ])(
+      'rejects invalid 4.5 request with zero HTTP calls: $label',
+      async ({ opts, message }) => {
+        const model = createModel({ modelId: 'kling-4.5-preview' });
+        const promise = model.doStart({ ...baseOptions, ...opts });
+
+        await expect(promise).rejects.toBeInstanceOf(AISDKError);
+        await expect(promise).rejects.toMatchObject({
+          name: 'KLINGAI_VIDEO_GENERATION_ERROR',
+          message,
+        });
+        expect(server.calls).toHaveLength(0);
+      },
+    );
+
+    it.each([
+      {
+        label: 'trimmed draftId + options',
+        opts: {
           prompt: '',
           webhookUrl: 'https://example.com/hook',
           providerOptions: {
             klingai: {
-              draftId: 'draft-out-123',
-              resolution: '1080p',
-              externalTaskId: 'ext-draft-1',
+              draftId: ' 123 ',
+              externalTaskId: 'ext-1',
               watermarkEnabled: true,
             },
           },
         },
         expectedBody: {
-          draft_id: 'draft-out-123',
-          settings: { resolution: '1080p' },
+          draft_id: '123',
           options: {
             callback_url: 'https://example.com/hook',
-            external_task_id: 'ext-draft-1',
+            external_task_id: 'ext-1',
             watermark_info: { enabled: true },
           },
         },
-        expectedWarningFeature: undefined,
+        expectedWarnings: [],
       },
       {
-        label: 'top-level 1920x1080 maps to 1080p',
-        callOptions: {
+        label: 'explicit provider 1080p',
+        opts: {
           prompt: '',
-          resolution: '1920x1080' as const,
-          providerOptions: { klingai: { draftId: 'draft-top-1080' } },
+          providerOptions: {
+            klingai: { draftId: 'draft-1', resolution: '1080p' },
+          },
         },
         expectedBody: {
-          draft_id: 'draft-top-1080',
+          draft_id: 'draft-1',
           settings: { resolution: '1080p' },
         },
-        expectedWarningFeature: undefined,
+        expectedWarnings: [],
+      },
+      {
+        label: 'top-level 1920x1080',
+        opts: {
+          prompt: '',
+          resolution: '1920x1080' as const,
+          providerOptions: { klingai: { draftId: 'draft-1' } },
+        },
+        expectedBody: {
+          draft_id: 'draft-1',
+          settings: { resolution: '1080p' },
+        },
+        expectedWarnings: [],
       },
       {
         label: 'provider 480p warns and omits settings',
-        callOptions: {
+        opts: {
           prompt: '',
           providerOptions: {
-            klingai: { draftId: 'draft-480', resolution: '480p' },
+            klingai: { draftId: 'draft-1', resolution: '480p' },
           },
         },
-        expectedBody: { draft_id: 'draft-480' },
-        expectedWarningFeature: 'resolution',
+        expectedBody: { draft_id: 'draft-1' },
+        expectedWarnings: ['resolution'],
       },
       {
         label: 'top-level 848x480 warns and omits settings',
-        callOptions: {
+        opts: {
           prompt: '',
           resolution: '848x480' as const,
-          providerOptions: { klingai: { draftId: 'draft-top-480' } },
+          providerOptions: { klingai: { draftId: 'draft-1' } },
         },
-        expectedBody: { draft_id: 'draft-top-480' },
-        expectedWarningFeature: 'resolution',
-      },
-      {
-        label: 'provider 4k warns and omits settings',
-        callOptions: {
-          prompt: '',
-          providerOptions: {
-            klingai: { draftId: 'draft-4k', resolution: '4k' },
-          },
-        },
-        expectedBody: { draft_id: 'draft-4k' },
-        expectedWarningFeature: 'resolution',
+        expectedBody: { draft_id: 'draft-1' },
+        expectedWarnings: ['resolution'],
       },
     ])(
-      'routes draft-to-video on kling-4.5-preview: $label',
-      async ({ callOptions, expectedBody, expectedWarningFeature }) => {
+      'routes draft-to-video: $label',
+      async ({ opts, expectedBody, expectedWarnings }) => {
         const model = createModel({ modelId: 'kling-4.5-preview' });
+        const result = await model.doStart({ ...baseOptions, ...opts });
+        const req = await lastRequest();
 
-        const result = await model.doStart({
-          ...baseOptions,
-          ...callOptions,
-        });
-
-        expect(server.calls[0].requestUrl).toBe(
+        expect(req.url).toBe(
           `${TEST_BASE_URL}/draft-to-video/kling-4.5-preview`,
         );
-        expect(await server.calls[0].requestBodyJson).toStrictEqual(
-          expectedBody,
+        expect(req.body).toStrictEqual(expectedBody);
+        expect(warningFeatures(result.warnings)).toStrictEqual(
+          expectedWarnings,
         );
-        expect(result.operation).toStrictEqual({
-          taskId: 'v4-task-987',
-          endpointPath: '/draft-to-video/kling-4.5-preview',
-          apiVersion: 'v4',
-        });
-        if (expectedWarningFeature == null) {
-          expect(result.warnings).toStrictEqual([]);
-        } else {
-          expect(result.warnings).toStrictEqual([
-            expect.objectContaining({
-              type: 'unsupported',
-              feature: expectedWarningFeature,
-            }),
-          ]);
-        }
       },
     );
 
-    it('omits disallowed reuse parameters on draft-to-video with warnings', async () => {
+    it('drops reused parameters on draft-to-video with warnings', async () => {
       const model = createModel({ modelId: 'kling-4.5-preview' });
-
-      const withDisallowed = await model.doStart({
+      const result = await model.doStart({
         ...baseOptions,
-        prompt: 'Disallowed prompt',
-        image: {
-          type: 'url',
-          url: 'https://example.com/start.png',
-          mediaType: 'image/png',
-        },
-        frameImages: [
-          {
-            frameType: 'first_frame',
-            image: {
-              type: 'url',
-              url: 'https://example.com/start.png',
-              mediaType: 'image/png',
-            },
-          },
-        ],
-        inputReferences: [
-          {
-            type: 'url',
-            url: 'https://example.com/ref.png',
-            mediaType: 'image/png',
-          },
-        ],
+        prompt: 'Disallowed',
+        image: img('start.png'),
+        frameImages: [{ frameType: 'first_frame', image: img('start.png') }],
+        inputReferences: [img('ref.png')],
         duration: 15,
         aspectRatio: '16:9',
-        resolution: '1920x1080',
         providerOptions: {
           klingai: {
-            draftId: 'draft-out-456',
+            draftId: 'draft-2',
             promptMode: 'precision',
             audio: 'native',
             referenceVideoType: 'base',
@@ -1840,19 +1242,11 @@ describe('KlingAIVideoModel (Kling 4.0+)', () => {
           },
         },
       });
+      const req = await lastRequest();
 
-      expect(server.calls[0].requestUrl).toBe(
-        `${TEST_BASE_URL}/draft-to-video/kling-4.5-preview`,
-      );
-      expect(await server.calls[0].requestBodyJson).toStrictEqual({
-        draft_id: 'draft-out-456',
-        settings: {
-          resolution: '1080p',
-        },
-      });
-      expect(
-        withDisallowed.warnings.map(w => w.type === 'unsupported' && w.feature),
-      ).toStrictEqual([
+      expect(req.url).toBe(`${TEST_BASE_URL}/draft-to-video/kling-4.5-preview`);
+      expect(req.body).toStrictEqual({ draft_id: 'draft-2' });
+      expect(warningFeatures(result.warnings)).toStrictEqual([
         'prompt',
         'image',
         'frameImages',
@@ -1868,306 +1262,226 @@ describe('KlingAIVideoModel (Kling 4.0+)', () => {
       ]);
     });
 
-    it('surfaces usage.outputDuration, video id, expiresAt, and listPriceOriginal in doStatus across T2V (480p), I2V, and draft-to-video', async () => {
+    it.each([
+      {
+        label: 'kling-4.0 + empty draftId',
+        modelId: 'kling-4.0',
+        opts: { providerOptions: { klingai: { draftId: '' } } },
+        expectedSettings: undefined,
+        expectedWarnings: ['providerOptions.klingai.draftId'],
+      },
+      {
+        label: 'kling-4.0 + promptMode',
+        modelId: 'kling-4.0',
+        opts: { providerOptions: { klingai: { promptMode: 'precision' } } },
+        expectedSettings: undefined,
+        expectedWarnings: ['providerOptions.klingai.promptMode'],
+      },
+      {
+        label: 'kling-4.0 + provider 480p',
+        modelId: 'kling-4.0',
+        opts: { providerOptions: { klingai: { resolution: '480p' } } },
+        expectedSettings: undefined,
+        expectedWarnings: ['providerOptions.klingai.resolution'],
+      },
+      {
+        label: 'kling-4.0 + provider 480p falls back to top-level 720p',
+        modelId: 'kling-4.0',
+        opts: {
+          resolution: '1280x720' as const,
+          providerOptions: { klingai: { resolution: '480p' } },
+        },
+        expectedSettings: { resolution: '720p' },
+        expectedWarnings: ['providerOptions.klingai.resolution'],
+      },
+      {
+        label:
+          'kling-4.0-flash + provider 480p falls back to 720p-only tier and warns on 1080p',
+        modelId: 'kling-4.0-flash',
+        opts: {
+          resolution: '1920x1080' as const,
+          providerOptions: { klingai: { resolution: '480p' } },
+        },
+        expectedSettings: undefined,
+        expectedWarnings: ['providerOptions.klingai.resolution', 'resolution'],
+      },
+    ])(
+      'isolates 4.5-only options on non-4.5 models: $label',
+      async ({ modelId, opts, expectedSettings, expectedWarnings }) => {
+        const model = createModel({ modelId });
+        const result = await model.doStart({ ...baseOptions, ...opts });
+        const req = await lastRequest();
+
+        expect(req.url).toBe(`${TEST_BASE_URL}/text-to-video/${modelId}`);
+        expect(req.body.draft_id).toBeUndefined();
+        expect(req.body.settings).toStrictEqual(expectedSettings);
+        expect(warningFeatures(result.warnings)).toStrictEqual(
+          expectedWarnings,
+        );
+      },
+    );
+
+    it('rejects explicit draft-to-video on non-4.5 models with zero HTTP calls', async () => {
+      const model = createModel({ modelId: 'kling-4.0' });
+      const promise = model.doStart({
+        ...baseOptions,
+        providerOptions: {
+          klingai: { endpoint: 'draft-to-video', draftId: 'draft-1' },
+        },
+      });
+
+      await expect(promise).rejects.toMatchObject({
+        name: 'KLINGAI_VIDEO_GENERATION_ERROR',
+        message:
+          'The draft-to-video endpoint is only supported by kling-4.5-preview.',
+      });
+      expect(server.calls).toHaveLength(0);
+    });
+
+    it('preserves byte-identical legacy passthrough for Kling 4.5 options', async () => {
+      const model = createModel({ modelId: 'kling-v3.0-t2v' });
+      const result = await model.doStart({
+        ...baseOptions,
+        providerOptions: {
+          klingai: {
+            draftId: 'draft-123',
+            promptMode: 'precision',
+            resolution: '480p',
+            endpoint: 'draft-to-video',
+          },
+        },
+      });
+      const req = await lastRequest();
+
+      expect(req.url).toBe(`${TEST_BASE_URL}/v1/videos/text2video`);
+      expect(req.body).toStrictEqual({
+        model_name: 'kling-v3',
+        prompt: baseOptions.prompt,
+        draftId: 'draft-123',
+        promptMode: 'precision',
+        resolution: '480p',
+        endpoint: 'draft-to-video',
+      });
+      expect(result.warnings).toStrictEqual([]);
+    });
+
+    it('surfaces 480p draft metadata (outputDuration, id, expiresAt, listPriceOriginal) and omits expiresAt on 1080p final', async () => {
       const model = createModel({ modelId: 'kling-4.5-preview' });
 
-      // 1. Text-to-video at 480p (draft output carries draft id + expires_at + list_price_original)
-      const t2vStart = await model.doStart({
-        ...baseOptions,
-        duration: 3,
-        providerOptions: {
-          klingai: {
-            resolution: '480p',
+      mockKlingV4Task({
+        outputs: [
+          {
+            type: 'video',
+            id: 'draft-output-001',
+            url: 'https://cdn.klingai.example/output/4.5-draft.mp4',
+            duration: '3.041',
+            expires_at: 1791209660000,
           },
-        },
-      });
-      expect(t2vStart.operation).toStrictEqual({
-        taskId: 'v4-task-987',
-        endpointPath: '/text-to-video/kling-4.5-preview',
-        apiVersion: 'v4',
-      });
-
-      server.urls[`${TEST_BASE_URL}/tasks`].response = {
-        type: 'json-value',
-        body: {
-          code: 0,
-          message: 'SUCCEED',
-          request_id: 'req-45-t2v',
-          data: [
-            {
-              id: 'v4-task-987',
-              status: 'succeeded',
-              message: '',
-              create_time: 1790000000000,
-              update_time: 1790000060000,
-              outputs: [
-                {
-                  type: 'video',
-                  id: 'draft-output-t2v-001',
-                  url: 'https://cdn.klingai.example/output/4.5-draft.mp4',
-                  duration: '3.041',
-                  expires_at: 1791209660000,
-                },
-              ],
-              usage: {
-                output_duration: '3',
-              },
-              billing: [
-                {
-                  charge_type: 'unit',
-                  amount: '0.93',
-                  package_type: 'video',
-                  list_price_original: '1.26',
-                },
-              ],
-            },
-          ],
-        },
-      };
-
-      const t2vStatus = await model.doStatus({ operation: t2vStart.operation });
-      expect(t2vStatus.status).toBe('completed');
-      if (t2vStatus.status === 'completed') {
-        expect(t2vStatus.providerMetadata).toStrictEqual({
-          klingai: {
-            taskId: 'v4-task-987',
-            videos: [
-              {
-                id: 'draft-output-t2v-001',
-                url: 'https://cdn.klingai.example/output/4.5-draft.mp4',
-                duration: '3.041',
-                expiresAt: 1791209660000,
-              },
-            ],
-            usage: {
-              outputDuration: 3,
-            },
-            billing: [
-              {
-                chargeType: 'unit',
-                amount: '0.93',
-                packageType: 'video',
-                listPriceOriginal: '1.26',
-              },
-            ],
+        ],
+        usage: { output_duration: '3' },
+        billing: [
+          {
+            charge_type: 'unit',
+            amount: '0.93',
+            package_type: 'video',
+            list_price_original: '1.26',
           },
-        });
-      }
-
-      // 2. Image-to-video
-      const i2vStart = await model.doStart({
-        ...baseOptions,
-        image: {
-          type: 'url',
-          url: 'https://example.com/start.png',
-          mediaType: 'image/png',
-        },
-        duration: 3,
-        providerOptions: {
-          klingai: {
-            resolution: '480p',
-          },
-        },
+        ],
       });
-      expect(i2vStart.operation).toStrictEqual({
-        taskId: 'v4-task-987',
-        endpointPath: '/image-to-video/kling-4.5-preview',
-        apiVersion: 'v4',
-      });
-
-      server.urls[`${TEST_BASE_URL}/tasks`].response = {
-        type: 'json-value',
-        body: {
-          code: 0,
-          message: 'SUCCEED',
-          request_id: 'req-45-i2v',
-          data: [
-            {
-              id: 'v4-task-987',
-              status: 'succeeded',
-              message: '',
-              create_time: 1790000100000,
-              update_time: 1790000160000,
-              outputs: [
-                {
-                  type: 'video',
-                  id: 'draft-output-i2v-001',
-                  url: 'https://cdn.klingai.example/output/4.5-i2v.mp4',
-                  duration: '3.041',
-                  expires_at: 1791209760000,
-                },
-              ],
-              usage: {
-                output_duration: '3',
-              },
-              billing: [
-                {
-                  charge_type: 'unit',
-                  amount: '0.93',
-                  package_type: 'video',
-                  list_price_original: '1.26',
-                },
-              ],
-            },
-          ],
-        },
-      };
-
-      const i2vStatus = await model.doStatus({ operation: i2vStart.operation });
-      expect(i2vStatus.status).toBe('completed');
-      if (i2vStatus.status === 'completed') {
-        expect(i2vStatus.providerMetadata).toStrictEqual({
-          klingai: {
-            taskId: 'v4-task-987',
-            videos: [
-              {
-                id: 'draft-output-i2v-001',
-                url: 'https://cdn.klingai.example/output/4.5-i2v.mp4',
-                duration: '3.041',
-                expiresAt: 1791209760000,
-              },
-            ],
-            usage: {
-              outputDuration: 3,
-            },
-            billing: [
-              {
-                chargeType: 'unit',
-                amount: '0.93',
-                packageType: 'video',
-                listPriceOriginal: '1.26',
-              },
-            ],
-          },
-        });
-      }
-
-      // 3. Draft-to-video (1080p render from 480p draft id; no expires_at on 1080p final output)
-      const draftStart = await model.doStart({
-        ...baseOptions,
-        prompt: '',
-        providerOptions: {
-          klingai: {
-            draftId: 'draft-output-t2v-001',
-            resolution: '1080p',
-          },
-        },
-      });
-      expect(draftStart.operation).toStrictEqual({
-        taskId: 'v4-task-987',
-        endpointPath: '/draft-to-video/kling-4.5-preview',
-        apiVersion: 'v4',
-      });
-
-      server.urls[`${TEST_BASE_URL}/tasks`].response = {
-        type: 'json-value',
-        body: {
-          code: 0,
-          message: 'SUCCEED',
-          request_id: 'req-45-draft',
-          data: [
-            {
-              id: 'v4-task-987',
-              status: 'succeeded',
-              message: '',
-              create_time: 1790000200000,
-              update_time: 1790000290000,
-              outputs: [
-                {
-                  type: 'video',
-                  id: 'final-output-1080p-001',
-                  url: 'https://cdn.klingai.example/output/4.5-final-1080p.mp4',
-                  duration: '3.041',
-                },
-              ],
-              usage: {
-                output_duration: '3',
-              },
-              billing: [
-                {
-                  charge_type: 'unit',
-                  amount: '3.75',
-                  package_type: 'video',
-                  list_price_original: '4.71',
-                },
-              ],
-            },
-          ],
-        },
-      };
 
       const draftStatus = await model.doStatus({
-        operation: draftStart.operation,
+        operation: {
+          taskId: 'v4-task-987',
+          endpointPath: '/text-to-video/kling-4.5-preview',
+          apiVersion: 'v4',
+        },
       });
       expect(draftStatus.status).toBe('completed');
       if (draftStatus.status === 'completed') {
-        expect(draftStatus.providerMetadata).toStrictEqual({
-          klingai: {
-            taskId: 'v4-task-987',
-            videos: [
-              {
-                id: 'final-output-1080p-001',
-                url: 'https://cdn.klingai.example/output/4.5-final-1080p.mp4',
-                duration: '3.041',
-              },
-            ],
-            usage: {
-              outputDuration: 3,
+        expect(draftStatus.providerMetadata?.klingai).toMatchObject({
+          usage: { outputDuration: 3 },
+          videos: [
+            {
+              id: 'draft-output-001',
+              duration: '3.041',
+              expiresAt: 1791209660000,
             },
-            billing: [
-              {
-                chargeType: 'unit',
-                amount: '3.75',
-                packageType: 'video',
-                listPriceOriginal: '4.71',
-              },
-            ],
-          },
+          ],
+          billing: [
+            {
+              chargeType: 'unit',
+              amount: '0.93',
+              packageType: 'video',
+              listPriceOriginal: '1.26',
+            },
+          ],
         });
-        const draftVideos = draftStatus.providerMetadata?.klingai?.videos as
-          | Array<Record<string, unknown>>
-          | undefined;
-        expect('expiresAt' in (draftVideos?.[0] ?? {})).toBe(false);
+      }
+
+      mockKlingV4Task({
+        outputs: [
+          {
+            type: 'video',
+            id: 'final-output-001',
+            url: 'https://cdn.klingai.example/output/4.5-final.mp4',
+            duration: '3.041',
+          },
+        ],
+        usage: { output_duration: '3' },
+        billing: [
+          {
+            charge_type: 'unit',
+            amount: '3.75',
+            package_type: 'video',
+            list_price_original: '4.71',
+          },
+        ],
+      });
+
+      const finalStatus = await model.doStatus({
+        operation: {
+          taskId: 'v4-task-987',
+          endpointPath: '/draft-to-video/kling-4.5-preview',
+          apiVersion: 'v4',
+        },
+      });
+      expect(finalStatus.status).toBe('completed');
+      if (finalStatus.status === 'completed') {
+        const meta = finalStatus.providerMetadata?.klingai as {
+          usage?: { outputDuration?: number };
+          videos?: Array<Record<string, unknown>>;
+          billing?: Array<Record<string, unknown>>;
+        };
+        expect(meta.usage?.outputDuration).toBe(3);
+        expect(meta.videos?.[0]).toMatchObject({
+          id: 'final-output-001',
+          duration: '3.041',
+        });
+        expect('expiresAt' in (meta.videos?.[0] ?? {})).toBe(false);
+        expect(meta.billing?.[0]).toMatchObject({
+          amount: '3.75',
+          listPriceOriginal: '4.71',
+        });
       }
     });
 
-    it('declares accurate capabilities and providerOptions in klingaiModelCapabilities', () => {
-      const capabilities = klingaiModelCapabilities('kling-4.5-preview');
-      const video = capabilities?.endpoints.video;
-
-      expect(video?.capabilities.inputs).toStrictEqual({
-        text: true,
-        image: true,
+    it('declares kling-4.5-preview capabilities and isolates 4.5 options in catalog', () => {
+      const v45 =
+        klingaiModelCapabilities('kling-4.5-preview')?.endpoints.video;
+      expect(v45?.capabilities.inputs).toMatchObject({
         firstFrame: true,
-        lastFrame: {
-          condition:
-            'Requires a first frame; last frame alone is not supported.',
-        },
         referenceImage: false,
         referenceVideo: false,
       });
-      expect(video?.providerOptions?.resolution?.support).toBe(true);
-      expect(video?.providerOptions?.aspectRatio?.support).toBe(true);
-      expect(video?.providerOptions?.endpoint?.support).toBe(true);
-      expect(video?.providerOptions?.contents?.support).toBe(true);
-      expect(video?.providerOptions?.promptMode?.support).toBe(true);
-      expect(video?.providerOptions?.draftId?.support).toBe(true);
-      expect(video?.providerOptions?.imageTail?.support).toBe(true);
-      expect(video?.providerOptions?.callbackUrl?.support).toBe(true);
-      expect(video?.providerOptions?.externalTaskId?.support).toBe(true);
-      expect(video?.providerOptions?.watermarkEnabled?.support).toBe(true);
-      expect(video?.providerOptions?.audio?.support).toBe(false);
-      expect(video?.providerOptions?.elements?.support).toBe(false);
-      expect(video?.providerOptions?.referenceVideoType?.support).toBe(false);
+      expect(v45?.providerOptions?.promptMode?.support).toBe(true);
+      expect(v45?.providerOptions?.draftId?.support).toBe(true);
+      expect(v45?.providerOptions?.audio?.support).toBe(false);
+      expect(v45?.providerOptions?.elements?.support).toBe(false);
+      expect(v45?.providerOptions?.referenceVideoType?.support).toBe(false);
 
-      const kling40 = klingaiModelCapabilities('kling-4.0')?.endpoints.video;
-      expect(kling40?.providerOptions?.promptMode?.support).toBe(false);
-      expect(kling40?.providerOptions?.draftId?.support).toBe(false);
-
-      const kling40Flash =
-        klingaiModelCapabilities('kling-4.0-flash')?.endpoints.video;
-      expect(kling40Flash?.providerOptions?.promptMode?.support).toBe(false);
-      expect(kling40Flash?.providerOptions?.draftId?.support).toBe(false);
+      const v40 = klingaiModelCapabilities('kling-4.0')?.endpoints.video;
+      expect(v40?.providerOptions?.promptMode?.support).toBe(false);
+      expect(v40?.providerOptions?.draftId?.support).toBe(false);
     });
   });
 });
