@@ -11,9 +11,9 @@ import {
   combineHeaders,
   convertUint8ArrayToBase64,
   createJsonResponseHandler,
-  parseProviderOptions,
   postJsonToApi,
   resolve,
+  resolveProviderOptions,
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
@@ -166,11 +166,22 @@ export class DecisionGoogleModel implements DecisionModelV4 {
       }),
     );
 
-    const googleOptions = await parseProviderOptions({
-      provider: 'google',
-      providerOptions,
-      schema: googleDecisionModelOptionsSchema,
-    });
+    // The Vertex provider accepts options under `googleVertex` and `vertex`,
+    // and falls back to `google` (e.g. via the AI Gateway). The first namespace
+    // that is present wins as a whole.
+    const providerOptionsNamespaces: readonly string[] =
+      this.config.provider.includes('vertex')
+        ? ['googleVertex', 'vertex', 'google']
+        : ['google'];
+
+    const { options: googleOptions, namespaces: matchedNamespaces } =
+      await resolveProviderOptions({
+        providerOptions,
+        namespaces: providerOptionsNamespaces,
+        resolution: 'first',
+        schema: googleDecisionModelOptionsSchema,
+      });
+    const optionsNamespace = matchedNamespaces[0];
 
     const input: Array<Record<string, unknown>> = [];
     for (const [index, part] of state.entries()) {
@@ -197,14 +208,16 @@ export class DecisionGoogleModel implements DecisionModelV4 {
           functionality: `Google decision file input: ${part.data.type}`,
         });
       }
-      const fileOptions = await parseProviderOptions({
-        provider: 'google',
-        providerOptions: part.providerOptions,
-        schema: googleDecisionFileOptionsSchema,
-      });
+      const { options: fileOptions, namespaces: fileNamespaces } =
+        await resolveProviderOptions({
+          providerOptions: part.providerOptions,
+          namespaces: providerOptionsNamespaces,
+          resolution: 'first',
+          schema: googleDecisionFileOptionsSchema,
+        });
       if (type === 'audio' && fileOptions?.resolution != null) {
         throw new InvalidArgumentError({
-          argument: `state[${index}].providerOptions.google.resolution`,
+          argument: `state[${index}].providerOptions.${fileNamespaces[0]}.resolution`,
           message: 'Google Decisions does not support resolution for audio.',
         });
       }
@@ -320,12 +333,14 @@ export class DecisionGoogleModel implements DecisionModelV4 {
         ...(reasoning != null
           ? [{ type: 'unsupported' as const, feature: 'reasoning' }]
           : []),
-        ...Object.keys(providerOptions?.google ?? {})
-          .filter(option => option !== 'mediaResolution')
-          .map(option => ({
-            type: 'unsupported' as const,
-            feature: `providerOptions.google.${option}`,
-          })),
+        ...(optionsNamespace == null
+          ? []
+          : Object.keys(providerOptions?.[optionsNamespace] ?? {})
+              .filter(option => option !== 'mediaResolution')
+              .map(option => ({
+                type: 'unsupported' as const,
+                feature: `providerOptions.${optionsNamespace}.${option}`,
+              }))),
       ],
       providerMetadata: {
         google: {

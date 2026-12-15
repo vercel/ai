@@ -132,6 +132,20 @@ export type GatewayProviderOptions<QUESTION_ID extends string = string> = {
   /** Unified service tier intent. */
   serviceTier?: 'flex' | 'priority';
 
+  /**
+   * Set to `false` to stop AI Gateway from pinning and promoting providers
+   * for this request. Session affinity is on by default for language models.
+   */
+  sessionAffinity?: boolean;
+
+  /**
+   * Stable, opaque identifier for the conversation, agent run, or workflow
+   * that this request belongs to. AI Gateway groups requests with the same ID
+   * into a session and tries the provider that served the session's last
+   * request first, so that provider's prompt cache stays warm.
+   */
+  sessionId?: string;
+
   /** Sort providers by a performance or cost metric before routing. */
   sort?: 'cost' | 'tps' | 'ttft';
 
