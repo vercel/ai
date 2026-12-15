@@ -1975,6 +1975,8 @@ for (const row of report.results) {
 
 The AI Gateway provider accepts provider options that control routing behavior and provider-specific configurations.
 
+When you pass a known model ID, as a string or with `gateway(modelId)`, TypeScript infers `providerOptions` from the bundled model catalog. Your editor suggests the `gateway` options that the model supports and the options of the providers that serve it. For example, `openai/gpt-6-astra` gets the `openai` and `azure` namespaces with typed OpenAI options, and `gateway.speed` is suggested for `anthropic/claude-opus-5.5` but hidden for `anthropic/claude-sonnet-4.6`. Other keys and unlisted model IDs are still accepted, and AI Gateway validates requests at runtime.
+
 ### Gateway Provider Options
 
 You can use the `gateway` key in `providerOptions` to control how AI Gateway routes requests. Without any routing options, AI Gateway picks providers based on recent uptime and latency and falls back to other providers that serve the same model, so most applications don't need to set them.
