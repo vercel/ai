@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
 import * as z4 from 'zod/v4';
+import { generateProviderOptionKeys } from './generate-provider-option-keys';
 import {
   gatewayModelDefinitions,
   type GatewayModelRowSpec,
@@ -15,6 +16,11 @@ const OUTPUT_PATH = path.join(
   '..',
   'src',
   'gateway-model-catalog.ts',
+);
+
+const KEYS_PATH = path.join(
+  path.dirname(OUTPUT_PATH),
+  'gateway-provider-option-keys.ts',
 );
 
 const modelSchema = z4.object({
@@ -104,6 +110,16 @@ function generateCatalogFile(
 }
 
 async function main() {
+  if (process.argv.includes('--offline')) {
+    fs.writeFileSync(
+      KEYS_PATH,
+      generateProviderOptionKeys(gatewayModelDefinitions),
+      'utf-8',
+    );
+    execFileSync('oxfmt', [KEYS_PATH], { stdio: 'inherit' });
+    return;
+  }
+
   const response = await fetchModels();
   const modelsByType: Record<string, string[]> = {};
 
@@ -125,7 +141,7 @@ async function main() {
       Record<GatewayModelType, Readonly<Record<string, GatewayModelRowSpec>>>
     >;
     const mergedByType: Record<
-      string,
+      GatewayModelType,
       Readonly<Record<string, GatewayModelRowSpec>>
     > = { ...existingDefs };
 
@@ -137,7 +153,7 @@ async function main() {
           ? prevForType[id]
           : { providers: [] };
       }
-      mergedByType[type] = nextForType;
+      mergedByType[type as GatewayModelType] = nextForType;
     }
 
     let existingContent: string | undefined;
@@ -150,7 +166,12 @@ async function main() {
     // Preserve definitions for modalities omitted from the upstream response.
     const content = generateCatalogFile(mergedByType, existingContent);
     fs.writeFileSync(OUTPUT_PATH, content, 'utf-8');
-    execFileSync('oxfmt', [OUTPUT_PATH], { stdio: 'inherit' });
+    fs.writeFileSync(
+      KEYS_PATH,
+      generateProviderOptionKeys(mergedByType),
+      'utf-8',
+    );
+    execFileSync('oxfmt', [OUTPUT_PATH, KEYS_PATH], { stdio: 'inherit' });
   }
 
   console.log('Model settings updated successfully');
