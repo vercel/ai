@@ -239,6 +239,12 @@ For a focused conceptual walkthrough of AI functions, model specifications, and 
 
 ### Provider Development
 
+**Model capabilities**:
+
+- Declare model- and endpoint-specific support in the provider's [model catalog](architecture/model-capabilities.md).
+- Derive provider option suggestions, runtime support checks, and public capability lookups from the catalog entries instead of checking model IDs directly or maintaining separate model lists. Preserve the catalog's existing fallback for unlisted model IDs.
+- Test the exposed capability metadata and request behavior for supported and unsupported models, including rejection before an HTTP request when applicable.
+
 **Provider Options Schemas** (user-facing):
 
 - Use `.optional()` unless `null` is meaningful
