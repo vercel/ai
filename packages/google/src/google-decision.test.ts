@@ -463,6 +463,7 @@ it('uses Google API error handling without falling back to generateContent', asy
         code: 403,
         message: 'EAP access required',
         status: 'PERMISSION_DENIED',
+        details: [{ reason: 'ACCESS_DENIED' }],
       },
     },
     403,
@@ -470,8 +471,35 @@ it('uses Google API error handling without falling back to generateContent', asy
   await expect(model.doDecide(options)).rejects.toMatchObject({
     message: 'EAP access required',
     statusCode: 403,
+    data: {
+      error: {
+        code: 403,
+        status: 'PERMISSION_DENIED',
+        details: [{ reason: 'ACCESS_DENIED' }],
+      },
+    },
   });
   expect(fetch).toHaveBeenCalledOnce();
+});
+
+it('uses the message of Decisions errors that have a string code', async () => {
+  const { model } = setup(
+    {
+      error: {
+        message:
+          '* CreateDecisionRequest.questions: must have between 1 and 1000 questions\n',
+        code: 'invalid_request',
+      },
+    },
+    400,
+  );
+  await expect(model.doDecide(options)).rejects.toMatchObject({
+    name: 'AI_APICallError',
+    message:
+      '* CreateDecisionRequest.questions: must have between 1 and 1000 questions\n',
+    statusCode: 400,
+    data: { error: { code: 'invalid_request' } },
+  });
 });
 
 it('sends per-file resolution and the call-level default for visual files', async () => {
