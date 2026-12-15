@@ -62,6 +62,14 @@ it('selects the right endpoint for non-language models and aliases', () => {
   expectTypeOf<'experimental_streamingImageDecoding'>().toExtend<
     Options<typeof image>
   >();
+  expectTypeOf<'frameCount' | 'inputFidelity'>().toExtend<
+    Options<typeof image, 'openai'>
+  >();
+  expectTypeOf<'gif'>().toExtend<
+    NonNullable<
+      InferModelProviderOptions<typeof image>['openai']
+    >['outputFormat']
+  >();
   expectTypeOf<'experimental_streamingImageDecoding'>().not.toExtend<
     Options<typeof video>
   >();

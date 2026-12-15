@@ -81,7 +81,9 @@ type Anthropic = Upstream.AnthropicLanguageModelOptions;
 type Compatible = Upstream.OpenAICompatibleLanguageModelChatOptions;
 type Google = Upstream.GoogleLanguageModelOptions;
 type OpenAI = Upstream.OpenAILanguageModelResponsesOptions;
-type OpenAIImage = Upstream.OpenAIImageModelEditOptions &
+// Generation and edit requests share the namespace. Combined like the image
+// options of `@ai-sdk/openai`: generation also allows `outputFormat: 'gif'`.
+type OpenAIImage = Omit<Upstream.OpenAIImageModelEditOptions, 'outputFormat'> &
   Upstream.OpenAIImageModelGenerationOptions;
 type TypeSafeRoute = {
   typesafe: Upstream.TypeSafeAiDecisionModelOptions &
