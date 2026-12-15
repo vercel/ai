@@ -756,6 +756,14 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
     resolveHostToolName(toolName, toolAliases);
 
   const mcpServers: Record<string, unknown> = { ...start.mcpServers };
+  /*
+   * The schemas the MCP server validates host tool calls with before it runs
+   * their handler.
+   */
+  const hostToolInputSchemas = new Map<
+    string,
+    ReturnType<typeof jsonSchemaToZodObject>
+  >();
   if (start.tools && start.tools.length > 0) {
     const server = new mcpModule.McpServer({
       name: 'harness-tools',
@@ -763,11 +771,13 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
     });
     for (const tool of start.tools) {
       const hints = start.toolHints?.[tool.name];
+      const inputSchema = jsonSchemaToZodObject(tool.inputSchema);
+      hostToolInputSchemas.set(tool.name, inputSchema);
       server.registerTool(
         tool.name,
         {
           description: tool.description ?? '',
-          inputSchema: jsonSchemaToZodObject(tool.inputSchema),
+          inputSchema,
           ...(hints?.readOnly == null
             ? {}
             : { annotations: { readOnlyHint: hints.readOnly } }),
@@ -1160,6 +1170,8 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
     onCompactionBoundary: boundary => compaction.onBoundary(boundary),
     toCommonName,
     toHostToolName,
+    acceptsHostToolInput: ({ toolName, input }) =>
+      hostToolInputSchemas.get(toolName)?.safeParse(input).success !== false,
   });
 
   /*

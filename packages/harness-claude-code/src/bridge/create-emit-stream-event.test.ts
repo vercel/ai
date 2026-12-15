@@ -1406,6 +1406,77 @@ describe('createEmitStreamEvent', () => {
     ]);
   });
 
+  it('does not ask the host to execute a host tool call the MCP server rejects', () => {
+    const state = createClaudeStreamEventState();
+    const emitted: Record<string, unknown>[] = [];
+    const checkedToolCalls: unknown[] = [];
+    const emitStreamEvent = createEmitStreamEvent({
+      state,
+      emit: event => emitted.push(event),
+      emitWarning: () => {},
+      emitTerminalError: () => {},
+      onCompactionBoundary: () => {},
+      toCommonName: name => name,
+      acceptsHostToolInput: toolCall => {
+        checkedToolCalls.push(toolCall);
+        return false;
+      },
+    });
+
+    emitStreamEvent({
+      type: 'assistant',
+      message: {
+        content: [
+          {
+            type: 'tool_use',
+            id: 'host-tool',
+            name: 'mcp__harness-tools__weather',
+            input: {},
+          },
+        ],
+      },
+    });
+
+    // Neither the call nor a pause for host input is reported yet.
+    expect(checkedToolCalls).toEqual([{ toolName: 'weather', input: {} }]);
+    expect(emitted).toEqual([{ type: 'stream-start' }]);
+
+    emitStreamEvent({
+      type: 'user',
+      message: {
+        content: [
+          {
+            type: 'tool_result',
+            tool_use_id: 'host-tool',
+            content: 'Input validation error: city is required',
+            is_error: true,
+          },
+        ],
+      },
+    });
+
+    expect(
+      emitted.filter(
+        event => event.type === 'tool-call' || event.type === 'tool-result',
+      ),
+    ).toEqual([
+      {
+        type: 'tool-call',
+        toolCallId: 'host-tool',
+        toolName: 'weather',
+        input: '{}',
+        providerExecuted: true,
+      },
+      {
+        type: 'tool-result',
+        toolCallId: 'host-tool',
+        toolName: 'weather',
+        result: 'Input validation error: city is required',
+        isError: true,
+      },
+    ]);
+  });
+
   it('deduplicates host tool results when handler metadata cannot be matched', () => {
     const state = createClaudeStreamEventState();
     state.mcpHandlerCalls.set('unmatched-handler-id', {

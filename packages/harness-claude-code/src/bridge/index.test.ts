@@ -3188,7 +3188,8 @@ describe('Claude Code bridge configuration', () => {
       expect(completedCalls[0]).toMatchObject({
         toolCallId: 'host-1',
         toolName: 'weather',
-        providerExecuted: false,
+        // The host is only asked to execute a call the MCP server accepted.
+        providerExecuted: !reachedHandler,
       });
       expect(results[0]).toMatchObject({
         toolCallId: 'host-1',
@@ -3203,6 +3204,98 @@ describe('Claude Code bridge configuration', () => {
       );
     },
   );
+
+  test('asks the host to execute only the retry of a host tool call the MCP server rejected', async () => {
+    // A host tool whose own schema also accepts an omitted `version`.
+    state.start.tools = [
+      {
+        name: 'sideEffect',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            id: { type: 'string' },
+            version: { type: ['string', 'null'] },
+          },
+          required: ['id', 'version'],
+          additionalProperties: false,
+        },
+      },
+    ];
+    const requestToolResult = vi.fn(async (_toolCallId: unknown) => ({
+      output: 'host result',
+    }));
+    state.requestToolResult = requestToolResult;
+    const toolUse = (id: string, input: Record<string, unknown>) => ({
+      type: 'assistant',
+      message: {
+        content: [
+          {
+            type: 'tool_use',
+            id,
+            name: 'mcp__harness-tools__sideEffect',
+            input,
+          },
+        ],
+      },
+    });
+    const toolResult = (id: string, content: string, isError: boolean) => ({
+      type: 'user',
+      message: {
+        content: [
+          { type: 'tool_result', tool_use_id: id, is_error: isError, content },
+        ],
+      },
+    });
+    state.createQuery = () =>
+      (async function* () {
+        const handler = state.toolHandlers.get('sideEffect')!;
+
+        yield toolUse('toolu_1', { id: 'abc' });
+        await expect(
+          handler(
+            { id: 'abc' },
+            {
+              requestId: 'request-1',
+              _meta: { 'claudecode/toolUseId': 'toolu_1' },
+            },
+          ),
+        ).rejects.toThrow();
+        yield toolResult('toolu_1', 'Input validation error', true);
+
+        // Claude retries with the field spelled out.
+        yield toolUse('toolu_2', { id: 'abc', version: null });
+        await handler(
+          { id: 'abc', version: null },
+          {
+            requestId: 'request-2',
+            _meta: { 'claudecode/toolUseId': 'toolu_2' },
+          },
+        );
+        yield toolResult('toolu_2', 'host result', false);
+        yield { type: 'result', subtype: 'success', result: 'done' };
+      })();
+
+    await import('./index');
+
+    expect(
+      state.emitted
+        .filter(
+          event => event.type === 'tool-call' || event.type === 'tool-result',
+        )
+        .map(({ type, toolCallId, providerExecuted, isError }) => ({
+          type,
+          toolCallId,
+          ...(type === 'tool-call' ? { providerExecuted } : { isError }),
+        })),
+    ).toEqual([
+      // Reported with its result, as a call the host is not asked to execute.
+      { type: 'tool-call', toolCallId: 'toolu_1', providerExecuted: true },
+      { type: 'tool-result', toolCallId: 'toolu_1', isError: true },
+      { type: 'tool-call', toolCallId: 'toolu_2', providerExecuted: false },
+      { type: 'tool-result', toolCallId: 'toolu_2', isError: false },
+    ]);
+    expect(requestToolResult).toHaveBeenCalledExactlyOnceWith('toolu_2');
+  });
 
   test('reports only the final model call usage for the final step', async () => {
     state.messages = [
