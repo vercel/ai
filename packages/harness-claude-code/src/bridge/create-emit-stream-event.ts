@@ -184,6 +184,7 @@ export function createEmitStreamEvent({
   onCompactionBoundary,
   toCommonName,
   toHostToolName = resolveHostToolName,
+  acceptsHostToolInput = () => true,
 }: {
   state: ClaudeStreamEventState;
   emit: Emit;
@@ -196,6 +197,14 @@ export function createEmitStreamEvent({
   }) => void;
   toCommonName: (nativeName: string) => string;
   toHostToolName?: (nativeName: string) => string | undefined;
+  /**
+   * Whether the MCP server that exposes the host tools accepts this input.
+   * The server rejects other input without asking the host for a result.
+   */
+  acceptsHostToolInput?: (toolCall: {
+    toolName: string;
+    input: unknown;
+  }) => boolean;
 }): (event: ClaudeMessage) => void {
   let streamStarted = false;
 
@@ -384,6 +393,20 @@ export function createEmitStreamEvent({
             if (handlerCallId != null) {
               state.mcpHandlerCalls.get(handlerCallId)!.toolUseId = block.id;
               state.emittedToolCallIds.add(block.id);
+              continue;
+            }
+            /*
+             * The host starts executing a tool as soon as it sees the call. A
+             * call the MCP server is going to reject must not get that far:
+             * it is reported together with its error result, as a call the
+             * host was never asked to execute.
+             */
+            if (
+              !acceptsHostToolInput({
+                toolName: hostToolName,
+                input: block.input ?? {},
+              })
+            ) {
               continue;
             }
             state.hostInputWaitingToolUseIds.add(block.id);

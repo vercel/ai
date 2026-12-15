@@ -1090,6 +1090,61 @@ describe('runPrompt step accounting', () => {
     expect(await isStepCount(2)({ steps })).toBe(true);
   });
 
+  test('records later steps after the runtime settles a host tool call before the host result arrives', async () => {
+    let finishExecution!: () => void;
+    const execution = new Promise<void>(resolve => {
+      finishExecution = resolve;
+    });
+    const weather = tool({
+      inputSchema: z.object({ city: z.string() }),
+      execute: async () => {
+        await execution;
+        return { temperature: 72 };
+      },
+    });
+    const { result, done } = runPrompt({
+      harness,
+      session: fakeSession([
+        {
+          type: 'tool-call',
+          toolCallId: 'c1',
+          toolName: 'weather',
+          input: JSON.stringify({ city: 'SF' }),
+        },
+        // The runtime settles the call itself while the host tool still runs.
+        {
+          type: 'tool-result',
+          toolCallId: 'c1',
+          toolName: 'weather',
+          result: 'Input validation error',
+          isError: true,
+        },
+        resumableFinishStep,
+        { type: 'text-delta', id: 't2', delta: 'second' },
+        resumableFinishStep,
+        { type: 'text-delta', id: 't3', delta: 'third' },
+        ...finishEvents,
+      ]),
+      prompt: 'go',
+      instructions: undefined,
+      tools: { weather },
+      toolSpecs: [],
+      sandboxSession,
+      sessionWorkDir: WORK_DIR,
+      runtimeContext: {} as never,
+      abortSignal: undefined,
+    });
+
+    for await (const part of result.fullStream) {
+      // Submit the host result only after the runtime's own result.
+      if (part.type === 'tool-error') finishExecution();
+    }
+    await done;
+
+    const steps = await result.steps;
+    expect(steps.map(step => step.text)).toEqual(['', 'second', 'third']);
+  });
+
   test('keeps tool calls and results in one predicate-compatible step', async () => {
     const weather = tool({
       description: 'Get weather',
