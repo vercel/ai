@@ -1,0 +1,194 @@
+---
+title: Migrating from V1 to V2
+description: Upgrade HarnessAgent applications from V1 APIs to durable V2 APIs.
+---
+
+# Migrating from V1 to V2
+
+`HarnessAgent` V2 replaces the V1 session model with native
+durable execution backed by a World (`@workflow/world-vercel` or
+`@workflow/world-local`). Additionally, in-sandbox harness adapters no longer
+use a bridge layer for host-sandbox communication.
+
+Under the hood, the harness adapter specification has been entirely exchanged,
+with the `HarnessV2` spec replacing `HarnessV1`. The consumer-facing API is
+largely maintained in a backward compatible way though, so only minor adjustments
+are necessary. This guide covers every consumer-facing change when migrating from
+V1 to V2. This is relevant when you switch from a harness adapter that previously
+was implementing `HarnessV1` to its newer version which implements `HarnessV2`.
+See [Harness adapters](/docs/ai-sdk-harnesses/harness-adapters) for details.
+
+## Native Durability Replaces `@ai-sdk/workflow-harness` and Manual Detach
+
+In V1, durability required wrapping `HarnessAgent` with
+`@ai-sdk/workflow-harness` or manually calling `session.detach()`,
+`session.stop()`, and `session.suspendTurn()` to persist opaque
+`resumeFrom` / `continueFrom` blobs.
+
+In V2, this is replaced with simply passing a `world` and a stable `id` to
+`new HarnessAgent({ id, harness, world, getSandboxSession })`.
+`@ai-sdk/workflow-harness` is deprecated and no longer needed for `HarnessV2`
+adapters. The Workflow SDK is not used, instead `HarnessAgent` v2 is built
+natively durable around its `World` contract.
+
+Session state is persisted automatically in the `world`. To resume a durable
+session across requests, store `{ sessionId, sandboxId, runId }` and call
+`agent.createSession({ sessionId, sandboxId, runId })`.
+
+In Next.js, wrap `next.config.ts` with `withDurableHarnessAgent` from
+`@ai-sdk/harness/next` to expose the background queue handler route.
+
+If you intentionally run without a `world` (non-durable in-memory mode), replace
+`session.detach()` with `agent.exportCheckpoint({ session, evict: true })` to get
+the session state, which you can then store. Pass the checkpoint to
+`agent.createSession({ sandboxId, resumeFrom })` to continue the session in another
+process.
+
+## Resolve Sandboxes via `getSandboxSession`
+
+In V1, you passed `sandboxSession` into `agent.createSession({ sandboxSession })`.
+
+In V2, configure `getSandboxSession` on the `HarnessAgent` constructor (resuming an
+existing sandbox by `sandboxId` or creating it if it does not exist yet) so
+both foreground requests and background drives can resolve the sandbox lazily.
+
+Pass `sandboxId` to `agent.createSession({ sandboxId })`. You can alternatively still
+pass an already instantiated `sandboxSession`, however this instance will only be used
+within that same process. For durable background drives, only its `sandboxId` will be
+stored, to reuse the same sandbox in another process.
+
+Bridge ports are no longer required for `HarnessV2` adapters, so you can omit a
+declaration of open ports like `ports: [4000]` when creating the sandbox.
+`agent.getSandboxTemplate()` remains available if you pre-bootstrap reusable sandbox
+snapshots.
+
+```ts
+// Before (V1)
+const sandboxSession = await createVercelNetworkSandboxSession({
+  runtime: 'node24',
+  ports: [4000],
+  template: await agent.getSandboxTemplate(),
+});
+const session = await agent.createSession({ sandboxSession });
+
+// After (V2)
+const agent = new HarnessAgent({
+  id: 'coding-assistant',
+  harness: claudeCode,
+  world: createWorld(),
+  getSandboxSession: async ({ sandboxId }) => {
+    try {
+      return await resumeVercelNetworkSandboxSession({ sandboxId });
+    } catch {
+      return createVercelNetworkSandboxSession({
+        sandboxId,
+        runtime: 'node24',
+        template: await agent.getSandboxTemplate(),
+      });
+    }
+  },
+});
+const session = await agent.createSession({ sandboxId: 'my-sandbox' });
+```
+
+## Built-in Tool Approvals: `builtinToolApprovalPolicy` Replaces `permissionMode`
+
+In V1, built-in tool approvals used `permissionMode` (`'allow-all'`,
+`'allow-edits'`, `'allow-reads'`).
+
+In V2, `permissionMode` is deprecated (passing it logs a warning and maps to a
+default policy unless `builtinToolApprovalPolicy` is set). Migrate to
+`builtinToolApprovalPolicy`, which supports per-category defaults and path or
+command rules:
+
+```ts
+// Before (V1)
+new HarnessAgent({
+  harness: pi,
+  permissionMode: 'allow-edits',
+});
+
+// After (V2)
+new HarnessAgent({
+  id: 'coding-assistant',
+  harness: pi,
+  world: createWorld(),
+  getSandboxSession,
+  builtinToolApprovalPolicy: {
+    status: 'user-approval',
+    overrides: {
+      fileReads: { status: 'approved' },
+      fileEdits: { status: 'approved' },
+    },
+  },
+});
+```
+
+For host-executed tools, configure approvals via `toolApproval` on
+`HarnessAgent` instead of `needsApproval` on individual tool definitions.
+
+## Top-Level `mcpServers`
+
+In V1, remote MCP servers were passed to each individual harness adapter's
+creator function (for example `createClaudeCode({ mcpServers })`).
+
+In V2, configure remote Streamable HTTP MCP servers once at the top level of
+`HarnessAgent`:
+
+```ts
+new HarnessAgent({
+  id: 'docs-assistant',
+  harness: claudeCode,
+  world: createWorld(),
+  getSandboxSession,
+  mcpServers: {
+    context7: {
+      url: 'https://mcp.context7.com/mcp',
+    },
+  },
+});
+```
+
+## Constructor-Only Unserializable Settings
+
+Because durable background drives reconstruct `HarnessAgent` from its
+constructor in any process, unserializable options are only accepted on
+`new HarnessAgent(...)` and are rejected on `generate()`, `stream()`,
+`prompt()`, and `createSession()`:
+
+- Move per-call lifecycle callbacks (`onStart`, `onStepStart`, ..., `onEnd`),
+  `telemetry`, and `stopWhen` to the `HarnessAgent` constructor.
+- Do not pass `toolsContext` or `runtimeContext` to `createSession()`; derive
+  per-turn values from serializable `call.options` in `prepareCall`.
+- Do not override `tools` in `prepareCall`; declare all host tools on the
+  constructor and toggle them per turn with `activeTools` or `inactiveTools`.
+
+## Continuing Client Tools and `stopWhen` Slices
+
+In V1, continuing a suspended turn required `session.suspendTurn()`,
+`continueFrom`, and `agent.continueStream()` / `agent.continueGenerate()`.
+
+In V2:
+
+- Check `result.stoppedBy` (`'tool-without-execute'`, `'approval'`,
+  `'stop-condition'`, or `'model'`).
+- With `generate()` / `stream()`:
+  - For client tools, pass a trailing `tool` message with `tool-result` parts
+    (or use `useChat`'s `addToolOutput()` + `sendMessage()`).
+  - For `stopWhen` or paused turns, call `generate({ session, messages: [] })`
+    / `stream({ session, messages: [] })` (or `useChat`'s `sendMessage()`).
+- With granular APIs, use `agent.sendToolResults({ session, results })`,
+  `agent.sendToolApprovalResponses({ session, responses })`, and
+  `agent.continue({ session })`, followed by `agent.drive({ session })`.
+
+## Observability
+
+`debug` and `onLog` are deprecated and emit deprecation warnings. Use AI SDK's
+`telemetry` setting (or globally registered `registerTelemetry(...)` integrations
+such as `@ai-sdk/otel` or `@vercel/agent-runs/ai-sdk`).
+
+## Related
+
+- [HarnessAgent](/docs/ai-sdk-harnesses/harness-agent)
+- [Tools](/docs/ai-sdk-harnesses/tools)
+- [Harness Adapters](/docs/ai-sdk-harnesses/harness-adapters)

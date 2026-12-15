@@ -5,8 +5,18 @@ description: Run HarnessAgent turns as durable Workflow DevKit workflows.
 
 # Workflow Utilities
 
-`@ai-sdk/workflow-harness` provides helpers for running `HarnessAgent` turns
-inside a [workflow](https://vercel.com/docs/workflow).
+<Note type="warning">
+  **Deprecated (`HarnessV1` only):** `@ai-sdk/workflow-harness` is deprecated.
+  `HarnessAgent` is now natively durable when configured with a `world` (such as
+  `@workflow/world-vercel` or `@workflow/world-local`), so separate Workflow
+  DevKit wrapper utilities are no longer needed. This page is kept only for
+  applications still using legacy `HarnessV1` adapters. See
+  [HarnessAgent](/docs/ai-sdk-harnesses/harness-agent) and [Migrating from V1 to
+  V2](/docs/ai-sdk-harnesses/migrating-from-v1-to-v2).
+</Note>
+
+`@ai-sdk/workflow-harness` provides helpers for running legacy `HarnessV1`
+`HarnessAgent` turns inside a [workflow](https://vercel.com/docs/workflow).
 
 The package provides a serializable state machine and runners for time-sliced
 and semantic agent step turns. You call the appropriate runner from your own
