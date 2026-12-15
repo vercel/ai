@@ -1,4 +1,8 @@
-import { lazySchema, zodSchema } from '@ai-sdk/provider-utils';
+import {
+  createJsonErrorResponseHandler,
+  lazySchema,
+  zodSchema,
+} from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
 
 export const googleDecisionResponseSchema = lazySchema(() => {
@@ -49,3 +53,23 @@ export const googleDecisionResponseSchema = lazySchema(() => {
     }),
   );
 });
+
+// Decisions errors carry a string `code` (for example `invalid_request` or
+// `safety`) and no `status`, unlike the Google RPC errors of other endpoints.
+const googleDecisionErrorSchema = lazySchema(() =>
+  zodSchema(
+    z.object({
+      error: z.object({
+        message: z.string(),
+        code: z.union([z.string(), z.number()]).nullish(),
+        status: z.string().nullish(),
+      }),
+    }),
+  ),
+);
+
+export const googleDecisionFailedResponseHandler =
+  createJsonErrorResponseHandler({
+    errorSchema: googleDecisionErrorSchema,
+    errorToMessage: data => data.error.message,
+  });

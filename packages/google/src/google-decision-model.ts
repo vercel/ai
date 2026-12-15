@@ -19,9 +19,11 @@ import {
   type FetchFunction,
   type Resolvable,
 } from '@ai-sdk/provider-utils';
-import { googleDecisionResponseSchema } from './google-decision-api';
+import {
+  googleDecisionFailedResponseHandler,
+  googleDecisionResponseSchema,
+} from './google-decision-api';
 import type { GoogleDecisionModelId } from './google-decision-model-options';
-import { googleFailedResponseHandler } from './google-error';
 
 type DecisionGoogleModelConfig = {
   provider: string;
@@ -200,7 +202,7 @@ export class DecisionGoogleModel implements DecisionModelV4 {
       url: `${this.config.baseURL}/decisions`,
       headers: combineHeaders(await resolve(this.config.headers), headers),
       body: { model: this.modelId, input, questions: requestQuestions },
-      failedResponseHandler: googleFailedResponseHandler,
+      failedResponseHandler: googleDecisionFailedResponseHandler,
       successfulResponseHandler: createJsonResponseHandler(
         googleDecisionResponseSchema,
       ),

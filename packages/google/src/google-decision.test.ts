@@ -474,6 +474,26 @@ it('uses Google API error handling without falling back to generateContent', asy
   expect(fetch).toHaveBeenCalledOnce();
 });
 
+it('uses the message of Decisions errors that have a string code', async () => {
+  const { model } = setup(
+    {
+      error: {
+        message:
+          '* CreateDecisionRequest.questions: must have between 1 and 1000 questions\n',
+        code: 'invalid_request',
+      },
+    },
+    400,
+  );
+  await expect(model.doDecide(options)).rejects.toMatchObject({
+    name: 'AI_APICallError',
+    message:
+      '* CreateDecisionRequest.questions: must have between 1 and 1000 questions\n',
+    statusCode: 400,
+    data: { error: { code: 'invalid_request' } },
+  });
+});
+
 it('preserves the deprecated factory and direct model method', async () => {
   const { provider, fetch } = setup();
   expect(provider.evaluationModel).toBe(provider.decisionModel);
