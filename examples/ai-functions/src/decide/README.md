@@ -63,6 +63,7 @@ All paths below are relative to this directory. Run any script with
 | [openai/default-provider.ts](./openai/default-provider.ts)               | Configure a global default provider and resolve a decision model by alias.                            |
 | [anthropic/basic.ts](./anthropic/basic.ts)                               | Decide answers to all three question types with Anthropic.                                            |
 | [google/basic.ts](./google/basic.ts)                                     | Call Gemini Decisions directly and inspect native probabilities and confidence.                       |
+| [google/resolution.ts](./google/resolution.ts)                           | Set the visual resolution per file and as a call-level default for Gemini Decisions.                  |
 
 ## Interpreting results
 

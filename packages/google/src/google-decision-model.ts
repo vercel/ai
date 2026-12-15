@@ -11,6 +11,7 @@ import {
   combineHeaders,
   convertUint8ArrayToBase64,
   createJsonResponseHandler,
+  parseProviderOptions,
   postJsonToApi,
   resolve,
   serializeModelOptions,
@@ -23,7 +24,11 @@ import {
   googleDecisionFailedResponseHandler,
   googleDecisionResponseSchema,
 } from './google-decision-api';
-import type { GoogleDecisionModelId } from './google-decision-model-options';
+import {
+  googleDecisionFileOptionsSchema,
+  googleDecisionModelOptionsSchema,
+  type GoogleDecisionModelId,
+} from './google-decision-model-options';
 
 type DecisionGoogleModelConfig = {
   provider: string;
@@ -161,10 +166,22 @@ export class DecisionGoogleModel implements DecisionModelV4 {
       }),
     );
 
-    const input = state.map(part => {
-      if (part.type === 'text') return { type: 'text', text: part.text };
-      if (part.type === 'json')
-        return { type: 'text', text: JSON.stringify(part.value) };
+    const googleOptions = await parseProviderOptions({
+      provider: 'google',
+      providerOptions,
+      schema: googleDecisionModelOptionsSchema,
+    });
+
+    const input: Array<Record<string, unknown>> = [];
+    for (const [index, part] of state.entries()) {
+      if (part.type === 'text') {
+        input.push({ type: 'text', text: part.text });
+        continue;
+      }
+      if (part.type === 'json') {
+        input.push({ type: 'text', text: JSON.stringify(part.value) });
+        continue;
+      }
 
       const type =
         part.mediaType === 'application/pdf'
@@ -180,9 +197,25 @@ export class DecisionGoogleModel implements DecisionModelV4 {
           functionality: `Google decision file input: ${part.data.type}`,
         });
       }
-      return {
+      const fileOptions = await parseProviderOptions({
+        provider: 'google',
+        providerOptions: part.providerOptions,
+        schema: googleDecisionFileOptionsSchema,
+      });
+      if (type === 'audio' && fileOptions?.resolution != null) {
+        throw new InvalidArgumentError({
+          argument: `state[${index}].providerOptions.google.resolution`,
+          message: 'Google Decisions does not support resolution for audio.',
+        });
+      }
+      const resolution =
+        type === 'audio'
+          ? undefined
+          : (fileOptions?.resolution ?? googleOptions?.mediaResolution);
+      input.push({
         type,
         mime_type: part.mediaType,
+        ...(resolution == null ? {} : { resolution }),
         ...(part.data.type === 'url'
           ? { uri: part.data.url.toString() }
           : {
@@ -191,8 +224,8 @@ export class DecisionGoogleModel implements DecisionModelV4 {
                   ? part.data.data
                   : convertUint8ArrayToBase64(part.data.data),
             }),
-      };
-    });
+      });
+    }
 
     const {
       value: response,
@@ -287,10 +320,12 @@ export class DecisionGoogleModel implements DecisionModelV4 {
         ...(reasoning != null
           ? [{ type: 'unsupported' as const, feature: 'reasoning' }]
           : []),
-        ...Object.keys(providerOptions?.google ?? {}).map(option => ({
-          type: 'unsupported' as const,
-          feature: `providerOptions.google.${option}`,
-        })),
+        ...Object.keys(providerOptions?.google ?? {})
+          .filter(option => option !== 'mediaResolution')
+          .map(option => ({
+            type: 'unsupported' as const,
+            feature: `providerOptions.google.${option}`,
+          })),
       ],
       providerMetadata: {
         google: {
