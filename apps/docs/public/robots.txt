@@ -1,0 +1,7 @@
+# Last updated: 2/5/2025
+# Change note: Move to ai-sdk.dev
+
+User-agent: *
+Disallow: /playground/s/
+
+Sitemap: https://ai-sdk.dev/sitemap.xml

@@ -1,5 +1,6 @@
+# apps/docs (the archived documentation site) is its own pnpm workspace, with
+# its own lockfile. See apps/docs/README.md.
 packages:
-  - 'apps/*'
   - 'packages/*'
   - 'tools/*'
   - 'examples/*'
