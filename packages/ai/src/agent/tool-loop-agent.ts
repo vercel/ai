@@ -388,10 +388,7 @@ interface ModelAwareToolLoopAgent<
 // The constructor checks `providerOptions` against the model. The model is a
 // type parameter of the constructor and not of the class, so that it does not
 // become part of every agent's type.
-const ModelAwareToolLoopAgent = ToolLoopAgent as Pick<
-  typeof ToolLoopAgent,
-  'prototype'
-> & {
+const ModelAwareToolLoopAgent = ToolLoopAgent as {
   new <
     CALL_OPTIONS = never,
     TOOLS extends ToolSet = {},
