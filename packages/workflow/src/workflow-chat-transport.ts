@@ -100,6 +100,45 @@ function createOrphanFilter(): OrphanFilter {
   return { shouldDrop };
 }
 
+/**
+ * A reconnect response that yields no UI message chunks is treated as live,
+ * rather than as an error, when it received bytes (such as the SSE keep-alive
+ * comments sent by `createUIMessageStreamResponse({ keepAliveMs })`) at least
+ * this long after it opened. Bytes that arrive only right after the response
+ * opens (such as the initial `: stream-open` comment of a stream that is
+ * already closed) do not count, which bounds reconnects to a stream that ends
+ * at once.
+ */
+export const MIN_IDLE_RECONNECT_DURATION_MS = 1_000;
+
+/**
+ * Passes a response body through unchanged and reports whether bytes arrived
+ * at least `MIN_IDLE_RECONNECT_DURATION_MS` after the response opened.
+ */
+function trackIdleLiveness(body: ReadableStream<Uint8Array>): {
+  stream: ReadableStream<Uint8Array>;
+  receivedLateBytes: () => boolean;
+} {
+  const openedAt = Date.now();
+  let lastBytesAt: number | undefined;
+  const stream = body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        if (chunk.byteLength > 0) {
+          lastBytesAt = Date.now();
+        }
+        controller.enqueue(chunk);
+      },
+    }),
+  );
+  return {
+    stream,
+    receivedLateBytes: () =>
+      lastBytesAt !== undefined &&
+      lastBytesAt - openedAt >= MIN_IDLE_RECONNECT_DURATION_MS,
+  };
+}
+
 export interface SendMessagesOptions<UI_MESSAGE extends UIMessage> {
   trigger: 'submit-message' | 'regenerate-message';
   chatId: string;
@@ -172,7 +211,9 @@ export interface WorkflowChatTransportOptions<UI_MESSAGE extends UIMessage> {
 
   /**
    * Maximum number of consecutive errors allowed during reconnection attempts.
-   * Streams that end without receiving any UI message chunks count as errors.
+   * Streams that end without receiving any UI message chunks count as errors,
+   * unless they kept receiving SSE keep-alive comments (see `keepAliveMs` on
+   * `createUIMessageStreamResponse`) before they ended.
    * Defaults to 3 if not provided.
    */
   maxConsecutiveErrors?: number;
@@ -491,14 +532,17 @@ export class WorkflowChatTransport<
       }
       useExplicitStartIndex = false;
 
+      const liveness = trackIdleLiveness(response.body);
+      let parseFailed = false;
       try {
         const streamStartIndex = chunkIndex;
         const chunkStream = parseJsonEventStream({
-          stream: response.body,
+          stream: liveness.stream,
           schema: uiMessageChunkSchema,
         });
         for await (const chunk of createAsyncIterableStream(chunkStream)) {
           if (!chunk.success) {
+            parseFailed = true;
             throw chunk.error;
           }
 
@@ -512,12 +556,28 @@ export class WorkflowChatTransport<
             gotFinish = true;
           }
         }
-        if (chunkIndex === streamStartIndex) {
+        // A response without chunks is still progress when it stayed open and
+        // kept receiving bytes (keep-alive comments): the run's stream is open
+        // but quiet, and the response was cut by a function max duration or
+        // an idle timeout. A response that ends without such bytes counts as
+        // an error so a stream that never produces chunks cannot loop forever.
+        if (chunkIndex === streamStartIndex && !liveness.receivedLateBytes()) {
           throw new Error('Reconnect stream ended without receiving chunks.');
         }
         // Reset consecutive errors only after successful parsing with progress.
         consecutiveErrors = 0;
       } catch (error) {
+        if (options.abortSignal?.aborted) {
+          throw error;
+        }
+        // The same applies when the connection is closed abruptly (the body
+        // read rejects) after the response stayed open and kept receiving
+        // bytes. Parse errors always count.
+        if (!parseFailed && liveness.receivedLateBytes()) {
+          consecutiveErrors = 0;
+          continue;
+        }
+
         console.error('Error in chat GET reconnectToStream', error);
         consecutiveErrors++;
 
