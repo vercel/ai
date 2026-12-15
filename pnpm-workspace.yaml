@@ -5,6 +5,13 @@ packages:
   - 'examples/*'
   - 'packages/rsc/tests/e2e/next-server'
 
+catalog:
+  '@types/node': 22.19.19
+  '@typescript/native': 'npm:typescript@7.0.2'
+  tsdown: ^0.23.0
+  tsx: 4.23.12
+  typescript: 'npm:@typescript/typescript6@6.0.2'
+
 overrides:
   shell-quote: 1.11.0
   'piscina@4': 4.9.4

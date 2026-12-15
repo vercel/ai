@@ -162,6 +162,24 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+catalogs:
+  default:
+    '@types/node':
+      specifier: 22.19.19
+      version: 22.19.19
+    '@typescript/native':
+      specifier: npm:typescript@7.0.2
+      version: 7.0.2
+    tsdown:
+      specifier: ^0.23.0
+      version: 0.23.0
+    tsx:
+      specifier: 4.23.12
+      version: 4.23.12
+    typescript:
+      specifier: npm:@typescript/typescript6@6.0.2
+      version: 6.0.2
+
 overrides:
   shell-quote: 1.11.0
   piscina@4: 4.9.4
@@ -186,7 +204,7 @@ importers:
         specifier: ^1.61.1
         version: 1.61.1
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       del-cli:
         specifier: ^5.1.0
@@ -234,7 +252,7 @@ importers:
         specifier: 2.11.11
         version: 2.11.11
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       ultracite:
         specifier: 7.3.2
@@ -301,7 +319,7 @@ importers:
         specifier: ^2.0.13
         version: 2.0.14
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@types/react':
         specifier: 18.3.28
@@ -310,7 +328,7 @@ importers:
         specifier: 18.3.7
         version: 18.3.7(@types/react@18.3.28)
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       js-yaml:
         specifier: 4.3.2
@@ -325,7 +343,7 @@ importers:
         specifier: ^1.4.0
         version: 1.4.0
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
 
   apps/playground:
@@ -359,7 +377,7 @@ importers:
         specifier: ^4.1.17
         version: 4.3.0
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@types/react':
         specifier: 19.2.18
@@ -368,7 +386,7 @@ importers:
         specifier: 19.2.3
         version: 19.2.3(@types/react@19.2.18)
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       postcss:
         specifier: ^8.5.26
@@ -377,7 +395,7 @@ importers:
         specifier: ^4.1.17
         version: 4.3.3
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
 
   examples/ai-e2e-next:
@@ -534,7 +552,7 @@ importers:
         specifier: ^1.61.1
         version: 1.61.1
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@types/react':
         specifier: ^18.3.28
@@ -555,10 +573,10 @@ importers:
         specifier: ^3.4.19
         version: 3.4.19(tsx@4.23.12)(yaml@2.9.1)
       tsx:
-        specifier: 4.23.12
+        specifier: 'catalog:'
         version: 4.23.12
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
 
   examples/ai-functions:
@@ -904,19 +922,19 @@ importers:
         version: 4.6.7
     devDependencies:
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@types/ws':
         specifier: ^8.5.13
         version: 8.18.1
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       tsx:
-        specifier: 4.23.12
+        specifier: 'catalog:'
         version: 4.23.12
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
 
   examples/angular:
@@ -977,19 +995,19 @@ importers:
         specifier: 5.0.0
         version: 5.0.0
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       concurrently:
         specifier: ^9.2.1
         version: 9.2.1
       tsx:
-        specifier: 4.23.12
+        specifier: 'catalog:'
         version: 4.23.12
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
 
   examples/express:
@@ -1011,16 +1029,16 @@ importers:
         specifier: 5.0.0
         version: 5.0.0
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       tsx:
-        specifier: 4.23.12
+        specifier: 'catalog:'
         version: 4.23.12
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
 
   examples/fastify:
@@ -1039,16 +1057,16 @@ importers:
         version: 5.12.6
     devDependencies:
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       tsx:
-        specifier: 4.23.12
+        specifier: 'catalog:'
         version: 4.23.12
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
 
   examples/harness-e2e-next:
@@ -1148,7 +1166,7 @@ importers:
         version: 4.6.7
     devDependencies:
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@types/react':
         specifier: ^18.3.28
@@ -1157,7 +1175,7 @@ importers:
         specifier: ^18.3.7
         version: 18.3.7(@types/react@18.3.28)
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       autoprefixer:
         specifier: ^10.5.0
@@ -1169,7 +1187,7 @@ importers:
         specifier: ^3.4.19
         version: 3.4.19(tsx@4.23.12)(yaml@2.9.1)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
 
   examples/harness-e2e-tui:
@@ -1215,16 +1233,16 @@ importers:
         version: 4.6.7
     devDependencies:
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       tsx:
-        specifier: 4.23.12
+        specifier: 'catalog:'
         version: 4.23.12
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
 
   examples/hono:
@@ -1246,16 +1264,16 @@ importers:
         version: 4.13.16
     devDependencies:
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       tsx:
-        specifier: 4.23.12
+        specifier: 'catalog:'
         version: 4.23.12
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
 
   examples/mcp:
@@ -1295,16 +1313,16 @@ importers:
         specifier: 5.0.0
         version: 5.0.0
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       tsx:
-        specifier: 4.23.12
+        specifier: 'catalog:'
         version: 4.23.12
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
 
   examples/nest:
@@ -1347,13 +1365,13 @@ importers:
         specifier: ^29.5.14
         version: 29.5.14
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@types/supertest':
         specifier: ^6.0.3
         version: 6.0.3
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       jest:
         specifier: ^29.7.0
@@ -1377,7 +1395,7 @@ importers:
         specifier: ^4.2.0
         version: 4.2.0
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
 
   examples/next:
@@ -1414,7 +1432,7 @@ importers:
         version: 4.6.7
     devDependencies:
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@types/react':
         specifier: ^18.3.28
@@ -1432,7 +1450,7 @@ importers:
         specifier: ^3.4.19
         version: 3.4.19(tsx@4.23.12)(yaml@2.9.1)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
 
   examples/next-agent:
@@ -1469,7 +1487,7 @@ importers:
         version: 4.6.7
     devDependencies:
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@types/react':
         specifier: ^18.3.28
@@ -1487,7 +1505,7 @@ importers:
         specifier: ^3.4.19
         version: 3.4.19(tsx@4.23.12)(yaml@2.9.1)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
 
   examples/next-fastapi:
@@ -1512,7 +1530,7 @@ importers:
         version: 18.3.1(react@18.3.1)
     devDependencies:
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@types/react':
         specifier: ^18.3.28
@@ -1533,7 +1551,7 @@ importers:
         specifier: ^3.4.19
         version: 3.4.19(tsx@4.23.12)(yaml@2.9.1)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
 
   examples/next-google-vertex:
@@ -1558,7 +1576,7 @@ importers:
         version: 18.3.1(react@18.3.1)
     devDependencies:
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@types/react':
         specifier: ^18.3.28
@@ -1573,7 +1591,7 @@ importers:
         specifier: ^3.4.19
         version: 3.4.19(tsx@4.23.12)(yaml@2.9.1)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
 
   examples/next-langchain:
@@ -1619,7 +1637,7 @@ importers:
         version: 4.6.7
     devDependencies:
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@types/react':
         specifier: ^18.3.28
@@ -1640,7 +1658,7 @@ importers:
         specifier: ^3.4.19
         version: 3.4.19(tsx@4.23.12)(yaml@2.9.1)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
 
   examples/next-openai-kasada-bot-protection:
@@ -1671,7 +1689,7 @@ importers:
         version: 1.7.4(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
     devDependencies:
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@types/react':
         specifier: ^18.3.28
@@ -1689,7 +1707,7 @@ importers:
         specifier: ^3.4.19
         version: 3.4.19(tsx@4.23.12)(yaml@2.9.1)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
 
   examples/next-openai-pages:
@@ -1717,7 +1735,7 @@ importers:
         version: 4.6.7
     devDependencies:
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@types/react':
         specifier: ^18.3.28
@@ -1735,7 +1753,7 @@ importers:
         specifier: ^3.4.19
         version: 3.4.19(tsx@4.23.12)(yaml@2.9.1)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
 
   examples/next-openai-telemetry:
@@ -1775,7 +1793,7 @@ importers:
         version: 4.6.7
     devDependencies:
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@types/react':
         specifier: ^18.3.28
@@ -1793,7 +1811,7 @@ importers:
         specifier: ^3.4.19
         version: 3.4.19(tsx@4.23.12)(yaml@2.9.1)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
 
   examples/next-openai-telemetry-sentry:
@@ -1839,7 +1857,7 @@ importers:
         version: 4.6.7
     devDependencies:
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@types/react':
         specifier: ^18.3.28
@@ -1857,7 +1875,7 @@ importers:
         specifier: ^3.4.19
         version: 3.4.19(tsx@4.23.12)(yaml@2.9.1)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
 
   examples/next-openai-upstash-rate-limits:
@@ -1891,7 +1909,7 @@ importers:
         version: 1.7.4(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
     devDependencies:
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@types/react':
         specifier: ^18.3.28
@@ -1909,7 +1927,7 @@ importers:
         specifier: ^3.4.19
         version: 3.4.19(tsx@4.23.12)(yaml@2.9.1)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
 
   examples/next-workflow:
@@ -1952,7 +1970,7 @@ importers:
         version: 4.6.7
     devDependencies:
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@types/react':
         specifier: ^18.3.28
@@ -1970,7 +1988,7 @@ importers:
         specifier: ^3.4.19
         version: 3.4.19(tsx@4.23.12)(yaml@2.9.1)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
 
   examples/node-http-server:
@@ -1989,16 +2007,16 @@ importers:
         version: 4.6.7
     devDependencies:
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       tsx:
-        specifier: 4.23.12
+        specifier: 'catalog:'
         version: 4.23.12
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
 
   examples/nuxt-openai:
@@ -2023,7 +2041,7 @@ importers:
         specifier: 6.12.2
         version: 6.12.2(magicast@0.5.5)(supports-color@10.2.2)(tsx@4.23.12)(yaml@2.9.1)
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@vue/reactivity':
         specifier: 3.5.46
@@ -2074,7 +2092,7 @@ importers:
         specifier: ^7.3.1
         version: 7.3.1(svelte@5.59.1)(vite@8.3.8(@types/node@22.19.19)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(sass@1.97.3)(terser@5.50.0)(tsx@4.23.12)(yaml@2.9.1))
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       ai:
         specifier: workspace:*
@@ -2107,7 +2125,7 @@ importers:
         specifier: ^1.0.7
         version: 1.0.7(tailwindcss@3.4.19(tsx@4.23.12)(yaml@2.9.1))
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       vite:
         specifier: ^8.3.8
@@ -2177,10 +2195,10 @@ importers:
         specifier: 7.0.15
         version: 7.0.15
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -2192,13 +2210,13 @@ importers:
         specifier: ^0.28.2
         version: 0.28.2
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       tsx:
-        specifier: 4.23.12
+        specifier: 'catalog:'
         version: 4.23.12
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -2217,10 +2235,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -2229,10 +2247,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -2266,10 +2284,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -2278,10 +2296,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -2303,10 +2321,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -2318,10 +2336,10 @@ importers:
         specifier: ^24.1.3
         version: 24.1.3(supports-color@10.2.2)
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       vitest:
         specifier: ^4.1.11
@@ -2343,10 +2361,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -2355,10 +2373,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -2383,10 +2401,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -2395,10 +2413,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -2417,10 +2435,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -2429,10 +2447,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -2457,10 +2475,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -2472,10 +2490,10 @@ importers:
         specifier: workspace:*
         version: link:../ai
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -2497,10 +2515,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -2509,10 +2527,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -2531,10 +2549,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -2543,10 +2561,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -2565,10 +2583,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -2577,10 +2595,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -2599,10 +2617,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -2611,10 +2629,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -2633,10 +2651,10 @@ importers:
         version: link:../provider-utils
     devDependencies:
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -2645,10 +2663,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -2664,10 +2682,10 @@ importers:
         version: 3.0.0(@typescript/typescript6@6.0.2)
     devDependencies:
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -2679,10 +2697,10 @@ importers:
         specifier: workspace:*
         version: link:../ai
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -2713,13 +2731,13 @@ importers:
         specifier: ^0.12.0
         version: 0.12.0
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@types/semver':
         specifier: ^7.7.1
         version: 7.7.1
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -2734,13 +2752,13 @@ importers:
         specifier: 2.6.4
         version: 2.6.4(@types/node@22.19.19)(@typescript/typescript6@6.0.2)
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       tsx:
-        specifier: 4.23.12
+        specifier: 'catalog:'
         version: 4.23.12
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       vitest:
         specifier: ^4.1.11
@@ -2759,10 +2777,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -2771,10 +2789,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -2793,10 +2811,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -2805,10 +2823,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -2830,10 +2848,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -2842,10 +2860,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -2864,10 +2882,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -2876,10 +2894,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -2919,7 +2937,7 @@ importers:
         specifier: ^4.3.3
         version: 4.3.3(vite@7.3.7(@types/node@22.19.19)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(lightningcss@1.32.0)(sass@1.97.3)(terser@5.50.0)(tsx@4.23.12)(yaml@2.9.1))
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@types/react':
         specifier: ^18.3.28
@@ -2928,7 +2946,7 @@ importers:
         specifier: ^18.3.7
         version: 18.3.7(@types/react@18.3.28)
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -2967,16 +2985,16 @@ importers:
         specifier: ^4.3.3
         version: 4.3.3
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       tsx:
-        specifier: 4.23.12
+        specifier: 'catalog:'
         version: 4.23.12
       tw-animate-css:
         specifier: ^1.4.0
         version: 1.4.0
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       vaul:
         specifier: ^1.1.2
@@ -3004,10 +3022,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -3016,10 +3034,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -3038,10 +3056,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -3050,10 +3068,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -3075,10 +3093,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -3087,10 +3105,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -3109,10 +3127,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -3121,10 +3139,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -3146,10 +3164,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -3158,13 +3176,13 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       tsx:
-        specifier: 4.23.12
+        specifier: 'catalog:'
         version: 4.23.12
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -3183,10 +3201,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -3195,10 +3213,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -3217,10 +3235,10 @@ importers:
         version: link:../provider-utils
     devDependencies:
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -3229,10 +3247,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -3251,10 +3269,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -3263,10 +3281,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -3297,10 +3315,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -3309,10 +3327,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -3331,10 +3349,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -3343,10 +3361,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -3371,13 +3389,13 @@ importers:
         specifier: 2.7.1
         version: 2.7.1(@opentelemetry/api@1.9.1)
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@types/ws':
         specifier: ^8.5.13
         version: 8.18.1
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -3386,10 +3404,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       ws:
         specifier: ^8.21.0
@@ -3417,13 +3435,13 @@ importers:
         specifier: 1.32.2
         version: 1.32.2(@cfworker/json-schema@4.1.1)(supports-color@10.2.2)(zod@4.6.7)
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@types/ws':
         specifier: ^8.5.13
         version: 8.18.1
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -3432,10 +3450,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -3463,13 +3481,13 @@ importers:
         specifier: 1.32.2
         version: 1.32.2(@cfworker/json-schema@4.1.1)(supports-color@10.2.2)(zod@4.6.7)
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@types/ws':
         specifier: ^8.5.13
         version: 8.18.1
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -3478,10 +3496,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -3506,10 +3524,10 @@ importers:
         version: 0.2.2(@aws-sdk/client-bedrock-runtime@3.1127.0)(@cfworker/json-schema@4.1.1)(debug@4.4.3(supports-color@10.2.2))(livekit-client@2.23.0(@types/dom-mediacapture-record@1.0.22))(supports-color@10.2.2)
     devDependencies:
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -3518,10 +3536,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -3546,13 +3564,13 @@ importers:
         specifier: 0.172.0
         version: 0.172.0
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@types/ws':
         specifier: ^8.5.13
         version: 8.18.1
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -3561,10 +3579,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -3586,10 +3604,10 @@ importers:
         version: link:../provider-utils
     devDependencies:
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -3598,10 +3616,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -3632,13 +3650,13 @@ importers:
         specifier: 1.1.3
         version: 1.1.3(@cfworker/json-schema@4.1.1)(@langchain/core@1.5.1(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.21.0)(zod@4.6.7))(ws@8.21.0))(@langchain/langgraph@1.7.5(@langchain/core@1.5.1(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.21.0)(zod@4.6.7))(ws@8.21.0))(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(zod@4.6.7))(supports-color@10.2.2)
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@types/ws':
         specifier: ^8.5.13
         version: 8.18.1
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -3659,10 +3677,10 @@ importers:
         specifier: ^0.14.0
         version: 0.14.0(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.21.0)(zod@4.6.7))(ws@8.21.0)
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -3687,10 +3705,10 @@ importers:
         version: 0.0.18
     devDependencies:
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -3699,13 +3717,13 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       tsx:
-        specifier: 4.23.12
+        specifier: 'catalog:'
         version: 4.23.12
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -3733,10 +3751,10 @@ importers:
         specifier: 1.0.117
         version: 1.0.117
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -3745,10 +3763,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -3773,10 +3791,10 @@ importers:
         version: 3.0.0
     devDependencies:
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -3788,10 +3806,10 @@ importers:
         specifier: 1.0.94
         version: 1.0.94
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -3819,13 +3837,13 @@ importers:
         specifier: 1.19.6
         version: 1.19.6
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@types/ws':
         specifier: ^8.5.13
         version: 8.18.1
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -3837,10 +3855,10 @@ importers:
         specifier: 1.18.0
         version: 1.18.0
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -3865,10 +3883,10 @@ importers:
         specifier: workspace:*
         version: link:../sandbox-just-bash
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -3880,10 +3898,10 @@ importers:
         specifier: ^2.14.5
         version: 2.14.5(supports-color@10.2.2)
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -3902,10 +3920,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -3914,10 +3932,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -3939,10 +3957,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -3951,10 +3969,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -3973,10 +3991,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -3985,10 +4003,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -4007,10 +4025,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -4019,10 +4037,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -4041,10 +4059,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -4053,10 +4071,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -4078,10 +4096,10 @@ importers:
         specifier: ^1.3.0
         version: 1.3.0(@langchain/core@1.1.46(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.21.3)(zod@4.6.7))(ws@8.21.3))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.21.3)(zod@4.6.7))(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(svelte@5.55.7)(vue@3.5.46(@typescript/typescript6@6.0.2))(ws@8.21.3)(zod-to-json-schema@3.25.2(zod@4.6.7))(zod@4.6.7)
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -4090,10 +4108,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
 
   packages/liquid:
@@ -4106,10 +4124,10 @@ importers:
         version: link:../provider-utils
     devDependencies:
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -4118,10 +4136,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -4134,10 +4152,10 @@ importers:
         version: link:../ai
     devDependencies:
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -4146,10 +4164,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
 
   packages/luma:
@@ -4165,10 +4183,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -4177,10 +4195,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -4208,10 +4226,10 @@ importers:
         specifier: ^6.0.6
         version: 6.0.6
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -4220,10 +4238,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       vitest:
         specifier: ^4.1.11
@@ -4248,10 +4266,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -4260,10 +4278,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -4285,10 +4303,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -4297,10 +4315,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -4319,10 +4337,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -4334,10 +4352,10 @@ importers:
         specifier: ^2.23.0
         version: 2.23.0(@types/dom-mediacapture-record@1.0.22)
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -4356,10 +4374,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -4368,10 +4386,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -4390,10 +4408,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -4402,10 +4420,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -4424,10 +4442,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -4436,10 +4454,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -4458,10 +4476,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -4470,10 +4488,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -4501,10 +4519,10 @@ importers:
         specifier: 2.7.1
         version: 2.7.1(@opentelemetry/api@1.9.1)
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -4513,10 +4531,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -4538,10 +4556,10 @@ importers:
         specifier: ^5.0.0
         version: 5.0.0
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -4550,10 +4568,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -4572,10 +4590,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -4584,10 +4602,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -4609,10 +4627,10 @@ importers:
         version: 1.10.0
     devDependencies:
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -4624,10 +4642,10 @@ importers:
         specifier: workspace:*
         version: link:../ai
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
 
   packages/prodia:
@@ -4643,10 +4661,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -4655,10 +4673,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -4674,10 +4692,10 @@ importers:
         specifier: 7.0.15
         version: 7.0.15
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -4686,10 +4704,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
 
   packages/provider-utils:
@@ -4708,10 +4726,10 @@ importers:
         version: 3.1.1
     devDependencies:
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -4723,10 +4741,10 @@ importers:
         specifier: 2.7.0
         version: 2.7.0(@types/node@22.19.19)(@typescript/typescript6@6.0.2)
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -4748,10 +4766,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -4763,10 +4781,10 @@ importers:
         specifier: workspace:*
         version: link:../ai
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -4806,7 +4824,7 @@ importers:
         specifier: ^14.6.1
         version: 14.6.1(@testing-library/dom@10.4.1)
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@types/react':
         specifier: ^18.3.28
@@ -4815,7 +4833,7 @@ importers:
         specifier: ^18.3.7
         version: 18.3.7(@types/react@18.3.28)
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -4839,10 +4857,10 @@ importers:
         specifier: ^18.3.1
         version: 18.3.1(react@18.3.1)
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -4861,10 +4879,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -4873,10 +4891,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -4895,10 +4913,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -4907,10 +4925,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -4941,7 +4959,7 @@ importers:
         specifier: ^14.6.1
         version: 14.6.1(@testing-library/dom@10.4.1)
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@types/react':
         specifier: ^18.3.28
@@ -4950,7 +4968,7 @@ importers:
         specifier: ^18.3.7
         version: 18.3.7(@types/react@18.3.28)
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -4977,10 +4995,10 @@ importers:
         specifier: 18.3.0-canary-eb33bd747-20240312
         version: 18.3.0-canary-eb33bd747-20240312(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(webpack@5.105.2(@swc/core@1.15.3(@swc/helpers@0.5.23))(cssnano@7.1.9(postcss@8.5.26))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.32.0)(postcss@8.5.26)(uglify-js@3.19.3))
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -5017,10 +5035,10 @@ importers:
         version: 2.14.5(supports-color@10.2.2)
     devDependencies:
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -5029,10 +5047,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
 
   packages/sandbox-vercel:
@@ -5048,10 +5066,10 @@ importers:
         version: 3.9.0
     devDependencies:
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -5060,10 +5078,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
 
   packages/scaledown:
@@ -5082,10 +5100,10 @@ importers:
         specifier: ^5.0.0
         version: 5.0.0
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -5094,10 +5112,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -5116,10 +5134,10 @@ importers:
         version: link:../provider-utils
     devDependencies:
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -5128,10 +5146,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -5162,7 +5180,7 @@ importers:
         specifier: ^5.3.1
         version: 5.3.1(svelte@5.55.7)(vite@7.3.7(@types/node@22.19.19)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(lightningcss@1.32.0)(sass@1.97.3)(terser@5.50.0)(tsx@4.23.12)(yaml@2.9.1))(vitest@4.1.11(@edge-runtime/vm@5.0.0)(@opentelemetry/api@1.9.1)(@types/node@22.19.19)(jsdom@26.1.0(supports-color@10.2.2))(msw@2.14.6(@types/node@22.19.19)(@typescript/typescript6@6.0.2))(vite@7.3.7(@types/node@22.19.19)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(lightningcss@1.32.0)(sass@1.97.3)(terser@5.50.0)(tsx@4.23.12)(yaml@2.9.1)))
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -5180,7 +5198,7 @@ importers:
         specifier: ^4.4.8
         version: 4.4.8(@typescript/typescript6@6.0.2)(picomatch@4.0.7)(svelte@5.55.7)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       vite:
         specifier: ^7.3.7
@@ -5208,10 +5226,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -5220,10 +5238,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -5236,10 +5254,10 @@ importers:
         version: 2.14.6(@types/node@22.19.19)(@typescript/typescript6@6.0.2)
     devDependencies:
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -5248,10 +5266,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
 
   packages/togetherai:
@@ -5270,10 +5288,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -5282,10 +5300,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -5304,10 +5322,10 @@ importers:
         specifier: workspace:*
         version: link:../sandbox-vercel
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -5319,10 +5337,10 @@ importers:
         specifier: workspace:*
         version: link:../ai
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
 
   packages/tool-web-fetch:
@@ -5341,10 +5359,10 @@ importers:
         version: 4.6.7
     devDependencies:
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -5356,10 +5374,10 @@ importers:
         specifier: workspace:*
         version: link:../ai
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
 
   packages/topaz:
@@ -5375,10 +5393,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -5387,10 +5405,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -5406,10 +5424,10 @@ importers:
         specifier: workspace:*
         version: link:../provider
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -5418,10 +5436,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       vitest:
         specifier: ^4.1.11
@@ -5446,10 +5464,10 @@ importers:
         specifier: ^5.0.0
         version: 5.0.0
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -5458,10 +5476,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -5474,10 +5492,10 @@ importers:
         version: link:../provider-utils
     devDependencies:
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@valibot/to-json-schema':
         specifier: ^1.7.0
@@ -5489,10 +5507,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       valibot:
         specifier: ^1.4.0
@@ -5511,10 +5529,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -5523,10 +5541,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -5560,10 +5578,10 @@ importers:
         specifier: ^8.1.0
         version: 8.1.0(@vue/compiler-dom@3.5.46)(@vue/compiler-sfc@3.5.41)(@vue/server-renderer@3.5.46)(vue@3.5.46(@typescript/typescript6@6.0.2))
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -5581,10 +5599,10 @@ importers:
         specifier: 2.6.4
         version: 2.6.4(@types/node@22.19.19)(@typescript/typescript6@6.0.2)
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       vitest:
         specifier: 4.1.11
@@ -5618,10 +5636,10 @@ importers:
         specifier: 2.7.1
         version: 2.7.1(@opentelemetry/api@1.9.1)
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -5633,10 +5651,10 @@ importers:
         specifier: 5.0.2
         version: 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(supports-color@10.2.2)(vite@7.3.7(@types/node@22.19.19)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(lightningcss@1.32.0)(sass@1.97.3)(terser@5.50.0)(tsx@4.23.12)(yaml@2.9.1))(vitest@4.1.11(@edge-runtime/vm@5.0.0)(@opentelemetry/api@1.9.1)(@types/node@22.19.19)(jsdom@26.1.0(supports-color@10.2.2))(msw@2.14.6(@types/node@22.19.19)(@typescript/typescript6@6.0.2))(vite@7.3.7(@types/node@22.19.19)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(lightningcss@1.32.0)(sass@1.97.3)(terser@5.50.0)(tsx@4.23.12)(yaml@2.9.1)))(ws@8.21.3)
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       vitest:
         specifier: 4.1.11
@@ -5655,10 +5673,10 @@ importers:
         version: link:../harness
     devDependencies:
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -5670,10 +5688,10 @@ importers:
         specifier: workspace:*
         version: link:../ai
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       workflow:
         specifier: 5.1.0
@@ -5692,10 +5710,10 @@ importers:
         specifier: workspace:*
         version: link:../test-server
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -5704,10 +5722,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -5726,10 +5744,10 @@ importers:
         version: link:../provider-utils
     devDependencies:
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -5738,10 +5756,10 @@ importers:
         specifier: workspace:*
         version: link:../../tools/tsdown-config
       tsdown:
-        specifier: ^0.23.0
+        specifier: 'catalog:'
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -5750,10 +5768,10 @@ importers:
   tools/analyze-downloads:
     devDependencies:
       tsx:
-        specifier: 4.23.12
+        specifier: 'catalog:'
         version: 4.23.12
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
 
   tools/bundler-tests:
@@ -5768,10 +5786,10 @@ importers:
   tools/generate-llms-txt:
     devDependencies:
       tsx:
-        specifier: 4.23.12
+        specifier: 'catalog:'
         version: 4.23.12
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
 
   tools/integration-tests:
@@ -5789,10 +5807,10 @@ importers:
         specifier: ^5.0.0
         version: 5.0.0
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
@@ -5801,7 +5819,7 @@ importers:
         specifier: workspace:*
         version: link:../../packages/ai
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
@@ -5814,16 +5832,16 @@ importers:
         version: 1.0.0-beta.15(zod@4.6.7)
     devDependencies:
       '@types/node':
-        specifier: 22.19.19
+        specifier: 'catalog:'
         version: 22.19.19
       '@typescript/native':
-        specifier: npm:typescript@7.0.2
+        specifier: 'catalog:'
         version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
         version: link:../tsconfig
       typescript:
-        specifier: npm:@typescript/typescript6@6.0.2
+        specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7

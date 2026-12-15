@@ -11,7 +11,7 @@
     ]
   },
   "devDependencies": {
-    "tsx": "4.23.12",
-    "typescript": "npm:@typescript/typescript6@6.0.2"
+    "tsx": "catalog:",
+    "typescript": "catalog:"
   }
 }
