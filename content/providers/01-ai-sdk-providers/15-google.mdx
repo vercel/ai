@@ -3331,15 +3331,17 @@ Apply thresholds in application code, for example
 
 The following decision models are available:
 
-| Model               | Notes                                                      |
-| ------------------- | ---------------------------------------------------------- |
-| `gemini-decision-2` | Higher accuracy and lower latency than `gemini-decision-1` |
-| `gemini-decision-1` | First-generation decision model                            |
+| Model               | Boolean probability | Score confidence                               |
+| ------------------- | ------------------- | ---------------------------------------------- |
+| `gemini-decision-2` | `0` to `1`          | How tightly the distribution clusters on score |
+| `gemini-decision-1` | `0.01` to `0.99`    | Probability of the most likely level           |
 
 Both models accept up to 1,000 questions and 262,144 input tokens per call.
-`gemini-decision-2` is calibrated differently from `gemini-decision-1`,
-especially for the confidence of Score questions. Validate existing thresholds
-against labeled examples before switching models.
+Switching from `gemini-decision-1` to `gemini-decision-2` changes thresholded
+logic: do not assume probabilities stay within `0.01` and `0.99`, and re-tune
+thresholds against labeled examples before switching models. To get the
+probability of the most likely Score level on `gemini-decision-2`, read the
+answer's `probabilities` instead of the confidence.
 
 Confidence values are available at `result.providerMetadata.google.confidence`,
 keyed by question ID. Score legends are at `result.providerMetadata.google.legend`.
