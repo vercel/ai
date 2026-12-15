@@ -142,7 +142,7 @@ function filterTelemetryToolsContext(options: {
   const { toolsContext, includeToolsContext } = options;
   const result: Record<string, Context> = Object.create(null);
   if (includeToolsContext == null) {
-    return result as InferToolSetContext<ToolSet>;
+    return result;
   }
   for (const [toolName, toolContext] of Object.entries(toolsContext)) {
     const includeToolContext = Object.hasOwn(includeToolsContext, toolName)
@@ -153,7 +153,7 @@ function filterTelemetryToolsContext(options: {
       includeContext: includeToolContext,
     });
   }
-  return result as InferToolSetContext<ToolSet>;
+  return result;
 }
 
 /**
@@ -239,15 +239,11 @@ export async function captureTurnTelemetryContext(options: {
 
   const filteredRuntimeContext = filterTelemetryContext({
     context: runtimeContext,
-    includeContext: telemetry.includeRuntimeContext as
-      | Record<string, boolean | undefined>
-      | undefined,
+    includeContext: telemetry.includeRuntimeContext,
   });
   const filteredToolsContext = filterTelemetryToolsContext({
     toolsContext,
-    includeToolsContext: telemetry.includeToolsContext as
-      | Record<string, Record<string, boolean | undefined> | undefined>
-      | undefined,
+    includeToolsContext: telemetry.includeToolsContext,
   });
 
   const contexts: Array<SerializableValue | null> = [];
@@ -464,15 +460,11 @@ export async function reportFinishedTurnTelemetry(options: {
     const resolved = await resolveTurnContext({ submissionIds });
     runtimeContext = filterTelemetryContext({
       context: resolved.runtimeContext,
-      includeContext: telemetry?.includeRuntimeContext as
-        | Record<string, boolean | undefined>
-        | undefined,
+      includeContext: telemetry?.includeRuntimeContext,
     });
     toolsContext = filterTelemetryToolsContext({
       toolsContext: resolved.toolsContext,
-      includeToolsContext: telemetry?.includeToolsContext as
-        | Record<string, Record<string, boolean | undefined> | undefined>
-        | undefined,
+      includeToolsContext: telemetry?.includeToolsContext,
     });
   } catch {
     // Fall back to empty contexts if resolution fails.
