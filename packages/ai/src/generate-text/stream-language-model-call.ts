@@ -4,7 +4,6 @@ import {
 } from '../telemetry/get-request-origin';
 import {
   getErrorMessage,
-  type LanguageModelV4Content,
   type LanguageModelV4Prompt,
   type LanguageModelV4StreamPart,
   type LanguageModelV4ToolChoice,
@@ -48,9 +47,12 @@ import { notify } from '../util/notify';
 import { now as originalNow } from '../util/now';
 import { ToolChoiceViolationError } from '../error';
 import { calculateTokensPerSecond } from './calculate-tokens-per-second';
-import type { ContentPart } from './content-part';
 import { DefaultGeneratedFileWithType } from './generated-file';
 import type { OutputChunkTimingStats } from './step-result';
+import {
+  createRawLanguageModelContentAccumulator,
+  createStreamContentAccumulator,
+} from './stream-content-accumulator';
 import type {
   OnLanguageModelCallEndCallback,
   OnLanguageModelCallStartCallback,
@@ -462,12 +464,14 @@ function createLanguageModelV4StreamPartToLanguageModelStreamPartTransform<
   // keep track of parsed tool calls so provider-emitted approval requests can reference them
   // keep track of tool inputs for provider-side tool results
   const toolCallsByToolCallId = new Map<string, TypedToolCall<TOOLS>>();
-  const modelCallContent: Array<ContentPart<TOOLS>> = [];
-  const rawModelCallContent: Array<LanguageModelV4Content> = [];
-  const textPartIndexes = new Map<string, number>();
-  const reasoningPartIndexes = new Map<string, number>();
-  const rawTextPartIndexes = new Map<string, number>();
-  const rawReasoningPartIndexes = new Map<string, number>();
+  const modelCallContentAccumulator = createStreamContentAccumulator<TOOLS>({
+    collectContent,
+    includePreliminaryToolResults: true,
+  });
+  const rawModelCallContentAccumulator =
+    createRawLanguageModelContentAccumulator({
+      collectContent,
+    });
   let responseId = generateId();
   let responseModelId = modelId;
   let timeToFirstOutputMs: number | undefined;
@@ -529,102 +533,52 @@ function createLanguageModelV4StreamPartToLanguageModelStreamPartTransform<
           break;
 
         case 'text-start':
-          upsertTextContentPart({
-            enabled: collectContent,
-            content: modelCallContent,
-            rawContent: rawModelCallContent,
-            partIndexes: textPartIndexes,
-            rawPartIndexes: rawTextPartIndexes,
-            id: chunk.id,
-            type: 'text',
-            providerMetadata: chunk.providerMetadata,
-          });
+          modelCallContentAccumulator.addPart(chunk);
+          rawModelCallContentAccumulator.addPart(chunk);
           controller.enqueue(chunk);
           break;
 
-        case 'text-delta':
-          upsertTextContentPart({
-            enabled: collectContent,
-            content: modelCallContent,
-            rawContent: rawModelCallContent,
-            partIndexes: textPartIndexes,
-            rawPartIndexes: rawTextPartIndexes,
-            id: chunk.id,
-            type: 'text',
-            textDelta: chunk.delta,
-            providerMetadata: chunk.providerMetadata,
-          });
-          controller.enqueue({
+        case 'text-delta': {
+          const textDeltaPart = {
             type: 'text-delta',
             id: chunk.id,
             text: chunk.delta,
             providerMetadata: chunk.providerMetadata,
-          });
+          } as const;
+          modelCallContentAccumulator.addPart(textDeltaPart);
+          rawModelCallContentAccumulator.addPart(chunk);
+          controller.enqueue(textDeltaPart);
           break;
+        }
 
         case 'text-end':
-          upsertTextContentPart({
-            enabled: collectContent,
-            content: modelCallContent,
-            rawContent: rawModelCallContent,
-            partIndexes: textPartIndexes,
-            rawPartIndexes: rawTextPartIndexes,
-            id: chunk.id,
-            type: 'text',
-            providerMetadata: chunk.providerMetadata,
-          });
-          textPartIndexes.delete(chunk.id);
-          rawTextPartIndexes.delete(chunk.id);
+          modelCallContentAccumulator.addPart(chunk);
+          rawModelCallContentAccumulator.addPart(chunk);
           controller.enqueue(chunk);
           break;
 
         case 'reasoning-start':
-          upsertTextContentPart({
-            enabled: collectContent,
-            content: modelCallContent,
-            rawContent: rawModelCallContent,
-            partIndexes: reasoningPartIndexes,
-            rawPartIndexes: rawReasoningPartIndexes,
-            id: chunk.id,
-            type: 'reasoning',
-            providerMetadata: chunk.providerMetadata,
-          });
+          modelCallContentAccumulator.addPart(chunk);
+          rawModelCallContentAccumulator.addPart(chunk);
           controller.enqueue(chunk);
           break;
 
-        case 'reasoning-delta':
-          upsertTextContentPart({
-            enabled: collectContent,
-            content: modelCallContent,
-            rawContent: rawModelCallContent,
-            partIndexes: reasoningPartIndexes,
-            rawPartIndexes: rawReasoningPartIndexes,
-            id: chunk.id,
-            type: 'reasoning',
-            textDelta: chunk.delta,
-            providerMetadata: chunk.providerMetadata,
-          });
-          controller.enqueue({
+        case 'reasoning-delta': {
+          const reasoningDeltaPart = {
             type: 'reasoning-delta',
             id: chunk.id,
             text: chunk.delta,
             providerMetadata: chunk.providerMetadata,
-          });
+          } as const;
+          modelCallContentAccumulator.addPart(reasoningDeltaPart);
+          rawModelCallContentAccumulator.addPart(chunk);
+          controller.enqueue(reasoningDeltaPart);
           break;
+        }
 
         case 'reasoning-end':
-          upsertTextContentPart({
-            enabled: collectContent,
-            content: modelCallContent,
-            rawContent: rawModelCallContent,
-            partIndexes: reasoningPartIndexes,
-            rawPartIndexes: rawReasoningPartIndexes,
-            id: chunk.id,
-            type: 'reasoning',
-            providerMetadata: chunk.providerMetadata,
-          });
-          reasoningPartIndexes.delete(chunk.id);
-          rawReasoningPartIndexes.delete(chunk.id);
+          modelCallContentAccumulator.addPart(chunk);
+          rawModelCallContentAccumulator.addPart(chunk);
           controller.enqueue(chunk);
           break;
 
@@ -639,21 +593,16 @@ function createLanguageModelV4StreamPartToLanguageModelStreamPartTransform<
             mediaType: chunk.mediaType,
           });
 
-          if (collectContent)
-            modelCallContent.push({
-              type: chunk.type,
-              file,
-              ...(chunk.providerMetadata != null
-                ? { providerMetadata: chunk.providerMetadata }
-                : {}),
-            });
-          if (collectContent) rawModelCallContent.push(chunk);
-
-          controller.enqueue({
+          const filePart = {
             type: chunk.type,
             file,
             providerMetadata: chunk.providerMetadata,
-          });
+          } as const;
+
+          modelCallContentAccumulator.addPart(filePart);
+          rawModelCallContentAccumulator.addPart(chunk);
+
+          controller.enqueue(filePart);
           break;
         }
 
@@ -698,7 +647,7 @@ function createLanguageModelV4StreamPartToLanguageModelStreamPartTransform<
               modelId: responseModelId,
               finishReason: chunk.finishReason.unified,
               usage,
-              content: modelCallContent,
+              content: modelCallContentAccumulator.content,
               responseId,
               ...(request?.url != null
                 ? { request: { url: getRequestOrigin(request.url) } }
@@ -729,7 +678,7 @@ function createLanguageModelV4StreamPartToLanguageModelStreamPartTransform<
                   finishReason: chunk.finishReason.unified,
                   provider,
                   modelId,
-                  content: rawModelCallContent,
+                  content: rawModelCallContentAccumulator.content,
                 })
               : undefined;
 
@@ -760,7 +709,7 @@ function createLanguageModelV4StreamPartToLanguageModelStreamPartTransform<
         }
 
         case 'tool-call': {
-          if (collectContent) rawModelCallContent.push(chunk);
+          rawModelCallContentAccumulator.addPart(chunk);
 
           try {
             const toolCall = await parseToolCall({
@@ -774,7 +723,7 @@ function createLanguageModelV4StreamPartToLanguageModelStreamPartTransform<
             });
 
             toolCallsByToolCallId.set(toolCall.toolCallId, toolCall);
-            if (collectContent) modelCallContent.push(toolCall);
+            modelCallContentAccumulator.addPart(toolCall);
 
             if (withholdToolParts) {
               break;
@@ -807,7 +756,7 @@ function createLanguageModelV4StreamPartToLanguageModelStreamPartTransform<
         }
 
         case 'tool-approval-request': {
-          if (collectContent) rawModelCallContent.push(chunk);
+          rawModelCallContentAccumulator.addPart(chunk);
 
           if (withholdToolParts) {
             break;
@@ -833,12 +782,12 @@ function createLanguageModelV4StreamPartToLanguageModelStreamPartTransform<
           } as const;
 
           controller.enqueue(toolApprovalRequest);
-          if (collectContent) modelCallContent.push(toolApprovalRequest);
+          modelCallContentAccumulator.addPart(toolApprovalRequest);
           break;
         }
 
         case 'tool-result': {
-          if (collectContent) rawModelCallContent.push(chunk);
+          rawModelCallContentAccumulator.addPart(chunk);
 
           const toolName = chunk.toolName;
           const toolCall = toolCallsByToolCallId.get(chunk.toolCallId);
@@ -879,7 +828,7 @@ function createLanguageModelV4StreamPartToLanguageModelStreamPartTransform<
               } as TypedToolResult<TOOLS>);
 
           if (!withholdToolParts) controller.enqueue(toolResultPart);
-          if (collectContent) modelCallContent.push(toolResultPart);
+          modelCallContentAccumulator.addPart(toolResultPart);
 
           break;
         }
@@ -920,8 +869,8 @@ function createLanguageModelV4StreamPartToLanguageModelStreamPartTransform<
 
         default:
           if (chunk.type === 'custom' || chunk.type === 'source') {
-            if (collectContent) modelCallContent.push(chunk);
-            if (collectContent) rawModelCallContent.push(chunk);
+            modelCallContentAccumulator.addPart(chunk);
+            rawModelCallContentAccumulator.addPart(chunk);
           }
 
           controller.enqueue(chunk);
@@ -968,73 +917,4 @@ function calculateNearestRankPercentile(
   percentile: number,
 ): number {
   return sortedValues[Math.ceil(percentile * sortedValues.length) - 1];
-}
-
-/**
- * Appends a text or reasoning content part into the content array and updates the part indexes.
- */
-function upsertTextContentPart<TOOLS extends ToolSet>({
-  enabled,
-  content,
-  rawContent,
-  partIndexes,
-  rawPartIndexes,
-  id,
-  type,
-  textDelta,
-  providerMetadata,
-}: {
-  enabled: boolean;
-  content: Array<ContentPart<TOOLS>>;
-  rawContent: Array<LanguageModelV4Content>;
-  partIndexes: Map<string, number>;
-  rawPartIndexes: Map<string, number>;
-  id: string;
-  type: 'text' | 'reasoning';
-  textDelta?: string;
-  providerMetadata?: ProviderMetadata;
-}) {
-  if (!enabled) return;
-  let partIndex = partIndexes.get(id);
-
-  if (partIndex == null) {
-    partIndex =
-      content.push({
-        type,
-        text: '',
-        ...(providerMetadata != null ? { providerMetadata } : {}),
-      }) - 1;
-    partIndexes.set(id, partIndex);
-  }
-
-  let rawPartIndex = rawPartIndexes.get(id);
-
-  if (rawPartIndex == null) {
-    rawPartIndex =
-      rawContent.push({
-        type,
-        text: '',
-        ...(providerMetadata != null ? { providerMetadata } : {}),
-      }) - 1;
-    rawPartIndexes.set(id, rawPartIndex);
-  }
-
-  const part = content[partIndex] as {
-    text: string;
-    providerMetadata?: ProviderMetadata;
-  };
-  const rawPart = rawContent[rawPartIndex] as {
-    text: string;
-    providerMetadata?: ProviderMetadata;
-  };
-
-  if (textDelta != null) {
-    part.text += textDelta;
-    rawPart.text += textDelta;
-  }
-
-  if (providerMetadata != null) {
-    part.providerMetadata = providerMetadata;
-    rawPart.providerMetadata = providerMetadata;
-  }
 }
