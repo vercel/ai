@@ -98,7 +98,7 @@ type BaseTool<
    *
    * You can use descriptions on the schema properties to make the input understandable for the language model.
    */
-  inputSchema: FlexibleSchema<INPUT>;
+  inputSchema?: FlexibleSchema<INPUT>;
 
   /**
    * An optional schema describing the context that the tool expects.
