@@ -64,6 +64,8 @@ All paths below are relative to this directory. Run any script with
 | [anthropic/basic.ts](./anthropic/basic.ts)                               | Decide answers to all three question types with Anthropic.                                            |
 | [google/basic.ts](./google/basic.ts)                                     | Call Gemini Decisions directly and inspect native probabilities and confidence.                       |
 | [google/resolution.ts](./google/resolution.ts)                           | Set the visual resolution per file and as a call-level default for Gemini Decisions.                  |
+| [google-vertex/basic.ts](./google-vertex/basic.ts)                       | Call Gemini Decisions on Vertex AI with Google Cloud credentials.                                     |
+| [google-vertex/image.ts](./google-vertex/image.ts)                       | Ask Gemini Decisions on Vertex AI about an image at low resolution.                                   |
 
 ## Interpreting results
 
