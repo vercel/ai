@@ -533,6 +533,9 @@ function createLanguageModelV4StreamPartToLanguageModelStreamPartTransform<
           break;
 
         case 'text-start':
+        case 'text-end':
+        case 'reasoning-start':
+        case 'reasoning-end':
           modelCallContentAccumulator.addPart(chunk);
           rawModelCallContentAccumulator.addPart(chunk);
           controller.enqueue(chunk);
@@ -551,18 +554,6 @@ function createLanguageModelV4StreamPartToLanguageModelStreamPartTransform<
           break;
         }
 
-        case 'text-end':
-          modelCallContentAccumulator.addPart(chunk);
-          rawModelCallContentAccumulator.addPart(chunk);
-          controller.enqueue(chunk);
-          break;
-
-        case 'reasoning-start':
-          modelCallContentAccumulator.addPart(chunk);
-          rawModelCallContentAccumulator.addPart(chunk);
-          controller.enqueue(chunk);
-          break;
-
         case 'reasoning-delta': {
           const reasoningDeltaPart = {
             type: 'reasoning-delta',
@@ -575,12 +566,6 @@ function createLanguageModelV4StreamPartToLanguageModelStreamPartTransform<
           controller.enqueue(reasoningDeltaPart);
           break;
         }
-
-        case 'reasoning-end':
-          modelCallContentAccumulator.addPart(chunk);
-          rawModelCallContentAccumulator.addPart(chunk);
-          controller.enqueue(chunk);
-          break;
 
         case 'file':
         case 'reasoning-file': {

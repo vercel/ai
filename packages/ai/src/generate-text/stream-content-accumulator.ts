@@ -8,55 +8,22 @@ import type { ProviderMetadata } from '../types/provider-metadata';
 import type { ContentPart } from './content-part';
 import type { TextStreamPart } from './stream-text-result';
 
-type TextContentPart = {
-  type: 'text';
-  text: string;
-  citations?: Array<Citation>;
-  providerMetadata?: ProviderMetadata;
-};
+const UNHANDLED = Symbol('unhandled');
 
-type ReasoningContentPart = {
-  type: 'reasoning';
-  text: string;
-  providerMetadata?: ProviderMetadata;
-};
-
-type TextOrReasoningStreamPart =
+type BlockPart =
   | {
-      type: 'text-start';
-      id: string;
-      providerMetadata?: ProviderMetadata;
-    }
-  | {
-      type: 'text-delta';
-      id: string;
+      type: 'text';
       text: string;
-      providerMetadata?: ProviderMetadata;
-    }
-  | {
-      type: 'text-end';
-      id: string;
       citations?: Array<Citation>;
       providerMetadata?: ProviderMetadata;
     }
   | {
-      type: 'reasoning-start';
-      id: string;
-      providerMetadata?: ProviderMetadata;
-    }
-  | {
-      type: 'reasoning-delta';
-      id: string;
+      type: 'reasoning';
       text: string;
-      providerMetadata?: ProviderMetadata;
-    }
-  | {
-      type: 'reasoning-end';
-      id: string;
       providerMetadata?: ProviderMetadata;
     };
 
-function createTextAndReasoningTracker({
+function createBlockAccumulator({
   collectContent,
   strictPartLifecycle,
   includeUndefinedProviderMetadata,
@@ -65,152 +32,115 @@ function createTextAndReasoningTracker({
   collectContent: boolean;
   strictPartLifecycle: boolean;
   includeUndefinedProviderMetadata: boolean;
-  pushPart: (part: TextContentPart | ReasoningContentPart) => void;
+  pushPart: (part: BlockPart) => void;
 }) {
-  const activeTextParts = new Map<string, TextContentPart>();
-  const activeReasoningParts = new Map<string, ReasoningContentPart>();
+  const active = {
+    text: new Map<string, BlockPart>(),
+    reasoning: new Map<string, BlockPart>(),
+  };
 
-  const createTextPart = (
+  const createPart = (
+    type: 'text' | 'reasoning',
     providerMetadata: ProviderMetadata | undefined,
-  ): TextContentPart =>
+  ): BlockPart =>
     includeUndefinedProviderMetadata
-      ? { type: 'text', text: '', providerMetadata }
+      ? { type, text: '', providerMetadata }
       : {
-          type: 'text',
+          type,
           text: '',
           ...(providerMetadata != null ? { providerMetadata } : {}),
         };
 
-  const createReasoningPart = (
-    providerMetadata: ProviderMetadata | undefined,
-  ): ReasoningContentPart =>
-    includeUndefinedProviderMetadata
-      ? { type: 'reasoning', text: '', providerMetadata }
-      : {
-          type: 'reasoning',
-          text: '',
-          ...(providerMetadata != null ? { providerMetadata } : {}),
-        };
+  const update = (
+    type: 'text' | 'reasoning',
+    phase: 'start' | 'delta' | 'end',
+    id: string,
+    providerMetadata?: ProviderMetadata,
+    delta?: string,
+    citations?: Array<Citation>,
+  ): string | undefined => {
+    if (!collectContent && !strictPartLifecycle) return undefined;
+
+    const map = active[type];
+    if (phase === 'start') {
+      if (!strictPartLifecycle) {
+        const existing = map.get(id);
+        if (existing != null) {
+          if (providerMetadata != null) {
+            existing.providerMetadata = providerMetadata;
+          }
+          return undefined;
+        }
+      }
+      const part = createPart(type, providerMetadata);
+      map.set(id, part);
+      if (collectContent) pushPart(part);
+      return undefined;
+    }
+
+    let part = map.get(id);
+    if (part == null) {
+      if (strictPartLifecycle) return `${type} part ${id} not found`;
+      part = createPart(type, providerMetadata);
+      if (phase === 'delta') map.set(id, part);
+      if (collectContent) pushPart(part);
+    }
+
+    if (delta != null && collectContent) part.text += delta;
+    if (providerMetadata != null) part.providerMetadata = providerMetadata;
+    if (phase === 'end') {
+      if (collectContent && part.type === 'text' && citations != null) {
+        part.citations = citations;
+      }
+      map.delete(id);
+    }
+    return undefined;
+  };
 
   return {
-    addPart(part: TextOrReasoningStreamPart): string | undefined {
-      if (!collectContent && !strictPartLifecycle) {
-        return undefined;
-      }
-
+    addBlockPart<TOOLS extends ToolSet>(
+      part: TextStreamPart<TOOLS> | LanguageModelV4StreamPart,
+    ): string | undefined | typeof UNHANDLED {
       switch (part.type) {
-        case 'text-start': {
-          if (!strictPartLifecycle) {
-            const existing = activeTextParts.get(part.id);
-            if (existing != null) {
-              if (part.providerMetadata != null) {
-                existing.providerMetadata = part.providerMetadata;
-              }
-              return undefined;
-            }
-          }
-
-          const textPart = createTextPart(part.providerMetadata);
-          activeTextParts.set(part.id, textPart);
-          if (collectContent) pushPart(textPart);
-          return undefined;
-        }
-
-        case 'text-delta': {
-          let textPart = activeTextParts.get(part.id);
-          if (textPart == null) {
-            if (strictPartLifecycle) {
-              return `text part ${part.id} not found`;
-            }
-            textPart = createTextPart(part.providerMetadata);
-            activeTextParts.set(part.id, textPart);
-            if (collectContent) pushPart(textPart);
-          }
-
-          if (collectContent) textPart.text += part.text;
-          if (part.providerMetadata != null) {
-            textPart.providerMetadata = part.providerMetadata;
-          }
-          return undefined;
-        }
-
-        case 'text-end': {
-          let textPart = activeTextParts.get(part.id);
-          if (textPart == null) {
-            if (strictPartLifecycle) {
-              return `text part ${part.id} not found`;
-            }
-            textPart = createTextPart(part.providerMetadata);
-            if (collectContent) pushPart(textPart);
-          }
-
-          if (part.providerMetadata != null) {
-            textPart.providerMetadata = part.providerMetadata;
-          }
-          if (collectContent && part.citations != null) {
-            textPart.citations = part.citations;
-          }
-          activeTextParts.delete(part.id);
-          return undefined;
-        }
-
-        case 'reasoning-start': {
-          if (!strictPartLifecycle) {
-            const existing = activeReasoningParts.get(part.id);
-            if (existing != null) {
-              if (part.providerMetadata != null) {
-                existing.providerMetadata = part.providerMetadata;
-              }
-              return undefined;
-            }
-          }
-
-          const reasoningPart = createReasoningPart(part.providerMetadata);
-          activeReasoningParts.set(part.id, reasoningPart);
-          if (collectContent) pushPart(reasoningPart);
-          return undefined;
-        }
-
-        case 'reasoning-delta': {
-          let reasoningPart = activeReasoningParts.get(part.id);
-          if (reasoningPart == null) {
-            if (strictPartLifecycle) {
-              return `reasoning part ${part.id} not found`;
-            }
-            reasoningPart = createReasoningPart(part.providerMetadata);
-            activeReasoningParts.set(part.id, reasoningPart);
-            if (collectContent) pushPart(reasoningPart);
-          }
-
-          if (collectContent) reasoningPart.text += part.text;
-          if (part.providerMetadata != null) {
-            reasoningPart.providerMetadata = part.providerMetadata;
-          }
-          return undefined;
-        }
-
-        case 'reasoning-end': {
-          let reasoningPart = activeReasoningParts.get(part.id);
-          if (reasoningPart == null) {
-            if (strictPartLifecycle) {
-              return `reasoning part ${part.id} not found`;
-            }
-            reasoningPart = createReasoningPart(part.providerMetadata);
-            if (collectContent) pushPart(reasoningPart);
-          }
-
-          if (part.providerMetadata != null) {
-            reasoningPart.providerMetadata = part.providerMetadata;
-          }
-          activeReasoningParts.delete(part.id);
-          return undefined;
-        }
+        case 'text-start':
+          return update('text', 'start', part.id, part.providerMetadata);
+        case 'text-delta':
+          return update(
+            'text',
+            'delta',
+            part.id,
+            part.providerMetadata,
+            'text' in part ? part.text : part.delta,
+          );
+        case 'text-end':
+          return update(
+            'text',
+            'end',
+            part.id,
+            part.providerMetadata,
+            undefined,
+            part.citations,
+          );
+        case 'reasoning-start':
+          return update('reasoning', 'start', part.id, part.providerMetadata);
+        case 'reasoning-delta':
+          return update(
+            'reasoning',
+            'delta',
+            part.id,
+            part.providerMetadata,
+            'text' in part ? part.text : part.delta,
+          );
+        case 'reasoning-end':
+          return update('reasoning', 'end', part.id, part.providerMetadata);
+        default:
+          return UNHANDLED;
       }
     },
 
-    reset() {
-      activeTextParts.clear();
-      activeReasoningParts.clear();
+    reset(): void {
+      active.text.clear();
+      active.reasoning.clear();
     },
   };
 }
@@ -219,8 +149,7 @@ function createTextAndReasoningTracker({
  * Accumulates normalized `ContentPart` entries from stream parts.
  *
  * Shared by `streamLanguageModelCall` (for `onLanguageModelCallEnd`) and
- * `streamText` (for step and result `content`) so text citations, metadata,
- * and content parts stay consistent across both stages.
+ * `streamText` (for step and result `content`).
  */
 export function createStreamContentAccumulator<TOOLS extends ToolSet>({
   collectContent,
@@ -229,24 +158,12 @@ export function createStreamContentAccumulator<TOOLS extends ToolSet>({
   includePreliminaryToolResults = false,
 }: {
   collectContent: boolean;
-  /**
-   * When true, `text-delta`/`text-end`/`reasoning-delta`/`reasoning-end`
-   * without a prior `*-start` return an error string instead of upserting.
-   */
   strictPartLifecycle?: boolean;
-  /**
-   * When true, `providerMetadata` is always included on text/reasoning parts
-   * even when `undefined`. When false, nullish `providerMetadata` is omitted.
-   */
   includeUndefinedProviderMetadata?: boolean;
-  /**
-   * When true, `tool-result` parts with `preliminary: true` are included.
-   */
   includePreliminaryToolResults?: boolean;
 }) {
   let content: Array<ContentPart<TOOLS>> = [];
-
-  const textAndReasoning = createTextAndReasoningTracker({
+  const blocks = createBlockAccumulator({
     collectContent,
     strictPartLifecycle,
     includeUndefinedProviderMetadata,
@@ -261,42 +178,33 @@ export function createStreamContentAccumulator<TOOLS extends ToolSet>({
     },
 
     addPart(part: TextStreamPart<TOOLS>): string | undefined {
-      switch (part.type) {
-        case 'text-start':
-        case 'text-delta':
-        case 'text-end':
-        case 'reasoning-start':
-        case 'reasoning-delta':
-        case 'reasoning-end':
-          return textAndReasoning.addPart(part);
+      const blockResult = blocks.addBlockPart(part);
+      if (blockResult !== UNHANDLED) return blockResult;
+      if (!collectContent) return undefined;
 
+      switch (part.type) {
         case 'custom':
         case 'source':
         case 'tool-call':
         case 'tool-approval-request':
         case 'tool-approval-response':
         case 'tool-error':
-          if (collectContent) content.push(part);
+          content.push(part);
           return undefined;
 
         case 'file':
         case 'reasoning-file':
-          if (collectContent) {
-            content.push({
-              type: part.type,
-              file: part.file,
-              ...(part.providerMetadata != null
-                ? { providerMetadata: part.providerMetadata }
-                : {}),
-            });
-          }
+          content.push({
+            type: part.type,
+            file: part.file,
+            ...(part.providerMetadata != null
+              ? { providerMetadata: part.providerMetadata }
+              : {}),
+          });
           return undefined;
 
         case 'tool-result':
-          if (
-            collectContent &&
-            (includePreliminaryToolResults || !part.preliminary)
-          ) {
+          if (includePreliminaryToolResults || !part.preliminary) {
             content.push(part);
           }
           return undefined;
@@ -306,18 +214,17 @@ export function createStreamContentAccumulator<TOOLS extends ToolSet>({
       }
     },
 
-    reset() {
-      // Replace the array reference instead of mutating arrays already
-      // delivered to callbacks or step results.
+    reset(): void {
+      // Replace the array reference instead of mutating delivered arrays.
       content = [];
-      textAndReasoning.reset();
+      blocks.reset();
     },
   };
 }
 
 /**
  * Accumulates raw `LanguageModelV4Content` entries from `LanguageModelV4StreamPart`
- * chunks using the same text/reasoning rules as `createStreamContentAccumulator`.
+ * chunks using the same text/reasoning tracking rules.
  */
 export function createRawLanguageModelContentAccumulator({
   collectContent,
@@ -325,8 +232,7 @@ export function createRawLanguageModelContentAccumulator({
   collectContent: boolean;
 }) {
   let content: Array<LanguageModelV4Content> = [];
-
-  const textAndReasoning = createTextAndReasoningTracker({
+  const blocks = createBlockAccumulator({
     collectContent,
     strictPartLifecycle: false,
     includeUndefinedProviderMetadata: false,
@@ -342,33 +248,9 @@ export function createRawLanguageModelContentAccumulator({
 
     addPart(chunk: LanguageModelV4StreamPart): void {
       if (!collectContent) return;
+      if (blocks.addBlockPart(chunk) !== UNHANDLED) return;
 
       switch (chunk.type) {
-        case 'text-start':
-        case 'text-end':
-        case 'reasoning-start':
-        case 'reasoning-end':
-          textAndReasoning.addPart(chunk);
-          break;
-
-        case 'text-delta':
-          textAndReasoning.addPart({
-            type: 'text-delta',
-            id: chunk.id,
-            text: chunk.delta,
-            providerMetadata: chunk.providerMetadata,
-          });
-          break;
-
-        case 'reasoning-delta':
-          textAndReasoning.addPart({
-            type: 'reasoning-delta',
-            id: chunk.id,
-            text: chunk.delta,
-            providerMetadata: chunk.providerMetadata,
-          });
-          break;
-
         case 'file':
         case 'reasoning-file':
         case 'tool-call':
@@ -381,9 +263,9 @@ export function createRawLanguageModelContentAccumulator({
       }
     },
 
-    reset() {
+    reset(): void {
       content = [];
-      textAndReasoning.reset();
+      blocks.reset();
     },
   };
 }
