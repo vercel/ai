@@ -379,10 +379,10 @@ export type KlingAIVideoModelOptions = {
   // --- Kling 4.0+ options ---
 
   /**
-   * Output video resolution tier for Kling 4.0+ models (`'720p'`, `'1080p'`, or `'4k'`).
+   * Output video resolution tier for Kling 4.0+ models (`'480p'`, `'720p'`, `'1080p'`, or `'4k'`).
    * Overrides the top-level `resolution` option.
    */
-  resolution?: '720p' | '1080p' | '4k' | null;
+  resolution?: '480p' | '720p' | '1080p' | '4k' | null;
 
   /**
    * Aspect ratio of the generated video for Kling 4.0+ models.
@@ -399,6 +399,20 @@ export type KlingAIVideoModelOptions = {
     | null;
 
   /**
+   * Prompt interpretation mode for Kling 4.5 Preview text-to-video and
+   * image-to-video generation (`'director'` or `'precision'`).
+   * `'precision'` requires Kling enterprise allowlisting and errors otherwise.
+   */
+  promptMode?: 'director' | 'precision' | null;
+
+  /**
+   * Draft video ID (`outputs[].id` from a succeeded 480p draft task) to render
+   * at 1080p via the Kling 4.5 Preview `draft-to-video` endpoint.
+   * Only `1080p` resolution is supported on `draft-to-video`.
+   */
+  draftId?: string | null;
+
+  /**
    * Audio handling mode for Kling 4.0+ Omni video generation.
    */
   audio?: 'native' | 'original' | null;
@@ -406,7 +420,12 @@ export type KlingAIVideoModelOptions = {
   /**
    * Explicit endpoint selection for Kling 4.0+ video models.
    */
-  endpoint?: 'text-to-video' | 'image-to-video' | 'omni-video' | null;
+  endpoint?:
+    | 'text-to-video'
+    | 'image-to-video'
+    | 'omni-video'
+    | 'draft-to-video'
+    | null;
 
   /**
    * Role for video files passed via top-level `inputReferences` on Kling 4.0+ models.
@@ -551,13 +570,20 @@ const klingaiVideoModelOptionsSchema = lazySchema(() =>
       .object({
         ...legacyVideoModelOptionsShape,
         // Kling 4.0+
-        resolution: z.enum(['720p', '1080p', '4k']).nullish(),
+        resolution: z.enum(['480p', '720p', '1080p', '4k']).nullish(),
         aspectRatio: z
           .enum(['21:9', '16:9', '9:16', '1:1', '4:3', '3:4', 'adaptive'])
           .nullish(),
+        promptMode: z.enum(['director', 'precision']).nullish(),
+        draftId: z.string().nullish(),
         audio: z.enum(['native', 'original']).nullish(),
         endpoint: z
-          .enum(['text-to-video', 'image-to-video', 'omni-video'])
+          .enum([
+            'text-to-video',
+            'image-to-video',
+            'omni-video',
+            'draft-to-video',
+          ])
           .nullish(),
         referenceVideoType: z.enum(['feature', 'base']).nullish(),
         contents: z
