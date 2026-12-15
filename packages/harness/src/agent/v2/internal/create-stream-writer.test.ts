@@ -394,4 +394,42 @@ describe('decodeStreamRecords', () => {
       }),
     ).rejects.toThrow();
   });
+
+  test('fails when pending empty-delta records exceed maxBufferBytes behind a stalled World write', async () => {
+    const blockedWrite = new DelayedPromise<void>();
+    const world = new InMemoryWorld();
+    const originalWrite = world.streams.write.bind(world.streams);
+    let callCount = 0;
+    world.streams.write = vi.fn(async (id, name, chunk) => {
+      callCount += 1;
+      if (callCount === 1) {
+        await blockedWrite.promise;
+      }
+      return originalWrite(id, name, chunk);
+    });
+
+    const controller = new AbortController();
+    const writer = createStreamWriter({
+      world,
+      session,
+      abortSignal: controller.signal,
+      encryption,
+      maxBufferBytes: 256,
+    });
+
+    writer.unsafeEmit(part(''));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(() => {
+      for (let i = 0; i < 20; i++) {
+        writer.unsafeEmit(part(''));
+      }
+    }).toThrow('exceeded pending buffer limit');
+
+    blockedWrite.resolve(undefined);
+    await expect(writer.flush()).rejects.toThrow(
+      'exceeded pending buffer limit',
+    );
+  });
 });
