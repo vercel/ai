@@ -216,6 +216,7 @@ export class OpenAIChatLanguageModel implements LanguageModelV4 {
           (isReasoningModel
             ? 'developer'
             : modelRequestConfig.systemMessageMode),
+        promptCacheBreakpointNamespaces: providerOptionsNames,
       });
 
     warnings.push(...messageWarnings);
