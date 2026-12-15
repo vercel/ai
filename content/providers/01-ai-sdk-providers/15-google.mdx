@@ -3294,7 +3294,8 @@ single `transcript-final` part for the whole stream.
 
 Create an experimental decision model with `google.decisionModel(modelId)`.
 It calls the Gemini Decisions API directly for Choice, Score, and Boolean questions.
-The endpoint requires `v1beta` and is not available on Vertex AI.
+The endpoint requires `v1beta`. To call the Decisions API on Vertex AI, use the
+[Google Vertex provider](/providers/ai-sdk-providers/google-vertex#decision-models).
 
 ```ts
 import { google } from '@ai-sdk/google';

@@ -630,6 +630,69 @@ it('rejects resolution on audio and invalid resolution values before sending a r
   expect(fetch).not.toHaveBeenCalled();
 });
 
+it('reads Vertex option namespaces when created by the Vertex provider', async () => {
+  const fetch = vi.fn().mockImplementation(
+    async () =>
+      new Response(JSON.stringify(fixture), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+  );
+  const model = new DecisionGoogleModel('gemini-decision-2', {
+    provider: 'google.vertex.decision',
+    baseURL:
+      'https://aiplatform.googleapis.com/v1beta1/projects/test-project/locations/global',
+    fetch,
+  });
+  const image = {
+    type: 'file',
+    mediaType: 'image/png',
+    data: { type: 'data', data: 'AQID' },
+  } as const;
+  const result = await model.doDecide({
+    ...options,
+    providerOptions: {
+      googleVertex: { mediaResolution: 'low', cachedContent: 'cache-id' },
+      google: { mediaResolution: 'high' },
+    },
+    state: [
+      image,
+      { ...image, providerOptions: { vertex: { resolution: 'ultra_high' } } },
+      { ...image, providerOptions: { google: { resolution: 'medium' } } },
+    ],
+  });
+  const [url, request] = fetch.mock.calls[0];
+  expect(url).toBe(
+    'https://aiplatform.googleapis.com/v1beta1/projects/test-project/locations/global/decisions',
+  );
+  expect(
+    JSON.parse(request.body).input.map(
+      (part: { resolution: string }) => part.resolution,
+    ),
+  ).toEqual(['low', 'ultra_high', 'medium']);
+  expect(result.warnings).toEqual([
+    {
+      type: 'unsupported',
+      feature: 'providerOptions.googleVertex.cachedContent',
+    },
+  ]);
+  await expect(
+    model.doDecide({
+      ...options,
+      state: [
+        {
+          type: 'file',
+          mediaType: 'audio/mp3',
+          data: { type: 'data', data: 'BwgJ' },
+          providerOptions: { googleVertex: { resolution: 'low' } },
+        },
+      ],
+    }),
+  ).rejects.toMatchObject({
+    argument: 'state[0].providerOptions.googleVertex.resolution',
+  });
+});
+
 it('sends the gemini-decision-2 model ID to the Decisions endpoint', async () => {
   const { provider, fetch } = setup();
   const model = provider.decisionModel('gemini-decision-2');

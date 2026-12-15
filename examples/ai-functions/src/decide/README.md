@@ -66,6 +66,8 @@ All paths below are relative to this directory. Run any script with
 | [google/image.ts](./google/image.ts)                                     | Ask Gemini Decisions about an image passed as a file part in the state.                               |
 | [google/pdf.ts](./google/pdf.ts)                                         | Ask Gemini Decisions about a PDF passed as a file part in the state.                                  |
 | [google/resolution.ts](./google/resolution.ts)                           | Set the visual resolution per file and as a call-level default for Gemini Decisions.                  |
+| [google-vertex/basic.ts](./google-vertex/basic.ts)                       | Call Gemini Decisions on Vertex AI with Google Cloud credentials.                                     |
+| [google-vertex/image.ts](./google-vertex/image.ts)                       | Ask Gemini Decisions on Vertex AI about an image at low resolution.                                   |
 
 ## Interpreting results
 

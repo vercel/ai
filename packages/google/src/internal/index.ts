@@ -1,3 +1,8 @@
+export { DecisionGoogleModel } from '../google-decision-model';
+export type {
+  GoogleDecisionFileOptions,
+  GoogleDecisionModelOptions,
+} from '../google-decision-model-options';
 export * from '../google-language-model';
 export * from '../google-speech-model';
 export { getGoogleSpeechInput } from '../google-speech-input';
