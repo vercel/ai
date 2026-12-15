@@ -5,6 +5,7 @@ import type {
   ProviderOptionDefinition,
   ProviderOptionDefinitions,
 } from '@ai-sdk/provider';
+import type { OpenAIImageModelGenerationOptions } from './image/openai-image-model-options';
 import type { OpenAILanguageModelResponsesOptions } from './responses/openai-responses-language-model-options';
 
 type OpenAILanguageProviderOption = keyof OpenAILanguageModelResponsesOptions;
@@ -2128,7 +2129,16 @@ type OperationModelEntry<Section extends keyof ModelCapabilities> = {
   };
 };
 
-export type OpenAIImageModelEntry = OperationModelEntry<'image'> & {
+type OpenAIImageCapabilities = NonNullable<ModelCapabilities['image']> & {
+  /** Formats available for generation. Edits exclude GIF. */
+  readonly outputFormats?: readonly NonNullable<
+    OpenAIImageModelGenerationOptions['outputFormat']
+  >[];
+  readonly complexity?: boolean;
+};
+
+export type OpenAIImageModelEntry = {
+  readonly capabilities: { readonly image: OpenAIImageCapabilities };
   readonly discontinued?: boolean;
   readonly requestConfig: {
     readonly image: {
@@ -2169,6 +2179,12 @@ const openaiEmbeddingModelEntries = {
 export type OpenAIEmbeddingModelDefinitions =
   typeof openaiEmbeddingModelEntries;
 
+const gptImageOutputFormats = ['png', 'jpeg', 'webp'] as const;
+const gptImage26OutputFormats = [
+  ...gptImageOutputFormats,
+  'gif',
+  'svg',
+] as const;
 const gptImageSizes = ['1024x1024', '1536x1024', '1024x1536'];
 const customImageSizes = {
   description: 'Standard presets and custom dimensions',
@@ -2178,6 +2194,8 @@ const openaiImageModelEntries = {
   'gpt-image-2.6-flare': {
     capabilities: {
       image: {
+        outputFormats: gptImage26OutputFormats,
+        complexity: true,
         sizes: customImageSizes,
         fileInput: true,
         maskInput: true,
@@ -2189,6 +2207,8 @@ const openaiImageModelEntries = {
   'gpt-image-2.6-sunburst': {
     capabilities: {
       image: {
+        outputFormats: gptImage26OutputFormats,
+        complexity: true,
         sizes: customImageSizes,
         fileInput: true,
         maskInput: true,
@@ -2200,6 +2220,8 @@ const openaiImageModelEntries = {
   'gpt-image-2.5-flare': {
     capabilities: {
       image: {
+        outputFormats: gptImageOutputFormats,
+        complexity: false,
         sizes: customImageSizes,
         fileInput: true,
         maskInput: true,
@@ -2211,6 +2233,8 @@ const openaiImageModelEntries = {
   'gpt-image-2.5-sunburst': {
     capabilities: {
       image: {
+        outputFormats: gptImageOutputFormats,
+        complexity: false,
         sizes: customImageSizes,
         fileInput: true,
         maskInput: true,
@@ -2222,6 +2246,8 @@ const openaiImageModelEntries = {
   'gpt-image-2': {
     capabilities: {
       image: {
+        outputFormats: gptImageOutputFormats,
+        complexity: false,
         sizes: customImageSizes,
         fileInput: true,
         maskInput: true,
@@ -2235,6 +2261,8 @@ const openaiImageModelEntries = {
     discontinued: true,
     capabilities: {
       image: {
+        outputFormats: gptImageOutputFormats,
+        complexity: false,
         sizes: gptImageSizes,
         fileInput: true,
         maskInput: true,
@@ -2248,6 +2276,8 @@ const openaiImageModelEntries = {
     discontinued: true,
     capabilities: {
       image: {
+        outputFormats: gptImageOutputFormats,
+        complexity: false,
         sizes: gptImageSizes,
         fileInput: true,
         maskInput: true,
@@ -2261,6 +2291,8 @@ const openaiImageModelEntries = {
     discontinued: true,
     capabilities: {
       image: {
+        outputFormats: gptImageOutputFormats,
+        complexity: false,
         sizes: gptImageSizes,
         fileInput: true,
         maskInput: true,
@@ -2274,6 +2306,8 @@ const openaiImageModelEntries = {
     discontinued: true,
     capabilities: {
       image: {
+        outputFormats: ['png'],
+        complexity: false,
         sizes: ['1024x1024', '1792x1024', '1024x1792'],
         fileInput: false,
         maskInput: false,
@@ -2287,6 +2321,8 @@ const openaiImageModelEntries = {
     discontinued: true,
     capabilities: {
       image: {
+        outputFormats: ['png'],
+        complexity: false,
         sizes: ['256x256', '512x512', '1024x1024'],
         fileInput: true,
         maskInput: true,
@@ -2305,6 +2341,8 @@ const imageModelAliases = {
   'chatgpt-image-latest': {
     capabilities: {
       image: {
+        outputFormats: gptImageOutputFormats,
+        complexity: false,
         sizes: { description: 'Unknown' },
         fileInput: true,
         maskInput: true,
@@ -2314,6 +2352,9 @@ const imageModelAliases = {
     requestConfig: { image: { responseFormat: 'provider-default' } },
   },
 } satisfies Readonly<Record<string, OpenAIImageModelEntry>>;
+
+export type OpenAIImageModelDefinitions = typeof openaiImageModelEntries &
+  typeof imageModelAliases;
 
 function resolveOpenAIImageModelEntry(modelId: string): OpenAIImageModelEntry {
   if (Object.prototype.hasOwnProperty.call(openaiImageModelEntries, modelId)) {
@@ -2577,6 +2618,7 @@ type OpenAIModelEntry = ModelEntry<OpenAIRequestConfig> & {
   discontinued?: boolean;
   capabilities: ModelCapabilities & {
     language?: OpenAILanguageModelEntry['capabilities']['language'];
+    image?: OpenAIImageCapabilities;
   };
   providerOptions?: {
     language?: OpenAILanguageModelEntry['providerOptions']['language'];
@@ -2993,7 +3035,7 @@ export type OpenAIModelIds = {
   completion: OpenAIEndpointModelId<'completion'>;
   decision: OpenAIEndpointModelId<'decision'>;
   embedding: keyof typeof openaiEmbeddingModelEntries;
-  image: keyof typeof openaiImageModelEntries | keyof typeof imageModelAliases;
+  image: keyof OpenAIImageModelDefinitions;
   transcription: keyof typeof openaiTranscriptionModelEntries;
   speechTranslation: keyof typeof openaiSpeechTranslationModelEntries;
   speech: keyof typeof openaiSpeechModelEntries;
