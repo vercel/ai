@@ -1,5 +1,8 @@
 import { shellQuote } from '@ai-sdk/harness/utils';
-import { convertUint8ArrayToBase64 } from '@ai-sdk/provider-utils';
+import {
+  convertBase64ToUint8Array,
+  convertUint8ArrayToBase64,
+} from '@ai-sdk/provider-utils';
 import type {
   FxEditFileInput,
   FxReadFileInput,
@@ -256,9 +259,7 @@ async function readFileHead(options: {
    */
   if (!stopped && exitCode != null && exitCode !== 0) return undefined;
   const kept = capture.toBytes();
-  const encoded = Buffer.from(kept.buffer, kept.byteOffset, kept.byteLength)
-    .toString('utf8')
-    .replace(/\s+/g, '');
+  const encoded = new TextDecoder().decode(kept).replace(/\s+/g, '');
   /*
    * Decoding ignores what is not base64, so a read that printed something
    * else, or arrived short, would decode to other bytes; such a read is
@@ -270,7 +271,10 @@ async function readFileHead(options: {
   ) {
     return undefined;
   }
-  const decoded = Buffer.from(encoded, 'base64');
+  const usableEncoded = capture.complete
+    ? encoded
+    : encoded.slice(0, encoded.length - (encoded.length % 4));
+  const decoded = convertBase64ToUint8Array(usableEncoded);
   return {
     bytes: decoded.subarray(0, limitBytes),
     exceeded: !capture.complete || decoded.length > limitBytes,

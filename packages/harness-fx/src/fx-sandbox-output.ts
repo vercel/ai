@@ -175,7 +175,7 @@ export function createFxOutputCapture(options: {
       return droppedBytes === 0;
     },
     toBytes() {
-      const kept = Buffer.concat([
+      const kept = concatUint8Arrays([
         ...head,
         ...(tailHead === 0 ? tail : tail.slice(tailHead)),
       ]);
@@ -185,12 +185,29 @@ export function createFxOutputCapture(options: {
       while (tailStart < kept.length && isContinuationByte(kept[tailStart])) {
         tailStart++;
       }
-      return Buffer.concat([
+      return concatUint8Arrays([
         kept.subarray(0, headEnd),
         kept.subarray(tailStart),
       ]);
     },
   };
+}
+
+/**
+ * Concatenates byte chunks into a single `Uint8Array` without Node `Buffer`.
+ */
+function concatUint8Arrays(chunks: ReadonlyArray<Uint8Array>): Uint8Array {
+  let totalLength = 0;
+  for (const chunk of chunks) {
+    totalLength += chunk.byteLength;
+  }
+  const combined = new Uint8Array(totalLength);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return combined;
 }
 
 /**

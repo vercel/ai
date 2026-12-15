@@ -204,7 +204,7 @@ export function decodeFxModelSafeText(options: {
  * Returns the number of UTF-8 bytes of a string.
  */
 export function getUtf8ByteLength(text: string): number {
-  return Buffer.byteLength(text, 'utf8');
+  return new TextEncoder().encode(text).byteLength;
 }
 
 /**
