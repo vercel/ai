@@ -626,4 +626,23 @@ describe('createClaudeCodeStreamPartTranslator', () => {
       translator.translate(textDelta({ index: 0, text: '678901' })),
     ).toThrow(ClaudeCodeStreamOutputLimitError);
   });
+
+  test('throws ClaudeCodeStreamOutputLimitError when empty deltas flood beyond maxEmittedDeltaCount', () => {
+    const translator = createClaudeCodeStreamPartTranslator({
+      toToolName: name => name,
+      isBuiltinTool: () => false,
+      maxEmittedDeltaCount: 3,
+    });
+    translator.translate(messageStart);
+    translator.translate(textBlockStart(0));
+
+    expect(translator.translate(textDelta({ index: 0, text: '' }))).toEqual([
+      { type: 'text-delta', id: 'msg_1:0', delta: '' },
+    ]);
+    translator.translate(textDelta({ index: 0, text: '' }));
+    translator.translate(textDelta({ index: 0, text: '' }));
+    expect(() =>
+      translator.translate(textDelta({ index: 0, text: '' })),
+    ).toThrow(ClaudeCodeStreamOutputLimitError);
+  });
 });

@@ -102,6 +102,12 @@ const MAX_HELD_BACK_TEXT_BYTES = 4 * 1024 * 1024;
 const MAX_EMITTED_DELTA_BYTES = 32 * 1024 * 1024;
 
 /**
+ * Maximum number of streamed delta parts (`text-delta`, `reasoning-delta`,
+ * `tool-input-delta`) emitted during one Claude Code query.
+ */
+const MAX_EMITTED_DELTA_COUNT = 200_000;
+
+/**
  * Error thrown when a Claude Code query exceeds its host-side stream output
  * byte budget. The drive terminates the subprocess and fails the turn.
  */
@@ -167,6 +173,12 @@ export function createClaudeCodeStreamPartTranslator(options: {
    * Defaults to 32 MiB.
    */
   maxEmittedDeltaBytes?: number;
+
+  /**
+   * Maximum number of streamed delta parts emitted across one query.
+   * Defaults to 200,000.
+   */
+  maxEmittedDeltaCount?: number;
 }): ClaudeCodeStreamPartTranslator {
   const {
     toToolName,
@@ -174,18 +186,26 @@ export function createClaudeCodeStreamPartTranslator(options: {
     structuredOutput = false,
     maxHeldBackTextBytes = MAX_HELD_BACK_TEXT_BYTES,
     maxEmittedDeltaBytes = MAX_EMITTED_DELTA_BYTES,
+    maxEmittedDeltaCount = MAX_EMITTED_DELTA_COUNT,
   } = options;
   const MAX_OPEN_BLOCKS = 1024;
   let emittedDeltaBytes = 0;
+  let emittedDeltaCount = 0;
 
   function recordEmittedDelta(text: unknown): void {
     const deltaText = String(text);
-    const bytes = Buffer.byteLength(deltaText, 'utf8');
+    const bytes = Math.max(1, Buffer.byteLength(deltaText, 'utf8'));
+    if (emittedDeltaCount + 1 > maxEmittedDeltaCount) {
+      throw new ClaudeCodeStreamOutputLimitError({
+        message: `Claude Code streamed output exceeded the maximum of ${maxEmittedDeltaCount} delta parts.`,
+      });
+    }
     if (emittedDeltaBytes + bytes > maxEmittedDeltaBytes) {
       throw new ClaudeCodeStreamOutputLimitError({
         message: `Claude Code streamed output exceeded the maximum size of ${maxEmittedDeltaBytes} bytes.`,
       });
     }
+    emittedDeltaCount += 1;
     emittedDeltaBytes += bytes;
   }
   const openBlocks = new Map<number, OpenBlock>();
