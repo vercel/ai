@@ -463,6 +463,7 @@ it('uses Google API error handling without falling back to generateContent', asy
         code: 403,
         message: 'EAP access required',
         status: 'PERMISSION_DENIED',
+        details: [{ reason: 'ACCESS_DENIED' }],
       },
     },
     403,
@@ -470,6 +471,13 @@ it('uses Google API error handling without falling back to generateContent', asy
   await expect(model.doDecide(options)).rejects.toMatchObject({
     message: 'EAP access required',
     statusCode: 403,
+    data: {
+      error: {
+        code: 403,
+        status: 'PERMISSION_DENIED',
+        details: [{ reason: 'ACCESS_DENIED' }],
+      },
+    },
   });
   expect(fetch).toHaveBeenCalledOnce();
 });

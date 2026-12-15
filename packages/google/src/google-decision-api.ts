@@ -63,6 +63,7 @@ const googleDecisionErrorSchema = lazySchema(() =>
         message: z.string(),
         code: z.union([z.string(), z.number()]).nullish(),
         status: z.string().nullish(),
+        details: z.array(z.unknown()).nullish(),
       }),
     }),
   ),
