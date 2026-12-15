@@ -35,7 +35,6 @@ import {
   type ToolSet,
   type InferUITools,
   type UIMessage,
-  type LanguageModel,
   type TelemetryOptions as CoreTelemetryOptions,
   type Instructions,
   type Experimental_SandboxSession as SandboxSession,
@@ -77,6 +76,10 @@ import { toModelResponseMessages } from './to-model-response-messages.js';
 import { withServerToolFields } from './with-server-tool-fields.js';
 import { logDefaultStepLimitWarning } from './log-default-step-limit-warning.js';
 import { modelCallIterator } from './model-call-iterator.js';
+import {
+  getWorkflowAgentModelInfo,
+  type WorkflowAgentModel,
+} from './workflow-agent-model.js';
 import { shouldDispatchModelCallTelemetryInStep } from './model-call-telemetry.js';
 import {
   resolveTimeoutSettings,
@@ -95,6 +98,10 @@ import {
 
 // Re-export for consumers
 export type { CompatibleLanguageModel } from './types.js';
+export type {
+  WorkflowAgentModel,
+  WorkflowAgentModelFactory,
+} from './workflow-agent-model.js';
 
 /**
  * Callback function to be called after each step completes.
@@ -305,10 +312,10 @@ export interface PrepareStepInfo<
   TRuntimeContext extends Context = Context,
 > {
   /**
-   * The current model configuration (string or function).
-   * The function should return a LanguageModelV4 instance.
+   * The current model: a model id, a model instance, or a step function that
+   * creates the model inside the model step.
    */
-  model: LanguageModel;
+  model: WorkflowAgentModel;
 
   /**
    * The initial instructions passed to the stream.
@@ -374,7 +381,7 @@ export interface PrepareStepResult<
   /**
    * Override the model for this step.
    */
-  model?: LanguageModel;
+  model?: WorkflowAgentModel;
 
   /**
    * Override the instructions for this step. The override carries forward to
@@ -450,7 +457,7 @@ export interface PrepareCallOptions<
   TTools extends ToolSet = ToolSet,
   TRuntimeContext extends Context = Context,
 > extends Partial<GenerationSettings> {
-  model: LanguageModel;
+  model: WorkflowAgentModel;
   tools: TTools;
   instructions?: Instructions;
   toolChoice?: ToolChoice<TTools>;
@@ -516,9 +523,14 @@ export type WorkflowAgentOptions<
      * The model provider to use for the agent.
      *
      * This should be a string compatible with the Vercel AI Gateway (e.g., 'anthropic/claude-opus'),
-     * or a LanguageModelV4 instance from a provider.
+     * a LanguageModelV4 instance from a provider, or a step function (marked
+     * with `'use step'`) that creates the model inside each model step.
+     *
+     * The model is passed to the durable model step, so a model instance has
+     * to be serializable by the workflow runtime. Use a step function for
+     * models that are not, such as models returned by `wrapLanguageModel()`.
      */
-    model: LanguageModel;
+    model: WorkflowAgentModel;
 
     /**
      * A set of tools available to the agent.
@@ -895,7 +907,7 @@ export type WorkflowAgentOnStartCallback<
   TRuntimeContext extends Context = Context,
 > = (event: {
   /** The model being used */
-  readonly model: LanguageModel;
+  readonly model: WorkflowAgentModel;
   /** The messages being sent */
   readonly messages: ModelMessage[];
   /** Shared runtime context for this agent loop */
@@ -914,7 +926,7 @@ export type WorkflowAgentOnStepStartCallback<
   /** The current step number (0-based) */
   readonly stepNumber: number;
   /** The model being used for this step */
-  readonly model: LanguageModel;
+  readonly model: WorkflowAgentModel;
   /** The messages being sent for this step */
   readonly messages: ModelMessage[];
   /** Results from all previously finished steps */
@@ -1689,7 +1701,7 @@ export class WorkflowAgent<
    */
   public readonly id: string | undefined;
 
-  private model: LanguageModel;
+  private model: WorkflowAgentModel;
   /**
    * The tool set configured for this agent.
    */
@@ -1883,7 +1895,7 @@ export class WorkflowAgent<
     const { onFinish, onEnd = onFinish } = options;
 
     // Call prepareCall to transform parameters before the agent loop
-    let effectiveModel: LanguageModel = this.model;
+    let effectiveModel: WorkflowAgentModel = this.model;
     let effectiveInstructions =
       options.instructions ?? options.system ?? this.instructions;
     let effectivePrompt: string | Array<ModelMessage> | undefined =
@@ -2593,7 +2605,7 @@ export class WorkflowAgent<
             activeTools: effectiveActiveTools,
           }) ?? this.tools)
         : this.tools;
-    const effectiveModelInfo = getModelInfo(effectiveModel);
+    const effectiveModelInfo = getWorkflowAgentModelInfo(effectiveModel);
 
     // Initialize context
     let runtimeContext: TRuntimeContext = effectiveRuntimeContext;
@@ -3664,15 +3676,6 @@ export class WorkflowAgent<
       await streamOutbox.flush({ close: !(options.preventClose ?? false) });
     }
   }
-}
-
-function getModelInfo(model: LanguageModel): {
-  provider: string;
-  modelId: string;
-} {
-  return typeof model === 'string'
-    ? { provider: model.split('/')[0] ?? 'gateway', modelId: model }
-    : { provider: model.provider, modelId: model.modelId };
 }
 
 /**
