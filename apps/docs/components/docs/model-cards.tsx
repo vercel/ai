@@ -465,14 +465,16 @@ const CardGrid = ({
 );
 
 export const OfficialModelCards = ({
+  limit,
   resolveHref,
   versionPrefix,
 }: {
+  limit?: number;
   resolveHref?: ResolveHref;
   versionPrefix?: string;
 }) => (
   <CardGrid
-    models={OFFICIAL_MODELS}
+    models={limit != null ? OFFICIAL_MODELS.slice(0, limit) : OFFICIAL_MODELS}
     resolveHref={resolveHref}
     versionPrefix={versionPrefix}
   />

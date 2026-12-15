@@ -11,7 +11,7 @@ The AI SDK is structured as four composable TypeScript layers so you can call a 
 
 ## How the layers fit together
 
-1. **[Provider specification (`@ai-sdk/provider`)](/docs/foundations/providers-and-models):** Defines shared TypeScript interfaces (`LanguageModelV4`, `EmbeddingModelV4`, `ImageModelV4`, `SpeechModelV4`, `TranscriptionModelV4`, and related specs) that normalize inputs, outputs, streams, and errors across vendors.
+1. **[Provider specification (`@ai-sdk/provider`)](/docs/foundations/providers-and-models):** Defines shared TypeScript interfaces across language, embedding, image, speech, transcription, and video models that normalize inputs, outputs, streams, and errors across vendors.
 2. **[AI Gateway and provider packages](/providers):** Routes `'provider/model'` strings through [Vercel AI Gateway](/providers/ai-sdk-providers/ai-gateway) by default using one API key. You can also connect directly through dedicated packages (`@ai-sdk/openai`, `@ai-sdk/anthropic`, `@ai-sdk/google`, `@ai-sdk/openai-compatible`, or custom providers) and pass vendor-specific parameters through typed [`providerOptions`](/docs/foundations/provider-options).
 3. **[AI SDK Core and Agents (`ai`)](/docs/ai-sdk-core/overview):** Provides runtime-agnostic functions (`generateText`, `streamText`, `embed`, `generateImage`, `transcribe`, `tool`, `Output.object`) and agent classes (`ToolLoopAgent`) for schema validation, multi-step tool execution, streaming, middleware, telemetry, and testing (`ai/test`).
 4. **[AI SDK UI](/docs/ai-sdk-ui/overview):** Optional client packages (`@ai-sdk/react`, `@ai-sdk/vue`, `@ai-sdk/svelte`, `@ai-sdk/angular`, `@ai-sdk/tui`) that consume the same typed message and tool definitions when you need a web or terminal interface.

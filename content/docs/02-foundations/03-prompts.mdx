@@ -14,7 +14,6 @@ They are ideal for simple generation use cases,
 e.g. repeatedly generating content for variants of the same prompt text.
 
 You can set text prompts using the `prompt` property made available by AI SDK functions like [`streamText`](/docs/reference/ai-sdk-core/stream-text) or [`generateText`](/docs/reference/ai-sdk-core/generate-text).
-You can structure the text in any way and inject variables, e.g. using a template literal.
 
 ```ts highlight="3"
 const result = await generateText({
@@ -23,30 +22,10 @@ const result = await generateText({
 });
 ```
 
-You can also use template literals to provide dynamic data to your prompt.
-
-```ts highlight="3-5"
-const result = await generateText({
-  model: __MODEL__,
-  prompt:
-    `I am planning a trip to ${destination} for ${lengthOfStay} days. ` +
-    `Please suggest the best tourist activities for me to do.`,
-});
-```
-
 ## System Prompts
 
 System prompts are the initial set of instructions given to models that help guide and constrain the models' behaviors and responses.
-You can set system prompts using the `instructions` property.
-System prompts work with both the `prompt` and the `messages` properties.
-System messages in `prompt` or `messages` are rejected by default; use the `instructions` property for system instructions, or set `allowSystemInMessages: true` when you need to send existing message histories that contain system messages.
-
-<Note type="warning">
-  Opting in with `allowSystemInMessages` can create a prompt injection risk
-  where users can override or set the system prompt by injecting system
-  messages. In most cases, only trusted server-side code should set system
-  instructions via the `instructions` property.
-</Note>
+You can set system prompts using the `instructions` property, which works with both `prompt` and `messages`.
 
 ```ts highlight="3-6"
 const result = await generateText({
@@ -618,9 +597,13 @@ const result = await generateText({
 
 ### System Messages
 
-System messages are messages that are sent to the model before the user messages to guide the assistant's behavior.
-Sending system messages in `messages` requires `allowSystemInMessages: true`.
-You can alternatively use the `instructions` property.
+System messages are messages sent to the model before user messages to guide the assistant's behavior.
+Sending system messages inside `messages` is rejected by default and requires `allowSystemInMessages: true`. For most applications, pass trusted system instructions through the `instructions` property instead.
+
+<Note type="warning">
+  Only enable `allowSystemInMessages` for trusted message histories. Allowing
+  untrusted input to include system messages creates a prompt injection risk.
+</Note>
 
 ```ts highlight="3,5"
 const result = await generateText({
