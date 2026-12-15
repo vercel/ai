@@ -17,6 +17,7 @@ import {
   lazySchema,
   postJsonToApi,
   resolve,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
@@ -47,6 +48,7 @@ export class DecisionSubquadraticModel implements DecisionModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -54,7 +56,10 @@ export class DecisionSubquadraticModel implements DecisionModelV4 {
     modelId: SubquadraticDecisionModelId;
     config: SubquadraticConfig;
   }) {
-    return new DecisionSubquadraticModel(options.modelId, options.config);
+    return new DecisionSubquadraticModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   async doDecide({

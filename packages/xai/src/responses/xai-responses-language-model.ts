@@ -20,6 +20,7 @@ import {
   mapReasoningToProviderEffort,
   parseProviderOptions,
   postJsonToApi,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_SERIALIZE,
   WORKFLOW_DESERIALIZE,
@@ -167,6 +168,7 @@ export class XaiResponsesLanguageModel implements LanguageModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -174,7 +176,10 @@ export class XaiResponsesLanguageModel implements LanguageModelV4 {
     modelId: XaiResponsesModelId;
     config: XaiResponsesConfig;
   }) {
-    return new XaiResponsesLanguageModel(options.modelId, options.config);
+    return new XaiResponsesLanguageModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(modelId: XaiResponsesModelId, config: XaiResponsesConfig) {

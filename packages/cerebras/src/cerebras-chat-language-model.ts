@@ -9,6 +9,7 @@ import type {
 import {
   normalizeHeaders,
   parseProviderOptions,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
@@ -46,6 +47,7 @@ export class CerebrasChatLanguageModel
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -53,7 +55,10 @@ export class CerebrasChatLanguageModel
     modelId: CerebrasChatModelId;
     config: CerebrasChatConfig;
   }) {
-    return new CerebrasChatLanguageModel(options.modelId, options.config);
+    return new CerebrasChatLanguageModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   async doGenerate(

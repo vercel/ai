@@ -23,6 +23,7 @@ import {
   parseProviderOptions,
   postJsonToApi,
   SerializationError,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_SERIALIZE,
   WORKFLOW_DESERIALIZE,
@@ -81,6 +82,7 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -88,7 +90,10 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
     modelId: string;
     config: OpenResponsesConfig;
   }) {
-    return new OpenResponsesLanguageModel(options.modelId, options.config);
+    return new OpenResponsesLanguageModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(modelId: string, config: OpenResponsesConfig) {

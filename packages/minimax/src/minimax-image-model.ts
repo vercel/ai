@@ -17,6 +17,7 @@ import {
   parseProviderOptions,
   postJsonToApi,
   resolve,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
@@ -53,6 +54,7 @@ export class MiniMaxImageModel implements ImageModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -60,7 +62,10 @@ export class MiniMaxImageModel implements ImageModelV4 {
     modelId: MiniMaxImageModelId;
     config: MiniMaxImageModelConfig;
   }) {
-    return new MiniMaxImageModel(options.modelId, options.config);
+    return new MiniMaxImageModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(

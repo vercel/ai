@@ -12,6 +12,7 @@ import {
   getFromApi,
   parseProviderOptions,
   postJsonToApi,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_SERIALIZE,
   WORKFLOW_DESERIALIZE,
@@ -57,6 +58,7 @@ export class XaiImageModel implements ImageModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -64,7 +66,10 @@ export class XaiImageModel implements ImageModelV4 {
     modelId: XaiImageModelId;
     config: XaiImageModelConfig;
   }) {
-    return new XaiImageModel(options.modelId, options.config);
+    return new XaiImageModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(

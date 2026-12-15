@@ -25,6 +25,7 @@ import {
   type InferSchema,
   parseProviderOptions,
   postJsonToApi,
+  deserializeModelOptions,
   serializeModelOptions,
   toWebSocketUrl,
   WORKFLOW_SERIALIZE,
@@ -87,6 +88,7 @@ export class ElevenLabsSpeechModel
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -94,7 +96,10 @@ export class ElevenLabsSpeechModel
     modelId: ElevenLabsSpeechModelId;
     config: ElevenLabsSpeechModelConfig;
   }) {
-    return new ElevenLabsSpeechModel(options.modelId, options.config);
+    return new ElevenLabsSpeechModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(

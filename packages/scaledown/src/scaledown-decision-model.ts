@@ -11,6 +11,7 @@ import {
   loadApiKey,
   postJsonToApi,
   resolve,
+  deserializeModelOptions,
   serializeModelOptions,
   withUserAgentSuffix,
   WORKFLOW_DESERIALIZE,
@@ -59,6 +60,7 @@ export class DecisionScaleDownModel implements DecisionModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -66,7 +68,10 @@ export class DecisionScaleDownModel implements DecisionModelV4 {
     modelId: ScaleDownDecisionModelId;
     config: ScaleDownDecisionModelConfig;
   }) {
-    return new DecisionScaleDownModel(options.modelId, options.config);
+    return new DecisionScaleDownModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   async doDecide({

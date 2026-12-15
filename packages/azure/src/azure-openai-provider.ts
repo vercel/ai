@@ -46,6 +46,7 @@ import {
   normalizeHeaders,
   parseProviderOptions,
   resolveWith,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
@@ -731,6 +732,7 @@ class AzureTranscriptionModel implements TranscriptionModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -738,7 +740,9 @@ class AzureTranscriptionModel implements TranscriptionModelV4 {
     modelId: string;
     config: AzureOpenAIProviderSettings;
   }) {
-    return createAzure(options.config).transcription(options.modelId);
+    return createAzure(deserializeModelOptions(options.config)).transcription(
+      options.modelId,
+    );
   }
 
   async doGenerate(options: Parameters<TranscriptionModelV4['doGenerate']>[0]) {
@@ -837,6 +841,7 @@ class AzureSpeechModel implements SpeechModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -844,7 +849,9 @@ class AzureSpeechModel implements SpeechModelV4 {
     modelId: string;
     config: AzureOpenAIProviderSettings;
   }) {
-    return createAzure(options.config).speech(options.modelId);
+    return createAzure(deserializeModelOptions(options.config)).speech(
+      options.modelId,
+    );
   }
 
   async doGenerate(options: Parameters<SpeechModelV4['doGenerate']>[0]) {
@@ -922,6 +929,7 @@ class AzureImageModel implements ImageModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -929,7 +937,9 @@ class AzureImageModel implements ImageModelV4 {
     modelId: string;
     config: AzureOpenAIProviderSettings;
   }) {
-    return createAzure(options.config).image(options.modelId);
+    return createAzure(deserializeModelOptions(options.config)).image(
+      options.modelId,
+    );
   }
 
   async doGenerate(options: Parameters<ImageModelV4['doGenerate']>[0]) {

@@ -17,6 +17,7 @@ import {
   lazySchema,
   postJsonToApi,
   resolve,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
@@ -50,6 +51,7 @@ export class DecisionLiquidModel implements DecisionModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -57,7 +59,10 @@ export class DecisionLiquidModel implements DecisionModelV4 {
     modelId: LiquidDecisionModelId;
     config: LiquidConfig;
   }) {
-    return new DecisionLiquidModel(options.modelId, options.config);
+    return new DecisionLiquidModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   async doDecide({

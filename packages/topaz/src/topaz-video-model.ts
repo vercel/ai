@@ -21,6 +21,7 @@ import {
   postJsonToApi,
   removeUndefinedEntries,
   resolve,
+  deserializeModelOptions,
   serializeModelOptions,
   withUserAgentSuffix,
   WORKFLOW_DESERIALIZE,
@@ -102,6 +103,7 @@ export class TopazVideoModel implements VideoModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -109,7 +111,10 @@ export class TopazVideoModel implements VideoModelV4 {
     modelId: TopazVideoModelId;
     config: TopazConfig;
   }) {
-    return new TopazVideoModel(options.modelId, options.config);
+    return new TopazVideoModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(

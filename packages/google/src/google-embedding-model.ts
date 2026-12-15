@@ -12,6 +12,7 @@ import {
   parseProviderOptions,
   postJsonToApi,
   resolve,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_SERIALIZE,
   WORKFLOW_DESERIALIZE,
@@ -65,6 +66,7 @@ export class GoogleEmbeddingModel implements EmbeddingModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -72,7 +74,10 @@ export class GoogleEmbeddingModel implements EmbeddingModelV4 {
     modelId: string;
     config: GoogleEmbeddingConfig;
   }) {
-    return new GoogleEmbeddingModel(options.modelId, options.config);
+    return new GoogleEmbeddingModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   get provider(): string {

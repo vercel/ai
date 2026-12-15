@@ -16,6 +16,7 @@ import {
   parseProviderOptions,
   postFormDataToApi,
   safeParseJSON,
+  deserializeModelOptions,
   serializeModelOptions,
   toWebSocketUrl,
   WORKFLOW_DESERIALIZE,
@@ -139,6 +140,7 @@ export class OpenAITranscriptionModel implements TranscriptionModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -146,7 +148,10 @@ export class OpenAITranscriptionModel implements TranscriptionModelV4 {
     modelId: OpenAITranscriptionModelId;
     config: OpenAITranscriptionModelConfig;
   }) {
-    return new OpenAITranscriptionModel(options.modelId, options.config);
+    return new OpenAITranscriptionModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   get provider(): string {

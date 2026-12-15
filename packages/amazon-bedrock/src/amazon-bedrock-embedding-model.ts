@@ -11,6 +11,7 @@ import {
   parseProviderOptions,
   postJsonToApi,
   resolve,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_SERIALIZE,
   WORKFLOW_DESERIALIZE,
@@ -54,6 +55,7 @@ export class AmazonBedrockEmbeddingModel implements EmbeddingModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -61,7 +63,10 @@ export class AmazonBedrockEmbeddingModel implements EmbeddingModelV4 {
     modelId: string;
     config: AmazonBedrockEmbeddingConfig;
   }) {
-    return new AmazonBedrockEmbeddingModel(options.modelId, options.config);
+    return new AmazonBedrockEmbeddingModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(

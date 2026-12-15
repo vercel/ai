@@ -23,6 +23,7 @@ import {
   mapReasoningToProviderEffort,
   parseProviderOptions,
   postJsonToApi,
+  deserializeModelOptions,
   serializeModelOptions,
   StreamingToolCallTracker,
   WORKFLOW_SERIALIZE,
@@ -137,6 +138,7 @@ export class MoonshotAIChatLanguageModel implements LanguageModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -144,7 +146,10 @@ export class MoonshotAIChatLanguageModel implements LanguageModelV4 {
     modelId: MoonshotAIChatModelId;
     config: MoonshotAIChatConfig;
   }) {
-    return new MoonshotAIChatLanguageModel(options.modelId, options.config);
+    return new MoonshotAIChatLanguageModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(modelId: MoonshotAIChatModelId, config: MoonshotAIChatConfig) {

@@ -8,6 +8,7 @@ import {
   createJsonResponseHandler,
   parseProviderOptions,
   postToApi,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
@@ -40,6 +41,7 @@ export class MistralSpeechModel implements SpeechModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -47,7 +49,10 @@ export class MistralSpeechModel implements SpeechModelV4 {
     modelId: MistralSpeechModelId;
     config: MistralSpeechModelConfig;
   }) {
-    return new MistralSpeechModel(options.modelId, options.config);
+    return new MistralSpeechModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   get provider(): string {

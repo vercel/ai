@@ -17,6 +17,7 @@ import {
   parseProviderOptions,
   postJsonToApi,
   postToApi,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_SERIALIZE,
   WORKFLOW_DESERIALIZE,
@@ -60,6 +61,7 @@ export class AssemblyAITranscriptionModel implements TranscriptionModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -67,7 +69,10 @@ export class AssemblyAITranscriptionModel implements TranscriptionModelV4 {
     modelId: AssemblyAITranscriptionModelId;
     config: AssemblyAITranscriptionModelConfig;
   }) {
-    return new AssemblyAITranscriptionModel(options.modelId, options.config);
+    return new AssemblyAITranscriptionModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(

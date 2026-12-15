@@ -12,6 +12,7 @@ import {
   parseProviderOptions,
   postJsonToApi,
   resolve,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
@@ -85,6 +86,7 @@ export class InworldSpeechModel implements SpeechModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -92,7 +94,10 @@ export class InworldSpeechModel implements SpeechModelV4 {
     modelId: InworldSpeechModelId;
     config: InworldSpeechModelConfig;
   }) {
-    return new InworldSpeechModel(options.modelId, options.config);
+    return new InworldSpeechModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(

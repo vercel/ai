@@ -13,6 +13,7 @@ import {
   createJsonResponseHandler,
   parseProviderOptions,
   postJsonToApi,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
@@ -55,6 +56,7 @@ export class PerplexityEmbeddingModel implements EmbeddingModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -62,7 +64,10 @@ export class PerplexityEmbeddingModel implements EmbeddingModelV4 {
     modelId: PerplexityEmbeddingModelId;
     config: PerplexityEmbeddingConfig;
   }) {
-    return new PerplexityEmbeddingModel(options.modelId, options.config);
+    return new PerplexityEmbeddingModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(

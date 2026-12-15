@@ -11,6 +11,7 @@ import type {
 import {
   isCustomReasoning,
   mapReasoningToProviderEffort,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
@@ -60,6 +61,7 @@ export class MiniMaxChatLanguageModel
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -67,7 +69,10 @@ export class MiniMaxChatLanguageModel
     modelId: string;
     config: MiniMaxChatConfig;
   }) {
-    return new MiniMaxChatLanguageModel(options.modelId, options.config);
+    return new MiniMaxChatLanguageModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   private prepareCallOptions(options: LanguageModelV4CallOptions) {

@@ -7,6 +7,7 @@ import type {
   LanguageModelV4StreamResult,
 } from '@ai-sdk/provider';
 import {
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
@@ -42,6 +43,7 @@ export class MetaResponsesLanguageModel implements LanguageModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -49,7 +51,10 @@ export class MetaResponsesLanguageModel implements LanguageModelV4 {
     modelId: MetaResponsesModelId;
     config: MetaResponsesConfig;
   }) {
-    return new MetaResponsesLanguageModel(options.modelId, options.config);
+    return new MetaResponsesLanguageModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(modelId: MetaResponsesModelId, config: MetaResponsesConfig) {

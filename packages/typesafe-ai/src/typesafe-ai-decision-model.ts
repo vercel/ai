@@ -19,6 +19,7 @@ import {
   postJsonToApi,
   postFormDataToApi,
   resolve,
+  deserializeModelOptions,
   serializeModelOptions,
   withUserAgentSuffix,
   WORKFLOW_SERIALIZE,
@@ -62,6 +63,7 @@ export class DecisionTypeSafeAiModel implements DecisionModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -69,7 +71,10 @@ export class DecisionTypeSafeAiModel implements DecisionModelV4 {
     modelId: TypeSafeAiDecisionModelId;
     config: TypeSafeAiDecisionModelConfig;
   }) {
-    return new DecisionTypeSafeAiModel(options.modelId, options.config);
+    return new DecisionTypeSafeAiModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   /** @deprecated Use `doDecide` instead. */

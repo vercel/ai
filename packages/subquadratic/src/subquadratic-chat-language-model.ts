@@ -10,6 +10,7 @@ import type {
 } from '@ai-sdk/provider';
 import {
   mapReasoningToProviderEffort,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
@@ -31,6 +32,7 @@ export class SubquadraticChatLanguageModel implements LanguageModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -38,7 +40,10 @@ export class SubquadraticChatLanguageModel implements LanguageModelV4 {
     modelId: SubquadraticChatModelId;
     config: SubquadraticConfig;
   }) {
-    return new SubquadraticChatLanguageModel(options.modelId, options.config);
+    return new SubquadraticChatLanguageModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(

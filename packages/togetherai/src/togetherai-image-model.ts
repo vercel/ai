@@ -9,6 +9,7 @@ import {
   createJsonErrorResponseHandler,
   parseProviderOptions,
   postJsonToApi,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_SERIALIZE,
   WORKFLOW_DESERIALIZE,
@@ -53,6 +54,7 @@ export class TogetherAIImageModel implements ImageModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -60,7 +62,10 @@ export class TogetherAIImageModel implements ImageModelV4 {
     modelId: TogetherAIImageModelId;
     config: TogetherAIImageModelConfig;
   }) {
-    return new TogetherAIImageModel(options.modelId, options.config);
+    return new TogetherAIImageModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(

@@ -20,6 +20,7 @@ import {
   parseProviderOptions,
   postJsonToApi,
   resolve,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
@@ -441,6 +442,7 @@ export class BlackForestLabsVideoModel implements VideoModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -448,7 +450,10 @@ export class BlackForestLabsVideoModel implements VideoModelV4 {
     modelId: BlackForestLabsVideoModelId;
     config: BlackForestLabsVideoModelConfig;
   }) {
-    return new BlackForestLabsVideoModel(options.modelId, options.config);
+    return new BlackForestLabsVideoModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(

@@ -12,6 +12,7 @@ import {
   createJsonResponseHandler,
   parseProviderOptions,
   postJsonToApi,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_SERIALIZE,
   WORKFLOW_DESERIALIZE,
@@ -44,6 +45,7 @@ export class VoyageEmbeddingModel implements EmbeddingModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -51,7 +53,10 @@ export class VoyageEmbeddingModel implements EmbeddingModelV4 {
     modelId: VoyageEmbeddingModelId;
     config: VoyageEmbeddingConfig;
   }) {
-    return new VoyageEmbeddingModel(options.modelId, options.config);
+    return new VoyageEmbeddingModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(modelId: VoyageEmbeddingModelId, config: VoyageEmbeddingConfig) {

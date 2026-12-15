@@ -14,6 +14,7 @@ import {
 import {
   isCustomReasoning,
   mapReasoningToProviderEffort,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
@@ -31,6 +32,7 @@ export class QuiverAILanguageModel implements LanguageModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -40,7 +42,7 @@ export class QuiverAILanguageModel implements LanguageModelV4 {
   }) {
     // Restore QuiverAI's handlers, which cannot cross workflow boundaries.
     const config: OpenResponsesProviderSettings = {
-      ...options.config,
+      ...deserializeModelOptions(options.config),
       failedResponseHandler: quiveraiFailedResponseHandler,
       getResponseErrorMetadata: getQuiverAIResponseErrorMetadata,
     };

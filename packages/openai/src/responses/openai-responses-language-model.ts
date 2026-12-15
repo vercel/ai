@@ -27,6 +27,7 @@ import {
   isRecord,
   postJsonToApi,
   resolveProviderOptions,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
@@ -418,6 +419,7 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -427,7 +429,9 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
   }) {
     return new OpenAIResponsesLanguageModel(
       options.modelId,
-      prepareOpenAIConfigForWorkflowDeserialize(options.config),
+      prepareOpenAIConfigForWorkflowDeserialize(
+        deserializeModelOptions(options.config),
+      ),
     );
   }
 

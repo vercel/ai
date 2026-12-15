@@ -14,6 +14,7 @@ import {
   postJsonToApi,
   parseProviderOptions,
   resolve,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
@@ -66,6 +67,7 @@ export class DecisionPerplexityModel implements DecisionModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -73,7 +75,10 @@ export class DecisionPerplexityModel implements DecisionModelV4 {
     modelId: PerplexityDecisionModelId;
     config: PerplexityDecisionConfig;
   }) {
-    return new DecisionPerplexityModel(options.modelId, options.config);
+    return new DecisionPerplexityModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   async doDecide({

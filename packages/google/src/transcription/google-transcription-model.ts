@@ -17,6 +17,7 @@ import {
   postJsonToApi,
   resolve,
   safeParseJSON,
+  deserializeModelOptions,
   serializeModelOptions,
   waitForWebSocketBufferDrain,
   WORKFLOW_DESERIALIZE,
@@ -114,6 +115,7 @@ export class GoogleTranscriptionModel implements TranscriptionModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -121,7 +123,10 @@ export class GoogleTranscriptionModel implements TranscriptionModelV4 {
     modelId: GoogleTranscriptionModelId;
     config: GoogleTranscriptionModelConfig;
   }) {
-    return new GoogleTranscriptionModel(options.modelId, options.config);
+    return new GoogleTranscriptionModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   get provider(): string {

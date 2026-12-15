@@ -19,6 +19,7 @@ import {
   createJsonResponseHandler,
   postJsonToApi,
   parseProviderOptions,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
@@ -109,6 +110,7 @@ export class DecisionOpenAIModel implements DecisionModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -118,7 +120,9 @@ export class DecisionOpenAIModel implements DecisionModelV4 {
   }) {
     return new DecisionOpenAIModel(
       options.modelId,
-      prepareOpenAIConfigForWorkflowDeserialize(options.config),
+      prepareOpenAIConfigForWorkflowDeserialize(
+        deserializeModelOptions(options.config),
+      ),
     );
   }
 

@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { InvalidArgumentError } from '@ai-sdk/provider';
+import {
+  resolve,
+  WORKFLOW_DESERIALIZE,
+  WORKFLOW_SERIALIZE,
+} from '@ai-sdk/provider-utils';
 import { createOpenAI } from './openai-provider';
+import { OpenAIResponsesLanguageModel } from './responses/openai-responses-language-model';
 
 vi.mock('./version', () => ({
   VERSION: '0.0.0-test',
@@ -179,5 +185,51 @@ describe('createOpenAI', () => {
       const call = fetchMock.mock.calls[0];
       expect(call[0]).toBe('https://proxy.openai.example/v1/chat/completions');
     });
+  });
+});
+
+describe('createOpenAI - workflow serialization', () => {
+  const apiKey = 'environment-openai-api-key';
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  function serialize(model: OpenAIResponsesLanguageModel) {
+    return JSON.parse(
+      JSON.stringify(OpenAIResponsesLanguageModel[WORKFLOW_SERIALIZE](model)),
+    );
+  }
+
+  it('serializes an environment API key as a reference read again on deserialization', async () => {
+    vi.stubEnv('OPENAI_API_KEY', apiKey);
+    const serialized = serialize(
+      createOpenAI()('gpt-5') as OpenAIResponsesLanguageModel,
+    );
+
+    expect(JSON.stringify(serialized)).not.toContain(apiKey);
+
+    vi.stubEnv('OPENAI_API_KEY', 'step-environment-openai-api-key');
+    const restored =
+      OpenAIResponsesLanguageModel[WORKFLOW_DESERIALIZE](serialized);
+    const headers = await resolve(restored['config'].headers);
+
+    expect(headers?.authorization).toBe(
+      'Bearer step-environment-openai-api-key',
+    );
+  });
+
+  it('keeps an explicit API key that is not an environment variable value', async () => {
+    const serialized = serialize(
+      createOpenAI({ apiKey: 'explicit-openai-api-key' })(
+        'gpt-5',
+      ) as OpenAIResponsesLanguageModel,
+    );
+
+    const restored =
+      OpenAIResponsesLanguageModel[WORKFLOW_DESERIALIZE](serialized);
+    const headers = await resolve(restored['config'].headers);
+
+    expect(headers?.authorization).toBe('Bearer explicit-openai-api-key');
   });
 });

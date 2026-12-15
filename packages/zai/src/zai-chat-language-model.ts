@@ -11,6 +11,7 @@ import type {
 import {
   type Resolvable,
   parseProviderOptions,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
@@ -90,6 +91,7 @@ export class ZaiChatLanguageModel
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.zaiConfig,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -99,7 +101,7 @@ export class ZaiChatLanguageModel
   }) {
     return new ZaiChatLanguageModel(
       options.modelId,
-      options.config as unknown as ZaiChatConfig,
+      deserializeModelOptions(options.config) as unknown as ZaiChatConfig,
     );
   }
 

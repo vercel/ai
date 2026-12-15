@@ -13,6 +13,7 @@ import {
   createJsonResponseHandler,
   postJsonToApi,
   resolve,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
@@ -47,6 +48,7 @@ export class DecisionGoogleModel implements DecisionModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -54,7 +56,10 @@ export class DecisionGoogleModel implements DecisionModelV4 {
     modelId: GoogleDecisionModelId;
     config: DecisionGoogleModelConfig;
   }) {
-    return new DecisionGoogleModel(options.modelId, options.config);
+    return new DecisionGoogleModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   /** @deprecated Use `doDecide` instead. */

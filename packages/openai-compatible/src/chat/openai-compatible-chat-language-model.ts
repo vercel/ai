@@ -28,6 +28,7 @@ import {
   isCustomReasoning,
   postJsonToApi,
   resolveProviderOptions,
+  deserializeModelOptions,
   serializeModelOptions,
   StreamingToolCallTracker,
   validateTypes,
@@ -146,6 +147,7 @@ export class OpenAICompatibleChatLanguageModel implements LanguageModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -155,7 +157,7 @@ export class OpenAICompatibleChatLanguageModel implements LanguageModelV4 {
   }) {
     return new OpenAICompatibleChatLanguageModel(
       options.modelId,
-      options.config,
+      deserializeModelOptions(options.config),
     );
   }
 

@@ -9,6 +9,7 @@ import {
   createBinaryResponseHandler,
   parseProviderOptions,
   postJsonToApi,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_SERIALIZE,
   WORKFLOW_DESERIALIZE,
@@ -153,6 +154,7 @@ export class CartesiaSpeechModel implements SpeechModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -160,7 +162,10 @@ export class CartesiaSpeechModel implements SpeechModelV4 {
     modelId: CartesiaSpeechModelId;
     config: CartesiaSpeechModelConfig;
   }) {
-    return new CartesiaSpeechModel(options.modelId, options.config);
+    return new CartesiaSpeechModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   constructor(

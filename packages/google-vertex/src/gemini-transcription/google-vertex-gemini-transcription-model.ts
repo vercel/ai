@@ -18,6 +18,7 @@ import {
   postJsonToApi,
   resolve,
   safeParseJSON,
+  deserializeModelOptions,
   serializeModelOptions,
   waitForWebSocketBufferDrain,
   WORKFLOW_DESERIALIZE,
@@ -125,6 +126,7 @@ export class GoogleVertexGeminiTranscriptionModel implements TranscriptionModelV
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -134,7 +136,7 @@ export class GoogleVertexGeminiTranscriptionModel implements TranscriptionModelV
   }) {
     return new GoogleVertexGeminiTranscriptionModel(
       options.modelId,
-      options.config,
+      deserializeModelOptions(options.config),
     );
   }
 

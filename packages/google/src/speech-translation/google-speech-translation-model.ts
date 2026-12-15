@@ -15,6 +15,7 @@ import {
   convertToBase64,
   parseProviderOptions,
   safeParseJSON,
+  deserializeModelOptions,
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
@@ -94,6 +95,7 @@ export class GoogleSpeechTranslationModel implements SpeechTranslationModelV4 {
     return serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
+      referenceEnvironmentVariables: true,
     });
   }
 
@@ -101,7 +103,10 @@ export class GoogleSpeechTranslationModel implements SpeechTranslationModelV4 {
     modelId: GoogleSpeechTranslationModelId;
     config: GoogleSpeechTranslationModelConfig;
   }) {
-    return new GoogleSpeechTranslationModel(options.modelId, options.config);
+    return new GoogleSpeechTranslationModel(
+      options.modelId,
+      deserializeModelOptions(options.config),
+    );
   }
 
   get provider(): string {
