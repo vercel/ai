@@ -5,6 +5,7 @@ import {
 } from '@ai-sdk/gateway';
 import type { ProviderOptions } from '@ai-sdk/provider-utils';
 import { it } from 'vitest';
+import { ToolLoopAgent } from '../agent';
 import { experimental_decide } from '../decide';
 import { embed } from '../embed';
 import { generateImage } from '../generate-image';
@@ -223,5 +224,25 @@ it('checks options on non-language models', () => {
     audio: new Uint8Array(),
     // @ts-expect-error temperature expects a number
     providerOptions: { openai: { temperature: 'warm' } },
+  });
+});
+
+it('checks options on ToolLoopAgent', () => {
+  new ToolLoopAgent({
+    model: 'openai/gpt-6-astra',
+    providerOptions: {
+      gateway: { serviceTier: 'priority' },
+      openai: { reasoningEffort: 'high', store: false },
+    },
+  });
+  new ToolLoopAgent({
+    model: 'openai/gpt-6-astra',
+    // @ts-expect-error invalid routing tier
+    providerOptions: { gateway: { serviceTier: 'invalid' } },
+  });
+  new ToolLoopAgent({
+    model,
+    // @ts-expect-error store expects a boolean
+    providerOptions: { azure: { store: 'yes' } },
   });
 });
