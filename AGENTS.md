@@ -142,6 +142,10 @@ pnpm tsx src/stream-text/openai/basic.ts    # Run a specific example
 - **Fixtures**: Store in `__fixtures__` subfolders
 - **Snapshots**: Store in `__snapshots__` subfolders
 
+### Documentation
+
+- Use the `technical-writer` skill (`skills/technical-writer/SKILL.md`) when writing or editing documentation under `content/`, package READMEs, or other user-facing prose.
+
 ### Zod Usage
 
 The SDK supports both Zod 3 and Zod 4. Use correct imports:
