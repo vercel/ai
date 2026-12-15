@@ -1,5 +1,11 @@
 # @ai-sdk/provider
 
+## 4.0.41
+
+### Patch Changes
+
+- 0aa9b3f: Add model-aware `providerOptions` typing helpers (`WithProviderOptions`, `InferModelProviderOptions`, `ModelProviderOptionsInput`, `NarrowProviderOptions`, `NarrowByOptionConditions`, `ResolveCatalogModelRow`) to `@ai-sdk/provider` and wire `ModelProviderOptionsInput` across all AI SDK model-calling functions.
+
 ## 4.0.40
 
 ### Patch Changes

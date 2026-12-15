@@ -1,5 +1,17 @@
 # @ai-sdk/amazon-bedrock
 
+## 5.0.162
+
+### Patch Changes
+
+- caf9e56: Add model-aware typed `providerOptions` across all model types for Tier 2 providers.
+- Updated dependencies [0aa9b3f]
+- Updated dependencies [7827ef1]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/anthropic@4.0.121
+  - @ai-sdk/openai@4.0.135
+  - @ai-sdk/provider-utils@5.0.93
+
 ## 5.0.161
 
 ### Patch Changes

@@ -1,5 +1,12 @@
 # @ai-sdk/provider-utils
 
+## 5.0.93
+
+### Patch Changes
+
+- Updated dependencies [0aa9b3f]
+  - @ai-sdk/provider@4.0.41
+
 ## 5.0.92
 
 ### Patch Changes

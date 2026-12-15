@@ -1,5 +1,20 @@
 # ai
 
+## 7.1.6
+
+### Patch Changes
+
+- 0aa9b3f: Add model-aware `providerOptions` typing helpers (`WithProviderOptions`, `InferModelProviderOptions`, `ModelProviderOptionsInput`, `NarrowProviderOptions`, `NarrowByOptionConditions`, `ResolveCatalogModelRow`) to `@ai-sdk/provider` and wire `ModelProviderOptionsInput` across all AI SDK model-calling functions.
+- f91a433: Respect `includeToolsContext` in `executeTool` telemetry wrappers so that `generateText` and `streamText` only share explicitly included tool context properties with integrations.
+- Updated dependencies [0aa9b3f]
+- Updated dependencies [3ae25a1]
+- Updated dependencies [400bedd]
+- Updated dependencies [4fd8bd6]
+- Updated dependencies [caf9e56]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/gateway@4.0.168
+  - @ai-sdk/provider-utils@5.0.93
+
 ## 7.1.5
 
 ### Patch Changes

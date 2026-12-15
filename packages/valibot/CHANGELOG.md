@@ -1,5 +1,11 @@
 # @ai-sdk/valibot
 
+## 3.0.93
+
+### Patch Changes
+
+- @ai-sdk/provider-utils@5.0.93
+
 ## 3.0.92
 
 ### Patch Changes

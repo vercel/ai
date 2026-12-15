@@ -1,5 +1,16 @@
 # @ai-sdk/quiverai
 
+## 2.0.96
+
+### Patch Changes
+
+- 3b51e8b: Add model-aware typed `providerOptions` across all model types for Tier 4 providers.
+- Updated dependencies [0aa9b3f]
+- Updated dependencies [fcf320a]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/open-responses@2.0.100
+  - @ai-sdk/provider-utils@5.0.93
+
 ## 2.0.95
 
 ### Patch Changes
