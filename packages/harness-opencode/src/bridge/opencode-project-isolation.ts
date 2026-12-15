@@ -55,14 +55,14 @@ export function resolveOpenCodeInstructions({
   if (mirrorDir !== undefined) {
     return mirrorOpenCodeInstructions({
       workdir,
-      hostInstructions: (hostInstructions as string[] | undefined) ?? [],
+      hostInstructions: hostInstructions ?? [],
       mirrorDir,
     });
   }
   const directory = resolveRealPath(workdir);
   return [
     path.join(directory, 'AGENTS.md'),
-    ...((hostInstructions as string[] | undefined) ?? []).flatMap(entry => {
+    ...(hostInstructions ?? []).flatMap(entry => {
       if (isExplicitHostInstruction(entry)) {
         return [entry];
       }

@@ -1,5 +1,71 @@
 # @ai-sdk/openai
 
+## 4.0.134
+
+### Patch Changes
+
+- 958a7bf: refactor: consolidate duplicate `isRecord` type guards
+- d18fcc9: refactor: replace remaining local record guards with shared `isRecord`
+- ae3beec: Add OpenAI Responses API audio understanding support for `gpt-6.3-astra`.
+- d3ac4a7: feat(openai): let providers built on the Responses API model opt out of requesting encrypted reasoning with a previous response ID
+- 6cba764: Add the GPT-6.3 Astra model ID to OpenAI and AI Gateway.
+- d3ac4a7: feat(openai): let providers built on the Responses API model set their provider options key
+- 9019102: Add OpenAI Responses API video understanding support for `gpt-6.3-astra`.
+- Updated dependencies [9ac8756]
+  - @ai-sdk/provider-utils@5.0.92
+
+## 4.0.133
+
+### Patch Changes
+
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/provider-utils@5.0.91
+
+## 4.0.132
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+
+## 4.0.131
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [4c55494]
+  - @ai-sdk/provider-utils@5.0.89
+
+## 4.0.130
+
+### Patch Changes
+
+- 710c9e5: Declare discontinued models directly in their catalog entries instead of separate model ID lists or comments, retaining historical capabilities and model ID compatibility.
+
+## 4.0.129
+
+### Patch Changes
+
+- 52a423f: Export provider-specific model capability lookup functions with typed model IDs, endpoint-specific capabilities, and provider option descriptions and support, without API requests or configuration.
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+
+## 4.0.128
+
+### Patch Changes
+
+- 968673e: Align OpenAI model capabilities with the API audit: restrict logprobs to non-reasoning requests, correct Pro model endpoints and flex support, declare provider option value restrictions, and update image sizes, transcription duration, and discontinued models.
+
+## 4.0.127
+
+### Patch Changes
+
+- 8246e9a: Promote `streamSpeechTranslation` (formerly `experimental_streamTranslate`), `StreamSpeechTranslationResult`, `SpeechTranslationStreamPart`, the OpenAI and Google speech translation model exports, and the `speechTranslation()` provider shortcut to stable. The experimental names and `translation()` remain as deprecated aliases.
+- f958ef0: Promote `streamTranscription` (formerly `experimental_streamTranscribe`) and the `TranscriptionModelV4Stream*` provider types to stable, with deprecated experimental aliases for backwards compatibility.
+- Updated dependencies [f958ef0]
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+
 ## 4.0.126
 
 ### Patch Changes

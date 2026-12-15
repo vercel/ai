@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   getOpenAILanguageModelCapabilities,
-  openaiDiscontinuedModelIds,
+  getOpenAILanguageModelEntry,
+  openaiModelCapabilities,
   openaiModelCatalog,
 } from './openai-model-catalog';
 
@@ -100,6 +101,7 @@ describe('getOpenAILanguageModelCapabilities', () => {
       ['gpt-6.1-terra', true],
       ['gpt-6-astra', false],
       ['gpt-6.1-sol', false],
+      ['gpt-6.3-astra', false],
       ['gpt-6.2-astra', false],
       ['gpt-6.2-sol', false],
       // Unlisted reasoning models use the generic reasoning row.
@@ -146,7 +148,7 @@ describe('getOpenAILanguageModelCapabilities', () => {
       });
     });
 
-    it.each(['gpt-6.2-astra', 'gpt-6.2-sol'])(
+    it.each(['gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.3-astra'])(
       'supports the documented %s capabilities',
       modelId => {
         expect(getOpenAILanguageModelCapabilities(modelId)).toEqual({
@@ -273,6 +275,7 @@ describe('getOpenAILanguageModelCapabilities', () => {
       ['gpt-6-astra', false],
       ['gpt-6.1-sol', false],
       ['gpt-6.1-terra', false],
+      ['gpt-6.3-astra', false],
       ['gpt-6.2-astra', false],
       ['gpt-6.2-sol', false],
     ])('%s: %s', (modelId, expected) => {
@@ -294,6 +297,7 @@ describe('getOpenAILanguageModelCapabilities', () => {
       ['gpt-5.99', true],
       ['gpt-6-astra', true],
       ['gpt-6.1-sol', true],
+      ['gpt-6.3-astra', false],
       ['gpt-6.2-astra', false],
       ['gpt-6.2-sol', false],
       ['gpt-99', true],
@@ -335,12 +339,100 @@ describe('getOpenAILanguageModelCapabilities', () => {
     );
   });
 
-  describe('openaiDiscontinuedModelIds', () => {
-    it.each(openaiDiscontinuedModelIds)(
-      '%s stays listed in the catalog',
-      modelId => {
-        expect(openaiModelCatalog).toHaveProperty([modelId]);
-      },
-    );
+  describe('discontinued models', () => {
+    it.each([
+      'gpt-4.1-nano',
+      'gpt-image-1-mini',
+      'gpt-image-1.5',
+      'gpt-5.3-chat-latest',
+      'gpt-5.2-chat-latest',
+      'gpt-5.1-codex-mini',
+      'gpt-5.1-codex',
+      'gpt-5.1-chat-latest',
+      'gpt-5-codex',
+      'gpt-5-chat-latest',
+      'gpt-image-1',
+      'dall-e-3',
+      'dall-e-2',
+    ])('%s stays listed with its discontinued flag', modelId => {
+      expect(openaiModelCatalog[modelId].discontinued).toBe(true);
+    });
+  });
+
+  describe('video understanding capability', () => {
+    it('gates video understanding to the exact gpt-6.3-astra model ID', () => {
+      const astra = getOpenAILanguageModelEntry('gpt-6.3-astra');
+      expect(
+        astra.capabilities.language.endpoints.responses.videoUnderstanding,
+      ).toBe(true);
+      expect(astra.capabilities.language.tools.videoRead).toBe(true);
+      expect(astra.capabilities.language.inputs.video).toEqual({
+        condition: 'Responses API only.',
+      });
+
+      const astraCapabilities = openaiModelCapabilities('gpt-6.3-astra');
+      expect(
+        astraCapabilities?.endpoints.responses?.capabilities.inputs.video,
+      ).toBe(true);
+      expect(
+        astraCapabilities?.endpoints.responses?.capabilities.tools.videoRead,
+      ).toBe(true);
+      expect(astraCapabilities?.endpoints.chat?.capabilities.inputs.video).toBe(
+        false,
+      );
+
+      for (const modelId of [
+        'gpt-6.3-astra-2026-12-01',
+        'gpt-6.2-astra',
+        'gpt-6.2-sol',
+        'gpt-6-astra',
+        'gpt-5.6',
+        'gpt-4o',
+        'gpt-99',
+        'custom-model',
+      ]) {
+        const entry = getOpenAILanguageModelEntry(modelId);
+        expect(
+          entry.capabilities.language.endpoints.responses.videoUnderstanding,
+        ).toBe(false);
+        expect(entry.capabilities.language.tools.videoRead).toBe(false);
+      }
+    });
+  });
+
+  describe('audio understanding capability', () => {
+    it('gates Responses API audio understanding to the exact gpt-6.3-astra model ID', () => {
+      const astra = getOpenAILanguageModelEntry('gpt-6.3-astra');
+      expect(
+        astra.capabilities.language.endpoints.responses.audioUnderstanding,
+      ).toBe(true);
+      expect(astra.capabilities.language.inputs.audio).toEqual({
+        condition: 'Responses API only.',
+      });
+
+      const astraCapabilities = openaiModelCapabilities('gpt-6.3-astra');
+      expect(
+        astraCapabilities?.endpoints.responses?.capabilities.inputs.audio,
+      ).toBe(true);
+      expect(astraCapabilities?.endpoints.chat?.capabilities.inputs.audio).toBe(
+        false,
+      );
+
+      for (const modelId of [
+        'gpt-6.3-astra-2026-12-01',
+        'gpt-6.2-astra',
+        'gpt-6.2-sol',
+        'gpt-6-astra',
+        'gpt-5.6',
+        'gpt-4o',
+        'gpt-99',
+        'custom-model',
+      ]) {
+        const entry = getOpenAILanguageModelEntry(modelId);
+        expect(
+          entry.capabilities.language.endpoints.responses.audioUnderstanding,
+        ).toBe(false);
+      }
+    });
   });
 });

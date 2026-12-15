@@ -64,7 +64,7 @@ export function translateStreamPart<TOOLS extends ToolSet>(
           type: 'text-start',
           id: event.id,
           providerMetadata: event.harnessMetadata,
-        } as TextStreamPart<TOOLS>,
+        },
       ];
 
     case 'text-delta':
@@ -74,7 +74,7 @@ export function translateStreamPart<TOOLS extends ToolSet>(
           id: event.id,
           text: event.delta,
           providerMetadata: event.harnessMetadata,
-        } as TextStreamPart<TOOLS>,
+        },
       ];
 
     case 'text-end':
@@ -83,7 +83,7 @@ export function translateStreamPart<TOOLS extends ToolSet>(
           type: 'text-end',
           id: event.id,
           providerMetadata: event.harnessMetadata,
-        } as TextStreamPart<TOOLS>,
+        },
       ];
 
     case 'reasoning-start':
@@ -92,7 +92,7 @@ export function translateStreamPart<TOOLS extends ToolSet>(
           type: 'reasoning-start',
           id: event.id,
           providerMetadata: event.harnessMetadata,
-        } as TextStreamPart<TOOLS>,
+        },
       ];
 
     case 'reasoning-delta':
@@ -102,7 +102,7 @@ export function translateStreamPart<TOOLS extends ToolSet>(
           id: event.id,
           text: event.delta,
           providerMetadata: event.harnessMetadata,
-        } as TextStreamPart<TOOLS>,
+        },
       ];
 
     case 'reasoning-end':
@@ -111,13 +111,13 @@ export function translateStreamPart<TOOLS extends ToolSet>(
           type: 'reasoning-end',
           id: event.id,
           providerMetadata: event.harnessMetadata,
-        } as TextStreamPart<TOOLS>,
+        },
       ];
 
     case 'tool-input-start':
     case 'tool-input-delta':
     case 'tool-input-end':
-      return [event as TextStreamPart<TOOLS>];
+      return [event];
 
     case 'tool-call':
       // Tool-call validation is async (it parses input against the tool's
@@ -201,7 +201,7 @@ export function translateStreamPart<TOOLS extends ToolSet>(
           ...(event.harnessMetadata !== undefined
             ? { providerMetadata: event.harnessMetadata }
             : {}),
-        } as TextStreamPart<TOOLS>,
+        },
         {
           type: 'tool-result',
           toolCallId,
@@ -213,7 +213,7 @@ export function translateStreamPart<TOOLS extends ToolSet>(
           ...(event.harnessMetadata !== undefined
             ? { providerMetadata: event.harnessMetadata }
             : {}),
-        } as TextStreamPart<TOOLS>,
+        },
       ];
     }
 
@@ -249,7 +249,7 @@ export function translateStreamPart<TOOLS extends ToolSet>(
           ...(event.harnessMetadata !== undefined
             ? { providerMetadata: event.harnessMetadata }
             : {}),
-        } as TextStreamPart<TOOLS>,
+        },
         {
           type: 'tool-result',
           toolCallId,
@@ -261,17 +261,15 @@ export function translateStreamPart<TOOLS extends ToolSet>(
           ...(event.harnessMetadata !== undefined
             ? { providerMetadata: event.harnessMetadata }
             : {}),
-        } as TextStreamPart<TOOLS>,
+        },
       ];
     }
 
     case 'error':
-      return [{ type: 'error', error: event.error } as TextStreamPart<TOOLS>];
+      return [{ type: 'error', error: event.error }];
 
     case 'raw':
-      return [
-        { type: 'raw', rawValue: event.rawValue } as TextStreamPart<TOOLS>,
-      ];
+      return [{ type: 'raw', rawValue: event.rawValue }];
 
     case 'finish-step':
     case 'finish':

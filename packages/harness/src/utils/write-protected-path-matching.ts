@@ -60,8 +60,8 @@ export function isInsideWriteProtectionPath({
   let parentPrefix = '';
   let candidatePrefix = '';
   for (let index = 0; index < parentSegments.length; index++) {
-    const parentSegment = parentSegments[index]!;
-    const candidateSegment = candidateSegments[index]!;
+    const parentSegment = parentSegments[index];
+    const candidateSegment = candidateSegments[index];
     parentPrefix += `/${parentSegment}`;
     candidatePrefix += `/${candidateSegment}`;
     if (parentSegment === candidateSegment) continue;

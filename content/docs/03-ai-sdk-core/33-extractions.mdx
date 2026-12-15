@@ -126,9 +126,10 @@ choosing a model for a task.
   `Experimental_ExtractionRefusalError`.
 
 The [AI Gateway](/providers/ai-sdk-providers/ai-gateway#extraction-models) serves
-extraction models from several providers through
-`gateway.extractionModel('scaledown/extract-1')`. Supported field types depend on
-the model, so the gateway reports an unsupported field after the request is sent.
+extraction models such as `gateway.extractionModel('scaledown/extract-1')` as
+well as language models such as `gateway.extractionModel('openai/gpt-6-luna')`.
+Supported field types depend on the model, so the gateway reports an unsupported
+field after the request is sent.
 
 ## Model aliases and registries
 

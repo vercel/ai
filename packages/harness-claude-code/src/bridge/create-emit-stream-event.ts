@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import { isRecord } from '@ai-sdk/harness/bridge';
 import { HOST_TOOL_PREFIX, resolveHostToolName } from './host-tool-names';
 
 type Emit = (message: Record<string, unknown>) => void;
@@ -351,7 +352,9 @@ export function createEmitStreamEvent({
 
     const messageContent = msg.message?.content;
     if (type === 'assistant' && Array.isArray(messageContent)) {
-      const usage = toUsageRecord(msg.message?.usage);
+      const usage = isRecord(msg.message?.usage)
+        ? msg.message.usage
+        : undefined;
       const toolUseIds: string[] = [];
       let opensStep = false;
       for (const block of messageContent) {
@@ -747,13 +750,15 @@ function handleStreamEvent({
 
   if (event.type === 'message_start') {
     state.modelResponseStreaming = true;
-    state.pendingResponseUsage = toUsageRecord(event.message?.usage);
+    state.pendingResponseUsage = isRecord(event.message?.usage)
+      ? event.message.usage
+      : undefined;
     state.responseOpen = true;
     return;
   }
 
   if (event.type === 'message_delta') {
-    const usage = toUsageRecord(event.usage);
+    const usage = isRecord(event.usage) ? event.usage : undefined;
     if (usage) {
       state.pendingResponseUsage = mergeNonNullUsage(
         state.pendingResponseUsage,
@@ -869,12 +874,6 @@ function handleStreamEvent({
       send({ type: 'tool-input-end', id: block.id });
     }
   }
-}
-
-function toUsageRecord(usage: unknown): Record<string, unknown> | undefined {
-  return usage != null && typeof usage === 'object'
-    ? (usage as Record<string, unknown>)
-    : undefined;
 }
 
 function mergeNonNullUsage(

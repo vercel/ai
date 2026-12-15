@@ -418,7 +418,7 @@
                 "from": "@ai-sdk/harness/utils"
               }
             ],
-            "callFunction": [
+            "callFunctions": [
               "createBridgeAuthKeyPair",
               "createBridgeWebSocketConnect",
               "resolveBridgeEndpoint"
@@ -465,7 +465,7 @@
             }
           },
           "must": {
-            "callFunction": ["createACP"],
+            "callFunctions": ["createACP"],
             "exportTypes": [
               {
                 "name": "${harnessId.toPascalCase()}HarnessSettings",
@@ -543,7 +543,7 @@
                 "from": "@ai-sdk/harness/utils"
               }
             ],
-            "callFunction": ["resolveBridgeEndpoint"]
+            "callFunctions": ["resolveBridgeEndpoint"]
           }
         },
         {
@@ -918,7 +918,7 @@
               "${sandboxId.toPascalCase()}NativeSandboxSession",
               {
                 "name": "${sandboxId.toPascalCase()}NetworkSandboxSessionCreateOptions",
-                "type": "Prettify<HarnessV1SandboxSessionCreateOptions<${sandboxId.toPascalCase()}CreationSettings> & { sandbox?: never; }>"
+                "type": "Prettify<HarnessV1SandboxSessionCreateOptions<${sandboxId.toPascalCase()}CreationSettings>>"
               },
               {
                 "name": "${sandboxId.toPascalCase()}NetworkSandboxSessionResumeOptions",
@@ -1097,7 +1097,7 @@
             "importValues": [
               { "name": "runVerifier", "from": "../../tools/verifiers/api.ts" }
             ],
-            "callFunction": ["runVerifier"]
+            "callFunctions": ["runVerifier"]
           },
           "mustNot": {
             "importValuesFrom": ["../../tools/verifiers/internal/*"]

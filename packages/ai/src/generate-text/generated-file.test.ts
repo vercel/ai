@@ -30,7 +30,7 @@ describe('DefaultGeneratedFile', () => {
     expect(realmBytes instanceof Uint8Array).toBe(false);
 
     const file = new DefaultGeneratedFile({
-      data: realmBytes as unknown as Uint8Array,
+      data: realmBytes,
       mediaType: 'text/plain',
     });
 
@@ -47,7 +47,7 @@ describe('DefaultGeneratedFile', () => {
     expect(realmBuffer instanceof ArrayBuffer).toBe(false);
 
     const file = new DefaultGeneratedFile({
-      data: realmBuffer as unknown as Uint8Array,
+      data: realmBuffer,
       mediaType: 'text/plain',
     });
 

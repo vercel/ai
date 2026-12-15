@@ -1,0 +1,33 @@
+{
+  "name": "ai-sdk-playground",
+  "version": "0.0.1",
+  "private": true,
+  "description": "AI SDK playground where users sign in with Vercel and use their own AI Gateway account.",
+  "scripts": {
+    "dev:site": "next dev --hostname ai-sdk-playground.localhost",
+    "build:site": "next build",
+    "start:site": "next start --hostname ai-sdk-playground.localhost",
+    "type-check:site": "next typegen && tsc --noEmit",
+    "lint:types": "cd ../.. && oxlint --type-aware apps/playground"
+  },
+  "dependencies": {
+    "@ai-sdk/gateway": "workspace:*",
+    "@ai-sdk/react": "workspace:*",
+    "ai": "workspace:*",
+    "jose": "6.2.12",
+    "marked": "18.2.0",
+    "next": "16.4.6",
+    "react": "^19.2.3",
+    "react-dom": "^19.2.3"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.1.17",
+    "@types/node": "22.19.19",
+    "@types/react": "19.2.18",
+    "@types/react-dom": "19.2.3",
+    "@typescript/native": "npm:typescript@7.0.2",
+    "postcss": "^8.5.26",
+    "tailwindcss": "^4.1.17",
+    "typescript": "npm:@typescript/typescript6@6.0.2"
+  }
+}

@@ -93,7 +93,7 @@ function model(
 
 async function run(
   mode: Mode,
-  agent: WorkflowAgent<ToolSet>,
+  agent: WorkflowAgent,
   messages: ModelMessage[],
   chunks?: unknown[],
 ) {

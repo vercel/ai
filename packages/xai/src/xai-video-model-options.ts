@@ -1,13 +1,13 @@
 import { lazySchema, zodSchema } from '@ai-sdk/provider-utils';
-import { z } from 'zod/v4';
+import { z, type ZodInfer } from './zod';
 
 const nonEmptyStringSchema = () => z.string().min(1);
 const resolutionSchema = () => z.enum(['480p', '720p', '1080p']);
 const modeSchema = () =>
   z.enum(['edit-video', 'extend-video', 'reference-to-video']);
 
-export type XaiVideoMode = z.infer<ReturnType<typeof modeSchema>>;
-type XaiVideoResolution = z.infer<ReturnType<typeof resolutionSchema>>;
+export type XaiVideoMode = ZodInfer<ReturnType<typeof modeSchema>>;
+type XaiVideoResolution = ZodInfer<ReturnType<typeof resolutionSchema>>;
 
 const keyframeSchema = () =>
   z.object({
@@ -29,8 +29,8 @@ const storageOptionsSchema = () =>
       .optional(),
   });
 
-export type XaiVideoKeyframe = z.infer<ReturnType<typeof keyframeSchema>>;
-export type XaiVideoStorageOptions = z.infer<
+export type XaiVideoKeyframe = ZodInfer<ReturnType<typeof keyframeSchema>>;
+export type XaiVideoStorageOptions = ZodInfer<
   ReturnType<typeof storageOptionsSchema>
 >;
 
@@ -170,7 +170,7 @@ const runtimeSchema = () =>
     ...baseFields(),
   });
 
-export type XaiParsedVideoModelOptions = z.infer<
+export type XaiParsedVideoModelOptions = ZodInfer<
   ReturnType<typeof runtimeSchema>
 >;
 

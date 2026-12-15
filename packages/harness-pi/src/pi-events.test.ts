@@ -25,9 +25,7 @@ describe('parseNativeEvent', () => {
 
 describe('getPiTerminalError', () => {
   it('extracts a string error', () => {
-    expect(getPiTerminalError({ type: 'x', error: 'boom' } as never)).toBe(
-      'boom',
-    );
+    expect(getPiTerminalError({ type: 'x', error: 'boom' })).toBe('boom');
   });
 
   it('extracts error.errorMessage', () => {
@@ -35,7 +33,7 @@ describe('getPiTerminalError', () => {
       getPiTerminalError({
         type: 'x',
         error: { errorMessage: 'oops' },
-      } as never),
+      }),
     ).toBe('oops');
   });
 
@@ -44,13 +42,13 @@ describe('getPiTerminalError', () => {
       getPiTerminalError({
         type: 'x',
         error: { stopReason: 'error' },
-      } as never),
+      }),
     ).toBe('error');
     expect(
       getPiTerminalError({
         type: 'x',
         error: { stopReason: 'aborted' },
-      } as never),
+      }),
     ).toBe('aborted');
   });
 
@@ -59,7 +57,7 @@ describe('getPiTerminalError', () => {
       getPiTerminalError({
         type: 'x',
         error: { stopReason: 'tool_use' },
-      } as never),
+      }),
     ).toBeUndefined();
   });
 
@@ -68,7 +66,7 @@ describe('getPiTerminalError', () => {
       getPiTerminalError({
         type: 'x',
         message: { errorMessage: 'msg' },
-      } as never),
+      }),
     ).toBe('msg');
   });
 
@@ -78,12 +76,12 @@ describe('getPiTerminalError', () => {
         type: 'x',
         isError: true,
         content: 'failed',
-      } as never),
+      }),
     ).toBe('failed');
   });
 
   it('returns undefined for normal events', () => {
-    expect(getPiTerminalError({ type: 'text_delta' } as never)).toBeUndefined();
+    expect(getPiTerminalError({ type: 'text_delta' })).toBeUndefined();
   });
 });
 
@@ -93,15 +91,13 @@ describe('extractAssistantText', () => {
   });
 
   it('returns "" for non-assistant messages', () => {
-    expect(extractAssistantText({ role: 'user', content: 'hi' } as never)).toBe(
-      '',
-    );
+    expect(extractAssistantText({ role: 'user', content: 'hi' })).toBe('');
   });
 
   it('returns string content directly', () => {
-    expect(
-      extractAssistantText({ role: 'assistant', content: 'hello' } as never),
-    ).toBe('hello');
+    expect(extractAssistantText({ role: 'assistant', content: 'hello' })).toBe(
+      'hello',
+    );
   });
 
   it('concatenates text parts from array content', () => {
@@ -113,7 +109,7 @@ describe('extractAssistantText', () => {
           { type: 'tool_use', name: 'bash' },
           { type: 'text', text: 'two' },
         ],
-      } as never),
+      }),
     ).toBe('onetwo');
   });
 });

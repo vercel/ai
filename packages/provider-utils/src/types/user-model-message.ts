@@ -14,6 +14,12 @@ export type UserModelMessage = {
    * functionality that can be fully encapsulated in the provider.
    */
   providerOptions?: ProviderOptions;
+
+  /**
+   * Whether this message represents a compaction summary of earlier conversation
+   * history. Not forwarded to providers.
+   */
+  summary?: boolean;
 };
 
 /**

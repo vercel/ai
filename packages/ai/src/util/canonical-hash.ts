@@ -19,7 +19,7 @@ export function canonicalJSON(value: unknown): string {
       .map(element => (element === undefined ? 'null' : canonicalJSON(element)))
       .join(',')}]`;
   }
-  const keys = Object.keys(value as Record<string, unknown>).sort();
+  const keys = Object.keys(value).sort();
   const entries = keys.map(
     k =>
       `${JSON.stringify(k)}:${canonicalJSON((value as Record<string, unknown>)[k])}`,

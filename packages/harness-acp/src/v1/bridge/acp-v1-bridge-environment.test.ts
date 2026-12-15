@@ -65,6 +65,18 @@ describe('ACP bridge environment', () => {
     ).resolves.toEqual(configuration);
   });
 
+  it('round-trips custom extension methods', async () => {
+    const configuration = {
+      agent,
+      customExtensionMethods: ['example/task'],
+    };
+    await expect(
+      readACPBridgeEnvironment({
+        env: createACPBridgeEnvironment(configuration),
+      }),
+    ).resolves.toEqual(configuration);
+  });
+
   it.each([
     { writeProtectedPaths: '.github/hooks' },
     { writeProtectedPaths: [1] },

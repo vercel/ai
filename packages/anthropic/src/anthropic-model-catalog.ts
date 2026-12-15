@@ -665,7 +665,9 @@ const languageModelDefinitions = {
     speed: 'unknown',
     taskBudget: 'unknown',
   },
-} satisfies Readonly<Record<string, AnthropicLanguageModelRow>>;
+} as const satisfies Readonly<Record<string, AnthropicLanguageModelRow>>;
+
+export type AnthropicLanguageModelDefinitions = typeof languageModelDefinitions;
 
 const languageModelRows = Object.entries<AnthropicLanguageModelRow>(
   languageModelDefinitions,
@@ -688,6 +690,48 @@ export const anthropicModelCatalog: Readonly<
     .filter(([, row]) => row.documented)
     .map(([modelId]) => [modelId, listedLanguageModelEntries[modelId]]),
 );
+
+/**
+ * Returns Messages API catalog metadata, or `undefined` for unlisted IDs.
+ */
+export function anthropicModelCapabilities(
+  modelId: AnthropicModelIds['language'] | (string & {}),
+) {
+  if (!Object.prototype.hasOwnProperty.call(anthropicModelCatalog, modelId)) {
+    return;
+  }
+
+  const entry = anthropicModelCatalog[modelId];
+  const { supportsXhighEffort: _supportsXhighEffort, ...reasoning } =
+    entry.capabilities.language.reasoning;
+  return {
+    provider: 'anthropic' as const,
+    modelId,
+    endpoints: {
+      messages: {
+        operation: 'language' as const,
+        capabilities: { ...entry.capabilities.language, reasoning },
+        providerOptions: Object.fromEntries(
+          Object.entries(anthropicProviderOptions.language).map(
+            ([name, definition]) => [
+              name,
+              {
+                ...definition,
+                support:
+                  entry.providerOptions.language[
+                    name as AnthropicLanguageProviderOption
+                  ],
+              },
+            ],
+          ),
+        ) as Record<
+          AnthropicLanguageProviderOption,
+          ProviderOptionDefinition & { support: ModelCapability }
+        >,
+      },
+    },
+  };
+}
 
 export function getAnthropicLanguageModelEntry(
   modelId: string,

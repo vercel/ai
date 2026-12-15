@@ -23,12 +23,7 @@ function transformGoogleVertexMaasRequestBody(args: Record<string, any>) {
     : args;
 }
 
-export interface GoogleVertexMaasProvider extends OpenAICompatibleProvider<
-  GoogleVertexMaasModelId,
-  string,
-  string,
-  string
-> {}
+export interface GoogleVertexMaasProvider extends OpenAICompatibleProvider<GoogleVertexMaasModelId> {}
 
 export interface GoogleVertexMaasProviderSettings {
   /**
@@ -152,5 +147,5 @@ export function createGoogleVertexMaas(
     getProvider().textEmbeddingModel(modelId);
   provider.imageModel = (modelId: string) => getProvider().imageModel(modelId);
 
-  return provider as GoogleVertexMaasProvider;
+  return provider;
 }

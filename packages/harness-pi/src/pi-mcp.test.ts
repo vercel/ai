@@ -1,5 +1,5 @@
 import type { HarnessV1StreamPart } from '@ai-sdk/harness';
-import { createJustBashSandbox } from '@ai-sdk/sandbox-just-bash';
+import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
 import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type ServerResponse } from 'node:http';
 import path from 'node:path';
@@ -200,9 +200,9 @@ describe("Pi's native MCP over streamable HTTP", () => {
 
   it('declares direct tools, loads deferred tools through tool_search and closes connections on destroy', async () => {
     const sessionWorkDir = '/sandbox/workspace';
-    const sandboxSession = await createJustBashSandbox({
+    const sandboxSession = await createJustBashNetworkSandboxSession({
       cwd: sessionWorkDir,
-    }).createSession();
+    });
     const headers = { Authorization: `Bearer ${MCP_TOKEN}` };
     const harness = createFakePi(scripted.url, {
       mcpServers: {
@@ -294,9 +294,9 @@ describe("Pi's native MCP over streamable HTTP", () => {
     'sends MCP header %j literally through the native transport',
     async value => {
       vi.stubEnv('HARNESS_PI_TEST_SECRET', 'host-secret');
-      const sandboxSession = await createJustBashSandbox({
+      const sandboxSession = await createJustBashNetworkSandboxSession({
         cwd: '/sandbox/workspace',
-      }).createSession();
+      });
       const firstRequest = mcp.requests.length;
       let session;
       try {
@@ -331,9 +331,9 @@ describe("Pi's native MCP over streamable HTTP", () => {
 
   it('fails session start when Pi rejects an MCP server entry', async () => {
     const sessionWorkDir = '/sandbox/workspace';
-    const sandboxSession = await createJustBashSandbox({
+    const sandboxSession = await createJustBashNetworkSandboxSession({
       cwd: sessionWorkDir,
-    }).createSession();
+    });
 
     await expect(
       createFakePi(scripted.url, { mcpServers: { broken: {} } }).doStart({
@@ -346,9 +346,9 @@ describe("Pi's native MCP over streamable HTTP", () => {
 
   it('fails session start when an MCP server exposure is null', async () => {
     const sessionWorkDir = '/sandbox/workspace';
-    const sandboxSession = await createJustBashSandbox({
+    const sandboxSession = await createJustBashNetworkSandboxSession({
       cwd: sessionWorkDir,
-    }).createSession();
+    });
 
     await expect(
       createPi({
@@ -366,9 +366,9 @@ describe("Pi's native MCP over streamable HTTP", () => {
 
   it("does not use Pi's stored OAuth credentials for a server without an Authorization header", async () => {
     const sessionWorkDir = '/sandbox/workspace';
-    const sandboxSession = await createJustBashSandbox({
+    const sandboxSession = await createJustBashNetworkSandboxSession({
       cwd: sessionWorkDir,
-    }).createSession();
+    });
     const url = `${mcpUrl}/memory`;
     const authFile = path.join(agentDir, 'mcp-auth.json');
     const stored = JSON.stringify({

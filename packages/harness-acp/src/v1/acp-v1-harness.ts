@@ -42,6 +42,7 @@ import {
 } from '@ai-sdk/harness/utils';
 import {
   asSchema,
+  isRecord,
   type Experimental_SandboxProcess,
   type Experimental_SandboxSession as SandboxSession,
   type ToolResultPart,
@@ -632,6 +633,7 @@ export function createACPV1<TBuiltinTools extends ToolSet = {}>({
             clientCapabilities: settings.clientCapabilities,
             askUserQuestionsRequestMethod:
               settings.askUserQuestions?.requestMethod,
+            customExtensionMethods: settings.customExtensionMethods,
             hostToolMcpTransport: settings.hostToolMcpTransport,
             nonTextContentTypes: settings.nonTextContentTypes,
             writeProtectedPaths: settings.writeProtectedPaths,
@@ -2174,10 +2176,6 @@ function assertRecoveryToolCatalog({
 
 function fingerprintValue({ value }: { value: unknown }): string {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
 }
 
 function unsupported({

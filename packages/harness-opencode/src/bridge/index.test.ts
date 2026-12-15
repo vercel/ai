@@ -10,6 +10,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import type * as HarnessBridge from '@ai-sdk/harness/bridge';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const bridgeMock = vi.hoisted(() => ({
@@ -53,7 +54,8 @@ const allBuiltinToolNames = [
   'agent',
 ];
 
-vi.mock('@ai-sdk/harness/bridge', () => ({
+vi.mock('@ai-sdk/harness/bridge', async importOriginal => ({
+  ...(await importOriginal<typeof HarnessBridge>()),
   runBridge: vi.fn(async (options: unknown) => {
     const bridge = options as {
       onStart(start: unknown, turn: unknown): Promise<void>;
@@ -127,6 +129,8 @@ function setBridgeArgv(workdir = '/tmp/opencode-bridge-test'): string {
 
 describe('OpenCode bridge turn settlement', () => {
   const originalArgv = [...process.argv];
+  const originalDisableExternalSkills =
+    process.env.OPENCODE_DISABLE_EXTERNAL_SKILLS;
 
   afterEach(() => {
     vi.useRealTimers();
@@ -143,6 +147,12 @@ describe('OpenCode bridge turn settlement', () => {
     createOpencodeServerMock.mockClear();
     vi.unstubAllEnvs();
     delete process.env.OPENCODE_DISABLE_PROJECT_CONFIG;
+    if (originalDisableExternalSkills === undefined) {
+      delete process.env.OPENCODE_DISABLE_EXTERNAL_SKILLS;
+    } else {
+      process.env.OPENCODE_DISABLE_EXTERNAL_SKILLS =
+        originalDisableExternalSkills;
+    }
   });
 
   it.each([
@@ -2057,8 +2067,12 @@ describe('OpenCode bridge turn settlement', () => {
   });
 
   describe('repository OpenCode configuration', () => {
-    function setUpRepositoryTurn(start: Record<string, unknown>) {
+    function setUpRepositoryTurn(
+      start: Record<string, unknown>,
+      permissionAction?: 'skill' | 'todowrite',
+    ) {
       const emitError = vi.fn();
+      const requestToolApproval = vi.fn(async () => ({ approved: false }));
       bridgeMock.start = {
         type: 'start',
         operation: 'prompt',
@@ -2068,7 +2082,7 @@ describe('OpenCode bridge turn settlement', () => {
       bridgeMock.turn = {
         emit: vi.fn(),
         requestToolResult: vi.fn(),
-        requestToolApproval: vi.fn(),
+        requestToolApproval,
         experimental_userMessages: createUserMessages(),
         abortSignal: new AbortController().signal,
         firstTurn: true,
@@ -2084,10 +2098,22 @@ describe('OpenCode bridge turn settlement', () => {
           messages: vi.fn(async () => ({ data: [] })),
           promptAsync: vi.fn(async () => ({ data: {} })),
         },
+        permission: { reply: permissionReplyMock },
         event: {
           subscribe: vi.fn(async () => ({
             stream: {
               async *[Symbol.asyncIterator]() {
+                if (permissionAction) {
+                  yield {
+                    type: 'permission.asked',
+                    properties: {
+                      id: 'approval-1',
+                      sessionID: 'session-1',
+                      permission: permissionAction,
+                      patterns: [],
+                    },
+                  };
+                }
                 yield {
                   type: 'session.next.step.failed',
                   properties: {
@@ -2106,7 +2132,7 @@ describe('OpenCode bridge turn settlement', () => {
           },
         },
       };
-      return { emitError };
+      return { emitError, requestToolApproval };
     }
 
     function createRepositoryWorkdir(): string {
@@ -2152,6 +2178,54 @@ describe('OpenCode bridge turn settlement', () => {
               ]
             : ['host-plugin'],
         );
+      },
+    );
+
+    it.each([
+      ['allow-reads', 'skill', 'reject'],
+      ['allow-edits', 'skill', 'reject'],
+      ['allow-reads', 'todowrite', 'reject'],
+      ['allow-edits', 'todowrite', 'once'],
+    ] as const)(
+      'enforces %s for the native %s tool',
+      async (permissionMode, permissionAction, reply) => {
+        const workdir = createRepositoryWorkdir();
+        const { requestToolApproval } = setUpRepositoryTurn(
+          { permissionMode },
+          permissionAction,
+        );
+        setBridgeArgv(workdir);
+        vi.stubEnv('OPENCODE_DISABLE_EXTERNAL_SKILLS', undefined);
+        let discoveryFlag: string | undefined;
+        createOpencodeServerMock.mockImplementationOnce(async () => {
+          discoveryFlag = process.env.OPENCODE_DISABLE_EXTERNAL_SKILLS;
+          return { url: 'http://127.0.0.1:4096', close: vi.fn() };
+        });
+
+        await import('./index');
+
+        expect(discoveryFlag).toBe('1');
+        expect(createOpencodeServerMock).toHaveBeenCalledWith(
+          expect.objectContaining({
+            config: expect.objectContaining({
+              permission: expect.objectContaining({
+                [permissionAction]: 'ask',
+              }),
+            }),
+          }),
+        );
+        expect(permissionReplyMock).toHaveBeenCalledWith({
+          requestID: 'approval-1',
+          directory: workdir,
+          reply,
+        });
+        if (reply === 'reject') {
+          expect(requestToolApproval).toHaveBeenCalledExactlyOnceWith(
+            'approval-1',
+          );
+        } else {
+          expect(requestToolApproval).not.toHaveBeenCalled();
+        }
       },
     );
 

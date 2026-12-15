@@ -51,6 +51,7 @@ export * from './generate-speech';
 export * from './generate-text';
 export * from './generate-video';
 export * from './logger';
+export * from './messages';
 export * from './middleware';
 export * from './prompt';
 export * from './realtime';

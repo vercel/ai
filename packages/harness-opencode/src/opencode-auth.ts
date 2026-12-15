@@ -430,7 +430,7 @@ function pickDirectProvider({
               : ['GITLAB_TOKEN', 'GITLAB_INSTANCE_URL'];
   return Object.fromEntries(
     names.flatMap(name =>
-      processEnv[name] == null ? [] : [[name, processEnv[name]!]],
+      processEnv[name] == null ? [] : [[name, processEnv[name]]],
     ),
   );
 }
