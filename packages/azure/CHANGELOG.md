@@ -1,5 +1,14 @@
 # @ai-sdk/azure
 
+## 4.0.144
+
+### Patch Changes
+
+- 96cfeda: fix(azure): read `promptCacheBreakpoint` on messages and content parts under both `providerOptions.azure` and `providerOptions.openai` for Azure OpenAI models. Responses models ignored a breakpoint under `openai`, and chat models ignored one under `azure`, so the breakpoint was not sent.
+- Updated dependencies [96cfeda]
+- Updated dependencies [8f41a51]
+  - @ai-sdk/openai@4.0.136
+
 ## 4.0.143
 
 ### Patch Changes

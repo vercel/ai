@@ -1,5 +1,11 @@
 # @ai-sdk/gateway
 
+## 4.0.169
+
+### Patch Changes
+
+- 0115278: feat(gateway): add the `sessionId` and `sessionAffinity` options to `GatewayProviderOptions`
+
 ## 4.0.168
 
 ### Patch Changes

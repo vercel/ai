@@ -1,5 +1,11 @@
 # @ai-sdk/harness-pi
 
+## 1.0.214
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.211
+
 ## 1.0.213
 
 ### Patch Changes

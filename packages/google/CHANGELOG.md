@@ -1,5 +1,12 @@
 # @ai-sdk/google
 
+## 4.0.141
+
+### Patch Changes
+
+- 7181458: feat(provider/google): add gemini-decision-2 decision model support
+- 2006f96: feat(provider/google-vertex): add decision model support for `gemini-decision-2`
+
 ## 4.0.140
 
 ### Patch Changes

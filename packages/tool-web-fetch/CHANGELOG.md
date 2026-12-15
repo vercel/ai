@@ -1,5 +1,11 @@
 # @ai-sdk/tool-web-fetch
 
+## 2.0.7
+
+### Patch Changes
+
+- ai@7.1.7
+
 ## 2.0.6
 
 ### Patch Changes

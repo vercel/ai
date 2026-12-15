@@ -1,5 +1,11 @@
 # @ai-sdk/otel
 
+## 1.0.198
+
+### Patch Changes
+
+- ai@7.1.7
+
 ## 1.0.197
 
 ### Patch Changes
