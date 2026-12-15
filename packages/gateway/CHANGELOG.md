@@ -1,5 +1,17 @@
 # @ai-sdk/gateway
 
+## 4.0.168
+
+### Patch Changes
+
+- 3ae25a1: feat(provider/gateway): export `gatewayModelCapabilities` to look up a model's capabilities, serving providers, and supported provider options. The lookup returns only public catalog fields and options. Callers can modify the returned capabilities and provider options without affecting later lookups.
+- 400bedd: feat(provider/gateway): populate per-model providerOptions in gateway model catalog
+- 4fd8bd6: chore(provider/gateway): update gateway model settings files
+- caf9e56: Add model-aware typed `providerOptions` across all model types for Tier 2 providers.
+- Updated dependencies [0aa9b3f]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/provider-utils@5.0.93
+
 ## 4.0.167
 
 ### Patch Changes

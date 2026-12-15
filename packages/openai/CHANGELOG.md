@@ -1,5 +1,14 @@
 # @ai-sdk/openai
 
+## 4.0.135
+
+### Patch Changes
+
+- 7827ef1: Add model-aware typed `providerOptions` across all model types for Tier 1 providers (OpenAI, Anthropic, Google, xAI).
+- Updated dependencies [0aa9b3f]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/provider-utils@5.0.93
+
 ## 4.0.134
 
 ### Patch Changes

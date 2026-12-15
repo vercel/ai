@@ -1,5 +1,16 @@
 # @ai-sdk/anthropic-aws
 
+## 2.0.114
+
+### Patch Changes
+
+- caf9e56: Add model-aware typed `providerOptions` across all model types for Tier 2 providers.
+- Updated dependencies [0aa9b3f]
+- Updated dependencies [7827ef1]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/anthropic@4.0.121
+  - @ai-sdk/provider-utils@5.0.93
+
 ## 2.0.113
 
 ### Patch Changes

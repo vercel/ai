@@ -1,5 +1,14 @@
 # @ai-sdk/scaledown
 
+## 3.0.13
+
+### Patch Changes
+
+- 3b51e8b: Add model-aware typed `providerOptions` across all model types for Tier 4 providers.
+- Updated dependencies [0aa9b3f]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/provider-utils@5.0.93
+
 ## 3.0.12
 
 ### Patch Changes
