@@ -38,30 +38,31 @@ export class ArrayOutputSnapshot<ELEMENT> {
 
 // Let the built-in element transform read the prefix directly without
 // exposing the growing array to custom transforms or partial output readers.
-export const arrayOutputSnapshots = new WeakMap<
+const arrayOutputSnapshots = new WeakMap<
   object,
   ArrayOutputSnapshot<unknown>
 >();
 
-// Share one getter across replay events instead of allocating a closure per chunk.
-const partialOutputDescriptor = {
-  enumerable: true,
-  get(this: object) {
-    return arrayOutputSnapshots.get(this)!.partial;
-  },
-};
-
-export function createArrayOutputChunk<PART, PARTIAL_OUTPUT>(
+export function createArrayOutputChunk<PART, ELEMENT>(
   part: PART,
-  snapshot: ArrayOutputSnapshot<unknown>,
+  snapshot: ArrayOutputSnapshot<ELEMENT>,
 ) {
-  const chunk = Object.defineProperty(
-    { part },
-    'partialOutput',
-    partialOutputDescriptor,
-  );
+  const chunk = {
+    part,
+    get partialOutput() {
+      return snapshot.partial;
+    },
+  };
   arrayOutputSnapshots.set(chunk, snapshot);
-  return chunk as { part: PART; partialOutput: PARTIAL_OUTPUT };
+  return chunk;
+}
+
+export function getArrayOutputSnapshot<ELEMENT>(chunk: {
+  partialOutput: ELEMENT[] | undefined;
+}) {
+  return arrayOutputSnapshots.get(chunk) as
+    | ArrayOutputSnapshot<ELEMENT>
+    | undefined;
 }
 
 export type ArrayOutputStreamParser<ELEMENT> = (

@@ -263,8 +263,11 @@ it('exposes ordinary partial arrays to custom element transforms', async () => {
     new TransformStream({
       transform(chunk, controller) {
         const copy = { ...chunk };
-        if (copy.partialOutput != null)
-          controller.enqueue(copy.partialOutput.length);
+        if (copy.partialOutput == null) return;
+
+        const wrapped = new Proxy(chunk, {});
+        expect(wrapped.partialOutput).toEqual(copy.partialOutput);
+        controller.enqueue(copy.partialOutput.length);
       },
     });
 

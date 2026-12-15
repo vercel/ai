@@ -17,7 +17,7 @@ import type { FinishReason } from '../types/language-model';
 import type { LanguageModelResponseMetadata } from '../types/language-model-response-metadata';
 import type { LanguageModelUsage } from '../types/usage';
 import {
-  arrayOutputSnapshots,
+  getArrayOutputSnapshot,
   createArrayOutputStreamParser,
   arrayStreamParserFactories,
 } from '../util/array-output-stream';
@@ -450,7 +450,7 @@ export function array<ELEMENT>({
         ELEMENT
       >({
         transform(chunk, controller) {
-          const snapshot = arrayOutputSnapshots.get(chunk);
+          const snapshot = getArrayOutputSnapshot(chunk);
           const elements = snapshot?.elements ?? chunk.partialOutput;
           if (elements == null) return;
 
@@ -460,14 +460,14 @@ export function array<ELEMENT>({
             if (maxItems != null && publishedElements >= maxItems) {
               controller.error(
                 getArrayLengthValidationError({
-                  value: chunk.partialOutput!,
+                  value: snapshot?.partial ?? elements,
                   maxItems,
                 }),
               );
               return;
             }
 
-            controller.enqueue(elements[publishedElements] as ELEMENT);
+            controller.enqueue(elements[publishedElements]);
           }
         },
       });
@@ -516,7 +516,7 @@ function getArrayLengthValidationError({
   minItems,
   maxItems,
 }: {
-  value: Array<unknown>;
+  value: readonly unknown[];
   minItems?: number;
   maxItems?: number;
 }): TypeValidationError | undefined {
