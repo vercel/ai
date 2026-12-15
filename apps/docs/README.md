@@ -112,15 +112,49 @@ site as a preview deployment. The app needs no environment variables, and
 `vercel.json` sets the install and build commands so both run in this
 directory.
 
-The latest deployment of a branch with a domain is exempt from Vercel's
-deployment retention, so the site stays up without new commits.
+A new deployment of this branch takes over the domain as soon as it is Ready.
+Check the site after every merge into this branch.
 
-### Before moving the domain
+### Public access and retention
 
-`scripts/compare-sites.mjs` compares a deployment of this app with the site
-the domain serves now. For every content page and every previous redirect it
-checks the status, the redirect destination, and for pages the title,
-description, and canonical URL:
+Two things keep the site reachable, and both depend on the domain staying
+assigned to this branch:
+
+- **Public access.** The project puts every preview deployment behind Vercel
+  Authentication, including a domain that is assigned to a branch.
+  `v4.ai-sdk.dev` is public because it has a Deployment Protection Exception
+  (project settings, Deployment Protection, Deployment Protection
+  Exceptions).
+- **Retention.** The project deletes preview deployments after a short
+  retention period (one day when this was written). The latest Ready
+  deployment of a branch with a domain is exempt, so the site stays up
+  without new commits.
+
+Removing the domain, adding it again, or moving it to another project drops
+the exception. Every URL then redirects to `vercel.com/sso-api`, so the site
+is no longer public. Add the exception again right after any such change, in
+the dashboard or with the Vercel CLI:
+
+```bash
+printf '%s' '{"override":{"scope":"alias-protection-override","action":"create"}}' \
+  | vercel api /aliases/v4.ai-sdk.dev/protection-bypass --scope vercel -X PATCH --input -
+```
+
+Then check that the site answers without a login:
+
+```bash
+curl -sI https://v4.ai-sdk.dev/docs/introduction | head -1
+```
+
+While the domain is not assigned to the branch, the current deployment loses
+that exemption. If it has been deleted, the branch needs a new deployment. The project only builds pushes that change `apps/docs`,
+`content`, or the package files at the repository root.
+
+### Comparing a deployment with the live site
+
+`scripts/compare-sites.mjs` compares two deployments URL by URL. For every
+content page and every previous redirect it checks the status, the redirect
+destination, and for pages the title, description, and canonical URL:
 
 ```bash
 node scripts/compare-sites.mjs https://v4.ai-sdk.dev https://<deployment-url> \
@@ -128,7 +162,10 @@ node scripts/compare-sites.mjs https://v4.ai-sdk.dev https://<deployment-url> \
 ```
 
 It exits with 1 if something differs that the list at the top of the script
-does not expect. The script is only useful until the domain moves.
+does not expect. That list holds the differences from the previous v4 site,
+which the script was written to check before the domain moved here from the
+`ai-studio` project on 2026-12-15. Run against a preview of a change to this
+branch, it shows what the change alters on the live site.
 
 ## Archiving another version
 
@@ -144,8 +181,13 @@ design and components, then repeat what this branch did:
 3. Set the archive's origin and canonical origin in `geistdocs.tsx`, and add
    the unsupported banner.
 4. Keep the redirects that apply to the version.
-5. On `main`, remove the version and redirect its paths to the archive, as
-   `/v4` redirects today.
+5. Assign the version's domain to the release branch in the Vercel project
+   and add the Deployment Protection Exception right after (see "Public
+   access and retention"). Check that the domain answers without a login.
+6. Only then, on `main`, remove the version and redirect its paths to the
+   archive, as `/v4` redirects today. While the version's domain is still
+   served from `main`, it redirects to `ai-sdk.dev`, and the two redirects
+   would point at each other.
 
 ## Third-party logos
 
