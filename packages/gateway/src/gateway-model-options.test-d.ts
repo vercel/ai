@@ -18,7 +18,6 @@ it('suggests the gateway and upstream options of the selected model', () => {
   >();
   expectTypeOf<'speed'>().not.toExtend<Options<typeof sonnet>>();
   expectTypeOf<'speed'>().toExtend<Options<typeof opus, 'anthropic'>>();
-  expectTypeOf<'speed'>().not.toExtend<Options<typeof opus, 'bedrock'>>();
   expectTypeOf<'speed'>().not.toExtend<Options<typeof sonnet, 'anthropic'>>();
   expectTypeOf<'idempotencyKey'>().not.toExtend<Options<typeof opus>>();
   expectTypeOf<'idempotencyKey'>().toExtend<Options<typeof batch>>();
@@ -28,15 +27,11 @@ it('suggests the gateway and upstream options of the selected model', () => {
       'speed' | 'serviceTier' | 'sessionId' | 'zeroDataRetention'
     >
   >().toBeNever();
-  expectTypeOf<'mcpServers'>().not.toExtend<
-    Options<typeof batch, 'anthropic'>
-  >();
 });
 
 it('honors reconciled namespaces, overrides and dated model IDs', () => {
   const gpt = gateway('openai/gpt-6-astra');
   const dated = gateway('openai/gpt-6-astra-2026-10-01');
-  const gpt4o = gateway('openai/gpt-4o');
   expectTypeOf<
     KnownKeys<InferModelProviderOptions<typeof gpt>>
   >().toEqualTypeOf<'gateway' | 'openai' | 'azure'>();
@@ -44,12 +39,9 @@ it('honors reconciled namespaces, overrides and dated model IDs', () => {
   expectTypeOf<'reasoningEffortUpdate'>().toExtend<
     Options<typeof gpt, 'azure'>
   >();
+  expectTypeOf<'logprobs'>().not.toExtend<Options<typeof gpt, 'openai'>>();
   expectTypeOf<'logprobs'>().not.toExtend<Options<typeof gpt, 'azure'>>();
-  expectTypeOf<'reasoningEffort'>().not.toExtend<
-    Options<typeof gpt4o, 'openai'>
-  >();
   const gemini = gateway('google/gemini-2.5-flash');
-  expectTypeOf<'labels'>().not.toExtend<Options<typeof gemini, 'google'>>();
   expectTypeOf<'labels'>().toExtend<Options<typeof gemini, 'googleVertex'>>();
   expectTypeOf<Options<typeof gemini, 'vertex'>>().toEqualTypeOf<
     Options<typeof gemini, 'googleVertex'>

@@ -818,7 +818,7 @@ For the complete list of available models, see the [AI Gateway documentation](ht
 You can discover available models programmatically:
 
 ```ts
-import { generateText } from 'ai';
+import { gateway, generateText } from 'ai';
 
 const availableModels = await gateway.getAvailableModels();
 
@@ -1973,26 +1973,28 @@ for (const row of report.results) {
 
 ## Provider Options
 
-Pass a known model ID directly to `generateText` or `streamText` to get autocomplete for Gateway routing options and the underlying providers' options. Using `gateway(modelId)` gives you the same suggestions. TypeScript uses the bundled model catalog to suggest supported keys and check known values. For example, it suggests `anthropic.speed` for `anthropic/claude-opus-5.5` and hides it for `anthropic/claude-sonnet-4.6`.
+The AI Gateway provider accepts provider options that control routing behavior and provider-specific configurations.
 
-```ts
-import { gateway, generateText } from 'ai';
-
-const { text } = await generateText({
-  model: 'anthropic/claude-opus-5.5',
-  prompt: 'Explain quantum computing',
-  providerOptions: {
-    gateway: { order: ['anthropic', 'vertex'] },
-    anthropic: { effort: 'high' },
-  },
-});
-```
-
-You can still pass custom keys and options for fallback providers. Unlisted model IDs and variables typed as `string` keep the generic provider options type. Gateway validates requests at runtime.
+When you pass a known model ID, as a string or with `gateway(modelId)`, TypeScript infers `providerOptions` from the bundled model catalog. Your editor suggests the `gateway` options that the model supports and the options of the providers that serve it. For example, `openai/gpt-6-astra` gets the `openai` and `azure` namespaces with typed OpenAI options, and `gateway.speed` is suggested for `anthropic/claude-opus-5.5` but hidden for `anthropic/claude-sonnet-4.6`. Other keys and unlisted model IDs are still accepted, and AI Gateway validates requests at runtime.
 
 ### Gateway Provider Options
 
 You can use the `gateway` key in `providerOptions` to control how AI Gateway routes requests. Without any routing options, AI Gateway picks providers based on recent uptime and latency and falls back to other providers that serve the same model, so most applications don't need to set them.
+
+```ts
+import type { GatewayProviderOptions } from '@ai-sdk/gateway';
+import { generateText } from 'ai';
+
+const { text } = await generateText({
+  model: 'anthropic/claude-sonnet-5.5',
+  prompt: 'Explain quantum computing',
+  providerOptions: {
+    gateway: {
+      order: ['vertex', 'anthropic'], // Try Vertex AI first, then Anthropic, then other providers
+    } satisfies GatewayProviderOptions,
+  },
+});
+```
 
 The following gateway provider options are available:
 

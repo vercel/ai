@@ -38,8 +38,7 @@ it.each([
     await import('./generate-model-settings');
     await vi.waitFor(() => expect(execFileSync).toHaveBeenCalledOnce());
 
-    expect(fs.writeFileSync).toHaveBeenCalledTimes(2);
-    expect(fs.writeFileSync).toHaveBeenCalledWith(
+    expect(fs.writeFileSync).toHaveBeenCalledExactlyOnceWith(
       expect.stringContaining('gateway-model-catalog.ts'),
       expect.stringContaining(
         [
@@ -72,13 +71,7 @@ it('writes extraction catalog definitions for upstream extraction models', async
   await import('./generate-model-settings');
   await vi.waitFor(() => expect(execFileSync).toHaveBeenCalledOnce());
 
-  expect(fs.writeFileSync).toHaveBeenCalledTimes(2);
-  expect(fs.writeFileSync).toHaveBeenCalledWith(
-    expect.stringContaining('gateway-provider-option-keys.ts'),
-    expect.stringContaining('"provider/extract": { "gateway":'),
-    'utf-8',
-  );
-  expect(fs.writeFileSync).toHaveBeenCalledWith(
+  expect(fs.writeFileSync).toHaveBeenCalledExactlyOnceWith(
     expect.stringContaining('gateway-model-catalog.ts'),
     expect.stringContaining(
       [
