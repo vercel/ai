@@ -22,7 +22,8 @@ import { join } from 'path';
 // Exchange grouping and splitMessages add ~2.3 KiB to all exports (0 KiB to generateText/tool).
 // mapToolResults adds ~0.7 KiB to all exports (0 KiB to generateText/tool).
 // validateModelMessages adds ~8.5 KiB to all exports (0 KiB to generateText/tool).
-const LIMIT = 695 * 1024;
+// Experimental Sandbox V4 runtime adds ~9 KiB to all exports (0 KiB to generateText/tool).
+const LIMIT = 705 * 1024;
 
 interface BundleResult {
   size: number;

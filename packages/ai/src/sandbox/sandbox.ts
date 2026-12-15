@@ -225,11 +225,8 @@ export function lazySandbox(options: LazySandboxOptions): Sandbox {
           const sandbox = await provisioning;
           return sandbox.getStatus(callOptions);
         } catch {
-          const resolved = created as
-            | (Sandbox & { readonly id: string })
-            | undefined;
-          if (resolved != null) {
-            return resolved.getStatus(callOptions);
+          if (created != null) {
+            return created.getStatus(callOptions);
           }
           return 'not-created';
         }
