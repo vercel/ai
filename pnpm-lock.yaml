@@ -3904,6 +3904,9 @@ importers:
       '@types/node':
         specifier: 22.19.19
         version: 22.19.19
+      '@typescript/native':
+        specifier: npm:typescript@7.0.2
+        version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
         version: link:../../tools/tsconfig
@@ -3912,10 +3915,10 @@ importers:
         version: link:../../tools/tsdown-config
       tsdown:
         specifier: ^0.23.0
-        version: 0.23.0(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)(typescript@5.8.3)
+        version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: 5.8.3
-        version: 5.8.3
+        specifier: npm:@typescript/typescript6@6.0.2
+        version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -5374,6 +5377,9 @@ importers:
       '@types/node':
         specifier: 22.19.19
         version: 22.19.19
+      '@typescript/native':
+        specifier: npm:typescript@7.0.2
+        version: typescript@7.0.2
       '@vercel/ai-tsconfig':
         specifier: workspace:*
         version: link:../../tools/tsconfig
@@ -5382,10 +5388,10 @@ importers:
         version: link:../../tools/tsdown-config
       tsdown:
         specifier: ^0.23.0
-        version: 0.23.0(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)(typescript@5.8.3)
+        version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
       typescript:
-        specifier: 5.8.3
-        version: 5.8.3
+        specifier: npm:@typescript/typescript6@6.0.2
+        version: '@typescript/typescript6@6.0.2'
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -25152,11 +25158,6 @@ packages:
 
   typescript@5.7.2:
     resolution: {integrity: sha512-i5t66RHxDvVN40HfDd1PsEThGNnlMCMT3jMUuoh9/0TaqWevNontacunWyN02LA9/fIbEWlcHZcgTKb9QoaLfg==}
-    engines: {node: '>=14.17'}
-    hasBin: true
-
-  typescript@5.8.3:
-    resolution: {integrity: sha512-p1diW6TqL9L07nNxvRMM7hMMw4c5XOo/1ibL4aAIGmSAt9slTE1Xgw5KWuof2uTOvCg9BY7ZRi+GaF+7sfgPeQ==}
     engines: {node: '>=14.17'}
     hasBin: true
 
@@ -50591,21 +50592,6 @@ snapshots:
     transitivePeerDependencies:
       - oxc-resolver
 
-  rolldown-plugin-dts@0.28.6(@vue/language-core@3.3.11)(rolldown@1.2.11)(typescript@5.8.3):
-    dependencies:
-      dts-resolver: 3.0.0
-      get-tsconfig: 5.0.0-beta.6
-      obug: 3.0.0
-      rolldown: 1.2.11
-      yuku-ast: 0.10.2
-      yuku-codegen: 0.10.2
-      yuku-parser: 0.10.2
-    optionalDependencies:
-      '@vue/language-core': 3.3.11
-      typescript: 5.8.3
-    transitivePeerDependencies:
-      - oxc-resolver
-
   rolldown-string@0.3.1(rolldown@1.2.19):
     dependencies:
       magic-string: 1.2.2
@@ -52329,33 +52315,6 @@ snapshots:
       - oxc-resolver
       - vue-tsc
 
-  tsdown@0.23.0(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)(typescript@5.8.3):
-    dependencies:
-      cac: 7.0.0
-      defu: 6.1.7
-      empathic: 2.1.0
-      hookable: 6.1.1
-      import-without-cache: 0.4.1
-      obug: 2.1.4
-      picomatch: 4.0.7
-      rolldown: 1.2.11
-      rolldown-plugin-dts: 0.28.6(@vue/language-core@3.3.11)(rolldown@1.2.11)(typescript@5.8.3)
-      tinyexec: 1.0.2
-      tinyglobby: 0.2.17
-      tree-kill: 1.2.2
-      unconfig-core: 7.5.0
-      verkit: 0.4.1
-    optionalDependencies:
-      publint: 0.3.21
-      tsx: 4.23.12
-      typescript: 5.8.3
-    transitivePeerDependencies:
-      - '@typescript/native-preview'
-      - '@volar/typescript'
-      - '@vue/language-core'
-      - oxc-resolver
-      - vue-tsc
-
   tslib@1.14.1: {}
 
   tslib@2.8.1: {}
@@ -52447,8 +52406,6 @@ snapshots:
   typedarray@0.0.6: {}
 
   typescript@5.7.2: {}
-
-  typescript@5.8.3: {}
 
   typescript@6.0.3: {}
 
