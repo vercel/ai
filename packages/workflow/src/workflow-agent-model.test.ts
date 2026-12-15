@@ -1,12 +1,15 @@
 import { wrapLanguageModel, type LanguageModelMiddleware } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as workflow from 'workflow';
 import { mockTextModel } from './providers/mock.js';
 import { WorkflowAgent } from './workflow-agent.js';
 import {
   assertModelCanCrossStepBoundary,
   getWorkflowAgentModelInfo,
 } from './workflow-agent-model.js';
+
+vi.mock('workflow', { spy: true });
 
 const usage = {
   inputTokens: {
@@ -137,6 +140,18 @@ describe('WorkflowAgent model factory', () => {
 
 describe('assertModelCanCrossStepBoundary', () => {
   const modelStep = durableStep(async () => {});
+
+  beforeEach(() => {
+    vi.mocked(workflow.getWorkflowMetadata).mockReturnValue({
+      workflowName: 'test',
+      workflowRunId: 'test-run',
+      workflowStartedAt: new Date(),
+      url: 'https://example.com',
+      features: { encryption: false },
+    });
+  });
+
+  afterEach(() => vi.mocked(workflow.getWorkflowMetadata).mockReset());
 
   it('rejects a model returned by wrapLanguageModel', () => {
     const model = wrapLanguageModel({

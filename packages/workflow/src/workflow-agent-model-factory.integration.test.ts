@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { start } from 'workflow/api';
+import { wrapLanguageModel } from 'ai';
+import { mockTextModel } from './providers/mock.js';
+import { WorkflowAgent } from './workflow-agent.js';
 import {
   agentWithInlineModelFactory,
   agentWithModelFactory,
@@ -10,6 +13,20 @@ import {
 const modes = ['generate', 'stream'] as const;
 
 describe('WorkflowAgent model factories', () => {
+  it.each(modes)(
+    'accepts a wrapped model outside a workflow with compiled steps in %s',
+    async mode => {
+      const agent = new WorkflowAgent({
+        model: wrapLanguageModel({
+          model: mockTextModel('hello'),
+          middleware: { specificationVersion: 'v4' },
+        }),
+      });
+      const result = await agent[mode]({ prompt: 'Hi' });
+      expect(result.steps[0].text).toBe('hello');
+    },
+  );
+
   it.each(modes)(
     'runs a model wrapped with middleware inside the model step in %s',
     async mode => {

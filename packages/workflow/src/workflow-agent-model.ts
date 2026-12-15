@@ -1,5 +1,6 @@
 import { WORKFLOW_SERIALIZE } from '@ai-sdk/provider-utils';
 import type { LanguageModel } from 'ai';
+import { getWorkflowMetadata } from 'workflow';
 
 /**
  * A step function that creates the model of a `WorkflowAgent` inside each
@@ -63,6 +64,13 @@ export function assertModelCanCrossStepBoundary(
   modelStep: unknown,
 ): void {
   if (!isDurableStep(modelStep) || typeof model === 'string') return;
+
+  // Compiled step functions also have stepId when called outside a workflow.
+  try {
+    getWorkflowMetadata();
+  } catch {
+    return;
+  }
 
   if (typeof model === 'function') {
     if (isDurableStep(model)) return;
