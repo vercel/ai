@@ -5,11 +5,68 @@ import {
 } from '@ai-sdk/provider-utils';
 import type { Output } from '../generate-text/output';
 
+// The parser only appends to elements. Capturing its length keeps each
+// published prefix stable without retaining a copy for every replay event.
+export class ArrayOutputSnapshot<ELEMENT> {
+  readonly length: number;
+
+  constructor(
+    readonly elements: readonly ELEMENT[],
+    private readonly previousCount: number | undefined,
+    private readonly done: boolean,
+  ) {
+    this.length = elements.length;
+  }
+
+  get partial() {
+    return this.elements.slice(0, this.length);
+  }
+
+  // Only streamObject needs a JSON delta. streamText already has the raw text.
+  get textDelta() {
+    const start = this.previousCount ?? 0;
+    return (
+      (this.previousCount == null ? '[' : start > 0 ? ',' : '') +
+      this.elements
+        .slice(start, this.length)
+        .map(value => JSON.stringify(value))
+        .join(',') +
+      (this.done ? ']' : '')
+    );
+  }
+}
+
+// Let the built-in element transform read the prefix directly without
+// exposing the growing array to custom transforms or partial output readers.
+export const arrayOutputSnapshots = new WeakMap<
+  object,
+  ArrayOutputSnapshot<unknown>
+>();
+
+// Share one getter across replay events instead of allocating a closure per chunk.
+const partialOutputDescriptor = {
+  enumerable: true,
+  get(this: object) {
+    return arrayOutputSnapshots.get(this)!.partial;
+  },
+};
+
+export function createArrayOutputChunk<PART, PARTIAL_OUTPUT>(
+  part: PART,
+  snapshot: ArrayOutputSnapshot<unknown>,
+) {
+  const chunk = Object.defineProperty(
+    { part },
+    'partialOutput',
+    partialOutputDescriptor,
+  );
+  arrayOutputSnapshots.set(chunk, snapshot);
+  return chunk as { part: PART; partialOutput: PARTIAL_OUTPUT };
+}
+
 export type ArrayOutputStreamParser<ELEMENT> = (
   textDelta: string,
-) => Promise<
-  { partial: ELEMENT[]; textDelta: string } | undefined | 'fallback'
->;
+) => Promise<ArrayOutputSnapshot<ELEMENT> | undefined | 'fallback'>;
 
 // Parser state belongs to a stream, not to the reusable output specification.
 export const arrayStreamParserFactories = new WeakMap<
@@ -144,18 +201,12 @@ export function createArrayOutputStreamParser<ELEMENT>(
       return;
     }
 
-    const previousCount = publishedCount ?? 0;
-    const delta =
-      (publishedCount == null ? '[' : '') +
-      (previousCount > 0 && elements.length > previousCount ? ',' : '') +
-      elements
-        .slice(previousCount)
-        .map(value => JSON.stringify(value))
-        .join(',') +
-      (phase === Phase.Done ? ']' : '');
+    const snapshot = new ArrayOutputSnapshot(
+      elements,
+      publishedCount,
+      phase === Phase.Done,
+    );
     publishedCount = elements.length;
-
-    // A snapshot prevents subsequent chunks from mutating already emitted arrays.
-    return { partial: elements.slice(), textDelta: delta };
+    return snapshot;
   };
 }
