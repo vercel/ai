@@ -1,5 +1,11 @@
 # @ai-sdk/xai
 
+## 5.0.64
+
+### Patch Changes
+
+- 3dfe5a9: remove retired grok model ids and add grok-imagine-video-1.5-lite
+
 ## 5.0.63
 
 ### Patch Changes

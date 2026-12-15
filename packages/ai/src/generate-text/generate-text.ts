@@ -5,7 +5,6 @@ import {
 import type {
   LanguageModelV4GenerateResult,
   LanguageModelV4ToolCall,
-  ModelProviderOptionsInput,
 } from '@ai-sdk/provider';
 import {
   asArray,
@@ -52,6 +51,7 @@ import type {
   ToolChoice,
   Warning,
 } from '../types';
+import type { LanguageModelProviderOptionsInput } from '../types/language-model-provider-options';
 import {
   addLanguageModelUsage,
   asLanguageModelUsage,
@@ -260,8 +260,8 @@ export async function generateText<
   RUNTIME_CONTEXT extends Context = Context,
   OUTPUT extends Output = Output<string, string>,
   MODEL extends LanguageModel = LanguageModel,
-  const OPTIONS extends ModelProviderOptionsInput<MODEL, OPTIONS> =
-    ModelProviderOptionsInput<MODEL, never>,
+  const OPTIONS extends LanguageModelProviderOptionsInput<MODEL, OPTIONS> =
+    LanguageModelProviderOptionsInput<MODEL, never>,
 >(
   options: GenerateTextOptions<TOOLS, RUNTIME_CONTEXT, OUTPUT, MODEL, OPTIONS>,
 ): Promise<GenerateTextResult<TOOLS, RUNTIME_CONTEXT, OUTPUT>> {

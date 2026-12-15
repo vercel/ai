@@ -3,7 +3,6 @@ import {
   getErrorMessage,
   UnsupportedFunctionalityError,
   type LanguageModelV4,
-  type ModelProviderOptionsInput,
   type SharedV4Warning,
 } from '@ai-sdk/provider';
 import {
@@ -59,6 +58,7 @@ import { createTextStreamResponse } from '../text-stream/create-text-stream-resp
 import { pipeTextStreamToResponse } from '../text-stream/pipe-text-stream-to-response';
 import { toTextStream } from '../text-stream/to-text-stream';
 import type { LanguageModelRequestMetadata } from '../types';
+import type { LanguageModelProviderOptionsInput } from '../types/language-model-provider-options';
 import type {
   CallWarning,
   FinishReason,
@@ -435,8 +435,8 @@ export function streamText<
   RUNTIME_CONTEXT extends Context = Context,
   OUTPUT extends Output = Output<string, string, never>,
   MODEL extends LanguageModel = LanguageModel,
-  const OPTIONS extends ModelProviderOptionsInput<MODEL, OPTIONS> =
-    ModelProviderOptionsInput<MODEL, never>,
+  const OPTIONS extends LanguageModelProviderOptionsInput<MODEL, OPTIONS> =
+    LanguageModelProviderOptionsInput<MODEL, never>,
 >(
   options: StreamTextOptions<TOOLS, RUNTIME_CONTEXT, OUTPUT, MODEL, OPTIONS>,
 ): StreamTextResult<TOOLS, RUNTIME_CONTEXT, OUTPUT> {
@@ -452,8 +452,8 @@ export function streamTextLowMemory<
   RUNTIME_CONTEXT extends Context = Context,
   OUTPUT extends Output = Output<string, string, never>,
   MODEL extends LanguageModel = LanguageModel,
-  const OPTIONS extends ModelProviderOptionsInput<MODEL, OPTIONS> =
-    ModelProviderOptionsInput<MODEL, never>,
+  const OPTIONS extends LanguageModelProviderOptionsInput<MODEL, OPTIONS> =
+    LanguageModelProviderOptionsInput<MODEL, never>,
 >(
   options: StreamTextOptions<TOOLS, RUNTIME_CONTEXT, OUTPUT, MODEL, OPTIONS>,
 ): StreamTextSingleConsumerResult<TOOLS, RUNTIME_CONTEXT, OUTPUT> {

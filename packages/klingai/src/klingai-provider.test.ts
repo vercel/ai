@@ -196,6 +196,18 @@ describe('createKlingAI', () => {
         apiKeyOnly: true,
       });
 
+      provider.video('kling-4.5-preview');
+      const v45PreviewConfig = vi
+        .mocked(KlingAIVideoModel)
+        .mock.calls.at(-1)?.[1];
+      await resolve(v45PreviewConfig?.headers);
+      expect(vi.mocked(resolveKlingAIAuthToken)).toHaveBeenLastCalledWith({
+        apiKey: undefined,
+        accessKey: 'legacy-ak',
+        secretKey: 'legacy-sk',
+        apiKeyOnly: true,
+      });
+
       provider.image('kling-image-4.0');
       const imageConfig = vi.mocked(KlingAIImageModel).mock.calls.at(-1)?.[1];
       await resolve(imageConfig?.headers);

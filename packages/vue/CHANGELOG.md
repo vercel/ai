@@ -1,5 +1,11 @@
 # @ai-sdk/vue
 
+## 4.0.197
+
+### Patch Changes
+
+- ai@7.1.7
+
 ## 4.0.196
 
 ### Patch Changes
