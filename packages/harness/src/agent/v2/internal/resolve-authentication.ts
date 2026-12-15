@@ -20,6 +20,60 @@ import type { HarnessAgentStore } from './create-store';
 
 const DEFAULT_AI_GATEWAY_BASE_URL = 'https://ai-gateway.vercel.sh';
 
+const VALID_AUTH_MODES = new Set(['auto', 'ai-gateway', 'direct', 'login']);
+
+const VALID_AUTH_CONFIG_KEYS = new Set([
+  'mode',
+  'provider',
+  'env',
+  'readHostUserCredentials',
+  'onCredentialsRefresh',
+]);
+
+/**
+ * Validates that a resolved `auth` value is either a supported mode string or
+ * a plain `HarnessAgentAuthenticationConfig` object with only recognized keys.
+ */
+function normalizeAuthConfig(options: {
+  readonly rawConfig: unknown;
+  readonly harnessId: string;
+}): HarnessAgentAuthenticationConfig {
+  const { rawConfig, harnessId } = options;
+  if (rawConfig == null) return {};
+
+  if (typeof rawConfig === 'string') {
+    if (!VALID_AUTH_MODES.has(rawConfig)) {
+      throw new Error(
+        `Harness '${harnessId}': invalid \`auth\` mode '${rawConfig}'. Expected one of 'auto', 'ai-gateway', 'direct', or 'login'.`,
+      );
+    }
+    return { mode: rawConfig as HarnessAgentAuthenticationConfig['mode'] };
+  }
+
+  if (typeof rawConfig !== 'object' || Array.isArray(rawConfig)) {
+    throw new Error(
+      `Harness '${harnessId}': \`auth\` must be a mode string, a configuration object, or an async resolver function.`,
+    );
+  }
+
+  for (const key of Object.keys(rawConfig)) {
+    if (!VALID_AUTH_CONFIG_KEYS.has(key)) {
+      throw new Error(
+        `Harness '${harnessId}': unknown \`auth\` configuration key '${key}'. To pass explicit environment variables, wrap them in \`auth: { env: { ... } }\`.`,
+      );
+    }
+  }
+
+  const config = rawConfig as HarnessAgentAuthenticationConfig;
+  if (config.mode !== undefined && !VALID_AUTH_MODES.has(config.mode)) {
+    throw new Error(
+      `Harness '${harnessId}': invalid \`auth.mode\` value '${String(config.mode)}'. Expected one of 'auto', 'ai-gateway', 'direct', or 'login'.`,
+    );
+  }
+
+  return config;
+}
+
 /**
  * AI Gateway branch of `HarnessV2ResolvedAuthentication`.
  */
@@ -490,8 +544,7 @@ export async function resolveAuthentication(options: {
 
   const rawConfig =
     typeof auth === 'function' ? await auth({ sessionId, abortSignal }) : auth;
-  const config: HarnessAgentAuthenticationConfig =
-    typeof rawConfig === 'string' ? { mode: rawConfig } : (rawConfig ?? {});
+  const config = normalizeAuthConfig({ rawConfig, harnessId });
 
   const mode = config.mode ?? 'auto';
   const isExplicitEnv = config.env != null;
