@@ -791,10 +791,14 @@ function permissionModeToBuiltinToolApprovalPolicy(options: {
       return {
         status: 'user-approval',
         overrides: {
-          fileReads: { status: 'approved' },
+          fileReads: {
+            status: 'user-approval',
+            rules: [{ path: '$WORKDIR/**', status: 'approved' }],
+          },
           fileEdits: {
-            status: 'approved',
+            status: 'user-approval',
             rules: [
+              { path: '$WORKDIR/**', status: 'approved' },
               { path: '/**/AGENTS.md', status: 'user-approval' },
               { path: '/**/.agents/**', status: 'user-approval' },
             ],
@@ -805,7 +809,10 @@ function permissionModeToBuiltinToolApprovalPolicy(options: {
       return {
         status: 'user-approval',
         overrides: {
-          fileReads: { status: 'approved' },
+          fileReads: {
+            status: 'user-approval',
+            rules: [{ path: '$WORKDIR/**', status: 'approved' }],
+          },
         },
       };
     default:
