@@ -1,0 +1,87 @@
+---
+title: ctxflow
+description: See the conversation, end user, model, tokens and tool calls of every AI SDK turn with ctxflow
+---
+
+# ctxflow Observability
+
+[ctxflow](https://ctxflow.sh) ([GitHub](https://github.com/ctxflow-sh/ctxflow-edge)) is a context observability product for AI agents. It reads the OpenTelemetry spans of the AI SDK and shows, for every agent turn:
+
+- The conversation and the end user the turn belongs to
+- The model, the input and output tokens, and the text of the prompt and the answer
+- Every tool call, with its input, its result and its status
+
+The SDK, `@ctxflow/otel`, is open source (Apache-2.0) and uses standard OTLP over HTTP, so the same spans can also go to any other OpenTelemetry backend.
+
+## Setup
+
+`@ctxflow/otel` installs the OpenTelemetry pipeline. Once you register the AI SDK's telemetry integration, every AI SDK call emits spans automatically.
+
+Install both packages:
+
+<InstallPackages packages="@ctxflow/otel @ai-sdk/otel" />
+
+Create an API key at [app.ctxflow.sh](https://app.ctxflow.sh) and set the standard OpenTelemetry variables:
+
+```bash filename=".env"
+OTEL_SERVICE_NAME="my-agent"
+OTEL_EXPORTER_OTLP_ENDPOINT="https://app.ctxflow.sh"
+OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20<your key>"
+```
+
+Start ctxflow and register the telemetry once, at start-up, before the first AI SDK call:
+
+```ts
+import { OpenTelemetry } from '@ai-sdk/otel';
+import { init } from '@ctxflow/otel';
+import { registerTelemetry } from 'ai';
+
+init();
+registerTelemetry(new OpenTelemetry());
+```
+
+`@ctxflow/otel` requires Node.js 22.15 or later.
+
+## Trace a turn
+
+Wrap each user turn in `conversation()`. Every span of the turn then carries the conversation id and the end user id, and `turn` names the agent:
+
+```ts
+import { openai } from '@ai-sdk/openai';
+import { conversation, shutdown } from '@ctxflow/otel';
+import { generateText, stepCountIs } from 'ai';
+
+const answer = await conversation(
+  'conv-42',
+  { endUserId: 'user-7', turn: 'support-bot' },
+  async turn => {
+    turn.setInput(question);
+    const { text } = await generateText({
+      model: openai('gpt-4o-mini'),
+      prompt: question,
+      tools,
+      stopWhen: stepCountIs(5),
+    });
+    turn.setOutput(text);
+    return text;
+  },
+);
+
+await shutdown(); // flush the spans before a short-lived process exits
+```
+
+In ctxflow, the turn shows its conversation, end user, agent, model, tokens and tool calls.
+
+## AI SDK 6
+
+With AI SDK 6, pass `experimental_telemetry: { isEnabled: true }` to each call instead of `registerTelemetry`. `@ai-sdk/otel` is not needed.
+
+## Tested versions
+
+The integration has an end-to-end test for AI SDK 7 and for AI SDK 6 in the public [ctxflow-edge](https://github.com/ctxflow-sh/ctxflow-edge/tree/main/e2e) repository: a real AI SDK app sends its spans to a real ctxflow instance, and the test checks what ctxflow shows.
+
+## Resources
+
+- [ctxflow Vercel AI SDK guide](https://docs.ctxflow.sh/instrument/vercel-ai-sdk/)
+- [What you see for each AI SDK turn](https://ctxflow.sh/integrations/vercel-ai-sdk/)
+- [What is sent to ctxflow](https://docs.ctxflow.sh/data-and-privacy/what-is-sent/)
