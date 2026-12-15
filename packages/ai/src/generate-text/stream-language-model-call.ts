@@ -10,6 +10,7 @@ import {
   type SharedV4Headers,
 } from '@ai-sdk/provider';
 import {
+  asArray,
   createIdGenerator,
   type Arrayable,
   type Experimental_SandboxSession as SandboxSession,
@@ -232,7 +233,6 @@ export async function streamLanguageModelCall<
     generateId = originalGenerateId,
     generateCallId = originalGenerateCallId,
     now = originalNow,
-    collectContent = true,
   } = {},
   onStart,
   onLanguageModelCallStart,
@@ -266,8 +266,6 @@ export async function streamLanguageModelCall<
     generateId?: IdGenerator;
     generateCallId?: IdGenerator;
     now?: () => number;
-    /** Internal: content is only needed by collectors and full-content callbacks. */
-    collectContent?: boolean;
   };
   onLanguageModelCallStart?: Arrayable<OnLanguageModelCallStartCallback>;
   onLanguageModelCallEnd?: Arrayable<OnLanguageModelCallEndCallback<TOOLS>>;
@@ -407,7 +405,6 @@ export async function streamLanguageModelCall<
       callStartTimestampMs,
       request,
       onLanguageModelCallEnd,
-      collectContent,
       promptWarnings,
     }),
   );
@@ -439,7 +436,6 @@ function createLanguageModelV4StreamPartToLanguageModelStreamPartTransform<
   callStartTimestampMs,
   request,
   onLanguageModelCallEnd,
-  collectContent,
   promptWarnings,
 }: {
   tools: TOOLS | undefined;
@@ -458,19 +454,21 @@ function createLanguageModelV4StreamPartToLanguageModelStreamPartTransform<
   callStartTimestampMs: number;
   request?: { url?: string };
   onLanguageModelCallEnd?: Arrayable<OnLanguageModelCallEndCallback<TOOLS>>;
-  collectContent: boolean;
   promptWarnings: Array<CallWarning>;
 }) {
   // keep track of parsed tool calls so provider-emitted approval requests can reference them
   // keep track of tool inputs for provider-side tool results
   const toolCallsByToolCallId = new Map<string, TypedToolCall<TOOLS>>();
+  const onLanguageModelCallEndCallbacks = asArray(
+    onLanguageModelCallEnd,
+  ).filter(callback => callback != null);
   const modelCallContentAccumulator = createStreamContentAccumulator<TOOLS>({
-    collectContent,
+    collectContent: onLanguageModelCallEndCallbacks.length > 0,
     includePreliminaryToolResults: true,
   });
   const rawModelCallContentAccumulator =
     createRawLanguageModelContentAccumulator({
-      collectContent: collectContent && toolChoice.type !== 'auto',
+      collectContent: toolChoice.type !== 'auto',
     });
   let responseId = generateId();
   let responseModelId = modelId;
@@ -623,25 +621,27 @@ function createLanguageModelV4StreamPartToLanguageModelStreamPartTransform<
                 : undefined,
           };
 
-          await notify({
-            event: {
-              callId,
-              provider,
-              modelId: responseModelId,
-              finishReason: chunk.finishReason.unified,
-              usage,
-              content: modelCallContentAccumulator.content,
-              responseId,
-              ...(request?.url != null
-                ? { request: { url: getRequestOrigin(request.url) } }
-                : {}),
-              ...(chunk.providerMetadata != null
-                ? { providerMetadata: chunk.providerMetadata }
-                : {}),
-              performance,
-            },
-            callbacks: onLanguageModelCallEnd,
-          });
+          if (onLanguageModelCallEndCallbacks.length > 0) {
+            await notify({
+              event: {
+                callId,
+                provider,
+                modelId: responseModelId,
+                finishReason: chunk.finishReason.unified,
+                usage,
+                content: modelCallContentAccumulator.content,
+                responseId,
+                ...(request?.url != null
+                  ? { request: { url: getRequestOrigin(request.url) } }
+                  : {}),
+                ...(chunk.providerMetadata != null
+                  ? { providerMetadata: chunk.providerMetadata }
+                  : {}),
+                performance,
+              },
+              callbacks: onLanguageModelCallEndCallbacks,
+            });
+          }
 
           const enforcedToolChoice =
             toolChoice.type === 'auto' ? undefined : toolChoice;

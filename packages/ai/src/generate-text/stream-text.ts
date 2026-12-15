@@ -473,8 +473,6 @@ export function streamTextLowMemory<
     options.onStepEnd != null ||
     options.onStepFinish != null ||
     options.onAbort != null ||
-    options.onLanguageModelCallEnd != null ||
-    options.experimental_onLanguageModelCallEnd != null ||
     (telemetry?.isEnabled !== false && integrations.length > 0);
 
   return createSingleConsumerStreamTextResult(
@@ -2847,7 +2845,6 @@ class DefaultStreamTextResult<
                   },
                   _internal: {
                     now,
-                    collectContent: retention.collectContent,
                   },
                   ...stepCallSettings,
                 });
