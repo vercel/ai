@@ -79,6 +79,25 @@ for await (const part of result.fullStream) {
 }
 ```
 
+## Adapter Settings
+
+Use `createFx()` to configure the runtime:
+
+```ts
+const harness = createFx({
+  serviceTier: 'fast',
+  backend: 'auto',
+});
+```
+
+Settings:
+
+- `serviceTier`: service tier requested for model calls (`'default'`, `'fast'`,
+  or `'ultrafast'`). Maps to libfx's `model.fast` and `model.ultrafast`
+  options.
+- `backend`: execution backend used by libfx (`'auto'`, `'native'`, or
+  `'wasm'`).
+
 ## Authentication
 
 Configure authentication through `HarnessAgent`'s `auth` option. By default, the

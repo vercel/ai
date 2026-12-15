@@ -80,6 +80,28 @@ To use this agent, ensure environment variables include `VERCEL_OIDC_TOKEN` for
 Vercel Sandbox, and one of the variables listed under
 [Authentication](#authentication) for OpenCode.
 
+## Adapter Settings
+
+Use `createOpenCode()` to configure the runtime:
+
+```ts
+const harness = createOpenCode({
+  provider: 'anthropic',
+  openCodeConfig: {
+    logLevel: 'WARN',
+  },
+});
+```
+
+Settings:
+
+- `openCodeConfig`: additional configuration passed through to OpenCode as-is.
+  OpenCode config keys must use their native names. Values managed by this
+  adapter take precedence over conflicting entries.
+- `provider`: explicit OpenCode provider ID override (for example, `'anthropic'`
+  or `'openai'`). When omitted, the provider ID is derived from `HarnessAgent`'s
+  resolved authentication.
+
 ## Authentication
 
 Configure authentication through `HarnessAgent`'s `auth` option. By default, the

@@ -272,6 +272,72 @@ export type ClaudeCodeDriveOptions = {
    * ID of the session the drive runs.
    */
   sessionId: string;
+
+  /**
+   * Whether to request Claude Code's classifier-based `auto` permission mode,
+   * optionally with extra directories scoped to the auto mode classifier.
+   */
+  autoMode?:
+    | boolean
+    | {
+        /**
+         * Whether Claude Code's classifier-based `auto` permission mode is
+         * enabled.
+         */
+        readonly enabled: boolean;
+
+        /**
+         * Additional directories scoped to Claude Code's auto mode classifier.
+         */
+        readonly additionalDirectories?: readonly string[];
+      };
+
+  /**
+   * Overrides how named skills are exposed to Claude Code.
+   */
+  skillOverrides?: Readonly<
+    Record<string, 'on' | 'name-only' | 'user-invocable-only' | 'off'>
+  >;
+
+  /**
+   * Maximum estimated spend in USD for each Claude query.
+   */
+  maxBudgetUsd?: number;
+
+  /**
+   * Moves dynamic per-session sections out of the Claude Code system prompt.
+   */
+  excludeDynamicSections?: boolean;
+
+  /**
+   * Enables periodic AI-generated progress summaries for running subagents.
+   */
+  agentProgressSummaries?: boolean;
+
+  /**
+   * Forwards subagent text and reasoning messages as `raw` stream parts.
+   */
+  forwardSubagentText?: boolean;
+
+  /**
+   * Additional environment variables for the sandbox `claude` process.
+   */
+  env?: Readonly<Record<string, string>>;
+};
+
+/**
+ * Normalized auto-mode configuration held by `ClaudeCodeDrive`.
+ */
+type NormalizedClaudeCodeAutoMode = {
+  /**
+   * Whether Claude Code's classifier-based `auto` permission mode is enabled.
+   */
+  readonly enabled: boolean;
+
+  /**
+   * Additional directories scoped to Claude Code's auto mode classifier.
+   */
+  readonly additionalDirectories?: readonly string[];
 };
 
 /**
@@ -285,6 +351,24 @@ export class ClaudeCodeDrive {
   private readonly context: HarnessV2DriveContext;
 
   private readonly sessionId: string;
+
+  private readonly autoMode: NormalizedClaudeCodeAutoMode;
+
+  private readonly skillOverrides:
+    | Readonly<
+        Record<string, 'on' | 'name-only' | 'user-invocable-only' | 'off'>
+      >
+    | undefined;
+
+  private readonly maxBudgetUsd: number | undefined;
+
+  private readonly excludeDynamicSections: boolean | undefined;
+
+  private readonly agentProgressSummaries: boolean | undefined;
+
+  private readonly forwardSubagentText: boolean | undefined;
+
+  private readonly env: Readonly<Record<string, string>> | undefined;
 
   /**
    * Files of the work directory that the trust policy allows, read once per
@@ -371,6 +455,28 @@ export class ClaudeCodeDrive {
   constructor(options: ClaudeCodeDriveOptions) {
     this.context = options.context;
     this.sessionId = options.sessionId;
+    if (typeof options.autoMode === 'boolean') {
+      this.autoMode = { enabled: options.autoMode };
+    } else if (options.autoMode != null) {
+      this.autoMode = {
+        enabled: options.autoMode.enabled === true,
+        additionalDirectories:
+          options.autoMode.additionalDirectories != null
+            ? [...options.autoMode.additionalDirectories]
+            : undefined,
+      };
+    } else {
+      this.autoMode = { enabled: false };
+    }
+    this.skillOverrides =
+      options.skillOverrides != null
+        ? { ...options.skillOverrides }
+        : undefined;
+    this.maxBudgetUsd = options.maxBudgetUsd;
+    this.excludeDynamicSections = options.excludeDynamicSections;
+    this.agentProgressSummaries = options.agentProgressSummaries;
+    this.forwardSubagentText = options.forwardSubagentText;
+    this.env = options.env != null ? { ...options.env } : undefined;
   }
 
   /**
@@ -725,12 +831,14 @@ export class ClaudeCodeDrive {
     if (this.halted) return;
     const authentication = await context.authentication();
     if (this.halted) return;
-    const environment = await prepareClaudeCodeSandboxAuth({
+    const authEnvironment = await prepareClaudeCodeSandboxAuth({
       sandboxSession,
       log: context.log,
       authentication,
       headers: context.headers,
     });
+    const environment =
+      this.env != null ? { ...this.env, ...authEnvironment } : authEnvironment;
     const sandboxHomeDir = await resolveSandboxHomeDir({
       sandbox: sandboxSession,
       abortSignal: context.stopAbortSignal,
@@ -778,6 +886,7 @@ export class ClaudeCodeDrive {
         fromClaudeCodeHostToolName(claudeToolName) ?? claudeToolName,
       isBuiltinTool: isClaudeCodeBuiltinToolName,
       structuredOutput: settings.responseFormat?.type === 'json',
+      forwardSubagentText: this.forwardSubagentText,
     });
     const executablePath = getClaudeCodeExecutablePath({ sandboxHomeDir });
     const reasoningWarnings: HarnessV2CallWarning[] = [];
@@ -805,7 +914,19 @@ export class ClaudeCodeDrive {
         includePartialMessages: true,
         settingSources: [],
         strictMcpConfig: true,
-        permissionMode: 'default',
+        permissionMode: this.autoMode.enabled ? 'auto' : 'default',
+        allowedTools: this.autoMode.enabled
+          ? [`mcp__${HOST_TOOL_SERVER_NAME}__*`]
+          : undefined,
+        additionalDirectories:
+          this.autoMode.enabled &&
+          this.autoMode.additionalDirectories != null &&
+          this.autoMode.additionalDirectories.length > 0
+            ? [...this.autoMode.additionalDirectories]
+            : undefined,
+        maxBudgetUsd: this.maxBudgetUsd,
+        agentProgressSummaries: this.agentProgressSummaries,
+        forwardSubagentText: this.forwardSubagentText,
         tools:
           settings.activeBuiltinToolNames != null
             ? settings.activeBuiltinToolNames.map(
@@ -865,11 +986,13 @@ export class ClaudeCodeDrive {
           instructions: settings.instructions,
           workDirInstructions: workDirResources.instructions,
           catalog: mcp?.catalog,
+          excludeDynamicSections: this.excludeDynamicSections,
         }),
         ...getModelOptions({
           model: settings.model,
           authenticationMode: authentication.mode,
           deniedDeferredTool: options.deniedDeferredTool,
+          skillOverrides: this.skillOverrides,
         }),
         ...reasoningOptions,
         resume: options.resume,
@@ -989,15 +1112,19 @@ export class ClaudeCodeDrive {
            * so the engine records and emits `tool-result`.
            */
           const openGate = this.gates.get(id);
-          if (
-            openGate != null &&
-            this.preGatedDeferredDecisions.get(id)?.type === 'approved'
-          ) {
-            this.gates.delete(id);
-            await openGate.result({
-              raw: toJSONValue({ value: content }),
-              ...(isError && { isError: true }),
-            });
+          if (openGate != null) {
+            if (this.preGatedDeferredDecisions.get(id)?.type === 'approved') {
+              this.gates.delete(id);
+              await openGate.result({
+                raw: toJSONValue({ value: content }),
+                ...(isError && { isError: true }),
+              });
+            } else if (isError) {
+              this.gates.delete(id);
+              await openGate.error({
+                message: formatToolResultError(content),
+              });
+            }
           }
           if (this.runningHostToolUseIds.delete(id)) {
             await context.log.append({
@@ -1288,7 +1415,7 @@ export class ClaudeCodeDrive {
       switch (gate.type) {
         case 'approved':
           this.gates.set(toolUseId, gate);
-          return allow();
+          return this.autoMode.enabled ? {} : allow();
         case 'denied':
           return deny(gate.reason);
         case 'suspended':
@@ -1865,6 +1992,7 @@ function getSystemPrompt(options: {
   instructions?: string;
   workDirInstructions?: ClaudeCodeWorkDirResources['instructions'];
   catalog?: ClaudeCodeMcpCatalog;
+  excludeDynamicSections?: boolean;
 }): Options['systemPrompt'] {
   const append = [
     options.instructions,
@@ -1876,12 +2004,16 @@ function getSystemPrompt(options: {
   ]
     .filter((text): text is string => text != null && text.length > 0)
     .join('\n\n');
-  return {
+  const systemPrompt: Exclude<Options['systemPrompt'], string | undefined> = {
     type: 'preset',
     preset: 'claude_code',
     append: append.length === 0 ? undefined : append,
     snapshot: false,
   };
+  if (options.excludeDynamicSections !== undefined) {
+    systemPrompt.excludeDynamicSections = options.excludeDynamicSections;
+  }
+  return systemPrompt;
 }
 
 /**
@@ -2024,9 +2156,15 @@ function getModelOptions(options: {
   model?: string;
   authenticationMode: HarnessV2AuthenticationMode;
   deniedDeferredTool?: { toolUseId: string; reason: string };
+  skillOverrides?: Readonly<
+    Record<string, 'on' | 'name-only' | 'user-invocable-only' | 'off'>
+  >;
 }): { model?: string; settings: ClaudeCodeSettings } {
-  const { model, deniedDeferredTool } = options;
+  const { model, deniedDeferredTool, skillOverrides } = options;
   const settings: ClaudeCodeSettings = { autoMemoryEnabled: false };
+  if (skillOverrides != null) {
+    settings.skillOverrides = { ...skillOverrides };
+  }
   if (deniedDeferredTool != null) {
     /*
      * Workaround for an upstream Claude Agent SDK startup race on `--resume`
@@ -2195,6 +2333,33 @@ function getToolResultBlocks(options: { message: SDKMessage }): Array<{
     }
   }
   return results;
+}
+
+/**
+ * Extracts a human-readable error message from a Claude Code `tool_result`
+ * block's `content` when closing an open gate whose tool call failed or was
+ * denied without invoking `PostToolUseFailure` or `canUseTool`.
+ */
+function formatToolResultError(content: unknown): string {
+  if (typeof content === 'string' && content.length > 0) {
+    return content;
+  }
+  if (Array.isArray(content)) {
+    const text = content
+      .flatMap(block =>
+        typeof block === 'object' &&
+        block != null &&
+        (block as { type?: unknown }).type === 'text' &&
+        typeof (block as { text?: unknown }).text === 'string'
+          ? [(block as { text: string }).text]
+          : [],
+      )
+      .join('\n');
+    if (text.length > 0) {
+      return text;
+    }
+  }
+  return 'Tool execution denied.';
 }
 
 /**

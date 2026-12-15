@@ -7,6 +7,7 @@ import {
   CLAUDE_CODE_NATIVE_QUESTION_TOOL_NAME,
   toHarnessQuestionsInput,
 } from './claude-code-question-tool';
+import { toJSONValue } from './to-json-value';
 
 /**
  * Translates Claude Code's messages into stream parts.
@@ -163,6 +164,12 @@ export function createClaudeCodeStreamPartTranslator(options: {
   structuredOutput?: boolean;
 
   /**
+   * Whether to forward subagent messages (`parent_tool_use_id != null`) as
+   * `raw` stream parts. Defaults to `false`.
+   */
+  forwardSubagentText?: boolean;
+
+  /**
    * Maximum number of UTF-8 bytes of structured-output text to hold back at
    * once. Defaults to 4 MiB.
    */
@@ -184,6 +191,7 @@ export function createClaudeCodeStreamPartTranslator(options: {
     toToolName,
     isBuiltinTool,
     structuredOutput = false,
+    forwardSubagentText = false,
     maxHeldBackTextBytes = MAX_HELD_BACK_TEXT_BYTES,
     maxEmittedDeltaBytes = MAX_EMITTED_DELTA_BYTES,
     maxEmittedDeltaCount = MAX_EMITTED_DELTA_COUNT,
@@ -450,6 +458,33 @@ export function createClaudeCodeStreamPartTranslator(options: {
 
   return {
     translate(message) {
+      if (
+        message.type === 'system' &&
+        (message.subtype === 'init' || message.subtype === 'status')
+      ) {
+        const rawValue: {
+          type: 'system';
+          subtype: 'init' | 'status';
+          permissionMode?: string;
+        } = {
+          type: 'system',
+          subtype: message.subtype,
+        };
+        if (message.permissionMode != null) {
+          rawValue.permissionMode = message.permissionMode;
+        }
+        return [{ type: 'raw', rawValue }];
+      }
+      if (message.type === 'system' && message.subtype === 'task_progress') {
+        return [{ type: 'raw', rawValue: toJSONValue({ value: message }) }];
+      }
+      if (
+        forwardSubagentText &&
+        'parent_tool_use_id' in message &&
+        message.parent_tool_use_id != null
+      ) {
+        return [{ type: 'raw', rawValue: toJSONValue({ value: message }) }];
+      }
       if (message.type === 'stream_event') {
         return message.parent_tool_use_id == null
           ? translateStreamEvent(message.event)

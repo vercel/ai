@@ -166,8 +166,13 @@ export function createOpenCodeModelRuntime(options: {
    * Optional additional HTTP headers to attach to model requests.
    */
   readonly headers?: Readonly<Record<string, string>>;
+
+  /**
+   * Optional explicit OpenCode provider ID override.
+   */
+  readonly provider?: string;
 }): OpenCodeModelRuntime {
-  const { authentication, headers: customHeaders } = options;
+  const { authentication, headers: customHeaders, provider } = options;
 
   const applyCustomHeaders = (headers: Headers): void => {
     if (customHeaders == null) return;
@@ -182,7 +187,7 @@ export function createOpenCodeModelRuntime(options: {
     });
     return {
       authentication,
-      providerId: 'vercel',
+      providerId: provider ?? 'vercel',
       apiKey: authentication.apiKey ?? authentication.oidcToken,
       baseUrl: normalizedBaseUrl,
       // oxlint-disable-next-line ai-sdk/require-object-parameter -- `fetch` signature.
@@ -202,8 +207,9 @@ export function createOpenCodeModelRuntime(options: {
   }
 
   if (authentication.mode === 'direct') {
+    const resolvedProviderId = provider ?? authentication.provider;
     const baseUrl = resolveDirectBaseUrl({
-      provider: authentication.provider,
+      provider: resolvedProviderId,
       env: authentication.env,
     });
     const runtime: {
@@ -214,7 +220,7 @@ export function createOpenCodeModelRuntime(options: {
       fetch: OpenCodeModelRuntime['fetch'];
     } = {
       authentication,
-      providerId: authentication.provider,
+      providerId: resolvedProviderId,
       apiKey: authentication.apiKey,
       // oxlint-disable-next-line ai-sdk/require-object-parameter -- `fetch` signature.
       fetch(input, init) {
@@ -247,7 +253,7 @@ export function createOpenCodeModelRuntime(options: {
     fetch(input: string | URL | Request, init?: RequestInit): Promise<Response>;
   } = {
     authentication,
-    providerId: authentication.provider,
+    providerId: provider ?? authentication.provider,
     apiKey: authentication.token.accessToken,
     // oxlint-disable-next-line ai-sdk/require-object-parameter -- `fetch` signature.
     fetch(input, init) {

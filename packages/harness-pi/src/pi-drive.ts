@@ -31,6 +31,7 @@ import type { UserModelMessage } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
 import {
   createSyntheticSourceInfo,
+  type ProviderConfig,
   type Skill,
 } from '@earendil-works/pi-coding-agent';
 import { posix } from 'node:path';
@@ -77,7 +78,11 @@ import {
   type PiRecorded,
   type PiRestoredTranscript,
 } from './pi-log-state';
-import { createPiModelRuntime, type PiModelRuntime } from './pi-model-runtime';
+import {
+  createPiModelRuntime,
+  type PiCacheRetention,
+  type PiModelRuntime,
+} from './pi-model-runtime';
 import {
   createPiMcpRuntime,
   toPiMcpToolValue,
@@ -344,6 +349,16 @@ export type PiDriveOptions = {
    * `context.authentication()` at the start of `run()`.
    */
   runtime?: PiModelRuntime;
+
+  /**
+   * Custom Pi provider configurations keyed by provider ID.
+   */
+  providers?: Readonly<Record<string, ProviderConfig>>;
+
+  /**
+   * Default prompt cache retention for model requests.
+   */
+  cacheRetention?: PiCacheRetention;
 };
 
 /**
@@ -397,6 +412,18 @@ export class PiDrive {
    * when not injected.
    */
   private runtime: PiModelRuntime | undefined;
+
+  /**
+   * Custom Pi provider configurations keyed by provider ID.
+   */
+  private readonly providers:
+    | Readonly<Record<string, ProviderConfig>>
+    | undefined;
+
+  /**
+   * Default prompt cache retention for model requests.
+   */
+  private readonly cacheRetention: PiCacheRetention | undefined;
 
   /**
    * Pi's agent, created once the log was read.
@@ -534,6 +561,9 @@ export class PiDrive {
     this.sessionId = options.sessionId;
     this.context = options.context;
     this.runtime = options.runtime;
+    this.providers =
+      options.providers != null ? { ...options.providers } : undefined;
+    this.cacheRetention = options.cacheRetention;
   }
 
   /**
@@ -559,6 +589,8 @@ export class PiDrive {
       this.runtime = createPiModelRuntime({
         auth: await context.authentication(),
         headers: context.headers,
+        providers: this.providers,
+        cacheRetention: this.cacheRetention,
       });
     }
 

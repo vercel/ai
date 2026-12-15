@@ -83,6 +83,28 @@ To use this agent, ensure environment variables include `VERCEL_OIDC_TOKEN` for
 Vercel Sandbox, and one of the variables listed under
 [Authentication](#authentication) for Codex.
 
+## Adapter Settings
+
+Use `createCodex()` to configure the runtime:
+
+```ts
+const harness = createCodex({
+  codexConfig: {
+    model_reasoning_summary: 'concise',
+  },
+  webSearch: true,
+});
+```
+
+Settings:
+
+- `codexConfig`: additional configuration passed through to Codex as-is. Codex
+  config keys typically use `snake_case` and must be provided in that form.
+  Values managed by this adapter take precedence over conflicting entries,
+  except for the `model_reasoning_summary` default, which callers can override.
+- `webSearch`: when `true`, allows Codex to use live web search
+  (`web_search: 'live'`). Defaults to `false`.
+
 ## Structured Output
 
 Codex supports schema-backed

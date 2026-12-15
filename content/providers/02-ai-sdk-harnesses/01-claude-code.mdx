@@ -83,12 +83,100 @@ To use this agent, ensure environment variables include `VERCEL_OIDC_TOKEN` for
 Vercel Sandbox, and one of the variables listed under
 [Authentication](#authentication) for Claude Code.
 
+## Adapter Settings
+
+Use `createClaudeCode()` to configure the runtime:
+
+```ts
+const harness = createClaudeCode({
+  autoMode: {
+    enabled: true,
+    additionalDirectories: ['/shared'],
+  },
+  maxBudgetUsd: 5,
+  env: {
+    DEPLOYMENT_ENV: 'staging',
+  },
+});
+```
+
+Settings:
+
+- `autoMode`: requests Claude Code's classifier-based `auto` permission mode.
+  Accepts a boolean or `{ enabled, additionalDirectories }`. Defaults to
+  `false`. See [Auto Permission Mode](#auto-permission-mode).
+- `skillOverrides`: per-skill visibility overrides. Values can be `on`,
+  `name-only`, `user-invocable-only`, or `off`.
+- `maxBudgetUsd`: maximum estimated spend in USD for each Claude query. When it
+  is exceeded, the query stops and the turn ends with an error.
+- `excludeDynamicSections`: moves per-session sections (working directory,
+  memory, git status) out of the Claude Code system prompt into the first user
+  message, so the system prompt can be cached across sessions.
+- `agentProgressSummaries`: enables periodic AI-generated summaries for running
+  subagents. Summaries are available on `raw` `task_progress` stream parts.
+- `forwardSubagentText`: forwards subagent text and reasoning messages as `raw`
+  stream parts, in addition to the tool activity forwarded by default.
+- `env`: additional environment variables for the Claude Code process in the
+  sandbox. Adapter-managed authentication and proxy variables still take
+  precedence.
+
 ## Structured Output
 
 Claude Code supports schema-backed
 [`HarnessAgent` structured output](/docs/ai-sdk-harnesses/harness-agent#generate-structured-output).
 The adapter passes the JSON Schema through the Agent SDK's native
 `outputFormat` option and returns its `structured_output` value as JSON text.
+
+## Auto Permission Mode
+
+Opt in to Claude Code's classifier-based `auto` permission mode with
+`createClaudeCode({ autoMode: true })`, or pass an object to also scope extra
+directories for the classifier:
+
+```ts
+import { HarnessAgent } from '@ai-sdk/harness/agent';
+import { createClaudeCode } from '@ai-sdk/harness-claude-code';
+
+const agent = new HarnessAgent({
+  id: 'coding-assistant',
+  harness: createClaudeCode({
+    autoMode: {
+      enabled: true,
+      additionalDirectories: ['/shared'],
+    },
+  }),
+  world,
+  getSandboxSession,
+});
+```
+
+With `autoMode` enabled, the adapter passes `permissionMode: 'auto'` (and
+`additionalDirectories`, when configured) to Claude Code and lets Claude Code's
+classifier evaluate built-in tool calls that pass `HarnessAgent`'s
+`builtinToolApprovalPolicy`. Host tools (`mcp__harness__*`) bypass the
+classifier and remain governed by `HarnessAgent`'s `toolApproval`. Calls that
+the classifier escalates to `canUseTool` cannot suspend durably and are denied.
+
+Auto mode defaults to `false` and depends on Claude Code's provider and model
+eligibility. Observe the effective permission mode on `raw` stream parts:
+
+```ts
+for await (const part of result.fullStream) {
+  if (part.type === 'raw') {
+    const raw = part.rawValue as {
+      type?: string;
+      subtype?: string;
+      permissionMode?: string;
+    };
+    if (
+      raw.type === 'system' &&
+      (raw.subtype === 'init' || raw.subtype === 'status')
+    ) {
+      console.log('Effective Claude Code permission mode:', raw.permissionMode);
+    }
+  }
+}
+```
 
 ## Authentication
 

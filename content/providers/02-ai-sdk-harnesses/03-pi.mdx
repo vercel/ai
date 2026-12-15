@@ -80,6 +80,25 @@ To use this agent, ensure environment variables include `VERCEL_OIDC_TOKEN` for
 Vercel Sandbox, and one of the variables listed under
 [Authentication](#authentication) for Pi.
 
+## Adapter Settings
+
+Use `createPi()` to configure the runtime:
+
+```ts
+const harness = createPi({
+  cacheRetention: 'long',
+});
+```
+
+Settings:
+
+- `providers`: explicit Pi provider configurations keyed by provider ID. Use
+  this to register custom models and their API protocol without coupling model
+  metadata to authentication environment variables.
+- `cacheRetention`: default prompt cache retention for model requests (`'none'`,
+  `'short'`, or `'long'`). For Anthropic models, `'long'` uses the 1-hour cache
+  instead of the 5-minute default. Defaults to `'short'`.
+
 ## Authentication
 
 Configure authentication through `HarnessAgent`'s `auth` option. By default, the

@@ -355,6 +355,12 @@ export async function createOpenCodeHost(options: {
   checkpoint?: OpenCodeCheckpointValue;
 
   /**
+   * Optional native OpenCode configuration merged beneath adapter-managed
+   * settings.
+   */
+  openCodeConfig?: Readonly<Record<string, unknown>>;
+
+  /**
    * Callbacks bridging model/tool execution to `OpenCodeDrive`.
    */
   callbacks: OpenCodeHostCallbacks;
@@ -615,14 +621,42 @@ export async function createOpenCodeHost(options: {
     providerSettings.baseURL = options.provider.baseUrl;
   }
 
+  const rawProviders = options.openCodeConfig?.providers;
+  const callerProviders =
+    typeof rawProviders === 'object' &&
+    rawProviders !== null &&
+    !Array.isArray(rawProviders)
+      ? (rawProviders as Record<string, unknown>)
+      : {};
+  const rawCallerProviderEntry = callerProviders[options.provider.id];
+  const callerProviderEntry =
+    typeof rawCallerProviderEntry === 'object' &&
+    rawCallerProviderEntry !== null &&
+    !Array.isArray(rawCallerProviderEntry)
+      ? (rawCallerProviderEntry as Record<string, unknown>)
+      : {};
+  const rawCallerProviderSettings = callerProviderEntry.settings;
+  const callerProviderSettings =
+    typeof rawCallerProviderSettings === 'object' &&
+    rawCallerProviderSettings !== null &&
+    !Array.isArray(rawCallerProviderSettings)
+      ? (rawCallerProviderSettings as Record<string, unknown>)
+      : {};
+
   const configObject = {
+    ...options.openCodeConfig,
     model: options.modelId,
     share: 'disabled',
     update: 'disable',
     snapshots: false,
     providers: {
+      ...callerProviders,
       [options.provider.id]: {
-        settings: providerSettings,
+        ...callerProviderEntry,
+        settings: {
+          ...callerProviderSettings,
+          ...providerSettings,
+        },
       },
     },
   };

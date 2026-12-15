@@ -327,6 +327,7 @@ describe('ClaudeCodeDrive', () => {
     );
     expect(content).toBe('First.\n\nSecond.');
     expect(emitted.map(part => part.type)).toEqual([
+      'raw',
       'text-start',
       'text-delta',
       'text-end',
@@ -765,6 +766,13 @@ describe('ClaudeCodeDrive', () => {
     expect(emitted).toMatchInlineSnapshot(`
       [
         {
+          "rawValue": {
+            "subtype": "init",
+            "type": "system",
+          },
+          "type": "raw",
+        },
+        {
           "id": "msg_1:1",
           "type": "text-start",
         },
@@ -851,7 +859,7 @@ describe('ClaudeCodeDrive', () => {
     await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
 
     /* None of the flooded text reaches the turn's stream. */
-    expect(emitted).toEqual([]);
+    expect(emitted.filter(part => part.type !== 'raw')).toEqual([]);
     expect(context.finishStep).toHaveBeenCalledWith(
       expect.objectContaining({
         finishReason: { unified: 'error', raw: undefined },
@@ -2423,5 +2431,233 @@ describe('ClaudeCodeDrive', () => {
         finishReason: { unified: 'cancelled', raw: undefined },
       }),
     );
+  });
+
+  test('uses permissionMode auto and allows host tools when autoMode is enabled', async () => {
+    const { context } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Run pwd.' })],
+    });
+    const gate = {
+      type: 'approved' as const,
+      partial: vi.fn(),
+      result: vi.fn(),
+      error: vi.fn(),
+    };
+    vi.mocked(context.gateBuiltinTool).mockResolvedValueOnce(gate);
+    vi.mocked(context.executeHostTool).mockResolvedValueOnce({
+      type: 'result',
+      value: { raw: { ok: true } },
+    } as never);
+
+    let seenOptions: Options | undefined;
+    let builtinHookResult: unknown;
+    let hostHookResult: unknown;
+    scriptQuery(async function* (options) {
+      seenOptions = options;
+      yield sessionMessage('session-1');
+      builtinHookResult = await callHook({
+        options,
+        name: 'PreToolUse',
+        input: {
+          tool_name: 'Bash',
+          tool_use_id: 'toolu_builtin',
+          tool_input: { command: 'pwd' },
+        },
+      });
+      hostHookResult = await callHook({
+        options,
+        name: 'PreToolUse',
+        input: {
+          tool_name: 'mcp__harness__lookup',
+          tool_use_id: 'toolu_host',
+          tool_input: { id: '1' },
+        },
+      });
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({
+      context,
+      sessionId: 'session-1',
+      autoMode: true,
+    }).run();
+
+    expect(seenOptions?.permissionMode).toBe('auto');
+    expect(seenOptions?.allowedTools).toEqual(['mcp__harness__*']);
+    expect(builtinHookResult).toEqual({});
+    expect(hostHookResult).toEqual({
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'allow',
+      },
+    });
+  });
+
+  test('uses permissionMode default and omits allowedTools when autoMode is false', async () => {
+    const { context } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Run pwd.' })],
+    });
+    const gate = {
+      type: 'approved' as const,
+      partial: vi.fn(),
+      result: vi.fn(),
+      error: vi.fn(),
+    };
+    vi.mocked(context.gateBuiltinTool).mockResolvedValueOnce(gate);
+
+    let seenOptions: Options | undefined;
+    let builtinHookResult: unknown;
+    scriptQuery(async function* (options) {
+      seenOptions = options;
+      yield sessionMessage('session-1');
+      builtinHookResult = await callHook({
+        options,
+        name: 'PreToolUse',
+        input: {
+          tool_name: 'Bash',
+          tool_use_id: 'toolu_builtin',
+          tool_input: { command: 'pwd' },
+        },
+      });
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({
+      context,
+      sessionId: 'session-1',
+      autoMode: false,
+    }).run();
+
+    expect(seenOptions?.permissionMode).toBe('default');
+    expect(seenOptions?.allowedTools).toBeUndefined();
+    expect(builtinHookResult).toEqual({
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'allow',
+      },
+    });
+  });
+
+  test('closes an open built-in tool gate when a classifier denial returns an error tool_result without PostToolUseFailure', async () => {
+    const { context } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Run dangerous command.' })],
+    });
+    const gate = {
+      type: 'approved' as const,
+      partial: vi.fn(),
+      result: vi.fn(),
+      error: vi.fn(),
+    };
+    vi.mocked(context.gateBuiltinTool).mockResolvedValueOnce(gate);
+
+    scriptQuery(async function* (options) {
+      yield sessionMessage('session-1');
+      await callHook({
+        options,
+        name: 'PreToolUse',
+        input: {
+          tool_name: 'Bash',
+          tool_use_id: 'toolu_denied',
+          tool_input: { command: 'rm -rf /' },
+        },
+      });
+      yield {
+        type: 'user',
+        message: {
+          role: 'user',
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: 'toolu_denied',
+              content: 'Blocked by auto mode classifier.',
+              is_error: true,
+            },
+          ],
+        },
+      } as SDKMessage;
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({
+      context,
+      sessionId: 'session-1',
+      autoMode: true,
+    }).run();
+
+    expect(gate.error).toHaveBeenCalledWith({
+      message: 'Blocked by auto mode classifier.',
+    });
+    expect(gate.result).not.toHaveBeenCalled();
+  });
+
+  test('forwards autoMode.additionalDirectories, skillOverrides, maxBudgetUsd, excludeDynamicSections, subagent flags, and env', async () => {
+    const { context } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Hello.' })],
+    });
+    let seenOptions: Options | undefined;
+    scriptQuery(async function* (options) {
+      seenOptions = options;
+      yield sessionMessage('session-1');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({
+      context,
+      sessionId: 'session-1',
+      autoMode: { enabled: true, additionalDirectories: ['/shared'] },
+      skillOverrides: { init: 'off' },
+      maxBudgetUsd: 1.25,
+      excludeDynamicSections: true,
+      agentProgressSummaries: true,
+      forwardSubagentText: true,
+      env: {
+        DEPLOYMENT_ENV: 'staging',
+        ANTHROPIC_API_KEY: 'should-not-override-auth',
+      },
+    }).run();
+
+    expect(seenOptions?.permissionMode).toBe('auto');
+    expect(seenOptions?.additionalDirectories).toEqual(['/shared']);
+    expect(seenOptions?.maxBudgetUsd).toBe(1.25);
+    expect(seenOptions?.agentProgressSummaries).toBe(true);
+    expect(seenOptions?.forwardSubagentText).toBe(true);
+    expect(seenOptions?.settings).toEqual(
+      expect.objectContaining({
+        autoMemoryEnabled: false,
+        skillOverrides: { init: 'off' },
+      }),
+    );
+    expect(seenOptions?.systemPrompt).toEqual(
+      expect.objectContaining({
+        type: 'preset',
+        preset: 'claude_code',
+        excludeDynamicSections: true,
+      }),
+    );
+    expect(seenOptions?.env?.DEPLOYMENT_ENV).toBe('staging');
+    expect(seenOptions?.env?.ANTHROPIC_API_KEY).not.toBe(
+      'should-not-override-auth',
+    );
+  });
+
+  test('omits additionalDirectories when autoMode is disabled', async () => {
+    const { context } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Hello.' })],
+    });
+    let seenOptions: Options | undefined;
+    scriptQuery(async function* (options) {
+      seenOptions = options;
+      yield sessionMessage('session-1');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({
+      context,
+      sessionId: 'session-1',
+      autoMode: { enabled: false, additionalDirectories: ['/shared'] },
+    }).run();
+
+    expect(seenOptions?.permissionMode).toBe('default');
+    expect(seenOptions?.additionalDirectories).toBeUndefined();
   });
 });
