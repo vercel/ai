@@ -2,7 +2,9 @@ import {
   APICallError,
   InvalidArgumentError,
   InvalidResponseDataError,
+  JSONParseError,
   NoSuchProviderReferenceError,
+  TypeValidationError,
   type LanguageModelV4GenerateResult,
   type LanguageModelV4Prompt,
   type LanguageModelV4StreamPart,
@@ -13767,6 +13769,55 @@ describe('AnthropicLanguageModel', () => {
           }
         `);
       }
+    });
+
+    it('rethrows non-provider stream errors on the first chunk instead of masking them', async () => {
+      server.urls['https://api.anthropic.com/v1/messages'].response = {
+        type: 'stream-chunks',
+        chunks: [`data: {"type":"message_start"\n\n`],
+      };
+
+      await expect(
+        model.doStream({ prompt: TEST_PROMPT }),
+      ).rejects.toBeInstanceOf(JSONParseError);
+    });
+
+    it('preserves TypeValidationError when the first SSE event fails schema validation', async () => {
+      server.urls['https://api.anthropic.com/v1/messages'].response = {
+        type: 'stream-chunks',
+        chunks: [`data: {"type":"unknown_unexpected_event"}\n\n`],
+      };
+
+      await expect(
+        model.doStream({ prompt: TEST_PROMPT }),
+      ).rejects.toBeInstanceOf(TypeValidationError);
+    });
+
+    it('preserves APICallError when the response stream terminates early', async () => {
+      const customProvider = createAnthropic({
+        apiKey: 'test-api-key',
+        fetch: async () =>
+          new Response(
+            new ReadableStream({
+              start(controller) {
+                controller.error(new TypeError('terminated'));
+              },
+            }),
+            {
+              status: 200,
+              headers: { 'content-type': 'text/event-stream' },
+            },
+          ),
+      });
+
+      await expect(
+        customProvider.chat('claude-3-haiku-20240307').doStream({
+          prompt: TEST_PROMPT,
+        }),
+      ).rejects.toMatchObject({
+        name: 'AI_APICallError',
+        message: 'Failed to process successful response',
+      });
     });
 
     it.each([
