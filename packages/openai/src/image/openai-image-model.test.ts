@@ -280,7 +280,7 @@ describe('doGenerate', () => {
     const futureGptImageModel = provider.image('gpt-image-99');
     expect(futureGptImageModel.maxImagesPerCall).toBe(10);
 
-    const unknownModel = provider.image('unknown-model' as any);
+    const unknownModel = provider.image('unknown-model');
     expect(unknownModel.maxImagesPerCall).toBe(1);
   });
 

@@ -1,8 +1,10 @@
-import type {
-  LanguageModelV4FilePart,
-  LanguageModelV4Prompt,
-  LanguageModelV4ToolResultOutput,
-  SharedV4Warning,
+import {
+  UnsupportedFunctionalityError,
+  type LanguageModelV4CallOptions,
+  type LanguageModelV4FilePart,
+  type LanguageModelV4Prompt,
+  type LanguageModelV4ToolResultOutput,
+  type SharedV4Warning,
 } from '@ai-sdk/provider';
 import {
   convertToBase64,
@@ -13,15 +15,19 @@ import {
   secureJsonParse,
 } from '@ai-sdk/provider-utils';
 import type {
+  GoogleInteractionsBuiltinToolCallStep,
+  GoogleInteractionsBuiltinToolResultInputStep,
   GoogleInteractionsContent,
   GoogleInteractionsContentBlock,
+  GoogleInteractionsFileProcessing,
   GoogleInteractionsFunctionResultContent,
   GoogleInteractionsFunctionResultPart,
   GoogleInteractionsInput,
   GoogleInteractionsStep,
+  GoogleInteractionsSystemInputStep,
   GoogleInteractionsTextContent,
-  GoogleInteractionsFileProcessing,
 } from './google-interactions-prompt';
+import { googleInteractionsSystemMessageOptionsSchema } from './google-interactions-system-message-options';
 import {
   googleInteractionsFileOptionsSchema,
   type GoogleInteractionsFileOptions,
@@ -49,6 +55,10 @@ export type ConvertToGoogleInteractionsInputResult = {
  *   - tool-call → `function_call` step
  * User turns are sent as `user_input` steps whose `content[]` holds the
  * user's text and files. Tool results are top-level `function_result` inputs.
+ * Leading system messages form the baseline `system_instruction`. Later system
+ * messages (or explicit `systemInput` / tool updates) become `system_input`
+ * steps directly before their user turn, with added tools resolved from the
+ * registered SDK function definitions.
  *
  * Handles text parts, file parts (image / audio / document / video, all four
  * `data.type` shapes), tool-call/tool-result round-tripping, per-step
@@ -60,11 +70,13 @@ export function convertToGoogleInteractionsInput({
   previousInteractionId,
   store,
   mediaResolution,
+  tools,
 }: {
   prompt: LanguageModelV4Prompt;
   previousInteractionId?: string;
   store?: boolean;
   mediaResolution?: GoogleInteractionsMediaResolution;
+  tools?: LanguageModelV4CallOptions['tools'];
 }): ConvertToGoogleInteractionsInputResult {
   const warnings: Array<SharedV4Warning> = [];
 
@@ -98,11 +110,77 @@ export function convertToGoogleInteractionsInput({
 
   const systemTexts: Array<string> = [];
   const steps: Array<GoogleInteractionsStep> = [];
+  const mcpCallIds = new Set<string>();
+  const mcpServerNamesByCallId = new Map<string, string>();
+  // Determine the baseline before compaction so dropping a stored assistant
+  // message cannot promote a later instruction into the top-level instruction.
+  const leadingSystemMessages = new Set<LanguageModelV4Prompt[number]>();
+  for (const message of prompt) {
+    if (message.role !== 'system') break;
+    leadingSystemMessages.add(message);
+  }
+  let pendingSystemInput: GoogleInteractionsSystemInputStep | undefined;
+
+  const getFunctionTool = (name: string) => {
+    const tool = tools?.find(tool => tool.name === name);
+    if (tool?.type !== 'function') {
+      throw new UnsupportedFunctionalityError({
+        functionality: `google.interactions system_input tool "${name}": only registered, active function tools can be added or removed`,
+      });
+    }
+    return tool;
+  };
 
   for (const message of compactedPrompt) {
+    if (
+      pendingSystemInput != null &&
+      message.role !== 'system' &&
+      message.role !== 'user'
+    ) {
+      throw new UnsupportedFunctionalityError({
+        functionality:
+          'google.interactions system_input must be followed directly by a user message',
+      });
+    }
     switch (message.role) {
       case 'system': {
-        systemTexts.push(message.content);
+        const options = googleInteractionsSystemMessageOptionsSchema.parse(
+          message.providerOptions?.google ?? {},
+        );
+        if (
+          leadingSystemMessages.has(message) &&
+          pendingSystemInput == null &&
+          options.systemInput !== true &&
+          !options.addedTools?.length &&
+          !options.removedTools?.length
+        ) {
+          systemTexts.push(message.content);
+          break;
+        }
+
+        pendingSystemInput ??= { type: 'system_input', content: [] };
+        if (message.content.length > 0) {
+          pendingSystemInput.content.push({
+            type: 'text',
+            text: message.content,
+          });
+        }
+        for (const name of options.addedTools ?? []) {
+          const tool = getFunctionTool(name);
+          (pendingSystemInput.added_tools ??= []).push({
+            type: 'function',
+            name: tool.name,
+            description: tool.description ?? '',
+            parameters: tool.inputSchema,
+          });
+        }
+        for (const name of options.removedTools ?? []) {
+          getFunctionTool(name);
+          (pendingSystemInput.removed_tools ??= []).push({
+            type: 'function',
+            name,
+          });
+        }
         break;
       }
       case 'user': {
@@ -122,6 +200,21 @@ export function convertToGoogleInteractionsInput({
           }
         }
         const merged = mergeAdjacentTextContent(content);
+        if (pendingSystemInput != null) {
+          if (
+            merged.length === 0 ||
+            (pendingSystemInput.content.length === 0 &&
+              !pendingSystemInput.added_tools?.length &&
+              !pendingSystemInput.removed_tools?.length)
+          ) {
+            throw new UnsupportedFunctionalityError({
+              functionality:
+                'google.interactions system_input requires text or tool updates and a non-empty following user message',
+            });
+          }
+          steps.push(pendingSystemInput);
+          pendingSystemInput = undefined;
+        }
         if (merged.length > 0) {
           steps.push({ type: 'user_input', content: merged });
         }
@@ -207,20 +300,58 @@ export function convertToGoogleInteractionsInput({
             }
           } else if (part.type === 'tool-call') {
             flushModelOutput();
-            const signature = part.providerOptions?.google?.signature as
-              | string
-              | undefined;
+            const google = part.providerOptions?.google;
+            const signature = getNonEmptyString(google?.signature);
             const args =
               typeof part.input === 'string'
                 ? safeParseToolArgs(part.input)
                 : ((part.input ?? {}) as Record<string, unknown>);
-            steps.push({
-              type: 'function_call',
-              id: part.toolCallId,
-              name: part.toolName,
-              arguments: args,
-              ...(signature != null ? { signature } : {}),
+
+            if (part.providerExecuted === true) {
+              const searchType = getNonEmptyString(google?.searchType);
+              const serverName = getNonEmptyString(google?.serverName);
+              const builtinStep = convertBuiltinToolCallPart({
+                toolCallId: part.toolCallId,
+                toolName: part.toolName,
+                args,
+                signature,
+                searchType,
+                serverName,
+                mcpCallIds,
+                mcpServerNamesByCallId,
+                warnings,
+              });
+              if (builtinStep != null) {
+                steps.push(builtinStep);
+              }
+            } else {
+              steps.push({
+                type: 'function_call',
+                id: part.toolCallId,
+                name: part.toolName,
+                arguments: args,
+                ...(signature != null ? { signature } : {}),
+              });
+            }
+          } else if (part.type === 'tool-result') {
+            flushModelOutput();
+            const google = part.providerOptions?.google;
+            const signature = getNonEmptyString(google?.signature);
+            const serverName =
+              getNonEmptyString(google?.serverName) ??
+              mcpServerNamesByCallId.get(part.toolCallId);
+            const builtinResultStep = convertBuiltinToolResultPart({
+              toolCallId: part.toolCallId,
+              toolName: part.toolName,
+              output: part.output,
+              signature,
+              serverName,
+              mcpCallIds,
+              warnings,
             });
+            if (builtinResultStep != null) {
+              steps.push(builtinResultStep);
+            }
           } else {
             warnings.push({
               type: 'other',
@@ -258,6 +389,13 @@ export function convertToGoogleInteractionsInput({
         break;
       }
     }
+  }
+
+  if (pendingSystemInput != null) {
+    throw new UnsupportedFunctionalityError({
+      functionality:
+        'google.interactions system_input must be followed directly by a user message',
+    });
   }
 
   const systemInstruction =
@@ -326,6 +464,23 @@ function convertFilePartToContent({
     resolution != null && kind !== 'audio' ? { resolution } : {};
   const processingField =
     kind !== 'image' ? getFileProcessingField(fileOptions.processing) : {};
+  if (fileOptions.referenceType != null && kind !== 'image') {
+    warnings.push({
+      type: 'other',
+      message: `google.interactions: referenceType applies to image parts only; ignored for "${part.mediaType}".`,
+    });
+  }
+  const annotationsField =
+    fileOptions.referenceType != null && kind === 'image'
+      ? {
+          annotations: [
+            {
+              type: 'image_metadata' as const,
+              reference_type: fileOptions.referenceType,
+            },
+          ],
+        }
+      : {};
 
   switch (part.data.type) {
     case 'data': {
@@ -336,6 +491,7 @@ function convertFilePartToContent({
         mime_type: mimeType,
         ...resolutionField,
         ...processingField,
+        ...annotationsField,
       };
     }
     case 'url': {
@@ -347,6 +503,7 @@ function convertFilePartToContent({
           : {}),
         ...resolutionField,
         ...processingField,
+        ...annotationsField,
       };
     }
     case 'reference': {
@@ -362,6 +519,7 @@ function convertFilePartToContent({
           : {}),
         ...resolutionField,
         ...processingField,
+        ...annotationsField,
       };
     }
   }
@@ -480,7 +638,7 @@ function compactPromptForPreviousInteraction({
       }
       out.push({
         ...message,
-        content: remaining as typeof message.content,
+        content: remaining,
       });
       continue;
     }
@@ -488,6 +646,208 @@ function compactPromptForPreviousInteraction({
   }
 
   return out;
+}
+
+function getNonEmptyString(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length > 0 ? value : undefined;
+}
+
+function convertBuiltinToolCallPart({
+  toolCallId,
+  toolName,
+  args,
+  signature,
+  searchType,
+  serverName,
+  mcpCallIds,
+  mcpServerNamesByCallId,
+  warnings,
+}: {
+  toolCallId: string;
+  toolName: string;
+  args: Record<string, unknown>;
+  signature: string | undefined;
+  searchType: string | undefined;
+  serverName: string | undefined;
+  mcpCallIds: Set<string>;
+  mcpServerNamesByCallId: Map<string, string>;
+  warnings: Array<SharedV4Warning>;
+}): GoogleInteractionsBuiltinToolCallStep | undefined {
+  const sigField = signature != null ? { signature } : {};
+
+  if (serverName != null || toolName === 'mcp_server_tool') {
+    mcpCallIds.add(toolCallId);
+    if (serverName != null) {
+      mcpServerNamesByCallId.set(toolCallId, serverName);
+    }
+    return {
+      type: 'mcp_server_tool_call',
+      id: toolCallId,
+      name: toolName,
+      ...(serverName != null ? { server_name: serverName } : {}),
+      arguments: args,
+      ...sigField,
+    };
+  }
+
+  switch (toolName) {
+    case 'google_search':
+      return {
+        type: 'google_search_call',
+        id: toolCallId,
+        arguments: args,
+        ...(searchType != null ? { search_type: searchType } : {}),
+        ...sigField,
+      };
+    case 'code_execution':
+      return {
+        type: 'code_execution_call',
+        id: toolCallId,
+        arguments: args,
+        ...sigField,
+      };
+    case 'url_context':
+      return {
+        type: 'url_context_call',
+        id: toolCallId,
+        arguments: args,
+        ...sigField,
+      };
+    case 'file_search':
+      return {
+        type: 'file_search_call',
+        id: toolCallId,
+        ...sigField,
+      };
+    case 'google_maps':
+      return {
+        type: 'google_maps_call',
+        id: toolCallId,
+        arguments: args,
+        ...sigField,
+      };
+    default: {
+      warnings.push({
+        type: 'other',
+        message: `google.interactions: unsupported provider-executed tool call "${toolName}"; part dropped.`,
+      });
+      return undefined;
+    }
+  }
+}
+
+function unwrapBuiltinToolResultOutput(
+  output: LanguageModelV4ToolResultOutput,
+): { value: unknown; isError: boolean } {
+  switch (output.type) {
+    case 'json':
+      return { value: output.value, isError: false };
+    case 'text':
+      return { value: output.value, isError: false };
+    case 'error-json':
+      return { value: output.value, isError: true };
+    case 'error-text':
+      return { value: output.value, isError: true };
+    case 'execution-denied':
+      return {
+        value: output.reason ?? 'Tool execution denied by user.',
+        isError: true,
+      };
+    case 'content':
+      return { value: output.value, isError: false };
+  }
+}
+
+function convertBuiltinToolResultPart({
+  toolCallId,
+  toolName,
+  output,
+  signature,
+  serverName,
+  mcpCallIds,
+  warnings,
+}: {
+  toolCallId: string;
+  toolName: string;
+  output: LanguageModelV4ToolResultOutput;
+  signature: string | undefined;
+  serverName: string | undefined;
+  mcpCallIds: Set<string>;
+  warnings: Array<SharedV4Warning>;
+}): GoogleInteractionsBuiltinToolResultInputStep | undefined {
+  const { value, isError } = unwrapBuiltinToolResultOutput(output);
+  const sigField = signature != null ? { signature } : {};
+  const errorField = isError ? { is_error: true } : {};
+
+  if (
+    serverName != null ||
+    mcpCallIds.has(toolCallId) ||
+    toolName === 'mcp_server_tool'
+  ) {
+    return {
+      type: 'mcp_server_tool_result',
+      call_id: toolCallId,
+      name: toolName,
+      ...(serverName != null ? { server_name: serverName } : {}),
+      ...(value !== undefined ? { result: value } : {}),
+      ...errorField,
+      ...sigField,
+    };
+  }
+
+  switch (toolName) {
+    case 'google_search':
+      return {
+        type: 'google_search_result',
+        call_id: toolCallId,
+        ...(Array.isArray(value) ? { result: value } : {}),
+        ...errorField,
+        ...sigField,
+      };
+    case 'code_execution':
+      return {
+        type: 'code_execution_result',
+        call_id: toolCallId,
+        ...(value != null
+          ? {
+              result: typeof value === 'string' ? value : JSON.stringify(value),
+            }
+          : {}),
+        ...errorField,
+        ...sigField,
+      };
+    case 'url_context':
+      return {
+        type: 'url_context_result',
+        call_id: toolCallId,
+        ...(Array.isArray(value) ? { result: value } : {}),
+        ...errorField,
+        ...sigField,
+      };
+    case 'file_search':
+      return {
+        type: 'file_search_result',
+        call_id: toolCallId,
+        ...(Array.isArray(value) ? { result: value } : {}),
+        ...errorField,
+        ...sigField,
+      };
+    case 'google_maps':
+      return {
+        type: 'google_maps_result',
+        call_id: toolCallId,
+        ...(Array.isArray(value) ? { result: value } : {}),
+        ...errorField,
+        ...sigField,
+      };
+    default: {
+      warnings.push({
+        type: 'other',
+        message: `google.interactions: unsupported assistant tool-result "${toolName}"; part dropped.`,
+      });
+      return undefined;
+    }
+  }
 }
 
 function safeParseToolArgs(input: string): Record<string, unknown> {

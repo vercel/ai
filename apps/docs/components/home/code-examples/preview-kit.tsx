@@ -3,7 +3,7 @@
 import { IconArrowUp } from '@vercel/geistdocs/assets/icons/icon-arrow-up';
 import { IconSparkles } from '@vercel/geistdocs/assets/icons/icon-sparkles';
 import { cn } from '@vercel/geistdocs/utils';
-import { type CSSProperties, type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 
 const CHAR_MS = 26;
 const LOOP_PAUSE = 4200;
@@ -262,13 +262,11 @@ export function Spinner({ label }: { label: string }) {
           aria-hidden="true"
           className="absolute top-1/2 left-1/2 h-[1.5px] w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-current"
           key={delay}
-          style={
-            {
-              animation: 'spinner-opacity 1000ms linear infinite',
-              animationDelay: `${delay}ms`,
-              transform: `rotate(${index * 36}deg) translate(146%)`,
-            } as CSSProperties
-          }
+          style={{
+            animation: 'spinner-opacity 1000ms linear infinite',
+            animationDelay: `${delay}ms`,
+            transform: `rotate(${index * 36}deg) translate(146%)`,
+          }}
         />
       ))}
     </span>

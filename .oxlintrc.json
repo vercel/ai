@@ -8,18 +8,6 @@
   "jsPlugins": ["./tools/oxlint-plugin-ai-sdk/index.mjs"],
   "overrides": [
     {
-      "files": ["packages/codemod/src/test/__testfixtures__/**"],
-      "rules": {
-        "no-redeclare": "off"
-      }
-    },
-    {
-      "files": ["examples/**", "**/*.test.ts"],
-      "rules": {
-        "no-unused-vars": "off"
-      }
-    },
-    {
       "files": [
         "packages/provider-utils/src/to-json-schema/zod3-to-json-schema/**"
       ],
@@ -32,9 +20,19 @@
       "rules": {
         "react-hooks/rules-of-hooks": "off"
       }
+    },
+    {
+      "files": [
+        "packages/provider-utils/src/is-record.ts",
+        "packages/harness/src/bridge/is-record.ts"
+      ],
+      "rules": {
+        "ai-sdk/no-duplicate-is-record": "off"
+      }
     }
   ],
   "rules": {
+    "ai-sdk/no-duplicate-is-record": "error",
     "ai-sdk/require-validate-url": "error",
     "accessor-pairs": "off",
     "array-callback-return": "off",
@@ -50,16 +48,13 @@
     "guard-for-in": "off",
     "max-classes-per-file": "off",
     "no-alert": "off",
-    "no-async-promise-executor": "off",
     "no-bitwise": "off",
     "no-case-declarations": "off",
     "no-constant-condition": "off",
     "no-div-regex": "off",
-    "no-duplicate-imports": "off",
     "no-else-return": "off",
     "no-empty": "off",
     "no-empty-function": "off",
-    "no-empty-pattern": "off",
     "no-eq-null": "off",
     "no-eval": "off",
     "no-fallthrough": "off",
@@ -86,7 +81,6 @@
     "no-unused-expressions": "off",
     "no-unused-vars": "error",
     "no-use-before-define": "off",
-    "no-var": "off",
     "no-void": "off",
     "no-warning-comments": "off",
     "operator-assignment": "off",
@@ -165,7 +159,10 @@
     "unicorn/no-typeof-undefined": "off",
     "unicorn/no-useless-spread": "off",
     "unicorn/no-useless-switch-case": "off",
-    "unicorn/no-useless-undefined": "off",
+    "unicorn/no-useless-undefined": [
+      "error",
+      { "checkArguments": false, "checkArrowFunctionBody": false }
+    ],
     "unicorn/no-zero-fractions": "off",
     "unicorn/number-literal-case": "off",
     "unicorn/numeric-separators-style": "off",
@@ -185,7 +182,6 @@
     "unicorn/prefer-node-protocol": "off",
     "unicorn/prefer-number-properties": "off",
     "unicorn/prefer-object-from-entries": "off",
-    "unicorn/prefer-optional-catch-binding": "off",
     "unicorn/prefer-query-selector": "off",
     "unicorn/prefer-regexp-test": "off",
     "unicorn/prefer-response-static-json": "off",
@@ -201,12 +197,11 @@
     "unicorn/require-module-specifiers": "off",
     "unicorn/switch-case-braces": "off",
     "unicorn/text-encoding-identifier-case": "off",
-    "oxc/erasing-op": "off",
-    "oxc/no-accumulating-spread": "off",
     "oxc/no-async-endpoint-handlers": "off",
     "oxc/no-barrel-file": "off",
     "typescript/adjacent-overload-signatures": "off",
     "typescript/array-type": "off",
+    "typescript/await-thenable": "off",
     "typescript/ban-ts-comment": "off",
     "typescript/ban-types": "off",
     "typescript/class-literal-property-style": "off",
@@ -214,23 +209,59 @@
     "typescript/consistent-indexed-object-style": "off",
     "typescript/consistent-type-definitions": "off",
     "typescript/consistent-type-imports": "error",
+    "typescript/no-array-delete": "off",
+    "typescript/no-base-to-string": "off",
+    "typescript/no-confusing-void-expression": "off",
+    "typescript/no-deprecated": "off",
+    "typescript/no-duplicate-type-constituents": "off",
     "typescript/no-dynamic-delete": "off",
     "typescript/no-empty-interface": "off",
     "typescript/no-empty-object-type": "off",
     "typescript/no-explicit-any": "off",
     "typescript/no-extraneous-class": "off",
+    "typescript/no-floating-promises": "off",
+    "typescript/no-implied-eval": "off",
     "typescript/no-import-type-side-effects": "off",
     "typescript/no-inferrable-types": "off",
     "typescript/no-invalid-void-type": "off",
+    "typescript/no-meaningless-void-operator": "off",
+    "typescript/no-misused-promises": "off",
+    "typescript/no-misused-spread": "off",
+    "typescript/no-mixed-enums": "off",
     "typescript/no-non-null-assertion": "off",
+    "typescript/no-redundant-type-constituents": "off",
     "typescript/no-this-alias": "off",
+    "typescript/no-unnecessary-boolean-literal-compare": "off",
+    "typescript/no-unnecessary-type-assertion": "error",
+    "typescript/no-unsafe-argument": "off",
+    "typescript/no-unsafe-assignment": "off",
+    "typescript/no-unsafe-call": "off",
     "typescript/no-unsafe-function-type": "off",
+    "typescript/no-unsafe-member-access": "off",
+    "typescript/no-unsafe-return": "off",
+    "typescript/no-unsafe-type-assertion": "off",
     "typescript/no-wrapper-object-types": "off",
+    "typescript/non-nullable-type-assertion-style": "off",
+    "typescript/only-throw-error": "off",
     "typescript/parameter-properties": "off",
     "typescript/prefer-enum-initializers": "off",
     "typescript/prefer-for-of": "off",
+    "typescript/prefer-includes": "off",
+    "typescript/prefer-nullish-coalescing": "off",
+    "typescript/prefer-promise-reject-errors": "off",
+    "typescript/prefer-reduce-type-parameter": "off",
+    "typescript/prefer-string-starts-ends-with": "off",
     "typescript/prefer-ts-expect-error": "off",
-    "typescript/unified-signatures": "off"
+    "typescript/promise-function-async": "off",
+    "typescript/require-array-sort-compare": "off",
+    "typescript/restrict-plus-operands": "off",
+    "typescript/restrict-template-expressions": "off",
+    "typescript/return-await": "off",
+    "typescript/strict-boolean-expressions": "off",
+    "typescript/switch-exhaustiveness-check": "off",
+    "typescript/unbound-method": "off",
+    "typescript/unified-signatures": "off",
+    "typescript/use-unknown-in-catch-callback-variable": "off"
   },
   "ignorePatterns": [
     "**/*.html",

@@ -4,15 +4,10 @@ import {
   createTraceTreeReporter,
 } from '@ai-sdk/harness/agent';
 import { openCode } from '@ai-sdk/harness-opencode';
-import { createVercelSandbox } from '@ai-sdk/sandbox-vercel';
 import type { InferUITools, UIMessage } from 'ai';
 
 export const openCodeHarnessAgent = new HarnessAgent({
   harness: openCode,
-  sandbox: createVercelSandbox({
-    runtime: 'node24',
-    ports: [4000],
-  }),
   // Observability wired in code (dev/testing app). Trace tree + diagnostics
   // print to the terminal; the file reporter writes a per-agent `events.jsonl`.
   debug: { enabled: true },

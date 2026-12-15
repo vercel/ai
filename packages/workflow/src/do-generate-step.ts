@@ -1,11 +1,7 @@
 import { serializeTelemetryBody } from './serializable-telemetry-body.js';
 import type { LanguageModelV4Prompt } from '@ai-sdk/provider';
 import { generateId, convertUint8ArrayToBase64 } from '@ai-sdk/provider-utils';
-import {
-  ToolChoiceViolationError,
-  type LanguageModel,
-  type ModelMessage,
-} from 'ai';
+import { ToolChoiceViolationError, type LanguageModel } from 'ai';
 import {
   asLanguageModelUsage,
   convertToLanguageModelPrompt,
@@ -20,6 +16,10 @@ import {
 } from 'ai/internal';
 import { languageModelPromptToModelMessages } from './language-model-prompt-to-model-messages.js';
 import { createModelCallTimeouts } from './model-call-timeouts.js';
+import {
+  asFatalModelStepError,
+  MODEL_STEP_MAX_RETRIES,
+} from './model-step-retries.js';
 import type {
   ModelCallOptions,
   ModelCallRawContentPart,
@@ -45,6 +45,25 @@ export async function doGenerateStep(
 ): Promise<ModelCallResult> {
   'use step';
 
+  try {
+    return await runGenerateModelCall(
+      prompt,
+      modelInit,
+      serializedTools,
+      options,
+    );
+  } catch (error) {
+    // A fatal failure keeps the workflow runtime from running the step again.
+    throw asFatalModelStepError(error);
+  }
+}
+
+function runGenerateModelCall(
+  prompt: LanguageModelV4Prompt,
+  modelInit: LanguageModel,
+  serializedTools: Record<string, SerializableToolDef>,
+  options: ModelCallOptions,
+): Promise<ModelCallResult> {
   return runModelCallWithTelemetry({
     telemetry: options.telemetry,
     serializedTools,
@@ -192,17 +211,13 @@ async function generateModelCall(
         parseToolCall({
           toolCall,
           tools,
-          repairToolCall: trackedRepairToolCall as Parameters<
-            typeof parseToolCall
-          >[0]['repairToolCall'],
+          repairToolCall: trackedRepairToolCall,
           instructions:
             modelPrompt
               .filter(message => message.role === 'system')
               .map(message => message.content)
               .join('\n') || undefined,
-          messages: prompt.filter(
-            message => message.role !== 'system',
-          ) as unknown as ModelMessage[],
+          messages: prompt.filter(message => message.role !== 'system'),
         }),
       ),
   );
@@ -333,4 +348,4 @@ async function generateModelCall(
   };
 }
 
-doGenerateStep.maxRetries = 0;
+doGenerateStep.maxRetries = MODEL_STEP_MAX_RETRIES;

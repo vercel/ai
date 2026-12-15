@@ -5,6 +5,10 @@ import {
   type Experimental_SandboxSession,
 } from '@ai-sdk/provider-utils';
 import type { HarnessV1Skill } from '../v1';
+import {
+  MAX_EXISTENCE_CHECK_OUTPUT_LENGTH,
+  MAX_DIAGNOSTIC_OUTPUT_LENGTH,
+} from './sandbox-output-limits';
 import { shellQuote } from './shell-quote';
 
 const SKILLS_MANIFEST_FILENAME = '.ai-sdk-harness-skills.json';
@@ -379,6 +383,8 @@ async function assertSkillDirectoryAvailable({
   const skillDir = path.posix.join(rootDir, skillName);
   const result = await sandbox.run({
     command: `test ! -e ${shellQuote(skillDir)}`,
+    // Only the exit code matters, never the output.
+    maxOutputLength: MAX_EXISTENCE_CHECK_OUTPUT_LENGTH,
     abortSignal,
   });
   if (result.exitCode !== 0) {
@@ -446,7 +452,12 @@ async function runSandboxCommand({
   abortSignal?: AbortSignal;
   errorMessage: string;
 }): Promise<void> {
-  const result = await sandbox.run({ command, abortSignal });
+  const result = await sandbox.run({
+    command,
+    // The output is only used in the error message below.
+    maxOutputLength: MAX_DIAGNOSTIC_OUTPUT_LENGTH,
+    abortSignal,
+  });
   if (result.exitCode !== 0) {
     throw new Error(
       `${errorMessage} (exit ${result.exitCode})${result.stderr ? `: ${result.stderr}` : ''}`,
@@ -456,8 +467,8 @@ async function runSandboxCommand({
 
 function assertUniqueSkillNames(skills: ReadonlyArray<ProjectedSkill>): void {
   for (let index = 1; index < skills.length; index++) {
-    if (skills[index - 1]!.name === skills[index]!.name) {
-      throw new Error(`Duplicate skill name: ${skills[index]!.name}`);
+    if (skills[index - 1].name === skills[index].name) {
+      throw new Error(`Duplicate skill name: ${skills[index].name}`);
     }
   }
 }

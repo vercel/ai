@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { HarnessCapabilityUnsupportedError } from '@ai-sdk/harness';
 import {
+  escapePiConfigValue,
+  escapePiConfigValues,
   extractPiPromptContent,
   frameInstructions,
   renderPiSkillFile,
@@ -150,5 +152,30 @@ describe('renderPiSkillFile', () => {
     expect(rendered).toBe(
       `---\nname: refactor\ndescription: Refactor carefully.\n---\n\nMake small changes.`,
     );
+  });
+});
+
+describe('escapePiConfigValue', () => {
+  it.each([
+    ['', ''],
+    ['acme', 'acme'],
+    ['!touch x', '$!touch x'],
+    ['$HOME', '$$HOME'],
+    ['${HOME}', '$${HOME}'],
+    ['a$b', 'a$$b'],
+    ['$!literal-$$HOME', '$$!literal-$$$$HOME'],
+    ['!printf "$HOME"', '$!printf "$$HOME"'],
+    ['middle!bang$', 'middle!bang$$'],
+  ])('encodes %j as %j', (value, expected) => {
+    expect(escapePiConfigValue(value)).toBe(expected);
+  });
+
+  it('copies settings without changing names or mutating caller values', () => {
+    const values = Object.freeze({ $name: '$HOME', command: '!touch x' });
+    expect(escapePiConfigValues(values)).toEqual({
+      $name: '$$HOME',
+      command: '$!touch x',
+    });
+    expect(values).toEqual({ $name: '$HOME', command: '!touch x' });
   });
 });

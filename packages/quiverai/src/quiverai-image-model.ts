@@ -897,7 +897,7 @@ function isXmlNameCharacter(character: string | undefined) {
 
 function readXmlName(value: string, position: number) {
   if (!isXmlNameStart(value[position])) {
-    return undefined;
+    return;
   }
 
   const start = position;

@@ -50,6 +50,10 @@ export { filterNullable } from './filter-nullable';
 export { createIdGenerator, generateId, type IdGenerator } from './generate-id';
 export * from './get-error-message';
 export * from './get-from-api';
+export {
+  getModelCapabilities,
+  type ModelCapabilitiesResult,
+} from './get-model-capabilities';
 export { getRuntimeEnvironmentUserAgent } from './get-runtime-environment-user-agent';
 export type { HasRequiredKey } from './has-required-key';
 export { injectJsonInstructionIntoMessages } from './inject-json-instruction';

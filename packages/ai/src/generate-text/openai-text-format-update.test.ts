@@ -112,7 +112,7 @@ describe.each(['generate', 'stream'] as const)(
             openai: {
               ...common.providerOptions.openai,
               promptCacheOptions: {
-                comparisonResponseId: (await first.response).id!,
+                comparisonResponseId: (await first.response).id,
               },
             },
           },

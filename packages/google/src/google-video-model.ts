@@ -237,7 +237,7 @@ export class GoogleVideoModel implements VideoModelV4 {
     }
 
     if (googleOptions != null) {
-      const opts = googleOptions as GoogleVideoModelOptions;
+      const opts = googleOptions;
 
       if (
         opts.personGeneration !== undefined &&

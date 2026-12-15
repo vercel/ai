@@ -96,7 +96,7 @@ function makeChannel(
     connect: connector.connect,
     outboundSchema,
     reconnect: { initialDelayMs: 1, maxDelayMs: 1, maxElapsedMs: 200 },
-    ...(onDebug ? { onDebug: onDebug as never } : {}),
+    ...(onDebug ? { onDebug: onDebug } : {}),
   });
 }
 

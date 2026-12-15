@@ -28,6 +28,7 @@ minimumReleaseAgeExclude:
   - '@workflow/*'
   - 'workflow'
   - 'guarded-fetch'
+  - 'run@3.0.0'
 
 allowBuilds:
   '@google/genai': false

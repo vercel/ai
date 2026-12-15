@@ -203,7 +203,7 @@ export function createTurnLifecycle<
     await notify(
       modelStartEvent,
       options.callbacks.onLanguageModelCallStart,
-      telemetry.onLanguageModelCallStart as typeof options.callbacks.onLanguageModelCallStart,
+      telemetry.onLanguageModelCallStart,
     );
   };
 
@@ -249,7 +249,7 @@ export function createTurnLifecycle<
       await notify(
         event,
         options.callbacks.onToolExecutionStart,
-        telemetry.onToolExecutionStart as typeof options.callbacks.onToolExecutionStart,
+        telemetry.onToolExecutionStart,
       );
     },
 
@@ -265,7 +265,7 @@ export function createTurnLifecycle<
       await notify(
         event,
         options.callbacks.onToolExecutionEnd,
-        telemetry.onToolExecutionEnd as typeof options.callbacks.onToolExecutionEnd,
+        telemetry.onToolExecutionEnd,
       );
     },
 
@@ -311,7 +311,7 @@ export function createTurnLifecycle<
       if (!started) await start();
       if (ended || steps.length === 0) return;
       ended = true;
-      const finalStep = steps[steps.length - 1]!;
+      const finalStep = steps[steps.length - 1];
       const event = {
         callId: options.callId,
         stepNumber: finalStep.stepNumber,

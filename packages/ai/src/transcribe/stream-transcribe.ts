@@ -1,7 +1,8 @@
 import {
   UnsupportedFunctionalityError,
-  type Experimental_TranscriptionModelV4StreamPart,
+  type TranscriptionModelV4StreamPart,
   type JSONObject,
+  type ModelProviderOptionsInput,
   type SharedV4AudioFormat,
 } from '@ai-sdk/provider';
 import {
@@ -55,11 +56,15 @@ const originalGenerateCallId = createIdGenerator({
  *
  * @returns A result object that contains the streaming transcript and final transcript metadata.
  */
-export function streamTranscribe({
+export function streamTranscription<
+  MODEL extends TranscriptionModel = TranscriptionModel,
+  const OPTIONS extends ModelProviderOptionsInput<MODEL, OPTIONS> =
+    ModelProviderOptionsInput<MODEL, never>,
+>({
   model,
   audio,
   inputAudioFormat,
-  providerOptions = {},
+  providerOptions: providerOptionsInput,
   abortSignal,
   headers,
   includeRawChunks,
@@ -72,7 +77,7 @@ export function streamTranscribe({
   /**
    * The transcription model to use.
    */
-  model: TranscriptionModel;
+  model: MODEL;
 
   /**
    * Raw audio chunks to transcribe.
@@ -87,7 +92,7 @@ export function streamTranscribe({
   /**
    * Additional provider-specific options.
    */
-  providerOptions?: ProviderOptions;
+  providerOptions?: OPTIONS;
 
   /**
    * Abort signal.
@@ -117,6 +122,7 @@ export function streamTranscribe({
     generateCallId?: () => string;
   };
 }): StreamTranscriptionResult {
+  const providerOptions = (providerOptionsInput ?? {}) as ProviderOptions;
   const resolvedModel = resolveTranscriptionModel(model);
   if (!resolvedModel) {
     throw new Error('Model could not be resolved');
@@ -215,6 +221,15 @@ export function streamTranscribe({
     });
   };
 
+  // The latest provider error part, attached as the cause when the stream ends
+  // without a transcript so that result promise consumers can inspect it.
+  let providerError: unknown;
+  const createNoTranscriptGeneratedError = () =>
+    new NoTranscriptGeneratedError({
+      cause: providerError,
+      responses: [currentResponseMetadata()],
+    });
+
   // When the consumer cancels `fullStream` early, we abort the model pipe below
   // with a defined reason via this controller. Relying on the default cancel
   // cascade aborts the pipe with an `undefined` reason, which surfaces as a
@@ -224,7 +239,7 @@ export function streamTranscribe({
   // `Transformer.cancel` is part of the Streams spec (and supported at runtime),
   // but not yet reflected in the ambient `Transformer` type, so widen it here.
   const transformer: Transformer<
-    Experimental_TranscriptionModelV4StreamPart,
+    TranscriptionModelV4StreamPart,
     TranscriptionStreamPart
   > & { cancel?: (reason?: unknown) => void } = {
     async transform(value, controller) {
@@ -246,8 +261,13 @@ export function streamTranscribe({
         case 'transcript-delta':
         case 'transcript-partial':
         case 'transcript-final':
-        case 'raw':
+        case 'raw': {
+          controller.enqueue(value);
+          break;
+        }
+
         case 'error': {
+          providerError = value.error;
           controller.enqueue(value);
           break;
         }
@@ -258,9 +278,7 @@ export function streamTranscribe({
           }
 
           if (!value.text) {
-            throw new NoTranscriptGeneratedError({
-              responses: [currentResponseMetadata()],
-            });
+            throw createNoTranscriptGeneratedError();
           }
 
           textPromise.resolve(value.text);
@@ -307,9 +325,7 @@ export function streamTranscribe({
 
     flush() {
       if (textPromise.isPending()) {
-        throw new NoTranscriptGeneratedError({
-          responses: [currentResponseMetadata()],
-        });
+        throw createNoTranscriptGeneratedError();
       }
     },
 
@@ -321,7 +337,7 @@ export function streamTranscribe({
   };
 
   const transform = new TransformStream<
-    Experimental_TranscriptionModelV4StreamPart,
+    TranscriptionModelV4StreamPart,
     TranscriptionStreamPart
   >(transformer);
 

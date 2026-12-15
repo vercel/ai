@@ -1,3 +1,5 @@
+import { isRecord } from '@ai-sdk/harness/bridge';
+
 export type OpenCodeObject = Record<string, unknown>;
 
 export type OpenCodeMessageInfo = {
@@ -30,7 +32,5 @@ export type OpenCodeEvent = {
 };
 
 export function asOpenCodeObject(value: unknown): OpenCodeObject | undefined {
-  return value != null && typeof value === 'object' && !Array.isArray(value)
-    ? (value as OpenCodeObject)
-    : undefined;
+  return isRecord(value) ? value : undefined;
 }
