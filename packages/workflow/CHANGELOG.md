@@ -1,5 +1,13 @@
 # @ai-sdk/workflow
 
+## 2.0.129
+
+### Patch Changes
+
+- 64516bc: feat(workflow): accept a step function that creates the model, so models wrapped with `wrapLanguageModel()` work with `WorkflowAgent`
+- 70df099: fix(workflow): `WorkflowChatTransport` no longer counts a reconnect that stayed open and received SSE keep-alive comments as an error while the run is silent
+  - ai@7.1.7
+
 ## 2.0.128
 
 ### Patch Changes

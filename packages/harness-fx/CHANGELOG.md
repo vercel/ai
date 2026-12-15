@@ -1,5 +1,11 @@
 # @ai-sdk/harness-fx
 
+## 1.0.128
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.211
+
 ## 1.0.127
 
 ### Patch Changes
