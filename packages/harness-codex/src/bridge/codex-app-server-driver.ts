@@ -16,6 +16,10 @@ import {
   type AppServerTurnResult,
 } from './create-app-server-event-handler';
 import type { CodexStepTracker } from './codex-step-tracker';
+import {
+  createSubagentActivityForwarder,
+  type SubagentActivityForwarder,
+} from './subagent-activity-forwarder';
 import type { CodexEvent } from './create-emit-stream-event';
 import { isDeepStrictEqual } from 'node:util';
 import {
@@ -69,6 +73,8 @@ export function createCodexAppServerRuntime(): {
     | undefined;
   let loadedConfig: Record<string, unknown> | undefined;
   let activeTurn: ActiveTurn | undefined;
+  // Lives as long as the loaded thread, so subagents can outlive a response.
+  let subagentActivityForwarder: SubagentActivityForwarder | undefined;
 
   const close = async (): Promise<void> => {
     const previous = client;
@@ -76,6 +82,7 @@ export function createCodexAppServerRuntime(): {
     loadedThreadId = undefined;
     loadedThreadModel = undefined;
     loadedConfig = undefined;
+    subagentActivityForwarder = undefined;
     await previous?.close();
   };
 
@@ -144,7 +151,14 @@ export function createCodexAppServerRuntime(): {
         cwd: workdir,
         env: process.env,
         onNotification: notification => {
-          if (client !== created || activeTurn == null) return;
+          if (client !== created) return;
+          // Subagent activity never reaches the main turn's handler.
+          if (
+            subagentActivityForwarder?.forwardIfSubagentActivity(notification)
+          ) {
+            return;
+          }
+          if (activeTurn == null) return;
           const params = asRecord(notification.params);
           if (
             notification.method === 'turn/started' &&
@@ -306,6 +320,9 @@ export function createCodexAppServerRuntime(): {
       }
     };
     let keepClient = false;
+    let responseSubagentActivityForwarder:
+      | SubagentActivityForwarder
+      | undefined;
     try {
       if (initialized) {
         await raceWithProcess({
@@ -377,6 +394,9 @@ export function createCodexAppServerRuntime(): {
           requestedModel: codexModel,
           modelId: readOptionalString(asRecord(threadResponse)?.model),
         };
+        subagentActivityForwarder = createSubagentActivityForwarder({
+          mainThreadId: currentTurn.threadId,
+        });
       }
       handler.announceThread(currentTurn.threadId!);
       const threadModel = loadedThreadModel;
@@ -389,6 +409,10 @@ export function createCodexAppServerRuntime(): {
       emit({
         type: 'stream-start',
         ...(streamStartModelId ? { modelId: streamStartModelId } : {}),
+      });
+      responseSubagentActivityForwarder = subagentActivityForwarder;
+      responseSubagentActivityForwarder?.startForwardingToResponse({
+        emitRawPart: rawValue => emit({ type: 'raw', rawValue }),
       });
       const turnResponse = await raceWithProcess({
         operation: runningClient.request({
@@ -444,6 +468,7 @@ export function createCodexAppServerRuntime(): {
       }
       throw error;
     } finally {
+      responseSubagentActivityForwarder?.stopForwardingToResponse();
       turn.experimental_userMessages.close();
       stopSteering();
       removeAbortListener();
