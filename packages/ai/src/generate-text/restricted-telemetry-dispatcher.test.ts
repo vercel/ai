@@ -1,7 +1,14 @@
+import { tool } from '@ai-sdk/provider-utils';
+import { convertArrayToReadableStream } from '@ai-sdk/provider-utils/test';
 import { describe, expect, it, vi } from 'vitest';
+import { z } from 'zod/v4';
+import type { Telemetry } from '../telemetry/telemetry';
+import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
 import { createNullLanguageModelUsage } from '../types/usage';
+import { generateText } from './generate-text';
 import { createRestrictedTelemetryDispatcher } from './restricted-telemetry-dispatcher';
 import { DefaultStepResult } from './step-result';
+import { streamText } from './stream-text';
 
 const runtimeContext = {
   userId: 'user-123',
@@ -435,7 +442,7 @@ describe('createRestrictedTelemetryDispatcher', () => {
     expect(event.toolContext).toEqual(toolsContext.weather);
   });
 
-  it('passes through executeTool without filtering', async () => {
+  it('passes through the executeTool result', async () => {
     const executeTool = vi.fn(async ({ execute }) => execute());
     const telemetryDispatcher = createRestrictedTelemetryDispatcher({
       telemetry: { integrations: { executeTool } },
@@ -453,3 +460,88 @@ describe('createRestrictedTelemetryDispatcher', () => {
     expect(executeTool).toHaveBeenCalledOnce();
   });
 });
+
+describe.each(['generateText', 'streamText'])(
+  '%s executeTool telemetry',
+  api => {
+    const toolCall = {
+      type: 'tool-call',
+      toolCallId: 'call-1',
+      toolName: 'weather',
+      input: '{}',
+    } as const;
+    const finishReason = { unified: 'tool-calls', raw: 'tool_calls' } as const;
+    const usage = {
+      inputTokens: {
+        total: 1,
+        noCache: 1,
+        cacheRead: undefined,
+        cacheWrite: undefined,
+      },
+      outputTokens: { total: 1, text: 1, reasoning: undefined },
+    };
+
+    it.each([
+      { includeToolsContext: undefined, expected: {} },
+      { includeToolsContext: { weather: { apiKey: false } }, expected: {} },
+      {
+        includeToolsContext: { weather: includeToolsContext.weather },
+        expected: filteredToolsContext.weather,
+      },
+    ])(
+      'filters toolContext for the wrapper with includeToolsContext = $includeToolsContext',
+      async ({ includeToolsContext, expected }) => {
+        const wrapperContexts: unknown[] = [];
+        const toolContexts: unknown[] = [];
+        const integrations: Telemetry = {
+          executeTool: async ({ toolContext, execute }) => {
+            wrapperContexts.push(toolContext);
+            return execute();
+          },
+        };
+        const options = {
+          model: new MockLanguageModelV4({
+            doGenerate: {
+              content: [toolCall],
+              finishReason,
+              usage,
+              warnings: [],
+            },
+            doStream: {
+              stream: convertArrayToReadableStream([
+                { type: 'stream-start', warnings: [] },
+                toolCall,
+                { type: 'finish', finishReason, usage },
+              ]),
+            },
+          }),
+          prompt: 'What is the weather?',
+          tools: {
+            weather: tool({
+              inputSchema: z.object({}),
+              contextSchema: z.object({
+                apiKey: z.string(),
+                city: z.string(),
+              }),
+              execute: async (_, { context }) => {
+                toolContexts.push(context);
+                return 'sunny';
+              },
+            }),
+          },
+          toolsContext: { weather: toolsContext.weather },
+          telemetry: { includeToolsContext, integrations },
+        };
+
+        if (api === 'generateText') {
+          await generateText(options);
+        } else {
+          await streamText(options).consumeStream();
+        }
+
+        expect(wrapperContexts).toStrictEqual([expected]);
+        expect(toolContexts).toStrictEqual([toolsContext.weather]);
+      },
+    );
+  },
+);
