@@ -140,9 +140,16 @@ const { video } = await generateVideo({
 
 #### Kling 4.5 Preview and Draft Mode
 
-Kling 4.5 Preview (`kling-4.5-preview`) supports `480p` and `1080p` resolutions, durations from 3 to 45 seconds (when `duration` is omitted, Kling uses an explicit duration stated in the prompt if present, or defaults to 30 seconds), `promptMode` (`'director'` or `'precision'`; `'precision'` requires Kling enterprise allowlisting and errors otherwise), text-to-video with `'adaptive'` aspect ratio (as well as `'21:9'`, `'16:9'`, `'4:3'`, `'1:1'`, `'3:4'`, `'9:16'`), and image-to-video with a required start frame (`first_frame`) and optional end frame (`last_frame`). Output aspect ratio for image-to-video is determined by the first frame.
+Kling 4.5 Preview (`kling-4.5-preview`) supports `480p` and `1080p` video generation across text-to-video, first/last-frame image-to-video, and Draft Mode (`/draft-to-video/kling-4.5-preview`):
 
-In **Draft Mode**, generate a fast `480p` draft first, then pass the returned video's `id` (`providerMetadata.klingai.videos[0].id`, valid for 14 days until `expiresAt`) as `draftId` to render the `1080p` video via `/draft-to-video/kling-4.5-preview` while reusing the draft's prompt, frames, duration, aspect ratio, and `promptMode`. The `/draft-to-video` endpoint only supports `1080p` resolution (either omit `resolution` or pass `'1080p'` / `'1920x1080'`; any other resolution emits an unsupported warning and is omitted):
+- **Duration & output metadata**: Accepts `3`–`45` seconds. When `duration` is omitted, Kling uses an explicit duration stated in the prompt if present, or defaults to `30` seconds. `providerMetadata.klingai.usage.outputDuration` reports the final target duration (including a duration taken from the prompt), while `providerMetadata.klingai.videos[].duration` is the encoded file length.
+- **Aspect ratio (text-to-video only)**: Supports `'21:9'`, `'16:9'`, `'4:3'`, `'1:1'`, `'3:4'`, `'9:16'`, and `'adaptive'` (top-level `'7:3'` maps to `'21:9'`). An explicit ratio takes precedence; with `'adaptive'` or when omitted, Kling uses a ratio stated in the prompt, otherwise `16:9`. Image-to-video follows the first frame and ignores `aspectRatio` with an `unsupported` warning.
+- **Native audio**: Outputs always include native audio and there is no audio setting. Passing `generateAudio: false` emits an `unsupported` warning, and `providerOptions.klingai.audio` is ignored with an `unsupported` warning.
+- **Prompt mode & length**: `promptMode` accepts `'director'` (default) or `'precision'`; `'precision'` requires Kling enterprise allowlisting and returns an error otherwise. Prompts support up to 52,000 English characters or 22,000 non-English characters (mixed input must satisfy `E / 52,000 + N / 22,000 ≤ 1`).
+- **Frame images (image-to-video)**: Supports JPG, JPEG, and PNG via URL or base64, up to 30 MB, with each side at least 300 px and aspect ratio between 2:5 and 5:2. Requires exactly one first frame and accepts an optional last frame (a last frame alone is not supported). Frames passed via `frameImages` (or `prompt.image` / `imageTail`) receive IDs `frame_1` and `last_frame`, which can be referenced in the prompt as `@frame_1` and `@last_frame`; with raw `providerOptions.klingai.contents`, set your own `id`.
+- **Draft Mode (`draft-to-video`)**: Generate a `480p` draft first, then pass its output video ID (`providerMetadata.klingai.videos[0].id`) as `draftId` to render a `1080p` final cut. `draftId` must reference a succeeded `480p` draft created by the same Kling account (API key) and be used before `expiresAt` (14 days after the draft succeeds; the draft video file itself stays downloadable for 30 days). The final cut reuses the draft's prompt, frames, duration, aspect ratio, and `promptMode`, and only supports `1080p` resolution (omit `resolution` or pass `'1080p'` / `'1920x1080'`; any other resolution emits an `unsupported` warning and is omitted). `callbackUrl`, `externalTaskId`, and `watermarkEnabled` still apply on `draft-to-video`.
+
+Text-to-video `480p` draft converted to `1080p`:
 
 ```ts
 import { klingai, type KlingAIVideoModelOptions } from '@ai-sdk/klingai';
@@ -176,6 +183,35 @@ const { video } = await generateVideo({
     klingai: {
       draftId: draftVideo?.id,
       resolution: '1080p',
+    } satisfies KlingAIVideoModelOptions,
+  },
+});
+```
+
+Image-to-video `480p` draft with first and last frames referenced in the prompt:
+
+```ts
+import { klingai, type KlingAIVideoModelOptions } from '@ai-sdk/klingai';
+import { experimental_generateVideo as generateVideo } from 'ai';
+
+const { video } = await generateVideo({
+  model: klingai.video('kling-4.5-preview'),
+  prompt:
+    'Smoothly transition from the opening pose in @frame_1 to the final scene in @last_frame with steady camera motion and consistent lighting.',
+  frameImages: [
+    {
+      frameType: 'first_frame',
+      image: 'https://example.com/start-frame.png',
+    },
+    {
+      frameType: 'last_frame',
+      image: 'https://example.com/end-frame.png',
+    },
+  ],
+  duration: 10,
+  providerOptions: {
+    klingai: {
+      resolution: '480p',
     } satisfies KlingAIVideoModelOptions,
   },
 });
