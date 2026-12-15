@@ -14,9 +14,9 @@
     "dev": "tsx src/server.ts"
   },
   "devDependencies": {
-    "@types/node": "22.19.19",
-    "@typescript/native": "npm:typescript@7.0.2",
-    "tsx": "4.23.12",
-    "typescript": "npm:@typescript/typescript6@6.0.2"
+    "@types/node": "catalog:",
+    "@typescript/native": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:"
   }
 }

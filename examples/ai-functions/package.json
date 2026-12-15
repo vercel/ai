@@ -125,10 +125,10 @@
     "lint:types": "cd ../.. && oxlint --type-aware examples/ai-functions"
   },
   "devDependencies": {
-    "@types/node": "22.19.19",
+    "@types/node": "catalog:",
     "@types/ws": "^8.5.13",
-    "@typescript/native": "npm:typescript@7.0.2",
-    "tsx": "4.23.12",
-    "typescript": "npm:@typescript/typescript6@6.0.2"
+    "@typescript/native": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:"
   }
 }

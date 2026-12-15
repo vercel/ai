@@ -23,7 +23,7 @@
     "@sveltejs/adapter-vercel": "^7.0.5",
     "@sveltejs/kit": "^3.4.0",
     "@sveltejs/vite-plugin-svelte": "^7.3.1",
-    "@types/node": "22.19.19",
+    "@types/node": "catalog:",
     "ai": "workspace:*",
     "autoprefixer": "^10.5.0",
     "bits-ui": "^1.8.0",
@@ -34,7 +34,7 @@
     "tailwind-variants": "^1.0.0",
     "tailwindcss": "^3.4.19",
     "tailwindcss-animate": "^1.0.7",
-    "typescript": "npm:@typescript/typescript6@6.0.2",
+    "typescript": "catalog:",
     "vite": "^8.3.8",
     "zod": "4.6.7"
   }

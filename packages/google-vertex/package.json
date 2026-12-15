@@ -98,12 +98,12 @@
   },
   "devDependencies": {
     "@ai-sdk/test-server": "workspace:*",
-    "@types/node": "22.19.19",
-    "@typescript/native": "npm:typescript@7.0.2",
+    "@types/node": "catalog:",
+    "@typescript/native": "catalog:",
     "@vercel/ai-tsconfig": "workspace:*",
     "@vercel/ai-tsdown-config": "workspace:*",
-    "tsdown": "^0.23.0",
-    "typescript": "npm:@typescript/typescript6@6.0.2",
+    "tsdown": "catalog:",
+    "typescript": "catalog:",
     "zod": "4.6.7"
   },
   "peerDependencies": {

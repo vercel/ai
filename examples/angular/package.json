@@ -33,10 +33,10 @@
     "@angular/cli": "21.2.24",
     "@angular/compiler-cli": "21.2.24",
     "@types/express": "5.0.0",
-    "@types/node": "22.19.19",
-    "@typescript/native": "npm:typescript@7.0.2",
+    "@types/node": "catalog:",
+    "@typescript/native": "catalog:",
     "concurrently": "^9.2.1",
-    "tsx": "4.23.12",
-    "typescript": "npm:@typescript/typescript6@6.0.2"
+    "tsx": "catalog:",
+    "typescript": "catalog:"
   }
 }

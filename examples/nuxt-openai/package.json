@@ -20,7 +20,7 @@
   "devDependencies": {
     "@nuxt/devtools": "3.3.1",
     "@nuxtjs/tailwindcss": "6.12.2",
-    "@types/node": "22.19.19",
+    "@types/node": "catalog:",
     "@vue/reactivity": "3.5.46",
     "@vue/runtime-core": "3.5.46",
     "@vue/runtime-dom": "3.5.46",
