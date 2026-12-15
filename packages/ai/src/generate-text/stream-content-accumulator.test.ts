@@ -261,4 +261,21 @@ describe('createRawLanguageModelContentAccumulator', () => {
       },
     ]);
   });
+
+  it('uses chunk.delta even if a raw provider delta carries an extraneous text field', () => {
+    const accumulator = createRawLanguageModelContentAccumulator({
+      collectContent: true,
+    });
+
+    accumulator.addPart({ type: 'text-start', id: 'text-1' });
+    accumulator.addPart({
+      type: 'text-delta',
+      id: 'text-1',
+      delta: 'expected',
+      text: 'extraneous',
+    } as Parameters<typeof accumulator.addPart>[0]);
+    accumulator.addPart({ type: 'text-end', id: 'text-1' });
+
+    expect(accumulator.content).toEqual([{ type: 'text', text: 'expected' }]);
+  });
 });

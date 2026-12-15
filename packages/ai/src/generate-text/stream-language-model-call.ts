@@ -470,7 +470,7 @@ function createLanguageModelV4StreamPartToLanguageModelStreamPartTransform<
   });
   const rawModelCallContentAccumulator =
     createRawLanguageModelContentAccumulator({
-      collectContent,
+      collectContent: collectContent && toolChoice.type !== 'auto',
     });
   let responseId = generateId();
   let responseModelId = modelId;
@@ -524,6 +524,8 @@ function createLanguageModelV4StreamPartToLanguageModelStreamPartTransform<
         return;
       }
 
+      rawModelCallContentAccumulator.addPart(chunk);
+
       switch (chunk.type) {
         case 'error':
           controller.enqueue({
@@ -537,7 +539,6 @@ function createLanguageModelV4StreamPartToLanguageModelStreamPartTransform<
         case 'reasoning-start':
         case 'reasoning-end':
           modelCallContentAccumulator.addPart(chunk);
-          rawModelCallContentAccumulator.addPart(chunk);
           controller.enqueue(chunk);
           break;
 
@@ -549,7 +550,6 @@ function createLanguageModelV4StreamPartToLanguageModelStreamPartTransform<
             providerMetadata: chunk.providerMetadata,
           } as const;
           modelCallContentAccumulator.addPart(textDeltaPart);
-          rawModelCallContentAccumulator.addPart(chunk);
           controller.enqueue(textDeltaPart);
           break;
         }
@@ -562,7 +562,6 @@ function createLanguageModelV4StreamPartToLanguageModelStreamPartTransform<
             providerMetadata: chunk.providerMetadata,
           } as const;
           modelCallContentAccumulator.addPart(reasoningDeltaPart);
-          rawModelCallContentAccumulator.addPart(chunk);
           controller.enqueue(reasoningDeltaPart);
           break;
         }
@@ -585,7 +584,6 @@ function createLanguageModelV4StreamPartToLanguageModelStreamPartTransform<
           } as const;
 
           modelCallContentAccumulator.addPart(filePart);
-          rawModelCallContentAccumulator.addPart(chunk);
 
           controller.enqueue(filePart);
           break;
@@ -694,8 +692,6 @@ function createLanguageModelV4StreamPartToLanguageModelStreamPartTransform<
         }
 
         case 'tool-call': {
-          rawModelCallContentAccumulator.addPart(chunk);
-
           try {
             const toolCall = await parseToolCall({
               toolCall: chunk,
@@ -741,8 +737,6 @@ function createLanguageModelV4StreamPartToLanguageModelStreamPartTransform<
         }
 
         case 'tool-approval-request': {
-          rawModelCallContentAccumulator.addPart(chunk);
-
           if (withholdToolParts) {
             break;
           }
@@ -772,8 +766,6 @@ function createLanguageModelV4StreamPartToLanguageModelStreamPartTransform<
         }
 
         case 'tool-result': {
-          rawModelCallContentAccumulator.addPart(chunk);
-
           const toolName = chunk.toolName;
           const toolCall = toolCallsByToolCallId.get(chunk.toolCallId);
 
@@ -855,7 +847,6 @@ function createLanguageModelV4StreamPartToLanguageModelStreamPartTransform<
         default:
           if (chunk.type === 'custom' || chunk.type === 'source') {
             modelCallContentAccumulator.addPart(chunk);
-            rawModelCallContentAccumulator.addPart(chunk);
           }
 
           controller.enqueue(chunk);
