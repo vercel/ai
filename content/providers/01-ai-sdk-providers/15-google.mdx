@@ -3343,6 +3343,66 @@ letters, digits, underscores, or hyphens. Choice option IDs must contain 1–128
 characters without leading or trailing whitespace. Google sorts Choice IDs
 alphabetically and breaks exact probability ties in that order.
 
+### Visual resolution
+
+Set the resolution Gemini uses to read an image, PDF, or video with
+`providerOptions.google.resolution` on the file part. Lower resolutions use
+fewer input tokens. `providerOptions.google.mediaResolution` on the call sets a
+default for every image, PDF, and video that has no `resolution` of its own.
+
+```ts
+import {
+  google,
+  type GoogleDecisionFileOptions,
+  type GoogleDecisionModelOptions,
+} from '@ai-sdk/google';
+import { experimental_decide } from 'ai';
+import { readFileSync } from 'node:fs';
+
+const { answers } = await experimental_decide({
+  model: google.decisionModel('gemini-decision-1'),
+  state: [
+    {
+      type: 'file',
+      mediaType: 'image/png',
+      data: readFileSync('./receipt.png'),
+      providerOptions: {
+        google: {
+          resolution: 'ultra_high',
+        } satisfies GoogleDecisionFileOptions,
+      },
+    },
+    {
+      type: 'file',
+      mediaType: 'application/pdf',
+      data: readFileSync('./contract.pdf'),
+    },
+  ],
+  questions: {
+    signed: { type: 'boolean', instructions: 'Is the contract signed?' },
+  },
+  providerOptions: {
+    google: {
+      mediaResolution: 'low',
+    } satisfies GoogleDecisionModelOptions,
+  },
+});
+```
+
+- **resolution** _'low' | 'medium' | 'high' | 'ultra_high'_
+
+  Per-file option. Takes precedence over `mediaResolution`. `ultra_high` is
+  supported for images only; Google rejects it for PDFs and video. Audio has no
+  resolution, and setting `resolution` on an audio file throws an
+  `InvalidArgumentError`.
+
+- **mediaResolution** _'low' | 'medium' | 'high' | 'ultra_high'_
+
+  Call-level default for images, PDFs, and video. Audio is not affected.
+  The Decisions API has no call-level setting, so the provider sends this value
+  on each visual file. Avoid `ultra_high` as the default when the state
+  contains PDFs or video.
+
 The factory respects `createGoogle` settings, including API keys, base URLs,
 headers, and custom fetch implementations. Generation options such as
 `maxOutputTokens`, `reasoning`, and `providerOptions.google.thinkingConfig` are
