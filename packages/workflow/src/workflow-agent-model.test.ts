@@ -1,7 +1,7 @@
-import { WORKFLOW_SERIALIZE } from '@ai-sdk/provider-utils';
 import { wrapLanguageModel, type LanguageModelMiddleware } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { describe, expect, it, vi } from 'vitest';
+import { mockTextModel } from './providers/mock.js';
 import { WorkflowAgent } from './workflow-agent.js';
 import {
   assertModelCanCrossStepBoundary,
@@ -82,12 +82,6 @@ function durableStep<T extends (...args: never[]) => unknown>(fn: T): T {
   return Object.assign(fn, { stepId: 'step//./test//fn' });
 }
 
-class SerializableModel extends MockLanguageModelV4 {
-  static [WORKFLOW_SERIALIZE]() {
-    return {};
-  }
-}
-
 describe('WorkflowAgent model factory', () => {
   it('creates the model inside the model step in generate', async () => {
     const factory = vi.fn(async () =>
@@ -164,7 +158,7 @@ describe('assertModelCanCrossStepBoundary', () => {
   it('accepts models that can be passed to the model step', () => {
     for (const model of [
       'openai/gpt-5',
-      new SerializableModel(),
+      mockTextModel('hello'),
       durableStep(() => textModel('hello')),
     ]) {
       expect(() =>
