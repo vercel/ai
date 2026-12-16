@@ -1,5 +1,16 @@
 # @ai-sdk/sandbox-vercel
 
+## 1.0.212
+
+### Patch Changes
+
+- 759022f: fix(sandbox-vercel): stream `readFile()` incrementally with backpressure
+- Updated dependencies [759022f]
+- Updated dependencies [759022f]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/harness@2.0.0
+
 ## 1.0.211
 
 ### Patch Changes
