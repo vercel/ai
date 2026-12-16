@@ -276,4 +276,26 @@ describe('evaluateBashCommandPolicy', () => {
       commands: [['echo', '*.ts']],
     });
   });
+
+  test('fails closed on carriage returns so relative pathnames cannot match approved prefixes', () => {
+    const allowLsPolicy: NormalizedBashCommandCategoryPolicy = {
+      status: { type: 'user-approval' },
+      rules: [
+        {
+          matchType: 'prefix',
+          tokens: [['ls']],
+          status: { type: 'approved' },
+        },
+      ],
+    };
+
+    expect(parseSimpleBashCommands({ command: 'ls\r/evil' }).ok).toBe(false);
+    expect(
+      evaluateBashCommandPolicy({
+        command: 'ls\r/evil',
+        categoryPolicy: allowLsPolicy,
+        combineStatuses: mostRestrictiveApprovalStatus,
+      }),
+    ).toEqual({ type: 'user-approval' });
+  });
 });
