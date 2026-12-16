@@ -4,7 +4,6 @@ import type {
 } from '@ai-sdk/provider';
 import {
   asSchema,
-  type Experimental_SandboxSession as SandboxSession,
   type InferToolSetContext,
   type Tool,
   type ToolSet,
@@ -16,12 +15,10 @@ export async function prepareTools<TOOLS extends ToolSet>({
   tools,
   toolOrder,
   toolsContext = {} as InferToolSetContext<TOOLS>,
-  experimental_sandbox: sandbox,
 }: {
   tools: TOOLS | undefined;
   toolOrder?: ToolOrder<TOOLS>;
   toolsContext?: InferToolSetContext<TOOLS>;
-  experimental_sandbox?: SandboxSession;
 }): Promise<
   Array<LanguageModelV4FunctionTool | LanguageModelV4ProviderTool> | undefined
 > {
@@ -43,7 +40,6 @@ export async function prepareTools<TOOLS extends ToolSet>({
           tool,
           toolName: name,
           toolsContext,
-          experimental_sandbox: sandbox,
         });
         const providerOptions = tool.providerOptions;
         const inputExamples = tool.inputExamples;
@@ -109,12 +105,10 @@ export function resolveToolDescription<TOOLS extends ToolSet>({
   tool,
   toolName,
   toolsContext,
-  experimental_sandbox: sandbox,
 }: {
   tool: Tool;
   toolName: string;
   toolsContext: InferToolSetContext<TOOLS>;
-  experimental_sandbox?: SandboxSession;
 }): string | undefined {
   return tool.description === undefined
     ? undefined
@@ -122,6 +116,5 @@ export function resolveToolDescription<TOOLS extends ToolSet>({
       ? tool.description
       : tool.description({
           context: toolsContext[toolName as keyof InferToolSetContext<TOOLS>],
-          experimental_sandbox: sandbox,
         });
 }

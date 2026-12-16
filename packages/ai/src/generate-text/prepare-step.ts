@@ -1,6 +1,6 @@
 import type {
   Context,
-  Experimental_SandboxSession as SandboxSession,
+  Experimental_Sandbox as Sandbox,
   InferToolSetContext,
   ModelMessage,
   ProviderOptions,
@@ -101,7 +101,7 @@ export type PrepareStepFunction<
   /**
    * The sandbox environment that the step is operating in.
    */
-  experimental_sandbox?: SandboxSession;
+  experimental_sandbox?: Sandbox;
 }) =>
   | PromiseLike<PrepareStepResult<TOOLS, RUNTIME_CONTEXT>>
   | PrepareStepResult<TOOLS, RUNTIME_CONTEXT>;
@@ -183,7 +183,7 @@ export type PrepareStepResult<
        *
        * Changing the sandbox will affect tool execution in this step only.
        */
-      experimental_sandbox?: SandboxSession;
+      experimental_sandbox?: Sandbox;
 
       /**
        * Additional provider-specific options for this step.

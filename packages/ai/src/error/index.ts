@@ -8,6 +8,8 @@ export {
   Experimental_DecisionUnsupportedQuestionTypeError,
   Experimental_ExtractionRefusalError,
   Experimental_ExtractionUnsupportedFieldTypeError,
+  Experimental_SandboxNotFoundError,
+  Experimental_SandboxNotRunningError,
   InvalidPromptError,
   InvalidResponseDataError,
   JSONParseError,

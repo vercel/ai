@@ -13,7 +13,6 @@ import {
   asArray,
   createIdGenerator,
   type Arrayable,
-  type Experimental_SandboxSession as SandboxSession,
   type IdGenerator,
   type InferToolSetContext,
   type ModelMessage,
@@ -228,7 +227,6 @@ export async function streamLanguageModelCall<
     await execute(),
   callId,
   toolsContext,
-  experimental_sandbox: sandbox,
   _internal: {
     generateId = originalGenerateId,
     generateCallId = originalGenerateCallId,
@@ -258,10 +256,6 @@ export async function streamLanguageModelCall<
    * descriptions before sending tools to the model.
    */
   toolsContext?: InferToolSetContext<TOOLS>;
-  /**
-   * Sandbox session passed through for resolving tool descriptions that depend on it.
-   */
-  experimental_sandbox?: SandboxSession;
   _internal?: {
     generateId?: IdGenerator;
     generateCallId?: IdGenerator;
@@ -328,7 +322,6 @@ export async function streamLanguageModelCall<
     tools,
     toolOrder,
     toolsContext,
-    experimental_sandbox: sandbox,
   });
 
   const stepToolChoice = prepareToolChoice({
