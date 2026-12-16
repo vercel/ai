@@ -245,6 +245,45 @@ export function isInMemoryWorld(world: World): world is InMemoryWorld {
   );
 }
 
+const ENCRYPTION_SECRET_ENV_VAR = 'WORKFLOW_ENCRYPTION_SECRET';
+const ENCRYPTION_KEY_BYTES = 32;
+const BASE64_PATTERN = /^[A-Za-z0-9+/]+={0,2}$/;
+
+/**
+ * Reads and validates the 32-byte base64 `WORKFLOW_ENCRYPTION_SECRET`
+ * environment variable, returning `undefined` when unset.
+ */
+function readEncryptionSecret(): Uint8Array<ArrayBuffer> | undefined {
+  const raw =
+    typeof process !== 'undefined'
+      ? process.env?.[ENCRYPTION_SECRET_ENV_VAR]
+      : undefined;
+  if (!raw) return undefined;
+
+  if (raw.length % 4 !== 0 || !BASE64_PATTERN.test(raw)) {
+    throw new Error(
+      `${ENCRYPTION_SECRET_ENV_VAR} must be ${ENCRYPTION_KEY_BYTES} bytes of base64`,
+    );
+  }
+
+  let decoded: string;
+  try {
+    decoded = atob(raw);
+  } catch {
+    throw new Error(
+      `${ENCRYPTION_SECRET_ENV_VAR} must be ${ENCRYPTION_KEY_BYTES} bytes of base64`,
+    );
+  }
+
+  const bytes = Uint8Array.from(decoded, char => char.charCodeAt(0));
+  if (bytes.byteLength !== ENCRYPTION_KEY_BYTES) {
+    throw new Error(
+      `${ENCRYPTION_SECRET_ENV_VAR} must be ${ENCRYPTION_KEY_BYTES} bytes of base64`,
+    );
+  }
+  return bytes;
+}
+
 /**
  * An in-memory implementation of Workflow's `World` contract.
  *
@@ -252,6 +291,13 @@ export function isInMemoryWorld(world: World): world is InMemoryWorld {
  * pending queue messages, and dynamic workflow code that is not embedded in an
  * event are retained separately. Snapshots and pending stream readers are
  * process-local and are not included in exported checkpoints.
+ *
+ * When `WORKFLOW_ENCRYPTION_SECRET` is set to a 32-byte base64 secret, per-run
+ * AES-256 keys are derived via HKDF-SHA256 so stored payloads and exported
+ * checkpoints are encrypted. Setting `WORKFLOW_ENCRYPTION_SECRET` is strongly
+ * recommended whenever exported checkpoints are persisted outside process
+ * memory; share the same secret across processes that export and resume
+ * checkpoints.
  */
 export class InMemoryWorld implements World, Storable {
   readonly specVersion = SPEC_VERSION_CURRENT;
@@ -420,17 +466,40 @@ export class InMemoryWorld implements World, Storable {
   }
 
   /**
-   * Reports that this implementation has no run encryption key.
+   * Derives a per-run AES-256 encryption key from `WORKFLOW_ENCRYPTION_SECRET`
+   * (32 bytes of base64) using HKDF-SHA256 with the run ID as context.
    *
-   * Run data is held in process memory without encryption, so this method
-   * returns `undefined` regardless of the run or execution context.
+   * Returns `undefined` when `WORKFLOW_ENCRYPTION_SECRET` is unset, leaving
+   * run data unencrypted. Setting `WORKFLOW_ENCRYPTION_SECRET` is strongly
+   * recommended whenever checkpoints are exported and persisted.
    */
   async getEncryptionKeyForRun(
     // oxlint-disable-next-line ai-sdk/require-object-parameter -- `World` interface signature.
-    _runOrId: WorkflowRun | string,
+    runOrId: WorkflowRun | string,
     _context?: Record<string, unknown>,
-  ): Promise<undefined> {
-    return undefined;
+  ): Promise<Uint8Array | undefined> {
+    const secret = readEncryptionSecret();
+    if (!secret) return undefined;
+
+    const runId = typeof runOrId === 'string' ? runOrId : runOrId.runId;
+    const baseKey = await globalThis.crypto.subtle.importKey(
+      'raw',
+      secret,
+      'HKDF',
+      false,
+      ['deriveBits'],
+    );
+    const bits = await globalThis.crypto.subtle.deriveBits(
+      {
+        name: 'HKDF',
+        hash: 'SHA-256',
+        salt: new Uint8Array(ENCRYPTION_KEY_BYTES),
+        info: new TextEncoder().encode(`workflow-in-memory|${runId}`),
+      },
+      baseKey,
+      256,
+    );
+    return new Uint8Array(bits);
   }
 
   /**

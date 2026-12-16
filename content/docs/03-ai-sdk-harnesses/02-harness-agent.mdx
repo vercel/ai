@@ -107,7 +107,7 @@ for await (const part of result.fullStream) {
 ### Agent Configuration Parameters
 
 - `harness`: the [harness adapter](/docs/ai-sdk-harnesses/harness-adapters) runtime to execute.
-- `world` and `id`: the durable World backend and stable agent identifier; see the [list of available world implementations](https://workflow-sdk.dev/worlds).
+- `world` and `id`: the durable World backend and stable agent identifier; see the [list of available world implementations](https://workflow-sdk.dev/worlds). If you use a World that does not encrypt storage by default, configure encryption on it so persisted session data and credentials are protected at rest.
 - `getSandboxSession`: callback that resolves or creates the session's sandbox from `sandboxId`.
 - `model`: model identifier used by the harness runtime (defaults to the harness's default model).
 - `reasoning`: controls how much [reasoning](#reasoning) the harness model performs.
@@ -544,10 +544,19 @@ recipe and your `sandboxConfig.onBootstrap` hook keyed by `bootstrapHash`.
 
 ## Running in Non-Durable Mode
 
-If you omit `world`, `HarnessAgent` runs in non-durable mode and stores session
-state in memory for the lifetime of the process. This is useful for local
-scripts, tests, or stateless serverless routes where you manage persistence
-yourself.
+If you omit `world`, `HarnessAgent` runs in non-durable mode using
+`InMemoryWorld` and stores session state in memory for the lifetime of the
+process. This is useful for local scripts, tests, or stateless serverless routes
+where you manage persistence yourself.
+
+<Note>
+  Exported checkpoints include session store state such as rotated OAuth
+  credentials. It is strongly recommended to set `WORKFLOW_ENCRYPTION_SECRET` to
+  a 32-byte base64 secret (for example, `openssl rand -base64 32`) so
+  `InMemoryWorld` encrypts session payloads and exported checkpoints at rest.
+  Every process that exports or resumes checkpoints must share the same
+  `WORKFLOW_ENCRYPTION_SECRET` value.
+</Note>
 
 To persist a non-durable session across requests or processes, call
 `agent.exportCheckpoint()` after a turn (pass `evict: true` to free the

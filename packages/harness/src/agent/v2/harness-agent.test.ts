@@ -3910,6 +3910,73 @@ describe('HarnessAgent storage encryption', () => {
     expect(log.getCurrentTurn()?.finish).toBeUndefined();
     expect(log.getEffects().every(effect => effect.end == null)).toBe(true);
   });
+
+  test('encrypts non-durable exported checkpoints with WORKFLOW_ENCRYPTION_SECRET across agents', async () => {
+    const previous = process.env.WORKFLOW_ENCRYPTION_SECRET;
+    try {
+      const secretA = btoa(String.fromCharCode(...new Uint8Array(32).fill(5)));
+      const secretB = btoa(String.fromCharCode(...new Uint8Array(32).fill(6)));
+      process.env.WORKFLOW_ENCRYPTION_SECRET = secretA;
+
+      const { settings } = setup();
+      const nonDurableSettings = {
+        harness: settings.harness,
+        tools: settings.tools,
+        getSandboxSession: settings.getSandboxSession,
+      };
+      const firstAgent = new HarnessAgent(nonDurableSettings);
+      const session = await firstAgent.createSession({ sandboxId: 'sandbox' });
+      const firstTurn = await firstAgent.generate({
+        session,
+        prompt: secret,
+      });
+      expect(firstTurn.text).toBe(secret);
+
+      const checkpoint = await firstAgent.exportCheckpoint({
+        session,
+        evict: true,
+      });
+      expect(JSON.stringify(checkpoint)).not.toContain(secret);
+
+      const secondAgent = new HarnessAgent(nonDurableSettings);
+      const restored = await secondAgent.createSession({
+        sessionId: session.sessionId,
+        sandboxId: 'sandbox',
+        resumeFrom: checkpoint,
+      });
+      const secondTurn = await secondAgent.generate({
+        session: restored,
+        prompt: 'follow-up',
+      });
+      expect(secondTurn.text).toBe(secret);
+
+      process.env.WORKFLOW_ENCRYPTION_SECRET = secretB;
+      const wrongKeyAgent = new HarnessAgent(nonDurableSettings);
+      await expect(
+        wrongKeyAgent.createSession({
+          sessionId: session.sessionId,
+          sandboxId: 'sandbox',
+          resumeFrom: checkpoint,
+        }),
+      ).rejects.toBeInstanceOf(HarnessStorageEncryptionError);
+
+      delete process.env.WORKFLOW_ENCRYPTION_SECRET;
+      const unkeyedAgent = new HarnessAgent(nonDurableSettings);
+      await expect(
+        unkeyedAgent.createSession({
+          sessionId: session.sessionId,
+          sandboxId: 'sandbox',
+          resumeFrom: checkpoint,
+        }),
+      ).rejects.toThrow();
+    } finally {
+      if (previous === undefined) {
+        delete process.env.WORKFLOW_ENCRYPTION_SECRET;
+      } else {
+        process.env.WORKFLOW_ENCRYPTION_SECRET = previous;
+      }
+    }
+  });
 });
 
 describe('HarnessAgent tool approvals', () => {

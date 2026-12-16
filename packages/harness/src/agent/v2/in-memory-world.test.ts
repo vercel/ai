@@ -557,6 +557,63 @@ describe('InMemoryWorld', () => {
     expect(finalList.data).toHaveLength(3);
     expect(finalList.snapshot).toEqual({ seq: 3, seqInBand: 2 });
   });
+
+  test('derives deterministic per-run encryption keys from WORKFLOW_ENCRYPTION_SECRET across instances', async () => {
+    const previous = process.env.WORKFLOW_ENCRYPTION_SECRET;
+    try {
+      delete process.env.WORKFLOW_ENCRYPTION_SECRET;
+      const unkeyed = new InMemoryWorld();
+      expect(await unkeyed.getEncryptionKeyForRun('wrun_a')).toBeUndefined();
+
+      const secretBytes = new Uint8Array(32).fill(11);
+      process.env.WORKFLOW_ENCRYPTION_SECRET = btoa(
+        String.fromCharCode(...secretBytes),
+      );
+
+      const first = new InMemoryWorld();
+      const second = new InMemoryWorld();
+      const keyA1 = await first.getEncryptionKeyForRun('wrun_a');
+      const keyA2 = await second.getEncryptionKeyForRun({
+        runId: 'wrun_a',
+      } as never);
+      const keyB = await first.getEncryptionKeyForRun('wrun_b');
+
+      expect(keyA1).toBeInstanceOf(Uint8Array);
+      expect(keyA1?.byteLength).toBe(32);
+      expect(keyA2).toEqual(keyA1);
+      expect(keyB).toBeInstanceOf(Uint8Array);
+      expect(keyB).not.toEqual(keyA1);
+    } finally {
+      if (previous === undefined) {
+        delete process.env.WORKFLOW_ENCRYPTION_SECRET;
+      } else {
+        process.env.WORKFLOW_ENCRYPTION_SECRET = previous;
+      }
+    }
+  });
+
+  test.each([
+    'not-valid-base64!',
+    btoa(String.fromCharCode(...new Uint8Array(16).fill(1))),
+    btoa(String.fromCharCode(...new Uint8Array(33).fill(1))),
+  ])('rejects invalid WORKFLOW_ENCRYPTION_SECRET (%s)', async value => {
+    const previous = process.env.WORKFLOW_ENCRYPTION_SECRET;
+    try {
+      process.env.WORKFLOW_ENCRYPTION_SECRET = value;
+      const world = new InMemoryWorld();
+      await expect(
+        world.getEncryptionKeyForRun('wrun_invalid'),
+      ).rejects.toThrow(
+        'WORKFLOW_ENCRYPTION_SECRET must be 32 bytes of base64',
+      );
+    } finally {
+      if (previous === undefined) {
+        delete process.env.WORKFLOW_ENCRYPTION_SECRET;
+      } else {
+        process.env.WORKFLOW_ENCRYPTION_SECRET = previous;
+      }
+    }
+  });
 });
 
 function getExportedRunData(options: { data: unknown }) {
