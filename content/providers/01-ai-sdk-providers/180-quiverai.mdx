@@ -245,7 +245,7 @@ fs.writeFileSync(filename, image.uint8Array);
 console.log(`Saved SVG to ${filename}`);
 ```
 
-QuiverAI returns SVG documents. The generated SVG bytes are available through `result.image.uint8Array` (or `result.images` when generating multiple).
+QuiverAI returns SVG documents with `result.image.mediaType` set to `image/svg+xml`. The generated SVG bytes are available through `result.image.uint8Array` (or `result.images` when generating multiple).
 
 ### Model Capabilities
 

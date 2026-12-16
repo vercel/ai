@@ -146,6 +146,7 @@ export class QuiverAIImageModel implements ImageModelV4 {
 
     return {
       images,
+      mediaTypes: response.data.map(image => image.mime_type),
       warnings,
       providerMetadata: {
         quiverai: {

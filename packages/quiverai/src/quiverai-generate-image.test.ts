@@ -109,6 +109,7 @@ describe('QuiverAI generateImage integration', () => {
       expect(result.images).toHaveLength(2);
       expect(fetch).toHaveBeenCalledTimes(2);
       for (const image of result.images) {
+        expect(image.mediaType).toBe('image/svg+xml');
         expect(new TextDecoder().decode(image.uint8Array)).toBe(
           editSvgResponseFixture.data[0].svg,
         );
