@@ -1,9 +1,5 @@
 'use client';
 
-import type { ChatAddToolApproveResponseFunction } from 'ai';
-import ToolApprovalControls, {
-  type ToolApproval,
-} from './tool-approval-controls';
 import ToolSpinner from './tool-spinner';
 
 type FileToolPart = {
@@ -16,10 +12,15 @@ type FileToolPart = {
     | 'tool-Edit';
   state: string;
   input?: {
+    filePath?: string;
     file_path?: string;
     path?: string;
   };
-  approval?: ToolApproval;
+  errorText?: string;
+  approval?: {
+    approved?: boolean;
+    reason?: string;
+  };
 };
 
 const LABELS = {
@@ -32,33 +33,57 @@ const LABELS = {
 } as const;
 
 export default function HarnessFileToolView({
+  label,
   invocation,
-  addToolApprovalResponse,
 }: {
+  label?: string;
   invocation: FileToolPart;
-  addToolApprovalResponse?: ChatAddToolApproveResponseFunction;
 }) {
-  const filePath = invocation.input?.file_path ?? invocation.input?.path;
-  if (!filePath) {
-    return null;
-  }
-
-  const label = LABELS[invocation.type];
+  const filePath =
+    invocation.input?.filePath ??
+    invocation.input?.file_path ??
+    invocation.input?.path;
   const running =
     invocation.state === 'input-streaming' ||
     invocation.state === 'input-available';
+
+  if (!filePath && running) {
+    return null;
+  }
+
+  const displayLabel = label ?? LABELS[invocation.type];
 
   return (
     <div className="relative mb-2 text-sm text-gray-500">
       {running && <ToolSpinner />}
       <div>
-        <strong>{label}</strong>(<code>{filePath}</code>)
+        <strong>{displayLabel}</strong>(<code>{filePath}</code>)
       </div>
-      <ToolApprovalControls
-        state={invocation.state}
-        approval={invocation.approval}
-        addToolApprovalResponse={addToolApprovalResponse}
-      />
+      {invocation.state === 'output-error' && invocation.errorText && (
+        <div className="mt-1 ml-4 text-sm text-red-500">
+          Error: {invocation.errorText}
+        </div>
+      )}
+      {invocation.state === 'approval-requested' && (
+        <div className="mt-1 ml-4 text-sm text-amber-600">
+          Waiting for approval.
+        </div>
+      )}
+      {invocation.state === 'approval-responded' && (
+        <div className="mt-1 ml-4 text-sm">
+          {invocation.approval?.approved === false
+            ? 'Denied. Waiting for the turn to continue.'
+            : 'Approved. Waiting for the tool to run.'}
+        </div>
+      )}
+      {invocation.state === 'output-denied' && (
+        <div className="mt-1 ml-4 text-sm text-red-500">
+          Denied
+          {invocation.approval?.reason
+            ? `: ${invocation.approval.reason}`
+            : '.'}
+        </div>
+      )}
     </div>
   );
 }

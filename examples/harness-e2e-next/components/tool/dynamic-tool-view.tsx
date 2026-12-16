@@ -1,12 +1,9 @@
-import type { ChatAddToolApproveResponseFunction, DynamicToolUIPart } from 'ai';
-import ToolApprovalControls from './tool-approval-controls';
+import type { DynamicToolUIPart } from 'ai';
 
-export default function WeatherWithApprovalView({
+export default function DynamicToolView({
   invocation,
-  addToolApprovalResponse,
 }: {
   invocation: DynamicToolUIPart;
-  addToolApprovalResponse?: ChatAddToolApproveResponseFunction;
 }) {
   switch (invocation.state) {
     case 'input-streaming':
@@ -14,8 +11,8 @@ export default function WeatherWithApprovalView({
     case 'approval-requested':
     case 'approval-responded':
       return (
-        <div className="text-gray-500">
-          <div className="mb-2 bg-gray-600 rounded-xl border border-gray-900 shadow-lg">
+        <div className="mb-2 text-gray-500">
+          <div className="bg-gray-600 rounded-xl border border-gray-900 shadow-lg">
             <pre className="overflow-x-auto p-4 text-sm text-gray-100 whitespace-pre-wrap">
               <div className="pb-2 font-semibold">
                 Tool call &quot;{invocation.toolName}&quot;
@@ -24,19 +21,21 @@ export default function WeatherWithApprovalView({
               {JSON.stringify(invocation.input, null, 2)}
             </pre>
           </div>
-          <ToolApprovalControls
-            state={invocation.state}
-            approval={
-              invocation.state === 'approval-requested' ||
-              invocation.state === 'approval-responded'
-                ? invocation.approval
-                : undefined
-            }
-            addToolApprovalResponse={addToolApprovalResponse}
-          />
+          {invocation.state === 'approval-requested' && (
+            <div className="mt-1 ml-4 text-sm text-amber-600">
+              Waiting for approval.
+            </div>
+          )}
+          {invocation.state === 'approval-responded' && (
+            <div className="mt-1 ml-4 text-sm">
+              {invocation.approval.approved === false
+                ? 'Denied. Waiting for the turn to continue.'
+                : 'Approved. Waiting for the tool to run.'}
+            </div>
+          )}
         </div>
       );
-    case 'output-available':
+    case 'output-available': {
       const isPreliminary = invocation.preliminary ?? false;
       return (
         <div className="text-gray-500">
@@ -54,14 +53,20 @@ export default function WeatherWithApprovalView({
           </div>
         </div>
       );
+    }
     case 'output-denied':
       return (
-        <div className="text-red-500">
+        <div className="mb-2 text-sm text-red-500">
           Tool {invocation.toolName} with input{' '}
-          {JSON.stringify(invocation.input)} execution denied.
+          {JSON.stringify(invocation.input)} execution denied
+          {invocation.approval.reason ? `: ${invocation.approval.reason}` : '.'}
         </div>
       );
     case 'output-error':
-      return <div className="text-red-500">Error: {invocation.errorText}</div>;
+      return (
+        <div className="mb-2 text-sm text-red-500">
+          Error: {invocation.errorText}
+        </div>
+      );
   }
 }
