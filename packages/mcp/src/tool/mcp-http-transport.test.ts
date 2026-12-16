@@ -1986,10 +1986,13 @@ describe('HttpMCPTransport', () => {
         .filter(headers => headers['last-event-id'] != null);
     }
 
-    async function sendRequest(fetch: ReturnType<typeof createFetch>) {
+    async function sendRequest(
+      fetch: ReturnType<typeof createFetch>,
+      authProvider?: OAuthClientProvider,
+    ) {
       const messages: unknown[] = [];
       const onError = vi.fn();
-      transport = createLegacyHttpTransport({ url, fetch });
+      transport = createLegacyHttpTransport({ url, fetch, authProvider });
       transport.onmessage = message => messages.push(message);
       transport.onerror = onError;
       await transport.start();
@@ -2060,6 +2063,115 @@ describe('HttpMCPTransport', () => {
         ]),
       );
       expect(resumeHeaders(fetch)).toHaveLength(2);
+    });
+
+    it('should end the request when resumed streams keep dropping', async () => {
+      const fetch = createFetch({
+        post: () => sseResponse(['id: e1\ndata: \n\n']),
+        resume: () => sseResponse([], { error: new TypeError('terminated') }),
+      });
+
+      const { messages } = await sendRequest(fetch);
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      await vi.waitFor(() =>
+        expect(messages).toMatchObject([
+          { id: 1, error: { message: expect.stringContaining('SSE stream') } },
+        ]),
+      );
+      expect(resumeHeaders(fetch)).toHaveLength(2);
+    });
+
+    it('should keep polling while resumed streams end without events', async () => {
+      let polls = 0;
+      const fetch = createFetch({
+        post: () => sseResponse(['id: e1\ndata: \n\n']),
+        resume: () =>
+          ++polls < 4 ? sseResponse([]) : sseResponse([responseEvent]),
+      });
+
+      const { messages, onError } = await sendRequest(fetch);
+
+      await vi.advanceTimersByTimeAsync(4 * 1000);
+      await vi.waitFor(() => expect(messages).toEqual([response]));
+      expect(resumeHeaders(fetch)).toHaveLength(4);
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it('should refresh an expired access token when resuming', async () => {
+      let tokens: OAuthTokens = {
+        access_token: 'expired-token',
+        token_type: 'Bearer',
+        refresh_token: 'refresh-token',
+        authorization_server: 'http://localhost:4000/',
+        token_endpoint: 'http://localhost:4000/token',
+      };
+      const authProvider: OAuthClientProvider = {
+        tokens: async () => tokens,
+        saveTokens: async newTokens => {
+          tokens = newTokens;
+        },
+        redirectToAuthorization: vi.fn(),
+        saveCodeVerifier: vi.fn(),
+        codeVerifier: async () => 'verifier',
+        redirectUrl: 'http://localhost:4000/callback',
+        clientMetadata: { redirect_uris: ['http://localhost:4000/callback'] },
+        clientInformation: async () => ({ client_id: 'test-client' }),
+      };
+      const fetch = vi.fn(
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const { pathname } = new URL(String(input));
+          if (pathname === '/.well-known/oauth-protected-resource') {
+            return Response.json({
+              resource: 'http://localhost:4000',
+              authorization_servers: ['http://localhost:4000'],
+            });
+          }
+          if (pathname === '/.well-known/oauth-authorization-server') {
+            return Response.json({
+              issuer: 'http://localhost:4000',
+              authorization_endpoint: 'http://localhost:4000/authorize',
+              token_endpoint: 'http://localhost:4000/token',
+              response_types_supported: ['code'],
+              code_challenge_methods_supported: ['S256'],
+              grant_types_supported: ['refresh_token'],
+              token_endpoint_auth_methods_supported: ['none'],
+            });
+          }
+          if (pathname === '/token') {
+            return Response.json({
+              access_token: 'fresh-token',
+              token_type: 'Bearer',
+              refresh_token: 'refresh-token-2',
+            });
+          }
+          if (init?.method === 'POST') {
+            return sseResponse(['id: e1\ndata: \n\n']);
+          }
+          const headers = init?.headers as Record<string, string>;
+          if (!headers['last-event-id']) {
+            return new Response(null, { status: 405 });
+          }
+          return headers.authorization === 'Bearer expired-token'
+            ? new Response(null, {
+                status: 401,
+                headers: {
+                  'www-authenticate':
+                    'Bearer resource_metadata="http://localhost:4000/.well-known/oauth-protected-resource"',
+                },
+              })
+            : sseResponse([responseEvent]);
+        },
+      );
+
+      const { messages, onError } = await sendRequest(fetch, authProvider);
+
+      await vi.advanceTimersByTimeAsync(1000);
+      await vi.waitFor(() => expect(messages).toEqual([response]));
+      expect(
+        resumeHeaders(fetch).map(headers => headers.authorization),
+      ).toEqual(['Bearer expired-token', 'Bearer fresh-token']);
+      expect(onError).not.toHaveBeenCalled();
     });
 
     it('should not resume an SSE response without an event ID', async () => {

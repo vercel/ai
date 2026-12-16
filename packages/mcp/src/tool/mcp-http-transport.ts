@@ -521,35 +521,40 @@ export class HttpMCPTransport implements MCPTransport {
           const processEvents = async () => {
             let body: ReadableStream<Uint8Array<ArrayBuffer>> | undefined =
               initialBody;
-            let failedReconnects = 0;
+            let failedResumes = 0;
 
             try {
               while (true) {
-                if (body !== undefined) {
+                if (body === undefined) {
+                  failedResumes++;
+                } else {
+                  const resumedFrom = lastEventId;
                   try {
                     await readEvents(body);
+                    // A clean end is the server asking the client to poll.
+                    failedResumes = 0;
                   } catch (error) {
                     if (requestSignal?.aborted || !canResume()) {
                       throw error;
                     }
+                    failedResumes =
+                      lastEventId === resumedFrom ? failedResumes + 1 : 0;
                   }
 
                   if (receivedResponse || !canResume()) {
                     return;
                   }
-                } else if (
-                  failedReconnects >= this.reconnectionOptions.maxRetries
-                ) {
+                }
+
+                if (failedResumes >= this.reconnectionOptions.maxRetries) {
                   return;
                 }
 
                 await delay(
-                  retryDelay ?? this.getNextReconnectionDelay(failedReconnects),
+                  retryDelay ?? this.getNextReconnectionDelay(failedResumes),
                   { abortSignal: requestSignal },
                 );
                 body = await this.resumeSseStream(lastEventId!, requestSignal);
-                failedReconnects =
-                  body === undefined ? failedReconnects + 1 : 0;
               }
             } catch (error) {
               if (
@@ -620,9 +625,11 @@ export class HttpMCPTransport implements MCPTransport {
   private async resumeSseStream(
     lastEventId: string,
     signal: AbortSignal | undefined,
+    triedAuth = false,
   ): Promise<ReadableStream<Uint8Array<ArrayBuffer>> | undefined> {
+    let response: Response;
     try {
-      const response = await this.fetchFn(this.url.href, {
+      response = await this.fetchFn(this.url.href, {
         method: 'GET',
         headers: await this.commonHeaders({
           base: { Accept: 'text/event-stream', 'last-event-id': lastEventId },
@@ -630,19 +637,31 @@ export class HttpMCPTransport implements MCPTransport {
         signal,
         redirect: this.redirectMode,
       });
-
-      if (response.ok && response.body) {
-        return response.body;
-      }
-
-      await response.body?.cancel().catch(() => {});
-      return undefined;
     } catch (error) {
       if (signal?.aborted) {
         throw error;
       }
       return undefined;
     }
+
+    if (response.ok && response.body) {
+      return response.body;
+    }
+
+    await response.body?.cancel().catch(() => {});
+
+    if (response.status === 401 && this.authProvider && !triedAuth) {
+      const { resourceMetadataUrl, scope } =
+        extractWWWAuthenticateParams(response);
+      this.resourceMetadataUrl = resourceMetadataUrl;
+      const result = await this.authorizeOnce(resourceMetadataUrl, scope);
+      if (result !== 'AUTHORIZED') {
+        throw new UnauthorizedError();
+      }
+      return this.resumeSseStream(lastEventId, signal, true);
+    }
+
+    return undefined;
   }
 
   private getStandardRequestHeaders(
