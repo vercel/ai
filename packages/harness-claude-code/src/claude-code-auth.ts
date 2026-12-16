@@ -86,7 +86,8 @@ export type ResolveClaudeCodeEnvOptions = {
    * Returns an API key from a custom source (e.g. a password manager).
    * Used as the last-resort fallback in the auto-detect branch when no
    * static env vars or explicit auth are configured. Defaults to running
-   * the `apiKeyHelper` command from `~/.claude/settings.json`, matching
+   * the `apiKeyHelper` command from the Claude Code user settings
+   * (`$CLAUDE_CONFIG_DIR/settings.json` or `~/.claude/settings.json`), matching
    * the `claude` CLI's own behaviour.
    */
   readApiKeyHelper?: () => string | undefined;
@@ -103,7 +104,8 @@ export function resolveClaudeCodeEnv(
   const readApiKey =
     suppliedEnvironment || auth === 'direct'
       ? () => undefined
-      : (options.readApiKeyHelper ?? readApiKeyHelper);
+      : (options.readApiKeyHelper ??
+        (() => readApiKeyHelper({ env: processEnv })));
   if (auth === 'direct') {
     return pickAnthropic({
       processEnv: authenticationEnvironment,
@@ -165,8 +167,9 @@ function pickAnthropic({
 }
 
 /**
- * Read the `apiKeyHelper` setting from `~/.claude/settings.json` and run
- * it. The `claude` CLI uses this hook to fetch credentials from password
+ * Read the `apiKeyHelper` setting from the Claude Code user settings
+ * (`$CLAUDE_CONFIG_DIR/settings.json`, or `~/.claude/settings.json` when
+ * `CLAUDE_CONFIG_DIR` is not set) and run it. The `claude` CLI uses this hook to fetch credentials from password
  * managers and similar tools; mirroring it here lets users with that
  * setup run the harness without having to set `ANTHROPIC_API_KEY`
  * explicitly. It preserves existing helper commands by using `sh` from
@@ -174,12 +177,20 @@ function pickAnthropic({
  * `/bin/sh` on macOS and Linux, `cmd.exe` on Windows. Only a missing shell
  * triggers fallback, so a helper that fails is never executed twice.
  */
-function readApiKeyHelper(): string | undefined {
-  const home = homedir();
-  if (!home) return undefined;
+function readApiKeyHelper({
+  env,
+}: {
+  env: Record<string, string | undefined>;
+}): string | undefined {
+  let configDirectory = env.CLAUDE_CONFIG_DIR;
+  if (!configDirectory) {
+    const home = homedir();
+    if (!home) return undefined;
+    configDirectory = join(home, '.claude');
+  }
   let raw: string;
   try {
-    raw = readFileSync(join(home, '.claude', 'settings.json'), 'utf8');
+    raw = readFileSync(join(configDirectory, 'settings.json'), 'utf8');
   } catch {
     return undefined;
   }
