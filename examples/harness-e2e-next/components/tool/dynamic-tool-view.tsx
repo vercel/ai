@@ -1,13 +1,18 @@
-import type { DynamicToolUIPart } from 'ai';
+import type { ChatAddToolApproveResponseFunction, DynamicToolUIPart } from 'ai';
+import ToolApprovalControls from './tool-approval-controls';
 
 export default function WeatherWithApprovalView({
   invocation,
+  addToolApprovalResponse,
 }: {
   invocation: DynamicToolUIPart;
+  addToolApprovalResponse?: ChatAddToolApproveResponseFunction;
 }) {
   switch (invocation.state) {
     case 'input-streaming':
     case 'input-available':
+    case 'approval-requested':
+    case 'approval-responded':
       return (
         <div className="text-gray-500">
           <div className="mb-2 bg-gray-600 rounded-xl border border-gray-900 shadow-lg">
@@ -19,6 +24,16 @@ export default function WeatherWithApprovalView({
               {JSON.stringify(invocation.input, null, 2)}
             </pre>
           </div>
+          <ToolApprovalControls
+            state={invocation.state}
+            approval={
+              invocation.state === 'approval-requested' ||
+              invocation.state === 'approval-responded'
+                ? invocation.approval
+                : undefined
+            }
+            addToolApprovalResponse={addToolApprovalResponse}
+          />
         </div>
       );
     case 'output-available':

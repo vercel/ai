@@ -102,7 +102,7 @@ export default function PiHarnessChat({
               case 'tool-edit': {
                 return <HarnessFileToolView key={index} invocation={part} />;
               }
-              case 'tool-glob':
+              case 'tool-find':
               case 'tool-grep':
               case 'tool-ls': {
                 return (

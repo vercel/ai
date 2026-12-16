@@ -93,8 +93,14 @@ export default function WeatherCodexHarnessChat({
                   />
                 );
               }
-              case 'tool-bash': {
-                return <HarnessBashToolView invocation={part} key={index} />;
+              case 'tool-shell': {
+                return (
+                  <HarnessBashToolView
+                    invocation={part}
+                    key={index}
+                    addToolApprovalResponse={addToolApprovalResponse}
+                  />
+                );
               }
               case 'dynamic-tool': {
                 // Codex does not expose file edits as tool calls, but they're instead tracked via these dynamic fileChange events.
@@ -116,10 +122,18 @@ export default function WeatherCodexHarnessChat({
                           : undefined
                       }
                       state={part.state}
+                      approval={'approval' in part ? part.approval : undefined}
+                      addToolApprovalResponse={addToolApprovalResponse}
                     />
                   );
                 }
-                return <DynamicToolView invocation={part} key={index} />;
+                return (
+                  <DynamicToolView
+                    invocation={part}
+                    key={index}
+                    addToolApprovalResponse={addToolApprovalResponse}
+                  />
+                );
               }
             }
           })}

@@ -27,7 +27,6 @@ export const weatherGitHubCopilotHarnessAgent = new HarnessAgent({
       });
     },
   },
-  debug: { enabled: true },
   telemetry: {
     integrations: [
       createTraceTreeReporter(),

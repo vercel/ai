@@ -110,7 +110,7 @@ export default function ClaudeCodeHarnessChat({
                   />
                 );
               }
-              case 'tool-bash': {
+              case 'tool-Bash': {
                 return <HarnessBashToolView invocation={part} key={index} />;
               }
               case 'tool-Agent': {
@@ -143,9 +143,9 @@ export default function ClaudeCodeHarnessChat({
                   />
                 );
               }
-              case 'tool-read':
-              case 'tool-write':
-              case 'tool-edit': {
+              case 'tool-Read':
+              case 'tool-Write':
+              case 'tool-Edit': {
                 return <HarnessFileToolView key={index} invocation={part} />;
               }
               case 'dynamic-tool': {

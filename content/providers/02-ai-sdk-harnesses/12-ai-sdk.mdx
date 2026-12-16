@@ -1,0 +1,224 @@
+---
+title: AI SDK
+description: Build your own durable harness from a ToolLoopAgent with @ai-sdk/harness-ai-sdk.
+---
+
+# AI SDK Harness
+
+The AI SDK harness adapter (`@ai-sdk/harness-ai-sdk`) lets you build your own
+harness from AI SDK's `ToolLoopAgent`. Instead of wrapping an external coding
+agent runtime like Claude Code, Codex, or Pi, you turn any `ToolLoopAgent`
+configuration into a durable harness that works with `HarnessAgent`.
+
+It supports the full `HarnessAgent` feature set, including durable execution,
+steering, structured output, image inputs, skills, MCP servers, built-in tool
+approval policies, built-in tool filtering, and telemetry.
+
+By default, `@ai-sdk/harness-ai-sdk` is **completely barebones**. It
+ships with no built-in system instructions and no built-in filesystem or shell
+tools. The only enforced tool is a `loadSkill` tool, necessary for skill support.
+You define the harness's built-in instructions and built-in tools yourself, or
+opt into the starter tool set from `@ai-sdk/harness-ai-sdk/builtin-tools`.
+
+<Note>
+  Harness packages are **experimental**. Expect breaking changes between
+  releases as this early API gets further refined.
+</Note>
+
+## Setup
+
+<InstallPackages packages="@ai-sdk/harness @ai-sdk/harness-ai-sdk @ai-sdk/sandbox-vercel @workflow/world-local" />
+
+## Import
+
+```ts
+import { aiSdk, createAiSdk } from '@ai-sdk/harness-ai-sdk';
+import { createAiSdkBuiltinTools } from '@ai-sdk/harness-ai-sdk/builtin-tools';
+```
+
+`aiSdk` is a barebones default instance equivalent to `createAiSdk()` with no
+built-in instructions or tools beyond `loadSkill`.
+
+## Harness Configuration vs. `HarnessAgent` Configuration
+
+Because `@ai-sdk/harness-ai-sdk` is a "build your own harness" adapter, it is
+important to distinguish what you pass to `createAiSdk(...)` from what you pass
+to `new HarnessAgent({ harness, ... })`:
+
+- **`createAiSdk(...)` defines the harness itself**:
+  - `instructions` becomes the harness's **built-in system instructions** (analogous to the built-in system prompt of Claude Code or Codex).
+  - `tools` become the harness's **built-in tools** (gated by `HarnessAgent`'s `builtinToolApprovalPolicy`, typed on `agent.tools`, and filterable via `activeTools` / `inactiveTools`).
+  - `defaultModel` and `defaultReasoning` set the harness's default model and reasoning effort.
+  - `compaction` enables automatic context compaction for long sessions.
+- **`new HarnessAgent({ harness, ... })` configures an application agent on top of that harness**:
+  - `instructions` are **appended** after the harness's built-in instructions (and any skills/MCP prompt blocks) as application-level instructions for that agent or turn.
+  - `tools` are **merged** alongside the harness's built-in tools as custom host tools (gated by `toolApproval`, and cannot collide with built-in tool names).
+  - `model` and `reasoning` **override** `defaultModel` and `defaultReasoning` (and can be changed per turn with `prepareCall`).
+  - `skills`, `mcpServers`, `output`, `stopWhen`, `telemetry`, `auth`, `world`, and `getSandboxSession` are all owned by `HarnessAgent`.
+
+## Basic Usage
+
+Configure the harness directly with `createAiSdk(...)` using settings that
+mirror `ToolLoopAgent`, then pass it to `HarnessAgent`:
+
+```ts
+import {
+  createHarnessSandboxTemplate,
+  HarnessAgent,
+} from '@ai-sdk/harness/agent';
+import { createAiSdk } from '@ai-sdk/harness-ai-sdk';
+import { createAiSdkBuiltinTools } from '@ai-sdk/harness-ai-sdk/builtin-tools';
+import {
+  createVercelNetworkSandboxSession,
+  resumeVercelNetworkSandboxSession,
+} from '@ai-sdk/sandbox-vercel';
+import { createWorld } from '@workflow/world-local'; // For local development.
+import { tool } from 'ai';
+import { z } from 'zod';
+
+const weatherTool = tool({
+  description: 'Get the current weather for a city.',
+  inputSchema: z.object({ city: z.string() }),
+  execute: async ({ city }) => ({ city, temperatureC: 21, condition: 'Sunny' }),
+});
+
+const harness = createAiSdk({
+  // Configuration mostly matches `ToolLoopAgent`.
+  tools: createAiSdkBuiltinTools(),
+  instructions: 'You are a general agent with access to a sandbox.',
+  defaultModel: 'openai/gpt-6-luna',
+});
+
+export const agent = new HarnessAgent({
+  id: 'ai-sdk-weather-tool',
+  harness,
+  world: createWorld(),
+  getSandboxSession: async ({ sandboxId }) => {
+    try {
+      return await resumeVercelNetworkSandboxSession({ sandboxId });
+    } catch {
+      return createVercelNetworkSandboxSession({
+        sandboxId,
+        runtime: 'node24',
+        template: await createHarnessSandboxTemplate({ harnesses: [harness] }),
+      });
+    }
+  },
+  instructions: 'Your sole task is to help with weather-related user queries.',
+  tools: { weather: weatherTool },
+});
+```
+
+In this example:
+
+- The tools from `createAiSdkBuiltinTools()` (`bash`, `readFile`, `writeFile`,
+  and `askUserQuestions`) and `'You are a general agent with access to a sandbox.'`
+  are the harness's built-in tools and system instructions.
+- `weather` and `'Your sole task is to help with weather-related user queries.'`
+  are the `HarnessAgent`'s application-specific tool and instructions, merged
+  with the harness on every turn.
+
+## Wrapping an Existing `ToolLoopAgent`
+
+If you already have a `ToolLoopAgent` instance, pass it directly via
+`createAiSdk({ agent })`. Its `instructions`, `tools`, `model`, `reasoning`,
+and other supported settings are extracted to define the harness:
+
+```ts
+import { HarnessAgent } from '@ai-sdk/harness/agent';
+import { createAiSdk } from '@ai-sdk/harness-ai-sdk';
+import { createWorld } from '@workflow/world-local'; // For local development.
+import { ToolLoopAgent } from 'ai';
+import { bashTool } from '@/lib/harness-tools';
+
+const baseAgent = new ToolLoopAgent({
+  model: 'openai/gpt-6-luna',
+  instructions: 'You are a general agent with access to a sandbox.',
+  tools: { bash: bashTool },
+});
+
+const harness = createAiSdk({ agent: baseAgent });
+
+export const agent = new HarnessAgent({
+  id: 'ai-sdk-custom-harness',
+  harness,
+  world: createWorld(),
+  getSandboxSession,
+});
+```
+
+Note that `HarnessAgent` owns telemetry, approval policies, structured output,
+and `prepareCall`. Any `telemetry` configured on the wrapped `ToolLoopAgent` is
+disabled internally so `HarnessAgent` reports telemetry once without duplicate
+spans.
+
+## Adapter Settings
+
+`createAiSdk(options)` accepts either settings-based options (mirroring
+`ToolLoopAgentSettings`) or `{ agent }` wrapping an existing `ToolLoopAgent`:
+
+- `tools`: built-in tools provided by the harness. Each tool is a standard AI
+  SDK `FunctionTool` that may also specify:
+  - `canonicalTool`: optional cross-harness canonical tool metadata (`shell`,
+    `readFile`, `writeFile`, `editFile`, etc.) so `builtinToolApprovalPolicy`
+    category overrides (`fileReads`, `fileEdits`, `bashCommands`) apply to it.
+  - `replay`: `'safe'` or `'never'` (default `'never'`), controlling whether an
+    interrupted call may be re-executed after a crash or drive handoff.
+- `instructions`: built-in system instructions for the harness.
+- `defaultModel`: default AI Gateway model slug (`<provider>/<model>`) used
+  when `HarnessAgent` does not specify `model`. Defaults to
+  `'anthropic/claude-sonnet-5.5'`.
+- `defaultReasoning`: default reasoning effort level used when `HarnessAgent`
+  does not specify `reasoning`.
+- `harnessId`: optional custom harness identifier (defaults to `'ai-sdk'`, or
+  `'ai-sdk-<agent.id>'` when wrapping a `ToolLoopAgent` with an `id`).
+- `compaction`: optional automatic context compaction settings:
+  - `maxContextTokens`: context window size in tokens that triggers compaction
+    when estimated usage exceeds `maxContextTokens - reserveTokens`.
+  - `reserveTokens`: token headroom reserved for the response and compaction
+    overhead (defaults to `16_384`).
+  - `keepRecentTokens`: approximate token budget of recent messages kept
+    verbatim after compaction (defaults to `20_000`).
+  - `model`: optional AI Gateway model slug for the summarization call
+    (defaults to the active turn's model).
+  - `instructions`: optional extra instructions appended to the summarization
+    prompt.
+
+Skill support and compaction are the only capabilities that this AI SDK
+harness adapter handles internally, because `ToolLoopAgent` has no native
+support for them. For everything else, it relies directly on `ToolLoopAgent`
+and its primitives.
+
+## Built-in Tools
+
+By default, `createAiSdk()` only exposes the reserved `loadSkill` built-in tool,
+to support [skills](https://agentskills.io/).
+
+To include ready-made sandbox tools, pass `createAiSdkBuiltinTools()` from
+`@ai-sdk/harness-ai-sdk/builtin-tools`:
+
+- `bash`: executes Bash commands in the session's sandbox.
+- `readFile`: reads text files from the session's sandbox.
+- `writeFile`: creates or overwrites files in the session's sandbox.
+- `askUserQuestions`: asks the user structured clarifying questions
+  (client-executed).
+
+## Authentication
+
+`@ai-sdk/harness-ai-sdk` routes model requests through Vercel AI Gateway on the
+host (or browser) using `HarnessAgent`'s `auth` option. By default, it reads
+`AI_GATEWAY_API_KEY` or `VERCEL_OIDC_TOKEN` (with optional
+`AI_GATEWAY_BASE_URL`) from the host environment. Credentials never enter the
+sandbox.
+
+## Sandbox
+
+The AI SDK harness runs in the host process (or browser) and requires no
+exposed sandbox ports. If your built-in tools operate on a sandbox (such as
+`createAiSdkBuiltinTools()`), provide `getSandboxSession` on `HarnessAgent`.
+
+## Related
+
+- [HarnessAgent](/docs/ai-sdk-harnesses/harness-agent)
+- [Harness tools](/docs/ai-sdk-harnesses/tools)
+- [Harness adapters](/docs/ai-sdk-harnesses/harness-adapters)

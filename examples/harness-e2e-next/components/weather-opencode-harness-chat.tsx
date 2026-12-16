@@ -114,38 +114,35 @@ export default function WeatherOpenCodeHarnessChat({
                   />
                 );
               }
-              case 'tool-bash': {
-                return <HarnessBashToolView invocation={part} key={index} />;
-              }
-              case 'tool-agent': {
+              case 'tool-shell': {
                 return (
-                  <HarnessToolView
+                  <HarnessBashToolView
+                    invocation={part}
                     key={index}
-                    toolName="agent"
-                    toolArg={part.input?.agent ?? part.input?.description}
-                    state={part.state}
-                    output={
-                      part.state === 'output-available'
-                        ? part.output
-                        : undefined
-                    }
+                    addToolApprovalResponse={addToolApprovalResponse}
                   />
                 );
               }
               case 'tool-read':
               case 'tool-write':
               case 'tool-edit': {
-                return <HarnessFileToolView key={index} invocation={part} />;
+                return (
+                  <HarnessFileToolView
+                    key={index}
+                    invocation={part}
+                    addToolApprovalResponse={addToolApprovalResponse}
+                  />
+                );
               }
               case 'tool-glob':
-              case 'tool-grep':
-              case 'tool-ls':
-              case 'tool-webfetch': {
+              case 'tool-grep': {
                 return (
                   <HarnessToolView
                     key={index}
                     toolName={part.type.slice('tool-'.length)}
                     state={part.state}
+                    approval={'approval' in part ? part.approval : undefined}
+                    addToolApprovalResponse={addToolApprovalResponse}
                     output={
                       part.state === 'output-available'
                         ? part.output
@@ -173,10 +170,18 @@ export default function WeatherOpenCodeHarnessChat({
                           : undefined
                       }
                       state={part.state}
+                      approval={'approval' in part ? part.approval : undefined}
+                      addToolApprovalResponse={addToolApprovalResponse}
                     />
                   );
                 }
-                return <DynamicToolView invocation={part} key={index} />;
+                return (
+                  <DynamicToolView
+                    invocation={part}
+                    key={index}
+                    addToolApprovalResponse={addToolApprovalResponse}
+                  />
+                );
               }
             }
           })}

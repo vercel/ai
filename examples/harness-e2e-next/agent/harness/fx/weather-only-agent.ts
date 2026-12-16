@@ -11,10 +11,17 @@ import {
   createTraceTreeReporter,
 } from '@ai-sdk/harness/agent';
 import { fx } from '@ai-sdk/harness-fx';
+import { getOrCreateHarnessSandboxSession } from '@/util/harness-sandbox-session';
 import type { InferUITools, UIMessage } from 'ai';
 
 export const weatherFxHarnessAgent = new HarnessAgent({
   harness: fx,
+  getSandboxSession: ({ sandboxId, abortSignal }) =>
+    getOrCreateHarnessSandboxSession({
+      harness: fx,
+      sandboxId,
+      abortSignal,
+    }),
   instructions: weatherInstructions,
   skills: [weatherForecastSkill, weatherCodesSkill],
   tools: { get_weather: weatherTool },
@@ -28,7 +35,6 @@ export const weatherFxHarnessAgent = new HarnessAgent({
       });
     },
   },
-  debug: { enabled: true },
   telemetry: {
     integrations: [
       createTraceTreeReporter(),

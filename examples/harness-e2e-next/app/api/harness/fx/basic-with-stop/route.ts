@@ -1,7 +1,7 @@
 import { fxHarnessAgent } from '@/agent/harness/fx/basic-agent';
 import { getHarnessE2EErrorMessage } from '@/util/harness-ui-stream';
 import {
-  resumeOrCreateSession,
+  resumeOrCreateV2Session,
   stopAndPersist,
 } from '@/util/harness-resume-store';
 import {
@@ -27,10 +27,9 @@ export async function POST(request: Request) {
   return createUIMessageStreamResponse({
     stream: createUIMessageStream({
       execute: async ({ writer }) => {
-        const { session, sandboxSession } = await resumeOrCreateSession({
+        const { session } = await resumeOrCreateV2Session({
           agent: fxHarnessAgent,
           chatId,
-          ports: [4000],
         });
         const result = await fxHarnessAgent.stream({
           session,
@@ -40,7 +39,13 @@ export async function POST(request: Request) {
           toUIMessageStream({
             stream: result.stream,
             onError: getHarnessE2EErrorMessage,
-            onFinish: () => stopAndPersist({ chatId, session, sandboxSession }),
+            originalMessages: body.messages,
+            onFinish: () =>
+              stopAndPersist({
+                agent: fxHarnessAgent,
+                chatId,
+                session,
+              }),
           }),
         );
       },

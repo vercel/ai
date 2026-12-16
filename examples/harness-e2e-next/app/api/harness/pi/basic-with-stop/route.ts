@@ -1,7 +1,7 @@
 import { piHarnessAgent } from '@/agent/harness/pi/basic-agent';
 import { getHarnessE2EErrorMessage } from '@/util/harness-ui-stream';
 import {
-  resumeOrCreateSession,
+  resumeOrCreateV2Session,
   stopAndPersist,
 } from '@/util/harness-resume-store';
 import {
@@ -27,7 +27,7 @@ export async function POST(request: Request) {
   return createUIMessageStreamResponse({
     stream: createUIMessageStream({
       execute: async ({ writer }) => {
-        const { session, sandboxSession } = await resumeOrCreateSession({
+        const { session } = await resumeOrCreateV2Session({
           agent: piHarnessAgent,
           chatId,
         });
@@ -38,11 +38,17 @@ export async function POST(request: Request) {
           toUIMessageStream({
             stream: result.stream,
             onError: getHarnessE2EErrorMessage,
+            originalMessages: body.messages,
             /*
              * Stop the harness and sandbox after the turn. The next request
              * resumes the sandbox before starting the harness again.
              */
-            onFinish: () => stopAndPersist({ chatId, session, sandboxSession }),
+            onFinish: () =>
+              stopAndPersist({
+                agent: piHarnessAgent,
+                chatId,
+                session,
+              }),
           }),
         );
       },
