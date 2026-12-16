@@ -79,7 +79,11 @@ These settings filter content before lifecycle events reach telemetry integratio
 and Node.js `ai:telemetry` subscribers. Raw provider bodies and provider metadata
 are omitted when either recording option is disabled. Raw tracing span results
 are also omitted in that case because they can contain both inputs and outputs.
-Tracing span errors use a generic failure message.
+
+Provider errors can include request or response data. When either recording
+option is disabled, telemetry reports a generic error instead. Your application
+still receives the original error.
+
 File download errors are always sent with the file URL redacted, because the URL
 can be a signed link to a private file.
 Application lifecycle callbacks and returned results retain their full content.
@@ -806,30 +810,17 @@ audio content or placeholder audio parts.
 #### Experimental batch APIs
 
 Each [batch operation](/docs/ai-sdk-core/batch#telemetry) creates one `CLIENT`
-span named for its operation ID, including any retries. For example,
-`ai.startBatch` measures submission and `ai.getBatchResults` measures result
-retrieval through stream completion. Time spent processing the batch at the
-provider between calls is outside these spans.
-
-The span includes `gen_ai.operation.name`, `gen_ai.provider.name`, and
-`ai.batch.id` when available. To inspect the workload and progress, use:
+span named for its operation ID, including any retries. The span includes
+`gen_ai.operation.name`, `gen_ai.provider.name`, and `ai.batch.id` when available.
+Additional attributes depend on the operation.
 
 - `ai.batch.request_count`, `ai.batch.models`, and `ai.batch.model_request_counts` on submission. The last attribute is a JSON array of `{ modelId, requestCount }` entries.
 - `ai.batch.status` and, when provided, `ai.batch.request_counts.total`, `.pending`, `.completed`, and `.failed` on submission and status checks.
 - `ai.batch.result_counts.succeeded`, `.failed`, `.cancelled`, and `.expired` on result retrieval.
 - `ai.batch.limit`, `ai.batch.count`, and `ai.batch.has_more` on listing.
 
-The Node.js tracing channel uses the exported function names, such as
-`experimental_startBatch`. Batch events contain [operation summaries](/docs/ai-sdk-core/lifecycle-callbacks#batch-operations).
-These summaries include model IDs and counts. They exclude prompts, per-request
-IDs, generated content, webhook URLs, cursors, and raw provider metadata.
-
-A failed item contributes to the result counts. A failed SDK call or interrupted
-result stream triggers `onError`. Provider errors can include request or response
-data, including the entire batch submission. Set either `recordInputs` or
-`recordOutputs` to `false` to replace errors with a generic error in telemetry
-and omit the resolved result from the tracing channel. The application still
-receives the original error.
+Failed requests contribute to the result counts. A failed SDK call or
+interrupted result stream triggers `onError`.
 
 #### experimental_decide
 

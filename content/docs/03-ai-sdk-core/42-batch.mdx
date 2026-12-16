@@ -426,10 +426,14 @@ submitted.
 
 ## Telemetry
 
-All five batch functions accept [`telemetry`](/docs/ai-sdk-core/telemetry),
-`runtimeContext`, and the [lifecycle callbacks](/docs/ai-sdk-core/lifecycle-callbacks#batch-operations)
-`onStart` and `onEnd`. To observe calls across your application, register a
-telemetry integration:
+[OpenTelemetry](/docs/ai-sdk-core/telemetry#experimental-batch-apis) records one
+span per SDK call. These spans exclude the time the provider spends processing
+the batch between calls.
+
+Use `provider` and `batchId` to group [events](/docs/ai-sdk-core/lifecycle-callbacks#batch-operations)
+for the same batch. The SDK reports request counts by model on submission and
+aggregate outcomes when the result stream finishes. It emits no events for
+individual requests.
 
 ```ts
 import { registerTelemetry } from 'ai';
@@ -447,20 +451,3 @@ registerTelemetry({
   },
 });
 ```
-
-TypeScript infers the shape of `runtimeContext` for `onStart` and `onEnd`.
-These callbacks receive the full context even when telemetry is disabled.
-Use `telemetry.includeRuntimeContext` to select which context keys to send
-to telemetry integrations and tracing channel subscribers.
-
-Each call has a unique `callId`. Use `provider` and `batchId` to associate
-calls for the same batch across processes. Submission ends when the provider
-acknowledges the batch. Each status poll is a separate call. You can pass
-`telemetry: { isEnabled: false }` to skip tracing a poll.
-
-Result retrieval ends when the stream finishes. Counts reflect the results
-read during that call, so retrieving the same batch again reports them again.
-An item with an `outputError` still counts as a successful provider request.
-Batch summaries exclude individual requests and generated content.
-[Provider errors](/docs/ai-sdk-core/telemetry#experimental-batch-apis) can
-include request data when input and output recording are both enabled.
