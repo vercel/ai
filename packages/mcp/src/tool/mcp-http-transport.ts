@@ -1,4 +1,5 @@
 import {
+  delay,
   EventSourceParserStream,
   withUserAgentSuffix,
   getRuntimeEnvironmentUserAgent,
@@ -434,14 +435,33 @@ export class HttpMCPTransport implements MCPTransport {
             throw error;
           }
 
-          const stream = response.body
-            .pipeThrough(new TextDecoderStream())
-            .pipeThrough(new EventSourceParserStream());
-          const reader = stream.getReader();
+          const initialBody = response.body;
           const requestId = 'method' in message ? message.id : undefined;
           let receivedResponse = false;
+          // A server on protocol 2025-11-25 may close the connection before it
+          // sends the response, or the connection may drop. After an event ID,
+          // the request continues on a GET with `Last-Event-ID`, after the
+          // server's `retry` delay when it sent one.
+          let lastEventId: string | undefined;
+          let retryDelay: number | undefined;
+          // Protocol 2026-07-28 removed stream resumption.
+          const canResume = () =>
+            lastEventId !== undefined && !this.isModernProtocol();
 
-          const processEvents = async () => {
+          const readEvents = async (
+            body: ReadableStream<Uint8Array<ArrayBuffer>>,
+          ) => {
+            const reader = body
+              .pipeThrough(new TextDecoderStream())
+              .pipeThrough(
+                new EventSourceParserStream({
+                  onRetry: retry => {
+                    retryDelay = retry;
+                  },
+                }),
+              )
+              .getReader();
+
             const onAbort = () => {
               void reader.cancel().catch(() => {});
             };
@@ -458,7 +478,14 @@ export class HttpMCPTransport implements MCPTransport {
                 }
                 const { done, value } = await reader.read();
                 if (done) return;
-                const { event, data } = value;
+                const { event, data, id } = value;
+                if (id) {
+                  lastEventId = id;
+                }
+                // Priming events carry an event ID and no message.
+                if (!data) {
+                  continue;
+                }
                 if (isMessageEvent(event)) {
                   try {
                     const jsonRpcMessage = await parseJSONRPCMessage(data);
@@ -487,6 +514,49 @@ export class HttpMCPTransport implements MCPTransport {
                   }
                 }
               }
+            } finally {
+              requestSignal?.removeEventListener('abort', onAbort);
+              reader.releaseLock();
+            }
+          };
+
+          const processEvents = async () => {
+            let body: ReadableStream<Uint8Array<ArrayBuffer>> | undefined =
+              initialBody;
+            let failedReconnects = 0;
+
+            try {
+              while (true) {
+                if (body !== undefined) {
+                  try {
+                    await readEvents(body);
+                  } catch (error) {
+                    if (
+                      requestSignal?.aborted ||
+                      (error instanceof Error && error.name === 'AbortError') ||
+                      !canResume()
+                    ) {
+                      throw error;
+                    }
+                  }
+
+                  if (receivedResponse || !canResume()) {
+                    return;
+                  }
+                } else if (
+                  failedReconnects >= this.reconnectionOptions.maxRetries
+                ) {
+                  return;
+                }
+
+                await delay(
+                  retryDelay ?? this.getNextReconnectionDelay(failedReconnects),
+                  { abortSignal: requestSignal },
+                );
+                body = await this.resumeSseStream(lastEventId!, requestSignal);
+                failedReconnects =
+                  body === undefined ? failedReconnects + 1 : 0;
+              }
             } catch (error) {
               if (
                 requestSignal?.aborted ||
@@ -496,9 +566,6 @@ export class HttpMCPTransport implements MCPTransport {
               }
               this.onerror?.(error);
             } finally {
-              requestSignal?.removeEventListener('abort', onAbort);
-              reader.releaseLock();
-
               if (
                 requestId !== undefined &&
                 !receivedResponse &&
@@ -549,6 +616,38 @@ export class HttpMCPTransport implements MCPTransport {
     const jsonRpcError = await attempt();
     if (jsonRpcError != null) {
       throw jsonRpcError;
+    }
+  }
+
+  /**
+   * Reopens an SSE response stream after `lastEventId` with a GET request.
+   * Returns `undefined` when the server does not resume the stream.
+   */
+  private async resumeSseStream(
+    lastEventId: string,
+    signal: AbortSignal | undefined,
+  ): Promise<ReadableStream<Uint8Array<ArrayBuffer>> | undefined> {
+    try {
+      const response = await this.fetchFn(this.url.href, {
+        method: 'GET',
+        headers: await this.commonHeaders({
+          base: { Accept: 'text/event-stream', 'last-event-id': lastEventId },
+        }),
+        signal,
+        redirect: this.redirectMode,
+      });
+
+      if (response.ok && response.body) {
+        return response.body;
+      }
+
+      await response.body?.cancel().catch(() => {});
+      return undefined;
+    } catch (error) {
+      if (signal?.aborted) {
+        throw error;
+      }
+      return undefined;
     }
   }
 
@@ -702,6 +801,11 @@ export class HttpMCPTransport implements MCPTransport {
 
             if (id) {
               this.lastInboundEventId = id;
+            }
+
+            // Priming events carry an event ID and no message.
+            if (!data) {
+              continue;
             }
 
             if (isMessageEvent(event)) {
