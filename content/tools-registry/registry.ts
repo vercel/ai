@@ -1066,9 +1066,9 @@ console.log(text);`,
     slug: 'search-fragments',
     name: 'Search Fragments',
     description:
-      'Tells your agent whether a half-remembered thing (a film, song, book, quote, person, place or paper) can be found before it spends effort, then finds it from the clues with quoted sources, or checks an answer against sources. Every result carries a verdict: an answer with sources, leads to follow, or not reachable. Built to decline rather than guess. Free, no API key.',
+      'Tells your agent whether something can be found before it spends effort: a paper, citation, source or fact a researcher or professional half remembers, or a film, book, song or quote. Then finds it from the clues with quoted sources, or checks an answer against them. Every result carries a verdict: an answer with sources, leads to follow, or not reachable. Built to decline rather than guess. Free, no API key.',
     packageName: '@searchfragments/ai-sdk',
-    tags: ['search', 'verification', 'fact-checking', 'mcp'],
+    tags: ['research', 'citations', 'fact-checking', 'search', 'mcp'],
     installCommand: {
       pnpm: 'pnpm add @searchfragments/ai-sdk ai zod',
       npm: 'npm install @searchfragments/ai-sdk ai zod',
