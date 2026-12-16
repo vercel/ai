@@ -1,6 +1,6 @@
 'use client';
 
-import type { CodexHarnessAgentMessage as CodexAiSdkHarnessAgentMessage } from '@/agent/codex/ai-sdk';
+import type { CodexHarnessAgentMessage as CodexAiSdkCodingHarnessAgentMessage } from '@/agent/codex/ai-sdk-coding';
 import type { CodexHarnessAgentMessage as CodexBasicHarnessAgentMessage } from '@/agent/codex/basic';
 import type { CodexHarnessAgentMessage as CodexBuiltinToolApprovalHarnessAgentMessage } from '@/agent/codex/builtin-tool-approval';
 import type { CodexHarnessAgentMessage as CodexMcpContext7HarnessAgentMessage } from '@/agent/codex/mcp-context7';
@@ -23,7 +23,7 @@ type CodexHarnessAgentMessage = {
   'builtin-tool-approval': CodexBuiltinToolApprovalHarnessAgentMessage;
   'mcp-context7': CodexMcpContext7HarnessAgentMessage;
   'stock-price-skill': CodexStockPriceSkillHarnessAgentMessage;
-  'ai-sdk': CodexAiSdkHarnessAgentMessage;
+  'ai-sdk-coding': CodexAiSdkCodingHarnessAgentMessage;
   'weather-tool-approval': CodexWeatherToolApprovalHarnessAgentMessage;
   'recipe-structured-output': CodexRecipeStructuredOutputHarnessAgentMessage;
 }[AgentConfigurationName];

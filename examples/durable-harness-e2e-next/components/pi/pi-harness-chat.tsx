@@ -1,6 +1,6 @@
 'use client';
 
-import type { PiHarnessAgentMessage as PiAiSdkHarnessAgentMessage } from '@/agent/pi/ai-sdk';
+import type { PiHarnessAgentMessage as PiAiSdkCodingHarnessAgentMessage } from '@/agent/pi/ai-sdk-coding';
 import type { PiHarnessAgentMessage as PiBasicHarnessAgentMessage } from '@/agent/pi/basic';
 import type { PiHarnessAgentMessage as PiBuiltinToolApprovalHarnessAgentMessage } from '@/agent/pi/builtin-tool-approval';
 import type { PiHarnessAgentMessage as PiMcpContext7HarnessAgentMessage } from '@/agent/pi/mcp-context7';
@@ -24,7 +24,7 @@ type PiHarnessAgentMessage = {
   'mcp-context7': PiMcpContext7HarnessAgentMessage;
   'weather-tool-approval': PiWeatherToolApprovalHarnessAgentMessage;
   'stock-price-skill': PiStockPriceSkillHarnessAgentMessage;
-  'ai-sdk': PiAiSdkHarnessAgentMessage;
+  'ai-sdk-coding': PiAiSdkCodingHarnessAgentMessage;
   'recipe-structured-output': PiRecipeStructuredOutputHarnessAgentMessage;
 }[AgentConfigurationName];
 

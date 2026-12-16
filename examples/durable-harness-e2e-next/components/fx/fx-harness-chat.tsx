@@ -1,6 +1,6 @@
 'use client';
 
-import type { FxHarnessAgentMessage as FxAiSdkHarnessAgentMessage } from '@/agent/fx/ai-sdk';
+import type { FxHarnessAgentMessage as FxAiSdkCodingHarnessAgentMessage } from '@/agent/fx/ai-sdk-coding';
 import type { FxHarnessAgentMessage as FxBasicHarnessAgentMessage } from '@/agent/fx/basic';
 import type { FxHarnessAgentMessage as FxBuiltinToolApprovalHarnessAgentMessage } from '@/agent/fx/builtin-tool-approval';
 import type { FxHarnessAgentMessage as FxMcpContext7HarnessAgentMessage } from '@/agent/fx/mcp-context7';
@@ -24,7 +24,7 @@ type FxHarnessAgentMessage = {
   'mcp-context7': FxMcpContext7HarnessAgentMessage;
   'weather-tool-approval': FxWeatherToolApprovalHarnessAgentMessage;
   'stock-price-skill': FxStockPriceSkillHarnessAgentMessage;
-  'ai-sdk': FxAiSdkHarnessAgentMessage;
+  'ai-sdk-coding': FxAiSdkCodingHarnessAgentMessage;
   'recipe-structured-output': FxRecipeStructuredOutputHarnessAgentMessage;
 }[AgentConfigurationName];
 
