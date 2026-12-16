@@ -1928,6 +1928,7 @@ describe('HttpMCPTransport', () => {
     ]);
     expect(onError).not.toHaveBeenCalled();
   });
+
   describe('resuming SSE responses', () => {
     const encoder = new TextEncoder();
     const url = 'http://localhost:4000/mcp';

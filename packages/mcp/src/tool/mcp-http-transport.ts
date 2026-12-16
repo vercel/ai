@@ -438,13 +438,11 @@ export class HttpMCPTransport implements MCPTransport {
           const initialBody = response.body;
           const requestId = 'method' in message ? message.id : undefined;
           let receivedResponse = false;
-          // A server on protocol 2025-11-25 may close the connection before it
-          // sends the response, or the connection may drop. After an event ID,
-          // the request continues on a GET with `Last-Event-ID`, after the
-          // server's `retry` delay when it sent one.
+          // On 2025-11-25, a response stream that ends or drops after an event
+          // ID continues on a GET with `Last-Event-ID`, after the server's
+          // `retry` delay. 2026-07-28 removed resumption.
           let lastEventId: string | undefined;
           let retryDelay: number | undefined;
-          // Protocol 2026-07-28 removed stream resumption.
           const canResume = () =>
             lastEventId !== undefined && !this.isModernProtocol();
 
@@ -531,11 +529,7 @@ export class HttpMCPTransport implements MCPTransport {
                   try {
                     await readEvents(body);
                   } catch (error) {
-                    if (
-                      requestSignal?.aborted ||
-                      (error instanceof Error && error.name === 'AbortError') ||
-                      !canResume()
-                    ) {
+                    if (requestSignal?.aborted || !canResume()) {
                       throw error;
                     }
                   }
