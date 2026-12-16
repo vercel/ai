@@ -26,6 +26,6 @@ export function extractLines({
         : '\n';
   const lines = text.split(lineEnding);
   const start = Math.max(1, startLine ?? 1) - 1;
-  const end = Math.min(lines.length, endLine ?? lines.length);
+  const end = Math.max(0, endLine ?? lines.length);
   return lines.slice(start, end).join(lineEnding);
 }
