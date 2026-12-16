@@ -134,7 +134,10 @@ export async function resumeOrCreateV2Session<TAgent extends AnyHarnessAgent>({
 
 function isV1Session(
   session: AnyHarnessSession,
-): session is HarnessAgentSession {
+): session is Extract<
+  HarnessAgentSession,
+  { detach: () => Promise<HarnessAgentResumeSessionState> }
+> {
   return 'detach' in session;
 }
 
