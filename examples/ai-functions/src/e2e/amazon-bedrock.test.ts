@@ -1,7 +1,7 @@
 import 'dotenv/config';
-import { expect } from 'vitest';
+import { expect, it } from 'vitest';
 import { amazonBedrock as provider } from '@ai-sdk/amazon-bedrock';
-import type { APICallError } from 'ai';
+import { generateText, jsonSchema, tool, type APICallError } from 'ai';
 import {
   createFeatureTestSuite,
   createLanguageModelWithCapabilities,
@@ -38,3 +38,63 @@ createFeatureTestSuite({
     },
   },
 })();
+
+it('accepts a text document immediately after parallel tool results in Converse', async () => {
+  const action = tool({ inputSchema: jsonSchema({ type: 'object' }) });
+  const { request } = await generateText({
+    include: { requestBody: true },
+    model: provider('global.anthropic.claude-opus-5-5'),
+    tools: { a: action, b: action },
+    messages: [
+      { role: 'user', content: 'Finish the flow' },
+      {
+        role: 'assistant',
+        content: ['a', 'b'].map(toolName => ({
+          type: 'tool-call' as const,
+          toolCallId: 'tooluse_' + toolName,
+          toolName,
+          input: {},
+        })),
+      },
+      {
+        role: 'tool',
+        content: ['a', 'b'].map(toolName => ({
+          type: 'tool-result' as const,
+          toolCallId: 'tooluse_' + toolName,
+          toolName,
+          output: { type: 'json' as const, value: { ok: true } },
+        })),
+      },
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: 'Add a quote step' },
+          {
+            type: 'file',
+            mediaType: 'text/plain',
+            filename: 'template.html',
+            data: { type: 'text', text: '<html>Quote</html>' },
+          },
+        ],
+      },
+    ],
+    maxRetries: 0,
+    maxOutputTokens: 16,
+  });
+
+  expect(request.body).toMatchObject({
+    messages: [
+      { role: 'user' },
+      { role: 'assistant' },
+      {
+        role: 'user',
+        content: [
+          { toolResult: { toolUseId: 'tooluse_a' } },
+          { toolResult: { toolUseId: 'tooluse_b' } },
+          { text: 'Add a quote step' },
+          { document: { format: 'txt' } },
+        ],
+      },
+    ],
+  });
+}, 60000);
