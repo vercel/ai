@@ -647,6 +647,12 @@ export function createStreamWriter(options: {
     }): void;
   };
   /**
+   * Optional callback invoked synchronously with each accepted record for
+   * same-process stream fan-out while durable World persistence runs
+   * asynchronously.
+   */
+  onEmit?: (record: HarnessAgentStreamPartRecord) => void;
+  /**
    * When `true`, attaches epoch `timestamp` (ms) to each emitted record so
    * durable telemetry preserves original span timing across drives.
    */
@@ -668,6 +674,7 @@ export function createStreamWriter(options: {
     abortSignal,
     encryption,
     observer,
+    onEmit,
     recordTimestamps = false,
     maxBufferBytes = DEFAULT_MAX_BUFFER_BYTES,
     maxBufferedRecords = DEFAULT_MAX_BUFFERED_RECORDS,
@@ -752,6 +759,7 @@ export function createStreamWriter(options: {
     bufferedBytes += encodedBytes;
     bufferedRecords += 1;
     sending ??= send();
+    onEmit?.(stampedRecord);
     observer?.observe({ part: record.part, startId: record.startId });
   }
 

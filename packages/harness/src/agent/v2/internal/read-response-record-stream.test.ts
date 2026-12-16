@@ -13,6 +13,7 @@ import {
   type HarnessAgentStreamPartRecord,
 } from './create-stream-writer';
 import {
+  createLocalDriveStreamTap,
   findLatestResponseStartTurnId,
   readResponseRecordStream,
 } from './read-response-record-stream';
@@ -455,6 +456,98 @@ describe('readResponseRecordStream', () => {
         key: 'turn-start:t2',
       },
       { part: { type: 'text-delta', id: 'b', delta: 'later' }, startId: 'b' },
+      { part: { type: 'session-idle' } },
+    ]);
+  });
+
+  test('reads synchronously from localTap without calling world.streams.getInfo or world.streams.get when drive runs', async () => {
+    const world = new InMemoryWorld();
+    const getInfoSpy = vi.spyOn(world.streams, 'getInfo');
+    const getSpy = vi.spyOn(world.streams, 'get');
+    const tap = createLocalDriveStreamTap();
+    const driveEnd = new DelayedPromise<'ran' | 'skipped'>();
+
+    tap.publish({
+      record: {
+        part: { type: 'start-turn', submissionIds: ['p1'] },
+        key: 'turn-start:t1',
+      },
+    });
+
+    const reading = readAll(
+      readResponseRecordStream({
+        encryption,
+        world,
+        session,
+        startIndex: 0,
+        startSubmissionId: 'p1',
+        driveEnd: driveEnd.promise,
+        localTap: tap,
+      }),
+    );
+
+    tap.publish({
+      record: {
+        part: { type: 'text-delta', id: 'a', delta: 'hello' },
+        startId: 'a',
+      },
+    });
+    tap.publish({ record: { part: { type: 'session-idle' } } });
+    tap.complete();
+    driveEnd.resolve('ran');
+
+    expect(await reading).toEqual([
+      {
+        part: { type: 'start-turn', submissionIds: ['p1'] },
+        key: 'turn-start:t1',
+      },
+      { part: { type: 'text-delta', id: 'a', delta: 'hello' }, startId: 'a' },
+      { part: { type: 'session-idle' } },
+    ]);
+    expect(getInfoSpy).not.toHaveBeenCalled();
+    expect(getSpy).not.toHaveBeenCalled();
+  });
+
+  test('falls back to the World stream when localTap drive resolves to skipped', async () => {
+    const world = new InMemoryWorld();
+    const tap = createLocalDriveStreamTap();
+    const driveEnd = new DelayedPromise<'ran' | 'skipped'>();
+
+    const reading = readAll(
+      readResponseRecordStream({
+        encryption,
+        world,
+        session,
+        startIndex: 0,
+        startSubmissionId: 'p1',
+        driveEnd: driveEnd.promise,
+        localTap: tap,
+      }),
+    );
+
+    await writeRecords({
+      world,
+      records: [
+        {
+          part: { type: 'start-turn', submissionIds: ['p1'] },
+          key: 'turn-start:t1',
+        },
+        {
+          part: { type: 'text-delta', id: 'a', delta: 'remote' },
+          startId: 'a',
+        },
+        { part: { type: 'session-idle' } },
+      ],
+    });
+    tap.complete();
+    driveEnd.resolve('skipped');
+
+    expect(await reading).toEqual([
+      {
+        part: { type: 'start-turn', submissionIds: ['p1'] },
+        key: 'turn-start:t1',
+      },
+      { part: { type: 'text-delta', id: 'a', delta: 'remote' }, startId: 'a' },
       { part: { type: 'session-idle' } },
     ]);
   });
