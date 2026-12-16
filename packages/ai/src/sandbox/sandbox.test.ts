@@ -507,6 +507,35 @@ describe('sandbox core functions', () => {
         'spawn:second',
       ]);
     });
+
+    it('deletes the created sandbox and resets state if onCreate throws', async () => {
+      const provider = createFakeSandboxProvider();
+      let attempts = 0;
+      const sandbox = lazySandbox({
+        provider,
+        onCreate: async () => {
+          attempts++;
+          if (attempts === 1) {
+            throw new Error('onCreate failed');
+          }
+        },
+      });
+
+      await expect(sandbox.workspace.run({ command: 'ls' })).rejects.toThrow(
+        'onCreate failed',
+      );
+      expect(provider.doDelete).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'sbx-1' }),
+      );
+      expect(sandbox.id).toBeUndefined();
+      expect(await sandbox.getStatus()).toBe('not-created');
+
+      // A subsequent call can retry creation cleanly.
+      const res = await sandbox.workspace.run({ command: 'echo ok' });
+      expect(res.exitCode).toBe(0);
+      expect(sandbox.id).toBe('sbx-2');
+      expect(provider.doCreate).toHaveBeenCalledTimes(2);
+    });
   });
 
   it('prevents an extra id property in workspace or config options from overriding the handle id', async () => {

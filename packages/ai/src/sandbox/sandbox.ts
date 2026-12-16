@@ -146,16 +146,20 @@ export function lazySandbox(options: LazySandboxOptions): Sandbox {
       const sandbox = await createSandbox(createOptions);
       created = sandbox;
       if (onCreate != null) {
-        await onCreate({ sandbox });
+        try {
+          await onCreate({ sandbox });
+        } catch (error) {
+          await Promise.resolve(sandbox.delete()).catch(() => undefined);
+          created = undefined;
+          throw error;
+        }
       }
       ready = sandbox;
       return sandbox;
     })();
 
     provisioning = creation.catch(error => {
-      if (created == null) {
-        provisioning = undefined;
-      }
+      provisioning = undefined;
       throw error;
     });
 
