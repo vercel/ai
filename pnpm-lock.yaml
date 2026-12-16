@@ -2015,6 +2015,58 @@ importers:
         specifier: npm:@typescript/typescript6@6.0.2
         version: '@typescript/typescript6@6.0.2'
 
+  examples/next-sandbox:
+    dependencies:
+      '@ai-sdk/provider':
+        specifier: workspace:*
+        version: link:../../packages/provider
+      '@ai-sdk/provider-utils':
+        specifier: workspace:*
+        version: link:../../packages/provider-utils
+      '@ai-sdk/sandbox-just-bash':
+        specifier: workspace:*
+        version: link:../../packages/sandbox-just-bash
+      '@ai-sdk/sandbox-vercel':
+        specifier: workspace:*
+        version: link:../../packages/sandbox-vercel
+      ai:
+        specifier: workspace:*
+        version: link:../../packages/ai
+      next:
+        specifier: ^16.4.6
+        version: 16.4.6(@babel/core@7.29.7(supports-color@10.2.2))(@opentelemetry/api@1.9.1)(@playwright/test@1.61.1)(@types/node@22.19.19)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(sass@1.97.3)
+      react:
+        specifier: ^18.3.1
+        version: 18.3.1
+      react-dom:
+        specifier: ^18.3.1
+        version: 18.3.1(react@18.3.1)
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: 22.19.19
+        version: 22.19.19
+      '@types/react':
+        specifier: ^18.3.28
+        version: 18.3.28
+      '@types/react-dom':
+        specifier: ^18.3.7
+        version: 18.3.7(@types/react@18.3.28)
+      autoprefixer:
+        specifier: ^10.5.0
+        version: 10.7.0(postcss@8.5.33)
+      postcss:
+        specifier: ^8.5.14
+        version: 8.5.33
+      tailwindcss:
+        specifier: ^3.4.19
+        version: 3.4.19(tsx@4.23.12)(yaml@2.9.1)
+      typescript:
+        specifier: npm:@typescript/typescript6@6.0.2
+        version: '@typescript/typescript6@6.0.2'
+
   examples/next-workflow:
     dependencies:
       '@ai-sdk/anthropic':
