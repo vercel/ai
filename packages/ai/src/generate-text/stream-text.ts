@@ -65,7 +65,6 @@ import type {
   LanguageModel,
   ToolChoice,
 } from '../types/language-model';
-import type { Citation } from '../types/citation';
 import type { ProviderMetadata } from '../types/provider-metadata';
 import {
   addLanguageModelUsage,
@@ -85,7 +84,6 @@ import {
 } from '../util/async-iterable-stream';
 import type { Callback } from '../util/callback';
 import { consumeStream } from '../util/consume-stream';
-import { createIdMap } from '../util/create-id-map';
 import { createStitchableStream } from '../util/create-stitchable-stream';
 import type { DownloadFunction } from '../util/download/download-function';
 import { getOwn } from '../util/get-own';
@@ -103,7 +101,6 @@ import {
 import { setAbortTimeout } from '../util/set-abort-timeout';
 import type { ActiveTools } from './active-tools';
 import { collectToolApprovals } from './collect-tool-approvals';
-import type { ContentPart } from './content-part';
 import {
   executeToolsFromStream,
   type ExecuteToolsStreamPart,
@@ -171,6 +168,7 @@ import {
   isStopConditionMet,
   type StopCondition,
 } from './stop-condition';
+import { createStreamContentAccumulator } from './stream-content-accumulator';
 import {
   streamLanguageModelCall,
   type LanguageModelStreamPart,
@@ -479,8 +477,6 @@ export function streamTextLowMemory<
     options.onStepEnd != null ||
     options.onStepFinish != null ||
     options.onAbort != null ||
-    options.onLanguageModelCallEnd != null ||
-    options.experimental_onLanguageModelCallEnd != null ||
     (telemetry?.isEnabled !== false && integrations.length > 0);
 
   return createSingleConsumerStreamTextResult(
@@ -1607,7 +1603,12 @@ class DefaultStreamTextResult<
 
     const logCallWarnings = createLogWarnings(onWarning);
 
-    let recordedContent: Array<ContentPart<TOOLS>> = [];
+    const stepContentAccumulator = createStreamContentAccumulator<TOOLS>({
+      collectContent: retention.collectContent,
+      strictPartLifecycle: true,
+      includeUndefinedProviderMetadata: true,
+      includePreliminaryToolResults: false,
+    });
     let recordedFinishReason: FinishReason | undefined;
     let recordedRawFinishReason: string | undefined;
     let recordedStoppedBy: StoppedBy | undefined;
@@ -1658,24 +1659,6 @@ class DefaultStreamTextResult<
     // These tools may not return their results in the same turn as their call.
     const pendingDeferredToolCalls = new Map<string, { toolName: string }>();
 
-    let activeTextContent: Record<
-      string,
-      {
-        type: 'text';
-        text: string;
-        citations?: Array<Citation>;
-        providerMetadata: ProviderMetadata | undefined;
-      }
-    > = createIdMap();
-
-    let activeReasoningContent: Record<
-      string,
-      {
-        type: 'reasoning';
-        text: string;
-        providerMetadata: ProviderMetadata | undefined;
-      }
-    > = createIdMap();
     let recordedNoOutputError: NoOutputGeneratedError | undefined;
     const errorsHandledForStreamRetry = new Set<unknown>();
 
@@ -1710,9 +1693,7 @@ class DefaultStreamTextResult<
       async transform(chunk, controller) {
         if (isStreamRetryBoundaryPart(chunk)) {
           const retryBoundary = chunk[streamRetryBoundarySymbol];
-          recordedContent = [];
-          activeReasoningContent = createIdMap();
-          activeTextContent = createIdMap();
+          stepContentAccumulator.reset();
           recordedRequest = retryBoundary.request;
           recordedRequestMessages = retryBoundary.request.messages ?? [];
           recordedWarnings = retryBoundary.warnings;
@@ -1754,147 +1735,28 @@ class DefaultStreamTextResult<
           }
         }
 
-        if (
-          part.type === 'custom' ||
-          part.type === 'source' ||
-          part.type === 'tool-call' ||
-          part.type === 'tool-approval-request' ||
-          part.type === 'tool-approval-response' ||
-          part.type === 'tool-error'
-        ) {
-          if (retention.collectContent) recordedContent.push(part);
-        }
-
-        if (part.type === 'text-start') {
-          activeTextContent[part.id] = {
-            type: 'text',
-            text: '',
-            providerMetadata: part.providerMetadata,
-          };
-
-          if (retention.collectContent)
-            recordedContent.push(activeTextContent[part.id]);
-        }
-
-        if (part.type === 'text-delta') {
-          const activeText = activeTextContent[part.id];
-
-          if (activeText == null) {
-            controller.enqueue({
-              part: {
-                type: 'error',
-                error: `text part ${part.id} not found`,
-              },
-              partialOutput: undefined,
-            });
-            return;
-          }
-
-          if (retention.collectContent) activeText.text += part.text;
-          activeText.providerMetadata =
-            part.providerMetadata ?? activeText.providerMetadata;
-        }
-
-        if (part.type === 'text-end') {
-          const activeText = activeTextContent[part.id];
-
-          if (activeText == null) {
-            controller.enqueue({
-              part: {
-                type: 'error',
-                error: `text part ${part.id} not found`,
-              },
-              partialOutput: undefined,
-            });
-            return;
-          }
-
-          activeText.providerMetadata =
-            part.providerMetadata ?? activeText.providerMetadata;
-
-          if (part.citations != null) {
-            activeText.citations = part.citations;
-          }
-
-          delete activeTextContent[part.id];
-        }
-
-        if (part.type === 'reasoning-start') {
-          activeReasoningContent[part.id] = {
-            type: 'reasoning',
-            text: '',
-            providerMetadata: part.providerMetadata,
-          };
-
-          if (retention.collectContent)
-            recordedContent.push(activeReasoningContent[part.id]);
-        }
-
-        if (part.type === 'reasoning-delta') {
-          const activeReasoning = activeReasoningContent[part.id];
-
-          if (activeReasoning == null) {
-            controller.enqueue({
-              part: {
-                type: 'error',
-                error: `reasoning part ${part.id} not found`,
-              },
-              partialOutput: undefined,
-            });
-            return;
-          }
-
-          if (retention.collectContent) activeReasoning.text += part.text;
-          activeReasoning.providerMetadata =
-            part.providerMetadata ?? activeReasoning.providerMetadata;
-        }
-
-        if (part.type === 'reasoning-end') {
-          const activeReasoning = activeReasoningContent[part.id];
-
-          if (activeReasoning == null) {
-            controller.enqueue({
-              part: {
-                type: 'error',
-                error: `reasoning part ${part.id} not found`,
-              },
-              partialOutput: undefined,
-            });
-            return;
-          }
-
-          activeReasoning.providerMetadata =
-            part.providerMetadata ?? activeReasoning.providerMetadata;
-
-          delete activeReasoningContent[part.id];
-        }
-
-        if (part.type === 'file' || part.type === 'reasoning-file') {
-          if (retention.collectContent)
-            recordedContent.push({
-              type: part.type,
-              file: part.file,
-              ...(part.providerMetadata != null
-                ? { providerMetadata: part.providerMetadata }
-                : {}),
-            });
-        }
-
-        if (part.type === 'tool-result' && !part.preliminary) {
-          if (retention.collectContent) recordedContent.push(part);
+        const contentError = stepContentAccumulator.addPart(part);
+        if (contentError != null) {
+          controller.enqueue({
+            part: {
+              type: 'error',
+              error: contentError,
+            },
+            partialOutput: undefined,
+          });
+          return;
         }
 
         if (part.type === 'start-step') {
           // reset the recorded data when a new step starts:
-          recordedContent = [];
-          activeReasoningContent = createIdMap();
-          activeTextContent = createIdMap();
+          stepContentAccumulator.reset();
 
           recordedRequest = part.request;
           recordedWarnings = part.warnings;
         }
 
         if (part.type === 'finish-step') {
+          const recordedContent = stepContentAccumulator.content;
           const stepResponseMessages = await toResponseMessages({
             content: recordedContent,
             tools,
@@ -2108,12 +1970,10 @@ class DefaultStreamTextResult<
           if (!retention.replay) {
             // Replace our references; never mutate arrays delivered to callbacks.
             recordedSteps = [];
-            recordedContent = [];
+            stepContentAccumulator.reset();
             recordedRequestMessages = [];
             currentStepMessages = [];
             stepMessagesForNextStep = undefined;
-            activeTextContent = createIdMap();
-            activeReasoningContent = createIdMap();
           }
         }
       },
@@ -2956,7 +2816,6 @@ class DefaultStreamTextResult<
                   },
                   _internal: {
                     now,
-                    collectContent: retention.collectContent,
                   },
                   ...stepCallSettings,
                 });
