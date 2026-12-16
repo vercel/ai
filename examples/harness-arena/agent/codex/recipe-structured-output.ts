@@ -1,5 +1,5 @@
 import { recipeStructuredOutput } from '@/lib/recipe-structured-output';
-import { getSandboxSession } from '@/lib/sandbox';
+import { createGetSandboxSession } from '@/lib/sandbox';
 import { getWorld } from '@/lib/world';
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { codex } from '@ai-sdk/harness-codex';
@@ -10,6 +10,6 @@ export const agent = new HarnessAgent({
   harness: codex,
   model: 'anthropic/claude-sonnet-5.5',
   world: getWorld(),
-  getSandboxSession,
+  getSandboxSession: createGetSandboxSession({ harness: codex }),
   output: recipeStructuredOutput,
 });

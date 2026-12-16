@@ -8,7 +8,6 @@ import {
   writeStoredAgentSession,
   type StoredAgentSession,
 } from '@/lib/stored-agent-session';
-import { createUnkernelSandboxSession } from '@/lib/unkernel-sandbox';
 import {
   convertToModelMessages,
   type ChatTransport,
@@ -30,10 +29,9 @@ async function ensureStoredSession({
     return existing;
   }
   const agent = await getBrowserDurableAgent({ harness, scenario });
-  const sandboxSession = await createUnkernelSandboxSession();
   const session = await agent.createSession({
     sessionId: chatId,
-    sandboxSession,
+    sandboxId: crypto.randomUUID(),
   });
   const stored: StoredAgentSession = {
     sessionId: session.sessionId,

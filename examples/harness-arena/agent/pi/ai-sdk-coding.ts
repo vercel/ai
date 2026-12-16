@@ -5,10 +5,21 @@ import {
   bootstrapAiSdkRepo,
   refreshAiSdkRepo,
 } from '@/lib/ai-sdk-repo';
-import { getSandboxSession } from '@/lib/sandbox';
+import { createGetSandboxSession } from '@/lib/sandbox';
 import { getWorld } from '@/lib/world';
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { pi } from '@ai-sdk/harness-pi';
+
+const sandboxConfig = {
+  workDir: aiSdkSandboxWorkDir,
+  bootstrapHash: aiSdkSandboxBootstrapHash,
+  onBootstrap: bootstrapAiSdkRepo,
+  onSession: refreshAiSdkRepo,
+  trustPolicy: {
+    workDirAgentInstructions: true,
+    workDirAgentSkills: true,
+  },
+};
 
 export const agent = new HarnessAgent({
   id: 'pi-ai-sdk-coding',
@@ -16,16 +27,7 @@ export const agent = new HarnessAgent({
   harness: pi,
   model: 'anthropic/claude-sonnet-5.5',
   world: getWorld(),
-  getSandboxSession,
+  getSandboxSession: createGetSandboxSession({ harness: pi, sandboxConfig }),
   instructions: aiSdkInstructions,
-  sandboxConfig: {
-    workDir: aiSdkSandboxWorkDir,
-    bootstrapHash: aiSdkSandboxBootstrapHash,
-    onBootstrap: bootstrapAiSdkRepo,
-    onSession: refreshAiSdkRepo,
-    trustPolicy: {
-      workDirAgentInstructions: true,
-      workDirAgentSkills: true,
-    },
-  },
+  sandboxConfig,
 });

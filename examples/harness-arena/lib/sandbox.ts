@@ -1,17 +1,68 @@
-import type { HarnessSandboxTemplate } from '@ai-sdk/harness/agent';
+import type { HarnessV2 } from '@ai-sdk/harness';
+import {
+  createHarnessSandboxTemplate,
+  type HarnessAgentSandboxConfig,
+  type HarnessSandboxTemplate,
+} from '@ai-sdk/harness/agent';
 import {
   createVercelNetworkSandboxSession,
   resumeVercelNetworkSandboxSession,
 } from '@ai-sdk/sandbox-vercel';
 
-export function createSandboxSession(options?: {
-  template?: HarnessSandboxTemplate;
+export async function getSandboxSession({
+  sandboxId,
+  abortSignal,
+  template,
+}: {
+  sandboxId: string;
+  abortSignal?: AbortSignal;
+  template?:
+    | HarnessSandboxTemplate
+    | Promise<HarnessSandboxTemplate | undefined>;
 }) {
-  return createVercelNetworkSandboxSession({
-    ...(options?.template != null && { template: options.template }),
-  });
+  try {
+    return await resumeVercelNetworkSandboxSession({
+      sandboxId,
+      abortSignal,
+    });
+  } catch (error) {
+    if (abortSignal?.aborted) {
+      throw error;
+    }
+    const resolvedTemplate = await template;
+    return createVercelNetworkSandboxSession({
+      sandboxId,
+      abortSignal,
+      ...(resolvedTemplate != null && { template: resolvedTemplate }),
+    });
+  }
 }
 
-export function getSandboxSession({ sandboxId }: { sandboxId: string }) {
-  return resumeVercelNetworkSandboxSession({ sandboxId });
+export function createGetSandboxSession(options: {
+  harness: HarnessV2;
+  sandboxConfig?: Pick<
+    HarnessAgentSandboxConfig,
+    'workDir' | 'bootstrapHash' | 'onBootstrap'
+  >;
+}) {
+  let templatePromise: Promise<HarnessSandboxTemplate | undefined> | undefined;
+  return ({
+    sandboxId,
+    abortSignal,
+  }: {
+    sandboxId: string;
+    abortSignal: AbortSignal;
+  }) => {
+    templatePromise ??= createHarnessSandboxTemplate({
+      harnesses: [options.harness],
+      ...(options.sandboxConfig != null && {
+        sandboxConfig: options.sandboxConfig,
+      }),
+    });
+    return getSandboxSession({
+      sandboxId,
+      abortSignal,
+      template: templatePromise,
+    });
+  };
 }

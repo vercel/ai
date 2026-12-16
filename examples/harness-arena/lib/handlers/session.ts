@@ -1,6 +1,5 @@
 import type { AnyDurableHarnessAgent } from '@/agent';
 import { getHarnessArenaErrorMessage } from '@/lib/harness-ui-stream';
-import { createSandboxSession } from '@/lib/sandbox';
 import type { StoredAgentSession } from '@/lib/stored-agent-session';
 
 export async function handleSessionRequest({
@@ -16,10 +15,9 @@ export async function handleSessionRequest({
   }
 
   try {
-    const template = await agent.getSandboxTemplate();
     const session = await agent.createSession({
       sessionId: body.chatId,
-      sandboxSession: await createSandboxSession({ template }),
+      sandboxId: `arena-${crypto.randomUUID()}`,
     });
 
     return Response.json({
