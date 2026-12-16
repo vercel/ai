@@ -12,9 +12,9 @@
     "start": "next start"
   },
   "dependencies": {
-    "@ai-sdk/amazon-bedrock": "4.0.226",
+    "@ai-sdk/amazon-bedrock": "4.0.227",
     "@ai-sdk/anthropic": "3.0.148",
-    "@ai-sdk/azure": "3.0.160",
+    "@ai-sdk/azure": "3.0.161",
     "@ai-sdk/cohere": "3.0.83",
     "@ai-sdk/deepseek": "2.0.84",
     "@ai-sdk/fireworks": "2.0.106",
@@ -23,7 +23,7 @@
     "@ai-sdk/groq": "3.0.86",
     "@ai-sdk/mcp": "1.0.110",
     "@ai-sdk/mistral": "3.0.85",
-    "@ai-sdk/openai": "3.0.149",
+    "@ai-sdk/openai": "3.0.150",
     "@ai-sdk/perplexity": "3.1.15",
     "@ai-sdk/provider-utils": "4.0.69",
     "@ai-sdk/react": "3.0.351",

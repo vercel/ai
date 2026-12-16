@@ -69,13 +69,13 @@ importers:
   examples/ai-e2e-next:
     dependencies:
       '@ai-sdk/amazon-bedrock':
-        specifier: 4.0.226
+        specifier: 4.0.227
         version: link:../../packages/amazon-bedrock
       '@ai-sdk/anthropic':
         specifier: 3.0.148
         version: link:../../packages/anthropic
       '@ai-sdk/azure':
-        specifier: 3.0.160
+        specifier: 3.0.161
         version: link:../../packages/azure
       '@ai-sdk/cohere':
         specifier: 3.0.83
@@ -102,7 +102,7 @@ importers:
         specifier: 3.0.85
         version: link:../../packages/mistral
       '@ai-sdk/openai':
-        specifier: 3.0.149
+        specifier: 3.0.150
         version: link:../../packages/openai
       '@ai-sdk/perplexity':
         specifier: 3.1.15
@@ -449,7 +449,7 @@ importers:
         specifier: 2.0.349
         version: link:../../packages/angular
       '@ai-sdk/openai':
-        specifier: 3.0.149
+        specifier: 3.0.150
         version: link:../../packages/openai
       '@angular/common':
         specifier: ^20.3.2
@@ -516,7 +516,7 @@ importers:
   examples/express:
     dependencies:
       '@ai-sdk/openai':
-        specifier: 3.0.149
+        specifier: 3.0.150
         version: link:../../packages/openai
       ai:
         specifier: 6.0.348
@@ -544,7 +544,7 @@ importers:
   examples/fastify:
     dependencies:
       '@ai-sdk/openai':
-        specifier: 3.0.149
+        specifier: 3.0.150
         version: link:../../packages/openai
       ai:
         specifier: 6.0.348
@@ -569,7 +569,7 @@ importers:
   examples/hono:
     dependencies:
       '@ai-sdk/openai':
-        specifier: 3.0.149
+        specifier: 3.0.150
         version: link:../../packages/openai
       '@hono/node-server':
         specifier: 1.13.7
@@ -597,7 +597,7 @@ importers:
   examples/mcp:
     dependencies:
       '@ai-sdk/openai':
-        specifier: 3.0.149
+        specifier: 3.0.150
         version: link:../../packages/openai
       '@modelcontextprotocol/sdk':
         specifier: ^1.26.0
@@ -634,7 +634,7 @@ importers:
   examples/nest:
     dependencies:
       '@ai-sdk/openai':
-        specifier: 3.0.149
+        specifier: 3.0.150
         version: link:../../packages/openai
       '@nestjs/common':
         specifier: ^10.4.15
@@ -759,7 +759,7 @@ importers:
   examples/next-agent:
     dependencies:
       '@ai-sdk/openai':
-        specifier: 3.0.149
+        specifier: 3.0.150
         version: link:../../packages/openai
       '@ai-sdk/react':
         specifier: 3.0.351
@@ -967,7 +967,7 @@ importers:
   examples/next-openai-kasada-bot-protection:
     dependencies:
       '@ai-sdk/openai':
-        specifier: 3.0.149
+        specifier: 3.0.150
         version: link:../../packages/openai
       '@ai-sdk/react':
         specifier: 3.0.351
@@ -1016,7 +1016,7 @@ importers:
   examples/next-openai-pages:
     dependencies:
       '@ai-sdk/openai':
-        specifier: 3.0.149
+        specifier: 3.0.150
         version: link:../../packages/openai
       '@ai-sdk/react':
         specifier: 3.0.351
@@ -1062,7 +1062,7 @@ importers:
   examples/next-openai-telemetry:
     dependencies:
       '@ai-sdk/openai':
-        specifier: 3.0.149
+        specifier: 3.0.150
         version: link:../../packages/openai
       '@ai-sdk/react':
         specifier: 3.0.351
@@ -1120,7 +1120,7 @@ importers:
   examples/next-openai-telemetry-sentry:
     dependencies:
       '@ai-sdk/openai':
-        specifier: 3.0.149
+        specifier: 3.0.150
         version: link:../../packages/openai
       '@ai-sdk/react':
         specifier: 3.0.351
@@ -1184,7 +1184,7 @@ importers:
   examples/next-openai-upstash-rate-limits:
     dependencies:
       '@ai-sdk/openai':
-        specifier: 3.0.149
+        specifier: 3.0.150
         version: link:../../packages/openai
       '@ai-sdk/react':
         specifier: 3.0.351
@@ -1236,7 +1236,7 @@ importers:
   examples/node-http-server:
     dependencies:
       '@ai-sdk/openai':
-        specifier: 3.0.149
+        specifier: 3.0.150
         version: link:../../packages/openai
       ai:
         specifier: 6.0.348
@@ -1261,7 +1261,7 @@ importers:
   examples/nuxt-openai:
     dependencies:
       '@ai-sdk/openai':
-        specifier: 3.0.149
+        specifier: 3.0.150
         version: link:../../packages/openai
       '@ai-sdk/vue':
         specifier: 3.0.348
@@ -1316,7 +1316,7 @@ importers:
   examples/sveltekit-openai:
     devDependencies:
       '@ai-sdk/openai':
-        specifier: 3.0.149
+        specifier: 3.0.150
         version: link:../../packages/openai
       '@ai-sdk/provider-utils':
         specifier: 4.0.69
