@@ -1,4 +1,4 @@
-import { HarnessAgent } from '@ai-sdk/harness/agent';
+import { HarnessAgent, type HarnessAgentSession } from '@ai-sdk/harness/agent';
 import { createCursorACP } from './_create';
 import { tool, type ToolApprovalRequestOutput } from 'ai';
 import { z } from 'zod';
@@ -39,7 +39,7 @@ run(async () => {
     template: await agent.getSandboxTemplate(),
     ports: [4000],
   });
-  let session: Awaited<ReturnType<typeof agent.createSession>> | undefined;
+  let session: HarnessAgentSession | undefined;
   try {
     session = await agent.createSession({ sandboxSession });
     const approvalRequests: ToolApprovalRequestOutput<any>[] = [];
@@ -109,7 +109,9 @@ run(async () => {
       );
     }
   } finally {
-    await session?.destroy();
+    if (session && 'destroy' in session) {
+      await session.destroy();
+    }
     await sandboxSession.destroy();
   }
 });

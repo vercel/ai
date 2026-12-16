@@ -1,4 +1,4 @@
-import { HarnessAgent } from '@ai-sdk/harness/agent';
+import { HarnessAgent, type HarnessAgentSession } from '@ai-sdk/harness/agent';
 import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
 import type { ToolApprovalRequestOutput } from 'ai';
 import { createGrokBuild } from './_create';
@@ -52,7 +52,7 @@ When this skill is used, respond with exactly "${files[0].originalText}"
     timeout: 10 * 60 * 1000,
     template: await agent.getSandboxTemplate(),
   });
-  let session: Awaited<ReturnType<typeof agent.createSession>> | undefined;
+  let session: HarnessAgentSession | undefined;
   try {
     session = await agent.createSession({ sandboxSession });
     const approvalRequests: ToolApprovalRequestOutput<any>[] = [];
@@ -117,7 +117,9 @@ When this skill is used, respond with exactly "${files[0].originalText}"
     throw error;
   } finally {
     try {
-      await session?.destroy();
+      if (session && 'destroy' in session) {
+        await session.destroy();
+      }
     } finally {
       await sandboxSession.destroy();
     }

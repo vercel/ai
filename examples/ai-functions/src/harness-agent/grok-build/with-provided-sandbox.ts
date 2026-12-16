@@ -1,4 +1,4 @@
-import { HarnessAgent } from '@ai-sdk/harness/agent';
+import { HarnessAgent, type HarnessAgentSession } from '@ai-sdk/harness/agent';
 import { createGrokBuild } from './_create';
 import { createVercelNetworkSandboxSessionFromNativeSandbox } from '@ai-sdk/sandbox-vercel';
 import { Sandbox } from '@vercel/sandbox';
@@ -20,7 +20,7 @@ run(async () => {
 
   const sandboxSession =
     createVercelNetworkSandboxSessionFromNativeSandbox(sandbox);
-  let session: Awaited<ReturnType<typeof agent.createSession>> | undefined;
+  let session: HarnessAgentSession | undefined;
   try {
     session = await agent.createSession({ sandboxSession });
     const result = await agent.stream({
@@ -33,7 +33,9 @@ run(async () => {
     console.log('finishReason:', await result.finishReason);
     console.log('usage:', await result.usage);
   } finally {
-    await session?.destroy();
+    if (session && 'destroy' in session) {
+      await session.destroy();
+    }
     await sandboxSession.destroy();
   }
 });

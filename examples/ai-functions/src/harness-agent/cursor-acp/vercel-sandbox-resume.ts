@@ -1,4 +1,4 @@
-import { HarnessAgent } from '@ai-sdk/harness/agent';
+import { HarnessAgent, type HarnessAgentSession } from '@ai-sdk/harness/agent';
 import { resumeVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
 import {
   createACPHandoffSandbox,
@@ -83,7 +83,7 @@ run(async () => {
   const sandboxSession = await resumeVercelNetworkSandboxSession({
     sandboxId: saved.sandboxName,
   });
-  let session: Awaited<ReturnType<typeof agent.createSession>> | undefined;
+  let session: HarnessAgentSession | undefined;
   try {
     session = await agent.createSession({
       sandboxSession,
@@ -102,7 +102,9 @@ run(async () => {
       );
     }
   } finally {
-    await session?.destroy();
+    if (session && 'destroy' in session) {
+      await session.destroy();
+    }
     await sandboxSession.destroy();
   }
   await removeACPHandoffState({ statePath });

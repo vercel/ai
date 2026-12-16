@@ -1,4 +1,4 @@
-import { HarnessAgent } from '@ai-sdk/harness/agent';
+import { HarnessAgent, type HarnessAgentSession } from '@ai-sdk/harness/agent';
 import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
 import type { ToolApprovalRequestOutput } from 'ai';
 import { createCline } from './_create';
@@ -16,7 +16,7 @@ run(async () => {
     timeout: 10 * 60 * 1000,
     template: await agent.getSandboxTemplate(),
   });
-  let session: Awaited<ReturnType<typeof agent.createSession>> | undefined;
+  let session: HarnessAgentSession | undefined;
   try {
     session = await agent.createSession({ sandboxSession });
     const approvalRequests: ToolApprovalRequestOutput<any>[] = [];
@@ -68,7 +68,9 @@ run(async () => {
       }
     }
   } finally {
-    await session?.destroy();
+    if (session && 'destroy' in session) {
+      await session.destroy();
+    }
     await sandboxSession.destroy();
   }
 });

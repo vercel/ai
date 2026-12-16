@@ -1,4 +1,4 @@
-import { HarnessAgent } from '@ai-sdk/harness/agent';
+import { HarnessAgent, type HarnessAgentSession } from '@ai-sdk/harness/agent';
 import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
 import { createCodexACP } from './_create';
 import { printFullStream } from '../../lib/print-full-stream';
@@ -14,7 +14,7 @@ run(async () => {
     timeout: 10 * 60 * 1000,
     template: await agent.getSandboxTemplate(),
   });
-  let session: Awaited<ReturnType<typeof agent.createSession>> | undefined;
+  let session: HarnessAgentSession | undefined;
   try {
     session = await agent.createSession({ sandboxSession });
     const createResult = await agent.stream({
@@ -31,7 +31,9 @@ run(async () => {
     });
     await printFullStream({ result: editResult });
   } finally {
-    await session?.destroy();
+    if (session && 'destroy' in session) {
+      await session.destroy();
+    }
     await sandboxSession.destroy();
   }
 });

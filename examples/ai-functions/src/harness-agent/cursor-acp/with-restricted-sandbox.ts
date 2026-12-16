@@ -1,4 +1,4 @@
-import { HarnessAgent } from '@ai-sdk/harness/agent';
+import { HarnessAgent, type HarnessAgentSession } from '@ai-sdk/harness/agent';
 import {
   createVercelNetworkSandboxSessionFromNativeSandbox,
   createVercelSandboxSessionFromNativeSandbox,
@@ -24,7 +24,7 @@ run(async () => {
     harness: createCursorACP({ port: 4000, portEndpoint }),
   });
 
-  let session: Awaited<ReturnType<typeof agent.createSession>> | undefined;
+  let session: HarnessAgentSession | undefined;
   try {
     session = await agent.createSession({
       sandboxSession: createVercelSandboxSessionFromNativeSandbox(sandbox),
@@ -35,7 +35,9 @@ run(async () => {
     });
     await printFullStream({ result });
   } finally {
-    await session?.destroy();
+    if (session && 'destroy' in session) {
+      await session.destroy();
+    }
     await sandboxSession.destroy();
   }
 });

@@ -1,4 +1,4 @@
-import { HarnessAgent } from '@ai-sdk/harness/agent';
+import { HarnessAgent, type HarnessAgentSession } from '@ai-sdk/harness/agent';
 import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
 import { tool } from 'ai';
 import { z } from 'zod';
@@ -54,7 +54,7 @@ run(async () => {
         tools: { inspectImage },
       });
 
-      let session: Awaited<ReturnType<typeof agent.createSession>> | undefined;
+      let session: HarnessAgentSession | undefined;
       try {
         session = await agent.createSession({ sandboxSession });
         const options = { session, prompt: harnessToolModelOutputPrompt };
@@ -74,7 +74,9 @@ run(async () => {
           conversionCount,
         });
       } finally {
-        await session?.destroy();
+        if (session && 'destroy' in session) {
+          await session.destroy();
+        }
       }
     }
   } finally {
