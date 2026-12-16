@@ -5,7 +5,7 @@ description: Learn how to use Decision Models, a hosted Jev-compatible decision 
 
 # Decision Models
 
-[Decision Models](https://decisionmodels.io/?utm_source=github&utm_medium=docs&utm_campaign=integ-vercel-ai-sdk) is a hosted API for open-weight decision models, with an EU tier and a Global tier.
+[Decision Models](https://decisionmodels.io/?utm_source=github&utm_medium=docs&utm_campaign=integ-vercel-ai-sdk) is a decision API for open-weight models with hosting in the EU.
 It accepts the Jev-compatible `POST /v1/systemone` request shape, so you can call it from the experimental `experimental_decide` API with the [`@ai-sdk/typesafe-ai`](/providers/ai-sdk-providers/typesafe-ai) provider pointed at its base URL.
 There is no separate Decision Models package.
 
@@ -49,8 +49,7 @@ const decisionModels = createTypeSafeAi({
 
 - **headers** _Record&lt;string,string&gt;_
 
-  The optional `S1-Region` header selects the `eu` or `global` tier for the request.
-  Without it, the default region of your API key applies.
+  Set `S1-Region: eu` to request EU-hosted inference. You can omit it when your API key already defaults to EU routing.
 
 ## Decisions
 
@@ -91,6 +90,6 @@ The AI SDK sends all questions of one `experimental_decide` call in a single req
 | ---------- | ----- | --------------------- |
 | `s1-fast`  | Text  | 1                     |
 | `s1-pro`   | Text  | 3                     |
-| `reax-1.4` | Text  | 3                     |
+| `reax-1.5` | Text  | 3                     |
 
 The example on this page uses a text-only `choice` question. Image states and `box` questions are not covered here.
