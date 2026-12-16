@@ -1,8 +1,8 @@
 import {
-  HarnessCapabilityUnsupportedError,
-  type HarnessV1NetworkPolicy,
-  type HarnessV1RequestTransformation,
-} from '@ai-sdk/harness';
+  InvalidArgumentError,
+  type Experimental_SandboxV4NetworkPolicy as SandboxV4NetworkPolicy,
+  type Experimental_SandboxV4RequestTransformation as SandboxV4RequestTransformation,
+} from '@ai-sdk/provider';
 import type {
   NetworkPolicy,
   NetworkPolicyKeyValueMatcher,
@@ -10,8 +10,6 @@ import type {
   NetworkPolicyRule,
   Sandbox,
 } from '@vercel/sandbox';
-
-const VERCEL_PROVIDER_ID = 'vercel-sandbox';
 
 type NetworkAccessPolicy =
   | { readonly mode: 'allow-all' }
@@ -31,7 +29,7 @@ type ForwardRule = {
 
 type ManagedPolicyState = {
   readonly accessPolicy: NetworkAccessPolicy;
-  readonly requestTransformations: ReadonlyArray<HarnessV1RequestTransformation>;
+  readonly requestTransformations: ReadonlyArray<SandboxV4RequestTransformation>;
   readonly forwardRules: ReadonlyArray<ForwardRule>;
   readonly effectivePolicy: NetworkPolicy;
 };
@@ -50,7 +48,7 @@ type CurrentPolicyInspection = {
  * that structure through `sandbox.update()`.
  */
 export class VercelNetworkPolicyManager {
-  readonly #sandbox: Sandbox;
+  #sandbox: Sandbox;
   #state: ManagedPolicyState | undefined;
   #mutationQueue: Promise<void> = Promise.resolve();
 
@@ -58,8 +56,20 @@ export class VercelNetworkPolicyManager {
     this.#sandbox = sandbox;
   }
 
-  setNetworkPolicy(policy: HarnessV1NetworkPolicy): Promise<void> {
+  /**
+   * Rebind the manager to a refreshed `Sandbox` instance for the same running
+   * session without discarding previously composed request transformations.
+   */
+  setSandbox(sandbox: Sandbox): void {
+    this.#sandbox = sandbox;
+  }
+
+  setNetworkPolicy(
+    policy: SandboxV4NetworkPolicy,
+    options?: { abortSignal?: AbortSignal },
+  ): Promise<void> {
     return this.#enqueueMutation(async () => {
+      options?.abortSignal?.throwIfAborted();
       const inspection = await this.#inspectPolicy();
       if (
         this.#state == null &&
@@ -77,28 +87,34 @@ export class VercelNetworkPolicyManager {
           [],
         forwardRules: inspection.forwardRules.map(cloneForwardRule),
         currentPolicy: inspection.currentPolicy,
+        abortSignal: options?.abortSignal,
       });
     });
   }
 
   setRequestTransformations(
-    transformations: ReadonlyArray<HarnessV1RequestTransformation>,
+    transformations: ReadonlyArray<SandboxV4RequestTransformation>,
+    options?: { abortSignal?: AbortSignal },
   ): Promise<void> {
     return this.#enqueueMutation(async () => {
+      options?.abortSignal?.throwIfAborted();
       const inspection = await this.#inspectPolicy();
       await this.#applyState({
         accessPolicy: inspection.accessPolicy,
         requestTransformations: transformations.map(cloneRequestTransformation),
         forwardRules: inspection.forwardRules.map(cloneForwardRule),
         currentPolicy: inspection.currentPolicy,
+        abortSignal: options?.abortSignal,
       });
     });
   }
 
   addRequestTransformations(
-    transformations: ReadonlyArray<HarnessV1RequestTransformation>,
+    transformations: ReadonlyArray<SandboxV4RequestTransformation>,
+    options?: { abortSignal?: AbortSignal },
   ): Promise<void> {
     return this.#enqueueMutation(async () => {
+      options?.abortSignal?.throwIfAborted();
       const inspection = await this.#inspectPolicy();
       const incomingTransformations = transformations.map(
         cloneRequestTransformation,
@@ -142,6 +158,7 @@ export class VercelNetworkPolicyManager {
               }),
         forwardRules: inspection.forwardRules.map(cloneForwardRule),
         currentPolicy: inspection.currentPolicy,
+        abortSignal: options?.abortSignal,
       });
     });
   }
@@ -214,11 +231,13 @@ export class VercelNetworkPolicyManager {
     requestTransformations,
     forwardRules,
     currentPolicy,
+    abortSignal,
   }: {
     accessPolicy: NetworkAccessPolicy;
-    requestTransformations: ReadonlyArray<HarnessV1RequestTransformation>;
+    requestTransformations: ReadonlyArray<SandboxV4RequestTransformation>;
     forwardRules: ReadonlyArray<ForwardRule>;
     currentPolicy: NetworkPolicy;
+    abortSignal?: AbortSignal;
   }): Promise<void> {
     const effectivePolicy = composeNetworkPolicy({
       accessPolicy,
@@ -232,7 +251,14 @@ export class VercelNetworkPolicyManager {
         second: effectivePolicy,
       })
     ) {
-      await this.#sandbox.update({ networkPolicy: effectivePolicy });
+      if (abortSignal != null) {
+        await this.#sandbox.update(
+          { networkPolicy: effectivePolicy },
+          { signal: abortSignal },
+        );
+      } else {
+        await this.#sandbox.update({ networkPolicy: effectivePolicy });
+      }
     }
 
     this.#state = {
@@ -300,8 +326,18 @@ function inspectCurrentPolicy(policy: NetworkPolicy): CurrentPolicyInspection {
   };
 }
 
+export function toVercelCreateNetworkPolicy(
+  policy: SandboxV4NetworkPolicy,
+): NetworkPolicy {
+  return composeNetworkPolicy({
+    accessPolicy: toNetworkAccessPolicy(policy),
+    requestTransformations: [],
+    forwardRules: [],
+  });
+}
+
 function toNetworkAccessPolicy(
-  policy: HarnessV1NetworkPolicy,
+  policy: SandboxV4NetworkPolicy,
 ): NetworkAccessPolicy {
   switch (policy.mode) {
     case 'allow-all':
@@ -337,7 +373,7 @@ function composeNetworkPolicy({
   forwardRules,
 }: {
   accessPolicy: NetworkAccessPolicy;
-  requestTransformations: ReadonlyArray<HarnessV1RequestTransformation>;
+  requestTransformations: ReadonlyArray<SandboxV4RequestTransformation>;
   forwardRules: ReadonlyArray<ForwardRule>;
 }): NetworkPolicy {
   /*
@@ -530,7 +566,7 @@ function appendRule({
 }
 
 function toVercelRequestTransformationRule(
-  transformation: HarnessV1RequestTransformation,
+  transformation: SandboxV4RequestTransformation,
 ): NetworkPolicyRule {
   const {
     host: _host,
@@ -612,9 +648,9 @@ function mergeRequestTransformations({
   existing,
   incoming,
 }: {
-  existing: ReadonlyArray<HarnessV1RequestTransformation>;
-  incoming: ReadonlyArray<HarnessV1RequestTransformation>;
-}): HarnessV1RequestTransformation[] {
+  existing: ReadonlyArray<SandboxV4RequestTransformation>;
+  incoming: ReadonlyArray<SandboxV4RequestTransformation>;
+}): SandboxV4RequestTransformation[] {
   const merged = existing.map(cloneRequestTransformation);
   const identities = new Map(
     merged.map((transformation, index) => [
@@ -639,7 +675,7 @@ function mergeRequestTransformations({
 }
 
 function getRequestTransformationIdentity(
-  transformation: HarnessV1RequestTransformation,
+  transformation: SandboxV4RequestTransformation,
 ): string {
   return stableSerialize({
     match: transformation.match,
@@ -667,8 +703,8 @@ function stableSerialize(value: unknown): string {
 }
 
 function cloneRequestTransformation(
-  transformation: HarnessV1RequestTransformation,
-): HarnessV1RequestTransformation {
+  transformation: SandboxV4RequestTransformation,
+): SandboxV4RequestTransformation {
   return {
     match: {
       host: transformation.match.host,
@@ -753,9 +789,9 @@ function cloneMatcher(matcher: NetworkPolicyMatcher): NetworkPolicyMatcher {
 
 function cloneHarnessKeyValueMatcher(
   matcher: NonNullable<
-    HarnessV1RequestTransformation['match']['headers']
+    SandboxV4RequestTransformation['match']['headers']
   >[number],
-): NonNullable<HarnessV1RequestTransformation['match']['headers']>[number] {
+): NonNullable<SandboxV4RequestTransformation['match']['headers']>[number] {
   return {
     ...(matcher.key == null ? {} : { key: cloneHarnessMatcher(matcher.key) }),
     ...(matcher.value == null
@@ -765,8 +801,8 @@ function cloneHarnessKeyValueMatcher(
 }
 
 function cloneHarnessMatcher(
-  matcher: NonNullable<HarnessV1RequestTransformation['match']['path']>,
-): NonNullable<HarnessV1RequestTransformation['match']['path']> {
+  matcher: NonNullable<SandboxV4RequestTransformation['match']['path']>,
+): NonNullable<SandboxV4RequestTransformation['match']['path']> {
   if ('exact' in matcher) {
     return { exact: matcher.exact };
   }
@@ -776,16 +812,14 @@ function cloneHarnessMatcher(
   return { regex: matcher.regex };
 }
 
-function createPolicyConflictError(
-  message: string,
-): HarnessCapabilityUnsupportedError {
-  return new HarnessCapabilityUnsupportedError({
-    harnessId: VERCEL_PROVIDER_ID,
+function createPolicyConflictError(message: string): InvalidArgumentError {
+  return new InvalidArgumentError({
+    argument: 'networkPolicy',
     message,
   });
 }
 
-function createResponseRuleConflictError(): HarnessCapabilityUnsupportedError {
+function createResponseRuleConflictError(): InvalidArgumentError {
   return createPolicyConflictError(
     'Cannot mutate the network policy because the current Vercel Sandbox policy contains response rules that cannot be preserved safely. Manage this policy through the native Sandbox SDK with the complete original rules instead.',
   );
