@@ -4,7 +4,7 @@ import type { InferUITools, UIMessage } from 'ai';
 import { addNoteTool } from '@/lib/add-note-tool';
 import { badMarkerTool } from '@/lib/bad-marker-tool';
 import { recipeStructuredOutput } from '@/lib/recipe-structured-output';
-import { getSandboxSession } from '@/lib/sandbox';
+import { createGetSandboxSession } from '@/lib/sandbox';
 import { getWorld } from '@/lib/world';
 
 /**
@@ -14,7 +14,7 @@ export const agent = new HarnessAgent({
   id: 'codex-recipe-structured-output',
   harness: codex,
   world: getWorld(),
-  getSandboxSession,
+  getSandboxSession: createGetSandboxSession({ harness: codex }),
   tools: { badMarker: badMarkerTool, addNote: addNoteTool },
   output: recipeStructuredOutput,
 });
