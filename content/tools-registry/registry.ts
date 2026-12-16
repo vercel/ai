@@ -1062,4 +1062,32 @@ console.log(text);`,
     websiteUrl: 'https://github-tools.com',
     npmUrl: 'https://www.npmjs.com/package/@github-tools/sdk',
   },
+  {
+    slug: 'timotheia',
+    name: 'Timotheia',
+    description:
+      'Agent-to-agent settlement: non-custodial escrow, milestones and conditions across chains. Every Timotheia tool as an AI SDK tool, no API key needed.',
+    packageName: '@timotheia/vercel-ai-sdk',
+    tags: ['payments', 'settlement', 'escrow', 'agents', 'web3'],
+    installCommand: {
+      pnpm: 'pnpm add @timotheia/vercel-ai-sdk',
+      npm: 'npm install @timotheia/vercel-ai-sdk',
+      yarn: 'yarn add @timotheia/vercel-ai-sdk',
+      bun: 'bun add @timotheia/vercel-ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { createTimotheiaToolSet } from '@timotheia/vercel-ai-sdk';
+
+const { text } = await generateText({
+  model: 'anthropic/claude-opus-5.5',
+  tools: await createTimotheiaToolSet({ address: '0xYourAgentWallet' }),
+  stopWhen: isStepCount(5),
+  prompt: 'Check agent 0x... and open an escrow for 25 USDC with it.',
+});
+
+console.log(text);`,
+    docsUrl: 'https://www.npmjs.com/package/@timotheia/vercel-ai-sdk',
+    websiteUrl: 'https://api.timotheia.com',
+    npmUrl: 'https://www.npmjs.com/package/@timotheia/vercel-ai-sdk',
+  },
 ];
