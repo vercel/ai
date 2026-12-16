@@ -25,6 +25,7 @@ import { openaiFailedResponseHandler } from '../openai-error';
 import { getOpenAILanguageModelCapabilities } from '../openai-language-model-capabilities';
 import { normalizeOpenAIJsonSchema } from '../normalize-openai-json-schema';
 import { throwIfOpenAIStreamErrorBeforeOutput } from '../openai-stream-error';
+import { removeUnsupportedPromptCacheBreakpoints } from '../remove-unsupported-prompt-cache-breakpoints';
 import {
   convertOpenAIChatUsage,
   type OpenAIChatUsage,
@@ -131,7 +132,14 @@ export class OpenAIChatLanguageModel implements LanguageModelV3 {
 
     const { messages, warnings: messageWarnings } = convertToOpenAIChatMessages(
       {
-        prompt,
+        prompt: removeUnsupportedPromptCacheBreakpoints({
+          prompt,
+          providerOptionsNames: this.config.provider.includes('azure')
+            ? ['azure', 'openai']
+            : ['openai'],
+          support: modelCapabilities.supportsPromptCacheBreakpoints,
+          warnings,
+        }),
         systemMessageMode:
           openaiOptions.systemMessageMode ??
           (isReasoningModel
