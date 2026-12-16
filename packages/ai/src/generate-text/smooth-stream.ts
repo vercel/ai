@@ -3,7 +3,8 @@ import type { SharedV4ProviderMetadata } from '@ai-sdk/provider';
 import type { TextStreamPart } from './stream-text-result';
 
 const CHUNKING_REGEXPS = {
-  word: /\S+\s+/m,
+  // `\S+\s+` would take quadratic time on text without whitespace.
+  word: /\S\s+/m,
   line: /\n+/m,
 };
 
