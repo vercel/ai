@@ -30,6 +30,23 @@ export const metaDocs = {
         ['Max Images Per Call', 'maxImagesPerCall', v => v ?? 'Not declared'],
       ],
     },
+    {
+      id: 'meta-video',
+      capability: 'video',
+      columns: [
+        ['Image Input', 'inputs.image'],
+        ['First Frame', 'inputs.firstFrame'],
+        ['Last Frame', 'inputs.lastFrame'],
+        ['Reference Images', 'inputs.referenceImage'],
+        ['Reference Video', 'inputs.referenceVideo'],
+        ['Audio', 'generateAudio'],
+        ['Aspect Ratio', 'aspectRatio'],
+        ['Resolution', 'resolution'],
+        ['Duration', 'duration'],
+        ['FPS', 'fps'],
+        ['Seed', 'seed'],
+      ],
+    },
   ],
   providerOptionTables: [{ id: 'meta-provider-options' }],
 };

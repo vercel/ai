@@ -5,6 +5,7 @@ import { MetaImageModel } from './meta-image-model';
 import { metaModelCapabilities } from './meta-model-capabilities';
 import { createMeta, meta } from './meta-provider';
 import { MetaResponsesLanguageModel } from './meta-responses-language-model';
+import { MetaVideoModel } from './meta-video-model';
 
 vi.mock('./version', () => ({
   VERSION: '0.0.0-test',
@@ -76,6 +77,20 @@ describe('createMeta', () => {
       expect(model).toBeInstanceOf(MetaImageModel);
       expect(model.provider).toBe('meta.image');
       expect(model.modelId).toBe('muse-image-1.0');
+    }
+  });
+
+  it('creates video models', () => {
+    const provider = createMeta({ apiKey: 'test-api-key' });
+
+    for (const model of [
+      provider.video('muse-video-2.0'),
+      provider.videoModel('muse-video-2.0'),
+    ]) {
+      expect(model).toBeInstanceOf(MetaVideoModel);
+      expect(model.provider).toBe('meta.video');
+      expect(model.modelId).toBe('muse-video-2.0');
+      expect(model.specificationVersion).toBe('v4');
     }
   });
 
@@ -188,6 +203,38 @@ describe('metaModelCapabilities', () => {
     ).toMatchObject({
       operation: 'image',
       capabilities: { fileInput: true, maskInput: false, maxImagesPerCall: 10 },
+    });
+  });
+
+  it('returns the capabilities of a video model', () => {
+    expect(
+      metaModelCapabilities('muse-video-2.0')?.endpoints.video,
+    ).toMatchObject({
+      operation: 'video',
+      capabilities: {
+        inputs: {
+          text: true,
+          image: true,
+          firstFrame: true,
+          lastFrame: false,
+          referenceImage: true,
+          referenceVideo: true,
+        },
+        generateAudio: false,
+        aspectRatio: true,
+        resolution: true,
+        duration: true,
+        fps: false,
+        seed: false,
+        maxVideosPerCall: 1,
+      },
+      providerOptions: {
+        referenceImages: { support: true },
+        referenceVideos: { support: true },
+        referenceAudios: { support: true },
+        previousVideo: { support: true },
+        safetyIdentifier: { support: true },
+      },
     });
   });
 

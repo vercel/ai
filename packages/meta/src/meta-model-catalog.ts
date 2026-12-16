@@ -5,6 +5,7 @@ import type {
 } from '@ai-sdk/provider';
 import type { MetaImageModelOptions } from './meta-image-model-options';
 import type { MetaLanguageModelResponsesOptions } from './meta-responses-language-model-options';
+import type { MetaVideoModelOptions } from './meta-video-model-options';
 
 /** Options accepted under `providerOptions.meta`. */
 export const metaProviderOptions = {
@@ -62,6 +63,43 @@ export const metaProviderOptions = {
       description: 'Tools the image generator may use before it renders.',
     },
   } satisfies Record<keyof MetaImageModelOptions, ProviderOptionDefinition>,
+  video: {
+    referenceImages: {
+      description:
+        'Up to 20 reference images (`fileId` or `imageUrl`), named `@Image1`, `@Image2`, ... in the prompt.',
+    },
+    referenceVideos: {
+      description:
+        'Up to 5 reference videos (`videoUrl`, `fileId`, or `videoId`), named `@Video1`, `@Video2`, ... in the prompt.',
+    },
+    referenceAudios: {
+      description:
+        'Up to 5 reference voice or music clips (`audioUrl` or `fileId`), named `@Audio1`, `@Audio2`, ... in the prompt.',
+    },
+    previousVideo: {
+      description:
+        'A clip to continue from its final frame (`videoUrl`, `fileId`, or `videoId`).',
+    },
+    ratio: {
+      description:
+        'Output aspect ratio (`16:9`, `9:16`, `4:3`, `3:4`, `1:1`, or `21:9`). Overrides `aspectRatio`.',
+    },
+    resolution: {
+      description: 'Output resolution tier (`720p`). Overrides `resolution`.',
+    },
+    safetyIdentifier: {
+      description:
+        'Stable end-user identifier, up to 64 characters, for abuse detection.',
+    },
+    pollIntervalMs: {
+      description:
+        'Interval in milliseconds between job status polls in `doGenerate`. Defaults to `10000`.',
+    },
+    pollTimeoutMs: {
+      description:
+        'Maximum time in milliseconds to wait for job completion in `doGenerate`. Defaults to `600000`.',
+    },
+  } satisfies Record<keyof MetaVideoModelOptions, ProviderOptionDefinition>,
 } as const satisfies ProviderOptionDefinitions;
 
 // Reasoning cannot be disabled, so `none` is not an accepted effort.
@@ -168,13 +206,56 @@ export function getMetaImageModelEntry(_modelId: string) {
   return imageModelEntry;
 }
 
+const videoModelEntry = {
+  capabilities: {
+    video: {
+      inputs: {
+        text: true,
+        image: true,
+        firstFrame: true,
+        lastFrame: false,
+        referenceImage: true,
+        referenceVideo: true,
+      },
+      generateAudio: false,
+      aspectRatio: true,
+      resolution: true,
+      duration: true,
+      fps: false,
+      seed: false,
+      maxVideosPerCall: 1,
+    },
+  },
+  providerOptions: {
+    video: {
+      referenceImages: true,
+      referenceVideos: true,
+      referenceAudios: true,
+      previousVideo: true,
+      ratio: true,
+      resolution: true,
+      safetyIdentifier: true,
+      pollIntervalMs: true,
+      pollTimeoutMs: true,
+    },
+  },
+} as const satisfies ModelEntry;
+
+const videoModelIds = ['muse-video-2.0'] as const;
+
+export function getMetaVideoModelEntry(_modelId: string) {
+  return videoModelEntry;
+}
+
 export const metaModelCatalog: Readonly<Record<string, ModelEntry>> = {
   ...listedLanguageModelEntries,
   ...Object.fromEntries(imageModelIds.map(id => [id, imageModelEntry])),
+  ...Object.fromEntries(videoModelIds.map(id => [id, videoModelEntry])),
 };
 
 /** Known model IDs, derived from the declarations used to build the catalog. */
 export type MetaModelIds = {
   language: keyof typeof languageModelDefinitions;
   image: (typeof imageModelIds)[number];
+  video: (typeof videoModelIds)[number];
 };
