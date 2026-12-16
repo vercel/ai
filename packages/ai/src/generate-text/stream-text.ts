@@ -131,7 +131,11 @@ import type {
   OnLanguageModelCallStartCallback,
 } from './language-model-events';
 import { text, type Output } from './output';
-import { createArrayStreamParser } from '../util/array-output-stream';
+import {
+  createArrayOutputChunk,
+  createArrayStreamParser,
+  type ArrayOutputSnapshot,
+} from '../util/array-output-stream';
 import {
   createSingleConsumerStreamTextResult,
   type StreamTextSingleConsumerResult,
@@ -1142,13 +1146,13 @@ function createOutputTransformStream<
   let textChunk = '';
   let textProviderMetadata: ProviderMetadata | undefined = undefined;
   let arrayStreamParser = createArrayStreamParser(output);
-  let lastArrayPartial: InferPartialOutput<OUTPUT> | undefined;
+  let lastArraySnapshot: ArrayOutputSnapshot<unknown> | undefined;
   let lastPublishedValue: string | undefined = undefined;
   let hasPublishedValue = false;
 
   function resetOutputState() {
     arrayStreamParser = createArrayStreamParser(output);
-    lastArrayPartial = undefined;
+    lastArraySnapshot = undefined;
     firstTextChunkId = undefined;
     text = '';
     textChunk = '';
@@ -1157,40 +1161,15 @@ function createOutputTransformStream<
     hasPublishedValue = false;
   }
 
-  function enqueueChunk({
-    controller,
-    chunk,
-  }: {
-    controller: TransformStreamDefaultController<
-      InternalEnrichedStreamPart<TOOLS, InferPartialOutput<OUTPUT>>
-    >;
-    chunk: EnrichedStreamPart<TOOLS, InferPartialOutput<OUTPUT>>;
-  }) {
-    controller.enqueue(chunk);
-  }
-
-  function publishTextChunk({
-    controller,
-    partialOutput,
-  }: {
-    controller: TransformStreamDefaultController<
-      InternalEnrichedStreamPart<TOOLS, InferPartialOutput<OUTPUT>>
-    >;
-    partialOutput?: InferPartialOutput<OUTPUT>;
-  }) {
-    enqueueChunk({
-      controller,
-      chunk: {
-        part: {
-          type: 'text-delta',
-          id: firstTextChunkId!,
-          text: textChunk,
-          providerMetadata: textProviderMetadata,
-        },
-        partialOutput,
-      },
-    });
+  function takeTextPart(): TextStreamPart<TOOLS> {
+    const part: TextStreamPart<TOOLS> = {
+      type: 'text-delta',
+      id: firstTextChunkId!,
+      text: textChunk,
+      providerMetadata: textProviderMetadata,
+    };
     textChunk = '';
+    return part;
   }
 
   return new TransformStream<
@@ -1218,7 +1197,7 @@ function createOutputTransformStream<
 
       // ensure that we publish the last text chunk before the step finish:
       if (chunk.type === 'finish-step' && textChunk.length > 0) {
-        publishTextChunk({ controller });
+        controller.enqueue({ part: takeTextPart(), partialOutput: undefined });
       }
 
       if (
@@ -1226,10 +1205,7 @@ function createOutputTransformStream<
         chunk.type !== 'text-start' &&
         chunk.type !== 'text-end'
       ) {
-        enqueueChunk({
-          controller,
-          chunk: { part: chunk, partialOutput: undefined },
-        });
+        controller.enqueue({ part: chunk, partialOutput: undefined });
         return;
       }
 
@@ -1238,29 +1214,18 @@ function createOutputTransformStream<
       if (firstTextChunkId == null) {
         firstTextChunkId = chunk.id;
       } else if (chunk.id !== firstTextChunkId) {
-        enqueueChunk({
-          controller,
-          chunk: { part: chunk, partialOutput: undefined },
-        });
+        controller.enqueue({ part: chunk, partialOutput: undefined });
         return;
       }
 
-      if (chunk.type === 'text-start') {
-        enqueueChunk({
-          controller,
-          chunk: { part: chunk, partialOutput: undefined },
-        });
-        return;
-      }
-
-      if (chunk.type === 'text-end') {
-        if (textChunk.length > 0) {
-          publishTextChunk({ controller });
+      if (chunk.type !== 'text-delta') {
+        if (chunk.type === 'text-end' && textChunk.length > 0) {
+          controller.enqueue({
+            part: takeTextPart(),
+            partialOutput: undefined,
+          });
         }
-        enqueueChunk({
-          controller,
-          chunk: { part: chunk, partialOutput: undefined },
-        });
+        controller.enqueue({ part: chunk, partialOutput: undefined });
         return;
       }
 
@@ -1269,10 +1234,7 @@ function createOutputTransformStream<
       textProviderMetadata = chunk.providerMetadata ?? textProviderMetadata;
 
       if (chunk.text.length === 0 && chunk.providerMetadata != null) {
-        enqueueChunk({
-          controller,
-          chunk: { part: chunk, partialOutput: undefined },
-        });
+        controller.enqueue({ part: chunk, partialOutput: undefined });
         return;
       }
 
@@ -1282,14 +1244,20 @@ function createOutputTransformStream<
         const result = await arrayStreamParser(chunk.text);
         if (result !== 'fallback') {
           if (result != null) {
-            lastArrayPartial = result.partial as InferPartialOutput<OUTPUT>;
-            publishTextChunk({ controller, partialOutput: lastArrayPartial });
+            lastArraySnapshot = result;
+            // Only Output.array registers an incremental array parser.
+            controller.enqueue(
+              createArrayOutputChunk(
+                takeTextPart(),
+                result,
+              ) as EnrichedStreamPart<TOOLS, InferPartialOutput<OUTPUT>>,
+            );
           }
           return;
         }
         arrayStreamParser = undefined;
-        if (lastArrayPartial != null) {
-          lastPublishedValue = JSON.stringify(lastArrayPartial);
+        if (lastArraySnapshot != null) {
+          lastPublishedValue = JSON.stringify(lastArraySnapshot.partial);
           hasPublishedValue = true;
         }
       }
@@ -1306,7 +1274,10 @@ function createOutputTransformStream<
             ? result.partial
             : JSON.stringify(result.partial);
         if (!hasPublishedValue || currentValue !== lastPublishedValue) {
-          publishTextChunk({ controller, partialOutput: result.partial });
+          controller.enqueue({
+            part: takeTextPart(),
+            partialOutput: result.partial,
+          });
           lastPublishedValue = currentValue;
           hasPublishedValue = true;
         }
