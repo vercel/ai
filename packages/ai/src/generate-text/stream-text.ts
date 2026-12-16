@@ -132,6 +132,11 @@ import type {
 } from './language-model-events';
 import { text, type Output } from './output';
 import {
+  createJsonArrayStreamParser,
+  parseJsonPartialOutput,
+  type JsonArraySnapshot,
+} from '../util/json-array-stream';
+import {
   createArrayOutputChunk,
   createArrayStreamParser,
   type ArrayOutputSnapshot,
@@ -1137,6 +1142,7 @@ function createOutputTransformStream<
 >(
   output: OUTPUT,
   collectOutput = true,
+  partials?: Array<EnrichedStreamPart<TOOLS, InferPartialOutput<OUTPUT>>>,
 ): TransformStream<
   InternalTextStreamPart<TOOLS>,
   InternalEnrichedStreamPart<TOOLS, InferPartialOutput<OUTPUT>>
@@ -1145,14 +1151,20 @@ function createOutputTransformStream<
   let text = '';
   let textChunk = '';
   let textProviderMetadata: ProviderMetadata | undefined = undefined;
+
+  let jsonStreamParser = createJsonArrayStreamParser(output);
   let arrayStreamParser = createArrayStreamParser(output);
-  let lastArraySnapshot: ArrayOutputSnapshot<unknown> | undefined;
+  let lastSnapshot:
+    | ArrayOutputSnapshot<unknown>
+    | JsonArraySnapshot
+    | undefined;
   let lastPublishedValue: string | undefined = undefined;
   let hasPublishedValue = false;
 
   function resetOutputState() {
+    jsonStreamParser = createJsonArrayStreamParser(output);
     arrayStreamParser = createArrayStreamParser(output);
-    lastArraySnapshot = undefined;
+    lastSnapshot = undefined;
     firstTextChunkId = undefined;
     text = '';
     textChunk = '';
@@ -1244,7 +1256,7 @@ function createOutputTransformStream<
         const result = await arrayStreamParser(chunk.text);
         if (result !== 'fallback') {
           if (result != null) {
-            lastArraySnapshot = result;
+            lastSnapshot = result;
             // Only Output.array registers an incremental array parser.
             controller.enqueue(
               createArrayOutputChunk(
@@ -1256,10 +1268,33 @@ function createOutputTransformStream<
           return;
         }
         arrayStreamParser = undefined;
-        if (lastArraySnapshot != null) {
-          lastPublishedValue = JSON.stringify(lastArraySnapshot.partial);
-          hasPublishedValue = true;
+      }
+
+      if (jsonStreamParser != null) {
+        const snapshot = await jsonStreamParser(text, chunk.text);
+        if (snapshot === 'fallback') {
+          jsonStreamParser = undefined;
+        } else if (snapshot !== 'prefix') {
+          if (snapshot != null) {
+            lastSnapshot = snapshot;
+            const enriched = {
+              part: takeTextPart(),
+              get partialOutput() {
+                return snapshot.partial as InferPartialOutput<OUTPUT>;
+              },
+            };
+            partials?.push(enriched);
+            controller.enqueue(enriched);
+          }
+          return;
         }
+      }
+
+      // On fallback, compare against the last emitted prefix just once.
+      if (lastSnapshot != null) {
+        lastPublishedValue = JSON.stringify(lastSnapshot.partial);
+        lastSnapshot = undefined;
+        hasPublishedValue = true;
       }
 
       // only publish if partial json can be parsed:
@@ -1274,10 +1309,12 @@ function createOutputTransformStream<
             ? result.partial
             : JSON.stringify(result.partial);
         if (!hasPublishedValue || currentValue !== lastPublishedValue) {
-          controller.enqueue({
+          const enriched = {
             part: takeTextPart(),
             partialOutput: result.partial,
-          });
+          };
+          partials?.push(enriched);
+          controller.enqueue(enriched);
           lastPublishedValue = currentValue;
           hasPublishedValue = true;
         }
@@ -1410,6 +1447,10 @@ class DefaultStreamTextResult<
   private readonly closeStream: () => void;
 
   private baseStream: ReadableStream<
+    EnrichedStreamPart<TOOLS, InferPartialOutput<OUTPUT>>
+  >;
+
+  private completedPartials?: Array<
     EnrichedStreamPart<TOOLS, InferPartialOutput<OUTPUT>>
   >;
 
@@ -1702,6 +1743,13 @@ class DefaultStreamTextResult<
         callbacks: [onStepError, telemetryDispatcher.onStepError],
       });
     };
+
+    // Index the same chunks held by the replay stream. A completed reader
+    // can then skip the tee and transforms, including non-output events.
+    const partials =
+      retention.replay && output?.parsePartialOutput === parseJsonPartialOutput
+        ? new Array<EnrichedStreamPart<TOOLS, InferPartialOutput<OUTPUT>>>()
+        : undefined;
 
     const eventProcessor = new TransformStream<
       InternalEnrichedStreamPart<TOOLS, InferPartialOutput<OUTPUT>>,
@@ -2102,6 +2150,7 @@ class DefaultStreamTextResult<
               callbacks: telemetryDispatcher.onEnd,
             }),
           ]);
+          self.completedPartials = partials;
         } catch (error) {
           controller.error(error);
         } finally {
@@ -2242,6 +2291,7 @@ class DefaultStreamTextResult<
         createOutputTransformStream(
           output ?? text(),
           retention.replay || output != null,
+          partials,
         ),
       )
       .pipeThrough(eventProcessor);
@@ -3886,12 +3936,15 @@ class DefaultStreamTextResult<
     });
   }
 
-  get steps() {
-    // when any of the promises are accessed, the stream is consumed
-    // so it resolves without needing to consume the stream separately
-    if (this.retention.replay) this.consumeStream();
+  private resultPromise<T>(result: DelayedPromise<T>) {
+    // Drive a pending result, but don't tee and drain the entire replay
+    // buffer again when reading metadata after the stream has finished.
+    if (this.retention.replay && result.isPending()) this.consumeStream();
+    return result.promise;
+  }
 
-    return this._steps.promise;
+  get steps() {
+    return this.resultPromise(this._steps);
   }
 
   get finalStep() {
@@ -3987,35 +4040,19 @@ class DefaultStreamTextResult<
   }
 
   get totalUsage() {
-    // when any of the promises are accessed, the stream is consumed
-    // so it resolves without needing to consume the stream separately
-    if (this.retention.replay) this.consumeStream();
-
-    return this._totalUsage.promise;
+    return this.resultPromise(this._totalUsage);
   }
 
   get finishReason() {
-    // when any of the promises are accessed, the stream is consumed
-    // so it resolves without needing to consume the stream separately
-    if (this.retention.replay) this.consumeStream();
-
-    return this._finishReason.promise;
+    return this.resultPromise(this._finishReason);
   }
 
   get rawFinishReason() {
-    // when any of the promises are accessed, the stream is consumed
-    // so it resolves without needing to consume the stream separately
-    if (this.retention.replay) this.consumeStream();
-
-    return this._rawFinishReason.promise;
+    return this.resultPromise(this._rawFinishReason);
   }
 
   get stoppedBy() {
-    // when any of the promises are accessed, the stream is consumed
-    // so it resolves without needing to consume the stream separately
-    if (this.retention.replay) this.consumeStream();
-
-    return this._stoppedBy.promise;
+    return this.resultPromise(this._stoppedBy);
   }
 
   /**
@@ -4156,6 +4193,24 @@ class DefaultStreamTextResult<
   }
 
   get partialOutputStream(): AsyncIterableStream<InferPartialOutput<OUTPUT>> {
+    const partials = this.completedPartials;
+    if (partials != null) {
+      let index = 0;
+      return asAsyncIterableStream(
+        new ReadableStream<InferPartialOutput<OUTPUT>>(
+          {
+            pull(controller) {
+              if (index < partials.length) {
+                controller.enqueue(partials[index++].partialOutput!);
+              }
+              if (index === partials.length) controller.close();
+            },
+          },
+          { highWaterMark: 0 },
+        ),
+      );
+    }
+
     if (!this.retention.replay && this.outputSpecification == null) {
       throw new UnsupportedFunctionalityError({
         functionality:

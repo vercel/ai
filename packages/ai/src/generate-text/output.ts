@@ -22,6 +22,7 @@ import {
   arrayStreamParserFactories,
 } from '../util/array-output-stream';
 import type { DeepPartial } from '../util/deep-partial';
+import { parseJsonPartialOutput } from '../util/json-array-stream';
 import { parsePartialJson } from '../util/parse-partial-json';
 import type { EnrichedStreamPart } from './stream-text';
 
@@ -192,24 +193,7 @@ export function object<OBJECT>({
       return validationResult.value;
     },
 
-    async parsePartialOutput({ text }: { text: string }) {
-      const result = await parsePartialJson(text);
-
-      switch (result.state) {
-        case 'failed-parse':
-        case 'undefined-input': {
-          return;
-        }
-
-        case 'repaired-parse':
-        case 'successful-parse': {
-          return {
-            // Note: currently no validation of partial results:
-            partial: result.value as DeepPartial<OBJECT>,
-          };
-        }
-      }
-    },
+    parsePartialOutput: parseJsonPartialOutput<DeepPartial<OBJECT>>,
 
     createElementStreamTransform() {},
   };
@@ -724,23 +708,7 @@ export const json = ({
       return parseResult.value;
     },
 
-    async parsePartialOutput({ text }: { text: string }) {
-      const result = await parsePartialJson(text);
-
-      switch (result.state) {
-        case 'failed-parse':
-        case 'undefined-input': {
-          return;
-        }
-
-        case 'repaired-parse':
-        case 'successful-parse': {
-          return result.value === undefined
-            ? undefined
-            : { partial: result.value };
-        }
-      }
-    },
+    parsePartialOutput: parseJsonPartialOutput<JSONValue>,
 
     createElementStreamTransform() {},
   };
