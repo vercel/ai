@@ -366,6 +366,8 @@ You can validate the provider options using the `OpenAILanguageModelResponsesOpt
   input.
 </Note>
 
+[Prompt cache breakpoints](/providers/ai-sdk-providers/openai#prompt-caching) on messages and content parts (`promptCacheBreakpoint`) are read from both `providerOptions.azure` and `providerOptions.openai`. `providerOptions.azure` wins when both set one.
+
 ```ts
 import { azure, OpenAILanguageModelResponsesOptions } from '@ai-sdk/azure';
 import { generateText } from 'ai';

@@ -389,7 +389,16 @@ function getPromptCacheBreakpoint(
   providerOptions: SharedV3ProviderOptions | undefined,
   providerOptionsName: string,
 ): OpenAIResponsesPromptCacheBreakpoint | undefined {
-  return providerOptions?.[providerOptionsName]?.promptCacheBreakpoint as
+  // Azure also accepts OpenAI options under `openai`. `azure` wins for this
+  // option alone, so a breakpoint under `openai` is still read when the same
+  // message or part has other `azure` options.
+  const promptCacheBreakpoint =
+    providerOptions?.[providerOptionsName]?.promptCacheBreakpoint ??
+    (providerOptionsName === 'azure'
+      ? providerOptions?.openai?.promptCacheBreakpoint
+      : undefined);
+
+  return promptCacheBreakpoint as
     | OpenAIResponsesPromptCacheBreakpoint
     | undefined;
 }
