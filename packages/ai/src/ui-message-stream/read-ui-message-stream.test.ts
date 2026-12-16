@@ -617,6 +617,36 @@ describe('readUIMessageStream', () => {
     }
   });
 
+  it('clones keys that shadow inherited properties as own data properties', async () => {
+    const shared = { value: 'original' };
+    const items = [shared];
+    Object.defineProperty(items, '__proto__', {
+      value: shared,
+      enumerable: true,
+    });
+    const metadata = { ['__proto__']: shared, items };
+    const [snapshot] = await convertAsyncIterableToArray(
+      readUIMessageStream<UIMessage<typeof metadata>>({
+        message: { id: '1', role: 'assistant', parts: [], metadata },
+        stream: createUIMessageStream([{ type: 'text-start', id: 'text' }]),
+      }),
+    );
+
+    const copy = snapshot.metadata!;
+    expect(Object.getPrototypeOf(copy)).toBe(Object.prototype);
+    expect(Object.getPrototypeOf(copy.items)).toBe(Array.prototype);
+    expect(copy.items[0]).not.toBe(shared);
+    for (const target of [copy, copy.items]) {
+      const property = Object.getOwnPropertyDescriptor(target, '__proto__');
+      expect(property?.value).toBe(copy.items[0]);
+      expect(property).toMatchObject({
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+    }
+  });
+
   it('preserves shared references and uses native clone semantics for non-plain data', async () => {
     const shared = { name: 'value' };
     const metadata = { left: shared, right: shared, date: new Date(123) };

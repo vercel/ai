@@ -68,6 +68,12 @@ function clonePlainData(value: unknown, seen: Map<object, unknown>): unknown {
     if (!property || !('value' in property)) return unsupported;
     const child = clonePlainData(property.value, seen);
     if (child === unsupported) return unsupported;
+    // Assignment is faster for new keys. Define inherited keys explicitly
+    // so a setter on Object.prototype or Array.prototype can't intercept them.
+    if (!(key in copy)) {
+      (copy as Record<string, unknown>)[key] = child;
+      continue;
+    }
     Object.defineProperty(copy, key, {
       value: child,
       enumerable: true,
