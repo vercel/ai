@@ -2231,6 +2231,217 @@ describe('streamText', () => {
     });
   });
 
+  describe('tool choice required and tool', () => {
+    it('should reject when a required tool choice produces no tool call', async () => {
+      const onError = vi.fn();
+
+      const result = streamText({
+        model: new MockLanguageModelV3({
+          doStream: {
+            stream: convertArrayToReadableStream([
+              { type: 'reasoning-start', id: '1' },
+              { type: 'reasoning-delta', id: '1', delta: 'I will not ' },
+              { type: 'reasoning-delta', id: '1', delta: 'call the tool.' },
+              { type: 'reasoning-end', id: '1' },
+              { type: 'text-start', id: '1' },
+              { type: 'text-delta', id: '1', delta: 'No tool ' },
+              { type: 'text-delta', id: '1', delta: 'call.' },
+              { type: 'text-end', id: '1' },
+              {
+                type: 'finish',
+                finishReason: { unified: 'stop', raw: 'stop' },
+                usage: testUsage,
+              },
+            ]),
+          },
+        }),
+        tools: {
+          tool1: tool({ inputSchema: z.object({ value: z.string() }) }),
+        },
+        toolChoice: 'required',
+        prompt: 'test-input',
+        onError,
+      });
+
+      await result.consumeStream();
+
+      expect(onError).toHaveBeenCalledOnce();
+      expect(onError.mock.calls[0][0].error).toMatchObject({
+        name: 'AI_ToolChoiceViolationError',
+        message:
+          'Model response did not contain a tool call even though tool choice was required.',
+        toolChoice: { type: 'required' },
+        finishReason: 'stop',
+        provider: 'mock-provider',
+        modelId: 'mock-model-id',
+        content: [
+          { type: 'reasoning', text: 'I will not call the tool.' },
+          { type: 'text', text: 'No tool call.' },
+        ],
+      });
+      await expect(result.finishReason).resolves.toBe('error');
+      await expect(result.usage).resolves.toEqual(
+        asLanguageModelUsage(testUsage),
+      );
+    });
+
+    it.each([
+      { name: 'toolChoice', usePrepareStep: false },
+      { name: 'prepareStep', usePrepareStep: true },
+    ])(
+      'should not execute a different tool than the tool selected with $name',
+      async ({ usePrepareStep }) => {
+        const executeTool1 = vi.fn(async () => 'tool1-result');
+        const executeTool2 = vi.fn(async () => 'tool2-result');
+        const onError = vi.fn();
+        const model = new MockLanguageModelV3({
+          doStream: {
+            stream: convertArrayToReadableStream([
+              {
+                type: 'tool-call',
+                toolCallId: 'call-1',
+                toolName: 'tool2',
+                input: `{ "value": "value" }`,
+              },
+              {
+                type: 'finish',
+                finishReason: { unified: 'tool-calls', raw: 'tool_calls' },
+                usage: testUsage,
+              },
+            ]),
+          },
+        });
+
+        const result = streamText({
+          model,
+          tools: {
+            tool1: tool({
+              inputSchema: z.object({ value: z.string() }),
+              execute: executeTool1,
+            }),
+            tool2: tool({
+              inputSchema: z.object({ value: z.string() }),
+              execute: executeTool2,
+            }),
+          },
+          toolChoice: usePrepareStep
+            ? 'auto'
+            : { type: 'tool', toolName: 'tool1' },
+          prepareStep: usePrepareStep
+            ? () => ({ toolChoice: { type: 'tool', toolName: 'tool1' } })
+            : undefined,
+          stopWhen: stepCountIs(3),
+          prompt: 'test-input',
+          onError,
+        });
+
+        const fullStreamTypes = (
+          await convertAsyncIterableToArray(result.fullStream)
+        ).map(part => part.type);
+
+        expect(onError).toHaveBeenCalledOnce();
+        expect(onError.mock.calls[0][0].error).toMatchObject({
+          name: 'AI_ToolChoiceViolationError',
+          message:
+            "Model response did not contain a call to the required tool 'tool1'.",
+          toolChoice: { type: 'tool', toolName: 'tool1' },
+          finishReason: 'tool-calls',
+          provider: 'mock-provider',
+          modelId: 'mock-model-id',
+          content: [
+            {
+              type: 'tool-call',
+              toolCallId: 'call-1',
+              toolName: 'tool2',
+              input: `{ "value": "value" }`,
+            },
+          ],
+        });
+        expect(executeTool1).not.toHaveBeenCalled();
+        expect(executeTool2).not.toHaveBeenCalled();
+        expect(fullStreamTypes).toContain('error');
+        expect(fullStreamTypes).not.toContain('tool-result');
+        expect(model.doStreamCalls).toHaveLength(1);
+        await expect(result.finishReason).resolves.toBe('error');
+        await expect(result.usage).resolves.toEqual(
+          asLanguageModelUsage(testUsage),
+        );
+      },
+    );
+
+    it('should execute the selected tool', async () => {
+      const execute = vi.fn(async () => 'tool-result');
+      const onError = vi.fn();
+
+      const result = streamText({
+        model: new MockLanguageModelV3({
+          doStream: {
+            stream: convertArrayToReadableStream([
+              {
+                type: 'tool-call',
+                toolCallId: 'call-1',
+                toolName: 'tool1',
+                input: `{ "value": "value" }`,
+              },
+              {
+                type: 'finish',
+                finishReason: { unified: 'tool-calls', raw: 'tool_calls' },
+                usage: testUsage,
+              },
+            ]),
+          },
+        }),
+        tools: {
+          tool1: tool({
+            inputSchema: z.object({ value: z.string() }),
+            execute,
+          }),
+        },
+        toolChoice: { type: 'tool', toolName: 'tool1' },
+        prompt: 'test-input',
+        onError,
+      });
+
+      await result.consumeStream();
+
+      expect(execute).toHaveBeenCalledOnce();
+      expect(onError).not.toHaveBeenCalled();
+      await expect(result.finishReason).resolves.toBe('tool-calls');
+    });
+
+    it('should allow prepareStep to replace a required tool choice', async () => {
+      const onError = vi.fn();
+
+      const result = streamText({
+        model: new MockLanguageModelV3({
+          doStream: {
+            stream: convertArrayToReadableStream([
+              { type: 'text-start', id: '1' },
+              { type: 'text-delta', id: '1', delta: 'No tool call.' },
+              { type: 'text-end', id: '1' },
+              {
+                type: 'finish',
+                finishReason: { unified: 'stop', raw: 'stop' },
+                usage: testUsage,
+              },
+            ]),
+          },
+        }),
+        tools: {
+          tool1: tool({ inputSchema: z.object({ value: z.string() }) }),
+        },
+        toolChoice: 'required',
+        prepareStep: () => ({ toolChoice: 'auto' }),
+        prompt: 'test-input',
+        onError,
+      });
+
+      await expect(result.text).resolves.toBe('No tool call.');
+      await expect(result.finishReason).resolves.toBe('stop');
+      expect(onError).not.toHaveBeenCalled();
+    });
+  });
+
   describe('errors', () => {
     it('should swallow error to prevent server crash', async () => {
       const result = streamText({

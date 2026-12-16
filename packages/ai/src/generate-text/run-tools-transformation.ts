@@ -1,6 +1,8 @@
 import type {
   LanguageModelV3Content,
+  LanguageModelV3Reasoning,
   LanguageModelV3StreamPart,
+  LanguageModelV3Text,
   LanguageModelV3ToolChoice,
   SharedV3Warning,
 } from '@ai-sdk/provider';
@@ -277,6 +279,16 @@ export function runToolsTransformation<TOOLS extends ToolSet>({
   const withholdToolParts = toolChoice?.type === 'none';
   const withheldToolContent: Array<LanguageModelV3Content> = [];
 
+  // Tool choice required and tool reject model calls that finish without a
+  // matching tool call. Collect the model call content for the rejection.
+  const collectModelCallContent =
+    toolChoice?.type === 'required' || toolChoice?.type === 'tool';
+  const modelCallContent: Array<LanguageModelV3Content> = [];
+  const openModelCallTextParts = new Map<
+    string,
+    LanguageModelV3Text | LanguageModelV3Reasoning
+  >();
+
   // forward stream
   const forwardStream = new TransformStream<
     LanguageModelV3StreamPart,
@@ -306,6 +318,14 @@ export function runToolsTransformation<TOOLS extends ToolSet>({
       ) {
         withheldToolContent.push(chunk);
         return;
+      }
+
+      if (collectModelCallContent) {
+        addStreamPartToContent({
+          chunk,
+          content: modelCallContent,
+          openTextParts: openModelCallTextParts,
+        });
       }
 
       switch (chunkType) {
@@ -373,15 +393,27 @@ export function runToolsTransformation<TOOLS extends ToolSet>({
         }
 
         case 'finish': {
+          const enforcedToolChoice =
+            toolChoice?.type === 'auto' ? undefined : toolChoice;
+
           const toolChoiceViolationError =
-            withholdToolParts &&
-            withheldToolContent.some(part => part.type === 'tool-call')
+            enforcedToolChoice != null &&
+            (enforcedToolChoice.type === 'none'
+              ? withheldToolContent.some(part => part.type === 'tool-call')
+              : ![...toolCallsByToolCallId.values()].some(
+                  toolCall =>
+                    enforcedToolChoice.type === 'required' ||
+                    toolCall.toolName === enforcedToolChoice.toolName,
+                ))
               ? new ToolChoiceViolationError({
-                  toolChoice: { type: 'none' },
+                  toolChoice: enforcedToolChoice,
                   finishReason: chunk.finishReason.unified,
                   provider: model?.provider ?? 'unknown',
                   modelId: model?.modelId ?? 'unknown',
-                  content: withheldToolContent,
+                  content:
+                    enforcedToolChoice.type === 'none'
+                      ? withheldToolContent
+                      : modelCallContent,
                 })
               : undefined;
 
@@ -403,7 +435,12 @@ export function runToolsTransformation<TOOLS extends ToolSet>({
             });
           }
 
-          if (isToolExecutionAllowedFinishReason(chunk.finishReason.unified)) {
+          // Tool calls of a model call that violates the tool choice are not
+          // executed.
+          if (
+            toolChoiceViolationError == null &&
+            isToolExecutionAllowedFinishReason(chunk.finishReason.unified)
+          ) {
             for (const toolCall of toolCallsToExecute.splice(0)) {
               executeToolCallAfterFinish(toolCall);
             }
@@ -604,4 +641,62 @@ export function runToolsTransformation<TOOLS extends ToolSet>({
       ]);
     },
   });
+}
+
+/**
+ * Adds a stream part of a model call to the content of that model call.
+ * The deltas of a text or reasoning block are combined into one content part.
+ */
+function addStreamPartToContent({
+  chunk,
+  content,
+  openTextParts,
+}: {
+  chunk: LanguageModelV3StreamPart;
+  content: Array<LanguageModelV3Content>;
+  openTextParts: Map<string, LanguageModelV3Text | LanguageModelV3Reasoning>;
+}) {
+  switch (chunk.type) {
+    case 'text-start':
+    case 'text-delta':
+    case 'text-end':
+    case 'reasoning-start':
+    case 'reasoning-delta':
+    case 'reasoning-end': {
+      const type = chunk.type.startsWith('text') ? 'text' : 'reasoning';
+      const key = `${type}:${chunk.id}`;
+      const openPart = openTextParts.get(key);
+      const part: LanguageModelV3Text | LanguageModelV3Reasoning = openPart ?? {
+        type,
+        text: '',
+      };
+
+      if (openPart == null) {
+        content.push(part);
+        openTextParts.set(key, part);
+      }
+
+      if (chunk.type === 'text-delta' || chunk.type === 'reasoning-delta') {
+        part.text += chunk.delta;
+      }
+
+      if (chunk.providerMetadata != null) {
+        part.providerMetadata = chunk.providerMetadata;
+      }
+
+      if (chunk.type === 'text-end' || chunk.type === 'reasoning-end') {
+        openTextParts.delete(key);
+      }
+      break;
+    }
+
+    case 'file':
+    case 'source':
+    case 'tool-call':
+    case 'tool-approval-request':
+    case 'tool-result': {
+      content.push(chunk);
+      break;
+    }
+  }
 }
