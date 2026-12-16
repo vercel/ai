@@ -5,7 +5,6 @@ import {
 } from 'ai';
 import { NextResponse } from 'next/server';
 import {
-  assertLocalOnlyRequest,
   getSandboxProvider,
   isSandboxProviderKey,
   serializeSandboxError,
@@ -23,14 +22,7 @@ type RouteContext = {
   params: Promise<{ provider: string; id: string }>;
 };
 
-export async function GET(request: Request, context: RouteContext) {
-  const blocked = assertLocalOnlyRequest(request);
-  if (blocked != null) {
-    return NextResponse.json(
-      { code: blocked.code, message: blocked.message },
-      { status: blocked.status },
-    );
-  }
+export async function GET(_request: Request, context: RouteContext) {
   const { provider: providerParam, id } = await context.params;
   if (!isSandboxProviderKey(providerParam)) {
     return NextResponse.json(
@@ -75,14 +67,7 @@ export async function GET(request: Request, context: RouteContext) {
   }
 }
 
-export async function DELETE(request: Request, context: RouteContext) {
-  const blocked = assertLocalOnlyRequest(request);
-  if (blocked != null) {
-    return NextResponse.json(
-      { code: blocked.code, message: blocked.message },
-      { status: blocked.status },
-    );
-  }
+export async function DELETE(_request: Request, context: RouteContext) {
   const { provider: providerParam, id } = await context.params;
   if (!isSandboxProviderKey(providerParam)) {
     return NextResponse.json(

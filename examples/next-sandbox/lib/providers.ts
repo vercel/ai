@@ -52,41 +52,6 @@ export function getSandboxProvider(
   return getProviderRegistry()[key];
 }
 
-export function assertLocalOnlyRequest(request: Request): {
-  status: number;
-  code: string;
-  message: string;
-} | null {
-  if (process.env.SANDBOX_PREVIEW_ALLOW_REMOTE === '1') {
-    return null;
-  }
-  if (process.env.VERCEL != null) {
-    return {
-      status: 403,
-      code: 'LocalOnlyExample',
-      message:
-        'This preview app is intended for local testing only and refuses requests when deployed to Vercel.',
-    };
-  }
-  const host = (request.headers.get('host') ?? '').toLowerCase();
-  const hostname = host.startsWith('[')
-    ? host.slice(0, host.indexOf(']') + 1)
-    : host.split(':')[0];
-  if (
-    hostname !== 'localhost' &&
-    hostname !== '127.0.0.1' &&
-    hostname !== '[::1]'
-  ) {
-    return {
-      status: 403,
-      code: 'LocalOnlyExample',
-      message:
-        'This preview app only accepts requests on localhost (set SANDBOX_PREVIEW_ALLOW_REMOTE=1 to override).',
-    };
-  }
-  return null;
-}
-
 export function serializeSandboxError(error: unknown): {
   status: number;
   code: string;

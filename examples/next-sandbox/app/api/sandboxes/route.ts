@@ -8,7 +8,6 @@ import {
 import { NextResponse } from 'next/server';
 import * as z from 'zod/v4';
 import {
-  assertLocalOnlyRequest,
   getSandboxProvider,
   isSandboxProviderKey,
   serializeSandboxError,
@@ -65,13 +64,6 @@ const createSandboxRequestSchema = z.object({
 });
 
 export async function GET(request: Request) {
-  const blocked = assertLocalOnlyRequest(request);
-  if (blocked != null) {
-    return NextResponse.json(
-      { code: blocked.code, message: blocked.message },
-      { status: blocked.status },
-    );
-  }
   const url = new URL(request.url);
   const syncParam = url.searchParams.get('sync');
   const warnings: string[] = [];
@@ -135,13 +127,6 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const blocked = assertLocalOnlyRequest(request);
-  if (blocked != null) {
-    return NextResponse.json(
-      { code: blocked.code, message: blocked.message },
-      { status: blocked.status },
-    );
-  }
   try {
     const body = createSandboxRequestSchema.parse(await request.json());
     const provider = getSandboxProvider(body.provider);

@@ -7,7 +7,6 @@ import {
 import { NextResponse } from 'next/server';
 import * as z from 'zod/v4';
 import {
-  assertLocalOnlyRequest,
   getSandboxProvider,
   isSandboxProviderKey,
   serializeSandboxError,
@@ -47,13 +46,6 @@ type RouteContext = {
 };
 
 export async function POST(request: Request, context: RouteContext) {
-  const blocked = assertLocalOnlyRequest(request);
-  if (blocked != null) {
-    return NextResponse.json(
-      { code: blocked.code, message: blocked.message },
-      { status: blocked.status },
-    );
-  }
   const { provider: providerParam, id } = await context.params;
   if (!isSandboxProviderKey(providerParam)) {
     return NextResponse.json(
