@@ -6,6 +6,10 @@ export {
   listBatches as experimental_listBatches,
 } from './batch';
 export type {
+  BatchStartEvent as Experimental_BatchStartEvent,
+  BatchEndEvent as Experimental_BatchEndEvent,
+} from './batch-events';
+export type {
   BatchError as Experimental_BatchError,
   BatchProvider as Experimental_BatchProvider,
   BatchReference as Experimental_BatchReference,

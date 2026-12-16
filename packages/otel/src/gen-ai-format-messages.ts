@@ -144,6 +144,11 @@ export function mapOperationName(operationId: string): string {
     'ai.generateSpeech': 'ai.generateSpeech',
     'ai.transcribe': 'ai.transcribe',
     'ai.streamTranscribe': 'ai.streamTranscribe',
+    'ai.startBatch': 'ai.startBatch',
+    'ai.getBatchStatus': 'ai.getBatchStatus',
+    'ai.cancelBatch': 'ai.cancelBatch',
+    'ai.listBatches': 'ai.listBatches',
+    'ai.getBatchResults': 'ai.getBatchResults',
   };
   return mapping[operationId] ?? operationId;
 }

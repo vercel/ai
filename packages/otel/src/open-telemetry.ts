@@ -33,6 +33,8 @@ import type {
   GenerateSpeechStartEvent,
   ToolExecutionEndEvent,
   ToolExecutionStartEvent,
+  Experimental_BatchEndEvent,
+  Experimental_BatchStartEvent,
   Experimental_DecideEndEvent as DecideEndEvent,
   Experimental_DecideStartEvent as DecideStartEvent,
   Experimental_DecisionModelCallEndEvent as DecisionModelCallEndEvent,
@@ -67,7 +69,7 @@ import { recordErrorOnSpan } from './record-span';
 import { getProviderUsageAttributes } from './provider-usage-attributes';
 import { getServerAttributes } from './server-attributes';
 import { sanitizeAttributes } from './sanitize-attribute-value';
-import { selectAttributes } from './select-attributes';
+import { selectAttributes, type AttributeSpecMap } from './select-attributes';
 import {
   getDetailedUsageAttributes,
   getHeaderAttributes,
@@ -165,6 +167,65 @@ function getGenAIClientPerformanceAttributes(
       performance.timeBetweenOutputChunksMs?.avg,
     ),
   };
+}
+
+function getBatchStartAttributes(
+  event: InferTelemetryEvent<Experimental_BatchStartEvent>,
+): AttributeSpecMap {
+  switch (event.operationId) {
+    case 'ai.startBatch':
+      return {
+        'ai.batch.request_count': event.requestCount,
+        'ai.batch.models':
+          event.models.length > 0
+            ? event.models.map(model => model.modelId)
+            : undefined,
+        'ai.batch.model_request_counts':
+          event.models.length > 0 ? JSON.stringify(event.models) : undefined,
+      };
+    case 'ai.listBatches':
+      return {
+        'ai.batch.limit': event.limit,
+      };
+    case 'ai.cancelBatch':
+    case 'ai.getBatchStatus':
+    case 'ai.getBatchResults':
+      return {
+        'ai.batch.id': event.batchId,
+      };
+  }
+}
+
+function getBatchEndAttributes(
+  event: InferTelemetryEvent<Experimental_BatchEndEvent>,
+): AttributeSpecMap {
+  switch (event.operationId) {
+    case 'ai.startBatch':
+    case 'ai.getBatchStatus':
+      return {
+        'ai.batch.id':
+          event.operationId === 'ai.startBatch' ? event.batchId : undefined,
+        'ai.batch.status': event.status,
+        'ai.batch.request_counts.total': event.requestCounts?.total,
+        'ai.batch.request_counts.pending': event.requestCounts?.pending,
+        'ai.batch.request_counts.completed': event.requestCounts?.completed,
+        'ai.batch.request_counts.failed': event.requestCounts?.failed,
+      };
+    case 'ai.cancelBatch':
+      return {};
+    case 'ai.listBatches':
+      return {
+        'ai.batch.count': event.batchCount,
+        'ai.batch.has_more': event.hasMore,
+      };
+    case 'ai.getBatchResults':
+      return {
+        'ai.batch.result_counts.succeeded': event.resultCounts.succeeded,
+        'ai.batch.result_counts.failed': event.resultCounts.failed,
+        'ai.batch.result_counts.cancelled': event.resultCounts.cancelled,
+        'ai.batch.result_counts.expired': event.resultCounts.expired,
+      };
+  }
 }
 
 export class OpenTelemetry implements Telemetry {
@@ -2431,6 +2492,86 @@ export class OpenTelemetry implements Telemetry {
     );
     state.extractionSpan.span.end();
     state.extractionSpan = undefined;
+  }
+
+  experimental_onBatchStart(
+    event: InferTelemetryEvent<Experimental_BatchStartEvent>,
+  ): void {
+    const telemetry: TelemetryOptions = {
+      recordInputs: event.recordInputs,
+      recordOutputs: event.recordOutputs,
+      functionId: event.functionId,
+    };
+    const runtimeContext = event.runtimeContext;
+    const providerName = mapProviderName(event.provider);
+    const operationName = mapOperationName(event.operationId);
+    const baseSupplementalAttributes = selectSupplementalAttributes(
+      telemetry,
+      this.supplementalAttributes,
+      {
+        runtimeContext: getRuntimeContextAttributes(runtimeContext),
+      },
+    );
+
+    const attributes = selectAttributes(telemetry, {
+      'gen_ai.operation.name': operationName,
+      'gen_ai.provider.name': providerName,
+      'gen_ai.agent.name': telemetry.functionId,
+      ...getBatchStartAttributes(event),
+      ...baseSupplementalAttributes,
+    });
+
+    const rootSpan = this.tracer.startSpan(operationName, {
+      attributes: this.getSpanAttributes({
+        attributes,
+        spanType: 'operation',
+        operationId: event.operationId,
+        callId: event.callId,
+        runtimeContext,
+      }),
+      kind: SpanKind.CLIENT,
+      startTime: getEventTime(event),
+    });
+    const rootContext = trace.setSpan(context.active(), rootSpan);
+
+    this.callStates.set(event.callId, {
+      operationId: event.operationId,
+      telemetry,
+      rootSpan,
+      rootContext,
+      stepSpan: undefined,
+      stepContext: undefined,
+      inferenceSpan: undefined,
+      inferenceContext: undefined,
+      embedSpans: new Map(),
+      rerankSpan: undefined,
+      decisionSpan: undefined,
+      extractionSpan: undefined,
+      toolSpans: new Map(),
+      settings: {},
+      provider: event.provider,
+      modelId: '',
+      runtimeContext,
+      baseSupplementalAttributes,
+    });
+  }
+
+  experimental_onBatchEnd(
+    event: InferTelemetryEvent<Experimental_BatchEndEvent>,
+  ): void {
+    const state = this.getCallState(event.callId);
+    if (!state?.rootSpan) return;
+
+    const endAttributes = selectAttributes(
+      state.telemetry,
+      getBatchEndAttributes(event),
+    );
+    if (Object.keys(endAttributes).length > 0) {
+      state.rootSpan.setAttributes(endAttributes);
+    }
+
+    state.rootSpan.end(getEventTime(event));
+    this.cleanupCallState(event.callId);
   }
 
   onAbort(event: GenerateTextAbortEvent): void {
