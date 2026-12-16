@@ -149,12 +149,12 @@ import {
   prepareToolCallConcurrency,
 } from './tool-call-concurrency';
 
-const originalGenerateId = createIdGenerator({
+const originalGenerateId = /* @__PURE__ */ createIdGenerator({
   prefix: 'aitxt',
   size: 24,
 });
 
-const originalGenerateCallId = createIdGenerator({
+const originalGenerateCallId = /* @__PURE__ */ createIdGenerator({
   prefix: 'call',
   size: 24,
 });

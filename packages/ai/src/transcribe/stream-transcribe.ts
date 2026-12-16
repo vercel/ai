@@ -38,7 +38,7 @@ type TranscriptSegment = {
   endSecond: number;
 };
 
-const originalGenerateCallId = createIdGenerator({
+const originalGenerateCallId = /* @__PURE__ */ createIdGenerator({
   prefix: 'call',
   size: 24,
 });

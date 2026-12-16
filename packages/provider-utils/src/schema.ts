@@ -52,6 +52,7 @@ export type Schema<OBJECT = unknown> = {
  * @param createValidator A function that creates a schema.
  * @returns A function that returns a schema.
  */
+/* @__NO_SIDE_EFFECTS__ */
 export function lazySchema<SCHEMA>(
   createSchema: () => Schema<SCHEMA>,
 ): LazySchema<SCHEMA> {

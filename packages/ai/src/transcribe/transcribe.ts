@@ -31,7 +31,7 @@ import type {
   TranscriptionStartEvent,
 } from './transcription-events';
 
-const originalGenerateCallId = createIdGenerator({
+const originalGenerateCallId = /* @__PURE__ */ createIdGenerator({
   prefix: 'call',
   size: 24,
 });
@@ -49,7 +49,7 @@ const originalGenerateCallId = createIdGenerator({
  *
  * @returns A result object that contains the generated transcript.
  */
-const defaultDownload = createDownload();
+const defaultDownload = /* @__PURE__ */ createDownload();
 
 export async function transcribe<
   MODEL extends TranscriptionModel = TranscriptionModel,

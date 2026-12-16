@@ -36,7 +36,7 @@ import {
   validateExtractionInput,
 } from './validate-extraction';
 
-const originalGenerateCallId = createIdGenerator({
+const originalGenerateCallId = /* @__PURE__ */ createIdGenerator({
   prefix: 'call',
   size: 24,
 });

@@ -19,7 +19,7 @@ import type { EmbedEndEvent, EmbedStartEvent } from './embed-events';
 import { validateEmbeddingDimensions } from './validate-embedding-dimensions';
 import type { EmbedResult } from './embed-result';
 
-const originalGenerateCallId = createIdGenerator({
+const originalGenerateCallId = /* @__PURE__ */ createIdGenerator({
   prefix: 'call',
   size: 24,
 });

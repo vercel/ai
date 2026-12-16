@@ -10,7 +10,7 @@ import { InvalidArgumentError } from '@ai-sdk/provider';
  * @param separator - The separator between the prefix and the random part of the ID. Default: '-'.
  * @param size - The size of the random part of the ID to generate. Default: 16.
  */
-export const createIdGenerator = ({
+export const createIdGenerator = /* @__NO_SIDE_EFFECTS__ */ ({
   prefix,
   size = 16,
   alphabet = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz',
@@ -54,4 +54,4 @@ export type IdGenerator = () => string;
  * Generates a 16-character random string to use for IDs.
  * Not cryptographically secure.
  */
-export const generateId = createIdGenerator();
+export const generateId = /* @__PURE__ */ createIdGenerator();

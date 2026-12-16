@@ -27,6 +27,12 @@ export default defineConfig(
         'vitest/dist/node/chunks/*',
       ],
     },
+    // `zod/v4/mini` has no runtime or type-level side effects when unused;
+    // marking it side-effect-free prevents `tsdown` from emitting a bare
+    // `import "zod/v4/mini";` in the bundled declaration chunk.
+    treeshake: {
+      moduleSideEffects: id => (id === 'zod/v4/mini' ? false : undefined),
+    },
     define: {
       __PACKAGE_VERSION__: JSON.stringify(
         (await import('./package.json', { with: { type: 'json' } })).default

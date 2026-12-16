@@ -19,102 +19,114 @@ import { jsonValueSchema } from '../types/json-value';
 import { providerMetadataSchema } from '../types/provider-metadata';
 import { z, type ZodType } from '../util/classic-zod';
 
-const fileInlineDataSchema: ZodType<DataContent> = z.union([
-  z.string(),
-  z.custom<Uint8Array>(isUint8Array, { message: 'Must be a Uint8Array' }),
-  z.custom<ArrayBuffer>(isArrayBuffer, { message: 'Must be an ArrayBuffer' }),
-  z.custom<Buffer>(isBuffer, { message: 'Must be a Buffer' }),
-]);
+const fileInlineDataSchema: ZodType<DataContent> = /* @__PURE__ */ (() =>
+  z.union([
+    z.string(),
+    z.custom<Uint8Array>(isUint8Array, { message: 'Must be a Uint8Array' }),
+    z.custom<ArrayBuffer>(isArrayBuffer, { message: 'Must be an ArrayBuffer' }),
+    z.custom<Buffer>(isBuffer, { message: 'Must be a Buffer' }),
+  ]))();
 
-const providerReferenceSchema = z.record(z.string(), z.string());
+const providerReferenceSchema = /* @__PURE__ */ (() =>
+  z.record(z.string(), z.string()))();
 
 /**
  * @internal
  */
-export const textPartSchema: ZodType<TextPart> = z.object({
-  type: z.literal('text'),
-  text: z.string(),
-  providerOptions: providerMetadataSchema.optional(),
-});
+export const textPartSchema: ZodType<TextPart> = /* @__PURE__ */ (() =>
+  z.object({
+    type: z.literal('text'),
+    text: z.string(),
+    providerOptions: providerMetadataSchema.optional(),
+  }))();
 
 /**
  * @internal
  * @deprecated Use `filePartSchema` with `mediaType: 'image'` instead:
  * `{ type: 'file', mediaType: 'image', data: { type: 'data', data } }`.
  */
-export const imagePartSchema: ZodType<ImagePart> = z.object({
-  type: z.literal('image'),
-  image: z.union([
-    fileInlineDataSchema,
-    z.instanceof(URL),
-    providerReferenceSchema,
-  ]),
-  mediaType: z.string().optional(),
-  providerOptions: providerMetadataSchema.optional(),
-});
-
-const taggedFileDataSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('data'), data: fileInlineDataSchema }),
-  z.object({ type: z.literal('url'), url: z.instanceof(URL) }),
+export const imagePartSchema: ZodType<ImagePart> = /* @__PURE__ */ (() =>
   z.object({
-    type: z.literal('reference'),
-    reference: providerReferenceSchema,
-  }),
-  z.object({ type: z.literal('text'), text: z.string() }),
-]);
+    type: z.literal('image'),
+    image: z.union([
+      fileInlineDataSchema,
+      z.instanceof(URL),
+      providerReferenceSchema,
+    ]),
+    mediaType: z.string().optional(),
+    providerOptions: providerMetadataSchema.optional(),
+  }))();
 
-const taggedReasoningFileDataSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('data'), data: fileInlineDataSchema }),
-  z.object({ type: z.literal('url'), url: z.instanceof(URL) }),
-]);
+const taggedFileDataSchema = /* @__PURE__ */ (() =>
+  z.discriminatedUnion('type', [
+    z.object({ type: z.literal('data'), data: fileInlineDataSchema }),
+    z.object({ type: z.literal('url'), url: z.instanceof(URL) }),
+    z.object({
+      type: z.literal('reference'),
+      reference: providerReferenceSchema,
+    }),
+    z.object({ type: z.literal('text'), text: z.string() }),
+  ]))();
 
-/**
- * @internal
- */
-export const filePartSchema: ZodType<FilePart> = z.object({
-  type: z.literal('file'),
-  data: z.union([
-    taggedFileDataSchema,
-    fileInlineDataSchema,
-    z.instanceof(URL),
-    providerReferenceSchema,
-  ]),
-  filename: z.string().optional(),
-  mediaType: z.string(),
-  providerOptions: providerMetadataSchema.optional(),
-});
-
-/**
- * @internal
- */
-export const reasoningPartSchema: ZodType<ReasoningPart> = z.object({
-  type: z.literal('reasoning'),
-  text: z.string(),
-  providerOptions: providerMetadataSchema.optional(),
-});
+const taggedReasoningFileDataSchema = /* @__PURE__ */ (() =>
+  z.discriminatedUnion('type', [
+    z.object({ type: z.literal('data'), data: fileInlineDataSchema }),
+    z.object({ type: z.literal('url'), url: z.instanceof(URL) }),
+  ]))();
 
 /**
  * @internal
  */
-export const customPartSchema: ZodType<CustomPart> = z.object({
-  type: z.literal('custom'),
-  kind: z.string().transform(value => value as `${string}.${string}`),
-  providerOptions: providerMetadataSchema.optional(),
-});
+export const filePartSchema: ZodType<FilePart> = /* @__PURE__ */ (() =>
+  z.object({
+    type: z.literal('file'),
+    data: z.union([
+      taggedFileDataSchema,
+      fileInlineDataSchema,
+      z.instanceof(URL),
+      providerReferenceSchema,
+    ]),
+    filename: z.string().optional(),
+    mediaType: z.string(),
+    providerOptions: providerMetadataSchema.optional(),
+  }))();
 
 /**
  * @internal
  */
-export const reasoningFilePartSchema: ZodType<ReasoningFilePart> = z.object({
-  type: z.literal('reasoning-file'),
-  data: z.union([
-    taggedReasoningFileDataSchema,
-    fileInlineDataSchema,
-    z.instanceof(URL),
-  ]),
-  mediaType: z.string(),
-  providerOptions: providerMetadataSchema.optional(),
-});
+export const reasoningPartSchema: ZodType<ReasoningPart> =
+  /* @__PURE__ */ (() =>
+    z.object({
+      type: z.literal('reasoning'),
+      text: z.string(),
+      providerOptions: providerMetadataSchema.optional(),
+    }))();
+
+/**
+ * @internal
+ */
+export const customPartSchema: ZodType<CustomPart> = /* @__PURE__ */ (() =>
+  z.object({
+    type: z.literal('custom'),
+    kind: z.string().transform(value => value as `${string}.${string}`),
+    providerOptions: providerMetadataSchema.optional(),
+  }))();
+
+/**
+ * @internal
+ */
+export const reasoningFilePartSchema: ZodType<ReasoningFilePart> =
+  /* @__PURE__ */ (() =>
+    z.object({
+      type: z.literal('reasoning-file'),
+      data: z.union([
+        taggedReasoningFileDataSchema,
+        fileInlineDataSchema,
+        z.instanceof(URL),
+      ]),
+      mediaType: z.string(),
+      providerOptions: providerMetadataSchema.optional(),
+    }))();
 
 /**
  * Tool call content part of a prompt. It contains a tool call (usually generated by the AI model).
@@ -148,21 +160,21 @@ export interface ToolCallPart {
 /**
  * @internal
  */
-export const toolCallPartSchema: ZodType<ToolCallPart> = z.object({
-  type: z.literal('tool-call'),
-  toolCallId: z.string(),
-  toolName: z.string(),
-  input: z.unknown(),
-  providerOptions: providerMetadataSchema.optional(),
-  providerExecuted: z.boolean().optional(),
-}) as ZodType<ToolCallPart>; // necessary bc input is optional on Zod type
+export const toolCallPartSchema: ZodType<ToolCallPart> = /* @__PURE__ */ (() =>
+  z.object({
+    type: z.literal('tool-call'),
+    toolCallId: z.string(),
+    toolName: z.string(),
+    input: z.unknown(),
+    providerOptions: providerMetadataSchema.optional(),
+    providerExecuted: z.boolean().optional(),
+  }) as ZodType<ToolCallPart>)(); // necessary bc input is optional on Zod type
 
 /**
  * @internal
  */
-export const outputSchema: ZodType<ToolResultOutput> = z.discriminatedUnion(
-  'type',
-  [
+export const outputSchema: ZodType<ToolResultOutput> = /* @__PURE__ */ (() =>
+  z.discriminatedUnion('type', [
     z.object({
       type: z.literal('text'),
       value: z.string(),
@@ -263,42 +275,44 @@ export const outputSchema: ZodType<ToolResultOutput> = z.discriminatedUnion(
         ]),
       ),
     }),
-  ],
-);
+  ]))();
 
 /**
  * @internal
  */
-export const toolResultPartSchema: ZodType<ToolResultPart> = z.object({
-  type: z.literal('tool-result'),
-  toolCallId: z.string(),
-  toolName: z.string(),
-  output: outputSchema,
-  providerOptions: providerMetadataSchema.optional(),
-}) as ZodType<ToolResultPart>; // necessary bc result is optional on Zod type
+export const toolResultPartSchema: ZodType<ToolResultPart> =
+  /* @__PURE__ */ (() =>
+    z.object({
+      type: z.literal('tool-result'),
+      toolCallId: z.string(),
+      toolName: z.string(),
+      output: outputSchema,
+      providerOptions: providerMetadataSchema.optional(),
+    }) as ZodType<ToolResultPart>)(); // necessary bc result is optional on Zod type
 
 /**
  * @internal
  */
-export const toolApprovalRequestSchema: ZodType<ToolApprovalRequest> = z.object(
-  {
-    type: z.literal('tool-approval-request'),
-    approvalId: z.string(),
-    toolCallId: z.string(),
-    reason: z.string().optional(),
-    isAutomatic: z.boolean().optional(),
-    signature: z.string().optional(),
-    inputSchemaInput: z.unknown().optional(),
-  },
-);
+export const toolApprovalRequestSchema: ZodType<ToolApprovalRequest> =
+  /* @__PURE__ */ (() =>
+    z.object({
+      type: z.literal('tool-approval-request'),
+      approvalId: z.string(),
+      toolCallId: z.string(),
+      reason: z.string().optional(),
+      isAutomatic: z.boolean().optional(),
+      signature: z.string().optional(),
+      inputSchemaInput: z.unknown().optional(),
+    }))();
 
 /**
  * @internal
  */
 export const toolApprovalResponseSchema: ZodType<ToolApprovalResponse> =
-  z.object({
-    type: z.literal('tool-approval-response'),
-    approvalId: z.string(),
-    approved: z.boolean(),
-    reason: z.string().optional(),
-  });
+  /* @__PURE__ */ (() =>
+    z.object({
+      type: z.literal('tool-approval-response'),
+      approvalId: z.string(),
+      approved: z.boolean(),
+      reason: z.string().optional(),
+    }))();

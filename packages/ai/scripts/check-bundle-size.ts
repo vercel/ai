@@ -22,13 +22,17 @@ import { join } from 'path';
 // Exchange grouping and splitMessages add ~2.3 KiB to all exports (0 KiB to generateText/tool).
 // mapToolResults adds ~0.7 KiB to all exports (0 KiB to generateText/tool).
 // validateModelMessages adds ~8.5 KiB to all exports (0 KiB to generateText/tool).
-const LIMIT = 695 * 1024;
+// Built dist/index.js probes guard single-file tree-shaking (including 0 KiB Zod for zero-Zod exports).
+// Lazy schema getters and pure IIFE wrappers add ~0.6 KiB to all exports while dropping ~104 KiB of Zod from unused dist exports.
+const LIMIT = 696 * 1024;
 
 interface BundleResult {
   size: number;
   path: string;
   condition: string;
   limit: number;
+  zodBytes?: number;
+  maxZodBytes?: number;
 }
 
 async function bundleForNode(
@@ -126,17 +130,75 @@ async function bundleForBrowser(
   };
 }
 
+async function bundleDistForBrowser(
+  entry: 'wrapLanguageModel' | 'createUIMessageStreamResponse' | 'generateText',
+  limit: number,
+  maxZodBytes?: number,
+): Promise<BundleResult> {
+  const label = `dist-browser-${entry}`;
+  const outfile = join(process.cwd(), 'dist-bundle-check', `${label}.js`);
+  const metafile = join(
+    process.cwd(),
+    'dist-bundle-check',
+    `${label}-meta.json`,
+  );
+
+  const result = await build({
+    stdin: {
+      contents: `export { ${entry} } from './dist/index.js';`,
+      resolveDir: process.cwd(),
+      loader: 'js' as const,
+    },
+    bundle: true,
+    platform: 'browser',
+    target: 'es2022',
+    format: 'esm',
+    outfile,
+    metafile: true,
+    minify: true,
+    treeShaking: true,
+    conditions: ['browser'],
+    external: ['arktype', 'effect', '@valibot/to-json-schema'],
+  });
+  writeFileSync(metafile, JSON.stringify(result.metafile, null, 2));
+
+  const output = Object.values(result.metafile.outputs)[0];
+  let zodBytes = 0;
+  for (const [file, info] of Object.entries(output.inputs)) {
+    if (file.includes('/zod/')) {
+      zodBytes += info.bytesInOutput;
+    }
+  }
+
+  const size = statSync(outfile).size;
+  return {
+    size,
+    path: outfile,
+    condition: label,
+    limit,
+    zodBytes,
+    maxZodBytes,
+  };
+}
+
 function formatSize(bytes: number): string {
   return `${(bytes / 1024).toFixed(2)} KB`;
 }
 
 function checkSize(result: BundleResult, limit: number): boolean {
-  const passed = result.size <= limit;
+  const sizePassed = result.size <= limit;
+  const zodPassed =
+    result.maxZodBytes == null || (result.zodBytes ?? 0) <= result.maxZodBytes;
+  const passed = sizePassed && zodPassed;
   const status = passed ? '✅' : '❌';
   const percentage = ((result.size / limit) * 100).toFixed(1);
+  const zodNote =
+    result.maxZodBytes != null
+      ? ` [zod: ${formatSize(result.zodBytes ?? 0)} / ${formatSize(result.maxZodBytes)}]`
+      : '';
 
   console.log(
-    `${status} ${result.condition.padEnd(10)} ${formatSize(result.size).padEnd(12)} (${percentage}% of ${formatSize(limit)} limit)`,
+    `${status} ${result.condition.padEnd(36)} ${formatSize(result.size).padEnd(12)} (${percentage}% of ${formatSize(limit)} limit)${zodNote}`,
   );
 
   return passed;
@@ -153,6 +215,9 @@ async function main() {
       bundleForBrowser('generateText'),
       bundleForNode('tool'),
       bundleForBrowser('tool'),
+      bundleDistForBrowser('wrapLanguageModel', 20 * 1024, 0),
+      bundleDistForBrowser('createUIMessageStreamResponse', 14 * 1024, 0),
+      bundleDistForBrowser('generateText', 306 * 1024),
     ]);
 
     console.log('Bundle sizes:');

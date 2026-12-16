@@ -5,7 +5,10 @@ import {
 } from '@ai-sdk/provider-utils';
 import { InvalidArgumentError } from '../error/invalid-argument-error';
 
-const generateSteeringId = createIdGenerator({ prefix: 'steer', size: 24 });
+const generateSteeringId = /* @__PURE__ */ createIdGenerator({
+  prefix: 'steer',
+  size: 24,
+});
 
 const steeringRunStarter = Symbol.for('vercel.ai.steering.start');
 

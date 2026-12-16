@@ -10,7 +10,6 @@ import { jsonValueSchema } from './json-value';
  */
 export type ProviderMetadata = SharedV4ProviderMetadata;
 
-export const providerMetadataSchema: ZodType<ProviderMetadata> = z.record(
-  z.string(),
-  z.record(z.string(), jsonValueSchema.optional()),
-);
+export const providerMetadataSchema: ZodType<ProviderMetadata> =
+  /* @__PURE__ */ (() =>
+    z.record(z.string(), z.record(z.string(), jsonValueSchema.optional())))();

@@ -1,10 +1,6 @@
-import { citationSchema, type Citation } from '../types/citation';
-import type { JSONObject } from '@ai-sdk/provider';
-import {
-  providerMetadataSchema,
-  type ProviderMetadata,
-} from '../types/provider-metadata';
-import { jsonValueSchema } from '../types/json-value';
+import { createCitationSchema, type Citation } from '../types/citation';
+import type { JSONObject, JSONValue } from '@ai-sdk/provider';
+import type { ProviderMetadata } from '../types/provider-metadata';
 import type { FinishReason } from '../types/language-model';
 import type {
   FileUIPart,
@@ -18,13 +14,31 @@ import type { ValueOf } from '../util/value-of';
 import { z, type ZodType } from '../util/zod';
 import { lazySchema, zodSchema } from '@ai-sdk/provider-utils';
 
-const toolMetadataSchema: ZodType<JSONObject> = z.record(
-  z.string(),
-  z.optional(jsonValueSchema),
-);
+export const uiMessageChunkSchema = /* @__PURE__ */ lazySchema(() => {
+  const jsonValueSchema: ZodType<JSONValue> = z.lazy(() =>
+    z.union([
+      z.null(),
+      z.string(),
+      z.number(),
+      z.boolean(),
+      z.record(z.string(), z.optional(jsonValueSchema)),
+      z.array(jsonValueSchema),
+    ]),
+  );
 
-export const uiMessageChunkSchema = lazySchema(() =>
-  zodSchema<UIMessageChunk>(
+  const providerMetadataSchema: ZodType<ProviderMetadata> = z.record(
+    z.string(),
+    z.record(z.string(), z.optional(jsonValueSchema)),
+  );
+
+  const toolMetadataSchema: ZodType<JSONObject> = z.record(
+    z.string(),
+    z.optional(jsonValueSchema),
+  );
+
+  const citationSchema = createCitationSchema(providerMetadataSchema);
+
+  return zodSchema<UIMessageChunk>(
     z.union([
       z.looseObject({
         type: z.literal('text-start'),
@@ -247,8 +261,8 @@ export const uiMessageChunkSchema = lazySchema(() =>
         messageMetadata: z.unknown(),
       }),
     ]),
-  ),
-);
+  );
+});
 
 export type DataUIMessageChunk<DATA_TYPES extends UIDataTypes> = ValueOf<{
   [NAME in keyof DATA_TYPES & string]: {
