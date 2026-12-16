@@ -1,6 +1,6 @@
 'use client';
 
-import type { AiSdkHarnessAgentMessage as AiSdkAiSdkHarnessAgentMessage } from '@/agent/ai-sdk/ai-sdk';
+import type { AiSdkHarnessAgentMessage as AiSdkAiSdkCodingHarnessAgentMessage } from '@/agent/ai-sdk/ai-sdk-coding';
 import type { AiSdkHarnessAgentMessage as AiSdkBasicHarnessAgentMessage } from '@/agent/ai-sdk/basic';
 import type { AiSdkHarnessAgentMessage as AiSdkBuiltinToolApprovalHarnessAgentMessage } from '@/agent/ai-sdk/builtin-tool-approval';
 import type { AiSdkHarnessAgentMessage as AiSdkMcpContext7HarnessAgentMessage } from '@/agent/ai-sdk/mcp-context7';
@@ -24,7 +24,7 @@ type AiSdkHarnessAgentMessage = {
   'mcp-context7': AiSdkMcpContext7HarnessAgentMessage;
   'weather-tool-approval': AiSdkWeatherToolApprovalHarnessAgentMessage;
   'stock-price-skill': AiSdkStockPriceSkillHarnessAgentMessage;
-  'ai-sdk': AiSdkAiSdkHarnessAgentMessage;
+  'ai-sdk-coding': AiSdkAiSdkCodingHarnessAgentMessage;
   'recipe-structured-output': AiSdkRecipeStructuredOutputHarnessAgentMessage;
 }[AgentConfigurationName];
 
