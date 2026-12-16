@@ -5188,9 +5188,9 @@ importers:
 
   packages/sandbox-just-bash:
     dependencies:
-      '@ai-sdk/harness':
+      '@ai-sdk/provider':
         specifier: workspace:*
-        version: link:../harness
+        version: link:../provider
       '@ai-sdk/provider-utils':
         specifier: workspace:*
         version: link:../provider-utils
@@ -5219,9 +5219,9 @@ importers:
 
   packages/sandbox-vercel:
     dependencies:
-      '@ai-sdk/harness':
+      '@ai-sdk/provider':
         specifier: workspace:*
-        version: link:../harness
+        version: link:../provider
       '@ai-sdk/provider-utils':
         specifier: workspace:*
         version: link:../provider-utils

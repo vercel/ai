@@ -1,33 +1,43 @@
 # AI SDK - Vercel Sandbox
 
-Sandbox session implementation for [Vercel Sandbox](https://vercel.com/docs/vercel-sandbox).
+Sandbox provider implementation for [Vercel Sandbox](https://vercel.com/docs/vercel-sandbox).
 
 -> **Note**: This package is experimental.
 
 ## Setup
 
 ```bash
-npm i @ai-sdk/sandbox-vercel
+npm i ai @ai-sdk/sandbox-vercel
 ```
 
 ## Usage
 
 ```ts
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
+import { experimental_createSandbox as createSandbox } from 'ai';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
 
-const networkSandboxSession = await createVercelNetworkSandboxSession({
-  runtime: 'node24',
+const sandbox = await createSandbox({
+  provider: vercelSandbox,
   ports: [3000],
+  providerOptions: {
+    vercel: {
+      runtime: 'node24',
+    },
+  },
 });
-const sandboxSession = networkSandboxSession.restricted();
 
-await sandboxSession.writeTextFile({ path: 'hello.txt', content: 'hi' });
+try {
+  await sandbox.workspace.writeFiles({
+    files: [{ path: 'hello.txt', content: 'hi' }],
+  });
 
-const { stdout } = await sandboxSession.run({
-  command: 'cat hello.txt',
-});
-console.log(stdout); // "hi"
-await networkSandboxSession.destroy();
+  const { stdout } = await sandbox.workspace.run({
+    command: 'cat hello.txt',
+  });
+  console.log(stdout); // "hi"
+} finally {
+  await sandbox.delete();
+}
 ```
 
-Sandbox adapters are typically used in combination with [first-party tools](https://ai-sdk.dev/docs/ai-sdk-core/tools) or [the `HarnessAgent` layer](https://ai-sdk.dev/docs/ai-sdk-harnesses/harness-agent). See these docs for more information.
+Sandbox providers are typically used in combination with [first-party tools](https://ai-sdk.dev/docs/ai-sdk-core/tools) or [the `HarnessAgent` layer](https://ai-sdk.dev/docs/ai-sdk-harnesses/harness-agent). See these docs for more information.
