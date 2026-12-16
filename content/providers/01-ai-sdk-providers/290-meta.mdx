@@ -461,42 +461,79 @@ const { video, providerMetadata } = await generateVideo({
     'A paper boat floats down a calm forest stream at sunrise. Static camera, soft water sounds.',
   duration: 4,
   aspectRatio: '16:9',
+  poll: { intervalMs: 10_000, timeoutMs: 600_000 },
 });
 
 console.log(providerMetadata.meta);
 ```
 
-Muse Video 2 generates MP4 clips (H.264 at 24 fps with AAC audio) from 4 to 30
-seconds long (default 10 seconds) at 720p in `16:9` (default), `9:16`, `4:3`,
-`3:4`, `1:1`, or `21:9`. Standard `resolution` values matching Meta's documented
-720p frame sizes (`1280x720`, `720x1280`, `960x720`, `720x960`, `720x720`,
-`1680x720`) are mapped to `720p` and imply the matching `ratio` when neither
-`aspectRatio` nor `providerOptions.meta.ratio` is set.
+Prompt text is required for every request, including requests that supply
+reference media. Muse Video 2 generates MP4 clips (H.264 at a fixed 24 fps with
+AAC audio) from 4 to 30 seconds long (default 10 seconds) at 720p in `16:9`
+(default), `9:16`, `4:3`, `3:4`, `1:1`, or `21:9`. Standard `resolution` values
+matching Meta's documented 720p frame sizes (`1280x720`, `720x1280`, `960x720`,
+`720x960`, `720x720`, `1680x720`) are mapped to `720p` and imply the matching
+`ratio` when neither `aspectRatio` nor `providerOptions.meta.ratio` is set.
 
-Video generation runs asynchronously on `/v1/videos`: the model creates a job,
-polls `/v1/videos/{video_id}` until `status` is `completed` or `failed`, and
-downloads the MP4 from `/v1/videos/{video_id}/content`. You can also use
-`experimental_startVideo` and `experimental_getVideoStatus` for decoupled
-polling.
+Video generation runs asynchronously on `/v1/videos`: `doStart` creates a job,
+and `doStatus` polls `/v1/videos/{video_id}` until `status` is `completed` or
+`failed`, then downloads the MP4 from `/v1/videos/{video_id}/content`.
+`experimental_generateVideo` orchestrates polling (configure cadence and timeout
+via the top-level `poll` option; Meta recommends polling every 10 to 20
+seconds), and `experimental_startVideo` / `experimental_getVideoStatus` expose
+the same flow for decoupled polling. Completed videos are retained by Meta for
+30 days after the job finishes (and are removed earlier if the project is
+deleted), so download them within that window.
 
-`fps`, `seed`, `n > 1`, `generateAudio: false`, and `last_frame` frame images
-are not supported and emit warnings.
+Audio is always generated alongside the video (`generateAudio: false` emits a
+warning), frame rate is fixed at 24 fps (`fps` values other than `24` emit a
+warning), and `seed`, `n > 1` per API call, and `last_frame` frame images are
+unsupported and emit warnings.
 
 ### References, Editing, and Continuation
 
 Reference media can be passed via standard `prompt.image`, `frameImages`
 (`first_frame`), `inputReferences`, or under `providerOptions.meta`:
 
-- **Reference images** (`referenceImages`, up to 20): name them `@Image1`,
-  `@Image2`, and so on in the prompt. Standard `prompt.image`, `first_frame`,
-  and image `inputReferences` are prepended in order before
-  `providerOptions.meta.referenceImages`.
+- **Input combinations**: Core normalization applies before the request reaches
+  Meta: when both `prompt.image` and a `first_frame` in `frameImages` are
+  provided, `first_frame` overrides `prompt.image` with a warning; when
+  `frameImages` is provided alongside `inputReferences`, `inputReferences` are
+  dropped with a warning.
+- **First frame and reference images** (`referenceImages`, up to 20): Meta does
+  not have a dedicated first-frame parameter, so `prompt.image` and
+  `first_frame` are sent as ordinary entries in `reference_images` (prepended
+  before any `providerOptions.meta.referenceImages`). Name them `@Image1`,
+  `@Image2`, and so on in the prompt and describe each image's role (for
+  example, the opening frame, a character, or a visual style).
 - **Reference videos** (`referenceVideos`, up to 5): name them `@Video1`,
   `@Video2`, and so on in the prompt to edit, restyle, or match motion. Each
-  item accepts `{ videoUrl }`, `{ fileId }`, or `{ videoId }`.
+  provider-option item accepts `{ videoUrl }`, `{ fileId }`, or `{ videoId }`.
 - **Reference audio** (`referenceAudios`, up to 5): name them `@Audio1`,
-  `@Audio2`, and so on in the prompt for voice or audio references. Each item
-  accepts `{ audioUrl }` or `{ fileId }`.
+  `@Audio2`, and so on in the prompt for voice or audio references. Each
+  provider-option item accepts `{ audioUrl }` or `{ fileId }`.
+- **Typed `inputReferences` URLs**: When passing non-image URLs through
+  `inputReferences`, use the `{ data, mediaType }` form so Meta routes them to
+  `reference_videos` or `reference_audios` (untyped URLs default to images with
+  a compatibility warning):
+
+```ts
+import { meta } from '@ai-sdk/meta';
+import { experimental_generateVideo as generateVideo } from 'ai';
+
+const edited = await generateVideo({
+  model: meta.video('muse-video-2.0'),
+  prompt:
+    'Restyle @Video1 as a hand-painted watercolor and narrate in the voice from @Audio1.',
+  inputReferences: [
+    { data: 'https://example.com/clip.mp4', mediaType: 'video/mp4' },
+    { data: 'https://example.com/voice.wav', mediaType: 'audio/wav' },
+  ],
+  duration: 4,
+  aspectRatio: '16:9',
+});
+```
+
 - **Clip continuation** (`previousVideo`): continue from the final frame of a
   prior clip (`{ videoId }`, `{ fileId }`, or `{ videoUrl }`) and refer to it as
   `"the previous video"` in the prompt:
@@ -519,6 +556,12 @@ const nextShot = await generateVideo({
 });
 ```
 
+- **Input video constraints**: Every clip passed in `reference_videos` or
+  `previous_video` must be an MP4 or MOV container at 24 fps, match one of
+  Meta's documented 720p output frame sizes with no rotation metadata, be at
+  least 4 seconds long, and keep total input video across a request to at most
+  30 seconds.
+
 ### Video Model Options
 
 The following options are available under `providerOptions.meta`. Their type is
@@ -538,12 +581,6 @@ The following options are available under `providerOptions.meta`. Their type is
   Output resolution tier. Takes precedence over `resolution`. Defaults to `720p`.
 - **safetyIdentifier** _string_:
   A stable identifier for the end user, up to 64 characters.
-- **pollIntervalMs** _number_:
-  Interval in milliseconds between job status polls in `doGenerate`. Defaults to
-  `10000`.
-- **pollTimeoutMs** _number_:
-  Maximum time in milliseconds to wait for completion in `doGenerate`. Defaults
-  to `600000` (10 minutes).
 
 ### Video Provider Metadata and Errors
 
@@ -551,29 +588,31 @@ Completed jobs return metadata under `providerMetadata.meta` (`MetaVideoProvider
 
 - **id**: Meta's video job ID (can be passed to `previousVideo` or
   `referenceVideos` as `{ videoId }`).
-- **seconds**: Output clip length in seconds, parsed as a number.
+- **seconds**: Output clip length in whole seconds, parsed as a number.
 - **size**: Output dimensions string (for example `'1280x720'`).
 - **createdAt** / **completedAt**: Unix timestamps in seconds when returned.
 - **referenceVideoCount**: Number of `reference_videos` entries sent.
 - **hasPreviousVideo**: Whether `previous_video` was sent.
 - **usage**: When returned by Meta, includes `outputVideoSeconds`,
   `inputVideoSeconds`, and `inputImages`.
+- **videos**: Array of per-job metadata objects (concatenated across calls when
+  generating multiple clips with `n > 1`).
 
 HTTP errors at create time (such as `400` validation or
-`content_policy_violation` rejections) throw `APICallError` with the response
-status and Meta's error payload. Asynchronous jobs that end with
-`status: 'failed'` throw `MetaVideoGenerationError` from `doGenerate` (and
-return `status: 'error'` with `providerMetadata.meta.error` from `doStatus`),
-preserving Meta's `code`, `message`, `retryable` flag, and optional
-`blockReasons`.
+`content_policy_violation` rejections) throw non-retryable `APICallError` with
+the response status and Meta's error payload. Asynchronous jobs that end with
+`status: 'failed'` return `status: 'error'` from `experimental_getVideoStatus`
+with Meta's `code`, `message`, `retryable` flag, and optional `blockReasons` in
+both `error` and `providerMetadata.meta.error`; `experimental_generateVideo`
+throws an `Error` with that formatted message.
 
 ### Video Model Capabilities
 
 {/* model-capabilities:meta-video:start */}
 
-| Model            | Image Input | First Frame | Last Frame | Reference Images | Reference Video | Audio     | Aspect Ratio | Resolution | Duration  | FPS       | Seed      |
-| ---------------- | ----------- | ----------- | ---------- | ---------------- | --------------- | --------- | ------------ | ---------- | --------- | --------- | --------- |
-| `muse-video-2.0` | <Check />   | <Check />   | <Cross />  | <Check />        | <Check />       | <Cross /> | <Check />    | <Check />  | <Check /> | <Cross /> | <Cross /> |
+| Model            | Image Input | First Frame                                                                     | Last Frame | Reference Images | Reference Video | Audio                                                                | Aspect Ratio | Resolution | Duration  | FPS                           | Seed      |
+| ---------------- | ----------- | ------------------------------------------------------------------------------- | ---------- | ---------------- | --------------- | -------------------------------------------------------------------- | ------------ | ---------- | --------- | ----------------------------- | --------- |
+| `muse-video-2.0` | <Check />   | Conditional: Sent as an ordinary reference image; steer its role in the prompt. | <Cross />  | <Check />        | <Check />       | Conditional: Audio is always generated; disabling it is unsupported. | <Check />    | <Check />  | <Check /> | Conditional: Fixed at 24 fps. | <Cross /> |
 
 {/* model-capabilities:meta-video:end */}
 
@@ -612,7 +651,5 @@ The following option definitions are generated from the provider catalog.
 | video     | `ratio`                | Output aspect ratio (`16:9`, `9:16`, `4:3`, `3:4`, `1:1`, or `21:9`). Overrides `aspectRatio`.                  |
 | video     | `resolution`           | Output resolution tier (`720p`). Overrides `resolution`.                                                        |
 | video     | `safetyIdentifier`     | Stable end-user identifier, up to 64 characters, for abuse detection.                                           |
-| video     | `pollIntervalMs`       | Interval in milliseconds between job status polls in `doGenerate`. Defaults to `10000`.                         |
-| video     | `pollTimeoutMs`        | Maximum time in milliseconds to wait for job completion in `doGenerate`. Defaults to `600000`.                  |
 
 {/* model-capabilities:meta-provider-options:end */}

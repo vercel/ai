@@ -1,7 +1,6 @@
 export { createMeta, meta } from './meta-provider';
 export type { MetaProvider, MetaProviderSettings } from './meta-provider';
-export { MetaVideoGenerationError } from './meta-error';
-export type { MetaErrorData, MetaVideoBlockReason } from './meta-error';
+export type { MetaErrorData } from './meta-error';
 export type {
   MetaImageModelId,
   MetaImageModelOptions,
@@ -16,7 +15,9 @@ export type {
   MetaVideoVideoReference,
 } from './meta-video-model-options';
 export type {
+  MetaVideoBlockReason,
   MetaVideoErrorMetadata,
+  MetaVideoJobMetadata,
   MetaVideoProviderMetadata,
   MetaVideoUsageMetadata,
 } from './meta-video-model';

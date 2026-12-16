@@ -6,7 +6,6 @@ import {
   type Experimental_VideoModelV4File as VideoModelV4File,
   type Experimental_VideoModelV4OperationStartResult as VideoModelV4OperationStartResult,
   type Experimental_VideoModelV4OperationStatusResult as VideoModelV4OperationStatusResult,
-  type Experimental_VideoModelV4Result as VideoModelV4Result,
   type SharedV4Warning,
 } from '@ai-sdk/provider';
 import {
@@ -14,7 +13,6 @@ import {
   convertImageModelFileToDataUri,
   createBinaryResponseHandler,
   createJsonResponseHandler,
-  delay,
   encodePathSegment,
   getFromApi,
   getTopLevelMediaType,
@@ -32,18 +30,13 @@ import {
   type Resolvable,
 } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
-import {
-  metaFailedResponseHandler,
-  MetaVideoGenerationError,
-  type MetaVideoBlockReason,
-} from './meta-error';
+import { metaFailedResponseHandler } from './meta-error';
 import {
   metaVideoModelOptions,
   metaVideoRatios,
   type MetaVideoAudioReference,
   type MetaVideoImageReference,
   type MetaVideoModelId,
-  type MetaVideoModelOptions,
   type MetaVideoRatio,
   type MetaVideoVideoReference,
 } from './meta-video-model-options';
@@ -56,6 +49,11 @@ export type MetaVideoModelConfig = {
   _internal?: {
     currentDate?: () => Date;
   };
+};
+
+export type MetaVideoBlockReason = {
+  rule?: string;
+  contentType?: string;
 };
 
 export type MetaVideoErrorMetadata = {
@@ -71,7 +69,7 @@ export type MetaVideoUsageMetadata = {
   inputImages?: number;
 };
 
-export type MetaVideoProviderMetadata = {
+export type MetaVideoJobMetadata = {
   id: string;
   status?: string;
   seconds?: number;
@@ -84,25 +82,20 @@ export type MetaVideoProviderMetadata = {
   error?: MetaVideoErrorMetadata;
 };
 
+export type MetaVideoProviderMetadata = MetaVideoJobMetadata & {
+  videos?: Array<MetaVideoJobMetadata>;
+};
+
 type MetaVideoOperation = {
   videoId: string;
   referenceVideoCount: number;
   hasPreviousVideo: boolean;
 };
 
-type MetaVideoStatusResult =
-  | Exclude<VideoModelV4OperationStatusResult, { status: 'error' }>
-  | {
-      status: 'error';
-      error: MetaVideoGenerationError;
-      providerMetadata: { meta: MetaVideoProviderMetadata };
-      response: VideoModelV4OperationStatusResult['response'];
-    };
-
-const DEFAULT_POLL_INTERVAL_MS = 10_000;
-const DEFAULT_POLL_TIMEOUT_MS = 600_000;
-
 const ALLOWED_RATIOS = new Set<string>(metaVideoRatios);
+
+// Positive whole-number decimal strings (rejects 0, negatives, fractions, hex, exponents).
+const POSITIVE_DECIMAL_INTEGER_PATTERN = /^[1-9]\d*$/;
 
 // Documented 720p output sizes for Muse Video 2.
 const FRAME_SIZE_MAP: Record<
@@ -153,13 +146,9 @@ const metaVideoJobSchema = lazySchema(() =>
       completed_at: z.number().nullish(),
       size: z.string().nullish(),
       seconds: z.union([z.string(), z.number()]).nullish(),
-      usage: z
-        .object({
-          output_video_seconds: z.number().nullish(),
-          input_video_seconds: z.number().nullish(),
-          input_images: z.number().nullish(),
-        })
-        .nullish(),
+      // Optional undocumented field returned on completed jobs; parsed
+      // tolerantly below so unexpected shapes do not discard a completed clip.
+      usage: z.unknown().optional(),
       error: metaVideoJobErrorSchema().nullish(),
     }),
   ),
@@ -169,17 +158,27 @@ type MetaVideoJobResponse = InferSchema<typeof metaVideoJobSchema>;
 
 function parseSeconds(
   value: string | number | null | undefined,
+  job: MetaVideoJobResponse,
 ): number | undefined {
+  if (value == null) {
+    return undefined;
+  }
+
   if (typeof value === 'number') {
-    return Number.isFinite(value) ? value : undefined;
-  }
-
-  if (typeof value === 'string' && value.trim() !== '') {
+    if (Number.isSafeInteger(value) && value > 0) {
+      return value;
+    }
+  } else if (POSITIVE_DECIMAL_INTEGER_PATTERN.test(value)) {
     const parsed = Number(value);
-    return Number.isFinite(parsed) ? parsed : undefined;
+    if (Number.isSafeInteger(parsed) && parsed > 0) {
+      return parsed;
+    }
   }
 
-  return undefined;
+  throw new InvalidResponseDataError({
+    data: job,
+    message: `Meta returned an invalid video duration ("seconds"): ${JSON.stringify(value)}.`,
+  });
 }
 
 function mapImageReference(
@@ -280,23 +279,54 @@ function formatFailureMessage(
   return `Meta video generation failed for video ${videoId}${qualifierSuffix}${blockReasonSuffix}`;
 }
 
+function readNonNegativeNumber(
+  record: Record<string, unknown>,
+  key: string,
+): { ok: true; value: number | undefined } | { ok: false } {
+  const value = record[key];
+  if (value == null) {
+    return { ok: true, value: undefined };
+  }
+  if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
+    return { ok: true, value };
+  }
+  return { ok: false };
+}
+
 function extractUsageMetadata(
-  jobUsage: MetaVideoJobResponse['usage'],
+  rawUsage: unknown,
 ): MetaVideoUsageMetadata | undefined {
-  if (jobUsage == null) {
+  if (
+    rawUsage == null ||
+    typeof rawUsage !== 'object' ||
+    Array.isArray(rawUsage)
+  ) {
+    return undefined;
+  }
+
+  const record = rawUsage as Record<string, unknown>;
+  const outputVideoSeconds = readNonNegativeNumber(
+    record,
+    'output_video_seconds',
+  );
+  const inputVideoSeconds = readNonNegativeNumber(
+    record,
+    'input_video_seconds',
+  );
+  const inputImages = readNonNegativeNumber(record, 'input_images');
+
+  if (!outputVideoSeconds.ok || !inputVideoSeconds.ok || !inputImages.ok) {
     return undefined;
   }
 
   const usage: MetaVideoUsageMetadata = {
-    ...(jobUsage.output_video_seconds != null
-      ? { outputVideoSeconds: jobUsage.output_video_seconds }
+    ...(outputVideoSeconds.value != null
+      ? { outputVideoSeconds: outputVideoSeconds.value }
       : {}),
-    ...(jobUsage.input_video_seconds != null
-      ? { inputVideoSeconds: jobUsage.input_video_seconds }
+    ...(inputVideoSeconds.value != null
+      ? { inputVideoSeconds: inputVideoSeconds.value }
       : {}),
-    ...(jobUsage.input_images != null
-      ? { inputImages: jobUsage.input_images }
-      : {}),
+    ...(inputImages.value != null ? { inputImages: inputImages.value } : {}),
   };
 
   return Object.keys(usage).length > 0 ? usage : undefined;
@@ -314,8 +344,8 @@ function buildProviderMetadata({
   referenceVideoCount: number;
   hasPreviousVideo: boolean;
   errorMetadata?: MetaVideoErrorMetadata;
-}): MetaVideoProviderMetadata {
-  const seconds = parseSeconds(job.seconds);
+}): MetaVideoJobMetadata {
+  const seconds = parseSeconds(job.seconds, job);
   const usage = extractUsageMetadata(job.usage);
 
   return {
@@ -362,7 +392,6 @@ export class MetaVideoModel implements VideoModelV4 {
   private async buildRequest(options: VideoModelV4CallOptions): Promise<{
     body: Record<string, unknown>;
     warnings: Array<SharedV4Warning>;
-    metaOptions: MetaVideoModelOptions | undefined;
     referenceVideoCount: number;
     hasPreviousVideo: boolean;
   }> {
@@ -383,12 +412,11 @@ export class MetaVideoModel implements VideoModelV4 {
       });
     }
 
-    if (options.fps != null) {
+    if (options.fps != null && options.fps !== 24) {
       warnings.push({
         type: 'unsupported',
         feature: 'fps',
-        details:
-          'Meta video models do not support custom FPS. Output is fixed at 24 fps.',
+        details: 'Meta video models generate video at a fixed 24 fps.',
       });
     }
 
@@ -577,7 +605,6 @@ export class MetaVideoModel implements VideoModelV4 {
     return {
       body,
       warnings,
-      metaOptions,
       referenceVideoCount: referenceVideos.length,
       hasPreviousVideo: previousVideo != null,
     };
@@ -613,12 +640,9 @@ export class MetaVideoModel implements VideoModelV4 {
 
     if (createResponse.status === 'failed') {
       const errorMetadata = extractErrorMetadata(createResponse.error);
-      throw new MetaVideoGenerationError({
-        videoId,
+      throw new AISDKError({
+        name: 'META_VIDEO_GENERATION_FAILED',
         message: formatFailureMessage(videoId, errorMetadata),
-        code: errorMetadata?.code,
-        retryable: errorMetadata?.retryable,
-        blockReasons: errorMetadata?.blockReasons,
       });
     }
 
@@ -647,9 +671,9 @@ export class MetaVideoModel implements VideoModelV4 {
     };
   }
 
-  private async getStatus(
+  async doStatus(
     options: Parameters<NonNullable<VideoModelV4['doStatus']>>[0],
-  ): Promise<MetaVideoStatusResult> {
+  ): Promise<VideoModelV4OperationStatusResult> {
     const operation = await validateTypes({
       value: options.operation,
       schema: metaVideoOperationSchema,
@@ -703,13 +727,7 @@ export class MetaVideoModel implements VideoModelV4 {
 
       return {
         status: 'error',
-        error: new MetaVideoGenerationError({
-          videoId: operation.videoId,
-          message,
-          code: errorMetadata?.code,
-          retryable: errorMetadata?.retryable,
-          blockReasons: errorMetadata?.blockReasons,
-        }),
+        error: message,
         providerMetadata: {
           meta: buildProviderMetadata({
             videoId: operation.videoId,
@@ -730,7 +748,17 @@ export class MetaVideoModel implements VideoModelV4 {
       });
     }
 
+    // Validate completed job metadata before downloading the MP4.
+    const jobMetadata = buildProviderMetadata({
+      videoId: operation.videoId,
+      job: statusResponse,
+      referenceVideoCount: operation.referenceVideoCount,
+      hasPreviousVideo: operation.hasPreviousVideo,
+    });
+
     // Download the MP4 binary through the authenticated /content endpoint.
+    // Because this runs inside doStatus, retryable 429/5xx download failures
+    // are retried as status checks without re-creating the video job.
     const { value: videoBytes, responseHeaders: contentHeaders } =
       await getFromApi({
         url: `${this.config.baseURL}/videos/${encodePathSegment(operation.videoId)}/content`,
@@ -760,81 +788,15 @@ export class MetaVideoModel implements VideoModelV4 {
         },
       ],
       warnings: [],
+      // Keep top-level fields for single-clip callers and `videos` so the SDK
+      // concatenates per-video metadata when generating multiple clips (n > 1).
       providerMetadata: {
-        meta: buildProviderMetadata({
-          videoId: operation.videoId,
-          job: statusResponse,
-          referenceVideoCount: operation.referenceVideoCount,
-          hasPreviousVideo: operation.hasPreviousVideo,
-        }),
+        meta: {
+          ...jobMetadata,
+          videos: [jobMetadata],
+        },
       },
       response,
     };
-  }
-
-  async doStatus(
-    options: Parameters<NonNullable<VideoModelV4['doStatus']>>[0],
-  ): Promise<VideoModelV4OperationStatusResult> {
-    const result = await this.getStatus(options);
-    return result.status === 'error'
-      ? {
-          status: 'error',
-          error: result.error.message,
-          providerMetadata: result.providerMetadata,
-          response: result.response,
-        }
-      : result;
-  }
-
-  async doGenerate(
-    options: VideoModelV4CallOptions,
-  ): Promise<VideoModelV4Result> {
-    const metaOptions = await parseProviderOptions({
-      provider: 'meta',
-      providerOptions: options.providerOptions,
-      schema: metaVideoModelOptions,
-    });
-    const pollIntervalMs =
-      metaOptions?.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
-    const pollTimeoutMs = metaOptions?.pollTimeoutMs ?? DEFAULT_POLL_TIMEOUT_MS;
-
-    const startResult = await this.doStart(options);
-    const operation = startResult.operation as MetaVideoOperation;
-    const startTime = Date.now();
-
-    while (true) {
-      const elapsedMs = Date.now() - startTime;
-      if (elapsedMs >= pollTimeoutMs) {
-        throw new AISDKError({
-          name: 'META_VIDEO_GENERATION_TIMEOUT',
-          message: `Meta video generation timed out after ${pollTimeoutMs}ms. Video ID: ${operation.videoId}`,
-        });
-      }
-
-      await delay(Math.min(pollIntervalMs, pollTimeoutMs - elapsedMs), {
-        abortSignal: options.abortSignal,
-      });
-
-      const statusResult = await this.getStatus({
-        operation,
-        headers: options.headers,
-        abortSignal: options.abortSignal,
-      });
-
-      if (statusResult.status === 'pending') {
-        continue;
-      }
-
-      if (statusResult.status === 'error') {
-        throw statusResult.error;
-      }
-
-      return {
-        videos: statusResult.videos,
-        warnings: [...startResult.warnings, ...statusResult.warnings],
-        providerMetadata: statusResult.providerMetadata,
-        response: statusResult.response,
-      };
-    }
   }
 }

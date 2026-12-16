@@ -215,16 +215,21 @@ describe('metaModelCapabilities', () => {
         inputs: {
           text: true,
           image: true,
-          firstFrame: true,
+          firstFrame: {
+            condition:
+              'Sent as an ordinary reference image; steer its role in the prompt.',
+          },
           lastFrame: false,
           referenceImage: true,
           referenceVideo: true,
         },
-        generateAudio: false,
+        generateAudio: {
+          condition: 'Audio is always generated; disabling it is unsupported.',
+        },
         aspectRatio: true,
         resolution: true,
         duration: true,
-        fps: false,
+        fps: { condition: 'Fixed at 24 fps.' },
         seed: false,
         maxVideosPerCall: 1,
       },

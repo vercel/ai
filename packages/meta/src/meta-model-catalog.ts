@@ -91,14 +91,6 @@ export const metaProviderOptions = {
       description:
         'Stable end-user identifier, up to 64 characters, for abuse detection.',
     },
-    pollIntervalMs: {
-      description:
-        'Interval in milliseconds between job status polls in `doGenerate`. Defaults to `10000`.',
-    },
-    pollTimeoutMs: {
-      description:
-        'Maximum time in milliseconds to wait for job completion in `doGenerate`. Defaults to `600000`.',
-    },
   } satisfies Record<keyof MetaVideoModelOptions, ProviderOptionDefinition>,
 } as const satisfies ProviderOptionDefinitions;
 
@@ -212,16 +204,21 @@ const videoModelEntry = {
       inputs: {
         text: true,
         image: true,
-        firstFrame: true,
+        firstFrame: {
+          condition:
+            'Sent as an ordinary reference image; steer its role in the prompt.',
+        },
         lastFrame: false,
         referenceImage: true,
         referenceVideo: true,
       },
-      generateAudio: false,
+      generateAudio: {
+        condition: 'Audio is always generated; disabling it is unsupported.',
+      },
       aspectRatio: true,
       resolution: true,
       duration: true,
-      fps: false,
+      fps: { condition: 'Fixed at 24 fps.' },
       seed: false,
       maxVideosPerCall: 1,
     },
@@ -235,8 +232,6 @@ const videoModelEntry = {
       ratio: true,
       resolution: true,
       safetyIdentifier: true,
-      pollIntervalMs: true,
-      pollTimeoutMs: true,
     },
   },
 } as const satisfies ModelEntry;

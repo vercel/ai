@@ -100,18 +100,6 @@ export const metaVideoModelOptions = lazySchema(() =>
        * A stable end-user identifier, up to 64 characters, for abuse detection.
        */
       safetyIdentifier: z.string().max(64).optional(),
-
-      /**
-       * Interval in milliseconds between job status polls when using
-       * `doGenerate`. Defaults to `10000` (10 seconds).
-       */
-      pollIntervalMs: z.number().positive().optional(),
-
-      /**
-       * Maximum time in milliseconds to wait for job completion when using
-       * `doGenerate`. Defaults to `600000` (10 minutes).
-       */
-      pollTimeoutMs: z.number().positive().optional(),
     }),
   ),
 );

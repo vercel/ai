@@ -1,15 +1,10 @@
-import {
-  AISDKError,
-  APICallError,
-  InvalidResponseDataError,
-} from '@ai-sdk/provider';
+import { APICallError, InvalidResponseDataError } from '@ai-sdk/provider';
 import {
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
 } from '@ai-sdk/provider-utils';
 import { createTestServer } from '@ai-sdk/test-server/with-vitest';
 import { describe, expect, it, vi } from 'vitest';
-import { MetaVideoGenerationError } from './meta-error';
 import { createMeta } from './meta-provider';
 import { MetaVideoModel } from './meta-video-model';
 
@@ -28,7 +23,7 @@ const MP4_BYTES = new Uint8Array([
 
 const prompt = 'A lighthouse keeper climbs the spiral stairs at dawn.';
 
-const defaultOptions: Parameters<MetaVideoModel['doGenerate']>[0] = {
+const defaultOptions: Parameters<MetaVideoModel['doStart']>[0] = {
   prompt,
   n: 1,
   aspectRatio: undefined,
@@ -55,7 +50,8 @@ const queuedJob = {
   seconds: '10',
 };
 
-const completedJob = {
+// Matches Meta's published docs example (no `usage` field).
+const completedJobWithoutUsage = {
   ...queuedJob,
   status: 'completed',
   progress: 100,
@@ -63,9 +59,24 @@ const completedJob = {
   prompt,
   size: '1280x720',
   seconds: '4',
+};
+
+// Text-only completed job with zero input usage.
+const completedTextOnlyJob = {
+  ...completedJobWithoutUsage,
   usage: {
     output_video_seconds: 4,
-    input_video_seconds: 4,
+    input_video_seconds: 0,
+    input_images: 0,
+  },
+};
+
+// Completed job with both reference_videos and previous_video inputs.
+const completedMultiVideoInputJob = {
+  ...completedJobWithoutUsage,
+  usage: {
+    output_video_seconds: 4,
+    input_video_seconds: 12,
     input_images: 1,
   },
 };
@@ -93,11 +104,12 @@ function createTimedModel(testDate = new Date('2026-12-16T00:00:00Z')) {
 }
 
 describe('MetaVideoModel', () => {
-  it('exposes the model information', () => {
+  it('exposes the model information and implements start/status only', () => {
     expect(model.provider).toBe('meta.video');
     expect(model.modelId).toBe('muse-video-2.0');
     expect(model.specificationVersion).toBe('v4');
     expect(model.maxVideosPerCall).toBe(1);
+    expect('doGenerate' in model).toBe(false);
   });
 
   describe('doStart', () => {
@@ -366,13 +378,20 @@ describe('MetaVideoModel', () => {
       ]);
     });
 
-    it('emits warnings for unsupported standard options', async () => {
+    it('emits warnings for unsupported standard options and accepts fixed fps 24 and generateAudio true', async () => {
       server.urls[VIDEOS_URL].response = {
         type: 'json-value',
         body: queuedJob,
       };
 
-      const result = await model.doStart({
+      const fixedResult = await model.doStart({
+        ...defaultOptions,
+        fps: 24,
+        generateAudio: true,
+      });
+      expect(fixedResult.warnings).toEqual([]);
+
+      const unsupportedResult = await model.doStart({
         ...defaultOptions,
         n: 2,
         fps: 30,
@@ -383,7 +402,7 @@ describe('MetaVideoModel', () => {
       });
 
       expect(
-        result.warnings.map(warning =>
+        unsupportedResult.warnings.map(warning =>
           warning.type === 'unsupported' ? warning.feature : undefined,
         ),
       ).toEqual([
@@ -395,7 +414,7 @@ describe('MetaVideoModel', () => {
         'aspectRatio',
       ]);
 
-      const body = await server.calls[0].requestBodyJson;
+      const body = await server.calls[1].requestBodyJson;
       expect(body).toEqual({
         model: 'muse-video-2.0',
         prompt,
@@ -479,11 +498,11 @@ describe('MetaVideoModel', () => {
       },
     );
 
-    it('downloads MP4 bytes with auth headers and reports completed metadata', async () => {
+    it('downloads MP4 bytes with auth headers and reports text-only zero-input usage and videos array', async () => {
       server.urls[STATUS_URL].response = {
         type: 'json-value',
         headers: { 'x-request-id': 'req_status_1' },
-        body: completedJob,
+        body: completedTextOnlyJob,
       };
       server.urls[CONTENT_URL].response = {
         type: 'binary',
@@ -493,11 +512,7 @@ describe('MetaVideoModel', () => {
       const testDate = new Date('2026-12-16T00:01:00Z');
 
       const result = await createTimedModel(testDate).doStatus({
-        operation: {
-          videoId: 'video_abc123',
-          referenceVideoCount: 1,
-          hasPreviousVideo: true,
-        },
+        operation: baseOperation,
       });
 
       expect(server.calls).toHaveLength(2);
@@ -506,6 +521,22 @@ describe('MetaVideoModel', () => {
       expect(server.calls[1].requestHeaders).toMatchObject({
         authorization: 'Bearer test-api-key',
       });
+
+      const expectedJobMeta = {
+        id: 'video_abc123',
+        status: 'completed',
+        seconds: 4,
+        size: '1280x720',
+        createdAt: 1797465600,
+        completedAt: 1797465655,
+        referenceVideoCount: 0,
+        hasPreviousVideo: false,
+        usage: {
+          outputVideoSeconds: 4,
+          inputVideoSeconds: 0,
+          inputImages: 0,
+        },
+      };
 
       expect(result).toEqual({
         status: 'completed',
@@ -519,19 +550,8 @@ describe('MetaVideoModel', () => {
         warnings: [],
         providerMetadata: {
           meta: {
-            id: 'video_abc123',
-            status: 'completed',
-            seconds: 4,
-            size: '1280x720',
-            createdAt: 1797465600,
-            completedAt: 1797465655,
-            referenceVideoCount: 1,
-            hasPreviousVideo: true,
-            usage: {
-              outputVideoSeconds: 4,
-              inputVideoSeconds: 4,
-              inputImages: 1,
-            },
+            ...expectedJobMeta,
+            videos: [expectedJobMeta],
           },
         },
         response: {
@@ -546,10 +566,153 @@ describe('MetaVideoModel', () => {
       });
     });
 
+    it('supports completed jobs without usage (matching Meta published docs)', async () => {
+      server.urls[STATUS_URL].response = {
+        type: 'json-value',
+        body: completedJobWithoutUsage,
+      };
+      server.urls[CONTENT_URL].response = {
+        type: 'binary',
+        headers: { 'content-type': 'video/mp4' },
+        body: Buffer.from(MP4_BYTES),
+      };
+
+      const result = await model.doStatus({ operation: baseOperation });
+
+      const expectedJobMeta = {
+        id: 'video_abc123',
+        status: 'completed',
+        seconds: 4,
+        size: '1280x720',
+        createdAt: 1797465600,
+        completedAt: 1797465655,
+        referenceVideoCount: 0,
+        hasPreviousVideo: false,
+      };
+
+      expect(result).toMatchObject({
+        status: 'completed',
+        providerMetadata: {
+          meta: {
+            ...expectedJobMeta,
+            videos: [expectedJobMeta],
+          },
+        },
+      });
+      expect(result.providerMetadata?.meta).not.toHaveProperty('usage');
+    });
+
+    it('reports metadata for jobs with both reference_videos and previous_video', async () => {
+      server.urls[STATUS_URL].response = {
+        type: 'json-value',
+        body: completedMultiVideoInputJob,
+      };
+      server.urls[CONTENT_URL].response = {
+        type: 'binary',
+        headers: { 'content-type': 'video/mp4' },
+        body: Buffer.from(MP4_BYTES),
+      };
+
+      const result = await model.doStatus({
+        operation: {
+          videoId: 'video_abc123',
+          referenceVideoCount: 2,
+          hasPreviousVideo: true,
+        },
+      });
+
+      const expectedJobMeta = {
+        id: 'video_abc123',
+        status: 'completed',
+        seconds: 4,
+        size: '1280x720',
+        createdAt: 1797465600,
+        completedAt: 1797465655,
+        referenceVideoCount: 2,
+        hasPreviousVideo: true,
+        usage: {
+          outputVideoSeconds: 4,
+          inputVideoSeconds: 12,
+          inputImages: 1,
+        },
+      };
+
+      expect(result).toMatchObject({
+        status: 'completed',
+        providerMetadata: {
+          meta: {
+            ...expectedJobMeta,
+            videos: [expectedJobMeta],
+          },
+        },
+      });
+    });
+
+    it.each([
+      'malformed-string',
+      42,
+      [],
+      { output_video_seconds: '4', input_video_seconds: 0 },
+      { output_video_seconds: -1, input_video_seconds: 0 },
+      { input_images: '1' },
+    ])(
+      'omits malformed undocumented usage (%j) without failing a completed job',
+      async malformedUsage => {
+        server.urls[STATUS_URL].response = {
+          type: 'json-value',
+          body: {
+            ...completedJobWithoutUsage,
+            usage: malformedUsage,
+          },
+        };
+        server.urls[CONTENT_URL].response = {
+          type: 'binary',
+          headers: { 'content-type': 'video/mp4' },
+          body: Buffer.from(MP4_BYTES),
+        };
+
+        const result = await model.doStatus({ operation: baseOperation });
+
+        expect(result.status).toBe('completed');
+        expect(result.providerMetadata?.meta).not.toHaveProperty('usage');
+      },
+    );
+
+    it.each([
+      '0',
+      '-4',
+      '4.5',
+      '0x10',
+      '1e2',
+      '04',
+      ' 4 ',
+      '',
+      'abc',
+      0,
+      -4,
+      4.5,
+    ])(
+      'rejects invalid seconds value (%j) with InvalidResponseDataError before downloading',
+      async invalidSeconds => {
+        server.urls[STATUS_URL].response = {
+          type: 'json-value',
+          body: {
+            ...completedJobWithoutUsage,
+            seconds: invalidSeconds,
+          },
+        };
+
+        await expect(
+          model.doStatus({ operation: baseOperation }),
+        ).rejects.toBeInstanceOf(InvalidResponseDataError);
+        expect(server.calls).toHaveLength(1);
+      },
+    );
+
     it('follows cross-origin redirects on /content without leaking authorization headers', async () => {
       server.urls[STATUS_URL].response = {
         type: 'json-value',
-        body: completedJob,
+        body: completedTextOnlyJob,
       };
       server.urls[CONTENT_URL].response = {
         type: 'error',
@@ -671,7 +834,7 @@ describe('MetaVideoModel', () => {
     it('propagates API errors from /content download', async () => {
       server.urls[STATUS_URL].response = {
         type: 'json-value',
-        body: completedJob,
+        body: completedTextOnlyJob,
       };
       server.urls[CONTENT_URL].response = {
         type: 'error',
@@ -704,151 +867,6 @@ describe('MetaVideoModel', () => {
     );
   });
 
-  describe('doGenerate', () => {
-    it('creates, polls until completed, and downloads the MP4', async () => {
-      server.urls[VIDEOS_URL].response = {
-        type: 'json-value',
-        body: queuedJob,
-      };
-      let statusPollCount = 0;
-      const statusResponses = [
-        {
-          type: 'json-value' as const,
-          body: { ...queuedJob, status: 'queued' },
-        },
-        {
-          type: 'json-value' as const,
-          body: { ...queuedJob, status: 'in_progress' },
-        },
-        { type: 'json-value' as const, body: completedJob },
-      ];
-      server.urls[STATUS_URL].response = () =>
-        statusResponses[statusPollCount++] ?? statusResponses.at(-1);
-      server.urls[CONTENT_URL].response = {
-        type: 'binary',
-        headers: { 'content-type': 'video/mp4' },
-        body: Buffer.from(MP4_BYTES),
-      };
-
-      const result = await model.doGenerate({
-        ...defaultOptions,
-        duration: 4,
-        seed: 7,
-        providerOptions: {
-          meta: {
-            pollIntervalMs: 1,
-            pollTimeoutMs: 5_000,
-          },
-        },
-      });
-
-      expect(server.calls.map(call => call.requestUrl)).toEqual([
-        VIDEOS_URL,
-        STATUS_URL,
-        STATUS_URL,
-        STATUS_URL,
-        CONTENT_URL,
-      ]);
-      expect(result.videos).toEqual([
-        { type: 'binary', data: MP4_BYTES, mediaType: 'video/mp4' },
-      ]);
-      expect(result.warnings).toEqual([
-        expect.objectContaining({ type: 'unsupported', feature: 'seed' }),
-      ]);
-      expect(result.providerMetadata).toEqual({
-        meta: {
-          id: 'video_abc123',
-          status: 'completed',
-          seconds: 4,
-          size: '1280x720',
-          createdAt: 1797465600,
-          completedAt: 1797465655,
-          referenceVideoCount: 0,
-          hasPreviousVideo: false,
-          usage: {
-            outputVideoSeconds: 4,
-            inputVideoSeconds: 4,
-            inputImages: 1,
-          },
-        },
-      });
-    });
-
-    it('throws MetaVideoGenerationError preserving code, message, retryable, and blockReasons when a job fails', async () => {
-      server.urls[VIDEOS_URL].response = {
-        type: 'json-value',
-        body: queuedJob,
-      };
-      server.urls[STATUS_URL].response = {
-        type: 'json-value',
-        body: {
-          ...queuedJob,
-          status: 'failed',
-          error: {
-            code: 'content_policy_violation',
-            message: 'Blocked by safety check.',
-            retryable: false,
-            block_reasons: [
-              { rule: 'known_entity', content_type: 'known_character' },
-            ],
-          },
-        },
-      };
-
-      const error = await model
-        .doGenerate({
-          ...defaultOptions,
-          providerOptions: {
-            meta: {
-              pollIntervalMs: 1,
-              pollTimeoutMs: 5_000,
-            },
-          },
-        })
-        .catch(caught => caught);
-
-      expect(MetaVideoGenerationError.isInstance(error)).toBe(true);
-      expect(AISDKError.isInstance(error)).toBe(true);
-      expect(error).toMatchObject({
-        name: 'AI_MetaVideoGenerationError',
-        videoId: 'video_abc123',
-        code: 'content_policy_violation',
-        retryable: false,
-        blockReasons: [
-          { rule: 'known_entity', contentType: 'known_character' },
-        ],
-      });
-      expect(error.message).toContain('content_policy_violation');
-      expect(error.message).toContain('retryable: false');
-      expect(error.message).toContain('Blocked by safety check.');
-    });
-
-    it('throws timeout error when pollTimeoutMs elapses', async () => {
-      server.urls[VIDEOS_URL].response = {
-        type: 'json-value',
-        body: queuedJob,
-      };
-      server.urls[STATUS_URL].response = {
-        type: 'json-value',
-        body: { ...queuedJob, status: 'in_progress' },
-      };
-
-      await expect(
-        model.doGenerate({
-          ...defaultOptions,
-          providerOptions: {
-            meta: {
-              pollIntervalMs: 10,
-              pollTimeoutMs: 15,
-            },
-          },
-        }),
-      ).rejects.toMatchObject({
-        name: 'META_VIDEO_GENERATION_TIMEOUT',
-      });
-    });
-  });
-
   describe('workflow serialization', () => {
     it('restores a model that preserves the operation across doStart and doStatus', async () => {
       server.urls[VIDEOS_URL].response = {
@@ -857,7 +875,7 @@ describe('MetaVideoModel', () => {
       };
       server.urls[STATUS_URL].response = {
         type: 'json-value',
-        body: completedJob,
+        body: completedTextOnlyJob,
       };
       server.urls[CONTENT_URL].response = {
         type: 'binary',
@@ -904,6 +922,15 @@ describe('MetaVideoModel', () => {
             size: '1280x720',
             referenceVideoCount: 0,
             hasPreviousVideo: true,
+            videos: [
+              {
+                id: 'video_abc123',
+                seconds: 4,
+                size: '1280x720',
+                referenceVideoCount: 0,
+                hasPreviousVideo: true,
+              },
+            ],
           },
         },
       });
