@@ -609,6 +609,13 @@ model returns a tool call. Such responses produce a
 With `streamText`, tool parts are withheld from the stream, so client-side tools
 are not invoked either. Tool call repair is skipped for rejected tool calls.
 
+When `toolChoice` is `'required'` or selects a specific tool, a response without
+a matching tool call also produces a `ToolChoiceViolationError`. The tool calls
+in such a response are not executed and do not request approval. `streamText`
+detects the violation when the model call finishes. By then it has streamed the
+tool parts of the response and has run the tool input callbacks
+(`onInputStart`, `onInputDelta`, and `onInputAvailable`).
+
 ```ts highlight="18"
 import { z } from 'zod';
 import { generateText, tool } from 'ai';
