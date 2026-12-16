@@ -109,15 +109,22 @@ export type BatchRequest<
   | TextBatchRequest<ModelIds['text'] & string, TOOLS>
   | ImageBatchRequest<ModelIds['image'] & string>;
 
-type BatchCallOptions<OPERATION extends BatchStartEvent['operationId']> = {
+type BatchCallOptions<
+  OPERATION extends BatchStartEvent['operationId'],
+  RUNTIME_CONTEXT extends Context,
+> = {
   /** Telemetry settings for this operation. */
-  telemetry?: TelemetryOptions;
+  telemetry?: TelemetryOptions<RUNTIME_CONTEXT>;
   /** User-defined context for callbacks, excluded from telemetry by default. */
-  runtimeContext?: Context;
+  runtimeContext?: RUNTIME_CONTEXT;
   /** Called before the batch operation starts. */
-  onStart?: Callback<Extract<BatchStartEvent, { operationId: OPERATION }>>;
+  onStart?: Callback<
+    Extract<BatchStartEvent<RUNTIME_CONTEXT>, { operationId: OPERATION }>
+  >;
   /** Called when the operation succeeds, after streaming for result retrieval. */
-  onEnd?: Callback<Extract<BatchEndEvent, { operationId: OPERATION }>>;
+  onEnd?: Callback<
+    Extract<BatchEndEvent<RUNTIME_CONTEXT>, { operationId: OPERATION }>
+  >;
   abortSignal?: AbortSignal;
   headers?: Record<string, string | undefined>;
   timeout?: number | { totalMs?: number };
@@ -129,6 +136,7 @@ type BatchCallOptions<OPERATION extends BatchStartEvent['operationId']> = {
 export type StartBatchOptions<
   TOOLS extends ToolSet = ToolSet,
   PROVIDER extends BatchProvider = BatchProvider,
+  RUNTIME_CONTEXT extends Context = Context,
 > = {
   /**
    * Provider used to process the batch. Defaults to the global provider, or
@@ -155,7 +163,7 @@ export type StartBatchOptions<
    * unsupported warning.
    */
   webhookUrl?: string;
-} & BatchCallOptions<'ai.startBatch'>;
+} & BatchCallOptions<'ai.startBatch', RUNTIME_CONTEXT>;
 
 /**
  * The acknowledged batch and warnings produced while starting it.
@@ -167,11 +175,11 @@ export type StartBatchResult = Batch & {
 /**
  * Options for requesting cancellation of a batch.
  */
-export type CancelBatchOptions = {
+export type CancelBatchOptions<RUNTIME_CONTEXT extends Context = Context> = {
   provider?: BatchProvider;
   batch: BatchReference;
   providerOptions?: ProviderOptions;
-} & BatchCallOptions<'ai.cancelBatch'>;
+} & BatchCallOptions<'ai.cancelBatch', RUNTIME_CONTEXT>;
 
 /**
  * Result of requesting cancellation of a batch.
@@ -183,13 +191,13 @@ export type CancelBatchResult = {
 /**
  * Options for listing batches.
  */
-export type ListBatchesOptions = {
+export type ListBatchesOptions<RUNTIME_CONTEXT extends Context = Context> = {
   provider?: BatchProvider;
   providerOptions?: ProviderOptions;
   limit?: number;
   cursor?: string;
   maxRetries?: number;
-} & BatchCallOptions<'ai.listBatches'>;
+} & BatchCallOptions<'ai.listBatches', RUNTIME_CONTEXT>;
 
 /**
  * One page of listed batches.
@@ -215,8 +223,8 @@ type GetBatchOptions = {
 };
 
 /** Options for retrieving batch status. */
-export type GetBatchStatusOptions = GetBatchOptions &
-  BatchCallOptions<'ai.getBatchStatus'>;
+export type GetBatchStatusOptions<RUNTIME_CONTEXT extends Context = Context> =
+  GetBatchOptions & BatchCallOptions<'ai.getBatchStatus', RUNTIME_CONTEXT>;
 
 /**
  * Options for retrieving batch results.
@@ -224,8 +232,9 @@ export type GetBatchStatusOptions = GetBatchOptions &
 export type GetBatchResultsOptions<
   TOOLS extends ToolSet = ToolSet,
   OUTPUT extends Output | undefined = undefined,
+  RUNTIME_CONTEXT extends Context = Context,
 > = GetBatchOptions &
-  BatchCallOptions<'ai.getBatchResults'> & {
+  BatchCallOptions<'ai.getBatchResults', RUNTIME_CONTEXT> & {
     /**
      * Definitions for client tools that were provided to `startBatch` requests.
      *

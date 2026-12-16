@@ -49,7 +49,7 @@ export async function runTracedBatchOperation<
 >({
   type,
   telemetry,
-  startEvent,
+  createStartEvent,
   onStart,
   onEnd,
   execute,
@@ -57,78 +57,83 @@ export async function runTracedBatchOperation<
 }: {
   type: TelemetryTracingEventType;
   telemetry?: TelemetryOptions;
-  startEvent: START_EVENT;
+  createStartEvent: () => START_EVENT;
   onStart?: Callback<START_EVENT>;
   onEnd?: Callback<END_EVENT>;
   execute: () => PromiseLike<RESULT>;
-  createEndEvent: (result: RESULT) => END_EVENT;
+  createEndEvent: (startEvent: START_EVENT, result: RESULT) => END_EVENT;
 }): Promise<RESULT> {
+  // Skip event construction (including counting requests by model) when
+  // neither telemetry nor application callbacks need an event.
+  if (telemetry?.isEnabled === false && onStart == null && onEnd == null) {
+    try {
+      return await execute();
+    } catch (error) {
+      throw wrapGatewayError(error);
+    }
+  }
+
+  const startEvent = createStartEvent();
   const telemetryDispatcher = createTelemetryDispatcher({ telemetry });
   const { experimental_onBatchStart, experimental_onBatchEnd } =
     telemetryDispatcher;
-  const filteredContext = filterIncludedContext({
-    context: startEvent.runtimeContext,
-    includeContext: telemetry?.includeRuntimeContext,
-  });
+  const getFilteredContext = () =>
+    filterIncludedContext({
+      context: startEvent.runtimeContext,
+      includeContext: telemetry?.includeRuntimeContext,
+    });
   const runInTracingChannelSpan =
     telemetryDispatcher.runInTracingChannelSpan ??
     (async <T>({ execute }: { execute: () => PromiseLike<T> }) =>
       await execute());
 
-  // The channel publishes the resolved value and any thrown error. Keep the
-  // application's original result and error separate from the public summary.
+  // The channel publishes the resolved value. Return only the summary there
+  // and keep the full provider result for the application.
   let applicationResult!: RESULT;
-  let failure: { error: unknown } | undefined;
 
-  try {
-    await runInTracingChannelSpan({
-      type,
-      event: startEvent,
-      execute: async () => {
-        await notify<START_EVENT>({
-          event: startEvent,
-          callbacks: [
-            onStart,
-            event =>
-              experimental_onBatchStart?.({
-                ...event,
-                runtimeContext: filteredContext,
-              }),
-          ],
+  await runInTracingChannelSpan({
+    type,
+    event: startEvent,
+    execute: async () => {
+      await notify<START_EVENT>({
+        event: startEvent,
+        callbacks: [
+          onStart,
+          event =>
+            experimental_onBatchStart?.({
+              ...event,
+              runtimeContext: getFilteredContext(),
+            }),
+        ],
+      });
+
+      try {
+        applicationResult = await execute();
+      } catch (error) {
+        await telemetryDispatcher.onError?.({
+          callId: startEvent.callId,
+          error,
         });
+        throw wrapGatewayError(error);
+      }
 
-        try {
-          applicationResult = await execute();
-        } catch (error) {
-          failure = { error: wrapGatewayError(error) };
-          const sanitizedError = new Error('AI SDK batch operation failed');
-          await telemetryDispatcher.onError?.({
-            callId: startEvent.callId,
-            error: sanitizedError,
-          });
-          throw sanitizedError;
-        }
+      const endEvent = createEndEvent(startEvent, applicationResult);
+      await notify<END_EVENT>({
+        event: endEvent,
+        callbacks: [
+          onEnd,
+          event =>
+            experimental_onBatchEnd?.({
+              ...event,
+              runtimeContext: getFilteredContext(),
+            }),
+        ],
+      });
 
-        const endEvent = createEndEvent(applicationResult);
-        await notify<END_EVENT>({
-          event: endEvent,
-          callbacks: [
-            onEnd,
-            event =>
-              experimental_onBatchEnd?.({
-                ...event,
-                runtimeContext: filteredContext,
-              }),
-          ],
-        });
-
-        const { runtimeContext: _, ...summary } = endEvent;
-        return summary;
-      },
-    });
-  } catch (error) {
-    throw failure == null ? error : failure.error;
-  }
+      const { runtimeContext: _, ...summary } = endEvent;
+      return summary;
+    },
+  });
 
   return applicationResult;
 }

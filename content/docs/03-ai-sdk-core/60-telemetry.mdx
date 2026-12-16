@@ -821,12 +821,15 @@ The span includes `gen_ai.operation.name`, `gen_ai.provider.name`, and
 
 The Node.js tracing channel uses the exported function names, such as
 `experimental_startBatch`. Batch events contain [operation summaries](/docs/ai-sdk-core/lifecycle-callbacks#batch-operations).
-Model IDs and counts are operational metadata. Prompts, per-request IDs,
-generated content, webhook URLs, cursors, and raw provider metadata are
-excluded even when input and output recording are enabled.
-If either recording option is disabled, the tracing channel omits the
-resolved result. A failed SDK call or interrupted result stream triggers
-`onError`. A failed item contributes to the result counts.
+These summaries include model IDs and counts. They exclude prompts, per-request
+IDs, generated content, webhook URLs, cursors, and raw provider metadata.
+
+A failed item contributes to the result counts. A failed SDK call or interrupted
+result stream triggers `onError`. Provider errors can include request or response
+data, including the entire batch submission. Set either `recordInputs` or
+`recordOutputs` to `false` to replace errors with a generic error in telemetry
+and omit the resolved result from the tracing channel. The application still
+receives the original error.
 
 #### experimental_decide
 

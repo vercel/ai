@@ -282,10 +282,10 @@ describe('batch telemetry', () => {
   );
 
   it.each(['start', 'status', 'cancel', 'list', 'results'] as const)(
-    'keeps the original %s error private',
+    'reports the original %s error by default',
     async operation => {
       const { onStart, onEnd, onError } = observeBatch();
-      const error = new Error('secret provider details');
+      const error = new Error('provider failure');
       const fail = async () => {
         throw error;
       };
@@ -309,7 +309,7 @@ describe('batch telemetry', () => {
       expect(onError.mock.calls[0][0].callId).toBe(
         onStart.mock.calls[0][0].callId,
       );
-      expect(onError.mock.calls[0][0].error.message).not.toContain('secret');
+      expect(onError.mock.calls[0][0].error).toBe(error);
       expect(onEnd).not.toHaveBeenCalled();
     },
   );
@@ -340,11 +340,37 @@ describe('batch telemetry', () => {
     },
   );
 
+  it('skips the model summary when telemetry and callbacks are off', async () => {
+    const getModel = vi.fn(() => 'alpha');
+    await startBatch({
+      provider: createMockBatchApi(),
+      requests: [
+        {
+          ...requests[0],
+          get model() {
+            return getModel();
+          },
+        },
+      ],
+      telemetry: { isEnabled: false },
+    });
+
+    // Only request normalization needs the model.
+    expect(getModel).toHaveBeenCalledOnce();
+  });
+
   it('preserves application callbacks when telemetry is disabled', async () => {
     const global = observeBatch();
     const app = { onStart: vi.fn(), onEnd: vi.fn() };
     const local = vi.fn();
+    const readContext = vi.fn(() => 'private');
+    const runtimeContext = {
+      get tenant() {
+        return readContext();
+      },
+    };
     await getBatchStatus({
+      runtimeContext,
       provider: createMockBatchApi(),
       batch: batchReference,
       ...app,
@@ -358,6 +384,9 @@ describe('batch telemetry', () => {
     expect(local).not.toHaveBeenCalled();
     expect(app.onStart).toHaveBeenCalledOnce();
     expect(app.onEnd).toHaveBeenCalledOnce();
+    expect(app.onStart.mock.calls[0][0].runtimeContext).toBe(runtimeContext);
+    expect(app.onEnd.mock.calls[0][0].runtimeContext).toBe(runtimeContext);
+    expect(readContext).not.toHaveBeenCalled();
   });
 });
 
@@ -421,7 +450,44 @@ describe.runIf(isNodeRuntime())('batch tracing channel', () => {
     ]);
   });
 
-  it('keeps the span open until cancellation and sanitizes the reason', async () => {
+  it.each([{}, { recordInputs: false }, { recordOutputs: false }])(
+    'applies the shared recording settings to provider errors with %o',
+    async telemetry => {
+      const { onError } = observeBatch();
+      const channel = subscribe();
+      const failure = new APICallError({
+        message: 'invalid request',
+        url: 'https://example.com/batches',
+        requestBodyValues: { requests },
+        statusCode: 400,
+      });
+      const provider = createMockBatchApi({
+        doStartBatch: async () => {
+          throw failure;
+        },
+      });
+
+      await expect(startBatch({ provider, requests, telemetry })).rejects.toBe(
+        failure,
+      );
+      for (const error of [
+        onError.mock.calls[0][0].error,
+        channel.error.mock.calls[0][0].error,
+      ]) {
+        if (
+          telemetry.recordInputs === false ||
+          telemetry.recordOutputs === false
+        ) {
+          expect(error.message).toBe('AI SDK operation failed');
+          expect(error).not.toHaveProperty('requestBodyValues');
+        } else {
+          expect(error).toBe(failure);
+        }
+      }
+    },
+  );
+
+  it('keeps the span open until cancellation and reports the reason', async () => {
     const { start, asyncEnd, error } = subscribe();
     const reader = getBatchResults({
       provider: createMockBatchApi(),
@@ -430,9 +496,10 @@ describe.runIf(isNodeRuntime())('batch tracing channel', () => {
     await reader.read();
     expect(start).toHaveBeenCalledOnce();
     expect(asyncEnd).not.toHaveBeenCalled();
-    await reader.cancel(new Error('secret reason'));
+    const reason = new Error('consumer cancelled');
+    await reader.cancel(reason);
     await vi.waitFor(() => expect(asyncEnd).toHaveBeenCalledOnce());
     expect(error).toHaveBeenCalledOnce();
-    expect(error.mock.calls[0][0].error.message).not.toContain('secret');
+    expect(error.mock.calls[0][0].error).toBe(reason);
   });
 });
