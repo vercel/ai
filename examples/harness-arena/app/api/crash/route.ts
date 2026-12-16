@@ -37,7 +37,7 @@ export async function POST(request: Request) {
     ) {
       continue;
     }
-    const agent = resolveDurableAgent({
+    const agent = await resolveDurableAgent({
       harness: target.harness,
       scenario: target.scenario,
     });
