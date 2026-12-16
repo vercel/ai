@@ -1,3 +1,4 @@
+import type { Experimental_BatchV4 as BatchV4 } from '@ai-sdk/provider';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   convertArrayToReadableStream,
@@ -32,6 +33,11 @@ import {
   DownloadError,
   embed,
   embedMany,
+  experimental_cancelBatch as cancelBatch,
+  experimental_getBatchResults as getBatchResults,
+  experimental_getBatchStatus as getBatchStatus,
+  experimental_listBatches as listBatches,
+  experimental_startBatch as startBatch,
   experimental_createSteering,
   experimental_decide,
   experimental_evaluate,
@@ -4825,5 +4831,172 @@ describe('OpenTelemetry integration with Anthropic compaction', () => {
       expect(span.attributes).not.toHaveProperty('gen_ai.input.messages');
       expect(span.attributes).not.toHaveProperty('gen_ai.output.messages');
     }
+  });
+});
+
+describe('OpenTelemetry batch operations', () => {
+  const provider: BatchV4 = {
+    provider: 'openai.batch',
+    specificationVersion: 'v4',
+    supportedUrls: {},
+    doStartBatch: async () => ({
+      batchId: 'batch_123',
+      status: 'pending',
+      warnings: [],
+    }),
+    doGetBatchStatus: async () => ({
+      status: 'completed',
+      requestCounts: { total: 3, pending: 0, completed: 2, failed: 1 },
+    }),
+    doListBatches: async () => ({
+      batches: [{ batchId: 'batch_123', status: 'pending' }],
+      nextCursor: 'private cursor',
+    }),
+    doGetBatchResults: async () =>
+      convertArrayToReadableStream([
+        {
+          id: 'a',
+          type: 'text',
+          status: 'failed',
+          error: { message: 'private error' },
+        },
+        { id: 'b', type: 'text', status: 'expired' },
+        { id: 'c', type: 'image', status: 'cancelled' },
+      ]),
+    doCancelBatch: async () => ({}),
+  };
+
+  it('exports one client span per call with aggregate attributes even when content recording is off', async () => {
+    const { tracer, exporter } = createSdkTracer();
+    const telemetry = {
+      integrations: new OpenTelemetry({ tracer }),
+      functionId: 'nightly-batch',
+      recordInputs: false,
+      recordOutputs: false,
+    };
+    const batch = await startBatch({
+      provider,
+      telemetry,
+      requests: [
+        { id: 'a', type: 'text', model: 'alpha', prompt: 'private' },
+        { id: 'b', type: 'text', model: 'alpha', prompt: 'private' },
+        { id: 'c', type: 'image', model: 'beta', prompt: 'private' },
+      ],
+    });
+    const options = { provider, batch, telemetry };
+    await getBatchStatus(options);
+    await listBatches({ provider, limit: 10, telemetry });
+    const stream = getBatchResults(options);
+    expect(exporter.getFinishedSpans()).toHaveLength(3);
+    await convertAsyncIterableToArray(stream);
+    await cancelBatch(options);
+
+    const spans = exporter.getFinishedSpans();
+    expect(spans.map(span => span.name)).toEqual([
+      'ai.startBatch',
+      'ai.getBatchStatus',
+      'ai.listBatches',
+      'ai.getBatchResults',
+      'ai.cancelBatch',
+    ]);
+    for (const span of spans) {
+      expect(span.kind).toBe(SpanKind.CLIENT);
+      expect(span.attributes).toMatchObject({
+        'gen_ai.provider.name': 'openai',
+        'gen_ai.operation.name': span.name,
+        'gen_ai.agent.name': 'nightly-batch',
+      });
+      expect(span.attributes).not.toHaveProperty('gen_ai.request.model');
+      if (span.name !== 'ai.listBatches') {
+        expect(span.attributes['ai.batch.id']).toBe(batch.id);
+      }
+      expect(JSON.stringify(span.attributes)).not.toContain('private');
+    }
+    expect(spans[0].attributes).toMatchObject({
+      'ai.batch.request_count': 3,
+      'ai.batch.models': ['alpha', 'beta'],
+      'ai.batch.model_request_counts': JSON.stringify([
+        { modelId: 'alpha', requestCount: 2 },
+        { modelId: 'beta', requestCount: 1 },
+      ]),
+      'ai.batch.status': 'pending',
+    });
+    expect(spans[1].attributes).toMatchObject({
+      'ai.batch.status': 'completed',
+      'ai.batch.request_counts.total': 3,
+      'ai.batch.request_counts.pending': 0,
+      'ai.batch.request_counts.completed': 2,
+      'ai.batch.request_counts.failed': 1,
+    });
+    expect(spans[2].attributes).toMatchObject({
+      'ai.batch.limit': 10,
+      'ai.batch.count': 1,
+      'ai.batch.has_more': true,
+    });
+    expect(spans[3].attributes).toMatchObject({
+      'ai.batch.result_counts.succeeded': 0,
+      'ai.batch.result_counts.failed': 1,
+      'ai.batch.result_counts.cancelled': 1,
+      'ai.batch.result_counts.expired': 1,
+    });
+    expect(spans[3].status.code).not.toBe(SpanStatusCode.ERROR);
+  });
+
+  it('passes only selected runtime context to enrichSpan and supplemental attributes', async () => {
+    const tracer = createMockTracer();
+    const enrichSpan = vi.fn<EnrichSpan>(() => ({ 'custom.tag': 'batch-job' }));
+    await listBatches({
+      provider,
+      runtimeContext: { tenant: 'acme', hidden: 'private' },
+      telemetry: {
+        integrations: new OpenTelemetry({
+          tracer,
+          runtimeContext: true,
+          enrichSpan,
+        }),
+        includeRuntimeContext: { tenant: true },
+      },
+    });
+    expect(enrichSpan).toHaveBeenCalledWith({
+      spanType: 'operation',
+      operationId: 'ai.listBatches',
+      callId: expect.any(String),
+      runtimeContext: { tenant: 'acme' },
+    });
+    expect(getStartSpanAttributes(tracer, 0)).toEqual({
+      'custom.tag': 'batch-job',
+      'gen_ai.operation.name': 'ai.listBatches',
+      'gen_ai.provider.name': 'openai',
+      'ai.settings.context.tenant': 'acme',
+    });
+  });
+
+  it('closes only the failed call and ignores late events after cleanup', () => {
+    const tracer = createMockTracer();
+    const integration = new OpenTelemetry({ tracer });
+    const event = {
+      callId: 'a',
+      operationId: 'ai.getBatchStatus',
+      provider: 'openai',
+      batchId: 'batch_123',
+      runtimeContext: {},
+    } as const;
+    integration.experimental_onBatchStart(event);
+    integration.experimental_onBatchStart({ ...event, callId: 'b' });
+    integration.onError({
+      callId: 'a',
+      error: new Error('Batch API unavailable'),
+    });
+    expect(tracer.spans[0].status?.code).toBe(SpanStatusCode.ERROR);
+    expect(tracer.spans[0].ended).toBe(true);
+    expect(tracer.spans[1].ended).toBe(false);
+    integration.experimental_onBatchEnd({ ...event, status: 'failed' });
+    expect(tracer.spans[0].end).toHaveBeenCalledOnce();
+    integration.experimental_onBatchEnd({
+      ...event,
+      callId: 'b',
+      status: 'pending',
+    });
+    expect(tracer.spans[1].ended).toBe(true);
   });
 });

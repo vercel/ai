@@ -71,6 +71,31 @@ const batch = await startBatch({
         'URL to notify when the batch reaches a terminal state. Support and payloads are provider-specific.',
     },
     {
+      name: 'telemetry',
+      type: 'TelemetryOptions',
+      isOptional: true,
+      description: 'Telemetry settings for this batch operation.',
+    },
+    {
+      name: 'runtimeContext',
+      type: 'Record<string, unknown>',
+      isOptional: true,
+      description:
+        'Context for callbacks. Use telemetry.includeRuntimeContext to include selected keys in telemetry.',
+    },
+    {
+      name: 'onStart',
+      type: '(event: Experimental_BatchStartEvent) => void | PromiseLike<void>',
+      isOptional: true,
+      description: 'Called before the batch operation begins.',
+    },
+    {
+      name: 'onEnd',
+      type: '(event: Experimental_BatchEndEvent) => void | PromiseLike<void>',
+      isOptional: true,
+      description: 'Called when the batch operation succeeds.',
+    },
+    {
       name: 'abortSignal',
       type: 'AbortSignal',
       isOptional: true,

@@ -55,8 +55,9 @@ For Node.js applications (without Next.js), register the integration at the top 
 
 Once a telemetry integration is registered, supported AI SDK calls emit
 telemetry events by default. This includes text and object generation,
-embeddings, reranking, speech generation, and both non-streaming and streaming
-transcription.
+embeddings, reranking, speech generation, non-streaming and streaming
+transcription, and [batch operations](#experimental-batch-apis).
+
 You can still pass `telemetry` to attach metadata (like `functionId`) or to opt out of a specific call:
 
 ```ts highlight="4-6"
@@ -562,6 +563,17 @@ integration.
       description: 'Called when an experimental decision operation completes.',
     },
     {
+      name: 'experimental_onBatchStart',
+      type: '(event: Experimental_BatchStartEvent) => void | PromiseLike<void>',
+      description: 'Called once before a batch operation.',
+    },
+    {
+      name: 'experimental_onBatchEnd',
+      type: '(event: Experimental_BatchEndEvent) => void | PromiseLike<void>',
+      description:
+        'Called when a batch operation succeeds, after the stream finishes for result retrieval.',
+    },
+    {
       name: 'experimental_onExtractStart',
       type: '(event: Experimental_ExtractStartEvent) => void | PromiseLike<void>',
       description: 'Called when an experimental extraction operation begins.',
@@ -605,7 +617,7 @@ integration.
   ]}
 />
 
-Experimental decision and extraction events use the `experimental_*` callbacks
+Experimental batch, decision, and extraction events use the `experimental_*` callbacks
 above. They are not included in the stable `onStart` and `onEnd` event unions.
 
 The event types for each method are the same as the corresponding [lifecycle callbacks](/docs/ai-sdk-core/lifecycle-callbacks). See the lifecycle callbacks documentation for the full property reference of each event.
@@ -790,6 +802,31 @@ Audio byte length, media type, and output format remain in the
 corresponding input/output recording controls. Raw audio is not captured, so
 transcription input and speech output do not populate message attributes with
 audio content or placeholder audio parts.
+
+#### Experimental batch APIs
+
+Each [batch operation](/docs/ai-sdk-core/batch#telemetry) creates one `CLIENT`
+span named for its operation ID, including any retries. For example,
+`ai.startBatch` measures submission and `ai.getBatchResults` measures result
+retrieval through stream completion. Time spent processing the batch at the
+provider between calls is outside these spans.
+
+The span includes `gen_ai.operation.name`, `gen_ai.provider.name`, and
+`ai.batch.id` when available. To inspect the workload and progress, use:
+
+- `ai.batch.request_count`, `ai.batch.models`, and `ai.batch.model_request_counts` on submission. The last attribute is a JSON array of `{ modelId, requestCount }` entries.
+- `ai.batch.status` and, when provided, `ai.batch.request_counts.total`, `.pending`, `.completed`, and `.failed` on submission and status checks.
+- `ai.batch.result_counts.succeeded`, `.failed`, `.cancelled`, and `.expired` on result retrieval.
+- `ai.batch.limit`, `ai.batch.count`, and `ai.batch.has_more` on listing.
+
+The Node.js tracing channel uses the exported function names, such as
+`experimental_startBatch`. Batch events contain [operation summaries](/docs/ai-sdk-core/lifecycle-callbacks#batch-operations).
+Model IDs and counts are operational metadata. Prompts, per-request IDs,
+generated content, webhook URLs, cursors, and raw provider metadata are
+excluded even when input and output recording are enabled.
+If either recording option is disabled, the tracing channel omits the
+resolved result. A failed SDK call or interrupted result stream triggers
+`onError`. A failed item contributes to the result counts.
 
 #### experimental_decide
 
