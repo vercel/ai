@@ -1,5 +1,12 @@
 import type { RealtimeModelV4Usage } from './realtime-model-v4-usage';
 
+/** Cumulative voice duration, with the provider's breakdown when available. */
+type SessionUsage = {
+  seconds: number;
+  activeSeconds?: number;
+  pausedSeconds?: number;
+};
+
 /**
  * Normalized events emitted by the realtime model (model → browser).
  * Each provider maps its native event format to this discriminated union.
@@ -17,14 +24,14 @@ export type RealtimeModelV4ServerEvent =
   | {
       type: 'session-closed';
       sessionId?: string;
-      usage: { seconds: number };
+      usage: SessionUsage;
       reason: string;
       raw: unknown;
     }
   | {
       type: 'session-usage';
       /** Cumulative duration snapshot, not an increment. */
-      usage: { seconds: number };
+      usage: SessionUsage;
       contextWindowUsageRatio?: number;
       raw: unknown;
     }

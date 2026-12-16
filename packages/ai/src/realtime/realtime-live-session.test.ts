@@ -327,14 +327,18 @@ describe('client-delegated WebRTC sessions', () => {
     const closed = session.close();
     channel().emit({
       type: 'session-closed',
-      usage: { seconds: 5 },
+      usage: { seconds: 5, activeSeconds: 3, pausedSeconds: 2 },
       reason: 'requested',
       raw: {},
     });
     channel().close();
     await closed;
     expect(session.snapshot.session?.finalization).toBe('confirmed');
-    expect(session.snapshot.session?.usage).toEqual({ seconds: 5 });
+    expect(session.snapshot.session?.usage).toEqual({
+      seconds: 5,
+      activeSeconds: 3,
+      pausedSeconds: 2,
+    });
   });
 
   it.each(['timeout', 'loss'] as const)(

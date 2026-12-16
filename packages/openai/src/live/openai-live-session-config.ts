@@ -51,6 +51,17 @@ export function buildOpenAILiveSessionConfig(
   const options = openaiRealtimeModelLiveOptionsSchema.parse(
     config.providerOptions?.openai ?? {},
   );
+  if (options.idleTimeoutSeconds !== undefined && !options.wakePolicy) {
+    throw new InvalidArgumentError({
+      argument: 'idleTimeoutSeconds',
+      message: 'OpenAI Live idleTimeoutSeconds requires a speech wakePolicy.',
+    });
+  }
+  if (options.wakePolicy !== undefined && transport !== 'webrtc') {
+    throw new UnsupportedFunctionalityError({
+      functionality: 'OpenAI Live standby outside WebRTC startup',
+    });
+  }
   if (options.client !== undefined && transport !== 'webrtc') {
     throw new UnsupportedFunctionalityError({
       functionality: 'OpenAI Live client permissions outside WebRTC startup',
@@ -95,6 +106,19 @@ export function buildOpenAILiveSessionConfig(
 
   return {
     model: modelId,
+    ...(options.wakePolicy !== undefined
+      ? {
+          wake_policy: {
+            type: options.wakePolicy.type,
+            ...(options.wakePolicy.vadThreshold !== undefined
+              ? { vad_threshold: options.wakePolicy.vadThreshold }
+              : {}),
+          },
+        }
+      : {}),
+    ...(options.idleTimeoutSeconds !== undefined
+      ? { idle_timeout_s: options.idleTimeoutSeconds }
+      : {}),
     ...(config.instructions !== undefined
       ? { instructions: config.instructions }
       : {}),

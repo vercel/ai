@@ -137,18 +137,22 @@ Exchange SDP using the server-held provider key:
 
 ```ts
 const answer = await openai
-  .experimental_realtime('gpt-live-1')
+  .experimental_realtime('gpt-live-1.1')
   .doCreateWebRTCSession({
     sdp,
     sessionConfig: {
       providerOptions: {
         openai: {
           delegation: { type: 'client' },
+          wakePolicy: { type: 'speech' },
+          idleTimeoutSeconds: 10,
           client: {
             dataChannel: {
               allowedClientEvents: ['session.close', 'session.thinking.append'],
               allowedServerEvents: [
                 { type: 'session.started' },
+                { type: 'session.paused' },
+                { type: 'session.resumed' },
                 { type: 'session.closed' },
                 { type: 'session.usage.updated' },
                 { type: 'session.delegation.created' },
@@ -170,6 +174,12 @@ Permissions are server-owned; override browser-supplied delegation and data-chan
 policy. Allow the lifecycle, caption, delegation, command acknowledgment, and error
 events needed by your UI. The runnable `/realtime-live` example in
 `examples/ai-e2e-next` adds protocol mute and all three context channels.
+
+This configuration waits for speech and returns to standby after ten seconds
+without transcript activity. Keep capture on so speech can resume inference.
+Read `session.paused` and `session.resumed` from the `rawType` of `custom` events.
+When available, `session.usage.activeSeconds` and `session.usage.pausedSeconds`
+give the provider's cumulative breakdown. See [Live session options](/providers/ai-sdk-providers/openai#live-session-options).
 
 WebRTC negotiates audio through SDP, so omit fixed audio formats and the PCM-only
 `maxPlaybackBufferSeconds`. Audio travels as media rather than JSON audio commands.

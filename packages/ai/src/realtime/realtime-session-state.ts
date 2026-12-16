@@ -5,7 +5,7 @@ export type RealtimeSessionState = {
   sessionId?: string;
   transcripts: Extract<RealtimeServerEvent, { type: 'transcript-fragment' }>[];
   delegations: Extract<RealtimeServerEvent, { type: 'delegation-created' }>[];
-  usage?: { seconds: number };
+  usage?: Extract<RealtimeServerEvent, { type: 'session-usage' }>['usage'];
   finalization: 'pending' | 'confirmed' | 'unconfirmed';
   terminationReason?: string;
   isInputMuted: boolean;

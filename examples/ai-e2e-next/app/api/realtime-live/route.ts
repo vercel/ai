@@ -11,11 +11,11 @@ export async function POST(request: Request) {
     sdp: string;
     sessionConfig?: Experimental_RealtimeSessionConfig;
   };
-  if (typeof sdp !== 'string' || sdp.length > 65536) {
+  if (typeof sdp !== 'string' || !sdp.trim() || sdp.length > 65536) {
     return Response.json({ error: 'Invalid SDP offer' }, { status: 400 });
   }
   const result = await openai
-    .experimental_realtime('gpt-live-1')
+    .experimental_realtime('gpt-live-1.1')
     .doCreateWebRTCSession({
       sdp,
       sessionConfig: {
@@ -39,6 +39,8 @@ export async function POST(request: Request) {
                 ],
                 allowedServerEvents: [
                   { type: 'session.started' },
+                  { type: 'session.paused' },
+                  { type: 'session.resumed' },
                   { type: 'session.closed' },
                   { type: 'session.usage.updated' },
                   { type: 'session.delegation.created' },

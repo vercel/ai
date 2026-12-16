@@ -3922,7 +3922,7 @@ and [OpenAI Live](https://developers.openai.com/api/docs/guides/live) models.
 import { openai } from '@ai-sdk/openai';
 
 const model = openai.experimental_realtime('gpt-realtime');
-const liveModel = openai.experimental_realtime('gpt-live-1');
+const liveModel = openai.experimental_realtime('gpt-live-1.1');
 
 // Select the API explicitly for an early-access or otherwise unknown model ID.
 const earlyAccessModel = openai.experimental_realtime('not-yet-released', {
@@ -3931,7 +3931,7 @@ const earlyAccessModel = openai.experimental_realtime('not-yet-released', {
 ```
 
 The OpenAI-only `api` option accepts `'live'` or `'realtime'` and takes precedence
-over model-ID selection. Without it, the known `gpt-live-1` ID uses Live and other
+over model-ID selection. Without it, `gpt-live-1` and `gpt-live-1.1` use Live and other
 IDs retain the Realtime default. The provider does not switch APIs after a failed
 request. Both model implementations use the existing experimental realtime interface.
 
@@ -4000,6 +4000,11 @@ const sessionConfig = {
   the ordinary `sessionConfig.voice` string.
 - `store`: requests provider-side session storage; availability depends on the
   OpenAI project configuration.
+- `wakePolicy`: set `{ type: 'speech' }` on WebRTC to wait for speech before
+  starting inference. The optional `vadThreshold` ranges from 0 to 1 and defaults to 0.5.
+- `idleTimeoutSeconds`: with a speech wake policy, return to standby after 5–60
+  whole seconds without input or output transcript activity. Omit it to keep
+  inference active after the first wake.
 - `client.dataChannel`: WebRTC startup permission policy with
   `allowedClientEvents` and `allowedServerEvents`. Set it on the application server,
   not from trusted-looking browser input. Omission retains the provider default;
@@ -4008,6 +4013,12 @@ const sessionConfig = {
   native nested events, which remain raw `custom` events rather than managed SDK
   responses. Keep readiness, errors, and terminal usage observable for
   the session features your application enables.
+
+Keep microphone capture active during [standby](https://developers.openai.com/api/docs/guides/live-conversations#configure-standby).
+OpenAI bills standby at a reduced rate. Include `session.paused` and
+`session.resumed` in any server event allowlist. Read them through
+`event.rawType` when `event.type === 'custom'`. A pause keeps the connection
+open. Use `close()` to end the session and collect final usage.
 
 Send the initial WebSocket configuration with `session-start`; WebRTC starts the
 session during SDP setup and negotiates audio formats through SDP. Live startup settings are
@@ -4021,6 +4032,8 @@ accepts `instructions`, `thinking` (the default), or `commentary`.
 For graceful shutdown, install a `session-closed` listener before sending `session-close`;
 that event confirms final voice usage. `session-usage` contains cumulative seconds,
 so replace earlier snapshots rather than adding them.
+For Live sessions that report a breakdown, `usage.activeSeconds` and
+`usage.pausedSeconds` show active and standby time respectively.
 
 For the browser integration, see the
 [`experimental_useRealtime` reference](/docs/reference/ai-sdk-ui/use-realtime#continuous-conversations).
@@ -4038,6 +4051,7 @@ legacy token-based, turn-based sessions.
 | Model          | Conversation | Transports        |
 | -------------- | ------------ | ----------------- |
 | `gpt-live-1`   | continuous   | websocket, webrtc |
+| `gpt-live-1.1` | continuous   | websocket, webrtc |
 | `gpt-realtime` | turn-based   | websocket         |
 
 {/* model-capabilities:openai-realtime:end */}

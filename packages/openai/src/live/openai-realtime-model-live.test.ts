@@ -303,6 +303,36 @@ describe('OpenAIRealtimeModelLive', () => {
       transport: { type: 'webrtc', sdp: 'answer-sdp' },
     };
 
+    it('negotiates GPT Live 1.1 with speech-triggered standby', async () => {
+      const fetch = vi
+        .fn<typeof globalThis.fetch>()
+        .mockResolvedValue(Response.json(success));
+      const model = createOpenAI({
+        apiKey: 'test-key',
+        fetch,
+      }).experimental_realtime('gpt-live-1.1');
+      await model.doCreateWebRTCSession({
+        sdp: 'offer',
+        sessionConfig: {
+          providerOptions: {
+            openai: {
+              wakePolicy: { type: 'speech', vadThreshold: 0 },
+              idleTimeoutSeconds: 5,
+            },
+          },
+        },
+      });
+      expect(JSON.parse(fetch.mock.calls[0][1]?.body as string)).toEqual({
+        session: {
+          model: 'gpt-live-1.1',
+          audio: { output: { voice: 'marin' } },
+          wake_policy: { type: 'speech', vad_threshold: 0 },
+          idle_timeout_s: 5,
+        },
+        transport: { type: 'webrtc', sdp: 'offer' },
+      });
+    });
+
     it('exchanges JSON SDP, omits audio.format, and forwards headers and abort signal', async () => {
       const fetch = vi
         .fn<typeof globalThis.fetch>()

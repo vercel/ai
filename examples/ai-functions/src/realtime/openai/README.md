@@ -20,6 +20,36 @@ before deployment and overrides delegation and data-channel permissions on the
 server. It allows client lifecycle, captions, delegation, mute, context ACKs, and
 errors. WebRTC does not require the WebSocket relay.
 
+The WebRTC example uses GPT Live 1.1. An `OPENAI_API_KEY` with Live access
+is enough for voice and manual delegation. With **Wake on speech** enabled, speak
+first. After five seconds without transcript activity the model can enter
+standby. Keep the microphone active to wake it again. End the call to collect
+the final active and paused seconds. OpenAI bills standby at a reduced rate.
+
+To try automatic client delegation in development, set `AI_GATEWAY_API_KEY`
+on the Next.js server and enable **Send recent transcript to AI Gateway**
+before connecting. Ask “What time is it in New York? Please check the clock.”
+On delegation, the example sends up to 4,000 characters of recent transcript
+to the server. It supplies the current New York time to `openai/gpt-5-mini`
+through AI Gateway and returns the answer as commentary with the delegation
+ID. The voice connection goes directly to OpenAI. Leave the option unchecked
+to handle requests manually.
+
+For automatic delegation in your own app with just `OPENAI_API_KEY`, use
+the direct OpenAI provider in your server handler. Use the same transcript
+validation and return the text to the client for the matching delegation ID.
+
+```ts
+import { openai } from '@ai-sdk/openai';
+import { generateText } from 'ai';
+
+const { text } = await generateText({
+  model: openai('gpt-5.4-mini'),
+  system: `Answer in one sentence. The current time in New York is ${new Date().toLocaleString('en-US', { timeZone: 'America/New_York' })}.`,
+  prompt: transcript,
+});
+```
+
 WebRTC negotiates audio formats through SDP and sends one live audio track,
 preferring an enabled, unmuted track. Capture state follows that sender track;
 mute or ended events do not silently select another track. Browser microphone
@@ -35,7 +65,7 @@ close with code `1011`; congestion closes with `1013`. A normal upstream `1000`
 close is forwarded as `1000`, and client shutdown closes the upstream. Close reasons
 are sanitized; upstream error text is never forwarded as a close reason.
 
-The page uses a stable `openai.experimental_realtime('gpt-live-1')` model with
+The WebSocket example uses a stable `openai.experimental_realtime('gpt-live-1')` model with
 `providerOptions.openai.delegation: { type: 'client' }`. Voice instructions are
 editable before connecting. The application handles delegation: inspect client
 delegation metadata, choose a known client delegation or **Session-wide**, and
