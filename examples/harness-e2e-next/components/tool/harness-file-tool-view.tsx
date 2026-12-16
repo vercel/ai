@@ -3,7 +3,7 @@
 import ToolSpinner from './tool-spinner';
 
 type FileToolPart = {
-  type:
+  type?:
     | 'tool-read'
     | 'tool-write'
     | 'tool-edit'
@@ -51,7 +51,8 @@ export default function HarnessFileToolView({
     return null;
   }
 
-  const displayLabel = label ?? LABELS[invocation.type];
+  const displayLabel =
+    label ?? (invocation.type ? LABELS[invocation.type] : 'File');
 
   return (
     <div className="relative mb-2 text-sm text-gray-500">

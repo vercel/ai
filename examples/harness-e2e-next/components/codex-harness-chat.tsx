@@ -1,14 +1,14 @@
 'use client';
 
 import type { CodexHarnessAgentMessage } from '@/agent/harness/codex/basic-agent';
-import type { WeatherCodexHarnessAgentMessage } from '@/agent/harness/codex/weather-agent';
+import type { WeatherApprovalCodexHarnessAgentMessage } from '@/agent/harness/codex/weather-approval-agent';
 import HarnessChat, { CommonPartView } from '@/components/harness-chat';
 import HarnessBashToolView from '@/components/tool/harness-bash-tool-view';
 import HarnessToolView from '@/components/tool/harness-tool-view';
 
 type CodexPart =
   | CodexHarnessAgentMessage['parts'][number]
-  | WeatherCodexHarnessAgentMessage['parts'][number];
+  | WeatherApprovalCodexHarnessAgentMessage['parts'][number];
 
 export function CodexPartView({ part }: { part: CodexPart }) {
   switch (part.type) {

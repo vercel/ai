@@ -1,7 +1,7 @@
 'use client';
 
-import type { WeatherCodexACPHarnessAgentMessage } from '@/agent/harness/acp-codex/weather-agent';
-import type { WeatherGrokBuildACPHarnessAgentMessage } from '@/agent/harness/acp-grok-build/weather-agent';
+import type { WeatherApprovalCodexACPHarnessAgentMessage } from '@/agent/harness/acp-codex/weather-approval-agent';
+import type { WeatherApprovalGrokBuildACPHarnessAgentMessage } from '@/agent/harness/acp-grok-build/weather-approval-agent';
 import { ACPPartView } from '@/components/acp-harness-chat';
 import HarnessChat from '@/components/harness-chat';
 
@@ -16,8 +16,8 @@ export default function WeatherACPHarnessChat({
 }) {
   return (
     <HarnessChat<
-      | WeatherCodexACPHarnessAgentMessage
-      | WeatherGrokBuildACPHarnessAgentMessage
+      | WeatherApprovalCodexACPHarnessAgentMessage
+      | WeatherApprovalGrokBuildACPHarnessAgentMessage
     >
       apiRoute={apiRoute}
       heading={`${harnessLabel} — ${exampleLabel}`}

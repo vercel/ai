@@ -1,7 +1,7 @@
 'use client';
 
 import type { ClineHarnessAgentMessage } from '@/agent/harness/cline/basic-agent';
-import type { WeatherClineHarnessAgentMessage } from '@/agent/harness/cline/weather-agent';
+import type { WeatherApprovalClineHarnessAgentMessage } from '@/agent/harness/cline/weather-approval-agent';
 import HarnessChat, { CommonPartView } from '@/components/harness-chat';
 import HarnessBashToolView from '@/components/tool/harness-bash-tool-view';
 import HarnessFileToolView from '@/components/tool/harness-file-tool-view';
@@ -9,7 +9,7 @@ import HarnessToolView from '@/components/tool/harness-tool-view';
 
 type ClinePart =
   | ClineHarnessAgentMessage['parts'][number]
-  | WeatherClineHarnessAgentMessage['parts'][number];
+  | WeatherApprovalClineHarnessAgentMessage['parts'][number];
 
 export function ClinePartView({ part }: { part: ClinePart }) {
   switch (part.type) {

@@ -1,7 +1,7 @@
 'use client';
 
 import type { ClaudeCodeHarnessAgentMessage } from '@/agent/harness/claude-code/basic-agent';
-import type { WeatherClaudeCodeHarnessAgentMessage } from '@/agent/harness/claude-code/weather-agent';
+import type { WeatherApprovalClaudeCodeHarnessAgentMessage } from '@/agent/harness/claude-code/weather-approval-agent';
 import HarnessChat, { CommonPartView } from '@/components/harness-chat';
 import HarnessBashToolView from '@/components/tool/harness-bash-tool-view';
 import HarnessFileToolView from '@/components/tool/harness-file-tool-view';
@@ -9,7 +9,7 @@ import HarnessToolView from '@/components/tool/harness-tool-view';
 
 type ClaudeCodePart =
   | ClaudeCodeHarnessAgentMessage['parts'][number]
-  | WeatherClaudeCodeHarnessAgentMessage['parts'][number];
+  | WeatherApprovalClaudeCodeHarnessAgentMessage['parts'][number];
 
 export function ClaudeCodePartView({ part }: { part: ClaudeCodePart }) {
   switch (part.type) {

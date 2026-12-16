@@ -1,6 +1,6 @@
 'use client';
 
-import type { WeatherOpenCodeHarnessAgentMessage } from '@/agent/harness/opencode/weather-agent';
+import type { WeatherApprovalOpenCodeHarnessAgentMessage } from '@/agent/harness/opencode/weather-approval-agent';
 import HarnessChat from '@/components/harness-chat';
 import { OpenCodePartView } from '@/components/opencode-harness-chat';
 
@@ -12,7 +12,7 @@ export default function WeatherOpenCodeHarnessChat({
   exampleLabel: string;
 }) {
   return (
-    <HarnessChat<WeatherOpenCodeHarnessAgentMessage>
+    <HarnessChat<WeatherApprovalOpenCodeHarnessAgentMessage>
       apiRoute={apiRoute}
       heading={`OpenCode — ${exampleLabel}`}
       PartView={OpenCodePartView}

@@ -1,7 +1,7 @@
 'use client';
 
 import type { PiHarnessAgentMessage } from '@/agent/harness/pi/basic-agent';
-import type { WeatherPiHarnessAgentMessage } from '@/agent/harness/pi/weather-agent';
+import type { WeatherApprovalPiHarnessAgentMessage } from '@/agent/harness/pi/weather-approval-agent';
 import HarnessChat, { CommonPartView } from '@/components/harness-chat';
 import HarnessBashToolView from '@/components/tool/harness-bash-tool-view';
 import HarnessFileToolView from '@/components/tool/harness-file-tool-view';
@@ -9,7 +9,7 @@ import HarnessToolView from '@/components/tool/harness-tool-view';
 
 type PiPart =
   | PiHarnessAgentMessage['parts'][number]
-  | WeatherPiHarnessAgentMessage['parts'][number];
+  | WeatherApprovalPiHarnessAgentMessage['parts'][number];
 
 export function PiPartView({ part }: { part: PiPart }) {
   switch (part.type) {
