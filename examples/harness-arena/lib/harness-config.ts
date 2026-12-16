@@ -66,8 +66,8 @@ export const SCENARIO_OPTIONS = [
     description: 'Loads a local skill with fictional stock price files.',
   },
   {
-    id: 'ai-sdk',
-    label: 'AI SDK',
+    id: 'ai-sdk-coding',
+    label: 'AI SDK Coding',
     description: 'Clones vercel/ai into the sandbox with repo instructions.',
   },
   {

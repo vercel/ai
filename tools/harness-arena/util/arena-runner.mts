@@ -22,7 +22,7 @@ export type ScenarioId =
   | 'basic'
   | 'weather-tool-approval'
   | 'stock-price-skill'
-  | 'ai-sdk'
+  | 'ai-sdk-coding'
   | 'recipe-structured-output'
   | 'mcp-context7';
 
@@ -30,7 +30,7 @@ const SCENARIO_LABELS: Record<ScenarioId, string> = {
   basic: 'Basic',
   'weather-tool-approval': 'Weather Tool Approval',
   'stock-price-skill': 'Stock Price Skill',
-  'ai-sdk': 'AI SDK',
+  'ai-sdk-coding': 'AI SDK Coding',
   'recipe-structured-output': 'Recipe Structured Output',
   'mcp-context7': 'MCP (context7)',
 };

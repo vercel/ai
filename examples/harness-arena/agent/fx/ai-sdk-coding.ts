@@ -8,12 +8,12 @@ import {
 import { getSandboxSession } from '@/lib/sandbox';
 import { getWorld } from '@/lib/world';
 import { HarnessAgent } from '@ai-sdk/harness/agent';
-import { codex } from '@ai-sdk/harness-codex';
+import { fx } from '@ai-sdk/harness-fx';
 
 export const agent = new HarnessAgent({
-  id: 'codex-ai-sdk',
-  telemetry: { functionId: 'codex-ai-sdk' },
-  harness: codex,
+  id: 'fx-ai-sdk-coding',
+  telemetry: { functionId: 'fx-ai-sdk-coding' },
+  harness: fx,
   model: 'anthropic/claude-sonnet-5.5',
   world: getWorld(),
   getSandboxSession,

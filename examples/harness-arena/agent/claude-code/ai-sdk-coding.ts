@@ -11,8 +11,8 @@ import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { claudeCode } from '@ai-sdk/harness-claude-code';
 
 export const agent = new HarnessAgent({
-  id: 'claude-code-ai-sdk',
-  telemetry: { functionId: 'claude-code-ai-sdk' },
+  id: 'claude-code-ai-sdk-coding',
+  telemetry: { functionId: 'claude-code-ai-sdk-coding' },
   harness: claudeCode,
   model: 'anthropic/claude-sonnet-5.5',
   world: getWorld(),

@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 
 /*
- * Exercises the `ai-sdk` coding scenario with mid-turn steering across four
+ * Exercises the `ai-sdk-coding` scenario with mid-turn steering across four
  * parallel durable HarnessV2 sessions (`fx`, `pi`, `ai-sdk`, `opencode`) in
  * `examples/harness-arena`:
  *
  * 1. Starts the app's dev server with `NEXT_PUBLIC_HARNESS_ARENA_ENABLE_CRASH=1`
  *    and a local World in a fresh temporary directory.
  * 2. Opens the app in a headed `agent-browser` session, adds the 3rd and 4th
- *    columns (`AI SDK`, `OpenCode`), and selects `AI SDK` in Settings.
+ *    columns (`AI SDK`, `OpenCode`), and selects `AI SDK Coding` in Settings.
  * 3. Sends `"Using the \`update-provider-models\` skill, add the new \`gemini-5-neon\` model."`
  *    to all 4 columns and waits for all 4 columns to start streaming.
  * 4. Waits 35 seconds, unchecks `fx` in the shared composer (since `fx` errors
@@ -50,7 +50,7 @@ const COLUMN_COUNT = EXPECTED_HARNESSES.length;
 const STEER_HARNESSES = new Set(['pi', 'ai-sdk', 'codex']);
 const browserSession = `harness-arena-coding-${process.pid}`;
 const logDir = mkdtempSync(join(tmpdir(), 'harness-arena-coding-'));
-const scenario = 'ai-sdk';
+const scenario = 'ai-sdk-coding';
 const initialPrompt =
   'Using the `update-provider-models` skill, add the new `gemini-5-neon` model.';
 const steerMessage =

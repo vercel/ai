@@ -11,8 +11,8 @@ import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { pi } from '@ai-sdk/harness-pi';
 
 export const agent = new HarnessAgent({
-  id: 'pi-ai-sdk',
-  telemetry: { functionId: 'pi-ai-sdk' },
+  id: 'pi-ai-sdk-coding',
+  telemetry: { functionId: 'pi-ai-sdk-coding' },
   harness: pi,
   model: 'anthropic/claude-sonnet-5.5',
   world: getWorld(),

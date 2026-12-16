@@ -8,12 +8,15 @@ import {
 import { getSandboxSession } from '@/lib/sandbox';
 import { getWorld } from '@/lib/world';
 import { HarnessAgent } from '@ai-sdk/harness/agent';
-import { openCode } from '@ai-sdk/harness-opencode';
+import { createAiSdk } from '@ai-sdk/harness-ai-sdk';
+import { createAiSdkBuiltinTools } from '@ai-sdk/harness-ai-sdk/builtin-tools';
 
 export const agent = new HarnessAgent({
-  id: 'opencode-ai-sdk',
-  telemetry: { functionId: 'opencode-ai-sdk' },
-  harness: openCode,
+  id: 'ai-sdk-ai-sdk-coding',
+  telemetry: { functionId: 'ai-sdk-ai-sdk-coding' },
+  harness: createAiSdk({
+    tools: createAiSdkBuiltinTools(),
+  }),
   model: 'anthropic/claude-sonnet-5.5',
   world: getWorld(),
   getSandboxSession,
