@@ -1,5 +1,13 @@
 # @ai-sdk/workflow
 
+## 2.0.131
+
+### Patch Changes
+
+- d3bb360: fix(workflow): count SSE parser stream errors toward `maxConsecutiveErrors`
+- Updated dependencies [105c6d3]
+  - ai@7.1.9
+
 ## 2.0.130
 
 ### Patch Changes
