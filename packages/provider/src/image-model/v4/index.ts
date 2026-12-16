@@ -1,4 +1,7 @@
-export type { ImageModelV4 } from './image-model-v4';
+export type {
+  ImageModelV4,
+  ImageModelV4MaxImagesPerCallOptions,
+} from './image-model-v4';
 export type { ImageModelV4CallOptions } from './image-model-v4-call-options';
 export type {
   ImageModelV4ProviderMetadata,

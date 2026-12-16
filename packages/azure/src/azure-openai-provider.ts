@@ -33,6 +33,7 @@ import {
   type LanguageModelV4,
   type ProviderV4,
   type ImageModelV4,
+  type ImageModelV4MaxImagesPerCallOptions,
   type SharedV4ProviderOptions,
   type SharedV4Warning,
   type SpeechModelV4,
@@ -906,8 +907,23 @@ class AzureImageModel implements ImageModelV4 {
     return isMAIImageModel(this.modelId) ? this.mai : this.openai;
   }
 
-  get maxImagesPerCall() {
-    return this.defaultModel.maxImagesPerCall;
+  maxImagesPerCall(options?: ImageModelV4MaxImagesPerCallOptions): number {
+    const azureOptions = options?.providerOptions?.azure;
+    const api =
+      azureOptions != null && typeof azureOptions === 'object'
+        ? azureOptions.api
+        : undefined;
+    if ((api ?? (isMAIImageModel(this.modelId) ? 'mai' : 'openai')) === 'mai') {
+      return this.mai.maxImagesPerCall;
+    }
+    if (
+      azureOptions != null &&
+      typeof azureOptions === 'object' &&
+      azureOptions.outputFormat === 'svg'
+    ) {
+      return 1;
+    }
+    return this.openai.maxImagesPerCall(options);
   }
 
   get supportsFileInputs() {

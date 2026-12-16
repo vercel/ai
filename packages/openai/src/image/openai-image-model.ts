@@ -2,6 +2,7 @@ import {
   InvalidArgumentError,
   type ImageModelV4,
   type ImageModelV4File,
+  type ImageModelV4MaxImagesPerCallOptions,
   type SharedV4Warning,
 } from '@ai-sdk/provider';
 import {
@@ -60,8 +61,17 @@ export class OpenAIImageModel implements ImageModelV4 {
     return new OpenAIImageModel(options.modelId, options.config);
   }
 
-  get maxImagesPerCall(): number {
-    return getMaxImagesPerCall(this.modelId);
+  maxImagesPerCall(options?: ImageModelV4MaxImagesPerCallOptions): number {
+    const openaiOptions = options?.providerOptions?.openai;
+    if (
+      openaiOptions != null &&
+      typeof openaiOptions === 'object' &&
+      openaiOptions.outputFormat === 'svg'
+    ) {
+      return 1;
+    }
+
+    return getMaxImagesPerCall(options?.modelId ?? this.modelId);
   }
 
   get supportsFileInputs(): boolean | undefined {

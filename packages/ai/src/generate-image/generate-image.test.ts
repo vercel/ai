@@ -603,9 +603,49 @@ describe('generateImage', () => {
         expect(maxImagesPerCallMock).toHaveBeenCalledTimes(1);
         expect(maxImagesPerCallMock).toHaveBeenCalledWith({
           modelId: 'mock-model-id',
+          prompt,
+          files: undefined,
+          mask: undefined,
+          size: '1024x1024',
+          aspectRatio: '16:9',
+          seed: 12345,
+          providerOptions: {
+            'mock-provider': {
+              style: 'vivid',
+            },
+          },
         });
       },
     );
+
+    it('should split requests dynamically when maxImagesPerCall inspects providerOptions', async () => {
+      const requestedCounts: number[] = [];
+
+      const result = await generateImage({
+        model: new MockImageModelV4({
+          maxImagesPerCall: ({ providerOptions }) =>
+            providerOptions?.openai?.outputFormat === 'svg' ? 1 : 10,
+          doGenerate: async ({ n }) => {
+            requestedCounts.push(n);
+            return createMockResponse({
+              images: Array.from({ length: n }, () => pngBase64),
+              mediaTypes: Array.from({ length: n }, () => 'image/svg+xml'),
+            });
+          },
+        }),
+        prompt,
+        n: 11,
+        providerOptions: {
+          openai: { outputFormat: 'svg' },
+        },
+      });
+
+      expect(requestedCounts).toStrictEqual(Array(11).fill(1));
+      expect(result.images).toHaveLength(11);
+      expect(result.images.every(i => i.mediaType === 'image/svg+xml')).toBe(
+        true,
+      );
+    });
   });
 
   describe('error handling', () => {

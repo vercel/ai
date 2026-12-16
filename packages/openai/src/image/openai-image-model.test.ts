@@ -304,13 +304,45 @@ describe('doGenerate', () => {
 
   it('should respect maxImagesPerCall setting', async () => {
     const defaultModel = provider.image('dall-e-2');
-    expect(defaultModel.maxImagesPerCall).toBe(10);
+    expect(typeof defaultModel.maxImagesPerCall).toBe('function');
+    if (typeof defaultModel.maxImagesPerCall !== 'function') {
+      throw new Error('Expected maxImagesPerCall to be a function');
+    }
+    expect(defaultModel.maxImagesPerCall({ modelId: 'dall-e-2' })).toBe(10);
 
     const futureGptImageModel = provider.image('gpt-image-99');
-    expect(futureGptImageModel.maxImagesPerCall).toBe(10);
+    if (typeof futureGptImageModel.maxImagesPerCall !== 'function') {
+      throw new Error('Expected maxImagesPerCall to be a function');
+    }
+    expect(
+      futureGptImageModel.maxImagesPerCall({ modelId: 'gpt-image-99' }),
+    ).toBe(10);
 
     const unknownModel = provider.image('unknown-model');
-    expect(unknownModel.maxImagesPerCall).toBe(1);
+    if (typeof unknownModel.maxImagesPerCall !== 'function') {
+      throw new Error('Expected maxImagesPerCall to be a function');
+    }
+    expect(unknownModel.maxImagesPerCall({ modelId: 'unknown-model' })).toBe(1);
+
+    const gptImage26Model = provider.image('gpt-image-2.6-flare');
+    if (typeof gptImage26Model.maxImagesPerCall !== 'function') {
+      throw new Error('Expected maxImagesPerCall to be a function');
+    }
+    expect(
+      gptImage26Model.maxImagesPerCall({ modelId: 'gpt-image-2.6-flare' }),
+    ).toBe(10);
+    expect(
+      gptImage26Model.maxImagesPerCall({
+        modelId: 'gpt-image-2.6-flare',
+        providerOptions: { openai: { outputFormat: 'webp' } },
+      }),
+    ).toBe(10);
+    expect(
+      gptImage26Model.maxImagesPerCall({
+        modelId: 'gpt-image-2.6-flare',
+        providerOptions: { openai: { outputFormat: 'svg' } },
+      }),
+    ).toBe(1);
   });
 
   it('should include response data with timestamp, modelId and headers', async () => {

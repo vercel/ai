@@ -1,9 +1,34 @@
 import type { ImageModelV4CallOptions } from './image-model-v4-call-options';
 import type { ImageModelV4Result } from './image-model-v4-result';
 
-type GetMaxImagesPerCallFunction = (options: {
+/**
+ * Options passed to {@link ImageModelV4.maxImagesPerCall} when it is a function.
+ *
+ * Call-level fields besides `modelId` are optional because older `ai` versions
+ * or direct callers may only pass `{ modelId }`. Implementations should fall
+ * back to the model's default limit when optional fields are omitted.
+ */
+export type ImageModelV4MaxImagesPerCallOptions = {
+  /**
+   * Provider-specific model ID.
+   */
   modelId: string;
-}) => PromiseLike<number | undefined> | number | undefined;
+} & Partial<
+  Pick<
+    ImageModelV4CallOptions,
+    | 'prompt'
+    | 'size'
+    | 'aspectRatio'
+    | 'seed'
+    | 'files'
+    | 'mask'
+    | 'providerOptions'
+  >
+>;
+
+type GetMaxImagesPerCallFunction = (
+  options: ImageModelV4MaxImagesPerCallOptions,
+) => PromiseLike<number | undefined> | number | undefined;
 
 /**
  * Image generation model specification version 4.

@@ -148,7 +148,10 @@ describe('OpenAI forward-compatible model-family defaults', () => {
     });
     const model = provider.image('gpt-image-99');
 
-    expect(model.maxImagesPerCall).toBe(10);
+    expect(typeof model.maxImagesPerCall).toBe('function');
+    if (typeof model.maxImagesPerCall === 'function') {
+      expect(model.maxImagesPerCall({ modelId: 'gpt-image-99' })).toBe(10);
+    }
     await expect(
       model.doGenerate({
         prompt: 'A black square.',

@@ -3181,3 +3181,28 @@ it('does not validate an unused resource name with a custom endpoint', () => {
     })('test-deployment'),
   ).not.toThrow();
 });
+
+it('derives Azure image maxImagesPerCall from providerOptions', () => {
+  const model = createAzure({
+    resourceName: 'test-resource',
+    apiKey: 'test-key',
+  }).image('gpt-image-2.6-flare');
+
+  expect(typeof model.maxImagesPerCall).toBe('function');
+  if (typeof model.maxImagesPerCall !== 'function') {
+    throw new Error('Expected maxImagesPerCall to be a function');
+  }
+  expect(model.maxImagesPerCall({ modelId: 'gpt-image-2.6-flare' })).toBe(10);
+  expect(
+    model.maxImagesPerCall({
+      modelId: 'gpt-image-2.6-flare',
+      providerOptions: { azure: { outputFormat: 'svg' } },
+    }),
+  ).toBe(1);
+  expect(
+    model.maxImagesPerCall({
+      modelId: 'gpt-image-2.6-flare',
+      providerOptions: { azure: { api: 'mai' } },
+    }),
+  ).toBe(1);
+});

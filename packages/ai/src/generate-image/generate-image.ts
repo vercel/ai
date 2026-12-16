@@ -3,6 +3,7 @@ import {
   type ImageModelV4,
   type ImageModelV4CallOptions,
   type ImageModelV4File,
+  type ImageModelV4MaxImagesPerCallOptions,
   type ImageModelV4ProviderMetadata,
   type ImageModelV4Result,
   type JSONObject,
@@ -188,10 +189,22 @@ export async function generateImage<
       error instanceof RetryableNoImageResultError,
   });
 
+  const normalizedPrompt = normalizePrompt(promptArg);
+
   // default to 1 if the model has not specified limits on
   // how many images can be generated in a single call
   const maxImagesPerCallWithDefault =
-    maxImagesPerCall ?? (await invokeModelMaxImagesPerCall(model)) ?? 1;
+    maxImagesPerCall ??
+    (await invokeModelMaxImagesPerCall(model, {
+      prompt: normalizedPrompt.prompt,
+      files: normalizedPrompt.files,
+      mask: normalizedPrompt.mask,
+      size,
+      aspectRatio,
+      seed,
+      providerOptions: providerOptions ?? {},
+    })) ??
+    1;
 
   // parallelize calls to the model:
   const callCount = Math.ceil(n / maxImagesPerCallWithDefault);
@@ -210,7 +223,7 @@ export async function generateImage<
 
       try {
         await retry(async () => {
-          const { prompt, files, mask } = normalizePrompt(promptArg);
+          const { prompt, files, mask } = normalizedPrompt;
 
           const result = await model.doGenerate({
             prompt,
@@ -433,7 +446,10 @@ export function getImageProviderMetadata(
   return imageMetadata;
 }
 
-async function invokeModelMaxImagesPerCall(model: ImageModelV4) {
+async function invokeModelMaxImagesPerCall(
+  model: ImageModelV4,
+  options: Omit<ImageModelV4MaxImagesPerCallOptions, 'modelId'>,
+) {
   const isFunction = model.maxImagesPerCall instanceof Function;
 
   if (!isFunction) {
@@ -442,6 +458,7 @@ async function invokeModelMaxImagesPerCall(model: ImageModelV4) {
 
   return model.maxImagesPerCall({
     modelId: model.modelId,
+    ...options,
   });
 }
 
