@@ -934,6 +934,7 @@ export class HarnessAgent<
         world: targetWorld,
         runId,
         deploymentId: run.deploymentId,
+        warnIfUnencrypted: checkpointWorld == null,
       });
       const runInput = await parseRunInput({ input: run.input, encryption });
       if (
@@ -1003,6 +1004,11 @@ export class HarnessAgent<
    * Only supported in non-durable mode. Pass `evict: true` to remove the run
    * from the agent's in-memory World after exporting so long-lived processes
    * do not retain finished session state in memory.
+   *
+   * Exported checkpoints include session store state such as rotated OAuth
+   * credentials. Setting `WORKFLOW_ENCRYPTION_SECRET` (32 bytes of base64,
+   * shared across processes that export and resume checkpoints) is strongly
+   * recommended so checkpoint payloads are encrypted at rest.
    */
   async exportCheckpoint(options: {
     session: HarnessAgentSession;

@@ -810,8 +810,11 @@ export type HarnessAgentSettings<
          *
          * Run input, log payloads and output stream batches are encrypted
          * with the key returned by `world.getEncryptionKeyForRun()`. If the
-         * World does not supply a key, they are stored unencrypted. Key and
-         * encryption failures reject instead of falling back to plaintext.
+         * World does not supply a key, they are stored unencrypted and a
+         * warning is logged. If you use a World that does not encrypt by
+         * default, configure encryption on it so persisted session data and
+         * credentials are protected at rest. Key and encryption failures
+         * reject instead of falling back to plaintext.
          */
         readonly world: World;
 
@@ -827,6 +830,13 @@ export type HarnessAgentSettings<
         /**
          * In-memory World for the agent's sessions. The agent is not durable.
          * Without a `world`, the agent creates its own `InMemoryWorld`.
+         *
+         * `InMemoryWorld` derives per-run encryption keys from the
+         * `WORKFLOW_ENCRYPTION_SECRET` environment variable (32 bytes of
+         * base64). Setting `WORKFLOW_ENCRYPTION_SECRET` is strongly
+         * recommended whenever exported checkpoints are persisted outside
+         * process memory; share the same secret across processes that export
+         * and resume checkpoints.
          */
         readonly world?: InMemoryWorld;
 

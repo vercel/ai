@@ -1,5 +1,12 @@
 # @ai-sdk/provider
 
+## 4.0.42
+
+### Patch Changes
+
+- 759022f: feat(provider): add `SerializableValue` type and helpers as a broader variant of `JSONValue`
+- ea7d695: feat(provider,ai,gateway): add optional `mediaTypes` to `ImageModelV4Result`
+
 ## 4.0.41
 
 ### Patch Changes

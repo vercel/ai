@@ -2,156 +2,91 @@ import Link from 'next/link';
 
 const VARIANTS = [
   { slug: 'basic', label: 'Basic' },
-  { slug: 'basic-with-stop', label: 'Basic (with stop)' },
   { slug: 'ai-sdk-coding', label: 'AI SDK Coding' },
-  { slug: 'weather', label: 'Weather' },
-  { slug: 'weather-only', label: 'Weather Only' },
   { slug: 'weather-approval', label: 'Weather Approval' },
+  { slug: 'builtin-tool-approval', label: 'Built-in Tool Approval' },
+  { slug: 'stock-price-skill', label: 'Stock Price Skill' },
+  { slug: 'mcp-context7', label: 'MCP (context7)' },
+  { slug: 'recipe-structured-output', label: 'Recipe Structured Output' },
 ] as const;
+
+const PACKAGE_VARIANTS = [
+  'basic',
+  'ai-sdk-coding',
+  'weather-approval',
+  'builtin-tool-approval',
+  'stock-price-skill',
+  'mcp-context7',
+  'recipe-structured-output',
+] as const;
+
+const ACP_VARIANTS = ['basic', 'ai-sdk-coding', 'weather-approval'] as const;
 
 const HARNESSES = [
   {
+    slug: 'ai-sdk',
+    label: 'AI SDK',
+    variants: PACKAGE_VARIANTS,
+  },
+  {
     slug: 'claude-code',
     label: 'Claude Code',
-    variants: [
-      'basic',
-      'basic-with-stop',
-      'ai-sdk-coding',
-      'weather',
-      'weather-only',
-      'weather-approval',
-    ],
+    variants: PACKAGE_VARIANTS,
   },
   {
     slug: 'cline',
     label: 'Cline',
-    variants: [
-      'basic',
-      'basic-with-stop',
-      'ai-sdk-coding',
-      'weather',
-      'weather-only',
-      'weather-approval',
-    ],
+    variants: PACKAGE_VARIANTS,
   },
   {
     slug: 'codex',
     label: 'Codex',
-    variants: [
-      'basic',
-      'basic-with-stop',
-      'ai-sdk-coding',
-      'weather',
-      'weather-approval',
-    ],
+    variants: PACKAGE_VARIANTS,
   },
   {
     slug: 'deepagents',
     label: 'Deep Agents',
-    variants: [
-      'basic',
-      'basic-with-stop',
-      'ai-sdk-coding',
-      'weather',
-      'weather-only',
-      'weather-approval',
-    ],
+    variants: PACKAGE_VARIANTS,
   },
   {
     slug: 'cursor',
     label: 'Cursor',
-    variants: [
-      'basic',
-      'basic-with-stop',
-      'ai-sdk-coding',
-      'weather',
-      'weather-only',
-      'weather-approval',
-    ],
+    variants: PACKAGE_VARIANTS,
   },
   {
     slug: 'fx',
     label: 'fx',
-    variants: [
-      'basic',
-      'basic-with-stop',
-      'ai-sdk-coding',
-      'weather',
-      'weather-only',
-      'weather-approval',
-    ],
+    variants: PACKAGE_VARIANTS,
   },
   {
     slug: 'github-copilot',
     label: 'GitHub Copilot',
-    variants: [
-      'basic',
-      'basic-with-stop',
-      'ai-sdk-coding',
-      'weather',
-      'weather-only',
-      'weather-approval',
-    ],
+    variants: PACKAGE_VARIANTS,
   },
   {
     slug: 'grok-build',
     label: 'Grok Build',
-    variants: [
-      'basic',
-      'basic-with-stop',
-      'ai-sdk-coding',
-      'weather',
-      'weather-only',
-      'weather-approval',
-    ],
+    variants: PACKAGE_VARIANTS,
   },
   {
     slug: 'opencode',
     label: 'OpenCode',
-    variants: [
-      'basic',
-      'basic-with-stop',
-      'ai-sdk-coding',
-      'weather',
-      'weather-only',
-      'weather-approval',
-    ],
+    variants: PACKAGE_VARIANTS,
   },
   {
     slug: 'pi',
     label: 'Pi',
-    variants: [
-      'basic',
-      'basic-with-stop',
-      'ai-sdk-coding',
-      'weather',
-      'weather-only',
-      'weather-approval',
-    ],
+    variants: PACKAGE_VARIANTS,
   },
   {
     slug: 'acp-codex',
     label: 'ACP: Codex',
-    variants: [
-      'basic',
-      'basic-with-stop',
-      'ai-sdk-coding',
-      'weather',
-      'weather-only',
-      'weather-approval',
-    ],
+    variants: ACP_VARIANTS,
   },
   {
     slug: 'acp-grok-build',
     label: 'ACP: Grok Build',
-    variants: [
-      'basic',
-      'basic-with-stop',
-      'ai-sdk-coding',
-      'weather',
-      'weather-only',
-      'weather-approval',
-    ],
+    variants: ACP_VARIANTS,
   },
 ] as const;
 

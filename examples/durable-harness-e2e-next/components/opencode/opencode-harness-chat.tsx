@@ -1,6 +1,6 @@
 'use client';
 
-import type { OpenCodeHarnessAgentMessage as OpenCodeAiSdkHarnessAgentMessage } from '@/agent/opencode/ai-sdk';
+import type { OpenCodeHarnessAgentMessage as OpenCodeAiSdkCodingHarnessAgentMessage } from '@/agent/opencode/ai-sdk-coding';
 import type { OpenCodeHarnessAgentMessage as OpenCodeBasicHarnessAgentMessage } from '@/agent/opencode/basic';
 import type { OpenCodeHarnessAgentMessage as OpenCodeBuiltinToolApprovalHarnessAgentMessage } from '@/agent/opencode/builtin-tool-approval';
 import type { OpenCodeHarnessAgentMessage as OpenCodeMcpContext7HarnessAgentMessage } from '@/agent/opencode/mcp-context7';
@@ -24,7 +24,7 @@ type OpenCodeHarnessAgentMessage = {
   'mcp-context7': OpenCodeMcpContext7HarnessAgentMessage;
   'weather-tool-approval': OpenCodeWeatherToolApprovalHarnessAgentMessage;
   'stock-price-skill': OpenCodeStockPriceSkillHarnessAgentMessage;
-  'ai-sdk': OpenCodeAiSdkHarnessAgentMessage;
+  'ai-sdk-coding': OpenCodeAiSdkCodingHarnessAgentMessage;
   'recipe-structured-output': OpenCodeRecipeStructuredOutputHarnessAgentMessage;
 }[AgentConfigurationName];
 

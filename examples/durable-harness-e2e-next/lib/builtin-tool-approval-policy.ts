@@ -27,7 +27,6 @@ export const builtinToolApprovalPolicy: BuiltinToolApprovalPolicy = {
         { prefix: ['head'], status: 'approved' },
         { prefix: ['tail'], status: 'approved' },
         { prefix: ['wc'], status: 'approved' },
-        { prefix: ['find'], status: 'approved' },
         { prefix: ['rg'], status: 'approved' },
         { prefix: ['grep'], status: 'approved' },
         { prefix: ['which'], status: 'approved' },
