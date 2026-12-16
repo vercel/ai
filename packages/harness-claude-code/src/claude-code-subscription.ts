@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -106,8 +107,7 @@ export async function readClaudeCodeSubscription({
   const credentialPath = join(configDirectory, '.credentials.json');
   const stored = await readClaudeCredentialStore({
     credentialPath,
-    homeDirectory,
-    configDirectory,
+    keychainService: getClaudeKeychainService({ env }),
     platform,
   });
   if (stored == null) return undefined;
@@ -153,15 +153,43 @@ type ClaudeOAuthCredential = Record<string, unknown> & {
   readonly expiresAt: number;
 };
 
+/**
+ * Keychain service Claude Code uses for its credentials: `Claude
+ * Code-credentials`, with `-` and the first 8 hex characters of the SHA-256
+ * of `CLAUDE_CONFIG_DIR` appended when that variable is set.
+ */
+function getClaudeKeychainService({
+  env,
+}: {
+  env: Record<string, string | undefined>;
+}): string {
+  const configDirectory = env.CLAUDE_CONFIG_DIR;
+  return configDirectory
+    ? `Claude Code-credentials-${createHash('sha256')
+        .update(configDirectory.normalize('NFC'))
+        .digest('hex')
+        .slice(0, 8)}`
+    : 'Claude Code-credentials';
+}
+
+/**
+ * Keychain accounts to try: `claude-code-user` is the account current Claude
+ * Code versions use; earlier versions stored the item under the login user.
+ */
+function getClaudeKeychainAccounts(): string[] {
+  const loginUser = process.env.USER;
+  return loginUser && loginUser !== 'claude-code-user'
+    ? ['claude-code-user', loginUser]
+    : ['claude-code-user'];
+}
+
 async function readClaudeCredentialStore({
   credentialPath,
-  homeDirectory,
-  configDirectory,
+  keychainService,
   platform,
 }: {
   credentialPath: string;
-  homeDirectory: string;
-  configDirectory: string;
+  keychainService: string;
   platform: NodeJS.Platform;
 }): Promise<
   | {
@@ -183,17 +211,31 @@ async function readClaudeCredentialStore({
   }
 
   if (!isMacOS(platform)) return undefined;
-  if (configDirectory !== resolve(join(homeDirectory, '.claude'))) {
-    return undefined;
+  for (const account of getClaudeKeychainAccounts()) {
+    const keychainText = await readMacOSKeychainPassword({
+      service: keychainService,
+      account,
+    });
+    if (keychainText == null) continue;
+    const value = await parseClaudeCredentialFile(keychainText);
+    if (value == null) continue;
+    return createKeychainStore({ service: keychainService, account, value });
   }
-  const service = 'Claude Code-credentials';
-  const keychainText = await readMacOSKeychainPassword({
-    service,
-    account: process.env.USER ?? '',
-  });
-  if (keychainText == null) return undefined;
-  const value = await parseClaudeCredentialFile(keychainText);
-  if (value == null) return undefined;
+  return undefined;
+}
+
+function createKeychainStore({
+  service,
+  account,
+  value,
+}: {
+  service: string;
+  account: string;
+  value: ClaudeCredentialFile;
+}): {
+  value: ClaudeCredentialFile;
+  write(value: ClaudeCredentialFile): Promise<void>;
+} {
   return {
     value,
     write: async updated => {
@@ -205,7 +247,7 @@ async function readClaudeCredentialStore({
           '-s',
           service,
           '-a',
-          process.env.USER ?? '',
+          account,
           '-w',
           JSON.stringify(updated),
         ],
