@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import {
   getDriveProcess,
   isDriveProcessGone,
@@ -8,7 +8,18 @@ import {
   type HarnessAgentDriveProcess,
 } from './drive-process';
 
-const self = getDriveProcess();
+function getLocalDriveProcess() {
+  // Vercel CI sets VERCEL even for test workers. Unset it just while
+  // getDriveProcess caches the worker's real PID.
+  vi.stubEnv('VERCEL', undefined);
+  try {
+    return getDriveProcess();
+  } finally {
+    vi.unstubAllEnvs();
+  }
+}
+
+const self = getLocalDriveProcess();
 
 describe.skipIf(self == null)('isDriveProcessGone', () => {
   const current = self as HarnessAgentDriveProcess;
