@@ -1165,6 +1165,9 @@ importers:
       '@ai-sdk/harness-acp':
         specifier: workspace:*
         version: link:../../packages/harness-acp
+      '@ai-sdk/harness-ai-sdk':
+        specifier: workspace:*
+        version: link:../../packages/harness-ai-sdk
       '@ai-sdk/harness-claude-code':
         specifier: workspace:*
         version: link:../../packages/harness-claude-code

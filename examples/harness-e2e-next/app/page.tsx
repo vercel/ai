@@ -24,6 +24,11 @@ const ACP_VARIANTS = ['basic', 'ai-sdk-coding', 'weather-approval'] as const;
 
 const HARNESSES = [
   {
+    slug: 'ai-sdk',
+    label: 'AI SDK',
+    variants: PACKAGE_VARIANTS,
+  },
+  {
     slug: 'claude-code',
     label: 'Claude Code',
     variants: PACKAGE_VARIANTS,
