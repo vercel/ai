@@ -113,18 +113,20 @@ export const MIN_IDLE_RECONNECT_DURATION_MS = 1_000;
 
 /**
  * Passes a response body through unchanged, reports whether bytes arrived at
- * least `MIN_IDLE_RECONNECT_DURATION_MS` after the response opened, and tracks
- * whether reading from the upstream response body itself errored (as opposed to
- * a downstream decoder, SSE parser, or JSON validation error).
+ * least `MIN_IDLE_RECONNECT_DURATION_MS` after the response opened, and checks
+ * whether a caught error is the exact error thrown while reading the upstream
+ * response body (as opposed to a downstream decoder, SSE parser, or JSON
+ * validation error).
  */
 function trackIdleLiveness(body: ReadableStream<Uint8Array>): {
   stream: ReadableStream<Uint8Array>;
   receivedLateBytes: () => boolean;
-  didBodyError: () => boolean;
+  isBodyError: (error: unknown) => boolean;
 } {
   const openedAt = Date.now();
   let lastBytesAt: number | undefined;
-  let bodyErrored = false;
+  let hasBodyError = false;
+  let bodyError: unknown;
   let cancelled = false;
   const reader = body.getReader();
 
@@ -144,7 +146,8 @@ function trackIdleLiveness(body: ReadableStream<Uint8Array>): {
         controller.enqueue(value);
       } catch (error) {
         if (!cancelled) {
-          bodyErrored = true;
+          hasBodyError = true;
+          bodyError = error;
           controller.error(error);
         }
       }
@@ -160,7 +163,7 @@ function trackIdleLiveness(body: ReadableStream<Uint8Array>): {
     receivedLateBytes: () =>
       lastBytesAt !== undefined &&
       lastBytesAt - openedAt >= MIN_IDLE_RECONNECT_DURATION_MS,
-    didBodyError: () => bodyErrored,
+    isBodyError: error => hasBodyError && Object.is(error, bodyError),
   };
 }
 
@@ -596,7 +599,7 @@ export class WorkflowChatTransport<
         // The same applies when the connection is closed abruptly (the body
         // read rejects) after the response stayed open and kept receiving
         // bytes. Downstream parser, decoder, and validation errors always count.
-        if (liveness.didBodyError() && liveness.receivedLateBytes()) {
+        if (liveness.isBodyError(error) && liveness.receivedLateBytes()) {
           consecutiveErrors = 0;
           continue;
         }

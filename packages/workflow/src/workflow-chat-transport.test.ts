@@ -1248,6 +1248,37 @@ describe('WorkflowChatTransport', () => {
       expect(mockFetch).toHaveBeenCalledTimes(1);
     });
 
+    it('counts a late malformed JSON event followed by a body error as an error', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const transport = new WorkflowChatTransport({
+        fetch: mockFetch,
+        maxConsecutiveErrors: 1,
+      });
+      mockFetch.mockImplementation(async () => {
+        const encoder = new TextEncoder();
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(encoder.encode(': stream-open\n\n'));
+              setTimeout(() => {
+                controller.enqueue(encoder.encode('data: INVALID_JSON\n\n'));
+                controller.error(new TypeError('terminated'));
+              }, MIN_IDLE_RECONNECT_DURATION_MS);
+            },
+          }),
+        );
+      });
+
+      const stream = await transport.reconnectToStream({ chatId: 'test-chat' });
+      const assertion = expect(stream!.getReader().read()).rejects.toThrow(
+        'Failed to reconnect after 1 consecutive errors',
+      );
+      await vi.advanceTimersByTimeAsync(MIN_IDLE_RECONNECT_DURATION_MS);
+
+      await assertion;
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+    });
+
     it('counts an oversized SSE event error after late bytes as an error', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => {});
       const transport = new WorkflowChatTransport({
