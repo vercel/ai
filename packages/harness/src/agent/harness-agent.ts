@@ -3,7 +3,6 @@ import type {
   HarnessV1,
   HarnessV1BuiltinToolFiltering,
   HarnessV1JSONSchema,
-  HarnessV1NetworkSandboxSession,
   HarnessV1ResponseFormat,
 } from '../v1';
 import type { HarnessV2 } from '../v2/harness-v2';
@@ -15,7 +14,7 @@ import {
   normalizeHeaders,
   validateTypes,
   type Context,
-  type Experimental_SandboxSession as SandboxSession,
+  type Experimental_Sandbox as Sandbox,
   type ModelMessage,
   type SystemModelMessage,
   type ToolApprovalResponse,
@@ -36,7 +35,6 @@ import type {
 } from 'ai';
 import type {
   HarnessAgentSandboxConfig,
-  HarnessAgentSandboxCreator,
   HarnessAgentSettings,
   HarnessAgentToolApprovalStatuses,
 } from './harness-agent-settings';
@@ -74,10 +72,7 @@ import {
   validateSandboxBootstrapSettings,
 } from './internal/sandbox-bootstrap';
 import { buildObservability } from './internal/resolve-observability';
-import {
-  deferSandboxSession,
-  deferSandboxSetup,
-} from './internal/deferred-sandbox-setup';
+import { deferSandboxSetup } from './internal/deferred-sandbox-setup';
 import { validateLifecycleStateData } from './internal/lifecycle-state-validation';
 import {
   permissionModeNeedsBuiltinSupport,
@@ -86,8 +81,10 @@ import {
 import { resolveHarnessAgentToolFiltering } from './internal/tool-filtering';
 import { resolveSandboxDefaultWorkingDirectory } from '../utils/resolve-sandbox-default-working-directory';
 import { resolveSandboxHomeDir } from '../utils/sandbox-home-dir';
-import { getRestrictedSandboxSession } from '../utils/get-restricted-sandbox-session';
-import { harnessStateDirectoryPath } from '../utils/harness-state-directory-path';
+import {
+  encodeHarnessPathSegment,
+  harnessStateDirectoryPath,
+} from '../utils/harness-state-directory-path';
 import type { HarnessAgentLifecycleCallbacks } from './internal/turn-telemetry';
 import { createHarnessSandboxTemplate } from './create-harness-sandbox-template';
 
@@ -160,19 +157,13 @@ type HarnessAgentCreateSessionOptions<
    */
   runtimeContext?: RUNTIME_CONTEXT;
   /**
-   * Existing sandbox session to run the harness in, or a
-   * `HarnessAgentSandboxCreator` that creates it when it is needed. Required
-   * with HarnessV1; HarnessV2 can omit it and resolve the sandbox lazily from
-   * `sandboxId`.
+   * Existing sandbox to run the harness in. Required with HarnessV1;
+   * HarnessV2 can omit it and resolve the sandbox lazily from `sandboxId`.
    */
-  sandboxSession?:
-    | HarnessV1NetworkSandboxSession
-    | SandboxSession
-    | HarnessAgentSandboxCreator;
+  sandbox?: Sandbox;
   /**
-   * Stable identifier for a sandbox session when `sandboxSession` does not
-   * expose an `id`, or when creating a HarnessV2 session without a sandbox
-   * session object.
+   * Stable identifier for a sandbox when `sandbox` does not expose an `id`,
+   * or when creating a HarnessV2 session without a sandbox object.
    */
   sandboxId?: string;
   /**
@@ -268,11 +259,10 @@ type HarnessAgentTurnResult<
  *    Adapter builtin tools (e.g. Claude Code's `Bash`) pass through
  *    untouched.
  *  - **Sandbox propagation.** On `createSession`, the agent uses the
- *    caller-provided network sandbox session, basic sandbox session, or
- *    `HarnessAgentSandboxCreator` and passes it into `doStart`. A tool-safe
- *    `SandboxSession` is handed to user-tool `execute()` calls via
- *    `experimental_sandbox`. Caller-provided sandboxes remain owned by the
- *    caller and are not stopped or destroyed by the harness layer.
+ *    caller-provided sandbox and passes it into `doStart`. Its
+ *    `SandboxWorkspace` is handed to user-tool `execute()` calls via
+ *    `experimental_sandboxWorkspace`. Caller-provided sandboxes remain owned
+ *    by the caller and are not stopped or deleted by the harness layer.
  */
 export class HarnessAgent<
   THarness extends HarnessAgentAdapter<any> = HarnessAgentAdapter,
@@ -551,15 +541,6 @@ export class HarnessAgent<
         );
       }
 
-      if (
-        options.sandboxSession != null &&
-        'createSandboxSession' in options.sandboxSession
-      ) {
-        throw new Error(
-          'HarnessAgent.createSession: `HarnessAgentSandboxCreator` is not supported with HarnessV2.',
-        );
-      }
-
       let resumeFrom: HarnessAgentNonDurableCheckpoint | undefined;
       if (options.resumeFrom != null) {
         if (
@@ -585,7 +566,7 @@ export class HarnessAgent<
       return this.harnessAgentV2.createSession({
         sessionId: options.sessionId,
         sandboxId: options.sandboxId,
-        sandboxSession: options.sandboxSession,
+        sandbox: options.sandbox,
         runId: options.runId,
         resumeFrom,
       });
@@ -603,10 +584,10 @@ export class HarnessAgent<
       );
     }
 
-    const providedSandboxSession = options.sandboxSession;
-    if (providedSandboxSession == null) {
+    const providedSandbox = options.sandbox;
+    if (providedSandbox == null) {
       throw new Error(
-        'HarnessAgent.createSession: `sandboxSession` is required with a HarnessV1 adapter.',
+        'HarnessAgent.createSession: `sandbox` is required with a HarnessV1 adapter.',
       );
     }
 
@@ -660,110 +641,90 @@ export class HarnessAgent<
       );
     }
 
-    const sessionWorkDir = resolveSessionWorkDir({
-      defaultWorkingDirectory:
-        'createSandboxSession' in providedSandboxSession
-          ? providedSandboxSession.defaultWorkingDirectory
-          : await resolveSandboxDefaultWorkingDirectory({
-              sandboxSession: providedSandboxSession,
-              abortSignal,
-            }),
-      harnessId: harness.harnessId,
-      sessionId,
-      workDir: this.sandboxConfig.workDir,
-    });
+    const recipe = await harness.getBootstrap?.({ abortSignal });
+    const relativeSessionWorkDir =
+      this.sandboxConfig.workDir ??
+      `${encodeHarnessPathSegment(harness.harnessId)}-${encodeHarnessPathSegment(sessionId)}`;
 
-    const setupSandboxSession = async ({
-      session,
-      abortSignal,
-    }: {
-      session: HarnessV1NetworkSandboxSession | SandboxSession;
-      abortSignal?: AbortSignal;
-    }) => {
-      const restrictedSandboxSession = getRestrictedSandboxSession(session);
+    let resolvedSessionWorkDir: string | undefined;
+    const ensureSessionWorkDir = async (
+      signal?: AbortSignal,
+    ): Promise<string> => {
+      if (resolvedSessionWorkDir != null) return resolvedSessionWorkDir;
+      const defaultWorkingDirectory =
+        await resolveSandboxDefaultWorkingDirectory({
+          sandbox: providedSandbox,
+          abortSignal: signal,
+        });
+      resolvedSessionWorkDir = resolveSessionWorkDir({
+        defaultWorkingDirectory,
+        harnessId: harness.harnessId,
+        sessionId,
+        workDir: this.sandboxConfig.workDir,
+      });
+      return resolvedSessionWorkDir;
+    };
+
+    const setupSandbox = async (signal?: AbortSignal) => {
+      const workDir = await ensureSessionWorkDir(signal);
       await runSandboxBootstrap({
-        session: restrictedSandboxSession,
+        workspace: providedSandbox.workspace,
         workDir: this.sandboxConfig.workDir,
         onBootstrap: this.sandboxConfig.onBootstrap,
         bootstrapHash: this.sandboxConfig.bootstrapHash,
-        abortSignal,
+        abortSignal: signal,
       });
       await ensureSandboxDirectory({
-        session,
-        workDir: sessionWorkDir,
-        abortSignal,
+        workspace: providedSandbox.workspace,
+        workDir,
+        abortSignal: signal,
       });
       if (this.sandboxConfig.onSession != null) {
         await this.sandboxConfig.onSession({
-          session: restrictedSandboxSession,
-          sessionWorkDir,
-          abortSignal,
+          workspace: providedSandbox.workspace,
+          sessionWorkDir: workDir,
+          abortSignal: signal,
         });
       }
     };
 
-    const recipe = await harness.getBootstrap?.({ abortSignal });
-    let sandboxSession: HarnessV1NetworkSandboxSession | SandboxSession;
-    // The session handed to the adapter and the host tools. For a harness with
-    // a bootstrap recipe it is `sandboxSession`, set up before the adapter
-    // starts. Otherwise it wraps the sandbox so the setup, and for a
-    // `HarnessAgentSandboxCreator` the sandbox creation too, waits for the
-    // first file, exec, or spawn operation.
-    let adapterSandboxSession:
-      | HarnessV1NetworkSandboxSession
-      | SandboxSession
-      | undefined;
-
-    if (!('createSandboxSession' in providedSandboxSession)) {
-      sandboxSession = providedSandboxSession;
-    } else if (recipe == null) {
-      // The lazy session is a plain `SandboxSession` without the network
-      // methods of `HarnessV1NetworkSandboxSession`, because they cannot be
-      // answered before the sandbox exists. Only bridge-backed harnesses that
-      // run inside the sandbox need them, and those declare a bootstrap
-      // recipe, so they take the branch below and get the created session.
-      adapterSandboxSession = deferSandboxSession({
-        defaultWorkingDirectory: providedSandboxSession.defaultWorkingDirectory,
-        createSandboxSession: providedSandboxSession.createSandboxSession,
-        setupSandboxSession,
-      });
-      sandboxSession = adapterSandboxSession;
-    } else {
-      sandboxSession = await providedSandboxSession.createSandboxSession({
-        abortSignal,
-      });
-    }
+    // For harnesses with a bootstrap recipe, or eager sandboxes (`id != null`),
+    // resolve the absolute session work directory upfront. For an unprovisioned
+    // lazy sandbox (`id == null`) without a bootstrap recipe, defer resolution
+    // and provisioning until the first workspace operation.
+    const sessionWorkDir =
+      recipe != null || providedSandbox.id != null
+        ? await ensureSessionWorkDir(abortSignal)
+        : relativeSessionWorkDir;
 
     if (recipe != null) {
-      const toolSafeSandboxSession =
-        getRestrictedSandboxSession(sandboxSession);
       const recipeIdentity = await hashHarnessBootstrap(recipe);
       await applyBootstrapRecipe({
-        session: toolSafeSandboxSession,
+        workspace: providedSandbox.workspace,
         recipe,
         identity: recipeIdentity,
         // Harness infrastructure always lives under the sandbox's own
         // HOME, never the session's working directory.
         stateDirectory: harnessStateDirectoryPath({
           sandboxHomeDir: await resolveSandboxHomeDir({
-            sandbox: toolSafeSandboxSession,
+            sandbox: providedSandbox.workspace,
             abortSignal,
           }),
         }),
         abortSignal,
       });
-      await setupSandboxSession({ session: sandboxSession, abortSignal });
+      await setupSandbox(abortSignal);
     }
 
-    // Without a recipe, an existing sandbox still defers its setup to the
-    // first sandbox operation.
-    adapterSandboxSession ??=
+    // Without a recipe, defer sandbox setup (and lazy provisioning) to the
+    // first workspace operation.
+    const adapterSandbox =
       recipe == null
         ? deferSandboxSetup({
-            sandboxSession,
-            setup: () => setupSandboxSession({ session: sandboxSession }),
+            sandbox: providedSandbox,
+            setup: () => setupSandbox(),
           })
-        : sandboxSession;
+        : providedSandbox;
 
     const baseStartOptions = {
       sessionId,
@@ -777,14 +738,14 @@ export class HarnessAgent<
     };
     const underlyingSession = await harness.doStart({
       ...baseStartOptions,
-      sandboxSession: adapterSandboxSession,
+      sandbox: adapterSandbox,
       sessionWorkDir,
     });
     return new HarnessAgentSession({
       sessionId,
       harness,
       underlyingSession,
-      sandboxSession: adapterSandboxSession,
+      sandbox: adapterSandbox,
       sessionWorkDir,
       toolApproval: this.settings.toolApproval as
         | HarnessAgentToolApprovalStatuses

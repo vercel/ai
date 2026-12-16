@@ -3527,6 +3527,9 @@ importers:
       '@ai-sdk/harness':
         specifier: workspace:*
         version: link:../harness
+      '@ai-sdk/provider':
+        specifier: workspace:*
+        version: link:../provider
       '@ai-sdk/provider-utils':
         specifier: workspace:*
         version: link:../provider-utils
@@ -3776,6 +3779,9 @@ importers:
       '@ai-sdk/harness':
         specifier: workspace:*
         version: link:../harness
+      '@ai-sdk/provider':
+        specifier: workspace:*
+        version: link:../provider
       '@ai-sdk/provider-utils':
         specifier: workspace:*
         version: link:../provider-utils
@@ -4061,6 +4067,9 @@ importers:
       '@vercel/ai-tsdown-config':
         specifier: workspace:*
         version: link:../../tools/tsdown-config
+      ai:
+        specifier: workspace:*
+        version: link:../ai
       tsdown:
         specifier: ^0.23.0
         version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)

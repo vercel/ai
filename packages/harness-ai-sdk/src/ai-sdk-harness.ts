@@ -7,7 +7,6 @@ import {
   type HarnessV2Reasoning,
 } from '@ai-sdk/harness';
 import type {
-  Context,
   FlexibleSchema,
   FunctionTool,
   ToolSet,
@@ -190,7 +189,7 @@ export type AiSdkHarnessSettingsWithAgent<TOOLS extends ToolSet = {}> = {
    * Pre-configured `ToolLoopAgent` instance whose supported settings are
    * extracted to configure this harness.
    */
-  readonly agent: ToolLoopAgent<never, TOOLS, Context, never>;
+  readonly agent: ToolLoopAgent<never, TOOLS>;
 
   /**
    * Optional custom harness identifier. Defaults to `'ai-sdk-<agent.id>'`
@@ -349,7 +348,7 @@ function buildBuiltinTools<TOOLS extends ToolSet>(options: {
       if (canonicalTool !== undefined) {
         builtinTool.canonicalTool = canonicalTool;
       }
-      result[name] = builtinTool as HarnessV2BuiltinTool;
+      result[name] = builtinTool;
     }
   }
 

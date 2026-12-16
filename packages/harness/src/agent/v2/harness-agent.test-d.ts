@@ -4,7 +4,7 @@ import { describe, expectTypeOf, test } from 'vitest';
 import { z } from 'zod/v4';
 import type { HarnessV2 } from '../../v2/harness-v2';
 import type { HarnessV2BuiltinTool } from '../../v2/harness-v2-builtin-tool';
-import type { HarnessAgentSandboxSessionResolver } from './harness-agent-session';
+import type { HarnessAgentSandboxResolver } from './harness-agent-session';
 import {
   HarnessAgent,
   type HarnessAgentDriveOutcome,
@@ -16,7 +16,7 @@ import {
 declare const harness: HarnessV2<{
   writeFile: HarnessV2BuiltinTool<{ path: string }>;
 }>;
-declare const getSandboxSession: HarnessAgentSandboxSessionResolver;
+declare const getSandboxSession: HarnessAgentSandboxResolver;
 
 describe('HarnessAgent v2 tool types', () => {
   test('includes built-in and user tools', () => {

@@ -15,27 +15,37 @@ npm i ai @ai-sdk/harness-opencode @ai-sdk/harness @ai-sdk/sandbox-vercel zod
 ```ts
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { openCode } from '@ai-sdk/harness-opencode';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
 import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
+  experimental_createSandbox as createSandbox,
+  experimental_getSandbox as getSandbox,
+} from 'ai';
 
 const agent = new HarnessAgent({
   harness: openCode,
   getSandboxSession: ({ sandboxId }) =>
-    resumeVercelNetworkSandboxSession({ sandboxId }),
+    getSandbox({ provider: vercelSandbox, sandboxId }),
 });
 
-const sandboxSession = await createVercelNetworkSandboxSession({
-  runtime: 'node24',
+const sandbox = await createSandbox({
+  provider: vercelSandbox,
+  providerOptions: {
+    vercel: {
+      runtime: 'node24',
+    },
+  },
 });
-const session = await agent.createSession({ sandboxSession });
+const session = await agent.createSession({ sandbox });
 
-const result = await agent.generate({
-  session,
-  prompt: 'Read README.md and summarise the goals.',
-});
-console.log(result.text);
+try {
+  const result = await agent.generate({
+    session,
+    prompt: 'Read README.md and summarise the goals.',
+  });
+  console.log(result.text);
+} finally {
+  await sandbox.delete();
+}
 ```
 
 See the [OpenCode Harness documentation](https://ai-sdk.dev/providers/ai-sdk-harnesses/opencode) for more information.

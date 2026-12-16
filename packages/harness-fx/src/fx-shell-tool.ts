@@ -7,6 +7,7 @@ import {
   isFxToolOutput,
   readFxIntegerField,
   resolveFxPathField,
+  statFxSandboxPath,
   toFxToolError,
 } from './fx-tool-paths';
 
@@ -308,9 +309,20 @@ export async function runFxShell(options: {
     home,
   });
   if (isFxToolOutput(cwd)) return cwd;
-  if (
-    (await session.stat({ path: cwd.abs, abortSignal }))?.type !== 'directory'
-  ) {
+  if (abortSignal.aborted) throw new Error('Command aborted');
+  let cwdStat: Awaited<ReturnType<typeof statFxSandboxPath>>;
+  try {
+    cwdStat = await statFxSandboxPath({
+      workspace: session.workspace,
+      workDir,
+      path: cwd.abs,
+      abortSignal,
+    });
+  } catch (error) {
+    if (abortSignal.aborted) throw new Error('Command aborted');
+    throw error;
+  }
+  if (cwdStat?.type !== 'directory') {
     return toFxToolError({
       text: `shell field "cwd" is not a directory: ${cwd.abs}`,
     });
@@ -357,7 +369,7 @@ export async function runFxShell(options: {
   ]);
   let exitCode: number | null = null;
   try {
-    const child = await session.spawn({
+    const child = await session.workspace.spawn({
       command,
       workingDirectory: cwd.abs,
       abortSignal: commandAbortSignal,
@@ -371,7 +383,7 @@ export async function runFxShell(options: {
       }
     };
     const [result] = await Promise.all([
-      child.wait(),
+      child.exited,
       readFxChunks({
         stream: child.stdout,
         onChunk,
@@ -494,9 +506,8 @@ export async function runFxShell(options: {
   }
 
   const fullOutputHandle = `/tmp/fx-shell-${toolCallId.replace(/[^A-Za-z0-9._-]/g, '_')}.log`;
-  await session.writeBinaryFile({
-    path: fullOutputHandle,
-    content: bytes,
+  await session.workspace.writeFiles({
+    files: [{ path: fullOutputHandle, content: bytes }],
     abortSignal,
   });
   const whole = serialize({

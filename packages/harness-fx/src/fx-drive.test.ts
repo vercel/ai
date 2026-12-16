@@ -6,13 +6,13 @@ import {
 } from '@ai-sdk/harness';
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { DelayedPromise, tool, type ToolSet } from '@ai-sdk/provider-utils';
-import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
 import { describe, expect, test, vi } from 'vitest';
 import { z } from 'zod/v4';
 import { FX_BUILTIN_TOOLS } from './fx-builtin-tools';
 import { FxDrive, toFxPromptInput, toFxSteeringInput } from './fx-drive';
 import { hasPendingCancel, readFxLogState } from './fx-log-state';
 import {
+  createTestJustBashSandbox,
   createTestModelRuntime,
   createTestMcpServer,
   readFixture,
@@ -73,7 +73,7 @@ async function setup(
       await new FxDrive({ sessionId, context: driveContext, runtime }).run();
     },
   };
-  const sandboxSession = await createJustBashNetworkSandboxSession({
+  const { sandbox, defaultWorkingDirectory } = await createTestJustBashSandbox({
     sandboxId: 'sandbox-1',
   });
   const agent = new HarnessAgent({
@@ -90,18 +90,19 @@ async function setup(
       workDir: 'project',
       ...(options.trustPolicy != null && { trustPolicy: options.trustPolicy }),
     },
-    getSandboxSession: async () => sandboxSession,
+    getSandboxSession: async () => sandbox,
   });
-  const session = await agent.createSession({ sandboxSession });
+  const session = await agent.createSession({ sandbox });
   const projectPath = (path: string) =>
-    `${sandboxSession.defaultWorkingDirectory}/project/${path}`;
+    `${defaultWorkingDirectory}/project/${path}`;
   const log = () => contexts.at(-1)!.log;
   return {
     agent,
     session,
     runtime,
     hooks,
-    sandboxSession,
+    sandbox,
+    defaultWorkingDirectory,
     log,
     readState: () => readFxLogState({ log: log() }),
     effectKeys: () =>
@@ -110,11 +111,15 @@ async function setup(
         .map(attempt => attempt.start.data.key),
     getEffectStart: (key: string) => log().getEffect({ key })?.start.data,
     readFile: (path: string) =>
-      sandboxSession.readTextFile({ path: projectPath(path) }),
+      sandbox.workspace.readTextFile({ path: projectPath(path) }),
     writeFile: (options: { path: string; content: string }) =>
-      sandboxSession.writeTextFile({
-        path: projectPath(options.path),
-        content: options.content,
+      sandbox.workspace.writeFiles({
+        files: [
+          {
+            path: projectPath(options.path),
+            content: options.content,
+          },
+        ],
       }),
   };
 }
@@ -608,7 +613,7 @@ describe('FxDrive', () => {
   });
 
   test('hydrates configured skills into the sandbox and passes them to libfx', async () => {
-    const { agent, session, runtime, sandboxSession } = await setup({
+    const { agent, session, runtime, sandbox } = await setup({
       skills: [
         {
           name: 'release-notes',
@@ -622,13 +627,13 @@ describe('FxDrive', () => {
 
     await agent.generate({ prompt: 'Reply READY', session });
 
-    const hydratedSkill = await sandboxSession.run({
+    const hydratedSkill = await sandbox.workspace.run({
       command:
         'cat "$HOME/.ai-sdk-harness/agent-runs/"*/skills/release-notes/SKILL.md',
     });
     expect(hydratedSkill.exitCode).toBe(0);
     expect(hydratedSkill.stdout).toContain('Follow template.md carefully.');
-    const hydratedFile = await sandboxSession.run({
+    const hydratedFile = await sandbox.workspace.run({
       command:
         'cat "$HOME/.ai-sdk-harness/agent-runs/"*/skills/release-notes/template.md',
     });
@@ -643,21 +648,26 @@ describe('FxDrive', () => {
   });
 
   test('ignores workDir AGENTS.md and .agents/skills by default without touching sandbox', async () => {
-    const { agent, session, runtime, hooks, sandboxSession } = await setup({
-      responses: [await readFixture({ name: 'gateway-text.sse.txt' })],
-    });
-    const projectRoot = `${sandboxSession.defaultWorkingDirectory}/project`;
-    await sandboxSession.run({
+    const { agent, session, runtime, hooks, sandbox, defaultWorkingDirectory } =
+      await setup({
+        responses: [await readFixture({ name: 'gateway-text.sse.txt' })],
+      });
+    const projectRoot = `${defaultWorkingDirectory}/project`;
+    await sandbox.workspace.run({
       command: `mkdir -p "${projectRoot}/.agents/skills/repo-skill"`,
     });
-    await sandboxSession.writeTextFile({
-      path: `${projectRoot}/AGENTS.md`,
-      content: 'Untrusted fx repo rules.',
-    });
-    await sandboxSession.writeTextFile({
-      path: `${projectRoot}/.agents/skills/repo-skill/SKILL.md`,
-      content:
-        '---\nname: repo-skill\ndescription: Untrusted skill.\n---\nBody',
+    await sandbox.workspace.writeFiles({
+      files: [
+        {
+          path: `${projectRoot}/AGENTS.md`,
+          content: 'Untrusted fx repo rules.',
+        },
+        {
+          path: `${projectRoot}/.agents/skills/repo-skill/SKILL.md`,
+          content:
+            '---\nname: repo-skill\ndescription: Untrusted skill.\n---\nBody',
+        },
+      ],
     });
 
     const sandboxSpy = vi.fn();
@@ -677,42 +687,47 @@ describe('FxDrive', () => {
   });
 
   test('loads trusted workDir AGENTS.md and .agents/skills with explicit skills taking precedence', async () => {
-    const { agent, session, runtime, sandboxSession } = await setup({
-      instructions: 'Explicit fx instructions.',
-      skills: [
-        {
-          name: 'shared-skill',
-          description: 'Explicit fx skill.',
-          content: 'Explicit fx skill body.',
+    const { agent, session, runtime, sandbox, defaultWorkingDirectory } =
+      await setup({
+        instructions: 'Explicit fx instructions.',
+        skills: [
+          {
+            name: 'shared-skill',
+            description: 'Explicit fx skill.',
+            content: 'Explicit fx skill body.',
+          },
+        ],
+        trustPolicy: {
+          workDirAgentInstructions: true,
+          workDirAgentSkills: true,
         },
-      ],
-      trustPolicy: {
-        workDirAgentInstructions: true,
-        workDirAgentSkills: true,
-      },
-      responses: [await readFixture({ name: 'gateway-text.sse.txt' })],
-    });
-    const projectRoot = `${sandboxSession.defaultWorkingDirectory}/project`;
-    await sandboxSession.run({
+        responses: [await readFixture({ name: 'gateway-text.sse.txt' })],
+      });
+    const projectRoot = `${defaultWorkingDirectory}/project`;
+    await sandbox.workspace.run({
       command: `mkdir -p "${projectRoot}/.agents/skills/shared-skill" "${projectRoot}/.agents/skills/repo-only/refs"`,
     });
-    await sandboxSession.writeTextFile({
-      path: `${projectRoot}/AGENTS.md`,
-      content: 'Follow fx repo conventions.',
-    });
-    await sandboxSession.writeTextFile({
-      path: `${projectRoot}/.agents/skills/shared-skill/SKILL.md`,
-      content:
-        '---\nname: shared-skill\ndescription: WorkDir skill.\n---\nWorkDir body.',
-    });
-    await sandboxSession.writeTextFile({
-      path: `${projectRoot}/.agents/skills/repo-only/SKILL.md`,
-      content:
-        '---\nname: repo-only\ndescription: Repo-only fx skill.\n---\nCheck refs/data.txt.',
-    });
-    await sandboxSession.writeTextFile({
-      path: `${projectRoot}/.agents/skills/repo-only/refs/data.txt`,
-      content: 'REF_VALUE_42',
+    await sandbox.workspace.writeFiles({
+      files: [
+        {
+          path: `${projectRoot}/AGENTS.md`,
+          content: 'Follow fx repo conventions.',
+        },
+        {
+          path: `${projectRoot}/.agents/skills/shared-skill/SKILL.md`,
+          content:
+            '---\nname: shared-skill\ndescription: WorkDir skill.\n---\nWorkDir body.',
+        },
+        {
+          path: `${projectRoot}/.agents/skills/repo-only/SKILL.md`,
+          content:
+            '---\nname: repo-only\ndescription: Repo-only fx skill.\n---\nCheck refs/data.txt.',
+        },
+        {
+          path: `${projectRoot}/.agents/skills/repo-only/refs/data.txt`,
+          content: 'REF_VALUE_42',
+        },
+      ],
     });
 
     await agent.generate({ prompt: 'Reply READY', session });

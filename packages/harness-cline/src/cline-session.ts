@@ -1,9 +1,9 @@
+import path from 'node:path';
 import {
   HarnessCapabilityUnsupportedError,
   type HarnessV1BuiltinToolFiltering,
   type HarnessV1ContinueTurnOptions,
   type HarnessV1ContinueTurnState,
-  type HarnessV1NetworkSandboxSession,
   type HarnessV1PermissionMode,
   type HarnessV1PromptControl,
   type HarnessV1PromptTurnOptions,
@@ -15,12 +15,12 @@ import {
   type HarnessV1ToolSpec,
 } from '@ai-sdk/harness';
 import {
-  getRestrictedSandboxSession,
   convertHarnessToolModelOutput,
   isSandboxWriteProtectedPath,
+  resolveSandboxDefaultWorkingDirectory,
   resolveSandboxHomeDir,
 } from '@ai-sdk/harness/utils';
-import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
+import type { Experimental_Sandbox as Sandbox } from '@ai-sdk/provider-utils';
 import {
   Agent,
   createTool,
@@ -107,7 +107,7 @@ export interface ClineSessionSettings {
 
 export interface CreateClineSessionInput {
   readonly sessionId: string;
-  readonly sandboxSession: HarnessV1NetworkSandboxSession | SandboxSession;
+  readonly sandbox: Sandbox;
   readonly sessionWorkDir: string;
   readonly settings: ClineSessionSettings;
   readonly clientApp: string;
@@ -184,14 +184,10 @@ function clineBuiltinToolRequiresApprovalCallback(input: {
   );
 }
 
-function buildSystemPrompt(input: {
-  sessionWorkDir: string;
-  sandboxDescription: string;
-}): string {
+function buildSystemPrompt(input: { sessionWorkDir: string }): string {
   return [
     'You are Cline, an autonomous coding agent operating inside a sandboxed workspace.',
     `## Workspace\n\nThe workspace root is \`${input.sessionWorkDir}\`. All relative file paths and shell commands resolve against it. Use the provided tools (read, write, edit, bash, grep, glob, ls) to inspect and modify the workspace.`,
-    `## Sandbox\n\n${input.sandboxDescription}`,
   ].join('\n\n');
 }
 
@@ -299,16 +295,23 @@ export async function createClineSession(
     }
   }
 
-  const toolSafeSandboxSession = getRestrictedSandboxSession(
-    input.sandboxSession,
-  );
+  const toolSafeSandboxSession = input.sandbox.workspace;
+  const sessionWorkDir = path.posix.isAbsolute(input.sessionWorkDir)
+    ? input.sessionWorkDir
+    : path.posix.resolve(
+        await resolveSandboxDefaultWorkingDirectory({
+          sandbox: toolSafeSandboxSession,
+          ...(input.abortSignal ? { abortSignal: input.abortSignal } : {}),
+        }),
+        input.sessionWorkDir,
+      );
   const sandboxHomeDir = await resolveSandboxHomeDir({
     sandbox: toolSafeSandboxSession,
     ...(input.abortSignal ? { abortSignal: input.abortSignal } : {}),
   });
   const privateSessionDir = resolveClinePrivateSessionDirectory({
     sandboxHomeDir,
-    sessionWorkDir: input.sessionWorkDir,
+    sessionWorkDir,
     sessionId: input.sessionId,
   });
   const permissionMode = input.permissionMode ?? 'allow-all';
@@ -318,7 +321,7 @@ export async function createClineSession(
 
   const ops = createClineRemoteOps({
     sandbox: toolSafeSandboxSession,
-    workDir: input.sessionWorkDir,
+    workDir: sessionWorkDir,
   });
 
   // On resume: pull the persisted conversation history from the sandbox so
@@ -439,7 +442,7 @@ export async function createClineSession(
     }
     return isSandboxWriteProtectedPath({
       sandbox: toolSafeSandboxSession,
-      workDir: input.sessionWorkDir,
+      workDir: sessionWorkDir,
       paths: [sandboxPath],
       writeProtectedPaths: CLINE_WRITE_PROTECTED_PATHS,
     });
@@ -496,8 +499,7 @@ export async function createClineSession(
       sessionId: input.sessionId,
       systemPrompt: (() => {
         const baseSystemPrompt = buildSystemPrompt({
-          sessionWorkDir: input.sessionWorkDir,
-          sandboxDescription: toolSafeSandboxSession.description,
+          sessionWorkDir,
         });
         return rebuildInput.instructions
           ? `${baseSystemPrompt}\n\n${rebuildInput.instructions}`

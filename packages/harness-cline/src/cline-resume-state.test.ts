@@ -1,4 +1,7 @@
-import type { Experimental_SandboxSession } from '@ai-sdk/provider-utils';
+import type {
+  Experimental_SandboxWorkspace,
+  Experimental_SandboxWriteFile,
+} from '@ai-sdk/provider-utils';
 import { describe, expect, it } from 'vitest';
 import {
   clineResumeStateSchema,
@@ -10,17 +13,24 @@ import {
 
 function createFakeSandbox(files: Map<string, string>) {
   return {
-    writeTextFile: async ({
-      path,
-      content,
+    writeFiles: async ({
+      files: entries,
     }: {
-      path: string;
-      content: string;
+      files: ReadonlyArray<Experimental_SandboxWriteFile>;
     }) => {
-      files.set(path, content);
+      for (const entry of entries) {
+        files.set(
+          entry.path,
+          typeof entry.content === 'string'
+            ? entry.content
+            : entry.content instanceof Uint8Array
+              ? new TextDecoder().decode(entry.content)
+              : await new Response(entry.content).text(),
+        );
+      }
     },
     readTextFile: async ({ path }: { path: string }) => files.get(path) ?? null,
-  } as unknown as Experimental_SandboxSession;
+  } as unknown as Experimental_SandboxWorkspace;
 }
 
 describe('safeClineHistoryFileName', () => {

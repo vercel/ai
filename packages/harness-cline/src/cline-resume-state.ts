@@ -5,7 +5,7 @@ import {
 } from '@ai-sdk/harness/utils';
 import {
   safeParseJSON,
-  type Experimental_SandboxSession,
+  type Experimental_SandboxWorkspace,
 } from '@ai-sdk/provider-utils';
 import type { AgentMessage } from '@cline/agents';
 import { z } from 'zod/v4';
@@ -97,7 +97,7 @@ function resolveContainedSandboxPath(input: {
  * future process can resume the session after reattaching the sandbox.
  */
 export async function persistHistoryToSandbox(args: {
-  readonly sandbox: Experimental_SandboxSession;
+  readonly sandbox: Experimental_SandboxWorkspace;
   readonly privateSessionDir: string;
   readonly historyFileName: string;
   readonly messages: readonly AgentMessage[];
@@ -107,11 +107,10 @@ export async function persistHistoryToSandbox(args: {
     privateSessionDir: args.privateSessionDir,
     historyFileName: args.historyFileName,
   });
-  // `writeTextFile` creates parent directories recursively per the
-  // SandboxSession contract.
-  await args.sandbox.writeTextFile({
-    path: remotePath,
-    content: JSON.stringify(args.messages),
+  // `writeFiles` creates parent directories recursively per the
+  // SandboxWorkspace contract.
+  await args.sandbox.writeFiles({
+    files: [{ path: remotePath, content: JSON.stringify(args.messages) }],
     ...(args.abortSignal ? { abortSignal: args.abortSignal } : {}),
   });
 }
@@ -122,7 +121,7 @@ export async function persistHistoryToSandbox(args: {
  * to a fresh conversation rather than failing `doStart`.
  */
 export async function pullHistoryFromSandbox(args: {
-  readonly sandbox: Experimental_SandboxSession;
+  readonly sandbox: Experimental_SandboxWorkspace;
   readonly privateSessionDir: string;
   readonly historyFileName: string;
   readonly abortSignal?: AbortSignal;

@@ -9,7 +9,6 @@ import {
   type BuiltinToolApprovalPolicy,
 } from '@ai-sdk/harness/agent';
 import { DelayedPromise, tool, type ToolSet } from '@ai-sdk/provider-utils';
-import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
 import {
   createAssistantMessageEventStream,
   fauxAssistantMessage,
@@ -27,7 +26,12 @@ import {
   toPiUserMessage,
 } from './pi-drive';
 import { hasPendingCancel, readPiLogState } from './pi-log-state';
-import { createTestModelRuntime, createTestMcpServer } from './test-helpers';
+import { statSandboxPath } from './pi-sandbox-operations';
+import {
+  createTestMcpServer,
+  createTestModelRuntime,
+  createTestSandbox,
+} from './test-helpers';
 
 /**
  * Creates a session of a `HarnessAgent` whose drives run `PiDrive` with a
@@ -74,9 +78,8 @@ async function setup(
       await new PiDrive({ sessionId, context: driveContext, runtime }).run();
     },
   };
-  const sandboxSession = await createJustBashNetworkSandboxSession({
-    sandboxId: 'sandbox-1',
-  });
+  const { sandbox, workspace, defaultWorkingDirectory } =
+    await createTestSandbox();
   const agent = new HarnessAgent({
     harness,
     instructions: options.instructions,
@@ -89,20 +92,22 @@ async function setup(
       workDir: 'project',
       ...(options.trustPolicy != null && { trustPolicy: options.trustPolicy }),
     },
-    getSandboxSession: async () => sandboxSession,
+    getSandboxSession: async () => sandbox,
   });
-  const session = await agent.createSession({ sandboxSession });
+  const session = await agent.createSession({ sandbox });
   return {
     agent,
     session,
     runtime,
     hooks,
-    sandboxSession,
+    sandbox,
+    workspace,
+    defaultWorkingDirectory,
     log: () => contexts.at(-1)!.log,
     readState: () => readPiLogState({ log: contexts.at(-1)!.log }),
     readFile: (path: string) =>
-      sandboxSession.readTextFile({
-        path: `${sandboxSession.defaultWorkingDirectory}/project/${path}`,
+      workspace.readTextFile({
+        path: `${defaultWorkingDirectory}/project/${path}`,
       }),
   };
 }
@@ -1046,9 +1051,7 @@ describe('PiDrive', () => {
 
   test('applies the latest prompt settings when merging pending prompts', async () => {
     const runtime = createTestModelRuntime();
-    const sandbox = await createJustBashNetworkSandboxSession({
-      sandboxId: 'sandbox-1',
-    });
+    const { sandbox } = await createTestSandbox();
     let seenSystemPrompt: string | undefined;
     let seenToolNames: string[] = [];
     const resolveModelSpy = vi.spyOn(runtime, 'resolveModel');
@@ -1233,7 +1236,7 @@ describe('PiDrive', () => {
   });
 
   test('hydrates skills and reference files into per-session sandbox path and exposes them in the system prompt', async () => {
-    const { agent, session, runtime, sandboxSession } = await setup({
+    const { agent, session, runtime, workspace } = await setup({
       skills: [
         {
           name: 'release-notes',
@@ -1273,28 +1276,39 @@ describe('PiDrive', () => {
       /\/SKILL\.md$/,
       '/references/template.md',
     );
-    expect(
-      await sandboxSession.readTextFile({ path: skillFilePath }),
-    ).toContain('Follow template.md carefully.');
-    expect(await sandboxSession.readTextFile({ path: refFilePath })).toBe(
+    expect(await workspace.readTextFile({ path: skillFilePath })).toContain(
+      'Follow template.md carefully.',
+    );
+    expect(await workspace.readTextFile({ path: refFilePath })).toBe(
       '# Release Notes',
     );
   });
 
   test('ignores workDir AGENTS.md and .agents/skills by default without touching sandbox', async () => {
-    const { agent, session, runtime, hooks, sandboxSession } = await setup();
-    const projectRoot = `${sandboxSession.defaultWorkingDirectory}/project`;
-    await sandboxSession.run({
+    const {
+      agent,
+      session,
+      runtime,
+      hooks,
+      workspace,
+      defaultWorkingDirectory,
+    } = await setup();
+    const projectRoot = `${defaultWorkingDirectory}/project`;
+    await workspace.run({
       command: `mkdir -p "${projectRoot}/.agents/skills/repo-skill"`,
     });
-    await sandboxSession.writeTextFile({
-      path: `${projectRoot}/AGENTS.md`,
-      content: 'Untrusted repo rules.',
-    });
-    await sandboxSession.writeTextFile({
-      path: `${projectRoot}/.agents/skills/repo-skill/SKILL.md`,
-      content:
-        '---\nname: repo-skill\ndescription: Untrusted skill.\n---\nBody',
+    await workspace.writeFiles({
+      files: [
+        {
+          path: `${projectRoot}/AGENTS.md`,
+          content: 'Untrusted repo rules.',
+        },
+        {
+          path: `${projectRoot}/.agents/skills/repo-skill/SKILL.md`,
+          content:
+            '---\nname: repo-skill\ndescription: Untrusted skill.\n---\nBody',
+        },
+      ],
     });
 
     const sandboxSpy = vi.fn();
@@ -1327,37 +1341,42 @@ describe('PiDrive', () => {
   });
 
   test('loads trusted workDir AGENTS.md and .agents/skills with explicit skills taking precedence', async () => {
-    const { agent, session, runtime, sandboxSession } = await setup({
-      instructions: 'Explicit agent instructions.',
-      skills: [
-        {
-          name: 'shared-skill',
-          description: 'Explicit skill description.',
-          content: 'Explicit body.',
+    const { agent, session, runtime, workspace, defaultWorkingDirectory } =
+      await setup({
+        instructions: 'Explicit agent instructions.',
+        skills: [
+          {
+            name: 'shared-skill',
+            description: 'Explicit skill description.',
+            content: 'Explicit body.',
+          },
+        ],
+        trustPolicy: {
+          workDirAgentInstructions: true,
+          workDirAgentSkills: true,
         },
-      ],
-      trustPolicy: {
-        workDirAgentInstructions: true,
-        workDirAgentSkills: true,
-      },
-    });
-    const projectRoot = `${sandboxSession.defaultWorkingDirectory}/project`;
-    await sandboxSession.run({
+      });
+    const projectRoot = `${defaultWorkingDirectory}/project`;
+    await workspace.run({
       command: `mkdir -p "${projectRoot}/.agents/skills/shared-skill" "${projectRoot}/.agents/skills/repo-only"`,
     });
-    await sandboxSession.writeTextFile({
-      path: `${projectRoot}/AGENTS.md`,
-      content: 'Follow project conventions.',
-    });
-    await sandboxSession.writeTextFile({
-      path: `${projectRoot}/.agents/skills/shared-skill/SKILL.md`,
-      content:
-        '---\nname: shared-skill\ndescription: WorkDir skill description.\n---\nWorkDir body.',
-    });
-    await sandboxSession.writeTextFile({
-      path: `${projectRoot}/.agents/skills/repo-only/SKILL.md`,
-      content:
-        '---\nname: repo-only\ndescription: Repo-only skill.\n---\nRepo-only body.',
+    await workspace.writeFiles({
+      files: [
+        {
+          path: `${projectRoot}/AGENTS.md`,
+          content: 'Follow project conventions.',
+        },
+        {
+          path: `${projectRoot}/.agents/skills/shared-skill/SKILL.md`,
+          content:
+            '---\nname: shared-skill\ndescription: WorkDir skill description.\n---\nWorkDir body.',
+        },
+        {
+          path: `${projectRoot}/.agents/skills/repo-only/SKILL.md`,
+          content:
+            '---\nname: repo-only\ndescription: Repo-only skill.\n---\nRepo-only body.',
+        },
+      ],
     });
 
     let seenSystemPrompt: string | undefined;
@@ -1551,9 +1570,7 @@ describe('PiDrive', () => {
 
     test('starts a new turn from an undelivered steer using the previous turn settings', async () => {
       const runtime = createTestModelRuntime();
-      const sandbox = await createJustBashNetworkSandboxSession({
-        sandboxId: 'sandbox-1',
-      });
+      const { sandbox } = await createTestSandbox();
       let seenSystemPrompt: string | undefined;
       let seenToolNames: string[] = [];
       const resolveModelSpy = vi.spyOn(runtime, 'resolveModel');
@@ -1872,7 +1889,14 @@ describe('PiDrive', () => {
     });
 
     test('denies @@/etc/passwd, @@file:///etc/passwd, @@~/secret, and repeated leading @ under $WORKDIR-only file policy', async () => {
-      const { agent, session, runtime, hooks, sandboxSession } = await setup({
+      const {
+        agent,
+        session,
+        runtime,
+        hooks,
+        workspace,
+        defaultWorkingDirectory,
+      } = await setup({
         builtinToolApprovalPolicy: {
           status: 'approved',
           overrides: {
@@ -1889,20 +1913,18 @@ describe('PiDrive', () => {
       });
 
       const hostHome = homedir();
-      await sandboxSession.writeTextFile({
-        path: '/etc/passwd',
-        content: 'root:x:0:0',
+      await workspace.writeFiles({
+        files: [
+          { path: '/etc/passwd', content: 'root:x:0:0' },
+          {
+            path: `${defaultWorkingDirectory}/secret`,
+            content: 'sandbox-home-secret',
+          },
+          ...(hostHome !== defaultWorkingDirectory
+            ? [{ path: `${hostHome}/secret`, content: 'host-home-secret' }]
+            : []),
+        ],
       });
-      await sandboxSession.writeTextFile({
-        path: `${sandboxSession.defaultWorkingDirectory}/secret`,
-        content: 'sandbox-home-secret',
-      });
-      if (hostHome !== sandboxSession.defaultWorkingDirectory) {
-        await sandboxSession.writeTextFile({
-          path: `${hostHome}/secret`,
-          content: 'host-home-secret',
-        });
-      }
 
       const evaluatedInputs: Array<{ toolName: string; path: unknown }> = [];
       hooks.wrapContext = context => ({
@@ -1995,39 +2017,46 @@ describe('PiDrive', () => {
         expect(text.toLowerCase()).toContain('denied');
       }
 
-      expect(await sandboxSession.stat({ path: '/etc/pwned' })).toBeNull();
-      expect(await sandboxSession.stat({ path: '/etc/pwned2' })).toBeNull();
       expect(
-        await sandboxSession.stat({
-          path: `${sandboxSession.defaultWorkingDirectory}/pwned3`,
+        await statSandboxPath({ workspace, path: '/etc/pwned' }),
+      ).toBeNull();
+      expect(
+        await statSandboxPath({ workspace, path: '/etc/pwned2' }),
+      ).toBeNull();
+      expect(
+        await statSandboxPath({
+          workspace,
+          path: `${defaultWorkingDirectory}/pwned3`,
         }),
       ).toBeNull();
     });
 
     test('expands @@~/secret against the sandbox home directory (not host os.homedir()) when $HOME/** is approved', async () => {
-      const { agent, session, runtime, sandboxSession } = await setup({
-        builtinToolApprovalPolicy: {
-          status: 'approved',
-          overrides: {
-            fileReads: {
-              status: 'denied',
-              rules: [{ path: '$HOME/**', status: 'approved' }],
+      const { agent, session, runtime, workspace, defaultWorkingDirectory } =
+        await setup({
+          builtinToolApprovalPolicy: {
+            status: 'approved',
+            overrides: {
+              fileReads: {
+                status: 'denied',
+                rules: [{ path: '$HOME/**', status: 'approved' }],
+              },
             },
           },
-        },
-      });
+        });
 
       const hostHome = homedir();
-      await sandboxSession.writeTextFile({
-        path: `${sandboxSession.defaultWorkingDirectory}/secret`,
-        content: 'sandbox-home-secret',
+      await workspace.writeFiles({
+        files: [
+          {
+            path: `${defaultWorkingDirectory}/secret`,
+            content: 'sandbox-home-secret',
+          },
+          ...(hostHome !== defaultWorkingDirectory
+            ? [{ path: `${hostHome}/secret`, content: 'host-home-secret' }]
+            : []),
+        ],
       });
-      if (hostHome !== sandboxSession.defaultWorkingDirectory) {
-        await sandboxSession.writeTextFile({
-          path: `${hostHome}/secret`,
-          content: 'host-home-secret',
-        });
-      }
 
       let readResult = '';
       runtime.faux.setResponses([

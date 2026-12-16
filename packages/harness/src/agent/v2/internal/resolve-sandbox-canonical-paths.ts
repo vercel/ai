@@ -1,4 +1,11 @@
-import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
+import type {
+  Experimental_Sandbox as Sandbox,
+  Experimental_SandboxWorkspace as SandboxWorkspace,
+} from '@ai-sdk/provider-utils';
+import {
+  runBoundedSandboxCommand,
+  type BoundedSandboxCommandResult,
+} from '../../../utils/run-sandbox-command';
 import { isSandboxOutputTruncated } from '../../../utils/sandbox-output-limits';
 
 const MAX_CANONICAL_PATHS_OUTPUT_LENGTH = 256 * 1024;
@@ -123,9 +130,9 @@ function decodeAbsolutePosixPath(options: {
  */
 export async function resolveSandboxCanonicalPaths(options: {
   /**
-   * Sandbox session whose filesystem is probed.
+   * Sandbox or workspace whose filesystem is probed.
    */
-  readonly sandbox: SandboxSession;
+  readonly sandbox: Sandbox | SandboxWorkspace;
 
   /**
    * Absolute POSIX work directory of the session.
@@ -148,6 +155,7 @@ export async function resolveSandboxCanonicalPaths(options: {
   readonly abortSignal?: AbortSignal;
 }): Promise<ResolvedSandboxCanonicalPaths | undefined> {
   const { sandbox, workDir, homeDir, targetPaths, abortSignal } = options;
+  const workspace = 'workspace' in sandbox ? sandbox.workspace : sandbox;
 
   const uniqueTargets: string[] = [];
   const seenTargets = new Set<string>();
@@ -186,9 +194,10 @@ export async function resolveSandboxCanonicalPaths(options: {
 
   lines.push('printf "E\\n"');
 
-  let result: Awaited<ReturnType<SandboxSession['run']>>;
+  let result: BoundedSandboxCommandResult;
   try {
-    result = await sandbox.run({
+    result = await runBoundedSandboxCommand({
+      workspace,
       command: lines.join('\n'),
       maxOutputLength: MAX_CANONICAL_PATHS_OUTPUT_LENGTH,
       abortSignal,

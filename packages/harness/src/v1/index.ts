@@ -64,9 +64,6 @@ export type {
   HarnessV1JSONValue,
   HarnessV1ResponseFormat,
 } from './harness-v1-response-format';
-export type { HarnessV1SandboxTemplate } from './harness-v1-sandbox-template';
-export type { HarnessV1SandboxSessionCreateOptions } from './harness-v1-sandbox-session-create-options';
-export type { HarnessV1SandboxSessionResumeOptions } from './harness-v1-sandbox-session-resume-options';
 export type {
   HarnessV1ContinueTurnState,
   HarnessV1LifecycleState,
@@ -77,11 +74,10 @@ export type {
 } from './harness-v1-lifecycle-state';
 export type {
   HarnessV1NetworkPolicy,
-  HarnessV1NetworkSandboxSession,
   HarnessV1PortEndpoint,
   HarnessV1RequestTransformation,
   HarnessV1RequestTransformationSources,
-} from './harness-v1-network-sandbox-session';
+} from './harness-v1-request-transformation';
 export type { HarnessV1Skill } from './harness-v1-skill';
 export type { HarnessV1StreamPart } from './harness-v1-stream-part';
 export {

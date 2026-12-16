@@ -1,8 +1,8 @@
 import type {
   HarnessV1BuiltinToolFiltering,
-  HarnessV1NetworkSandboxSession,
   HarnessV1PermissionMode,
 } from '@ai-sdk/harness';
+import type { Experimental_Sandbox } from '@ai-sdk/provider-utils';
 import type {
   AgentMessage,
   AgentRunInput,
@@ -222,10 +222,10 @@ describe('createClineSession instructions', () => {
 
       expect(clineMock.configs).toHaveLength(1);
       expect(clineMock.configs[0].systemPrompt).toContain(
-        '## Sandbox\n\nTest sandbox',
+        '## Workspace\n\nThe workspace root is `/sandbox/work`.',
       );
       expect(clineMock.configs[0].systemPrompt).toMatch(
-        /## Sandbox\n\nTest sandbox\n\nUse turbo build\.$/,
+        /inspect and modify the workspace\.\n\nUse turbo build\.$/,
       );
       expect(clineMock.runInputs).toEqual(['do the thing']);
     } finally {
@@ -418,7 +418,7 @@ describe('createClineSession instructions', () => {
       await control.done;
 
       expect(clineMock.configs[0].systemPrompt).toMatch(
-        /## Sandbox\n\nTest sandbox$/,
+        /inspect and modify the workspace\.$/,
       );
     } finally {
       await session.doDestroy();
@@ -1374,7 +1374,7 @@ async function createSession(
 ) {
   return createClineSession({
     sessionId: 'session-1',
-    sandboxSession: createSandboxSession(),
+    sandbox: createSandbox(),
     sessionWorkDir: '/sandbox/work',
     settings: {
       authEnv: {},
@@ -1390,20 +1390,44 @@ async function createSession(
   });
 }
 
-function createSandboxSession(): HarnessV1NetworkSandboxSession {
+function createSandbox(): Experimental_Sandbox {
   const sandbox = {
-    defaultWorkingDirectory: '/sandbox',
-    description: 'Test sandbox',
-    destroy: vi.fn(async () => {}),
-    readBinaryFile: vi.fn(async () => undefined),
-    readTextFile: vi.fn(async () => undefined),
-    restricted: vi.fn(() => sandbox),
-    run: vi.fn(async () => ({ stdout: '', stderr: '', exitCode: 0 })),
+    id: 'test-sandbox',
+    workspace: {
+      readFiles: vi.fn(async ({ paths }: { paths: ReadonlyArray<string> }) =>
+        paths.map(path => ({ path, content: null })),
+      ),
+      readFile: vi.fn(async () => null),
+      readBinaryFile: vi.fn(async () => null),
+      readTextFile: vi.fn(async () => null),
+      run: vi.fn(async () => ({ stdout: '', stderr: '', exitCode: 0 })),
+      spawn: vi.fn(async () => ({
+        stdout: new ReadableStream({
+          start(controller) {
+            controller.close();
+          },
+        }),
+        stderr: new ReadableStream({
+          start(controller) {
+            controller.close();
+          },
+        }),
+        exited: Promise.resolve({ exitCode: 0 }),
+        kill: async () => {},
+      })),
+      writeFiles: vi.fn(async () => {}),
+    },
+    getStatus: vi.fn(async () => 'running' as const),
     stop: vi.fn(async () => {}),
-    writeBinaryFile: vi.fn(async () => {}),
-    writeTextFile: vi.fn(async () => {}),
+    resume: vi.fn(async () => {}),
+    delete: vi.fn(async () => {}),
+    getPortEndpoint: vi.fn(async ({ port }: { port: number }) => ({
+      url: `http://example.test:${port}`,
+    })),
+    setNetworkPolicy: vi.fn(async () => {}),
+    addRequestTransformations: vi.fn(async () => {}),
   };
-  return sandbox as unknown as HarnessV1NetworkSandboxSession;
+  return sandbox as unknown as Experimental_Sandbox;
 }
 
 function createToolContext({

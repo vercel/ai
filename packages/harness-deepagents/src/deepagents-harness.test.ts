@@ -1,10 +1,13 @@
 import type {
   HarnessV1BuiltinTool,
-  HarnessV1NetworkSandboxSession,
   HarnessV1PortEndpoint,
 } from '@ai-sdk/harness';
 import type * as HarnessUtils from '@ai-sdk/harness/utils';
-import { asSchema } from '@ai-sdk/provider-utils';
+import { UnsupportedFunctionalityError } from '@ai-sdk/provider';
+import {
+  asSchema,
+  type Experimental_Sandbox as Sandbox,
+} from '@ai-sdk/provider-utils';
 import type * as NodeFsPromises from 'node:fs/promises';
 import { beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { createDeepAgents } from './deepagents-harness';
@@ -170,48 +173,67 @@ function textStream(text: string): ReadableStream<Uint8Array> {
 function fakeSandboxSession({
   spawnEnvs,
   spawns,
-  bridgePortEndpoint = { url: 'ws://127.0.0.1:4319' },
+  bridgePortEndpoint = { url: 'http://127.0.0.1:4319' },
+  addRequestTransformations,
 }: {
   spawnEnvs?: Array<Record<string, string | undefined>>;
   spawns?: string[];
   bridgePortEndpoint?: HarnessV1PortEndpoint;
-} = {}): HarnessV1NetworkSandboxSession {
-  const session = {
-    run: async ({ command }: { command: string }) => ({
-      exitCode: 0,
-      stdout: command === 'printf "%s" "$HOME"' ? '/home/vercel-sandbox' : '',
-      stderr: '',
-    }),
-    readTextFile: async () => null,
-    writeTextFile: async () => {},
-    spawn: async ({
-      command,
-      env,
-    }: {
-      command: string;
-      env?: Record<string, string | undefined>;
-    }) => {
-      spawns?.push(command);
-      if (env) spawnEnvs?.push(env);
-      return {
-        stdout: textStream('{"type":"bridge-ready","port":4319}\n'),
-        stderr: textStream(''),
-        kill: async () => {},
-        wait: async () => ({ exitCode: 0 }),
-      };
-    },
-  };
+  addRequestTransformations?: Sandbox['addRequestTransformations'];
+} = {}): Sandbox {
+  const run = async ({ command }: { command: string }) => ({
+    exitCode: 0,
+    stdout: command === 'printf "%s" "$HOME"' ? '/home/vercel-sandbox' : '',
+    stderr: '',
+  });
   return {
     id: 'test-sandbox',
-    defaultWorkingDirectory: '/vercel/sandbox',
-    restricted: () => session,
-    ports: [4319],
+    workspace: {
+      run,
+      readFiles: async ({ paths }) =>
+        paths.map(path => ({ path, content: null })),
+      readFile: async () => null,
+      readBinaryFile: async () => null,
+      readTextFile: async () => null,
+      writeFiles: async () => {},
+      spawn: async ({ command, env }) => {
+        if (command.includes('bridge.mjs')) {
+          spawns?.push(command);
+          if (env) spawnEnvs?.push(env);
+          return {
+            stdout: textStream('{"type":"bridge-ready","port":4319}\n'),
+            stderr: textStream(''),
+            stdin: new WritableStream<Uint8Array>(),
+            kill: async () => {},
+            exited: Promise.resolve({ exitCode: 0 }),
+          };
+        }
+        const result = await run({ command });
+        return {
+          stdout: textStream(result.stdout),
+          stderr: textStream(result.stderr),
+          stdin: new WritableStream<Uint8Array>(),
+          kill: async () => {},
+          exited: Promise.resolve({ exitCode: result.exitCode }),
+        };
+      },
+    },
+    getStatus: async () => 'running',
+    stop: async () => {},
+    resume: async () => {},
+    delete: async () => {},
     async getPortEndpoint() {
       return bridgePortEndpoint;
     },
-    async stop() {},
-    ...session,
-  } as unknown as HarnessV1NetworkSandboxSession;
+    setNetworkPolicy: async () => {},
+    addRequestTransformations:
+      addRequestTransformations ??
+      (async () => {
+        throw new UnsupportedFunctionalityError({
+          functionality: 'sandbox request transformations',
+        });
+      }),
+  };
 }
 
 async function startTurn() {
@@ -220,7 +242,7 @@ async function startTurn() {
   const session = await harness.doStart({
     sessionId: 'test-session',
     sessionWorkDir: '/vercel/sandbox/deepagents-test-session',
-    sandboxSession: fakeSandboxSession(),
+    sandbox: fakeSandboxSession(),
   });
   const control = await session.doPromptTurn({
     skills: [],
@@ -316,7 +338,7 @@ describe('createDeepAgents', () => {
     const session = await harness.doStart({
       sessionId: 'test-session',
       sessionWorkDir: '/vercel/sandbox/deepagents-test-session',
-      sandboxSession: fakeSandboxSession({ spawnEnvs, spawns }),
+      sandbox: fakeSandboxSession({ spawnEnvs, spawns }),
     });
 
     expect(spawnEnvs.at(0)?.AI_SDK_HARNESS_CLIENT_APP).toBe(
@@ -354,7 +376,7 @@ describe('createDeepAgents', () => {
     const session = await createDeepAgents().doStart({
       sessionId: 'test-session',
       sessionWorkDir: '/vercel/sandbox/deepagents-test-session',
-      sandboxSession: fakeSandboxSession(),
+      sandbox: fakeSandboxSession(),
     });
 
     const control = await session.doPromptTurn({
@@ -392,7 +414,7 @@ describe('createDeepAgents', () => {
     const session = await harness.doStart({
       sessionId: 'test-session',
       sessionWorkDir: '/vercel/sandbox/deepagents-test-session',
-      sandboxSession: fakeSandboxSession({ spawns }),
+      sandbox: fakeSandboxSession({ spawns }),
       resumeFrom: {
         type: 'resume-session',
         harnessId: 'deepagents',
@@ -418,7 +440,7 @@ describe('createDeepAgents', () => {
       }).doStart({
         sessionId: 'test-session',
         sessionWorkDir: '/vercel/sandbox/deepagents-test-session',
-        sandboxSession: fakeSandboxSession({ spawns }),
+        sandbox: fakeSandboxSession({ spawns }),
       });
 
       expect(
@@ -437,7 +459,7 @@ describe('createDeepAgents', () => {
       sessionId: 'gateway',
       headers: { 'x-tenant': 'acme' },
       sessionWorkDir: '/vercel/sandbox/deepagents-gateway',
-      sandboxSession: fakeSandboxSession(),
+      sandbox: fakeSandboxSession(),
     });
 
     await gatewaySession.doPromptTurn({
@@ -459,7 +481,7 @@ describe('createDeepAgents', () => {
       sessionId: 'direct',
       headers: { 'x-tenant': 'acme' },
       sessionWorkDir: '/vercel/sandbox/deepagents-direct',
-      sandboxSession: fakeSandboxSession(),
+      sandbox: fakeSandboxSession(),
     });
 
     await directSession.doPromptTurn({
@@ -498,23 +520,26 @@ describe('createDeepAgents', () => {
     const session = await harness.doStart({
       sessionId: 'test-session',
       sessionWorkDir: '/vercel/sandbox/deepagents-test-session',
-      sandboxSession,
+      sandbox: sandboxSession,
     });
 
-    expect(addRequestTransformations).toHaveBeenCalledWith([
-      {
-        match: {
-          host: 'anthropic.example',
-          headers: [
-            {
-              key: { exact: 'x-api-key' },
-              value: { exact: 'ephemeral-ANTHROPIC_API_KEY' },
-            },
-          ],
+    expect(addRequestTransformations).toHaveBeenCalledWith({
+      transformations: [
+        {
+          match: {
+            host: 'anthropic.example',
+            headers: [
+              {
+                key: { exact: 'x-api-key' },
+                value: { exact: 'ephemeral-ANTHROPIC_API_KEY' },
+              },
+            ],
+          },
+          transform: { headers: { 'x-api-key': 'anthropic-secret' } },
         },
-        transform: { headers: { 'x-api-key': 'anthropic-secret' } },
-      },
-    ]);
+      ],
+      abortSignal: undefined,
+    });
     expect(forwardedCredentials).toEqual([
       {
         credential: expect.stringMatching(/^aisdkhc_[A-Za-z0-9_-]{43}$/),
@@ -539,7 +564,7 @@ describe('createDeepAgents', () => {
     });
     const session = await harness.doStart({
       sessionId: 'test-session',
-      sandboxSession,
+      sandbox: sandboxSession,
       sessionWorkDir: '/vercel/sandbox/deepagents-test-session',
       resumeFrom: {
         type: 'resume-session',
@@ -560,20 +585,23 @@ describe('createDeepAgents', () => {
     expect(JSON.stringify(spawnEnvs[0])).not.toContain(
       'current-gateway-secret',
     );
-    expect(addRequestTransformations).toHaveBeenCalledWith([
-      {
-        match: {
-          host: 'ai-gateway.vercel.sh',
-          headers: [
-            {
-              key: { exact: 'x-api-key' },
-              value: { exact: 'saved-anthropic-placeholder' },
-            },
-          ],
+    expect(addRequestTransformations).toHaveBeenCalledWith({
+      transformations: [
+        {
+          match: {
+            host: 'ai-gateway.vercel.sh',
+            headers: [
+              {
+                key: { exact: 'x-api-key' },
+                value: { exact: 'saved-anthropic-placeholder' },
+              },
+            ],
+          },
+          transform: { headers: { 'x-api-key': 'current-gateway-secret' } },
         },
-        transform: { headers: { 'x-api-key': 'current-gateway-secret' } },
-      },
-    ]);
+      ],
+      abortSignal: undefined,
+    });
     await session.doDestroy();
   });
 
@@ -595,10 +623,14 @@ describe('createDeepAgents', () => {
     const session = await harness.doStart({
       sessionId: 'test-session',
       sessionWorkDir: '/vercel/sandbox/deepagents-test-session',
-      sandboxSession: fakeSandboxSession({ spawnEnvs }),
+      sandbox: fakeSandboxSession({ spawnEnvs }),
     });
 
     expect(forwardedCredentials).toEqual([
+      {
+        credential: expect.stringMatching(/^aisdkhc_[A-Za-z0-9_-]{43}$/),
+        environmentVariableName: 'ANTHROPIC_API_KEY',
+      },
       {
         credential: 'anthropic-secret',
         environmentVariableName: 'ANTHROPIC_API_KEY',
@@ -619,7 +651,7 @@ describe('createDeepAgents', () => {
     const identitySession = await identityHarness.doStart({
       sessionId: 'identity-session',
       sessionWorkDir: '/vercel/sandbox/deepagents-identity-session',
-      sandboxSession: fakeSandboxSession(),
+      sandbox: fakeSandboxSession(),
     });
 
     expect(warn).toHaveBeenCalledExactlyOnceWith(
@@ -639,7 +671,7 @@ describe('createDeepAgents', () => {
     const session = await harness.doStart({
       sessionId: 'test-session',
       sessionWorkDir: '/vercel/sandbox/deepagents-test-session',
-      sandboxSession: fakeSandboxSession(),
+      sandbox: fakeSandboxSession(),
     });
 
     await session.doPromptTurn({
@@ -661,7 +693,7 @@ describe('createDeepAgents', () => {
     const session = await createDeepAgents().doStart({
       sessionId: 'test-session',
       sessionWorkDir: '/vercel/sandbox/deepagents-test-session',
-      sandboxSession: fakeSandboxSession(),
+      sandbox: fakeSandboxSession(),
     });
     await session.doPromptTurn({
       skills: [
@@ -693,7 +725,7 @@ describe('createDeepAgents', () => {
     const session = await harness.doStart({
       sessionId: 'test-session',
       sessionWorkDir: '/vercel/sandbox/deepagents-test-session',
-      sandboxSession: fakeSandboxSession(),
+      sandbox: fakeSandboxSession(),
     });
 
     await session.doPromptTurn({
@@ -762,7 +794,7 @@ describe('createDeepAgents', () => {
     const session = await harness.doStart({
       sessionId: 'test-session',
       sessionWorkDir: '/vercel/sandbox/deepagents-test-session',
-      sandboxSession,
+      sandbox: sandboxSession,
     });
 
     expect(spawnEnvs.at(0)?.BRIDGE_AUTH_PUBLIC_KEY).toMatch(
@@ -779,7 +811,7 @@ describe('createDeepAgents', () => {
     const attachedSession = await harness.doStart({
       sessionId: 'test-session',
       sessionWorkDir: '/vercel/sandbox/deepagents-test-session',
-      sandboxSession,
+      sandbox: sandboxSession,
       resumeFrom,
     });
     expect(mintBridgeToken).not.toHaveBeenCalled();

@@ -1,8 +1,23 @@
-import type { Experimental_SandboxSession } from '@ai-sdk/provider-utils';
+import type {
+  Experimental_SandboxWorkspace,
+  Experimental_SandboxWriteFile,
+} from '@ai-sdk/provider-utils';
 import { describe, expect, it, vi } from 'vitest';
 import { createClineRemoteOps } from './cline-remote-ops';
 
 const WORK_DIR = '/sandbox/work/cline-s1';
+
+function textStream(text: string): ReadableStream<Uint8Array> {
+  const bytes = new TextEncoder().encode(text);
+  return new ReadableStream({
+    start(controller) {
+      if (bytes.byteLength > 0) {
+        controller.enqueue(bytes);
+      }
+      controller.close();
+    },
+  });
+}
 
 type RunInput = {
   command: string;
@@ -28,6 +43,9 @@ function createFakeSandbox({
   existingPaths?: Set<string>;
 } = {}) {
   const sandboxRun = vi.fn(async (input: RunInput) => {
+    if (input.command === 'pwd') {
+      return { exitCode: 0, stdout: '/sandbox/work\n', stderr: '' };
+    }
     const realpathResult = mockRealpathCommand({
       command: input.command,
       files,
@@ -36,20 +54,43 @@ function createFakeSandbox({
     });
     return realpathResult ?? run(input);
   });
+  const spawn = vi.fn(async (input: RunInput) => {
+    const result = await sandboxRun(input);
+    return {
+      stdout: textStream(result.stdout),
+      stderr: textStream(result.stderr),
+      exited: Promise.resolve({ exitCode: result.exitCode }),
+      kill: async () => {},
+    };
+  });
   const readTextFile = vi.fn(
     async ({ path }: { path: string }) => files.get(path) ?? null,
   );
-  const writeTextFile = vi.fn(
-    async ({ path, content }: { path: string; content: string }) => {
-      files.set(path, content);
+  const writeFiles = vi.fn(
+    async ({
+      files: entries,
+    }: {
+      files: ReadonlyArray<Experimental_SandboxWriteFile>;
+    }) => {
+      for (const entry of entries) {
+        files.set(
+          entry.path,
+          typeof entry.content === 'string'
+            ? entry.content
+            : entry.content instanceof Uint8Array
+              ? new TextDecoder().decode(entry.content)
+              : await new Response(entry.content).text(),
+        );
+      }
     },
   );
   const sandbox = {
     run: sandboxRun,
+    spawn,
     readTextFile,
-    writeTextFile,
-  } as unknown as Experimental_SandboxSession;
-  return { sandbox, files, run: sandboxRun, readTextFile, writeTextFile };
+    writeFiles,
+  } as unknown as Experimental_SandboxWorkspace;
+  return { sandbox, files, run: sandboxRun, readTextFile, writeFiles };
 }
 
 function mockRealpathCommand({
@@ -131,6 +172,15 @@ describe('resolvePath', () => {
     const ops = createClineRemoteOps({ sandbox, workDir: WORK_DIR });
     expect(ops.resolvePath('..config')).toBe(`${WORK_DIR}/..config`);
   });
+
+  it('handles relative workDir without prepending a leading slash', async () => {
+    const { sandbox, files } = createFakeSandbox();
+    const ops = createClineRemoteOps({ sandbox, workDir: 'cline-s1' });
+    expect(ops.resolvePath('src/index.ts')).toBe('cline-s1/src/index.ts');
+    expect(() => ops.resolvePath('../other')).toThrow(/escapes the workspace/);
+    await ops.writeFile('nested/b.txt', 'hello');
+    expect(files.get('/sandbox/work/cline-s1/nested/b.txt')).toBe('hello');
+  });
 });
 
 describe('file operations', () => {
@@ -172,7 +222,7 @@ describe('file operations', () => {
   });
 
   it('rejects traversal through every file operation before sandbox I/O', async () => {
-    const { sandbox, readTextFile, writeTextFile, run } = createFakeSandbox();
+    const { sandbox, readTextFile, writeFiles, run } = createFakeSandbox();
     const ops = createClineRemoteOps({ sandbox, workDir: WORK_DIR });
     const siblingPath = '../cline-s2/.env';
 
@@ -194,14 +244,14 @@ describe('file operations', () => {
     await expect(ops.ls(siblingPath)).rejects.toThrow(/escapes the workspace/);
 
     expect(readTextFile).not.toHaveBeenCalled();
-    expect(writeTextFile).not.toHaveBeenCalled();
+    expect(writeFiles).not.toHaveBeenCalled();
     expect(run).not.toHaveBeenCalled();
   });
 
   it('rejects symlinks that resolve outside the workspace', async () => {
     const linkedPath = `${WORK_DIR}/linked-secret`;
     const outsidePath = '/sandbox/work/cline-s2/.env';
-    const { sandbox, readTextFile, writeTextFile } = createFakeSandbox({
+    const { sandbox, readTextFile, writeFiles } = createFakeSandbox({
       files: new Map([[outsidePath, 'SECRET=value']]),
       existingPaths: new Set([WORK_DIR, linkedPath]),
       realpath: inputPath =>
@@ -229,13 +279,13 @@ describe('file operations', () => {
     ).rejects.toThrow(/escapes the workspace/);
 
     expect(readTextFile).not.toHaveBeenCalled();
-    expect(writeTextFile).not.toHaveBeenCalled();
+    expect(writeFiles).not.toHaveBeenCalled();
   });
 
   it('rejects new writes whose closest existing ancestor escapes', async () => {
     const linkedPath = `${WORK_DIR}/linked-dir/new.txt`;
     const outsidePath = '/sandbox/work/cline-s2/new.txt';
-    const { sandbox, writeTextFile } = createFakeSandbox({
+    const { sandbox, writeFiles } = createFakeSandbox({
       realpath: inputPath =>
         inputPath === linkedPath ? outsidePath : inputPath,
     });
@@ -244,12 +294,12 @@ describe('file operations', () => {
     await expect(ops.writeFile('linked-dir/new.txt', 'owned')).rejects.toThrow(
       /escapes the workspace/,
     );
-    expect(writeTextFile).not.toHaveBeenCalled();
+    expect(writeFiles).not.toHaveBeenCalled();
   });
 
   it('rejects writes through dangling symlinks', async () => {
     const linkedPath = `${WORK_DIR}/dangling-link`;
-    const { sandbox, writeTextFile } = createFakeSandbox({
+    const { sandbox, writeFiles } = createFakeSandbox({
       existingPaths: new Set([WORK_DIR, linkedPath]),
       realpath: inputPath => (inputPath === linkedPath ? null : inputPath),
     });
@@ -258,7 +308,7 @@ describe('file operations', () => {
     await expect(ops.writeFile('dangling-link', 'owned')).rejects.toThrow(
       /Unable to resolve path/,
     );
-    expect(writeTextFile).not.toHaveBeenCalled();
+    expect(writeFiles).not.toHaveBeenCalled();
   });
 
   it('uses canonical targets when symlinks remain inside the workspace', async () => {

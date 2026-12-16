@@ -1,10 +1,11 @@
 import type { HarnessV2Skill } from '@ai-sdk/harness';
 import {
   harnessSessionDataDirectoryPathV2,
+  runBoundedSandboxCommand,
   shellQuote,
   writeSkills,
 } from '@ai-sdk/harness/utils';
-import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
+import type { Experimental_SandboxWorkspace as SandboxWorkspace } from '@ai-sdk/provider-utils';
 import { posix } from 'node:path';
 
 /**
@@ -36,9 +37,9 @@ export type ClaudeCodeSkills = {
  */
 export async function hydrateClaudeCodeSandboxSkills(options: {
   /**
-   * Sandbox the skills are written to.
+   * Sandbox workspace the skills are written to.
    */
-  sandboxSession: SandboxSession;
+  workspace: SandboxWorkspace;
 
   /**
    * Home directory of the sandbox.
@@ -60,8 +61,7 @@ export async function hydrateClaudeCodeSandboxSkills(options: {
    */
   abortSignal: AbortSignal;
 }): Promise<ClaudeCodeSkills | undefined> {
-  const { sandboxSession, sandboxHomeDir, sessionId, skills, abortSignal } =
-    options;
+  const { workspace, sandboxHomeDir, sessionId, skills, abortSignal } = options;
   if (skills.length === 0) return undefined;
 
   const pluginPath = harnessSessionDataDirectoryPathV2({
@@ -69,7 +69,8 @@ export async function hydrateClaudeCodeSandboxSkills(options: {
     sessionId,
     relativePath: 'claude-code-plugin',
   });
-  const removal = await sandboxSession.run({
+  const removal = await runBoundedSandboxCommand({
+    workspace,
     command: `rm -rf -- ${shellQuote(pluginPath)}`,
     maxOutputLength: 8192,
     abortSignal,
@@ -81,7 +82,7 @@ export async function hydrateClaudeCodeSandboxSkills(options: {
     );
   }
   await writeSkills({
-    sandbox: sandboxSession,
+    sandbox: workspace,
     homePath: sandboxHomeDir,
     skillsDir: posix.relative(sandboxHomeDir, posix.join(pluginPath, 'skills')),
     skills,
@@ -92,9 +93,13 @@ export async function hydrateClaudeCodeSandboxSkills(options: {
       `Invalid Claude Code skill file path for ${skillName}: ${filePath}`,
     trailingNewline: true,
   });
-  await sandboxSession.writeTextFile({
-    path: posix.join(pluginPath, '.claude-plugin', 'plugin.json'),
-    content: `${JSON.stringify({ name: SKILLS_PLUGIN_NAME })}\n`,
+  await workspace.writeFiles({
+    files: [
+      {
+        path: posix.join(pluginPath, '.claude-plugin', 'plugin.json'),
+        content: `${JSON.stringify({ name: SKILLS_PLUGIN_NAME })}\n`,
+      },
+    ],
     abortSignal,
   });
 

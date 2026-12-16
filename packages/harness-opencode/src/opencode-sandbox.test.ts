@@ -1,4 +1,3 @@
-import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
 import type { Ripgrep } from '@opencode/core/ripgrep';
 import { beforeAll, describe, expect, test, vi } from 'vitest';
 import { loadOpenCodeModules } from './opencode-loader';
@@ -6,6 +5,19 @@ import {
   type OpenCodeSandboxAccessor,
   wrapRipgrepWithSandboxFallback,
 } from './opencode-sandbox';
+import { createTestJustBashSandbox } from './test-helpers';
+
+function createTextStream(text: string): ReadableStream<Uint8Array> {
+  const bytes = new TextEncoder().encode(text);
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      if (bytes.byteLength > 0) {
+        controller.enqueue(bytes);
+      }
+      controller.close();
+    },
+  });
+}
 
 async function createGrepFallbackHarness(options?: {
   workDir?: string;
@@ -16,12 +28,15 @@ async function createGrepFallbackHarness(options?: {
   const { Effect, Ripgrep } = modules;
   const workDir = options?.workDir ?? '/sandbox/work';
   const workspaceDir = options?.workspaceDir ?? '/workspace';
-  const session = await createJustBashNetworkSandboxSession({});
-  const run = vi.spyOn(session, 'run').mockResolvedValue({
-    exitCode: 0,
-    stdout: options?.stdout ?? '',
-    stderr: '',
-  });
+  const { sandbox: session } = await createTestJustBashSandbox();
+  const run = vi
+    .spyOn(session.workspace, 'spawn')
+    .mockImplementation(async () => ({
+      stdout: createTextStream(options?.stdout ?? ''),
+      stderr: createTextStream(''),
+      exited: Promise.resolve({ exitCode: 0 }),
+      kill: async () => {},
+    }));
   const controller = new AbortController();
   const accessor: OpenCodeSandboxAccessor = {
     getSandbox: async () => ({ session, workDir }),

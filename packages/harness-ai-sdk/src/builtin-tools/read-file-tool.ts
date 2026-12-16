@@ -106,7 +106,7 @@ const READ_FILE_OUTPUT_SCHEMA = jsonSchema<ReadFileToolOutput>({
 });
 
 /**
- * Creates the built-in `readFile` tool backed by `experimental_sandbox`.
+ * Creates the built-in `readFile` tool backed by `experimental_sandboxWorkspace`.
  */
 export function createAiSdkReadFileTool(): AiSdkBuiltinToolDefinition<
   ReadFileToolInput,
@@ -128,17 +128,17 @@ export function createAiSdkReadFileTool(): AiSdkBuiltinToolDefinition<
     },
     execute: async (
       { path, startLine = 1, lineCount = DEFAULT_LINE_COUNT },
-      { abortSignal, experimental_sandbox },
+      { abortSignal, experimental_sandboxWorkspace: workspace },
     ) => {
       assertSupportedFilePath({ toolName: 'readFile', path });
 
-      if (experimental_sandbox == null) {
+      if (workspace == null) {
         throw new Error(
-          'Cannot run readFile tool without an experimental_sandbox session.',
+          'Cannot run readFile tool without an experimental_sandboxWorkspace.',
         );
       }
 
-      const rawText = await experimental_sandbox.readTextFile({
+      const rawText = await workspace.readTextFile({
         path,
         abortSignal,
       });

@@ -57,7 +57,7 @@ export async function hydrateOpenCodeSandboxSkills(options: {
 
   const { session } = await context.sandbox();
   const homeDir = await resolveSandboxHomeDir({
-    sandbox: session,
+    sandbox: session.workspace,
     abortSignal,
   });
   const skillsRoot = harnessSessionDataDirectoryPathV2({
@@ -67,7 +67,7 @@ export async function hydrateOpenCodeSandboxSkills(options: {
   });
   const skillsDir = posix.relative(homeDir, skillsRoot);
   await writeSkills({
-    sandbox: session,
+    sandbox: session.workspace,
     homePath: homeDir,
     skillsDir,
     skills,

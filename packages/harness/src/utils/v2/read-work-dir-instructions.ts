@@ -1,4 +1,5 @@
-import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
+import type { Experimental_SandboxWorkspace as SandboxWorkspace } from '@ai-sdk/provider-utils';
+import { runBoundedSandboxCommand } from '../run-sandbox-command';
 import {
   decodeBase64Utf8,
   normalizeRelativeWorkDirPath,
@@ -41,7 +42,7 @@ done
 }
 
 /**
- * Reads instruction files from the sandbox session's `workDir` in a single
+ * Reads instruction files from the sandbox workspace's `workDir` in a single
  * batched sandbox command.
  *
  * Every entry in `filePaths` must be a relative POSIX path inside `workDir`.
@@ -51,9 +52,9 @@ done
  */
 export async function readWorkDirInstructions(options: {
   /**
-   * Sandbox session whose default working directory is the session `workDir`.
+   * Sandbox workspace whose default working directory is the session `workDir`.
    */
-  sandboxSession: SandboxSession;
+  workspace: SandboxWorkspace;
 
   /**
    * Relative POSIX file paths within `workDir` to read (e.g. `['AGENTS.md']`).
@@ -76,7 +77,7 @@ export async function readWorkDirInstructions(options: {
   abortSignal?: AbortSignal;
 }): Promise<Record<string, string>> {
   const {
-    sandboxSession,
+    workspace,
     filePaths,
     maxFileBytes = DEFAULT_MAX_FILE_BYTES,
     maxTotalBytes = DEFAULT_MAX_TOTAL_BYTES,
@@ -103,7 +104,8 @@ export async function readWorkDirInstructions(options: {
     .map(filePath => shellQuote({ value: filePath }))
     .join(' ');
   const maxOutputLength = Math.ceil(safeMaxTotalBytes / 3) * 4 + 64 * 1024;
-  const result = await sandboxSession.run({
+  const result = await runBoundedSandboxCommand({
+    workspace,
     command: `sh -c ${shellQuote({ value: script })} -- ${args}`,
     maxOutputLength,
     abortSignal,

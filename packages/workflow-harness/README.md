@@ -27,27 +27,36 @@ export async function agentStep(
 
   const { HarnessAgent } = await import('@ai-sdk/harness/agent');
   const { claudeCode } = await import('@ai-sdk/harness-claude-code');
-  const { isStepCount } = await import('ai');
   const {
-    createVercelNetworkSandboxSession,
-    resumeVercelNetworkSandboxSession,
-  } = await import('@ai-sdk/sandbox-vercel');
+    experimental_createSandbox: createSandbox,
+    experimental_getSandbox: getSandbox,
+    stepCountIs,
+  } = await import('ai');
+  const { vercelSandbox } = await import('@ai-sdk/sandbox-vercel');
   const steppedAgent = new HarnessAgent({
     harness: claudeCode,
-    stopWhen: isStepCount(1),
+    stopWhen: stepCountIs(1),
   });
   const sandboxId = `harness-${state.sessionId}`;
-  const sandboxSession =
-    state.resumeFrom == null && state.continueFrom == null
-      ? await createVercelNetworkSandboxSession({
-          sandboxId,
+  let sandbox;
+  if (state.resumeFrom == null && state.continueFrom == null) {
+    sandbox = await createSandbox({
+      provider: vercelSandbox,
+      ports: [4319],
+      template: await steppedAgent.getSandboxTemplate(),
+      providerOptions: {
+        vercel: {
+          name: sandboxId,
           runtime: 'node24',
-          ports: [4000],
-          template: await steppedAgent.getSandboxTemplate(),
-        })
-      : await resumeVercelNetworkSandboxSession({ sandboxId });
+        },
+      },
+    });
+  } else {
+    sandbox = await getSandbox({ provider: vercelSandbox, sandboxId });
+    await sandbox.resume();
+  }
 
-  return runHarnessAgentStep({ agent: steppedAgent, state, sandboxSession });
+  return runHarnessAgentStep({ agent: steppedAgent, state, sandbox });
 }
 ```
 

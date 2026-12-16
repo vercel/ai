@@ -1,4 +1,5 @@
-import type { Experimental_SandboxSession } from '@ai-sdk/provider-utils';
+import type { Experimental_SandboxWorkspace } from '@ai-sdk/provider-utils';
+import { runBoundedSandboxCommand } from './run-sandbox-command';
 import path from 'node:path';
 import { isSandboxOutputTruncated } from './sandbox-output-limits';
 import { shellQuote } from './shell-quote';
@@ -174,7 +175,7 @@ export async function isSandboxWriteProtectedPath({
   writeProtectedPaths,
   abortSignal,
 }: {
-  sandbox: Experimental_SandboxSession;
+  sandbox: Experimental_SandboxWorkspace;
   workDir: string;
   paths: ReadonlyArray<string>;
   writeProtectedPaths: ReadonlyArray<string>;
@@ -350,11 +351,12 @@ async function runWriteProtectionScript({
   script,
   abortSignal,
 }: {
-  sandbox: Experimental_SandboxSession;
+  sandbox: Experimental_SandboxWorkspace;
   script: string;
   abortSignal: AbortSignal | undefined;
 }): Promise<WriteProtectionRecord[] | undefined> {
-  const result = await sandbox.run({
+  const result = await runBoundedSandboxCommand({
+    workspace: sandbox,
     command: `bash -c ${shellQuote(script)}`,
     // The entry budget bounds the number of records, but the sandbox controls
     // the paths inside it. A truncated scan is inconclusive, and every failure

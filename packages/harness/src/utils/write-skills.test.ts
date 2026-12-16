@@ -1,28 +1,27 @@
 import { describe, expect, it } from 'vitest';
-import type { Experimental_SandboxSession } from '@ai-sdk/provider-utils';
+import type { Experimental_SandboxRunResult } from '@ai-sdk/provider-utils';
+import { createMockWorkspace } from '../test/mock-sandbox';
 import {
   MAX_DIAGNOSTIC_OUTPUT_LENGTH,
   MAX_EXISTENCE_CHECK_OUTPUT_LENGTH,
 } from './sandbox-output-limits';
 import { writeSkills } from './write-skills';
 
-function makeSandbox() {
+function makeSandbox({
+  onRun,
+}: {
+  onRun?: (command: string) => Experimental_SandboxRunResult | undefined;
+} = {}) {
   const files = new Map<string, string>();
   const directories = new Set<string>();
   const runs: string[] = [];
-  const runOptions: Array<{ command: string; maxOutputLength?: number }> = [];
   const writes: Array<{ path: string; content: string }> = [];
 
-  const sandbox = {
-    async run({
-      command,
-      maxOutputLength,
-    }: {
-      command: string;
-      maxOutputLength?: number;
-    }) {
+  const sandbox = createMockWorkspace({
+    run: async ({ command }) => {
       runs.push(command);
-      runOptions.push({ command, maxOutputLength });
+      const override = onRun?.(command);
+      if (override != null) return override;
       if (command.startsWith('test ! -e ')) {
         const [target] = quotedValues(command);
         const exists =
@@ -49,18 +48,30 @@ function makeSandbox() {
       }
       return { exitCode: 0, stdout: '', stderr: '' };
     },
-    async readTextFile({ path }: { path: string }) {
-      return files.get(path) ?? null;
+    overrides: {
+      readTextFile: async ({ path }) => files.get(path) ?? null,
+      writeFiles: async ({ files: entries }) => {
+        for (const entry of entries) {
+          let content: string;
+          if (typeof entry.content === 'string') {
+            content = entry.content;
+          } else if (entry.content instanceof Uint8Array) {
+            content = new TextDecoder().decode(entry.content);
+          } else {
+            throw new Error('Unexpected stream content in test mock.');
+          }
+          writes.push({ path: entry.path, content });
+          files.set(entry.path, content);
+          const skillDirectory = entry.path.match(
+            /^(.+\/skills\/[^/]+)\//,
+          )?.[1];
+          if (skillDirectory != null) directories.add(skillDirectory);
+        }
+      },
     },
-    async writeTextFile({ path, content }: { path: string; content: string }) {
-      writes.push({ path, content });
-      files.set(path, content);
-      const skillDirectory = path.match(/^(.+\/skills\/[^/]+)\//)?.[1];
-      if (skillDirectory != null) directories.add(skillDirectory);
-    },
-  } as unknown as Experimental_SandboxSession;
+  });
 
-  return { sandbox, files, directories, runs, runOptions, writes };
+  return { sandbox, files, directories, runs, writes };
 }
 
 function quotedValues(command: string): string[] {
@@ -117,23 +128,44 @@ describe('writeSkills', () => {
   });
 
   it('bounds the output of its bookkeeping commands', async () => {
-    const state = makeSandbox();
-    await writeSkills({
-      sandbox: state.sandbox,
-      homePath: '/home/user',
-      skillsDir: '.agents/skills',
-      skills: [demoSkill],
+    const oversizedProbeOutput = 'p'.repeat(
+      MAX_EXISTENCE_CHECK_OUTPUT_LENGTH * 4,
+    );
+    const oversizedStderr = 'e'.repeat(MAX_DIAGNOSTIC_OUTPUT_LENGTH * 4);
+    const state = makeSandbox({
+      onRun: command => {
+        if (command.startsWith('test ! -e ')) {
+          return {
+            exitCode: 0,
+            stdout: oversizedProbeOutput,
+            stderr: oversizedProbeOutput,
+          };
+        }
+        if (command.startsWith('mkdir -p ')) {
+          return { exitCode: 1, stdout: '', stderr: oversizedStderr };
+        }
+      },
     });
 
-    expect(state.runOptions.length).toBeGreaterThan(0);
-    for (const options of state.runOptions) {
-      if (options.command.startsWith('test ! -e ')) {
-        expect(options.maxOutputLength).toBe(MAX_EXISTENCE_CHECK_OUTPUT_LENGTH);
-      } else {
-        // The output only ever ends up in an error message.
-        expect(options.maxOutputLength).toBe(MAX_DIAGNOSTIC_OUTPUT_LENGTH);
-      }
+    let caught: unknown;
+    try {
+      await writeSkills({
+        sandbox: state.sandbox,
+        homePath: '/home/user',
+        skillsDir: '.agents/skills',
+        skills: [demoSkill],
+      });
+    } catch (err) {
+      caught = err;
     }
+
+    expect(caught).toBeInstanceOf(Error);
+    const message = (caught as Error).message;
+    expect(message).toContain(
+      'Failed to create skills directory: /home/user/.agents/skills (exit 1): ',
+    );
+    expect(message).toContain('e'.repeat(MAX_DIAGNOSTIC_OUTPUT_LENGTH));
+    expect(message).not.toContain('e'.repeat(MAX_DIAGNOSTIC_OUTPUT_LENGTH + 1));
   });
 
   it('does not write or delete anything when all skill hashes match', async () => {

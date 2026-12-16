@@ -31,9 +31,9 @@ export async function readFxSandboxHome(options: {
     tailBytes: 0,
   });
   const controller = new AbortController();
-  let child: Awaited<ReturnType<typeof session.spawn>>;
+  let child: Awaited<ReturnType<typeof session.workspace.spawn>>;
   try {
-    child = await session.spawn({
+    child = await session.workspace.spawn({
       command: 'printf %s "$HOME"',
       workingDirectory: workDir,
       abortSignal: controller.signal,
@@ -53,7 +53,7 @@ export async function readFxSandboxHome(options: {
   };
   try {
     const [result] = await Promise.all([
-      child.wait(),
+      child.exited,
       readFxChunks({
         stream: child.stdout,
         onChunk: chunk => {

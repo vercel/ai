@@ -1,4 +1,3 @@
-import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
 import { describe, expect, test } from 'vitest';
 import {
   createPiSandboxOperations,
@@ -7,18 +6,24 @@ import {
   findSandboxFiles,
   listSandboxDirectory,
 } from './pi-sandbox-operations';
+import { createTestSandbox } from './test-helpers';
 
 async function setup() {
-  const session = await createJustBashNetworkSandboxSession();
-  const root = session.defaultWorkingDirectory;
-  await session.writeTextFile({ path: `${root}/src/a.ts`, content: 'a' });
-  await session.writeTextFile({ path: `${root}/src/b.test.ts`, content: 'b' });
-  await session.writeTextFile({ path: `${root}/README.md`, content: 'r' });
-  await session.writeTextFile({
-    path: `${root}/node_modules/x/index.ts`,
-    content: 'x',
+  const { workspace, defaultWorkingDirectory: root } =
+    await createTestSandbox();
+  await workspace.writeFiles({
+    files: [
+      { path: `${root}/src/a.ts`, content: 'a' },
+      { path: `${root}/src/b.test.ts`, content: 'b' },
+      { path: `${root}/README.md`, content: 'r' },
+      { path: `${root}/node_modules/x/index.ts`, content: 'x' },
+    ],
   });
-  return { session, root, operations: createPiSandboxOperations({ session }) };
+  return {
+    workspace,
+    root,
+    operations: createPiSandboxOperations({ workspace }),
+  };
 }
 
 describe('createPiSandboxOperations', () => {
@@ -50,13 +55,12 @@ describe('createPiSandboxOperations', () => {
   });
 
   test('detects an image and refuses an oversized one', async () => {
-    const { session, root, operations } = await setup();
+    const { workspace, root, operations } = await setup();
     const header = new Uint8Array([
       0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
     ]);
-    await session.writeBinaryFile({
-      path: `${root}/small.png`,
-      content: header,
+    await workspace.writeFiles({
+      files: [{ path: `${root}/small.png`, content: header }],
     });
 
     // Image detection reads through the same bounded read as the read tool.
@@ -67,9 +71,8 @@ describe('createPiSandboxOperations', () => {
 
     const large = new Uint8Array(10 * 1024 * 1024 + 1);
     large.set(header);
-    await session.writeBinaryFile({
-      path: `${root}/large.png`,
-      content: large,
+    await workspace.writeFiles({
+      files: [{ path: `${root}/large.png`, content: large }],
     });
 
     await expect(
@@ -78,17 +81,15 @@ describe('createPiSandboxOperations', () => {
   });
 
   test('does not reuse a size from a stat after the file has grown', async () => {
-    const { session, root, operations } = await setup();
+    const { workspace, root, operations } = await setup();
     const limit = 10 * 1024 * 1024;
-    await session.writeTextFile({
-      path: `${root}/grows.log`,
-      content: 'small',
+    await workspace.writeFiles({
+      files: [{ path: `${root}/grows.log`, content: 'small' }],
     });
     // `ls` stats entries, and its last stat must not be trusted by a read.
     await operations.stat(`${root}/grows.log`);
-    await session.writeTextFile({
-      path: `${root}/grows.log`,
-      content: 'a'.repeat(limit + 1),
+    await workspace.writeFiles({
+      files: [{ path: `${root}/grows.log`, content: 'a'.repeat(limit + 1) }],
     });
 
     await expect(operations.readFile(`${root}/grows.log`)).rejects.toThrow(
@@ -105,12 +106,11 @@ describe('createPiSandboxOperations', () => {
     const limit = 10 * 1024 * 1024;
     const encodedLength = Math.ceil((40 * 1024 * 1024) / 3) * 4;
     const state = { served: 0 };
-    const session = {
-      description: 'growing file sandbox',
-      async stat() {
-        return { type: 'file' as const, size: 4 };
-      },
+    const workspace = {
       async run({ command }: { command: string }) {
+        if (command.includes("printf 'missing")) {
+          return { exitCode: 0, stdout: 'file\t4\n', stderr: '' };
+        }
         if (command.includes('wc -c')) {
           return { exitCode: 0, stdout: `${encodedLength}\n`, stderr: '' };
         }
@@ -121,8 +121,10 @@ describe('createPiSandboxOperations', () => {
         return { exitCode: 0, stdout: encoded, stderr: '' };
       },
     };
-    // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox session for a test.
-    const operations = createPiSandboxOperations({ session: session as never });
+    // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox workspace for a test.
+    const operations = createPiSandboxOperations({
+      workspace: workspace as never,
+    });
 
     await expect(operations.readFile('/home/user/grows.log')).rejects.toThrow(
       'File is too large to read: /home/user/grows.log is larger than the limit',
@@ -135,12 +137,15 @@ describe('createPiSandboxOperations', () => {
 
   test('reports a file that changed while it was read', async () => {
     const encoded = 8 * 1024 * 1024;
-    const session = {
-      description: 'shrinking file sandbox',
-      async stat() {
-        return { type: 'file' as const, size: 4 * 1024 * 1024 };
-      },
+    const workspace = {
       async run(options: { command: string }) {
+        if (options.command.includes("printf 'missing")) {
+          return {
+            exitCode: 0,
+            stdout: `file\t${4 * 1024 * 1024}\n`,
+            stderr: '',
+          };
+        }
         if (options.command.includes('wc -c')) {
           return { exitCode: 0, stdout: `${encoded}\n`, stderr: '' };
         }
@@ -149,8 +154,8 @@ describe('createPiSandboxOperations', () => {
       },
     };
     const operations = createPiSandboxOperations({
-      // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox session for a test.
-      session: session as never,
+      // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox workspace for a test.
+      workspace: workspace as never,
     });
 
     await expect(operations.readFile('/home/user/log.txt')).rejects.toThrow(
@@ -159,12 +164,11 @@ describe('createPiSandboxOperations', () => {
   });
 
   test('reports a missing file that the sandbox cannot read', async () => {
-    const session = {
-      description: 'missing file sandbox',
-      async stat() {
-        return null;
-      },
-      async run() {
+    const workspace = {
+      async run(options: { command: string }) {
+        if (options.command.includes("printf 'missing")) {
+          return { exitCode: 0, stdout: 'missing\n', stderr: '' };
+        }
         return {
           exitCode: 1,
           stdout: '',
@@ -173,8 +177,8 @@ describe('createPiSandboxOperations', () => {
       },
     };
     const operations = createPiSandboxOperations({
-      // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox session for a test.
-      session: session as never,
+      // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox workspace for a test.
+      workspace: workspace as never,
     });
 
     await expect(operations.readFile('/home/user/missing.txt')).rejects.toThrow(
@@ -184,12 +188,15 @@ describe('createPiSandboxOperations', () => {
 
   test('accepts a full window from a runner that reports the closed pipe', async () => {
     const encoded = Buffer.alloc(5 * 1024 * 1024, 0x61).toString('base64');
-    const session = {
-      description: 'sigpipe sandbox',
-      async stat() {
-        return { type: 'file' as const, size: 5 * 1024 * 1024 };
-      },
+    const workspace = {
       async run(options: { command: string }) {
+        if (options.command.includes("printf 'missing")) {
+          return {
+            exitCode: 0,
+            stdout: `file\t${5 * 1024 * 1024}\n`,
+            stderr: '',
+          };
+        }
         if (options.command.includes('wc -c')) {
           return { exitCode: 0, stdout: `${encoded.length}\n`, stderr: '' };
         }
@@ -204,8 +211,8 @@ describe('createPiSandboxOperations', () => {
       },
     };
     const operations = createPiSandboxOperations({
-      // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox session for a test.
-      session: session as never,
+      // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox workspace for a test.
+      workspace: workspace as never,
     });
 
     expect((await operations.readFile('/home/user/five.log')).byteLength).toBe(
@@ -214,12 +221,14 @@ describe('createPiSandboxOperations', () => {
   });
 
   test('reads binary content byte for byte', async () => {
-    const { session, root, operations } = await setup();
+    const { workspace, root, operations } = await setup();
     const bytes = new Uint8Array(4096);
     for (let index = 0; index < bytes.length; index++) {
       bytes[index] = index % 256;
     }
-    await session.writeBinaryFile({ path: `${root}/bin.dat`, content: bytes });
+    await workspace.writeFiles({
+      files: [{ path: `${root}/bin.dat`, content: bytes }],
+    });
 
     const read = await operations.readFile(`${root}/bin.dat`);
 
@@ -235,18 +244,17 @@ describe('createPiSandboxOperations', () => {
   test('refuses a file above the size limit and reads one exactly at it', async () => {
     const limit = 10 * 1024 * 1024;
     /*
-     * A fake session, so the test does not push 10 MiB through the sandbox: the
-     * commands print windows of the file's base64 text, which is what a
+     * A fake workspace, so the test does not push 10 MiB through the sandbox:
+     * the commands print windows of the file's base64 text, which is what a
      * sandbox would print.
      */
-    const createSession = (size: number) => {
+    const createWorkspace = (size: number) => {
       const encoded = Buffer.alloc(size, 0x61).toString('base64');
       return {
-        description: 'sized file sandbox',
-        async stat() {
-          return { type: 'file' as const, size };
-        },
         async run(options: { command: string }) {
+          if (options.command.includes("printf 'missing")) {
+            return { exitCode: 0, stdout: `file\t${size}\n`, stderr: '' };
+          }
           if (options.command.includes('wc -c')) {
             return { exitCode: 0, stdout: `${encoded.length}\n`, stderr: '' };
           }
@@ -264,16 +272,16 @@ describe('createPiSandboxOperations', () => {
     };
 
     const large = createPiSandboxOperations({
-      // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox session for a test.
-      session: createSession(limit + 1) as never,
+      // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox workspace for a test.
+      workspace: createWorkspace(limit + 1) as never,
     });
     await expect(large.readFile('/home/user/large.log')).rejects.toThrow(
       'File is too large to read: ',
     );
 
     const atLimit = createPiSandboxOperations({
-      // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox session for a test.
-      session: createSession(limit) as never,
+      // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox workspace for a test.
+      workspace: createWorkspace(limit) as never,
     });
     expect((await atLimit.readFile('/home/user/at-limit.log')).byteLength).toBe(
       limit,
@@ -283,11 +291,11 @@ describe('createPiSandboxOperations', () => {
 
 describe('findSandboxFiles', () => {
   test('searches a directory whose own name is ignored', async () => {
-    const { session, root } = await setup();
+    const { workspace, root } = await setup();
 
     expect(
       await findSandboxFiles({
-        session,
+        workspace,
         pattern: '*.ts',
         directory: `${root}/node_modules`,
         ignore: ['**/node_modules/**', '**/.git/**'],
@@ -297,11 +305,11 @@ describe('findSandboxFiles', () => {
   });
 
   test('matches file names for patterns without a slash', async () => {
-    const { session, root } = await setup();
+    const { workspace, root } = await setup();
 
     expect(
       await findSandboxFiles({
-        session,
+        workspace,
         pattern: '*.ts',
         directory: root,
         ignore: ['**/node_modules/**'],
@@ -313,8 +321,7 @@ describe('findSandboxFiles', () => {
   test('bounds the enumeration of a tree that a sandbox user filled', async () => {
     const line = `${'d'.repeat(200)}/file.txt\n`;
     let command = '';
-    const session = {
-      description: 'huge tree sandbox',
+    const workspace = {
       async run(options: { command: string }) {
         command = options.command;
         // What the capped command prints for a tree far above the budget.
@@ -327,8 +334,8 @@ describe('findSandboxFiles', () => {
     };
 
     const paths = await findSandboxFiles({
-      // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox session for a test.
-      session: session as never,
+      // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox workspace for a test.
+      workspace: workspace as never,
       pattern: '*.txt',
       directory: '/home/user',
       ignore: ['**/node_modules/**'],
@@ -346,8 +353,7 @@ describe('findSandboxFiles', () => {
 
   test('drops a path that the byte budget cut in half', async () => {
     const longPath = 'a'.repeat(4 * 1024 * 1024);
-    const session = {
-      description: 'cut enumeration sandbox',
+    const workspace = {
       async run() {
         // The byte budget stops the command in the middle of a path.
         return {
@@ -359,8 +365,8 @@ describe('findSandboxFiles', () => {
     };
 
     const paths = await findSandboxFiles({
-      // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox session for a test.
-      session: session as never,
+      // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox workspace for a test.
+      workspace: workspace as never,
       pattern: '*',
       directory: '/home/user',
       ignore: [],
@@ -372,8 +378,7 @@ describe('findSandboxFiles', () => {
 
   test('reports an enumeration that reached its budget before the limit', async () => {
     const line = `${'d'.repeat(200)}/file.txt\n`;
-    const session = {
-      description: 'huge tree sandbox',
+    const workspace = {
       async run() {
         return {
           exitCode: 0,
@@ -386,8 +391,8 @@ describe('findSandboxFiles', () => {
     // Pi cannot report a short list, so an incomplete answer is an error.
     await expect(
       findSandboxFiles({
-        // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox session for a test.
-        session: session as never,
+        // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox workspace for a test.
+        workspace: workspace as never,
         pattern: '*.md',
         directory: '/home/user',
         ignore: [],
@@ -397,11 +402,11 @@ describe('findSandboxFiles', () => {
   });
 
   test('matches relative paths for patterns with a slash and applies the limit', async () => {
-    const { session, root } = await setup();
+    const { workspace, root } = await setup();
 
     expect(
       await findSandboxFiles({
-        session,
+        workspace,
         pattern: 'src/**/*.ts',
         directory: root,
         ignore: [],
@@ -411,11 +416,11 @@ describe('findSandboxFiles', () => {
   });
 
   test('supports brace expansion and rejects oversized patterns before running find', async () => {
-    const { session, root } = await setup();
+    const { workspace, root } = await setup();
 
     expect(
       await findSandboxFiles({
-        session,
+        workspace,
         pattern: '*.{ts,md}',
         directory: root,
         ignore: ['**/node_modules/**'],
@@ -424,8 +429,7 @@ describe('findSandboxFiles', () => {
     ).toEqual(['README.md', 'src/a.ts', 'src/b.test.ts']);
 
     let ran = false;
-    const stubSession = {
-      description: 'should not run',
+    const stubWorkspace = {
       async run() {
         ran = true;
         return { exitCode: 0, stdout: '', stderr: '' };
@@ -434,8 +438,8 @@ describe('findSandboxFiles', () => {
 
     await expect(
       findSandboxFiles({
-        // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox session for a test.
-        session: stubSession as never,
+        // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox workspace for a test.
+        workspace: stubWorkspace as never,
         pattern: 'a'.repeat(5000),
         directory: '/home/user',
         ignore: [],
@@ -450,8 +454,7 @@ describe('findSandboxFiles', () => {
       { length: 200 },
       (_, i) => `/home/user/${'a/'.repeat(20)}file-${i}.txt`,
     ).join('\n');
-    const stubSession = {
-      description: 'pathological glob sandbox',
+    const stubWorkspace = {
       async run() {
         return { exitCode: 0, stdout: `${stdout}\n`, stderr: '' };
       },
@@ -460,8 +463,8 @@ describe('findSandboxFiles', () => {
     const start = performance.now();
     expect(
       await findSandboxFiles({
-        // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox session for a test.
-        session: stubSession as never,
+        // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox workspace for a test.
+        workspace: stubWorkspace as never,
         pattern: '**/**/**/**/**/a*a*a*a*b',
         directory: '/home/user',
         ignore: [],
@@ -474,18 +477,17 @@ describe('findSandboxFiles', () => {
 
 describe('listSandboxDirectory', () => {
   test('lists a directory in the sandbox', async () => {
-    const { session, root } = await setup();
+    const { workspace, root } = await setup();
 
     expect(
-      await listSandboxDirectory({ session, directory: `${root}/src` }),
+      await listSandboxDirectory({ workspace, directory: `${root}/src` }),
     ).toEqual(['a.ts', 'b.test.ts']);
   });
 
   test('bounds the listing of a directory that a sandbox user filled', async () => {
     const line = `${'d'.repeat(200)}.txt\n`;
     let command = '';
-    const session = {
-      description: 'huge directory sandbox',
+    const workspace = {
       async run(options: { command: string }) {
         command = options.command;
         // What the capped command prints for a directory far above the budget.
@@ -498,8 +500,8 @@ describe('listSandboxDirectory', () => {
     };
 
     const entries = await listSandboxDirectory({
-      // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox session for a test.
-      session: session as never,
+      // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox workspace for a test.
+      workspace: workspace as never,
       directory: '/home/user',
     });
 

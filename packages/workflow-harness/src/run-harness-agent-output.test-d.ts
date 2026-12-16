@@ -1,15 +1,15 @@
-import type {
-  HarnessV1,
-  HarnessV1NetworkSandboxSession,
-} from '@ai-sdk/harness';
+import type { HarnessV1 } from '@ai-sdk/harness';
 import { HarnessAgent } from '@ai-sdk/harness/agent';
-import { jsonSchema, Output } from 'ai';
+import { type Experimental_Sandbox, jsonSchema, Output } from 'ai';
 import { expectTypeOf, test } from 'vitest';
 import {
   createHarnessWorkflowState,
   finalizeHarnessWorkflow,
 } from './harness-workflow-state';
-import { runHarnessAgentStep } from './run-harness-agent-step';
+import {
+  runHarnessAgentStep,
+  type RunHarnessAgentStepOptions,
+} from './run-harness-agent-step';
 
 const harness = null as unknown as HarnessV1;
 const agent = new HarnessAgent({
@@ -27,10 +27,14 @@ const agent = new HarnessAgent({
 });
 
 test('infers structured output from the HarnessAgent', async () => {
-  const sandboxSession = null as unknown as HarnessV1NetworkSandboxSession;
+  expectTypeOf<
+    RunHarnessAgentStepOptions['sandbox']
+  >().toEqualTypeOf<Experimental_Sandbox>();
+
+  const sandbox = null as unknown as Experimental_Sandbox;
   const state = await runHarnessAgentStep({
     agent,
-    sandboxSession,
+    sandbox,
     state: createHarnessWorkflowState({
       prompt: 'Score this.',
       sessionId: 'session-1',

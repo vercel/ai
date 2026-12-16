@@ -1,13 +1,17 @@
 import type {
   HarnessV1,
   HarnessV1ContinueTurnState,
-  HarnessV1NetworkSandboxSession,
   HarnessV1PromptTurnOptions,
   HarnessV1Session,
   HarnessV1StreamPart,
 } from '@ai-sdk/harness';
 import { HarnessAgent, type HarnessAgentSession } from '@ai-sdk/harness/agent';
-import { jsonSchema, Output } from 'ai';
+import {
+  type Experimental_Sandbox,
+  type Experimental_SandboxProcess,
+  jsonSchema,
+  Output,
+} from 'ai';
 import { describe, expect, test, vi } from 'vitest';
 import { createHarnessWorkflowState } from './harness-workflow-state';
 import {
@@ -115,22 +119,56 @@ function createOutputHarness(text: string): HarnessV1 {
   };
 }
 
-function createSandboxSession(): HarnessV1NetworkSandboxSession {
-  const run = vi.fn(async () => ({
+function textStream(text: string): ReadableStream<Uint8Array> {
+  const bytes = new TextEncoder().encode(text);
+  return new ReadableStream({
+    start(controller) {
+      if (bytes.byteLength > 0) {
+        controller.enqueue(bytes);
+      }
+      controller.close();
+    },
+  });
+}
+
+function createSandbox(): Experimental_Sandbox {
+  const run = vi.fn(async ({ command }: { command: string }) => ({
     exitCode: 0,
-    stdout: '',
+    stdout: command === 'pwd' ? '/work\n' : '',
     stderr: '',
   }));
+  const spawn = vi.fn(
+    async ({
+      command,
+    }: {
+      command: string;
+    }): Promise<Experimental_SandboxProcess> => ({
+      stdout: textStream(command === 'pwd' ? '/work\n' : ''),
+      stderr: textStream(''),
+      exited: Promise.resolve({ exitCode: 0 }),
+      kill: async () => {},
+    }),
+  );
   return {
     id: 'sandbox-1',
-    defaultWorkingDirectory: '/work',
-    ports: [],
-    getPortEndpoint: async () => ({ url: 'ws://example.test/' }),
-    run,
+    workspace: {
+      run,
+      spawn: spawn as Experimental_Sandbox['workspace']['spawn'],
+      readFiles: async ({ paths }) =>
+        paths.map(path => ({ path, content: null })),
+      readFile: async () => null,
+      readTextFile: async () => null,
+      readBinaryFile: async () => null,
+      writeFiles: async () => {},
+    },
+    getStatus: async () => 'running',
     stop: vi.fn(async () => {}),
-    destroy: vi.fn(async () => {}),
-    restricted: () => ({ run }) as never,
-  } as unknown as HarnessV1NetworkSandboxSession;
+    resume: vi.fn(async () => {}),
+    delete: vi.fn(async () => {}),
+    getPortEndpoint: async () => ({ url: 'ws://example.test/' }),
+    setNetworkPolicy: async () => {},
+    addRequestTransformations: async () => {},
+  };
 }
 
 function createScoreAgent(text: string) {
@@ -251,7 +289,7 @@ describe('runHarnessAgentStep output', () => {
 
     const state = await runHarnessAgentStep({
       agent: createScoreAgent('{"score":3}'),
-      sandboxSession: createSandboxSession(),
+      sandbox: createSandbox(),
       state: createHarnessWorkflowState({
         prompt: 'Score this.',
         sessionId: 'session-1',
@@ -284,7 +322,7 @@ describe('runHarnessAgentStep output', () => {
 
     const state = await runHarnessAgentStep({
       agent: createScoreAgent(text),
-      sandboxSession: createSandboxSession(),
+      sandbox: createSandbox(),
       state: createHarnessWorkflowState({
         prompt: 'Score this.',
         sessionId: 'session-1',
@@ -310,7 +348,7 @@ describe('runHarnessAgentStep output', () => {
 
     const state = await runHarnessAgentStep({
       agent,
-      sandboxSession: createSandboxSession(),
+      sandbox: createSandbox(),
       state: createHarnessWorkflowState({
         prompt: 'Hello.',
         sessionId: 'session-1',
@@ -324,7 +362,7 @@ describe('runHarnessAgentStep output', () => {
   });
 
   test.each(['fresh', 'resume', 'continue'] as const)(
-    'forwards a caller-owned sandbox session for %s runs',
+    'forwards a caller-owned sandbox for %s runs',
     async branch => {
       const session = fakeSession({});
       const result = streamResult({ output: async () => undefined });
@@ -334,7 +372,7 @@ describe('runHarnessAgentStep output', () => {
         stream: vi.fn(async () => result),
         continueStream: vi.fn(async () => result),
       };
-      const sandboxSession = createSandboxSession();
+      const sandbox = createSandbox();
       const resumeFrom = {
         type: 'resume-session' as const,
         harnessId: 'mock',
@@ -357,14 +395,14 @@ describe('runHarnessAgentStep output', () => {
           ...(branch === 'resume' ? { resumeFrom } : {}),
           ...(branch === 'continue' ? { continueFrom } : {}),
         },
-        sandboxSession,
+        sandbox,
         writable: collectingWritable().writable,
       });
       expect(createSession).toHaveBeenCalledWith({
         sessionId: 'session-1',
         ...(branch === 'resume' ? { resumeFrom } : {}),
         ...(branch === 'continue' ? { continueFrom } : {}),
-        sandboxSession,
+        sandbox,
       });
     },
   );
@@ -376,7 +414,7 @@ describe('runHarnessAgentStep output', () => {
 
     const state = await runHarnessAgentStep({
       agent,
-      sandboxSession: createSandboxSession(),
+      sandbox: createSandbox(),
       state: createHarnessWorkflowState({
         prompt: 'Say hello.',
         sessionId: 'session-1',
@@ -408,7 +446,7 @@ describe('runHarnessAgentStep output', () => {
     await expect(
       runHarnessAgentStep({
         agent,
-        sandboxSession: createSandboxSession(),
+        sandbox: createSandbox(),
         state: {
           ...createHarnessWorkflowState({
             prompt: 'Finish this turn.',
@@ -444,7 +482,7 @@ describe('runHarnessAgentStep output', () => {
 
     const state = await runHarnessAgentStep({
       agent,
-      sandboxSession: createSandboxSession(),
+      sandbox: createSandbox(),
       state: createHarnessWorkflowState({
         prompt: 'Score this.',
         sessionId: 'session-1',
@@ -485,7 +523,7 @@ describe('runHarnessAgentStep output', () => {
 
     const state = await runHarnessAgentStep({
       agent,
-      sandboxSession: createSandboxSession(),
+      sandbox: createSandbox(),
       state: createHarnessWorkflowState({
         prompt: 'Score this.',
         sessionId: 'session-1',
@@ -513,7 +551,7 @@ describe('runHarnessAgentStep output', () => {
 
     const state = await runHarnessAgentStep({
       agent,
-      sandboxSession: createSandboxSession(),
+      sandbox: createSandbox(),
       state: createHarnessWorkflowState({
         prompt: 'Score this.',
         sessionId: 'session-1',
@@ -548,7 +586,7 @@ describe('runHarnessAgentStep output', () => {
 
     const state = await runHarnessAgentStep({
       agent,
-      sandboxSession: createSandboxSession(),
+      sandbox: createSandbox(),
       state: createHarnessWorkflowState({
         prompt: 'Score this.',
         sessionId: 'session-1',
@@ -579,7 +617,7 @@ describe('runHarnessAgentStep output', () => {
     await expect(
       runHarnessAgentStep({
         agent: v2Agent,
-        sandboxSession: createSandboxSession(),
+        sandbox: createSandbox(),
         state: createHarnessWorkflowState({
           prompt: 'Hello',
           sessionId: 'session-1',

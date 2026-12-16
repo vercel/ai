@@ -1,13 +1,17 @@
-import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
 import { safeParseJSON } from '@ai-sdk/provider-utils';
 import { describe, expect, test } from 'vitest';
 import type { FxToolSandbox } from './fx-builtin-tools';
 import type { FxShellInput } from './fx-builtin-tool-specs';
 import { runFxShell, toFxTerminalSafeOutput } from './fx-shell-tool';
+import {
+  createMockStatProcess,
+  createTestJustBashSandbox,
+  parseStatCommandTarget,
+} from './test-helpers';
 
 async function setup() {
-  const session = await createJustBashNetworkSandboxSession();
-  const workDir = session.defaultWorkingDirectory;
+  const { sandbox: session, defaultWorkingDirectory: workDir } =
+    await createTestJustBashSandbox();
   const sandbox: FxToolSandbox = { session, workDir, home: workDir };
   const shell = async (input: FxShellInput) => {
     const output = await runFxShell({
@@ -85,9 +89,9 @@ describe('runFxShell', () => {
         },
       }
     `);
-    expect(await session.readTextFile({ path: `${workDir}/runs.txt` })).toBe(
-      'run\n',
-    );
+    expect(
+      await session.workspace.readTextFile({ path: `${workDir}/runs.txt` }),
+    ).toBe('run\n');
   });
 
   test('reports a failing command with its exit code', async () => {
@@ -121,9 +125,13 @@ describe('runFxShell', () => {
 
   test('runs in the requested directory', async () => {
     const { session, workDir, shell } = await setup();
-    await session.writeTextFile({
-      path: `${workDir}/sub/file.txt`,
-      content: '',
+    await session.workspace.writeFiles({
+      files: [
+        {
+          path: `${workDir}/sub/file.txt`,
+          content: '',
+        },
+      ],
     });
 
     expect(
@@ -158,60 +166,75 @@ function createFakeShellSession(options: {
 }) {
   const { chunkSize, chunkCount, stuck = false } = options;
   const state = { killed: 0, sent: 0, writes: [] as number[] };
-  // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox session for a test.
+  // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox for a test.
   const session = {
-    description: 'fake sandbox',
-    async stat() {
-      return { type: 'directory', size: 0 };
-    },
-    async writeBinaryFile({ content }: { content: Uint8Array }) {
-      state.writes.push(content.length);
-    },
-    async spawn({ abortSignal }: { abortSignal?: AbortSignal }) {
-      let closed = false;
-      let resolveClosed = () => {};
-      const done = new Promise<void>(resolve => {
-        resolveClosed = resolve;
-      });
-      const aborted = new Promise<never>((_, reject) => {
-        abortSignal?.addEventListener(
-          'abort',
-          () => reject(abortSignal.reason),
-          { once: true },
-        );
-      });
-      const stdout = new ReadableStream<Uint8Array>({
-        pull(controller) {
-          if (state.killed > 0 || state.sent >= chunkCount) {
-            if (stuck) return;
-            if (!closed) {
-              closed = true;
-              resolveClosed();
+    workspace: {
+      async writeFiles({
+        files,
+      }: {
+        files: ReadonlyArray<{ content: Uint8Array | string }>;
+      }) {
+        for (const file of files) {
+          state.writes.push(
+            typeof file.content === 'string'
+              ? new TextEncoder().encode(file.content).byteLength
+              : file.content.length,
+          );
+        }
+      },
+      async spawn({
+        command,
+        abortSignal,
+      }: {
+        command: string;
+        abortSignal?: AbortSignal;
+      }) {
+        if (parseStatCommandTarget(command) !== undefined) {
+          return createMockStatProcess({ type: 'directory', size: 0 });
+        }
+        let closed = false;
+        let resolveClosed = () => {};
+        const done = new Promise<void>(resolve => {
+          resolveClosed = resolve;
+        });
+        const aborted = new Promise<never>((_, reject) => {
+          abortSignal?.addEventListener(
+            'abort',
+            () => reject(abortSignal.reason),
+            { once: true },
+          );
+        });
+        const stdout = new ReadableStream<Uint8Array>({
+          pull(controller) {
+            if (state.killed > 0 || state.sent >= chunkCount) {
+              if (stuck) return;
+              if (!closed) {
+                closed = true;
+                resolveClosed();
+              }
+              controller.close();
+              return;
             }
-            controller.close();
-            return;
-          }
-          state.sent++;
-          controller.enqueue(new Uint8Array(chunkSize).fill(0x78));
-        },
-      });
-      return {
-        stdout,
-        stderr: new ReadableStream<Uint8Array>({
-          start(controller) {
-            controller.close();
+            state.sent++;
+            controller.enqueue(new Uint8Array(chunkSize).fill(0x78));
           },
-        }),
-        async wait() {
-          return Promise.race([
+        });
+        return {
+          stdout,
+          stderr: new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.close();
+            },
+          }),
+          exited: Promise.race([
             done.then(() => ({ exitCode: state.killed > 0 ? 137 : 0 })),
             aborted,
-          ]);
-        },
-        async kill() {
-          state.killed++;
-        },
-      };
+          ]),
+          async kill() {
+            state.killed++;
+          },
+        };
+      },
     },
   } as unknown as FxToolSandbox['session'];
   return { session, state };

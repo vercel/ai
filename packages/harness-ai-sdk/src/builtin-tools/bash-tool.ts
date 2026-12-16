@@ -34,7 +34,7 @@ export type BashToolOutput = {
 
 /**
  * Creates the built-in `bash` tool backed by `@ai-sdk/tool-bash`, reading
- * `options.experimental_sandbox` at execution and description resolution time.
+ * `options.experimental_sandboxWorkspace` at execution time.
  */
 export function createAiSdkBashTool(options?: {
   /**

@@ -14,10 +14,12 @@ import {
   parseLoginTokenV2,
   readMacOSKeychainPassword,
 } from '@ai-sdk/harness/utils';
+import { UnsupportedFunctionalityError } from '@ai-sdk/provider';
 import {
   isRecord,
   safeParseJSON,
   secureJsonParse,
+  type Experimental_SandboxRequestTransformation as SandboxRequestTransformation,
 } from '@ai-sdk/provider-utils';
 import { spawn } from 'node:child_process';
 import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
@@ -372,7 +374,7 @@ export const CLAUDE_CODE_AUTHENTICATION: HarnessV2Authentication = {
  */
 export async function prepareClaudeCodeSandboxAuth(options: {
   /**
-   * Scoped sandbox session the `claude` process runs in.
+   * Scoped sandbox the `claude` process runs in.
    */
   sandboxSession: HarnessV2ScopedSandboxSession;
 
@@ -390,31 +392,30 @@ export async function prepareClaudeCodeSandboxAuth(options: {
    * Optional additional HTTP headers to inject on model API requests.
    */
   headers?: Readonly<Record<string, string>>;
+
+  /**
+   * Optional abort signal for sandbox configuration calls.
+   */
+  abortSignal?: AbortSignal;
 }): Promise<Record<string, string>> {
-  const { sandboxSession, log, authentication, headers } = options;
-  if (
-    !('addRequestTransformations' in sandboxSession) ||
-    typeof sandboxSession.addRequestTransformations !== 'function'
-  ) {
-    throw new HarnessCapabilityUnsupportedError({
-      harnessId: 'claude-code',
-      message:
-        'Claude Code needs a sandbox with request transformations, so that the API key never enters the sandbox.',
-    });
-  }
+  const { sandboxSession, log, authentication, headers, abortSignal } = options;
 
   const placeholder = await getCredentialPlaceholder({ log });
 
   switch (authentication.mode) {
     case 'ai-gateway': {
       const apiKey = authentication.apiKey ?? authentication.oidcToken;
-      await sandboxSession.addRequestTransformations([
-        createCredentialRequestTransformation({
-          matchUrl: authentication.baseUrl,
-          matchHeaders: { 'x-api-key': placeholder },
-          transformHeaders: { ...headers, 'x-api-key': apiKey },
-        }),
-      ]);
+      await addClaudeCodeRequestTransformations({
+        sandbox: sandboxSession,
+        transformations: [
+          createCredentialRequestTransformation({
+            matchUrl: authentication.baseUrl,
+            matchHeaders: { 'x-api-key': placeholder },
+            transformHeaders: { ...headers, 'x-api-key': apiKey },
+          }),
+        ],
+        abortSignal,
+      });
       return {
         ANTHROPIC_BASE_URL: authentication.baseUrl,
         ANTHROPIC_API_KEY: placeholder,
@@ -426,13 +427,17 @@ export async function prepareClaudeCodeSandboxAuth(options: {
         authentication.env.ANTHROPIC_BASE_URL ?? DEFAULT_ANTHROPIC_BASE_URL;
       const anthropicApiKey = authentication.env.ANTHROPIC_API_KEY;
       if (anthropicApiKey != null && anthropicApiKey.length > 0) {
-        await sandboxSession.addRequestTransformations([
-          createCredentialRequestTransformation({
-            matchUrl: baseUrl,
-            matchHeaders: { 'x-api-key': placeholder },
-            transformHeaders: { ...headers, 'x-api-key': anthropicApiKey },
-          }),
-        ]);
+        await addClaudeCodeRequestTransformations({
+          sandbox: sandboxSession,
+          transformations: [
+            createCredentialRequestTransformation({
+              matchUrl: baseUrl,
+              matchHeaders: { 'x-api-key': placeholder },
+              transformHeaders: { ...headers, 'x-api-key': anthropicApiKey },
+            }),
+          ],
+          abortSignal,
+        });
         return {
           ANTHROPIC_BASE_URL: baseUrl,
           ANTHROPIC_API_KEY: placeholder,
@@ -441,16 +446,20 @@ export async function prepareClaudeCodeSandboxAuth(options: {
 
       const authToken =
         authentication.env.ANTHROPIC_AUTH_TOKEN ?? authentication.apiKey;
-      await sandboxSession.addRequestTransformations([
-        createCredentialRequestTransformation({
-          matchUrl: baseUrl,
-          matchHeaders: { Authorization: `Bearer ${placeholder}` },
-          transformHeaders: {
-            ...headers,
-            Authorization: `Bearer ${authToken}`,
-          },
-        }),
-      ]);
+      await addClaudeCodeRequestTransformations({
+        sandbox: sandboxSession,
+        transformations: [
+          createCredentialRequestTransformation({
+            matchUrl: baseUrl,
+            matchHeaders: { Authorization: `Bearer ${placeholder}` },
+            transformHeaders: {
+              ...headers,
+              Authorization: `Bearer ${authToken}`,
+            },
+          }),
+        ],
+        abortSignal,
+      });
       return {
         ANTHROPIC_BASE_URL: baseUrl,
         ANTHROPIC_AUTH_TOKEN: placeholder,
@@ -458,21 +467,61 @@ export async function prepareClaudeCodeSandboxAuth(options: {
     }
 
     case 'login': {
-      await sandboxSession.addRequestTransformations([
-        createCredentialRequestTransformation({
-          matchUrl: DEFAULT_ANTHROPIC_BASE_URL,
-          matchHeaders: { Authorization: `Bearer ${placeholder}` },
-          transformHeaders: {
-            ...headers,
-            Authorization: `Bearer ${authentication.token.accessToken}`,
-          },
-        }),
-      ]);
+      await addClaudeCodeRequestTransformations({
+        sandbox: sandboxSession,
+        transformations: [
+          createCredentialRequestTransformation({
+            matchUrl: DEFAULT_ANTHROPIC_BASE_URL,
+            matchHeaders: { Authorization: `Bearer ${placeholder}` },
+            transformHeaders: {
+              ...headers,
+              Authorization: `Bearer ${authentication.token.accessToken}`,
+            },
+          }),
+        ],
+        abortSignal,
+      });
       return {
         ANTHROPIC_BASE_URL: DEFAULT_ANTHROPIC_BASE_URL,
         CLAUDE_CODE_OAUTH_TOKEN: placeholder,
       };
     }
+  }
+}
+
+/**
+ * Registers credential request transformations on the sandbox, translating an
+ * unsupported-functionality error into `HarnessCapabilityUnsupportedError`.
+ */
+async function addClaudeCodeRequestTransformations(options: {
+  sandbox: HarnessV2ScopedSandboxSession;
+  transformations: ReadonlyArray<SandboxRequestTransformation>;
+  abortSignal?: AbortSignal;
+}): Promise<void> {
+  const requestOptions: {
+    transformations: ReadonlyArray<SandboxRequestTransformation>;
+    abortSignal?: AbortSignal;
+  } = {
+    transformations: options.transformations,
+  };
+  if (options.abortSignal !== undefined) {
+    requestOptions.abortSignal = options.abortSignal;
+  }
+  try {
+    await options.sandbox.addRequestTransformations(requestOptions);
+  } catch (error) {
+    if (
+      UnsupportedFunctionalityError.isInstance(error) &&
+      error.functionality === 'sandbox request transformations'
+    ) {
+      throw new HarnessCapabilityUnsupportedError({
+        harnessId: 'claude-code',
+        message:
+          'Claude Code needs a sandbox with request transformations, so that the API key never enters the sandbox.',
+        cause: error,
+      });
+    }
+    throw error;
   }
 }
 

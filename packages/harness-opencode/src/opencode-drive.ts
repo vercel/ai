@@ -588,7 +588,7 @@ export class OpenCodeDrive {
       let instructions = '';
       if (workDirAgentInstructions) {
         const files = await readWorkDirInstructionsV2({
-          sandboxSession: session,
+          workspace: session.workspace,
           filePaths: ['AGENTS.md'],
           abortSignal: this.context.stopAbortSignal,
         });
@@ -608,7 +608,7 @@ export class OpenCodeDrive {
       const skills: HarnessV2Skill[] = [];
       if (workDirAgentSkills) {
         const skillsByDir = await readWorkDirSkillsV2({
-          sandboxSession: session,
+          workspace: session.workspace,
           directoryPaths: ['.agents/skills', '.opencode/skills'],
           includeReferenceFiles: true,
           abortSignal: this.context.stopAbortSignal,

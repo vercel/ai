@@ -59,7 +59,7 @@ const WRITE_FILE_OUTPUT_SCHEMA = jsonSchema<WriteFileToolOutput>({
 });
 
 /**
- * Creates the built-in `writeFile` tool backed by `experimental_sandbox`.
+ * Creates the built-in `writeFile` tool backed by `experimental_sandboxWorkspace`.
  */
 export function createAiSdkWriteFileTool(): AiSdkBuiltinToolDefinition<
   WriteFileToolInput,
@@ -80,19 +80,18 @@ export function createAiSdkWriteFileTool(): AiSdkBuiltinToolDefinition<
     },
     execute: async (
       { path, content },
-      { abortSignal, experimental_sandbox },
+      { abortSignal, experimental_sandboxWorkspace: workspace },
     ) => {
       assertSupportedFilePath({ toolName: 'writeFile', path });
 
-      if (experimental_sandbox == null) {
+      if (workspace == null) {
         throw new Error(
-          'Cannot run writeFile tool without an experimental_sandbox session.',
+          'Cannot run writeFile tool without an experimental_sandboxWorkspace.',
         );
       }
 
-      await experimental_sandbox.writeTextFile({
-        path,
-        content,
+      await workspace.writeFiles({
+        files: [{ path, content }],
         abortSignal,
       });
 

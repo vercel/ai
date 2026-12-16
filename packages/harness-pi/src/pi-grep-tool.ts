@@ -1,5 +1,5 @@
 import { shellQuote } from '@ai-sdk/harness/utils';
-import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
+import type { Experimental_SandboxWorkspace as SandboxWorkspace } from '@ai-sdk/provider-utils';
 import type { AgentToolResult } from '@earendil-works/pi-agent-core';
 import {
   createGrepTool,
@@ -11,6 +11,7 @@ import {
   type GrepToolInput,
 } from '@earendil-works/pi-coding-agent';
 import path from 'node:path';
+import { statSandboxPath } from './pi-sandbox-operations';
 
 const DEFAULT_LIMIT = 100;
 const GREP_MAX_LINE_LENGTH = 500;
@@ -224,9 +225,9 @@ function mergeLineRanges(options: {
  */
 async function readLineRanges(options: {
   /**
-   * Sandbox session to read from.
+   * Sandbox workspace to read from.
    */
-  session: SandboxSession;
+  workspace: SandboxWorkspace;
 
   /**
    * Directory that `relativePath` resolves against.
@@ -268,7 +269,7 @@ async function readLineRanges(options: {
    */
   truncated: boolean;
 } | null> {
-  const { session, directory, relativePath, ranges, maxBytes, abortSignal } =
+  const { workspace, directory, relativePath, ranges, maxBytes, abortSignal } =
     options;
   const conditions = ranges
     .map(({ start, end }) => `NR>=${start} && NR<=${end}`)
@@ -284,7 +285,7 @@ async function readLineRanges(options: {
 
   let result: { exitCode: number; stdout: string; stderr: string };
   try {
-    result = await session.run({ command, abortSignal });
+    result = await workspace.run({ command, abortSignal });
   } catch {
     if (abortSignal?.aborted) throw new Error('Operation aborted');
     return null;
@@ -321,9 +322,9 @@ async function readLineRanges(options: {
  */
 async function executeGrep(options: {
   /**
-   * Sandbox session to search.
+   * Sandbox workspace to search.
    */
-  session: SandboxSession;
+  workspace: SandboxWorkspace;
 
   /**
    * Working directory that relative paths resolve against.
@@ -340,11 +341,17 @@ async function executeGrep(options: {
    */
   abortSignal?: AbortSignal;
 }): Promise<AgentToolResult<GrepToolDetails | undefined>> {
-  const { session, workDir, input, abortSignal } = options;
+  const { workspace, workDir, input, abortSignal } = options;
   if (abortSignal?.aborted) throw new Error('Operation aborted');
 
   const searchPath = path.posix.resolve(workDir, input.path || '.');
-  const stat = await session.stat({ path: searchPath, abortSignal });
+  let stat: Awaited<ReturnType<typeof statSandboxPath>>;
+  try {
+    stat = await statSandboxPath({ workspace, path: searchPath, abortSignal });
+  } catch (error) {
+    if (abortSignal?.aborted) throw new Error('Operation aborted');
+    throw error;
+  }
   if (stat == null) throw new Error(`Path not found: ${searchPath}`);
   const isDirectory = stat.type === 'directory';
   const directory = isDirectory ? searchPath : path.posix.dirname(searchPath);
@@ -399,7 +406,7 @@ async function executeGrep(options: {
     : `set -o pipefail; cd ${shellQuote(directory)} && grep ${quotedFlags(matchFlags)} -e ${quotedPattern} ${shellQuote(`./${fileName}`)} | head -n ${limit} | awk '{ gsub("\\000", ""); print substr($0, 1, ${LINE_MAX_CHARS}) }' | { cat; ${endMarkerCommand}; } | head -c ${MATCH_MAX_BYTES + 1}`;
   let result: { exitCode: number; stdout: string; stderr: string };
   try {
-    result = await session.run({ command, abortSignal });
+    result = await workspace.run({ command, abortSignal });
   } catch (error) {
     if (abortSignal?.aborted) throw new Error('Operation aborted');
     throw error;
@@ -504,7 +511,7 @@ async function executeGrep(options: {
       const limited = merged.slice(0, CONTEXT_MAX_RANGES);
       if (limited.length < merged.length) contextTruncated = true;
       const context = await readLineRanges({
-        session,
+        workspace,
         directory,
         relativePath,
         ranges: limited,
@@ -661,19 +668,19 @@ async function executeGrep(options: {
  */
 export function createPiGrepTool(options: {
   /**
-   * Sandbox session to search.
+   * Sandbox workspace to search.
    */
-  session: SandboxSession;
+  workspace: SandboxWorkspace;
 
   /**
    * Working directory that relative paths resolve against.
    */
   workDir: string;
 }): ReturnType<typeof createGrepTool> {
-  const { session, workDir } = options;
+  const { workspace, workDir } = options;
   return {
     ...createGrepTool(workDir),
     execute: (_toolCallId, input, abortSignal) =>
-      executeGrep({ session, workDir, input, abortSignal }),
+      executeGrep({ workspace, workDir, input, abortSignal }),
   };
 }

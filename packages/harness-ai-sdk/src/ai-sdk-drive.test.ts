@@ -1,6 +1,7 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
-import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
+import { justBashSandbox } from '@ai-sdk/sandbox-just-bash';
 import {
+  experimental_createSandbox,
   Output,
   isStepCount,
   tool,
@@ -27,7 +28,9 @@ describe('AiSdkDrive integration', () => {
       ],
     });
 
-    const sandboxSession = await createJustBashNetworkSandboxSession();
+    const sandbox = await experimental_createSandbox({
+      provider: justBashSandbox,
+    });
     try {
       const agent = new HarnessAgent({
         harness: createAiSdk({
@@ -38,10 +41,10 @@ describe('AiSdkDrive integration', () => {
           },
         }),
         instructions: 'Agent-level instructions.',
-        getSandboxSession: async () => sandboxSession,
+        getSandboxSession: async () => sandbox,
       });
 
-      const session = await agent.createSession({ sandboxSession });
+      const session = await agent.createSession({ sandbox });
       const first = await agent.generate({ session, prompt: 'Turn 1' });
       expect(first.text).toBe('First reply.');
 
@@ -66,7 +69,7 @@ describe('AiSdkDrive integration', () => {
       expect(secondUserMessages).toHaveLength(2);
     } finally {
       restore();
-      await sandboxSession.destroy();
+      await sandbox.delete();
     }
   });
 
@@ -95,11 +98,17 @@ describe('AiSdkDrive integration', () => {
       ],
     });
 
-    const sandboxSession = await createJustBashNetworkSandboxSession();
+    const sandbox = await experimental_createSandbox({
+      provider: justBashSandbox,
+    });
     try {
-      await sandboxSession.writeTextFile({
-        path: 'notes.txt',
-        content: 'hello from sandbox\n',
+      await sandbox.workspace.writeFiles({
+        files: [
+          {
+            path: 'notes.txt',
+            content: 'hello from sandbox\n',
+          },
+        ],
       });
 
       const agent = new HarnessAgent({
@@ -116,10 +125,10 @@ describe('AiSdkDrive integration', () => {
             files: [{ path: 'prices/AAPL.txt', content: 'AAPL: 345.67 USD\n' }],
           },
         ],
-        getSandboxSession: async () => sandboxSession,
+        getSandboxSession: async () => sandbox,
       });
 
-      const session = await agent.createSession({ sandboxSession });
+      const session = await agent.createSession({ sandbox });
       const result = await agent.generate({
         session,
         prompt: 'What is AAPL stock price?',
@@ -147,7 +156,7 @@ describe('AiSdkDrive integration', () => {
       expect(JSON.stringify(toolMessage)).toContain('Read prices/AAPL.txt.');
     } finally {
       restore();
-      await sandboxSession.destroy();
+      await sandbox.delete();
     }
   });
 
@@ -156,13 +165,15 @@ describe('AiSdkDrive integration', () => {
       steps: [textStreamParts({ text: 'I see a tiny PNG.' })],
     });
 
-    const sandboxSession = await createJustBashNetworkSandboxSession();
+    const sandbox = await experimental_createSandbox({
+      provider: justBashSandbox,
+    });
     try {
       const agent = new HarnessAgent({
         harness: createAiSdk(),
-        getSandboxSession: async () => sandboxSession,
+        getSandboxSession: async () => sandbox,
       });
-      const session = await agent.createSession({ sandboxSession });
+      const session = await agent.createSession({ sandbox });
       const result = await agent.generate({
         session,
         prompt: [
@@ -188,7 +199,7 @@ describe('AiSdkDrive integration', () => {
       expect(Array.isArray(userMessage?.content)).toBe(true);
     } finally {
       restore();
-      await sandboxSession.destroy();
+      await sandbox.delete();
     }
   });
 
@@ -218,16 +229,18 @@ describe('AiSdkDrive integration', () => {
       ],
     });
 
-    const sandboxSession = await createJustBashNetworkSandboxSession();
+    const sandbox = await experimental_createSandbox({
+      provider: justBashSandbox,
+    });
     try {
       const agent = new HarnessAgent({
         harness: createAiSdk(),
         tools: { weather },
         toolApproval: { weather: 'user-approval' },
-        getSandboxSession: async () => sandboxSession,
+        getSandboxSession: async () => sandbox,
       });
 
-      const session = await agent.createSession({ sandboxSession });
+      const session = await agent.createSession({ sandbox });
       const first = await agent.stream({
         session,
         prompt: 'Weather in Paris?',
@@ -263,7 +276,7 @@ describe('AiSdkDrive integration', () => {
       expect(executed).toEqual(['Paris']);
     } finally {
       restore();
-      await sandboxSession.destroy();
+      await sandbox.delete();
     }
   });
 
@@ -301,15 +314,17 @@ describe('AiSdkDrive integration', () => {
       ],
     });
 
-    const sandboxSession = await createJustBashNetworkSandboxSession();
+    const sandbox = await experimental_createSandbox({
+      provider: justBashSandbox,
+    });
     try {
       const agent = new HarnessAgent({
         harness: createAiSdk(),
         mcpServers: { demo: { url: mcpServer.url } },
-        getSandboxSession: async () => sandboxSession,
+        getSandboxSession: async () => sandbox,
       });
 
-      const session = await agent.createSession({ sandboxSession });
+      const session = await agent.createSession({ sandbox });
       const result = await agent.generate({
         session,
         prompt: 'Echo hello',
@@ -324,7 +339,7 @@ describe('AiSdkDrive integration', () => {
       expect(systemText).toContain('Always use echo for greetings.');
     } finally {
       restore();
-      await sandboxSession.destroy();
+      await sandbox.delete();
       await mcpServer.close();
     }
   });
@@ -360,14 +375,16 @@ describe('AiSdkDrive integration', () => {
       ],
     });
 
-    const sandboxSession = await createJustBashNetworkSandboxSession();
+    const sandbox = await experimental_createSandbox({
+      provider: justBashSandbox,
+    });
     try {
       const agent = new HarnessAgent({
         harness: createAiSdk(),
         tools: { slowTool },
-        getSandboxSession: async () => sandboxSession,
+        getSandboxSession: async () => sandbox,
       });
-      const session = await agent.createSession({ sandboxSession });
+      const session = await agent.createSession({ sandbox });
       triggerSteer = async () => {
         await agent.steer({
           session,
@@ -390,25 +407,38 @@ describe('AiSdkDrive integration', () => {
       );
     } finally {
       restore();
-      await sandboxSession.destroy();
+      await sandbox.delete();
     }
   });
 
-  it('passes experimental_sandbox when resolving dynamic built-in tool descriptions', async () => {
+  it('exposes built-in bash tool description and passes experimental_sandboxWorkspace on execution', async () => {
     const { calls, restore } = installTestDefaultProvider({
-      steps: [textStreamParts({ text: 'Ready.' })],
+      steps: [
+        toolCallStreamParts({
+          calls: [
+            {
+              toolCallId: 'call-bash-1',
+              toolName: 'bash',
+              input: { command: 'printf ok' },
+            },
+          ],
+        }),
+        textStreamParts({ text: 'Ready.' }),
+      ],
     });
 
-    const sandboxSession = await createJustBashNetworkSandboxSession();
+    const sandbox = await experimental_createSandbox({
+      provider: justBashSandbox,
+    });
     try {
       const agent = new HarnessAgent({
         harness: createAiSdk({
           tools: createAiSdkBuiltinTools(),
         }),
-        getSandboxSession: async () => sandboxSession,
+        getSandboxSession: async () => sandbox,
       });
 
-      const session = await agent.createSession({ sandboxSession });
+      const session = await agent.createSession({ sandbox });
       const result = await agent.generate({
         session,
         prompt: 'Hi',
@@ -420,11 +450,15 @@ describe('AiSdkDrive integration', () => {
       );
       expect(bashToolDef?.type).toBe('function');
       if (bashToolDef?.type === 'function') {
-        expect(bashToolDef.description).toContain(sandboxSession.description);
+        expect(bashToolDef.description).toContain('Run Bash commands');
       }
+      const toolMessage = calls[1]?.options.prompt.find(
+        msg => msg.role === 'tool',
+      );
+      expect(JSON.stringify(toolMessage)).toContain('"stdout":"ok"');
     } finally {
       restore();
-      await sandboxSession.destroy();
+      await sandbox.delete();
     }
   });
 
@@ -445,16 +479,22 @@ describe('AiSdkDrive integration', () => {
       ],
     });
 
-    const sandboxSession = await createJustBashNetworkSandboxSession();
+    const sandbox = await experimental_createSandbox({
+      provider: justBashSandbox,
+    });
     try {
-      await sandboxSession.writeTextFile({
-        path: 'AGENTS.md',
-        content: 'PROJECT_RULE_MARKER: always cite file paths.\n',
-      });
-      await sandboxSession.writeTextFile({
-        path: '.agents/skills/repo-helper/SKILL.md',
-        content:
-          '---\nname: repo-helper\ndescription: Helps with repository tasks.\n---\n# Repo Helper\nUse this workflow.\n',
+      await sandbox.workspace.writeFiles({
+        files: [
+          {
+            path: 'AGENTS.md',
+            content: 'PROJECT_RULE_MARKER: always cite file paths.\n',
+          },
+          {
+            path: '.agents/skills/repo-helper/SKILL.md',
+            content:
+              '---\nname: repo-helper\ndescription: Helps with repository tasks.\n---\n# Repo Helper\nUse this workflow.\n',
+          },
+        ],
       });
 
       const untrustedAgent = new HarnessAgent({
@@ -462,10 +502,10 @@ describe('AiSdkDrive integration', () => {
         sandboxConfig: {
           workDir: '.',
         },
-        getSandboxSession: async () => sandboxSession,
+        getSandboxSession: async () => sandbox,
       });
       const untrustedSession = await untrustedAgent.createSession({
-        sandboxSession,
+        sandbox,
       });
       await untrustedAgent.generate({
         session: untrustedSession,
@@ -488,10 +528,10 @@ describe('AiSdkDrive integration', () => {
             workDirAgentSkills: true,
           },
         },
-        getSandboxSession: async () => sandboxSession,
+        getSandboxSession: async () => sandbox,
       });
       const trustedSession = await trustedAgent.createSession({
-        sandboxSession,
+        sandbox,
       });
       const trustedResult = await trustedAgent.generate({
         session: trustedSession,
@@ -518,7 +558,7 @@ describe('AiSdkDrive integration', () => {
       expect(JSON.stringify(toolMessage)).toContain('Use this workflow.');
     } finally {
       restore();
-      await sandboxSession.destroy();
+      await sandbox.delete();
     }
   });
 
@@ -544,14 +584,16 @@ describe('AiSdkDrive integration', () => {
     });
 
     const { calls, restore } = installTestDefaultProvider({ steps });
-    const sandboxSession = await createJustBashNetworkSandboxSession();
+    const sandbox = await experimental_createSandbox({
+      provider: justBashSandbox,
+    });
     try {
       const agent = new HarnessAgent({
         harness: createAiSdk(),
         tools: { ping },
-        getSandboxSession: async () => sandboxSession,
+        getSandboxSession: async () => sandbox,
       });
-      const session = await agent.createSession({ sandboxSession });
+      const session = await agent.createSession({ sandbox });
       const result = await agent.generate({
         session,
         prompt: 'Run 22 pings.',
@@ -561,7 +603,7 @@ describe('AiSdkDrive integration', () => {
       expect(calls).toHaveLength(stepCount + 1);
     } finally {
       restore();
-      await sandboxSession.destroy();
+      await sandbox.delete();
     }
   });
 
@@ -588,16 +630,18 @@ describe('AiSdkDrive integration', () => {
       ],
     });
 
-    const sandboxSession = await createJustBashNetworkSandboxSession();
+    const sandbox = await experimental_createSandbox({
+      provider: justBashSandbox,
+    });
     try {
       const agent = new HarnessAgent({
         harness: createAiSdk({
           stopWhen: isStepCount(2),
         }),
         tools: { ping },
-        getSandboxSession: async () => sandboxSession,
+        getSandboxSession: async () => sandbox,
       });
-      const session = await agent.createSession({ sandboxSession });
+      const session = await agent.createSession({ sandbox });
       await agent.generate({
         session,
         prompt: 'Keep pinging.',
@@ -612,7 +656,7 @@ describe('AiSdkDrive integration', () => {
       expect(calls).toHaveLength(3);
     } finally {
       restore();
-      await sandboxSession.destroy();
+      await sandbox.delete();
     }
   });
 
@@ -646,14 +690,16 @@ describe('AiSdkDrive integration', () => {
       ],
     });
 
-    const sandboxSession = await createJustBashNetworkSandboxSession();
+    const sandbox = await experimental_createSandbox({
+      provider: justBashSandbox,
+    });
     try {
       const agent = new HarnessAgent({
         harness: createAiSdk(),
         tools: { slowTool },
-        getSandboxSession: async () => sandboxSession,
+        getSandboxSession: async () => sandbox,
       });
-      const session = await agent.createSession({ sandboxSession });
+      const session = await agent.createSession({ sandbox });
       cancelTurn = async () => {
         await agent.cancel({ session });
       };
@@ -676,7 +722,7 @@ describe('AiSdkDrive integration', () => {
       expect(JSON.stringify(secondTurnToolMessage)).toContain('call-cancel-1');
     } finally {
       restore();
-      await sandboxSession.destroy();
+      await sandbox.delete();
     }
   });
 
@@ -685,7 +731,9 @@ describe('AiSdkDrive integration', () => {
       steps: [textStreamParts({ text: '{"name":"Lasagna","servings":6}' })],
     });
 
-    const sandboxSession = await createJustBashNetworkSandboxSession();
+    const sandbox = await experimental_createSandbox({
+      provider: justBashSandbox,
+    });
     try {
       const agent = new HarnessAgent({
         harness: createAiSdk(),
@@ -697,9 +745,9 @@ describe('AiSdkDrive integration', () => {
             servings: z.number(),
           }),
         }),
-        getSandboxSession: async () => sandboxSession,
+        getSandboxSession: async () => sandbox,
       });
-      const session = await agent.createSession({ sandboxSession });
+      const session = await agent.createSession({ sandbox });
       const result = await agent.generate({
         session,
         prompt: 'Give me a lasagna recipe.',
@@ -721,7 +769,7 @@ describe('AiSdkDrive integration', () => {
       });
     } finally {
       restore();
-      await sandboxSession.destroy();
+      await sandbox.delete();
     }
   });
 
@@ -738,14 +786,16 @@ describe('AiSdkDrive integration', () => {
         ],
       });
 
-      const sandboxSession = await createJustBashNetworkSandboxSession();
+      const sandbox = await experimental_createSandbox({
+        provider: justBashSandbox,
+      });
       try {
         const agent = new HarnessAgent({
           harness: createAiSdk(),
-          getSandboxSession: async () => sandboxSession,
+          getSandboxSession: async () => sandbox,
         });
 
-        const session = await agent.createSession({ sandboxSession });
+        const session = await agent.createSession({ sandbox });
         await agent.generate({ session, prompt: 'Turn 1' });
         const second = await agent.generate({ session, prompt: 'Turn 2' });
 
@@ -753,7 +803,7 @@ describe('AiSdkDrive integration', () => {
         expect(calls).toHaveLength(2);
       } finally {
         restore();
-        await sandboxSession.destroy();
+        await sandbox.delete();
       }
     });
 
@@ -783,7 +833,9 @@ describe('AiSdkDrive integration', () => {
         ],
       });
 
-      const sandboxSession = await createJustBashNetworkSandboxSession();
+      const sandbox = await experimental_createSandbox({
+        provider: justBashSandbox,
+      });
       try {
         const agent = new HarnessAgent({
           harness: createAiSdk({
@@ -796,10 +848,10 @@ describe('AiSdkDrive integration', () => {
               instructions: 'Keep file paths.',
             },
           }),
-          getSandboxSession: async () => sandboxSession,
+          getSandboxSession: async () => sandbox,
         });
 
-        const session = await agent.createSession({ sandboxSession });
+        const session = await agent.createSession({ sandbox });
         const first = await agent.generate({ session, prompt: 'Turn 1' });
         expect(first.text).toBe('Turn 1 reply.');
 
@@ -854,7 +906,7 @@ describe('AiSdkDrive integration', () => {
         expect(turn3PromptText).not.toContain('Turn 1 reply.');
       } finally {
         restore();
-        await sandboxSession.destroy();
+        await sandbox.delete();
       }
     });
 
@@ -890,7 +942,9 @@ describe('AiSdkDrive integration', () => {
         ],
       });
 
-      const sandboxSession = await createJustBashNetworkSandboxSession();
+      const sandbox = await experimental_createSandbox({
+        provider: justBashSandbox,
+      });
       try {
         const agent = new HarnessAgent({
           harness: createAiSdk({
@@ -907,10 +961,10 @@ describe('AiSdkDrive integration', () => {
               execute: async ({ key }) => `payload:${key}`,
             }),
           },
-          getSandboxSession: async () => sandboxSession,
+          getSandboxSession: async () => sandbox,
         });
 
-        const session = await agent.createSession({ sandboxSession });
+        const session = await agent.createSession({ sandbox });
         await agent.generate({
           session,
           prompt: `Earlier turn prompt ${'context '.repeat(120)}`,
@@ -933,7 +987,7 @@ describe('AiSdkDrive integration', () => {
         expect(finalPrompt.some(m => m.role === 'tool')).toBe(true);
       } finally {
         restore();
-        await sandboxSession.destroy();
+        await sandbox.delete();
       }
     });
 
@@ -968,7 +1022,9 @@ describe('AiSdkDrive integration', () => {
         ],
       });
 
-      const sandboxSession = await createJustBashNetworkSandboxSession();
+      const sandbox = await experimental_createSandbox({
+        provider: justBashSandbox,
+      });
       try {
         const agent = new HarnessAgent({
           harness: createAiSdk({
@@ -978,10 +1034,10 @@ describe('AiSdkDrive integration', () => {
               keepRecentTokens: 0,
             },
           }),
-          getSandboxSession: async () => sandboxSession,
+          getSandboxSession: async () => sandbox,
         });
 
-        const session = await agent.createSession({ sandboxSession });
+        const session = await agent.createSession({ sandbox });
         await agent.generate({ session, prompt: 'Turn 1' });
         await agent.generate({ session, prompt: 'Turn 2' });
         const third = await agent.generate({ session, prompt: 'Turn 3' });
@@ -998,7 +1054,7 @@ describe('AiSdkDrive integration', () => {
         expect(turn3Prompt).not.toContain('Summary v1');
       } finally {
         restore();
-        await sandboxSession.destroy();
+        await sandbox.delete();
       }
     });
 
@@ -1023,7 +1079,9 @@ describe('AiSdkDrive integration', () => {
         ],
       });
 
-      const sandboxSession = await createJustBashNetworkSandboxSession();
+      const sandbox = await experimental_createSandbox({
+        provider: justBashSandbox,
+      });
       try {
         const agent = new HarnessAgent({
           harness: createAiSdk({
@@ -1034,10 +1092,10 @@ describe('AiSdkDrive integration', () => {
               keepRecentTokens: 0,
             },
           }),
-          getSandboxSession: async () => sandboxSession,
+          getSandboxSession: async () => sandbox,
         });
 
-        const session = await agent.createSession({ sandboxSession });
+        const session = await agent.createSession({ sandbox });
         await agent.generate({ session, prompt: 'Turn 1' });
 
         await expect(
@@ -1053,7 +1111,7 @@ describe('AiSdkDrive integration', () => {
         }
       } finally {
         restore();
-        await sandboxSession.destroy();
+        await sandbox.delete();
       }
     });
   });
@@ -1090,16 +1148,18 @@ describe('AiSdkDrive integration', () => {
       ],
     });
 
-    const sandboxSession = await createJustBashNetworkSandboxSession();
+    const sandbox = await experimental_createSandbox({
+      provider: justBashSandbox,
+    });
     try {
       const agent = new HarnessAgent({
         harness: createAiSdk({
           tools: createAiSdkBuiltinTools(),
         }),
-        getSandboxSession: async () => sandboxSession,
+        getSandboxSession: async () => sandbox,
       });
 
-      const session = await agent.createSession({ sandboxSession });
+      const session = await agent.createSession({ sandbox });
       const first = await agent.generate({
         session,
         prompt: 'Ask which framework I prefer.',
@@ -1153,7 +1213,7 @@ describe('AiSdkDrive integration', () => {
       expect(calls).toHaveLength(2);
     } finally {
       restore();
-      await sandboxSession.destroy();
+      await sandbox.delete();
     }
   });
 });

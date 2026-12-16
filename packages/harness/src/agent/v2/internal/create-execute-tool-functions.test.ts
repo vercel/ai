@@ -3,12 +3,12 @@ import {
   dynamicTool,
   tool,
   type Context,
-  type Experimental_SandboxSession as SandboxSession,
   type ToolExecutionOptions,
   type ToolSet,
 } from '@ai-sdk/provider-utils';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { z } from 'zod/v4';
+import { createMockSandbox } from '../../../test/mock-sandbox';
 import { HarnessCancellationError } from '../../../errors/harness-cancellation-error';
 import type { HarnessV2BuiltinToolSet } from '../../../v2/harness-v2-builtin-tool';
 import type {
@@ -59,7 +59,7 @@ const session = new DefaultHarnessAgentSession({
   runId,
 });
 
-const sandboxSession = { description: 'sandbox' } as SandboxSession;
+const sandbox = createMockSandbox();
 
 const builtinTools: HarnessV2BuiltinToolSet = {
   bash: {
@@ -98,7 +98,7 @@ function createDrive(options: {
   executeBuiltinTool: HarnessAgentExecuteBuiltinToolFunction;
   executeMcpTool: HarnessV2ExecuteMcpToolFunction;
   abortController: AbortController;
-  getSandboxSession: ReturnType<typeof vi.fn>;
+  getSandbox: ReturnType<typeof vi.fn>;
   writer: ReturnType<typeof createStreamWriter>;
 } {
   const abortController = new AbortController();
@@ -115,7 +115,7 @@ function createDrive(options: {
     yieldAbortSignal: options.yieldAbortSignal ?? new AbortController().signal,
     writer,
   });
-  const getSandboxSession = vi.fn(async () => sandboxSession);
+  const getSandbox = vi.fn(async () => sandbox);
   const { executeHostTool, executeBuiltinTool, executeMcpTool } =
     createExecuteToolFunctions({
       log: options.log,
@@ -130,14 +130,14 @@ function createDrive(options: {
       getActiveHostToolNames: options.getActiveHostToolNames,
       getActiveBuiltinToolNames: options.getActiveBuiltinToolNames,
       stopAbortSignal: abortController.signal,
-      getSandboxSession,
+      getSandbox,
     });
   return {
     executeHostTool,
     executeBuiltinTool,
     executeMcpTool,
     abortController,
-    getSandboxSession,
+    getSandbox,
     writer,
   };
 }
@@ -321,7 +321,7 @@ const readCall = {
 describe('createExecuteToolFunctions', () => {
   describe('executeMcpTool', () => {
     test('records dynamic MCP results without resolving the sandbox and replays them', async () => {
-      const { executeMcpTool, world, log, getSandboxSession } = await setup();
+      const { executeMcpTool, world, log, getSandbox } = await setup();
       const execute = vi.fn(async () => ({ raw: { text: 'remote' } }));
       const call = {
         toolCallId: 'mcp-1',
@@ -346,7 +346,7 @@ describe('createExecuteToolFunctions', () => {
         value: { raw: { text: 'remote' } },
       });
       expect(execute).toHaveBeenCalledTimes(1);
-      expect(getSandboxSession).not.toHaveBeenCalled();
+      expect(getSandbox).not.toHaveBeenCalled();
       expect(await readParts({ world })).toEqual([
         {
           type: 'tool-result',
@@ -469,7 +469,7 @@ describe('createExecuteToolFunctions', () => {
         messages: [],
         abortSignal: expect.any(AbortSignal),
         context: undefined,
-        experimental_sandbox: sandboxSession,
+        experimental_sandboxWorkspace: sandbox.workspace,
       });
       const starts = await readLogEvents({ world, types: ['effect-start'] });
       expect(starts).toEqual([
@@ -730,7 +730,7 @@ describe('createExecuteToolFunctions', () => {
     });
 
     test('records calls to unknown and provider-executed tools as errors', async () => {
-      const { world, executeHostTool, getSandboxSession } = await setup({
+      const { world, executeHostTool, getSandbox } = await setup({
         tools: {
           weather: tool({
             inputSchema: z.object({ city: z.string() }),
@@ -770,7 +770,7 @@ describe('createExecuteToolFunctions', () => {
         },
       });
 
-      expect(getSandboxSession).not.toHaveBeenCalled();
+      expect(getSandbox).not.toHaveBeenCalled();
       expect(
         await readLogEvents({ world, types: ['effect-end'] }),
       ).toHaveLength(2);
@@ -829,12 +829,12 @@ describe('createExecuteToolFunctions', () => {
         },
       });
       world = setupResult.world;
-      const { getSandboxSession, executeHostTool } = setupResult;
+      const { getSandbox, executeHostTool } = setupResult;
 
       await executeHostTool(call);
 
       const [start] = await readLogEvents({ world, types: ['effect-start'] });
-      expect(getSandboxSession).toHaveBeenCalledTimes(1);
+      expect(getSandbox).toHaveBeenCalledTimes(1);
       expect(committedBeforeExecute).toEqual([
         {
           type: 'tool-execution-start',
@@ -880,7 +880,7 @@ describe('createExecuteToolFunctions', () => {
     test('refuses a tool that requires approval without running it', async () => {
       const execute = vi.fn(async () => 'sunny');
       const needsApproval = vi.fn(() => true);
-      const { world, executeHostTool, getSandboxSession } = await setup({
+      const { world, executeHostTool, getSandbox } = await setup({
         tools: {
           weather: tool({
             inputSchema: z.object({ city: z.string() }),
@@ -900,7 +900,7 @@ describe('createExecuteToolFunctions', () => {
       });
       expect(execute).not.toHaveBeenCalled();
       expect(needsApproval).not.toHaveBeenCalled();
-      expect(getSandboxSession).not.toHaveBeenCalled();
+      expect(getSandbox).not.toHaveBeenCalled();
       expect(await readParts({ world })).toEqual([
         {
           type: 'tool-error',
@@ -916,7 +916,7 @@ describe('createExecuteToolFunctions', () => {
     });
 
     test('suspends client tools without recording them', async () => {
-      const { world, executeHostTool, getSandboxSession } = await setup({
+      const { world, executeHostTool, getSandbox } = await setup({
         tools: {
           weather: tool({
             inputSchema: z.object({ city: z.string() }),
@@ -931,7 +931,7 @@ describe('createExecuteToolFunctions', () => {
       });
       expect(await readLogEvents({ world })).toEqual([]);
       expect(await readStream({ world })).toEqual([]);
-      expect(getSandboxSession).not.toHaveBeenCalled();
+      expect(getSandbox).not.toHaveBeenCalled();
     });
 
     test('rejects input that is not a JSON value without recording it', async () => {
@@ -982,7 +982,7 @@ describe('createExecuteToolFunctions', () => {
         },
       });
       expect(execute).toHaveBeenCalledTimes(1);
-      expect(next.getSandboxSession).not.toHaveBeenCalled();
+      expect(next.getSandbox).not.toHaveBeenCalled();
       expect(await readStream({ world })).toEqual(records);
     });
   });
@@ -1118,7 +1118,7 @@ describe('createExecuteToolFunctions', () => {
         value: { raw: 'sunny' },
       });
       expect(execute).toHaveBeenCalledTimes(1);
-      expect(next.getSandboxSession).not.toHaveBeenCalled();
+      expect(next.getSandbox).not.toHaveBeenCalled();
     });
 
     test('denies a filtered call whose tool call ID has a pending approval for an active tool', async () => {

@@ -1,6 +1,6 @@
 import { posix } from 'node:path';
-import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
 import { describe, expect, test, vi } from 'vitest';
+import { createMockWorkspace } from '../../test/mock-sandbox';
 import { readWorkDirInstructions } from './read-work-dir-instructions';
 
 function encodeBase64(value: string): string {
@@ -73,33 +73,14 @@ function createVirtualSandbox(options: {
     };
   });
 
-  const sandboxSession: SandboxSession = {
-    description: 'virtual sandbox',
-    readFile: async () => null,
-    readBinaryFile: async () => null,
-    readTextFile: async () => null,
-    writeFile: async () => {},
-    writeBinaryFile: async () => {},
-    writeTextFile: async () => {},
-    stat: async () => null,
-    listDirectory: async () => null,
-    deleteFile: async () => false,
-    spawn: async () => ({
-      stdout: new ReadableStream<Uint8Array>(),
-      stderr: new ReadableStream<Uint8Array>(),
-      stdin: new WritableStream<Uint8Array>(),
-      wait: async () => ({ exitCode: 0 }),
-      kill: async () => {},
-    }),
-    run,
-  };
+  const workspace = createMockWorkspace({ run });
 
-  return { sandboxSession, run };
+  return { workspace, run };
 }
 
 describe('readWorkDirInstructions', () => {
   test('reads existing relative instruction files in a single sandbox call and omits missing ones', async () => {
-    const { sandboxSession, run } = createVirtualSandbox({
+    const { workspace, run } = createVirtualSandbox({
       workDir: '/workspace/project',
       files: {
         '/workspace/project/AGENTS.md': 'Follow repo rules.',
@@ -108,7 +89,7 @@ describe('readWorkDirInstructions', () => {
     });
 
     const result = await readWorkDirInstructions({
-      sandboxSession,
+      workspace,
       filePaths: ['AGENTS.md', 'MISSING.md', 'docs/GUIDE.md'],
     });
 
@@ -120,7 +101,7 @@ describe('readWorkDirInstructions', () => {
   });
 
   test('follows symlinks inside workDir and skips symlinks escaping workDir', async () => {
-    const { sandboxSession } = createVirtualSandbox({
+    const { workspace } = createVirtualSandbox({
       workDir: '/workspace/project',
       files: {
         '/workspace/project/docs/REAL_AGENTS.md': 'Inside workDir.',
@@ -134,7 +115,7 @@ describe('readWorkDirInstructions', () => {
     });
 
     const result = await readWorkDirInstructions({
-      sandboxSession,
+      workspace,
       filePaths: ['AGENTS.md', 'ESCAPE.md', 'BROKEN.md'],
     });
 
@@ -144,63 +125,68 @@ describe('readWorkDirInstructions', () => {
   });
 
   test('rejects absolute, escaping, empty, or backslash paths', async () => {
-    const { sandboxSession } = createVirtualSandbox({
+    const { workspace } = createVirtualSandbox({
       workDir: '/workspace/project',
       files: {},
     });
 
     await expect(
       readWorkDirInstructions({
-        sandboxSession,
+        workspace,
         filePaths: ['/etc/passwd'],
       }),
     ).rejects.toThrow('must be relative to workDir');
     await expect(
       readWorkDirInstructions({
-        sandboxSession,
+        workspace,
         filePaths: ['../AGENTS.md'],
       }),
     ).rejects.toThrow('must stay inside workDir');
     await expect(
       readWorkDirInstructions({
-        sandboxSession,
+        workspace,
         filePaths: [''],
       }),
     ).rejects.toThrow('must not be empty');
     await expect(
       readWorkDirInstructions({
-        sandboxSession,
+        workspace,
         filePaths: ['dir\\AGENTS.md'],
       }),
     ).rejects.toThrow('POSIX path separators');
   });
 
-  test('passes bounded maxOutputLength and embeds file/total byte limits in the script', async () => {
-    const { sandboxSession, run } = createVirtualSandbox({
+  test('bounds command output and embeds file/total byte limits in the script', async () => {
+    const { workspace, run } = createVirtualSandbox({
       workDir: '/workspace/project',
       files: { '/workspace/project/AGENTS.md': 'hello' },
     });
+    const maxOutputLength = Math.ceil(4096 / 3) * 4 + 64 * 1024;
+    run.mockResolvedValueOnce({
+      exitCode: 0,
+      stdout: `${encodeBase64('AGENTS.md')}\t${encodeBase64('hello')}\n${'x'.repeat(maxOutputLength + 1024)}\n${encodeBase64('TRUNCATED.md')}\t${encodeBase64('should-not-be-read')}\n`,
+      stderr: '',
+    });
 
-    await readWorkDirInstructions({
-      sandboxSession,
-      filePaths: ['AGENTS.md'],
+    const result = await readWorkDirInstructions({
+      workspace,
+      filePaths: ['AGENTS.md', 'TRUNCATED.md'],
       maxFileBytes: 1024,
       maxTotalBytes: 4096,
     });
 
     expect(run).toHaveBeenCalledTimes(1);
-    const call = run.mock.calls[0][0] as {
-      command: string;
-      maxOutputLength?: number;
-    };
-    expect(call.maxOutputLength).toBe(Math.ceil(4096 / 3) * 4 + 64 * 1024);
+    const call = run.mock.calls[0][0];
     expect(call.command).toContain('MAX_FILE_BYTES=1024');
     expect(call.command).toContain('MAX_TOTAL_BYTES=4096');
     expect(call.command).toContain('encode_b64_file_bounded');
+    expect(result).toEqual({
+      'AGENTS.md': 'hello',
+    });
   });
 
   test('skips truncated or malformed base64 lines without throwing', async () => {
-    const { sandboxSession, run } = createVirtualSandbox({
+    const { workspace, run } = createVirtualSandbox({
       workDir: '/workspace/project',
       files: {},
     });
@@ -212,7 +198,7 @@ describe('readWorkDirInstructions', () => {
 
     expect(
       await readWorkDirInstructions({
-        sandboxSession,
+        workspace,
         filePaths: ['AGENTS.md', 'BROKEN.md'],
       }),
     ).toEqual({

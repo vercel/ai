@@ -1,5 +1,5 @@
 import type {
-  Experimental_SandboxSession as SandboxSession,
+  Experimental_SandboxWorkspace as SandboxWorkspace,
   Experimental_WritableSandboxProcess as WritableSandboxProcess,
 } from '@ai-sdk/provider-utils';
 import { describe, expect, test, vi } from 'vitest';
@@ -36,9 +36,8 @@ function createSandboxProcess() {
         controller.close();
       },
     }),
-    wait: vi.fn(
-      () =>
-        new Promise<{ exitCode: number }>(resolve => (resolveExit = resolve)),
+    exited: new Promise<{ exitCode: number }>(
+      resolve => (resolveExit = resolve),
     ),
     kill: vi.fn(async () => {}),
   };
@@ -57,11 +56,11 @@ function createSandboxProcess() {
   };
 }
 
-function createSandboxSession(process: WritableSandboxProcess) {
-  // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox session for a test.
+function createWorkspace(process: WritableSandboxProcess) {
+  // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox workspace for a test.
   return {
     spawn: vi.fn(async () => process),
-  } as unknown as SandboxSession & { spawn: ReturnType<typeof vi.fn> };
+  } as unknown as SandboxWorkspace & { spawn: ReturnType<typeof vi.fn> };
 }
 
 describe('getSandboxEnvironment', () => {
@@ -130,9 +129,9 @@ describe('getSandboxEnvironment', () => {
 describe('createSandboxSpawn', () => {
   test('runs the binary in the sandbox with quoted arguments', async () => {
     const sandboxProcess = createSandboxProcess();
-    const sandboxSession = createSandboxSession(sandboxProcess.process);
+    const workspace = createWorkspace(sandboxProcess.process);
     const spawn = createSandboxSpawn({
-      sandboxSession,
+      workspace,
       executablePath: '/home/user/.ai-sdk-harness/claude',
       workDir: '/vercel/sandbox/claude-code-session-1',
       environment: { ANTHROPIC_API_KEY: 'aisdkhc_placeholder' },
@@ -149,15 +148,15 @@ describe('createSandboxSpawn', () => {
       env: { ANTHROPIC_API_KEY: 'sk-ant-host-secret' },
       signal: new AbortController().signal,
     });
-    await vi.waitFor(() => expect(sandboxSession.spawn).toHaveBeenCalled());
+    await vi.waitFor(() => expect(workspace.spawn).toHaveBeenCalled());
 
-    expect(sandboxSession.spawn.mock.calls[0][0]).toMatchInlineSnapshot(`
+    expect(workspace.spawn.mock.calls[0][0]).toMatchInlineSnapshot(`
       {
         "command": "'/home/user/.ai-sdk-harness/claude' '--output-format' 'stream-json' '--append-system-prompt' 'it'\\''s'",
         "env": {
           "ANTHROPIC_API_KEY": "aisdkhc_placeholder",
         },
-        "stdin": true,
+        "stdin": "pipe",
         "workingDirectory": "/vercel/sandbox/claude-code-session-1",
       }
     `);
@@ -166,7 +165,7 @@ describe('createSandboxSpawn', () => {
   test('pumps stdin and stdout and reports the exit', async () => {
     const sandboxProcess = createSandboxProcess();
     const spawn = createSandboxSpawn({
-      sandboxSession: createSandboxSession(sandboxProcess.process),
+      workspace: createWorkspace(sandboxProcess.process),
       executablePath: '/claude',
       workDir: '/work',
       environment: {},
@@ -201,8 +200,9 @@ describe('createSandboxSpawn', () => {
 
   test('delivers stdout that arrives after the process exited', async () => {
     const sandboxProcess = createSandboxProcess();
+    const workspace = createWorkspace(sandboxProcess.process);
     const spawn = createSandboxSpawn({
-      sandboxSession: createSandboxSession(sandboxProcess.process),
+      workspace,
       executablePath: '/claude',
       workDir: '/work',
       environment: {},
@@ -219,9 +219,8 @@ describe('createSandboxSpawn', () => {
     const exit = new Promise(resolve =>
       spawned.once('exit', () => resolve(stdout.join(''))),
     );
-    await vi.waitFor(() =>
-      expect(sandboxProcess.process.wait).toHaveBeenCalled(),
-    );
+    await vi.waitFor(() => expect(workspace.spawn).toHaveBeenCalled());
+    await new Promise(resolve => setTimeout(resolve, 10));
 
     sandboxProcess.resolveExit(0);
     await new Promise(resolve => setTimeout(resolve, 10));
@@ -235,7 +234,7 @@ describe('createSandboxSpawn', () => {
     const sandboxProcess = createSandboxProcess();
     const abortController = new AbortController();
     const spawn = createSandboxSpawn({
-      sandboxSession: createSandboxSession(sandboxProcess.process),
+      workspace: createWorkspace(sandboxProcess.process),
       executablePath: '/claude',
       workDir: '/work',
       environment: {},
@@ -258,12 +257,12 @@ describe('createSandboxSpawn', () => {
 
   test('reports a failed start as an error and an exit', async () => {
     const spawn = createSandboxSpawn({
-      // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox session for a test.
-      sandboxSession: {
+      // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox workspace for a test.
+      workspace: {
         spawn: vi.fn(async () => {
           throw new Error('sandbox gone');
         }),
-      } as unknown as SandboxSession,
+      } as unknown as SandboxWorkspace,
       executablePath: '/claude',
       workDir: '/work',
       environment: {},
@@ -293,8 +292,9 @@ describe('createSandboxSpawn after the process exited', () => {
     );
     const unhandled = vi.fn();
     process.on('unhandledRejection', unhandled);
+    const workspace = createWorkspace(sandboxProcess.process);
     const spawn = createSandboxSpawn({
-      sandboxSession: createSandboxSession(sandboxProcess.process),
+      workspace,
       executablePath: '/claude',
       workDir: '/work',
       environment: {},
@@ -307,9 +307,7 @@ describe('createSandboxSpawn after the process exited', () => {
     });
     spawned.stdout.resume();
     const exit = new Promise(resolve => spawned.once('exit', resolve));
-    await vi.waitFor(() =>
-      expect(sandboxProcess.process.wait).toHaveBeenCalled(),
-    );
+    await vi.waitFor(() => expect(workspace.spawn).toHaveBeenCalled());
     sandboxProcess.exit(0);
     await exit;
 
@@ -324,8 +322,9 @@ describe('createSandboxSpawn after the process exited', () => {
 
   test('kills the sandbox process and emits an error when a stdout line exceeds maxStdoutLineBytes', async () => {
     const sandboxProcess = createSandboxProcess();
+    const workspace = createWorkspace(sandboxProcess.process);
     const spawn = createSandboxSpawn({
-      sandboxSession: createSandboxSession(sandboxProcess.process),
+      workspace,
       executablePath: '/claude',
       workDir: '/work',
       environment: {},
@@ -344,9 +343,8 @@ describe('createSandboxSpawn after the process exited', () => {
       spawned.once('exit', code => resolve(code)),
     );
     spawned.stdout.resume();
-    await vi.waitFor(() =>
-      expect(sandboxProcess.process.wait).toHaveBeenCalled(),
-    );
+    await vi.waitFor(() => expect(workspace.spawn).toHaveBeenCalled());
+    await new Promise(resolve => setTimeout(resolve, 10));
 
     sandboxProcess.writeStdout('12345678901234567890');
 

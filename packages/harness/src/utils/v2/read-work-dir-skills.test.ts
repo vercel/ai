@@ -1,6 +1,6 @@
 import { posix } from 'node:path';
-import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
 import { describe, expect, test, vi } from 'vitest';
+import { createMockWorkspace } from '../../test/mock-sandbox';
 import { readWorkDirSkills } from './read-work-dir-skills';
 
 function encodeBase64(value: string): string {
@@ -170,33 +170,14 @@ function createVirtualSandbox(options: {
     };
   });
 
-  const sandboxSession: SandboxSession = {
-    description: 'virtual sandbox',
-    readFile: async () => null,
-    readBinaryFile: async () => null,
-    readTextFile: async () => null,
-    writeFile: async () => {},
-    writeBinaryFile: async () => {},
-    writeTextFile: async () => {},
-    stat: async () => null,
-    listDirectory: async () => null,
-    deleteFile: async () => false,
-    spawn: async () => ({
-      stdout: new ReadableStream<Uint8Array>(),
-      stderr: new ReadableStream<Uint8Array>(),
-      stdin: new WritableStream<Uint8Array>(),
-      wait: async () => ({ exitCode: 0 }),
-      kill: async () => {},
-    }),
-    run,
-  };
+  const workspace = createMockWorkspace({ run });
 
-  return { sandboxSession, run };
+  return { workspace, run };
 }
 
 describe('readWorkDirSkills', () => {
   test('omits reference files by default and reads them when includeReferenceFiles is true in a single sandbox call', async () => {
-    const { sandboxSession, run } = createVirtualSandbox({
+    const { workspace, run } = createVirtualSandbox({
       workDir: '/workspace/project',
       files: {
         '/workspace/project/.agents/skills/stock-lookup/SKILL.md': [
@@ -243,7 +224,7 @@ describe('readWorkDirSkills', () => {
     });
 
     const withoutRefs = await readWorkDirSkills({
-      sandboxSession,
+      workspace,
       directoryPaths: ['.agents/skills/'],
     });
     expect(run).toHaveBeenCalledTimes(1);
@@ -263,7 +244,7 @@ describe('readWorkDirSkills', () => {
     });
 
     const withRefs = await readWorkDirSkills({
-      sandboxSession,
+      workspace,
       directoryPaths: ['.agents/skills/'],
       includeReferenceFiles: true,
     });
@@ -286,7 +267,7 @@ describe('readWorkDirSkills', () => {
   });
 
   test('follows symlinks inside workDir and skips symlinks escaping workDir', async () => {
-    const { sandboxSession } = createVirtualSandbox({
+    const { workspace } = createVirtualSandbox({
       workDir: '/workspace/project',
       files: {
         '/workspace/project/shared-skills/internal/SKILL.md': [
@@ -318,7 +299,7 @@ describe('readWorkDirSkills', () => {
     });
 
     const result = await readWorkDirSkills({
-      sandboxSession,
+      workspace,
       directoryPaths: ['.agents/skills'],
       includeReferenceFiles: true,
     });
@@ -336,7 +317,7 @@ describe('readWorkDirSkills', () => {
   });
 
   test('deduplicates skills by name across directories with earlier directory winning', async () => {
-    const { sandboxSession } = createVirtualSandbox({
+    const { workspace } = createVirtualSandbox({
       workDir: '/workspace/project',
       files: {
         '/workspace/project/.agents/skills/shared/SKILL.md': [
@@ -390,7 +371,7 @@ describe('readWorkDirSkills', () => {
     });
 
     const agentsFirst = await readWorkDirSkills({
-      sandboxSession,
+      workspace,
       directoryPaths: ['.agents/skills', '.opencode/skills'],
     });
     expect(agentsFirst).toEqual({
@@ -421,7 +402,7 @@ describe('readWorkDirSkills', () => {
     });
 
     const openCodeFirst = await readWorkDirSkills({
-      sandboxSession,
+      workspace,
       directoryPaths: ['.opencode/skills', '.agents/skills'],
     });
     expect(openCodeFirst).toEqual({
@@ -453,33 +434,55 @@ describe('readWorkDirSkills', () => {
   });
 
   test('rejects absolute or escaping directory paths', async () => {
-    const { sandboxSession } = createVirtualSandbox({
+    const { workspace } = createVirtualSandbox({
       workDir: '/workspace/project',
       files: {},
     });
 
     await expect(
       readWorkDirSkills({
-        sandboxSession,
+        workspace,
         directoryPaths: ['/etc/skills'],
       }),
     ).rejects.toThrow('must be relative to workDir');
     await expect(
       readWorkDirSkills({
-        sandboxSession,
+        workspace,
         directoryPaths: ['../skills'],
       }),
     ).rejects.toThrow('must stay inside workDir');
   });
 
-  test('passes bounded maxOutputLength and embeds file, total, count, and depth limits in the script', async () => {
-    const { sandboxSession, run } = createVirtualSandbox({
+  test('bounds command output and embeds file, total, count, and depth limits in the script', async () => {
+    const { workspace, run } = createVirtualSandbox({
       workDir: '/workspace/project',
       files: {},
     });
+    const maxOutputLength = Math.ceil(8192 / 3) * 4 + 128 * 1024;
+    const skillSource = [
+      '---',
+      'name: kept',
+      'description: Kept skill.',
+      '---',
+      '',
+      'Kept body.',
+    ].join('\n');
+    const droppedSource = [
+      '---',
+      'name: dropped',
+      'description: Dropped after truncation.',
+      '---',
+      '',
+      'Dropped body.',
+    ].join('\n');
+    run.mockResolvedValueOnce({
+      exitCode: 0,
+      stdout: `S\t${encodeBase64('.agents/skills')}\t${encodeBase64('kept')}\t${encodeBase64(skillSource)}\n${'x'.repeat(maxOutputLength + 1024)}\nS\t${encodeBase64('.agents/skills')}\t${encodeBase64('dropped')}\t${encodeBase64(droppedSource)}\n`,
+      stderr: '',
+    });
 
-    await readWorkDirSkills({
-      sandboxSession,
+    const result = await readWorkDirSkills({
+      workspace,
       directoryPaths: ['.agents/skills'],
       includeReferenceFiles: true,
       maxFileBytes: 2048,
@@ -489,20 +492,25 @@ describe('readWorkDirSkills', () => {
     });
 
     expect(run).toHaveBeenCalledTimes(1);
-    const call = run.mock.calls[0][0] as {
-      command: string;
-      maxOutputLength?: number;
-    };
-    expect(call.maxOutputLength).toBe(Math.ceil(8192 / 3) * 4 + 128 * 1024);
+    const call = run.mock.calls[0][0];
     expect(call.command).toContain('MAX_FILE_BYTES=2048');
     expect(call.command).toContain('MAX_TOTAL_BYTES=8192');
     expect(call.command).toContain('MAX_FILES=25');
     expect(call.command).toContain('MAX_DEPTH=3');
     expect(call.command).toContain('encode_b64_file_bounded');
+    expect(result).toEqual({
+      '.agents/skills': [
+        {
+          name: 'kept',
+          description: 'Kept skill.',
+          content: 'Kept body.',
+        },
+      ],
+    });
   });
 
   test('deduplicates case-variant skill names across directories with earlier directory winning', async () => {
-    const { sandboxSession } = createVirtualSandbox({
+    const { workspace } = createVirtualSandbox({
       workDir: '/workspace/project',
       files: {
         '/workspace/project/.agents/skills/deploy/SKILL.md': [
@@ -525,7 +533,7 @@ describe('readWorkDirSkills', () => {
     });
 
     const skills = await readWorkDirSkills({
-      sandboxSession,
+      workspace,
       directoryPaths: ['.agents/skills', '.claude/skills'],
     });
 

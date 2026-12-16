@@ -1,13 +1,17 @@
-import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
 import { describe, expect, test } from 'vitest';
 import { executeOpenCodeShellTool } from './opencode-shell-tool';
+import { createTestJustBashSandbox } from './test-helpers';
 
 async function setup() {
-  const session = await createJustBashNetworkSandboxSession();
-  const workDir = session.defaultWorkingDirectory;
-  await session.writeTextFile({
-    path: `${workDir}/project/notes.txt`,
-    content: 'notes',
+  const { sandbox: session, defaultWorkingDirectory: workDir } =
+    await createTestJustBashSandbox();
+  await session.workspace.writeFiles({
+    files: [
+      {
+        path: `${workDir}/project/notes.txt`,
+        content: 'notes',
+      },
+    ],
   });
   const turn = new AbortController();
   const run = (options: { input: unknown; abortSignal?: AbortSignal }) =>

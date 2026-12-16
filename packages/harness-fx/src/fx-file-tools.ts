@@ -20,6 +20,7 @@ import {
   isFxToolOutput,
   readFxIntegerField,
   resolveFxPathField,
+  statFxSandboxPath,
   toFxToolError,
   toFxToolFailure,
 } from './fx-tool-paths';
@@ -215,9 +216,9 @@ async function readFileHead(options: {
     abortSignal,
     limitController.signal,
   ]);
-  let child: Awaited<ReturnType<typeof session.spawn>>;
+  let child: Awaited<ReturnType<typeof session.workspace.spawn>>;
   try {
-    child = await session.spawn({
+    child = await session.workspace.spawn({
       command: `base64 ${shellQuote(path)}`,
       workingDirectory: workDir,
       abortSignal: readAbortSignal,
@@ -230,7 +231,7 @@ async function readFileHead(options: {
   let exitCode: number | null = null;
   try {
     const [result] = await Promise.all([
-      child.wait(),
+      child.exited,
       readFxChunks({
         stream: child.stdout,
         onChunk,
@@ -428,7 +429,12 @@ export async function readFxFile(options: {
   const startLine = start ?? 1;
   const lineCount = Math.min(count ?? READ_LINES, READ_LINES);
 
-  const stat = await session.stat({ path: target.abs, abortSignal });
+  const stat = await statFxSandboxPath({
+    workspace: session.workspace,
+    workDir,
+    path: target.abs,
+    abortSignal,
+  });
   if (stat == null) {
     return toFxToolFailure({
       toolName: 'read_file',
@@ -577,7 +583,12 @@ export async function writeFxFile(options: {
       text: 'write_file failed: content exceeds the 4 MiB preparation limit',
     });
   }
-  const stat = await session.stat({ path: target.abs, abortSignal });
+  const stat = await statFxSandboxPath({
+    workspace: session.workspace,
+    workDir,
+    path: target.abs,
+    abortSignal,
+  });
   if (stat != null && stat.type !== 'file') {
     return toFxToolError({
       text: 'file mutation preparation failed: target is not a regular file',
@@ -607,7 +618,10 @@ export async function writeFxFile(options: {
       };
     }
   }
-  await session.writeTextFile({ path: target.abs, content, abortSignal });
+  await session.workspace.writeFiles({
+    files: [{ path: target.abs, content }],
+    abortSignal,
+  });
   return {
     text: `wrote ${target.rel} (${contentBytes} bytes)`,
   };
@@ -657,7 +671,12 @@ export async function editFxFile(options: {
       text: 'edit_file failed: old_string and new_string are identical',
     });
   }
-  const stat = await session.stat({ path: target.abs, abortSignal });
+  const stat = await statFxSandboxPath({
+    workspace: session.workspace,
+    workDir,
+    path: target.abs,
+    abortSignal,
+  });
   if (stat == null) {
     return toFxToolError({
       text: 'file mutation preparation failed: approved filesystem identity changed',
@@ -727,9 +746,8 @@ export async function editFxFile(options: {
       text: 'edit_file failed: postimage exceeds the 4 MiB preparation limit',
     });
   }
-  await session.writeTextFile({
-    path: target.abs,
-    content: after,
+  await session.workspace.writeFiles({
+    files: [{ path: target.abs, content: after }],
     abortSignal,
   });
   return {

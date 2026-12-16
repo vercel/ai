@@ -4,6 +4,10 @@ import {
   type HarnessV2LogAdapterEvent,
   type HarnessV2ResolvedAuthentication,
 } from '@ai-sdk/harness';
+import {
+  InvalidArgumentError,
+  UnsupportedFunctionalityError,
+} from '@ai-sdk/provider';
 import { describe, expect, test, vi } from 'vitest';
 import { prepareCodexSandboxAuth } from './codex-auth';
 
@@ -75,31 +79,33 @@ describe('prepareCodexSandboxAuth', () => {
         },
         "transformations": [
           [
-            [
-              {
-                "match": {
-                  "headers": [
-                    {
-                      "key": {
-                        "exact": "Authorization",
+            {
+              "transformations": [
+                {
+                  "match": {
+                    "headers": [
+                      {
+                        "key": {
+                          "exact": "Authorization",
+                        },
+                        "value": {
+                          "exact": "Bearer <placeholder>",
+                        },
                       },
-                      "value": {
-                        "exact": "Bearer <placeholder>",
-                      },
+                    ],
+                    "host": "api.openai.com",
+                    "path": {
+                      "startsWith": "/v1",
                     },
-                  ],
-                  "host": "api.openai.com",
-                  "path": {
-                    "startsWith": "/v1",
+                  },
+                  "transform": {
+                    "headers": {
+                      "Authorization": "Bearer sk-test",
+                    },
                   },
                 },
-                "transform": {
-                  "headers": {
-                    "Authorization": "Bearer sk-test",
-                  },
-                },
-              },
-            ],
+              ],
+            },
           ],
         ],
       }
@@ -121,7 +127,7 @@ describe('prepareCodexSandboxAuth', () => {
 
     expect({
       baseUrl: provider.baseUrl,
-      match: transformations[0][0][0].match,
+      match: transformations[0][0].transformations[0].match,
     }).toMatchInlineSnapshot(`
       {
         "baseUrl": "https://proxy.test/v1",
@@ -165,31 +171,33 @@ describe('prepareCodexSandboxAuth', () => {
         },
         "transformations": [
           [
-            [
-              {
-                "match": {
-                  "headers": [
-                    {
-                      "key": {
-                        "exact": "Authorization",
+            {
+              "transformations": [
+                {
+                  "match": {
+                    "headers": [
+                      {
+                        "key": {
+                          "exact": "Authorization",
+                        },
+                        "value": {
+                          "exact": "Bearer <placeholder>",
+                        },
                       },
-                      "value": {
-                        "exact": "Bearer <placeholder>",
-                      },
+                    ],
+                    "host": "ai-gateway.vercel.sh",
+                    "path": {
+                      "startsWith": "/v1",
                     },
-                  ],
-                  "host": "ai-gateway.vercel.sh",
-                  "path": {
-                    "startsWith": "/v1",
+                  },
+                  "transform": {
+                    "headers": {
+                      "Authorization": "Bearer oidc-token",
+                    },
                   },
                 },
-                "transform": {
-                  "headers": {
-                    "Authorization": "Bearer oidc-token",
-                  },
-                },
-              },
-            ],
+              ],
+            },
           ],
         ],
       }
@@ -215,7 +223,13 @@ describe('prepareCodexSandboxAuth', () => {
   test('refuses a sandbox without request transformations', async () => {
     await expect(
       prepareCodexSandboxAuth({
-        sandboxSession: {} as never,
+        sandboxSession: {
+          addRequestTransformations: vi.fn(async () => {
+            throw new UnsupportedFunctionalityError({
+              functionality: 'sandbox request transformations',
+            });
+          }),
+        } as never,
         log: createLog(),
         authentication: {
           mode: 'direct',
@@ -225,5 +239,29 @@ describe('prepareCodexSandboxAuth', () => {
         },
       }),
     ).rejects.toBeInstanceOf(HarnessCapabilityUnsupportedError);
+  });
+
+  test('rethrows InvalidArgumentError from addRequestTransformations without wrapping', async () => {
+    const policyConflict = new InvalidArgumentError({
+      argument: 'transformations',
+      message: 'conflicting network policy',
+    });
+
+    await expect(
+      prepareCodexSandboxAuth({
+        sandboxSession: {
+          addRequestTransformations: vi.fn(async () => {
+            throw policyConflict;
+          }),
+        } as never,
+        log: createLog(),
+        authentication: {
+          mode: 'direct',
+          provider: 'openai',
+          apiKey: 'sk-test',
+          env: {},
+        },
+      }),
+    ).rejects.toBe(policyConflict);
   });
 });

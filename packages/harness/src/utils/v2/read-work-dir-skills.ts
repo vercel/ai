@@ -1,8 +1,9 @@
-import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
+import type { Experimental_SandboxWorkspace as SandboxWorkspace } from '@ai-sdk/provider-utils';
 import type {
   HarnessV2Skill,
   HarnessV2SkillFile,
 } from '../../v2/harness-v2-turn-settings';
+import { runBoundedSandboxCommand } from '../run-sandbox-command';
 import { normalizeSkillNameKey } from './merge-skills';
 import {
   decodeBase64Utf8,
@@ -20,12 +21,9 @@ const DEFAULT_MAX_DEPTH = 8;
  * Batched shell script used to walk skill directories, resolve symlinks,
  * enforce `workDir` confinement, and read `SKILL.md` (plus optional reference
  * files) in a single sandbox round-trip. This exists because
- * `Experimental_SandboxSession` does not yet support batch-reading files (nor
- * symlink-target inspection) natively, and issuing sequential per-file calls
- * over a remote sandbox is prohibitively slow.
- *
- * TODO: Migrate to native batch file reading once `Experimental_SandboxSession`
- * supports it.
+ * `Experimental_SandboxWorkspace` does not yet support symlink-target
+ * inspection natively, and issuing sequential per-file calls over a remote
+ * sandbox is prohibitively slow.
  */
 function buildReadSkillsScript(options: {
   maxFileBytes: number;
@@ -153,7 +151,7 @@ done
 
 /**
  * Reads skills from direct subdirectories (`<directoryPath>/<skillName>/SKILL.md`)
- * inside the sandbox session's `workDir` in a single batched sandbox command.
+ * inside the sandbox workspace's `workDir` in a single batched sandbox command.
  *
  * Every entry in `directoryPaths` must be a relative POSIX path inside
  * `workDir`. Symlinks are followed and any directory, `SKILL.md`, or
@@ -170,9 +168,9 @@ done
  */
 export async function readWorkDirSkills(options: {
   /**
-   * Sandbox session whose default working directory is the session `workDir`.
+   * Sandbox workspace whose default working directory is the session `workDir`.
    */
-  sandboxSession: SandboxSession;
+  workspace: SandboxWorkspace;
 
   /**
    * Relative POSIX directory paths within `workDir` to scan (e.g.
@@ -212,7 +210,7 @@ export async function readWorkDirSkills(options: {
   abortSignal?: AbortSignal;
 }): Promise<Record<string, HarnessV2Skill[]>> {
   const {
-    sandboxSession,
+    workspace,
     directoryPaths,
     includeReferenceFiles = false,
     maxFileBytes = DEFAULT_MAX_FILE_BYTES,
@@ -249,7 +247,8 @@ export async function readWorkDirSkills(options: {
     ),
   ].join(' ');
   const maxOutputLength = Math.ceil(safeMaxTotalBytes / 3) * 4 + 128 * 1024;
-  const result = await sandboxSession.run({
+  const result = await runBoundedSandboxCommand({
+    workspace,
     command: `sh -c ${shellQuote({ value: script })} -- ${args}`,
     maxOutputLength,
     abortSignal,

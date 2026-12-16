@@ -1,5 +1,9 @@
-import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
+import type {
+  Experimental_Sandbox as Sandbox,
+  Experimental_SandboxRunOptions as SandboxRunOptions,
+} from '@ai-sdk/provider-utils';
 import { describe, expect, test, vi } from 'vitest';
+import { createMockSandbox } from '../../../test/mock-sandbox';
 import {
   evaluateBuiltinToolApprovalPolicy,
   getUnsupportedRestrictiveBuiltinToolApprovalPolicyError,
@@ -661,10 +665,10 @@ describe('resolveBuiltinToolApprovalPolicy', () => {
 });
 
 /**
- * Creates a sandbox session whose canonical-path probe echoes every resolved
+ * Creates a sandbox whose canonical-path probe echoes every resolved
  * path, so canonical evaluation mirrors lexical evaluation.
  */
-function createCanonicalSandboxSession(): SandboxSession {
+function createCanonicalSandbox(): Sandbox {
   const encodePath = (value: string): string => {
     let binary = '';
     for (const byte of new TextEncoder().encode(value)) {
@@ -675,7 +679,7 @@ function createCanonicalSandboxSession(): SandboxSession {
   const decodeShellArg = (value: string): string =>
     value.slice(1, -1).replaceAll("'\\''", "'");
 
-  const run: SandboxSession['run'] = async ({ command }) => {
+  const run = async ({ command }: SandboxRunOptions) => {
     const records: string[] = [];
     let rootIndex = 0;
     for (const match of command.matchAll(
@@ -694,39 +698,20 @@ function createCanonicalSandboxSession(): SandboxSession {
     return { exitCode: 0, stdout: `${records.join('\n')}\n`, stderr: '' };
   };
 
-  return {
-    description: 'canonical mock sandbox',
-    readFile: async () => null,
-    readBinaryFile: async () => null,
-    readTextFile: async () => null,
-    writeFile: async () => {},
-    writeBinaryFile: async () => {},
-    writeTextFile: async () => {},
-    stat: async () => null,
-    listDirectory: async () => null,
-    deleteFile: async () => false,
-    spawn: async () => ({
-      stdout: new ReadableStream<Uint8Array>(),
-      stderr: new ReadableStream<Uint8Array>(),
-      stdin: new WritableStream<Uint8Array>(),
-      wait: async () => ({ exitCode: 0 }),
-      kill: async () => {},
-    }),
-    run,
-  };
+  return createMockSandbox({ run });
 }
 
 describe('file path rule matching', () => {
   const getHomeDir = async () => '/home/user';
-  const getSandboxSession = async () => createCanonicalSandboxSession();
+  const getSandbox = async () => createCanonicalSandbox();
 
   /**
    * The canonical-evaluation modes to check each case in: lexical only, and
    * lexical plus canonical, which must agree.
    */
-  const evaluationModes: Array<typeof getSandboxSession | undefined> = [
+  const evaluationModes: Array<typeof getSandbox | undefined> = [
     undefined,
-    getSandboxSession,
+    getSandbox,
   ];
 
   const recursivePolicy = validateBuiltinToolApprovalPolicy({
@@ -761,7 +746,7 @@ describe('file path rule matching', () => {
             canonicalTool,
             getWorkDir: async () => workDir,
             getHomeDir,
-            getSandboxSession: sandboxMode,
+            getSandbox: sandboxMode,
           });
 
         for (const filePath of [
@@ -827,7 +812,7 @@ describe('file path rule matching', () => {
             canonicalTool: { kind: 'editFile', filePath },
             getWorkDir: async () => workDir,
             getHomeDir,
-            getSandboxSession: sandboxMode,
+            getSandbox: sandboxMode,
           });
         await expect(
           evaluateEdit(`${workDir}/protected/x.ts`),
@@ -843,7 +828,7 @@ describe('file path rule matching', () => {
             canonicalTool: { kind: 'readFile', filePath },
             getWorkDir: async () => '/workspace/project',
             getHomeDir: async () => homeDir,
-            getSandboxSession: sandboxMode,
+            getSandbox: sandboxMode,
           });
         await expect(evaluateRead(`${homeDir}/.ssh/id_rsa`)).resolves.toEqual({
           type: 'denied',
@@ -892,7 +877,7 @@ describe('file path rule matching', () => {
             },
             getWorkDir: async () => '/workspace/project',
             getHomeDir: failingGetHomeDir,
-            getSandboxSession: sandboxMode,
+            getSandbox: sandboxMode,
           }),
         ).resolves.toEqual({ type: 'denied' });
 
@@ -902,7 +887,7 @@ describe('file path rule matching', () => {
             canonicalTool: { kind: 'readFile', filePath: 'src/app.ts' },
             getWorkDir: async () => '/workspace/project',
             getHomeDir: failingGetHomeDir,
-            getSandboxSession: sandboxMode,
+            getSandbox: sandboxMode,
           }),
         ).resolves.toEqual({ type: 'denied' });
 
@@ -915,7 +900,7 @@ describe('file path rule matching', () => {
             },
             getWorkDir: async () => '/workspace/project',
             getHomeDir: failingGetHomeDir,
-            getSandboxSession: sandboxMode,
+            getSandbox: sandboxMode,
           }),
         ).resolves.toEqual({ type: 'user-approval' });
       }

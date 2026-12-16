@@ -1,8 +1,7 @@
-import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
+import type { Experimental_Sandbox as Sandbox } from '@ai-sdk/provider-utils';
 import { harnessStateDirectoryPath } from '../../../utils/harness-state-directory-path';
 import { resolveSandboxHomeDir } from '../../../utils/sandbox-home-dir';
 import type { HarnessV2Bootstrap } from '../../../v2/harness-v2-bootstrap';
-import type { HarnessV2NetworkSandboxSession } from '../../../v2/harness-v2-network-sandbox-session';
 import {
   applyBootstrapRecipe,
   hashHarnessBootstrap,
@@ -15,9 +14,9 @@ import {
  */
 export async function bootstrapSandbox(options: {
   /**
-   * Sandbox session to prepare.
+   * Sandbox to prepare.
    */
-  sandboxSession: SandboxSession | HarnessV2NetworkSandboxSession;
+  sandbox: Sandbox;
 
   /**
    * Adapter's bootstrap recipe, if it has one.
@@ -29,18 +28,18 @@ export async function bootstrapSandbox(options: {
    */
   abortSignal: AbortSignal;
 }): Promise<void> {
-  const { sandboxSession, bootstrap: recipe, abortSignal } = options;
+  const { sandbox, bootstrap: recipe, abortSignal } = options;
   if (recipe == null) {
     return;
   }
 
   await applyBootstrapRecipe({
-    session: sandboxSession,
+    workspace: sandbox.workspace,
     recipe,
     identity: await hashHarnessBootstrap(recipe),
     stateDirectory: harnessStateDirectoryPath({
       sandboxHomeDir: await resolveSandboxHomeDir({
-        sandbox: sandboxSession,
+        sandbox: sandbox.workspace,
         abortSignal,
       }),
     }),

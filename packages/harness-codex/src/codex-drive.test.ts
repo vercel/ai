@@ -316,7 +316,7 @@ function createFakeCodex(options: {
         stdin,
         stdout: stdout.readable,
         stderr: new ReadableStream<Uint8Array>({ start: c => c.close() }),
-        wait: async () => ({ exitCode: 0 }),
+        exited: Promise.resolve({ exitCode: 0 }),
         kill: vi.fn(async () => exit()),
       };
     },
@@ -388,21 +388,58 @@ function createContext(options: {
       ),
   };
 
+  const run = vi.fn(async ({ command }: { command: string }) => ({
+    exitCode: 0,
+    stdout: command.endsWith('pwd -P')
+      ? `/canonical${/cd -- '([^']+)'/.exec(command)?.[1]}\n`
+      : '/home/user',
+    stderr: '',
+  }));
+  const readTextFile = vi.fn(async (_options: { path: string }) => null);
+  const writeFiles = vi.fn(
+    async (_options: {
+      files: ReadonlyArray<{ path: string; content: string }>;
+    }) => {},
+  );
+  const spawn = vi.fn(
+    async (spawnOptions: {
+      command: string;
+      workingDirectory?: string;
+      env?: Record<string, string>;
+      stdin?: 'pipe' | 'ignore';
+    }) => {
+      if (spawnOptions.stdin === 'pipe') {
+        return options.codex.spawn(spawnOptions);
+      }
+      const result = await run(spawnOptions);
+      const encoder = new TextEncoder();
+      const toStream = (text: string) =>
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            if (text.length > 0) controller.enqueue(encoder.encode(text));
+            controller.close();
+          },
+        });
+      return {
+        stdout: toStream(result.stdout),
+        stderr: toStream(result.stderr),
+        exited: Promise.resolve({ exitCode: result.exitCode }),
+        kill: vi.fn(async () => {}),
+      };
+    },
+  );
   const sandboxSession = {
-    run: vi.fn(async ({ command }: { command: string }) => ({
-      exitCode: 0,
-      stdout: command.endsWith('pwd -P')
-        ? `/canonical${/cd -- '([^']+)'/.exec(command)?.[1]}\n`
-        : '/home/user',
-      stderr: '',
-    })),
-    readTextFile: vi.fn(async (_options: { path: string }) => null),
-    writeTextFile: vi.fn(
-      async (_options: { path: string; content: string }) => {},
-    ),
-    spawn: options.codex.spawn,
+    id: 'test-sandbox',
+    workspace: {
+      run,
+      readTextFile,
+      writeFiles,
+      spawn,
+    },
     addRequestTransformations: vi.fn(
-      async (_transformations: Array<{ transform: unknown }>) => {},
+      async (_options: {
+        transformations: ReadonlyArray<{ transform: unknown }>;
+      }) => {},
     ),
   };
 
@@ -878,13 +915,14 @@ describe('CodexDrive', () => {
             "CODEX_API_KEY": "<placeholder>",
             "CODEX_HOME": "/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home",
           },
-          "stdin": true,
+          "stdin": "pipe",
           "workingDirectory": "/work",
         },
       ]
     `);
-    expect(sandboxSession.run.mock.calls.map(([call]) => call.command))
-      .toMatchInlineSnapshot(`
+    expect(
+      sandboxSession.workspace.run.mock.calls.map(([call]) => call.command),
+    ).toMatchInlineSnapshot(`
         [
           "printf "%s" "$HOME"",
           "mkdir -p -- '/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home' && cd -- '/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home' && rm -rf -- 'AGENTS.md' 'AGENTS.override.md' 'config.toml' 'hooks.json' 'managed_config.toml' 'requirements.toml' 'rules' 'skills' && mkdir -p -- rules && pwd -P",
@@ -988,8 +1026,8 @@ describe('CodexDrive', () => {
 
       Only respond with your \`final\` message once you have fully addressed the user request."
     `);
-    const writes = sandboxSession.writeTextFile.mock.calls.map(
-      ([call]) => call,
+    const writes = sandboxSession.workspace.writeFiles.mock.calls.flatMap(
+      ([call]) => call.files,
     );
     expect(writes.map(call => call.path)).toMatchInlineSnapshot(`
       [
@@ -1008,14 +1046,17 @@ describe('CodexDrive', () => {
       config = [{path="/work/.agents/skills/planted/SKILL.md",enabled=false},{path="/home/user/.agents/skills/user/SKILL.md",enabled=false}]
       "
     `);
-    const removal = sandboxSession.run.mock.calls.findIndex(([call]) =>
-      call.command.endsWith(
-        "rm -rf -- 'AGENTS.md' 'AGENTS.override.md' 'config.toml' 'hooks.json' 'managed_config.toml' 'requirements.toml' 'rules' 'skills' && mkdir -p -- rules",
-      ),
+    const removal = sandboxSession.workspace.run.mock.calls.findIndex(
+      ([call]) =>
+        call.command.endsWith(
+          "rm -rf -- 'AGENTS.md' 'AGENTS.override.md' 'config.toml' 'hooks.json' 'managed_config.toml' 'requirements.toml' 'rules' 'skills' && mkdir -p -- rules",
+        ),
     );
     expect(
-      sandboxSession.writeTextFile.mock.invocationCallOrder[1],
-    ).toBeGreaterThan(sandboxSession.run.mock.invocationCallOrder[removal]);
+      sandboxSession.workspace.writeFiles.mock.invocationCallOrder[1],
+    ).toBeGreaterThan(
+      sandboxSession.workspace.run.mock.invocationCallOrder[removal],
+    );
   });
 
   test('fails the turn without starting it when Codex keeps a skill on that the turn does not have', async () => {
@@ -1116,8 +1157,8 @@ describe('CodexDrive', () => {
     );
     expect(workDirFiles.readWorkDirInstructionsV2).not.toHaveBeenCalled();
     expect(
-      sandboxSession.writeTextFile.mock.calls
-        .map(([call]) => call)
+      sandboxSession.workspace.writeFiles.mock.calls
+        .flatMap(([call]) => call.files)
         .filter(call => call.path.endsWith('SKILL.md'))
         .map(({ path, content }) => ({ path, content })),
     ).toMatchInlineSnapshot(`
@@ -4162,8 +4203,8 @@ describe('CodexDrive', () => {
     await new CodexDrive({ context, sessionId: 'session-1' }).run();
 
     expect(
-      sandboxSession.writeTextFile.mock.calls
-        .map(([call]) => call)
+      sandboxSession.workspace.writeFiles.mock.calls
+        .flatMap(([call]) => call.files)
         .filter(call => call.path.endsWith('/config.toml'))
         .map(call => call.content),
     ).toMatchInlineSnapshot(`
@@ -4190,7 +4231,7 @@ describe('CodexDrive', () => {
 
     expect(
       sandboxSession.addRequestTransformations.mock.calls.map(
-        ([[transformation]]) => transformation?.transform,
+        ([call]) => call.transformations[0]?.transform,
       ),
     ).toMatchInlineSnapshot(`
       [

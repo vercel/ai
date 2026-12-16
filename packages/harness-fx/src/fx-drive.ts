@@ -1363,7 +1363,7 @@ export class FxDrive {
       let instructions = '';
       if (workDirAgentInstructions) {
         const files = await readWorkDirInstructionsV2({
-          sandboxSession: session,
+          workspace: session.workspace,
           filePaths: ['AGENTS.md'],
           abortSignal: this.context.stopAbortSignal,
         });
@@ -1388,7 +1388,7 @@ export class FxDrive {
       const skills: HarnessV2TurnSettings['skills'][number][] = [];
       if (workDirAgentSkills) {
         const skillsByDir = await readWorkDirSkillsV2({
-          sandboxSession: session,
+          workspace: session.workspace,
           directoryPaths: ['.agents/skills'],
           includeReferenceFiles: true,
           abortSignal: this.context.stopAbortSignal,

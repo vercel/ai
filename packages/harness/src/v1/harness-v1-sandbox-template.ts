@@ -1,9 +1,3 @@
-import type { Experimental_SandboxSession } from '@ai-sdk/provider-utils';
+import type { Experimental_SandboxTemplate } from '@ai-sdk/provider-utils';
 
-export type HarnessV1SandboxTemplate = {
-  readonly identity: string;
-  readonly prepare: (options: {
-    readonly session: Experimental_SandboxSession;
-    readonly abortSignal?: AbortSignal;
-  }) => Promise<void>;
-};
+export type HarnessV1SandboxTemplate = Experimental_SandboxTemplate;

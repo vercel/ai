@@ -5,7 +5,7 @@ import {
 } from '@ai-sdk/provider';
 import {
   getErrorMessage,
-  type Experimental_SandboxSession as SandboxSession,
+  type Experimental_Sandbox as Sandbox,
   type ToolSet,
 } from '@ai-sdk/provider-utils';
 import { NoSuchToolError } from 'ai';
@@ -288,10 +288,10 @@ export function createGateBuiltinToolFunction(options: {
   getHomeDir?: () => Promise<string | undefined>;
 
   /**
-   * Lazily resolves the session's sandbox session for canonicalizing symlinked
+   * Lazily resolves the session's sandbox for canonicalizing symlinked
    * file paths during approval evaluation.
    */
-  getSandboxSession?: () => Promise<SandboxSession>;
+  getSandbox?: () => Promise<Sandbox>;
 
   /**
    * Abort signal of the drive that owns this function.
@@ -311,7 +311,7 @@ export function createGateBuiltinToolFunction(options: {
     getActiveBuiltinToolNames,
     getWorkDir = async () => '/',
     getHomeDir = async () => undefined,
-    getSandboxSession,
+    getSandbox,
     abortSignal,
   } = options;
 
@@ -646,7 +646,7 @@ export function createGateBuiltinToolFunction(options: {
             canonicalTool,
             getWorkDir,
             getHomeDir,
-            getSandboxSession,
+            getSandbox,
             abortSignal,
           });
       if (status.type !== 'not-applicable') {

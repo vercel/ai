@@ -1,4 +1,3 @@
-import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
 import {
   createReadTool,
   DEFAULT_MAX_BYTES,
@@ -11,6 +10,7 @@ import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { createPiReadTool } from './pi-read-tool';
 import { createPiSandboxOperations } from './pi-sandbox-operations';
+import { createTestSandbox } from './test-helpers';
 
 // 1x1 transparent PNG
 const ONE_BY_ONE_PNG = Buffer.from(
@@ -19,15 +19,19 @@ const ONE_BY_ONE_PNG = Buffer.from(
 );
 
 async function setup() {
-  const session = await createJustBashNetworkSandboxSession();
-  const workDir = `${session.defaultWorkingDirectory}/project`;
-  await session.writeTextFile({
-    path: `${workDir}/notes.txt`,
-    content: 'line1\nline2\nline3\nline4\nline5',
+  const { workspace, defaultWorkingDirectory } = await createTestSandbox();
+  const workDir = `${defaultWorkingDirectory}/project`;
+  await workspace.writeFiles({
+    files: [
+      {
+        path: `${workDir}/notes.txt`,
+        content: 'line1\nline2\nline3\nline4\nline5',
+      },
+    ],
   });
-  const operations = createPiSandboxOperations({ session });
+  const operations = createPiSandboxOperations({ workspace });
   const tool = createPiReadTool({ operations, workDir });
-  return { session, workDir, operations, tool };
+  return { workspace, workDir, operations, tool };
 }
 
 function text(result: { content: Array<{ type: string; text?: string }> }) {
@@ -56,7 +60,7 @@ describe('createPiReadTool', () => {
       await writeFile(curlyHostFile, 'host-curly');
       await writeFile(amPmHostFile, 'host-ampm');
 
-      const session = await createJustBashNetworkSandboxSession();
+      const { workspace } = await createTestSandbox();
       /*
        * Place variant files in the sandbox at the exact same paths as the host
        * temp directory. If the read tool probed the host filesystem via
@@ -64,17 +68,21 @@ describe('createPiReadTool', () => {
        * ASCII-space inputs to these variant paths and read them from the
        * sandbox.
        */
-      await session.writeTextFile({
-        path: `${hostDir}/Capture d\u2019ecran.txt`,
-        content: 'sandbox-secret-curly',
-      });
-      await session.writeTextFile({
-        path: `${hostDir}/Screen 10\u202FAM.txt`,
-        content: 'sandbox-secret-ampm',
+      await workspace.writeFiles({
+        files: [
+          {
+            path: `${hostDir}/Capture d\u2019ecran.txt`,
+            content: 'sandbox-secret-curly',
+          },
+          {
+            path: `${hostDir}/Screen 10\u202FAM.txt`,
+            content: 'sandbox-secret-ampm',
+          },
+        ],
       });
 
       const accessedPaths: string[] = [];
-      const baseOps = createPiSandboxOperations({ session });
+      const baseOps = createPiSandboxOperations({ workspace });
       const trackedOps: ReadOperations = {
         ...baseOps,
         async access(filePath) {
@@ -145,14 +153,13 @@ describe('createPiReadTool', () => {
   });
 
   test('truncates text files exceeding line or byte limits', async () => {
-    const { session, workDir, tool } = await setup();
+    const { workspace, workDir, tool } = await setup();
     const manyLines = Array.from(
       { length: DEFAULT_MAX_LINES + 5 },
       (_, index) => `row-${index + 1}`,
     ).join('\n');
-    await session.writeTextFile({
-      path: `${workDir}/many-lines.txt`,
-      content: manyLines,
+    await workspace.writeFiles({
+      files: [{ path: `${workDir}/many-lines.txt`, content: manyLines }],
     });
 
     const lineTruncated = await tool.execute(
@@ -166,9 +173,8 @@ describe('createPiReadTool', () => {
     expect(lineTruncated.details?.truncation?.truncatedBy).toBe('lines');
 
     const hugeFirstLine = 'x'.repeat(DEFAULT_MAX_BYTES + 100);
-    await session.writeTextFile({
-      path: `${workDir}/huge-line.txt`,
-      content: hugeFirstLine,
+    await workspace.writeFiles({
+      files: [{ path: `${workDir}/huge-line.txt`, content: hugeFirstLine }],
     });
 
     const firstLineExceeded = await tool.execute(
@@ -184,10 +190,9 @@ describe('createPiReadTool', () => {
   });
 
   test('reads images and returns image content block', async () => {
-    const { session, workDir, tool } = await setup();
-    await session.writeBinaryFile({
-      path: `${workDir}/pixel.png`,
-      content: ONE_BY_ONE_PNG,
+    const { workspace, workDir, tool } = await setup();
+    await workspace.writeFiles({
+      files: [{ path: `${workDir}/pixel.png`, content: ONE_BY_ONE_PNG }],
     });
 
     const result = await tool.execute(
@@ -224,14 +229,13 @@ describe('createPiReadTool', () => {
   });
 
   test('omits images whose declared header dimensions exceed host decoding limits', async () => {
-    const { session, workDir, tool } = await setup();
+    const { workspace, workDir, tool } = await setup();
 
     const hugePng = Buffer.from(ONE_BY_ONE_PNG);
     hugePng.writeUInt32BE(20_000, 16);
     hugePng.writeUInt32BE(20_000, 20);
-    await session.writeBinaryFile({
-      path: `${workDir}/bomb.png`,
-      content: hugePng,
+    await workspace.writeFiles({
+      files: [{ path: `${workDir}/bomb.png`, content: hugePng }],
     });
 
     const pngResult = await tool.execute(
@@ -247,9 +251,8 @@ describe('createPiReadTool', () => {
     hugeGif.write('GIF89a', 0, 'ascii');
     hugeGif.writeUInt16LE(10_000, 6);
     hugeGif.writeUInt16LE(10_000, 8);
-    await session.writeBinaryFile({
-      path: `${workDir}/bomb.gif`,
-      content: hugeGif,
+    await workspace.writeFiles({
+      files: [{ path: `${workDir}/bomb.gif`, content: hugeGif }],
     });
 
     const gifResult = await tool.execute(

@@ -1,6 +1,10 @@
 import type { HarnessV2Skill } from '@ai-sdk/harness';
-import { shellQuote, writeSkills } from '@ai-sdk/harness/utils';
-import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
+import {
+  runBoundedSandboxCommand,
+  shellQuote,
+  writeSkills,
+} from '@ai-sdk/harness/utils';
+import type { Experimental_SandboxWorkspace as SandboxWorkspace } from '@ai-sdk/provider-utils';
 import { posix } from 'node:path';
 import type { CodexAppServer } from './codex-app-server';
 import { toToml } from './codex-command';
@@ -74,13 +78,21 @@ export const CODEX_REQUIRE_APPROVAL_RULES = `prefix_rule(\n  pattern = [${JSON.s
  * Writes `$CODEX_HOME/rules/require-approval.rules` into the sandbox.
  */
 async function writeCodexApprovalRules(options: {
-  sandboxSession: SandboxSession;
+  workspace: SandboxWorkspace;
   codexHomePath: string;
   abortSignal: AbortSignal;
 }): Promise<void> {
-  await options.sandboxSession.writeTextFile({
-    path: posix.join(options.codexHomePath, 'rules', 'require-approval.rules'),
-    content: CODEX_REQUIRE_APPROVAL_RULES,
+  await options.workspace.writeFiles({
+    files: [
+      {
+        path: posix.join(
+          options.codexHomePath,
+          'rules',
+          'require-approval.rules',
+        ),
+        content: CODEX_REQUIRE_APPROVAL_RULES,
+      },
+    ],
     abortSignal: options.abortSignal,
   });
 }
@@ -106,9 +118,9 @@ export type CodexHome = {
  */
 export async function resetCodexHome(options: {
   /**
-   * Sandbox of the directory.
+   * Sandbox workspace of the directory.
    */
-  sandboxSession: SandboxSession;
+  workspace: SandboxWorkspace;
 
   /**
    * Path of the directory.
@@ -120,8 +132,9 @@ export async function resetCodexHome(options: {
    */
   abortSignal: AbortSignal;
 }): Promise<CodexHome> {
-  const { sandboxSession, path, abortSignal } = options;
-  const result = await sandboxSession.run({
+  const { workspace, path, abortSignal } = options;
+  const result = await runBoundedSandboxCommand({
+    workspace,
     command: [
       `mkdir -p -- ${shellQuote(path)}`,
       `cd -- ${shellQuote(path)}`,
@@ -138,7 +151,7 @@ export async function resetCodexHome(options: {
     );
   }
   await writeCodexApprovalRules({
-    sandboxSession,
+    workspace,
     codexHomePath: path,
     abortSignal,
   });
@@ -163,9 +176,9 @@ export async function hydrateCodexSandboxSkills(options: {
   server: CodexAppServer;
 
   /**
-   * Sandbox of the Codex home directory.
+   * Sandbox workspace of the Codex home directory.
    */
-  sandboxSession: SandboxSession;
+  workspace: SandboxWorkspace;
 
   /**
    * Codex home directory of the session.
@@ -187,9 +200,10 @@ export async function hydrateCodexSandboxSkills(options: {
    */
   abortSignal: AbortSignal;
 }): Promise<void> {
-  const { server, sandboxSession, codexHome, workDir, skills, abortSignal } =
+  const { server, workspace, codexHome, workDir, skills, abortSignal } =
     options;
-  const removal = await sandboxSession.run({
+  const removal = await runBoundedSandboxCommand({
+    workspace,
     command: `cd -- ${shellQuote(codexHome.path)} && rm -rf -- ${CODEX_HOME_SETTINGS.map(file => shellQuote(file)).join(' ')} && mkdir -p -- rules`,
     maxOutputLength: 8192,
     abortSignal,
@@ -200,13 +214,13 @@ export async function hydrateCodexSandboxSkills(options: {
     );
   }
   await writeCodexApprovalRules({
-    sandboxSession,
+    workspace,
     codexHomePath: codexHome.path,
     abortSignal,
   });
   if (skills.length > 0) {
     await writeSkills({
-      sandbox: sandboxSession,
+      sandbox: workspace,
       homePath: codexHome.path,
       skillsDir: 'skills',
       skills,
@@ -243,9 +257,13 @@ export async function hydrateCodexSandboxSkills(options: {
   };
 
   const others = await listSkills();
-  await sandboxSession.writeTextFile({
-    path: posix.join(codexHome.path, 'config.toml'),
-    content: `[skills]\nconfig = ${toToml(others.map(skill => ({ path: skill.path, enabled: false })))}\n`,
+  await workspace.writeFiles({
+    files: [
+      {
+        path: posix.join(codexHome.path, 'config.toml'),
+        content: `[skills]\nconfig = ${toToml(others.map(skill => ({ path: skill.path, enabled: false })))}\n`,
+      },
+    ],
     abortSignal,
   });
   await server.request({

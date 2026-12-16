@@ -1,19 +1,18 @@
 import {
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
-  type Experimental_SandboxSession as SandboxSession,
+  type Experimental_Sandbox as Sandbox,
 } from '@ai-sdk/provider-utils';
-import type { HarnessV2NetworkSandboxSession } from '../../v2/harness-v2-network-sandbox-session';
 
 /**
- * Resolves a sandbox session from its stable sandbox ID.
+ * Resolves a sandbox from its stable sandbox ID.
  */
-export type HarnessAgentSandboxSessionResolver = (options: {
-  /** Stable identifier used to look up the sandbox session. */
+export type HarnessAgentSandboxResolver = (options: {
+  /** Stable identifier used to look up the sandbox. */
   sandboxId: string;
   /** Aborts sandbox lookup when the resolver is replaced. */
   abortSignal: AbortSignal;
-}) => Promise<SandboxSession | HarnessV2NetworkSandboxSession>;
+}) => Sandbox | PromiseLike<Sandbox>;
 
 /**
  * Session identity and sandbox access used by HarnessAgent.
@@ -47,14 +46,12 @@ export type HarnessAgentSession = {
   /**
    * Rebinds lazy lookup to the current agent and aborts any in-progress lookup.
    */
-  setSandboxSessionResolver(
-    sandboxSessionResolver: HarnessAgentSandboxSessionResolver,
-  ): void;
+  setSandboxResolver(sandboxResolver: HarnessAgentSandboxResolver): void;
 
   /**
-   * Resolves the sandbox session for the current agent operation.
+   * Resolves the sandbox for the current agent operation.
    */
-  getSandboxSession(): Promise<SandboxSession | HarnessV2NetworkSandboxSession>;
+  getSandbox(): Promise<Sandbox>;
 };
 
 /**
@@ -67,17 +64,10 @@ export class DefaultHarnessAgentSession implements HarnessAgentSession {
   readonly sessionId: string;
   readonly sandboxId: string;
   readonly runId: string;
-  private sandboxSession:
-    | SandboxSession
-    | HarnessV2NetworkSandboxSession
-    | undefined;
-  private sandboxSessionResolver:
-    | HarnessAgentSandboxSessionResolver
-    | undefined;
-  private sandboxSessionResolutionPromise:
-    | Promise<SandboxSession | HarnessV2NetworkSandboxSession>
-    | undefined;
-  private sandboxSessionResolutionAbortController: AbortController | undefined;
+  private sandbox: Sandbox | undefined;
+  private sandboxResolver: HarnessAgentSandboxResolver | undefined;
+  private sandboxResolutionPromise: Promise<Sandbox> | undefined;
+  private sandboxResolutionAbortController: AbortController | undefined;
 
   /**
    * Persists only stable identity, leaving process-local sandbox access behind.
@@ -108,12 +98,12 @@ export class DefaultHarnessAgentSession implements HarnessAgentSession {
     sessionId: string;
     sandboxId: string;
     runId: string;
-    sandboxSession?: SandboxSession | HarnessV2NetworkSandboxSession;
+    sandbox?: Sandbox;
   }) {
     this.sessionId = options.sessionId;
     this.sandboxId = options.sandboxId;
     this.runId = options.runId;
-    this.sandboxSession = options.sandboxSession;
+    this.sandbox = options.sandbox;
   }
 
   /**
@@ -127,76 +117,68 @@ export class DefaultHarnessAgentSession implements HarnessAgentSession {
   /**
    * Rebinds lookup to the current agent and aborts any in-progress lookup.
    */
-  setSandboxSessionResolver(
-    sandboxSessionResolver: HarnessAgentSandboxSessionResolver,
-  ): void {
+  setSandboxResolver(sandboxResolver: HarnessAgentSandboxResolver): void {
     const activeResolutionAbortController =
-      this.sandboxSessionResolutionAbortController;
-    this.sandboxSessionResolutionAbortController = undefined;
-    this.sandboxSessionResolutionPromise = undefined;
-    this.sandboxSessionResolver = sandboxSessionResolver;
+      this.sandboxResolutionAbortController;
+    this.sandboxResolutionAbortController = undefined;
+    this.sandboxResolutionPromise = undefined;
+    this.sandboxResolver = sandboxResolver;
     activeResolutionAbortController?.abort();
   }
 
   /**
-   * Returns the retained sandbox session or lazily resolves and caches it.
-   * Rejects when neither a sandbox session nor a resolver is available.
+   * Returns the retained sandbox or lazily resolves and caches it.
+   * Rejects when neither a sandbox nor a resolver is available.
    */
-  async getSandboxSession(): Promise<
-    SandboxSession | HarnessV2NetworkSandboxSession
-  > {
-    if (this.sandboxSession != null) {
-      return this.sandboxSession;
+  async getSandbox(): Promise<Sandbox> {
+    if (this.sandbox != null) {
+      return this.sandbox;
     }
 
-    if (this.sandboxSessionResolutionPromise != null) {
-      return this.sandboxSessionResolutionPromise;
+    if (this.sandboxResolutionPromise != null) {
+      return this.sandboxResolutionPromise;
     }
 
-    if (this.sandboxSessionResolver == null) {
+    if (this.sandboxResolver == null) {
       throw new Error(
-        'HarnessAgentSession: no sandbox session or sandbox session resolver is available.',
+        'HarnessAgentSession: no sandbox or sandbox resolver is available.',
       );
     }
 
     const abortController = new AbortController();
-    this.sandboxSessionResolutionAbortController = abortController;
-    let sandboxSessionResolutionPromise: Promise<
-      SandboxSession | HarnessV2NetworkSandboxSession
-    >;
+    this.sandboxResolutionAbortController = abortController;
+    let sandboxResolutionPromise: Promise<Sandbox>;
 
     try {
-      sandboxSessionResolutionPromise = this.sandboxSessionResolver({
-        sandboxId: this.sandboxId,
-        abortSignal: abortController.signal,
-      });
+      sandboxResolutionPromise = Promise.resolve(
+        this.sandboxResolver({
+          sandboxId: this.sandboxId,
+          abortSignal: abortController.signal,
+        }),
+      );
     } catch (error) {
-      if (this.sandboxSessionResolutionAbortController === abortController) {
-        this.sandboxSessionResolutionAbortController = undefined;
+      if (this.sandboxResolutionAbortController === abortController) {
+        this.sandboxResolutionAbortController = undefined;
       }
       throw error;
     }
 
-    if (this.sandboxSessionResolutionAbortController === abortController) {
-      this.sandboxSessionResolutionPromise = sandboxSessionResolutionPromise;
+    if (this.sandboxResolutionAbortController === abortController) {
+      this.sandboxResolutionPromise = sandboxResolutionPromise;
     }
 
     try {
-      const sandboxSession = await sandboxSessionResolutionPromise;
-      if (
-        this.sandboxSessionResolutionPromise === sandboxSessionResolutionPromise
-      ) {
-        this.sandboxSession = sandboxSession;
+      const sandbox = await sandboxResolutionPromise;
+      if (this.sandboxResolutionPromise === sandboxResolutionPromise) {
+        this.sandbox = sandbox;
       }
-      return sandboxSession;
+      return sandbox;
     } finally {
-      if (
-        this.sandboxSessionResolutionPromise === sandboxSessionResolutionPromise
-      ) {
-        this.sandboxSessionResolutionPromise = undefined;
+      if (this.sandboxResolutionPromise === sandboxResolutionPromise) {
+        this.sandboxResolutionPromise = undefined;
       }
-      if (this.sandboxSessionResolutionAbortController === abortController) {
-        this.sandboxSessionResolutionAbortController = undefined;
+      if (this.sandboxResolutionAbortController === abortController) {
+        this.sandboxResolutionAbortController = undefined;
       }
     }
   }

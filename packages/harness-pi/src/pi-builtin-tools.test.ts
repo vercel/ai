@@ -1,4 +1,3 @@
-import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,16 +9,21 @@ import {
   type PiBuiltinToolInput,
   type PiBuiltinToolName,
 } from './pi-builtin-tools';
+import { statSandboxPath } from './pi-sandbox-operations';
+import { createTestSandbox } from './test-helpers';
 
 async function setup() {
-  const session = await createJustBashNetworkSandboxSession();
-  const workDir = `${session.defaultWorkingDirectory}/project`;
-  await session.writeTextFile({
-    path: `${workDir}/notes.txt`,
-    content: 'alpha\nbeta\n',
+  const {
+    sandbox: session,
+    workspace,
+    defaultWorkingDirectory,
+  } = await createTestSandbox();
+  const workDir = `${defaultWorkingDirectory}/project`;
+  await workspace.writeFiles({
+    files: [{ path: `${workDir}/notes.txt`, content: 'alpha\nbeta\n' }],
   });
   const executors = createPiBuiltinToolExecutors({
-    sandbox: { session, workDir, home: session.defaultWorkingDirectory },
+    sandbox: { session, workDir, home: defaultWorkingDirectory },
   });
   const run = <NAME extends PiBuiltinToolName>({
     toolName,
@@ -29,7 +33,7 @@ async function setup() {
     input: PiBuiltinToolInput<NAME>;
   }) =>
     executors[toolName].execute('call-1', input, new AbortController().signal);
-  return { session, workDir, run };
+  return { session, workspace, defaultWorkingDirectory, workDir, run };
 }
 
 function text(result: { content: Array<{ type: string; text?: string }> }) {
@@ -79,7 +83,7 @@ describe('createPiBuiltinToolExecutors', () => {
   });
 
   test('writes and edits a file', async () => {
-    const { session, workDir, run } = await setup();
+    const { workspace, workDir, run } = await setup();
 
     await run({
       toolName: 'write',
@@ -93,9 +97,9 @@ describe('createPiBuiltinToolExecutors', () => {
       },
     });
 
-    expect(await session.readTextFile({ path: `${workDir}/dir/new.txt` })).toBe(
-      'one three',
-    );
+    expect(
+      await workspace.readTextFile({ path: `${workDir}/dir/new.txt` }),
+    ).toBe('one three');
   });
 
   test('finds and lists files', async () => {
@@ -114,10 +118,14 @@ describe('createPiBuiltinToolExecutors', () => {
   });
 
   test('resolves a leading tilde against the sandbox home directory', async () => {
-    const { session, run } = await setup();
-    await session.writeTextFile({
-      path: `${session.defaultWorkingDirectory}/home.txt`,
-      content: 'at home',
+    const { workspace, defaultWorkingDirectory, run } = await setup();
+    await workspace.writeFiles({
+      files: [
+        {
+          path: `${defaultWorkingDirectory}/home.txt`,
+          content: 'at home',
+        },
+      ],
     });
 
     expect(
@@ -137,22 +145,20 @@ describe('createPiBuiltinToolExecutors', () => {
   });
 
   test('does not perform secondary @/file:// stripping or host homedir expansion in Pi tools', async () => {
-    const { session, workDir, run } = await setup();
+    const { workspace, defaultWorkingDirectory, workDir, run } = await setup();
     const hostHome = homedir();
-    await session.writeTextFile({
-      path: '/etc/passwd',
-      content: 'root:x:0:0',
+    await workspace.writeFiles({
+      files: [
+        { path: '/etc/passwd', content: 'root:x:0:0' },
+        {
+          path: `${defaultWorkingDirectory}/secret`,
+          content: 'sandbox-home-secret',
+        },
+        ...(hostHome !== defaultWorkingDirectory
+          ? [{ path: `${hostHome}/secret`, content: 'host-home-secret' }]
+          : []),
+      ],
     });
-    await session.writeTextFile({
-      path: `${session.defaultWorkingDirectory}/secret`,
-      content: 'sandbox-home-secret',
-    });
-    if (hostHome !== session.defaultWorkingDirectory) {
-      await session.writeTextFile({
-        path: `${hostHome}/secret`,
-        content: 'host-home-secret',
-      });
-    }
 
     for (const bypassPath of [
       '@/etc/passwd',
@@ -172,9 +178,11 @@ describe('createPiBuiltinToolExecutors', () => {
       toolName: 'write',
       input: { path: '@/etc/outside-write', content: 'written' },
     });
-    expect(await session.stat({ path: '/etc/outside-write' })).toBeNull();
     expect(
-      await session.readTextFile({ path: `${workDir}/@/etc/outside-write` }),
+      await statSandboxPath({ workspace, path: '/etc/outside-write' }),
+    ).toBeNull();
+    expect(
+      await workspace.readTextFile({ path: `${workDir}/@/etc/outside-write` }),
     ).toBe('written');
 
     await run({
@@ -184,9 +192,11 @@ describe('createPiBuiltinToolExecutors', () => {
         edits: [{ oldText: 'written', newText: 'edited' }],
       },
     });
-    expect(await session.stat({ path: '/etc/outside-write' })).toBeNull();
     expect(
-      await session.readTextFile({ path: `${workDir}/@/etc/outside-write` }),
+      await statSandboxPath({ workspace, path: '/etc/outside-write' }),
+    ).toBeNull();
+    expect(
+      await workspace.readTextFile({ path: `${workDir}/@/etc/outside-write` }),
     ).toBe('edited');
 
     expect(text(await run({ toolName: 'ls', input: { path: '@/etc' } }))).toBe(
@@ -206,16 +216,24 @@ describe('createPiBuiltinToolExecutors', () => {
     const hostDir = await mkdtemp(join(tmpdir(), 'pi-builtin-read-probe-'));
     try {
       await writeFile(join(hostDir, 'Capture d\u2019ecran.txt'), 'host-file');
-      const session = await createJustBashNetworkSandboxSession();
-      await session.writeTextFile({
-        path: `${hostDir}/Capture d\u2019ecran.txt`,
-        content: 'sandbox-curly-variant',
+      const {
+        sandbox: session,
+        workspace,
+        defaultWorkingDirectory,
+      } = await createTestSandbox();
+      await workspace.writeFiles({
+        files: [
+          {
+            path: `${hostDir}/Capture d\u2019ecran.txt`,
+            content: 'sandbox-curly-variant',
+          },
+        ],
       });
       const executors = createPiBuiltinToolExecutors({
         sandbox: {
           session,
           workDir: hostDir,
-          home: session.defaultWorkingDirectory,
+          home: defaultWorkingDirectory,
         },
       });
 

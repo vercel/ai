@@ -34,7 +34,7 @@ import {
   stopPreviousBridge,
   type HarnessReasoningLevelV2,
 } from '@ai-sdk/harness/utils';
-import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
+import type { Experimental_SandboxWorkspace as SandboxWorkspace } from '@ai-sdk/provider-utils';
 import {
   CodexAppServer,
   type CodexAppServerNotification,
@@ -896,6 +896,7 @@ export class CodexDrive {
 
     const { session: sandboxSession, workDir } = await context.sandbox();
     if (this.halted) return;
+    const workspace = sandboxSession.workspace;
     const authentication = await context.authentication();
     if (this.halted) return;
     const provider = await prepareCodexSandboxAuth({
@@ -903,10 +904,11 @@ export class CodexDrive {
       log: context.log,
       authentication,
       headers: context.headers,
+      abortSignal: context.stopAbortSignal,
     });
     if (this.halted) return;
     let { server, codexHome } = await this.getServer({
-      sandboxSession,
+      workspace,
       workDir,
       provider,
     });
@@ -922,7 +924,7 @@ export class CodexDrive {
     if (effort == null && this.effort != null) {
       await this.closeServer();
       ({ server, codexHome } = await this.getServer({
-        sandboxSession,
+        workspace,
         workDir,
         provider,
       }));
@@ -936,7 +938,7 @@ export class CodexDrive {
     const thread = await this.prepareThread({
       server,
       codexHome,
-      sandboxSession,
+      workspace,
       settings,
       tools,
       catalog: mcp?.catalog,
@@ -1033,20 +1035,20 @@ export class CodexDrive {
    * the session's Codex home directory.
    */
   private async getServer(options: {
-    sandboxSession: SandboxSession;
+    workspace: SandboxWorkspace;
     workDir: string;
     provider: CodexModelProvider;
   }): Promise<{ server: CodexAppServer; codexHome: CodexHome }> {
     if (this.server != null && this.codexHome != null) {
       return { server: this.server, codexHome: this.codexHome };
     }
-    const { sandboxSession, workDir, provider } = options;
+    const { workspace, workDir, provider } = options;
     const sandboxHomeDir = await resolveSandboxHomeDir({
-      sandbox: sandboxSession,
+      sandbox: workspace,
       abortSignal: this.context.stopAbortSignal,
     });
     const codexHome = await resetCodexHome({
-      sandboxSession,
+      workspace,
       path: harnessSessionDataDirectoryPathV2({
         homeDir: sandboxHomeDir,
         sessionId: this.sessionId,
@@ -1056,13 +1058,13 @@ export class CodexDrive {
     });
     this.codexHome = codexHome;
     await stopPreviousBridge({
-      sandbox: sandboxSession,
+      sandbox: workspace,
       bridgeStateDir: codexHome.path,
       bridgeType: APP_SERVER_TYPE,
       abortSignal: this.context.stopAbortSignal,
     });
     const server = await CodexAppServer.start({
-      sandboxSession,
+      workspace,
       command: getAppServerCommand({
         codexHome: codexHome.path,
         command: getCodexCommand({
@@ -1101,7 +1103,7 @@ export class CodexDrive {
   private async prepareThread(options: {
     server: CodexAppServer;
     codexHome: CodexHome;
-    sandboxSession: SandboxSession;
+    workspace: SandboxWorkspace;
     settings: HarnessV2TurnSettings;
 
     /**
@@ -1120,7 +1122,7 @@ export class CodexDrive {
     const {
       server,
       codexHome,
-      sandboxSession,
+      workspace,
       settings,
       tools,
       catalog,
@@ -1130,7 +1132,7 @@ export class CodexDrive {
     } = options;
     try {
       const workDirResources = await this.getWorkDirResources({
-        sandboxSession,
+        workspace,
       });
       if (this.halted) return undefined;
       const instructions = getDeveloperInstructions({
@@ -1159,7 +1161,7 @@ export class CodexDrive {
       }
       await hydrateCodexSandboxSkills({
         server,
-        sandboxSession,
+        workspace,
         codexHome,
         workDir,
         skills: mergeSkillsV2({
@@ -1180,10 +1182,10 @@ export class CodexDrive {
    * per drive.
    */
   private getWorkDirResources(options: {
-    sandboxSession: SandboxSession;
+    workspace: SandboxWorkspace;
   }): Promise<CodexWorkDirResources> {
     this.workDirResources ??= this.loadWorkDirResources({
-      sandboxSession: options.sandboxSession,
+      workspace: options.workspace,
     });
     return this.workDirResources;
   }
@@ -1195,15 +1197,15 @@ export class CodexDrive {
    * within the work directory.
    */
   private async loadWorkDirResources(options: {
-    sandboxSession: SandboxSession;
+    workspace: SandboxWorkspace;
   }): Promise<CodexWorkDirResources> {
-    const { sandboxSession } = options;
+    const { workspace } = options;
     const { trustPolicy, stopAbortSignal: abortSignal } = this.context;
     const resources: CodexWorkDirResources = { skills: [] };
 
     if (trustPolicy.workDirAgentInstructions) {
       const files = await readWorkDirInstructionsV2({
-        sandboxSession,
+        workspace,
         filePaths: WORK_DIR_INSTRUCTION_FILES,
         abortSignal,
       });
@@ -1215,7 +1217,7 @@ export class CodexDrive {
 
     if (trustPolicy.workDirAgentSkills) {
       const skillsByDirectory = await readWorkDirSkillsV2({
-        sandboxSession,
+        workspace,
         directoryPaths: WORK_DIR_SKILL_DIRECTORIES,
         includeReferenceFiles: true,
         abortSignal,

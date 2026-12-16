@@ -10,7 +10,7 @@ import {
   isExecutableTool,
   safeValidateTypes,
   type Context,
-  type Experimental_SandboxSession as SandboxSession,
+  type Experimental_Sandbox as Sandbox,
   type Tool,
   type ToolSet,
 } from '@ai-sdk/provider-utils';
@@ -27,13 +27,11 @@ import type {
   HarnessV2ToolExecutionOutput,
   HarnessV2ToolExecutionValue,
 } from '../../../v2/harness-v2-drive-context';
-import type { HarnessV2NetworkSandboxSession } from '../../../v2/harness-v2-network-sandbox-session';
 import {
   evaluateBuiltinToolApprovalPolicy,
   type NormalizedBuiltinToolApprovalPolicy,
 } from './builtin-tool-approval-policy';
 import { resolveCanonicalToolCall, resolveToolMetadata } from './builtin-tools';
-import { restrictSandboxSession } from './create-scoped-sandbox-session';
 import { isPlainJSONValue, isSameJSONValue } from './utils';
 import {
   createToolApprovalUnsupportedError,
@@ -476,12 +474,10 @@ export function createExecuteToolFunctions(options: {
   stopAbortSignal: AbortSignal;
 
   /**
-   * Resolves the session's sandbox session. Called only inside a fresh
+   * Resolves the session's sandbox. Called only inside a fresh
    * attempt of an executable host tool.
    */
-  getSandboxSession: () => Promise<
-    SandboxSession | HarnessV2NetworkSandboxSession
-  >;
+  getSandbox: () => Promise<Sandbox>;
 }): {
   executeHostTool: HarnessAgentExecuteHostToolFunction;
   executeBuiltinTool: HarnessAgentExecuteBuiltinToolFunction;
@@ -505,7 +501,7 @@ export function createExecuteToolFunctions(options: {
     getWorkDir = async () => '/',
     getHomeDir = async () => undefined,
     stopAbortSignal,
-    getSandboxSession,
+    getSandbox,
   } = options;
 
   /**
@@ -683,7 +679,7 @@ export function createExecuteToolFunctions(options: {
         throw new Error('Tool context validation failed.');
       }
 
-      const sandboxSession = await getSandboxSession();
+      const sandbox = await getSandbox();
       await markExecutionStart(context);
 
       let rawOutput: unknown;
@@ -696,9 +692,7 @@ export function createExecuteToolFunctions(options: {
           messages: [],
           abortSignal: context.abortSignal,
           context: toolContext as never,
-          experimental_sandbox: restrictSandboxSession({
-            session: sandboxSession,
-          }),
+          experimental_sandboxWorkspace: sandbox.workspace,
         },
       })) {
         if (part.type === 'preliminary') {
@@ -1387,7 +1381,7 @@ export function createExecuteToolFunctions(options: {
               canonicalTool,
               getWorkDir,
               getHomeDir,
-              getSandboxSession,
+              getSandbox,
               abortSignal: stopAbortSignal,
             });
         if (status.type !== 'not-applicable') {

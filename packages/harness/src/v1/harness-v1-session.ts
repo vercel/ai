@@ -1,5 +1,4 @@
-import type { HarnessV1NetworkSandboxSession } from './harness-v1-network-sandbox-session';
-import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
+import type { Experimental_Sandbox as Sandbox } from '@ai-sdk/provider-utils';
 import type { HarnessV1Observability } from './harness-v1-observability';
 import type { HarnessV1PermissionMode } from './harness-v1-permission-mode';
 import type { HarnessV1Prompt } from './harness-v1-prompt';
@@ -17,9 +16,10 @@ import type { HarnessV1BuiltinToolFiltering } from './harness-v1-tool-filtering'
 /**
  * Options passed to `HarnessV1.doStart`.
  *
- * `sandboxSession` and `sessionWorkDir` are coupled and always present. The
- * framework creates the sandbox and per-session working directory before
- * calling the adapter, so adapters never need to derive provider-specific paths.
+ * `sandbox` and `sessionWorkDir` are coupled and always present. The
+ * framework prepares the sandbox and per-session working directory before
+ * calling the adapter (or lazily on first workspace operation for unprovisioned
+ * lazy sandboxes on non-bootstrapped adapters).
  */
 export type HarnessV1StartOptions = {
   /**
@@ -76,17 +76,19 @@ export type HarnessV1StartOptions = {
    */
   readonly observability?: HarnessV1Observability;
   /**
-   * Sandbox session the adapter operates against. Network sandbox sessions
-   * expose optional infrastructure capabilities for bridge wiring; caller-
-   * provided basic sandbox sessions expose only filesystem and process APIs.
-   * Adapters must not stop or destroy the sandbox themselves.
+   * Sandbox the adapter operates against. Adapters use `sandbox.workspace` for
+   * shell and filesystem operations, and `sandbox` for port endpoints or
+   * outbound request transformations. Adapters must not stop or delete the
+   * sandbox themselves.
    */
-  readonly sandboxSession: HarnessV1NetworkSandboxSession | SandboxSession;
+  readonly sandbox: Sandbox;
 
   /**
-   * Absolute path the adapter runs the agent in for this session. Composed
-   * underneath the sandbox's resolved default working directory and created
-   * before `doStart`.
+   * Working directory path the adapter runs the agent in for this session.
+   * For eager or bootstrapped sandboxes this is an absolute path composed
+   * underneath the sandbox's default working directory; for unprovisioned lazy
+   * sandboxes on non-bootstrapped adapters it may be a relative path resolved
+   * against the sandbox's default working directory.
    */
   readonly sessionWorkDir: string;
 };
