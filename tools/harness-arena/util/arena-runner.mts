@@ -477,14 +477,7 @@ export function setupFourHarnessArena({
   runBrowserCommand(['click', '[aria-label="Add harness column"]']);
   runBrowserCommand(['click', '[aria-label="Add harness column"]']);
   runBrowserCommand(['click', '[data-harness="opencode"] [role="combobox"]']);
-  runBrowserCommand([
-    'find',
-    'role',
-    'option',
-    'click',
-    '--name',
-    'Codex',
-  ]);
+  runBrowserCommand(['find', 'role', 'option', 'click', '--name', 'Codex']);
   runBrowserCommand([
     'wait',
     '--fn',
