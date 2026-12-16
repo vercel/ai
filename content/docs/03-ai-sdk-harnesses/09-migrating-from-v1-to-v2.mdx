@@ -18,6 +18,13 @@ V1 to V2. This is relevant when you switch from a harness adapter that previousl
 was implementing `HarnessV1` to its newer version which implements `HarnessV2`.
 See [Harness adapters](/docs/ai-sdk-harnesses/harness-adapters) for details.
 
+<Note>
+  Always upgrade `@ai-sdk/harness` and your harness adapter package(s) together
+  (for example `pnpm add @ai-sdk/harness@latest
+  @ai-sdk/harness-claude-code@latest`). Using a `HarnessV2` adapter with an
+  older `@ai-sdk/harness` 1.x installation is not supported.
+</Note>
+
 ## Native Durability Replaces `@ai-sdk/workflow-harness` and Manual Detach
 
 In V1, durability required wrapping `HarnessAgent` with
@@ -27,9 +34,13 @@ In V1, durability required wrapping `HarnessAgent` with
 
 In V2, this is replaced with simply passing a `world` and a stable `id` to
 `new HarnessAgent({ id, harness, world, getSandboxSession })`.
-`@ai-sdk/workflow-harness` is deprecated and no longer needed for `HarnessV2`
-adapters. The Workflow SDK is not used, instead `HarnessAgent` v2 is built
-natively durable around its `World` contract.
+`@ai-sdk/workflow-harness` is deprecated and does **not** work with `HarnessV2`
+adapters (it throws an error if given a `HarnessV2` agent). Instead,
+`HarnessAgent` is built natively durable around its `World` contract.
+
+Existing V1 sessions (`resumeFrom` / `continueFrom` state persisted from V1)
+are not compatible with V2 and cannot be resumed with a `HarnessV2` adapter;
+finish or discard stored V1 sessions and start new sessions after upgrading.
 
 Session state is persisted automatically in the `world`. To resume a durable
 session across requests, store `{ sessionId, sandboxId, runId }` and call
@@ -48,9 +59,11 @@ process.
 
 In V1, you passed `sandboxSession` into `agent.createSession({ sandboxSession })`.
 
-In V2, configure `getSandboxSession` on the `HarnessAgent` constructor (resuming an
-existing sandbox by `sandboxId` or creating it if it does not exist yet) so
-both foreground requests and background drives can resolve the sandbox lazily.
+In V2, `getSandboxSession` is **required** on the `HarnessAgent` constructor
+(even if you also pass an existing `sandboxSession` to `createSession()`),
+resuming an existing sandbox by `sandboxId` or creating it if it does not exist
+yet so both foreground requests and background drives can resolve the sandbox
+lazily.
 
 Pass `sandboxId` to `agent.createSession({ sandboxId })`. You can alternatively still
 pass an already instantiated `sandboxSession`, however this instance will only be used
@@ -119,8 +132,18 @@ new HarnessAgent({
   builtinToolApprovalPolicy: {
     status: 'user-approval',
     overrides: {
-      fileReads: { status: 'approved' },
-      fileEdits: { status: 'approved' },
+      fileReads: {
+        status: 'user-approval',
+        rules: [{ path: '$WORKDIR/**', status: 'approved' }],
+      },
+      fileEdits: {
+        status: 'user-approval',
+        rules: [
+          { path: '$WORKDIR/**', status: 'approved' },
+          { path: '/**/AGENTS.md', status: 'user-approval' },
+          { path: '/**/.agents/**', status: 'user-approval' },
+        ],
+      },
     },
   },
 });
@@ -129,27 +152,43 @@ new HarnessAgent({
 For host-executed tools, configure approvals via `toolApproval` on
 `HarnessAgent` instead of `needsApproval` on individual tool definitions.
 
-## Top-Level `mcpServers`
+## Adapter Options Moved to `HarnessAgent`
 
-In V1, remote MCP servers were passed to each individual harness adapter's
-creator function (for example `createClaudeCode({ mcpServers })`).
+Several options that were previously passed to individual adapter creator
+functions now have unified top-level equivalents on `new HarnessAgent(...)`:
 
-In V2, configure remote Streamable HTTP MCP servers once at the top level of
-`HarnessAgent`:
+| Adapter      | V1 Creator Option              | V2 `HarnessAgent` Option                                                                                        |
+| ------------ | ------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| All adapters | `auth`                         | `auth` (`'auto'`, `'ai-gateway'`, `'direct'`, `'login'`, or `{ mode, env, provider, readHostUserCredentials }`) |
+| All adapters | `mcpServers`                   | `mcpServers` (remote Streamable HTTP servers)                                                                   |
+| Claude Code  | `thinking` / `effort`          | `reasoning`                                                                                                     |
+| Codex        | `reasoningEffort`              | `reasoning`                                                                                                     |
+| fx           | `effort`, `headers`            | `reasoning`, `headers`                                                                                          |
+| OpenCode     | `reasoningVariant`, `provider` | `reasoning`, `auth: { provider }`                                                                               |
+| Pi           | `thinkingLevel`                | `reasoning`                                                                                                     |
 
-```ts
-new HarnessAgent({
-  id: 'docs-assistant',
-  harness: claudeCode,
-  world: createWorld(),
-  getSandboxSession,
-  mcpServers: {
-    context7: {
-      url: 'https://mcp.context7.com/mcp',
-    },
-  },
-});
-```
+For `auth`, if you previously passed a raw environment record such as
+`auth: { ANTHROPIC_API_KEY: key }`, wrap it in `auth: { env: { ANTHROPIC_API_KEY: key } }`.
+
+## Built-in Tool Names and `canonicalTool` Metadata
+
+In V2, built-in tools always use their real native tool names rather than
+renamed cross-harness aliases. Cross-harness common tool mappings (such as file
+reads, file edits, and shell commands) are now exposed via
+`toolMetadata.canonicalTool`.
+
+This is most relevant when rendering built-in tool calls and results in a UI:
+inspect `canonicalTool` metadata (or the harness's native tool names) instead
+of assuming V1 renamed common tool names.
+
+## UI Message Streams (`result.toUIMessageStream()`)
+
+In V1, chat routes typically passed `result.stream` to the standalone
+`toUIMessageStream(...)` helper from `ai`.
+
+In V2, call `result.toUIMessageStream(...)` directly on the `HarnessAgent`
+stream result so durable step retractions translate cleanly into `reset-step`
+UI chunks.
 
 ## Constructor-Only Unserializable Settings
 

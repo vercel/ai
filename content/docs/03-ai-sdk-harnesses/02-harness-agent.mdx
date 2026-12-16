@@ -474,7 +474,7 @@ const agent = new HarnessAgent({
   world,
   getSandboxSession,
   sandboxConfig: {
-    workDir: '/workspace/app',
+    workDir: 'app',
     bootstrapHash: 'v1',
     onBootstrap: async ({ session, workDir }) => {
       await session.run({

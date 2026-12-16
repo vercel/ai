@@ -6,13 +6,13 @@ description: Run HarnessAgent turns as durable Workflow DevKit workflows.
 # Workflow Utilities
 
 <Note type="warning">
-  **Deprecated (`HarnessV1` only):** `@ai-sdk/workflow-harness` is deprecated.
-  `HarnessAgent` is now natively durable when configured with a `world` (such as
-  `@workflow/world-vercel` or `@workflow/world-local`), so separate Workflow
-  DevKit wrapper utilities are no longer needed. This page is kept only for
-  applications still using legacy `HarnessV1` adapters. See
-  [HarnessAgent](/docs/ai-sdk-harnesses/harness-agent) and [Migrating from V1 to
-  V2](/docs/ai-sdk-harnesses/migrating-from-v1-to-v2).
+  **Deprecated (`HarnessV1` only):** `@ai-sdk/workflow-harness` is deprecated
+  and is incompatible with `HarnessV2` adapters (passing a `HarnessV2` agent
+  throws an error). `HarnessAgent` is now natively durable when configured with
+  a `world` (such as `@workflow/world-vercel` or `@workflow/world-local`). This
+  page is kept only for applications still using legacy `HarnessV1` adapters.
+  See [HarnessAgent](/docs/ai-sdk-harnesses/harness-agent) and [Migrating from
+  V1 to V2](/docs/ai-sdk-harnesses/migrating-from-v1-to-v2).
 </Note>
 
 `@ai-sdk/workflow-harness` provides helpers for running legacy `HarnessV1`
