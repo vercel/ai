@@ -28216,6 +28216,107 @@ describe('streamText', () => {
   });
 
   describe('tools with preliminary results', () => {
+    it('replays all subagent snapshots across concurrent calls, edits and message resets', async () => {
+      const result = streamText({
+        model: createTestModel({
+          stream: convertArrayToReadableStream([
+            { type: 'stream-start', warnings: [] },
+            {
+              type: 'tool-call',
+              toolCallId: 'a',
+              toolName: 'delegate',
+              input: '{}',
+            },
+            {
+              type: 'tool-call',
+              toolCallId: 'b',
+              toolName: 'delegate',
+              input: '{}',
+            },
+            {
+              type: 'finish',
+              finishReason: { unified: 'tool-calls', raw: 'tool-calls' },
+              usage: testUsage,
+            },
+          ]),
+        }),
+        prompt: 'test',
+        tools: {
+          delegate: tool({
+            inputSchema: z.object({}),
+            async *execute(_, { toolCallId }) {
+              for await (const message of readUIMessageStream({
+                stream: convertArrayToReadableStream([
+                  { type: 'reasoning-start', id: 'r' },
+                  { type: 'text-start', id: 't' },
+                  { type: 'text-delta', id: 't', delta: toolCallId },
+                  { type: 'reasoning-delta', id: 'r', delta: 'thinking' },
+                  { type: 'text-delta', id: 't', delta: '!' },
+                  { type: 'reasoning-end', id: 'r' },
+                  { type: 'text-end', id: 't' },
+                  { type: 'start', messageId: 'next' },
+                  { type: 'text-start', id: 't' },
+                  { type: 'text-delta', id: 't', delta: 'new' },
+                  { type: 'text-end', id: 't' },
+                ]),
+              })) {
+                const text = message.parts[1];
+                if (
+                  text?.type === 'text' &&
+                  text.text === toolCallId &&
+                  message.parts[0].type === 'reasoning' &&
+                  message.parts[0].text
+                ) {
+                  text.text = 'edited';
+                }
+                yield message;
+              }
+            },
+          }),
+        },
+      });
+
+      async function readResults() {
+        const outputs: Record<
+          string,
+          { preliminary: boolean; parts: string[] }[]
+        > = { a: [], b: [] };
+        for await (const part of result.stream) {
+          if (part.type !== 'tool-result' || part.dynamic) continue;
+          outputs[part.toolCallId].push({
+            preliminary: part.preliminary === true,
+            parts: part.output.parts.map(item =>
+              item.type === 'text' || item.type === 'reasoning'
+                ? item.text
+                : item.type,
+            ),
+          });
+        }
+        return outputs;
+      }
+
+      const live = await readResults();
+      for (const id of ['a', 'b']) {
+        expect(live[id]).toEqual([
+          ...[
+            [''],
+            ['', ''],
+            ['', id],
+            ['thinking', 'edited'],
+            ['thinking', id + '!'],
+            ['thinking', id + '!'],
+            ['thinking', id + '!'],
+            [],
+            [''],
+            ['new'],
+            ['new'],
+          ].map(parts => ({ preliminary: true, parts })),
+          { preliminary: false, parts: ['new'] },
+        ]);
+      }
+      expect(await readResults()).toEqual(live);
+    });
+
     describe('single tool with preliminary results', () => {
       let result: StreamTextResult<any, any, any>;
 

@@ -110,6 +110,7 @@ import {
 } from './execute-tools-from-stream';
 import { isOutputChunk } from './is-output-chunk';
 import { createToolSearchState } from '../tool-search/prepare-tool-search';
+import { createToolResultReplay } from './tool-result-replay';
 import { executeToolCall } from './execute-tool-call';
 import {
   filterActiveTools,
@@ -1703,6 +1704,9 @@ class DefaultStreamTextResult<
       });
     };
 
+    const prepareReplay = retention.replay
+      ? createToolResultReplay<TOOLS, InferPartialOutput<OUTPUT>>()
+      : undefined;
     const eventProcessor = new TransformStream<
       InternalEnrichedStreamPart<TOOLS, InferPartialOutput<OUTPUT>>,
       EnrichedStreamPart<TOOLS, InferPartialOutput<OUTPUT>>
@@ -1720,7 +1724,7 @@ class DefaultStreamTextResult<
         }
 
         const { part } = chunk;
-        controller.enqueue(chunk); // forward the chunk to the next stream
+        controller.enqueue(prepareReplay ? prepareReplay(chunk) : chunk);
 
         const callbacksHandledForStreamRetry =
           part.type === 'error' && errorsHandledForStreamRetry.has(part.error);

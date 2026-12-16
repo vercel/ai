@@ -11,35 +11,7 @@ import {
   type AsyncIterableStream,
 } from '../util/async-iterable-stream';
 import { consumeStream } from '../util/consume-stream';
-
-function createUIMessageSnapshot<UI_MESSAGE extends UIMessage>(
-  message: UI_MESSAGE,
-): UI_MESSAGE {
-  const textByPartIndex = new Map<number, string>();
-  const messageWithoutText = {
-    ...message,
-    parts: message.parts.map((part, index) => {
-      if (part.type === 'text' || part.type === 'reasoning') {
-        textByPartIndex.set(index, part.text);
-        return { ...part, text: '' };
-      }
-
-      return part;
-    }),
-  };
-
-  const snapshot = structuredClone(messageWithoutText);
-
-  for (const [index, text] of textByPartIndex) {
-    const part = snapshot.parts[index];
-
-    if (part.type === 'text' || part.type === 'reasoning') {
-      part.text = text;
-    }
-  }
-
-  return snapshot;
-}
+import { createUIMessageSnapshot } from './ui-message-snapshot';
 
 /**
  * Transforms a stream of `UIMessageChunk`s into an `AsyncIterableStream` of `UIMessage`s.
@@ -106,7 +78,12 @@ export function readUIMessageStream<UI_MESSAGE extends UIMessage>({
           state,
           write: () => {
             if (!isCancelled) {
-              controller?.enqueue(createUIMessageSnapshot(state.message));
+              controller?.enqueue(
+                createUIMessageSnapshot(
+                  state.message,
+                  state.message === message,
+                ),
+              );
             }
           },
         });

@@ -575,6 +575,69 @@ describe('readUIMessageStream', () => {
     }
   });
 
+  it('keeps large tool output strings out of structured cloning while isolating mutable values', async () => {
+    const document = 'a'.repeat(32 * 1024);
+    const output = { results: [{ document }] };
+    const clone = vi.spyOn(globalThis, 'structuredClone');
+    try {
+      const snapshots = await convertAsyncIterableToArray(
+        readUIMessageStream({
+          stream: createUIMessageStream([
+            {
+              type: 'tool-input-available',
+              toolName: 'lookup',
+              toolCallId: '1',
+              input: {},
+            },
+            { type: 'tool-output-available', toolCallId: '1', output },
+            { type: 'text-start', id: 'text' },
+            { type: 'text-delta', id: 'text', delta: 'hello' },
+          ]),
+        }),
+      );
+
+      const outputs = snapshots.slice(1).map(snapshot => {
+        const part = snapshot.parts[0];
+        if (part.type !== 'tool-lookup' || part.state !== 'output-available') {
+          throw new Error('Expected a lookup result');
+        }
+        return part.output as typeof output;
+      });
+      expect(outputs).toEqual([output, output, output]);
+      expect(
+        clone.mock.calls.some(([value]) =>
+          JSON.stringify(value).includes(document),
+        ),
+      ).toBe(false);
+      outputs[0].results[0].document = 'changed';
+      expect(output.results[0].document).toBe(document);
+      expect(outputs[1].results[0].document).toBe(document);
+    } finally {
+      clone.mockRestore();
+    }
+  });
+
+  it('preserves shared references and uses native clone semantics for non-plain data', async () => {
+    const shared = { name: 'value' };
+    const metadata = { left: shared, right: shared, date: new Date(123) };
+    const snapshots = await convertAsyncIterableToArray(
+      readUIMessageStream<UIMessage<typeof metadata>>({
+        message: { id: '1', role: 'assistant', parts: [], metadata },
+        stream: createUIMessageStream([
+          { type: 'text-start', id: 'text' },
+          { type: 'text-delta', id: 'text', delta: 'hello' },
+        ]),
+      }),
+    );
+
+    const first = snapshots[0].metadata!;
+    expect(first.left).toBe(first.right);
+    expect(first.left).not.toBe(shared);
+    first.date.setTime(456);
+    expect(snapshots[1].metadata!.date.getTime()).toBe(123);
+    expect(metadata.date.getTime()).toBe(123);
+  });
+
   it('should isolate nested snapshot values from other snapshots and inputs', async () => {
     type TestMetadata = Array<{ value: string }> & {
       custom?: { value: string };
