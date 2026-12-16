@@ -3,8 +3,13 @@ import type { SerializableValue } from '@ai-sdk/provider';
 import {
   cloneSerializableValue,
   generateId,
-  type Experimental_SandboxSession as SandboxSession,
+  type Experimental_Sandbox as Sandbox,
 } from '@ai-sdk/provider-utils';
+import { runBoundedSandboxCommand } from '../../../utils/run-sandbox-command';
+import {
+  MAX_DIAGNOSTIC_OUTPUT_LENGTH,
+  MAX_PATH_OUTPUT_LENGTH,
+} from '../../../utils/sandbox-output-limits';
 import type {
   HarnessV2DriveContext,
   HarnessV2ExecuteMcpToolFunction,
@@ -16,7 +21,6 @@ import type {
   HarnessV2LogSubmissionEvent,
   HarnessV2LogTurn,
 } from '../../../v2/harness-v2-log';
-import type { HarnessV2NetworkSandboxSession } from '../../../v2/harness-v2-network-sandbox-session';
 import type { HarnessV2Store } from '../../../v2/harness-v2-store';
 import type { HarnessV2TrustPolicy } from '../../../v2/harness-v2-trust-policy';
 import type { HarnessAgentEffectFunction } from './create-effect-function';
@@ -376,9 +380,8 @@ export function createDriveContext(options: {
  * Resolves a session's absolute work directory in its sandbox and ensures it
  * exists.
  *
- * The base is the sandbox's default working directory: the session's
- * `defaultWorkingDirectory` when it has one, otherwise the output of `pwd` in
- * the sandbox. The work directory is the configured `workDir` relative to that
+ * The base is the sandbox's default working directory from `pwd` in the
+ * sandbox. The work directory is the configured `workDir` relative to that
  * base, or `<harnessId>-<sessionId>` (each part URI-encoded as one path
  * segment) when none is configured, so sessions sharing a sandbox stay apart.
  * The directory is created with `mkdir -p`, so resolving it again is safe.
@@ -386,9 +389,9 @@ export function createDriveContext(options: {
  */
 export async function resolveSessionWorkDir(options: {
   /**
-   * Sandbox session the work directory belongs to.
+   * Sandbox the work directory belongs to.
    */
-  sandboxSession: SandboxSession | HarnessV2NetworkSandboxSession;
+  sandbox: Sandbox;
 
   /**
    * Identifier of the harness adapter, part of the default work directory.
@@ -411,10 +414,9 @@ export async function resolveSessionWorkDir(options: {
    */
   abortSignal: AbortSignal;
 }): Promise<string> {
-  const { sandboxSession, harnessId, sessionId, workDir, abortSignal } =
-    options;
+  const { sandbox, harnessId, sessionId, workDir, abortSignal } = options;
   const base = await resolveDefaultWorkingDirectory({
-    sandboxSession,
+    sandbox,
     abortSignal,
   });
   const sessionWorkDir = posix.join(
@@ -423,9 +425,11 @@ export async function resolveSessionWorkDir(options: {
       `${encodePathSegment({ value: harnessId })}-${encodePathSegment({ value: sessionId })}`,
   );
 
-  const result = await sandboxSession.run({
+  const result = await runBoundedSandboxCommand({
+    workspace: sandbox.workspace,
     command: 'mkdir -p "$WORK_DIR"',
     env: { WORK_DIR: sessionWorkDir },
+    maxOutputLength: MAX_DIAGNOSTIC_OUTPUT_LENGTH,
     abortSignal,
   });
   if (result.exitCode !== 0) {
@@ -441,21 +445,22 @@ export async function resolveSessionWorkDir(options: {
  */
 async function resolveDefaultWorkingDirectory(options: {
   /**
-   * Sandbox session to inspect.
+   * Sandbox to inspect.
    */
-  sandboxSession: SandboxSession | HarnessV2NetworkSandboxSession;
+  sandbox: Sandbox;
 
   /**
    * Aborts the `pwd` command.
    */
   abortSignal: AbortSignal;
 }): Promise<string> {
-  const { sandboxSession, abortSignal } = options;
-  if ('defaultWorkingDirectory' in sandboxSession) {
-    return sandboxSession.defaultWorkingDirectory;
-  }
-
-  const result = await sandboxSession.run({ command: 'pwd', abortSignal });
+  const { sandbox, abortSignal } = options;
+  const result = await runBoundedSandboxCommand({
+    workspace: sandbox.workspace,
+    command: 'pwd',
+    maxOutputLength: MAX_PATH_OUTPUT_LENGTH,
+    abortSignal,
+  });
   if (result.exitCode !== 0) {
     throw new Error(
       `Failed to resolve sandbox default working directory (exit ${result.exitCode}): ${result.stderr || result.stdout}`,

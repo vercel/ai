@@ -10,7 +10,7 @@ host over a WebSocket on a sandbox-proxied loopback port.
 ## Setup
 
 ```bash
-npm i @ai-sdk/harness-acp @ai-sdk/harness @ai-sdk/sandbox-vercel
+npm i ai @ai-sdk/harness-acp @ai-sdk/harness @ai-sdk/sandbox-vercel
 ```
 
 ## Usage
@@ -20,7 +20,8 @@ import { readFileSync } from 'node:fs';
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createACP } from '@ai-sdk/harness-acp';
 import { createCredentialRequestTransformation } from '@ai-sdk/harness/utils';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { experimental_createSandbox as createSandbox } from 'ai';
 
 const codexACP = createACP({
   harnessId: 'acp-codex',
@@ -98,12 +99,17 @@ const agent = new HarnessAgent({
   harness: codexACP,
 });
 
-const sandboxSession = await createVercelNetworkSandboxSession({
-  runtime: 'node24',
-  ports: [4000],
+const sandbox = await createSandbox({
+  provider: vercelSandbox,
+  ports: [4319],
   template: await agent.getSandboxTemplate(),
+  providerOptions: {
+    vercel: {
+      runtime: 'node24',
+    },
+  },
 });
-const session = await agent.createSession({ sandboxSession });
+const session = await agent.createSession({ sandbox });
 try {
   const result = await agent.generate({
     session,
@@ -112,7 +118,7 @@ try {
   console.log(result.text);
 } finally {
   await session.destroy();
-  await sandboxSession.destroy();
+  await sandbox.delete();
 }
 ```
 

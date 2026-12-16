@@ -1,11 +1,14 @@
-import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
+import { justBashSandbox } from '@ai-sdk/sandbox-just-bash';
+import { experimental_createSandbox } from 'ai';
 import { describe, expect, it, vi } from 'vitest';
 import { createAiSdkBuiltinTools } from './index';
 
 describe('createAiSdkBuiltinTools', () => {
-  it('executes bash, writeFile, and readFile against experimental_sandbox', async () => {
+  it('executes bash, writeFile, and readFile against experimental_sandboxWorkspace', async () => {
     const tools = createAiSdkBuiltinTools();
-    const sandbox = await createJustBashNetworkSandboxSession();
+    const sandbox = await experimental_createSandbox({
+      provider: justBashSandbox,
+    });
 
     try {
       const writeResult = await tools.writeFile.execute!(
@@ -14,7 +17,7 @@ describe('createAiSdkBuiltinTools', () => {
           toolCallId: 'tc-write',
           messages: [],
           context: {},
-          experimental_sandbox: sandbox,
+          experimental_sandboxWorkspace: sandbox.workspace,
         },
       );
       expect(writeResult).toEqual({
@@ -28,7 +31,7 @@ describe('createAiSdkBuiltinTools', () => {
           toolCallId: 'tc-read',
           messages: [],
           context: {},
-          experimental_sandbox: sandbox,
+          experimental_sandboxWorkspace: sandbox.workspace,
         },
       );
       expect(readResult).toEqual({
@@ -46,7 +49,7 @@ describe('createAiSdkBuiltinTools', () => {
           toolCallId: 'tc-bash',
           messages: [],
           context: {},
-          experimental_sandbox: sandbox,
+          experimental_sandboxWorkspace: sandbox.workspace,
         },
       );
       expect(bashResult).toEqual({
@@ -55,22 +58,24 @@ describe('createAiSdkBuiltinTools', () => {
         exitCode: 0,
       });
     } finally {
-      await sandbox.destroy();
+      await sandbox.delete();
     }
   });
 
   it('rejects home-relative paths without touching the sandbox', async () => {
     const tools = createAiSdkBuiltinTools();
-    const sandbox = await createJustBashNetworkSandboxSession();
-    const readTextFile = vi.spyOn(sandbox, 'readTextFile');
-    const writeTextFile = vi.spyOn(sandbox, 'writeTextFile');
+    const sandbox = await experimental_createSandbox({
+      provider: justBashSandbox,
+    });
+    const readTextFile = vi.spyOn(sandbox.workspace, 'readTextFile');
+    const writeFiles = vi.spyOn(sandbox.workspace, 'writeFiles');
 
     try {
       const executionOptions = {
         toolCallId: 'tc-path',
         messages: [],
         context: {},
-        experimental_sandbox: sandbox,
+        experimental_sandboxWorkspace: sandbox.workspace,
       };
 
       for (const path of ['~', '~/', '~/x', '~/../protected.txt']) {
@@ -85,29 +90,33 @@ describe('createAiSdkBuiltinTools', () => {
         ).rejects.toThrow(/home-relative paths/);
       }
 
-      expect(writeTextFile).not.toHaveBeenCalled();
+      expect(writeFiles).not.toHaveBeenCalled();
       expect(readTextFile).not.toHaveBeenCalled();
     } finally {
-      await sandbox.destroy();
+      await sandbox.delete();
     }
   });
 
   it('clamps readFile lineCount to the maximum cap', async () => {
     const tools = createAiSdkBuiltinTools();
-    const sandbox = await createJustBashNetworkSandboxSession();
+    const sandbox = await experimental_createSandbox({
+      provider: justBashSandbox,
+    });
     try {
       const content = Array.from(
         { length: 2100 },
         (_, i) => `line ${i + 1}`,
       ).join('\n');
-      await sandbox.writeTextFile({ path: 'many.txt', content });
+      await sandbox.workspace.writeFiles({
+        files: [{ path: 'many.txt', content }],
+      });
       const readResult = await tools.readFile.execute!(
         { path: 'many.txt', startLine: 1, lineCount: 5000 },
         {
           toolCallId: 'tc-read-cap',
           messages: [],
           context: {},
-          experimental_sandbox: sandbox,
+          experimental_sandboxWorkspace: sandbox.workspace,
         },
       );
       expect(readResult).toEqual(
@@ -119,7 +128,7 @@ describe('createAiSdkBuiltinTools', () => {
         }),
       );
     } finally {
-      await sandbox.destroy();
+      await sandbox.delete();
     }
   });
 });

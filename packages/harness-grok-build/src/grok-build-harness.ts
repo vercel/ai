@@ -487,9 +487,8 @@ const prepareGrokBuildSandbox: NonNullable<
     throw new Error('Unable to create the temporary Grok Build configuration.');
   }
   try {
-    await sandbox.writeTextFile({
-      path: temporaryPath,
-      content: updatedContent,
+    await sandbox.writeFiles({
+      files: [{ path: temporaryPath, content: updatedContent }],
       abortSignal,
     });
     const replaced = await sandbox.run({
@@ -502,9 +501,9 @@ const prepareGrokBuildSandbox: NonNullable<
       throw new Error('Unable to replace the Grok Build configuration.');
     }
   } finally {
-    await Promise.resolve(sandbox.deleteFile({ path: temporaryPath })).catch(
-      () => {},
-    );
+    await Promise.resolve(
+      sandbox.run({ command: `rm -f -- ${shellQuote(temporaryPath)}` }),
+    ).catch(() => {});
   }
 };
 

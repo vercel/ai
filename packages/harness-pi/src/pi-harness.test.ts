@@ -1,12 +1,11 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
-import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai';
 import { describe, expect, test, vi } from 'vitest';
 import { PI_AUTHENTICATION } from './pi-auth';
 import { PI_BUILTIN_TOOLS } from './pi-builtin-tools';
 import { createPi, pi } from './pi-harness';
 import type * as PiModelRuntimeModule from './pi-model-runtime';
-import type { TestModelRuntime } from './test-helpers';
+import { createTestSandbox, type TestModelRuntime } from './test-helpers';
 
 const runtime = vi.hoisted(() => ({
   current: undefined as TestModelRuntime | undefined,
@@ -57,9 +56,8 @@ describe('createPi', () => {
       ),
       fauxAssistantMessage('I wrote the file.'),
     ]);
-    const sandboxSession = await createJustBashNetworkSandboxSession({
-      sandboxId: 'sandbox-1',
-    });
+    const { sandbox, workspace, defaultWorkingDirectory } =
+      await createTestSandbox();
     const agent = new HarnessAgent({
       harness: createPi(),
       auth: {
@@ -67,9 +65,9 @@ describe('createPi', () => {
         env: { AI_GATEWAY_API_KEY: 'test-gateway-key' },
       },
       sandboxConfig: { workDir: 'project' },
-      getSandboxSession: async () => sandboxSession,
+      getSandboxSession: async () => sandbox,
     });
-    const session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandbox });
 
     const result = await agent.generate({ prompt: 'Write a file', session });
 
@@ -90,8 +88,8 @@ describe('createPi', () => {
       { toolCallId: 'call-1', toolName: 'write' },
     ]);
     expect(
-      await sandboxSession.readTextFile({
-        path: `${sandboxSession.defaultWorkingDirectory}/project/hello.txt`,
+      await workspace.readTextFile({
+        path: `${defaultWorkingDirectory}/project/hello.txt`,
       }),
     ).toBe('Hello!');
   });

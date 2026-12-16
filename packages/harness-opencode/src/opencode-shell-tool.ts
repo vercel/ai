@@ -76,7 +76,7 @@ export async function executeOpenCodeShellTool(options: {
 
   let result: { exitCode: number; stdout: string; stderr: string } | undefined;
   try {
-    result = await session.run({
+    result = await session.workspace.run({
       command,
       workingDirectory:
         workdir === undefined

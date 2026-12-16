@@ -1,5 +1,13 @@
-import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
+import type {
+  Experimental_Sandbox as Sandbox,
+  Experimental_SandboxRunOptions as SandboxRunOptions,
+  Experimental_SandboxWriteFilesOptions as SandboxWriteFilesOptions,
+} from '@ai-sdk/provider-utils';
 import { describe, expect, test, vi } from 'vitest';
+import {
+  createMockSandbox,
+  createMockWorkspace,
+} from '../../../test/mock-sandbox';
 import type { HarnessV2Bootstrap } from '../../../v2/harness-v2-bootstrap';
 import { bootstrapSandbox } from './bootstrap-sandbox';
 
@@ -16,11 +24,11 @@ const recipe: HarnessV2Bootstrap = {
 };
 
 /**
- * Creates a sandbox session whose `run` answers `$HOME` and succeeds for any
+ * Creates a sandbox whose `run`/`spawn` answers `$HOME` and succeeds for any
  * other command, and whose bootstrap marker exists when `marker` is set.
  */
-function createSandboxSession(options?: { marker?: boolean }) {
-  const run = vi.fn(async ({ command }: { command: string }) => {
+function createSandbox(options?: { marker?: boolean }) {
+  const run = vi.fn(async ({ command }: SandboxRunOptions) => {
     if (command === 'printf "%s" "$HOME"') {
       return { exitCode: 0, stdout: '/home/user', stderr: '' };
     }
@@ -29,51 +37,44 @@ function createSandboxSession(options?: { marker?: boolean }) {
     }
     return { exitCode: 0, stdout: '', stderr: '' };
   });
-  const sandboxSession: SandboxSession = {
-    description: 'mock sandbox',
-    readFile: vi.fn(),
-    readBinaryFile: vi.fn(),
-    readTextFile: vi.fn(),
-    writeFile: vi.fn(),
-    writeBinaryFile: vi.fn(),
-    writeTextFile: vi.fn(),
-    stat: vi.fn(async () =>
-      options?.marker ? { type: 'file' as const, size: 0 } : null,
-    ),
-    listDirectory: vi.fn(),
-    deleteFile: vi.fn(),
-    spawn: vi.fn(),
-    run,
-  };
-  return { sandboxSession, run };
+  const writeFiles = vi.fn(async (_opts: SandboxWriteFilesOptions) => {});
+  const sandbox: Sandbox = createMockSandbox({
+    workspace: createMockWorkspace({
+      run,
+      overrides: { writeFiles },
+    }),
+  });
+  return { sandbox, run, writeFiles };
 }
 
-function describeCalls(sandboxSession: SandboxSession) {
+function describeCalls(options: {
+  run: ReturnType<typeof createSandbox>['run'];
+  writeFiles: ReturnType<typeof createSandbox>['writeFiles'];
+}) {
+  const { run, writeFiles } = options;
   return {
-    commands: vi
-      .mocked(sandboxSession.run)
-      .mock.calls.map(([call]) =>
-        call.workingDirectory == null
-          ? call.command
-          : `${call.command} (in ${call.workingDirectory})`,
-      ),
-    writtenFiles: vi
-      .mocked(sandboxSession.writeTextFile)
-      .mock.calls.map(([call]) => call.path),
+    commands: run.mock.calls.map(([call]) =>
+      call.workingDirectory == null
+        ? call.command
+        : `${call.command} (in ${call.workingDirectory})`,
+    ),
+    writtenFiles: writeFiles.mock.calls.flatMap(([call]) =>
+      call.files.map(file => file.path),
+    ),
   };
 }
 
 describe('bootstrapSandbox', () => {
   test('applies the bootstrap recipe', async () => {
-    const { sandboxSession } = createSandboxSession();
+    const { sandbox, run, writeFiles } = createSandbox();
 
     await bootstrapSandbox({
-      sandboxSession,
+      sandbox,
       bootstrap: recipe,
       abortSignal: new AbortController().signal,
     });
 
-    expect(describeCalls(sandboxSession)).toMatchInlineSnapshot(`
+    expect(describeCalls({ run, writeFiles })).toMatchInlineSnapshot(`
       {
         "commands": [
           "printf "%s" "$HOME"",
@@ -90,15 +91,15 @@ describe('bootstrapSandbox', () => {
   });
 
   test('skips a recipe whose marker already exists', async () => {
-    const { sandboxSession } = createSandboxSession({ marker: true });
+    const { sandbox, run, writeFiles } = createSandbox({ marker: true });
 
     await bootstrapSandbox({
-      sandboxSession,
+      sandbox,
       bootstrap: recipe,
       abortSignal: new AbortController().signal,
     });
 
-    expect(describeCalls(sandboxSession)).toMatchInlineSnapshot(`
+    expect(describeCalls({ run, writeFiles })).toMatchInlineSnapshot(`
       {
         "commands": [
           "printf "%s" "$HOME"",
@@ -110,7 +111,7 @@ describe('bootstrapSandbox', () => {
   });
 
   test('rejects on a failed command and runs the recipe again on the next call', async () => {
-    const { sandboxSession, run } = createSandboxSession();
+    const { sandbox, run, writeFiles } = createSandbox();
     const defaultRun = run.getMockImplementation()!;
     let failNextInstall = true;
     run.mockImplementation(async call => {
@@ -122,14 +123,14 @@ describe('bootstrapSandbox', () => {
     });
     const bootstrap = () =>
       bootstrapSandbox({
-        sandboxSession,
+        sandbox,
         bootstrap: recipe,
         abortSignal: new AbortController().signal,
       });
     const markerWrites = () =>
-      vi
-        .mocked(sandboxSession.writeTextFile)
-        .mock.calls.filter(([call]) => call.path.endsWith('.ok'));
+      writeFiles.mock.calls
+        .flatMap(([call]) => call.files.map(file => file.path))
+        .filter(path => path.endsWith('.ok'));
 
     await expect(bootstrap()).rejects.toThrow(
       "Bootstrap command failed for harness 'mock-harness' (exit 1): npm install\nnetwork down",
@@ -142,15 +143,15 @@ describe('bootstrapSandbox', () => {
   });
 
   test('does not touch the sandbox without a recipe', async () => {
-    const { sandboxSession } = createSandboxSession();
+    const { sandbox, run, writeFiles } = createSandbox();
 
     await bootstrapSandbox({
-      sandboxSession,
+      sandbox,
       bootstrap: undefined,
       abortSignal: new AbortController().signal,
     });
 
-    expect(describeCalls(sandboxSession)).toMatchInlineSnapshot(`
+    expect(describeCalls({ run, writeFiles })).toMatchInlineSnapshot(`
       {
         "commands": [],
         "writtenFiles": [],

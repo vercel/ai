@@ -21,7 +21,7 @@ import {
   isExecutableTool,
   safeParseJSON,
   type Context,
-  type Experimental_SandboxSession as SandboxSession,
+  type Experimental_SandboxWorkspace as SandboxWorkspace,
   type ToolApprovalResponse,
   type ToolResultPart,
   type ToolResultOutput,
@@ -134,7 +134,7 @@ export function runPrompt<
   activeTools?: ToolSet;
   toolSpecs: HarnessV1ToolSpec[];
   builtinToolFiltering?: HarnessV1BuiltinToolFiltering | undefined;
-  sandboxSession: SandboxSession;
+  sandboxWorkspace: SandboxWorkspace;
   sessionWorkDir: string;
   runtimeContext: RUNTIME_CONTEXT;
   abortSignal: AbortSignal | undefined;
@@ -908,7 +908,7 @@ export function runPrompt<
         tools: activeTools,
         toolsContext,
         wrappedExecuteTool: lifecycle.executeTool,
-        sandboxSession: input.sandboxSession,
+        sandboxWorkspace: input.sandboxWorkspace,
         abortSignal: input.abortSignal,
         submitToolResult,
         onPreliminaryResult: preliminaryOutput => {
@@ -1616,7 +1616,7 @@ export function runPrompt<
                 tools: activeTools,
                 toolsContext,
                 wrappedExecuteTool: lifecycle.executeTool,
-                sandboxSession: input.sandboxSession,
+                sandboxWorkspace: input.sandboxWorkspace,
                 abortSignal: input.abortSignal,
                 submitToolResult,
                 onPreliminaryResult: preliminaryOutput => {
@@ -1818,7 +1818,7 @@ async function maybeExecuteHostTool<TOOLS extends ToolSet>(input: {
   tools: TOOLS;
   toolsContext: InferToolSetContext<TOOLS>;
   wrappedExecuteTool: TurnLifecycle<ToolSet, Context>['executeTool'];
-  sandboxSession: SandboxSession;
+  sandboxWorkspace: SandboxWorkspace;
   abortSignal: AbortSignal | undefined;
   submitToolResult: HarnessV1PromptControl['submitToolResult'];
   /**
@@ -1891,7 +1891,7 @@ async function maybeExecuteHostTool<TOOLS extends ToolSet>(input: {
             messages: [],
             abortSignal: input.abortSignal,
             context: context as never,
-            experimental_sandbox: input.sandboxSession,
+            experimental_sandboxWorkspace: input.sandboxWorkspace,
           },
         });
         for await (const part of stream) {

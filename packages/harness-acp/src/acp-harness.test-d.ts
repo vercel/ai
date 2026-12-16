@@ -1,6 +1,6 @@
 import { commonTool } from '@ai-sdk/harness';
 import type { SandboxChannelReconnectOptions } from '@ai-sdk/harness/utils';
-import type { Experimental_SandboxSession } from '@ai-sdk/provider-utils';
+import type { Experimental_SandboxWorkspace } from '@ai-sdk/provider-utils';
 import type { ToolCall } from '@agentclientprotocol/sdk';
 import { describe, expectTypeOf, test } from 'vitest';
 import { z } from 'zod/v4';
@@ -27,7 +27,7 @@ describe('createACP built-in tool inference', () => {
   test('accepts an optional synchronous or asynchronous sandbox preparation callback', () => {
     expectTypeOf<ACPHarnessSettings['prepareSandbox']>().toEqualTypeOf<
       | ((options: {
-          readonly sandbox: Experimental_SandboxSession;
+          readonly sandbox: Experimental_SandboxWorkspace;
           readonly workDir: string;
           readonly abortSignal?: AbortSignal;
         }) => void | PromiseLike<void>)

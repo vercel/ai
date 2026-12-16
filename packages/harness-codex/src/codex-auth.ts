@@ -9,6 +9,7 @@ import {
   createCredentialRequestTransformation,
   generateSandboxCredentialPlaceholder,
 } from '@ai-sdk/harness/utils';
+import { UnsupportedFunctionalityError } from '@ai-sdk/provider';
 
 /**
  * Type of the adapter log event that stores the session's credential
@@ -70,7 +71,7 @@ export type CodexModelProvider = {
  */
 export async function prepareCodexSandboxAuth(options: {
   /**
-   * Scoped sandbox session that runs Codex.
+   * Scoped sandbox that runs Codex.
    */
   sandboxSession: HarnessV2ScopedSandboxSession;
 
@@ -88,22 +89,17 @@ export async function prepareCodexSandboxAuth(options: {
    * Additional HTTP headers to add to the model requests.
    */
   headers?: Readonly<Record<string, string>>;
+
+  /**
+   * Optional abort signal for sandbox configuration calls.
+   */
+  abortSignal?: AbortSignal;
 }): Promise<CodexModelProvider> {
-  const { sandboxSession, log, authentication, headers } = options;
-  if (
-    !('addRequestTransformations' in sandboxSession) ||
-    typeof sandboxSession.addRequestTransformations !== 'function'
-  ) {
-    throw new HarnessCapabilityUnsupportedError({
-      harnessId: 'codex',
-      message:
-        'Codex needs a sandbox with request transformations, so that the API key never enters the sandbox.',
-    });
-  }
+  const { sandboxSession, log, authentication, headers, abortSignal } = options;
 
   const provider = getProvider({ authentication });
   const placeholder = await getCredentialPlaceholder({ log });
-  await sandboxSession.addRequestTransformations([
+  const transformations = [
     createCredentialRequestTransformation({
       matchUrl: provider.baseUrl,
       matchHeaders: { Authorization: `Bearer ${placeholder}` },
@@ -112,7 +108,30 @@ export async function prepareCodexSandboxAuth(options: {
         Authorization: `Bearer ${provider.apiKey}`,
       },
     }),
-  ]);
+  ];
+  const requestOptions: {
+    transformations: typeof transformations;
+    abortSignal?: AbortSignal;
+  } = { transformations };
+  if (abortSignal !== undefined) {
+    requestOptions.abortSignal = abortSignal;
+  }
+  try {
+    await sandboxSession.addRequestTransformations(requestOptions);
+  } catch (error) {
+    if (
+      UnsupportedFunctionalityError.isInstance(error) &&
+      error.functionality === 'sandbox request transformations'
+    ) {
+      throw new HarnessCapabilityUnsupportedError({
+        harnessId: 'codex',
+        message:
+          'Codex needs a sandbox with request transformations, so that the API key never enters the sandbox.',
+        cause: error,
+      });
+    }
+    throw error;
+  }
   return {
     baseUrl: provider.baseUrl,
     environment: { [CODEX_API_KEY_ENV_VAR]: placeholder },

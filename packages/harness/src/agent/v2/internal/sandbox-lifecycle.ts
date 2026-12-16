@@ -1,18 +1,16 @@
 import { posix } from 'node:path';
-import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
-import type { HarnessV2NetworkSandboxSession } from '../../../v2/harness-v2-network-sandbox-session';
+import type {
+  Experimental_Sandbox as Sandbox,
+  Experimental_SandboxWorkspace as SandboxWorkspace,
+} from '@ai-sdk/provider-utils';
+import { runBoundedSandboxCommand } from '../../../utils/run-sandbox-command';
+import { sandboxPathExists } from '../../../utils/sandbox-path-exists';
 import type { HarnessAgentSandboxConfig } from '../../harness-agent-settings';
-import {
-  createScopedSandboxSession,
-  restrictSandboxSession,
-} from './create-scoped-sandbox-session';
+import { createScopedSandboxWorkspace } from './create-scoped-sandbox-session';
 
 const BOOTSTRAP_COMMAND_MAX_OUTPUT_LENGTH = 8192;
 const BOOTSTRAP_LOCK_POLL_INTERVAL_MS = 50;
-const inFlightBootstraps = new WeakMap<
-  SandboxSession,
-  Map<string, Promise<void>>
->();
+const inFlightBootstraps = new WeakMap<Sandbox, Map<string, Promise<void>>>();
 
 /**
  * Waits for `ms` milliseconds, rejecting immediately if `abortSignal` aborts.
@@ -39,34 +37,37 @@ function waitForBootstrapPoll(options: {
 }
 
 /**
- * Runs `onBootstrap` under a per-`(session, bootstrapHash)` sandbox lock
+ * Runs `onBootstrap` under a per-`(sandbox, bootstrapHash)` sandbox lock
  * directory so concurrent callers across processes cannot run the callback
  * twice for the same hash.
  */
 async function runSandboxOnBootstrapLocked(options: {
-  session: SandboxSession | HarnessV2NetworkSandboxSession;
+  sandbox: Sandbox;
   workDir?: string;
   bootstrapHash: string;
   onBootstrap: NonNullable<HarnessAgentSandboxConfig['onBootstrap']>;
   abortSignal?: AbortSignal;
 }): Promise<void> {
-  const { session, workDir, bootstrapHash, onBootstrap, abortSignal } = options;
+  const { sandbox, workDir, bootstrapHash, onBootstrap, abortSignal } = options;
+  const workspace = sandbox.workspace;
   const markerPath = await resolveOnBootstrapMarkerPath({
-    session,
+    workspace,
     bootstrapHash,
     abortSignal,
   });
-  const existingMarker = await session.stat({
+  const existingMarker = await sandboxPathExists({
+    sandbox: workspace,
     path: markerPath,
     abortSignal,
   });
-  if (existingMarker !== null) {
+  if (existingMarker) {
     return;
   }
 
   const markerDir = posix.dirname(markerPath);
   const lockPath = `${markerPath}.lock`;
-  const markerDirResult = await session.run({
+  const markerDirResult = await runBoundedSandboxCommand({
+    workspace,
     command: 'mkdir -p "$MARKER_DIR"',
     env: { MARKER_DIR: markerDir },
     maxOutputLength: BOOTSTRAP_COMMAND_MAX_OUTPUT_LENGTH,
@@ -80,7 +81,8 @@ async function runSandboxOnBootstrapLocked(options: {
 
   let lockAcquired = false;
   while (!lockAcquired) {
-    const lockResult = await session.run({
+    const lockResult = await runBoundedSandboxCommand({
+      workspace,
       command: 'mkdir "$LOCK_DIR"',
       env: { LOCK_DIR: lockPath },
       maxOutputLength: BOOTSTRAP_COMMAND_MAX_OUTPUT_LENGTH,
@@ -90,11 +92,12 @@ async function runSandboxOnBootstrapLocked(options: {
       lockAcquired = true;
       break;
     }
-    const markerWhileWaiting = await session.stat({
+    const markerWhileWaiting = await sandboxPathExists({
+      sandbox: workspace,
       path: markerPath,
       abortSignal,
     });
-    if (markerWhileWaiting !== null) {
+    if (markerWhileWaiting) {
       return;
     }
     await waitForBootstrapPoll({
@@ -104,16 +107,17 @@ async function runSandboxOnBootstrapLocked(options: {
   }
 
   try {
-    const recheckedMarker = await session.stat({
+    const recheckedMarker = await sandboxPathExists({
+      sandbox: workspace,
       path: markerPath,
       abortSignal,
     });
-    if (recheckedMarker !== null) {
+    if (recheckedMarker) {
       return;
     }
 
     const defaultWorkingDirectory = await resolveDefaultWorkingDirectory({
-      session,
+      workspace,
       abortSignal,
     });
     const bootstrapWorkDir =
@@ -121,7 +125,8 @@ async function runSandboxOnBootstrapLocked(options: {
         ? defaultWorkingDirectory
         : posix.join(defaultWorkingDirectory, workDir);
 
-    const mkdirResult = await session.run({
+    const mkdirResult = await runBoundedSandboxCommand({
+      workspace,
       command: 'mkdir -p "$WORK_DIR"',
       env: { WORK_DIR: bootstrapWorkDir },
       maxOutputLength: BOOTSTRAP_COMMAND_MAX_OUTPUT_LENGTH,
@@ -133,24 +138,24 @@ async function runSandboxOnBootstrapLocked(options: {
       );
     }
 
-    const scopedSession = createScopedSandboxSession({
-      session: restrictSandboxSession({ session }),
+    const scopedWorkspace = createScopedSandboxWorkspace({
+      workspace,
       workDir: bootstrapWorkDir,
     });
     await onBootstrap({
-      session: scopedSession,
+      workspace: scopedWorkspace,
       workDir: bootstrapWorkDir,
       abortSignal,
     });
 
-    await session.writeTextFile({
-      path: markerPath,
-      content: '',
+    await workspace.writeFiles({
+      files: [{ path: markerPath, content: '' }],
       abortSignal,
     });
   } finally {
     try {
-      await session.run({
+      await runBoundedSandboxCommand({
+        workspace,
         command: 'rmdir "$LOCK_DIR" 2>/dev/null || true',
         env: { LOCK_DIR: lockPath },
         maxOutputLength: BOOTSTRAP_COMMAND_MAX_OUTPUT_LENGTH,
@@ -168,15 +173,15 @@ async function runSandboxOnBootstrapLocked(options: {
  * sandbox once per `bootstrapHash`, skipping execution when the marker file
  * written by a prior run (or by `createHarnessSandboxTemplate`) already exists.
  *
- * The callback receives the sandbox's restricted `SandboxSession` scoped to
+ * The callback receives the sandbox's `SandboxWorkspace` scoped to
  * `bootstrapWorkDir` (the sandbox's default working directory, or
  * `sandboxConfig.workDir` relative to it when configured).
  */
 export async function runSandboxOnBootstrap(options: {
   /**
-   * Raw sandbox session to bootstrap.
+   * Raw sandbox to bootstrap.
    */
-  session: SandboxSession | HarnessV2NetworkSandboxSession;
+  sandbox: Sandbox;
 
   /**
    * Normalized `sandboxConfig.workDir`, relative to the sandbox's default
@@ -199,11 +204,11 @@ export async function runSandboxOnBootstrap(options: {
    */
   abortSignal?: AbortSignal;
 }): Promise<void> {
-  const { session, bootstrapHash } = options;
-  let byHash = inFlightBootstraps.get(session);
+  const { sandbox, bootstrapHash } = options;
+  let byHash = inFlightBootstraps.get(sandbox);
   if (byHash == null) {
     byHash = new Map();
-    inFlightBootstraps.set(session, byHash);
+    inFlightBootstraps.set(sandbox, byHash);
   }
   const existing = byHash.get(bootstrapHash);
   if (existing != null) {
@@ -224,9 +229,9 @@ export async function runSandboxOnBootstrap(options: {
  */
 async function resolveOnBootstrapMarkerPath(options: {
   /**
-   * Sandbox session whose home directory stores the marker.
+   * Sandbox workspace whose home directory stores the marker.
    */
-  session: SandboxSession;
+  workspace: SandboxWorkspace;
 
   /**
    * Caller-controlled bootstrap hash.
@@ -248,7 +253,7 @@ async function resolveOnBootstrapMarkerPath(options: {
     byte.toString(16).padStart(2, '0'),
   ).join('');
   const homeDir = await resolveSandboxHomeDir({
-    session: options.session,
+    sandbox: options.workspace,
     abortSignal: options.abortSignal,
   });
   return posix.join(
@@ -264,16 +269,21 @@ async function resolveOnBootstrapMarkerPath(options: {
  */
 export async function resolveSandboxHomeDir(options: {
   /**
-   * Sandbox session to inspect.
+   * Sandbox or workspace to inspect.
    */
-  session: SandboxSession;
+  sandbox: Sandbox | SandboxWorkspace;
 
   /**
    * Optional abort signal.
    */
   abortSignal?: AbortSignal;
 }): Promise<string> {
-  const result = await options.session.run({
+  const workspace =
+    'workspace' in options.sandbox
+      ? options.sandbox.workspace
+      : options.sandbox;
+  const result = await runBoundedSandboxCommand({
+    workspace,
     command: 'printf %s "$HOME"',
     maxOutputLength: BOOTSTRAP_COMMAND_MAX_OUTPUT_LENGTH,
     abortSignal: options.abortSignal,
@@ -297,20 +307,18 @@ export async function resolveSandboxHomeDir(options: {
  */
 async function resolveDefaultWorkingDirectory(options: {
   /**
-   * Sandbox session to inspect.
+   * Sandbox workspace to inspect.
    */
-  session: SandboxSession | HarnessV2NetworkSandboxSession;
+  workspace: SandboxWorkspace;
 
   /**
    * Optional abort signal.
    */
   abortSignal?: AbortSignal;
 }): Promise<string> {
-  const { session, abortSignal } = options;
-  if ('defaultWorkingDirectory' in session) {
-    return session.defaultWorkingDirectory;
-  }
-  const result = await session.run({
+  const { workspace, abortSignal } = options;
+  const result = await runBoundedSandboxCommand({
+    workspace,
     command: 'pwd',
     maxOutputLength: BOOTSTRAP_COMMAND_MAX_OUTPUT_LENGTH,
     abortSignal,

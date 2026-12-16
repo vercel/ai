@@ -1,7 +1,7 @@
 import {
   safeParseJSON,
   type Experimental_SandboxProcess,
-  type Experimental_SandboxSession,
+  type Experimental_SandboxWorkspace,
 } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
 import { harnessV1BridgeReadySchema } from '../v1/harness-v1-bridge-protocol';
@@ -22,7 +22,7 @@ export type BridgeReadyErrorContext = {
 
 export type WaitForBridgeReadyOptions = {
   proc: Experimental_SandboxProcess;
-  sandbox: Experimental_SandboxSession;
+  sandbox: Experimental_SandboxWorkspace;
   bridgeStateDir: string;
   bridgeType: string;
   timeoutMs: number;
@@ -48,15 +48,19 @@ export async function markBridgeStarting({
   bridgeType,
   abortSignal,
 }: {
-  sandbox: Experimental_SandboxSession;
+  sandbox: Experimental_SandboxWorkspace;
   bridgeStateDir: string;
   bridgeType: string;
   abortSignal?: AbortSignal;
 }): Promise<void> {
   try {
-    await sandbox.writeTextFile({
-      path: bridgeMetaPath(bridgeStateDir),
-      content: JSON.stringify({ type: bridgeType, state: 'starting' }),
+    await sandbox.writeFiles({
+      files: [
+        {
+          path: bridgeMetaPath(bridgeStateDir),
+          content: JSON.stringify({ type: bridgeType, state: 'starting' }),
+        },
+      ],
       abortSignal,
     });
   } catch {
@@ -197,7 +201,7 @@ export async function waitForBridgeReady({
 }
 
 async function readBridgeMetaReady(options: {
-  sandbox: Experimental_SandboxSession;
+  sandbox: Experimental_SandboxWorkspace;
   bridgeStateDir: string;
   bridgeType: string;
   abortSignal?: AbortSignal;
@@ -218,7 +222,7 @@ export async function readBridgeMeta({
   bridgeType,
   abortSignal,
 }: {
-  sandbox: Experimental_SandboxSession;
+  sandbox: Experimental_SandboxWorkspace;
   bridgeStateDir: string;
   bridgeType: string;
   abortSignal?: AbortSignal;

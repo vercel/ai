@@ -26,7 +26,6 @@ import {
   jsonSchema,
   parseJSON,
   type Context,
-  type Experimental_SandboxSession as SandboxSession,
   type ModelMessage,
   type ProviderOptions,
   type Tool,
@@ -262,7 +261,7 @@ async function toSerializableJson(value: unknown): Promise<JSONValue> {
   if (value === undefined) {
     return null;
   }
-  return (await parseJSON({ text: JSON.stringify(value) })) as JSONValue;
+  return await parseJSON({ text: JSON.stringify(value) });
 }
 
 /**
@@ -681,18 +680,18 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
         return { skills: [] };
       }
 
-      const { session: sandboxSession, workDir } = await this.context.sandbox();
+      const { session: sandbox, workDir } = await this.context.sandbox();
       const [instructionFiles, skillGroups] = await Promise.all([
         workDirAgentInstructions
           ? readWorkDirInstructionsV2({
-              sandboxSession,
+              workspace: sandbox.workspace,
               filePaths: ['AGENTS.md'],
               abortSignal: this.context.stopAbortSignal,
             })
           : Promise.resolve({} as Record<string, string>),
         workDirAgentSkills
           ? readWorkDirSkillsV2({
-              sandboxSession,
+              workspace: sandbox.workspace,
               directoryPaths: ['.agents/skills'],
               abortSignal: this.context.stopAbortSignal,
             })
@@ -811,7 +810,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
 
       if (hasMcpServers) {
         mcpRuntime = createAiSdkMcpRuntime({
-          mcpServers: settings.mcpServers!,
+          mcpServers: settings.mcpServers,
           abortSignal: turnAbortSignal,
         });
         const anchorId = initialSubmissionIds.at(-1) ?? `turn-${turnIndex}`;
@@ -819,7 +818,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
           key: `mcp-discovery:${anchorId}`,
           name: 'mcp.discovery',
           replay: 'safe',
-          input: { servers: Object.keys(settings.mcpServers!) },
+          input: { servers: Object.keys(settings.mcpServers) },
           deliveredSubmissionIds: initialDelivered ? [] : initialSubmissionIds,
           fn: async ({ abortSignal }) =>
             toSerializableJson(
@@ -1715,15 +1714,6 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
       ...forwardedSettings
     } = this.baseOptions;
 
-    const hasDynamicDescriptions = Object.values(declarationTools).some(
-      tool => typeof tool.description === 'function',
-    );
-    let sandboxSession: SandboxSession | undefined;
-    if (hasDynamicDescriptions) {
-      const { session } = await this.context.sandbox();
-      sandboxSession = session;
-    }
-
     const serializedInput = await toSerializableJson(effectInput);
 
     const outcome = await this.context.effect<JSONValue>({
@@ -1780,18 +1770,10 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
           }
           const agent = new ToolLoopAgent(agentSettings);
 
-          const streamParams: {
-            messages: ModelMessage[];
-            abortSignal: AbortSignal;
-            experimental_sandbox?: SandboxSession;
-          } = {
+          const result = await agent.stream({
             messages,
             abortSignal: signal,
-          };
-          if (sandboxSession !== undefined) {
-            streamParams.experimental_sandbox = sandboxSession;
-          }
-          const result = await agent.stream(streamParams);
+          });
 
           let streamError: unknown;
           for await (const part of result.fullStream) {
@@ -1843,7 +1825,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
           }
 
           const stepOutput: RecordedAiSdkModelEffectOutput = {
-            responseMessages: response.messages as ModelMessage[],
+            responseMessages: response.messages,
             toolCalls: recordedToolCalls,
             finishReason: toHarnessFinishReason({
               finishReason,
@@ -1976,7 +1958,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
             messages,
             abortSignal: signal,
             context: {},
-            experimental_sandbox: sandbox,
+            experimental_sandboxWorkspace: sandbox.workspace,
           });
 
           if (

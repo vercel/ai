@@ -1,41 +1,38 @@
-import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
+import type {
+  Experimental_Sandbox as Sandbox,
+  Experimental_SandboxWorkspace as SandboxWorkspace,
+} from '@ai-sdk/provider-utils';
 import { expectTypeOf, test } from 'vitest';
-import type { HarnessV2NetworkSandboxSession } from '../../../v2/harness-v2-network-sandbox-session';
-import { createScopedSandboxSession } from './create-scoped-sandbox-session';
+import {
+  createScopedSandboxSession,
+  createScopedSandboxWorkspace,
+} from './create-scoped-sandbox-session';
 
-test('returns SandboxSession when given a plain SandboxSession', () => {
-  const session = {} as SandboxSession;
-  const scoped = createScopedSandboxSession({ session, workDir: '/workspace' });
-  expectTypeOf(scoped).toEqualTypeOf<SandboxSession>();
+test('returns Sandbox when given a Sandbox', () => {
+  const sandbox = {} as Sandbox;
+  const scoped = createScopedSandboxSession({
+    sandbox,
+    workDir: '/workspace',
+  });
+  expectTypeOf(scoped).toEqualTypeOf<Sandbox>();
 });
 
-test('strips extra non-network members from a plain SandboxSession subtype', () => {
-  const session = {} as SandboxSession & {
-    stop: () => Promise<void>;
-    destroy: () => Promise<void>;
-  };
-  const scoped = createScopedSandboxSession({ session, workDir: '/workspace' });
-  expectTypeOf(scoped).toEqualTypeOf<SandboxSession>();
-});
-
-test('returns HarnessV2NetworkSandboxSession when given a HarnessV2NetworkSandboxSession', () => {
-  const session = {} as HarnessV2NetworkSandboxSession;
-  const scoped = createScopedSandboxSession({ session, workDir: '/workspace' });
-  expectTypeOf(scoped).toEqualTypeOf<HarnessV2NetworkSandboxSession>();
-});
-
-test('returns HarnessV2NetworkSandboxSession when given a HarnessV2NetworkSandboxSession subtype', () => {
-  const session = {} as HarnessV2NetworkSandboxSession & {
+test('strips extra non-Sandbox members from a Sandbox subtype', () => {
+  const sandbox = {} as Sandbox & {
     customExtra: () => void;
   };
-  const scoped = createScopedSandboxSession({ session, workDir: '/workspace' });
-  expectTypeOf(scoped).toEqualTypeOf<HarnessV2NetworkSandboxSession>();
+  const scoped = createScopedSandboxSession({
+    sandbox,
+    workDir: '/workspace',
+  });
+  expectTypeOf(scoped).toEqualTypeOf<Sandbox>();
 });
 
-test('preserves the union when given SandboxSession | HarnessV2NetworkSandboxSession', () => {
-  const session = {} as SandboxSession | HarnessV2NetworkSandboxSession;
-  const scoped = createScopedSandboxSession({ session, workDir: '/workspace' });
-  expectTypeOf(scoped).toEqualTypeOf<
-    SandboxSession | HarnessV2NetworkSandboxSession
-  >();
+test('returns SandboxWorkspace when given a SandboxWorkspace', () => {
+  const workspace = {} as SandboxWorkspace;
+  const scoped = createScopedSandboxWorkspace({
+    workspace,
+    workDir: '/workspace',
+  });
+  expectTypeOf(scoped).toEqualTypeOf<SandboxWorkspace>();
 });

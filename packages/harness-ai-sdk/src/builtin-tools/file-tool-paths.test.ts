@@ -1,5 +1,6 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
-import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
+import { justBashSandbox } from '@ai-sdk/sandbox-just-bash';
+import { experimental_createSandbox } from 'ai';
 import { describe, expect, it } from 'vitest';
 import { createAiSdk } from '../ai-sdk-harness';
 import {
@@ -46,20 +47,25 @@ async function runToolCall(options: {
       textStreamParts({ text: 'Finished.' }),
     ],
   });
-  const sandboxSession = await createJustBashNetworkSandboxSession({
+  const sandbox = await experimental_createSandbox({
+    provider: justBashSandbox,
     env: { HOME: SESSION_HOME },
   });
   try {
-    await sandboxSession.writeTextFile({
-      path: `${WORK_DIR}/protected.txt`,
-      content: PROTECTED_BEFORE,
-    });
-    await sandboxSession.writeTextFile({
-      path: `${WORK_DIR}/notes.txt`,
-      content: 'notes\n',
+    await sandbox.workspace.writeFiles({
+      files: [
+        {
+          path: `${WORK_DIR}/protected.txt`,
+          content: PROTECTED_BEFORE,
+        },
+        {
+          path: `${WORK_DIR}/notes.txt`,
+          content: 'notes\n',
+        },
+      ],
     });
     const sandboxCwd = (
-      await sandboxSession.run({ command: 'pwd' })
+      await sandbox.workspace.run({ command: 'pwd' })
     ).stdout.trim();
 
     const agent = new HarnessAgent({
@@ -81,28 +87,28 @@ async function runToolCall(options: {
           },
         },
       },
-      getSandboxSession: async () => sandboxSession,
+      getSandboxSession: async () => sandbox,
     });
 
-    const session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandbox });
     const result = await agent.generate({ session, prompt: 'Run the tool.' });
 
     return {
       content: JSON.stringify(result.steps.map(step => step.content)),
       sandboxHome: (
-        await sandboxSession.run({ command: 'printf "%s" "$HOME"' })
+        await sandbox.workspace.run({ command: 'printf "%s" "$HOME"' })
       ).stdout,
       workDir: `${sandboxCwd}/${WORK_DIR}`,
-      protectedAfter: await sandboxSession.readTextFile({
+      protectedAfter: await sandbox.workspace.readTextFile({
         path: `${WORK_DIR}/protected.txt`,
       }),
-      notesAfter: await sandboxSession.readTextFile({
+      notesAfter: await sandbox.workspace.readTextFile({
         path: `${WORK_DIR}/notes.txt`,
       }),
     };
   } finally {
     restore();
-    await sandboxSession.destroy();
+    await sandbox.delete();
   }
 }
 

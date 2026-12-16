@@ -16,7 +16,6 @@ export type {
   HarnessAgentAuthenticationMode,
   HarnessAgentMcpServerConfig,
   HarnessAgentSandboxConfig,
-  HarnessAgentSandboxCreator,
   HarnessAgentSettings,
   HarnessAgentToolApprovalConfiguration,
   HarnessAgentTrustPolicy,

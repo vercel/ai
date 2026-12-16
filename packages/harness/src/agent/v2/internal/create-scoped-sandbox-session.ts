@@ -1,60 +1,46 @@
 import { posix } from 'node:path';
 import {
   extractLines,
+  type Experimental_Sandbox as Sandbox,
   type Experimental_SandboxProcess as SandboxProcess,
-  type Experimental_SandboxSession as SandboxSession,
+  type Experimental_SandboxReadBinaryFileOptions as SandboxReadBinaryFileOptions,
   type Experimental_SandboxSpawnOptions as SandboxSpawnOptions,
   type Experimental_SandboxSpawnOptionsWithoutStdin as SandboxSpawnOptionsWithoutStdin,
   type Experimental_SandboxSpawnOptionsWithStdin as SandboxSpawnOptionsWithStdin,
+  type Experimental_SandboxWorkspace as SandboxWorkspace,
   type Experimental_WritableSandboxProcess as WritableSandboxProcess,
 } from '@ai-sdk/provider-utils';
-import type { HarnessV2NetworkSandboxSession } from '../../../v2/harness-v2-network-sandbox-session';
+import { runBoundedSandboxCommand } from '../../../utils/run-sandbox-command';
 
 const DEFAULT_MAX_RUN_OUTPUT_LENGTH = 8 * 1024 * 1024;
 const DEFAULT_MAX_READ_BYTES = 10 * 1024 * 1024;
-const DEFAULT_MAX_DIRECTORY_ENTRIES = 10_000;
 
 /**
- * Resource bounds enforced by `createScopedSandboxSession` on sandbox-to-host
- * I/O operations.
+ * Resource bounds enforced by `createScopedSandboxSession` and
+ * `createScopedSandboxWorkspace` on sandbox-to-host I/O operations.
  */
 export type ScopedSandboxSessionLimits = {
   /**
-   * Default and maximum UTF-16 output length per stream for `run()`.
-   * Defaults to 8 MiB; caller-supplied `maxOutputLength` is clamped to this
-   * ceiling.
+   * Maximum UTF-16 output length per stream for `run()`.
+   * Defaults to 8 MiB.
    */
   readonly maxRunOutputLength?: number;
 
   /**
-   * Hard byte cap for `readFile()`, `readBinaryFile()`, and `readTextFile()`.
-   * Defaults to 10 MiB.
+   * Hard byte cap for `readFiles()`, `readFile()`, `readBinaryFile()`, and
+   * `readTextFile()`. Defaults to 10 MiB.
    */
   readonly maxReadBytes?: number;
-
-  /**
-   * Maximum number of entries returned by `listDirectory()`.
-   * Defaults to 10_000.
-   */
-  readonly maxDirectoryEntries?: number;
 };
 
 /**
- * Options for decorating a `SandboxSession` with HarnessAgent control layers.
- *
- * Designed as an extensible options object so additional control layers (such
- * as path restrictions or fencing) can be added alongside `workDir` without
- * changing call sites.
+ * Options for decorating a `SandboxWorkspace` with HarnessAgent control layers.
  */
-export type ScopedSandboxSessionOptions<
-  TSession extends SandboxSession | HarnessV2NetworkSandboxSession =
-    | SandboxSession
-    | HarnessV2NetworkSandboxSession,
-> = {
+export type ScopedSandboxWorkspaceOptions = {
   /**
-   * Underlying sandbox session to delegate operations to.
+   * Underlying sandbox workspace to delegate operations to.
    */
-  session: TSession;
+  workspace: SandboxWorkspace;
 
   /**
    * Absolute POSIX directory used as the base for resolving relative paths in
@@ -70,19 +56,30 @@ export type ScopedSandboxSessionOptions<
 };
 
 /**
- * Returns the restricted session of a network sandbox session, and a plain
- * sandbox session as is, so that the code it is handed to gets no network or
- * lifecycle methods.
+ * Options for decorating a `Sandbox` with HarnessAgent control layers.
+ *
+ * Designed as an extensible options object so additional control layers (such
+ * as path restrictions or fencing) can be added alongside `workDir` without
+ * changing call sites.
  */
-export function restrictSandboxSession(options: {
+export type ScopedSandboxSessionOptions = {
   /**
-   * Sandbox session to restrict.
+   * Underlying sandbox to delegate operations to.
    */
-  session: SandboxSession | HarnessV2NetworkSandboxSession;
-}): SandboxSession {
-  const { session } = options;
-  return 'restricted' in session ? session.restricted() : session;
-}
+  sandbox: Sandbox;
+
+  /**
+   * Absolute POSIX directory used as the base for resolving relative paths in
+   * file methods and as the default `workingDirectory` for `run` and `spawn`.
+   */
+  workDir: string;
+
+  /**
+   * Optional resource limits for sandbox-to-host I/O. Defaults protect the
+   * shared host process from unbounded command output and file reads.
+   */
+  limits?: ScopedSandboxSessionLimits;
+};
 
 /**
  * Resolves a file path or command `workingDirectory` against `workDir`:
@@ -106,16 +103,6 @@ function resolveScopedPath(options: {
   }
   return posix.isAbsolute(path) ? path : posix.join(workDir, path);
 }
-
-/**
- * Return type of `createScopedSandboxSession`, preserving whether the input was
- * a `HarnessV2NetworkSandboxSession` or a plain `SandboxSession`.
- */
-export type ScopedSandboxSession<
-  TSession extends SandboxSession | HarnessV2NetworkSandboxSession,
-> = TSession extends HarnessV2NetworkSandboxSession
-  ? HarnessV2NetworkSandboxSession
-  : SandboxSession;
 
 /**
  * Builds an error describing a sandbox file read that exceeded the configured
@@ -207,23 +194,15 @@ async function collectBoundedStream(options: {
 }
 
 /**
- * Wraps a `SandboxSession` in a decorator that enforces the configured control
- * layers (scoping relative file paths and command working directories to
- * `workDir`, and bounding sandbox-to-host I/O).
- *
- * Returns the same kind of session it is given. A plain `SandboxSession`
- * stays plain (`description`, the 9 file/path methods, `run`, and `spawn`),
- * without exposing any other members of the underlying session. A
- * `HarnessV2NetworkSandboxSession` stays one: its network and lifecycle
- * members are forwarded, `defaultWorkingDirectory` is `workDir`, and
- * `restricted()` returns its restricted session scoped to `workDir`.
+ * Wraps a `SandboxWorkspace` in a decorator that scopes relative file paths and
+ * command working directories to `workDir`, bounds `run()` output through
+ * `runBoundedSandboxCommand`, and caps `readFiles()`, `readFile()`,
+ * `readBinaryFile()`, and `readTextFile()` reads at `maxReadBytes`.
  */
-export function createScopedSandboxSession<
-  TSession extends SandboxSession | HarnessV2NetworkSandboxSession,
->(
-  options: ScopedSandboxSessionOptions<TSession>,
-): ScopedSandboxSession<TSession> {
-  const { session, workDir, limits } = options;
+export function createScopedSandboxWorkspace(
+  options: ScopedSandboxWorkspaceOptions,
+): SandboxWorkspace {
+  const { workspace, workDir, limits } = options;
   if (!posix.isAbsolute(workDir)) {
     throw new Error(
       `createScopedSandboxSession: \`workDir\` must be an absolute POSIX path, received ${JSON.stringify(workDir)}.`,
@@ -232,22 +211,18 @@ export function createScopedSandboxSession<
   const maxRunOutputLength =
     limits?.maxRunOutputLength ?? DEFAULT_MAX_RUN_OUTPUT_LENGTH;
   const maxReadBytes = limits?.maxReadBytes ?? DEFAULT_MAX_READ_BYTES;
-  const maxDirectoryEntries =
-    limits?.maxDirectoryEntries ?? DEFAULT_MAX_DIRECTORY_ENTRIES;
 
   function spawn(
     spawnOptions: SandboxSpawnOptionsWithStdin,
-  ): PromiseLike<WritableSandboxProcess>;
+  ): Promise<WritableSandboxProcess>;
   function spawn(
     spawnOptions: SandboxSpawnOptionsWithoutStdin,
-  ): PromiseLike<SandboxProcess>;
+  ): Promise<SandboxProcess>;
+  function spawn(spawnOptions: SandboxSpawnOptions): Promise<SandboxProcess>;
   function spawn(
     spawnOptions: SandboxSpawnOptions,
-  ): PromiseLike<SandboxProcess | WritableSandboxProcess>;
-  function spawn(
-    spawnOptions: SandboxSpawnOptions,
-  ): PromiseLike<SandboxProcess | WritableSandboxProcess> {
-    return session.spawn({
+  ): Promise<SandboxProcess | WritableSandboxProcess> {
+    return workspace.spawn({
       ...spawnOptions,
       workingDirectory: resolveScopedPath({
         workDir,
@@ -256,8 +231,32 @@ export function createScopedSandboxSession<
     });
   }
 
-  const readFile: SandboxSession['readFile'] = async opts => {
-    const stream = await session.readFile({
+  const readFiles: SandboxWorkspace['readFiles'] = async opts => {
+    const resolvedPaths = opts.paths.map(path =>
+      resolveScopedPath({ workDir, path }),
+    );
+    const entries = await workspace.readFiles({
+      ...opts,
+      paths: resolvedPaths,
+    });
+    return entries.map((entry, index) => {
+      const displayPath = opts.paths[index] ?? entry.path;
+      return {
+        path: displayPath,
+        content:
+          entry.content == null
+            ? null
+            : createByteCappedStream({
+                stream: entry.content,
+                maxBytes: maxReadBytes,
+                path: displayPath,
+              }),
+      };
+    });
+  };
+
+  const readFile: SandboxWorkspace['readFile'] = async opts => {
+    const stream = await workspace.readFile({
       ...opts,
       path: resolveScopedPath({ workDir, path: opts.path }),
     });
@@ -269,14 +268,21 @@ export function createScopedSandboxSession<
     });
   };
 
-  const readBinaryFile: SandboxSession['readBinaryFile'] = async opts => {
-    const readOpts: { path: string; abortSignal?: AbortSignal } = {
+  const readBinaryFile: SandboxWorkspace['readBinaryFile'] = async opts => {
+    const readOpts: {
+      path: string;
+      abortSignal?: AbortSignal;
+      providerOptions?: SandboxReadBinaryFileOptions['providerOptions'];
+    } = {
       path: resolveScopedPath({ workDir, path: opts.path }),
     };
     if (opts.abortSignal !== undefined) {
       readOpts.abortSignal = opts.abortSignal;
     }
-    const stream = await session.readFile(readOpts);
+    if (opts.providerOptions !== undefined) {
+      readOpts.providerOptions = opts.providerOptions;
+    }
+    const stream = await workspace.readFile(readOpts);
     if (stream == null) return null;
     return collectBoundedStream({
       stream,
@@ -285,12 +291,19 @@ export function createScopedSandboxSession<
     });
   };
 
-  const readTextFile: SandboxSession['readTextFile'] = async opts => {
-    const readOpts: { path: string; abortSignal?: AbortSignal } = {
+  const readTextFile: SandboxWorkspace['readTextFile'] = async opts => {
+    const readOpts: {
+      path: string;
+      abortSignal?: AbortSignal;
+      providerOptions?: SandboxReadBinaryFileOptions['providerOptions'];
+    } = {
       path: opts.path,
     };
     if (opts.abortSignal !== undefined) {
       readOpts.abortSignal = opts.abortSignal;
+    }
+    if (opts.providerOptions !== undefined) {
+      readOpts.providerOptions = opts.providerOptions;
     }
     const bytes = await readBinaryFile(readOpts);
     if (bytes == null) return null;
@@ -302,100 +315,84 @@ export function createScopedSandboxSession<
     });
   };
 
-  const scoped: SandboxSession = {
-    get description() {
-      return session.description;
-    },
+  const writeFiles: SandboxWorkspace['writeFiles'] = opts =>
+    workspace.writeFiles({
+      ...opts,
+      files: opts.files.map(file => ({
+        ...file,
+        path: resolveScopedPath({ workDir, path: file.path }),
+      })),
+    });
+
+  const run: SandboxWorkspace['run'] = async opts => {
+    const runOpts: {
+      workspace: SandboxWorkspace;
+      command: string;
+      workingDirectory: string;
+      env?: Readonly<Record<string, string>>;
+      abortSignal?: AbortSignal;
+      maxOutputLength: number;
+    } = {
+      workspace,
+      command: opts.command,
+      workingDirectory: resolveScopedPath({
+        workDir,
+        path: opts.workingDirectory,
+      }),
+      maxOutputLength: maxRunOutputLength,
+    };
+    if (opts.env !== undefined) {
+      runOpts.env = opts.env;
+    }
+    if (opts.abortSignal !== undefined) {
+      runOpts.abortSignal = opts.abortSignal;
+    }
+    const result = await runBoundedSandboxCommand(runOpts);
+    return {
+      exitCode: result.exitCode,
+      stdout: result.stdout,
+      stderr: result.stderr,
+    };
+  };
+
+  return {
+    spawn,
+    run,
+    readFiles,
     readFile,
     readBinaryFile,
     readTextFile,
-    writeFile: opts =>
-      session.writeFile({
-        ...opts,
-        path: resolveScopedPath({ workDir, path: opts.path }),
-      }),
-    writeBinaryFile: opts =>
-      session.writeBinaryFile({
-        ...opts,
-        path: resolveScopedPath({ workDir, path: opts.path }),
-      }),
-    writeTextFile: opts =>
-      session.writeTextFile({
-        ...opts,
-        path: resolveScopedPath({ workDir, path: opts.path }),
-      }),
-    stat: opts =>
-      session.stat({
-        ...opts,
-        path: resolveScopedPath({ workDir, path: opts.path }),
-      }),
-    listDirectory: async opts => {
-      const entries = await session.listDirectory({
-        ...opts,
-        path: resolveScopedPath({ workDir, path: opts.path }),
-      });
-      if (entries == null) return null;
-      return entries.length > maxDirectoryEntries
-        ? entries.slice(0, maxDirectoryEntries)
-        : entries;
-    },
-    deleteFile: opts =>
-      session.deleteFile({
-        ...opts,
-        path: resolveScopedPath({ workDir, path: opts.path }),
-      }),
-    spawn,
-    run: opts => {
-      const effectiveMaxOutputLength =
-        opts.maxOutputLength === undefined
-          ? maxRunOutputLength
-          : Math.min(Math.max(0, opts.maxOutputLength), maxRunOutputLength);
-      return session.run({
-        ...opts,
-        workingDirectory: resolveScopedPath({
-          workDir,
-          path: opts.workingDirectory,
-        }),
-        maxOutputLength: effectiveMaxOutputLength,
-      });
-    },
+    writeFiles,
   };
-  if (!('restricted' in session)) {
-    return scoped as ScopedSandboxSession<TSession>;
-  }
+}
 
-  const setNetworkPolicy = session.setNetworkPolicy?.bind(session);
-  const setRequestTransformations =
-    session.setRequestTransformations?.bind(session);
-  const addRequestTransformations =
-    session.addRequestTransformations?.bind(session);
-  const setPorts = session.setPorts?.bind(session);
-  const scopedNetworkSession: HarnessV2NetworkSandboxSession = {
-    ...scoped,
-    get description() {
-      return session.description;
-    },
+/**
+ * Wraps a `Sandbox` in a decorator that enforces the configured control layers
+ * on its `workspace` (scoping relative file paths and command working
+ * directories to `workDir`, and bounding sandbox-to-host I/O) while delegating
+ * lifecycle and network configuration methods to the underlying sandbox.
+ */
+export function createScopedSandboxSession(
+  options: ScopedSandboxSessionOptions,
+): Sandbox {
+  const { sandbox, workDir, limits } = options;
+  const scopedWorkspace = createScopedSandboxWorkspace({
+    workspace: sandbox.workspace,
+    workDir,
+    limits,
+  });
+
+  return {
     get id() {
-      return session.id;
+      return sandbox.id;
     },
-    defaultWorkingDirectory: workDir,
-    get ports() {
-      return session.ports;
-    },
-    getPortEndpoint: opts => session.getPortEndpoint(opts),
-    getPortUrl: opts => session.getPortUrl(opts),
-    stop: () => session.stop(),
-    destroy: () => session.destroy(),
-    ...(setNetworkPolicy != null && { setNetworkPolicy }),
-    ...(setRequestTransformations != null && { setRequestTransformations }),
-    ...(addRequestTransformations != null && { addRequestTransformations }),
-    ...(setPorts != null && { setPorts }),
-    restricted: () =>
-      createScopedSandboxSession({
-        session: session.restricted(),
-        workDir,
-        limits,
-      }),
+    workspace: scopedWorkspace,
+    getStatus: opts => sandbox.getStatus(opts),
+    stop: opts => sandbox.stop(opts),
+    resume: opts => sandbox.resume(opts),
+    delete: opts => sandbox.delete(opts),
+    getPortEndpoint: opts => sandbox.getPortEndpoint(opts),
+    setNetworkPolicy: opts => sandbox.setNetworkPolicy(opts),
+    addRequestTransformations: opts => sandbox.addRequestTransformations(opts),
   };
-  return scopedNetworkSession;
 }

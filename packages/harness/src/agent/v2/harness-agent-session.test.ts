@@ -1,12 +1,12 @@
 import {
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
-  type Experimental_SandboxSession as SandboxSession,
+  type Experimental_Sandbox as Sandbox,
 } from '@ai-sdk/provider-utils';
 import { describe, expect, test, vi } from 'vitest';
 import {
   DefaultHarnessAgentSession,
-  type HarnessAgentSandboxSessionResolver,
+  type HarnessAgentSandboxResolver,
 } from './harness-agent-session';
 
 describe('DefaultHarnessAgentSession', () => {
@@ -33,33 +33,33 @@ describe('DefaultHarnessAgentSession', () => {
     expect(restored.getStreamName()).toBe(session.getStreamName());
   });
 
-  test('returns a supplied sandbox session without resolving it', async () => {
-    const sandboxSession = {} as SandboxSession;
-    const resolver = vi.fn(async () => ({}) as SandboxSession);
+  test('returns a supplied sandbox without resolving it', async () => {
+    const sandbox = {} as Sandbox;
+    const resolver = vi.fn(async () => ({}) as Sandbox);
     const session = new DefaultHarnessAgentSession({
       sessionId: 'session-id',
       sandboxId: 'sandbox-id',
       runId: 'run-id',
-      sandboxSession,
+      sandbox,
     });
-    session.setSandboxSessionResolver(resolver);
+    session.setSandboxResolver(resolver);
 
-    await expect(session.getSandboxSession()).resolves.toBe(sandboxSession);
+    await expect(session.getSandbox()).resolves.toBe(sandbox);
     expect(resolver).not.toHaveBeenCalled();
   });
 
-  test('lazily resolves and caches the sandbox session', async () => {
-    const sandboxSession = {} as SandboxSession;
-    const resolver = vi.fn(async () => sandboxSession);
+  test('lazily resolves and caches the sandbox', async () => {
+    const sandbox = {} as Sandbox;
+    const resolver = vi.fn(async () => sandbox);
     const session = new DefaultHarnessAgentSession({
       sessionId: 'session-id',
       sandboxId: 'sandbox-id',
       runId: 'run-id',
     });
-    session.setSandboxSessionResolver(resolver);
+    session.setSandboxResolver(resolver);
 
-    await expect(session.getSandboxSession()).resolves.toBe(sandboxSession);
-    await expect(session.getSandboxSession()).resolves.toBe(sandboxSession);
+    await expect(session.getSandbox()).resolves.toBe(sandbox);
+    await expect(session.getSandbox()).resolves.toBe(sandbox);
     expect(resolver).toHaveBeenCalledTimes(1);
     expect(resolver).toHaveBeenCalledWith({
       sandboxId: 'sandbox-id',
@@ -73,13 +73,11 @@ describe('DefaultHarnessAgentSession', () => {
       sandboxId: 'sandbox-id',
       runId: 'run-id',
     });
-    const sandboxSession = {} as SandboxSession;
+    const sandbox = {} as Sandbox;
     let resolutionAbortSignal: AbortSignal | undefined;
-    const staleResolver: HarnessAgentSandboxSessionResolver = ({
-      abortSignal,
-    }) => {
+    const staleResolver: HarnessAgentSandboxResolver = ({ abortSignal }) => {
       resolutionAbortSignal = abortSignal;
-      return new Promise<SandboxSession>((_, reject) => {
+      return new Promise<Sandbox>((_, reject) => {
         abortSignal.addEventListener(
           'abort',
           () => reject(new Error('sandbox lookup aborted')),
@@ -87,27 +85,27 @@ describe('DefaultHarnessAgentSession', () => {
         );
       });
     };
-    const currentResolver: HarnessAgentSandboxSessionResolver = async ({
+    const currentResolver: HarnessAgentSandboxResolver = async ({
       abortSignal,
     }) => {
       expect(abortSignal.aborted).toBe(false);
-      return sandboxSession;
+      return sandbox;
     };
     const staleResolverSpy = vi.fn(staleResolver);
     const currentResolverSpy = vi.fn(currentResolver);
 
-    session.setSandboxSessionResolver(staleResolverSpy);
-    const pendingResolution = session.getSandboxSession();
+    session.setSandboxResolver(staleResolverSpy);
+    const pendingResolution = session.getSandbox();
     const pendingRejection = expect(pendingResolution).rejects.toThrow(
       'sandbox lookup aborted',
     );
     expect(resolutionAbortSignal?.aborted).toBe(false);
 
-    session.setSandboxSessionResolver(currentResolverSpy);
+    session.setSandboxResolver(currentResolverSpy);
     expect(resolutionAbortSignal?.aborted).toBe(true);
     await pendingRejection;
 
-    await expect(session.getSandboxSession()).resolves.toBe(sandboxSession);
+    await expect(session.getSandbox()).resolves.toBe(sandbox);
     expect(staleResolverSpy).toHaveBeenCalledWith({
       sandboxId: 'sandbox-id',
       abortSignal: resolutionAbortSignal,
@@ -119,14 +117,14 @@ describe('DefaultHarnessAgentSession', () => {
   });
 
   test('serializes only session identity', async () => {
-    const sandboxSession = {} as SandboxSession;
+    const sandbox = {} as Sandbox;
     const session = new DefaultHarnessAgentSession({
       sessionId: 'session-id',
       sandboxId: 'sandbox-id',
       runId: 'run-id',
-      sandboxSession,
+      sandbox,
     });
-    session.setSandboxSessionResolver(async () => sandboxSession);
+    session.setSandboxResolver(async () => sandbox);
 
     const serialized = DefaultHarnessAgentSession[WORKFLOW_SERIALIZE](session);
     expect(serialized).toEqual({
@@ -137,8 +135,8 @@ describe('DefaultHarnessAgentSession', () => {
 
     const restored =
       DefaultHarnessAgentSession[WORKFLOW_DESERIALIZE](serialized);
-    await expect(restored.getSandboxSession()).rejects.toThrow(
-      'no sandbox session or sandbox session resolver is available',
+    await expect(restored.getSandbox()).rejects.toThrow(
+      'no sandbox or sandbox resolver is available',
     );
   });
 });

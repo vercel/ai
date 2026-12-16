@@ -1,5 +1,74 @@
 import path from 'node:path';
+import { runBoundedSandboxCommand, shellQuote } from '@ai-sdk/harness/utils';
+import type { Experimental_SandboxWorkspace } from '@ai-sdk/provider-utils';
 import type { FxBuiltinToolOutput } from './fx-builtin-tools';
+
+const NOT_FOUND_EXIT_CODE = 3;
+const MAX_STAT_OUTPUT_LENGTH = 64 * 1024;
+
+const EXIT_MISSING_FUNCTION = [
+  'exit_missing() {',
+  '  error=$(LC_ALL=C; { : < "$1"; } 2>&1)',
+  '  case $error in',
+  `    *": No such file or directory" | *": Not a directory") exit ${NOT_FOUND_EXIT_CODE} ;;`,
+  '  esac',
+  '  echo "${error:-Cannot access $1}" >&2',
+  '  exit 1',
+  '}',
+].join('\n');
+
+/**
+ * Stats a path inside the sandbox workspace via a bounded bash command,
+ * returning `null` when the path does not exist.
+ */
+export async function statFxSandboxPath(options: {
+  /**
+   * Sandbox workspace to inspect.
+   */
+  workspace: Experimental_SandboxWorkspace;
+
+  /**
+   * Working directory to run the command in.
+   */
+  workDir: string;
+
+  /**
+   * Path to stat inside the sandbox.
+   */
+  path: string;
+
+  /**
+   * Aborts the command.
+   */
+  abortSignal?: AbortSignal;
+}): Promise<{ type: 'file' | 'directory' | 'other'; size: number } | null> {
+  const command = [
+    `target=${shellQuote(options.path)}`,
+    EXIT_MISSING_FUNCTION,
+    '[ -e "$target" ] || exit_missing "$target"',
+    'if [ -f "$target" ]; then type=file; elif [ -d "$target" ]; then type=directory; else type=other; fi',
+    'size=$(stat -L -c %s -- "$target" 2>/dev/null || stat -L -f %z -- "$target" 2>/dev/null || stat -c %s -- "$target" 2>/dev/null) || exit 1',
+    `printf '%s %s' "$type" "$size"`,
+  ].join('\n');
+  const result = await runBoundedSandboxCommand({
+    workspace: options.workspace,
+    command,
+    workingDirectory: options.workDir,
+    maxOutputLength: MAX_STAT_OUTPUT_LENGTH,
+    abortSignal: options.abortSignal,
+  });
+  if (result.exitCode === NOT_FOUND_EXIT_CODE) return null;
+  if (result.exitCode !== 0) {
+    throw new Error(
+      `Failed to stat ${options.path}: ${result.stderr.trim() || `exit ${result.exitCode}`}`,
+    );
+  }
+  const [type, size] = result.stdout.trim().split(' ');
+  return {
+    type: type === 'file' || type === 'directory' ? type : 'other',
+    size: Number(size),
+  };
+}
 
 /**
  * A path given to one of fx's kernel tools, resolved on the sandbox.

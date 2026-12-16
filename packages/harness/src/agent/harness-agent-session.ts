@@ -1,6 +1,6 @@
 import type {
   Context,
-  Experimental_SandboxSession as SandboxSession,
+  Experimental_Sandbox as Sandbox,
   InferToolSetContext,
   ToolApprovalResponse,
   ToolResultPart,
@@ -16,7 +16,6 @@ import type { HarnessAgentToolApprovalStatuses } from './harness-agent-settings'
 import type {
   HarnessV1,
   HarnessV1BuiltinToolFiltering,
-  HarnessV1NetworkSandboxSession,
   HarnessV1PromptControl,
   HarnessV1ReadHistoryResult,
   HarnessV1ResponseFormat,
@@ -35,7 +34,6 @@ import type {
 } from './harness-agent-types';
 import { validateLifecycleStateData } from './internal/lifecycle-state-validation';
 import { runPrompt } from './internal/run-prompt';
-import { getRestrictedSandboxSession } from '../utils/get-restricted-sandbox-session';
 import type { HarnessAgentLifecycleCallbacks } from './internal/turn-telemetry';
 
 type HarnessAgentTurnResult<
@@ -96,10 +94,7 @@ export class HarnessAgentSession {
   private readonly harness: HarnessV1;
   private readonly sessionWorkDir: string;
   private underlyingSession: HarnessAgentAdapterSession | undefined;
-  private sandboxSession:
-    | HarnessV1NetworkSandboxSession
-    | SandboxSession
-    | undefined;
+  private sandbox: Sandbox | undefined;
   private readonly toolApproval: HarnessAgentToolApprovalStatuses | undefined;
   private readonly pendingToolApprovals = new Map<
     string,
@@ -135,7 +130,7 @@ export class HarnessAgentSession {
     sessionId: string;
     harness: HarnessV1;
     underlyingSession: HarnessAgentAdapterSession;
-    sandboxSession: HarnessV1NetworkSandboxSession | SandboxSession;
+    sandbox: Sandbox;
     sessionWorkDir: string;
     toolApproval: HarnessAgentToolApprovalStatuses | undefined;
     pendingToolApprovals?: readonly HarnessAgentPendingToolApproval[];
@@ -148,7 +143,7 @@ export class HarnessAgentSession {
     this.sessionId = options.sessionId;
     this.harness = options.harness;
     this.underlyingSession = options.underlyingSession;
-    this.sandboxSession = options.sandboxSession;
+    this.sandbox = options.sandbox;
     this.sessionWorkDir = options.sessionWorkDir;
     this.toolApproval = options.toolApproval;
     for (const approval of options.pendingToolApprovals ?? []) {
@@ -171,17 +166,17 @@ export class HarnessAgentSession {
   }
 
   /**
-   * Active sandbox session.
+   * Active sandbox.
    *
    * @internal — accessed by session turn and lifecycle drivers.
    */
-  getSandboxSession(): HarnessV1NetworkSandboxSession | SandboxSession {
-    if (this.sessionState !== 'active' || this.sandboxSession == null) {
+  getSandbox(): Sandbox {
+    if (this.sessionState !== 'active' || this.sandbox == null) {
       throw new Error(
         `Harness session ${this.sessionId} has ended and cannot be reused.`,
       );
     }
-    return this.sandboxSession;
+    return this.sandbox;
   }
 
   /**
@@ -222,9 +217,7 @@ export class HarnessAgentSession {
   }): HarnessAgentTurnResult<TOOLS, RUNTIME_CONTEXT, OUTPUT> {
     const session = this.requireReusableSession();
     this.requirePromptableTurn();
-    const sandboxSession = this.getSandboxSession();
-    const restrictedSandboxSession =
-      getRestrictedSandboxSession(sandboxSession);
+    const sandbox = this.getSandbox();
     const toolSpecs = options.toolSpecs.map(spec => {
       const description = options.activeTools[spec.name]?.description;
       return typeof description === 'function'
@@ -235,7 +228,6 @@ export class HarnessAgentSession {
                 options.toolsContext[
                   spec.name as keyof typeof options.toolsContext
                 ],
-              experimental_sandbox: restrictedSandboxSession,
             }),
           }
         : spec;
@@ -270,7 +262,7 @@ export class HarnessAgentSession {
         activeTools: options.activeTools,
         toolSpecs,
         builtinToolFiltering: options.builtinToolFiltering,
-        sandboxSession: restrictedSandboxSession,
+        sandboxWorkspace: sandbox.workspace,
         sessionWorkDir: this.sessionWorkDir,
         runtimeContext: options.runtimeContext,
         abortSignal: options.abortSignal,
@@ -357,7 +349,7 @@ export class HarnessAgentSession {
       toolSpecs: options.toolSpecs,
       builtinToolFiltering: options.builtinToolFiltering,
     });
-    const sandboxSession = this.getSandboxSession();
+    const sandbox = this.getSandbox();
     const turnId = this.startTrackedTurn();
     try {
       const turn = runPrompt<TOOLS, RUNTIME_CONTEXT, OUTPUT>({
@@ -372,7 +364,7 @@ export class HarnessAgentSession {
         activeTools: turnSettings.activeTools,
         toolSpecs: [...turnSettings.persisted.tools],
         builtinToolFiltering: turnSettings.builtinToolFiltering,
-        sandboxSession: getRestrictedSandboxSession(sandboxSession),
+        sandboxWorkspace: sandbox.workspace,
         sessionWorkDir: this.sessionWorkDir,
         runtimeContext: turnSettings.runtimeContext as RUNTIME_CONTEXT,
         abortSignal: options.abortSignal,
@@ -547,7 +539,7 @@ export class HarnessAgentSession {
   /**
    * Persist enough state to resume later, then stop the runtime.
    * Returns the resume state for a future
-   * `agent.createSession({ sessionId, resumeFrom, sandboxSession })` call.
+   * `agent.createSession({ sessionId, resumeFrom, sandbox })` call.
    */
   async stop(): Promise<HarnessAgentResumeSessionState> {
     if (this.sessionState !== 'active' || this.underlyingSession == null) {
@@ -880,7 +872,7 @@ export class HarnessAgentSession {
     this.clearActivePromptControl();
     this.sessionState = options.sessionState;
     this.underlyingSession = undefined;
-    this.sandboxSession = undefined;
+    this.sandbox = undefined;
   }
 
   private requireReusableSession(): HarnessAgentAdapterSession {

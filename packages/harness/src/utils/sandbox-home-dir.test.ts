@@ -1,24 +1,18 @@
-import type { Experimental_SandboxSession } from '@ai-sdk/provider-utils';
+import type { Experimental_SandboxRunResult } from '@ai-sdk/provider-utils';
 import { describe, expect, it, vi } from 'vitest';
+import { createMockWorkspace } from '../test/mock-sandbox';
 import { resolveSandboxHomeDir } from './sandbox-home-dir';
 import { MAX_PATH_OUTPUT_LENGTH } from './sandbox-output-limits';
 
-function makeSandbox(result: {
-  exitCode: number;
-  stdout: string;
-  stderr: string;
-  stdoutLength?: number;
-}): {
-  sandbox: Experimental_SandboxSession;
-  run: ReturnType<typeof vi.fn>;
-} {
-  const run = vi.fn(async (_options: { command: string }) => result);
-  return { sandbox: { run } as unknown as Experimental_SandboxSession, run };
+function makeSandbox(result: Experimental_SandboxRunResult) {
+  const sandbox = createMockWorkspace({ run: async () => result });
+  const spawn = vi.spyOn(sandbox, 'spawn');
+  return { sandbox, spawn };
 }
 
 describe('resolveSandboxHomeDir', () => {
   it('returns an absolute HOME directory from a bounded command', async () => {
-    const { sandbox, run } = makeSandbox({
+    const { sandbox, spawn } = makeSandbox({
       exitCode: 0,
       stdout: '/home/vercel-sandbox\n',
       stderr: '',
@@ -26,10 +20,10 @@ describe('resolveSandboxHomeDir', () => {
     await expect(resolveSandboxHomeDir({ sandbox })).resolves.toBe(
       '/home/vercel-sandbox',
     );
-    expect(run).toHaveBeenCalledWith({
+    expect(spawn).toHaveBeenCalledWith({
       command: 'printf "%s" "$HOME"',
-      maxOutputLength: MAX_PATH_OUTPUT_LENGTH,
       abortSignal: undefined,
+      stdin: 'ignore',
     });
   });
 
@@ -52,8 +46,7 @@ describe('resolveSandboxHomeDir', () => {
   it('rejects truncated output instead of using the prefix as a path', async () => {
     const { sandbox } = makeSandbox({
       exitCode: 0,
-      stdout: '/home/vercel-sa',
-      stdoutLength: 5_000_000,
+      stdout: `/home/${'a'.repeat(MAX_PATH_OUTPUT_LENGTH + 100)}`,
       stderr: '',
     });
     await expect(resolveSandboxHomeDir({ sandbox })).rejects.toThrow(

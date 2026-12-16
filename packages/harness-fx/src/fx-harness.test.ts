@@ -1,11 +1,13 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
-import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
 import { describe, expect, test, vi } from 'vitest';
 import { FX_AUTHENTICATION } from './fx-auth';
 import { FX_BUILTIN_TOOLS } from './fx-builtin-tools';
 import { createFx, fx } from './fx-harness';
 import type * as FxModelRuntimeModule from './fx-model-runtime';
-import type { TestModelRuntime } from './test-helpers';
+import {
+  createTestJustBashSandbox,
+  type TestModelRuntime,
+} from './test-helpers';
 
 const runtime = vi.hoisted(() => ({
   current: undefined as TestModelRuntime | undefined,
@@ -48,12 +50,17 @@ describe('createFx', () => {
         await readFixture({ name: 'gateway-read-file-1.sse.txt' }),
       ],
     });
-    const sandboxSession = await createJustBashNetworkSandboxSession({
-      sandboxId: 'sandbox-1',
-    });
-    await sandboxSession.writeTextFile({
-      path: `${sandboxSession.defaultWorkingDirectory}/project/notes.txt`,
-      content: 'FIRST LINE\nsecond line\n',
+    const { sandbox, defaultWorkingDirectory } =
+      await createTestJustBashSandbox({
+        sandboxId: 'sandbox-1',
+      });
+    await sandbox.workspace.writeFiles({
+      files: [
+        {
+          path: `${defaultWorkingDirectory}/project/notes.txt`,
+          content: 'FIRST LINE\nsecond line\n',
+        },
+      ],
     });
     const agent = new HarnessAgent({
       harness: createFx(),
@@ -62,9 +69,9 @@ describe('createFx', () => {
         env: { AI_GATEWAY_API_KEY: 'test-gateway-key' },
       },
       sandboxConfig: { workDir: 'project' },
-      getSandboxSession: async () => sandboxSession,
+      getSandboxSession: async () => sandbox,
     });
-    const session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandbox });
 
     const result = await agent.generate({
       prompt: 'Read notes.txt',

@@ -14,7 +14,7 @@ import {
   safeParseJSON,
   validateTypes,
   type Context,
-  type Experimental_SandboxSession as SandboxSession,
+  type Experimental_Sandbox as Sandbox,
   type FlexibleSchema,
   type InferToolSetContext,
   type ModelMessage,
@@ -50,7 +50,7 @@ import { createExecuteToolFunctions } from './internal/create-execute-tool-funct
 import { bootstrapSandbox } from './internal/bootstrap-sandbox';
 import {
   createScopedSandboxSession,
-  restrictSandboxSession,
+  createScopedSandboxWorkspace,
 } from './internal/create-scoped-sandbox-session';
 import {
   resolveSandboxHomeDir,
@@ -172,7 +172,6 @@ import type {
 } from '../harness-agent-settings';
 import { HarnessCapabilityUnsupportedError } from '../../errors/harness-capability-unsupported-error';
 import type { HarnessV2 } from '../../v2/harness-v2';
-import type { HarnessV2NetworkSandboxSession } from '../../v2/harness-v2-network-sandbox-session';
 import type { HarnessV2TrustPolicy } from '../../v2/harness-v2-trust-policy';
 import type { HarnessV2Usage } from '../../v2/harness-v2-stream-part';
 import type {
@@ -829,10 +828,10 @@ export class HarnessAgent<
       sandboxConfig: {
         ...rest,
         ...(onBootstrap != null && {
-          onBootstrap: async ({ session, workDir, abortSignal }) => {
+          onBootstrap: async ({ workspace, workDir, abortSignal }) => {
             await onBootstrap({
-              session: createScopedSandboxSession({
-                session: restrictSandboxSession({ session }),
+              workspace: createScopedSandboxWorkspace({
+                workspace,
                 workDir,
               }),
               workDir,
@@ -873,7 +872,7 @@ export class HarnessAgent<
   async createSession(options: {
     sessionId?: string;
     sandboxId?: string;
-    sandboxSession?: SandboxSession | HarnessV2NetworkSandboxSession;
+    sandbox?: Sandbox;
     runId?: string;
     resumeFrom?: HarnessAgentNonDurableCheckpoint;
   }): Promise<HarnessAgentSession> {
@@ -891,21 +890,21 @@ export class HarnessAgent<
       );
     }
     this.connectQueue();
-    const sandboxSession = options.sandboxSession;
-    const sandboxSessionId =
-      sandboxSession == null ? undefined : getSandboxId({ sandboxSession });
+    const sandbox = options.sandbox;
+    const providedSandboxId =
+      sandbox == null ? undefined : getSandboxId({ sandbox });
     if (
       options.sandboxId != null &&
-      sandboxSessionId != null &&
-      options.sandboxId !== sandboxSessionId
+      providedSandboxId != null &&
+      options.sandboxId !== providedSandboxId
     ) {
       throw new Error(
-        'HarnessAgent.createSession: `sandboxId` must match the sandbox session `id` when one is available.',
+        'HarnessAgent.createSession: `sandboxId` must match the sandbox `id` when one is available.',
       );
     }
 
     let sessionId = options.sessionId;
-    let sandboxId = sandboxSessionId ?? options.sandboxId;
+    let sandboxId = providedSandboxId ?? options.sandboxId;
     let runId = options.runId;
     let checkpointWorld: InMemoryWorld | undefined;
     if (options.resumeFrom != null) {
@@ -978,7 +977,7 @@ export class HarnessAgent<
 
     if (sandboxId == null) {
       throw new Error(
-        'HarnessAgent.createSession: a stable `sandboxId` is required when `sandboxSession` is omitted or has no `id`.',
+        'HarnessAgent.createSession: a stable `sandboxId` is required when `sandbox` is omitted or has no `id`.',
       );
     }
     sessionId ??= generateId();
@@ -990,7 +989,7 @@ export class HarnessAgent<
       sessionId,
       sandboxId,
       runId,
-      sandboxSession,
+      sandbox,
     });
     this.bindSession({ session });
     this.storageEncryption.set(session, Promise.resolve(encryption!));
@@ -1061,7 +1060,7 @@ export class HarnessAgent<
    * Binds this agent's sandbox resolver before operating on a session.
    */
   private bindSession(options: { session: HarnessAgentSession }): void {
-    options.session.setSandboxSessionResolver(this.getSandboxSession);
+    options.session.setSandboxResolver(this.getSandboxSession);
   }
 
   /**
@@ -2507,21 +2506,6 @@ export class HarnessAgent<
       return settings;
     }
 
-    const sandboxSession = await options.session.getSandboxSession();
-    const sessionWorkDir = await resolveSessionWorkDir({
-      sandboxSession,
-      harnessId: this.harness.harnessId,
-      sessionId: options.session.sessionId,
-      workDir: this.sandboxConfig.workDir,
-      abortSignal: new AbortController().signal,
-    });
-    const restrictedSandboxSession = restrictSandboxSession({
-      session: createScopedSandboxSession({
-        session: sandboxSession,
-        workDir: sessionWorkDir,
-      }),
-    });
-
     const activeToolsContext = options.prepared.toolsContext as Record<
       string,
       unknown
@@ -2541,7 +2525,6 @@ export class HarnessAgent<
           ...spec,
           description: description({
             context,
-            experimental_sandbox: restrictedSandboxSession,
           }),
         };
       }),
@@ -3253,9 +3236,9 @@ async function runDrivePass(options: {
     const getWorkDir = (): Promise<string> => {
       if (sessionWorkDirPromise == null) {
         const resolution = (async () => {
-          const sandboxSession = await session.getSandboxSession();
+          const sandbox = await session.getSandbox();
           return resolveSessionWorkDir({
-            sandboxSession,
+            sandbox,
             harnessId: harness.harnessId,
             sessionId: session.sessionId,
             workDir,
@@ -3271,23 +3254,19 @@ async function runDrivePass(options: {
       }
       return sessionWorkDirPromise;
     };
-    let scopedSandboxSession:
-      | Promise<SandboxSession | HarnessV2NetworkSandboxSession>
-      | undefined;
-    const getSandboxSession = (): Promise<
-      SandboxSession | HarnessV2NetworkSandboxSession
-    > => {
-      if (scopedSandboxSession == null) {
+    let scopedSandbox: Promise<Sandbox> | undefined;
+    const getSandbox = (): Promise<Sandbox> => {
+      if (scopedSandbox == null) {
         const resolution = (async () => {
-          const sandboxSession = await session.getSandboxSession();
+          const sandbox = await session.getSandbox();
           await bootstrapSandbox({
-            sandboxSession,
+            sandbox,
             bootstrap: harness.bootstrap,
             abortSignal: stopAbortSignal,
           });
           if (options.onBootstrap != null && options.bootstrapHash != null) {
             await runSandboxOnBootstrap({
-              session: sandboxSession,
+              sandbox,
               /*
                * TODO: Improve naming and documentation to clarify that this is
                * the optional sandbox-wide `sandboxConfig.workDir` (not the
@@ -3302,33 +3281,33 @@ async function runDrivePass(options: {
           }
           const sessionWorkDir = await getWorkDir();
           const scoped = createScopedSandboxSession({
-            session: sandboxSession,
+            sandbox,
             workDir: sessionWorkDir,
           });
           if (options.onSession != null) {
             await options.onSession({
-              session: restrictSandboxSession({ session: scoped }),
+              workspace: scoped.workspace,
               sessionWorkDir,
               abortSignal: stopAbortSignal,
             });
           }
           return scoped;
         })();
-        scopedSandboxSession = resolution;
+        scopedSandbox = resolution;
         resolution.catch(() => {
-          if (scopedSandboxSession === resolution) {
-            scopedSandboxSession = undefined;
+          if (scopedSandbox === resolution) {
+            scopedSandbox = undefined;
           }
         });
       }
-      return scopedSandboxSession;
+      return scopedSandbox;
     };
     let resolvedHomeDir: Promise<string | undefined> | undefined;
     const getHomeDir = (): Promise<string | undefined> => {
       if (resolvedHomeDir == null) {
-        const resolution = getSandboxSession().then(session =>
+        const resolution = getSandbox().then(sandbox =>
           resolveSandboxHomeDir({
-            session,
+            sandbox,
             abortSignal: stopAbortSignal,
           }),
         );
@@ -3371,7 +3350,7 @@ async function runDrivePass(options: {
         getWorkDir,
         getHomeDir,
         stopAbortSignal,
-        getSandboxSession,
+        getSandbox,
       });
     const gateBuiltinTool = createGateBuiltinToolFunction({
       log,
@@ -3383,7 +3362,7 @@ async function runDrivePass(options: {
       getActiveBuiltinToolNames,
       getWorkDir,
       getHomeDir,
-      getSandboxSession,
+      getSandbox,
       abortSignal: AbortSignal.any([stopAbortSignal, yieldAbortSignal]),
     });
 
@@ -3431,7 +3410,7 @@ async function runDrivePass(options: {
       gateBuiltinTool,
       sandbox: async () => {
         const [scopedSession, sessionWorkDir] = await Promise.all([
-          getSandboxSession(),
+          getSandbox(),
           getWorkDir(),
         ]);
         return { session: scopedSession, workDir: sessionWorkDir };
@@ -3981,14 +3960,11 @@ function assertCallOptionsSupported(options: { callOptions: object }): void {
 }
 
 /**
- * Returns a sandbox session's string ID when it exposes one.
+ * Returns a sandbox's string ID when it exposes one.
  */
-function getSandboxId(options: {
-  sandboxSession: SandboxSession | HarnessV2NetworkSandboxSession;
-}): string | undefined {
-  if (!('id' in options.sandboxSession)) return undefined;
-  return typeof options.sandboxSession.id === 'string'
-    ? options.sandboxSession.id
+function getSandboxId(options: { sandbox: Sandbox }): string | undefined {
+  return typeof options.sandbox.id === 'string'
+    ? options.sandbox.id
     : undefined;
 }
 

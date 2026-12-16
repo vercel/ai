@@ -1,4 +1,3 @@
-import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
 import type { Experimental_SandboxProcess } from '@ai-sdk/provider-utils';
 import {
   DEFAULT_MAX_BYTES,
@@ -6,12 +5,17 @@ import {
 } from '@earendil-works/pi-coding-agent';
 import { describe, expect, test, vi } from 'vitest';
 import { createPiBashTool, RetainedOutput } from './pi-bash-tool';
+import { statSandboxPath } from './pi-sandbox-operations';
+import { createTestSandbox } from './test-helpers';
 
 async function setup() {
-  const session = await createJustBashNetworkSandboxSession();
-  const workDir = session.defaultWorkingDirectory;
+  const {
+    sandbox,
+    workspace,
+    defaultWorkingDirectory: workDir,
+  } = await createTestSandbox();
   const updates: string[] = [];
-  const tool = createPiBashTool({ session, workDir });
+  const tool = createPiBashTool({ workspace, workDir });
   const bash = ({
     input,
     abortSignal,
@@ -30,7 +34,7 @@ async function setup() {
           partial.content.map(part => (part as { text: string }).text).join(''),
         ),
     );
-  return { session, workDir, bash, updates };
+  return { sandbox, workspace, workDir, bash, updates };
 }
 
 function text(result: { content: Array<{ type: string; text?: string }> }) {
@@ -89,7 +93,7 @@ describe('createPiBashTool', () => {
   });
 
   test('writes truncated output to a file in the sandbox', async () => {
-    const { session, bash } = await setup();
+    const { workspace, bash } = await setup();
 
     const result = await bash({ input: { command: 'seq 1 3000' } });
 
@@ -97,7 +101,7 @@ describe('createPiBashTool', () => {
       /\n3000\n\n\[Showing lines 1001-3000 of 3000\. Full output: \/tmp\/pi-bash-call-1\.log\]$/,
     );
     expect(result.details?.fullOutputPath).toBe('/tmp/pi-bash-call-1.log');
-    const full = await session.readTextFile({
+    const full = await workspace.readTextFile({
       path: '/tmp/pi-bash-call-1.log',
     });
     expect(full?.endsWith('2999\n3000\n')).toBe(true);
@@ -105,23 +109,26 @@ describe('createPiBashTool', () => {
   });
 
   test('writes the retained tail to a file in the sandbox', async () => {
-    const { session, bash } = await setup();
+    const { workspace, bash } = await setup();
 
     const result = await bash({ input: { command: 'seq 1 100000' } });
 
     expect(text(result)).toMatch(
       /\n100000\n\n\[Showing lines 98001-100000 of 100000\. Output truncated at \d+\.\dKB: \/tmp\/pi-bash-call-1\.log\]$/,
     );
-    const full = await session.stat({ path: '/tmp/pi-bash-call-1.log' });
+    const full = await statSandboxPath({
+      workspace,
+      path: '/tmp/pi-bash-call-1.log',
+    });
     expect(full!.size).toBeLessThanOrEqual(200 * 1024);
-    const tail = await session.readTextFile({
+    const tail = await workspace.readTextFile({
       path: '/tmp/pi-bash-call-1.log',
     });
     expect(tail?.endsWith('99999\n100000\n')).toBe(true);
   });
 
   test('keeps the end of a single line that exceeds the byte limit', async () => {
-    const { session, bash } = await setup();
+    const { workspace, bash } = await setup();
 
     const result = await bash({
       input: { command: `seq 1 100000 | tr -d '\\n'` },
@@ -130,13 +137,16 @@ describe('createPiBashTool', () => {
     expect(text(result)).toMatch(
       /\n\n\[Showing last 50\.0KB of line 1 \(line is 477\.4KB\)\. Output truncated at \d+\.\dKB: \/tmp\/pi-bash-call-1\.log\]$/,
     );
-    const full = await session.stat({ path: '/tmp/pi-bash-call-1.log' });
+    const full = await statSandboxPath({
+      workspace,
+      path: '/tmp/pi-bash-call-1.log',
+    });
     expect(full!.size).toBeLessThanOrEqual(200 * 1024);
   });
 
   test('passes the abort signal to the log file write', async () => {
-    const { session, bash } = await setup();
-    const writeTextFile = vi.spyOn(session, 'writeTextFile');
+    const { workspace, bash } = await setup();
+    const writeFiles = vi.spyOn(workspace, 'writeFiles');
     const abortController = new AbortController();
 
     await bash({
@@ -144,25 +154,27 @@ describe('createPiBashTool', () => {
       abortSignal: abortController.signal,
     });
 
-    expect(writeTextFile).toHaveBeenCalledTimes(1);
-    expect(writeTextFile.mock.calls[0][0]).toMatchObject({
-      path: '/tmp/pi-bash-call-1.log',
+    expect(writeFiles).toHaveBeenCalledTimes(1);
+    expect(writeFiles.mock.calls[0][0]).toMatchObject({
+      files: [expect.objectContaining({ path: '/tmp/pi-bash-call-1.log' })],
       abortSignal: abortController.signal,
     });
   });
 
   test('writes no output file when the output is not truncated', async () => {
-    const { session, bash } = await setup();
+    const { workspace, bash } = await setup();
 
     const result = await bash({ input: { command: 'echo hi' } });
 
     expect(text(result)).toBe('hi\n');
     expect(result.details).toBeUndefined();
-    expect(await session.stat({ path: '/tmp/pi-bash-call-1.log' })).toBeNull();
+    expect(
+      await statSandboxPath({ workspace, path: '/tmp/pi-bash-call-1.log' }),
+    ).toBeNull();
   });
 
   test('encodes toolCallId so traversal segments stay inside /tmp', async () => {
-    const { session, bash } = await setup();
+    const { workspace, bash } = await setup();
 
     const result = await bash({
       toolCallId: '../workspace/escaped',
@@ -172,9 +184,12 @@ describe('createPiBashTool', () => {
     expect(result.details?.fullOutputPath).toBe(
       '/tmp/pi-bash-..%2Fworkspace%2Fescaped.log',
     );
-    expect(await session.stat({ path: '/workspace/escaped.log' })).toBeNull();
     expect(
-      await session.stat({
+      await statSandboxPath({ workspace, path: '/workspace/escaped.log' }),
+    ).toBeNull();
+    expect(
+      await statSandboxPath({
+        workspace,
         path: '/tmp/pi-bash-..%2Fworkspace%2Fescaped.log',
       }),
     ).not.toBeNull();
@@ -183,8 +198,12 @@ describe('createPiBashTool', () => {
   test('stops a command that floods its output', async () => {
     let killed = false;
     let sent = 0;
+    let resolveExited!: (result: { exitCode: number }) => void;
+    const exited = new Promise<{ exitCode: number }>(resolve => {
+      resolveExited = resolve;
+    });
     const chunk = new TextEncoder().encode(`${'x'.repeat(63)}\n`);
-    const session = await createJustBashNetworkSandboxSession();
+    const { workspace } = await createTestSandbox();
     // The sandbox doubles stop long commands before they can flood, and their
     // memory is the host's, so the command is replaced by a stream.
     const floodingProcess: Experimental_SandboxProcess = {
@@ -192,6 +211,7 @@ describe('createPiBashTool', () => {
         pull(controller) {
           if (killed || sent > 20 * 1024 * 1024) {
             controller.close();
+            resolveExited({ exitCode: killed ? 137 : 0 });
             return;
           }
           controller.enqueue(chunk);
@@ -203,13 +223,16 @@ describe('createPiBashTool', () => {
           controller.close();
         },
       }),
-      wait: async () => ({ exitCode: killed ? 137 : 0 }),
+      exited,
       kill: async () => {
         killed = true;
+        resolveExited({ exitCode: 137 });
       },
     };
-    vi.spyOn(session, 'spawn').mockImplementation(async () => floodingProcess);
-    const tool = createPiBashTool({ session, workDir: '/workspace' });
+    vi.spyOn(workspace, 'spawn').mockImplementation(
+      async () => floodingProcess,
+    );
+    const tool = createPiBashTool({ workspace, workDir: '/workspace' });
 
     const result = await tool.execute(
       'call-1',
@@ -229,7 +252,7 @@ describe('createPiBashTool', () => {
     let sent = 0;
     const chunk = new TextEncoder().encode('x'.repeat(64 * 1024 - 1) + '\n');
     // A sandbox can leave a writer alive after the shell it killed, and then
-    // `wait()` returns while the output stream stays open. The stream parks
+    // `exited` resolves while the output stream stays open. The stream parks
     // instead of closing, without spinning.
     const floodingProcess: Experimental_SandboxProcess = {
       stdout: new ReadableStream<Uint8Array>({
@@ -244,12 +267,14 @@ describe('createPiBashTool', () => {
           controller.close();
         },
       }),
-      wait: async () => ({ exitCode: 143 }),
+      exited: Promise.resolve({ exitCode: 143 }),
       kill: async () => {},
     };
-    const session = await createJustBashNetworkSandboxSession();
-    vi.spyOn(session, 'spawn').mockImplementation(async () => floodingProcess);
-    const tool = createPiBashTool({ session, workDir: '/workspace' });
+    const { workspace } = await createTestSandbox();
+    vi.spyOn(workspace, 'spawn').mockImplementation(
+      async () => floodingProcess,
+    );
+    const tool = createPiBashTool({ workspace, workDir: '/workspace' });
 
     const result = await tool.execute(
       'call-1',
@@ -307,18 +332,19 @@ describe('createPiBashTool', () => {
           controller.close();
         },
       }),
-      wait: async () => {
-        await killSignal;
+      exited: killSignal.then(() => {
         throw new Error('command was killed');
-      },
+      }),
       kill: async () => {
         killed = true;
         releaseKill();
       },
     };
-    const session = await createJustBashNetworkSandboxSession();
-    vi.spyOn(session, 'spawn').mockImplementation(async () => floodingProcess);
-    const tool = createPiBashTool({ session, workDir: '/workspace' });
+    const { workspace } = await createTestSandbox();
+    vi.spyOn(workspace, 'spawn').mockImplementation(
+      async () => floodingProcess,
+    );
+    const tool = createPiBashTool({ workspace, workDir: '/workspace' });
 
     const result = await tool.execute(
       'call-1',
@@ -349,7 +375,7 @@ describe('createPiBashTool', () => {
             controller.close();
           },
         }),
-        wait: async () => ({ exitCode: 137 }),
+        exited: Promise.resolve({ exitCode: 137 }),
         kill,
       };
     };
@@ -364,11 +390,11 @@ describe('createPiBashTool', () => {
         throw new Error('kill is unsupported');
       },
     ]) {
-      const session = await createJustBashNetworkSandboxSession();
-      vi.spyOn(session, 'spawn').mockImplementation(async () =>
+      const { workspace } = await createTestSandbox();
+      vi.spyOn(workspace, 'spawn').mockImplementation(async () =>
         createProcess(kill),
       );
-      const tool = createPiBashTool({ session, workDir: '/workspace' });
+      const tool = createPiBashTool({ workspace, workDir: '/workspace' });
 
       const result = await tool.execute(
         'call-1',
@@ -395,12 +421,12 @@ describe('createPiBashTool', () => {
 
   test('caps cumulative onUpdate progress snapshot bytes during slow-dripping output', async () => {
     const encoder = new TextEncoder();
-    const session = await createJustBashNetworkSandboxSession();
+    const { sandbox, workspace } = await createTestSandbox();
     const updates: string[] = [];
     let now = 1_000_000;
     const dateNowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now);
     try {
-      vi.spyOn(session, 'spawn').mockImplementation(async () => {
+      vi.spyOn(workspace, 'spawn').mockImplementation(async () => {
         const stdout = new ReadableStream<Uint8Array>({
           start(controller) {
             controller.enqueue(encoder.encode(`${'a'.repeat(40 * 1024)}\n`));
@@ -418,12 +444,12 @@ describe('createPiBashTool', () => {
               controller.close();
             },
           }),
-          wait: async () => ({ exitCode: 0 }),
+          exited: Promise.resolve({ exitCode: 0 }),
           kill: async () => {},
         };
       });
 
-      const tool = createPiBashTool({ session, workDir: '/workspace' });
+      const tool = createPiBashTool({ workspace, workDir: '/workspace' });
       const result = await tool.execute(
         'call-drip',
         { command: 'drip' },
@@ -444,7 +470,7 @@ describe('createPiBashTool', () => {
       expect(totalBytes).toBeLessThanOrEqual(1 * 1024 * 1024);
     } finally {
       dateNowSpy.mockRestore();
-      await session.destroy();
+      await sandbox.delete();
     }
   });
 });

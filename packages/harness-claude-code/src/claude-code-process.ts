@@ -1,6 +1,6 @@
 import { shellQuote } from '@ai-sdk/harness/utils';
 import type {
-  Experimental_SandboxSession as SandboxSession,
+  Experimental_SandboxWorkspace as SandboxWorkspace,
   Experimental_WritableSandboxProcess as WritableSandboxProcess,
 } from '@ai-sdk/provider-utils';
 import type {
@@ -88,9 +88,9 @@ export function getSandboxEnvironment(options: {
  */
 export function createSandboxSpawn(options: {
   /**
-   * Sandbox the binary runs in.
+   * Sandbox workspace the binary runs in.
    */
-  sandboxSession: SandboxSession;
+  workspace: SandboxWorkspace;
 
   /**
    * Absolute path of the `claude` binary in the sandbox.
@@ -119,7 +119,7 @@ export function createSandboxSpawn(options: {
   maxStdoutLineBytes?: number;
 }): (spawnOptions: SpawnOptions) => SpawnedProcess {
   const {
-    sandboxSession,
+    workspace,
     executablePath,
     workDir,
     environment,
@@ -132,14 +132,14 @@ export function createSandboxSpawn(options: {
       .join(' ');
     const spawned = new SandboxSpawnedProcess({
       start: () =>
-        sandboxSession.spawn({
+        workspace.spawn({
           command,
           workingDirectory: workDir,
           env: getSandboxEnvironment({
             sdkEnvironment: spawnOptions.env,
             environment,
           }),
-          stdin: true,
+          stdin: 'pipe',
         }),
       abortSignal: spawnOptions.signal,
       maxStdoutLineBytes,
@@ -280,7 +280,7 @@ class SandboxSpawnedProcess extends EventEmitter implements SpawnedProcess {
     source.pipe(lineGuard).pipe(this.stdout);
     void this.collectStderr(process.stderr);
 
-    Promise.resolve(process.wait())
+    Promise.resolve(process.exited)
       .then(({ exitCode }) => this.exit(exitCode))
       .catch(error => this.fail(error));
   }

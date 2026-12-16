@@ -1,8 +1,13 @@
 import { HarnessCapabilityUnsupportedError } from '@ai-sdk/harness';
 import { HarnessAgent } from '@ai-sdk/harness/agent';
-import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
+import { justBashSandbox } from '@ai-sdk/sandbox-just-bash';
 import { jsonSchema } from '@ai-sdk/provider-utils';
-import { isStepCount, tool, ToolLoopAgent } from 'ai';
+import {
+  experimental_createSandbox,
+  isStepCount,
+  tool,
+  ToolLoopAgent,
+} from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { describe, expect, it, vi } from 'vitest';
 import { aiSdk, createAiSdk, DEFAULT_AI_SDK_MODEL_ID } from './ai-sdk-harness';
@@ -117,14 +122,16 @@ describe('createAiSdk', () => {
       ],
     });
 
-    const sandboxSession = await createJustBashNetworkSandboxSession();
+    const sandbox = await experimental_createSandbox({
+      provider: justBashSandbox,
+    });
     try {
       const defaultAgent = new HarnessAgent({
         harness: createAiSdk(),
-        getSandboxSession: async () => sandboxSession,
+        getSandboxSession: async () => sandbox,
       });
       const defaultSession = await defaultAgent.createSession({
-        sandboxSession,
+        sandbox,
       });
       const first = await defaultAgent.generate({
         session: defaultSession,
@@ -138,10 +145,10 @@ describe('createAiSdk', () => {
           defaultModel: 'openai/gpt-5',
         }),
         model: 'anthropic/claude-opus-4.5',
-        getSandboxSession: async () => sandboxSession,
+        getSandboxSession: async () => sandbox,
       });
       const overrideSession = await overrideAgent.createSession({
-        sandboxSession,
+        sandbox,
       });
       const second = await overrideAgent.generate({
         session: overrideSession,
@@ -151,7 +158,7 @@ describe('createAiSdk', () => {
       expect(calls[1]?.modelId).toBe('anthropic/claude-opus-4.5');
     } finally {
       restore();
-      await sandboxSession.destroy();
+      await sandbox.delete();
     }
   });
 
@@ -201,7 +208,9 @@ describe('createAiSdk', () => {
         ],
       });
 
-      const sandboxSession = await createJustBashNetworkSandboxSession();
+      const sandbox = await experimental_createSandbox({
+        provider: justBashSandbox,
+      });
       try {
         const cases = [
           {
@@ -247,26 +256,26 @@ describe('createAiSdk', () => {
         ];
 
         for (let index = 0; index < cases.length; index += 1) {
-          const entry = cases[index]!;
+          const entry = cases[index];
           const agent =
             entry.model !== undefined
               ? new HarnessAgent({
                   harness: entry.harness,
                   model: entry.model,
-                  getSandboxSession: async () => sandboxSession,
+                  getSandboxSession: async () => sandbox,
                 })
               : new HarnessAgent({
                   harness: entry.harness,
-                  getSandboxSession: async () => sandboxSession,
+                  getSandboxSession: async () => sandbox,
                 });
-          const session = await agent.createSession({ sandboxSession });
+          const session = await agent.createSession({ sandbox });
           const result = await agent.generate({ session, prompt: 'hi' });
           expect(result.text).toBe(entry.expectedText);
           expect(calls[index]?.modelId).toBe(entry.expectedModelId);
         }
       } finally {
         restore();
-        await sandboxSession.destroy();
+        await sandbox.delete();
       }
     });
 
@@ -320,13 +329,15 @@ describe('createAiSdk', () => {
         ],
       });
 
-      const sandboxSession = await createJustBashNetworkSandboxSession();
+      const sandbox = await experimental_createSandbox({
+        provider: justBashSandbox,
+      });
       try {
         const durableAgent = new HarnessAgent({
           harness,
-          getSandboxSession: async () => sandboxSession,
+          getSandboxSession: async () => sandbox,
         });
-        const session = await durableAgent.createSession({ sandboxSession });
+        const session = await durableAgent.createSession({ sandbox });
         const result = await durableAgent.generate({
           session,
           prompt: 'Greet Ada',
@@ -347,7 +358,7 @@ describe('createAiSdk', () => {
         expect(systemMessage?.content).toContain('Always greet politely.');
       } finally {
         restore();
-        await sandboxSession.destroy();
+        await sandbox.delete();
       }
     });
 
@@ -522,25 +533,27 @@ describe('createAiSdk', () => {
           textStreamParts({ text: 'Second.' }),
         ],
       });
-      const sandboxSession = await createJustBashNetworkSandboxSession();
+      const sandbox = await experimental_createSandbox({
+        provider: justBashSandbox,
+      });
       try {
         const defaultAgent = new HarnessAgent({
           harness,
-          getSandboxSession: async () => sandboxSession,
+          getSandboxSession: async () => sandbox,
         });
-        const session1 = await defaultAgent.createSession({ sandboxSession });
+        const session1 = await defaultAgent.createSession({ sandbox });
         await defaultAgent.generate({ session: session1, prompt: 'hi' });
 
         const overrideAgent = new HarnessAgent({
           harness,
           reasoning: 'high',
-          getSandboxSession: async () => sandboxSession,
+          getSandboxSession: async () => sandbox,
         });
-        const session2 = await overrideAgent.createSession({ sandboxSession });
+        const session2 = await overrideAgent.createSession({ sandbox });
         await overrideAgent.generate({ session: session2, prompt: 'hi' });
       } finally {
         restore();
-        await sandboxSession.destroy();
+        await sandbox.delete();
       }
 
       expect(calls[0]?.options.reasoning).toBe('medium');
@@ -558,18 +571,20 @@ describe('createAiSdk', () => {
       const { calls, restore } = installTestDefaultProvider({
         steps: [textStreamParts({ text: 'Done.' })],
       });
-      const sandboxSession = await createJustBashNetworkSandboxSession();
+      const sandbox = await experimental_createSandbox({
+        provider: justBashSandbox,
+      });
       try {
         const agent = new HarnessAgent({
           harness,
           reasoning: 'high',
-          getSandboxSession: async () => sandboxSession,
+          getSandboxSession: async () => sandbox,
         });
-        const session = await agent.createSession({ sandboxSession });
+        const session = await agent.createSession({ sandbox });
         await agent.generate({ session, prompt: 'hi' });
       } finally {
         restore();
-        await sandboxSession.destroy();
+        await sandbox.delete();
       }
 
       expect(calls[0]?.options.reasoning).toBe('high');

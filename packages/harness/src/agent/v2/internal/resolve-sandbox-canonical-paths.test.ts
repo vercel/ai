@@ -10,8 +10,13 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
+import type {
+  Experimental_Sandbox as Sandbox,
+  Experimental_SandboxRunOptions as SandboxRunOptions,
+  Experimental_SandboxRunResult as SandboxRunResult,
+} from '@ai-sdk/provider-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createMockSandbox } from '../../../test/mock-sandbox';
 import {
   evaluateBuiltinToolApprovalPolicy,
   validateBuiltinToolApprovalPolicy,
@@ -35,33 +40,14 @@ async function createTempDir(): Promise<string> {
 }
 
 function createStubSandbox(options: {
-  run: SandboxSession['run'];
-}): SandboxSession {
-  return {
-    description: 'stub',
-    readFile: async () => null,
-    readBinaryFile: async () => null,
-    readTextFile: async () => null,
-    writeFile: async () => {},
-    writeBinaryFile: async () => {},
-    writeTextFile: async () => {},
-    stat: async () => null,
-    listDirectory: async () => null,
-    deleteFile: async () => false,
-    spawn: async () => ({
-      stdout: new ReadableStream<Uint8Array>(),
-      stderr: new ReadableStream<Uint8Array>(),
-      stdin: new WritableStream<Uint8Array>(),
-      wait: async () => ({ exitCode: 0 }),
-      kill: async () => {},
-    }),
-    run: options.run,
-  };
+  run: (opts: SandboxRunOptions) => PromiseLike<SandboxRunResult>;
+}): Sandbox {
+  return createMockSandbox({ run: options.run });
 }
 
-function createLocalBashSandbox(): SandboxSession {
+function createLocalBashSandbox(): Sandbox {
   return createStubSandbox({
-    run: async ({ command, maxOutputLength }) => {
+    run: async ({ command }) => {
       try {
         const { stdout, stderr } = await execFileAsync(
           'bash',
@@ -71,13 +57,10 @@ function createLocalBashSandbox(): SandboxSession {
             maxBuffer: 1024 * 1024,
           },
         );
-        const truncated =
-          maxOutputLength != null && stdout.length > maxOutputLength;
         return {
           exitCode: 0,
-          stdout: truncated ? stdout.slice(0, maxOutputLength) : stdout,
+          stdout,
           stderr,
-          stdoutTruncated: truncated,
         };
       } catch (error) {
         const err = error as {
@@ -176,8 +159,7 @@ describe('resolveSandboxCanonicalPaths', () => {
     const truncatedSandbox = createStubSandbox({
       run: vi.fn(async () => ({
         exitCode: 0,
-        stdout: `W ${Buffer.from('/work').toString('base64')}\nE\n`,
-        stdoutLength: 999,
+        stdout: `W ${Buffer.from('/work').toString('base64')}\n${'x'.repeat(256 * 1024 + 1)}\nE\n`,
         stderr: '',
       })),
     });
@@ -232,7 +214,7 @@ describe('resolveSandboxCanonicalPaths', () => {
       },
     });
     const sandbox = createLocalBashSandbox();
-    const getSandboxSession = vi.fn(async () => sandbox);
+    const getSandbox = vi.fn(async () => sandbox);
 
     expect(
       await evaluateBuiltinToolApprovalPolicy({
@@ -240,7 +222,7 @@ describe('resolveSandboxCanonicalPaths', () => {
         canonicalTool: { kind: 'readFile', filePath: 'readme.txt' },
         getWorkDir: async () => workDir,
         getHomeDir: async () => undefined,
-        getSandboxSession,
+        getSandbox,
       }),
     ).toEqual({ type: 'user-approval' });
 
@@ -250,7 +232,7 @@ describe('resolveSandboxCanonicalPaths', () => {
         canonicalTool: { kind: 'readFile', filePath: 'escape.txt' },
         getWorkDir: async () => workDir,
         getHomeDir: async () => undefined,
-        getSandboxSession,
+        getSandbox,
       }),
     ).toEqual({ type: 'user-approval' });
 
@@ -260,7 +242,7 @@ describe('resolveSandboxCanonicalPaths', () => {
         canonicalTool: { kind: 'readFile', filePath: 'dangling.txt' },
         getWorkDir: async () => workDir,
         getHomeDir: async () => undefined,
-        getSandboxSession,
+        getSandbox,
       }),
     ).toEqual({ type: 'user-approval' });
 
@@ -287,7 +269,7 @@ describe('resolveSandboxCanonicalPaths', () => {
         canonicalTool: { kind: 'readFile', filePath: 'readme.txt' },
         getWorkDir: async () => workDir,
         getHomeDir: async () => undefined,
-        getSandboxSession: async () => brokenSandbox,
+        getSandbox: async () => brokenSandbox,
       }),
     ).toEqual({ type: 'denied' });
   });
@@ -305,7 +287,7 @@ describe('resolveSandboxCanonicalPaths', () => {
     );
 
     const posixShSandbox = createStubSandbox({
-      run: async ({ command, maxOutputLength }) => {
+      run: async ({ command }) => {
         try {
           const { stdout, stderr } = await execFileAsync(
             '/bin/sh',
@@ -315,13 +297,10 @@ describe('resolveSandboxCanonicalPaths', () => {
               maxBuffer: 1024 * 1024,
             },
           );
-          const truncated =
-            maxOutputLength != null && stdout.length > maxOutputLength;
           return {
             exitCode: 0,
-            stdout: truncated ? stdout.slice(0, maxOutputLength) : stdout,
+            stdout,
             stderr,
-            stdoutTruncated: truncated,
           };
         } catch (error) {
           const err = error as {
@@ -367,7 +346,7 @@ describe('resolveSandboxCanonicalPaths', () => {
         canonicalTool: { kind: 'readFile', filePath: 'innocent.txt' },
         getWorkDir: async () => workDir,
         getHomeDir: async () => undefined,
-        getSandboxSession: async () => posixShSandbox,
+        getSandbox: async () => posixShSandbox,
       }),
     ).toEqual({ type: 'denied' });
   });

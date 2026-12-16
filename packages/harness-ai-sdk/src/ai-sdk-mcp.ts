@@ -361,9 +361,9 @@ export function createAiSdkMcpRuntime(options: {
         options: { signal: abortSignal },
       });
 
-      const raw = (await parseJSON({
+      const raw = await parseJSON({
         text: JSON.stringify(result),
-      })) as JSONValue;
+      });
       const isError =
         'isError' in result && result.isError === true ? true : undefined;
 

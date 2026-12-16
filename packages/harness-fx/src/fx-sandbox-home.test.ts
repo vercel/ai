@@ -35,22 +35,21 @@ function createFakeSession(options: {
       },
     });
   };
-  // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox session for a test.
+  // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox for a test.
   const session = {
-    description: 'fake sandbox',
-    async spawn({ command }: { command: string }) {
-      calls.push(command);
-      if (options.spawnFails) throw new Error('sandbox unavailable');
-      return {
-        stdout: stream(options.stdout ?? ''),
-        stderr: stream(''),
-        async wait() {
-          return { exitCode: options.exitCode ?? 0 };
-        },
-        async kill() {
-          state.kills++;
-        },
-      };
+    workspace: {
+      async spawn({ command }: { command: string }) {
+        calls.push(command);
+        if (options.spawnFails) throw new Error('sandbox unavailable');
+        return {
+          stdout: stream(options.stdout ?? ''),
+          stderr: stream(''),
+          exited: Promise.resolve({ exitCode: options.exitCode ?? 0 }),
+          async kill() {
+            state.kills++;
+          },
+        };
+      },
     },
   } as unknown as FxToolSandbox['session'];
   return { session, calls, state };

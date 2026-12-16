@@ -1,4 +1,4 @@
-import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
+import type { Experimental_Sandbox as Sandbox } from '@ai-sdk/provider-utils';
 import type {
   HarnessV2BuiltinToolSet,
   HarnessV2CanonicalToolCall,
@@ -542,7 +542,7 @@ function evaluateSingleFilePath(options: {
  * Evaluates one or more target file paths against a file category policy and
  * aggregates per-path decisions with most-restrictive-wins.
  *
- * When `getSandboxSession` is provided, also canonicalizes `workDir`,
+ * When `getSandbox` is provided, also canonicalizes `workDir`,
  * `homeDir`, and every target path inside the sandbox (following symlinks) and
  * takes the most restrictive outcome of the lexical and canonical evaluations.
  * Resolution failures (missing or unresolvable `$HOME` when `$HOME/` rules are
@@ -554,7 +554,7 @@ async function evaluateFilePathCategory(options: {
   categoryPolicy: NormalizedFilePathCategoryPolicy;
   getWorkDir: () => Promise<string>;
   getHomeDir: () => Promise<string | undefined>;
-  getSandboxSession?: () => Promise<SandboxSession>;
+  getSandbox?: () => Promise<Sandbox>;
   abortSignal?: AbortSignal;
 }): Promise<ResolvedToolApprovalStatus> {
   const {
@@ -562,7 +562,7 @@ async function evaluateFilePathCategory(options: {
     categoryPolicy,
     getWorkDir,
     getHomeDir,
-    getSandboxSession,
+    getSandbox,
     abortSignal,
   } = options;
   if (filePaths.length === 0 || categoryPolicy.rules.length === 0) {
@@ -630,12 +630,12 @@ async function evaluateFilePathCategory(options: {
     );
   }
 
-  if (getSandboxSession != null) {
+  if (getSandbox != null) {
     const validRawTargets = rawTargets.filter(
       (target): target is string => target != null,
     );
     if (validRawTargets.length > 0) {
-      const sandbox = await getSandboxSession();
+      const sandbox = await getSandbox();
       const canonical = await resolveSandboxCanonicalPaths({
         sandbox,
         workDir,
@@ -694,10 +694,10 @@ export async function evaluateBuiltinToolApprovalPolicy(options: {
   getHomeDir: () => Promise<string | undefined>;
 
   /**
-   * Optional lazy sandbox session resolver used to canonicalize symlinked file
+   * Optional lazy sandbox resolver used to canonicalize symlinked file
    * paths when `fileReads` or `fileEdits` rules are configured.
    */
-  getSandboxSession?: () => Promise<SandboxSession>;
+  getSandbox?: () => Promise<Sandbox>;
 
   /**
    * Optional abort signal cancelling sandbox path canonicalization.
@@ -709,7 +709,7 @@ export async function evaluateBuiltinToolApprovalPolicy(options: {
     canonicalTool,
     getWorkDir,
     getHomeDir,
-    getSandboxSession,
+    getSandbox,
     abortSignal,
   } = options;
   if (canonicalTool == null) {
@@ -725,7 +725,7 @@ export async function evaluateBuiltinToolApprovalPolicy(options: {
         categoryPolicy,
         getWorkDir,
         getHomeDir,
-        getSandboxSession,
+        getSandbox,
         abortSignal,
       });
     }
@@ -739,7 +739,7 @@ export async function evaluateBuiltinToolApprovalPolicy(options: {
         categoryPolicy,
         getWorkDir,
         getHomeDir,
-        getSandboxSession,
+        getSandbox,
         abortSignal,
       });
     }
@@ -751,7 +751,7 @@ export async function evaluateBuiltinToolApprovalPolicy(options: {
         categoryPolicy,
         getWorkDir,
         getHomeDir,
-        getSandboxSession,
+        getSandbox,
         abortSignal,
       });
     }

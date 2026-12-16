@@ -110,16 +110,45 @@ function createContext(options: {
       ),
   };
 
+  const run = vi.fn(async (_options: { command: string }) => ({
+    exitCode: 0,
+    stdout: '/home/user',
+    stderr: '',
+  }));
+  const spawn = vi.fn(
+    async (spawnOptions: { command: string; stdin?: 'pipe' | 'ignore' }) => {
+      const result = await run(spawnOptions);
+      const encoder = new TextEncoder();
+      const toStream = (text: string) =>
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            if (text.length > 0) controller.enqueue(encoder.encode(text));
+            controller.close();
+          },
+        });
+      return {
+        stdout: toStream(result.stdout),
+        stderr: toStream(result.stderr),
+        exited: Promise.resolve({ exitCode: result.exitCode }),
+        kill: vi.fn(async () => {}),
+      };
+    },
+  );
+  const readTextFile = vi.fn(async () => null);
+  const writeFiles = vi.fn(
+    async (_options: {
+      files: ReadonlyArray<{ path: string; content: string }>;
+    }) => {},
+  );
+  const workspace = {
+    run,
+    spawn,
+    readTextFile,
+    writeFiles,
+  };
   const sandboxSession = {
-    run: vi.fn(async (_options: { command: string }) => ({
-      exitCode: 0,
-      stdout: '/home/user',
-      stderr: '',
-    })),
-    readTextFile: vi.fn(async () => null),
-    writeTextFile: vi.fn(
-      async (_options: { path: string; content?: string }) => {},
-    ),
+    id: 'test-sandbox',
+    workspace,
     addRequestTransformations: vi.fn(async () => {}),
   };
 
@@ -198,7 +227,7 @@ function sandboxProcess({ kill }: { kill: () => void }) {
     stdin: new WritableStream(),
     stdout: new ReadableStream(),
     stderr: new ReadableStream(),
-    wait: () => new Promise(() => {}),
+    exited: new Promise(() => {}),
     kill,
   };
 }
@@ -365,12 +394,16 @@ describe('ClaudeCodeDrive', () => {
       credential?.data as { placeholder?: string } | undefined
     )?.placeholder;
     expect(placeholder).toMatch(/^aisdkhc_/);
-    expect(sandboxSession.addRequestTransformations).toHaveBeenCalledWith([
+    expect(sandboxSession.addRequestTransformations).toHaveBeenCalledWith(
       expect.objectContaining({
-        match: expect.objectContaining({ host: 'api.anthropic.com' }),
-        transform: { headers: { 'x-api-key': 'sk-ant-test-key' } },
+        transformations: [
+          expect.objectContaining({
+            match: expect.objectContaining({ host: 'api.anthropic.com' }),
+            transform: { headers: { 'x-api-key': 'sk-ant-test-key' } },
+          }),
+        ],
       }),
-    ]);
+    );
   });
 
   test('loads the skills of a turn through a plugin', async () => {
@@ -405,8 +438,8 @@ describe('ClaudeCodeDrive', () => {
       skills: options.skills,
       tools: options.tools,
       written: vi
-        .mocked(sandboxSession.writeTextFile)
-        .mock.calls.map(([call]) => call.path),
+        .mocked(sandboxSession.workspace.writeFiles)
+        .mock.calls.flatMap(([call]) => call.files.map(file => file.path)),
     }).toMatchInlineSnapshot(`
       {
         "plugins": [
@@ -460,14 +493,15 @@ describe('ClaudeCodeDrive', () => {
     const pluginPath =
       '/home/user/.ai-sdk-harness/agent-runs/session-1/claude-code-plugin';
     const commands = vi
-      .mocked(sandboxSession.run)
+      .mocked(sandboxSession.workspace.run)
       .mock.calls.map(([call]) => call.command);
     const removal = commands.indexOf(`rm -rf -- '${pluginPath}'`);
     expect(removal).toBeGreaterThanOrEqual(0);
     expect(
-      vi.mocked(sandboxSession.writeTextFile).mock.invocationCallOrder[0],
+      vi.mocked(sandboxSession.workspace.writeFiles).mock
+        .invocationCallOrder[0],
     ).toBeGreaterThan(
-      vi.mocked(sandboxSession.run).mock.invocationCallOrder[removal],
+      vi.mocked(sandboxSession.workspace.run).mock.invocationCallOrder[removal],
     );
   });
 
@@ -595,10 +629,10 @@ describe('ClaudeCodeDrive', () => {
       }),
     );
     const written = vi
-      .mocked(sandboxSession.writeTextFile)
-      .mock.calls.map(([call]) => call)
-      .filter(call => call.path.endsWith('SKILL.md'));
-    expect(written.map(call => call.path)).toEqual([
+      .mocked(sandboxSession.workspace.writeFiles)
+      .mock.calls.flatMap(([call]) => call.files)
+      .filter(file => file.path.endsWith('SKILL.md'));
+    expect(written.map(file => file.path)).toEqual([
       '/home/user/.ai-sdk-harness/agent-runs/session-1/claude-code-plugin/skills/deploy/SKILL.md',
       '/home/user/.ai-sdk-harness/agent-runs/session-1/claude-code-plugin/skills/secret-word/SKILL.md',
     ]);
@@ -1727,15 +1761,13 @@ describe('ClaudeCodeDrive', () => {
       yield* textResponse('Should not be emitted.');
     });
     const sandbox = await context.sandbox();
-    // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox session for a test.
-    (sandbox.session as unknown as { spawn: unknown }).spawn = vi.fn(
-      async () => ({
-        stdin: new WritableStream(),
-        stdout: new ReadableStream(),
-        stderr: new ReadableStream(),
-        wait: () => new Promise(() => {}),
-        kill,
-      }),
+    const defaultSpawn = sandbox.session.workspace.spawn;
+    // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox workspace for a test.
+    (sandbox.session.workspace as unknown as { spawn: unknown }).spawn = vi.fn(
+      async (spawnOptions: { command: string; stdin?: 'pipe' | 'ignore' }) =>
+        spawnOptions.stdin === 'pipe'
+          ? sandboxProcess({ kill })
+          : defaultSpawn(spawnOptions as never),
     );
 
     await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
@@ -1823,15 +1855,13 @@ describe('ClaudeCodeDrive', () => {
       yield* textResponse('Should not be emitted.');
     });
     const sandbox = await context.sandbox();
-    // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox session for a test.
-    (sandbox.session as unknown as { spawn: unknown }).spawn = vi.fn(
-      async () => ({
-        stdin: new WritableStream(),
-        stdout: new ReadableStream(),
-        stderr: new ReadableStream(),
-        wait: () => new Promise(() => {}),
-        kill,
-      }),
+    const defaultSpawn = sandbox.session.workspace.spawn;
+    // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox workspace for a test.
+    (sandbox.session.workspace as unknown as { spawn: unknown }).spawn = vi.fn(
+      async (spawnOptions: { command: string; stdin?: 'pipe' | 'ignore' }) =>
+        spawnOptions.stdin === 'pipe'
+          ? sandboxProcess({ kill })
+          : defaultSpawn(spawnOptions as never),
     );
 
     await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
@@ -2363,13 +2393,19 @@ describe('ClaudeCodeDrive', () => {
     });
     const kills = { first: vi.fn(), second: vi.fn() };
     const sandbox = await context.sandbox();
-    // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox session for a test.
-    (sandbox.session as unknown as { spawn: unknown }).spawn = vi
-      .fn()
-      .mockImplementationOnce(async () => sandboxProcess({ kill: kills.first }))
-      .mockImplementationOnce(async () =>
-        sandboxProcess({ kill: kills.second }),
-      );
+    const defaultSpawn = sandbox.session.workspace.spawn;
+    const claudeSpawns = [
+      sandboxProcess({ kill: kills.first }),
+      sandboxProcess({ kill: kills.second }),
+    ];
+    let claudeSpawnIndex = 0;
+    // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox workspace for a test.
+    (sandbox.session.workspace as unknown as { spawn: unknown }).spawn = vi.fn(
+      async (spawnOptions: { command: string; stdin?: 'pipe' | 'ignore' }) =>
+        spawnOptions.stdin === 'pipe'
+          ? claudeSpawns[claudeSpawnIndex++]
+          : defaultSpawn(spawnOptions as never),
+    );
     const spawn = (options: Options) =>
       options.spawnClaudeCodeProcess!({
         command: '',

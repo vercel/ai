@@ -47,7 +47,7 @@ function createFakeProcess(options: {
     }),
     stdout: stdout.readable,
     stderr: stderr.readable,
-    wait: async () => ({ exitCode: 0 }),
+    exited: Promise.resolve({ exitCode: 0 }),
     kill,
   };
   return {
@@ -93,7 +93,7 @@ async function startServer(
   });
   const spawn = vi.fn(async () => fake.process);
   const server = await CodexAppServer.start({
-    sandboxSession: { spawn: spawn },
+    workspace: { spawn },
     command: 'codex app-server --stdio',
     workingDirectory: '/work',
     env: { CODEX_HOME: '/home/user/.codex' },
@@ -118,7 +118,7 @@ describe('CodexAppServer', () => {
             "env": {
               "CODEX_HOME": "/home/user/.codex",
             },
-            "stdin": true,
+            "stdin": "pipe",
             "workingDirectory": "/work",
           },
         ],

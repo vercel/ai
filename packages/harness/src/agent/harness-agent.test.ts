@@ -3,7 +3,6 @@ import type {
   HarnessV1Bootstrap,
   HarnessV1ContinueTurnOptions,
   HarnessV1ContinueTurnState,
-  HarnessV1NetworkSandboxSession,
   HarnessV1PromptControl,
   HarnessV1PromptTurnOptions,
   HarnessV1ResumeSessionState,
@@ -13,7 +12,12 @@ import type {
 } from '../v1';
 import {
   tool,
-  type Experimental_SandboxSession as SandboxSession,
+  type Experimental_Sandbox as Sandbox,
+  type Experimental_SandboxRunOptions as SandboxRunOptions,
+  type Experimental_SandboxRunResult as SandboxRunResult,
+  type Experimental_SandboxSpawnOptions as SandboxSpawnOptions,
+  type Experimental_SandboxWorkspace as SandboxWorkspace,
+  type Experimental_SandboxWriteFilesOptions as SandboxWriteFilesOptions,
 } from '@ai-sdk/provider-utils';
 import type { World } from '@workflow/world';
 import {
@@ -27,6 +31,11 @@ import { z } from 'zod/v4';
 import { HarnessAgent } from './harness-agent';
 import { HarnessAgentSession } from './harness-agent-session';
 import { HarnessCapabilityUnsupportedError } from '../errors/harness-capability-unsupported-error';
+import {
+  createMockProcess,
+  createMockSandbox,
+  createMockWorkspace,
+} from '../test/mock-sandbox';
 
 test.each<Record<string, { url: string }>>([
   {},
@@ -230,12 +239,15 @@ function mockHarness(options: {
   };
 }
 
-function makeSandboxSession(
-  options: Partial<HarnessV1NetworkSandboxSession> = {},
-): HarnessV1NetworkSandboxSession {
+function makeSandbox(options?: {
+  id?: string | undefined;
+  run?: (options: SandboxRunOptions) => PromiseLike<SandboxRunResult>;
+  workspaceOverrides?: Partial<SandboxWorkspace>;
+  overrides?: Partial<Sandbox>;
+}): Sandbox {
   const files = new Map<string, string>();
-  const run = vi.fn(
-    async (args: { command: string; env?: Record<string, string> }) => {
+  const defaultRun = vi.fn(
+    async (args: SandboxRunOptions): Promise<SandboxRunResult> => {
       if (args.command === 'test -e "$SANDBOX_PATH"') {
         return {
           exitCode: files.has(args.env?.SANDBOX_PATH ?? '') ? 0 : 1,
@@ -255,32 +267,104 @@ function makeSandboxSession(
       };
     },
   );
+  const run = options?.run ?? defaultRun;
+  const spawn = vi.fn(async (args: SandboxSpawnOptions) => {
+    const result = await run({
+      command: args.command,
+      workingDirectory: args.workingDirectory,
+      env: args.env,
+      abortSignal: args.abortSignal,
+      providerOptions: args.providerOptions,
+    });
+    return createMockProcess(result);
+  });
   const readTextFile = vi.fn(
     async ({ path }: { path: string }) => files.get(path) ?? null,
   );
-  const stat = vi.fn(async ({ path }: { path: string }) =>
-    files.has(path) ? { type: 'file', size: files.get(path)!.length } : null,
-  );
-  const writeTextFile = vi.fn(
-    async ({ path, content }: { path: string; content: string }) => {
-      files.set(path, content);
+  const writeFiles = vi.fn(
+    async ({ files: entries }: SandboxWriteFilesOptions) => {
+      for (const entry of entries) {
+        files.set(
+          entry.path,
+          typeof entry.content === 'string'
+            ? entry.content
+            : entry.content instanceof Uint8Array
+              ? new TextDecoder().decode(entry.content)
+              : '',
+        );
+      }
     },
   );
-  const sandboxSession = {
-    id: 'sandbox',
-    defaultWorkingDirectory: '/work',
-    ports: [],
-    getPortEndpoint: async () => ({ url: 'ws://example.test/' }),
+  const workspace = createMockWorkspace({
     run,
-    readTextFile,
-    stat,
-    writeTextFile,
-    stop: vi.fn(async () => {}),
-    destroy: vi.fn(async () => {}),
-    restricted: () => ({ run, readTextFile, stat, writeTextFile }) as never,
-    ...options,
-  } as unknown as HarnessV1NetworkSandboxSession;
-  return sandboxSession;
+    overrides: {
+      run: run as SandboxWorkspace['run'],
+      spawn: spawn as never,
+      readTextFile,
+      writeFiles,
+      ...options?.workspaceOverrides,
+    },
+  });
+  return createMockSandbox({
+    id: options && 'id' in options ? options.id : 'sandbox',
+    workspace,
+    overrides: {
+      stop: vi.fn(async () => {}),
+      delete: vi.fn(async () => {}),
+      ...options?.overrides,
+    },
+  });
+}
+
+function makeLazySandbox(provision: () => Promise<Sandbox>): Sandbox {
+  let provisioned: Sandbox | undefined;
+  let pending: Promise<Sandbox> | undefined;
+  const ensure = () => {
+    if (provisioned != null) return Promise.resolve(provisioned);
+    return (pending ??= provision()
+      .then(sandbox => {
+        provisioned = sandbox;
+        return sandbox;
+      })
+      .catch(error => {
+        pending = undefined;
+        throw error;
+      }));
+  };
+  return {
+    get id() {
+      return provisioned?.id;
+    },
+    workspace: {
+      spawn: (async options =>
+        (await ensure()).workspace.spawn(options)) as SandboxWorkspace['spawn'],
+      run: async options => (await ensure()).workspace.run(options),
+      readFiles: async options => (await ensure()).workspace.readFiles(options),
+      readFile: async options => (await ensure()).workspace.readFile(options),
+      readTextFile: async options =>
+        (await ensure()).workspace.readTextFile(options),
+      readBinaryFile: async options =>
+        (await ensure()).workspace.readBinaryFile(options),
+      writeFiles: async options =>
+        (await ensure()).workspace.writeFiles(options),
+    },
+    getStatus: async options =>
+      provisioned == null ? 'not-created' : provisioned.getStatus(options),
+    stop: async options => {
+      if (provisioned != null) await provisioned.stop(options);
+    },
+    resume: async options => {
+      if (provisioned != null) await provisioned.resume(options);
+    },
+    delete: async options => {
+      if (provisioned != null) await provisioned.delete(options);
+    },
+    getPortEndpoint: async options => (await ensure()).getPortEndpoint(options),
+    setNetworkPolicy: async options =>
+      (await ensure()).setNetworkPolicy(options),
+    addRequestTransformations: async options =>
+      (await ensure()).addRequestTransformations(options),
+  };
 }
 
 function withBootstrapRecipe(harness: HarnessV1): HarnessV1 {
@@ -297,15 +381,16 @@ function withBootstrapRecipe(harness: HarnessV1): HarnessV1 {
 
 function getStartedSandbox(
   doStart: ReturnType<typeof mockHarness>['doStart'],
-): HarnessV1NetworkSandboxSession {
-  return doStart.mock.calls[0][0]
-    .sandboxSession as HarnessV1NetworkSandboxSession;
+): Sandbox {
+  return doStart.mock.calls[0][0].sandbox as Sandbox;
 }
 
 async function touchStartedSandbox(
   doStart: ReturnType<typeof mockHarness>['doStart'],
 ) {
-  await getStartedSandbox(doStart).readTextFile({ path: '/work/touch.txt' });
+  await getStartedSandbox(doStart).workspace.readTextFile({
+    path: '/work/touch.txt',
+  });
 }
 
 function zeroUsage() {
@@ -367,7 +452,7 @@ function twoStepEvents(): HarnessV1StreamPart[] {
 
 function makeLifecycleSession(options: {
   underlyingSession?: Partial<HarnessV1Session>;
-  sandboxSessionOverrides?: Partial<HarnessV1NetworkSandboxSession>;
+  sandboxOverrides?: Partial<Sandbox>;
   turnState?:
     | 'idle'
     | 'running'
@@ -382,7 +467,7 @@ function makeLifecycleSession(options: {
   doStop: ReturnType<typeof vi.fn>;
   doDestroy: ReturnType<typeof vi.fn>;
   sandboxStop: ReturnType<typeof vi.fn>;
-  sandboxDestroy: ReturnType<typeof vi.fn>;
+  sandboxDelete: ReturnType<typeof vi.fn>;
 } {
   const resumeState: HarnessV1ResumeSessionState = {
     type: 'resume-session',
@@ -400,7 +485,7 @@ function makeLifecycleSession(options: {
   const doStop = vi.fn(async () => resumeState);
   const doDestroy = vi.fn(async () => {});
   const sandboxStop = vi.fn(async () => {});
-  const sandboxDestroy = vi.fn(async () => {});
+  const sandboxDelete = vi.fn(async () => {});
   const harness: HarnessV1 = {
     specificationVersion: 'harness-v1',
     harnessId: 'mock',
@@ -427,22 +512,20 @@ function makeLifecycleSession(options: {
     doSuspendTurn: async () => continueState,
     ...options.underlyingSession,
   } as HarnessV1Session;
-  const sandboxSession = {
+  const sandbox = createMockSandbox({
     id: 'sandbox',
-    defaultWorkingDirectory: '/work',
-    ports: [],
-    getPortEndpoint: async () => ({ url: 'ws://example.test/' }),
-    stop: sandboxStop,
-    destroy: sandboxDestroy,
-    restricted: () => ({}) as never,
-    ...options.sandboxSessionOverrides,
-  } as unknown as HarnessV1NetworkSandboxSession;
+    overrides: {
+      stop: sandboxStop,
+      delete: sandboxDelete,
+      ...options.sandboxOverrides,
+    },
+  });
   return {
     session: new HarnessAgentSession({
       sessionId: 'lifecycle-session',
       harness,
       underlyingSession,
-      sandboxSession,
+      sandbox,
       sessionWorkDir: '/work/mock-lifecycle-session',
       toolApproval: undefined,
       turnState: options.turnState,
@@ -453,7 +536,7 @@ function makeLifecycleSession(options: {
     doStop,
     doDestroy,
     sandboxStop,
-    sandboxDestroy,
+    sandboxDelete,
   };
 }
 
@@ -489,7 +572,7 @@ describe('HarnessAgent', () => {
       () =>
         new HarnessAgent({
           harness,
-          getSandboxSession: async () => ({}) as SandboxSession,
+          getSandboxSession: async () => ({}) as Sandbox,
         }),
     ).toThrow('`getSandboxSession` is only supported with HarnessV2');
   });
@@ -512,12 +595,12 @@ describe('HarnessAgent', () => {
     );
   });
 
-  test('requires a sandboxSession when creating a HarnessV1 session', async () => {
+  test('requires a sandbox when creating a HarnessV1 session', async () => {
     const { harness } = mockHarness({ script: () => [] });
     const agent = new HarnessAgent({ harness });
 
     await expect(agent.createSession({})).rejects.toThrow(
-      '`sandboxSession` is required with a HarnessV1 adapter',
+      '`sandbox` is required with a HarnessV1 adapter',
     );
   });
 
@@ -549,7 +632,7 @@ describe('HarnessAgent', () => {
         },
         drive: async () => {},
       },
-      getSandboxSession: async () => ({}) as SandboxSession,
+      getSandboxSession: async () => ({}) as Sandbox,
     });
     const session = await agent.createSession({ sandboxId: 'sandbox-id' });
 
@@ -574,7 +657,7 @@ describe('HarnessAgent', () => {
         },
         drive: async () => {},
       },
-      getSandboxSession: async () => ({}) as SandboxSession,
+      getSandboxSession: async () => ({}) as Sandbox,
     });
     const session = await agent.createSession({ sandboxId: 'sandbox-id' });
 
@@ -605,7 +688,7 @@ describe('HarnessAgent', () => {
         },
         drive: async () => {},
       },
-      getSandboxSession: async () => ({}) as SandboxSession,
+      getSandboxSession: async () => ({}) as Sandbox,
     });
     const session = await agent.createSession({ sandboxId: 'sandbox-id' });
 
@@ -632,7 +715,7 @@ describe('HarnessAgent', () => {
             },
             drive: async () => {},
           },
-          getSandboxSession: async () => ({}) as SandboxSession,
+          getSandboxSession: async () => ({}) as Sandbox,
           tools: {
             deleteFile: tool({
               inputSchema: z.object({ path: z.string() }),
@@ -710,7 +793,7 @@ describe('HarnessAgent', () => {
       },
     });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
 
     const generated = await agent.generate({
@@ -753,7 +836,7 @@ describe('HarnessAgent', () => {
       prepareCall: call => ({ ...call, runtimeContext: undefined }),
     });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
     const result = await agent.generate({ session, prompt: 'go' });
 
@@ -796,7 +879,7 @@ describe('HarnessAgent', () => {
       stopWhen: isStepCount(1),
     });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
 
     const first = await agent.generate({ session, prompt: 'go' });
@@ -852,8 +935,8 @@ describe('HarnessAgent', () => {
         },
         stopWhen: isStepCount(1),
       });
-      const sandboxSession = makeSandboxSession();
-      let session = await agent.createSession({ sandboxSession });
+      const sandbox = makeSandbox();
+      let session = await agent.createSession({ sandbox });
 
       const first = await agent.generate({ session, prompt: 'go' });
       expect(first.finalStep.runtimeContext).toBe(preparedContext);
@@ -865,7 +948,7 @@ describe('HarnessAgent', () => {
       session = await agent.createSession({
         sessionId,
         continueFrom: structuredClone(continueFrom),
-        sandboxSession,
+        sandbox,
         ...(rebind ? { runtimeContext: preparedContext } : {}),
       });
       const continued = await agent.continueGenerate({ session });
@@ -928,7 +1011,7 @@ describe('HarnessAgent', () => {
     });
 
     const generateSession = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
     const generated = await agent.generate({
       session: generateSession,
@@ -938,7 +1021,7 @@ describe('HarnessAgent', () => {
     await generateSession.destroy();
 
     const streamSession = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
     const streamed = await agent.stream({
       session: streamSession,
@@ -956,7 +1039,7 @@ describe('HarnessAgent', () => {
     };
     const continueGenerateSession = await agent.createSession({
       continueFrom: continueState,
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
     const continuedGeneration = await agent.continueGenerate({
       session: continueGenerateSession,
@@ -966,7 +1049,7 @@ describe('HarnessAgent', () => {
 
     const continueStreamSession = await agent.createSession({
       continueFrom: continueState,
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
     const continuedStream = await agent.continueStream({
       session: continueStreamSession,
@@ -1064,7 +1147,7 @@ describe('HarnessAgent', () => {
       },
     });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
 
     const result = await agent.generate({
@@ -1133,7 +1216,7 @@ describe('HarnessAgent', () => {
       onEnd: fail,
     });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
 
     await expect(
@@ -1209,7 +1292,7 @@ describe('HarnessAgent', () => {
     });
 
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
     await agent.generate({ session, prompt: 'Hello' });
 
@@ -1231,7 +1314,7 @@ describe('HarnessAgent', () => {
     });
 
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
     await agent.generate({ session, prompt: 'Hello' });
 
@@ -1255,7 +1338,7 @@ describe('HarnessAgent', () => {
     headers['X-Tenant'] = 'mutated';
 
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
 
     expect(doStart.mock.calls[0]?.[0]).toMatchObject({
@@ -1309,21 +1392,21 @@ describe('HarnessAgent', () => {
     const { harness, doStart } = mockHarness({
       script: () => finishEvents(),
     });
-    const sandboxSession = makeSandboxSession();
+    const sandbox = makeSandbox();
     const agent = new HarnessAgent({
       harness,
       headers: { 'x-tenant': 'acme' },
     });
     const session = await agent.createSession({
       sessionId: 'session-1',
-      sandboxSession,
+      sandbox,
     });
     const resumeFrom = await session.stop();
 
     const resumedSession = await agent.createSession({
       sessionId: 'session-1',
       resumeFrom,
-      sandboxSession,
+      sandbox,
     });
 
     expect(doStart).toHaveBeenNthCalledWith(
@@ -1375,7 +1458,7 @@ describe('HarnessAgent', () => {
       },
     });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
 
     await agent.generate({
@@ -1434,7 +1517,7 @@ describe('HarnessAgent', () => {
       },
     });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
 
     await agent.generate({ session, prompt: 'Hello' });
@@ -1459,7 +1542,7 @@ describe('HarnessAgent', () => {
       }),
     });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
 
     await expect(
@@ -1486,7 +1569,7 @@ describe('HarnessAgent', () => {
       harness,
     });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
     const result = await agent.stream({ session, prompt: 'Start.' });
 
@@ -1512,7 +1595,7 @@ describe('HarnessAgent', () => {
       harness,
     });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
     const result = await agent.stream({ session, prompt: 'Start.' });
 
@@ -1537,7 +1620,7 @@ describe('HarnessAgent', () => {
       harness,
     });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
     const result = await agent.stream({ session, prompt: 'Start.' });
 
@@ -1556,7 +1639,7 @@ describe('HarnessAgent', () => {
       harness,
     });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
 
     await expect(
@@ -1588,7 +1671,7 @@ describe('HarnessAgent', () => {
       toolApproval: { weather: 'user-approval' },
     });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
     const result = await agent.stream({ session, prompt: 'Start.' });
     await result.consumeStream();
@@ -1616,7 +1699,7 @@ describe('HarnessAgent', () => {
       harness,
     });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
     const result = await agent.stream({ session, prompt: 'Start.' });
 
@@ -1644,7 +1727,7 @@ describe('HarnessAgent', () => {
       harness,
     });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
 
     const first = await agent.stream({ session, prompt: 'First.' });
@@ -1673,7 +1756,7 @@ describe('HarnessAgent', () => {
       harness,
     });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
 
     const result = await agent.generate({ session, prompt: 'keep going' });
@@ -1700,7 +1783,7 @@ describe('HarnessAgent', () => {
       ],
     });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
 
     const result = await agent.generate({ session, prompt: 'one step' });
@@ -1738,8 +1821,8 @@ describe('HarnessAgent', () => {
       stopWhen: isStepCount(1),
     });
 
-    const sandboxSession = makeSandboxSession();
-    let session = await agent.createSession({ sandboxSession });
+    const sandbox = makeSandbox();
+    let session = await agent.createSession({ sandbox });
     const first = await agent.stream({ session, prompt: 'one step at a time' });
     await first.consumeStream();
     await expect(first.steps).resolves.toHaveLength(1);
@@ -1748,7 +1831,7 @@ describe('HarnessAgent', () => {
     session = await agent.createSession({
       sessionId: session.sessionId,
       continueFrom,
-      sandboxSession,
+      sandbox,
     });
     const second = await agent.continueStream({ session });
     await second.consumeStream();
@@ -1758,7 +1841,7 @@ describe('HarnessAgent', () => {
     session = await agent.createSession({
       sessionId: session.sessionId,
       continueFrom,
-      sandboxSession,
+      sandbox,
     });
     const third = await agent.continueGenerate({ session });
     expect(third.steps).toHaveLength(1);
@@ -1767,7 +1850,7 @@ describe('HarnessAgent', () => {
     session = await agent.createSession({
       sessionId: session.sessionId,
       continueFrom,
-      sandboxSession,
+      sandbox,
     });
     const terminal = await agent.continueGenerate({ session });
 
@@ -1798,7 +1881,7 @@ describe('HarnessAgent', () => {
       stopWhen: isStepCount(1),
     });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
 
     const result = await agent.generate({ session, prompt: 'finish' });
@@ -1850,7 +1933,7 @@ describe('HarnessAgent', () => {
 
     const agent = new HarnessAgent({ harness });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
     const result = await agent.generate({ session, prompt: 'hi' });
 
@@ -1921,7 +2004,7 @@ describe('HarnessAgent', () => {
     });
     const agent = new HarnessAgent({ harness });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
 
     const result = await agent.stream({ session, prompt: 'hi' });
@@ -2045,7 +2128,7 @@ describe('HarnessAgent', () => {
       },
     });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
 
     const result = await agent.generate({ session, prompt: 'Look it up' });
@@ -2140,7 +2223,7 @@ describe('HarnessAgent', () => {
       }),
     });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
 
     const first = await agent.generate({ session, prompt: 'answer' });
@@ -2195,7 +2278,7 @@ describe('HarnessAgent', () => {
       }),
     });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
 
     const result = await agent.stream({ session, prompt: 'answer' });
@@ -2238,7 +2321,7 @@ describe('HarnessAgent', () => {
       }),
     });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
 
     const result = await agent.stream({ session, prompt: 'answer twice' });
@@ -2295,7 +2378,7 @@ describe('HarnessAgent', () => {
 
     const agent = new HarnessAgent({ harness });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
     const result = await agent.stream({ session, prompt: 'hi' });
 
@@ -2376,7 +2459,7 @@ describe('HarnessAgent', () => {
       const { harness } = mockHarness({ script: twoStepEvents });
       const agent = new HarnessAgent({ harness });
       const session = await agent.createSession({
-        sandboxSession: makeSandboxSession(),
+        sandbox: makeSandbox(),
       });
       const result = await agent.stream({ session, prompt: 'two steps' });
       const onStepEnd = vi.fn(async () => {});
@@ -2442,7 +2525,7 @@ describe('HarnessAgent', () => {
 
     const agent = new HarnessAgent({ harness });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
     const result = await agent.stream({ session, prompt: 'think' });
 
@@ -2493,7 +2576,7 @@ describe('HarnessAgent', () => {
 
     const agent = new HarnessAgent({ harness });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
     const result = await agent.stream({ session, prompt: 'answer' });
 
@@ -2516,7 +2599,7 @@ describe('HarnessAgent', () => {
     });
     const agent = new HarnessAgent({ harness });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
 
     const failed = await agent.stream({ session, prompt: 'fail' });
@@ -2539,7 +2622,7 @@ describe('HarnessAgent', () => {
     });
     const agent = new HarnessAgent({ harness });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
       continueFrom: {
         type: 'continue-turn',
         harnessId: 'mock',
@@ -2582,7 +2665,7 @@ describe('HarnessAgent', () => {
     });
     const agent = new HarnessAgent({ harness });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
 
     const aborted = await agent.stream({
@@ -2683,8 +2766,8 @@ describe('HarnessAgent', () => {
           }),
         },
       });
-      const sandboxSession = makeSandboxSession();
-      const session = await agent.createSession({ sandboxSession });
+      const sandbox = makeSandbox();
+      const session = await agent.createSession({ sandbox });
       const first = await agent.stream({ session, prompt: 'research' });
       const firstParts: string[] = [];
       const firstRead = (async () => {
@@ -2711,7 +2794,7 @@ describe('HarnessAgent', () => {
       const resumed = await agent.createSession({
         sessionId: session.sessionId,
         continueFrom: structuredClone(continueFrom),
-        sandboxSession,
+        sandbox,
       });
       const second = await agent.continueStream({ session: resumed });
       const secondParts: string[] = [];
@@ -2794,9 +2877,9 @@ describe('HarnessAgent', () => {
         research: tool({ inputSchema: z.object({}), execute }),
       },
     });
-    const sandboxSession = makeSandboxSession();
+    const sandbox = makeSandbox();
     const session = await agent.createSession({
-      sandboxSession,
+      sandbox,
       continueFrom: {
         type: 'continue-turn',
         harnessId: 'mock',
@@ -2843,7 +2926,7 @@ describe('HarnessAgent', () => {
     const resumed = await agent.createSession({
       sessionId: session.sessionId,
       continueFrom: structuredClone(continueFrom),
-      sandboxSession,
+      sandbox,
     });
     const second = await agent.continueStream({ session: resumed });
     await second.consumeStream();
@@ -2916,8 +2999,8 @@ describe('HarnessAgent', () => {
           research: tool({ inputSchema: z.object({}), execute }),
         },
       });
-      const sandboxSession = makeSandboxSession();
-      const session = await agent.createSession({ sandboxSession });
+      const sandbox = makeSandbox();
+      const session = await agent.createSession({ sandbox });
       const first = await agent.stream({ session, prompt: 'research' });
       const firstRead = first.consumeStream();
       await started;
@@ -2942,7 +3025,7 @@ describe('HarnessAgent', () => {
       const resumed = await agent.createSession({
         sessionId: session.sessionId,
         resumeFrom: structuredClone(resumeFrom),
-        sandboxSession,
+        sandbox,
       });
       const second = await agent.continueStream({ session: resumed });
       await second.consumeStream();
@@ -2976,7 +3059,7 @@ describe('HarnessAgent', () => {
     });
     const agent = new HarnessAgent({ harness });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
     const result = await agent.stream({ session, prompt: 'work' });
 
@@ -3014,7 +3097,7 @@ describe('HarnessAgent', () => {
     });
     const agent = new HarnessAgent({ harness });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
 
     const aborted = await agent.stream({
@@ -3054,7 +3137,7 @@ describe('HarnessAgent', () => {
     });
     const agent = new HarnessAgent({ harness });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
 
     const stderrSpy = vi
@@ -3133,7 +3216,7 @@ describe('HarnessAgent', () => {
       },
     });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
       continueFrom: {
         type: 'continue-turn',
         harnessId: 'mock',
@@ -3198,7 +3281,7 @@ describe('HarnessAgent', () => {
 
     const agent = new HarnessAgent({ harness });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
       continueFrom: {
         type: 'continue-turn',
         harnessId: 'mock',
@@ -3285,8 +3368,8 @@ describe('HarnessAgent', () => {
         };
       },
     });
-    const sandboxSession = makeSandboxSession();
-    let session = await agent.createSession({ sandboxSession });
+    const sandbox = makeSandbox();
+    let session = await agent.createSession({ sandbox });
 
     const first = await agent.stream({
       session,
@@ -3318,7 +3401,7 @@ describe('HarnessAgent', () => {
     session = await agent.createSession({
       sessionId,
       continueFrom,
-      sandboxSession,
+      sandbox,
     });
     expect(session.hasUnfinishedTurn()).toBe(true);
     const continued = await agent.continueStream({
@@ -3400,7 +3483,7 @@ describe('HarnessAgent', () => {
       tools: { weather },
     });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
 
     const first = await agent.stream({ session, prompt: 'Check Lima weather' });
@@ -3460,7 +3543,7 @@ describe('HarnessAgent', () => {
       },
     });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
       continueFrom: {
         type: 'continue-turn',
         harnessId: 'mock',
@@ -3544,7 +3627,7 @@ describe('HarnessAgent', () => {
     const { harness } = mockHarness({ script: () => [] });
     const agent = new HarnessAgent({ harness });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
 
     await expect(agent.continueStream({ session })).rejects.toThrow(
@@ -3635,7 +3718,7 @@ describe('HarnessAgent', () => {
     const agent = new HarnessAgent({ harness });
     const session = await agent.createSession({
       sessionId: 's1',
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
       resumeFrom: {
         type: 'resume-session',
         harnessId: 'mock',
@@ -3669,8 +3752,8 @@ describe('HarnessAgent', () => {
     const base = mockHarness({ script: () => [] });
     const harness = withBootstrapRecipe(base.harness);
     const doStart = base.doStart;
-    const sandboxSession = makeSandboxSession();
-    const run = vi.mocked(sandboxSession.run);
+    const sandbox = makeSandbox();
+    const spawn = vi.mocked(sandbox.workspace.spawn);
     const onSandboxSession = vi.fn(async () => {});
     const agent = new HarnessAgent({
       harness,
@@ -3679,24 +3762,24 @@ describe('HarnessAgent', () => {
 
     const session = await agent.createSession({
       sessionId: 's1',
-      sandboxSession,
+      sandbox,
     });
 
-    expect(run).toHaveBeenCalledWith({
+    expect(spawn).toHaveBeenCalledWith({
       command: 'mkdir -p "$WORK_DIR"',
       env: { WORK_DIR: '/work/mock-s1' },
-      maxOutputLength: expect.any(Number),
       abortSignal: undefined,
+      stdin: 'ignore',
     });
     expect(onSandboxSession).toHaveBeenCalledWith({
-      session: expect.any(Object),
+      workspace: sandbox.workspace,
       sessionWorkDir: '/work/mock-s1',
       abortSignal: undefined,
     });
-    const mkdirCall = run.mock.calls.findIndex(
+    const mkdirCall = spawn.mock.calls.findIndex(
       ([args]) => args.command === 'mkdir -p "$WORK_DIR"',
     );
-    expect(run.mock.invocationCallOrder[mkdirCall]).toBeLessThan(
+    expect(spawn.mock.invocationCallOrder[mkdirCall]).toBeLessThan(
       onSandboxSession.mock.invocationCallOrder[0],
     );
     expect(onSandboxSession.mock.invocationCallOrder[0]).toBeLessThan(
@@ -3708,12 +3791,8 @@ describe('HarnessAgent', () => {
 
   test('workDir dot uses the sandbox default working directory for the session and harness', async () => {
     const { harness, doStart } = mockHarness({ script: () => [] });
-    const run = vi.fn(async () => ({ exitCode: 0, stdout: '', stderr: '' }));
-    const restrictedSession = { label: 'restricted', run };
-    const sandboxSession = makeSandboxSession({
-      run,
-      restricted: () => restrictedSession as never,
-    });
+    const sandbox = makeSandbox();
+    const spawn = vi.mocked(sandbox.workspace.spawn);
     const onSandboxSession = vi.fn(async () => {});
     const agent = new HarnessAgent({
       harness,
@@ -3722,18 +3801,18 @@ describe('HarnessAgent', () => {
 
     const session = await agent.createSession({
       sessionId: 's1',
-      sandboxSession,
+      sandbox,
     });
     await touchStartedSandbox(doStart);
 
-    expect(run).toHaveBeenCalledWith({
+    expect(spawn).toHaveBeenCalledWith({
       command: 'mkdir -p "$WORK_DIR"',
       env: { WORK_DIR: '/work' },
-      maxOutputLength: expect.any(Number),
       abortSignal: undefined,
+      stdin: 'ignore',
     });
     expect(onSandboxSession).toHaveBeenCalledWith({
-      session: restrictedSession,
+      workspace: sandbox.workspace,
       sessionWorkDir: '/work',
       abortSignal: undefined,
     });
@@ -3772,7 +3851,7 @@ describe('HarnessAgent', () => {
     ).toThrow(/workDir/);
   });
 
-  test('uses a provided basic sandbox session, resolves its working directory, and applies the harness bootstrap recipe', async () => {
+  test('uses a provided sandbox, resolves its working directory, and applies the harness bootstrap recipe', async () => {
     const base = mockHarness({ script: () => [] });
     const recipe: HarnessV1Bootstrap = {
       harnessId: 'mock',
@@ -3784,9 +3863,9 @@ describe('HarnessAgent', () => {
       ...base.harness,
       getBootstrap: vi.fn(async () => recipe),
     };
-    const stat = vi.fn(async () => null);
-    const writeTextFile = vi.fn(async () => {});
-    const run = vi.fn(async (args: { command: string }) => ({
+    const readTextFile = vi.fn(async () => null);
+    const writeFiles = vi.fn(async () => {});
+    const run = vi.fn(async (args: SandboxRunOptions) => ({
       // No marker yet, so the bootstrap recipe is applied.
       exitCode: args.command === 'test -e "$SANDBOX_PATH"' ? 1 : 0,
       stdout:
@@ -3797,16 +3876,19 @@ describe('HarnessAgent', () => {
             : '',
       stderr: '',
     }));
-    const restrictedSession = {
-      stat,
-      writeTextFile,
+    const sandbox = makeSandbox({
       run,
-    } as unknown as SandboxSession;
+      workspaceOverrides: {
+        readTextFile,
+        writeFiles,
+      },
+    });
+    const spawn = vi.mocked(sandbox.workspace.spawn);
     const agent = new HarnessAgent({ harness });
 
     const session = await agent.createSession({
       sessionId: 's1',
-      sandboxSession: restrictedSession,
+      sandbox,
       resumeFrom: {
         type: 'resume-session',
         harnessId: 'mock',
@@ -3815,26 +3897,30 @@ describe('HarnessAgent', () => {
       },
     });
 
-    expect(writeTextFile).toHaveBeenCalledWith({
-      path: expect.stringMatching(
-        /^\/home\/agent\/\.ai-sdk-harness\/\.harness-bootstrap\/mock\/\.bootstrap-[0-9a-f]{16}\.ok$/,
-      ),
-      content: expect.any(String),
+    expect(writeFiles).toHaveBeenCalledWith({
+      files: [
+        {
+          path: expect.stringMatching(
+            /^\/home\/agent\/\.ai-sdk-harness\/\.harness-bootstrap\/mock\/\.bootstrap-[0-9a-f]{16}\.ok$/,
+          ),
+          content: expect.any(String),
+        },
+      ],
       abortSignal: undefined,
     });
-    expect(run).toHaveBeenCalledWith({
+    expect(spawn).toHaveBeenCalledWith({
       command: 'pwd',
-      maxOutputLength: expect.any(Number),
       abortSignal: undefined,
+      stdin: 'ignore',
     });
     expect(base.doStart).toHaveBeenCalledWith(
-      expect.objectContaining({ sandboxSession: restrictedSession }),
+      expect.objectContaining({ sandbox }),
     );
 
     await session.destroy();
   });
 
-  test('does not stop a provided sandbox session when harness startup fails', async () => {
+  test('does not stop a provided sandbox when harness startup fails', async () => {
     const base = mockHarness({ script: () => [] });
     const harness: HarnessV1 = {
       ...base.harness,
@@ -3843,18 +3929,20 @@ describe('HarnessAgent', () => {
       }),
     };
     const sandboxStop = vi.fn(async () => {});
-    const sandboxDestroy = vi.fn(async () => {});
-    const sandboxSession = makeSandboxSession({
-      stop: sandboxStop,
-      destroy: sandboxDestroy,
+    const sandboxDelete = vi.fn(async () => {});
+    const sandbox = makeSandbox({
+      overrides: {
+        stop: sandboxStop,
+        delete: sandboxDelete,
+      },
     });
     const agent = new HarnessAgent({ harness });
 
-    await expect(agent.createSession({ sandboxSession })).rejects.toThrow(
+    await expect(agent.createSession({ sandbox })).rejects.toThrow(
       'start failed',
     );
     expect(sandboxStop).not.toHaveBeenCalled();
-    expect(sandboxDestroy).not.toHaveBeenCalled();
+    expect(sandboxDelete).not.toHaveBeenCalled();
   });
 
   test('sandboxConfig.onBootstrap runs for a resumed session missing its marker while onSession still runs', async () => {
@@ -3873,7 +3961,7 @@ describe('HarnessAgent', () => {
 
     const session = await agent.createSession({
       sessionId: 's1',
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
       resumeFrom: {
         type: 'resume-session',
         harnessId: 'mock',
@@ -3885,7 +3973,7 @@ describe('HarnessAgent', () => {
 
     expect(onSandboxBootstrap).toHaveBeenCalledOnce();
     expect(onSandboxSession).toHaveBeenCalledWith({
-      session: expect.any(Object),
+      workspace: expect.any(Object),
       sessionWorkDir: '/work/ai-sdk',
       abortSignal: undefined,
     });
@@ -3931,7 +4019,7 @@ describe('HarnessAgent', () => {
     const { harness } = mockHarness({ script: () => [], doReadHistory });
     const agent = new HarnessAgent({ harness });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
 
     await expect(session.readHistory()).resolves.toEqual(history);
@@ -3945,7 +4033,7 @@ describe('HarnessAgent', () => {
     const { harness } = mockHarness({ script: () => [] });
     const agent = new HarnessAgent({ harness });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
 
     await expect(session.readHistory()).rejects.toSatisfy(error =>
@@ -3962,7 +4050,7 @@ describe('HarnessAgent', () => {
     });
     const agent = new HarnessAgent({ harness });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
     await session.destroy();
 
@@ -3984,29 +4072,26 @@ describe('HarnessAgent', () => {
       getBootstrap: vi.fn(async () => recipe),
     };
     // No marker: the sandbox was bootstrapped by an older recipe, or never.
-    const readTextFile = vi.fn(async (_options: { path: string }) => '');
-    const writeTextFile = vi.fn(async () => {});
-    const run = vi.fn(
-      async (args: {
-        command: string;
-        env?: Record<string, string>;
-        maxOutputLength?: number;
-      }) => ({
-        exitCode: args.command === 'test -e "$SANDBOX_PATH"' ? 1 : 0,
-        stdout:
-          args.command === 'pwd'
-            ? '/work\n'
-            : args.command === 'printf "%s" "$HOME"'
-              ? '/home/agent'
-              : '',
-        stderr: '',
-      }),
-    );
-    const restrictedSession = { run, readTextFile, writeTextFile };
-    const sandboxSession = makeSandboxSession({
+    const readTextFile = vi.fn(async (_options: { path: string }) => null);
+    const writeFiles = vi.fn(async () => {});
+    const run = vi.fn(async (args: SandboxRunOptions) => ({
+      exitCode: args.command === 'test -e "$SANDBOX_PATH"' ? 1 : 0,
+      stdout:
+        args.command === 'pwd'
+          ? '/work\n'
+          : args.command === 'printf "%s" "$HOME"'
+            ? '/home/agent'
+            : '',
+      stderr: '',
+    }));
+    const sandbox = makeSandbox({
       run,
-      restricted: () => restrictedSession as never,
+      workspaceOverrides: {
+        readTextFile,
+        writeFiles,
+      },
     });
+    const spawn = vi.mocked(sandbox.workspace.spawn);
     const agent = new HarnessAgent({
       harness,
       sandboxConfig: { workDir: 'ai-sdk' },
@@ -4014,7 +4099,7 @@ describe('HarnessAgent', () => {
 
     const session = await agent.createSession({
       sessionId: 's1',
-      sandboxSession,
+      sandbox,
       resumeFrom: {
         type: 'resume-session',
         harnessId: 'mock',
@@ -4023,23 +4108,23 @@ describe('HarnessAgent', () => {
       },
     });
 
-    const markerProbes = run.mock.calls.filter(
+    const markerProbes = spawn.mock.calls.filter(
       ([args]) => args.command === 'test -e "$SANDBOX_PATH"',
     );
     expect(markerProbes[0]?.[0].env?.SANDBOX_PATH).toMatch(
       /^\/home\/agent\/\.ai-sdk-harness\/\.harness-bootstrap\/mock\/\.bootstrap-[0-9a-f]{16}\.ok$/,
     );
-    expect(markerProbes[0]?.[0].maxOutputLength).toBeGreaterThan(0);
+    expect(markerProbes[0]?.[0].stdin).toBe('ignore');
     // The marker is only probed for, never read into the host.
     expect(
       readTextFile.mock.calls.some(([args]) =>
         args.path.includes('.bootstrap-'),
       ),
     ).toBe(false);
-    const writeCalls = writeTextFile.mock.calls as unknown as Array<
-      [{ path: string }]
+    const writeCalls = writeFiles.mock.calls as unknown as Array<
+      [{ files: Array<{ path: string }> }]
     >;
-    expect(writeCalls.at(-1)?.[0]?.path).toMatch(
+    expect(writeCalls.at(-1)?.[0]?.files[0]?.path).toMatch(
       /^\/home\/agent\/\.ai-sdk-harness\/\.harness-bootstrap\/mock\/\.bootstrap-[0-9a-f]{16}\.ok$/,
     );
 
@@ -4059,7 +4144,7 @@ describe('HarnessAgent', () => {
 
     const session = await agent.createSession({
       sessionId: 's1',
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
       resumeFrom: {
         type: 'resume-session',
         harnessId: 'mock',
@@ -4077,14 +4162,11 @@ describe('HarnessAgent', () => {
 
   test('for a harness without a bootstrap recipe, sandbox setup runs on the first sandbox operation, not at createSession()', async () => {
     const { harness, doStart } = mockHarness({ script: () => [] });
-    const run = vi.fn(async () => ({ exitCode: 0, stdout: '', stderr: '' }));
     const readTextFile = vi.fn(async () => 'content');
-    const restrictedSession = { label: 'restricted', run, readTextFile };
-    const sandboxSession = makeSandboxSession({
-      run,
-      readTextFile,
-      restricted: () => restrictedSession as never,
+    const sandbox = makeSandbox({
+      workspaceOverrides: { readTextFile },
     });
+    const spawn = vi.mocked(sandbox.workspace.spawn);
     const onSession = vi.fn(async () => {});
     const agent = new HarnessAgent({
       harness,
@@ -4093,31 +4175,31 @@ describe('HarnessAgent', () => {
 
     const session = await agent.createSession({
       sessionId: 's1',
-      sandboxSession,
+      sandbox,
     });
 
     expect(doStart).toHaveBeenCalledTimes(1);
-    expect(run).not.toHaveBeenCalled();
+    expect(spawn.mock.calls.map(([args]) => args.command)).toEqual(['pwd']);
     expect(onSession).not.toHaveBeenCalled();
 
     const startedSandbox = getStartedSandbox(doStart);
     await expect(
-      startedSandbox.readTextFile({ path: '/work/mock-s1/a.txt' }),
+      startedSandbox.workspace.readTextFile({ path: '/work/mock-s1/a.txt' }),
     ).resolves.toBe('content');
 
-    expect(run).toHaveBeenCalledTimes(1);
-    expect(run).toHaveBeenCalledWith({
+    expect(spawn).toHaveBeenCalledTimes(2);
+    expect(spawn).toHaveBeenNthCalledWith(2, {
       command: 'mkdir -p "$WORK_DIR"',
       env: { WORK_DIR: '/work/mock-s1' },
-      maxOutputLength: expect.any(Number),
       abortSignal: undefined,
+      stdin: 'ignore',
     });
     expect(onSession).toHaveBeenCalledWith({
-      session: restrictedSession,
+      workspace: sandbox.workspace,
       sessionWorkDir: '/work/mock-s1',
       abortSignal: undefined,
     });
-    expect(run.mock.invocationCallOrder[0]).toBeLessThan(
+    expect(spawn.mock.invocationCallOrder[1]).toBeLessThan(
       onSession.mock.invocationCallOrder[0],
     );
     expect(onSession.mock.invocationCallOrder[0]).toBeLessThan(
@@ -4127,76 +4209,89 @@ describe('HarnessAgent', () => {
     await session.destroy();
   });
 
-  test('for a harness without a bootstrap recipe, concurrent first operations on the sandbox and its restricted view share one setup', async () => {
+  test('for a harness without a bootstrap recipe, concurrent first operations on the sandbox workspace share one setup', async () => {
     const { harness, doStart } = mockHarness({ script: () => [] });
-    const sandboxSession = makeSandboxSession();
+    const sandbox = makeSandbox();
+    const spawn = vi.mocked(sandbox.workspace.spawn);
     const agent = new HarnessAgent({
       harness,
     });
 
     const session = await agent.createSession({
       sessionId: 's1',
-      sandboxSession,
+      sandbox,
     });
-    expect(sandboxSession.run).not.toHaveBeenCalled();
+    expect(spawn.mock.calls.map(([args]) => args.command)).toEqual(['pwd']);
     const startedSandbox = getStartedSandbox(doStart);
 
     await Promise.all([
-      startedSandbox.readTextFile({ path: '/work/mock-s1/a.txt' }),
-      startedSandbox.restricted().writeTextFile({
-        path: '/work/mock-s1/b.txt',
-        content: 'b',
+      startedSandbox.workspace.readTextFile({ path: '/work/mock-s1/a.txt' }),
+      startedSandbox.workspace.writeFiles({
+        files: [{ path: '/work/mock-s1/b.txt', content: 'b' }],
       }),
-      startedSandbox.restricted().run({ command: 'true' }),
+      startedSandbox.workspace.run({ command: 'true' }),
     ]);
 
-    const mkdirCalls = vi
-      .mocked(sandboxSession.run)
-      .mock.calls.filter(([args]) => args.command === 'mkdir -p "$WORK_DIR"');
+    const mkdirCalls = spawn.mock.calls.filter(
+      ([args]) => args.command === 'mkdir -p "$WORK_DIR"',
+    );
     expect(mkdirCalls).toHaveLength(1);
-    expect(sandboxSession.run).toHaveBeenCalledWith({ command: 'true' });
+    expect(sandbox.workspace.run).toHaveBeenCalledWith({ command: 'true' });
 
     await session.destroy();
   });
 
   test('for a harness without a bootstrap recipe, a failed sandbox setup rejects its operation and is retried on the next one', async () => {
     const { harness, doStart } = mockHarness({ script: () => [] });
-    const run = vi
-      .fn()
-      .mockResolvedValueOnce({ exitCode: 1, stdout: '', stderr: 'denied' })
-      .mockResolvedValue({ exitCode: 0, stdout: '', stderr: '' });
+    let mkdirAttempts = 0;
+    const run = vi.fn(async (args: SandboxRunOptions) => {
+      if (args.command === 'pwd') {
+        return { exitCode: 0, stdout: '/work\n', stderr: '' };
+      }
+      if (args.command === 'mkdir -p "$WORK_DIR"') {
+        mkdirAttempts += 1;
+        if (mkdirAttempts === 1) {
+          return { exitCode: 1, stdout: '', stderr: 'denied' };
+        }
+      }
+      return { exitCode: 0, stdout: '', stderr: '' };
+    });
     const readTextFile = vi.fn(async () => 'content');
-    const sandboxSession = makeSandboxSession({ run, readTextFile });
+    const sandbox = makeSandbox({
+      run,
+      workspaceOverrides: { readTextFile },
+    });
     const agent = new HarnessAgent({
       harness,
     });
 
     const session = await agent.createSession({
       sessionId: 's1',
-      sandboxSession,
+      sandbox,
     });
     const startedSandbox = getStartedSandbox(doStart);
 
     await expect(
-      startedSandbox.readTextFile({ path: '/work/mock-s1/a.txt' }),
+      startedSandbox.workspace.readTextFile({ path: '/work/mock-s1/a.txt' }),
     ).rejects.toThrow(
       'Failed to create sandbox work directory /work/mock-s1 (exit 1): denied',
     );
     expect(readTextFile).not.toHaveBeenCalled();
 
     await expect(
-      startedSandbox.readTextFile({ path: '/work/mock-s1/a.txt' }),
+      startedSandbox.workspace.readTextFile({ path: '/work/mock-s1/a.txt' }),
     ).resolves.toBe('content');
-    expect(run).toHaveBeenCalledTimes(2);
+    expect(mkdirAttempts).toBe(2);
     expect(readTextFile).toHaveBeenCalledTimes(1);
 
     await session.destroy();
   });
 
-  test('for a harness without a bootstrap recipe, stopping and destroying the sandbox does not run setup', async () => {
+  test('for a harness without a bootstrap recipe, stopping and deleting the sandbox does not run setup', async () => {
     const { harness, doStart } = mockHarness({ script: () => [] });
-    const sandboxSession = makeSandboxSession();
-    const { run, stop, destroy } = sandboxSession;
+    const sandbox = makeSandbox();
+    const spawn = vi.mocked(sandbox.workspace.spawn);
+    const { stop, delete: deleteSandbox } = sandbox;
     const onSession = vi.fn(async () => {});
     const agent = new HarnessAgent({
       harness,
@@ -4205,26 +4300,31 @@ describe('HarnessAgent', () => {
 
     const session = await agent.createSession({
       sessionId: 's1',
-      sandboxSession,
+      sandbox,
     });
     const startedSandbox = getStartedSandbox(doStart);
 
     await startedSandbox.stop();
-    await startedSandbox.destroy();
+    await startedSandbox.delete();
 
     expect(stop).toHaveBeenCalledTimes(1);
-    expect(destroy).toHaveBeenCalledTimes(1);
-    expect(run).not.toHaveBeenCalled();
+    expect(deleteSandbox).toHaveBeenCalledTimes(1);
+    expect(
+      spawn.mock.calls.filter(
+        ([args]) => args.command === 'mkdir -p "$WORK_DIR"',
+      ),
+    ).toHaveLength(0);
     expect(onSession).not.toHaveBeenCalled();
 
     await session.destroy();
   });
 
-  test('for a harness without a bootstrap recipe, createSandboxSession runs on the first sandbox operation with setup before it', async () => {
+  test('for a harness without a bootstrap recipe, a lazy sandbox provisions on the first workspace operation with setup before it', async () => {
     const { harness, doStart } = mockHarness({ script: () => [] });
-    const sandboxSession = makeSandboxSession({ description: 'Test sandbox.' });
-    const run = vi.mocked(sandboxSession.run);
-    const createSandboxSession = vi.fn(async () => sandboxSession);
+    const underlying = makeSandbox();
+    const spawn = vi.mocked(underlying.workspace.spawn);
+    const provision = vi.fn(async () => underlying);
+    const lazySandbox = makeLazySandbox(provision);
     const onSession = vi.fn(async () => {});
     const agent = new HarnessAgent({
       harness,
@@ -4233,97 +4333,111 @@ describe('HarnessAgent', () => {
 
     const session = await agent.createSession({
       sessionId: 's1',
-      sandboxSession: {
-        defaultWorkingDirectory: '/work',
-        createSandboxSession,
-      },
+      sandbox: lazySandbox,
     });
 
-    expect(createSandboxSession).not.toHaveBeenCalled();
-    expect(doStart.mock.calls[0][0].sessionWorkDir).toBe('/work/mock-s1');
+    expect(provision).not.toHaveBeenCalled();
+    expect(doStart.mock.calls[0][0].sessionWorkDir).toBe('mock-s1');
     const startedSandbox = getStartedSandbox(doStart);
-    expect(startedSandbox.description).toBe(
-      'Sandbox with the working directory /work. It starts on first use.',
-    );
+    expect(startedSandbox.id).toBeUndefined();
 
     await Promise.all([
-      startedSandbox.run({ command: 'ls' }),
-      startedSandbox.readTextFile({ path: '/work/mock-s1/a.txt' }),
+      startedSandbox.workspace.run({ command: 'ls' }),
+      startedSandbox.workspace.readTextFile({ path: '/work/mock-s1/a.txt' }),
     ]);
 
-    expect(createSandboxSession).toHaveBeenCalledTimes(1);
-    expect(run.mock.calls).toEqual([
+    expect(provision).toHaveBeenCalledTimes(1);
+    expect(startedSandbox.id).toBe('sandbox');
+    expect(spawn.mock.calls).toEqual([
+      [
+        {
+          command: 'pwd',
+          abortSignal: undefined,
+          stdin: 'ignore',
+        },
+      ],
       [
         {
           command: 'mkdir -p "$WORK_DIR"',
           env: { WORK_DIR: '/work/mock-s1' },
-          maxOutputLength: expect.any(Number),
           abortSignal: undefined,
+          stdin: 'ignore',
         },
       ],
-      [{ command: 'ls' }],
     ]);
+    expect(underlying.workspace.run).toHaveBeenCalledWith({ command: 'ls' });
     expect(onSession).toHaveBeenCalledTimes(1);
-    expect(startedSandbox.description).toBe('Test sandbox.');
+    expect(onSession).toHaveBeenCalledWith({
+      workspace: lazySandbox.workspace,
+      sessionWorkDir: '/work/mock-s1',
+      abortSignal: undefined,
+    });
 
     await session.destroy();
-    expect(sandboxSession.destroy).not.toHaveBeenCalled();
+    expect(underlying.delete).not.toHaveBeenCalled();
   });
 
-  test('for a harness without a bootstrap recipe, a failed createSandboxSession is retried on the next operation', async () => {
+  test('for a harness without a bootstrap recipe, a failed lazy sandbox provisioning is retried on the next operation', async () => {
     const { harness, doStart } = mockHarness({ script: () => [] });
-    const sandboxSession = makeSandboxSession();
-    const createSandboxSession = vi
+    const underlying = makeSandbox();
+    const provision = vi
       .fn()
       .mockRejectedValueOnce(new Error('sandbox unavailable'))
-      .mockResolvedValue(sandboxSession);
+      .mockResolvedValue(underlying);
+    const lazySandbox = makeLazySandbox(provision);
     const agent = new HarnessAgent({ harness });
 
     const session = await agent.createSession({
       sessionId: 's1',
-      sandboxSession: {
-        defaultWorkingDirectory: '/work',
-        createSandboxSession,
-      },
+      sandbox: lazySandbox,
     });
     const startedSandbox = getStartedSandbox(doStart);
 
-    await expect(startedSandbox.run({ command: 'ls' })).rejects.toThrow(
-      'sandbox unavailable',
-    );
-    await startedSandbox.run({ command: 'ls' });
+    await expect(
+      startedSandbox.workspace.run({ command: 'ls' }),
+    ).rejects.toThrow('sandbox unavailable');
+    await startedSandbox.workspace.run({ command: 'ls' });
 
-    expect(createSandboxSession).toHaveBeenCalledTimes(2);
-    expect(sandboxSession.run).toHaveBeenCalledWith({ command: 'ls' });
+    expect(provision).toHaveBeenCalledTimes(2);
+    expect(underlying.workspace.run).toHaveBeenCalledWith({ command: 'ls' });
 
     await session.destroy();
   });
 
-  test('for a harness with a bootstrap recipe, createSandboxSession runs in createSession() and skips pwd', async () => {
+  test('for a harness with a bootstrap recipe, a lazy sandbox provisions in createSession() and resolves sessionWorkDir', async () => {
     const base = mockHarness({ script: () => [] });
     const harness = withBootstrapRecipe(base.harness);
-    const sandboxSession = makeSandboxSession();
-    const createSandboxSession = vi.fn(async () => sandboxSession);
+    const underlying = makeSandbox({
+      run: vi.fn(async (args: SandboxRunOptions) => ({
+        exitCode: args.command === 'test -e "$SANDBOX_PATH"' ? 1 : 0,
+        stdout:
+          args.command === 'pwd'
+            ? '/custom\n'
+            : args.command === 'printf "%s" "$HOME"'
+              ? '/home/agent'
+              : '',
+        stderr: '',
+      })),
+    });
+    const provision = vi.fn(async () => underlying);
+    const lazySandbox = makeLazySandbox(provision);
     const abortController = new AbortController();
     const agent = new HarnessAgent({ harness });
 
     const session = await agent.createSession({
       sessionId: 's1',
-      sandboxSession: {
-        defaultWorkingDirectory: '/custom',
-        createSandboxSession,
-      },
+      sandbox: lazySandbox,
       abortSignal: abortController.signal,
     });
 
-    expect(createSandboxSession).toHaveBeenCalledWith({
+    expect(provision).toHaveBeenCalledTimes(1);
+    expect(underlying.workspace.spawn).toHaveBeenCalledWith({
+      command: 'pwd',
       abortSignal: abortController.signal,
+      stdin: 'ignore',
     });
-    expect(sandboxSession.run).not.toHaveBeenCalledWith(
-      expect.objectContaining({ command: 'pwd' }),
-    );
     expect(base.doStart.mock.calls[0][0]).toMatchObject({
-      sandboxSession,
+      sandbox: lazySandbox,
       sessionWorkDir: '/custom/mock-s1',
     });
 
@@ -4336,7 +4450,7 @@ describe('HarnessAgent', () => {
 
     await expect(
       agent.createSession({
-        sandboxSession: makeSandboxSession(),
+        sandbox: makeSandbox(),
         resumeFrom: {
           type: 'resume-session',
           harnessId: 'mock',
@@ -4354,7 +4468,7 @@ describe('HarnessAgent', () => {
 
     await expect(
       agent.createSession({
-        sandboxSession: makeSandboxSession(),
+        sandbox: makeSandbox(),
         resumeFrom: {
           type: 'resume-session',
           harnessId: 'mock',
@@ -4423,7 +4537,7 @@ describe('HarnessAgent', () => {
       tools: { echo },
     });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
     const result = await agent.generate({ session, prompt: 'go' });
 
@@ -4436,7 +4550,7 @@ describe('HarnessAgent', () => {
     await session.destroy();
   });
 
-  test('resolves host tool descriptions with the current context and sandbox', async () => {
+  test('resolves host tool descriptions with the current context and passes sandbox workspace to execute', async () => {
     const onPromptTurn = vi.fn();
     const { harness, toolResults } = mockHarness({
       script: () => [
@@ -4453,10 +4567,11 @@ describe('HarnessAgent', () => {
     const echo = tool({
       inputSchema: z.object({}),
       contextSchema: z.object({ label: z.string() }),
-      description: ({ context, experimental_sandbox }) =>
-        `${context.label}: ${experimental_sandbox?.description}`,
-      execute: async (_, { experimental_sandbox }) =>
-        experimental_sandbox?.description,
+      description: ({ context }) => `${context.label}: tool`,
+      execute: async (_, { experimental_sandboxWorkspace }) =>
+        experimental_sandboxWorkspace?.readTextFile({
+          path: '/work/label.txt',
+        }),
     });
     const agent = new HarnessAgent({
       harness,
@@ -4468,14 +4583,13 @@ describe('HarnessAgent', () => {
       }),
     });
 
-    for (const description of ['first sandbox', 'second sandbox']) {
-      const sandbox = makeSandboxSession({ description });
-      const session = await agent.createSession({
-        sandboxSession: {
-          ...sandbox,
-          restricted: () => ({ ...sandbox.restricted(), description }),
+    for (const label of ['first sandbox', 'second sandbox']) {
+      const sandbox = makeSandbox({
+        workspaceOverrides: {
+          readTextFile: vi.fn(async () => label),
         },
       });
+      const session = await agent.createSession({ sandbox });
       try {
         await agent.generate({ session, prompt: 'go' });
 
@@ -4484,14 +4598,14 @@ describe('HarnessAgent', () => {
             tools: [
               expect.objectContaining({
                 name: 'echo',
-                description: `current: ${description}`,
+                description: 'current: tool',
               }),
             ],
           }),
         );
         expect(toolResults.at(-1)).toEqual({
           toolCallId: 'c1',
-          output: description,
+          output: label,
         });
       } finally {
         await session.destroy();
@@ -4537,7 +4651,7 @@ describe('HarnessAgent', () => {
       }),
     });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
 
     const result = await agent.generate({
@@ -4608,8 +4722,8 @@ describe('HarnessAgent', () => {
         },
       }),
     });
-    const sandboxSession = makeSandboxSession();
-    let session = await agent.createSession({ sandboxSession });
+    const sandbox = makeSandbox();
+    let session = await agent.createSession({ sandbox });
     const first = await agent.stream({
       session,
       prompt: 'go',
@@ -4632,7 +4746,7 @@ describe('HarnessAgent', () => {
     session = await agent.createSession({
       sessionId,
       continueFrom: structuredClone(continueFrom),
-      sandboxSession,
+      sandbox,
       toolsContext: {
         lookupAccount: { userId: 'user-123' },
       },
@@ -4674,7 +4788,7 @@ describe('HarnessAgent', () => {
       toolsContext: {} as never,
     });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
 
     await agent.generate({ session, prompt: 'go' });
@@ -4723,7 +4837,7 @@ describe('HarnessAgent', () => {
       },
     });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
 
     await agent.generate({ session, prompt: 'go' });
@@ -4797,7 +4911,7 @@ describe('HarnessAgent', () => {
       activeTools: ['echo'],
     });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
 
     await agent.generate({ session, prompt: 'go' });
@@ -4856,7 +4970,7 @@ describe('HarnessAgent', () => {
       inactiveTools: ['hidden'],
     });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
 
     await agent.generate({ session, prompt: 'go' });
@@ -4908,7 +5022,7 @@ describe('HarnessAgent', () => {
       activeTools: [],
     });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
 
     expect(startBuiltinFiltering).toEqual({ mode: 'allow', toolNames: [] });
@@ -4944,7 +5058,7 @@ describe('HarnessAgent', () => {
       inactiveTools: ['bash'],
     });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
     const result = await agent.stream({ session, prompt: 'go' });
     const parts: string[] = [];
@@ -5057,8 +5171,8 @@ describe('HarnessAgent', () => {
       },
       toolApproval: { listProjectTickets: 'approved' },
     });
-    const sandboxSession = makeSandboxSession();
-    let session = await agent.createSession({ sandboxSession });
+    const sandbox = makeSandbox();
+    let session = await agent.createSession({ sandbox });
     try {
       const first = await agent.stream({
         session,
@@ -5124,7 +5238,7 @@ describe('HarnessAgent', () => {
         },
       ]);
       session = await agent.createSession({
-        sandboxSession,
+        sandbox,
         resumeFrom: structuredClone(resumeFrom),
       });
       const completed = await agent.stream({
@@ -5225,8 +5339,8 @@ describe('HarnessAgent', () => {
         second_write: 'user-approval',
       },
     });
-    const sandboxSession = makeSandboxSession();
-    let session = await agent.createSession({ sandboxSession });
+    const sandbox = makeSandbox();
+    let session = await agent.createSession({ sandbox });
     try {
       const first = await agent.stream({
         session,
@@ -5292,7 +5406,7 @@ describe('HarnessAgent', () => {
       ]);
 
       session = await agent.createSession({
-        sandboxSession,
+        sandbox,
         resumeFrom: structuredClone(resumeFrom),
       });
       const completed = await agent.stream({
@@ -5354,7 +5468,7 @@ describe('HarnessAgent', () => {
       toolApproval: { weather: 'user-approval' },
     });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
     const result = await agent.stream({ session, prompt: 'go' });
 
@@ -5435,7 +5549,7 @@ describe('HarnessAgent', () => {
     });
     const agent = new HarnessAgent({ harness });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
     const result = await agent.stream({ session, prompt: 'go' });
     let detachState: HarnessV1ResumeSessionState | undefined;
@@ -5503,7 +5617,7 @@ describe('HarnessAgent', () => {
     });
     const agent = new HarnessAgent({ harness });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
     const result = await agent.stream({ session, prompt: 'ping' });
 
@@ -5570,7 +5684,7 @@ describe('HarnessAgent', () => {
 
     const agent = new HarnessAgent({ harness });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
     await agent.generate({ session, prompt: 'one' });
     await agent.generate({ session, prompt: 'two' });
@@ -5586,7 +5700,7 @@ describe('HarnessAgent', () => {
     const { harness, doDestroy } = mockHarness({ script: () => [] });
     const agent = new HarnessAgent({ harness });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
 
     await session.destroy();
@@ -5641,7 +5755,7 @@ describe('HarnessAgent', () => {
     const { harness, prompts } = mockHarness({ script: finishOnly });
     const agent = new HarnessAgent({ harness });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
 
     await agent.generate({ session, prompt: 'plain string' });
@@ -5682,7 +5796,7 @@ describe('HarnessAgent', () => {
     await session.destroy();
   });
 
-  test('session.detach() parks without stopping or destroying the sandbox', async () => {
+  test('session.detach() parks without stopping or deleting the sandbox', async () => {
     const {
       session,
       resumeState,
@@ -5690,7 +5804,7 @@ describe('HarnessAgent', () => {
       doStop,
       doDestroy,
       sandboxStop,
-      sandboxDestroy,
+      sandboxDelete,
     } = makeLifecycleSession({});
 
     await expect(session.detach()).resolves.toEqual(resumeState);
@@ -5699,7 +5813,7 @@ describe('HarnessAgent', () => {
     expect(doStop).not.toHaveBeenCalled();
     expect(doDestroy).not.toHaveBeenCalled();
     expect(sandboxStop).not.toHaveBeenCalled();
-    expect(sandboxDestroy).not.toHaveBeenCalled();
+    expect(sandboxDelete).not.toHaveBeenCalled();
   });
 
   test('session.detach() keeps the local handle active when detaching fails', async () => {
@@ -5734,7 +5848,7 @@ describe('HarnessAgent', () => {
       doStop,
       doDestroy,
       sandboxStop,
-      sandboxDestroy,
+      sandboxDelete,
     } = makeLifecycleSession({});
 
     await expect(session.stop()).resolves.toEqual(resumeState);
@@ -5743,7 +5857,7 @@ describe('HarnessAgent', () => {
     expect(doStop).toHaveBeenCalledTimes(1);
     expect(doDestroy).not.toHaveBeenCalled();
     expect(sandboxStop).not.toHaveBeenCalled();
-    expect(sandboxDestroy).not.toHaveBeenCalled();
+    expect(sandboxDelete).not.toHaveBeenCalled();
   });
 
   test('session.stop() wraps unfinished turns as nested continuation state without stopping the sandbox', async () => {
@@ -5753,7 +5867,7 @@ describe('HarnessAgent', () => {
       doStop,
       doDestroy,
       sandboxStop,
-      sandboxDestroy,
+      sandboxDelete,
     } = makeLifecycleSession({ turnState: 'suspended' });
 
     await expect(session.stop()).resolves.toEqual({
@@ -5767,7 +5881,7 @@ describe('HarnessAgent', () => {
     expect(doStop).not.toHaveBeenCalled();
     expect(doDestroy).not.toHaveBeenCalled();
     expect(sandboxStop).not.toHaveBeenCalled();
-    expect(sandboxDestroy).not.toHaveBeenCalled();
+    expect(sandboxDelete).not.toHaveBeenCalled();
   });
 
   test('session.suspendTurn() returns raw continuation state and detaches the local handle', async () => {
@@ -5796,15 +5910,9 @@ describe('HarnessAgent', () => {
     }
   });
 
-  test('session.destroy() destroys the harness session without saving state or destroying the sandbox', async () => {
-    const {
-      session,
-      doDetach,
-      doStop,
-      doDestroy,
-      sandboxStop,
-      sandboxDestroy,
-    } = makeLifecycleSession({});
+  test('session.destroy() destroys the harness session without saving state or deleting the sandbox', async () => {
+    const { session, doDetach, doStop, doDestroy, sandboxStop, sandboxDelete } =
+      makeLifecycleSession({});
 
     await session.destroy();
 
@@ -5812,14 +5920,14 @@ describe('HarnessAgent', () => {
     expect(doStop).not.toHaveBeenCalled();
     expect(doDestroy).toHaveBeenCalledTimes(1);
     expect(sandboxStop).not.toHaveBeenCalled();
-    expect(sandboxDestroy).not.toHaveBeenCalled();
+    expect(sandboxDelete).not.toHaveBeenCalled();
   });
 
   test('session.compact() forwards to the harness session doCompact, then throws once ended', async () => {
     const { harness, doCompact } = mockHarness({ script: () => [] });
     const agent = new HarnessAgent({ harness });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
 
     await session.compact();
@@ -5885,7 +5993,7 @@ describe('HarnessAgent', () => {
 
     const agent = new HarnessAgent({ harness });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
     expect(session.isResume).toBe(true);
 
@@ -5946,7 +6054,7 @@ describe('HarnessAgent', () => {
 
     const agent = new HarnessAgent({ harness });
     const session = await agent.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
     await expect(session.stop()).resolves.toEqual(resumeState);
     expect(doStop).toHaveBeenCalledTimes(1);
@@ -6027,7 +6135,7 @@ describe('HarnessAgent', () => {
       }),
     });
     const session1 = await agentWithReasoning.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
     await expect(
       agentWithReasoning.generate({ session: session1, prompt: 'hi' }),
@@ -6043,7 +6151,7 @@ describe('HarnessAgent', () => {
       }),
     });
     const session2 = await agentWithMcp.createSession({
-      sandboxSession: makeSandboxSession(),
+      sandbox: makeSandbox(),
     });
     await expect(
       agentWithMcp.generate({ session: session2, prompt: 'hi' }),
@@ -6069,7 +6177,7 @@ describe('HarnessAgent', () => {
     };
     const agent = new HarnessAgent({
       harness,
-      getSandboxSession: async () => makeSandboxSession(),
+      getSandboxSession: async () => makeSandbox(),
     });
 
     await expect(

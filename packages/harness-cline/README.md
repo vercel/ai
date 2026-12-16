@@ -15,8 +15,8 @@ npm i ai @ai-sdk/harness-cline @ai-sdk/harness @ai-sdk/sandbox-vercel zod
 ```ts
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createCline } from '@ai-sdk/harness-cline';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
-import { tool } from 'ai';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { experimental_createSandbox as createSandbox, tool } from 'ai';
 import { z } from 'zod/v4';
 
 const agent = new HarnessAgent({
@@ -38,10 +38,15 @@ const agent = new HarnessAgent({
   },
 });
 
-const sandboxSession = await createVercelNetworkSandboxSession({
-  runtime: 'node24',
+const sandbox = await createSandbox({
+  provider: vercelSandbox,
+  providerOptions: {
+    vercel: {
+      runtime: 'node24',
+    },
+  },
 });
-const session = await agent.createSession({ sandboxSession });
+const session = await agent.createSession({ sandbox });
 try {
   const result = await agent.generate({
     session,
@@ -50,7 +55,7 @@ try {
   console.log(result.text);
 } finally {
   await session.destroy();
-  await sandboxSession.destroy();
+  await sandbox.delete();
 }
 ```
 

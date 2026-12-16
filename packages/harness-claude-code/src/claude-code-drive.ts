@@ -31,7 +31,7 @@ import {
   type HarnessReasoningLevelV2,
 } from '@ai-sdk/harness/utils';
 import type { JSONValue } from '@ai-sdk/provider';
-import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
+import type { Experimental_SandboxWorkspace as SandboxWorkspace } from '@ai-sdk/provider-utils';
 import {
   query,
   type EffortLevel,
@@ -542,12 +542,12 @@ export class ClaudeCodeDrive {
    * per drive.
    */
   private getWorkDirResources(options: {
-    sandboxSession: Parameters<
+    workspace: Parameters<
       typeof loadClaudeCodeWorkDirResources
-    >[0]['sandboxSession'];
+    >[0]['workspace'];
   }): Promise<ClaudeCodeWorkDirResources> {
     this.workDirResources ??= loadClaudeCodeWorkDirResources({
-      sandboxSession: options.sandboxSession,
+      workspace: options.workspace,
       trustPolicy: this.context.trustPolicy,
       abortSignal: this.context.stopAbortSignal,
     });
@@ -829,6 +829,7 @@ export class ClaudeCodeDrive {
 
     const { session: sandboxSession, workDir } = await context.sandbox();
     if (this.halted) return;
+    const workspace = sandboxSession.workspace;
     const authentication = await context.authentication();
     if (this.halted) return;
     const authEnvironment = await prepareClaudeCodeSandboxAuth({
@@ -836,16 +837,17 @@ export class ClaudeCodeDrive {
       log: context.log,
       authentication,
       headers: context.headers,
+      abortSignal: context.stopAbortSignal,
     });
     const environment =
       this.env != null ? { ...this.env, ...authEnvironment } : authEnvironment;
     const sandboxHomeDir = await resolveSandboxHomeDir({
-      sandbox: sandboxSession,
+      sandbox: workspace,
       abortSignal: context.stopAbortSignal,
     });
-    const workDirResources = await this.getWorkDirResources({ sandboxSession });
+    const workDirResources = await this.getWorkDirResources({ workspace });
     const skills = await hydrateClaudeCodeSandboxSkills({
-      sandboxSession,
+      workspace,
       sandboxHomeDir,
       sessionId: this.sessionId,
       skills: mergeSkillsV2({
@@ -901,7 +903,7 @@ export class ClaudeCodeDrive {
         env: environment,
         pathToClaudeCodeExecutable: executablePath,
         spawnClaudeCodeProcess: createSandboxSpawn({
-          sandboxSession,
+          workspace,
           executablePath,
           workDir,
           environment,
@@ -2468,9 +2470,9 @@ function assertSupportedTrustPolicy(trustPolicy: HarnessV2TrustPolicy): void {
  */
 async function loadClaudeCodeWorkDirResources(options: {
   /**
-   * Sandbox session scoped to the work directory.
+   * Sandbox workspace scoped to the work directory.
    */
-  sandboxSession: SandboxSession;
+  workspace: SandboxWorkspace;
 
   /**
    * Trust policy of the drive.
@@ -2482,7 +2484,7 @@ async function loadClaudeCodeWorkDirResources(options: {
    */
   abortSignal: AbortSignal;
 }): Promise<ClaudeCodeWorkDirResources> {
-  const { sandboxSession, trustPolicy, abortSignal } = options;
+  const { workspace, trustPolicy, abortSignal } = options;
   const resources: ClaudeCodeWorkDirResources = {
     instructions: [],
     skills: [],
@@ -2490,7 +2492,7 @@ async function loadClaudeCodeWorkDirResources(options: {
 
   if (trustPolicy.workDirAgentInstructions) {
     const files = await readWorkDirInstructionsV2({
-      sandboxSession,
+      workspace,
       filePaths: WORK_DIR_INSTRUCTION_FILES,
       abortSignal,
     });
@@ -2506,7 +2508,7 @@ async function loadClaudeCodeWorkDirResources(options: {
 
   if (trustPolicy.workDirAgentSkills) {
     const skillsByDirectory = await readWorkDirSkillsV2({
-      sandboxSession,
+      workspace,
       directoryPaths: WORK_DIR_SKILL_DIRECTORIES,
       includeReferenceFiles: true,
       abortSignal,

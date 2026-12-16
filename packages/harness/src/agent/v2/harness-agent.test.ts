@@ -5,7 +5,15 @@ import {
   DelayedPromise,
   tool,
   type Context,
-  type Experimental_SandboxSession as SandboxSession,
+  type Experimental_Sandbox as Sandbox,
+  type Experimental_SandboxProcess as SandboxProcess,
+  type Experimental_SandboxRunOptions as SandboxRunOptions,
+  type Experimental_SandboxRunResult as SandboxRunResult,
+  type Experimental_SandboxSpawnOptions as SandboxSpawnOptions,
+  type Experimental_SandboxSpawnOptionsWithoutStdin as SandboxSpawnOptionsWithoutStdin,
+  type Experimental_SandboxSpawnOptionsWithStdin as SandboxSpawnOptionsWithStdin,
+  type Experimental_SandboxWorkspace as SandboxWorkspace,
+  type Experimental_WritableSandboxProcess as WritableSandboxProcess,
   type ToolSet,
 } from '@ai-sdk/provider-utils';
 import type { JSONValue } from '@ai-sdk/provider';
@@ -17,7 +25,6 @@ import type { HarnessV2 } from '../../v2/harness-v2';
 import type { HarnessV2BuiltinToolSet } from '../../v2/harness-v2-builtin-tool';
 import type { HarnessV2Capabilities } from '../../v2/harness-v2-capabilities';
 import type { HarnessV2DriveContext } from '../../v2/harness-v2-drive-context';
-import type { HarnessV2NetworkSandboxSession } from '../../v2/harness-v2-network-sandbox-session';
 import {
   HARNESS_V2_QUESTIONS_TOOL,
   type HarnessV2QuestionsToolInput,
@@ -171,60 +178,114 @@ class WorkflowSerializableCallOption {
   }
 }
 
-function createMockSandboxSession(): SandboxSession {
-  return {
-    description: 'mock sandbox',
+function createTestSandbox(options?: {
+  id?: string;
+  omitId?: boolean;
+  run?: (opts: SandboxRunOptions) => PromiseLike<SandboxRunResult>;
+  workspaceOverrides?: Partial<SandboxWorkspace>;
+  overrides?: Partial<Sandbox>;
+}): Sandbox {
+  const defaultRun = async ({
+    command,
+  }: SandboxRunOptions): Promise<SandboxRunResult> => {
+    if (command.includes('__AI_SDK_CANONICAL_PATH_FRAME__')) {
+      const out: string[] = [];
+      const lines = command.split('\n');
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        const match = /^resolve '([^']+)'/.exec(line);
+        if (match != null) {
+          const nextLine = lines[i + 1] ?? '';
+          const tag = nextLine.startsWith('printf "H ') ? 'H' : 'W';
+          out.push(`${tag} ${Buffer.from(match[1]).toString('base64')}`);
+        }
+        const targetMatch = /^if resolve '([^']+)'; then printf "T (\d+) /.exec(
+          line,
+        );
+        if (targetMatch != null) {
+          out.push(
+            `T ${targetMatch[2]} ${Buffer.from(targetMatch[1]).toString('base64')}`,
+          );
+        }
+      }
+      out.push('E');
+      return { exitCode: 0, stdout: `${out.join('\n')}\n`, stderr: '' };
+    }
+    return {
+      exitCode: 0,
+      stdout: command === 'pwd' ? '/workspace' : '',
+      stderr: '',
+    };
+  };
+  const runImpl = options?.run ?? defaultRun;
+  const toStream = (text: string): ReadableStream<Uint8Array> => {
+    const bytes = new TextEncoder().encode(text);
+    return new ReadableStream({
+      start(controller) {
+        if (bytes.byteLength > 0) controller.enqueue(bytes);
+        controller.close();
+      },
+    });
+  };
+  function spawn(
+    spawnOptions: SandboxSpawnOptionsWithStdin,
+  ): Promise<WritableSandboxProcess>;
+  function spawn(
+    spawnOptions: SandboxSpawnOptionsWithoutStdin,
+  ): Promise<SandboxProcess>;
+  function spawn(spawnOptions: SandboxSpawnOptions): Promise<SandboxProcess>;
+  async function spawn(
+    spawnOptions: SandboxSpawnOptions,
+  ): Promise<SandboxProcess> {
+    const result = await runImpl({
+      command: spawnOptions.command,
+      workingDirectory: spawnOptions.workingDirectory,
+      env: spawnOptions.env,
+      abortSignal: spawnOptions.abortSignal,
+      providerOptions: spawnOptions.providerOptions,
+    });
+    const proc: SandboxProcess = {
+      stdout: toStream(result.stdout),
+      stderr: toStream(result.stderr),
+      exited: Promise.resolve({ exitCode: result.exitCode }),
+      kill: async () => {},
+    };
+    return spawnOptions.stdin === 'pipe'
+      ? { ...proc, stdin: new WritableStream<Uint8Array>() }
+      : proc;
+  }
+
+  const id = options?.omitId ? undefined : (options?.id ?? 'mock-sandbox');
+  const workspace: SandboxWorkspace = {
+    run: async opts => await runImpl(opts),
+    spawn,
+    readFiles: async ({ paths }) =>
+      paths.map(path => ({ path, content: null })),
     readFile: async () => null,
     readBinaryFile: async () => null,
     readTextFile: async () => null,
-    writeFile: async () => {},
-    writeBinaryFile: async () => {},
-    writeTextFile: async () => {},
-    stat: async () => null,
-    listDirectory: async () => null,
-    deleteFile: async () => false,
-    spawn: async () => ({
-      stdout: new ReadableStream<Uint8Array>(),
-      stderr: new ReadableStream<Uint8Array>(),
-      stdin: new WritableStream<Uint8Array>(),
-      wait: async () => ({ exitCode: 0 }),
-      kill: async () => {},
+    writeFiles: async () => {},
+    ...options?.workspaceOverrides,
+  };
+  return {
+    id,
+    workspace,
+    getStatus: async () => (id == null ? 'not-created' : 'running'),
+    stop: async () => {},
+    resume: async () => {},
+    delete: async () => {},
+    getPortEndpoint: async ({ port }) => ({
+      url: `https://${port}.sandbox.test`,
     }),
-    run: async ({ command }) => {
-      if (command.includes('__AI_SDK_CANONICAL_PATH_FRAME__')) {
-        const out: string[] = [];
-        const lines = command.split('\n');
-        for (let i = 0; i < lines.length; i++) {
-          const line = lines[i];
-          const match = /^resolve '([^']+)'/.exec(line);
-          if (match != null) {
-            const nextLine = lines[i + 1] ?? '';
-            const tag = nextLine.startsWith('printf "H ') ? 'H' : 'W';
-            out.push(`${tag} ${Buffer.from(match[1]).toString('base64')}`);
-          }
-          const targetMatch =
-            /^if resolve '([^']+)'; then printf "T (\d+) /.exec(line);
-          if (targetMatch != null) {
-            out.push(
-              `T ${targetMatch[2]} ${Buffer.from(targetMatch[1]).toString('base64')}`,
-            );
-          }
-        }
-        out.push('E');
-        return { exitCode: 0, stdout: `${out.join('\n')}\n`, stderr: '' };
-      }
-      return {
-        exitCode: 0,
-        stdout: command === 'pwd' ? '/workspace' : '',
-        stderr: '',
-      };
-    },
+    setNetworkPolicy: async () => {},
+    addRequestTransformations: async () => {},
+    ...options?.overrides,
   };
 }
 
 const getSandboxSession: NonNullable<
   HarnessAgentSettings<typeof harness>['getSandboxSession']
-> = async ({ sandboxId: _sandboxId }) => createMockSandboxSession();
+> = async ({ sandboxId }) => createTestSandbox({ id: sandboxId });
 
 /**
  * Name of `HarnessCapabilityUnsupportedError`, asserted by name because the
@@ -653,74 +714,65 @@ describe('HarnessAgent', () => {
     );
   });
 
-  test('runs onBootstrap (marker-guarded) and onSession lazily with scoped sandbox sessions, and supports getSandboxTemplate', async () => {
+  test('runs onBootstrap (marker-guarded) and onSession lazily with scoped sandbox workspaces, and supports getSandboxTemplate', async () => {
     const files = new Map<string, string>();
-    const run = vi.fn(
+    const run = vi.fn(async ({ command, env }: SandboxRunOptions) => {
+      if (command === 'test -e "$SANDBOX_PATH"') {
+        return {
+          exitCode: files.has(env?.SANDBOX_PATH ?? '') ? 0 : 1,
+          stdout: '',
+          stderr: '',
+        };
+      }
+      if (command.includes('$HOME')) {
+        return { exitCode: 0, stdout: '/home/u', stderr: '' };
+      }
+      if (command === 'pwd') {
+        return { exitCode: 0, stdout: '/workspace\n', stderr: '' };
+      }
+      return { exitCode: 0, stdout: '', stderr: '' };
+    });
+    const writeFiles = vi.fn(
       async ({
-        command,
-        env,
+        files: entries,
       }: {
-        command: string;
-        env?: Record<string, string>;
+        files: ReadonlyArray<{
+          path: string;
+          content: string | Uint8Array | ReadableStream<Uint8Array>;
+        }>;
       }) => {
-        if (command === 'test -e "$SANDBOX_PATH"') {
-          return {
-            exitCode: files.has(env?.SANDBOX_PATH ?? '') ? 0 : 1,
-            stdout: '',
-            stderr: '',
-          };
+        for (const file of entries) {
+          files.set(
+            file.path,
+            typeof file.content === 'string' ? file.content : '',
+          );
         }
-        if (command.includes('$HOME')) {
-          return { exitCode: 0, stdout: '/home/u', stderr: '' };
-        }
-        if (command === 'pwd') {
-          return { exitCode: 0, stdout: '/workspace\n', stderr: '' };
-        }
-        return { exitCode: 0, stdout: '', stderr: '' };
-      },
-    );
-    const writeTextFile = vi.fn(
-      async ({ path, content }: { path: string; content: string }) => {
-        files.set(path, content);
       },
     );
     const readTextFile = vi.fn(async ({ path }: { path: string }) => {
       return files.get(path) ?? null;
     });
-    const mockSandbox: SandboxSession = {
-      description: 'mock sandbox',
-      readFile: async () => null,
-      readBinaryFile: async () => null,
-      readTextFile,
-      writeFile: async () => {},
-      writeBinaryFile: async () => {},
-      writeTextFile,
-      stat: async ({ path }) => {
-        const content = files.get(path);
-        return content === undefined
-          ? null
-          : { type: 'file' as const, size: content.length };
-      },
-      listDirectory: async () => null,
-      deleteFile: async () => false,
-      spawn: async () => ({
-        stdout: new ReadableStream<Uint8Array>(),
-        stderr: new ReadableStream<Uint8Array>(),
-        stdin: new WritableStream<Uint8Array>(),
-        wait: async () => ({ exitCode: 0 }),
-        kill: async () => {},
-      }),
+    const mockSandbox = createTestSandbox({
+      id: 'sb-1',
       run,
-    };
+      workspaceOverrides: {
+        writeFiles,
+        readTextFile,
+      },
+    });
 
     const callOrder: string[] = [];
-    const onBootstrap = vi.fn(async ({ session: scoped, workDir }) => {
+    const onBootstrap = vi.fn(async ({ workspace, workDir }) => {
       callOrder.push(`bootstrap:${workDir}`);
-      await scoped.writeTextFile({ path: 'BOOT.txt', content: 'booted' });
+      await workspace.writeFiles({
+        files: [{ path: 'BOOT.txt', content: 'booted' }],
+      });
     });
-    const onSession = vi.fn(async ({ session: scoped, sessionWorkDir }) => {
+    const onSession = vi.fn(async ({ workspace, sessionWorkDir }) => {
       callOrder.push(`session:${sessionWorkDir}`);
-      await scoped.writeTextFile({ path: 'SESSION.txt', content: 'ready' });
+      await workspace.writeFiles({
+        files: [{ path: 'SESSION.txt', content: 'ready' }],
+      });
     });
 
     const sandboxHarness = createFakeHarness({
@@ -744,11 +796,12 @@ describe('HarnessAgent', () => {
     expect(template!.identity).toEqual(expect.any(String));
 
     // Pre-bootstrapping via template.prepare writes the marker so runtime drive skips onBootstrap.
-    await template!.prepare({ session: mockSandbox });
+    await template!.prepare({
+      sandbox: mockSandbox as Sandbox & { id: string },
+    });
     expect(onBootstrap).toHaveBeenCalledTimes(1);
-    expect(writeTextFile).toHaveBeenCalledWith({
-      path: '/workspace/project/BOOT.txt',
-      content: 'booted',
+    expect(writeFiles).toHaveBeenCalledWith({
+      files: [{ path: '/workspace/project/BOOT.txt', content: 'booted' }],
     });
 
     const session = await agent.createSession({ sandboxId: 'sb-1' });
@@ -756,9 +809,8 @@ describe('HarnessAgent', () => {
 
     expect(onBootstrap).toHaveBeenCalledTimes(1);
     expect(onSession).toHaveBeenCalledTimes(1);
-    expect(writeTextFile).toHaveBeenCalledWith({
-      path: '/workspace/project/SESSION.txt',
-      content: 'ready',
+    expect(writeFiles).toHaveBeenCalledWith({
+      files: [{ path: '/workspace/project/SESSION.txt', content: 'ready' }],
     });
     expect(callOrder).toEqual([
       'bootstrap:/workspace/project',
@@ -1321,56 +1373,54 @@ describe('HarnessAgent', () => {
     await expect(
       agent.createSession({
         runId: created.runId,
-        sandboxSession: { id: 'other' } as SandboxSession & { id: string },
+        sandbox: createTestSandbox({ id: 'other' }),
       }),
     ).rejects.toThrow('`sandboxId` does not match the session of the given');
   });
 
-  test('creates a session that retains its sandbox session', async () => {
-    const sandboxSession = {} as SandboxSession;
+  test('creates a session that retains its sandbox', async () => {
+    const sandbox = createTestSandbox({ omitId: true });
     const agent = new HarnessAgent({ harness, getSandboxSession });
 
     const session = await agent.createSession({
       sessionId: 'session-id',
       sandboxId: 'sandbox-id',
-      sandboxSession,
+      sandbox,
     });
 
     expect(session.sessionId).toBe('session-id');
     expect(session.sandboxId).toBe('sandbox-id');
-    await expect(session.getSandboxSession()).resolves.toBe(sandboxSession);
+    await expect(session.getSandbox()).resolves.toBe(sandbox);
   });
 
-  test('uses a provided sandbox session before resolving it by id', async () => {
-    const sandboxSession = { id: 'sandbox-id' } as SandboxSession & {
-      id: string;
-    };
-    const resolvedSandboxSession = {} as SandboxSession;
-    const resolveSandboxSession = vi.fn(async () => resolvedSandboxSession);
+  test('uses a provided sandbox before resolving it by id', async () => {
+    const sandbox = createTestSandbox({ id: 'sandbox-id' });
+    const resolvedSandbox = createTestSandbox({ id: 'resolved-id' });
+    const resolveSandbox = vi.fn(async () => resolvedSandbox);
     const agent = new HarnessAgent({
       harness,
       world: new InMemoryWorld(),
-      getSandboxSession: resolveSandboxSession,
+      getSandboxSession: resolveSandbox,
     });
 
     const session = await agent.createSession({
       sessionId: 'session-id',
       sandboxId: 'sandbox-id',
-      sandboxSession,
+      sandbox,
     });
 
     expect(session.sessionId).toBe('session-id');
     expect(session.sandboxId).toBe('sandbox-id');
-    await expect(session.getSandboxSession()).resolves.toBe(sandboxSession);
-    expect(resolveSandboxSession).not.toHaveBeenCalled();
+    await expect(session.getSandbox()).resolves.toBe(sandbox);
+    expect(resolveSandbox).not.toHaveBeenCalled();
   });
 
   test('rebinds the session resolver to the current agent on every call', async () => {
-    const resolvedSandboxSession = {} as SandboxSession;
+    const resolvedSandbox = createTestSandbox({ id: 'sandbox-id' });
     const firstResolver = vi.fn(async () => {
       throw new Error('first agent resolver');
     });
-    const currentResolver = vi.fn(async () => resolvedSandboxSession);
+    const currentResolver = vi.fn(async () => resolvedSandbox);
     const world = new InMemoryWorld();
     const firstAgent = new HarnessAgent({
       harness,
@@ -1390,17 +1440,13 @@ describe('HarnessAgent', () => {
     await expect(
       firstAgent.generate({ prompt: 'hello', session }),
     ).rejects.toThrow('the drive ended before the session settled');
-    await expect(session.getSandboxSession()).rejects.toThrow(
-      'first agent resolver',
-    );
+    await expect(session.getSandbox()).rejects.toThrow('first agent resolver');
     const streamResult = await currentAgent.stream({
       prompt: 'hello',
       session,
     });
     await streamResult.consumeStream();
-    await expect(session.getSandboxSession()).resolves.toBe(
-      resolvedSandboxSession,
-    );
+    await expect(session.getSandbox()).resolves.toBe(resolvedSandbox);
     expect(firstResolver).toHaveBeenCalledWith({
       sandboxId: 'sandbox-id',
       abortSignal: expect.any(AbortSignal),
@@ -1415,27 +1461,25 @@ describe('HarnessAgent', () => {
     const agent = new HarnessAgent({ harness, getSandboxSession });
 
     await expect(
-      agent.createSession({ sandboxSession: {} as SandboxSession }),
+      agent.createSession({ sandbox: createTestSandbox({ omitId: true }) }),
     ).rejects.toThrow(
-      'a stable `sandboxId` is required when `sandboxSession` is omitted or has no `id`',
+      'a stable `sandboxId` is required when `sandbox` is omitted or has no `id`',
     );
     await expect(agent.createSession({})).rejects.toThrow(
-      'a stable `sandboxId` is required when `sandboxSession` is omitted or has no `id`',
+      'a stable `sandboxId` is required when `sandbox` is omitted or has no `id`',
     );
   });
 
-  test('rejects a sandbox id that conflicts with the sandbox session id', async () => {
+  test('rejects a sandbox id that conflicts with the sandbox id', async () => {
     const agent = new HarnessAgent({ harness, getSandboxSession });
 
     await expect(
       agent.createSession({
         sandboxId: 'provided-id',
-        sandboxSession: { id: 'session-id' } as SandboxSession & {
-          id: string;
-        },
+        sandbox: createTestSandbox({ id: 'session-id' }),
       }),
     ).rejects.toThrow(
-      '`sandboxId` must match the sandbox session `id` when one is available',
+      '`sandboxId` must match the sandbox `id` when one is available',
     );
   });
 
@@ -1547,18 +1591,20 @@ describe('HarnessAgent turns', () => {
     expect(result.totalUsage.inputTokens).toBe(10);
   });
 
-  test('resolves dynamic tool descriptions with each session sandbox and tool context', async () => {
+  test('resolves dynamic tool descriptions with tool context and executes host tools with each session sandbox workspace', async () => {
     const descriptions: Array<string | undefined> = [];
-    const executions: Array<{ context: string; sandbox: string }> = [];
+    const executions: Array<{ context: string; sandboxOutput: string }> = [];
     const dynamicTool = tool({
       inputSchema: z.object({}),
       contextSchema: z.object({ label: z.string() }),
-      description: ({ context, experimental_sandbox }) =>
-        `${context.label}: ${experimental_sandbox?.description}`,
-      execute: async (_input, { context, experimental_sandbox }) => {
+      description: ({ context }) => `${context.label}: dynamic description`,
+      execute: async (_input, { context, experimental_sandboxWorkspace }) => {
+        const result = await experimental_sandboxWorkspace!.run({
+          command: 'whoami',
+        });
         const execution = {
           context: context.label,
-          sandbox: experimental_sandbox?.description ?? 'missing sandbox',
+          sandboxOutput: result.stdout,
         };
         executions.push(execution);
         return execution;
@@ -1595,12 +1641,20 @@ describe('HarnessAgent turns', () => {
       },
     });
     const getSandboxSession = vi.fn(
-      async ({
-        sandboxId,
-      }: {
-        sandboxId: string;
-        abortSignal: AbortSignal;
-      }) => ({ ...createMockSandboxSession(), description: sandboxId }),
+      async ({ sandboxId }: { sandboxId: string; abortSignal: AbortSignal }) =>
+        createTestSandbox({
+          id: sandboxId,
+          run: async ({ command }) => ({
+            exitCode: 0,
+            stdout:
+              command === 'pwd'
+                ? '/workspace'
+                : command === 'whoami'
+                  ? sandboxId
+                  : '',
+            stderr: '',
+          }),
+        }),
     );
     const agent = new HarnessAgent({
       harness,
@@ -1615,12 +1669,12 @@ describe('HarnessAgent turns', () => {
     }
 
     expect(descriptions).toEqual([
-      'current context: first sandbox',
-      'current context: second sandbox',
+      'current context: dynamic description',
+      'current context: dynamic description',
     ]);
     expect(executions).toEqual([
-      { context: 'current context', sandbox: 'first sandbox' },
-      { context: 'current context', sandbox: 'second sandbox' },
+      { context: 'current context', sandboxOutput: 'first sandbox' },
+      { context: 'current context', sandboxOutput: 'second sandbox' },
     ]);
   });
 
@@ -1994,39 +2048,26 @@ describe('HarnessAgent turns', () => {
     ]);
   });
 
-  test('scopes experimental_sandbox in executeHostTool to the session workDir', async () => {
-    const writeTextFile = vi.fn(async () => {});
-    const run = vi.fn(async () => ({ exitCode: 0, stdout: '', stderr: '' }));
-    const mockSandbox: SandboxSession & { defaultWorkingDirectory: string } = {
-      description: 'test sandbox',
-      defaultWorkingDirectory: '/workspace',
-      readFile: async () => null,
-      readBinaryFile: async () => null,
-      readTextFile: async () => null,
-      writeFile: async () => {},
-      writeBinaryFile: async () => {},
-      writeTextFile,
-      stat: async () => null,
-      listDirectory: async () => null,
-      deleteFile: async () => false,
-      spawn: async () => ({
-        stdout: new ReadableStream<Uint8Array>(),
-        stderr: new ReadableStream<Uint8Array>(),
-        stdin: new WritableStream<Uint8Array>(),
-        wait: async () => ({ exitCode: 0 }),
-        kill: async () => {},
-      }),
+  test('scopes experimental_sandboxWorkspace in executeHostTool to the session workDir', async () => {
+    const writeFiles = vi.fn(async () => {});
+    const run = vi.fn(async ({ command }: SandboxRunOptions) => ({
+      exitCode: 0,
+      stdout: command === 'pwd' ? '/workspace' : '',
+      stderr: '',
+    }));
+    const mockSandbox = createTestSandbox({
+      id: 'sb-1',
       run,
-    };
+      workspaceOverrides: { writeFiles },
+    });
     const tools = {
       addNote: tool({
         inputSchema: z.object({ content: z.string() }),
-        execute: async ({ content }, { experimental_sandbox }) => {
-          await experimental_sandbox!.writeTextFile({
-            path: 'NOTE.md',
-            content,
+        execute: async ({ content }, { experimental_sandboxWorkspace }) => {
+          await experimental_sandboxWorkspace!.writeFiles({
+            files: [{ path: 'NOTE.md', content }],
           });
-          await experimental_sandbox!.run({ command: 'ls' });
+          await experimental_sandboxWorkspace!.run({ command: 'ls' });
           return { ok: true };
         },
       }),
@@ -2047,7 +2088,9 @@ describe('HarnessAgent turns', () => {
           input: { content: 'hello' },
         });
         const { session: driveSandbox } = await context.sandbox();
-        await driveSandbox.writeTextFile({ path: 'DRIVE.md', content: 'ok' });
+        await driveSandbox.workspace.writeFiles({
+          files: [{ path: 'DRIVE.md', content: 'ok' }],
+        });
       },
     });
     const agent = new HarnessAgent({
@@ -2060,13 +2103,11 @@ describe('HarnessAgent turns', () => {
 
     await agent.generate({ prompt: 'add a note', session });
 
-    expect(writeTextFile).toHaveBeenCalledWith({
-      path: '/workspace/project/NOTE.md',
-      content: 'hello',
+    expect(writeFiles).toHaveBeenCalledWith({
+      files: [{ path: '/workspace/project/NOTE.md', content: 'hello' }],
     });
-    expect(writeTextFile).toHaveBeenCalledWith({
-      path: '/workspace/project/DRIVE.md',
-      content: 'ok',
+    expect(writeFiles).toHaveBeenCalledWith({
+      files: [{ path: '/workspace/project/DRIVE.md', content: 'ok' }],
     });
     expect(run).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -2076,36 +2117,36 @@ describe('HarnessAgent turns', () => {
     );
   });
 
-  test('hands the adapter a scoped network sandbox and user code its restricted view', async () => {
-    const run = vi.fn(async ({ command }: { command: string }) => ({
+  test('hands the adapter a scoped sandbox and user code its restricted workspace', async () => {
+    const run = vi.fn(async ({ command }: SandboxRunOptions) => ({
       exitCode: command === 'test -e "$SANDBOX_PATH"' ? 1 : 0,
-      stdout: command.includes('$HOME') ? '/home/u' : '',
+      stdout: command.includes('$HOME')
+        ? '/home/u'
+        : command === 'pwd'
+          ? '/workspace'
+          : '',
       stderr: '',
     }));
-    const writeTextFile = vi.fn(async () => {});
-    const restricted = { ...createMockSandboxSession(), run, writeTextFile };
-    const networkSandbox: HarnessV2NetworkSandboxSession = {
-      ...createMockSandboxSession(),
-      run,
+    const writeFiles = vi.fn(async () => {});
+    const sandbox = createTestSandbox({
       id: 'sb-1',
-      defaultWorkingDirectory: '/workspace',
-      ports: [],
-      getPortEndpoint: async () => ({ url: 'https://sandbox.test' }),
-      getPortUrl: async () => 'https://sandbox.test',
-      stop: async () => {},
-      destroy: async () => {},
-      addRequestTransformations: async () => {},
-      restricted: () => restricted,
-    };
-    const received: Array<{ name: string; session: SandboxSession }> = [];
+      run,
+      workspaceOverrides: { writeFiles },
+    });
+    const received: Array<{
+      name: string;
+      target: Sandbox | SandboxWorkspace;
+    }> = [];
     const tools = {
       addNote: tool({
         inputSchema: z.object({}),
-        execute: async (_input, { experimental_sandbox }) => {
-          received.push({ name: 'tool', session: experimental_sandbox! });
-          await experimental_sandbox!.writeTextFile({
-            path: 'NOTE.md',
-            content: 'hello',
+        execute: async (_input, { experimental_sandboxWorkspace }) => {
+          received.push({
+            name: 'tool',
+            target: experimental_sandboxWorkspace!,
+          });
+          await experimental_sandboxWorkspace!.writeFiles({
+            files: [{ path: 'NOTE.md', content: 'hello' }],
           });
           return { ok: true };
         },
@@ -2123,7 +2164,7 @@ describe('HarnessAgent turns', () => {
         ],
         afterModel: async ({ context }) => {
           const { session } = await context.sandbox();
-          received.push({ name: 'adapter', session });
+          received.push({ name: 'adapter', target: session });
           await context.executeHostTool({
             toolCallId: 'call-1',
             toolName: 'addNote',
@@ -2132,51 +2173,50 @@ describe('HarnessAgent turns', () => {
         },
       }),
       tools,
-      getSandboxSession: async () => networkSandbox,
+      getSandboxSession: async () => sandbox,
       sandboxConfig: {
         workDir: 'project',
         bootstrapHash: 'v1',
-        onBootstrap: async ({ session }) => {
-          received.push({ name: 'onBootstrap', session });
+        onBootstrap: async ({ workspace }) => {
+          received.push({ name: 'onBootstrap', target: workspace });
         },
-        onSession: async ({ session }) => {
-          received.push({ name: 'onSession', session });
+        onSession: async ({ workspace }) => {
+          received.push({ name: 'onSession', target: workspace });
         },
       },
     });
 
     const template = await agent.getSandboxTemplate();
-    await template!.prepare({ session: networkSandbox });
+    await template!.prepare({ sandbox: sandbox as Sandbox & { id: string } });
     const session = await agent.createSession({ sandboxId: 'sb-1' });
     await agent.generate({ prompt: 'add a note', session });
 
     expect(
       received.map(
-        ({ name, session }) =>
+        ({ name, target }) =>
           `${name}: ${
             [
-              'restricted',
+              'workspace',
               'stop',
-              'destroy',
+              'delete',
               'addRequestTransformations',
-              'defaultWorkingDirectory',
+              'setNetworkPolicy',
             ]
-              .filter(member => Object.hasOwn(session, member))
-              .join(', ') || 'plain'
+              .filter(member => Object.hasOwn(target, member))
+              .join(', ') || 'workspace-only'
           }`,
       ),
     ).toMatchInlineSnapshot(`
       [
-        "onBootstrap: plain",
-        "onBootstrap: plain",
-        "onSession: plain",
-        "adapter: restricted, stop, destroy, addRequestTransformations, defaultWorkingDirectory",
-        "tool: plain",
+        "onBootstrap: workspace-only",
+        "onBootstrap: workspace-only",
+        "onSession: workspace-only",
+        "adapter: workspace, stop, delete, addRequestTransformations, setNetworkPolicy",
+        "tool: workspace-only",
       ]
     `);
-    expect(writeTextFile).toHaveBeenCalledWith({
-      path: '/workspace/project/NOTE.md',
-      content: 'hello',
+    expect(writeFiles).toHaveBeenCalledWith({
+      files: [{ path: '/workspace/project/NOTE.md', content: 'hello' }],
     });
   });
 
@@ -5449,7 +5489,7 @@ describe('HarnessAgent v2 structured output', () => {
     const startedDrives: string[] = [];
     const worldA = new Proxy(baseWorld, {});
     const worldB = new Proxy(baseWorld, {});
-    const getSandboxSession = async () => createMockSandboxSession();
+    const getSandboxSession = async () => createTestSandbox();
     const agentA = new HarnessAgent({
       harness: createFakeHarness({
         beforeModel: async () => {
@@ -5564,7 +5604,7 @@ describe('HarnessAgent v2 structured output', () => {
 
     const stalledWorld = new Proxy(world, {});
     const takeoverWorld = new Proxy(world, {});
-    const getSandboxSession = async () => createMockSandboxSession();
+    const getSandboxSession = async () => createTestSandbox();
     const stalledAgent = new HarnessAgent({
       harness: stalledHarness,
       world: stalledWorld,
@@ -8136,7 +8176,7 @@ describe('HarnessAgent v2 pause() and continue()', () => {
       harness,
       world,
       builtinToolApprovalPolicy: { status: 'user-approval' },
-      getSandboxSession: async () => createMockSandboxSession(),
+      getSandboxSession: async () => createTestSandbox(),
     });
 
     const session = await agent.createSession({ sandboxId: 'sandbox-1' });
@@ -8303,7 +8343,7 @@ describe('responseMessages', () => {
       const agent = new HarnessAgent({
         harness,
         tools: { inspectImage },
-        getSandboxSession: async () => createMockSandboxSession(),
+        getSandboxSession: async () => createTestSandbox(),
       });
       const session = await agent.createSession({ sandboxId: 'sandbox-1' });
 
@@ -8407,16 +8447,16 @@ describe('non-durable checkpoints (exportCheckpoint / createSession({ resumeFrom
         seenPromptCounts.push(context.log.getTurns().length);
       },
     });
-    const sandboxSession = createMockSandboxSession();
+    const sandbox = createTestSandbox({ omitId: true });
 
     const agent1 = new HarnessAgent({
       harness,
-      getSandboxSession: async () => sandboxSession,
+      getSandboxSession: async () => sandbox,
     });
     const session1 = await agent1.createSession({
       sessionId: 'chat-1',
       sandboxId: 'sbx-1',
-      sandboxSession,
+      sandbox,
     });
     await agent1.generate({ session: session1, prompt: 'First turn' });
 
@@ -8426,13 +8466,13 @@ describe('non-durable checkpoints (exportCheckpoint / createSession({ resumeFrom
 
     const agent2 = new HarnessAgent({
       harness,
-      getSandboxSession: async () => sandboxSession,
+      getSandboxSession: async () => sandbox,
     });
     const session2 = await agent2.createSession({
       resumeFrom: serialized,
       sessionId: 'chat-1',
       sandboxId: 'sbx-1',
-      sandboxSession,
+      sandbox,
     });
     expect(session2.sessionId).toBe('chat-1');
     expect(session2.sandboxId).toBe('sbx-1');
@@ -8443,14 +8483,14 @@ describe('non-durable checkpoints (exportCheckpoint / createSession({ resumeFrom
   });
 
   test('evicts the run from the internal InMemoryWorld when evict: true is passed', async () => {
-    const sandboxSession = createMockSandboxSession();
+    const sandbox = createTestSandbox({ omitId: true });
     const agent = new HarnessAgent({
       harness: fakeHarness,
-      getSandboxSession: async () => sandboxSession,
+      getSandboxSession: async () => sandbox,
     });
     const session = await agent.createSession({
       sandboxId: 'sbx-evict',
-      sandboxSession,
+      sandbox,
     });
     await agent.generate({ session, prompt: 'Hello' });
 
@@ -8460,28 +8500,28 @@ describe('non-durable checkpoints (exportCheckpoint / createSession({ resumeFrom
     });
 
     await expect(
-      agent.createSession({ runId: session.runId, sandboxSession }),
+      agent.createSession({ runId: session.runId, sandbox }),
     ).rejects.toThrow();
 
     const restored = await agent.createSession({
       resumeFrom: checkpoint,
-      sandboxSession,
+      sandbox,
     });
     expect(restored.runId).toBe(session.runId);
     expect(restored.sandboxId).toBe('sbx-evict');
   });
 
   test('rejects exportCheckpoint() and createSession({ resumeFrom }) in durable mode', async () => {
-    const sandboxSession = createMockSandboxSession();
+    const sandbox = createTestSandbox({ omitId: true });
     const durableAgent = new HarnessAgent({
       id: 'durable-checkpoint-test',
       harness: fakeHarness,
       world: createDurableWorldWrapper(),
-      getSandboxSession: async () => sandboxSession,
+      getSandboxSession: async () => sandbox,
     });
     const session = await durableAgent.createSession({
       sandboxId: 'sbx-durable',
-      sandboxSession,
+      sandbox,
     });
 
     await expect(durableAgent.exportCheckpoint({ session })).rejects.toThrow(
@@ -8491,21 +8531,21 @@ describe('non-durable checkpoints (exportCheckpoint / createSession({ resumeFrom
     await expect(
       durableAgent.createSession({
         resumeFrom: { runId: session.runId, data: {} },
-        sandboxSession,
+        sandbox,
       }),
     ).rejects.toThrow('only supported in non-durable mode');
   });
 
   test('rejects mismatched runId or sessionId when restoring from checkpoint', async () => {
-    const sandboxSession = createMockSandboxSession();
+    const sandbox = createTestSandbox({ omitId: true });
     const agent = new HarnessAgent({
       harness: fakeHarness,
-      getSandboxSession: async () => sandboxSession,
+      getSandboxSession: async () => sandbox,
     });
     const session = await agent.createSession({
       sessionId: 'chat-a',
       sandboxId: 'sbx-a',
-      sandboxSession,
+      sandbox,
     });
     const checkpoint = await agent.exportCheckpoint({ session });
 
@@ -8513,7 +8553,7 @@ describe('non-durable checkpoints (exportCheckpoint / createSession({ resumeFrom
       agent.createSession({
         resumeFrom: checkpoint,
         runId: 'wrun_other',
-        sandboxSession,
+        sandbox,
       }),
     ).rejects.toThrow('`runId` must match `resumeFrom.runId`');
 
@@ -8521,13 +8561,13 @@ describe('non-durable checkpoints (exportCheckpoint / createSession({ resumeFrom
       agent.createSession({
         resumeFrom: checkpoint,
         sessionId: 'chat-b',
-        sandboxSession,
+        sandbox,
       }),
     ).rejects.toThrow('`sessionId` does not match');
   });
 
   test('does not overwrite an existing run when restoring an older checkpoint with a mismatched sessionId or sandboxId', async () => {
-    const sandboxSession = createMockSandboxSession();
+    const sandbox = createTestSandbox({ omitId: true });
     const seenPromptCounts: number[] = [];
     const harness = createFakeHarness({
       afterModel: async ({ context }) => {
@@ -8536,12 +8576,12 @@ describe('non-durable checkpoints (exportCheckpoint / createSession({ resumeFrom
     });
     const agent = new HarnessAgent({
       harness,
-      getSandboxSession: async () => sandboxSession,
+      getSandboxSession: async () => sandbox,
     });
     const session = await agent.createSession({
       sessionId: 'chat-live',
       sandboxId: 'sbx-live',
-      sandboxSession,
+      sandbox,
     });
 
     await agent.generate({ session, prompt: 'turn 1' });
@@ -8553,7 +8593,7 @@ describe('non-durable checkpoints (exportCheckpoint / createSession({ resumeFrom
       agent.createSession({
         resumeFrom: olderCheckpoint,
         sessionId: 'chat-other',
-        sandboxSession,
+        sandbox,
       }),
     ).rejects.toThrow('`sessionId` does not match');
 

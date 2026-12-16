@@ -1,8 +1,9 @@
 import path from 'node:path';
 import {
   safeParseJSON,
-  type Experimental_SandboxSession,
+  type Experimental_SandboxWorkspace as Experimental_SandboxSession,
 } from '@ai-sdk/provider-utils';
+import { runBoundedSandboxCommand } from './run-sandbox-command';
 import { MAX_DIAGNOSTIC_OUTPUT_LENGTH } from './sandbox-output-limits';
 import { shellQuote } from './shell-quote';
 
@@ -74,9 +75,8 @@ export async function writeInstructions({
       return { changed: false, filePath: targetPath };
     }
 
-    await sandbox.writeTextFile({
-      path: targetPath,
-      content: targetContent,
+    await sandbox.writeFiles({
+      files: [{ path: targetPath, content: targetContent }],
       abortSignal,
     });
 
@@ -106,9 +106,8 @@ export async function writeInstructions({
 
   if (restoredContent != null) {
     const contentToWrite = `${restoredContent.replace(/\n+$/, '')}\n`;
-    await sandbox.writeTextFile({
-      path: targetPath,
-      content: contentToWrite,
+    await sandbox.writeFiles({
+      files: [{ path: targetPath, content: contentToWrite }],
       abortSignal,
     });
   } else {
@@ -307,9 +306,13 @@ async function writeInstructionsMetadata({
   abortSignal?: AbortSignal;
 }): Promise<void> {
   const temporaryPath = `${metadataPath}.tmp`;
-  await sandbox.writeTextFile({
-    path: temporaryPath,
-    content: `${JSON.stringify(metadata, null, 2)}\n`,
+  await sandbox.writeFiles({
+    files: [
+      {
+        path: temporaryPath,
+        content: `${JSON.stringify(metadata, null, 2)}\n`,
+      },
+    ],
     abortSignal,
   });
   await runSandboxCommand({
@@ -365,7 +368,8 @@ async function runSandboxCommand({
   abortSignal?: AbortSignal;
   errorMessage: string;
 }): Promise<void> {
-  const result = await sandbox.run({
+  const result = await runBoundedSandboxCommand({
+    workspace: sandbox,
     command,
     // The output is only used in the error message below.
     maxOutputLength: MAX_DIAGNOSTIC_OUTPUT_LENGTH,

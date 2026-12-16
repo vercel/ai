@@ -1300,7 +1300,9 @@ export class PiDrive {
   private getToolSandbox(): Promise<PiToolSandbox> {
     this.toolSandbox ??= (async () => {
       const { session, workDir } = await this.context.sandbox();
-      const result = await session.run({ command: 'printf %s "$HOME"' });
+      const result = await session.workspace.run({
+        command: 'printf %s "$HOME"',
+      });
       const home = result.stdout.trim();
       return {
         session,
@@ -1353,7 +1355,7 @@ export class PiDrive {
       }> = [];
       if (workDirAgentInstructions) {
         const files = await readWorkDirInstructionsV2({
-          sandboxSession: session,
+          workspace: session.workspace,
           filePaths: ['AGENTS.md'],
           abortSignal: this.context.stopAbortSignal,
         });
@@ -1366,7 +1368,7 @@ export class PiDrive {
       const skills: Skill[] = [];
       if (workDirAgentSkills) {
         const skillsByDir = await readWorkDirSkillsV2({
-          sandboxSession: session,
+          workspace: session.workspace,
           directoryPaths: ['.agents/skills'],
           abortSignal: this.context.stopAbortSignal,
         });

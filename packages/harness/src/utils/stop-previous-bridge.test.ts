@@ -11,8 +11,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { execPath, kill } from 'node:process';
 import { promisify } from 'node:util';
-import type { Experimental_SandboxSession } from '@ai-sdk/provider-utils';
 import { afterEach, describe, expect, it } from 'vitest';
+import { createMockWorkspace } from '../test/mock-sandbox';
 import { stopPreviousBridge } from './stop-previous-bridge';
 
 const bridgeStateDir = '/home/user/.ai-sdk-harness/.agent-runs/s1/bridge';
@@ -45,7 +45,6 @@ function makeSandbox({
   others = {},
   onSignal = (pid, _signal, processes) => processes.delete(pid),
   processListOutput,
-  processListStdoutLength,
 }: {
   meta: string | null;
   commandLine?: string;
@@ -56,10 +55,8 @@ function makeSandbox({
     processes: Map<number, FakeProcess>,
   ) => void;
   processListOutput?: () => string;
-  processListStdoutLength?: () => number | undefined;
 }) {
   const runs: string[] = [];
-  const runOptions: Array<{ command: string; maxOutputLength?: number }> = [];
   const processes = new Map<number, FakeProcess>([
     [42, { parent: 1, start: '1042', commandLine }],
   ]);
@@ -71,23 +68,13 @@ function makeSandbox({
       state,
     });
   }
-  const sandbox = {
-    readTextFile: async ({ path: file }: { path: string }) =>
-      file === `${bridgeStateDir}/bridge-meta.json` ? meta : null,
-    run: async ({
-      command,
-      maxOutputLength,
-    }: {
-      command: string;
-      maxOutputLength?: number;
-    }) => {
+  const sandbox = createMockWorkspace({
+    run: async ({ command }) => {
       runs.push(command);
-      runOptions.push({ command, maxOutputLength });
       let stdout = '';
-      let stdoutLength: number | undefined;
-      const kill = /^kill -(\w+) ([\d ]+)$/.exec(command);
-      if (kill) {
-        const [, signal, pids] = kill;
+      const killMatch = /^kill -(\w+) ([\d ]+)$/.exec(command);
+      if (killMatch) {
+        const [, signal, pids] = killMatch;
         for (const pid of pids.split(' ').map(Number)) {
           onSignal(pid, signal, processes);
         }
@@ -95,7 +82,6 @@ function makeSandbox({
         stdout = processes.get(42)?.commandLine ?? '';
       } else if (processListOutput) {
         stdout = processListOutput();
-        stdoutLength = processListStdoutLength?.();
       } else {
         for (const [pid, { parent, start, state = 'S' }] of processes) {
           stdout += `${pid} ${parent} ${state} ${start}\n`;
@@ -105,11 +91,14 @@ function makeSandbox({
         exitCode: 0,
         stdout,
         stderr: '',
-        ...(stdoutLength !== undefined ? { stdoutLength } : {}),
       };
     },
-  } as unknown as Experimental_SandboxSession;
-  return { sandbox, runs, runOptions };
+    overrides: {
+      readTextFile: async ({ path: file }) =>
+        file === `${bridgeStateDir}/bridge-meta.json` ? meta : null,
+    },
+  });
+  return { sandbox, runs };
 }
 
 describe('stopPreviousBridge', () => {
@@ -404,17 +393,25 @@ describe('stopPreviousBridge', () => {
     ]);
   });
 
-  it('passes maxOutputLength and ignores a truncated trailing line', async () => {
+  it('bounds process listing output and ignores a truncated trailing line', async () => {
     let killed = false;
-    const truncatedListing = '42 1 S 1042\n43 42 S 1043\n44 42 S 10';
-    const { sandbox, runs, runOptions } = makeSandbox({
+    const maxProcessListOutputLength = 512 * 1024;
+    const prefix = '42 1 S 1042\n43 42 S 1043\n';
+    const partialLine = '44 42 S 10';
+    const padHeader = '1000 1 S ';
+    const padLength =
+      maxProcessListOutputLength -
+      prefix.length -
+      partialLine.length -
+      padHeader.length -
+      1;
+    const oversizedListing = `${prefix}${padHeader}${'x'.repeat(padLength)}\n44 42 S 1044\n`;
+    const { sandbox, runs } = makeSandbox({
       meta: recordedBridge,
       onSignal: () => {
         killed = true;
       },
-      processListOutput: () => (killed ? '' : truncatedListing),
-      processListStdoutLength: () =>
-        killed ? 0 : truncatedListing.length + 100,
+      processListOutput: () => (killed ? '' : oversizedListing),
     });
 
     await stopPreviousBridge({
@@ -423,11 +420,6 @@ describe('stopPreviousBridge', () => {
       bridgeType: 'claude-code',
     });
 
-    // Every command, including the signal delivery, keeps host buffering bounded.
-    expect(runOptions.length).toBe(4);
-    for (const options of runOptions) {
-      expect(options.maxOutputLength).toBeGreaterThan(0);
-    }
     expect(runs).toEqual([
       bridgeProbe,
       processListing,
@@ -486,8 +478,8 @@ describe('stopPreviousBridge', () => {
 const execFileAsync = promisify(execFile);
 
 /** Runs commands in a local shell, as a sandbox runs them. */
-const localSandbox = {
-  run: async ({ command }: { command: string }) => {
+const localSandbox = createMockWorkspace({
+  run: async ({ command }) => {
     try {
       const result = await execFileAsync('bash', ['-c', command], {
         encoding: 'utf8',
@@ -507,9 +499,11 @@ const localSandbox = {
       };
     }
   },
-  readTextFile: async ({ path: file }: { path: string }) =>
-    readFile(file, 'utf8').catch(() => null),
-} as unknown as Experimental_SandboxSession;
+  overrides: {
+    readTextFile: async ({ path: file }) =>
+      readFile(file, 'utf8').catch(() => null),
+  },
+});
 
 describe('stopPreviousBridge with real processes', () => {
   const cleanups: Array<() => Promise<void>> = [];

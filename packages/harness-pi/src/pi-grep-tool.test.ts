@@ -1,7 +1,7 @@
-import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
 import type { GrepToolInput } from '@earendil-works/pi-coding-agent';
 import { describe, expect, test, vi } from 'vitest';
 import { createPiGrepTool } from './pi-grep-tool';
+import { createTestSandbox } from './test-helpers';
 
 /**
  * Output of a recursive search as the sandbox frames it: `path\0 line:text … \0`
@@ -13,21 +13,22 @@ function framedOutput(blocks: string[]): string {
 }
 
 async function setup() {
-  const session = await createJustBashNetworkSandboxSession();
-  const workDir = session.defaultWorkingDirectory;
-  await session.writeTextFile({
-    path: `${workDir}/src/a.ts`,
-    content: 'const foo = 1;\nconst bar = 2;\nfoo(bar);\n',
+  const { workspace, defaultWorkingDirectory: workDir } =
+    await createTestSandbox();
+  await workspace.writeFiles({
+    files: [
+      {
+        path: `${workDir}/src/a.ts`,
+        content: 'const foo = 1;\nconst bar = 2;\nfoo(bar);\n',
+      },
+      { path: `${workDir}/b.txt`, content: 'Foo\n' },
+      { path: `${workDir}/node_modules/x.js`, content: 'foo\n' },
+    ],
   });
-  await session.writeTextFile({ path: `${workDir}/b.txt`, content: 'Foo\n' });
-  await session.writeTextFile({
-    path: `${workDir}/node_modules/x.js`,
-    content: 'foo\n',
-  });
-  const tool = createPiGrepTool({ session, workDir });
+  const tool = createPiGrepTool({ workspace, workDir });
   const grep = (input: GrepToolInput) =>
     tool.execute('call-1', input, new AbortController().signal);
-  return { session, workDir, grep };
+  return { workspace, workDir, grep };
 }
 
 function text(result: { content: Array<{ type: string; text?: string }> }) {
@@ -63,17 +64,18 @@ describe('createPiGrepTool', () => {
   });
 
   test('reads context lines in the sandbox without loading the file', async () => {
-    const { session, workDir, grep } = await setup();
+    const { workspace, workDir, grep } = await setup();
     const lines = Array.from(
       { length: 50_000 },
       (_value, index) => `line ${index + 1}`,
     );
-    await session.writeTextFile({
-      path: `${workDir}/large.txt`,
-      content: `${lines.join('\n')}\n`,
+    await workspace.writeFiles({
+      files: [
+        { path: `${workDir}/large.txt`, content: `${lines.join('\n')}\n` },
+      ],
     });
-    const readTextFile = vi.spyOn(session, 'readTextFile');
-    const readBinaryFile = vi.spyOn(session, 'readBinaryFile');
+    const readTextFile = vi.spyOn(workspace, 'readTextFile');
+    const readBinaryFile = vi.spyOn(workspace, 'readBinaryFile');
 
     const result = await grep({
       pattern: 'line 49999$',
@@ -89,10 +91,14 @@ describe('createPiGrepTool', () => {
   });
 
   test('bounds the context lines of files with very long lines', async () => {
-    const { session, workDir, grep } = await setup();
-    await session.writeTextFile({
-      path: `${workDir}/wide.txt`,
-      content: `${'x'.repeat(400_000)}\nmatch\n${'y'.repeat(400_000)}\n`,
+    const { workspace, workDir, grep } = await setup();
+    await workspace.writeFiles({
+      files: [
+        {
+          path: `${workDir}/wide.txt`,
+          content: `${'x'.repeat(400_000)}\nmatch\n${'y'.repeat(400_000)}\n`,
+        },
+      ],
     });
 
     const result = await grep({
@@ -110,14 +116,15 @@ describe('createPiGrepTool', () => {
   });
 
   test('omits context that would exceed the per-file ranges', async () => {
-    const { session, workDir, grep } = await setup();
+    const { workspace, workDir, grep } = await setup();
     // 501 matches four lines apart, so one range more than the cap allows.
     const lines = Array.from({ length: 2001 }, (_value, index) =>
       index % 4 === 0 ? 'match' : `line ${index}`,
     );
-    await session.writeTextFile({
-      path: `${workDir}/many.txt`,
-      content: `${lines.join('\n')}\n`,
+    await workspace.writeFiles({
+      files: [
+        { path: `${workDir}/many.txt`, content: `${lines.join('\n')}\n` },
+      ],
     });
 
     /*
@@ -126,8 +133,8 @@ describe('createPiGrepTool', () => {
      * the command it would run.
      */
     const contextCommands: string[] = [];
-    const run = session.run.bind(session);
-    vi.spyOn(session, 'run').mockImplementation(async options => {
+    const run = workspace.run.bind(workspace);
+    vi.spyOn(workspace, 'run').mockImplementation(async options => {
       if (!options.command.includes('NR>=')) return run(options);
       contextCommands.push(options.command);
       return { exitCode: 0, stdout: '', stderr: '' };
@@ -150,10 +157,11 @@ describe('createPiGrepTool', () => {
   });
 
   test('bounds a matching line that is far longer than the result', async () => {
-    const { session, workDir, grep } = await setup();
-    await session.writeTextFile({
-      path: `${workDir}/long.txt`,
-      content: `${'a'.repeat(2_000_000)}\n`,
+    const { workspace, workDir, grep } = await setup();
+    await workspace.writeFiles({
+      files: [
+        { path: `${workDir}/long.txt`, content: `${'a'.repeat(2_000_000)}\n` },
+      ],
     });
 
     const result = await grep({ pattern: 'aaaaa', path: 'long.txt' });
@@ -163,11 +171,15 @@ describe('createPiGrepTool', () => {
   });
 
   test('keeps the matching line complete when a long line precedes it', async () => {
-    const { session, workDir, grep } = await setup();
+    const { workspace, workDir, grep } = await setup();
     // The context read for line 1 uses up all but a few bytes of its limit.
-    await session.writeTextFile({
-      path: `${workDir}/wide.txt`,
-      content: `${'x'.repeat(262_138)}\nconst match = 1;\n`,
+    await workspace.writeFiles({
+      files: [
+        {
+          path: `${workDir}/wide.txt`,
+          content: `${'x'.repeat(262_138)}\nconst match = 1;\n`,
+        },
+      ],
     });
 
     const result = await grep({
@@ -180,11 +192,15 @@ describe('createPiGrepTool', () => {
   });
 
   test('keeps every match when the matching lines are long', async () => {
-    const { session, workDir, grep } = await setup();
+    const { workspace, workDir, grep } = await setup();
     const longLine = `match ${'a'.repeat(12_000)}`;
-    await session.writeTextFile({
-      path: `${workDir}/bundle.min.js`,
-      content: `${Array.from({ length: 120 }, () => longLine).join('\n')}\n`,
+    await workspace.writeFiles({
+      files: [
+        {
+          path: `${workDir}/bundle.min.js`,
+          content: `${Array.from({ length: 120 }, () => longLine).join('\n')}\n`,
+        },
+      ],
     });
 
     const result = await grep({ pattern: 'match', path: 'bundle.min.js' });
@@ -194,10 +210,14 @@ describe('createPiGrepTool', () => {
   });
 
   test('shows context for a file whose name contains an equals sign', async () => {
-    const { session, workDir, grep } = await setup();
-    await session.writeTextFile({
-      path: `${workDir}/a=b.txt`,
-      content: 'first\nmatch me\nlast\n',
+    const { workspace, workDir, grep } = await setup();
+    await workspace.writeFiles({
+      files: [
+        {
+          path: `${workDir}/a=b.txt`,
+          content: 'first\nmatch me\nlast\n',
+        },
+      ],
     });
 
     expect(
@@ -206,16 +226,20 @@ describe('createPiGrepTool', () => {
   });
 
   test('searches files whose names contain colon digits colon', async () => {
-    const { session, workDir, grep } = await setup();
+    const { workspace, workDir, grep } = await setup();
     // The prefix of the crafted name is a real, tiny file, as in the report.
-    await session.writeTextFile({ path: `${workDir}/a`, content: 'tiny\n' });
-    await session.writeTextFile({
-      path: `${workDir}/a:999999999999999999:b.txt`,
-      content: 'before\nmatch after\nafter\n',
-    });
-    await session.writeTextFile({
-      path: `${workDir}/c:123:d.txt`,
-      content: 'x\nmatch here\n',
+    await workspace.writeFiles({
+      files: [
+        { path: `${workDir}/a`, content: 'tiny\n' },
+        {
+          path: `${workDir}/a:999999999999999999:b.txt`,
+          content: 'before\nmatch after\nafter\n',
+        },
+        {
+          path: `${workDir}/c:123:d.txt`,
+          content: 'x\nmatch here\n',
+        },
+      ],
     });
 
     const result = await grep({ pattern: 'match', context: 1 });
@@ -230,14 +254,16 @@ describe('createPiGrepTool', () => {
   });
 
   test('drops a match with an unsafe line number', async () => {
-    const { session, grep } = await setup();
+    const { workspace, grep } = await setup();
     const framed = framedOutput([
       './crafted.txt',
       '99999999999999999999:match\n',
       './plain.txt',
       '2:ok\n',
     ]);
-    vi.spyOn(session, 'run').mockImplementation(async options => {
+    const run = workspace.run.bind(workspace);
+    vi.spyOn(workspace, 'run').mockImplementation(async options => {
+      if (options.command.includes("printf 'missing")) return run(options);
       if (options.command.includes('NR>=')) {
         return { exitCode: 0, stdout: '', stderr: '' };
       }
@@ -251,12 +277,12 @@ describe('createPiGrepTool', () => {
   });
 
   test('strips the directory prefix that GNU grep prints', async () => {
-    const { session, grep } = await setup();
+    const { workspace, grep } = await setup();
     const framed = framedOutput(['././src/a.ts', '1:const foo = 1;\n']);
-    vi.spyOn(session, 'run').mockResolvedValue({
-      exitCode: 0,
-      stdout: framed,
-      stderr: '',
+    const run = workspace.run.bind(workspace);
+    vi.spyOn(workspace, 'run').mockImplementation(async options => {
+      if (options.command.includes("printf 'missing")) return run(options);
+      return { exitCode: 0, stdout: framed, stderr: '' };
     });
 
     const result = await grep({ pattern: 'foo' });
@@ -265,17 +291,17 @@ describe('createPiGrepTool', () => {
   });
 
   test('drops a block whose path leaves the directory', async () => {
-    const { session, grep } = await setup();
+    const { workspace, grep } = await setup();
     const framed = framedOutput([
       '../../etc/hosts',
       '1:127.0.0.1 match\n',
       './plain.txt',
       '2:ok\n',
     ]);
-    vi.spyOn(session, 'run').mockResolvedValue({
-      exitCode: 0,
-      stdout: framed,
-      stderr: '',
+    const run = workspace.run.bind(workspace);
+    vi.spyOn(workspace, 'run').mockImplementation(async options => {
+      if (options.command.includes("printf 'missing")) return run(options);
+      return { exitCode: 0, stdout: framed, stderr: '' };
     });
 
     const result = await grep({ pattern: 'match' });
@@ -284,14 +310,14 @@ describe('createPiGrepTool', () => {
   });
 
   test('reports a cut file list when no match is shown', async () => {
-    const { session, grep } = await setup();
+    const { workspace, grep } = await setup();
     // The search listed more files than the cap, and none of them printed a
     // `line:text`, which is what a binary file does on the Vercel sandbox.
     const framed = framedOutput(['./a.png', '', './b.png', '']);
-    vi.spyOn(session, 'run').mockResolvedValue({
-      exitCode: 0,
-      stdout: framed,
-      stderr: '',
+    const run = workspace.run.bind(workspace);
+    vi.spyOn(workspace, 'run').mockImplementation(async options => {
+      if (options.command.includes("printf 'missing")) return run(options);
+      return { exitCode: 0, stdout: framed, stderr: '' };
     });
 
     const result = await grep({ pattern: 'match', limit: 1 });
@@ -302,16 +328,22 @@ describe('createPiGrepTool', () => {
   });
 
   test('keeps a match whose line contains a NUL byte in its own file', async () => {
-    const { session, workDir, grep } = await setup();
+    const { workspace, workDir, grep } = await setup();
     // A file whose matching line holds a NUL byte must not be able to end the
     // frame of its file and name another one.
-    await session.writeBinaryFile({
-      path: `${workDir}/nul.txt`,
-      content: new Uint8Array([0x6d, 0x61, 0x74, 0x63, 0x68, 0x00, 0x78, 0x0a]),
-    });
-    await session.writeTextFile({
-      path: `${workDir}/plain.txt`,
-      content: 'match\n',
+    await workspace.writeFiles({
+      files: [
+        {
+          path: `${workDir}/nul.txt`,
+          content: new Uint8Array([
+            0x6d, 0x61, 0x74, 0x63, 0x68, 0x00, 0x78, 0x0a,
+          ]),
+        },
+        {
+          path: `${workDir}/plain.txt`,
+          content: 'match\n',
+        },
+      ],
     });
 
     const result = await grep({ pattern: 'match' });
@@ -322,12 +354,14 @@ describe('createPiGrepTool', () => {
   });
 
   test('bounds the result when many lines match with context', async () => {
-    const { session, workDir, grep } = await setup();
+    const { workspace, workDir, grep } = await setup();
     const content = Array.from(
       { length: 4000 },
       (_, index) => `line ${index + 1} match`,
     ).join('\n');
-    await session.writeTextFile({ path: `${workDir}/many.txt`, content });
+    await workspace.writeFiles({
+      files: [{ path: `${workDir}/many.txt`, content }],
+    });
 
     const result = await grep({ pattern: 'match', context: 1, limit: 4000 });
 
@@ -338,14 +372,18 @@ describe('createPiGrepTool', () => {
   });
 
   test('reports a recursive output that the byte cap cut', async () => {
-    const { session, grep } = await setup();
+    const { workspace, grep } = await setup();
     const nul = '\u0000';
     // One frame whose match lines the byte cap cut, so the marker is missing.
     const body = `1:${'x'.repeat(2000)}\n`.repeat(600);
-    vi.spyOn(session, 'run').mockResolvedValue({
-      exitCode: 0,
-      stdout: ['./a.txt', body].join(nul),
-      stderr: '',
+    const run = workspace.run.bind(workspace);
+    vi.spyOn(workspace, 'run').mockImplementation(async options => {
+      if (options.command.includes("printf 'missing")) return run(options);
+      return {
+        exitCode: 0,
+        stdout: ['./a.txt', body].join(nul),
+        stderr: '',
+      };
     });
 
     const result = await grep({ pattern: 'x', limit: 5000 });
@@ -356,11 +394,15 @@ describe('createPiGrepTool', () => {
   });
 
   test('refuses a recursive output without the NUL framing', async () => {
-    const { session, grep } = await setup();
-    vi.spyOn(session, 'run').mockResolvedValue({
-      exitCode: 0,
-      stdout: './a.txt1:match\n',
-      stderr: '',
+    const { workspace, grep } = await setup();
+    const run = workspace.run.bind(workspace);
+    vi.spyOn(workspace, 'run').mockImplementation(async options => {
+      if (options.command.includes("printf 'missing")) return run(options);
+      return {
+        exitCode: 0,
+        stdout: './a.txt1:match\n',
+        stderr: '',
+      };
     });
 
     await expect(grep({ pattern: 'match' })).rejects.toThrow('NUL framing');

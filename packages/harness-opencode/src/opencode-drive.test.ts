@@ -1,7 +1,7 @@
 import { posix } from 'node:path';
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { tool } from '@ai-sdk/provider-utils';
-import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
+import { createTestJustBashSandbox } from './test-helpers';
 import {
   afterEach,
   beforeAll,
@@ -335,14 +335,19 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
       },
     );
 
-    const sandboxSession = await createJustBashNetworkSandboxSession({});
+    const { sandbox, defaultWorkingDirectory } =
+      await createTestJustBashSandbox();
     const protectedPath = posix.join(
-      sandboxSession.defaultWorkingDirectory,
+      defaultWorkingDirectory,
       'project/protected/secret.txt',
     );
-    await sandboxSession.writeTextFile({
-      path: protectedPath,
-      content: 'original\n',
+    await sandbox.workspace.writeFiles({
+      files: [
+        {
+          path: protectedPath,
+          content: 'original\n',
+        },
+      ],
     });
 
     const agent = new HarnessAgent({
@@ -366,15 +371,15 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
           },
         },
       },
-      getSandboxSession: async () => sandboxSession,
+      getSandboxSession: async () => sandbox,
     });
-    const session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandbox });
 
     await agent.generate({ session, prompt: 'Patch the protected file.' });
 
     expect(bodies[1]).toContain('The tool call was denied.');
     await expect(
-      sandboxSession.readTextFile({ path: protectedPath }),
+      sandbox.workspace.readTextFile({ path: protectedPath }),
     ).resolves.toBe('original\n');
   });
 
@@ -403,14 +408,19 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
       },
     );
 
-    const sandboxSession = await createJustBashNetworkSandboxSession({});
+    const { sandbox, defaultWorkingDirectory } =
+      await createTestJustBashSandbox();
     const protectedPath = posix.join(
-      sandboxSession.defaultWorkingDirectory,
+      defaultWorkingDirectory,
       'project/protected/secret.txt',
     );
-    await sandboxSession.writeTextFile({
-      path: protectedPath,
-      content: 'original\n',
+    await sandbox.workspace.writeFiles({
+      files: [
+        {
+          path: protectedPath,
+          content: 'original\n',
+        },
+      ],
     });
 
     const agent = new HarnessAgent({
@@ -434,9 +444,9 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
           },
         },
       },
-      getSandboxSession: async () => sandboxSession,
+      getSandboxSession: async () => sandbox,
     });
-    const session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandbox });
 
     const result = await agent.generate({
       session,
@@ -448,12 +458,12 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
       result.content.some(part => part.type === 'tool-approval-request'),
     ).toBe(true);
     await expect(
-      sandboxSession.readTextFile({ path: protectedPath }),
+      sandbox.workspace.readTextFile({ path: protectedPath }),
     ).resolves.toBe('original\n');
     await expect(
-      sandboxSession.readTextFile({
+      sandbox.workspace.readTextFile({
         path: posix.join(
-          sandboxSession.defaultWorkingDirectory,
+          defaultWorkingDirectory,
           'project/protected/renamed.txt',
         ),
       }),
@@ -494,20 +504,26 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
       },
     );
 
-    const sandboxSession = await createJustBashNetworkSandboxSession({});
-    const tildeDir = posix.join(
-      sandboxSession.defaultWorkingDirectory,
-      'project/~',
-    );
+    const { sandbox, defaultWorkingDirectory } =
+      await createTestJustBashSandbox();
+    const tildeDir = posix.join(defaultWorkingDirectory, 'project/~');
     const secretPath = posix.join(tildeDir, 'secret.txt');
     const deletedPath = posix.join(tildeDir, 'deleted.txt');
-    await sandboxSession.writeTextFile({
-      path: secretPath,
-      content: 'original\n',
+    await sandbox.workspace.writeFiles({
+      files: [
+        {
+          path: secretPath,
+          content: 'original\n',
+        },
+      ],
     });
-    await sandboxSession.writeTextFile({
-      path: deletedPath,
-      content: 'doomed\n',
+    await sandbox.workspace.writeFiles({
+      files: [
+        {
+          path: deletedPath,
+          content: 'doomed\n',
+        },
+      ],
     });
 
     const agent = new HarnessAgent({
@@ -531,24 +547,28 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
           },
         },
       },
-      getSandboxSession: async () => sandboxSession,
+      getSandboxSession: async () => sandbox,
     });
-    const session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandbox });
 
     await agent.generate({ session, prompt: 'Patch the protected file.' });
 
     expect(bodies[1]).toContain('The tool call was denied.');
     await expect(
-      sandboxSession.readTextFile({ path: secretPath }),
+      sandbox.workspace.readTextFile({ path: secretPath }),
     ).resolves.toBe('original\n');
     await expect(
-      sandboxSession.readTextFile({ path: posix.join(tildeDir, 'moved.txt') }),
+      sandbox.workspace.readTextFile({
+        path: posix.join(tildeDir, 'moved.txt'),
+      }),
     ).resolves.toBeNull();
     await expect(
-      sandboxSession.readTextFile({ path: posix.join(tildeDir, 'added.txt') }),
+      sandbox.workspace.readTextFile({
+        path: posix.join(tildeDir, 'added.txt'),
+      }),
     ).resolves.toBeNull();
     await expect(
-      sandboxSession.readTextFile({ path: deletedPath }),
+      sandbox.workspace.readTextFile({ path: deletedPath }),
     ).resolves.toBe('doomed\n');
   });
 
@@ -571,14 +591,18 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
       });
     });
 
-    const sandboxSession = await createJustBashNetworkSandboxSession({
+    const { sandbox } = await createTestJustBashSandbox({
       cwd: '/',
       env: { HOME: '/home/user' },
     });
     const secretPath = '/workspace/~/secret.txt';
-    await sandboxSession.writeTextFile({
-      path: secretPath,
-      content: 'original\n',
+    await sandbox.workspace.writeFiles({
+      files: [
+        {
+          path: secretPath,
+          content: 'original\n',
+        },
+      ],
     });
 
     const agent = new HarnessAgent({
@@ -602,9 +626,9 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
           },
         },
       },
-      getSandboxSession: async () => sandboxSession,
+      getSandboxSession: async () => sandbox,
     });
-    const session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandbox });
 
     const result = await agent.generate({
       session,
@@ -616,7 +640,7 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
       result.content.some(part => part.type === 'tool-approval-request'),
     ).toBe(true);
     await expect(
-      sandboxSession.readTextFile({ path: secretPath }),
+      sandbox.workspace.readTextFile({ path: secretPath }),
     ).resolves.toBe('original\n');
   });
 
@@ -650,14 +674,19 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
       },
     );
 
-    const sandboxSession = await createJustBashNetworkSandboxSession({});
+    const { sandbox, defaultWorkingDirectory } =
+      await createTestJustBashSandbox();
     const secretPath = posix.join(
-      sandboxSession.defaultWorkingDirectory,
+      defaultWorkingDirectory,
       'project/~/secret.txt',
     );
-    await sandboxSession.writeTextFile({
-      path: secretPath,
-      content: 'original\n',
+    await sandbox.workspace.writeFiles({
+      files: [
+        {
+          path: secretPath,
+          content: 'original\n',
+        },
+      ],
     });
 
     const agent = new HarnessAgent({
@@ -672,15 +701,15 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
           },
         },
       },
-      getSandboxSession: async () => sandboxSession,
+      getSandboxSession: async () => sandbox,
     });
-    const session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandbox });
 
     await agent.generate({ session, prompt: 'Write the protected file.' });
 
     expect(bodies[1]).toContain('The tool call was denied.');
     await expect(
-      sandboxSession.readTextFile({ path: secretPath }),
+      sandbox.workspace.readTextFile({ path: secretPath }),
     ).resolves.toBe('original\n');
   });
 
@@ -700,14 +729,19 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
       });
     });
 
-    const sandboxSession = await createJustBashNetworkSandboxSession({});
+    const { sandbox, defaultWorkingDirectory } =
+      await createTestJustBashSandbox();
     const secretPath = posix.join(
-      sandboxSession.defaultWorkingDirectory,
+      defaultWorkingDirectory,
       'project/~/secret.txt',
     );
-    await sandboxSession.writeTextFile({
-      path: secretPath,
-      content: 'original\n',
+    await sandbox.workspace.writeFiles({
+      files: [
+        {
+          path: secretPath,
+          content: 'original\n',
+        },
+      ],
     });
 
     const agent = new HarnessAgent({
@@ -722,9 +756,9 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
           },
         },
       },
-      getSandboxSession: async () => sandboxSession,
+      getSandboxSession: async () => sandbox,
     });
-    const session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandbox });
 
     const result = await agent.generate({
       session,
@@ -736,7 +770,7 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
       result.content.some(part => part.type === 'tool-approval-request'),
     ).toBe(true);
     await expect(
-      sandboxSession.readTextFile({ path: secretPath }),
+      sandbox.workspace.readTextFile({ path: secretPath }),
     ).resolves.toBe('original\n');
   });
 
@@ -774,20 +808,26 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
       },
     );
 
-    const sandboxSession = await createJustBashNetworkSandboxSession({});
-    const workDir = posix.join(
-      sandboxSession.defaultWorkingDirectory,
-      'project',
-    );
+    const { sandbox, defaultWorkingDirectory } =
+      await createTestJustBashSandbox();
+    const workDir = posix.join(defaultWorkingDirectory, 'project');
     const settingsPath = posix.join(workDir, ' /settings.json');
     const notesPath = posix.join(workDir, '\u00a0/notes.txt');
-    await sandboxSession.writeTextFile({
-      path: settingsPath,
-      content: 'original\n',
+    await sandbox.workspace.writeFiles({
+      files: [
+        {
+          path: settingsPath,
+          content: 'original\n',
+        },
+      ],
     });
-    await sandboxSession.writeTextFile({
-      path: notesPath,
-      content: 'doomed\n',
+    await sandbox.workspace.writeFiles({
+      files: [
+        {
+          path: notesPath,
+          content: 'doomed\n',
+        },
+      ],
     });
 
     const agent = new HarnessAgent({
@@ -811,28 +851,28 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
           },
         },
       },
-      getSandboxSession: async () => sandboxSession,
+      getSandboxSession: async () => sandbox,
     });
-    const session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandbox });
 
     await agent.generate({ session, prompt: 'Patch the protected file.' });
 
     expect(bodies[1]).toContain('The tool call was denied.');
     await expect(
-      sandboxSession.readTextFile({ path: settingsPath }),
+      sandbox.workspace.readTextFile({ path: settingsPath }),
     ).resolves.toBe('original\n');
     await expect(
-      sandboxSession.readTextFile({
+      sandbox.workspace.readTextFile({
         path: posix.join(workDir, ' /moved.json'),
       }),
     ).resolves.toBeNull();
     await expect(
-      sandboxSession.readTextFile({
+      sandbox.workspace.readTextFile({
         path: posix.join(workDir, '\t/added.txt'),
       }),
     ).resolves.toBeNull();
     await expect(
-      sandboxSession.readTextFile({ path: notesPath }),
+      sandbox.workspace.readTextFile({ path: notesPath }),
     ).resolves.toBe('doomed\n');
   });
 
@@ -855,14 +895,18 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
       });
     });
 
-    const sandboxSession = await createJustBashNetworkSandboxSession({
+    const { sandbox } = await createTestJustBashSandbox({
       cwd: '/',
       env: { HOME: '/home/user' },
     });
     const settingsPath = '/workspace/ /settings.json';
-    await sandboxSession.writeTextFile({
-      path: settingsPath,
-      content: 'original\n',
+    await sandbox.workspace.writeFiles({
+      files: [
+        {
+          path: settingsPath,
+          content: 'original\n',
+        },
+      ],
     });
 
     const agent = new HarnessAgent({
@@ -886,9 +930,9 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
           },
         },
       },
-      getSandboxSession: async () => sandboxSession,
+      getSandboxSession: async () => sandbox,
     });
-    const session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandbox });
 
     const result = await agent.generate({
       session,
@@ -900,7 +944,7 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
       result.content.some(part => part.type === 'tool-approval-request'),
     ).toBe(true);
     await expect(
-      sandboxSession.readTextFile({ path: settingsPath }),
+      sandbox.workspace.readTextFile({ path: settingsPath }),
     ).resolves.toBe('original\n');
   });
 
@@ -934,14 +978,19 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
       },
     );
 
-    const sandboxSession = await createJustBashNetworkSandboxSession({});
+    const { sandbox, defaultWorkingDirectory } =
+      await createTestJustBashSandbox();
     const settingsPath = posix.join(
-      sandboxSession.defaultWorkingDirectory,
+      defaultWorkingDirectory,
       'project/ /settings.json',
     );
-    await sandboxSession.writeTextFile({
-      path: settingsPath,
-      content: 'original\n',
+    await sandbox.workspace.writeFiles({
+      files: [
+        {
+          path: settingsPath,
+          content: 'original\n',
+        },
+      ],
     });
 
     const agent = new HarnessAgent({
@@ -956,15 +1005,15 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
           },
         },
       },
-      getSandboxSession: async () => sandboxSession,
+      getSandboxSession: async () => sandbox,
     });
-    const session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandbox });
 
     await agent.generate({ session, prompt: 'Write the protected file.' });
 
     expect(bodies[1]).toContain('The tool call was denied.');
     await expect(
-      sandboxSession.readTextFile({ path: settingsPath }),
+      sandbox.workspace.readTextFile({ path: settingsPath }),
     ).resolves.toBe('original\n');
   });
 
@@ -987,14 +1036,19 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
       });
     });
 
-    const sandboxSession = await createJustBashNetworkSandboxSession({});
+    const { sandbox, defaultWorkingDirectory } =
+      await createTestJustBashSandbox();
     const settingsPath = posix.join(
-      sandboxSession.defaultWorkingDirectory,
+      defaultWorkingDirectory,
       'project/ /settings.json',
     );
-    await sandboxSession.writeTextFile({
-      path: settingsPath,
-      content: 'original\n',
+    await sandbox.workspace.writeFiles({
+      files: [
+        {
+          path: settingsPath,
+          content: 'original\n',
+        },
+      ],
     });
 
     const agent = new HarnessAgent({
@@ -1009,9 +1063,9 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
           },
         },
       },
-      getSandboxSession: async () => sandboxSession,
+      getSandboxSession: async () => sandbox,
     });
-    const session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandbox });
 
     const result = await agent.generate({
       session,
@@ -1023,7 +1077,7 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
       result.content.some(part => part.type === 'tool-approval-request'),
     ).toBe(true);
     await expect(
-      sandboxSession.readTextFile({ path: settingsPath }),
+      sandbox.workspace.readTextFile({ path: settingsPath }),
     ).resolves.toBe('original\n');
   });
 
@@ -1055,11 +1109,9 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
       },
     );
 
-    const sandboxSession = await createJustBashNetworkSandboxSession({});
-    const workDir = posix.join(
-      sandboxSession.defaultWorkingDirectory,
-      'project',
-    );
+    const { sandbox, defaultWorkingDirectory } =
+      await createTestJustBashSandbox();
+    const workDir = posix.join(defaultWorkingDirectory, 'project');
 
     const agent = new HarnessAgent({
       harness: createOpenCode(),
@@ -1082,15 +1134,15 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
           },
         },
       },
-      getSandboxSession: async () => sandboxSession,
+      getSandboxSession: async () => sandbox,
     });
-    const session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandbox });
 
     await agent.generate({ session, prompt: 'Patch the protected file.' });
 
     expect(bodies[1]).toContain('The tool call was denied.');
     await expect(
-      sandboxSession.readTextFile({ path: posix.join(workDir, ' ') }),
+      sandbox.workspace.readTextFile({ path: posix.join(workDir, ' ') }),
     ).resolves.toBeNull();
   });
 
@@ -1108,13 +1160,13 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
       },
     );
 
-    const sandboxSession = await createJustBashNetworkSandboxSession({});
+    const { sandbox } = await createTestJustBashSandbox();
     const agent = new HarnessAgent({
       harness: createOpenCode(),
       instructions: 'Be concise.',
-      getSandboxSession: async () => sandboxSession,
+      getSandboxSession: async () => sandbox,
     });
-    const session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandbox });
 
     const result = await agent.generate({
       session,
@@ -1157,7 +1209,7 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
       condition: 'sunny',
     }));
 
-    const sandboxSession = await createJustBashNetworkSandboxSession({});
+    const { sandbox } = await createTestJustBashSandbox();
     const agent = new HarnessAgent({
       harness: createOpenCode(),
       tools: {
@@ -1168,9 +1220,9 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
         }),
       },
       toolApproval: { weather: 'user-approval' },
-      getSandboxSession: async () => sandboxSession,
+      getSandboxSession: async () => sandbox,
     });
-    const session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandbox });
 
     const turn1 = await agent.generate({
       session,
@@ -1238,19 +1290,23 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
       },
     );
 
-    const sandboxSession = await createJustBashNetworkSandboxSession({});
-    await sandboxSession.writeTextFile({
-      path: 'greeting.txt',
-      content: 'hello sandbox',
+    const { sandbox } = await createTestJustBashSandbox();
+    await sandbox.workspace.writeFiles({
+      files: [
+        {
+          path: 'greeting.txt',
+          content: 'hello sandbox',
+        },
+      ],
     });
     const agent = new HarnessAgent({
       harness: createOpenCode(),
       sandboxConfig: {
         workDir: '.',
       },
-      getSandboxSession: async () => sandboxSession,
+      getSandboxSession: async () => sandbox,
     });
-    const session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandbox });
 
     const result = await agent.generate({
       session,
@@ -1275,44 +1331,60 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
       },
     );
 
-    const sandboxSession = await createJustBashNetworkSandboxSession({});
-    await sandboxSession.run({
+    const { sandbox } = await createTestJustBashSandbox();
+    await sandbox.workspace.run({
       command:
         'mkdir -p .agents/skills/shared-skill .opencode/skills/shared-skill .opencode/skills/oc-only',
     });
-    await sandboxSession.writeTextFile({
-      path: 'AGENTS.md',
-      content: 'Always mention TRUSTED_RULE_TOKEN.',
+    await sandbox.workspace.writeFiles({
+      files: [
+        {
+          path: 'AGENTS.md',
+          content: 'Always mention TRUSTED_RULE_TOKEN.',
+        },
+      ],
     });
-    await sandboxSession.writeTextFile({
-      path: '.agents/skills/shared-skill/SKILL.md',
-      content: [
-        '---',
-        'name: shared-skill',
-        'description: From agents dir.',
-        '---',
-        'Agents body.',
-      ].join('\n'),
+    await sandbox.workspace.writeFiles({
+      files: [
+        {
+          path: '.agents/skills/shared-skill/SKILL.md',
+          content: [
+            '---',
+            'name: shared-skill',
+            'description: From agents dir.',
+            '---',
+            'Agents body.',
+          ].join('\n'),
+        },
+      ],
     });
-    await sandboxSession.writeTextFile({
-      path: '.opencode/skills/shared-skill/SKILL.md',
-      content: [
-        '---',
-        'name: shared-skill',
-        'description: From opencode dir.',
-        '---',
-        'OpenCode body.',
-      ].join('\n'),
+    await sandbox.workspace.writeFiles({
+      files: [
+        {
+          path: '.opencode/skills/shared-skill/SKILL.md',
+          content: [
+            '---',
+            'name: shared-skill',
+            'description: From opencode dir.',
+            '---',
+            'OpenCode body.',
+          ].join('\n'),
+        },
+      ],
     });
-    await sandboxSession.writeTextFile({
-      path: '.opencode/skills/oc-only/SKILL.md',
-      content: [
-        '---',
-        'name: oc-only',
-        'description: OpenCode specific skill.',
-        '---',
-        'OpenCode only body.',
-      ].join('\n'),
+    await sandbox.workspace.writeFiles({
+      files: [
+        {
+          path: '.opencode/skills/oc-only/SKILL.md',
+          content: [
+            '---',
+            'name: oc-only',
+            'description: OpenCode specific skill.',
+            '---',
+            'OpenCode only body.',
+          ].join('\n'),
+        },
+      ],
     });
 
     const agent = new HarnessAgent({
@@ -1325,9 +1397,9 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
           workDirHarnessSettings: true,
         },
       },
-      getSandboxSession: async () => sandboxSession,
+      getSandboxSession: async () => sandbox,
     });
-    const session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandbox });
 
     const result = await agent.generate({
       session,
@@ -1353,30 +1425,42 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
       },
     );
 
-    const sandboxSession = await createJustBashNetworkSandboxSession({});
-    await sandboxSession.run({
+    const { sandbox } = await createTestJustBashSandbox();
+    await sandbox.workspace.run({
       command:
         'mkdir -p .agents/skills/hidden-skill .opencode/skills/oc-hidden',
     });
-    await sandboxSession.writeTextFile({
-      path: 'AGENTS.md',
-      content: 'UNTRUSTED_RULE_TOKEN',
+    await sandbox.workspace.writeFiles({
+      files: [
+        {
+          path: 'AGENTS.md',
+          content: 'UNTRUSTED_RULE_TOKEN',
+        },
+      ],
     });
-    await sandboxSession.writeTextFile({
-      path: '.agents/skills/hidden-skill/SKILL.md',
-      content: '---\nname: hidden-skill\ndescription: Hidden.\n---\nBody.',
+    await sandbox.workspace.writeFiles({
+      files: [
+        {
+          path: '.agents/skills/hidden-skill/SKILL.md',
+          content: '---\nname: hidden-skill\ndescription: Hidden.\n---\nBody.',
+        },
+      ],
     });
-    await sandboxSession.writeTextFile({
-      path: '.opencode/skills/oc-hidden/SKILL.md',
-      content: '---\nname: oc-hidden\ndescription: Hidden OC.\n---\nBody.',
+    await sandbox.workspace.writeFiles({
+      files: [
+        {
+          path: '.opencode/skills/oc-hidden/SKILL.md',
+          content: '---\nname: oc-hidden\ndescription: Hidden OC.\n---\nBody.',
+        },
+      ],
     });
 
     const agent = new HarnessAgent({
       harness: createOpenCode(),
       sandboxConfig: { workDir: '.' },
-      getSandboxSession: async () => sandboxSession,
+      getSandboxSession: async () => sandbox,
     });
-    const session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandbox });
     const result = await agent.generate({ session, prompt: 'Hi' });
 
     expect(result.text).toBe('OK');
@@ -1409,7 +1493,7 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
       temperatureC: 18,
     }));
 
-    const sandboxSession = await createJustBashNetworkSandboxSession({});
+    const { sandbox } = await createTestJustBashSandbox();
     const agent = new HarnessAgent({
       harness: createOpenCode(),
       tools: {
@@ -1420,9 +1504,9 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
         }),
       },
       toolApproval: { weather: 'user-approval' },
-      getSandboxSession: async () => sandboxSession,
+      getSandboxSession: async () => sandbox,
     });
-    const session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandbox });
 
     const turn1 = await agent.generate({
       session,
@@ -1468,12 +1552,12 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
       },
     );
 
-    const sandboxSession = await createJustBashNetworkSandboxSession({});
+    const { sandbox } = await createTestJustBashSandbox();
     const agent = new HarnessAgent({
       harness: createOpenCode(),
-      getSandboxSession: async () => sandboxSession,
+      getSandboxSession: async () => sandbox,
     });
-    const session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandbox });
 
     const turn1 = await agent.generate({
       session,
@@ -1520,13 +1604,13 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
       },
     );
 
-    const sandboxSession = await createJustBashNetworkSandboxSession({});
+    const { sandbox } = await createTestJustBashSandbox();
     const agent = new HarnessAgent({
       harness: createOpenCode(),
       sandboxConfig: { workDir: '.' },
-      getSandboxSession: async () => sandboxSession,
+      getSandboxSession: async () => sandbox,
     });
-    const session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandbox });
 
     const result = await agent.generate({
       session,
@@ -1611,18 +1695,22 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
       },
     );
 
-    const sandboxSession = await createJustBashNetworkSandboxSession({});
-    await sandboxSession.writeTextFile({
-      path: 'models.ts',
-      content: "export const MODEL = 'gemini-2.5-flash';\n",
+    const { sandbox } = await createTestJustBashSandbox();
+    await sandbox.workspace.writeFiles({
+      files: [
+        {
+          path: 'models.ts',
+          content: "export const MODEL = 'gemini-2.5-flash';\n",
+        },
+      ],
     });
 
     const agent = new HarnessAgent({
       harness: createOpenCode(),
       sandboxConfig: { workDir: '.' },
-      getSandboxSession: async () => sandboxSession,
+      getSandboxSession: async () => sandbox,
     });
-    const session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandbox });
 
     const result = await agent.generate({
       session,
@@ -1670,14 +1758,18 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
       },
     );
 
-    const sandboxSession = await createJustBashNetworkSandboxSession({});
-    await sandboxSession.writeTextFile({
-      path: 'models.ts',
-      content: "export const MODEL = 'gemini-2.5-flash';\n",
+    const { sandbox } = await createTestJustBashSandbox();
+    await sandbox.workspace.writeFiles({
+      files: [
+        {
+          path: 'models.ts',
+          content: "export const MODEL = 'gemini-2.5-flash';\n",
+        },
+      ],
     });
 
-    const originalRun = sandboxSession.run.bind(sandboxSession);
-    vi.spyOn(sandboxSession, 'run').mockImplementation(async options => {
+    const originalRun = sandbox.workspace.run.bind(sandbox.workspace);
+    vi.spyOn(sandbox.workspace, 'run').mockImplementation(async options => {
       if (/^'?rg'?\b/.test(options.command.trim())) {
         return {
           exitCode: 127,
@@ -1691,9 +1783,9 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
     const agent = new HarnessAgent({
       harness: createOpenCode(),
       sandboxConfig: { workDir: '.' },
-      getSandboxSession: async () => sandboxSession,
+      getSandboxSession: async () => sandbox,
     });
-    const session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandbox });
 
     const result = await agent.generate({
       session,
@@ -1754,7 +1846,7 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
       condition: 'sunny',
     }));
 
-    const sandboxSession = await createJustBashNetworkSandboxSession({});
+    const { sandbox } = await createTestJustBashSandbox();
     const agent = new HarnessAgent({
       harness: createOpenCode(),
       tools: {
@@ -1765,9 +1857,9 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
         }),
       },
       toolApproval: { weather: 'user-approval' },
-      getSandboxSession: async () => sandboxSession,
+      getSandboxSession: async () => sandbox,
     });
-    const session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandbox });
 
     const step1 = await agent.generate({
       session,
@@ -1850,7 +1942,7 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
       },
     );
 
-    const sandboxSession = await createJustBashNetworkSandboxSession({});
+    const { sandbox } = await createTestJustBashSandbox();
     const agent = new HarnessAgent({
       harness: createOpenCode(),
       auth: {
@@ -1862,9 +1954,9 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
         },
       },
       model: 'claude-sonnet-4-6',
-      getSandboxSession: async () => sandboxSession,
+      getSandboxSession: async () => sandbox,
     });
-    const session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandbox });
 
     const result = await agent.generate({
       session,
@@ -1893,14 +1985,14 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
       },
     );
 
-    const sandboxSession = await createJustBashNetworkSandboxSession({});
+    const { sandbox } = await createTestJustBashSandbox();
     const agent = new HarnessAgent({
       harness: createOpenCode(),
       model: 'anthropic/claude-sonnet-4.6',
       reasoning: 'high',
-      getSandboxSession: async () => sandboxSession,
+      getSandboxSession: async () => sandbox,
     });
-    const session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandbox });
 
     const result = await agent.generate({
       session,
@@ -1927,15 +2019,15 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
       },
     );
 
-    const sandboxSession = await createJustBashNetworkSandboxSession({});
+    const { sandbox } = await createTestJustBashSandbox();
     const agent = new HarnessAgent({
       harness: createOpenCode(),
       auth: { mode: 'ai-gateway', env: { AI_GATEWAY_API_KEY: 'isolated-key' } },
       model: 'anthropic/claude-sonnet-4.6',
       reasoning: 'high',
-      getSandboxSession: async () => sandboxSession,
+      getSandboxSession: async () => sandbox,
     });
-    const session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandbox });
 
     const result = await agent.generate({
       session,
@@ -2001,13 +2093,13 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
       },
     };
 
-    const sandboxSession = await createJustBashNetworkSandboxSession({});
+    const { sandbox } = await createTestJustBashSandbox();
     const agent = new HarnessAgent({
       harness: wrappedHarness,
       model: 'anthropic/claude-sonnet-4.6',
-      getSandboxSession: async () => sandboxSession,
+      getSandboxSession: async () => sandbox,
     });
-    const session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandbox });
 
     const generatePromise = agent.generate({
       session,
@@ -2095,13 +2187,13 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
       },
     };
 
-    const sandboxSession = await createJustBashNetworkSandboxSession({});
+    const { sandbox } = await createTestJustBashSandbox();
     const agent = new HarnessAgent({
       harness: wrappedHarness,
       model: 'anthropic/claude-sonnet-4.6',
-      getSandboxSession: async () => sandboxSession,
+      getSandboxSession: async () => sandbox,
     });
-    const session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandbox });
     triggerCancel = () => {
       void agent.cancel({ session }).catch(() => {});
     };

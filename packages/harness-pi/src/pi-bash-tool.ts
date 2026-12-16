@@ -1,5 +1,5 @@
 import { encodeHarnessPathSegment } from '@ai-sdk/harness/utils';
-import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
+import type { Experimental_SandboxWorkspace as SandboxWorkspace } from '@ai-sdk/provider-utils';
 import type {
   AgentToolResult,
   AgentToolUpdateCallback,
@@ -280,9 +280,9 @@ export class RetainedOutput {
  */
 async function executeBash(options: {
   /**
-   * Sandbox session to run the command in.
+   * Sandbox workspace to run the command in.
    */
-  session: SandboxSession;
+  workspace: SandboxWorkspace;
 
   /**
    * Working directory of the command.
@@ -309,7 +309,7 @@ async function executeBash(options: {
    */
   onUpdate?: AgentToolUpdateCallback<BashToolDetails | undefined>;
 }): Promise<AgentToolResult<BashToolDetails | undefined>> {
-  const { session, workDir, toolCallId, input, abortSignal, onUpdate } =
+  const { workspace, workDir, toolCallId, input, abortSignal, onUpdate } =
     options;
   const timeoutMs = resolveTimeoutMs({ timeout: input.timeout });
   if (abortSignal?.aborted) throw new Error('Command aborted');
@@ -375,9 +375,9 @@ async function executeBash(options: {
     else updateTimer = setTimeout(emitUpdate, delay);
   };
 
-  let exitCode: number;
+  let exitCode = 1;
   try {
-    const child = await session.spawn({
+    const child = await workspace.spawn({
       command: input.command,
       workingDirectory: workDir,
       abortSignal:
@@ -400,7 +400,7 @@ async function executeBash(options: {
       }
     };
     const [{ exitCode: code }] = await Promise.all([
-      child.wait(),
+      child.exited,
       readStream({
         stream: child.stdout,
         onText,
@@ -418,21 +418,7 @@ async function executeBash(options: {
       // A sandbox can report a stopped command as a failure, and the stopped
       // result below already reports the output that was received.
       exitCode = 1;
-    } else if (timedOut) {
-      throw new Error(
-        appendStatus({
-          text: output.snapshot().content,
-          status: `Command timed out after ${input.timeout} seconds`,
-        }),
-      );
-    } else if (abortSignal?.aborted) {
-      throw new Error(
-        appendStatus({
-          text: output.snapshot().content,
-          status: 'Command aborted',
-        }),
-      );
-    } else {
+    } else if (!timedOut && !abortSignal?.aborted) {
       throw error;
     }
   } finally {
@@ -443,6 +429,25 @@ async function executeBash(options: {
     }
   }
 
+  if (!stopped) {
+    if (timedOut) {
+      throw new Error(
+        appendStatus({
+          text: output.snapshot().content,
+          status: `Command timed out after ${input.timeout} seconds`,
+        }),
+      );
+    }
+    if (abortSignal?.aborted) {
+      throw new Error(
+        appendStatus({
+          text: output.snapshot().content,
+          status: 'Command aborted',
+        }),
+      );
+    }
+  }
+
   const truncation = output.snapshot();
   let text = truncation.content || '(no output)';
   let details: BashToolDetails | undefined;
@@ -450,9 +455,8 @@ async function executeBash(options: {
     const safeCallId = encodeHarnessPathSegment(toolCallId);
     const fullOutputPath = `/tmp/pi-bash-${safeCallId}.log`;
     const retained = output.retained;
-    await session.writeTextFile({
-      path: fullOutputPath,
-      content: retained,
+    await workspace.writeFiles({
+      files: [{ path: fullOutputPath, content: retained }],
       abortSignal,
     });
     const retainedBytes = Buffer.byteLength(retained, 'utf-8');
@@ -531,21 +535,21 @@ async function executeBash(options: {
  */
 export function createPiBashTool(options: {
   /**
-   * Sandbox session to run commands in.
+   * Sandbox workspace to run commands in.
    */
-  session: SandboxSession;
+  workspace: SandboxWorkspace;
 
   /**
    * Working directory of the commands.
    */
   workDir: string;
 }): ReturnType<typeof createBashTool> {
-  const { session, workDir } = options;
+  const { workspace, workDir } = options;
   return {
     ...createBashTool(workDir),
     execute: (toolCallId, input, abortSignal, onUpdate) =>
       executeBash({
-        session,
+        workspace,
         workDir,
         toolCallId,
         input,

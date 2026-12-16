@@ -1,21 +1,25 @@
-import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
 import { describe, expect, test } from 'vitest';
 import type { FxToolSandbox } from './fx-builtin-tools';
 import { globFxFiles, grepFxFiles, matchesFxGlob } from './fx-search-tools';
+import {
+  createMockStatProcess,
+  createTestJustBashSandbox,
+  parseStatCommandTarget,
+} from './test-helpers';
 
 async function setup() {
-  const session = await createJustBashNetworkSandboxSession();
-  const workDir = session.defaultWorkingDirectory;
+  const { sandbox: session, defaultWorkingDirectory: workDir } =
+    await createTestJustBashSandbox();
   const sandbox: FxToolSandbox = { session, workDir, home: workDir };
   const abortSignal = new AbortController().signal;
-  for (const [path, content] of Object.entries({
-    'src/a.ts': 'export const answer = 42;\n',
-    'src/nested/b.ts': 'const Answer = "forty-two";\n',
-    'README.md': 'The answer is here.\n',
-    'node_modules/pkg/index.ts': 'export const answer = 0;\n',
-  })) {
-    await session.writeTextFile({ path: `${workDir}/${path}`, content });
-  }
+  await session.workspace.writeFiles({
+    files: Object.entries({
+      'src/a.ts': 'export const answer = 42;\n',
+      'src/nested/b.ts': 'const Answer = "forty-two";\n',
+      'README.md': 'The answer is here.\n',
+      'node_modules/pkg/index.ts': 'export const answer = 0;\n',
+    }).map(([path, content]) => ({ path: `${workDir}/${path}`, content })),
+  });
   return { sandbox, abortSignal };
 }
 
@@ -158,69 +162,69 @@ function createFakeSearchSession(options: {
 }) {
   const calls: string[] = [];
   const state = { sent: 0, stopped: 0 };
-  // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox session for a test.
+  // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox for a test.
   const session = {
-    description: 'fake sandbox',
-    async stat({ path }: { path: string }) {
-      calls.push(`stat ${path}`);
-      return options.stat(path);
-    },
-    async spawn({
-      command,
-      abortSignal,
-    }: {
-      command: string;
-      abortSignal?: AbortSignal;
-    }) {
-      calls.push(command);
-      const scripted = options.command(command);
-      const iterator = scripted.chunks();
-      let finished = false;
-      let settle = () => {};
-      const drained = new Promise<void>(resolve => {
-        settle = resolve;
-      });
-      const aborted = new Promise<never>((_, reject) => {
-        abortSignal?.addEventListener(
-          'abort',
-          () => {
-            state.stopped++;
-            reject(abortSignal.reason);
-          },
-          { once: true },
-        );
-      });
-      return {
-        stdout: new ReadableStream<Uint8Array>({
-          pull(controller) {
-            const { done, value } = iterator.next();
-            if (done) {
-              if (!finished) {
-                finished = true;
-                settle();
+    workspace: {
+      async spawn({
+        command,
+        abortSignal,
+      }: {
+        command: string;
+        abortSignal?: AbortSignal;
+      }) {
+        const statTarget = parseStatCommandTarget(command);
+        if (statTarget !== undefined) {
+          calls.push(`stat ${statTarget}`);
+          return createMockStatProcess(options.stat(statTarget));
+        }
+        calls.push(command);
+        const scripted = options.command(command);
+        const iterator = scripted.chunks();
+        let finished = false;
+        let settle = () => {};
+        const drained = new Promise<void>(resolve => {
+          settle = resolve;
+        });
+        const aborted = new Promise<never>((_, reject) => {
+          abortSignal?.addEventListener(
+            'abort',
+            () => {
+              state.stopped++;
+              reject(abortSignal.reason);
+            },
+            { once: true },
+          );
+        });
+        return {
+          stdout: new ReadableStream<Uint8Array>({
+            pull(controller) {
+              const { done, value } = iterator.next();
+              if (done) {
+                if (!finished) {
+                  finished = true;
+                  settle();
+                }
+                controller.close();
+                return;
               }
+              state.sent += value.length;
+              controller.enqueue(value);
+            },
+          }),
+          stderr: new ReadableStream<Uint8Array>({
+            start(controller) {
               controller.close();
-              return;
-            }
-            state.sent += value.length;
-            controller.enqueue(value);
-          },
-        }),
-        stderr: new ReadableStream<Uint8Array>({
-          start(controller) {
-            controller.close();
-          },
-        }),
-        async wait() {
-          return Promise.race([
+            },
+          }),
+          exited: Promise.race([
             drained.then(() => ({ exitCode: scripted.exitCode ?? 0 })),
             aborted,
-          ]);
-        },
-        async kill() {
-          state.stopped++;
-        },
-      };
+          ]),
+          async kill() {
+            state.stopped++;
+          },
+        };
+      },
     },
   } as unknown as FxToolSandbox['session'];
   return { session, calls, state };
@@ -614,12 +618,16 @@ describe('searching a sandbox that prints without end', () => {
 
 describe('grep_files with a crafted file name', () => {
   test('reads a name with a line number as the file it is', async () => {
-    const session = await createJustBashNetworkSandboxSession();
-    const workDir = session.defaultWorkingDirectory;
-    await session.writeTextFile({ path: `${workDir}/a`, content: 'tiny\n' });
-    await session.writeTextFile({
-      path: `${workDir}/a:9007199254740994:b.txt`,
-      content: 'before\nmatch after\nafter\n',
+    const { sandbox: session, defaultWorkingDirectory: workDir } =
+      await createTestJustBashSandbox();
+    await session.workspace.writeFiles({
+      files: [
+        { path: `${workDir}/a`, content: 'tiny\n' },
+        {
+          path: `${workDir}/a:9007199254740994:b.txt`,
+          content: 'before\nmatch after\nafter\n',
+        },
+      ],
     });
 
     const output = await grepFxFiles({
@@ -679,21 +687,25 @@ describe('grep_files with a crafted file name', () => {
 
 describe('grep_files with a file name that is not a file', () => {
   test('searches every file when a name contains a newline', async () => {
-    const session = await createJustBashNetworkSandboxSession();
-    const workDir = session.defaultWorkingDirectory;
+    const { sandbox: session, defaultWorkingDirectory: workDir } =
+      await createTestJustBashSandbox();
     // The name is listed as two entries, one of them `-`, which a grep would
     // read as an option or as stdin if the search did not prefix it.
-    await session.writeTextFile({
-      path: `${workDir}/aaa\n-`,
-      content: 'needle in a name with a newline\n',
-    });
-    await session.writeTextFile({
-      path: `${workDir}/real.txt`,
-      content: 'needle here\n',
-    });
-    await session.writeTextFile({
-      path: `${workDir}/zzz.txt`,
-      content: 'needle there\n',
+    await session.workspace.writeFiles({
+      files: [
+        {
+          path: `${workDir}/aaa\n-`,
+          content: 'needle in a name with a newline\n',
+        },
+        {
+          path: `${workDir}/real.txt`,
+          content: 'needle here\n',
+        },
+        {
+          path: `${workDir}/zzz.txt`,
+          content: 'needle there\n',
+        },
+      ],
     });
 
     const output = await grepFxFiles({
@@ -709,15 +721,21 @@ describe('grep_files with a file name that is not a file', () => {
   });
 
   test('skips a matching line that contains a NUL byte', async () => {
-    const session = await createJustBashNetworkSandboxSession();
-    const workDir = session.defaultWorkingDirectory;
-    await session.writeBinaryFile({
-      path: `${workDir}/blob.bin`,
-      content: new Uint8Array([0x6e, 0x65, 0x65, 0x64, 0x6c, 0x65, 0x00, 0x0a]),
-    });
-    await session.writeTextFile({
-      path: `${workDir}/text.txt`,
-      content: 'needle\n',
+    const { sandbox: session, defaultWorkingDirectory: workDir } =
+      await createTestJustBashSandbox();
+    await session.workspace.writeFiles({
+      files: [
+        {
+          path: `${workDir}/blob.bin`,
+          content: new Uint8Array([
+            0x6e, 0x65, 0x65, 0x64, 0x6c, 0x65, 0x00, 0x0a,
+          ]),
+        },
+        {
+          path: `${workDir}/text.txt`,
+          content: 'needle\n',
+        },
+      ],
     });
     const sandbox = { session, workDir, home: workDir };
 
@@ -766,11 +784,15 @@ describe('grep_files with a listed name that is not a file of the search', () =>
   });
 
   test('searches a file named like an ignored directory', async () => {
-    const session = await createJustBashNetworkSandboxSession();
-    const workDir = session.defaultWorkingDirectory;
-    await session.writeTextFile({
-      path: `${workDir}/bin/build`,
-      content: 'needle in a file named build\n',
+    const { sandbox: session, defaultWorkingDirectory: workDir } =
+      await createTestJustBashSandbox();
+    await session.workspace.writeFiles({
+      files: [
+        {
+          path: `${workDir}/bin/build`,
+          content: 'needle in a file named build\n',
+        },
+      ],
     });
 
     const output = await grepFxFiles({
@@ -871,11 +893,15 @@ describe('grep_files context lines', () => {
   });
 
   test('shows context lines of a file within the context limit', async () => {
-    const session = await createJustBashNetworkSandboxSession();
-    const workDir = session.defaultWorkingDirectory;
-    await session.writeTextFile({
-      path: `${workDir}/notes.txt`,
-      content: 'one\ntwo needle\nthree\n',
+    const { sandbox: session, defaultWorkingDirectory: workDir } =
+      await createTestJustBashSandbox();
+    await session.workspace.writeFiles({
+      files: [
+        {
+          path: `${workDir}/notes.txt`,
+          content: 'one\ntwo needle\nthree\n',
+        },
+      ],
     });
     const sandbox: FxToolSandbox = { session, workDir, home: workDir };
 

@@ -1,5 +1,5 @@
 import { createGlobMatcherV2, shellQuote } from '@ai-sdk/harness/utils';
-import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
+import type { Experimental_SandboxWorkspace as SandboxWorkspace } from '@ai-sdk/provider-utils';
 import {
   formatSize,
   type EditOperations,
@@ -56,6 +56,67 @@ interface BoundedRead {
 }
 
 /**
+ * Entry kind and byte size returned by `statSandboxPath()`.
+ */
+export type SandboxPathStat = {
+  /**
+   * Entry kind: regular file, directory, or another entry type.
+   */
+  type: 'file' | 'directory' | 'other';
+
+  /**
+   * Byte size for regular files, or `0` for directories and other entry types.
+   */
+  size: number;
+};
+
+/**
+ * Inspects a path in the sandbox workspace, following symlinks like `fs.stat`.
+ * Returns `null` when the path does not exist.
+ */
+export async function statSandboxPath(options: {
+  /**
+   * Sandbox workspace to inspect.
+   */
+  workspace: SandboxWorkspace;
+
+  /**
+   * Path in the sandbox.
+   */
+  path: string;
+
+  /**
+   * Optional abort signal.
+   */
+  abortSignal?: AbortSignal;
+}): Promise<SandboxPathStat | null> {
+  const { workspace, path: targetPath, abortSignal } = options;
+  const quoted = shellQuote(targetPath);
+  const result = await workspace.run({
+    command: `p=${quoted}; if [ ! -e "$p" ]; then printf 'missing\\n'; elif [ -d "$p" ]; then printf 'directory\\t0\\n'; elif [ -f "$p" ]; then size=$(stat -L -c '%s' "$p" 2>/dev/null || stat -L -f '%z' "$p" 2>/dev/null || stat -c '%s' "$p" 2>/dev/null || stat -f '%z' "$p" 2>/dev/null || wc -c < "$p" | tr -d '[:space:]'); printf 'file\\t%s\\n' "$size"; else printf 'other\\t0\\n'; fi`,
+    abortSignal,
+  });
+  if (result.exitCode !== 0) {
+    throw new Error(
+      result.stderr.trim() || `stat failed with exit code ${result.exitCode}`,
+    );
+  }
+  const line = result.stdout.trim();
+  if (line === 'missing') return null;
+  const [kind, rawSize] = line.split('\t');
+  if (kind === 'directory') return { type: 'directory', size: 0 };
+  if (kind === 'other') return { type: 'other', size: 0 };
+  if (kind === 'file') {
+    const size = Number(rawSize);
+    return {
+      type: 'file',
+      size: Number.isSafeInteger(size) && size >= 0 ? size : 0,
+    };
+  }
+  return null;
+}
+
+/**
  * Reads at most `limitBytes` of a file with commands inside the sandbox, so the
  * host never holds more than the limit, whatever a stat reported: a file that
  * grows or is replaced between its stat and its read cannot exhaust the process
@@ -68,9 +129,9 @@ interface BoundedRead {
  */
 async function readFileBytes(options: {
   /**
-   * Sandbox session the file is in.
+   * Sandbox workspace the file is in.
    */
-  session: SandboxSession;
+  workspace: SandboxWorkspace;
 
   /**
    * Absolute path of the file.
@@ -82,7 +143,7 @@ async function readFileBytes(options: {
    */
   limitBytes: number;
 }): Promise<BoundedRead> {
-  const { session, filePath, limitBytes } = options;
+  const { workspace, filePath, limitBytes } = options;
   const quoted = shellQuote(filePath);
   /*
    * The length of the encoded text gives every window its exact size, so the
@@ -90,7 +151,7 @@ async function readFileBytes(options: {
    * `pipefail` reports a file that the sandbox cannot read, which `wc` alone
    * would hide behind its own exit status.
    */
-  const sized = await session.run({
+  const sized = await workspace.run({
     command: `set -o pipefail; base64 ${quoted} | tr -d '\\n' | wc -c`,
   });
   if (sized.exitCode !== 0) return { status: 'refused' };
@@ -118,7 +179,7 @@ async function readFileBytes(options: {
     start += READ_CHUNK_CHARS
   ) {
     const size = Math.min(READ_CHUNK_CHARS, encodedLength - start);
-    const result = await session.run({
+    const result = await workspace.run({
       command: `set -o pipefail; base64 ${quoted} | tr -d '\\n' | head -c ${start + size} | tail -c ${size}`,
     });
     const encoded = result.stdout.replace(/\s+/g, '');
@@ -234,9 +295,9 @@ const MAX_FIND_BYTES = 4 * 1024 * 1024;
  */
 export async function findSandboxFiles(options: {
   /**
-   * Sandbox session to search.
+   * Sandbox workspace to search.
    */
-  session: SandboxSession;
+  workspace: SandboxWorkspace;
 
   /**
    * Glob pattern to match.
@@ -258,7 +319,7 @@ export async function findSandboxFiles(options: {
    */
   limit: number;
 }): Promise<string[]> {
-  const { session, pattern, directory, ignore, limit } = options;
+  const { workspace, pattern, directory, ignore, limit } = options;
   const patternMatcher = createGlobMatcherV2({
     pattern,
     braceExpansion: true,
@@ -288,7 +349,7 @@ export async function findSandboxFiles(options: {
       : `\\( ${pruned
           .map(name => `-name ${shellQuote(name)}`)
           .join(' -o ')} \\) -prune -o`;
-  const result = await session.run({
+  const result = await workspace.run({
     command: `set -o pipefail; if [ -d ${quoted} ]; then find ${quoted} ! -path ${quoted} ${prune} -type f -print | head -n ${MAX_FIND_ENTRIES + 1} | head -c ${MAX_FIND_BYTES + 1}; else printf '%s\\n' ${quoted}; fi`,
   });
   let entries = result.stdout.split('\n').filter(line => line.length > 0);
@@ -391,17 +452,17 @@ const MAX_LIST_BYTES = 2 * 1024 * 1024;
  */
 export async function listSandboxDirectory(options: {
   /**
-   * Sandbox session to list.
+   * Sandbox workspace to list.
    */
-  session: SandboxSession;
+  workspace: SandboxWorkspace;
 
   /**
    * Absolute directory to list.
    */
   directory: string;
 }): Promise<string[]> {
-  const { session, directory } = options;
-  const result = await session.run({
+  const { workspace, directory } = options;
+  const result = await workspace.run({
     command: `set -o pipefail; ls -A ${shellQuote(directory)} | LC_ALL=C sort -f | head -n ${MAX_LIST_ENTRIES + 1} | head -c ${MAX_LIST_BYTES + 1}`,
   });
   let entries = result.stdout.split('\n').filter(line => line.length > 0);
@@ -426,7 +487,7 @@ export async function listSandboxDirectory(options: {
 
 /**
  * Creates the operations of Pi's read, write, edit, find and ls tools on a
- * sandbox session. Pi's tools pass absolute paths resolved against the
+ * sandbox workspace. Pi's tools pass absolute paths resolved against the
  * sandbox working directory.
  *
  * The read tool detects an image before reading it, so the bytes read for
@@ -434,11 +495,11 @@ export async function listSandboxDirectory(options: {
  */
 export function createPiSandboxOperations(options: {
   /**
-   * Sandbox session the operations act on.
+   * Sandbox workspace the operations act on.
    */
-  session: SandboxSession;
+  workspace: SandboxWorkspace;
 }): PiSandboxOperations {
-  const { session } = options;
+  const { workspace } = options;
   let lastRead: { path: string; bytes: Uint8Array } | undefined;
   let lastStat:
     | { path: string; type: 'file' | 'directory' | 'other'; size: number }
@@ -459,7 +520,7 @@ export function createPiSandboxOperations(options: {
       lastStat = undefined;
       return { type, size };
     }
-    const stat = await session.stat({ path: filePath });
+    const stat = await statSandboxPath({ workspace, path: filePath });
     return stat == null ? undefined : { type: stat.type, size: stat.size };
   };
 
@@ -495,12 +556,12 @@ export function createPiSandboxOperations(options: {
      * cannot make the host hold more than the limit.
      */
     const read = await readFileBytes({
-      session,
+      workspace,
       filePath,
       limitBytes: MAX_READ_BYTES,
     });
     if (read.status === 'refused') {
-      if ((await session.stat({ path: filePath })) == null) {
+      if ((await statSandboxPath({ workspace, path: filePath })) == null) {
         throw createNotFoundError({ operation: 'open', path: filePath });
       }
       throw new Error(
@@ -521,7 +582,7 @@ export function createPiSandboxOperations(options: {
   };
 
   const statPath = async (filePath: string) => {
-    const stat = await session.stat({ path: filePath });
+    const stat = await statSandboxPath({ workspace, path: filePath });
     if (stat == null) {
       throw createNotFoundError({ operation: 'stat', path: filePath });
     }
@@ -549,10 +610,10 @@ export function createPiSandboxOperations(options: {
     },
     // oxlint-disable-next-line ai-sdk/require-object-parameter -- Pi `WriteOperations` signature.
     async writeFile(filePath, content) {
-      await session.writeTextFile({ path: filePath, content });
+      await workspace.writeFiles({ files: [{ path: filePath, content }] });
     },
     async mkdir(directory) {
-      const result = await session.run({
+      const result = await workspace.run({
         command: `mkdir -p ${shellQuote(directory)}`,
       });
       if (result.exitCode !== 0) {
@@ -563,19 +624,19 @@ export function createPiSandboxOperations(options: {
       }
     },
     async exists(filePath) {
-      return (await session.stat({ path: filePath })) != null;
+      return (await statSandboxPath({ workspace, path: filePath })) != null;
     },
     async stat(filePath) {
       const stat = await statPath(filePath);
       return { isDirectory: () => stat.type === 'directory' };
     },
     async readdir(directory) {
-      return listSandboxDirectory({ session, directory });
+      return listSandboxDirectory({ workspace, directory });
     },
     // oxlint-disable-next-line ai-sdk/require-object-parameter -- Pi `FindOperations` signature.
     async glob(pattern, directory, globOptions) {
       return findSandboxFiles({
-        session,
+        workspace,
         pattern,
         directory,
         ignore: globOptions.ignore,

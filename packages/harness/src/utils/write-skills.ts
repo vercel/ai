@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import {
   safeParseJSON,
-  type Experimental_SandboxSession,
+  type Experimental_SandboxWorkspace,
 } from '@ai-sdk/provider-utils';
+import { runBoundedSandboxCommand } from './run-sandbox-command';
 import type { HarnessV1Skill } from '../v1';
 import {
   MAX_EXISTENCE_CHECK_OUTPUT_LENGTH,
@@ -19,7 +20,7 @@ const SAFE_MANIFEST_SKILL_NAME = /^[A-Za-z0-9._-]+$/;
 export type SkillFilePathMode = 'relative' | 'strip-leading-slashes';
 
 export type WriteSkillsOptions = {
-  sandbox: Experimental_SandboxSession;
+  sandbox: Experimental_SandboxWorkspace;
   homePath: string;
   skillsDir: string;
   skills: ReadonlyArray<HarnessV1Skill>;
@@ -228,7 +229,7 @@ async function ensureSkillsDirectory({
   rootDir,
   abortSignal,
 }: {
-  sandbox: Experimental_SandboxSession;
+  sandbox: Experimental_SandboxWorkspace;
   rootDir: string;
   abortSignal?: AbortSignal;
 }): Promise<void> {
@@ -306,7 +307,7 @@ async function readSkillsManifest({
   manifestPath,
   abortSignal,
 }: {
-  sandbox: Experimental_SandboxSession;
+  sandbox: Experimental_SandboxWorkspace;
   manifestPath: string;
   abortSignal?: AbortSignal;
 }): Promise<SkillsManifest | undefined> {
@@ -360,15 +361,19 @@ async function writeSkillsManifest({
   manifest,
   abortSignal,
 }: {
-  sandbox: Experimental_SandboxSession;
+  sandbox: Experimental_SandboxWorkspace;
   manifestPath: string;
   manifest: SkillsManifest;
   abortSignal?: AbortSignal;
 }): Promise<void> {
   const temporaryPath = `${manifestPath}.tmp`;
-  await sandbox.writeTextFile({
-    path: temporaryPath,
-    content: `${JSON.stringify(manifest, null, 2)}\n`,
+  await sandbox.writeFiles({
+    files: [
+      {
+        path: temporaryPath,
+        content: `${JSON.stringify(manifest, null, 2)}\n`,
+      },
+    ],
     abortSignal,
   });
   await runSandboxCommand({
@@ -385,13 +390,14 @@ async function assertSkillDirectoryAvailable({
   skillName,
   abortSignal,
 }: {
-  sandbox: Experimental_SandboxSession;
+  sandbox: Experimental_SandboxWorkspace;
   rootDir: string;
   skillName: string;
   abortSignal?: AbortSignal;
 }): Promise<void> {
   const skillDir = path.posix.join(rootDir, skillName);
-  const result = await sandbox.run({
+  const result = await runBoundedSandboxCommand({
+    workspace: sandbox,
     command: `test ! -e ${shellQuote(skillDir)}`,
     // Only the exit code matters, never the output.
     maxOutputLength: MAX_EXISTENCE_CHECK_OUTPUT_LENGTH,
@@ -410,7 +416,7 @@ async function removeSkillDirectories({
   skillNames,
   abortSignal,
 }: {
-  sandbox: Experimental_SandboxSession;
+  sandbox: Experimental_SandboxWorkspace;
   rootDir: string;
   skillNames: ReadonlyArray<string>;
   abortSignal?: AbortSignal;
@@ -434,7 +440,7 @@ async function writeProjectedSkills({
   skills,
   abortSignal,
 }: {
-  sandbox: Experimental_SandboxSession;
+  sandbox: Experimental_SandboxWorkspace;
   rootDir: string;
   skills: ReadonlyArray<ProjectedSkill>;
   abortSignal?: AbortSignal;
@@ -442,9 +448,10 @@ async function writeProjectedSkills({
   for (const skill of skills) {
     const skillDir = path.posix.join(rootDir, skill.name);
     for (const file of skill.files) {
-      await sandbox.writeTextFile({
-        path: path.posix.join(skillDir, file.path),
-        content: file.content,
+      await sandbox.writeFiles({
+        files: [
+          { path: path.posix.join(skillDir, file.path), content: file.content },
+        ],
         abortSignal,
       });
     }
@@ -457,12 +464,13 @@ async function runSandboxCommand({
   abortSignal,
   errorMessage,
 }: {
-  sandbox: Experimental_SandboxSession;
+  sandbox: Experimental_SandboxWorkspace;
   command: string;
   abortSignal?: AbortSignal;
   errorMessage: string;
 }): Promise<void> {
-  const result = await sandbox.run({
+  const result = await runBoundedSandboxCommand({
+    workspace: sandbox,
     command,
     // The output is only used in the error message below.
     maxOutputLength: MAX_DIAGNOSTIC_OUTPUT_LENGTH,

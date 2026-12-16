@@ -16,6 +16,7 @@ import {
   isFxToolOutput,
   readFxIntegerField,
   resolveFxPathField,
+  statFxSandboxPath,
   toFxToolError,
   type FxToolPath,
 } from './fx-tool-paths';
@@ -167,7 +168,7 @@ async function runSearchCommand(options: {
     abortSignal,
     limitController.signal,
   ]);
-  const child = await sandbox.session.spawn({
+  const child = await sandbox.session.workspace.spawn({
     command,
     workingDirectory: sandbox.workDir,
     abortSignal: commandAbortSignal,
@@ -175,7 +176,7 @@ async function runSearchCommand(options: {
   let exitCode: number | undefined;
   try {
     const [result] = await Promise.all([
-      child.wait(),
+      child.exited,
       readFxChunks({
         stream: child.stdout,
         onChunk,
@@ -422,7 +423,12 @@ export async function globFxFiles(options: {
     home: sandbox.home,
   });
   if (isFxToolOutput(root)) return root;
-  const stat = await sandbox.session.stat({ path: root.abs, abortSignal });
+  const stat = await statFxSandboxPath({
+    workspace: sandbox.session.workspace,
+    workDir: sandbox.workDir,
+    path: root.abs,
+    abortSignal,
+  });
   if (stat == null) {
     return toFxToolError({
       text: `Unable to resolve glob search root: ${String(input.path)} (FileNotFound)`,
@@ -554,7 +560,12 @@ async function readContextLines(options: {
   abortSignal: AbortSignal;
 }): Promise<string[] | undefined> {
   const { sandbox, path, abortSignal } = options;
-  const stat = await sandbox.session.stat({ path, abortSignal });
+  const stat = await statFxSandboxPath({
+    workspace: sandbox.session.workspace,
+    workDir: sandbox.workDir,
+    path,
+    abortSignal,
+  });
   if (stat == null || stat.type !== 'file' || stat.size > CONTEXT_FILE_BYTES) {
     return undefined;
   }
@@ -701,7 +712,12 @@ export async function grepFxFiles(options: {
     home: sandbox.home,
   });
   if (isFxToolOutput(root)) return root;
-  const stat = await sandbox.session.stat({ path: root.abs, abortSignal });
+  const stat = await statFxSandboxPath({
+    workspace: sandbox.session.workspace,
+    workDir: sandbox.workDir,
+    path: root.abs,
+    abortSignal,
+  });
   if (stat == null) {
     return toFxToolError({
       text: `Unable to stat search root: ${root.abs} (FileNotFound)`,

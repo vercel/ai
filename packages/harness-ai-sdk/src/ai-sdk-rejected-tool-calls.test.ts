@@ -1,7 +1,7 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import type { LanguageModelV4StreamPart } from '@ai-sdk/provider';
-import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
-import { tool } from 'ai';
+import { justBashSandbox } from '@ai-sdk/sandbox-just-bash';
+import { experimental_createSandbox, tool } from 'ai';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod/v4';
 import { createAiSdk, type AiSdkBuiltinToolDefinition } from './ai-sdk-harness';
@@ -189,7 +189,9 @@ describe('rejected tool calls', () => {
       ],
     });
 
-    const sandboxSession = await createJustBashNetworkSandboxSession();
+    const sandbox = await experimental_createSandbox({
+      provider: justBashSandbox,
+    });
     try {
       const agent = new HarnessAgent({
         harness: createAiSdk({
@@ -197,10 +199,10 @@ describe('rejected tool calls', () => {
             deletePath: createRestrictedBuiltinTool({ executed }),
           },
         }),
-        getSandboxSession: async () => sandboxSession,
+        getSandboxSession: async () => sandbox,
       });
 
-      const session = await agent.createSession({ sandboxSession });
+      const session = await agent.createSession({ sandbox });
       const result = await agent.generate({
         session,
         prompt: 'Delete ../secrets.txt',
@@ -222,7 +224,7 @@ describe('rejected tool calls', () => {
       expect(String(results[0]?.output?.value)).toContain('Invalid input');
     } finally {
       restore();
-      await sandboxSession.destroy();
+      await sandbox.delete();
     }
   });
 
@@ -252,7 +254,9 @@ describe('rejected tool calls', () => {
       ],
     });
 
-    const sandboxSession = await createJustBashNetworkSandboxSession();
+    const sandbox = await experimental_createSandbox({
+      provider: justBashSandbox,
+    });
     try {
       const agent = new HarnessAgent({
         harness: createAiSdk({
@@ -275,10 +279,10 @@ describe('rejected tool calls', () => {
             },
           },
         }),
-        getSandboxSession: async () => sandboxSession,
+        getSandboxSession: async () => sandbox,
       });
 
-      const session = await agent.createSession({ sandboxSession });
+      const session = await agent.createSession({ sandbox });
       const result = await agent.generate({
         session,
         prompt: 'Read notes.txt and then overwrite it',
@@ -296,7 +300,7 @@ describe('rejected tool calls', () => {
       }
     } finally {
       restore();
-      await sandboxSession.destroy();
+      await sandbox.delete();
     }
   });
 
@@ -317,7 +321,9 @@ describe('rejected tool calls', () => {
       ],
     });
 
-    const sandboxSession = await createJustBashNetworkSandboxSession();
+    const sandbox = await experimental_createSandbox({
+      provider: justBashSandbox,
+    });
     try {
       const agent = new HarnessAgent({
         harness: createAiSdk({
@@ -325,10 +331,10 @@ describe('rejected tool calls', () => {
             deletePath: createRestrictedBuiltinTool({ executed }),
           },
         }),
-        getSandboxSession: async () => sandboxSession,
+        getSandboxSession: async () => sandbox,
       });
 
-      const session = await agent.createSession({ sandboxSession });
+      const session = await agent.createSession({ sandbox });
       const result = await agent.generate({
         session,
         prompt: 'Delete notes/draft.txt',
@@ -345,7 +351,7 @@ describe('rejected tool calls', () => {
       expect(results[0]?.output?.type).toBe('json');
     } finally {
       restore();
-      await sandboxSession.destroy();
+      await sandbox.delete();
     }
   });
 
@@ -366,7 +372,9 @@ describe('rejected tool calls', () => {
       ],
     });
 
-    const sandboxSession = await createJustBashNetworkSandboxSession();
+    const sandbox = await experimental_createSandbox({
+      provider: justBashSandbox,
+    });
     try {
       const agent = new HarnessAgent({
         harness: createAiSdk(),
@@ -380,10 +388,10 @@ describe('rejected tool calls', () => {
             },
           }),
         },
-        getSandboxSession: async () => sandboxSession,
+        getSandboxSession: async () => sandbox,
       });
 
-      const session = await agent.createSession({ sandboxSession });
+      const session = await agent.createSession({ sandbox });
       const result = await agent.generate({
         session,
         prompt: 'Look up the secret',
@@ -400,7 +408,7 @@ describe('rejected tool calls', () => {
       expect(results[0]?.output?.type).toBe('error-text');
     } finally {
       restore();
-      await sandboxSession.destroy();
+      await sandbox.delete();
     }
   });
 
@@ -437,15 +445,17 @@ describe('rejected tool calls', () => {
       ],
     });
 
-    const sandboxSession = await createJustBashNetworkSandboxSession();
+    const sandbox = await experimental_createSandbox({
+      provider: justBashSandbox,
+    });
     try {
       const agent = new HarnessAgent({
         harness: createAiSdk(),
         mcpServers: { demo: { url: mcpServer.url } },
-        getSandboxSession: async () => sandboxSession,
+        getSandboxSession: async () => sandbox,
       });
 
-      const session = await agent.createSession({ sandboxSession });
+      const session = await agent.createSession({ sandbox });
       const result = await agent.generate({ session, prompt: 'Echo hello' });
 
       expect(result.text).toBe('The echo was refused.');
@@ -459,7 +469,7 @@ describe('rejected tool calls', () => {
       expect(results[0]?.output?.type).toBe('error-text');
     } finally {
       restore();
-      await sandboxSession.destroy();
+      await sandbox.delete();
       await mcpServer.close();
     }
   });
@@ -480,14 +490,16 @@ describe('rejected tool calls', () => {
       ],
     });
 
-    const sandboxSession = await createJustBashNetworkSandboxSession();
+    const sandbox = await experimental_createSandbox({
+      provider: justBashSandbox,
+    });
     try {
       const agent = new HarnessAgent({
         harness: createAiSdk({ tools: createAiSdkBuiltinTools() }),
-        getSandboxSession: async () => sandboxSession,
+        getSandboxSession: async () => sandbox,
       });
 
-      const session = await agent.createSession({ sandboxSession });
+      const session = await agent.createSession({ sandbox });
       const result = await agent.generate({
         session,
         prompt: 'Ask me something',
@@ -504,7 +516,7 @@ describe('rejected tool calls', () => {
       expect(results[0]?.output?.type).toBe('error-text');
     } finally {
       restore();
-      await sandboxSession.destroy();
+      await sandbox.delete();
     }
   });
 
@@ -527,7 +539,9 @@ describe('rejected tool calls', () => {
       ],
     });
 
-    const sandboxSession = await createJustBashNetworkSandboxSession();
+    const sandbox = await experimental_createSandbox({
+      provider: justBashSandbox,
+    });
     try {
       const agent = new HarnessAgent({
         harness: createAiSdk({
@@ -547,10 +561,10 @@ describe('rejected tool calls', () => {
             );
           },
         }),
-        getSandboxSession: async () => sandboxSession,
+        getSandboxSession: async () => sandbox,
       });
 
-      const session = await agent.createSession({ sandboxSession });
+      const session = await agent.createSession({ sandbox });
       await agent.generate({
         session,
         prompt: 'Delete ../secrets.txt',
@@ -565,7 +579,7 @@ describe('rejected tool calls', () => {
       expect(calls).toHaveLength(1);
     } finally {
       restore();
-      await sandboxSession.destroy();
+      await sandbox.delete();
     }
   });
 
@@ -593,7 +607,9 @@ describe('rejected tool calls', () => {
       ],
     });
 
-    const sandboxSession = await createJustBashNetworkSandboxSession();
+    const sandbox = await experimental_createSandbox({
+      provider: justBashSandbox,
+    });
     try {
       const agent = new HarnessAgent({
         harness: createAiSdk({
@@ -607,10 +623,10 @@ describe('rejected tool calls', () => {
             }),
           },
         }),
-        getSandboxSession: async () => sandboxSession,
+        getSandboxSession: async () => sandbox,
       });
 
-      const session = await agent.createSession({ sandboxSession });
+      const session = await agent.createSession({ sandbox });
       pauseTurn = async () => {
         await agent.pause({ session });
       };
@@ -645,7 +661,7 @@ describe('rejected tool calls', () => {
       ).toHaveLength(1);
     } finally {
       restore();
-      await sandboxSession.destroy();
+      await sandbox.delete();
     }
   });
 });

@@ -2,10 +2,13 @@ import {
   HarnessCapabilityUnsupportedError,
   type HarnessV2Log,
   type HarnessV2LogAdapterEvent,
-  type HarnessV2NetworkSandboxSession,
+  type HarnessV2ScopedSandboxSession,
 } from '@ai-sdk/harness';
 import { isSandboxCredentialPlaceholder } from '@ai-sdk/harness/utils';
-import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
+import {
+  InvalidArgumentError,
+  UnsupportedFunctionalityError,
+} from '@ai-sdk/provider';
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -46,10 +49,10 @@ function createFakeLog(): {
 function createFakeNetworkSandbox() {
   const addRequestTransformations = vi.fn(async () => {});
   return {
-    // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox session for unit tests.
+    // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox for unit tests.
     sandboxSession: {
       addRequestTransformations,
-    } as unknown as HarnessV2NetworkSandboxSession,
+    } as unknown as HarnessV2ScopedSandboxSession,
     addRequestTransformations,
   };
 }
@@ -312,22 +315,24 @@ describe('prepareClaudeCodeSandboxAuth', () => {
     expect(adapterEvents).toHaveLength(1);
     expect(adapterEvents[0].type).toBe(CLAUDE_CODE_CREDENTIAL_EVENT_TYPE);
 
-    expect(addRequestTransformations).toHaveBeenCalledWith([
-      {
-        match: {
-          host: 'ai-gateway.vercel.sh',
-          headers: [
-            {
-              key: { exact: 'x-api-key' },
-              value: { exact: env.ANTHROPIC_API_KEY },
-            },
-          ],
+    expect(addRequestTransformations).toHaveBeenCalledWith({
+      transformations: [
+        {
+          match: {
+            host: 'ai-gateway.vercel.sh',
+            headers: [
+              {
+                key: { exact: 'x-api-key' },
+                value: { exact: env.ANTHROPIC_API_KEY },
+              },
+            ],
+          },
+          transform: {
+            headers: { 'x-api-key': 'vck-real-key' },
+          },
         },
-        transform: {
-          headers: { 'x-api-key': 'vck-real-key' },
-        },
-      },
-    ]);
+      ],
+    });
 
     const envSecond = await prepareClaudeCodeSandboxAuth({
       sandboxSession,
@@ -363,22 +368,24 @@ describe('prepareClaudeCodeSandboxAuth', () => {
     expect(env.ANTHROPIC_BASE_URL).toBe('https://proxy.example.com');
     expect(isSandboxCredentialPlaceholder(env.ANTHROPIC_API_KEY)).toBe(true);
     expect(env.ANTHROPIC_AUTH_TOKEN).toBeUndefined();
-    expect(addRequestTransformations).toHaveBeenCalledWith([
-      {
-        match: {
-          host: 'proxy.example.com',
-          headers: [
-            {
-              key: { exact: 'x-api-key' },
-              value: { exact: env.ANTHROPIC_API_KEY },
-            },
-          ],
+    expect(addRequestTransformations).toHaveBeenCalledWith({
+      transformations: [
+        {
+          match: {
+            host: 'proxy.example.com',
+            headers: [
+              {
+                key: { exact: 'x-api-key' },
+                value: { exact: env.ANTHROPIC_API_KEY },
+              },
+            ],
+          },
+          transform: {
+            headers: { 'x-api-key': 'sk-ant-real' },
+          },
         },
-        transform: {
-          headers: { 'x-api-key': 'sk-ant-real' },
-        },
-      },
-    ]);
+      ],
+    });
   });
 
   test('configures Bearer transform and ANTHROPIC_AUTH_TOKEN placeholder for direct mode without ANTHROPIC_API_KEY', async () => {
@@ -402,22 +409,24 @@ describe('prepareClaudeCodeSandboxAuth', () => {
     expect(env.ANTHROPIC_BASE_URL).toBe('https://api.anthropic.com');
     expect(isSandboxCredentialPlaceholder(env.ANTHROPIC_AUTH_TOKEN)).toBe(true);
     expect(env.ANTHROPIC_API_KEY).toBeUndefined();
-    expect(addRequestTransformations).toHaveBeenCalledWith([
-      {
-        match: {
-          host: 'api.anthropic.com',
-          headers: [
-            {
-              key: { exact: 'Authorization' },
-              value: { exact: `Bearer ${env.ANTHROPIC_AUTH_TOKEN}` },
-            },
-          ],
+    expect(addRequestTransformations).toHaveBeenCalledWith({
+      transformations: [
+        {
+          match: {
+            host: 'api.anthropic.com',
+            headers: [
+              {
+                key: { exact: 'Authorization' },
+                value: { exact: `Bearer ${env.ANTHROPIC_AUTH_TOKEN}` },
+              },
+            ],
+          },
+          transform: {
+            headers: { Authorization: 'Bearer bearer-real-token' },
+          },
         },
-        transform: {
-          headers: { Authorization: 'Bearer bearer-real-token' },
-        },
-      },
-    ]);
+      ],
+    });
   });
 
   test('configures Bearer transform and CLAUDE_CODE_OAUTH_TOKEN placeholder for login mode', async () => {
@@ -444,28 +453,36 @@ describe('prepareClaudeCodeSandboxAuth', () => {
       true,
     );
     expect(env.ANTHROPIC_API_KEY).toBeUndefined();
-    expect(addRequestTransformations).toHaveBeenCalledWith([
-      {
-        match: {
-          host: 'api.anthropic.com',
-          headers: [
-            {
-              key: { exact: 'Authorization' },
-              value: { exact: `Bearer ${env.CLAUDE_CODE_OAUTH_TOKEN}` },
-            },
-          ],
+    expect(addRequestTransformations).toHaveBeenCalledWith({
+      transformations: [
+        {
+          match: {
+            host: 'api.anthropic.com',
+            headers: [
+              {
+                key: { exact: 'Authorization' },
+                value: { exact: `Bearer ${env.CLAUDE_CODE_OAUTH_TOKEN}` },
+              },
+            ],
+          },
+          transform: {
+            headers: { Authorization: 'Bearer oauth-real-access' },
+          },
         },
-        transform: {
-          headers: { Authorization: 'Bearer oauth-real-access' },
-        },
-      },
-    ]);
+      ],
+    });
   });
 
   test('throws HarnessCapabilityUnsupportedError when sandbox lacks request transformations', async () => {
     const { log } = createFakeLog();
-    // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox session for unit tests.
-    const sandboxWithoutNetwork = {} as unknown as SandboxSession;
+    // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox for unit tests.
+    const sandboxWithoutNetwork = {
+      addRequestTransformations: vi.fn(async () => {
+        throw new UnsupportedFunctionalityError({
+          functionality: 'sandbox request transformations',
+        });
+      }),
+    } as unknown as HarnessV2ScopedSandboxSession;
 
     await expect(
       prepareClaudeCodeSandboxAuth({
@@ -478,5 +495,31 @@ describe('prepareClaudeCodeSandboxAuth', () => {
         },
       }),
     ).rejects.toThrow(HarnessCapabilityUnsupportedError);
+  });
+
+  test('rethrows InvalidArgumentError from addRequestTransformations without wrapping', async () => {
+    const { log } = createFakeLog();
+    const policyConflict = new InvalidArgumentError({
+      argument: 'transformations',
+      message: 'conflicting network policy',
+    });
+    // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox for unit tests.
+    const sandboxWithConflict = {
+      addRequestTransformations: vi.fn(async () => {
+        throw policyConflict;
+      }),
+    } as unknown as HarnessV2ScopedSandboxSession;
+
+    await expect(
+      prepareClaudeCodeSandboxAuth({
+        sandboxSession: sandboxWithConflict,
+        log,
+        authentication: {
+          mode: 'ai-gateway',
+          apiKey: 'vck-real-key',
+          baseUrl: 'https://ai-gateway.vercel.sh',
+        },
+      }),
+    ).rejects.toBe(policyConflict);
   });
 });

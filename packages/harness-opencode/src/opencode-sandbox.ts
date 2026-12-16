@@ -1,7 +1,11 @@
 import { posix } from 'node:path';
 import type { HarnessV2ScopedSandboxSession } from '@ai-sdk/harness';
-import { createGlobMatcherV2, shellQuote } from '@ai-sdk/harness/utils';
-import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
+import {
+  createGlobMatcherV2,
+  runBoundedSandboxCommand,
+  shellQuote,
+} from '@ai-sdk/harness/utils';
+import type { Experimental_SandboxWorkspace as SandboxWorkspace } from '@ai-sdk/provider-utils';
 import type { Environment } from '@opencode/core/environment/index';
 import type { Ripgrep } from '@opencode/core/ripgrep';
 import type { Entry, Match } from '@opencode/schema/filesystem';
@@ -30,6 +34,156 @@ const SHELL_BINARIES = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh']);
 const MAX_OPENCODE_READ_BYTES = 10 * 1024 * 1024;
 const MAX_SHELL_OUTPUT_BYTES = 16 * 1024 * 1024;
 const MAX_SEARCH_OUTPUT_LENGTH = 4 * 1024 * 1024;
+const MAX_PATH_OP_OUTPUT_LENGTH = 64 * 1024;
+const MAX_LIST_DIRECTORY_OUTPUT_LENGTH = 8 * 1024 * 1024;
+const NOT_FOUND_EXIT_CODE = 3;
+const WRONG_TYPE_EXIT_CODE = 4;
+
+const EXIT_MISSING_FUNCTION = [
+  'exit_missing() {',
+  '  error=$(LC_ALL=C; { : < "$1"; } 2>&1)',
+  '  case $error in',
+  `    *": No such file or directory" | *": Not a directory") exit ${NOT_FOUND_EXIT_CODE} ;;`,
+  '  esac',
+  '  echo "${error:-Cannot access $1}" >&2',
+  '  exit 1',
+  '}',
+].join('\n');
+
+/**
+ * Stats a path inside the sandbox workspace via a bounded bash command,
+ * returning `null` when the path does not exist.
+ */
+async function statSandboxPath(options: {
+  workspace: SandboxWorkspace;
+  path: string;
+  abortSignal?: AbortSignal;
+}): Promise<{ type: 'file' | 'directory' | 'other'; size: number } | null> {
+  const command = [
+    `target=${shellQuote(options.path)}`,
+    EXIT_MISSING_FUNCTION,
+    '[ -e "$target" ] || exit_missing "$target"',
+    'if [ -f "$target" ]; then type=file; elif [ -d "$target" ]; then type=directory; else type=other; fi',
+    'size=$(stat -L -c %s -- "$target" 2>/dev/null || stat -L -f %z -- "$target" 2>/dev/null || stat -c %s -- "$target" 2>/dev/null) || exit 1',
+    `printf '%s %s' "$type" "$size"`,
+  ].join('\n');
+  const result = await runBoundedSandboxCommand({
+    workspace: options.workspace,
+    command,
+    maxOutputLength: MAX_PATH_OP_OUTPUT_LENGTH,
+    abortSignal: options.abortSignal,
+  });
+  if (result.exitCode === NOT_FOUND_EXIT_CODE) return null;
+  if (result.exitCode !== 0) {
+    throw new Error(
+      `Failed to stat ${options.path}: ${result.stderr.trim() || `exit ${result.exitCode}`}`,
+    );
+  }
+  const [type, size] = result.stdout.trim().split(' ');
+  return {
+    type: type === 'file' || type === 'directory' ? type : 'other',
+    size: Number(size),
+  };
+}
+
+/**
+ * Lists directory entries inside the sandbox workspace via a bounded bash
+ * command, returning `null` when the directory does not exist.
+ */
+async function listSandboxDirectory(options: {
+  workspace: SandboxWorkspace;
+  path: string;
+  abortSignal?: AbortSignal;
+}): Promise<Array<{
+  name: string;
+  type: 'file' | 'directory' | 'symlink' | 'other';
+}> | null> {
+  const command = [
+    `target=${shellQuote(options.path)}`,
+    EXIT_MISSING_FUNCTION,
+    'if [ ! -d "$target" ]; then',
+    '  [ -e "$target" ] || exit_missing "$target"',
+    '  echo "Not a directory" >&2',
+    `  exit ${WRONG_TYPE_EXIT_CODE}`,
+    'fi',
+    'case $target in /*) dir=$target ;; *) dir=./$target ;; esac',
+    'cd -P -- "$dir" || exit 1',
+    '[ -r . ] || { echo "Permission denied" >&2; exit 1; }',
+    'shopt -s dotglob nullglob',
+    'for name in *; do',
+    '  if [ -L "$name" ]; then type=symlink',
+    '  elif [ -f "$name" ]; then type=file',
+    '  elif [ -d "$name" ]; then type=directory',
+    '  else type=other',
+    '  fi',
+    `  printf '%s %s\\0' "$type" "$name"`,
+    'done',
+  ].join('\n');
+  const result = await runBoundedSandboxCommand({
+    workspace: options.workspace,
+    command,
+    maxOutputLength: MAX_LIST_DIRECTORY_OUTPUT_LENGTH,
+    abortSignal: options.abortSignal,
+  });
+  if (result.exitCode === NOT_FOUND_EXIT_CODE) return null;
+  if (result.exitCode !== 0) {
+    throw new Error(
+      `Failed to list ${options.path}: ${result.stderr.trim() || `exit ${result.exitCode}`}`,
+    );
+  }
+  return result.stdout
+    .split('\0')
+    .filter(record => record !== '')
+    .map(record => {
+      const separator = record.indexOf(' ');
+      const rawType = record.slice(0, separator);
+      const type =
+        rawType === 'file' || rawType === 'directory' || rawType === 'symlink'
+          ? rawType
+          : 'other';
+      return {
+        name: record.slice(separator + 1),
+        type,
+      };
+    });
+}
+
+/**
+ * Deletes a file or symlink inside the sandbox workspace via a bounded bash
+ * command, returning `false` when the path does not exist.
+ */
+async function deleteSandboxFile(options: {
+  workspace: SandboxWorkspace;
+  path: string;
+  abortSignal?: AbortSignal;
+}): Promise<boolean> {
+  const command = [
+    `target=${shellQuote(options.path)}`,
+    EXIT_MISSING_FUNCTION,
+    'if [ -d "$target" ] && [ ! -L "$target" ]; then',
+    '  echo "Is a directory" >&2',
+    `  exit ${WRONG_TYPE_EXIT_CODE}`,
+    'fi',
+    '[ -e "$target" ] || [ -L "$target" ] || exit_missing "$target"',
+    'rm -f -- "$target"',
+  ].join('\n');
+  const result = await runBoundedSandboxCommand({
+    workspace: options.workspace,
+    command,
+    maxOutputLength: MAX_PATH_OP_OUTPUT_LENGTH,
+    abortSignal: options.abortSignal,
+  });
+  if (result.exitCode === NOT_FOUND_EXIT_CODE) return false;
+  if (result.exitCode === WRONG_TYPE_EXIT_CODE) {
+    throw new Error(`Cannot delete ${options.path}: it is a directory.`);
+  }
+  if (result.exitCode !== 0) {
+    throw new Error(
+      `Failed to delete ${options.path}: ${result.stderr.trim() || `exit ${result.exitCode}`}`,
+    );
+  }
+  return true;
+}
 
 /**
  * Reads only the requested byte range `[offset, offset + length)` from a
@@ -449,7 +603,7 @@ export function createOpenCodeSandboxEnvironment(options: {
   const onSandbox = <T, E = Environment.Failed>(params: {
     path: string;
     work: (ctx: {
-      session: HarnessV2ScopedSandboxSession;
+      workspace: SandboxWorkspace;
       workDir: string;
       resolvedPath: string;
       abortSignal: AbortSignal;
@@ -466,7 +620,7 @@ export function createOpenCodeSandboxEnvironment(options: {
           workspaceDir,
         });
         return params.work({
-          session,
+          workspace: session.workspace,
           workDir,
           resolvedPath,
           abortSignal,
@@ -496,8 +650,12 @@ export function createOpenCodeSandboxEnvironment(options: {
     read: (filePath, range) =>
       onSandbox({
         path: filePath,
-        work: async ({ session, resolvedPath, abortSignal }) => {
-          const stat = await session.stat({ path: resolvedPath, abortSignal });
+        work: async ({ workspace, resolvedPath, abortSignal }) => {
+          const stat = await statSandboxPath({
+            workspace,
+            path: resolvedPath,
+            abortSignal,
+          });
           if (stat == null) {
             throw Object.assign(new Error('not found'), { code: 'ENOENT' });
           }
@@ -508,7 +666,7 @@ export function createOpenCodeSandboxEnvironment(options: {
             });
           }
           if (range != null) {
-            const stream = await session.readFile({
+            const stream = await workspace.readFile({
               path: resolvedPath,
               abortSignal,
             });
@@ -531,7 +689,7 @@ export function createOpenCodeSandboxEnvironment(options: {
               bytes,
             };
           }
-          const bytes = await session.readBinaryFile({
+          const bytes = await workspace.readBinaryFile({
             path: resolvedPath,
             abortSignal,
           });
@@ -568,10 +726,9 @@ export function createOpenCodeSandboxEnvironment(options: {
     write: (filePath, bytes) =>
       onSandbox({
         path: filePath,
-        work: async ({ session, resolvedPath, abortSignal }) => {
-          await session.writeBinaryFile({
-            path: resolvedPath,
-            content: bytes,
+        work: async ({ workspace, resolvedPath, abortSignal }) => {
+          await workspace.writeFiles({
+            files: [{ path: resolvedPath, content: bytes }],
             abortSignal,
           });
         },
@@ -580,8 +737,12 @@ export function createOpenCodeSandboxEnvironment(options: {
     stat: filePath =>
       onSandbox({
         path: filePath,
-        work: async ({ session, resolvedPath, abortSignal }) => {
-          const stat = await session.stat({ path: resolvedPath, abortSignal });
+        work: async ({ workspace, resolvedPath, abortSignal }) => {
+          const stat = await statSandboxPath({
+            workspace,
+            path: resolvedPath,
+            abortSignal,
+          });
           if (stat == null) {
             throw Object.assign(new Error('not found'), { code: 'ENOENT' });
           }
@@ -600,8 +761,12 @@ export function createOpenCodeSandboxEnvironment(options: {
     list: dirPath =>
       onSandbox({
         path: dirPath,
-        work: async ({ session, resolvedPath, abortSignal }) => {
-          const stat = await session.stat({ path: resolvedPath, abortSignal });
+        work: async ({ workspace, resolvedPath, abortSignal }) => {
+          const stat = await statSandboxPath({
+            workspace,
+            path: resolvedPath,
+            abortSignal,
+          });
           if (stat == null) {
             throw Object.assign(new Error('not found'), { code: 'ENOENT' });
           }
@@ -611,7 +776,8 @@ export function createOpenCodeSandboxEnvironment(options: {
               actual: stat.type,
             });
           }
-          const entries = await session.listDirectory({
+          const entries = await listSandboxDirectory({
+            workspace,
             path: resolvedPath,
             abortSignal,
           });
@@ -644,25 +810,33 @@ export function createOpenCodeSandboxEnvironment(options: {
     remove: filePath =>
       onSandbox({
         path: filePath,
-        work: async ({ session, resolvedPath, abortSignal }) => {
-          await session.deleteFile({ path: resolvedPath, abortSignal });
+        work: async ({ workspace, resolvedPath, abortSignal }) => {
+          await deleteSandboxFile({
+            workspace,
+            path: resolvedPath,
+            abortSignal,
+          });
         },
       }),
 
     move: (from, to) =>
       onSandbox({
         path: from,
-        work: async ({ session, workDir, resolvedPath, abortSignal }) => {
+        work: async ({ workspace, workDir, resolvedPath, abortSignal }) => {
           const resolvedTo = resolveSandboxWorkDirPath({
             targetPath: to,
             workDir,
             workspaceDir,
           });
-          const stat = await session.stat({ path: resolvedPath, abortSignal });
+          const stat = await statSandboxPath({
+            workspace,
+            path: resolvedPath,
+            abortSignal,
+          });
           if (stat == null) {
             throw Object.assign(new Error('not found'), { code: 'ENOENT' });
           }
-          const result = await session.run({
+          const result = await workspace.run({
             command: `mv -- ${shellQuote(resolvedPath)} ${shellQuote(resolvedTo)}`,
             workingDirectory: workDir,
             abortSignal,
@@ -682,8 +856,8 @@ export function createOpenCodeSandboxEnvironment(options: {
     mkdir: dirPath =>
       onSandbox({
         path: dirPath,
-        work: async ({ session, workDir, resolvedPath, abortSignal }) => {
-          const result = await session.run({
+        work: async ({ workspace, workDir, resolvedPath, abortSignal }) => {
+          const result = await workspace.run({
             command: `mkdir -p -- ${shellQuote(resolvedPath)}`,
             workingDirectory: workDir,
             abortSignal,
@@ -699,8 +873,8 @@ export function createOpenCodeSandboxEnvironment(options: {
     append: (filePath, bytes) =>
       onSandbox({
         path: filePath,
-        work: async ({ session, resolvedPath, abortSignal }) => {
-          const existing = await session.readBinaryFile({
+        work: async ({ workspace, resolvedPath, abortSignal }) => {
+          const existing = await workspace.readBinaryFile({
             path: resolvedPath,
             abortSignal,
           });
@@ -715,9 +889,8 @@ export function createOpenCodeSandboxEnvironment(options: {
             combined.set(existing, 0);
             combined.set(bytes, existing.length);
           }
-          await session.writeBinaryFile({
-            path: resolvedPath,
-            content: combined,
+          await workspace.writeFiles({
+            files: [{ path: resolvedPath, content: combined }],
             abortSignal,
           });
         },
@@ -730,7 +903,7 @@ export function createOpenCodeSandboxEnvironment(options: {
       const standard = command._tag === 'StandardCommand';
       const budget = { totalBytes: 0, overflowed: false };
       let spawnedProcess:
-        | Awaited<ReturnType<SandboxSession['spawn']>>
+        | Awaited<ReturnType<SandboxWorkspace['spawn']>>
         | undefined;
       let running = true;
 
@@ -744,7 +917,7 @@ export function createOpenCodeSandboxEnvironment(options: {
       const startPromise: Promise<
         | {
             kind: 'spawned';
-            process: Awaited<ReturnType<SandboxSession['spawn']>>;
+            process: Awaited<ReturnType<SandboxWorkspace['spawn']>>;
           }
         | {
             kind: 'fallback';
@@ -778,7 +951,7 @@ export function createOpenCodeSandboxEnvironment(options: {
                   workspaceDir,
                 })
               : workDir;
-          const proc = await session.spawn({
+          const proc = await session.workspace.spawn({
             command: script,
             workingDirectory: cwd,
             env: buildSandboxCommandEnv({
@@ -809,7 +982,7 @@ export function createOpenCodeSandboxEnvironment(options: {
           return started.exitCode;
         }
         try {
-          const result = await started.process.wait();
+          const result = await started.process.exited;
           return result.exitCode;
         } catch {
           return 124;
@@ -1007,7 +1180,8 @@ export function wrapRipgrepWithSandboxFallback(options: {
       workspaceDir,
     });
     const hiddenFilter = params.hidden ? '' : " ! -path '*/.*'";
-    const result = await session.run({
+    const result = await runBoundedSandboxCommand({
+      workspace: session.workspace,
       command: `find . \\( -name .git -o -name node_modules \\) -prune -o -type f${hiddenFilter} -print 2>/dev/null | head -c ${MAX_SEARCH_OUTPUT_LENGTH}`,
       workingDirectory: resolvedCwd,
       maxOutputLength: MAX_SEARCH_OUTPUT_LENGTH,
@@ -1080,7 +1254,8 @@ export function wrapRipgrepWithSandboxFallback(options: {
       command = `find . \\( -name .git -o -name node_modules \\) -prune -o -type f${includeClause} -exec ${grepCmd} /dev/null {} +`;
     }
 
-    const result = await session.run({
+    const result = await runBoundedSandboxCommand({
+      workspace: session.workspace,
       command: `${command} 2>/dev/null | head -c ${MAX_SEARCH_OUTPUT_LENGTH}`,
       workingDirectory: resolvedCwd,
       maxOutputLength: MAX_SEARCH_OUTPUT_LENGTH,

@@ -13,13 +13,14 @@ npm i ai @ai-sdk/harness-ai-sdk @ai-sdk/harness @ai-sdk/sandbox-vercel zod
 ## Usage
 
 ```ts
+import {
+  experimental_createSandbox as createSandbox,
+  experimental_getSandbox as getSandbox,
+} from 'ai';
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createAiSdk } from '@ai-sdk/harness-ai-sdk';
 import { createAiSdkBuiltinTools } from '@ai-sdk/harness-ai-sdk/builtin-tools';
-import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
 
 const agent = new HarnessAgent({
   harness: createAiSdk({
@@ -27,13 +28,18 @@ const agent = new HarnessAgent({
     tools: createAiSdkBuiltinTools(),
   }),
   getSandboxSession: ({ sandboxId }) =>
-    resumeVercelNetworkSandboxSession({ sandboxId }),
+    getSandbox({ provider: vercelSandbox, sandboxId }),
 });
 
-const sandboxSession = await createVercelNetworkSandboxSession({
-  runtime: 'node24',
+const sandbox = await createSandbox({
+  provider: vercelSandbox,
+  providerOptions: {
+    vercel: {
+      runtime: 'node24',
+    },
+  },
 });
-const session = await agent.createSession({ sandboxSession });
+const session = await agent.createSession({ sandbox });
 
 const result = await agent.generate({
   session,

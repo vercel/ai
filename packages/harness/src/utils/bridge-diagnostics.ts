@@ -108,7 +108,7 @@ export async function createBridgeStartupError({
   let exitStatus = '';
   try {
     const result = (await Promise.race([
-      proc.wait(),
+      proc.exited,
       sleep(250).then(() => undefined),
     ])) as { exitCode?: number } | undefined;
     if (result?.exitCode !== undefined) {

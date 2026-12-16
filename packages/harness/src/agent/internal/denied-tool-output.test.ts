@@ -1,6 +1,6 @@
 import {
   tool,
-  type Experimental_SandboxSession,
+  type Experimental_SandboxWorkspace,
   type ToolResultOutput,
   type ToolSet,
 } from '@ai-sdk/provider-utils';
@@ -162,7 +162,7 @@ describe('runPrompt denied host tool output', () => {
               },
               activeTools: source === 'filtered' ? {} : undefined,
               toolSpecs: [],
-              sandboxSession: {} as Experimental_SandboxSession,
+              sandboxWorkspace: {} as Experimental_SandboxWorkspace,
               sessionWorkDir: '/sandbox',
               runtimeContext: {},
               abortSignal: undefined,

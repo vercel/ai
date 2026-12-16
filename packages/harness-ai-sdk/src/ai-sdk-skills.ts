@@ -42,7 +42,7 @@ export type ResolvedAiSdkSkill = HarnessV2Skill & {
  * Hydrates turn skills into the session's sandbox data directory when skills
  * are present, returning each skill paired with its `SKILL.md` path.
  *
- * Skips acquiring a sandbox session when `skills` is empty.
+ * Skips acquiring a sandbox when `skills` is empty.
  */
 export async function hydrateAiSdkSandboxSkills(options: {
   /**
@@ -56,7 +56,7 @@ export async function hydrateAiSdkSandboxSkills(options: {
   skills: ReadonlyArray<HarnessV2Skill>;
 
   /**
-   * Drive context used to acquire the sandbox session.
+   * Drive context used to acquire the sandbox.
    */
   context: HarnessV2DriveContext;
 
@@ -71,7 +71,10 @@ export async function hydrateAiSdkSandboxSkills(options: {
   }
 
   const { session: sandbox } = await context.sandbox();
-  const homePath = await resolveSandboxHomeDir({ sandbox, abortSignal });
+  const homePath = await resolveSandboxHomeDir({
+    sandbox: sandbox.workspace,
+    abortSignal,
+  });
   const sessionDataDir = harnessSessionDataDirectoryPathV2({
     homeDir: homePath,
     sessionId,
@@ -80,7 +83,7 @@ export async function hydrateAiSdkSandboxSkills(options: {
   const skillsDir = path.posix.relative(homePath, skillsRootDir);
 
   await writeSkills({
-    sandbox,
+    sandbox: sandbox.workspace,
     homePath,
     skillsDir,
     skills,

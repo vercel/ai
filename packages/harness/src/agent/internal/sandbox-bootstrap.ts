@@ -1,11 +1,12 @@
 import { posix } from 'node:path';
-import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
+import type { Experimental_SandboxWorkspace as SandboxWorkspace } from '@ai-sdk/provider-utils';
 import type { HarnessV1Bootstrap } from '../../v1';
 import {
   encodeHarnessPathSegment,
   harnessStateDirectoryPath,
 } from '../../utils/harness-state-directory-path';
 import { resolveSandboxDefaultWorkingDirectory } from '../../utils/resolve-sandbox-default-working-directory';
+import { runBoundedSandboxCommand } from '../../utils/run-sandbox-command';
 import { resolveSandboxHomeDir } from '../../utils/sandbox-home-dir';
 import { MAX_DIAGNOSTIC_OUTPUT_LENGTH } from '../../utils/sandbox-output-limits';
 import type { HarnessAgentSandboxConfig } from '../harness-agent-settings';
@@ -82,7 +83,7 @@ export function resolveSessionWorkDir({
 }
 
 export async function runSandboxBootstrap({
-  session,
+  workspace,
   recipe,
   recipeIdentity,
   workDir,
@@ -90,7 +91,7 @@ export async function runSandboxBootstrap({
   bootstrapHash,
   abortSignal,
 }: {
-  readonly session: SandboxSession;
+  readonly workspace: SandboxWorkspace;
   readonly recipe?: HarnessV1Bootstrap;
   readonly recipeIdentity?: string;
   readonly workDir?: string;
@@ -102,7 +103,7 @@ export async function runSandboxBootstrap({
 
   if (recipe != null && recipeIdentity != null) {
     await applyBootstrapRecipe({
-      session,
+      workspace,
       recipe,
       identity: recipeIdentity,
       // Harness infrastructure always lives under the sandbox's own HOME,
@@ -110,7 +111,7 @@ export async function runSandboxBootstrap({
       // `onBootstrap` hook.
       stateDirectory: harnessStateDirectoryPath({
         sandboxHomeDir: await resolveSandboxHomeDir({
-          sandbox: session,
+          sandbox: workspace,
           abortSignal,
         }),
       }),
@@ -122,13 +123,13 @@ export async function runSandboxBootstrap({
 
   if (
     bootstrapHash != null &&
-    (await hasOnBootstrapMarker({ session, bootstrapHash, abortSignal }))
+    (await hasOnBootstrapMarker({ workspace, bootstrapHash, abortSignal }))
   )
     return;
 
   const resolvedDefaultWorkingDirectory =
     await resolveSandboxDefaultWorkingDirectory({
-      sandboxSession: session,
+      sandbox: workspace,
       abortSignal,
     });
 
@@ -141,26 +142,27 @@ export async function runSandboxBootstrap({
         });
 
   await ensureSandboxDirectory({
-    session,
+    workspace,
     workDir: bootstrapWorkDir,
     abortSignal,
   });
-  await onBootstrap({ session, workDir: bootstrapWorkDir, abortSignal });
+  await onBootstrap({ workspace, workDir: bootstrapWorkDir, abortSignal });
   if (bootstrapHash != null) {
-    await writeOnBootstrapMarker({ session, bootstrapHash, abortSignal });
+    await writeOnBootstrapMarker({ workspace, bootstrapHash, abortSignal });
   }
 }
 
 export async function ensureSandboxDirectory({
-  session,
+  workspace,
   workDir,
   abortSignal,
 }: {
-  readonly session: SandboxSession;
+  readonly workspace: SandboxWorkspace;
   readonly workDir: string;
   readonly abortSignal?: AbortSignal;
 }): Promise<void> {
-  const result = await session.run({
+  const result = await runBoundedSandboxCommand({
+    workspace,
     command: 'mkdir -p "$WORK_DIR"',
     env: { WORK_DIR: workDir },
     // The output is only used in the error message below.

@@ -1,7 +1,7 @@
 import {
   isRecord,
   secureJsonParse,
-  type Experimental_SandboxSession as SandboxSession,
+  type Experimental_SandboxWorkspace as SandboxWorkspace,
   type Experimental_WritableSandboxProcess as WritableSandboxProcess,
 } from '@ai-sdk/provider-utils';
 
@@ -182,9 +182,9 @@ export class CodexAppServer {
    */
   static async start(options: {
     /**
-     * Sandbox session that runs the app-server.
+     * Sandbox workspace that runs the app-server.
      */
-    sandboxSession: Pick<SandboxSession, 'spawn'>;
+    workspace: Pick<SandboxWorkspace, 'spawn'>;
 
     /**
      * Shell command that starts `codex app-server --stdio`.
@@ -227,11 +227,11 @@ export class CodexAppServer {
      */
     maxInflightRequests?: number;
   }): Promise<CodexAppServer> {
-    const process = await options.sandboxSession.spawn({
+    const process = await options.workspace.spawn({
       command: options.command,
       workingDirectory: options.workingDirectory,
       env: options.env,
-      stdin: true,
+      stdin: 'pipe',
     });
     const server = new CodexAppServer({
       process,

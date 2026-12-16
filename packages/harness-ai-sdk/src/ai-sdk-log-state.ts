@@ -331,7 +331,7 @@ export function mergeUserMessages(options: {
     if (i > 0) {
       parts.push({ type: 'text', text: '\n\n' });
     }
-    const content = extracted[i]!;
+    const content = extracted[i];
     if (typeof content === 'string') {
       if (content.length > 0) {
         parts.push({ type: 'text', text: content });

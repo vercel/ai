@@ -408,7 +408,8 @@ export function createPiBuiltinToolExecutors(options: {
   sandbox: PiToolSandbox;
 }): PiBuiltinToolExecutors {
   const { session, workDir, home } = options.sandbox;
-  const operations = createPiSandboxOperations({ session });
+  const { workspace } = session;
+  const operations = createPiSandboxOperations({ workspace });
   return {
     read: withSandboxPath({
       tool: createPiReadTool({ operations, workDir }),
@@ -426,12 +427,12 @@ export function createPiBuiltinToolExecutors(options: {
       home,
     }),
     bash: withSandboxPath({
-      tool: createPiBashTool({ session, workDir }),
+      tool: createPiBashTool({ workspace, workDir }),
       workDir,
       home,
     }),
     grep: withSandboxPath({
-      tool: createPiGrepTool({ session, workDir }),
+      tool: createPiGrepTool({ workspace, workDir }),
       workDir,
       home,
     }),

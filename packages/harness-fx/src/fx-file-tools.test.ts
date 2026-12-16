@@ -1,4 +1,3 @@
-import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
 import { describe, expect, test } from 'vitest';
 import type { FxToolSandbox } from './fx-builtin-tools';
 import {
@@ -7,14 +6,19 @@ import {
   readFxFile,
   writeFxFile,
 } from './fx-file-tools';
+import {
+  createMockStatProcess,
+  createTestJustBashSandbox,
+  parseStatCommandTarget,
+} from './test-helpers';
 
 const PNG_BYTES = Uint8Array.from([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00,
 ]);
 
 async function setup() {
-  const session = await createJustBashNetworkSandboxSession();
-  const workDir = session.defaultWorkingDirectory;
+  const { sandbox: session, defaultWorkingDirectory: workDir } =
+    await createTestJustBashSandbox();
   const sandbox: FxToolSandbox = { session, workDir, home: workDir };
   const abortSignal = new AbortController().signal;
   return { session, workDir, sandbox, abortSignal };
@@ -32,9 +36,13 @@ describe('detectImageMediaType', () => {
 describe('readFxFile', () => {
   test('returns numbered lines', async () => {
     const { session, workDir, sandbox, abortSignal } = await setup();
-    await session.writeTextFile({
-      path: `${workDir}/notes.txt`,
-      content: 'one\ntwo\nthree\n',
+    await session.workspace.writeFiles({
+      files: [
+        {
+          path: `${workDir}/notes.txt`,
+          content: 'one\ntwo\nthree\n',
+        },
+      ],
     });
 
     expect(
@@ -53,9 +61,13 @@ describe('readFxFile', () => {
 
   test('returns the requested line range with a notice', async () => {
     const { session, workDir, sandbox, abortSignal } = await setup();
-    await session.writeTextFile({
-      path: `${workDir}/notes.txt`,
-      content: 'one\ntwo\nthree\nfour\n',
+    await session.workspace.writeFiles({
+      files: [
+        {
+          path: `${workDir}/notes.txt`,
+          content: 'one\ntwo\nthree\nfour\n',
+        },
+      ],
     });
 
     expect(
@@ -95,9 +107,13 @@ describe('readFxFile', () => {
 
   test('attaches an image', async () => {
     const { session, workDir, sandbox, abortSignal } = await setup();
-    await session.writeBinaryFile({
-      path: `${workDir}/pixel.png`,
-      content: PNG_BYTES,
+    await session.workspace.writeFiles({
+      files: [
+        {
+          path: `${workDir}/pixel.png`,
+          content: PNG_BYTES,
+        },
+      ],
     });
 
     expect(
@@ -120,9 +136,13 @@ describe('readFxFile', () => {
 describe('writeFxFile', () => {
   test('reports no change for a file with non-ASCII text', async () => {
     const { session, workDir, sandbox, abortSignal } = await setup();
-    await session.writeTextFile({
-      path: `${workDir}/notes.txt`,
-      content: 'caf\u00e9 \u20ac\n',
+    await session.workspace.writeFiles({
+      files: [
+        {
+          path: `${workDir}/notes.txt`,
+          content: 'caf\u00e9 \u20ac\n',
+        },
+      ],
     });
 
     expect(
@@ -138,9 +158,13 @@ describe('writeFxFile', () => {
 
   test('writes a file that is not valid UTF-8', async () => {
     const { session, workDir, sandbox, abortSignal } = await setup();
-    await session.writeBinaryFile({
-      path: `${workDir}/latin1.txt`,
-      content: Uint8Array.from([0x63, 0x61, 0x66, 0xe9, 0x0a]),
+    await session.workspace.writeFiles({
+      files: [
+        {
+          path: `${workDir}/latin1.txt`,
+          content: Uint8Array.from([0x63, 0x61, 0x66, 0xe9, 0x0a]),
+        },
+      ],
     });
 
     expect(
@@ -150,9 +174,9 @@ describe('writeFxFile', () => {
         abortSignal,
       }),
     ).toEqual({ text: 'wrote latin1.txt (5 bytes)' });
-    expect(await session.readTextFile({ path: `${workDir}/latin1.txt` })).toBe(
-      'cafe\n',
-    );
+    expect(
+      await session.workspace.readTextFile({ path: `${workDir}/latin1.txt` }),
+    ).toBe('cafe\n');
   });
 
   test('creates a file with its parent directories', async () => {
@@ -170,7 +194,9 @@ describe('writeFxFile', () => {
       }
     `);
     expect(
-      await session.readTextFile({ path: `${workDir}/nested/dir/file.txt` }),
+      await session.workspace.readTextFile({
+        path: `${workDir}/nested/dir/file.txt`,
+      }),
     ).toBe('hello\n');
   });
 });
@@ -178,9 +204,13 @@ describe('writeFxFile', () => {
 describe('editFxFile', () => {
   test('edits a file with non-ASCII text through the bounded read', async () => {
     const { session, workDir, sandbox, abortSignal } = await setup();
-    await session.writeTextFile({
-      path: `${workDir}/file.txt`,
-      content: 'caf\u00e9 \u20ac\n',
+    await session.workspace.writeFiles({
+      files: [
+        {
+          path: `${workDir}/file.txt`,
+          content: 'caf\u00e9 \u20ac\n',
+        },
+      ],
     });
 
     const output = await editFxFile({
@@ -190,18 +220,22 @@ describe('editFxFile', () => {
     });
 
     expect(output).toEqual({ text: 'edited file.txt (10 bytes)' });
-    expect(await session.readTextFile({ path: `${workDir}/file.txt` })).toBe(
-      'caf\u00e9 EUR\n',
-    );
+    expect(
+      await session.workspace.readTextFile({ path: `${workDir}/file.txt` }),
+    ).toBe('caf\u00e9 EUR\n');
   });
 
   test('refuses a preimage that is not valid UTF-8', async () => {
     const { session, workDir, sandbox, abortSignal } = await setup();
     // 'café\n' in Latin-1, so that the preimage keeps a byte that is not
     // valid UTF-8.
-    await session.writeBinaryFile({
-      path: `${workDir}/latin1.txt`,
-      content: Uint8Array.from([0x63, 0x61, 0x66, 0xe9, 0x0a]),
+    await session.workspace.writeFiles({
+      files: [
+        {
+          path: `${workDir}/latin1.txt`,
+          content: Uint8Array.from([0x63, 0x61, 0x66, 0xe9, 0x0a]),
+        },
+      ],
     });
 
     expect(
@@ -218,9 +252,13 @@ describe('editFxFile', () => {
 
   test('replaces a unique match', async () => {
     const { session, workDir, sandbox, abortSignal } = await setup();
-    await session.writeTextFile({
-      path: `${workDir}/file.txt`,
-      content: 'alpha\nbeta\n',
+    await session.workspace.writeFiles({
+      files: [
+        {
+          path: `${workDir}/file.txt`,
+          content: 'alpha\nbeta\n',
+        },
+      ],
     });
 
     const output = await editFxFile({
@@ -234,16 +272,20 @@ describe('editFxFile', () => {
         "text": "edited file.txt (12 bytes)",
       }
     `);
-    expect(await session.readTextFile({ path: `${workDir}/file.txt` })).toBe(
-      'alpha\ngamma\n',
-    );
+    expect(
+      await session.workspace.readTextFile({ path: `${workDir}/file.txt` }),
+    ).toBe('alpha\ngamma\n');
   });
 
   test('reports a missing and an ambiguous match as error results', async () => {
     const { session, workDir, sandbox, abortSignal } = await setup();
-    await session.writeTextFile({
-      path: `${workDir}/file.txt`,
-      content: 'same\nsame\n',
+    await session.workspace.writeFiles({
+      files: [
+        {
+          path: `${workDir}/file.txt`,
+          content: 'same\nsame\n',
+        },
+      ],
     });
 
     expect(
@@ -270,9 +312,9 @@ describe('editFxFile', () => {
         "text": "edit_file failed: old_string is not unique (found 2 occurrences), provide more context",
       }
     `);
-    expect(await session.readTextFile({ path: `${workDir}/file.txt` })).toBe(
-      'same\nsame\n',
-    );
+    expect(
+      await session.workspace.readTextFile({ path: `${workDir}/file.txt` }),
+    ).toBe('same\nsame\n');
   });
 });
 
@@ -356,124 +398,120 @@ function createFakeFileSession(options: {
     }
   }
 
-  // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox session for a test.
+  // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox for a test.
   const session = {
-    description: 'fake sandbox',
-    async stat() {
-      calls.push('stat');
-      return { type: 'file', size };
-    },
-    async spawn({
-      command,
-      abortSignal,
-    }: {
-      command: string;
-      abortSignal?: AbortSignal;
-    }) {
-      calls.push(`spawn ${command}`);
-      if (options.spawnFails) throw new Error('sandbox unavailable');
-      /*
-       * Models `base64 <path>`: the whole file, encoded in whole three-byte
-       * groups so that the pieces decode in order and wrapped like `base64`
-       * wraps its lines. Only the tool's capture bounds what the host keeps.
-       * A sandbox that refuses the command, like the just-bash sandbox when a
-       * command prints more than it may, prints nothing.
-       */
-      const wrap = (text: string) => `${text.replace(/(.{76})/g, '$1\n')}\n`;
-      function* encoded() {
-        if (options.fails) return;
-        if (options.noise != null) yield Buffer.from(`${options.noise}\n`);
-        let pending = Buffer.alloc(0);
-        for (const chunk of contents()) {
-          if (chunk.length === 0) continue;
-          pending = Buffer.concat([pending, Buffer.from(chunk)]);
-          const whole = pending.length - (pending.length % 3);
-          if (whole > 0) {
-            yield Buffer.from(
-              wrap(pending.subarray(0, whole).toString('base64')),
-            );
-            pending = pending.subarray(whole);
+    workspace: {
+      async spawn({
+        command,
+        abortSignal,
+      }: {
+        command: string;
+        abortSignal?: AbortSignal;
+      }) {
+        if (parseStatCommandTarget(command) !== undefined) {
+          calls.push('stat');
+          return createMockStatProcess({ type: 'file', size });
+        }
+        calls.push(`spawn ${command}`);
+        if (options.spawnFails) throw new Error('sandbox unavailable');
+        /*
+         * Models `base64 <path>`: the whole file, encoded in whole three-byte
+         * groups so that the pieces decode in order and wrapped like `base64`
+         * wraps its lines. Only the tool's capture bounds what the host keeps.
+         * A sandbox that refuses the command, like the just-bash sandbox when a
+         * command prints more than it may, prints nothing.
+         */
+        const wrap = (text: string) => `${text.replace(/(.{76})/g, '$1\n')}\n`;
+        function* encoded() {
+          if (options.fails) return;
+          if (options.noise != null) yield Buffer.from(`${options.noise}\n`);
+          let pending = Buffer.alloc(0);
+          for (const chunk of contents()) {
+            if (chunk.length === 0) continue;
+            pending = Buffer.concat([pending, Buffer.from(chunk)]);
+            const whole = pending.length - (pending.length % 3);
+            if (whole > 0) {
+              yield Buffer.from(
+                wrap(pending.subarray(0, whole).toString('base64')),
+              );
+              pending = pending.subarray(whole);
+            }
+          }
+          if (pending.length > 0) {
+            yield Buffer.from(wrap(pending.toString('base64')));
           }
         }
-        if (pending.length > 0) {
-          yield Buffer.from(wrap(pending.toString('base64')));
-        }
-      }
-      const source = encoded();
-      const exitCode = options.fails ? 1 : 0;
-      let finished = false;
-      let drain = () => {};
-      const drained = new Promise<void>(resolve => {
-        drain = resolve;
-      });
-      const ended = new Promise<{ exitCode: number }>((resolve, reject) => {
-        abortSignal?.addEventListener(
-          'abort',
-          () => {
-            state.stopped++;
-            if (options.closeOnAbort) {
-              resolve({ exitCode: 0 });
+        const source = encoded();
+        const exitCode = options.fails ? 1 : 0;
+        let finished = false;
+        let drain = () => {};
+        const drained = new Promise<void>(resolve => {
+          drain = resolve;
+        });
+        const ended = new Promise<{ exitCode: number }>((resolve, reject) => {
+          abortSignal?.addEventListener(
+            'abort',
+            () => {
+              state.stopped++;
+              if (options.closeOnAbort) {
+                resolve({ exitCode: 0 });
+                return;
+              }
+              reject(abortSignal.reason);
+            },
+            { once: true },
+          );
+        });
+        const stdout = new ReadableStream<Uint8Array>({
+          pull(controller) {
+            const { done, value } = source.next();
+            if (done) {
+              if (!finished) {
+                finished = true;
+                drain();
+              }
+              controller.close();
               return;
             }
-            reject(abortSignal.reason);
-          },
-          { once: true },
-        );
-      });
-      const stdout = new ReadableStream<Uint8Array>({
-        pull(controller) {
-          const { done, value } = source.next();
-          if (done) {
-            if (!finished) {
-              finished = true;
-              drain();
+            state.sent += value.length;
+            if (options.cancelAfterChunks != null) {
+              state.pulls++;
+              if (state.pulls === options.cancelAfterChunks.chunks) {
+                options.cancelAfterChunks.abortController.abort(
+                  new Error('cancelled'),
+                );
+              }
             }
-            controller.close();
-            return;
-          }
-          state.sent += value.length;
-          if (options.cancelAfterChunks != null) {
-            state.pulls++;
-            if (state.pulls === options.cancelAfterChunks.chunks) {
-              options.cancelAfterChunks.abortController.abort(
-                new Error('cancelled'),
-              );
-            }
-          }
-          controller.enqueue(new Uint8Array(value));
-        },
-      });
-      return {
-        stdout,
-        stderr: new ReadableStream<Uint8Array>({
-          start(controller) {
-            controller.close();
+            controller.enqueue(new Uint8Array(value));
           },
-        }),
-        async wait() {
-          return Promise.race([drained.then(() => ({ exitCode })), ended]);
-        },
-        async kill() {
-          state.stopped++;
-          state.kills++;
-        },
-      };
-    },
-    async readBinaryFile() {
-      calls.push('readBinaryFile');
-      // A whole-file read is what the tools must not do, whatever a stat
-      // reported: a file can grow or be replaced before the read.
-      throw new Error('readBinaryFile must not be called');
-    },
-    async readFile() {
-      calls.push('readFile');
-      throw new Error('readFile must not be called');
-    },
-    async writeTextFile() {
-      calls.push('writeTextFile');
-    },
-    async writeBinaryFile() {
-      calls.push('writeBinaryFile');
+        });
+        return {
+          stdout,
+          stderr: new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.close();
+            },
+          }),
+          exited: Promise.race([drained.then(() => ({ exitCode })), ended]),
+          async kill() {
+            state.stopped++;
+            state.kills++;
+          },
+        };
+      },
+      async readBinaryFile() {
+        calls.push('readBinaryFile');
+        // A whole-file read is what the tools must not do, whatever a stat
+        // reported: a file can grow or be replaced before the read.
+        throw new Error('readBinaryFile must not be called');
+      },
+      async readFile() {
+        calls.push('readFile');
+        throw new Error('readFile must not be called');
+      },
+      async writeFiles() {
+        calls.push('writeFiles');
+      },
     },
   } as unknown as FxToolSandbox['session'];
   return { session, calls, state };
@@ -593,17 +631,21 @@ describe('readFxFile with a file larger than a snapshot', () => {
   });
 
   test('reports a large file on a sandbox that cannot run the read', async () => {
-    const justBash = await createJustBashNetworkSandboxSession();
-    const workDir = justBash.defaultWorkingDirectory;
+    const { sandbox: justBash, defaultWorkingDirectory: workDir } =
+      await createTestJustBashSandbox();
     const line = `${'x'.repeat(998)}\n`;
     // One byte past the snapshot limit, so the encoded read is refused and
     // the tool reports it instead of reading the file as a whole.
     const content = Buffer.from(
       line.repeat(Math.ceil((10 * MIB + 1) / line.length)),
     ).subarray(0, 10 * MIB + 1);
-    await justBash.writeBinaryFile({
-      path: `${workDir}/big.txt`,
-      content: new Uint8Array(content),
+    await justBash.workspace.writeFiles({
+      files: [
+        {
+          path: `${workDir}/big.txt`,
+          content: new Uint8Array(content),
+        },
+      ],
     });
 
     // The sandbox caps what a command may print, so the encoded read of a
@@ -619,14 +661,18 @@ describe('readFxFile with a file larger than a snapshot', () => {
   });
 
   test('reads a file within the snapshot limit as a whole', async () => {
-    const justBash = await createJustBashNetworkSandboxSession();
-    const workDir = justBash.defaultWorkingDirectory;
-    await justBash.writeTextFile({
-      path: `${workDir}/notes.txt`,
-      content: 'one\ntwo\n',
+    const { sandbox: justBash, defaultWorkingDirectory: workDir } =
+      await createTestJustBashSandbox();
+    await justBash.workspace.writeFiles({
+      files: [
+        {
+          path: `${workDir}/notes.txt`,
+          content: 'one\ntwo\n',
+        },
+      ],
     });
     const calls: string[] = [];
-    const session = new Proxy(justBash, {
+    const proxiedWorkspace = new Proxy(justBash.workspace, {
       // oxlint-disable-next-line ai-sdk/require-object-parameter -- `Proxy` handler signature.
       get(target, property, receiver) {
         const value = Reflect.get(target, property, receiver);
@@ -637,6 +683,10 @@ describe('readFxFile with a file larger than a snapshot', () => {
         };
       },
     });
+    const session: FxToolSandbox['session'] = {
+      ...justBash,
+      workspace: proxiedWorkspace,
+    };
 
     await readFxFile({
       sandbox: { session, workDir, home: workDir },
@@ -644,7 +694,7 @@ describe('readFxFile with a file larger than a snapshot', () => {
       abortSignal,
     });
 
-    expect(calls).toEqual(['stat', 'spawn']);
+    expect(calls).toEqual(['spawn', 'spawn']);
   });
 });
 
@@ -779,7 +829,7 @@ describe('writeFxFile over a file of another size', () => {
       abortSignal: new AbortController().signal,
     });
 
-    expect(calls).toEqual(['stat', 'writeTextFile']);
+    expect(calls).toEqual(['stat', 'writeFiles']);
     expect(output).toEqual({ text: 'wrote big.txt (12 bytes)' });
   });
 });
@@ -809,7 +859,7 @@ describe('a read the sandbox refuses', () => {
       abortSignal: new AbortController().signal,
     });
 
-    expect(calls).toContain('writeTextFile');
+    expect(calls).toContain('writeFiles');
     expect(output).toEqual({ text: 'wrote file.txt (12 bytes)' });
   });
 

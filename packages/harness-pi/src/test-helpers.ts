@@ -1,11 +1,36 @@
+import { resolveSandboxDefaultWorkingDirectory } from '@ai-sdk/harness/utils';
+import { parseJSON } from '@ai-sdk/provider-utils';
+import { createJustBashSandbox } from '@ai-sdk/sandbox-just-bash';
 import {
   createModels,
   fauxProvider,
   type FauxProviderHandle,
 } from '@earendil-works/pi-ai';
-import type { PiModelRuntime } from './pi-model-runtime';
+import {
+  experimental_createSandbox,
+  type Experimental_Sandbox as Sandbox,
+  type Experimental_SandboxWorkspace as SandboxWorkspace,
+} from 'ai';
 import { createServer } from 'node:http';
-import { parseJSON } from '@ai-sdk/provider-utils';
+import type { PiModelRuntime } from './pi-model-runtime';
+
+/**
+ * Creates a fresh `just-bash` Sandbox V4 instance and resolves its default
+ * working directory for unit and integration tests.
+ */
+export async function createTestSandbox(): Promise<{
+  sandbox: Sandbox & { readonly id: string };
+  workspace: SandboxWorkspace;
+  defaultWorkingDirectory: string;
+}> {
+  const sandbox = await experimental_createSandbox({
+    provider: createJustBashSandbox(),
+  });
+  const defaultWorkingDirectory = await resolveSandboxDefaultWorkingDirectory({
+    sandbox: sandbox.workspace,
+  });
+  return { sandbox, workspace: sandbox.workspace, defaultWorkingDirectory };
+}
 
 /**
  * Faux model access for adapter tests: scripted responses instead of AI

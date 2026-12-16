@@ -48,7 +48,7 @@ export async function hydratePiSandboxSkills(options: {
     relativePath: 'skills',
   });
   await writeSkills({
-    sandbox: session,
+    sandbox: session.workspace,
     homePath: home,
     skillsDir: posix.relative(home, skillsRoot),
     skills,
