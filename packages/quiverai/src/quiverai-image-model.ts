@@ -303,15 +303,28 @@ function buildRequestBody({
   operation: QuiverAIOperation;
   options: QuiverAIImageModelOptions;
 }) {
+  const { providerOptions, requestConfig } =
+    getQuiverAIImageModelEntry(modelId);
+  for (const option of ['temperature', 'topP', 'presencePenalty'] as const) {
+    if (
+      options[option] !== undefined &&
+      providerOptions.image[option] === false
+    ) {
+      throw new InvalidArgumentError({
+        argument: `providerOptions.quiverai.${option}`,
+        message: `QuiverAI model "${modelId}" does not support ${option}.`,
+      });
+    }
+  }
+  const { maxOutputTokens } = requestConfig.image;
   if (
     options.maxOutputTokens != null &&
-    options.maxOutputTokens >
-      (getQuiverAIImageModelEntry(modelId).requestConfig.image
-        .maxOutputTokens ?? Infinity)
+    maxOutputTokens != null &&
+    options.maxOutputTokens > maxOutputTokens
   ) {
     throw new InvalidArgumentError({
       argument: 'maxOutputTokens',
-      message: `QuiverAI model "${modelId}" supports at most 65536 output tokens.`,
+      message: `QuiverAI model "${modelId}" supports at most ${maxOutputTokens} output tokens.`,
     });
   }
 
@@ -431,7 +444,7 @@ function buildAnimationRequestBody({
     throw new InvalidArgumentError({
       argument: 'modelId',
       message:
-        'QuiverAI animate is supported by the "arrow-2" and "arrow-2-telos" models.',
+        'QuiverAI animate requires an Arrow 2 or 2.5 model, including Telos variants.',
     });
   }
 
@@ -524,7 +537,7 @@ function buildEditRequestBody({
     throw new InvalidArgumentError({
       argument: 'modelId',
       message:
-        'QuiverAI SVG editing is supported by the "arrow-2" and "arrow-2-telos" models.',
+        'QuiverAI SVG editing requires an Arrow 2 or 2.5 model, including Telos variants.',
     });
   }
 

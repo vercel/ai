@@ -63,6 +63,8 @@ describe('QuiverAI generateImage integration', () => {
     { modelId: 'arrow-2', useMiddleware: true },
     { modelId: 'arrow-2-telos', useMiddleware: false },
     { modelId: 'arrow-2-telos', useMiddleware: true },
+    { modelId: 'arrow-2.5', useMiddleware: false },
+    { modelId: 'arrow-2.5-telos', useMiddleware: false },
   ])(
     'generates multiple edits with $modelId (middleware: $useMiddleware)',
     async ({ modelId, useMiddleware }) => {
