@@ -289,6 +289,11 @@ export function runToolsTransformation<TOOLS extends ToolSet>({
     LanguageModelV3Text | LanguageModelV3Reasoning
   >();
 
+  // Hold back tool approval requests until the model call is accepted, so
+  // that a rejected tool call cannot be approved and executed afterwards.
+  const holdToolApprovalRequests = collectModelCallContent;
+  const heldToolApprovalRequests: Array<ToolApprovalRequestOutput<TOOLS>> = [];
+
   // forward stream
   const forwardStream = new TransformStream<
     LanguageModelV3StreamPart,
@@ -435,8 +440,14 @@ export function runToolsTransformation<TOOLS extends ToolSet>({
             });
           }
 
-          // Tool calls of a model call that violates the tool choice are not
-          // executed.
+          // Tool calls of a model call that violates the tool choice do not
+          // request approval and are not executed.
+          if (toolChoiceViolationError == null) {
+            for (const toolApprovalRequest of heldToolApprovalRequests) {
+              enqueueToolResult(toolApprovalRequest);
+            }
+          }
+
           if (
             toolChoiceViolationError == null &&
             isToolExecutionAllowedFinishReason(chunk.finishReason.unified)
@@ -464,11 +475,17 @@ export function runToolsTransformation<TOOLS extends ToolSet>({
             break;
           }
 
-          controller.enqueue({
+          const toolApprovalRequest: ToolApprovalRequestOutput<TOOLS> = {
             type: 'tool-approval-request',
             approvalId: chunk.approvalId,
             toolCall,
-          });
+          };
+
+          if (holdToolApprovalRequests) {
+            heldToolApprovalRequests.push(toolApprovalRequest);
+          } else {
+            controller.enqueue(toolApprovalRequest);
+          }
           break;
         }
 
@@ -539,12 +556,18 @@ export function runToolsTransformation<TOOLS extends ToolSet>({
                 input: toolCall.input,
               });
 
-              enqueueToolResult({
+              const toolApprovalRequest: ToolApprovalRequestOutput<TOOLS> = {
                 type: 'tool-approval-request',
                 approvalId,
                 toolCall,
                 ...(signature != null ? { signature } : {}),
-              });
+              };
+
+              if (holdToolApprovalRequests) {
+                heldToolApprovalRequests.push(toolApprovalRequest);
+              } else {
+                enqueueToolResult(toolApprovalRequest);
+              }
               break;
             }
 

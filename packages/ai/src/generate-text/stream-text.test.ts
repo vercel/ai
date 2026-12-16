@@ -2369,6 +2369,65 @@ describe('streamText', () => {
       },
     );
 
+    it.each([
+      [
+        'should not request approval for a different tool than the selected tool',
+        'tool2',
+        true,
+      ],
+      ['should request approval for the selected tool', 'tool1', false],
+    ] as const)('%s', async (_title, calledToolName, isViolation) => {
+      const execute = vi.fn(async () => 'tool-result');
+      const onError = vi.fn();
+
+      const result = streamText({
+        model: new MockLanguageModelV3({
+          doStream: {
+            stream: convertArrayToReadableStream([
+              {
+                type: 'tool-call',
+                toolCallId: 'call-1',
+                toolName: calledToolName,
+                input: `{ "value": "value" }`,
+              },
+              {
+                type: 'finish',
+                finishReason: { unified: 'tool-calls', raw: 'tool_calls' },
+                usage: testUsage,
+              },
+            ]),
+          },
+        }),
+        tools: {
+          tool1: tool({
+            inputSchema: z.object({ value: z.string() }),
+            needsApproval: true,
+            execute,
+          }),
+          tool2: tool({
+            inputSchema: z.object({ value: z.string() }),
+            needsApproval: true,
+            execute,
+          }),
+        },
+        toolChoice: { type: 'tool', toolName: 'tool1' },
+        prompt: 'test-input',
+        onError,
+      });
+
+      const fullStreamTypes = (
+        await convertAsyncIterableToArray(result.fullStream)
+      ).map(part => part.type);
+      const contentTypes = (await result.content).map(part => part.type);
+
+      expect(fullStreamTypes.includes('tool-approval-request')).toBe(
+        !isViolation,
+      );
+      expect(contentTypes.includes('tool-approval-request')).toBe(!isViolation);
+      expect(onError).toHaveBeenCalledTimes(isViolation ? 1 : 0);
+      expect(execute).not.toHaveBeenCalled();
+    });
+
     it('should execute the selected tool', async () => {
       const execute = vi.fn(async () => 'tool-result');
       const onError = vi.fn();
