@@ -15,12 +15,14 @@ async function setup() {
   const bash = ({
     input,
     abortSignal,
+    toolCallId = 'call-1',
   }: {
     input: BashToolInput;
     abortSignal?: AbortSignal;
+    toolCallId?: string;
   }) =>
     tool.execute(
-      'call-1',
+      toolCallId,
       input,
       abortSignal ?? new AbortController().signal,
       partial =>
@@ -157,6 +159,25 @@ describe('createPiBashTool', () => {
     expect(text(result)).toBe('hi\n');
     expect(result.details).toBeUndefined();
     expect(await session.stat({ path: '/tmp/pi-bash-call-1.log' })).toBeNull();
+  });
+
+  test('encodes toolCallId so traversal segments stay inside /tmp', async () => {
+    const { session, bash } = await setup();
+
+    const result = await bash({
+      toolCallId: '../workspace/escaped',
+      input: { command: 'seq 1 3000' },
+    });
+
+    expect(result.details?.fullOutputPath).toBe(
+      '/tmp/pi-bash-..%2Fworkspace%2Fescaped.log',
+    );
+    expect(await session.stat({ path: '/workspace/escaped.log' })).toBeNull();
+    expect(
+      await session.stat({
+        path: '/tmp/pi-bash-..%2Fworkspace%2Fescaped.log',
+      }),
+    ).not.toBeNull();
   });
 
   test('stops a command that floods its output', async () => {
