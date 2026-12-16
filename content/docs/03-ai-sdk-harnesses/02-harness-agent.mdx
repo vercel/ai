@@ -26,19 +26,34 @@ Configure `HarnessAgent` with a stable `id`, a `world` for durability, and a
 ```ts
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { claudeCode } from '@ai-sdk/harness-claude-code';
-import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
 import { createWorld } from '@workflow/world-local';
+import {
+  experimental_createSandbox,
+  experimental_getSandbox,
+  Experimental_SandboxNotFoundError,
+} from 'ai';
 
 export const world = createWorld();
 
 export async function getSandboxSession({ sandboxId }: { sandboxId: string }) {
   try {
-    return await resumeVercelNetworkSandboxSession({ sandboxId });
-  } catch {
-    return createVercelNetworkSandboxSession({ sandboxId });
+    const sandbox = await experimental_getSandbox({
+      provider: vercelSandbox,
+      sandboxId,
+    });
+    await sandbox.resume();
+    return sandbox;
+  } catch (error) {
+    if (!Experimental_SandboxNotFoundError.isInstance(error)) {
+      throw error;
+    }
+    return experimental_createSandbox({
+      provider: vercelSandbox,
+      providerOptions: {
+        vercel: { name: sandboxId, runtime: 'node24' },
+      },
+    });
   }
 }
 
@@ -291,7 +306,7 @@ const agent = new HarnessAgent({
   }),
 });
 
-const session = await agent.createSession({ sandboxId: sandbox.sandboxId });
+const session = await agent.createSession({ sandboxId: sandbox.id });
 const result = await agent.generate({
   session,
   prompt: 'Generate a lasagna recipe.',
@@ -476,16 +491,18 @@ const agent = new HarnessAgent({
   sandboxConfig: {
     workDir: 'app',
     bootstrapHash: 'v1',
-    onBootstrap: async ({ session, workDir }) => {
-      await session.run({
+    onBootstrap: async ({ workspace, workDir, abortSignal }) => {
+      await workspace.run({
         command: 'pnpm install',
         workingDirectory: workDir,
+        abortSignal,
       });
     },
-    onSession: async ({ session, sessionWorkDir }) => {
-      await session.run({
+    onSession: async ({ workspace, sessionWorkDir, abortSignal }) => {
+      await workspace.run({
         command: 'git status --short',
         workingDirectory: sessionWorkDir,
+        abortSignal,
       });
     },
     trustPolicy: {
@@ -509,10 +526,33 @@ const agent = new HarnessAgent({
 ### Prepare Reusable Sandboxes
 
 To avoid reinstalling harness binaries or running `onBootstrap` on every new
-sandbox, pass `agent.getSandboxTemplate()` when creating a pre-bootstrapped
-sandbox snapshot (for example inside your sandbox provisioning helper or
-`getSandboxSession` callback). The template captures the adapter's bootstrap
-recipe and your `sandboxConfig.onBootstrap` hook keyed by `bootstrapHash`.
+sandbox, pass `agent.getSandboxTemplate()` to `experimental_createSandbox` when
+creating a pre-bootstrapped sandbox (for example inside your sandbox
+provisioning helper or `getSandboxSession` callback):
+
+```ts
+const sandbox = await experimental_createSandbox({
+  provider: vercelSandbox,
+  template: await agent.getSandboxTemplate(),
+  providerOptions: {
+    vercel: { runtime: 'node24' },
+  },
+});
+```
+
+The template captures the adapter's bootstrap recipe and your
+`sandboxConfig.onBootstrap` hook keyed by `bootstrapHash`. Snapshot-capable
+providers cache prepared templates keyed by the template's `identity` and the
+sandbox base selection (on Vercel Sandbox, the supplied `source` when present,
+or otherwise `image` or `runtime`).
+
+<Note>
+  On snapshot-capable providers, template preparation (`onBootstrap` and adapter
+  bootstrap recipes) runs on a build-time sandbox without the runtime
+  `networkPolicy` so package installation succeeds. Any `networkPolicy` passed
+  to `experimental_createSandbox` is enforced on the live sandbox created from
+  the snapshot.
+</Note>
 
 ## Settings
 
@@ -521,7 +561,7 @@ recipe and your `sandboxConfig.onBootstrap` hook keyed by `bootstrapHash`.
 | `id`                                | Stable identifier for registering a durable agent (required with `world`).        |
 | `harness`                           | Harness adapter instance (e.g. `claudeCode`).                                     |
 | `world`                             | Durable World backend (e.g. `@workflow/world-vercel` or `@workflow/world-local`). |
-| `getSandboxSession`                 | Callback resolving the sandbox session from `{ sandboxId }`.                      |
+| `getSandboxSession`                 | Callback resolving the sandbox from `{ sandboxId }`.                              |
 | `model`                             | Model identifier used by the harness runtime.                                     |
 | `reasoning`                         | Reasoning effort level (`'low'`, `'medium'`, `'high'`, etc.).                     |
 | `instructions`                      | System instructions for the agent.                                                |
@@ -567,18 +607,33 @@ request:
 ```ts
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { claudeCode } from '@ai-sdk/harness-claude-code';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
 import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
+  experimental_createSandbox,
+  experimental_getSandbox,
+  Experimental_SandboxNotFoundError,
+} from 'ai';
 
 const agent = new HarnessAgent({
   harness: claudeCode,
   getSandboxSession: async ({ sandboxId }) => {
     try {
-      return await resumeVercelNetworkSandboxSession({ sandboxId });
-    } catch {
-      return createVercelNetworkSandboxSession({ sandboxId });
+      const sandbox = await experimental_getSandbox({
+        provider: vercelSandbox,
+        sandboxId,
+      });
+      await sandbox.resume();
+      return sandbox;
+    } catch (error) {
+      if (!Experimental_SandboxNotFoundError.isInstance(error)) {
+        throw error;
+      }
+      return experimental_createSandbox({
+        provider: vercelSandbox,
+        providerOptions: {
+          vercel: { name: sandboxId, runtime: 'node24' },
+        },
+      });
     }
   },
 });

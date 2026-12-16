@@ -46,19 +46,23 @@ import { createCursor, cursor } from '@ai-sdk/harness-cursor';
 ```ts
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { cursor } from '@ai-sdk/harness-cursor';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { experimental_createSandbox } from 'ai';
 
 const agent = new HarnessAgent({
   harness: cursor,
   model: 'gpt-6-luna',
 });
 
-const sandboxSession = await createVercelNetworkSandboxSession({
-  runtime: 'node24',
-  ports: [4000],
+const sandbox = await experimental_createSandbox({
+  provider: vercelSandbox,
+  ports: [4319],
   template: await agent.getSandboxTemplate(),
+  providerOptions: {
+    vercel: { runtime: 'node24' },
+  },
 });
-const session = await agent.createSession({ sandboxSession });
+const session = await agent.createSession({ sandbox });
 
 try {
   const result = await agent.generate({
@@ -68,7 +72,7 @@ try {
   console.log(result.text);
 } finally {
   await session.destroy();
-  await sandboxSession.destroy();
+  await sandbox.delete();
 }
 ```
 
@@ -172,14 +176,17 @@ settings still control model-provider routing.
 ## Sandbox
 
 Cursor runs inside the sandbox through `@ai-sdk/harness-acp`. It requires a
-network sandbox with at least one exposed port, such as
+sandbox provider with at least one exposed port, such as
 `@ai-sdk/sandbox-vercel`:
 
 ```ts
-const sandboxSession = await createVercelNetworkSandboxSession({
-  runtime: 'node24',
-  ports: [4000],
+const sandbox = await experimental_createSandbox({
+  provider: vercelSandbox,
+  ports: [4319],
   template: await agent.getSandboxTemplate(),
+  providerOptions: {
+    vercel: { runtime: 'node24' },
+  },
 });
 ```
 

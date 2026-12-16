@@ -103,17 +103,32 @@ session log, tool effects, approvals, and stream history are persisted in that
 ```ts
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { claudeCode } from '@ai-sdk/harness-claude-code';
-import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
 import { createWorld } from '@workflow/world-local';
+import {
+  experimental_createSandbox,
+  experimental_getSandbox,
+  Experimental_SandboxNotFoundError,
+} from 'ai';
 
 async function getSandboxSession({ sandboxId }: { sandboxId: string }) {
   try {
-    return await resumeVercelNetworkSandboxSession({ sandboxId });
-  } catch {
-    return createVercelNetworkSandboxSession({ sandboxId });
+    const sandbox = await experimental_getSandbox({
+      provider: vercelSandbox,
+      sandboxId,
+    });
+    await sandbox.resume();
+    return sandbox;
+  } catch (error) {
+    if (!Experimental_SandboxNotFoundError.isInstance(error)) {
+      throw error;
+    }
+    return experimental_createSandbox({
+      provider: vercelSandbox,
+      providerOptions: {
+        vercel: { name: sandboxId, runtime: 'node24' },
+      },
+    });
   }
 }
 
@@ -133,16 +148,31 @@ state in memory for the lifetime of the process:
 ```ts
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { claudeCode } from '@ai-sdk/harness-claude-code';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
 import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
+  experimental_createSandbox,
+  experimental_getSandbox,
+  Experimental_SandboxNotFoundError,
+} from 'ai';
 
 async function getSandboxSession({ sandboxId }: { sandboxId: string }) {
   try {
-    return await resumeVercelNetworkSandboxSession({ sandboxId });
-  } catch {
-    return createVercelNetworkSandboxSession({ sandboxId });
+    const sandbox = await experimental_getSandbox({
+      provider: vercelSandbox,
+      sandboxId,
+    });
+    await sandbox.resume();
+    return sandbox;
+  } catch (error) {
+    if (!Experimental_SandboxNotFoundError.isInstance(error)) {
+      throw error;
+    }
+    return experimental_createSandbox({
+      provider: vercelSandbox,
+      providerOptions: {
+        vercel: { name: sandboxId, runtime: 'node24' },
+      },
+    });
   }
 }
 

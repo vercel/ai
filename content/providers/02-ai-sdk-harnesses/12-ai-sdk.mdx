@@ -68,12 +68,14 @@ import {
 } from '@ai-sdk/harness/agent';
 import { createAiSdk } from '@ai-sdk/harness-ai-sdk';
 import { createAiSdkBuiltinTools } from '@ai-sdk/harness-ai-sdk/builtin-tools';
-import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
 import { createWorld } from '@workflow/world-local'; // For local development.
-import { tool } from 'ai';
+import {
+  experimental_createSandbox,
+  experimental_getSandbox,
+  Experimental_SandboxNotFoundError,
+  tool,
+} from 'ai';
 import { z } from 'zod';
 
 const weatherTool = tool({
@@ -95,12 +97,22 @@ export const agent = new HarnessAgent({
   world: createWorld(),
   getSandboxSession: async ({ sandboxId }) => {
     try {
-      return await resumeVercelNetworkSandboxSession({ sandboxId });
-    } catch {
-      return createVercelNetworkSandboxSession({
+      const sandbox = await experimental_getSandbox({
+        provider: vercelSandbox,
         sandboxId,
-        runtime: 'node24',
+      });
+      await sandbox.resume();
+      return sandbox;
+    } catch (error) {
+      if (!Experimental_SandboxNotFoundError.isInstance(error)) {
+        throw error;
+      }
+      return experimental_createSandbox({
+        provider: vercelSandbox,
         template: await createHarnessSandboxTemplate({ harnesses: [harness] }),
+        providerOptions: {
+          vercel: { name: sandboxId, runtime: 'node24' },
+        },
       });
     }
   },

@@ -26,17 +26,32 @@ the combined tool set through `agent.tools`:
 ```ts
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { claudeCode } from '@ai-sdk/harness-claude-code';
-import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
 import { createWorld } from '@workflow/world-local';
+import {
+  experimental_createSandbox,
+  experimental_getSandbox,
+  Experimental_SandboxNotFoundError,
+} from 'ai';
 
 async function getSandboxSession({ sandboxId }: { sandboxId: string }) {
   try {
-    return await resumeVercelNetworkSandboxSession({ sandboxId });
-  } catch {
-    return createVercelNetworkSandboxSession({ sandboxId });
+    const sandbox = await experimental_getSandbox({
+      provider: vercelSandbox,
+      sandboxId,
+    });
+    await sandbox.resume();
+    return sandbox;
+  } catch (error) {
+    if (!Experimental_SandboxNotFoundError.isInstance(error)) {
+      throw error;
+    }
+    return experimental_createSandbox({
+      provider: vercelSandbox,
+      providerOptions: {
+        vercel: { name: sandboxId, runtime: 'node24' },
+      },
+    });
   }
 }
 
@@ -303,10 +318,12 @@ natively by the adapter (with automatic engine denial as defense-in-depth).
 
 ## Sandbox in Tool Execution
 
-Host-executed tools receive the session sandbox through the
-`experimental_sandbox` execution option. The value is a restricted sandbox
-session, so tools can read, write, and run commands without being able to stop
-the sandbox or change its network policy:
+Host-executed tools receive the session sandbox's workspace through the
+`experimental_sandboxWorkspace` execution option
+(`Experimental_SandboxWorkspace`). This narrowed surface exposes shell and
+filesystem methods without lifecycle or network configuration methods, so tools
+can read, write, and run commands without being able to stop or delete the
+sandbox or change its network policy:
 
 ```ts
 const inspectFile = tool({
@@ -314,9 +331,9 @@ const inspectFile = tool({
   inputSchema: z.object({
     path: z.string(),
   }),
-  execute: async ({ path }, { experimental_sandbox }) => {
+  execute: async ({ path }, { experimental_sandboxWorkspace }) => {
     return {
-      content: await experimental_sandbox?.readTextFile({ path }),
+      content: await experimental_sandboxWorkspace?.readTextFile({ path }),
     };
   },
 });

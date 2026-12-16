@@ -43,18 +43,22 @@ import { cline, createCline } from '@ai-sdk/harness-cline';
 ```ts
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { cline } from '@ai-sdk/harness-cline';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { experimental_createSandbox } from 'ai';
 
 const agent = new HarnessAgent({
   harness: cline,
   model: 'anthropic/claude-opus-5-5',
 });
 
-const sandboxSession = await createVercelNetworkSandboxSession({
-  runtime: 'node24',
+const sandbox = await experimental_createSandbox({
+  provider: vercelSandbox,
   template: await agent.getSandboxTemplate(),
+  providerOptions: {
+    vercel: { runtime: 'node24' },
+  },
 });
-const session = await agent.createSession({ sandboxSession });
+const session = await agent.createSession({ sandbox });
 
 let exitCode = 0;
 try {
@@ -73,7 +77,7 @@ try {
   console.error(err);
 } finally {
   await session.destroy();
-  await sandboxSession.destroy();
+  await sandbox.delete();
   process.exit(exitCode);
 }
 ```
@@ -163,17 +167,20 @@ Gateway mode or when a supplied authentication environment selects Gateway.
 ## Sandbox
 
 The Cline runtime runs on the host and does not need sandbox ports, so any
-network sandbox works — including port-less configurations:
+sandbox provider works — including port-less configurations:
 
 ```ts
-const sandboxSession = await createVercelNetworkSandboxSession({
-  runtime: 'node24',
+const sandbox = await experimental_createSandbox({
+  provider: vercelSandbox,
   template: await agent.getSandboxTemplate(),
+  providerOptions: {
+    vercel: { runtime: 'node24' },
+  },
 });
 ```
 
-All built-in tools operate on the sandbox filesystem through the sandbox
-session's file and exec surface.
+All built-in tools operate on the sandbox filesystem through
+`sandbox.workspace`.
 
 ## Built-in Tools
 

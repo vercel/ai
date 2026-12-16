@@ -144,9 +144,11 @@ Context](/docs/ai-sdk-core/runtime-and-tool-context).
 
 ### Tools That Use Experimental Sandboxes
 
-Pass `experimental_sandbox` when an agent tool needs a command or code execution
-environment. The experimental sandbox is a per-call value, so provide it to
-`generate()`, `stream()`, or the agent UI stream helper that invokes the agent.
+Pass an `Experimental_Sandbox` via `experimental_sandbox` when an agent tool
+needs a command or file execution environment. The experimental sandbox is a
+per-call value, so provide it to `generate()`, `stream()`, or the agent UI
+stream helper that invokes the agent. Tools receive only its workspace as
+`experimental_sandboxWorkspace`.
 
 ```ts highlight="13,19-23,31"
 const agent = new ToolLoopAgent({
@@ -161,13 +163,13 @@ const agent = new ToolLoopAgent({
       }),
       execute: async (
         { command, workingDirectory },
-        { abortSignal, experimental_sandbox },
+        { abortSignal, experimental_sandboxWorkspace },
       ) => {
-        if (!experimental_sandbox) {
-          throw new Error('Experimental sandbox is not available');
+        if (!experimental_sandboxWorkspace) {
+          throw new Error('Experimental sandbox workspace is not available');
         }
 
-        return experimental_sandbox.run({
+        return experimental_sandboxWorkspace.run({
           command,
           workingDirectory,
           abortSignal,
@@ -178,15 +180,15 @@ const agent = new ToolLoopAgent({
 });
 
 const result = await agent.generate({
-  prompt: `Run the tests.\n\nSandbox:\n${experimental_sandbox.description}`,
-  experimental_sandbox,
+  prompt: 'Run the tests.',
+  experimental_sandbox: sandbox,
 });
 ```
 
-The experimental sandbox description is not added to the model prompt automatically. Include
-it in the prompt or instructions when the model needs to know environment
-details. Passing an experimental sandbox does not sandbox the tool itself; the tool must
-explicitly delegate operations to the experimental sandbox. See the
+Include any environment details the model needs to know (such as working
+directory or exposed ports) in your prompt or instructions. Passing an
+experimental sandbox does not sandbox the tool itself; the tool must explicitly
+delegate operations to `experimental_sandboxWorkspace`. See the
 [Experimental Sandbox section in Tool Calling](/docs/ai-sdk-core/tools-and-tool-calling#experimental-sandbox)
 for more details.
 

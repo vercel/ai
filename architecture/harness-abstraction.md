@@ -1,6 +1,6 @@
 # Harness abstraction architecture
 
-This document explains how harness agents, worlds, sandbox sessions, and harness adapters fit together in the AI SDK.
+This document explains how harness agents, worlds, sandboxes, and harness adapters fit together in the AI SDK.
 It covers both the current `HarnessV2` specification (durable, log-driven) and the legacy `HarnessV1` specification, and describes the main decisions involved in adding a new harness adapter. For critical adapter rules, capability checklists, and upstream feasibility criteria, see [harness adapter requirements](./harness-adapter-requirements.md).
 
 ## High-level architecture
@@ -8,8 +8,8 @@ It covers both the current `HarnessV2` specification (durable, log-driven) and t
 - **Harness agent**: user-facing agent runtime wrapper (`HarnessAgent`), exported as a single unified API from `@ai-sdk/harness/agent`
 - **Harness specification**: `HarnessV2` (current) and `HarnessV1` (legacy)
 - **World** (only relevant for `HarnessV2`): durable storage and queue backend (e.g. `@workflow/world-local`, `@workflow/world-vercel`, or an internal in-memory fallback when omitted) that backs each session's append-only log (`HarnessV2Log`) and output stream
-- **Sandbox template**: `HarnessSandboxTemplate`, prepared by a sandbox session creator before a live session starts
-- **Sandbox session**: `HarnessV1NetworkSandboxSession` (recommended when request transformations or network capabilities are needed) or the narrower `Experimental_SandboxSession`
+- **Sandbox template**: `HarnessSandboxTemplate` (alias of `Experimental_SandboxTemplate`), prepared by a sandbox provider via `experimental_createSandbox({ template })` before a live sandbox is created
+- **Sandbox**: `Experimental_Sandbox`, exposing lifecycle, port endpoints, network policy, request transformations, and a narrowed `Experimental_SandboxWorkspace` for shell and filesystem operations
 - **Harness implementations**: provider-specific coding-agent adapters that implement `HarnessV2` (or legacy `HarnessV1`)
 
 ```mermaid
@@ -30,10 +30,10 @@ classDiagram
       identity
       prepare(options)
     }
-    class HarnessV1NetworkSandboxSession {
+    class Experimental_Sandbox {
       <<interface>>
     }
-    class Experimental_SandboxSession {
+    class Experimental_SandboxWorkspace {
       <<interface>>
     }
     class HarnessV2Adapter
@@ -43,17 +43,17 @@ classDiagram
     HarnessAgent ..> HarnessV1 : uses (legacy engine)
     HarnessAgent ..> World : persists log & stream (V2)
     HarnessAgent ..> HarnessSandboxTemplate : resolves bootstrap
-    HarnessSandboxTemplate ..> Experimental_SandboxSession : prepares
-    HarnessV1NetworkSandboxSession --|> Experimental_SandboxSession : extends
-    HarnessAgent ..> Experimental_SandboxSession : resolves via getSandboxSession (V2) or passes directly (V1)
-    HarnessV2 ..> Experimental_SandboxSession : operates on
-    HarnessV1 ..> Experimental_SandboxSession : operates on
+    HarnessSandboxTemplate ..> Experimental_Sandbox : prepares
+    Experimental_Sandbox ..> Experimental_SandboxWorkspace : exposes workspace
+    HarnessAgent ..> Experimental_Sandbox : resolves via getSandboxSession (V2) or passes directly (V1)
+    HarnessV2 ..> Experimental_Sandbox : operates on
+    HarnessV1 ..> Experimental_Sandbox : operates on
     HarnessV2Adapter ..|> HarnessV2 : implements
     HarnessV1Adapter ..|> HarnessV1 : implements
 ```
 
-In `HarnessV2`, the caller configures `getSandboxSession({ sandboxId })` on `HarnessAgent` and passes a serializable `sandboxId` to `HarnessAgent.createSession({ sandboxId })`. On each drive, the engine resolves the sandbox session lazily, ensures the per-session work directory exists, and calls `HarnessV2.drive({ sessionId, context })`.
-In legacy `HarnessV1`, the caller creates or reattaches a live `sandboxSession`, passes it to `HarnessAgent.createSession({ sandboxSession })`, and the engine calls `HarnessV1.doStart({ sandboxSession, sessionWorkDir })`.
+In `HarnessV2`, the caller configures `getSandboxSession({ sandboxId })` on `HarnessAgent` and passes a serializable `sandboxId` to `HarnessAgent.createSession({ sandboxId })` (or a live `sandbox` via `createSession({ sandbox })`). On each drive, the engine resolves the sandbox lazily, ensures the per-session work directory exists, and calls `HarnessV2.drive({ sessionId, context })`.
+In legacy `HarnessV1`, the caller creates or reattaches a live `sandbox`, passes it to `HarnessAgent.createSession({ sandbox })`, and the engine calls `HarnessV1.doStart({ sandbox, sessionWorkDir })`.
 
 The adapter must operate on that provided sandbox.
 
@@ -82,7 +82,7 @@ It should expose native runtime output, tool calls, approvals, completion, and u
   - Exposes a stable `harnessId`, typed `builtinTools` (with `canonicalTool` metadata and replay policies), `capabilities`, `authentication` declaration, optional `bootstrap` recipe, and `drive({ sessionId, context })`.
 - `HarnessV2DriveContext` - [`packages/harness/src/v2/harness-v2-drive-context.ts`](../packages/harness/src/v2/harness-v2-drive-context.ts)
   - Passed to `drive()` for each execution pass of a session.
-  - Provides the durable `log` (`HarnessV2Log`), `effect()` for recorded/replayable work and stream emission, `executeBuiltinTool()` / `gateBuiltinTool()`, `executeHostTool()`, `executeMcpTool()`, `finishStep()`, `finishTurn()`, `sandboxSession`, `sessionWorkDir`, `authentication()`, `stopAbortSignal`, and `yieldAbortSignal`.
+  - Provides the durable `log` (`HarnessV2Log`), `effect()` for recorded/replayable work and stream emission, `executeBuiltinTool()` / `gateBuiltinTool()`, `executeHostTool()`, `executeMcpTool()`, `finishStep()`, `finishTurn()`, `sandbox()`, `authentication()`, `stopAbortSignal`, and `yieldAbortSignal`.
 - `HarnessV2Log` - [`packages/harness/src/v2/harness-v2-log.ts`](../packages/harness/src/v2/harness-v2-log.ts)
   - Read/append view of the session's durable event log (`getCurrentTurn()`, `getLatestTurn()`, `getUndeliveredSubmissions()`, recorded effects, and adapter-private events).
 
@@ -95,23 +95,23 @@ It should expose native runtime output, tool calls, approvals, completion, and u
   - Represents one active legacy harness session.
   - Handles prompt turns, continued turns, compaction, suspension, detach, stop, and destroy.
 
-`HarnessSandboxTemplate` is the agent-layer alias of the sandbox contract `HarnessV1SandboxTemplate`. It and `HarnessV1NetworkSandboxSession` are sandbox contracts rather than harness adapter contracts. To implement a sandbox that supports the harness layer, see the [sandbox abstraction architecture doc](./sandbox-abstraction.md).
+`HarnessSandboxTemplate` is the agent-layer alias of `Experimental_SandboxTemplate` (also aliased as `HarnessV1SandboxTemplate`). It and `Experimental_Sandbox` are sandbox contracts rather than harness adapter contracts. To implement a sandbox provider that supports the harness layer, see the [sandbox abstraction architecture doc](./sandbox-abstraction.md).
 
-A harness implementer consumes the `sandboxSession` supplied by `HarnessAgent` (via `context.sandboxSession` in V2 or `doStart()` in V1); they do not implement sandbox session interfaces.
+A harness implementer consumes the sandbox supplied by `HarnessAgent` (via `context.sandbox()` in V2 or `doStart({ sandbox })` in V1); they do not implement sandbox provider interfaces.
 
 ## Sandbox ownership and lifecycle
 
-In `HarnessV2`, `HarnessAgent` resolves sandboxes lazily via the constructor's `getSandboxSession({ sandboxId })` callback whenever a drive executes (including background queue drives in another process). Callers pass only a serializable `sandboxId` to `agent.createSession({ sandboxId })` and retain full ownership of creating, resuming, stopping, or destroying sandboxes.
+In `HarnessV2`, `HarnessAgent` resolves sandboxes lazily via the constructor's `getSandboxSession({ sandboxId })` callback whenever a drive executes (including background queue drives in another process). Callers pass only a serializable `sandboxId` to `agent.createSession({ sandboxId })` (or a live `sandbox` via `agent.createSession({ sandbox })`) and retain full ownership of creating, resuming, stopping, or deleting sandboxes.
 
-In legacy `HarnessV1`, callers pass a live `HarnessV1NetworkSandboxSession` (or `Experimental_SandboxSession`) directly to `createSession({ sandboxSession })`. Passing `sandboxSession` directly likewise leaves its lifecycle with the caller: `session.detach()`, `session.stop()`, and `session.destroy()` call the corresponding adapter hooks and leave the sandbox unchanged.
+In legacy `HarnessV1`, callers pass a live `Experimental_Sandbox` directly to `createSession({ sandbox })`. Passing `sandbox` directly likewise leaves its lifecycle with the caller: `session.detach()`, `session.stop()`, and `session.destroy()` call the corresponding adapter hooks and leave the sandbox unchanged.
 
-In both V1 and V2, the adapter never owns the sandbox lifecycle and must never stop or destroy the sandbox session it receives.
+In both V1 and V2, the adapter never owns the sandbox lifecycle and must never stop or delete the sandbox it receives.
 
 ```mermaid
 flowchart TD
     Template["HarnessAgent.getSandboxTemplate()"]
     GetSandbox["getSandboxSession({ sandboxId }) creates or resumes sandbox"]
-    CreateSession["createSession({ sandboxId }) (V2) / createSession({ sandboxSession }) (V1)"]
+    CreateSession["createSession({ sandboxId }) (V2) / createSession({ sandbox }) (V1)"]
     Setup["HarnessAgent ensures sessionWorkDir"]
     Adapter["HarnessV2.drive({ sessionId, context }) / HarnessV1.doStart(...)"]
     Runtime["Coding agent runtime"]
@@ -136,7 +136,7 @@ A harness adapter can be implemented in two broad shapes.
 The preferred shape is a host-resident adapter that runs in the host Node.js process (or browser, when `capabilities.browserRuntime` is `true`) and uses the sandbox only as the workspace, filesystem, and shell target:
 
 - the agent runtime is created on the host,
-- remote filesystem and shell operations are translated to `sandboxSession` calls,
+- remote filesystem and shell operations are translated to `sandbox.workspace` calls,
 - all session state and artifacts are persisted exclusively in `HarnessV2Log`,
 - no binary or bridge process is installed in the sandbox,
 - no sandbox port is required.
@@ -148,18 +148,18 @@ Running on the host keeps the sandbox smaller, avoids transport/port requirement
 Some runtimes must execute inside the sandbox because their SDK or CLI assumes local access to the working directory, local process state, or a runtime-specific home directory that cannot be adapted at the host boundary.
 
 - **In `HarnessV2`**: the adapter declares a `bootstrap` recipe that installs the pinned CLI/runtime inside the sandbox and communicates with it directly from the host over sandbox command stdio (no WebSocket bridge server and no exposed sandbox ports are required).
-- **In legacy `HarnessV1`**: bridge-backed adapters install a bridge process inside the sandbox that binds to a TCP port (`ports: [4000]`), and the host connects via `getPortEndpoint()` (or an explicit `port` + `portEndpoint`).
+- **In legacy `HarnessV1`**: bridge-backed adapters install a bridge process inside the sandbox that binds to a TCP port (`ports: [4319]`), and the host connects via `getPortEndpoint()` (or an explicit `port` + `portEndpoint`).
 
 ## Harness and sandbox interaction
 
-Ideally, the harness runtime runs in the host environment and operates exclusively on the sandbox session passed to it by `HarnessAgent`.
+Ideally, the harness runtime runs in the host environment and operates exclusively on the sandbox passed to it by `HarnessAgent`.
 
 ```mermaid
 flowchart LR
     Host["Host process (or browser)\nharness runtime"]
     Sandbox["Sandbox\nworkspace + shell"]
 
-    Host -->|"Experimental_SandboxSession APIs"| Sandbox
+    Host -->|"Experimental_Sandbox APIs"| Sandbox
 ```
 
 When the runtime SDK or CLI requires local workspace access or local process state, it runs inside the sandbox:
@@ -176,7 +176,7 @@ flowchart LR
 
 In-sandbox harnesses must declare their sandbox installation steps as a bootstrap recipe (`HarnessV2Bootstrap` / `HarnessV1Bootstrap`) so `HarnessAgent` and sandbox templates can apply them consistently.
 
-Call `agent.getSandboxTemplate()` for one adapter, or pass the same `sandboxConfig` you gave the `agent` to `createHarnessSandboxTemplate({ harnesses, sandboxConfig })`, to prepare a sandbox template for multiple harness adapters. Both resolve recipes and a deterministic aggregate identity before returning. A sandbox creator calls `template.prepare({ session, abortSignal })` on a basic session, then persists the prepared filesystem when its SDK supports snapshots. A creator with no snapshot support prepares every fresh sandbox.
+Call `agent.getSandboxTemplate()` for one adapter, or pass the same `sandboxConfig` you gave the `agent` to `createHarnessSandboxTemplate({ harnesses, sandboxConfig })`, to prepare a sandbox template for multiple harness adapters. Both resolve recipes and a deterministic aggregate identity before returning. A sandbox provider calls `template.prepare({ sandbox, abortSignal })` on a fresh sandbox, then persists the prepared filesystem when its SDK supports snapshots. A provider with no snapshot support prepares every fresh sandbox.
 
 The identity includes normalized `workDir`, `bootstrapHash`, and sorted harness recipe identities. The caller changes `bootstrapHash` when the bootstrap hook's side effects change. Recipe and successful-hook markers live under the sandbox's HOME, separate from the session work directory. `onSession` runs each time the agent acquires a session, not during template preparation.
 
@@ -207,7 +207,7 @@ Prefer auth that works with AI Gateway and OIDC tokens such as `VERCEL_OIDC_TOKE
 Model and provider credentials must never enter the sandbox.
 
 - **Host-driven adapters** keep model and provider credentials exclusively on the host.
-- **In-sandbox `HarnessV2` adapters** must use credential brokering: the sandbox process receives only non-secret placeholders, and the adapter installs outbound HTTPS request transformations via `sandboxSession.addRequestTransformations()` (using `createCredentialRequestTransformation` from `@ai-sdk/harness/utils`) to inject the real credential on the host boundary. If the sandbox does not support `addRequestTransformations()`, the V2 adapter must throw `HarnessCapabilityUnsupportedError` rather than forwarding real credentials.
+- **In-sandbox `HarnessV2` adapters** must use credential brokering: the sandbox process receives only non-secret placeholders, and the adapter installs outbound HTTPS request transformations via `sandbox.addRequestTransformations()` (using `createCredentialRequestTransformation` from `@ai-sdk/harness/utils`) to inject the real credential on the host boundary. If the sandbox does not support `addRequestTransformations()`, the V2 adapter must throw `HarnessCapabilityUnsupportedError` rather than forwarding real credentials.
 - **Legacy `HarnessV1` bridge-backed adapters** prefer `addRequestTransformations()` with `resolveSandboxCredentialEnvironment`, and only fall back to direct forwarding (with a warning unless replaced via `credentialForwarding`) when `addRequestTransformations()` is unavailable.
 
 Never persist secrets in `sessionWorkDir` or in `HarnessV2Log`.

@@ -44,11 +44,13 @@ import {
   HarnessAgent,
 } from '@ai-sdk/harness/agent';
 import { claudeCode } from '@ai-sdk/harness-claude-code';
-import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
 import { createWorld } from '@workflow/world-local'; // For local development.
+import {
+  experimental_createSandbox,
+  experimental_getSandbox,
+  Experimental_SandboxNotFoundError,
+} from 'ai';
 
 const agent = new HarnessAgent({
   id: 'coding-assistant',
@@ -57,14 +59,24 @@ const agent = new HarnessAgent({
   world: createWorld(),
   getSandboxSession: async ({ sandboxId }) => {
     try {
-      return await resumeVercelNetworkSandboxSession({ sandboxId });
-    } catch {
-      return createVercelNetworkSandboxSession({
+      const sandbox = await experimental_getSandbox({
+        provider: vercelSandbox,
         sandboxId,
-        runtime: 'node24',
+      });
+      await sandbox.resume();
+      return sandbox;
+    } catch (error) {
+      if (!Experimental_SandboxNotFoundError.isInstance(error)) {
+        throw error;
+      }
+      return experimental_createSandbox({
+        provider: vercelSandbox,
         template: await createHarnessSandboxTemplate({
           harnesses: [claudeCode],
         }),
+        providerOptions: {
+          vercel: { name: sandboxId, runtime: 'node24' },
+        },
       });
     }
   },
@@ -220,18 +232,28 @@ const agent = new HarnessAgent({
 
 ## Sandbox
 
-Claude Code requires a network sandbox that supports request transformations,
+Claude Code requires a sandbox provider that supports request transformations,
 such as `@ai-sdk/sandbox-vercel`. No exposed bridge ports are required:
 
 ```ts
 async function getSandboxSession({ sandboxId }: { sandboxId: string }) {
   try {
-    return await resumeVercelNetworkSandboxSession({ sandboxId });
-  } catch {
-    return createVercelNetworkSandboxSession({
+    const sandbox = await experimental_getSandbox({
+      provider: vercelSandbox,
       sandboxId,
-      runtime: 'node24',
+    });
+    await sandbox.resume();
+    return sandbox;
+  } catch (error) {
+    if (!Experimental_SandboxNotFoundError.isInstance(error)) {
+      throw error;
+    }
+    return experimental_createSandbox({
+      provider: vercelSandbox,
       template: await agent.getSandboxTemplate(),
+      providerOptions: {
+        vercel: { name: sandboxId, runtime: 'node24' },
+      },
     });
   }
 }
