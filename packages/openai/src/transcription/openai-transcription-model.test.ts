@@ -1768,10 +1768,9 @@ describe('doStream', () => {
       inputAudioFormat: { type: 'audio/pcm', rate: 24000 },
       providerOptions: {
         openai: {
-          languages: ['en', 'fr'],
-          keywords: ['AC-42'],
-          prompt: 'context prompt',
+          include: ['logprobs'],
           temperature: 0.5,
+          timestampGranularities: ['word'],
         },
       },
     });
@@ -1792,18 +1791,8 @@ describe('doStream', () => {
       warnings: [
         {
           type: 'unsupported',
-          feature: 'providerOptions.openai.languages',
-          details: 'OpenAI streaming transcription does not support languages.',
-        },
-        {
-          type: 'unsupported',
-          feature: 'providerOptions.openai.keywords',
-          details: 'OpenAI streaming transcription does not support keywords.',
-        },
-        {
-          type: 'unsupported',
-          feature: 'providerOptions.openai.prompt',
-          details: 'OpenAI streaming transcription does not support prompt.',
+          feature: 'providerOptions.openai.include',
+          details: 'OpenAI streaming transcription does not support include.',
         },
         {
           type: 'unsupported',
@@ -1811,7 +1800,118 @@ describe('doStream', () => {
           details:
             'OpenAI streaming transcription does not support temperature.',
         },
+        {
+          type: 'unsupported',
+          feature: 'providerOptions.openai.timestampGranularities',
+          details:
+            'OpenAI streaming transcription does not support timestampGranularities.',
+        },
       ],
+    });
+  });
+
+  it('should forward keywords, prompt, and languages in realtime transcription sessions without warnings', async () => {
+    MockWebSocket.instances = [];
+    const model = new OpenAITranscriptionModel('gpt-live-transcribe', {
+      provider: 'test-provider',
+      url: ({ path }) => `https://api.openai.com/v1${path}`,
+      headers: () => ({ Authorization: 'Bearer test-api-key' }),
+      webSocket: MockWebSocket,
+    });
+
+    const result = await model.doStream({
+      audio: convertArrayToReadableStream([new Uint8Array([1, 2, 3])]),
+      inputAudioFormat: { type: 'audio/pcm', rate: 24000 },
+      providerOptions: {
+        openai: {
+          language: 'de',
+          languages: ['en', 'fr'],
+          keywords: ['AC-42', 'VISION Studios'],
+          prompt: 'Support call about an account.',
+          streaming: { delay: 'low' },
+        },
+      },
+    });
+
+    const partsPromise = convertReadableStreamToArray(result.stream);
+    const ws = MockWebSocket.instances[0];
+    ws.open();
+    await flush();
+
+    expect(JSON.parse(ws.send.mock.calls[0][0])).toEqual({
+      type: 'session.update',
+      session: {
+        type: 'transcription',
+        audio: {
+          input: {
+            format: { type: 'audio/pcm', rate: 24000 },
+            transcription: {
+              model: 'gpt-live-transcribe',
+              languages: ['en', 'fr'],
+              keywords: ['AC-42', 'VISION Studios'],
+              prompt: 'Support call about an account.',
+              delay: 'low',
+            },
+            turn_detection: null,
+          },
+        },
+      },
+    });
+
+    ws.message({
+      type: 'conversation.item.input_audio_transcription.completed',
+      item_id: 'item-1',
+      transcript: 'AC-42',
+    });
+
+    const parts = await partsPromise;
+    expect(parts[0]).toEqual({
+      type: 'stream-start',
+      warnings: [],
+    });
+  });
+
+  it('should omit empty keywords and languages arrays in realtime transcription sessions while keeping singular language fallback', async () => {
+    MockWebSocket.instances = [];
+    const model = new OpenAITranscriptionModel('gpt-live-transcribe', {
+      provider: 'test-provider',
+      url: ({ path }) => `https://api.openai.com/v1${path}`,
+      headers: () => ({ Authorization: 'Bearer test-api-key' }),
+      webSocket: MockWebSocket,
+    });
+
+    const result = await model.doStream({
+      audio: convertArrayToReadableStream([new Uint8Array([1, 2, 3])]),
+      inputAudioFormat: { type: 'audio/pcm', rate: 24000 },
+      providerOptions: {
+        openai: {
+          language: 'en',
+          languages: [],
+          keywords: [],
+        },
+      },
+    });
+
+    void result.stream.cancel();
+    const ws = MockWebSocket.instances[0];
+    ws.open();
+    await flush();
+
+    expect(JSON.parse(ws.send.mock.calls[0][0])).toEqual({
+      type: 'session.update',
+      session: {
+        type: 'transcription',
+        audio: {
+          input: {
+            format: { type: 'audio/pcm', rate: 24000 },
+            transcription: {
+              model: 'gpt-live-transcribe',
+              languages: ['en'],
+            },
+            turn_detection: null,
+          },
+        },
+      },
     });
   });
 

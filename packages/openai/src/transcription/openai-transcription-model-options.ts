@@ -29,13 +29,13 @@ export const openAITranscriptionModelOptionsShape = () => ({
   language: z.string().optional(),
 
   /**
-   * Expected languages for REST transcription, e.g. with gpt-transcribe.
-   * Use this instead of language. The API validates model support.
+   * Expected languages for transcription, e.g. with `gpt-transcribe` or `gpt-live-transcribe`.
+   * Use this instead of `language`. The API validates model support.
    */
   languages: z.array(z.string()).optional(),
 
   /**
-   * Vocabulary hints for REST transcription, e.g. names or technical terms.
+   * Vocabulary hints for transcription, e.g. names or technical terms.
    * The API validates model support.
    */
   keywords: z.array(z.string()).optional(),
