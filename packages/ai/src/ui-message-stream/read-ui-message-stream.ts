@@ -7,7 +7,7 @@ import {
   type UIMessageStreamWriteOptions,
 } from '../ui/process-ui-message-stream';
 import {
-  createAsyncIterableStream,
+  asAsyncIterableStream,
   type AsyncIterableStream,
 } from '../util/async-iterable-stream';
 import { consumeStream } from '../util/consume-stream';
@@ -100,5 +100,5 @@ export function readUIMessageStream<UI_MESSAGE extends UIMessage>({
     }
   });
 
-  return createAsyncIterableStream(outputStream);
+  return asAsyncIterableStream(outputStream);
 }

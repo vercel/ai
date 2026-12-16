@@ -90,15 +90,8 @@ const unsupported = Symbol('unsupported');
 function cloneMessage<UI_MESSAGE extends UIMessage>(
   message: UI_MESSAGE,
 ): UI_MESSAGE {
-  if (
-    message.metadata != null ||
-    message.parts.some(
-      part => part.type !== 'text' && part.type !== 'reasoning',
-    )
-  ) {
-    const copy = clonePlainData(message, new Map());
-    if (copy !== unsupported) return copy as UI_MESSAGE;
-  }
+  const copy = clonePlainData(message, new Map());
+  if (copy !== unsupported) return copy as UI_MESSAGE;
 
   // For non-plain data use native clone semantics for the entire graph, but
   // still keep accumulated text and reasoning out of structuredClone.

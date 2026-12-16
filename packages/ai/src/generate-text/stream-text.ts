@@ -4093,7 +4093,8 @@ class DefaultStreamTextResult<
   }
 
   get stream(): AsyncIterableStream<TextStreamPart<TOOLS>> {
-    return this.asIterableStream(
+    // Each reader owns a fresh projection, even when the source is replayable.
+    return asAsyncIterableStream(
       this.teeStream().pipeThrough(
         new TransformStream<
           EnrichedStreamPart<TOOLS, InferPartialOutput<OUTPUT>>,

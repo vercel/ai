@@ -526,7 +526,39 @@ describe('readUIMessageStream', () => {
     });
   });
 
-  it('should exclude accumulated text from structured cloning', async () => {
+  it('copies plain text parts and nested provider metadata without structured cloning', async () => {
+    const providerMetadata = { test: { nested: { value: 'original' } } };
+    const clone = vi.spyOn(globalThis, 'structuredClone');
+    try {
+      const [first, second] = await convertAsyncIterableToArray(
+        readUIMessageStream({
+          stream: createUIMessageStream([
+            { type: 'text-start', id: '1', providerMetadata },
+            { type: 'text-delta', id: '1', delta: 'hello' },
+          ]),
+        }),
+      );
+
+      expect(clone).not.toHaveBeenCalledWith(
+        expect.objectContaining({ parts: expect.any(Array) }),
+      );
+      const part = first.parts[0];
+      if (part.type !== 'text') throw new Error('Expected a text part');
+      part.text = 'edited';
+      const metadata = part.providerMetadata as typeof providerMetadata;
+      metadata.test.nested.value = 'edited';
+
+      expect(providerMetadata.test.nested.value).toBe('original');
+      expect(second.parts[0]).toMatchObject({
+        text: 'hello',
+        providerMetadata,
+      });
+    } finally {
+      clone.mockRestore();
+    }
+  });
+
+  it('excludes accumulated text when falling back to structured cloning', async () => {
     const originalStructuredClone = globalThis.structuredClone;
     let clonedTextLength = 0;
     const structuredCloneSpy = vi
@@ -551,6 +583,12 @@ describe('readUIMessageStream', () => {
     try {
       const snapshots = await convertAsyncIterableToArray(
         readUIMessageStream({
+          message: {
+            id: '1',
+            role: 'assistant',
+            parts: [],
+            metadata: new Date(0),
+          },
           stream: createUIMessageStream([
             { type: 'text-start', id: 'text-1' },
             ...Array.from({ length: 10 }, () => ({
