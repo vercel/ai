@@ -761,19 +761,23 @@ export async function agentSandboxE2e() {
   // `execute` is inline (not a `'use step'`) so the handle never crosses a
   // step boundary — matching the single-process use of `experimental_sandbox`.
   const constructorSandbox = createTestSandbox({
-    run: async ({ command }) => {
-      constructorSandboxRanCommand = command;
-      return {
-        exitCode: 0,
-        stdout: `constructor ran: ${command}`,
-        stderr: '',
-      };
+    workspace: {
+      run: async ({ command }) => {
+        constructorSandboxRanCommand = command;
+        return {
+          exitCode: 0,
+          stdout: `constructor ran: ${command}`,
+          stderr: '',
+        };
+      },
     },
   });
   const stepSandbox = createTestSandbox({
-    run: async ({ command }) => {
-      stepSandboxRanCommand = command;
-      return { exitCode: 0, stdout: `ran: ${command}`, stderr: '' };
+    workspace: {
+      run: async ({ command }) => {
+        stepSandboxRanCommand = command;
+        return { exitCode: 0, stdout: `ran: ${command}`, stderr: '' };
+      },
     },
   });
 
@@ -790,11 +794,11 @@ export async function agentSandboxE2e() {
       runShell: tool({
         description: 'Run a shell command in the sandbox.',
         inputSchema: z.object({ command: z.string() }),
-        execute: async ({ command }, { experimental_sandbox }) => {
-          if (experimental_sandbox == null) {
+        execute: async ({ command }, { experimental_sandboxWorkspace }) => {
+          if (experimental_sandboxWorkspace == null) {
             throw new Error('Sandbox is not available');
           }
-          return experimental_sandbox.run({ command });
+          return experimental_sandboxWorkspace.run({ command });
         },
       }),
     },

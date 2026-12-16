@@ -17,7 +17,7 @@ import {
   InvalidToolInputError,
   isDeepEqualData,
   type ActiveTools,
-  type Experimental_SandboxSession as SandboxSession,
+  type Experimental_Sandbox as Sandbox,
   type Instructions,
   type ModelMessage,
   type StepResult,
@@ -194,7 +194,7 @@ export interface ModelCallIteratorYieldValue {
   /** Original positions of provider-executed results in assistant content. */
   providerExecutedToolResultPositions?: ProviderExecutedToolResultPosition[];
   /** The sandbox selected for the current step. */
-  experimental_sandbox?: SandboxSession;
+  experimental_sandbox?: Sandbox;
 }
 
 export interface ModelCallIteratorAbortedValue {
@@ -293,7 +293,7 @@ export async function* modelCallIterator({
   refineToolInput?: ToolInputRefinement<ToolSet>;
   download?: ModelCallOptions['download'];
   responseFormat?: LanguageModelV4CallOptions['responseFormat'];
-  experimental_sandbox?: SandboxSession;
+  experimental_sandbox?: Sandbox;
 }): AsyncGenerator<
   ModelCallIteratorYieldValue,
   | LanguageModelV4Prompt
@@ -470,7 +470,6 @@ export async function* modelCallIterator({
       const effectiveTools =
         prepareToolSearch(stepActiveTools, {
           toolsContext: currentToolsContext,
-          experimental_sandbox: stepSandbox,
         }) ?? {};
 
       // Serialize tools before crossing the step boundary — zod schemas
@@ -478,7 +477,6 @@ export async function* modelCallIterator({
       // Tools are reconstructed with Ajv validation inside doStreamStep.
       const serializedTools = serializeToolSet(effectiveTools, {
         toolsContext: currentToolsContext,
-        experimental_sandbox: stepSandbox,
       });
       const modelCallInfo = getWorkflowAgentModelInfo(currentModel);
 
@@ -1122,7 +1120,7 @@ async function invokeToolInputLifecycleCallbacks({
   messages: ModelMessage[];
   abortSignal?: AbortSignal;
   toolsContext: Record<string, Context | undefined>;
-  experimental_sandbox?: SandboxSession;
+  experimental_sandbox?: Sandbox;
 }) {
   const toolNamesByCallId = new Map<string, string>();
   const toolCallsById = new Map(
@@ -1167,7 +1165,7 @@ async function invokeToolInputLifecycleCallbacks({
       messages,
       abortSignal,
       context: await resolvedContext,
-      experimental_sandbox,
+      experimental_sandboxWorkspace: experimental_sandbox?.workspace,
     };
 
     switch (type) {

@@ -11,32 +11,34 @@ npm i ai @ai-sdk/tool-bash @ai-sdk/sandbox-just-bash
 ## Usage
 
 ```ts
-import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
+import { justBashSandbox } from '@ai-sdk/sandbox-just-bash';
 import { createBashTool } from '@ai-sdk/tool-bash';
-import { generateText, isStepCount } from 'ai';
+import {
+  experimental_createSandbox as createSandbox,
+  generateText,
+  stepCountIs,
+} from 'ai';
 
 const bash = createBashTool();
-const session = await createJustBashNetworkSandboxSession();
+const sandbox = await createSandbox({ provider: justBashSandbox });
 
 try {
-  const sandbox = session.restricted();
-  await sandbox.writeTextFile({
-    path: 'notes.txt',
-    content: 'Apples: 10\nPears: 20\n',
+  await sandbox.workspace.writeFiles({
+    files: [{ path: 'notes.txt', content: 'Apples: 10\nPears: 20\n' }],
   });
 
   const result = await generateText({
     model, // Your configured model with function calling support.
     tools: { bash },
     experimental_sandbox: sandbox,
-    stopWhen: isStepCount(5),
+    stopWhen: stepCountIs(5),
     prompt: 'Read notes.txt and write a summary to summary.txt.',
   });
 
   console.log(result.text);
-  console.log(await sandbox.readTextFile({ path: 'summary.txt' }));
+  console.log(await sandbox.workspace.readTextFile({ path: 'summary.txt' }));
 } finally {
-  await session.destroy();
+  await sandbox.delete();
 }
 ```
 

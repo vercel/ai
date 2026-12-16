@@ -18,7 +18,6 @@ import type {
 } from '@ai-sdk/provider';
 import {
   asSchema,
-  type Experimental_SandboxSession as SandboxSession,
   type InferToolSetContext,
   jsonSchema,
   redactTelemetryValue,
@@ -156,10 +155,8 @@ export function serializeToolSet<TOOLS extends ToolSet>(
   tools: TOOLS,
   {
     toolsContext = {} as InferToolSetContext<TOOLS>,
-    experimental_sandbox: sandbox,
   }: {
     toolsContext?: InferToolSetContext<TOOLS>;
-    experimental_sandbox?: SandboxSession;
   } = {},
 ): Record<string, SerializableToolDef> {
   return Object.fromEntries(
@@ -172,7 +169,6 @@ export function serializeToolSet<TOOLS extends ToolSet>(
           tool: t,
           toolName: name,
           toolsContext,
-          experimental_sandbox: sandbox,
         }),
         inputSchema: inputSchema.jsonSchema,
         strict: t.strict,
@@ -231,12 +227,10 @@ function resolveToolDescription<TOOLS extends ToolSet>({
   tool,
   toolName,
   toolsContext,
-  experimental_sandbox: sandbox,
 }: {
   tool: Tool;
   toolName: string;
   toolsContext: InferToolSetContext<TOOLS>;
-  experimental_sandbox?: SandboxSession;
 }): string | undefined {
   return tool.description === undefined
     ? undefined
@@ -244,7 +238,6 @@ function resolveToolDescription<TOOLS extends ToolSet>({
       ? tool.description
       : tool.description({
           context: toolsContext[toolName as keyof InferToolSetContext<TOOLS>],
-          experimental_sandbox: sandbox,
         });
 }
 

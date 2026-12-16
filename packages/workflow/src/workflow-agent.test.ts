@@ -14,7 +14,8 @@ import {
 } from '@ai-sdk/provider';
 import {
   tool,
-  type Experimental_SandboxSession as SandboxSession,
+  type Experimental_Sandbox as Sandbox,
+  type Experimental_SandboxWorkspace as SandboxWorkspace,
   type StepResult,
   type ToolExecutionOptions,
   type ToolSet,
@@ -1347,10 +1348,10 @@ describe('WorkflowAgent', () => {
 
   describe('experimental_sandbox', () => {
     async function runWithSandbox(options: {
-      constructorSandbox?: SandboxSession;
-      streamSandbox?: SandboxSession;
+      constructorSandbox?: Sandbox;
+      streamSandbox?: Sandbox;
     }) {
-      let receivedSandbox: SandboxSession | undefined;
+      let receivedWorkspace: SandboxWorkspace | undefined;
       const agent = new WorkflowAgent({
         model: createMockModel(),
         experimental_sandbox: options.constructorSandbox,
@@ -1358,8 +1359,8 @@ describe('WorkflowAgent', () => {
           testTool: tool({
             description: 'A test tool',
             inputSchema: z.object({}),
-            execute: async (_input, { experimental_sandbox }) => {
-              receivedSandbox = experimental_sandbox;
+            execute: async (_input, { experimental_sandboxWorkspace }) => {
+              receivedWorkspace = experimental_sandboxWorkspace;
               return 'ok';
             },
           }),
@@ -1398,18 +1399,20 @@ describe('WorkflowAgent', () => {
         experimental_sandbox: options.streamSandbox,
       });
 
-      return receivedSandbox;
+      return receivedWorkspace;
     }
 
-    it('should pass the stream-level sandbox to tool execution', async () => {
+    it('should pass the stream-level sandbox workspace to tool execution', async () => {
       const sandbox = createTestSandbox();
-      expect(await runWithSandbox({ streamSandbox: sandbox })).toBe(sandbox);
+      expect(await runWithSandbox({ streamSandbox: sandbox })).toBe(
+        sandbox.workspace,
+      );
     });
 
-    it('should pass the constructor-level sandbox to tool execution', async () => {
+    it('should pass the constructor-level sandbox workspace to tool execution', async () => {
       const sandbox = createTestSandbox();
       expect(await runWithSandbox({ constructorSandbox: sandbox })).toBe(
-        sandbox,
+        sandbox.workspace,
       );
     });
 
@@ -1417,7 +1420,7 @@ describe('WorkflowAgent', () => {
       const constructorSandbox = createTestSandbox();
       const streamSandbox = createTestSandbox();
       expect(await runWithSandbox({ constructorSandbox, streamSandbox })).toBe(
-        streamSandbox,
+        streamSandbox.workspace,
       );
     });
 
