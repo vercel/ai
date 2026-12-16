@@ -1,22 +1,33 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createFx } from '@ai-sdk/harness-fx';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
 import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
-import { stepCountIs, tool } from 'ai';
+  experimental_createSandbox,
+  experimental_getSandbox,
+  stepCountIs,
+  tool,
+} from 'ai';
 import { z } from 'zod/v4';
 import { getHarnessAgentAuth } from '../_auth';
 import { run } from '../../lib/run';
 
 run(async () => {
-  const sandbox = await createVercelNetworkSandboxSession();
+  const sandbox = await experimental_createSandbox({
+    provider: vercelSandbox,
+  });
   try {
     const agent = new HarnessAgent({
       harness: createFx(),
       auth: getHarnessAgentAuth(),
-      getSandboxSession: ({ sandboxId }) =>
-        resumeVercelNetworkSandboxSession({ sandboxId }),
+      getSandboxSession: async ({ sandboxId, abortSignal }) => {
+        const sandbox = await experimental_getSandbox({
+          provider: vercelSandbox,
+          sandboxId,
+          abortSignal,
+        });
+        await sandbox.resume({ abortSignal });
+        return sandbox;
+      },
       stopWhen: stepCountIs(1),
       tools: {
         getFirstCode: tool({
@@ -32,7 +43,7 @@ run(async () => {
       },
     });
 
-    const session = await agent.createSession({ sandboxSession: sandbox });
+    const session = await agent.createSession({ sandbox });
 
     let slice = 1;
     let result = await agent.generate({
@@ -72,6 +83,6 @@ run(async () => {
       );
     }
   } finally {
-    await sandbox.stop();
+    await sandbox.delete();
   }
 });

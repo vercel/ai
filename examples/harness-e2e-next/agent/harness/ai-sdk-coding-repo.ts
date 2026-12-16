@@ -1,18 +1,18 @@
-import type { Experimental_SandboxSession as SandboxSession } from 'ai';
+import type { Experimental_SandboxWorkspace as SandboxWorkspace } from 'ai';
 
 export const aiSdkCodingSandboxWorkDir = 'ai-sdk';
 export const aiSdkCodingSandboxBootstrapHash = 'vercel-ai-shallow-clone-v1';
 
 export async function bootstrapAiSdkCodingRepo({
-  session,
+  workspace,
   workDir,
   abortSignal,
 }: {
-  readonly session: SandboxSession;
+  readonly workspace: SandboxWorkspace;
   readonly workDir: string;
   readonly abortSignal?: AbortSignal;
 }): Promise<void> {
-  const cloneResult = await session.run({
+  const cloneResult = await workspace.run({
     command:
       'test -d .git || git clone --depth 1 https://github.com/vercel/ai.git .',
     workingDirectory: workDir,
@@ -24,19 +24,19 @@ export async function bootstrapAiSdkCodingRepo({
     );
   }
 
-  await installAiSdkDependencies({ session, workDir, abortSignal });
+  await installAiSdkDependencies({ workspace, workDir, abortSignal });
 }
 
 export async function refreshAiSdkCodingRepo({
-  session,
+  workspace,
   sessionWorkDir,
   abortSignal,
 }: {
-  readonly session: SandboxSession;
+  readonly workspace: SandboxWorkspace;
   readonly sessionWorkDir: string;
   readonly abortSignal?: AbortSignal;
 }): Promise<void> {
-  const statusResult = await session.run({
+  const statusResult = await workspace.run({
     command: 'git status --porcelain',
     workingDirectory: sessionWorkDir,
     abortSignal,
@@ -49,11 +49,11 @@ export async function refreshAiSdkCodingRepo({
   if (statusResult.stdout.trim().length > 0) return;
 
   const beforePull = await gitHead({
-    session,
+    workspace,
     workDir: sessionWorkDir,
     abortSignal,
   });
-  const pullResult = await session.run({
+  const pullResult = await workspace.run({
     command: 'git pull --ff-only',
     workingDirectory: sessionWorkDir,
     abortSignal,
@@ -64,13 +64,13 @@ export async function refreshAiSdkCodingRepo({
     );
   }
   const afterPull = await gitHead({
-    session,
+    workspace,
     workDir: sessionWorkDir,
     abortSignal,
   });
   if (beforePull !== afterPull) {
     await installAiSdkDependencies({
-      session,
+      workspace,
       workDir: sessionWorkDir,
       abortSignal,
     });
@@ -78,15 +78,15 @@ export async function refreshAiSdkCodingRepo({
 }
 
 async function gitHead({
-  session,
+  workspace,
   workDir,
   abortSignal,
 }: {
-  readonly session: SandboxSession;
+  readonly workspace: SandboxWorkspace;
   readonly workDir: string;
   readonly abortSignal?: AbortSignal;
 }): Promise<string> {
-  const result = await session.run({
+  const result = await workspace.run({
     command: 'git rev-parse HEAD',
     workingDirectory: workDir,
     abortSignal,
@@ -100,15 +100,15 @@ async function gitHead({
 }
 
 async function installAiSdkDependencies({
-  session,
+  workspace,
   workDir,
   abortSignal,
 }: {
-  readonly session: SandboxSession;
+  readonly workspace: SandboxWorkspace;
   readonly workDir: string;
   readonly abortSignal?: AbortSignal;
 }): Promise<void> {
-  const installResult = await session.run({
+  const installResult = await workspace.run({
     command: 'pnpm install',
     workingDirectory: workDir,
     abortSignal,

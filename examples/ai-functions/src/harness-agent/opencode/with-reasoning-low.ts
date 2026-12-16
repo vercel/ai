@@ -1,10 +1,8 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createOpenCode } from '@ai-sdk/harness-opencode';
 import { getHarnessAgentAuth } from '../_auth';
-import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { experimental_createSandbox, experimental_getSandbox } from 'ai';
 import { printFullStream } from '../../lib/print-full-stream';
 import { run } from '../../lib/run';
 
@@ -13,16 +11,28 @@ run(async () => {
     auth: getHarnessAgentAuth(),
     harness: createOpenCode(),
     reasoning: 'low',
-    getSandboxSession: ({ sandboxId }) =>
-      resumeVercelNetworkSandboxSession({ sandboxId }),
+    getSandboxSession: async ({ sandboxId, abortSignal }) => {
+      const sandbox = await experimental_getSandbox({
+        provider: vercelSandbox,
+        sandboxId,
+        abortSignal,
+      });
+      await sandbox.resume({ abortSignal });
+      return sandbox;
+    },
   });
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
+  const sandbox = await experimental_createSandbox({
+    provider: vercelSandbox,
     timeout: 10 * 60 * 1000,
+    providerOptions: {
+      vercel: {
+        runtime: 'node24',
+      },
+    },
   });
   let session: Awaited<ReturnType<typeof agent.createSession>> | undefined;
   try {
-    session = await agent.createSession({ sandboxSession });
+    session = await agent.createSession({ sandbox });
     const result = await agent.stream({
       session,
       prompt:
@@ -52,6 +62,6 @@ run(async () => {
       typeof session.destroy === 'function'
     )
       await session.destroy();
-    await sandboxSession.destroy();
+    await sandbox.delete();
   }
 });

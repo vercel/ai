@@ -1,18 +1,18 @@
 import { existsSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type {
-  HarnessV1,
-  HarnessV1NetworkSandboxSession,
-  HarnessV2,
-} from '@ai-sdk/harness';
+import type { HarnessV1, HarnessV2 } from '@ai-sdk/harness';
 import type { HarnessAgent } from '@ai-sdk/harness/agent';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
 import {
   runAgentTUI,
   type AgentTUIAgent,
   type RunAgentTUIOptions,
 } from '@ai-sdk/tui';
+import {
+  experimental_createSandbox,
+  type Experimental_Sandbox as Sandbox,
+} from 'ai';
 import { config } from 'dotenv';
 
 type TUIHarnessAgent = HarnessAgent<HarnessV1<any> | HarnessV2<any>, any, any>;
@@ -31,16 +31,21 @@ export async function runTUI(options: RunTUIOptions) {
   const { agent, entrypointUrl, ports, ...tuiOptions } = options;
   loadEnvFiles({ entrypointUrl });
 
-  let sandboxSession: HarnessV1NetworkSandboxSession | undefined;
+  let sandbox: Sandbox | undefined;
   let session: TUIHarnessSession | undefined;
 
   try {
-    sandboxSession = await createVercelNetworkSandboxSession({
-      runtime: 'node24',
+    sandbox = await experimental_createSandbox({
+      provider: vercelSandbox,
       ...(ports == null ? {} : { ports }),
       template: await agent.getSandboxTemplate(),
+      providerOptions: {
+        vercel: {
+          runtime: 'node24',
+        },
+      },
     });
-    session = await agent.createSession({ sandboxSession });
+    session = await agent.createSession({ sandbox });
     await runAgentTUI({
       ...tuiOptions,
       agent: createTUIAgent({ agent, session }),
@@ -53,7 +58,7 @@ export async function runTUI(options: RunTUIOptions) {
       await session.destroy().catch(() => {});
     }
     try {
-      await sandboxSession?.destroy();
+      await sandbox?.delete();
     } catch {}
   }
 }

@@ -21,7 +21,7 @@ export function createSessionRequestHandler<
     const template = await agent.getSandboxTemplate();
     const session = await agent.createSession({
       sessionId: body.chatId,
-      sandboxSession: await createSandboxSession({ template }),
+      sandbox: await createSandboxSession({ template }),
     });
 
     return Response.json({

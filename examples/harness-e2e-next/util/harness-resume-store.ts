@@ -1,6 +1,5 @@
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { HarnessV1NetworkSandboxSession } from '@ai-sdk/harness';
 import type {
   HarnessAgent,
   HarnessAgentNonDurableCheckpoint,
@@ -8,6 +7,7 @@ import type {
   HarnessAgentSession,
 } from '@ai-sdk/harness/agent';
 import { safeParseJSON } from '@ai-sdk/provider-utils';
+import type { Experimental_Sandbox as Sandbox } from 'ai';
 import {
   acquireHarnessSandboxSession,
   getHarnessSandboxId,
@@ -21,14 +21,14 @@ import {
  * / `stop()` (HarnessV1) or `agent.exportCheckpoint({ session, evict: true })`
  * (non-durable HarnessV2). On the next request, even in a fresh server
  * process, v1 routes resume the named sandbox and call `createSession({
- * sessionId, resumeFrom, sandboxSession })`, while v2 routes pass
+ * sessionId, resumeFrom, sandbox })`, while v2 routes pass
  * `{ sessionId, sandboxId, resumeFrom }` so `HarnessAgent` always acquires
  * the sandbox via `getSandboxSession`.
  *
  * Files live under the git-ignored `.harness-sessions/` directory, keyed by
  * chat id. The chat id doubles as the `sessionId`, so the deterministic sandbox
  * name is derived from it. A fresh process resumes the existing sandbox
- * session instead of attempting to create a second sandbox with that name.
+ * instead of attempting to create a second sandbox with that name.
  */
 const STORE_DIR = path.join(process.cwd(), '.harness-sessions');
 
@@ -88,10 +88,10 @@ export async function resumeOrCreateSession<TAgent extends AnyHarnessAgent>({
   ports?: number[];
 }): Promise<{
   session: Awaited<ReturnType<TAgent['createSession']>>;
-  sandboxSession: HarnessV1NetworkSandboxSession;
+  sandbox: Sandbox;
 }> {
   const resumeFrom = await loadResumeState(chatId);
-  const sandboxSession = await acquireHarnessSandboxSession({
+  const sandbox = await acquireHarnessSandboxSession({
     agent,
     sessionId: chatId,
     resumeFrom,
@@ -100,13 +100,13 @@ export async function resumeOrCreateSession<TAgent extends AnyHarnessAgent>({
   try {
     const session = (await agent.createSession({
       sessionId: chatId,
-      sandboxSession,
+      sandbox,
       resumeFrom,
     })) as Awaited<ReturnType<TAgent['createSession']>>;
-    return { session, sandboxSession };
+    return { session, sandbox };
   } catch (error) {
     if (resumeFrom == null) {
-      await Promise.resolve(sandboxSession.destroy()).catch(cleanupError => {
+      await Promise.resolve(sandbox.delete()).catch(cleanupError => {
         console.error(`[harness] failed to clean up ${chatId}:`, cleanupError);
       });
     }
@@ -188,12 +188,12 @@ export async function stopAndPersist({
   agent,
   chatId,
   session,
-  sandboxSession,
+  sandbox,
 }: {
   agent?: AnyHarnessAgent;
   chatId: string;
   session: AnyHarnessSession;
-  sandboxSession?: HarnessV1NetworkSandboxSession;
+  sandbox?: Sandbox;
 }): Promise<void> {
   let persisted: PersistedSessionState | undefined;
   try {
@@ -212,13 +212,9 @@ export async function stopAndPersist({
   }
   try {
     const resolvedSandbox =
-      sandboxSession ??
-      (isV1Session(session) ? undefined : await session.getSandboxSession());
-    if (
-      resolvedSandbox != null &&
-      'stop' in resolvedSandbox &&
-      typeof resolvedSandbox.stop === 'function'
-    ) {
+      sandbox ??
+      (isV1Session(session) ? undefined : await session.getSandbox());
+    if (resolvedSandbox != null) {
       await resolvedSandbox.stop();
     }
   } catch (error) {

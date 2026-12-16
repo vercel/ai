@@ -1,9 +1,7 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createAiSdk } from '@ai-sdk/harness-ai-sdk';
-import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { experimental_createSandbox, experimental_getSandbox } from 'ai';
 import { getHarnessAgentAuth } from '../_auth';
 import { printFullStream } from '../../lib/print-full-stream';
 import { run } from '../../lib/run';
@@ -24,8 +22,15 @@ run(async () => {
   const agent = new HarnessAgent({
     auth: getHarnessAgentAuth(),
     harness: createAiSdk(),
-    getSandboxSession: ({ sandboxId }) =>
-      resumeVercelNetworkSandboxSession({ sandboxId }),
+    getSandboxSession: async ({ sandboxId, abortSignal }) => {
+      const sandbox = await experimental_getSandbox({
+        provider: vercelSandbox,
+        sandboxId,
+        abortSignal,
+      });
+      await sandbox.resume({ abortSignal });
+      return sandbox;
+    },
     skills: [
       {
         name: 'release-notes-format',
@@ -60,13 +65,18 @@ End the document with the version tag on a line by itself, prefixed with \`v\`.`
     ],
   });
 
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
+  const sandbox = await experimental_createSandbox({
+    provider: vercelSandbox,
     timeout: 10 * 60 * 1000,
     template: await agent.getSandboxTemplate(),
+    providerOptions: {
+      vercel: {
+        runtime: 'node24',
+      },
+    },
   });
   try {
-    const session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandbox });
     const result = await agent.stream({
       session,
       prompt:
@@ -74,6 +84,6 @@ End the document with the version tag on a line by itself, prefixed with \`v\`.`
     });
     await printFullStream({ result });
   } finally {
-    await sandboxSession.destroy();
+    await sandbox.delete();
   }
 });

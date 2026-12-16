@@ -1,31 +1,38 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createFx } from '@ai-sdk/harness-fx';
-import {
-  createVercelNetworkSandboxSessionFromNativeSandbox,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { experimental_getSandbox } from 'ai';
 import { Sandbox } from '@vercel/sandbox';
 import { getHarnessAgentAuth } from '../_auth';
 import { printFullStream } from '../../lib/print-full-stream';
 import { run } from '../../lib/run';
 
 run(async () => {
-  const sandbox = await Sandbox.create({
+  const nativeSandbox = await Sandbox.create({
     runtime: 'node24',
     timeout: 10 * 60 * 1000,
   });
-  const sandboxSession =
-    createVercelNetworkSandboxSessionFromNativeSandbox(sandbox);
+  const sandbox = await experimental_getSandbox({
+    provider: vercelSandbox,
+    sandboxId: nativeSandbox.name,
+  });
 
   const agent = new HarnessAgent({
     auth: getHarnessAgentAuth(),
     harness: createFx(),
-    getSandboxSession: ({ sandboxId }) =>
-      resumeVercelNetworkSandboxSession({ sandboxId }),
+    getSandboxSession: async ({ sandboxId, abortSignal }) => {
+      const sandbox = await experimental_getSandbox({
+        provider: vercelSandbox,
+        sandboxId,
+        abortSignal,
+      });
+      await sandbox.resume({ abortSignal });
+      return sandbox;
+    },
   });
 
   try {
-    const session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandbox });
     const result = await agent.stream({
       session,
       prompt: 'In one sentence, what is the capital of France?',
@@ -36,6 +43,6 @@ run(async () => {
     console.log('finishReason:', await result.finishReason);
     console.log('usage:', await result.usage);
   } finally {
-    await sandboxSession.destroy();
+    await sandbox.delete();
   }
 });

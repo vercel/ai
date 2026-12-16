@@ -1,10 +1,7 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createAiSdk } from '@ai-sdk/harness-ai-sdk';
-import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
-import { tool } from 'ai';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { experimental_createSandbox, experimental_getSandbox, tool } from 'ai';
 import { z } from 'zod/v4';
 import { getHarnessAgentAuth } from '../_auth';
 import {
@@ -15,15 +12,27 @@ import {
 import { run } from '../../lib/run';
 
 run(async () => {
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
+  const sandbox = await experimental_createSandbox({
+    provider: vercelSandbox,
     timeout: 10 * 60 * 1000,
     template: await new HarnessAgent({
       auth: getHarnessAgentAuth(),
       harness: createAiSdk(),
-      getSandboxSession: ({ sandboxId }) =>
-        resumeVercelNetworkSandboxSession({ sandboxId }),
+      getSandboxSession: async ({ sandboxId, abortSignal }) => {
+        const sandbox = await experimental_getSandbox({
+          provider: vercelSandbox,
+          sandboxId,
+          abortSignal,
+        });
+        await sandbox.resume({ abortSignal });
+        return sandbox;
+      },
     }).getSandboxTemplate(),
+    providerOptions: {
+      vercel: {
+        runtime: 'node24',
+      },
+    },
   });
 
   try {
@@ -58,12 +67,19 @@ run(async () => {
       const agent = new HarnessAgent({
         auth: getHarnessAgentAuth(),
         harness: createAiSdk(),
-        getSandboxSession: ({ sandboxId }) =>
-          resumeVercelNetworkSandboxSession({ sandboxId }),
+        getSandboxSession: async ({ sandboxId, abortSignal }) => {
+          const sandbox = await experimental_getSandbox({
+            provider: vercelSandbox,
+            sandboxId,
+            abortSignal,
+          });
+          await sandbox.resume({ abortSignal });
+          return sandbox;
+        },
         tools: { inspectImage },
       });
 
-      const session = await agent.createSession({ sandboxSession });
+      const session = await agent.createSession({ sandbox });
       const options = { session, prompt: harnessToolModelOutputPrompt };
       const result =
         mode === 'generate'
@@ -82,6 +98,6 @@ run(async () => {
       });
     }
   } finally {
-    await sandboxSession.destroy();
+    await sandbox.delete();
   }
 });

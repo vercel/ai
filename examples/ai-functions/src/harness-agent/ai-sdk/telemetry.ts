@@ -1,10 +1,12 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createAiSdk } from '@ai-sdk/harness-ai-sdk';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
 import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
-import { registerTelemetry, tool } from 'ai';
+  experimental_createSandbox,
+  experimental_getSandbox,
+  registerTelemetry,
+  tool,
+} from 'ai';
 import { z } from 'zod/v4';
 import { getHarnessAgentAuth } from '../_auth';
 import { run } from '../../lib/run';
@@ -40,13 +42,22 @@ run(async () => {
     },
   });
 
-  const sandbox = await createVercelNetworkSandboxSession();
+  const sandbox = await experimental_createSandbox({
+    provider: vercelSandbox,
+  });
   try {
     const agent = new HarnessAgent({
       harness: createAiSdk(),
       auth: getHarnessAgentAuth(),
-      getSandboxSession: ({ sandboxId }) =>
-        resumeVercelNetworkSandboxSession({ sandboxId }),
+      getSandboxSession: async ({ sandboxId, abortSignal }) => {
+        const sandbox = await experimental_getSandbox({
+          provider: vercelSandbox,
+          sandboxId,
+          abortSignal,
+        });
+        await sandbox.resume({ abortSignal });
+        return sandbox;
+      },
       telemetry: {
         functionId: 'harness-telemetry-example',
       },
@@ -59,7 +70,7 @@ run(async () => {
       },
     });
 
-    const session = await agent.createSession({ sandboxSession: sandbox });
+    const session = await agent.createSession({ sandbox });
     const result = await agent.generate({
       session,
       prompt: 'Use getWeather for Paris and report the temperature.',
@@ -90,6 +101,6 @@ run(async () => {
       );
     }
   } finally {
-    await sandbox.stop();
+    await sandbox.delete();
   }
 });

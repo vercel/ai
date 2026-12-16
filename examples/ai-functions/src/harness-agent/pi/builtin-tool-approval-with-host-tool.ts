@@ -1,10 +1,12 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createPi } from '@ai-sdk/harness-pi';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
 import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
-import { tool, type ToolApprovalRequestOutput } from 'ai';
+  experimental_createSandbox,
+  experimental_getSandbox,
+  tool,
+  type ToolApprovalRequestOutput,
+} from 'ai';
 import { z } from 'zod/v4';
 import { getHarnessAgentAuth } from '../_auth';
 import { createToolApprovalResponseMessages } from '../../lib/harness-tool-approval';
@@ -22,8 +24,15 @@ run(async () => {
         bashCommands: { status: 'user-approval' },
       },
     },
-    getSandboxSession: ({ sandboxId }) =>
-      resumeVercelNetworkSandboxSession({ sandboxId }),
+    getSandboxSession: async ({ sandboxId, abortSignal }) => {
+      const sandbox = await experimental_getSandbox({
+        provider: vercelSandbox,
+        sandboxId,
+        abortSignal,
+      });
+      await sandbox.resume({ abortSignal });
+      return sandbox;
+    },
     tools: {
       ping: tool({
         description: 'Return a simple test response from the host.',
@@ -33,13 +42,18 @@ run(async () => {
     },
   });
 
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
+  const sandbox = await experimental_createSandbox({
+    provider: vercelSandbox,
     timeout: 10 * 60 * 1000,
     template: await agent.getSandboxTemplate(),
+    providerOptions: {
+      vercel: {
+        runtime: 'node24',
+      },
+    },
   });
   try {
-    const session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandbox });
     const first = await agent.stream({
       session,
       prompt:
@@ -74,6 +88,6 @@ run(async () => {
     });
     await printFullStream({ result: second });
   } finally {
-    await sandboxSession.destroy();
+    await sandbox.delete();
   }
 });

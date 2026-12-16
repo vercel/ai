@@ -1,4 +1,4 @@
-import type { Experimental_SandboxSession as SandboxSession } from 'ai';
+import type { Experimental_SandboxWorkspace as SandboxWorkspace } from 'ai';
 
 export const aiSdkSandboxWorkDir = '.';
 export const aiSdkSandboxBootstrapHash = 'vercel-ai-shallow-clone-v1';
@@ -19,14 +19,14 @@ will exceed sandbox memory. When asked to do this, use the corresponding
  * installs dependencies once per bootstrap hash.
  */
 export async function bootstrapAiSdkRepo({
-  session,
+  workspace,
   abortSignal,
 }: {
-  readonly session: SandboxSession;
+  readonly workspace: SandboxWorkspace;
   readonly workDir: string;
   readonly abortSignal?: AbortSignal;
 }): Promise<void> {
-  const cloneResult = await session.run({
+  const cloneResult = await workspace.run({
     command:
       'test -d .git || git clone --depth 1 https://github.com/vercel/ai.git .',
     abortSignal,
@@ -37,7 +37,7 @@ export async function bootstrapAiSdkRepo({
     );
   }
 
-  await installAiSdkDependencies({ session, abortSignal });
+  await installAiSdkDependencies({ workspace, abortSignal });
 }
 
 /**
@@ -45,14 +45,14 @@ export async function bootstrapAiSdkRepo({
  * clean, reinstalling dependencies if `HEAD` moved.
  */
 export async function refreshAiSdkRepo({
-  session,
+  workspace,
   abortSignal,
 }: {
-  readonly session: SandboxSession;
+  readonly workspace: SandboxWorkspace;
   readonly sessionWorkDir: string;
   readonly abortSignal?: AbortSignal;
 }): Promise<void> {
-  const statusResult = await session.run({
+  const statusResult = await workspace.run({
     command: 'git status --porcelain',
     abortSignal,
   });
@@ -63,8 +63,8 @@ export async function refreshAiSdkRepo({
   }
   if (statusResult.stdout.trim().length > 0) return;
 
-  const beforePull = await gitHead({ session, abortSignal });
-  const pullResult = await session.run({
+  const beforePull = await gitHead({ workspace, abortSignal });
+  const pullResult = await workspace.run({
     command: 'git pull --ff-only',
     abortSignal,
   });
@@ -73,20 +73,20 @@ export async function refreshAiSdkRepo({
       `Failed to update vercel/ai (exit ${pullResult.exitCode}): ${pullResult.stderr}`,
     );
   }
-  const afterPull = await gitHead({ session, abortSignal });
+  const afterPull = await gitHead({ workspace, abortSignal });
   if (beforePull !== afterPull) {
-    await installAiSdkDependencies({ session, abortSignal });
+    await installAiSdkDependencies({ workspace, abortSignal });
   }
 }
 
 async function gitHead({
-  session,
+  workspace,
   abortSignal,
 }: {
-  readonly session: SandboxSession;
+  readonly workspace: SandboxWorkspace;
   readonly abortSignal?: AbortSignal;
 }): Promise<string> {
-  const result = await session.run({
+  const result = await workspace.run({
     command: 'git rev-parse HEAD',
     abortSignal,
   });
@@ -99,13 +99,13 @@ async function gitHead({
 }
 
 async function installAiSdkDependencies({
-  session,
+  workspace,
   abortSignal,
 }: {
-  readonly session: SandboxSession;
+  readonly workspace: SandboxWorkspace;
   readonly abortSignal?: AbortSignal;
 }): Promise<void> {
-  const installResult = await session.run({
+  const installResult = await workspace.run({
     command: 'pnpm install',
     abortSignal,
   });

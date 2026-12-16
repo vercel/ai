@@ -6,7 +6,7 @@ import {
 import {
   convertToModelMessages,
   tool,
-  type Experimental_SandboxSession as SandboxSession,
+  type Experimental_Sandbox as Sandbox,
   type UIMessage,
 } from 'ai';
 import { getWritable } from 'workflow';
@@ -19,30 +19,35 @@ interface SandboxRequestContext {
   scenario: 'sandbox';
 }
 
-function createSandbox({ label }: { label: string }): SandboxSession {
+function createSandbox({ label }: { label: string }): Sandbox {
   const notImplemented = async () => {
-    throw new Error('Only sandbox.run is implemented in this e2e sandbox.');
+    throw new Error('Only workspace.run is implemented in this e2e sandbox.');
   };
 
   return {
-    description: `Sandbox e2e session (${label})`,
-    readFile: notImplemented,
-    readBinaryFile: notImplemented,
-    readTextFile: notImplemented,
-    writeFile: notImplemented,
-    writeBinaryFile: notImplemented,
-    writeTextFile: notImplemented,
-    stat: notImplemented,
-    listDirectory: notImplemented,
-    deleteFile: notImplemented,
-    spawn: notImplemented,
-    run: async ({ command }) => {
-      return {
-        exitCode: 0,
-        stdout: `sandbox:${label}:${command}`,
-        stderr: '',
-      };
+    id: `sandbox-e2e-${label}`,
+    workspace: {
+      readFiles: notImplemented,
+      readFile: notImplemented,
+      readBinaryFile: notImplemented,
+      readTextFile: notImplemented,
+      writeFiles: notImplemented,
+      spawn: notImplemented,
+      run: async ({ command }) => {
+        return {
+          exitCode: 0,
+          stdout: `sandbox:${label}:${command}`,
+          stderr: '',
+        };
+      },
     },
+    getStatus: async () => 'running',
+    stop: notImplemented,
+    resume: notImplemented,
+    delete: notImplemented,
+    getPortEndpoint: notImplemented,
+    setNetworkPolicy: notImplemented,
+    addRequestTransformations: notImplemented,
   };
 }
 
@@ -50,12 +55,12 @@ const tools = {
   runSandboxCommand: tool({
     description: 'Run a deterministic command in the configured sandbox.',
     inputSchema: z.object({ command: z.string() }),
-    execute: async ({ command }, { experimental_sandbox }) => {
-      if (experimental_sandbox == null) {
+    execute: async ({ command }, { experimental_sandboxWorkspace }) => {
+      if (experimental_sandboxWorkspace == null) {
         throw new Error('Sandbox is not available');
       }
 
-      const result = await experimental_sandbox.run({
+      const result = await experimental_sandboxWorkspace.run({
         command,
         workingDirectory: '/workspace',
         env: { SCENARIO: 'sandbox' },
@@ -63,7 +68,6 @@ const tools = {
 
       return {
         command,
-        sandboxDescription: experimental_sandbox.description,
         ...result,
       };
     },

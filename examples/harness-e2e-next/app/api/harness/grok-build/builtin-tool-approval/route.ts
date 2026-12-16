@@ -30,6 +30,7 @@ export async function POST(request: Request) {
         const { session } = await resumeOrCreateSession({
           agent: builtinToolApprovalGrokBuildHarnessAgent,
           chatId,
+          ports: [4319],
         });
 
         const result = await builtinToolApprovalGrokBuildHarnessAgent.stream({

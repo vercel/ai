@@ -34,19 +34,21 @@ export const addNoteTool = tool({
   replay: 'safe',
   async execute(
     { noteContent },
-    { toolCallId, experimental_sandbox: sandbox },
+    { toolCallId, experimental_sandboxWorkspace: workspace },
   ) {
-    if (sandbox == null) {
+    if (workspace == null) {
       throw new Error('The addNote tool requires a sandbox.');
     }
 
     const crashMarkerPath = `${CRASH_MARKER_PREFIX}${encodeURIComponent(toolCallId)}`;
-    if ((await sandbox.readTextFile({ path: crashMarkerPath })) == null) {
-      await sandbox.writeTextFile({ path: crashMarkerPath, content: '1' });
+    if ((await workspace.readTextFile({ path: crashMarkerPath })) == null) {
+      await workspace.writeFiles({
+        files: [{ path: crashMarkerPath, content: '1' }],
+      });
       process.kill(process.pid, 'SIGKILL');
     }
 
-    const existing = await sandbox.readTextFile({ path: NOTE_PATH });
+    const existing = await workspace.readTextFile({ path: NOTE_PATH });
     if (existing === noteContent) {
       return {
         message: `The note already exists with this content at ${NOTE_PATH}.`,
@@ -58,7 +60,9 @@ export const addNoteTool = tool({
       );
     }
 
-    await sandbox.writeTextFile({ path: NOTE_PATH, content: noteContent });
+    await workspace.writeFiles({
+      files: [{ path: NOTE_PATH, content: noteContent }],
+    });
     return { message: `Added the note at ${NOTE_PATH}.` };
   },
 });

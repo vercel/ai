@@ -11,10 +11,8 @@ import {
   type HarnessAgentNonDurableCheckpoint,
 } from '@ai-sdk/harness/agent';
 import { createCodex } from '@ai-sdk/harness-codex';
-import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { experimental_createSandbox, experimental_getSandbox } from 'ai';
 import { getHarnessAgentAuth } from '../_auth';
 import { printFullStream } from '../../lib/print-full-stream';
 import { run } from '../../lib/run';
@@ -25,19 +23,31 @@ run(async () => {
   try {
     let checkpoint: HarnessAgentNonDurableCheckpoint;
     {
-      const sandboxSession = await createVercelNetworkSandboxSession({
-        sandboxId: sandboxName,
-        runtime: 'node24',
+      const sandbox = await experimental_createSandbox({
+        provider: vercelSandbox,
         timeout: 10 * 60 * 1000,
+        providerOptions: {
+          vercel: {
+            name: sandboxName,
+            runtime: 'node24',
+          },
+        },
       });
       sandboxCreated = true;
       const agent = new HarnessAgent({
         auth: getHarnessAgentAuth(),
         harness: createCodex(),
-        getSandboxSession: ({ sandboxId }) =>
-          resumeVercelNetworkSandboxSession({ sandboxId }),
+        getSandboxSession: async ({ sandboxId, abortSignal }) => {
+          const sandbox = await experimental_getSandbox({
+            provider: vercelSandbox,
+            sandboxId,
+            abortSignal,
+          });
+          await sandbox.resume({ abortSignal });
+          return sandbox;
+        },
       });
-      const session = await agent.createSession({ sandboxSession });
+      const session = await agent.createSession({ sandbox });
       console.log('--- turn 1 ---');
       const result = await agent.stream({
         session,
@@ -55,8 +65,15 @@ run(async () => {
       const agent = new HarnessAgent({
         auth: getHarnessAgentAuth(),
         harness: createCodex(),
-        getSandboxSession: ({ sandboxId }) =>
-          resumeVercelNetworkSandboxSession({ sandboxId }),
+        getSandboxSession: async ({ sandboxId, abortSignal }) => {
+          const sandbox = await experimental_getSandbox({
+            provider: vercelSandbox,
+            sandboxId,
+            abortSignal,
+          });
+          await sandbox.resume({ abortSignal });
+          return sandbox;
+        },
       });
       const session = await agent.createSession({ resumeFrom: checkpoint });
       console.log('--- turn 2 (resumed) ---');
@@ -79,10 +96,11 @@ run(async () => {
     }
   } finally {
     if (sandboxCreated) {
-      const sandboxSession = await resumeVercelNetworkSandboxSession({
+      const sandbox = await experimental_getSandbox({
+        provider: vercelSandbox,
         sandboxId: sandboxName,
       });
-      await sandboxSession.destroy();
+      await sandbox.delete();
     }
   }
 });
