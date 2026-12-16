@@ -1,9 +1,9 @@
 'use client';
 
 import type { CodexACPHarnessAgentMessage } from '@/agent/harness/acp-codex/basic-agent';
-import type { WeatherCodexACPHarnessAgentMessage } from '@/agent/harness/acp-codex/weather-agent';
+import type { WeatherApprovalCodexACPHarnessAgentMessage } from '@/agent/harness/acp-codex/weather-approval-agent';
 import type { GrokBuildACPHarnessAgentMessage } from '@/agent/harness/acp-grok-build/basic-agent';
-import type { WeatherGrokBuildACPHarnessAgentMessage } from '@/agent/harness/acp-grok-build/weather-agent';
+import type { WeatherApprovalGrokBuildACPHarnessAgentMessage } from '@/agent/harness/acp-grok-build/weather-approval-agent';
 import HarnessChat, { CommonPartView } from '@/components/harness-chat';
 import HarnessBashToolView from '@/components/tool/harness-bash-tool-view';
 import HarnessFileToolView from '@/components/tool/harness-file-tool-view';
@@ -11,8 +11,8 @@ import HarnessFileToolView from '@/components/tool/harness-file-tool-view';
 type ACPPart =
   | CodexACPHarnessAgentMessage['parts'][number]
   | GrokBuildACPHarnessAgentMessage['parts'][number]
-  | WeatherCodexACPHarnessAgentMessage['parts'][number]
-  | WeatherGrokBuildACPHarnessAgentMessage['parts'][number];
+  | WeatherApprovalCodexACPHarnessAgentMessage['parts'][number]
+  | WeatherApprovalGrokBuildACPHarnessAgentMessage['parts'][number];
 
 export function ACPPartView({ part }: { part: ACPPart }) {
   switch (part.type) {

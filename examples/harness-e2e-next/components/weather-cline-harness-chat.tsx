@@ -1,6 +1,6 @@
 'use client';
 
-import type { WeatherClineHarnessAgentMessage } from '@/agent/harness/cline/weather-agent';
+import type { WeatherApprovalClineHarnessAgentMessage } from '@/agent/harness/cline/weather-approval-agent';
 import { ClinePartView } from '@/components/cline-harness-chat';
 import HarnessChat from '@/components/harness-chat';
 
@@ -12,7 +12,7 @@ export default function WeatherClineHarnessChat({
   exampleLabel: string;
 }) {
   return (
-    <HarnessChat<WeatherClineHarnessAgentMessage>
+    <HarnessChat<WeatherApprovalClineHarnessAgentMessage>
       apiRoute={apiRoute}
       heading={`Cline — ${exampleLabel}`}
       PartView={ClinePartView}

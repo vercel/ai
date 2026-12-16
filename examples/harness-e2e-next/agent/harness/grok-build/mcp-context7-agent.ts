@@ -1,0 +1,28 @@
+import {
+  HarnessAgent,
+  createFileReporter,
+  createTraceTreeReporter,
+} from '@ai-sdk/harness/agent';
+import { grokBuild } from '@ai-sdk/harness-grok-build';
+import type { InferUITools, UIMessage } from 'ai';
+
+export const mcpContext7GrokBuildHarnessAgent = new HarnessAgent({
+  harness: grokBuild,
+  mcpServers: {
+    context7: { url: 'https://mcp.context7.com/mcp' },
+  },
+  telemetry: {
+    integrations: [
+      createTraceTreeReporter(),
+      createFileReporter({
+        dir: '.harness-observability/grok-build/mcp-context7',
+      }),
+    ],
+  },
+});
+
+export type McpContext7GrokBuildHarnessAgentMessage = UIMessage<
+  unknown,
+  never,
+  InferUITools<typeof mcpContext7GrokBuildHarnessAgent.tools>
+>;

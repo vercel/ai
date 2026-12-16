@@ -1,6 +1,6 @@
 'use client';
 
-import type { WeatherCodexHarnessAgentMessage } from '@/agent/harness/codex/weather-agent';
+import type { WeatherApprovalCodexHarnessAgentMessage } from '@/agent/harness/codex/weather-approval-agent';
 import { CodexPartView } from '@/components/codex-harness-chat';
 import HarnessChat from '@/components/harness-chat';
 
@@ -12,7 +12,7 @@ export default function WeatherCodexHarnessChat({
   exampleLabel: string;
 }) {
   return (
-    <HarnessChat<WeatherCodexHarnessAgentMessage>
+    <HarnessChat<WeatherApprovalCodexHarnessAgentMessage>
       apiRoute={apiRoute}
       heading={`Codex — ${exampleLabel}`}
       PartView={CodexPartView}

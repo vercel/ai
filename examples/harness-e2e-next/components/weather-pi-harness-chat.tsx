@@ -1,6 +1,6 @@
 'use client';
 
-import type { WeatherPiHarnessAgentMessage } from '@/agent/harness/pi/weather-agent';
+import type { WeatherApprovalPiHarnessAgentMessage } from '@/agent/harness/pi/weather-approval-agent';
 import HarnessChat from '@/components/harness-chat';
 import { PiPartView } from '@/components/pi-harness-chat';
 
@@ -12,7 +12,7 @@ export default function WeatherPiHarnessChat({
   exampleLabel: string;
 }) {
   return (
-    <HarnessChat<WeatherPiHarnessAgentMessage>
+    <HarnessChat<WeatherApprovalPiHarnessAgentMessage>
       apiRoute={apiRoute}
       heading={`Pi — ${exampleLabel}`}
       PartView={PiPartView}

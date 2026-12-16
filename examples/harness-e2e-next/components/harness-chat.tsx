@@ -9,6 +9,7 @@ import GetUserNameToolView from '@/components/tool/get-user-name-tool-view';
 import HarnessToolView from '@/components/tool/harness-tool-view';
 import ToolApprovalControls from '@/components/tool/tool-approval-controls';
 import WeatherView from '@/components/tool/weather-tool-view';
+import { formatPartialJson } from '@/lib/format-partial-json';
 import type { GetUserNameUIToolInvocation } from '@/lib/tools/get-user-name-tool';
 import type { WeatherUIToolInvocation } from '@/lib/tools/weather-tool';
 import type { HarnessV1QuestionsTool } from '@ai-sdk/harness';
@@ -167,7 +168,14 @@ export default function HarnessChat<UI_MESSAGE extends UIMessage>({
 export function CommonPartView({ part }: { part: UIMessage['parts'][number] }) {
   switch (part.type) {
     case 'text': {
-      return <Response className="mb-2">{part.text}</Response>;
+      const formattedJson = formatPartialJson({ text: part.text });
+      return (
+        <Response className="mb-2">
+          {formattedJson != null
+            ? `\`\`\`json\n${formattedJson}\n\`\`\``
+            : part.text}
+        </Response>
+      );
     }
     case 'reasoning': {
       return (

@@ -1,7 +1,7 @@
 'use client';
 
 import type { OpenCodeHarnessAgentMessage } from '@/agent/harness/opencode/basic-agent';
-import type { WeatherOpenCodeHarnessAgentMessage } from '@/agent/harness/opencode/weather-agent';
+import type { WeatherApprovalOpenCodeHarnessAgentMessage } from '@/agent/harness/opencode/weather-approval-agent';
 import HarnessChat, { CommonPartView } from '@/components/harness-chat';
 import HarnessBashToolView from '@/components/tool/harness-bash-tool-view';
 import HarnessFileToolView from '@/components/tool/harness-file-tool-view';
@@ -9,7 +9,7 @@ import HarnessToolView from '@/components/tool/harness-tool-view';
 
 type OpenCodePart =
   | OpenCodeHarnessAgentMessage['parts'][number]
-  | WeatherOpenCodeHarnessAgentMessage['parts'][number];
+  | WeatherApprovalOpenCodeHarnessAgentMessage['parts'][number];
 
 export function OpenCodePartView({ part }: { part: OpenCodePart }) {
   switch (part.type) {

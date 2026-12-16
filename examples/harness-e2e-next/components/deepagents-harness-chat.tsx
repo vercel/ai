@@ -1,7 +1,7 @@
 'use client';
 
 import type { DeepAgentsHarnessAgentMessage } from '@/agent/harness/deepagents/basic-agent';
-import type { WeatherDeepAgentsHarnessAgentMessage } from '@/agent/harness/deepagents/weather-agent';
+import type { WeatherApprovalDeepAgentsHarnessAgentMessage } from '@/agent/harness/deepagents/weather-approval-agent';
 import HarnessChat, { CommonPartView } from '@/components/harness-chat';
 import HarnessBashToolView from '@/components/tool/harness-bash-tool-view';
 import HarnessFileToolView from '@/components/tool/harness-file-tool-view';
@@ -9,7 +9,7 @@ import HarnessToolView from '@/components/tool/harness-tool-view';
 
 type DeepAgentsPart =
   | DeepAgentsHarnessAgentMessage['parts'][number]
-  | WeatherDeepAgentsHarnessAgentMessage['parts'][number];
+  | WeatherApprovalDeepAgentsHarnessAgentMessage['parts'][number];
 
 export function DeepAgentsPartView({ part }: { part: DeepAgentsPart }) {
   switch (part.type) {

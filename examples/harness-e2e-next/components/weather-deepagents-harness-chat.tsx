@@ -1,6 +1,6 @@
 'use client';
 
-import type { WeatherDeepAgentsHarnessAgentMessage } from '@/agent/harness/deepagents/weather-agent';
+import type { WeatherApprovalDeepAgentsHarnessAgentMessage } from '@/agent/harness/deepagents/weather-approval-agent';
 import { DeepAgentsPartView } from '@/components/deepagents-harness-chat';
 import HarnessChat from '@/components/harness-chat';
 
@@ -12,7 +12,7 @@ export default function WeatherDeepAgentsHarnessChat({
   exampleLabel: string;
 }) {
   return (
-    <HarnessChat<WeatherDeepAgentsHarnessAgentMessage>
+    <HarnessChat<WeatherApprovalDeepAgentsHarnessAgentMessage>
       apiRoute={apiRoute}
       heading={`Deep Agents — ${exampleLabel}`}
       PartView={DeepAgentsPartView}
