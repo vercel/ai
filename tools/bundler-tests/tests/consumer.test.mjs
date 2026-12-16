@@ -13,7 +13,7 @@ import ts from 'typescript';
 const consumer = dirname(fileURLToPath(import.meta.url));
 const schemas = { schemas: ['zod3', 'zod4'], messages: 1, rejected: true };
 
-test('the packed Gateway entry lets Turbopack skip the unused model catalog', async () => {
+test('the packed Gateway entry isolates the optional model catalog', async () => {
   const entry = new URL(import.meta.resolve('@ai-sdk/gateway'));
   const source = ts.createSourceFile(
     entry.pathname,
@@ -26,6 +26,20 @@ test('the packed Gateway entry lets Turbopack skip the unused model catalog', as
       'Keep runtime code out of the Gateway entry so Turbopack can follow individual re-exports.',
     );
   }
+  const { metafile } = await build({
+    entryPoints: ['gateway-provider.js', 'gateway-realtime-auth.js'].map(file =>
+      fileURLToPath(new URL(file, entry)),
+    ),
+    bundle: true,
+    packages: 'external',
+    metafile: true,
+    outdir: 'out',
+    write: false,
+  });
+  for (const input of Object.keys(metafile.inputs)) {
+    assert.doesNotMatch(input, /gateway-model-catalog/);
+  }
+
   const { gatewayModelCapabilities } = await import('@ai-sdk/gateway');
   assert.equal(typeof gatewayModelCapabilities, 'function');
 });
