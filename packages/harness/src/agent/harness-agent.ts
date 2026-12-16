@@ -1088,6 +1088,11 @@ export class HarnessAgent<
    * Exports a serializable checkpoint for a non-durable HarnessV2 session so it
    * can be restored later or in another process via `createSession({ resumeFrom })`.
    * Only supported with HarnessV2 in non-durable mode.
+   *
+   * Exported checkpoints include session store state such as rotated OAuth
+   * credentials. Setting `WORKFLOW_ENCRYPTION_SECRET` (32 bytes of base64,
+   * shared across processes that export and resume checkpoints) is strongly
+   * recommended so checkpoint payloads are encrypted at rest.
    */
   async exportCheckpoint(options: {
     session: HarnessAgentV2Session;

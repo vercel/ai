@@ -46,7 +46,8 @@ agent module(s) and exports `POST` from
 ### Agent Definition
 
 Define the durable `HarnessAgent` with a stable `id`, a `world`, and
-`getSandboxSession`:
+`getSandboxSession` (if you use a World implementation that does not encrypt
+storage by default, ensure you configure encryption on it):
 
 ```ts filename='lib/agent.ts'
 import { HarnessAgent } from '@ai-sdk/harness/agent';
@@ -317,11 +318,20 @@ the native transport layer in `useChat()`.
 
 ## Running in Non-Durable Mode
 
-If you omit `world`, `HarnessAgent` stores session state in memory without
-requiring a World backend or the `.well-known/harness-agent/v1/flow` queue
-route. To keep a session alive across HTTP requests, export its checkpoint with
+If you omit `world`, `HarnessAgent` uses `InMemoryWorld` and stores session
+state in memory without requiring a World backend or the
+`.well-known/harness-agent/v1/flow` queue route. To keep a session alive across
+HTTP requests, export its checkpoint with
 `agent.exportCheckpoint({ session, evict: true })` once the stream finishes and
-restore it on the next request with `createSession({ resumeFrom })`:
+restore it on the next request with `createSession({ resumeFrom })`.
+
+<Note>
+  It is strongly recommended to set `WORKFLOW_ENCRYPTION_SECRET` to a 32-byte
+  base64 secret (for example, `openssl rand -base64 32`) when persisting
+  exported checkpoints so `InMemoryWorld` encrypts session payloads and rotated
+  credentials at rest. Share the same secret across all processes that export
+  and resume checkpoints.
+</Note>
 
 ```ts filename='lib/agent.ts'
 import { HarnessAgent } from '@ai-sdk/harness/agent';

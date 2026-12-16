@@ -1,1 +1,24 @@
 # @ai-sdk/harness-ai-sdk
+
+## 1.0.0
+
+### Major Changes
+
+- 759022f: feat(harness-ai-sdk): implement harness adapter to use custom harnesses powered by `ToolLoopAgent` as a full harness in `HarnessAgent`
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [8f17ea9]
+- Updated dependencies [96916f5]
+- Updated dependencies [ea7d695]
+- Updated dependencies [1a4307a]
+- Updated dependencies [759022f]
+- Updated dependencies [05fc2d1]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+  - ai@7.1.8
+  - @ai-sdk/harness@2.0.0
+  - @ai-sdk/tool-bash@2.0.8
+  - @ai-sdk/mcp@2.0.117

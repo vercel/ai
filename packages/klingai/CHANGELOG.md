@@ -1,5 +1,16 @@
 # @ai-sdk/klingai
 
+## 4.0.98
+
+### Patch Changes
+
+- 0178cd7: feat(provider/klingai): add Kling 4.5 Preview (`kling-4.5-preview`) video support, including `480p` / `1080p` resolutions, `promptMode`, `/draft-to-video` conversion via `draftId`, and task output expiration metadata
+- Updated dependencies [759022f]
+- Updated dependencies [ea7d695]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+
 ## 4.0.97
 
 ### Patch Changes

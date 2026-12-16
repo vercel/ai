@@ -1,5 +1,13 @@
 # @ai-sdk/workflow-harness
 
+## 1.0.212
+
+### Patch Changes
+
+- 759022f: chore(workflow-harness): deprecate package in favor of `HarnessV2` and its `HarnessAgent` iteration being natively durable
+- Updated dependencies [759022f]
+  - @ai-sdk/harness@2.0.0
+
 ## 1.0.211
 
 ### Patch Changes

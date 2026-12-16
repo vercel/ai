@@ -94,6 +94,12 @@ session log, tool effects, approvals, and stream history are persisted in that
 `world`, so any process can reconnect to the session using its serializable IDs
 (`sessionId`, `sandboxId`, and `runId`):
 
+<Note>
+  Session logs and rotated credentials are stored in your `world`. If you use a
+  World implementation that does not encrypt storage by default, ensure you
+  configure encryption on it so persisted session data is protected at rest.
+</Note>
+
 ```ts
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { claudeCode } from '@ai-sdk/harness-claude-code';
@@ -147,7 +153,12 @@ export const agent = new HarnessAgent({
 ```
 
 In non-durable mode, your application is responsible for exporting and persisting
-session state. See
+session state. `HarnessAgent` uses `InMemoryWorld` internally, which encrypts
+stored payloads and exported checkpoints when `WORKFLOW_ENCRYPTION_SECRET` is
+set to a 32-byte base64 secret (for example, generated with
+`openssl rand -base64 32`). Setting `WORKFLOW_ENCRYPTION_SECRET` is strongly
+recommended whenever you persist exported checkpoints, and the same secret must
+be shared across all processes that export and resume them. See
 [Running in Non-Durable Mode](/docs/ai-sdk-harnesses/harness-agent#running-in-non-durable-mode)
 for how to export and restore checkpoints when running without a `world`.
 
