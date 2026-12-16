@@ -9,8 +9,12 @@ This error occurs when a model response does not satisfy an enforced tool
 choice. It is thrown when `toolChoice` is set to `'none'` but the response
 contains a tool call, when `'required'` produces no structured tool call, or
 when a specifically selected tool was not called. With `streamText`, the error
-is emitted in the stream. Tool calls in a response that violates the tool choice
-are not executed.
+is emitted in the stream.
+
+The SDK does not execute the tool calls of a response that violates the tool
+choice. With `'none'`, `streamText` also withholds them from the stream. With
+`'required'` or a specifically selected tool, `streamText` streams them before
+the error, so client-side tools can still receive them.
 
 The error does not automatically interpret text or reasoning as an executable
 tool call. When tool calls are allowed, you can inspect `content` to implement
