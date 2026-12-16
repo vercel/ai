@@ -112,30 +112,55 @@ function createOrphanFilter(): OrphanFilter {
 export const MIN_IDLE_RECONNECT_DURATION_MS = 1_000;
 
 /**
- * Passes a response body through unchanged and reports whether bytes arrived
- * at least `MIN_IDLE_RECONNECT_DURATION_MS` after the response opened.
+ * Passes a response body through unchanged, reports whether bytes arrived at
+ * least `MIN_IDLE_RECONNECT_DURATION_MS` after the response opened, and tracks
+ * whether reading from the upstream response body itself errored (as opposed to
+ * a downstream decoder, SSE parser, or JSON validation error).
  */
 function trackIdleLiveness(body: ReadableStream<Uint8Array>): {
   stream: ReadableStream<Uint8Array>;
   receivedLateBytes: () => boolean;
+  didBodyError: () => boolean;
 } {
   const openedAt = Date.now();
   let lastBytesAt: number | undefined;
-  const stream = body.pipeThrough(
-    new TransformStream<Uint8Array, Uint8Array>({
-      transform(chunk, controller) {
-        if (chunk.byteLength > 0) {
+  let bodyErrored = false;
+  let cancelled = false;
+  const reader = body.getReader();
+
+  const stream = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read();
+        if (done || cancelled) {
+          if (!cancelled) {
+            controller.close();
+          }
+          return;
+        }
+        if (value.byteLength > 0) {
           lastBytesAt = Date.now();
         }
-        controller.enqueue(chunk);
-      },
-    }),
-  );
+        controller.enqueue(value);
+      } catch (error) {
+        if (!cancelled) {
+          bodyErrored = true;
+          controller.error(error);
+        }
+      }
+    },
+    async cancel(reason) {
+      cancelled = true;
+      await reader.cancel(reason);
+    },
+  });
+
   return {
     stream,
     receivedLateBytes: () =>
       lastBytesAt !== undefined &&
       lastBytesAt - openedAt >= MIN_IDLE_RECONNECT_DURATION_MS,
+    didBodyError: () => bodyErrored,
   };
 }
 
@@ -533,7 +558,6 @@ export class WorkflowChatTransport<
       useExplicitStartIndex = false;
 
       const liveness = trackIdleLiveness(response.body);
-      let parseFailed = false;
       try {
         const streamStartIndex = chunkIndex;
         const chunkStream = parseJsonEventStream({
@@ -542,7 +566,6 @@ export class WorkflowChatTransport<
         });
         for await (const chunk of createAsyncIterableStream(chunkStream)) {
           if (!chunk.success) {
-            parseFailed = true;
             throw chunk.error;
           }
 
@@ -572,8 +595,8 @@ export class WorkflowChatTransport<
         }
         // The same applies when the connection is closed abruptly (the body
         // read rejects) after the response stayed open and kept receiving
-        // bytes. Parse errors always count.
-        if (!parseFailed && liveness.receivedLateBytes()) {
+        // bytes. Downstream parser, decoder, and validation errors always count.
+        if (liveness.didBodyError() && liveness.receivedLateBytes()) {
           consecutiveErrors = 0;
           continue;
         }
