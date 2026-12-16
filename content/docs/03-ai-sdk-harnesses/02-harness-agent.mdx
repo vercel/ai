@@ -546,6 +546,14 @@ providers cache prepared templates keyed by the template's `identity` and the
 sandbox base selection (on Vercel Sandbox, the supplied `source` when present,
 or otherwise `image` or `runtime`).
 
+<Note>
+  On snapshot-capable providers, template preparation (`onBootstrap` and adapter
+  bootstrap recipes) runs on a build-time sandbox without the runtime
+  `networkPolicy` so package installation succeeds. Any `networkPolicy` passed
+  to `experimental_createSandbox` is enforced on the live sandbox created from
+  the snapshot.
+</Note>
+
 ## Settings
 
 | Setting                             | Purpose                                                                           |

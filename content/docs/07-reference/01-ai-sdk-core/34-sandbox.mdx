@@ -410,6 +410,15 @@ Snapshot-capable providers cache prepared templates keyed by `identity`; other
 providers run `prepare` on each created sandbox and delete the sandbox if
 preparation fails.
 
+<Note>
+  On snapshot-capable providers (such as `@ai-sdk/sandbox-vercel`), template
+  preparation runs on a build-time sandbox **without** the runtime
+  `networkPolicy` so `prepare()` can install packages and dependencies. The
+  requested `networkPolicy` is applied to the live sandbox created from the
+  prepared snapshot. If you also need to restrict egress during template
+  preparation, call `sandbox.setNetworkPolicy(...)` inside `prepare()`.
+</Note>
+
 ## Sandbox Providers
 
 ### Vercel Sandbox (`@ai-sdk/sandbox-vercel`)
