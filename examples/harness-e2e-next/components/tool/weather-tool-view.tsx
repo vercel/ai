@@ -15,9 +15,7 @@ export default function WeatherView({
       state={invocation.state}
       output={
         invocation.state === 'output-available'
-          ? invocation.output.state === 'loading'
-            ? 'Fetching weather information...'
-            : `Weather in ${invocation.input?.city}: ${invocation.output.weather} (temperature: ${invocation.output.temperature}°)`
+          ? `Weather in ${invocation.output.city}: ${invocation.output.celsius}°C`
           : undefined
       }
       errorText={
