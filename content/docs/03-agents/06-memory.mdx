@@ -327,6 +327,38 @@ The tools read `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` from the 
 
 See the [Upstash AgentKit provider documentation](/providers/community-providers/upstash-agentkit) for full setup and configuration. It also covers chat history, search tools for RAG, rate limiting, and tool caching.
 
+### Recallic
+
+[Recallic](https://www.recallic.com) is a self-hosted long-term memory server. Storing and recalling make no LLM calls, and when nothing stored answers the question it tells the model there is no record instead of passing near-misses. The [`recallic-ai-sdk`](https://www.npmjs.com/package/recallic-ai-sdk) middleware wraps a model you have already configured: before each call it recalls the user's relevant memories, and afterwards it stores the user's latest message.
+
+```bash
+pnpm add recallic-ai-sdk
+```
+
+```ts
+import { openai } from '@ai-sdk/openai';
+import { ToolLoopAgent, wrapLanguageModel } from 'ai';
+import { recallicMemory } from 'recallic-ai-sdk';
+
+const agent = new ToolLoopAgent({
+  model: wrapLanguageModel({
+    model: openai('gpt-4.1-mini'),
+    middleware: recallicMemory({
+      apiKey: process.env.RECALLIC_SERVICE_KEY!,
+      userId: 'user-123',
+    }),
+  }),
+});
+
+const result = await agent.generate({
+  prompt: 'Remember that my favorite editor is Neovim',
+});
+```
+
+Take `userId` from your authenticated session (or pass it per call in `providerOptions.recallic.userId`). The middleware works with AI SDK 6 and 7 and any provider.
+
+See the [Recallic provider documentation](/providers/community-providers/recallic) for full setup and configuration.
+
 ## Custom Tool
 
 Building your own memory tool from scratch is the most flexible approach. You control the storage format, the interface, and the retrieval logic. This requires the most upfront work but gives you full ownership of how memory works, with no provider lock-in and no external dependencies.
