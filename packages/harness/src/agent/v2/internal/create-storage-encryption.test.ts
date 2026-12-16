@@ -125,4 +125,97 @@ describe('createStorageEncryption', () => {
       spy.mockRestore();
     }
   });
+
+  test('warns once per World when no encryption key is returned', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const inMemoryWorld = new InMemoryWorld();
+      await createStorageEncryption({
+        world: inMemoryWorld,
+        runId: 'run-1',
+        deploymentId: 'test',
+      });
+      await createStorageEncryption({
+        world: inMemoryWorld,
+        runId: 'run-2',
+        deploymentId: 'test',
+      });
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(warnSpy.mock.calls[0]?.[0]).toContain(
+        'WORKFLOW_ENCRYPTION_SECRET',
+      );
+
+      const inner = new InMemoryWorld();
+      const customWorld: World = {
+        specVersion: inner.specVersion,
+        runs: inner.runs,
+        steps: inner.steps,
+        events: inner.events,
+        hooks: inner.hooks,
+        streams: inner.streams,
+        queue: inner.queue,
+        createQueueHandler: inner.createQueueHandler.bind(inner),
+        getDeploymentId: () => inner.getDeploymentId(),
+        getEncryptionKeyForRun: async () => undefined,
+      };
+      await createStorageEncryption({
+        world: customWorld,
+        runId: 'run-1',
+        deploymentId: 'test',
+      });
+      await createStorageEncryption({
+        world: customWorld,
+        runId: 'run-2',
+        deploymentId: 'test',
+      });
+      expect(warnSpy).toHaveBeenCalledTimes(2);
+      expect(warnSpy.mock.calls[1]?.[0]).toContain(
+        'configured World did not return an encryption key',
+      );
+
+      const suppressedWorld = new InMemoryWorld();
+      await createStorageEncryption({
+        world: suppressedWorld,
+        runId: 'run-1',
+        deploymentId: 'test',
+        warnIfUnencrypted: false,
+      });
+      expect(warnSpy).toHaveBeenCalledTimes(2);
+
+      const keyedWorld = new InMemoryWorld();
+      keyedWorld.getEncryptionKeyForRun = async () => rawKey;
+      await createStorageEncryption({
+        world: keyedWorld,
+        runId: 'run-1',
+        deploymentId: 'test',
+      });
+      expect(warnSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  test('wraps invalid WORKFLOW_ENCRYPTION_SECRET errors from InMemoryWorld', async () => {
+    const previous = process.env.WORKFLOW_ENCRYPTION_SECRET;
+    try {
+      process.env.WORKFLOW_ENCRYPTION_SECRET = 'invalid-secret!';
+      const world = new InMemoryWorld();
+      await expect(
+        createStorageEncryption({
+          world,
+          runId: 'run',
+          deploymentId: 'test',
+        }),
+      ).rejects.toMatchObject({
+        name: 'AI_HarnessStorageEncryptionError',
+        operation: 'resolve-key',
+      });
+    } finally {
+      if (previous === undefined) {
+        delete process.env.WORKFLOW_ENCRYPTION_SECRET;
+      } else {
+        process.env.WORKFLOW_ENCRYPTION_SECRET = previous;
+      }
+    }
+  });
 });

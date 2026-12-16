@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { HarnessV1NetworkSandboxSession } from '@ai-sdk/harness';
 import type {
@@ -60,8 +60,14 @@ async function saveResumeState(
   chatId: string,
   state: PersistedSessionState,
 ): Promise<void> {
-  await mkdir(STORE_DIR, { recursive: true });
-  await writeFile(fileFor(chatId), JSON.stringify(state), 'utf8');
+  await mkdir(STORE_DIR, { recursive: true, mode: 0o700 });
+  await chmod(STORE_DIR, 0o700);
+  const filePath = fileFor(chatId);
+  await writeFile(filePath, JSON.stringify(state), {
+    encoding: 'utf8',
+    mode: 0o600,
+  });
+  await chmod(filePath, 0o600);
 }
 
 type AnyHarnessAgent = HarnessAgent<any, any, any, any, any>;
