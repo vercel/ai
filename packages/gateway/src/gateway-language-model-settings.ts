@@ -260,6 +260,8 @@ export type GatewayModelId =
   | 'perplexity/sonar'
   | 'quiverai/arrow-2'
   | 'quiverai/arrow-2-telos'
+  | 'quiverai/arrow-2.5'
+  | 'quiverai/arrow-2.5-telos'
   | 'recursive/flint-v1.1'
   | 'reflection/beam'
   | 'reflection/beam-contributor'
