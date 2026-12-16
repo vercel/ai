@@ -216,7 +216,8 @@ export class OpenAIImageModel implements ImageModelV4 {
       });
 
       const resolvedMediaType = getImageMediaType(
-        response.output_format ?? openaiOptions.outputFormat,
+        response.output_format ??
+          (openaiOptions.outputFormat === 'svg' ? 'svg' : undefined),
       );
 
       return {
@@ -312,7 +313,8 @@ export class OpenAIImageModel implements ImageModelV4 {
     });
 
     const resolvedMediaType = getImageMediaType(
-      response.output_format ?? openaiOptions.outputFormat,
+      response.output_format ??
+        (openaiOptions.outputFormat === 'svg' ? 'svg' : undefined),
     );
 
     return {

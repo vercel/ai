@@ -855,6 +855,83 @@ describe('doGenerate - GPT Image 2.6 options', () => {
     expect(result.mediaTypes).toStrictEqual(['image/svg+xml']);
   });
 
+  it('should omit mediaTypes for raster formats when response omits output_format, but still return image/svg+xml for svg', async () => {
+    prepareJsonFixtureResponse('openai-image');
+
+    const rasterResult = await provider
+      .image('gpt-image-2.6-flare')
+      .doGenerate({
+        prompt,
+        files: undefined,
+        mask: undefined,
+        n: 1,
+        size: '1024x1024',
+        aspectRatio: undefined,
+        seed: undefined,
+        providerOptions: { openai: { outputFormat: 'webp' } },
+      });
+    expect(rasterResult.mediaTypes).toBeUndefined();
+
+    const svgResult = await provider.image('gpt-image-2.6-flare').doGenerate({
+      prompt,
+      files: undefined,
+      mask: undefined,
+      n: 1,
+      size: '1024x1024',
+      aspectRatio: undefined,
+      seed: undefined,
+      providerOptions: { openai: { outputFormat: 'svg' } },
+    });
+    expect(svgResult.mediaTypes).toStrictEqual([
+      'image/svg+xml',
+      'image/svg+xml',
+    ]);
+  });
+
+  it('should omit mediaTypes for raster edits when response omits output_format, but still return image/svg+xml for svg edits', async () => {
+    server.urls['https://api.openai.com/v1/images/edits'].response = {
+      type: 'json-value',
+      body: {
+        created: 1770935200,
+        data: [{ b64_json: 'iVBORw0KGgo=' }],
+      },
+    };
+
+    const files = [
+      {
+        type: 'file' as const,
+        mediaType: 'image/png',
+        data: new Uint8Array([137, 80, 78, 71]),
+      },
+    ];
+
+    const rasterResult = await provider
+      .image('gpt-image-2.6-flare')
+      .doGenerate({
+        prompt,
+        files,
+        mask: undefined,
+        n: 1,
+        size: '1024x1024',
+        aspectRatio: undefined,
+        seed: undefined,
+        providerOptions: { openai: { outputFormat: 'webp' } },
+      });
+    expect(rasterResult.mediaTypes).toBeUndefined();
+
+    const svgResult = await provider.image('gpt-image-2.6-flare').doGenerate({
+      prompt,
+      files,
+      mask: undefined,
+      n: 1,
+      size: '1024x1024',
+      aspectRatio: undefined,
+      seed: undefined,
+      providerOptions: { openai: { outputFormat: 'svg' } },
+    });
+    expect(svgResult.mediaTypes).toStrictEqual(['image/svg+xml']);
+  });
+
   it('should reject svg for n > 1 on generations before sending a request', async () => {
     let error: unknown;
     try {
