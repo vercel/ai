@@ -1,6 +1,6 @@
 ---
 title: Tools
-description: Use tools with AI SDK harnesses.
+description: Use tools, MCP servers, and approval policies with AI SDK harnesses.
 ---
 
 # Harness Tools
@@ -9,9 +9,10 @@ Harnesses have three tool surfaces:
 
 - Built-in tools exposed by the underlying harness runtime, such as file reads,
   edits, shell commands, and web search.
-- AI SDK tools that you pass to `HarnessAgent` with the `tools` setting.
-- External MCP tools configured through `HarnessAgent.mcpServers` with
-  HarnessV2, or the individual harness adapter with HarnessV1.
+- AI SDK tools that you pass to `HarnessAgent` with the `tools` setting (either
+  host-executed or client-side).
+- Remote MCP servers configured through the top-level `mcpServers` setting on
+  `HarnessAgent`.
 
 This page covers harness-specific behavior. For general AI SDK tool concepts,
 schemas, tool results, and `tool()` usage, see [Tools](/docs/foundations/tools).
@@ -20,34 +21,48 @@ schemas, tool results, and `tool()` usage, see [Tools](/docs/foundations/tools).
 
 Each adapter declares the built-in tools its runtime can call natively.
 `HarnessAgent` merges those built-ins with your host-defined tools and exposes
-the combined tool set through `agent.tools`.
+the combined tool set through `agent.tools`:
 
 ```ts
-const agent = new HarnessAgent({
+import { HarnessAgent } from '@ai-sdk/harness/agent';
+import { claudeCode } from '@ai-sdk/harness-claude-code';
+import {
+  createVercelNetworkSandboxSession,
+  resumeVercelNetworkSandboxSession,
+} from '@ai-sdk/sandbox-vercel';
+import { createWorld } from '@workflow/world-local';
+
+async function getSandboxSession({ sandboxId }: { sandboxId: string }) {
+  try {
+    return await resumeVercelNetworkSandboxSession({ sandboxId });
+  } catch {
+    return createVercelNetworkSandboxSession({ sandboxId });
+  }
+}
+
+export const agent = new HarnessAgent({
+  id: 'coding-assistant',
   harness: claudeCode,
+  world: createWorld(),
+  getSandboxSession,
 });
 
-agent.tools.bash;
-agent.tools.read;
-agent.tools.write;
+agent.tools.Bash;
+agent.tools.Read;
+agent.tools.Edit;
 ```
 
-Built-in calls are executed by the harness runtime, not by your application
-process. Stream parts use `providerExecuted: true` when the runtime already
-performed the call.
+Built-in tool calls are executed by the harness runtime, not by the `HarnessAgent`
+engine. They operate however exclusively on the sandbox provided, never on the host
+filesystem, as a clean boundary and for multitenant-compatible behavior.
 
-Adapters use common names where possible:
+Stream parts carry `providerExecuted: true` and normalized
+`toolMetadata.canonicalTool` metadata (for example `{ kind: 'readFile', filePath }`
+or `{ kind: 'shell', command }`) so UI and approval layers can inspect calls
+consistently across adapters.
 
-- `read`
-- `write`
-- `edit`
-- `bash`
-- `grep`
-- `glob`
-- `webSearch`
-
-Some runtimes also expose native tools without a common cross-harness name.
-Those appear under their native names.
+Host tool names must not collide with any built-in tool name declared by the
+adapter.
 
 ## Host-Executed Tools
 
@@ -56,6 +71,7 @@ Pass AI SDK tools to `HarnessAgent` the same way you do for a `ToolLoopAgent`:
 ```ts
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { claudeCode } from '@ai-sdk/harness-claude-code';
+import { createWorld } from '@workflow/world-local';
 import { tool } from 'ai';
 import { z } from 'zod';
 
@@ -75,14 +91,18 @@ const weather = tool({
   },
 });
 
-const agent = new HarnessAgent({
+export const agent = new HarnessAgent({
+  id: 'weather-assistant',
   harness: claudeCode,
+  world: createWorld(),
+  getSandboxSession,
   tools: { weather },
 });
 ```
 
 When the harness calls `weather`, `HarnessAgent` executes the tool in your host
-process, then submits the result back to the harness runtime.
+process, records the result durably in the session log, and returns it to the
+harness runtime.
 
 Host-executed tools can declare a `contextSchema` and receive turn-scoped
 context through `toolsContext`:
@@ -97,7 +117,10 @@ const lookupAccount = tool({
 });
 
 const agent = new HarnessAgent({
+  id: 'account-assistant',
   harness: claudeCode,
+  world: createWorld(),
+  getSandboxSession,
   tools: { lookupAccount },
   toolsContext: {
     lookupAccount: { userId: 'user-123' },
@@ -105,123 +128,185 @@ const agent = new HarnessAgent({
 });
 ```
 
-Use `prepareCall` to replace `toolsContext` when the value depends on custom
-call options. The type of `toolsContext` follows the tool set: it is rejected
-when no tool declares a context schema, required when a tool requires a
-context object, and optional when every context object is optional.
-`HarnessAgent` validates each entry against the tool's `contextSchema` before
-execution and exposes the configured map in step results and lifecycle
-callbacks.
-
-Tool context remains host-only and is not serialized into suspended-turn state.
-When recreating a session for an unfinished turn, rebind it explicitly:
-
-```ts
-const session = await agent.createSession({
-  sessionId,
-  continueFrom,
-  sandboxSession,
-  toolsContext: {
-    lookupAccount: { userId: 'user-123' },
-  },
-});
-```
+Use `prepareCall` to derive per-turn `toolsContext` from serializable call
+`options`. Because `toolsContext` is host-only, `HarnessAgent` re-runs
+`prepareCall` when a durable turn resumes in a later drive so tools always
+receive their context without serializing host objects into the log.
 
 Missing or invalid context fails validation before the host tool executes. The
 validation error returned to the harness runtime is intentionally generic so
 host-only context values and schema details are not disclosed to the model.
-Stream parts and UI messages carry an error with the same generic message. The
-detailed validation error is only passed to host callbacks such as
+The detailed validation error is only passed to host callbacks such as
 `onToolExecutionEnd`.
 
 ## Client-Side Tools
 
-Omit `execute` when a browser, user interaction, or another external process
-provides the tool result:
+Omit `execute` when a browser, user interaction, or external process provides
+the tool result:
 
 ```ts
-const weather = tool({
-  description: 'Get the current temperature for a city.',
-  inputSchema: z.object({ city: z.string() }),
+const getUserName = tool({
+  description: 'Ask the user to enter their name in the client.',
+  inputSchema: z.object({}),
 });
 ```
 
-When the harness calls a tool without `execute`, the returned result slice ends
-after the tool-call step while the underlying turn waits for a result.
-`session.hasUnfinishedTurn()` remains `true`, and `session.suspendTurn()`
-includes the pending tool call in its serializable continuation state.
+When the harness calls a client-side tool, the API response ends with
+`result.stoppedBy === 'tool-without-execute'` while the underlying turn waits in
+the session log.
 
-In UI flows, pass the model messages produced after `addToolOutput` to the next
-`stream()` or `generate()` call. `HarnessAgent` extracts the trailing tool
-result and continues the paused turn automatically.
-
-For direct agent calls, provide the raw result to `continueStream()` or
-`continueGenerate()`:
+In `useChat` and high-level `generate()` / `stream()` flows, send the trailing
+`tool` message containing the `tool-result` part to continue the turn
+automatically:
 
 ```ts
-const continued = await agent.continueStream({
+const first = await agent.generate({
   session,
-  toolResultContinuations: [
+  prompt: 'Ask for the user name with getUserName, then greet them.',
+});
+
+if (first.stoppedBy === 'tool-without-execute') {
+  const toolCall = first.toolCalls[0];
+
+  const resumed = await agent.generate({
+    session,
+    messages: [
+      {
+        role: 'user',
+        content: 'Ask for the user name with getUserName, then greet them.',
+      },
+      {
+        role: 'assistant',
+        content: [
+          {
+            type: 'tool-call',
+            toolCallId: toolCall.toolCallId,
+            toolName: toolCall.toolName,
+            input: toolCall.input,
+          },
+        ],
+      },
+      {
+        role: 'tool',
+        content: [
+          {
+            type: 'tool-result',
+            toolCallId: toolCall.toolCallId,
+            toolName: toolCall.toolName,
+            output: { type: 'json', value: { name: 'Felix' } },
+          },
+        ],
+      },
+    ],
+  });
+
+  console.log(resumed.text);
+}
+```
+
+For decoupled durable workflows, call `agent.sendToolResults({ session, results })`
+followed by `agent.drive({ session })`:
+
+```ts
+await agent.sendToolResults({
+  session,
+  results: [
     {
-      toolCallId,
-      output: { city: 'Paris', celsius: 12 },
+      type: 'tool-result',
+      toolCallId: toolCall.toolCallId,
+      toolName: toolCall.toolName,
+      output: { type: 'json', value: { name: 'Felix' } },
     },
   ],
 });
+
+await agent.drive({ session });
 ```
 
-Set `isError: true` when the external tool failed. To continue in another
-process, call `suspendTurn()`, recreate the session with `continueFrom`, and
-then pass the result to `continueStream()` or `continueGenerate()`.
+<Note>
+  In V1, client tool continuations required calling `session.suspendTurn()`,
+  recreating the session with `continueFrom`, and calling `continueStream()` or
+  `continueGenerate()` with `toolResultContinuations`. See [Migrating from V1 to
+  V2](/docs/ai-sdk-harnesses/migrating-from-v1-to-v2).
+</Note>
 
-## Tool Filtering
+## MCP Servers
 
-Use `activeTools` or `inactiveTools` on `HarnessAgent` to control which tools the
-harness can call. Both settings accept tool names from the combined tool set:
-the built-in tools declared by the harness adapter and the AI SDK tools passed
-with `tools`.
-
-`activeTools` is an allowlist:
+Configure remote Streamable HTTP MCP servers directly on `HarnessAgent` using
+the top-level `mcpServers` setting:
 
 ```ts
 const agent = new HarnessAgent({
+  id: 'docs-assistant',
   harness: claudeCode,
+  world: createWorld(),
+  getSandboxSession,
+  mcpServers: {
+    context7: {
+      url: 'https://mcp.context7.com/mcp',
+      headers: {
+        Authorization: `Bearer ${process.env.CONTEXT7_API_KEY}`,
+      },
+    },
+  },
+});
+```
+
+Each entry in `mcpServers` is keyed by a server name and accepts:
+
+- `url`: Streamable HTTP endpoint of the remote MCP server.
+- `headers`: optional static HTTP headers sent with MCP requests.
+
+Only remote Streamable HTTP servers are supported (stdio MCP servers are not
+supported). You can also override `mcpServers` per turn in `prepareCall`.
+
+<Note>
+  In V1, MCP servers had to be configured separately on each harness adapter's
+  creator function (for example `createClaudeCode({mcpServers})`). They are now
+  a unified top-level setting on `HarnessAgent`. See [Migrating from V1 to
+  V2](/docs/ai-sdk-harnesses/migrating-from-v1-to-v2).
+</Note>
+
+## Tool Filtering
+
+Use `activeTools` or `inactiveTools` on `HarnessAgent` (or per turn via
+`prepareCall`) to control which tools the harness can call. Both settings accept
+tool names from the combined tool set (built-in tools and host tools):
+
+```ts
+// Allowlist
+const agent = new HarnessAgent({
+  id: 'weather-only',
+  harness: claudeCode,
+  world: createWorld(),
+  getSandboxSession,
   tools: { weather },
   activeTools: ['weather'],
 });
 ```
 
-`inactiveTools` is a denylist:
-
 ```ts
+// Denylist
 const agent = new HarnessAgent({
+  id: 'read-only-assistant',
   harness: claudeCode,
+  world: createWorld(),
+  getSandboxSession,
   tools: { weather },
-  inactiveTools: ['bash', 'write'],
+  inactiveTools: ['Bash', 'Edit', 'Write'],
 });
 ```
 
-Pass either `activeTools` or `inactiveTools`, not both. The TypeScript settings
-type prevents combining them, and `HarnessAgent` also throws at runtime when
-both are specified.
-
-For host-executed tools, inactive tools are not passed to the underlying
-harness runtime. If the runtime still attempts to call one, `HarnessAgent`
-returns an execution-denied tool result.
-
-For built-in tools, support depends on the harness adapter. Some adapters can
-filter built-ins natively. Others enforce filtering through their built-in tool
-approval mechanism by denying inactive built-in calls before they execute,
-without emitting approval request or response stream parts. Adapters that
-support neither mechanism throw when you filter built-in tools.
+Pass either `activeTools` or `inactiveTools`, not both. Disabled host tools are
+omitted from the turn's tool list, and disabled built-in tools are filtered
+natively by the adapter (with automatic engine denial as defense-in-depth).
 
 ## Sandbox in Tool Execution
 
-Host-executed tools receive the session sandbox through the same
-`experimental_sandbox` execution option used by AI SDK tools elsewhere. The
-value is a restricted sandbox session, so tools can read, write, and run
-commands without being able to stop the network sandbox or change its network
-policy.
+Host-executed tools receive the session sandbox through the
+`experimental_sandbox` execution option. The value is a restricted sandbox
+session, so tools can read, write, and run commands without being able to stop
+the sandbox or change its network policy:
 
 ```ts
 const inspectFile = tool({
@@ -239,32 +324,99 @@ const inspectFile = tool({
 
 ## Tool Approvals
 
-Harnesses distinguish built-in tool permissions from host-executed tool
+Harnesses distinguish built-in tool approval policies from host-executed tool
 approvals.
 
-Use `permissionMode` for adapter-native built-ins:
+By default, the agent is allowed to use all tools without restrictions or user
+approval. Since by default the agent has only access to the in-sandbox filesystem
+and process which doesn't receive any real credentials, this is a reasonable default.
+However, if you provide custom tools which are sensitive in nature, or if you need
+to restrict or control sandbox access in a certain way, `HarnessAgent` offers
+granular customization via its `builtinToolApprovalPolicy` and `toolApproval` properties.
+
+### Built-in Tool Approval Policy
+
+Use `builtinToolApprovalPolicy` to control approval behavior for adapter-native
+built-in tools with a default `status` and optional category overrides for
+`fileReads`, `fileEdits`, and `bashCommands`:
 
 ```ts
 const agent = new HarnessAgent({
+  id: 'guarded-assistant',
   harness: pi,
-  permissionMode: 'allow-edits',
+  world: createWorld(),
+  getSandboxSession,
+  builtinToolApprovalPolicy: {
+    status: 'user-approval',
+    overrides: {
+      fileReads: {
+        status: 'approved',
+        rules: [
+          { path: '/**/.env*', status: 'denied' },
+          { path: '$HOME/.ssh/**', status: 'denied' },
+        ],
+      },
+      fileEdits: {
+        status: 'approved',
+        rules: [
+          { path: '/**/.env*', status: 'denied' },
+          { path: '$HOME/.ssh/**', status: 'denied' },
+          { path: '$WORKDIR/AGENTS.md', status: 'user-approval' },
+        ],
+      },
+      bashCommands: {
+        status: 'user-approval',
+        rules: [
+          { exact: ['git', 'status'], status: 'approved' },
+          { prefix: ['rm'], status: 'denied' },
+        ],
+      },
+    },
+  },
 });
 ```
 
-Available values are:
+Status values are the same ones used by AI SDK's tool approval configuration:
 
-- `allow-all`: allow built-in reads, edits, and shell commands. This is the
-  default.
-- `allow-edits`: allow reads and edits, but request approval for shell commands
-  when the adapter supports built-in approvals.
-- `allow-reads`: allow reads, but request approval for edits and shell commands
-  when the adapter supports built-in approvals.
+- `'not-applicable'`
+- `'approved'`
+- `'user-approval'`
+- `'denied'`
+
+Rules within a category are evaluated top-to-bottom and the last
+matching rule wins.
+
+`fileReads` and `fileEdits` apply exclusively to dedicated built-in file tools
+(like `readFile`, `writeFile`, `editFile`, `patchFiles`, `deleteFile`), never
+to shell commands (or search tools like `grep` and `glob`). If `bashCommands`
+is set to `'approved'` broadly, or approves shell commands that can read or
+write files, `fileReads` and `fileEdits` rules cannot be enforced against shell
+access.
+
+If you configure an override category (such as `fileReads`) on a harness that
+has no built-in tool in that category (for example, a harness that only reads
+files via shell commands), `HarnessAgent` logs a warning at construction time
+and throws when the agent is invoked if the unsupported override is more
+restrictive than the top-level `status`, so restrictive rules are never
+silently skipped.
+
+<Note>
+  In V1, built-in tool approvals were configured with the more limited,
+  now-deprecated `permissionMode` property (`'allow-all'`, `'allow-edits'`,
+  `'allow-reads'`). See [Migrating from V1 to
+  V2](/docs/ai-sdk-harnesses/migrating-from-v1-to-v2).
+</Note>
+
+### Host Tool Approvals
 
 Use `toolApproval` for host-executed tools:
 
 ```ts
 const agent = new HarnessAgent({
+  id: 'weather-assistant',
   harness: claudeCode,
+  world: createWorld(),
+  getSandboxSession,
   tools: { weather },
   toolApproval: {
     weather: 'user-approval',
@@ -272,59 +424,14 @@ const agent = new HarnessAgent({
 });
 ```
 
-`toolApproval` accepts the same status values as AI SDK tool approval status
-objects: `not-applicable`, `approved`, `user-approval`, and `denied`.
+`toolApproval` uses the same AI SDK tool approval status values as
+`builtinToolApprovalPolicy`. Setting `needsApproval` directly on a tool
+definition is not supported; configure approvals through `toolApproval` instead.
 
-When a host tool call is denied, the model and response messages receive an
-`execution-denied` tool result with the denial reason, if provided. The tool's
-`execute` and `toModelOutput` functions are not called for the denial.
-
-When approval is required, the stream pauses after a `tool-approval-request`.
-Continue the same session by sending a tool approval response message. In UI
-flows, `useChat` sends those messages for you when you add the approval result.
-In direct agent code, pass the approval response as `messages` on the next
-`stream()` or `generate()` call.
-
-### Native Tool Names
-
-Built-in tool calls use the harness tool name, such as `bash`, `write`, or
-`edit`, while their input follows the underlying runtime's schema. When an
-adapter supplies a different native name, `HarnessAgent` exposes it as
-`providerMetadata[harnessId].nativeToolName` on the streamed `tool-call` and
-on the `toolCall` inside a `tool-approval-request`.
-
-For example, a Claude Code approval request for `bash` includes
-`toolCall.providerMetadata['claude-code'].nativeToolName: 'Bash'`. An approval
-gate that works with Claude Code's native tool names can read it without
-changing the harness-facing `toolName` or interpreting the input shape:
-
-```ts
-for await (const part of result.fullStream) {
-  if (part.type === 'tool-approval-request') {
-    const nativeToolName =
-      part.toolCall.providerMetadata?.['claude-code']?.nativeToolName;
-    console.log(nativeToolName ?? part.toolCall.toolName, part.toolCall.input);
-  }
-}
-```
-
-The metadata field is omitted when the adapter does not supply a native name
-or when it matches `toolName`. Existing provider metadata is preserved.
-
-## Built-in Approval Support
-
-Most adapters can pause built-in tool calls for approval. Adapters that do not
-support it will error if an unsupported tool approval mode is specified.
-
-Host-executed tool approvals are handled by `HarnessAgent`, so they work across
-adapters.
-
-## File Changes and Compaction
-
-Some harness events are not ordinary tool calls. For UI compatibility,
-`HarnessAgent` projects them as dynamic, provider-executed tool parts:
-
-- `fileChange`: emitted for opaque workspace file mutations.
-- `compaction`: emitted when the runtime compacts context.
-
-Check `part.dynamic` before assuming a tool part belongs to your typed tool set.
+When approval is required, the response ends with
+`result.stoppedBy === 'approval'` after emitting a `tool-approval-request` part.
+Continue the session by passing a trailing `tool` message with
+`tool-approval-response` parts to `stream()` or `generate()` (which `useChat`
+does automatically when you call `addToolApprovalResponse`), or in decoupled
+flows by calling `agent.sendToolApprovalResponses({ session, responses })`
+followed by `agent.drive({ session })`.

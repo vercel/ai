@@ -129,7 +129,7 @@ export type AiSdkBuiltinToolDefinitions = Record<
  * (resolved through AI Gateway and overridden by `HarnessAgent`'s `model`)
  * and extending `tools` to accept `AiSdkBuiltinToolDefinitions`.
  */
-export type CreateAiSdkSettingsOptions<
+export type AiSdkHarnessSettingsWithConfig<
   TOOLS extends AiSdkBuiltinToolDefinitions = {},
 > = Omit<
   ToolLoopAgentSettings<never, TOOLS>,
@@ -185,7 +185,7 @@ export type CreateAiSdkSettingsOptions<
  *
  * Extracts supported settings from a pre-configured `ToolLoopAgent` instance.
  */
-export type CreateAiSdkAgentOptions<TOOLS extends ToolSet = {}> = {
+export type AiSdkHarnessSettingsWithAgent<TOOLS extends ToolSet = {}> = {
   /**
    * Pre-configured `ToolLoopAgent` instance whose supported settings are
    * extracted to configure this harness.
@@ -220,13 +220,13 @@ export type CreateAiSdkAgentOptions<TOOLS extends ToolSet = {}> = {
 };
 
 /**
- * Options accepted by `createAiSdk(options)`.
+ * Settings accepted by `createAiSdk(settings)`.
  */
-export type CreateAiSdkOptions<TOOLS extends ToolSet = {}> =
+export type AiSdkHarnessSettings<TOOLS extends ToolSet = {}> =
   | (TOOLS extends AiSdkBuiltinToolDefinitions
-      ? CreateAiSdkSettingsOptions<TOOLS>
+      ? AiSdkHarnessSettingsWithConfig<TOOLS>
       : never)
-  | CreateAiSdkAgentOptions<TOOLS>;
+  | AiSdkHarnessSettingsWithAgent<TOOLS>;
 
 /**
  * Translates one `AiSdkBuiltinToolDefinition` into a `HarnessV2BuiltinTool`,
@@ -369,13 +369,13 @@ function isAiSdkModelId(value: unknown): value is AiSdkModelId {
 }
 
 /**
- * Type guard distinguishing `CreateAiSdkAgentOptions` from
- * `CreateAiSdkSettingsOptions`.
+ * Type guard distinguishing `AiSdkHarnessSettingsWithAgent` from
+ * `AiSdkHarnessSettingsWithConfig`.
  */
-function isCreateAiSdkAgentOptions<TOOLS extends ToolSet>(
-  options: CreateAiSdkOptions<TOOLS>,
-): options is CreateAiSdkAgentOptions<TOOLS> {
-  return 'agent' in options && options.agent != null;
+function isAiSdkHarnessSettingsWithAgent<TOOLS extends ToolSet>(
+  settings: AiSdkHarnessSettings<TOOLS>,
+): settings is AiSdkHarnessSettingsWithAgent<TOOLS> {
+  return 'agent' in settings && settings.agent != null;
 }
 
 /**
@@ -428,13 +428,13 @@ const UNSUPPORTED_AGENT_SETTINGS = [
 ] as const;
 
 /**
- * Extracts supported `CreateAiSdkSettingsOptions` from a pre-configured
+ * Extracts supported `AiSdkHarnessSettingsWithConfig` from a pre-configured
  * `ToolLoopAgent` instance, rejecting any unsupported settings with
  * `HarnessCapabilityUnsupportedError`.
  */
 function extractOptionsFromAgent<TOOLS extends ToolSet>(
-  options: CreateAiSdkAgentOptions<TOOLS>,
-): CreateAiSdkSettingsOptions<AiSdkBuiltinToolDefinitions> {
+  options: AiSdkHarnessSettingsWithAgent<TOOLS>,
+): AiSdkHarnessSettingsWithConfig<AiSdkBuiltinToolDefinitions> {
   const { agent, defaultModel, defaultReasoning, compaction } = options;
   const harnessId =
     options.harnessId ??
@@ -471,7 +471,7 @@ function extractOptionsFromAgent<TOOLS extends ToolSet>(
     harnessId,
     defaultModel: resolvedDefaultModel,
   } as {
-    -readonly [K in keyof CreateAiSdkSettingsOptions<AiSdkBuiltinToolDefinitions>]: CreateAiSdkSettingsOptions<AiSdkBuiltinToolDefinitions>[K];
+    -readonly [K in keyof AiSdkHarnessSettingsWithConfig<AiSdkBuiltinToolDefinitions>]: AiSdkHarnessSettingsWithConfig<AiSdkBuiltinToolDefinitions>[K];
   };
   if (resolvedDefaultReasoning !== undefined) {
     extracted.defaultReasoning = resolvedDefaultReasoning;
@@ -506,27 +506,14 @@ function extractOptionsFromAgent<TOOLS extends ToolSet>(
  * const agent = new HarnessAgent({ harness, getSandboxSession });
  * ```
  */
-export function createAiSdk<TOOLS extends AiSdkBuiltinToolDefinitions = {}>(
-  options?: CreateAiSdkSettingsOptions<TOOLS>,
-): HarnessV2<AiSdkBuiltinTools<TOOLS>>;
-/**
- * Creates a configurable `HarnessV2` adapter powered by AI SDK's `ToolLoopAgent`
- * by extracting supported settings from an existing `ToolLoopAgent` instance.
- */
 export function createAiSdk<TOOLS extends ToolSet = {}>(
-  options: CreateAiSdkAgentOptions<TOOLS>,
-): HarnessV2<AiSdkBuiltinTools<TOOLS>>;
-/**
- * Implementation of `createAiSdk()`.
- */
-export function createAiSdk<TOOLS extends ToolSet = {}>(
-  options?: CreateAiSdkOptions<TOOLS>,
+  settings?: AiSdkHarnessSettings<TOOLS>,
 ): HarnessV2<AiSdkBuiltinTools<TOOLS>> {
   const baseOptions =
-    options != null && isCreateAiSdkAgentOptions(options)
-      ? extractOptionsFromAgent(options)
-      : ((options ??
-          {}) as CreateAiSdkSettingsOptions<AiSdkBuiltinToolDefinitions>);
+    settings != null && isAiSdkHarnessSettingsWithAgent(settings)
+      ? extractOptionsFromAgent(settings)
+      : ((settings ??
+          {}) as AiSdkHarnessSettingsWithConfig<AiSdkBuiltinToolDefinitions>);
   validateCompactionOptions({ compaction: baseOptions.compaction });
   const harnessId = baseOptions.harnessId ?? AI_SDK_HARNESS_ID;
   const builtinTools = buildBuiltinTools<TOOLS>({

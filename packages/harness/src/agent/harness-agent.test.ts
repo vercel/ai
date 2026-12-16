@@ -6089,5 +6089,33 @@ describe('HarnessAgent', () => {
     ).rejects.toThrow(
       'HarnessAgent.createSession: `runtimeContext` is not supported with HarnessV2.',
     );
+
+    await expect(
+      agent.createSession({
+        sandboxId: 'sandbox-1',
+        continueFrom: {
+          specificationVersion: 'harness-v1',
+          type: 'continue-turn',
+          harnessId: 'mock-v2',
+          data: {},
+        },
+      }),
+    ).rejects.toThrow(
+      'HarnessAgent.createSession: `continueFrom` is not supported with HarnessV2.',
+    );
+
+    await expect(
+      agent.createSession({
+        sandboxId: 'sandbox-1',
+        resumeFrom: {
+          specificationVersion: 'harness-v1',
+          type: 'resume-session',
+          harnessId: 'mock-v2',
+          data: {},
+        },
+      }),
+    ).rejects.toThrow(
+      'HarnessAgent.createSession: HarnessV1 session state in `resumeFrom` cannot be resumed with a HarnessV2 adapter; start a new session instead.',
+    );
   });
 });

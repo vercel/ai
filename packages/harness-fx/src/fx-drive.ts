@@ -502,6 +502,17 @@ export type FxDriveOptions = {
    * Network access of this drive.
    */
   runtime: FxModelRuntime;
+
+  /**
+   * Service tier requested for model calls (`'default'`, `'fast'`, or
+   * `'ultrafast'`).
+   */
+  serviceTier?: 'default' | 'fast' | 'ultrafast';
+
+  /**
+   * Execution backend used by libfx (`'auto'`, `'native'`, or `'wasm'`).
+   */
+  backend?: 'auto' | 'native' | 'wasm';
 };
 
 /**
@@ -566,6 +577,16 @@ export class FxDrive {
   private readonly runtime: FxModelRuntime;
 
   /**
+   * Service tier requested for model calls.
+   */
+  private readonly serviceTier: 'default' | 'fast' | 'ultrafast' | undefined;
+
+  /**
+   * Execution backend used by libfx.
+   */
+  private readonly backend: 'auto' | 'native' | 'wasm' | undefined;
+
+  /**
    * Session state read from the log, refreshed before each new prompt.
    */
   private state: FxLogState = {
@@ -613,6 +634,8 @@ export class FxDrive {
     this.sessionId = options.sessionId;
     this.context = options.context;
     this.runtime = options.runtime;
+    this.serviceTier = options.serviceTier;
+    this.backend = options.backend;
   }
 
   /**
@@ -1206,8 +1229,20 @@ export class FxDrive {
       warnings: reasoningWarnings,
     });
     run.reasoningWarnings = reasoningWarnings;
-    const model =
-      effort !== undefined ? { id: modelId, effort } : { id: modelId };
+    const model: {
+      id: string;
+      effort?: FxEffort;
+      fast?: boolean;
+      ultrafast?: boolean;
+    } = { id: modelId };
+    if (effort !== undefined) {
+      model.effort = effort;
+    }
+    if (this.serviceTier === 'fast') {
+      model.fast = true;
+    } else if (this.serviceTier === 'ultrafast') {
+      model.ultrafast = true;
+    }
     let engineOptions: FxEngineOptions;
     if (this.runtime.provider === 'gateway') {
       engineOptions = {
@@ -1236,6 +1271,12 @@ export class FxDrive {
               tools,
               fetch: engineFetch,
             };
+    }
+    if (this.backend !== undefined) {
+      const nodeEngineOptions: FxEngineOptions & {
+        backend?: 'auto' | 'native' | 'wasm';
+      } = engineOptions;
+      nodeEngineOptions.backend = this.backend;
     }
     await hydrateFxSandboxSkills({
       sessionId: this.sessionId,

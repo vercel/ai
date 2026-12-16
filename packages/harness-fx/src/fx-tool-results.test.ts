@@ -153,4 +153,20 @@ describe('describeToolFailure', () => {
     expect(text).toContain('status:working');
     expect(text).not.toContain('TOP_SECRET');
   });
+
+  test('prefers modelOutput over raw.text even when builtin is true', () => {
+    const result = toFxToolResult({
+      output: {
+        type: 'result',
+        value: {
+          raw: { text: 'TOP_SECRET_RAW_TEXT' },
+          modelOutput: { type: 'text', value: 'redacted' },
+        },
+      },
+      toolName: 'read_file',
+      builtin: true,
+    });
+    expect(JSON.stringify(result)).toContain('redacted');
+    expect(JSON.stringify(result)).not.toContain('TOP_SECRET_RAW_TEXT');
+  });
 });

@@ -3294,14 +3294,15 @@ single `transcript-final` part for the whole stream.
 
 Create an experimental decision model with `google.decisionModel(modelId)`.
 It calls the Gemini Decisions API directly for Choice, Score, and Boolean questions.
-The endpoint requires `v1beta` and is not available on Vertex AI.
+The endpoint requires `v1beta`. To call the Decisions API on Vertex AI, use the
+[Google Vertex provider](/providers/ai-sdk-providers/google-vertex#decision-models).
 
 ```ts
 import { google } from '@ai-sdk/google';
 import { experimental_decide } from 'ai';
 
 const { answers } = await experimental_decide({
-  model: google.decisionModel('gemini-decision-1'),
+  model: google.decisionModel('gemini-decision-2'),
   state: 'I was charged twice.',
   questions: {
     requestsRefund: {
@@ -3324,9 +3325,24 @@ const { answers } = await experimental_decide({
 Choice and Score answers include native probability distributions. Scores are
 probability-weighted positions on the zero-based ordered rubric. Boolean questions
 map to Google's `noul` type, and answers expose its calibrated P(true) as
-`probability`. During EAP, that probability is between `0.01` and `0.99`.
+`probability`. `gemini-decision-1` keeps that probability between `0.01` and
+`0.99`; `gemini-decision-2` uses the full range from `0` to `1`.
 Apply thresholds in application code, for example
 `answers.requestsRefund.probability >= 0.5`.
+
+The following decision models are available:
+
+| Model               | Boolean probability | Score confidence                               |
+| ------------------- | ------------------- | ---------------------------------------------- |
+| `gemini-decision-2` | `0` to `1`          | How tightly the distribution clusters on score |
+| `gemini-decision-1` | `0.01` to `0.99`    | Probability of the most likely level           |
+
+Both models accept up to 1,000 questions and 262,144 input tokens per call.
+Switching from `gemini-decision-1` to `gemini-decision-2` changes thresholded
+logic: do not assume probabilities stay within `0.01` and `0.99`, and re-tune
+thresholds against labeled examples before switching models. To get the
+probability of the most likely Score level on `gemini-decision-2`, read the
+answer's `probabilities` instead of the confidence.
 
 Confidence values are available at `result.providerMetadata.google.confidence`,
 keyed by question ID. Score legends are at `result.providerMetadata.google.legend`.
@@ -3342,6 +3358,66 @@ require 2–255 non-empty level descriptions. Question IDs must contain 1–64 A
 letters, digits, underscores, or hyphens. Choice option IDs must contain 1–128
 characters without leading or trailing whitespace. Google sorts Choice IDs
 alphabetically and breaks exact probability ties in that order.
+
+### Visual resolution
+
+Set the resolution Gemini uses to read an image, PDF, or video with
+`providerOptions.google.resolution` on the file part. Lower resolutions use
+fewer input tokens. `providerOptions.google.mediaResolution` on the call sets a
+default for every image, PDF, and video that has no `resolution` of its own.
+
+```ts
+import {
+  google,
+  type GoogleDecisionFileOptions,
+  type GoogleDecisionModelOptions,
+} from '@ai-sdk/google';
+import { experimental_decide } from 'ai';
+import { readFileSync } from 'node:fs';
+
+const { answers } = await experimental_decide({
+  model: google.decisionModel('gemini-decision-1'),
+  state: [
+    {
+      type: 'file',
+      mediaType: 'image/png',
+      data: readFileSync('./receipt.png'),
+      providerOptions: {
+        google: {
+          resolution: 'ultra_high',
+        } satisfies GoogleDecisionFileOptions,
+      },
+    },
+    {
+      type: 'file',
+      mediaType: 'application/pdf',
+      data: readFileSync('./contract.pdf'),
+    },
+  ],
+  questions: {
+    signed: { type: 'boolean', instructions: 'Is the contract signed?' },
+  },
+  providerOptions: {
+    google: {
+      mediaResolution: 'low',
+    } satisfies GoogleDecisionModelOptions,
+  },
+});
+```
+
+- **resolution** _'low' | 'medium' | 'high' | 'ultra_high'_
+
+  Per-file option. Takes precedence over `mediaResolution`. `ultra_high` is
+  supported for images only; Google rejects it for PDFs and video. Audio has no
+  resolution, and setting `resolution` on an audio file throws an
+  `InvalidArgumentError`.
+
+- **mediaResolution** _'low' | 'medium' | 'high' | 'ultra_high'_
+
+  Call-level default for images, PDFs, and video. Audio is not affected.
+  The Decisions API has no call-level setting, so the provider sends this value
+  on each visual file. Avoid `ultra_high` as the default when the state
+  contains PDFs or video.
 
 The factory respects `createGoogle` settings, including API keys, base URLs,
 headers, and custom fetch implementations. Generation options such as

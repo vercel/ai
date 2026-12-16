@@ -393,6 +393,37 @@ describe('chat', () => {
       });
     });
 
+    it('should accept prompt cache breakpoints under the azure key', async () => {
+      prepareJsonResponse();
+
+      await provider.chat('test-deployment').doGenerate({
+        prompt: [
+          {
+            role: 'system',
+            content: 'Instructions',
+            providerOptions: {
+              azure: { promptCacheBreakpoint: { mode: 'explicit' } },
+            },
+          },
+          ...TEST_PROMPT,
+        ],
+      });
+
+      expect((await server.calls[0].requestBodyJson).messages).toEqual([
+        {
+          role: 'system',
+          content: [
+            {
+              type: 'text',
+              text: 'Instructions',
+              prompt_cache_breakpoint: { mode: 'explicit' },
+            },
+          ],
+        },
+        { role: 'user', content: 'Hello' },
+      ]);
+    });
+
     it('should merge openai and azure options, preferring azure', async () => {
       prepareJsonResponse();
 
@@ -1634,6 +1665,37 @@ describe('responses', () => {
       `);
 
       expect(warnings).toMatchInlineSnapshot(`[]`);
+    });
+
+    it('should accept prompt cache breakpoints under the openai key', async () => {
+      prepareJsonFixtureResponse('azure-text.1');
+
+      await provider.responses('test-deployment').doGenerate({
+        prompt: [
+          {
+            role: 'system',
+            content: 'Instructions',
+            providerOptions: {
+              openai: { promptCacheBreakpoint: { mode: 'explicit' } },
+            },
+          },
+          ...TEST_PROMPT,
+        ],
+      });
+
+      expect((await server.calls[0].requestBodyJson).input).toEqual([
+        {
+          role: 'system',
+          content: [
+            {
+              type: 'input_text',
+              text: 'Instructions',
+              prompt_cache_breakpoint: { mode: 'explicit' },
+            },
+          ],
+        },
+        { role: 'user', content: [{ type: 'input_text', text: 'Hello' }] },
+      ]);
     });
 
     it('should forward include provider options to request body', async () => {

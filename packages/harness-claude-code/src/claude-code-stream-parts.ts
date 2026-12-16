@@ -7,6 +7,7 @@ import {
   CLAUDE_CODE_NATIVE_QUESTION_TOOL_NAME,
   toHarnessQuestionsInput,
 } from './claude-code-question-tool';
+import { toJSONValue } from './to-json-value';
 
 /**
  * Translates Claude Code's messages into stream parts.
@@ -102,6 +103,12 @@ const MAX_HELD_BACK_TEXT_BYTES = 4 * 1024 * 1024;
 const MAX_EMITTED_DELTA_BYTES = 32 * 1024 * 1024;
 
 /**
+ * Maximum number of streamed delta parts (`text-delta`, `reasoning-delta`,
+ * `tool-input-delta`) emitted during one Claude Code query.
+ */
+const MAX_EMITTED_DELTA_COUNT = 200_000;
+
+/**
  * Error thrown when a Claude Code query exceeds its host-side stream output
  * byte budget. The drive terminates the subprocess and fails the turn.
  */
@@ -157,6 +164,12 @@ export function createClaudeCodeStreamPartTranslator(options: {
   structuredOutput?: boolean;
 
   /**
+   * Whether to forward subagent messages (`parent_tool_use_id != null`) as
+   * `raw` stream parts. Defaults to `false`.
+   */
+  forwardSubagentText?: boolean;
+
+  /**
    * Maximum number of UTF-8 bytes of structured-output text to hold back at
    * once. Defaults to 4 MiB.
    */
@@ -167,25 +180,40 @@ export function createClaudeCodeStreamPartTranslator(options: {
    * Defaults to 32 MiB.
    */
   maxEmittedDeltaBytes?: number;
+
+  /**
+   * Maximum number of streamed delta parts emitted across one query.
+   * Defaults to 200,000.
+   */
+  maxEmittedDeltaCount?: number;
 }): ClaudeCodeStreamPartTranslator {
   const {
     toToolName,
     isBuiltinTool,
     structuredOutput = false,
+    forwardSubagentText = false,
     maxHeldBackTextBytes = MAX_HELD_BACK_TEXT_BYTES,
     maxEmittedDeltaBytes = MAX_EMITTED_DELTA_BYTES,
+    maxEmittedDeltaCount = MAX_EMITTED_DELTA_COUNT,
   } = options;
   const MAX_OPEN_BLOCKS = 1024;
   let emittedDeltaBytes = 0;
+  let emittedDeltaCount = 0;
 
   function recordEmittedDelta(text: unknown): void {
     const deltaText = String(text);
-    const bytes = Buffer.byteLength(deltaText, 'utf8');
+    const bytes = Math.max(1, Buffer.byteLength(deltaText, 'utf8'));
+    if (emittedDeltaCount + 1 > maxEmittedDeltaCount) {
+      throw new ClaudeCodeStreamOutputLimitError({
+        message: `Claude Code streamed output exceeded the maximum of ${maxEmittedDeltaCount} delta parts.`,
+      });
+    }
     if (emittedDeltaBytes + bytes > maxEmittedDeltaBytes) {
       throw new ClaudeCodeStreamOutputLimitError({
         message: `Claude Code streamed output exceeded the maximum size of ${maxEmittedDeltaBytes} bytes.`,
       });
     }
+    emittedDeltaCount += 1;
     emittedDeltaBytes += bytes;
   }
   const openBlocks = new Map<number, OpenBlock>();
@@ -430,6 +458,33 @@ export function createClaudeCodeStreamPartTranslator(options: {
 
   return {
     translate(message) {
+      if (
+        message.type === 'system' &&
+        (message.subtype === 'init' || message.subtype === 'status')
+      ) {
+        const rawValue: {
+          type: 'system';
+          subtype: 'init' | 'status';
+          permissionMode?: string;
+        } = {
+          type: 'system',
+          subtype: message.subtype,
+        };
+        if (message.permissionMode != null) {
+          rawValue.permissionMode = message.permissionMode;
+        }
+        return [{ type: 'raw', rawValue }];
+      }
+      if (message.type === 'system' && message.subtype === 'task_progress') {
+        return [{ type: 'raw', rawValue: toJSONValue({ value: message }) }];
+      }
+      if (
+        forwardSubagentText &&
+        'parent_tool_use_id' in message &&
+        message.parent_tool_use_id != null
+      ) {
+        return [{ type: 'raw', rawValue: toJSONValue({ value: message }) }];
+      }
       if (message.type === 'stream_event') {
         return message.parent_tool_use_id == null
           ? translateStreamEvent(message.event)

@@ -1,5 +1,16 @@
 # @ai-sdk/cerebras
 
+## 3.0.107
+
+### Patch Changes
+
+- fcf320a: Add model-aware typed `providerOptions` across all model types for Tier 3 providers.
+- Updated dependencies [0aa9b3f]
+- Updated dependencies [caf9e56]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/openai-compatible@3.0.106
+  - @ai-sdk/provider-utils@5.0.93
+
 ## 3.0.106
 
 ### Patch Changes

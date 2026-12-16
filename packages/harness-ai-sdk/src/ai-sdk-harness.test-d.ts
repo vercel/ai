@@ -114,9 +114,9 @@ describe('createAiSdk type inference', () => {
       model: 'openai/gpt-5',
     });
 
-    // @ts-expect-error - cannot mix agent with settings options
     createAiSdk({
       agent: sourceAgent,
+      // @ts-expect-error - cannot mix agent with settings options
       instructions: 'not allowed',
     });
 

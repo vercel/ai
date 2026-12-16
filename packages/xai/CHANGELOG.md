@@ -1,5 +1,20 @@
 # @ai-sdk/xai
 
+## 5.0.64
+
+### Patch Changes
+
+- 3dfe5a9: remove retired grok model ids and add grok-imagine-video-1.5-lite
+
+## 5.0.63
+
+### Patch Changes
+
+- 7827ef1: Add model-aware typed `providerOptions` across all model types for Tier 1 providers (OpenAI, Anthropic, Google, xAI).
+- Updated dependencies [0aa9b3f]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/provider-utils@5.0.93
+
 ## 5.0.62
 
 ### Patch Changes

@@ -1,5 +1,23 @@
 # @ai-sdk/harness-github-copilot
 
+## 1.0.108
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.211
+- @ai-sdk/harness-acp@1.0.151
+
+## 1.0.107
+
+### Patch Changes
+
+- Updated dependencies [0aa9b3f]
+- Updated dependencies [8e609bb]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/harness@1.0.210
+  - @ai-sdk/provider-utils@5.0.93
+  - @ai-sdk/harness-acp@1.0.150
+
 ## 1.0.106
 
 ### Patch Changes

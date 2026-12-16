@@ -545,6 +545,12 @@ export class HarnessAgent<
         );
       }
 
+      if (options.continueFrom !== undefined) {
+        throw new Error(
+          'HarnessAgent.createSession: `continueFrom` is not supported with HarnessV2.',
+        );
+      }
+
       if (
         options.sandboxSession != null &&
         'createSandboxSession' in options.sandboxSession
@@ -556,6 +562,14 @@ export class HarnessAgent<
 
       let resumeFrom: HarnessAgentNonDurableCheckpoint | undefined;
       if (options.resumeFrom != null) {
+        if (
+          'type' in options.resumeFrom &&
+          options.resumeFrom.type === 'resume-session'
+        ) {
+          throw new Error(
+            'HarnessAgent.createSession: HarnessV1 session state in `resumeFrom` cannot be resumed with a HarnessV2 adapter; start a new session instead.',
+          );
+        }
         if (
           !('runId' in options.resumeFrom) ||
           typeof options.resumeFrom.runId !== 'string' ||

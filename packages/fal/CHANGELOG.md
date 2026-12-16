@@ -1,5 +1,14 @@
 # @ai-sdk/fal
 
+## 3.0.96
+
+### Patch Changes
+
+- fcf320a: Add model-aware typed `providerOptions` across all model types for Tier 3 providers.
+- Updated dependencies [0aa9b3f]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/provider-utils@5.0.93
+
 ## 3.0.95
 
 ### Patch Changes

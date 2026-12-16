@@ -3578,7 +3578,7 @@ const { text, usage } = await generateText({
 console.log('Cached tokens:', usage.inputTokenDetails.cacheReadTokens);
 ```
 
-GPT-5.6 and later models support explicit cache breakpoints on text, image, and file content blocks. Set a request-level cache key and mark the end of each reusable prefix with `promptCacheBreakpoint`. With Responses models, a breakpoint can set its own `ttl` (for example `{ mode: 'explicit', ttl: '12h' }`) to override the request-level `promptCacheOptions.ttl`:
+GPT-5.6 and later models support explicit cache breakpoints on text, image, and file content blocks. Earlier models reject breakpoints, so the provider leaves them out of the request and returns a warning. Set a request-level cache key and mark the end of each reusable prefix with `promptCacheBreakpoint`. With Responses models, a breakpoint can set its own `ttl` (for example `{ mode: 'explicit', ttl: '12h' }`) to override the request-level `promptCacheOptions.ttl`:
 
 ```ts highlight="9-12,20-28"
 import {
@@ -3619,6 +3619,44 @@ console.log('Cache writes:', usage.inputTokenDetails.cacheWriteTokens);
 ```
 
 In `'implicit'` mode, OpenAI places an automatic breakpoint on the latest message and also honors explicit breakpoints. In `'explicit'` mode, only marked content blocks are eligible for caching; a request without any explicit breakpoint does not use prompt caching.
+
+The content of a system message is a single string, so a breakpoint on a system message marks the end of the whole message. To cache instructions that stay the same while other instructions change between requests, pass them as separate system messages and set the breakpoint on the stable one:
+
+```ts highlight="15-26"
+import {
+  openai,
+  type OpenAILanguageModelResponsesOptions,
+} from '@ai-sdk/openai';
+import { generateText } from 'ai';
+
+const { usage } = await generateText({
+  model: openai('gpt-6-astra'),
+  providerOptions: {
+    openai: {
+      promptCacheKey: 'tenant:acme:support-v1',
+      promptCacheOptions: { mode: 'explicit', ttl: '30m' },
+    } satisfies OpenAILanguageModelResponsesOptions,
+  },
+  instructions: [
+    {
+      role: 'system',
+      content: `Stable instructions of at least 1024 tokens...`,
+      providerOptions: {
+        openai: {
+          promptCacheBreakpoint: { mode: 'explicit' },
+        },
+      },
+    },
+    { role: 'system', content: `Today is ${new Date().toDateString()}.` },
+  ],
+  prompt: 'What should I do next?',
+});
+
+console.log('Cache reads:', usage.inputTokenDetails.cacheReadTokens);
+console.log('Cache writes:', usage.inputTokenDetails.cacheWriteTokens);
+```
+
+The cached prefix ends after the first system message, so later requests read it from the cache when only the second message changes. A single system message that contains both parts changes with every request and is written to the cache again each time.
 
 For models before GPT-5.6 that support extended caching, you can keep cached prefixes active for up to 24 hours:
 

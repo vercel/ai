@@ -15,6 +15,7 @@ export type {
   GoogleInteractionsToolOptions,
 } from './interactions/google-interactions-system-message-options';
 export type {
+  GoogleDecisionFileOptions,
   GoogleDecisionModelId,
   GoogleDecisionModelOptions,
 } from './google-decision-model-options';

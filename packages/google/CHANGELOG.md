@@ -1,5 +1,23 @@
 # @ai-sdk/google
 
+## 4.0.141
+
+### Patch Changes
+
+- 7181458: feat(provider/google): add gemini-decision-2 decision model support
+- 2006f96: feat(provider/google-vertex): add decision model support for `gemini-decision-2`
+
+## 4.0.140
+
+### Patch Changes
+
+- 7ea020b: fix(provider/google): include the Decisions API error message in errors thrown by decision models
+- 084b1f1: feat(provider/google): add visual resolution options for decision models
+- 7827ef1: Add model-aware typed `providerOptions` across all model types for Tier 1 providers (OpenAI, Anthropic, Google, xAI).
+- Updated dependencies [0aa9b3f]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/provider-utils@5.0.93
+
 ## 4.0.139
 
 ### Patch Changes

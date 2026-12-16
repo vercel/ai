@@ -59,7 +59,7 @@ import {
 import type {
   AiSdkBuiltinToolDefinitionEntry,
   AiSdkBuiltinToolDefinitions,
-  CreateAiSdkSettingsOptions,
+  AiSdkHarnessSettingsWithConfig,
 } from './ai-sdk-harness';
 import {
   executeLoadSkillTool,
@@ -116,7 +116,7 @@ const CANCELLED_FINISH_REASON: HarnessV2FinishReason = {
  * Extracts trimmed plain text from `createAiSdk` base instructions.
  */
 function normalizeBaseInstructions(
-  instructions: CreateAiSdkSettingsOptions['instructions'],
+  instructions: AiSdkHarnessSettingsWithConfig['instructions'],
 ): string | undefined {
   if (instructions == null) {
     return undefined;
@@ -149,7 +149,7 @@ function mergeInstructions(options: {
   /**
    * Base instructions configured on `createAiSdk(options)`.
    */
-  baseInstructions?: CreateAiSdkSettingsOptions['instructions'];
+  baseInstructions?: AiSdkHarnessSettingsWithConfig['instructions'];
 
   /**
    * Formatted `<skills_instructions>` block, if skills are present.
@@ -484,7 +484,7 @@ export type AiSdkDriveOptions<TOOLS extends AiSdkBuiltinToolDefinitions = {}> =
     /**
      * Base options passed to `createAiSdk(options)`.
      */
-    baseOptions: CreateAiSdkSettingsOptions<TOOLS>;
+    baseOptions: AiSdkHarnessSettingsWithConfig<TOOLS>;
   };
 
 /**
@@ -496,7 +496,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
   private readonly sessionId: string;
   private readonly context: HarnessV2DriveContext;
   private readonly defaultModel: string;
-  private readonly baseOptions: CreateAiSdkSettingsOptions<TOOLS>;
+  private readonly baseOptions: AiSdkHarnessSettingsWithConfig<TOOLS>;
   private readonly builtinToolDefinitions: ReadonlyMap<
     string,
     AiSdkBuiltinToolDefinitionEntry

@@ -207,10 +207,10 @@ async function runSearchCommand(options: {
   const complete = truncated
     ? kept.subarray(0, kept.lastIndexOf(0x0a) + 1)
     : kept;
-  const decode = (bytes: Uint8Array) => Buffer.from(bytes).toString('utf8');
+  const decoder = new TextDecoder();
   return {
-    stdout: decode(complete),
-    stderr: decode(errorCapture.toBytes()),
+    stdout: decoder.decode(complete),
+    stderr: decoder.decode(errorCapture.toBytes()),
     exitCode,
     truncated,
   };

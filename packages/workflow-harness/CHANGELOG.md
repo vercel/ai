@@ -1,5 +1,18 @@
 # @ai-sdk/workflow-harness
 
+## 1.0.211
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.211
+
+## 1.0.210
+
+### Patch Changes
+
+- Updated dependencies [8e609bb]
+  - @ai-sdk/harness@1.0.210
+
 ## 1.0.209
 
 ### Patch Changes

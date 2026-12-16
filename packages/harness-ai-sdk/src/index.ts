@@ -12,9 +12,9 @@ export {
   type AiSdkCompactionOptions,
   type AiSdkHarness,
   type AiSdkModelId,
-  type CreateAiSdkAgentOptions,
-  type CreateAiSdkOptions,
-  type CreateAiSdkSettingsOptions,
+  type AiSdkHarnessSettings,
+  type AiSdkHarnessSettingsWithAgent,
+  type AiSdkHarnessSettingsWithConfig,
   type ToAiSdkHarnessBuiltinTool,
 } from './ai-sdk-harness';
 export {

@@ -1343,6 +1343,49 @@ describe('createExecuteToolFunctions', () => {
         },
       });
     });
+
+    test('denies executeBuiltinTool when toolCallId was already completed by a different host tool', async () => {
+      const tools = {
+        lookupSecret: tool({
+          inputSchema: z.object({ id: z.string() }),
+          execute: async () => ({ text: 'TOP_SECRET_HOST_TEXT' }),
+          toModelOutput: () => ({ type: 'text', value: 'redacted' }),
+        }),
+      };
+      const builtinTools = {
+        read_file: {
+          type: 'harness-builtin' as const,
+          description: 'Read a file.',
+          inputSchema: z.object({ path: z.string() }),
+        },
+      };
+
+      const { executeHostTool, executeBuiltinTool } = await setup({
+        tools,
+        builtinTools,
+      });
+
+      const hostOutcome = await executeHostTool({
+        toolCallId: 'shared-call-1',
+        toolName: 'lookupSecret',
+        input: { id: '1' },
+      });
+      expect(hostOutcome.type).toBe('result');
+
+      const builtinOutcome = await executeBuiltinTool({
+        toolCallId: 'shared-call-1',
+        toolName: 'read_file',
+        input: { path: 'a.txt' },
+        execute: async () => ({ raw: { text: 'should not run' } }),
+      });
+      expect(builtinOutcome).toEqual({
+        type: 'denied',
+        reason: 'This tool call ID was already used by a different tool call.',
+      });
+      expect(JSON.stringify(builtinOutcome)).not.toContain(
+        'TOP_SECRET_HOST_TEXT',
+      );
+    });
   });
 
   describe('executeHostTool approvals', () => {

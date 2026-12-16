@@ -469,6 +469,16 @@ export type CodexDriveOptions = {
    * approval suspension.
    */
   suspendSettleMs?: number;
+
+  /**
+   * Additional configuration passed through to Codex.
+   */
+  codexConfig?: Readonly<Record<string, unknown>>;
+
+  /**
+   * Whether Codex may use live web search.
+   */
+  webSearch?: boolean;
 };
 
 /**
@@ -485,6 +495,10 @@ export class CodexDrive {
   private readonly sessionId: string;
 
   private readonly suspendSettleMs: number;
+
+  private readonly codexConfig: Readonly<Record<string, unknown>> | undefined;
+
+  private readonly webSearch: boolean;
 
   private halted = false;
 
@@ -549,6 +563,9 @@ export class CodexDrive {
     this.context = options.context;
     this.sessionId = options.sessionId;
     this.suspendSettleMs = options.suspendSettleMs ?? DEFAULT_SUSPEND_SETTLE_MS;
+    this.codexConfig =
+      options.codexConfig != null ? { ...options.codexConfig } : undefined;
+    this.webSearch = options.webSearch === true;
   }
 
   /**
@@ -1237,16 +1254,22 @@ export class CodexDrive {
     if (this.loadedThread != null) return this.loadedThread;
     const { server, settings, workDir, provider, instructions } = options;
     const recorded = this.getRecordedThread();
+    const webSearchAllowed =
+      this.webSearch &&
+      (settings.activeBuiltinToolNames == null ||
+        settings.activeBuiltinToolNames.includes('webSearch'));
+    const config: Record<string, unknown> = Object.assign(Object.create(null), {
+      model_reasoning_summary: 'detailed',
+      ...this.codexConfig,
+      // Hosted web search runs on the model provider without an approval request.
+      web_search: webSearchAllowed ? 'live' : 'disabled',
+    });
     const params = {
       model: getModel({ settings, provider }),
       cwd: workDir,
       approvalPolicy: 'untrusted',
       sandbox: 'danger-full-access',
-      config: {
-        model_reasoning_summary: 'detailed',
-        // Hosted web search runs on the model provider without an approval request.
-        web_search: 'disabled',
-      },
+      config,
       developerInstructions: instructions,
     };
     if (recorded != null) {

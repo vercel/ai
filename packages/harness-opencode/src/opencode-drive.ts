@@ -444,6 +444,17 @@ export type OpenCodeDriveOptions = {
    * Drive context provided by `HarnessAgent`.
    */
   context: HarnessV2DriveContext;
+
+  /**
+   * Additional native OpenCode configuration merged beneath adapter-managed
+   * settings.
+   */
+  openCodeConfig?: Readonly<Record<string, unknown>>;
+
+  /**
+   * Explicit OpenCode provider ID override.
+   */
+  provider?: string;
 };
 
 /**
@@ -452,6 +463,10 @@ export type OpenCodeDriveOptions = {
 export class OpenCodeDrive {
   private readonly sessionId: string;
   private readonly context: HarnessV2DriveContext;
+  private readonly openCodeConfig:
+    | Readonly<Record<string, unknown>>
+    | undefined;
+  private readonly provider: string | undefined;
   private readonly state: OpenCodeLogState;
   private modelRuntime: OpenCodeModelRuntime | undefined;
   private workDirTrustResources:
@@ -468,6 +483,11 @@ export class OpenCodeDrive {
   constructor(options: OpenCodeDriveOptions) {
     this.sessionId = options.sessionId;
     this.context = options.context;
+    this.openCodeConfig =
+      options.openCodeConfig != null
+        ? { ...options.openCodeConfig }
+        : undefined;
+    this.provider = options.provider;
     this.state = readOpenCodeLogState({ log: options.context.log });
   }
 
@@ -610,6 +630,7 @@ export class OpenCodeDrive {
     this.modelRuntime ??= createOpenCodeModelRuntime({
       authentication: await this.context.authentication(),
       headers: this.context.headers,
+      provider: this.provider,
     });
     return this.modelRuntime;
   }
@@ -1032,6 +1053,7 @@ export class OpenCodeDrive {
         sessionId: this.sessionId,
         modelId: resolvedModelId,
         reasoning: settings.reasoning,
+        openCodeConfig: this.openCodeConfig,
         provider: {
           id: modelRuntime.providerId,
           apiKey: modelRuntime.apiKey,

@@ -107,23 +107,6 @@ function toFxValueResult(options: {
   builtin: boolean;
 }): unknown {
   const { value, builtin } = options;
-  if (builtin && isBuiltinToolOutput(value.raw)) {
-    const { text, images, isError } = value.raw;
-    if ((images == null || images.length === 0) && isError !== true) {
-      return text;
-    }
-    const result: FxToolResult = {
-      type: 'libfx.tool-result',
-      text,
-      images: (images ?? []).slice(0, MAX_RESULT_IMAGES).map(image => ({
-        type: 'image',
-        mimeType: image.mediaType,
-        data: image.data,
-      })),
-    };
-    if (isError === true) result.isError = true;
-    return result;
-  }
   if (value.modelOutput != null) {
     const converted = convertHarnessToolModelOutput({
       output: normalizeHarnessToolModelOutput({ output: value.modelOutput }),
@@ -148,6 +131,23 @@ function toFxValueResult(options: {
         .slice(0, MAX_RESULT_IMAGES),
     };
     if (converted.isError || value.isError) result.isError = true;
+    return result;
+  }
+  if (builtin && isBuiltinToolOutput(value.raw)) {
+    const { text, images, isError } = value.raw;
+    if ((images == null || images.length === 0) && isError !== true) {
+      return text;
+    }
+    const result: FxToolResult = {
+      type: 'libfx.tool-result',
+      text,
+      images: (images ?? []).slice(0, MAX_RESULT_IMAGES).map(image => ({
+        type: 'image',
+        mimeType: image.mediaType,
+        data: image.data,
+      })),
+    };
+    if (isError === true) result.isError = true;
     return result;
   }
   return value.raw;

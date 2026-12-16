@@ -1,6 +1,6 @@
 import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
 import type { Ripgrep } from '@opencode/core/ripgrep';
-import { describe, expect, test, vi } from 'vitest';
+import { beforeAll, describe, expect, test, vi } from 'vitest';
 import { loadOpenCodeModules } from './opencode-loader';
 import {
   type OpenCodeSandboxAccessor,
@@ -43,6 +43,10 @@ async function createGrepFallbackHarness(options?: {
 }
 
 describe('wrapRipgrepWithSandboxFallback grep file validation', () => {
+  beforeAll(async () => {
+    await loadOpenCodeModules();
+  });
+
   test('allows valid relative file inside workDir', async () => {
     const { Effect, wrapped, run } = await createGrepFallbackHarness({
       stdout: 'src/app.ts:3:const greeting = "hello";\n',

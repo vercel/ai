@@ -414,4 +414,38 @@ describe('resolveAuthentication', () => {
 
     expect(mockFetch).not.toHaveBeenCalled();
   });
+
+  it('rejects unknown auth mode strings and unknown auth config keys (such as V1 env records)', async () => {
+    const { store, abortController } = await setupEngineStore();
+
+    await expect(
+      resolveAuthentication({
+        auth: 'anthropic' as never,
+        harnessId: 'test',
+        sessionId: 'sess_1',
+        store,
+        abortSignal: abortController.signal,
+      }),
+    ).rejects.toThrow("invalid `auth` mode 'anthropic'");
+
+    await expect(
+      resolveAuthentication({
+        auth: { mode: 'custom' } as never,
+        harnessId: 'test',
+        sessionId: 'sess_1',
+        store,
+        abortSignal: abortController.signal,
+      }),
+    ).rejects.toThrow("invalid `auth.mode` value 'custom'");
+
+    await expect(
+      resolveAuthentication({
+        auth: { ANTHROPIC_API_KEY: 'sk-ant-tenant' } as never,
+        harnessId: 'test',
+        sessionId: 'sess_1',
+        store,
+        abortSignal: abortController.signal,
+      }),
+    ).rejects.toThrow("unknown `auth` configuration key 'ANTHROPIC_API_KEY'");
+  });
 });

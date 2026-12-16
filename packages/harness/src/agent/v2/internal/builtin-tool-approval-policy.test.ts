@@ -1021,4 +1021,58 @@ describe('file path rule matching', () => {
       });
     }
   });
+
+  test('scopes legacy permissionMode allow-reads and allow-edits to $WORKDIR/**', async () => {
+    const allowReads = resolveBuiltinToolApprovalPolicy({
+      permissionMode: 'allow-reads',
+    });
+    const allowEdits = resolveBuiltinToolApprovalPolicy({
+      permissionMode: 'allow-edits',
+    });
+
+    const getWorkDir = async () => '/workspace/project';
+    const getHomeDir = async () => '/home/user';
+
+    await expect(
+      evaluateBuiltinToolApprovalPolicy({
+        policy: allowReads,
+        canonicalTool: { kind: 'readFile', filePath: 'src/index.ts' },
+        getWorkDir,
+        getHomeDir,
+      }),
+    ).resolves.toEqual({ type: 'approved' });
+    await expect(
+      evaluateBuiltinToolApprovalPolicy({
+        policy: allowReads,
+        canonicalTool: { kind: 'readFile', filePath: '/etc/passwd' },
+        getWorkDir,
+        getHomeDir,
+      }),
+    ).resolves.toEqual({ type: 'user-approval' });
+
+    await expect(
+      evaluateBuiltinToolApprovalPolicy({
+        policy: allowEdits,
+        canonicalTool: { kind: 'editFile', filePath: 'src/index.ts' },
+        getWorkDir,
+        getHomeDir,
+      }),
+    ).resolves.toEqual({ type: 'approved' });
+    await expect(
+      evaluateBuiltinToolApprovalPolicy({
+        policy: allowEdits,
+        canonicalTool: { kind: 'editFile', filePath: '/etc/hosts' },
+        getWorkDir,
+        getHomeDir,
+      }),
+    ).resolves.toEqual({ type: 'user-approval' });
+    await expect(
+      evaluateBuiltinToolApprovalPolicy({
+        policy: allowEdits,
+        canonicalTool: { kind: 'editFile', filePath: 'AGENTS.md' },
+        getWorkDir,
+        getHomeDir,
+      }),
+    ).resolves.toEqual({ type: 'user-approval' });
+  });
 });

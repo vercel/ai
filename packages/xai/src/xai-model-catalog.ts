@@ -199,55 +199,13 @@ const languageModelDefinitions = {
     reasoningSupport: false,
     reasoningEfforts: false,
   },
-  'grok-4-1-fast-reasoning': {
-    documented: true,
-    image: true,
-    reasoningSupport: true,
-    reasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh'],
-  },
-  'grok-4-1-fast-non-reasoning': {
-    documented: true,
-    image: true,
-    reasoningSupport: {
-      condition:
-        'Requires an explicit low, medium, high, or xhigh reasoning effort; disabled by default.',
-    },
-    reasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh'],
-  },
   'grok-4-1': {
     documented: true,
     image: false,
     reasoningSupport: true,
     reasoningEfforts: ['none', 'low', 'medium', 'high'],
   },
-  'grok-4-fast-reasoning': {
-    documented: true,
-    image: true,
-    reasoningSupport: true,
-    reasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh'],
-  },
-  'grok-4-fast-non-reasoning': {
-    documented: true,
-    image: true,
-    reasoningSupport: {
-      condition:
-        'Requires an explicit low, medium, high, or xhigh reasoning effort; disabled by default.',
-    },
-    reasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh'],
-  },
-  'grok-code-fast-1': {
-    documented: true,
-    image: false,
-    reasoningSupport: true,
-    reasoningEfforts: ['none', 'low', 'medium', 'high'],
-  },
   'grok-4': {
-    documented: true,
-    image: true,
-    reasoningSupport: true,
-    reasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh'],
-  },
-  'grok-3': {
     documented: true,
     image: true,
     reasoningSupport: true,
@@ -484,14 +442,6 @@ const imageModelDefinitions = {
         'Accepts low, medium, and auto; high is rejected. Quality differences were not verified.',
     },
   },
-  'grok-imagine-image-pro': {
-    resolutions: ['1k', '1.5k', '2k'],
-    aspectRatios: commonAspectRatios,
-    quality: {
-      condition:
-        'Accepts low, medium, and high; auto is rejected. Quality differences were not verified.',
-    },
-  },
   'grok-imagine-image': {
     resolutions: ['1k', '2k'],
     aspectRatios: commonAspectRatios,
@@ -507,9 +457,6 @@ export type XaiImageModelDefinitions = typeof imageModelDefinitions;
 const xaiImageModelEntries = {
   'grok-imagine-image-2.0': createImageModelEntry(
     imageModelDefinitions['grok-imagine-image-2.0'],
-  ),
-  'grok-imagine-image-pro': createImageModelEntry(
-    imageModelDefinitions['grok-imagine-image-pro'],
   ),
   'grok-imagine-image': createImageModelEntry(
     imageModelDefinitions['grok-imagine-image'],
@@ -535,7 +482,11 @@ const xaiRealtimeModelEntries = {
   },
 } satisfies Record<string, XaiModelEntry>;
 
-const videoModelIds = ['grok-imagine-video', 'grok-imagine-video-1.5'] as const;
+const videoModelIds = [
+  'grok-imagine-video',
+  'grok-imagine-video-1.5',
+  'grok-imagine-video-1.5-lite',
+] as const;
 
 export const xaiDefaultAudioModelId = '';
 

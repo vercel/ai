@@ -1,39 +1,47 @@
-# Harness requirements
+# Harness adapter requirements
 
 This documents high-level requirements for implementing a harness adapter for the `HarnessAgent` layer.
 
-## Harness capability lists
+## Feasibility and critical adapter guidelines
 
-Follow these lists in identifying which harness capabilities to cover when implementing a new harness.
+Every harness adapter must follow all `harness-*.md` guidelines in [`.agents/guidelines/`](../.agents/guidelines/).
 
-### Must have
+In almost every case, the underlying harness's SDK or CLI is a third-party product. Where a guideline rule specifies an alternative (for example, running as an in-sandbox harness when an upstream SDK cannot route session artifacts exclusively to `HarnessV2Log`), the adapter may use that alternative. If an underlying harness SDK or CLI can meet neither a requirement nor its stated alternative, or cannot meet a requirement that has no alternative, supporting that harness in this repository is infeasible due to upstream limitations.
 
-If the adapter cannot support any one of these, the underlying SDK or CLI is not feasible to use with `HarnessAgent`.
+Additionally, if the adapter cannot support any one of the following, the underlying SDK or CLI is equally not feasible to use with `HarnessAgent`.
 
 - Emit observable bash/shell tool calls.
 - Emit an event indicating when a file is created, modified, or deleted.
 - Support custom tools.
+- Support custom skills.
 - Support custom instructions.
 - Allow model selection.
-- Support skills.
+- Support automatic compaction.
 - Support resuming a session that was started in another process, including if the sandbox was stopped in between.
 
-### Should have
+## Tool approval requirements
 
-Implement these where possible, and document each unsupported capability as a notable gap in the harness documentation.
+Every harness adapter must support built-in tool approvals and custom tool approvals. Both are mostly handled by the `HarnessAgent` internal engine, but the harness adapter must be able to intercept every tool call, forward to the relevant `HarnessAgent` logic, and respect the outcome, with no exceptions.
+
+If any specific `toolApproval` or `builtinToolApprovalPolicy` configuration cannot be supported by the underlying SDK or CLI, the harness adapter must explicitly throw an error when such a configuration is used. Adhering to tool approval configuration is critical, so an error that prevents using the harness with that configuration is the only acceptable alternative.
+
+## Additional capabilities every harness adapter _should_ have
+
+Implement these where possible, and document each unsupported capability as a notable gap in the harness documentation. Runtime warnings are also encouraged. Throwing an error when these are unsupported is not forbidden, but not required either.
 
 - Emit observable tool calls for all native tools.
 - Support built-in tool filtering.
-- Support built-in tool approvals via `permissionMode`.
-- Support native custom tool approvals.
 - Support structured output.
+- Support vision / image inputs.
+- Support mid-turn steering.
 - Re-apply `prepareCall`-derived settings when they change between turns.
 
-### Nice to have
+### Additional capabilities which are nice to have on a harness adapter
 
-Include these when possible, but unsupported capabilities do not need to be documented.
+Include these when possible, but unsupported capabilities do not need to be explicitly called out in documentation.
 
-- Support mid-turn steering.
+- Support being used in a browser runtime (alternative to Node).
+- Support manually invoked compaction.
 
 ## Example coverage
 
@@ -53,7 +61,7 @@ The sections below outline what examples you must provide for every harness.
 
 ### `examples/harness-e2e-next`
 
-- Interactive examples that can be used as part of the Next.js app. They are more manual and more elaborate to test; however, they are crucial to cover aspects such as cross-process session resumption and workflow usage of `HarnessAgent`.
+- Interactive examples for non-durable harness execution that can be used as part of the Next.js app. They are more manual and more elaborate to test; however, they are crucial to cover aspects such as cross-process session resumption and workflow usage of `HarnessAgent`.
 - To test these example pages, run `pnpm --filter harness-e2e-next dev` to start the dev server, then visit `localhost:3000` in the browser.
 - When adding a harness, you must add all example pages for that harness that the other already existing harness adapters include. Each example consists of an agent definition file in `examples/harness-e2e-next/agent/harness/<harness-id>/`, an API route in `examples/harness-e2e-next/app/api/harness/<harness-id>`, and a page route in `examples/harness-e2e-next/app/harness/<harness-id>`.
   1. Look into one of the harness folders in each of the three locations (e.g. `claude-code` or `codex`).

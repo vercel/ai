@@ -363,7 +363,7 @@
       "must": [
         {
           "name": "harness-package-must-export-harness-const-creator-version",
-          "description": "Every harness package must export a harness constant, creator function, and VERSION constant from its index.ts file.",
+          "description": "Every harness package must export a harness constant, creator function, settings type, and VERSION constant from its index.ts file.",
           "must": {
             "exportValues": [
               {
@@ -377,6 +377,12 @@
               {
                 "name": "VERSION",
                 "from": "./version"
+              }
+            ],
+            "exportTypes": [
+              {
+                "name": "${harnessId.toPascalCase()}HarnessSettings",
+                "from": "./${harnessId}-harness"
               }
             ],
             "haveFiles": [
@@ -398,7 +404,7 @@
         },
         {
           "name": "harness-file-must-export-harness-const-creator",
-          "description": "Every harness file must export a harness constant and creator function.",
+          "description": "Every harness file must export a harness constant, creator function, and settings type.",
           "for": { "files": ["${harnessId}-harness.ts"] },
           "must": {
             "importTypes": [
@@ -414,10 +420,17 @@
               }
             ],
             "declareConstants": ["${harnessId.toConstantCase()}_HARNESS_ID"],
+            "exportTypes": [
+              {
+                "name": "${harnessId.toPascalCase()}HarnessSettings"
+              }
+            ],
             "exportFunctions": [
               {
                 "name": "create${harnessId.toPascalCase()}",
-                "receiveParamsOfTypes": [],
+                "receiveParamsOfTypes": [
+                  "${harnessId.toPascalCase()}HarnessSettings"
+                ],
                 "returnValueOfType": "HarnessV2"
               }
             ],

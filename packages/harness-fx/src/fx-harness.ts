@@ -7,6 +7,23 @@ import { createFxModelRuntime } from './fx-model-runtime';
 const FX_HARNESS_ID = 'fx' as const;
 
 /**
+ * Configuration settings for `createFx()`.
+ */
+export type FxHarnessSettings = {
+  /**
+   * Service tier requested for model calls (`'default'`, `'fast'`, or
+   * `'ultrafast'`). Maps to libfx's `model.fast` and `model.ultrafast`
+   * options.
+   */
+  readonly serviceTier?: 'default' | 'fast' | 'ultrafast';
+
+  /**
+   * Execution backend used by libfx (`'auto'`, `'native'`, or `'wasm'`).
+   */
+  readonly backend?: 'auto' | 'native' | 'wasm';
+};
+
+/**
  * Creates the fx harness adapter, which drives durable `HarnessAgent`
  * sessions with fx's agent engine from libfx running in the host process.
  *
@@ -19,7 +36,11 @@ const FX_HARNESS_ID = 'fx' as const;
  * (`AI_GATEWAY_API_KEY` or `VERCEL_OIDC_TOKEN`); a turn's `model` setting
  * selects the model, `spacexai/grok-4.7` (libfx's default) by default.
  */
-export function createFx(): HarnessV2<typeof FX_BUILTIN_TOOLS> {
+export function createFx(
+  settings?: FxHarnessSettings,
+): HarnessV2<typeof FX_BUILTIN_TOOLS> {
+  const serviceTier = settings?.serviceTier;
+  const backend = settings?.backend;
   return {
     specificationVersion: 'harness-v2',
     harnessId: FX_HARNESS_ID,
@@ -39,7 +60,13 @@ export function createFx(): HarnessV2<typeof FX_BUILTIN_TOOLS> {
         authentication,
         headers: context.headers,
       });
-      const drive = new FxDrive({ sessionId, context, runtime });
+      const drive = new FxDrive({
+        sessionId,
+        context,
+        runtime,
+        serviceTier,
+        backend,
+      });
       await drive.run();
     },
   };

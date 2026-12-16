@@ -626,4 +626,115 @@ describe('createClaudeCodeStreamPartTranslator', () => {
       translator.translate(textDelta({ index: 0, text: '678901' })),
     ).toThrow(ClaudeCodeStreamOutputLimitError);
   });
+
+  test('throws ClaudeCodeStreamOutputLimitError when empty deltas flood beyond maxEmittedDeltaCount', () => {
+    const translator = createClaudeCodeStreamPartTranslator({
+      toToolName: name => name,
+      isBuiltinTool: () => false,
+      maxEmittedDeltaCount: 3,
+    });
+    translator.translate(messageStart);
+    translator.translate(textBlockStart(0));
+
+    expect(translator.translate(textDelta({ index: 0, text: '' }))).toEqual([
+      { type: 'text-delta', id: 'msg_1:0', delta: '' },
+    ]);
+    translator.translate(textDelta({ index: 0, text: '' }));
+    translator.translate(textDelta({ index: 0, text: '' }));
+    expect(() =>
+      translator.translate(textDelta({ index: 0, text: '' })),
+    ).toThrow(ClaudeCodeStreamOutputLimitError);
+  });
+
+  test('emits minimal raw stream parts for system init and status messages', () => {
+    const translator = createTranslator();
+    const messages = [
+      {
+        type: 'system',
+        subtype: 'init',
+        session_id: 'session-1',
+        permissionMode: 'auto',
+        cwd: '/work',
+        model: 'claude-sonnet-5-5',
+        tools: ['Bash'],
+      } as SDKMessage,
+      {
+        type: 'system',
+        subtype: 'status',
+        session_id: 'session-1',
+        status: null,
+        permissionMode: 'default',
+      } as SDKMessage,
+      {
+        type: 'system',
+        subtype: 'status',
+        session_id: 'session-1',
+        status: 'compacting',
+      } as SDKMessage,
+    ];
+    expect(messages.flatMap(message => translator.translate(message))).toEqual([
+      {
+        type: 'raw',
+        rawValue: {
+          type: 'system',
+          subtype: 'init',
+          permissionMode: 'auto',
+        },
+      },
+      {
+        type: 'raw',
+        rawValue: {
+          type: 'system',
+          subtype: 'status',
+          permissionMode: 'default',
+        },
+      },
+      {
+        type: 'raw',
+        rawValue: {
+          type: 'system',
+          subtype: 'status',
+        },
+      },
+    ]);
+  });
+
+  test('emits raw stream parts for system task_progress messages', () => {
+    const translator = createTranslator();
+    const taskProgress: SDKMessage = {
+      type: 'system',
+      subtype: 'task_progress',
+      task_id: 'task_1',
+      description: 'Searching codebase',
+      summary: 'Checked 3 files',
+      usage: { total_tokens: 100, tool_uses: 2, duration_ms: 500 },
+      uuid: '00000000-0000-4000-8000-000000000000',
+      session_id: 'session-1',
+    };
+
+    expect(translator.translate(taskProgress)).toEqual([
+      {
+        type: 'raw',
+        rawValue: taskProgress,
+      },
+    ]);
+  });
+
+  test('forwards subagent messages as raw stream parts when forwardSubagentText is true', () => {
+    const translator = createClaudeCodeStreamPartTranslator({
+      toToolName: name => name,
+      isBuiltinTool: () => false,
+      forwardSubagentText: true,
+    });
+    const subagentMessage = fromSubagent(
+      assistant([{ type: 'text', text: 'Subagent note.' }]),
+    );
+
+    expect(translator.translate(subagentMessage)).toEqual([
+      {
+        type: 'raw',
+        rawValue: subagentMessage,
+      },
+    ]);
+  });
 });

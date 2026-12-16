@@ -13,7 +13,10 @@ npm i ai @ai-sdk/harness @ai-sdk/harness-claude-code @ai-sdk/sandbox-vercel zod
 ## Usage
 
 ```ts
-import { HarnessAgent } from '@ai-sdk/harness/agent';
+import {
+  createHarnessSandboxTemplate,
+  HarnessAgent,
+} from '@ai-sdk/harness/agent';
 import { claudeCode } from '@ai-sdk/harness-claude-code';
 import {
   createVercelNetworkSandboxSession,
@@ -21,6 +24,31 @@ import {
 } from '@ai-sdk/sandbox-vercel';
 import { tool } from 'ai';
 import { z } from 'zod/v4';
+
+const sandboxConfig = {
+  bootstrapHash: 'ripgrep-v1',
+  onBootstrap: async ({
+    session,
+    abortSignal,
+  }: {
+    session: {
+      run: (opts: {
+        command: string;
+        abortSignal?: AbortSignal;
+      }) => Promise<{ exitCode: number; stderr: string }>;
+    };
+    abortSignal?: AbortSignal;
+  }) => {
+    const result = await session.run({
+      command:
+        'command -v rg >/dev/null || (apt-get update && apt-get install -y ripgrep)',
+      abortSignal,
+    });
+    if (result.exitCode !== 0) {
+      throw new Error(`Failed to install ripgrep: ${result.stderr}`);
+    }
+  },
+};
 
 const agent = new HarnessAgent({
   harness: claudeCode,
@@ -31,7 +59,10 @@ const agent = new HarnessAgent({
       return await createVercelNetworkSandboxSession({
         sandboxId,
         runtime: 'node24',
-        template: await agent.getSandboxTemplate(),
+        template: await createHarnessSandboxTemplate({
+          harnesses: [claudeCode],
+          sandboxConfig,
+        }),
       });
     }
   },
@@ -40,17 +71,7 @@ const agent = new HarnessAgent({
   instructions:
     'You are a careful refactoring assistant. Prefer minimal diffs.',
   sandboxConfig: {
-    bootstrapHash: 'ripgrep-v1',
-    onBootstrap: async ({ session, abortSignal }) => {
-      const result = await session.run({
-        command:
-          'command -v rg >/dev/null || (apt-get update && apt-get install -y ripgrep)',
-        abortSignal,
-      });
-      if (result.exitCode !== 0) {
-        throw new Error(`Failed to install ripgrep: ${result.stderr}`);
-      }
-    },
+    ...sandboxConfig,
     onSession: async ({ session, sessionWorkDir, abortSignal }) => {
       await session.writeTextFile({
         path: `${sessionWorkDir}/README.md`,

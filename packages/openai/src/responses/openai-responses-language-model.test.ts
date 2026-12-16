@@ -2478,6 +2478,73 @@ describe('OpenAIResponsesLanguageModel', () => {
         ]);
       });
 
+      it('should omit prompt cache breakpoints for models without support', async () => {
+        const { warnings } = await createModel('gpt-5.5').doGenerate({
+          prompt: [
+            {
+              role: 'user',
+              content: [
+                {
+                  type: 'text',
+                  text: 'Hello',
+                  providerOptions: {
+                    openai: { promptCacheBreakpoint: { mode: 'explicit' } },
+                  },
+                },
+              ],
+            },
+          ],
+        });
+
+        expect((await server.calls[0].requestBodyJson).input).toStrictEqual([
+          { role: 'user', content: [{ type: 'input_text', text: 'Hello' }] },
+        ]);
+        expect(warnings).toStrictEqual([
+          {
+            type: 'unsupported',
+            feature: 'promptCacheBreakpoint',
+            details:
+              'This model does not support prompt cache breakpoints, so they were not sent.',
+          },
+        ]);
+      });
+
+      it.each(['gpt-5.6', 'custom-model'])(
+        'should send prompt cache breakpoints for %s',
+        async modelId => {
+          const { warnings } = await createModel(modelId).doGenerate({
+            prompt: [
+              {
+                role: 'user',
+                content: [
+                  {
+                    type: 'text',
+                    text: 'Hello',
+                    providerOptions: {
+                      openai: { promptCacheBreakpoint: { mode: 'explicit' } },
+                    },
+                  },
+                ],
+              },
+            ],
+          });
+
+          expect((await server.calls[0].requestBodyJson).input).toStrictEqual([
+            {
+              role: 'user',
+              content: [
+                {
+                  type: 'input_text',
+                  text: 'Hello',
+                  prompt_cache_breakpoint: { mode: 'explicit' },
+                },
+              ],
+            },
+          ]);
+          expect(warnings).toStrictEqual([]);
+        },
+      );
+
       it('should send safetyIdentifier provider option', async () => {
         const { warnings } = await createModel('gpt-5').doGenerate({
           prompt: TEST_PROMPT,

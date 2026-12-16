@@ -7,6 +7,24 @@ import { CodexDrive } from './codex-drive';
 const CODEX_HARNESS_ID = 'codex' as const;
 
 /**
+ * Configuration settings for `createCodex()`.
+ */
+export type CodexHarnessSettings = {
+  /**
+   * Additional configuration passed through to Codex as-is. Codex config keys
+   * typically use snake_case and must be provided in that form. Values managed
+   * by this adapter take precedence over conflicting entries, except for the
+   * `model_reasoning_summary` default, which callers can override.
+   */
+  readonly codexConfig?: Readonly<Record<string, unknown>>;
+
+  /**
+   * When `true`, allows Codex to use live web search. Defaults to `false`.
+   */
+  readonly webSearch?: boolean;
+};
+
+/**
  * Creates the Codex harness adapter, which drives durable `HarnessAgent`
  * sessions with Codex running in the session's sandbox.
  *
@@ -22,7 +40,14 @@ const CODEX_HARNESS_ID = 'codex' as const;
  * and structured output uses Codex's output schema, which needs a JSON schema
  * in OpenAI's strict mode.
  */
-export function createCodex(): HarnessV2<typeof CODEX_BUILTIN_TOOLS> {
+export function createCodex(
+  settings?: CodexHarnessSettings,
+): HarnessV2<typeof CODEX_BUILTIN_TOOLS> {
+  const codexConfig =
+    settings?.codexConfig !== undefined
+      ? { ...settings.codexConfig }
+      : undefined;
+  const webSearch = settings?.webSearch;
   return {
     specificationVersion: 'harness-v2',
     harnessId: CODEX_HARNESS_ID,
@@ -38,7 +63,12 @@ export function createCodex(): HarnessV2<typeof CODEX_BUILTIN_TOOLS> {
     },
     bootstrap: CODEX_BOOTSTRAP,
     async drive({ sessionId, context }) {
-      const drive = new CodexDrive({ context, sessionId });
+      const drive = new CodexDrive({
+        context,
+        sessionId,
+        codexConfig,
+        webSearch,
+      });
       await drive.run();
     },
   };

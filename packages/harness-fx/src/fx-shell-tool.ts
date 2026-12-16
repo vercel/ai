@@ -202,7 +202,7 @@ function toHeadTail(options: {
   marker?: string;
 }): string {
   const { text, maxBytes, marker = OMITTED_MARKER } = options;
-  const bytes = Buffer.from(text, 'utf8');
+  const bytes = new TextEncoder().encode(text);
   if (bytes.length <= maxBytes) return text;
   const markerBytes = getUtf8ByteLength(marker);
   if (maxBytes <= markerBytes) return marker.slice(0, maxBytes);
@@ -215,10 +215,11 @@ function toHeadTail(options: {
   while (headEnd > 0 && isContinuation(headEnd)) headEnd--;
   let tailStart = bytes.length - tailBytes;
   while (tailStart < bytes.length && isContinuation(tailStart)) tailStart++;
+  const decoder = new TextDecoder();
   return (
-    bytes.subarray(0, headEnd).toString('utf8') +
+    decoder.decode(bytes.subarray(0, headEnd)) +
     marker +
-    bytes.subarray(tailStart).toString('utf8')
+    decoder.decode(bytes.subarray(tailStart))
   );
 }
 

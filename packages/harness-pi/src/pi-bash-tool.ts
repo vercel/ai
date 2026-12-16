@@ -1,3 +1,4 @@
+import { encodeHarnessPathSegment } from '@ai-sdk/harness/utils';
 import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
 import type {
   AgentToolResult,
@@ -447,7 +448,8 @@ async function executeBash(options: {
   let text = truncation.content || '(no output)';
   let details: BashToolDetails | undefined;
   if (truncation.truncated) {
-    const fullOutputPath = `/tmp/pi-bash-${toolCallId}.log`;
+    const safeCallId = encodeHarnessPathSegment(toolCallId);
+    const fullOutputPath = `/tmp/pi-bash-${safeCallId}.log`;
     const retained = output.retained;
     await session.writeTextFile({
       path: fullOutputPath,

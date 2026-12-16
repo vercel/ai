@@ -583,6 +583,18 @@ function encodeRecord(options: {
 }
 
 /**
+ * Default maximum UTF-8 bytes of encoded records buffered in memory waiting
+ * for `world.streams.write`.
+ */
+const DEFAULT_MAX_BUFFER_BYTES = 16 * 1024 * 1024;
+
+/**
+ * Default maximum number of records buffered in memory waiting for
+ * `world.streams.write`.
+ */
+const DEFAULT_MAX_BUFFERED_RECORDS = 100_000;
+
+/**
  * Creates the writer for a session's stream, owned by one drive.
  *
  * Records are written to one World stream per session, in strict order: a chunk
@@ -639,6 +651,16 @@ export function createStreamWriter(options: {
    * durable telemetry preserves original span timing across drives.
    */
   recordTimestamps?: boolean;
+  /**
+   * Maximum pending UTF-8 bytes buffered in memory before failing the writer.
+   * Defaults to 16 MiB.
+   */
+  maxBufferBytes?: number;
+  /**
+   * Maximum pending records buffered in memory before failing the writer.
+   * Defaults to 100,000.
+   */
+  maxBufferedRecords?: number;
 }): HarnessAgentStreamWriter {
   const {
     world,
@@ -647,17 +669,25 @@ export function createStreamWriter(options: {
     encryption,
     observer,
     recordTimestamps = false,
+    maxBufferBytes = DEFAULT_MAX_BUFFER_BYTES,
+    maxBufferedRecords = DEFAULT_MAX_BUFFERED_RECORDS,
   } = options;
   const { runId } = session;
   const name = session.getStreamName();
+  const textEncoder = new TextEncoder();
   let buffer = '';
+  let bufferedBytes = 0;
+  let bufferedRecords = 0;
   let sending: Promise<void> | undefined;
   let closing: Promise<void> | undefined;
   let encryptionFailure: unknown;
   let encryptionFailed = false;
+  let bufferOverflowFailure: Error | undefined;
 
   const discardUnsent = () => {
     buffer = '';
+    bufferedBytes = 0;
+    bufferedRecords = 0;
   };
   abortSignal.addEventListener('abort', discardUnsent, { once: true });
 
@@ -671,8 +701,10 @@ export function createStreamWriter(options: {
       while (buffer.length > 0) {
         const chunk = buffer;
         buffer = '';
+        bufferedBytes = 0;
+        bufferedRecords = 0;
         const encrypted = await encryption.encrypt({
-          data: new TextEncoder().encode(chunk),
+          data: textEncoder.encode(chunk),
         });
         if (abortSignal.aborted) return;
         const framed = convertUint8ArrayToBase64(encrypted) + '\n\n';
@@ -699,11 +731,26 @@ export function createStreamWriter(options: {
   function push(record: HarnessAgentStreamPartRecord): void {
     if (closing != null || abortSignal.aborted) return;
     if (encryptionFailed) throw encryptionFailure;
+    if (bufferOverflowFailure != null) throw bufferOverflowFailure;
     const stampedRecord =
       recordTimestamps && record.timestamp == null
         ? { ...record, timestamp: Date.now() }
         : record;
-    buffer += encodeRecord({ record: stampedRecord });
+    const encoded = encodeRecord({ record: stampedRecord });
+    const encodedBytes = textEncoder.encode(encoded).byteLength;
+    if (
+      bufferedRecords + 1 > maxBufferedRecords ||
+      bufferedBytes + encodedBytes > maxBufferBytes
+    ) {
+      bufferOverflowFailure = new Error(
+        `Harness stream writer exceeded pending buffer limit (${maxBufferBytes} bytes / ${maxBufferedRecords} records).`,
+      );
+      discardUnsent();
+      throw bufferOverflowFailure;
+    }
+    buffer += encoded;
+    bufferedBytes += encodedBytes;
+    bufferedRecords += 1;
     sending ??= send();
     observer?.observe({ part: record.part, startId: record.startId });
   }
@@ -716,6 +763,7 @@ export function createStreamWriter(options: {
       await current;
     }
     if (encryptionFailed) throw encryptionFailure;
+    if (bufferOverflowFailure != null) throw bufferOverflowFailure;
   }
 
   return {

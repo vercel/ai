@@ -70,10 +70,10 @@ To see `WorkflowAgent` in action, check out [these examples](#examples).
     },
     {
       name: 'model',
-      type: 'LanguageModel',
+      type: 'WorkflowAgentModel',
       isRequired: true,
       description:
-        "The language model to use. A string compatible with the Vercel AI Gateway (e.g., 'anthropic/claude-sonnet-5.5') or a provider instance (e.g., `openai('gpt-6-astra')`).",
+        "The language model to use. A string compatible with the Vercel AI Gateway (e.g., 'anthropic/claude-sonnet-5.5'), a provider instance (e.g., `openai('gpt-6-astra')`), or a step function marked with `'use step'` that returns the model. The model is passed to the durable model step, so a model instance has to be serializable by the workflow runtime. Models returned by `wrapLanguageModel()` are not; create them in a step function instead, which runs in every model step. See [Model Resolution](/docs/agents/workflow-agent#model-resolution).",
     },
     {
       name: 'instructions',
@@ -227,7 +227,7 @@ To see `WorkflowAgent` in action, check out [these examples](#examples).
           parameters: [
             {
               name: 'model',
-              type: 'LanguageModel',
+              type: 'WorkflowAgentModel',
               description: 'The model being used for the generation.',
             },
             {
@@ -268,7 +268,7 @@ To see `WorkflowAgent` in action, check out [these examples](#examples).
           parameters: [
             {
               name: 'model',
-              type: 'LanguageModel',
+              type: 'WorkflowAgentModel',
               description: 'The model being used for this step.',
             },
             {

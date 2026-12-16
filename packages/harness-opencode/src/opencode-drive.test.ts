@@ -2,9 +2,18 @@ import { posix } from 'node:path';
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { tool } from '@ai-sdk/provider-utils';
 import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+  vi,
+} from 'vitest';
 import { z } from 'zod/v4';
 import { createOpenCode } from './opencode-harness';
+import { loadOpenCodeModules } from './opencode-loader';
 
 /**
  * Formats an Anthropic Messages SSE response (the wire format OpenCode 2.4.2's
@@ -278,6 +287,10 @@ function createOpenAIResponsesTextSseResponse(options: {
 describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
   const originalFetch = globalThis.fetch;
   const originalGatewayKey = process.env.AI_GATEWAY_API_KEY;
+
+  beforeAll(async () => {
+    await loadOpenCodeModules();
+  });
 
   beforeEach(() => {
     process.env.AI_GATEWAY_API_KEY = 'test-gateway-key';

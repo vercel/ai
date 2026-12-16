@@ -209,3 +209,30 @@ it('types the headquarters country list', () => {
 
   void notAList;
 });
+
+it('types the session affinity options', () => {
+  expectTypeOf<GatewayProviderOptions['sessionId']>().toEqualTypeOf<
+    string | undefined
+  >();
+  expectTypeOf<GatewayProviderOptions['sessionAffinity']>().toEqualTypeOf<
+    boolean | undefined
+  >();
+
+  const options = {
+    sessionId: 'sess_8f3KQ2vXr9mT',
+    sessionAffinity: false,
+  } satisfies GatewayProviderOptions;
+
+  const invalidSessionId: GatewayProviderOptions = {
+    // @ts-expect-error sessionId is a string.
+    sessionId: 123,
+  };
+  const invalidSessionAffinity: GatewayProviderOptions = {
+    // @ts-expect-error sessionAffinity is a boolean.
+    sessionAffinity: 'off',
+  };
+
+  void options;
+  void invalidSessionId;
+  void invalidSessionAffinity;
+});

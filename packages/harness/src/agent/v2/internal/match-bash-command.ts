@@ -110,10 +110,7 @@ const SHELL_COMMAND_DISPATCH_BUILTINS: ReadonlySet<string> = new Set([
  * Returns whether an ASCII character code is a disallowed control character.
  */
 function isDisallowedControlChar(code: number): boolean {
-  return (
-    (code < 0x20 && code !== 0x09 && code !== 0x0a && code !== 0x0d) ||
-    code === 0x7f
-  );
+  return (code < 0x20 && code !== 0x09 && code !== 0x0a) || code === 0x7f;
 }
 
 /**
@@ -185,7 +182,7 @@ export function parseSimpleBashCommands(options: {
       return { ok: false, reason: 'Control characters are not supported.' };
     }
 
-    if (ch === ' ' || ch === '\t' || ch === '\r') {
+    if (ch === ' ' || ch === '\t') {
       flushToken();
       i += 1;
       continue;
