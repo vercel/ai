@@ -270,6 +270,26 @@ describe('default apiKeyHelper reader', () => {
     });
   });
 
+  it('reads the apiKeyHelper from CLAUDE_CONFIG_DIR when it is set', async () => {
+    await writeApiKeyHelper('echo sk-from-default-config-dir');
+    const configDirectory = await mkdtemp(join(tmpdir(), 'claude-config-'));
+    try {
+      await writeFile(
+        join(configDirectory, 'settings.json'),
+        JSON.stringify({ apiKeyHelper: 'echo sk-from-claude-config-dir' }),
+      );
+
+      expect(
+        resolveClaudeCodeEnv(undefined, { CLAUDE_CONFIG_DIR: configDirectory }),
+      ).toEqual({
+        ANTHROPIC_API_KEY: 'sk-from-claude-config-dir',
+        ANTHROPIC_AUTH_TOKEN: 'sk-from-claude-config-dir',
+      });
+    } finally {
+      await rm(configDirectory, { recursive: true, force: true });
+    }
+  });
+
   it('ignores an apiKeyHelper command that fails', async () => {
     await writeApiKeyHelper('exit 1');
 
