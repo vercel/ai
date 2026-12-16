@@ -1,15 +1,34 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import next from 'next';
+import ts from 'typescript';
 
 // This file is copied into the isolated consumer so dependencies resolve there.
 const consumer = dirname(fileURLToPath(import.meta.url));
 const schemas = { schemas: ['zod3', 'zod4'], messages: 1, rejected: true };
+
+test('the packed Gateway entry lets Turbopack skip the unused model catalog', async () => {
+  const entry = new URL(import.meta.resolve('@ai-sdk/gateway'));
+  const source = ts.createSourceFile(
+    entry.pathname,
+    await readFile(entry, 'utf8'),
+    ts.ScriptTarget.Latest,
+  );
+  for (const statement of source.statements) {
+    assert(
+      ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement),
+      'Keep runtime code out of the Gateway entry so Turbopack can follow individual re-exports.',
+    );
+  }
+  const { gatewayModelCapabilities } = await import('@ai-sdk/gateway');
+  assert.equal(typeof gatewayModelCapabilities, 'function');
+});
 
 test(
   'Next.js production server validates schemas and generates and streams through a provider',
