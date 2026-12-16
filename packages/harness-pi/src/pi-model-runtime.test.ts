@@ -196,4 +196,156 @@ describe('createPiModelRuntime', () => {
   test('identifies the client app', () => {
     expect(PI_CLIENT_APP).toBe('ai-sdk-harness-pi/0.0.0-test');
   });
+
+  test('dispatches custom openai-completions providers to /chat/completions with their own apiKey', async () => {
+    const requests: Array<{ url: string; authHeader?: string }> = [];
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async (input, init) => {
+        const url =
+          typeof input === 'string'
+            ? input
+            : input instanceof URL
+              ? input.toString()
+              : input.url;
+        const headers = new Headers(
+          init?.headers ??
+            (input instanceof Request ? input.headers : undefined),
+        );
+        const authHeader = headers.get('authorization');
+        requests.push({
+          url,
+          authHeader: authHeader ?? undefined,
+        });
+        const sse = [
+          'data: {"id":"chatcmpl-1","object":"chat.completion.chunk","created":0,"model":"local-model","choices":[{"index":0,"delta":{"role":"assistant","content":"hi"},"finish_reason":"stop"}]}\n\n',
+          'data: [DONE]\n\n',
+        ].join('');
+        return new Response(sse, {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        });
+      });
+
+    try {
+      const runtime = createPiModelRuntime({
+        auth: {
+          mode: 'ai-gateway',
+          apiKey: 'gateway-secret',
+          baseUrl: 'https://ai-gateway.vercel.sh/v1',
+        },
+        providers: {
+          mycustom: {
+            api: 'openai-completions',
+            baseUrl: 'https://custom-llm.example/v1',
+            apiKey: 'custom-secret',
+            models: [
+              {
+                id: 'local-model',
+                name: 'Local Model',
+                reasoning: false,
+                input: ['text'],
+                cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+                contextWindow: 128_000,
+                maxTokens: 4096,
+              },
+            ],
+          },
+        },
+      });
+
+      const model = runtime.resolveModel({ modelId: 'mycustom/local-model' });
+      const stream = await runtime.streamFn(
+        model,
+        normalizeContext({
+          messages: [{ role: 'user', content: 'hello', timestamp: 0 }],
+        }),
+      );
+      for await (const _event of stream) {
+        // drain
+      }
+    } finally {
+      fetchSpy.mockRestore();
+    }
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0].url).toBe(
+      'https://custom-llm.example/v1/chat/completions',
+    );
+    expect(requests[0].authHeader).toBe('Bearer custom-secret');
+  });
+
+  test('does not leak active auth credentials to a custom provider without apiKey', async () => {
+    const capturedOptions: Array<Record<string, unknown> | undefined> = [];
+    const piAi = await import('@earendil-works/pi-ai');
+    const dummyStream = createAssistantMessageEventStream();
+    const prototype = Object.getPrototypeOf(
+      piAi.createModels(),
+    ) as MutableModels;
+    const spy = vi.spyOn(prototype, 'streamSimple').mockImplementation(((
+      _model: unknown,
+      _context: unknown,
+      opts?: Record<string, unknown>,
+    ) => {
+      capturedOptions.push(opts);
+      return dummyStream;
+    }) as MutableModels['streamSimple']);
+
+    try {
+      const runtime = createPiModelRuntime({
+        auth: {
+          mode: 'direct',
+          provider: 'openai',
+          apiKey: 'openai-secret',
+          env: {},
+        },
+        providers: {
+          mycustom: {
+            api: 'openai-completions',
+            baseUrl: 'https://custom-llm.example/v1',
+            models: [
+              {
+                id: 'local-model',
+                name: 'Local Model',
+                reasoning: false,
+                input: ['text'],
+                cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+                contextWindow: 128_000,
+                maxTokens: 4096,
+              },
+            ],
+          },
+        },
+      });
+
+      const model = runtime.resolveModel({ modelId: 'mycustom/local-model' });
+      await runtime.streamFn(model, normalizeContext({ messages: [] }));
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(capturedOptions).toHaveLength(1);
+    expect(capturedOptions[0]?.apiKey).toBeUndefined();
+  });
+
+  test('propagates baseUrl and headers overrides to inherited models of an existing provider', () => {
+    const runtime = createPiModelRuntime({
+      auth: {
+        mode: 'direct',
+        provider: 'openai',
+        apiKey: 'openai-secret',
+        env: {},
+      },
+      providers: {
+        openai: {
+          baseUrl: 'https://proxy.example/v1',
+          headers: { 'x-proxy': 'enabled' },
+        },
+      },
+    });
+
+    const model = runtime.resolveModel({ modelId: 'gpt-6.2-sol' });
+    expect(model.baseUrl).toBe('https://proxy.example/v1');
+    expect(model.headers?.['x-proxy']).toBe('enabled');
+  });
 });

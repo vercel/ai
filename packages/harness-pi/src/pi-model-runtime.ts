@@ -9,6 +9,7 @@ import {
   type Provider,
 } from '@earendil-works/pi-ai';
 import type { ProviderConfig } from '@earendil-works/pi-coding-agent';
+import { openAICompletionsApi } from '@earendil-works/pi-ai/api/openai-completions.lazy';
 import { anthropicProvider } from '@earendil-works/pi-ai/providers/anthropic';
 import { githubCopilotProvider } from '@earendil-works/pi-ai/providers/github-copilot';
 import { googleProvider } from '@earendil-works/pi-ai/providers/google';
@@ -141,7 +142,9 @@ function lookupProviderModel(options: {
 /**
  * Returns a built-in Pi provider that implements streaming for the given `api`.
  */
-function getStreamProviderForApi(api: Api): Provider {
+function getStreamProviderForApi(
+  api: Api,
+): Pick<Provider, 'stream' | 'streamSimple'> {
   switch (api) {
     case 'anthropic-messages':
       return anthropicProvider();
@@ -149,6 +152,8 @@ function getStreamProviderForApi(api: Api): Provider {
       return googleProvider();
     case 'mistral-conversations':
       return mistralProvider();
+    case 'openai-completions':
+      return openAICompletionsApi();
     default:
       return openaiProvider();
   }
@@ -197,27 +202,39 @@ function applyCustomProviders(options: {
         compat: entry.compat,
       });
     }
-    const mergedModels: Model<Api>[] = [
-      ...baseModels.filter(
-        base => !customModels.some(custom => custom.id === base.id),
-      ),
-      ...customModels,
-    ];
+    const inheritedModels: Model<Api>[] = baseModels
+      .filter(base => !customModels.some(custom => custom.id === base.id))
+      .map(base => {
+        const updated: Model<Api> = { ...base };
+        if (config.baseUrl != null) {
+          updated.baseUrl = config.baseUrl;
+        }
+        if (config.headers != null) {
+          updated.headers = { ...base.headers, ...config.headers };
+        }
+        return updated;
+      });
+    const mergedModels: Model<Api>[] = [...inheritedModels, ...customModels];
     const provider: Provider = {
       id: providerId,
       name: config.name ?? existing?.name ?? providerId,
       baseUrl: config.baseUrl ?? existing?.baseUrl,
       headers:
         config.headers != null ? { ...config.headers } : existing?.headers,
-      auth: existing?.auth ?? {
-        apiKey: {
-          name: `${config.name ?? providerId} API key`,
-          resolve: async () =>
-            config.apiKey != null
-              ? { auth: { apiKey: config.apiKey } }
-              : undefined,
-        },
-      },
+      auth:
+        config.apiKey != null
+          ? {
+              apiKey: {
+                name: `${config.name ?? providerId} API key`,
+                resolve: async () => ({ auth: { apiKey: config.apiKey! } }),
+              },
+            }
+          : (existing?.auth ?? {
+              apiKey: {
+                name: `${config.name ?? providerId} API key`,
+                resolve: async () => undefined,
+              },
+            }),
       getModels: () => mergedModels,
       stream: (model, context, streamOptions) =>
         (existing ?? getStreamProviderForApi(model.api)).stream(
@@ -236,6 +253,28 @@ function applyCustomProviders(options: {
     };
     models.setProvider(provider);
   }
+}
+
+/**
+ * Resolves the `apiKey` to pass to `models.streamSimple()` without leaking the
+ * active provider's credential to a separate custom provider.
+ */
+function resolveStreamApiKey(options: {
+  readonly modelProvider: string;
+  readonly activeProviderId: string;
+  readonly activeApiKey?: string;
+  readonly customProviders?: Readonly<Record<string, ProviderConfig>>;
+}): string | undefined {
+  const { modelProvider, activeProviderId, activeApiKey, customProviders } =
+    options;
+  const customConfig = customProviders?.[modelProvider];
+  if (customConfig?.apiKey !== undefined) {
+    return customConfig.apiKey;
+  }
+  if (modelProvider === activeProviderId) {
+    return activeApiKey;
+  }
+  return undefined;
 }
 
 /**
@@ -338,7 +377,12 @@ export function createPiModelRuntime(options: {
         models.streamSimple(model, context, {
           ...streamOptions,
           cacheRetention: streamOptions?.cacheRetention ?? cacheRetention,
-          apiKey: auth.apiKey ?? auth.oidcToken,
+          apiKey: resolveStreamApiKey({
+            modelProvider: model.provider,
+            activeProviderId: 'vercel-ai-gateway',
+            activeApiKey: auth.apiKey ?? auth.oidcToken,
+            customProviders,
+          }),
           headers: {
             ...streamOptions?.headers,
             ...customHeaders,
@@ -383,7 +427,12 @@ export function createPiModelRuntime(options: {
         models.streamSimple(model, context, {
           ...streamOptions,
           cacheRetention: streamOptions?.cacheRetention ?? cacheRetention,
-          apiKey: auth.apiKey,
+          apiKey: resolveStreamApiKey({
+            modelProvider: model.provider,
+            activeProviderId: providerId,
+            activeApiKey: auth.apiKey,
+            customProviders,
+          }),
           headers: {
             ...streamOptions?.headers,
             ...customHeaders,
@@ -416,7 +465,11 @@ export function createPiModelRuntime(options: {
       return model;
     },
     streamFn: async (model, context, streamOptions) => {
+      const usesActiveLoginToken =
+        model.provider === providerId &&
+        customProviders?.[model.provider]?.apiKey === undefined;
       if (
+        usesActiveLoginToken &&
         auth.refresh != null &&
         currentToken.expiresAt != null &&
         isAccessTokenExpiringSoon({ expiresAt: currentToken.expiresAt })
@@ -426,7 +479,12 @@ export function createPiModelRuntime(options: {
       return models.streamSimple(model, context, {
         ...streamOptions,
         cacheRetention: streamOptions?.cacheRetention ?? cacheRetention,
-        apiKey: currentToken.accessToken,
+        apiKey: resolveStreamApiKey({
+          modelProvider: model.provider,
+          activeProviderId: providerId,
+          activeApiKey: currentToken.accessToken,
+          customProviders,
+        }),
         headers: {
           ...streamOptions?.headers,
           ...customHeaders,
