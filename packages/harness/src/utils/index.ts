@@ -14,6 +14,10 @@ export {
 export { classifyDiskLog, type DiskLogRecoveryMode } from './classify-disk-log';
 export { getAiGatewayAuthFromEnv } from './ai-gateway-auth';
 export { isHarnessAuthenticationEnvironment } from './authentication-environment';
+export {
+  getCodexKeyringAccount,
+  toRustCanonicalPath,
+} from './native-subscription/codex-keyring-account';
 export { getJwtExpiresAt, parseJwtPayload } from './native-subscription/jwt';
 export { readLinuxSecretServicePassword } from './native-subscription/linux-secret-service';
 export { readMacOSKeychainPassword } from './native-subscription/macos-keychain';

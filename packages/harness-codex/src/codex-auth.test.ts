@@ -430,6 +430,37 @@ describe('resolveCodexAuthentication', () => {
     });
   });
 
+  it('looks up the Windows keyring account Codex derives from its extended-length home path', async () => {
+    const codexHome = await mkdtemp(join(tmpdir(), 'codex-auth-'));
+    const { getCodexKeyringAccount } = await vi.importActual<
+      typeof HarnessUtils
+    >('@ai-sdk/harness/utils');
+    const windowsAccount = await getCodexKeyringAccount({
+      codexHome,
+      platform: 'win32',
+    });
+    const keyring = {
+      read: vi.fn(async ({ account }: { account: string }) =>
+        account === windowsAccount ? createCodexKeyringCredential() : undefined,
+      ),
+      write: vi.fn(async () => {}),
+    };
+
+    await expect(
+      readCodexSubscription({
+        env: { CODEX_HOME: codexHome },
+        authCredentialsStoreMode: 'keyring',
+        platform: 'win32',
+        keyring,
+      }),
+    ).resolves.toMatchObject({
+      environment: { CODEX_API_KEY: expect.stringMatching(/^header\./) },
+    });
+    expect(windowsAccount).not.toBe(
+      await getCodexKeyringAccount({ codexHome, platform: 'linux' }),
+    );
+  });
+
   it('does not inspect persistent storage in ephemeral mode', async () => {
     const keyring = {
       read: vi.fn(),

@@ -1,16 +1,10 @@
 import { spawn } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
-import {
-  chmod,
-  readFile,
-  realpath,
-  rename,
-  unlink,
-  writeFile,
-} from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { chmod, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
+  getCodexKeyringAccount,
   getJwtExpiresAt,
   isHarnessAuthenticationEnvironment,
   isLinux,
@@ -129,10 +123,10 @@ export async function resolveFxAuthentication({
       if (mode === 'keyring' || mode === 'auto') {
         const selectedKeyring = keyring ?? createCodexKeyring({ platform });
         if (selectedKeyring) {
-          const canonicalHome = await realpath(codexHome).catch(
-            () => codexHome,
-          );
-          const account = `cli|${createHash('sha256').update(canonicalHome).digest('hex').slice(0, 16)}`;
+          const account = await getCodexKeyringAccount({
+            codexHome,
+            platform,
+          });
           const subscription = await bindSubscription({
             provider: 'codex',
             format: 'codex',

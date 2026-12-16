@@ -13,6 +13,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { toRustCanonicalPath } from '@ai-sdk/harness/utils';
 import { resolveFxAuthentication, resolveFxModel } from './fx-subscription';
 
 const scope = 'https://auth.x.ai::b1a00492-073a-47ea-816f-4c329264a828';
@@ -389,7 +390,12 @@ describe('native Codex credential stores', () => {
       if (mode === 'file') expect(keyring.read).not.toHaveBeenCalled();
       else {
         const account = `cli|${createHash('sha256')
-          .update(await realpath(join(directory, '.codex')))
+          .update(
+            toRustCanonicalPath({
+              path: await realpath(join(directory, '.codex')),
+              platform: process.platform,
+            }),
+          )
           .digest('hex')
           .slice(0, 16)}`;
         expect(keyring.read).toHaveBeenCalledWith({

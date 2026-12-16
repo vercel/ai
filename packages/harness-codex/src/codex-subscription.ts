@@ -1,13 +1,5 @@
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import {
-  chmod,
-  mkdir,
-  readFile,
-  realpath,
-  rename,
-  writeFile,
-} from 'node:fs/promises';
+import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import type {
@@ -15,6 +7,7 @@ import type {
   HarnessV1RequestTransformationSources,
 } from '@ai-sdk/harness';
 import {
+  getCodexKeyringAccount,
   getJwtExpiresAt,
   isAccessTokenExpiringSoon,
   isHarnessAuthenticationEnvironment,
@@ -146,6 +139,7 @@ export async function readCodexSubscription({
     codexHome,
     authPath,
     storageMode,
+    platform,
     keyring: keyring ?? createCodexKeyring({ platform }),
   });
   if (stored == null) return undefined;
@@ -193,11 +187,13 @@ async function readCodexAuthStore({
   codexHome,
   authPath,
   storageMode,
+  platform,
   keyring,
 }: {
   codexHome: string;
   authPath: string;
   storageMode: CodexAuthCredentialsStoreMode;
+  platform: NodeJS.Platform;
   keyring: CodexKeyring | undefined;
 }): Promise<
   | {
@@ -220,11 +216,7 @@ async function readCodexAuthStore({
   };
   const readKeyringStore = async () => {
     if (keyring == null) return;
-    const canonicalHome = await realpath(codexHome).catch(() => codexHome);
-    const account = `cli|${createHash('sha256')
-      .update(canonicalHome)
-      .digest('hex')
-      .slice(0, 16)}`;
+    const account = await getCodexKeyringAccount({ codexHome, platform });
     const text = await keyring.read({ service: 'Codex Auth', account });
     if (text == null) return;
     const value = await parseCodexAuthFile(text);
