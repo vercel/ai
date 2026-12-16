@@ -3,8 +3,6 @@ import type { UIMessageChunk } from './ui-message-chunks';
 import {
   createStreamingUIMessageState,
   processUIMessageStream,
-  type StreamingUIMessageState,
-  type UIMessageStreamWriteOptions,
 } from '../ui/process-ui-message-stream';
 import {
   asAsyncIterableStream,
@@ -36,8 +34,6 @@ export function readUIMessageStream<UI_MESSAGE extends UIMessage>({
   terminateOnError?: boolean;
 }): AsyncIterableStream<UI_MESSAGE> {
   let controller: ReadableStreamDefaultController<UI_MESSAGE> | undefined;
-  let hasErrored = false;
-  let isCancelled = false;
   const abortController = new AbortController();
 
   const outputStream = new ReadableStream<UI_MESSAGE>({
@@ -45,7 +41,7 @@ export function readUIMessageStream<UI_MESSAGE extends UIMessage>({
       controller = controllerParam;
     },
     cancel() {
-      isCancelled = true;
+      controller = undefined;
       abortController.abort();
     },
   });
@@ -58,47 +54,27 @@ export function readUIMessageStream<UI_MESSAGE extends UIMessage>({
   const handleError = (error: unknown) => {
     onError?.(error);
 
-    if (!hasErrored && terminateOnError) {
-      hasErrored = true;
+    if (terminateOnError) {
       controller?.error(error);
+      controller = undefined;
     }
   };
 
+  function write() {
+    const current = state.message;
+    controller?.enqueue(createUIMessageSnapshot(current, current === message));
+  }
+
   consumeStream({
-    stream: processUIMessageStream({
+    stream: processUIMessageStream<UI_MESSAGE>({
       stream,
       resetStateOnMessageIdChange: true,
-      runUpdateMessageJob(
-        job: (options: {
-          state: StreamingUIMessageState<UI_MESSAGE>;
-          write: (options?: UIMessageStreamWriteOptions) => void;
-        }) => Promise<void>,
-      ) {
-        return job({
-          state,
-          write: () => {
-            if (!isCancelled) {
-              controller?.enqueue(
-                createUIMessageSnapshot(
-                  state.message,
-                  state.message === message,
-                ),
-              );
-            }
-          },
-        });
-      },
+      runUpdateMessageJob: job => job({ state, write }),
       onError: handleError,
     }),
     onError: handleError,
     abortSignal: abortController.signal,
-  }).finally(() => {
-    // Only close if no error or cancellation occurred. Both erroring and
-    // cancelling a stream close its controller.
-    if (!hasErrored && !isCancelled) {
-      controller?.close();
-    }
-  });
+  }).finally(() => controller?.close());
 
   return asAsyncIterableStream(outputStream);
 }

@@ -19,29 +19,18 @@ import type { UIMessageStreamResponseInit } from './ui-message-stream-response-i
  * @param options.consumeSseStream - Optional callback to consume a copy of the SSE stream independently.
  * @returns A promise that resolves when the stream has been written.
  */
-export function pipeUIMessageStreamToResponse({
-  response,
-  status,
-  statusText,
-  headers,
-  stream,
-  keepAliveMs,
-  consumeSseStream,
-}: {
-  response: ServerResponse;
-  stream: ReadableStream<UIMessageChunk>;
-} & UIMessageStreamResponseInit): Promise<void> {
-  const body = createUIMessageStreamResponseBody({
-    stream,
-    keepAliveMs,
-    consumeSseStream,
-  });
-
+export function pipeUIMessageStreamToResponse(
+  options: {
+    response: ServerResponse;
+    stream: ReadableStream<UIMessageChunk>;
+  } & UIMessageStreamResponseInit,
+): Promise<void> {
+  const { response, status, statusText, headers } = options;
   return writeToServerResponse({
     response,
     status,
     statusText,
     headers: prepareHeaders(headers, UI_MESSAGE_STREAM_HEADERS),
-    stream: body,
+    stream: createUIMessageStreamResponseBody(options),
   });
 }

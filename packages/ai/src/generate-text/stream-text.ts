@@ -1705,7 +1705,7 @@ class DefaultStreamTextResult<
     };
 
     const prepareReplay = retention.replay
-      ? createToolResultReplay<TOOLS, InferPartialOutput<OUTPUT>>()
+      ? createToolResultReplay()
       : undefined;
     const eventProcessor = new TransformStream<
       InternalEnrichedStreamPart<TOOLS, InferPartialOutput<OUTPUT>>,
@@ -4081,15 +4081,7 @@ class DefaultStreamTextResult<
   }
 
   get textStream(): AsyncIterableStream<string> {
-    return this.asIterableStream(toTextStream({ stream: this.stream }));
-  }
-
-  private asIterableStream<T>(
-    stream: ReadableStream<T>,
-  ): AsyncIterableStream<T> {
-    return this.retention.replay
-      ? createAsyncIterableStream(stream)
-      : asAsyncIterableStream(stream);
+    return asAsyncIterableStream(toTextStream({ stream: this.stream }));
   }
 
   get stream(): AsyncIterableStream<TextStreamPart<TOOLS>> {
@@ -4167,7 +4159,7 @@ class DefaultStreamTextResult<
           'partialOutputStream without an explicit output specification with experimental_streamTextLowMemory',
       });
     }
-    return this.asIterableStream(
+    return asAsyncIterableStream(
       this.teeStream().pipeThrough(
         new TransformStream<
           EnrichedStreamPart<TOOLS, InferPartialOutput<OUTPUT>>,
@@ -4194,7 +4186,11 @@ class DefaultStreamTextResult<
       });
     }
 
-    return this.asIterableStream(this.teeStream().pipeThrough(transform));
+    // Custom output specifications can supply their own readable stream.
+    const stream = this.teeStream().pipeThrough(transform);
+    return this.retention.replay
+      ? createAsyncIterableStream(stream)
+      : asAsyncIterableStream(stream);
   }
 
   private getOutputPromise(): Promise<InferCompleteOutput<OUTPUT>> {
@@ -4240,7 +4236,7 @@ class DefaultStreamTextResult<
   }: UIMessageStreamOptions<UI_MESSAGE> = {}): AsyncIterableStream<
     InferUIMessageChunk<UI_MESSAGE>
   > {
-    return createAsyncIterableStream(
+    return asAsyncIterableStream(
       toUIMessageStreamHelper({
         stream: this.stream,
         tools: this.tools,
@@ -4259,41 +4255,29 @@ class DefaultStreamTextResult<
     );
   }
 
+  private getUIMessageStreamResponseOptions<UI_MESSAGE extends UIMessage>(
+    options: UIMessageStreamResponseInit & UIMessageStreamOptions<UI_MESSAGE>,
+  ) {
+    const { status, statusText, headers, keepAliveMs, consumeSseStream } =
+      options;
+    return {
+      status,
+      statusText,
+      headers,
+      keepAliveMs,
+      consumeSseStream,
+      stream: this.toUIMessageStream(options),
+    };
+  }
+
   pipeUIMessageStreamToResponse<UI_MESSAGE extends UIMessage>(
     response: ServerResponse,
-    {
-      originalMessages,
-      generateMessageId,
-      onStepEnd,
-      onStepFinish,
-      onEnd,
-      onFinish,
-      messageMetadata,
-      sendReasoning,
-      sendSources,
-      sendFinish,
-      sendStart,
-      onError,
-      redactToolErrors,
-      ...init
-    }: UIMessageStreamResponseInit & UIMessageStreamOptions<UI_MESSAGE> = {},
+    options: UIMessageStreamResponseInit &
+      UIMessageStreamOptions<UI_MESSAGE> = {},
   ) {
     return pipeUIMessageStreamToResponse({
       response,
-      stream: this.toUIMessageStream({
-        originalMessages,
-        generateMessageId,
-        onStepEnd: onStepEnd ?? onStepFinish,
-        onEnd: onEnd ?? onFinish,
-        messageMetadata,
-        sendReasoning,
-        sendSources,
-        sendFinish,
-        sendStart,
-        onError,
-        redactToolErrors,
-      }),
-      ...init,
+      ...this.getUIMessageStreamResponseOptions(options),
     });
   }
 
@@ -4305,39 +4289,13 @@ class DefaultStreamTextResult<
     });
   }
 
-  toUIMessageStreamResponse<UI_MESSAGE extends UIMessage>({
-    originalMessages,
-    generateMessageId,
-    onStepEnd,
-    onStepFinish,
-    onEnd,
-    onFinish,
-    messageMetadata,
-    sendReasoning,
-    sendSources,
-    sendFinish,
-    sendStart,
-    onError,
-    redactToolErrors,
-    ...init
-  }: UIMessageStreamResponseInit &
-    UIMessageStreamOptions<UI_MESSAGE> = {}): Response {
-    return createUIMessageStreamResponse({
-      stream: this.toUIMessageStream({
-        originalMessages,
-        generateMessageId,
-        onStepEnd: onStepEnd ?? onStepFinish,
-        onEnd: onEnd ?? onFinish,
-        messageMetadata,
-        sendReasoning,
-        sendSources,
-        sendFinish,
-        sendStart,
-        onError,
-        redactToolErrors,
-      }),
-      ...init,
-    });
+  toUIMessageStreamResponse<UI_MESSAGE extends UIMessage>(
+    options: UIMessageStreamResponseInit &
+      UIMessageStreamOptions<UI_MESSAGE> = {},
+  ): Response {
+    return createUIMessageStreamResponse(
+      this.getUIMessageStreamResponseOptions(options),
+    );
   }
 
   toTextStreamResponse(init?: ResponseInit): Response {

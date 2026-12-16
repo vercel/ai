@@ -28221,18 +28221,12 @@ describe('streamText', () => {
         model: createTestModel({
           stream: convertArrayToReadableStream([
             { type: 'stream-start', warnings: [] },
-            {
-              type: 'tool-call',
-              toolCallId: 'a',
+            ...['a', 'b'].map(toolCallId => ({
+              type: 'tool-call' as const,
+              toolCallId,
               toolName: 'delegate',
               input: '{}',
-            },
-            {
-              type: 'tool-call',
-              toolCallId: 'b',
-              toolName: 'delegate',
-              input: '{}',
-            },
+            })),
             {
               type: 'finish',
               finishReason: { unified: 'tool-calls', raw: 'tool-calls' },
@@ -28260,12 +28254,12 @@ describe('streamText', () => {
                   { type: 'text-end', id: 't' },
                 ]),
               })) {
-                const text = message.parts[1];
+                const [reasoning, text] = message.parts;
                 if (
+                  reasoning?.type === 'reasoning' &&
+                  reasoning.text &&
                   text?.type === 'text' &&
-                  text.text === toolCallId &&
-                  message.parts[0].type === 'reasoning' &&
-                  message.parts[0].text
+                  text.text === toolCallId
                 ) {
                   text.text = 'edited';
                 }
@@ -28276,28 +28270,12 @@ describe('streamText', () => {
         },
       });
 
-      async function readResults() {
-        const outputs: Record<
-          string,
-          { preliminary: boolean; parts: string[] }[]
-        > = { a: [], b: [] };
-        for await (const part of result.stream) {
-          if (part.type !== 'tool-result' || part.dynamic) continue;
-          outputs[part.toolCallId].push({
-            preliminary: part.preliminary === true,
-            parts: part.output.parts.map(item =>
-              item.type === 'text' || item.type === 'reasoning'
-                ? item.text
-                : item.type,
-            ),
-          });
-        }
-        return outputs;
-      }
-
-      const live = await readResults();
+      const live = await convertAsyncIterableToArray(result.stream);
       for (const id of ['a', 'b']) {
-        expect(live[id]).toEqual([
+        const results = live.filter(
+          part => part.type === 'tool-result' && part.toolCallId === id,
+        );
+        expect(results).toMatchObject([
           ...[
             [''],
             ['', ''],
@@ -28310,11 +28288,15 @@ describe('streamText', () => {
             [''],
             ['new'],
             ['new'],
-          ].map(parts => ({ preliminary: true, parts })),
-          { preliminary: false, parts: ['new'] },
+          ].map(texts => ({
+            preliminary: true,
+            output: { parts: texts.map(text => ({ text })) },
+          })),
+          { output: { parts: [{ text: 'new' }] } },
         ]);
+        expect(results.at(-1)).not.toMatchObject({ preliminary: true });
       }
-      expect(await readResults()).toEqual(live);
+      expect(await convertAsyncIterableToArray(result.stream)).toEqual(live);
     });
 
     describe('single tool with preliminary results', () => {

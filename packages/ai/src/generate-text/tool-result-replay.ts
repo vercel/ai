@@ -14,13 +14,10 @@ type StoredText = {
 
 // A streamText result can be read repeatedly. Its unconsumed tee branch
 // otherwise retains every prefix of the subagent's text after serialization.
-export function createToolResultReplay<
-  TOOLS extends ToolSet,
-  PARTIAL_OUTPUT,
->() {
+export function createToolResultReplay() {
   const prefixes = new WeakMap<object, TextPrefix>();
 
-  return (
+  return <TOOLS extends ToolSet, PARTIAL_OUTPUT>(
     chunk: EnrichedStreamPart<TOOLS, PARTIAL_OUTPUT>,
   ): EnrichedStreamPart<TOOLS, PARTIAL_OUTPUT> => {
     const { part } = chunk;
@@ -70,10 +67,7 @@ export function createToolResultReplay<
 
 // A long stream keeps one of these per update. Share the getter across
 // updates instead of retaining a closure for every preliminary result.
-class ReplayToolResult<
-  TOOLS extends ToolSet,
-  PARTIAL_OUTPUT,
-> implements EnrichedStreamPart<TOOLS, PARTIAL_OUTPUT> {
+class ReplayToolResult<TOOLS extends ToolSet, PARTIAL_OUTPUT> {
   constructor(
     private readonly stored: TextStreamToolResultPart<TOOLS> & {
       output: UIMessage;
@@ -83,20 +77,14 @@ class ReplayToolResult<
   ) {}
 
   get part() {
-    return {
-      ...this.stored,
-      output: restoreMessage(this.stored.output, this.texts),
-    };
-  }
-}
-
-function restoreMessage(message: UIMessage, texts: StoredText[]): UIMessage {
-  const parts = message.parts.slice();
-  for (const { index, prefix, length } of texts) {
-    const part = parts[index];
-    if (part.type === 'text' || part.type === 'reasoning') {
-      parts[index] = { ...part, text: prefix.text.slice(0, length) };
+    const output: UIMessage = this.stored.output;
+    const parts = output.parts.slice();
+    for (const { index, prefix, length } of this.texts) {
+      const part = parts[index];
+      if (part.type === 'text' || part.type === 'reasoning') {
+        parts[index] = { ...part, text: prefix.text.slice(0, length) };
+      }
     }
+    return { ...this.stored, output: { ...output, parts } };
   }
-  return { ...message, parts };
 }

@@ -104,28 +104,19 @@ function cloneMessage<UI_MESSAGE extends UIMessage>(
 
   // For non-plain data use native clone semantics for the entire graph, but
   // still keep accumulated text and reasoning out of structuredClone.
-  const textByPartIndex = new Map<number, string>();
-  const messageWithoutText = {
+  const texts: string[] = [];
+  const snapshot = structuredClone({
     ...message,
     parts: message.parts.map((part, index) => {
-      if (part.type === 'text' || part.type === 'reasoning') {
-        textByPartIndex.set(index, part.text);
-        return { ...part, text: '' };
-      }
-
-      return part;
+      if (part.type !== 'text' && part.type !== 'reasoning') return part;
+      texts[index] = part.text;
+      return { ...part, text: '' };
     }),
-  };
-
-  const snapshot = structuredClone(messageWithoutText);
-
-  for (const [index, text] of textByPartIndex) {
-    const part = snapshot.parts[index];
-
+  });
+  snapshot.parts.forEach((part, index) => {
     if (part.type === 'text' || part.type === 'reasoning') {
-      part.text = text;
+      part.text = texts[index];
     }
-  }
-
+  });
   return snapshot;
 }

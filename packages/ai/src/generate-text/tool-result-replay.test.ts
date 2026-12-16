@@ -5,6 +5,16 @@ import type { TextUIPart, UIMessage } from '../ui/ui-messages';
 import type { EnrichedStreamPart } from './stream-text';
 import { createToolResultReplay } from './tool-result-replay';
 
+function streamingMessage(...texts: string[]) {
+  return {
+    id: '1',
+    role: 'assistant',
+    parts: texts.map(
+      (text): TextUIPart => ({ type: 'text', state: 'streaming', text }),
+    ),
+  } satisfies UIMessage;
+}
+
 function result(
   output: unknown,
   preliminary = true,
@@ -26,10 +36,9 @@ function result(
 describe('tool result replay', () => {
   it('materializes independent prefixes for late readers, including out-of-order yields', () => {
     const prepare = createToolResultReplay();
-    const text: TextUIPart = { type: 'text', state: 'streaming', text: 'one' };
-    const message: UIMessage = { id: '1', role: 'assistant', parts: [text] };
+    const message = streamingMessage('one');
     const first = createUIMessageSnapshot(message, false);
-    text.text += ' two';
+    message.parts[0].text += ' two';
     const second = createUIMessageSnapshot(message, false);
     const later = prepare(result(second));
     const earlier = prepare(result(first));
@@ -40,31 +49,17 @@ describe('tool result replay', () => {
     if (part.type !== 'text') throw new Error('Expected text');
     part.text = 'edited by reader';
 
-    expect(earlier.part).toMatchObject({
-      output: { parts: [{ text: 'one' }] },
-    });
-    expect(later.part).toMatchObject({
-      output: { parts: [{ text: 'one two' }] },
-    });
+    expect(earlier.part).toMatchObject({ output: streamingMessage('one') });
+    expect(later.part).toMatchObject({ output: streamingMessage('one two') });
   });
 
   it('replays unedited prefixes when a tool changes one of several streaming parts', () => {
     const prepare = createToolResultReplay();
-    const message: UIMessage = {
-      id: '1',
-      role: 'assistant',
-      parts: [
-        { type: 'text', state: 'streaming', text: 'one' },
-        { type: 'text', state: 'streaming', text: 'two' },
-        { type: 'text', state: 'streaming', text: 'three' },
-      ],
-    };
+    const message = streamingMessage('one', 'two', 'three');
     const snapshot = createUIMessageSnapshot(message, false);
     snapshot.parts[1] = { type: 'text', state: 'done', text: 'edited' };
     const earlier = prepare(result(snapshot));
-    for (const part of message.parts) {
-      if (part.type === 'text') part.text += ' more';
-    }
+    for (const part of message.parts) part.text += ' more';
     const later = prepare(result(createUIMessageSnapshot(message, false)));
 
     expect(earlier.part).toMatchObject({ output: snapshot });
@@ -73,21 +68,12 @@ describe('tool result replay', () => {
 
   it('preserves earlier text if a caller rewrites a seeded part', () => {
     const prepare = createToolResultReplay();
-    const text: TextUIPart = {
-      type: 'text',
-      state: 'streaming',
-      text: 'before',
-    };
-    const message: UIMessage = { id: '1', role: 'assistant', parts: [text] };
+    const message = streamingMessage('before');
     const before = prepare(result(createUIMessageSnapshot(message, true)));
-    text.text = 'after replacement';
+    message.parts[0].text = 'after replacement';
     const after = prepare(result(createUIMessageSnapshot(message, true)));
-    expect(before.part).toMatchObject({
-      output: { parts: [{ text: 'before' }] },
-    });
-    expect(after.part).toMatchObject({
-      output: { parts: [{ text: 'after replacement' }] },
-    });
+    expect(before.part).toMatchObject({ output: streamingMessage('before') });
+    expect(after.part).toMatchObject({ output: message });
   });
 
   it('passes through final results and arbitrary tool outputs without inspecting their parts', () => {
@@ -97,17 +83,8 @@ describe('tool result replay', () => {
         throw new Error('not a UI message');
       },
     });
-    const final = result(
-      createUIMessageSnapshot(
-        {
-          id: '1',
-          role: 'assistant',
-          parts: [{ type: 'text', text: 'hello', state: 'streaming' }],
-        },
-        false,
-      ),
-      false,
-    );
+    const snapshot = createUIMessageSnapshot(streamingMessage('hello'), false);
+    const final = result(snapshot, false);
     expect(prepare(other)).toBe(other);
     expect(prepare(final)).toBe(final);
   });

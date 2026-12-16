@@ -22,8 +22,8 @@ import { join } from 'path';
 // Exchange grouping and splitMessages add ~2.3 KiB to all exports (0 KiB to generateText/tool).
 // mapToolResults adds ~0.7 KiB to all exports (0 KiB to generateText/tool).
 // validateModelMessages adds ~8.5 KiB to all exports (0 KiB to generateText/tool).
-// Compact subagent snapshots add ~1.9 KiB to all exports (0 KiB to generateText/tool).
-const LIMIT = 697 * 1024;
+// Compact subagent snapshots add ~1.4 KiB to all exports (0 KiB to generateText/tool).
+const LIMIT = 696 * 1024;
 
 interface BundleResult {
   size: number;

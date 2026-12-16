@@ -17,23 +17,13 @@ import type { UIMessageStreamResponseInit } from './ui-message-stream-response-i
  *
  * @returns A `Response` object with the UI message stream as the body.
  */
-export function createUIMessageStreamResponse({
-  status,
-  statusText,
-  headers,
-  stream,
-  keepAliveMs,
-  consumeSseStream,
-}: UIMessageStreamResponseInit & {
-  stream: ReadableStream<UIMessageChunk>;
-}): Response {
-  const body = createUIMessageStreamResponseBody({
-    stream,
-    keepAliveMs,
-    consumeSseStream,
-  });
-
-  return new Response(body, {
+export function createUIMessageStreamResponse(
+  options: UIMessageStreamResponseInit & {
+    stream: ReadableStream<UIMessageChunk>;
+  },
+): Response {
+  const { status, statusText, headers } = options;
+  return new Response(createUIMessageStreamResponseBody(options), {
     status,
     statusText,
     headers: prepareHeaders(headers, UI_MESSAGE_STREAM_HEADERS),

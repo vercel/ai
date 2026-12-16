@@ -6,7 +6,7 @@ import type { UIMessage } from '../ui/ui-messages';
 import { validateUIMessages } from '../ui/validate-ui-messages';
 import type { UIMessageChunk } from './ui-message-chunks';
 import { readUIMessageStream } from './read-ui-message-stream';
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 
 function createUIMessageStream(parts: UIMessageChunk[]) {
   return convertArrayToReadableStream(parts);
@@ -526,10 +526,27 @@ describe('readUIMessageStream', () => {
     });
   });
 
-  it('copies plain text parts and nested provider metadata without structured cloning', async () => {
-    const providerMetadata = { test: { nested: { value: 'original' } } };
-    const clone = vi.spyOn(globalThis, 'structuredClone');
-    try {
+  describe('snapshot cloning', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    function readSnapshots<M>(metadata: M) {
+      return convertAsyncIterableToArray(
+        readUIMessageStream<UIMessage<M>>({
+          message: { id: '1', role: 'assistant', parts: [], metadata },
+          stream: createUIMessageStream([
+            { type: 'text-start', id: '1' },
+            { type: 'text-delta', id: '1', delta: 'x'.repeat(1000) },
+            { type: 'text-end', id: '1' },
+          ]),
+        }),
+      );
+    }
+
+    it('copies plain text and nested provider metadata without structured cloning', async () => {
+      const providerMetadata = { test: { nested: { value: 'original' } } };
+      const clone = vi.spyOn(globalThis, 'structuredClone');
       const [first, second] = await convertAsyncIterableToArray(
         readUIMessageStream({
           stream: createUIMessageStream([
@@ -539,85 +556,23 @@ describe('readUIMessageStream', () => {
         }),
       );
 
-      expect(clone).not.toHaveBeenCalledWith(
-        expect.objectContaining({ parts: expect.any(Array) }),
-      );
+      expect(clone).not.toHaveBeenCalled();
       const part = first.parts[0];
       if (part.type !== 'text') throw new Error('Expected a text part');
       part.text = 'edited';
       const metadata = part.providerMetadata as typeof providerMetadata;
       metadata.test.nested.value = 'edited';
-
       expect(providerMetadata.test.nested.value).toBe('original');
       expect(second.parts[0]).toMatchObject({
         text: 'hello',
         providerMetadata,
       });
-    } finally {
-      clone.mockRestore();
-    }
-  });
+    });
 
-  it('excludes accumulated text when falling back to structured cloning', async () => {
-    const originalStructuredClone = globalThis.structuredClone;
-    let clonedTextLength = 0;
-    const structuredCloneSpy = vi
-      .spyOn(globalThis, 'structuredClone')
-      .mockImplementation(value => {
-        if (
-          value != null &&
-          typeof value === 'object' &&
-          'parts' in value &&
-          Array.isArray(value.parts)
-        ) {
-          for (const part of value.parts) {
-            if (part.type === 'text' || part.type === 'reasoning') {
-              clonedTextLength += part.text.length;
-            }
-          }
-        }
-
-        return originalStructuredClone(value);
-      });
-
-    try {
-      const snapshots = await convertAsyncIterableToArray(
-        readUIMessageStream({
-          message: {
-            id: '1',
-            role: 'assistant',
-            parts: [],
-            metadata: new Date(0),
-          },
-          stream: createUIMessageStream([
-            { type: 'text-start', id: 'text-1' },
-            ...Array.from({ length: 10 }, () => ({
-              type: 'text-delta' as const,
-              id: 'text-1',
-              delta: 'x'.repeat(100),
-            })),
-            { type: 'text-end', id: 'text-1' },
-          ]),
-        }),
-      );
-
-      expect(snapshots.at(-1)?.parts[0]).toMatchObject({
-        type: 'text',
-        text: 'x'.repeat(1000),
-        state: 'done',
-      });
-      expect(structuredCloneSpy).toHaveBeenCalled();
-      expect(clonedTextLength).toBe(0);
-    } finally {
-      structuredCloneSpy.mockRestore();
-    }
-  });
-
-  it('keeps large tool output strings out of structured cloning while isolating mutable values', async () => {
-    const document = 'a'.repeat(32 * 1024);
-    const output = { results: [{ document }] };
-    const clone = vi.spyOn(globalThis, 'structuredClone');
-    try {
+    it('keeps large tool output strings out of structured cloning while isolating mutable values', async () => {
+      const document = 'a'.repeat(32 * 1024);
+      const output = { results: [{ document }] };
+      const clone = vi.spyOn(globalThis, 'structuredClone');
       const snapshots = await convertAsyncIterableToArray(
         readUIMessageStream({
           stream: createUIMessageStream([
@@ -642,89 +597,58 @@ describe('readUIMessageStream', () => {
         return part.output as typeof output;
       });
       expect(outputs).toEqual([output, output, output]);
-      expect(
-        clone.mock.calls.some(([value]) =>
-          JSON.stringify(value).includes(document),
-        ),
-      ).toBe(false);
+      expect(clone).not.toHaveBeenCalled();
       outputs[0].results[0].document = 'changed';
       expect(output.results[0].document).toBe(document);
       expect(outputs[1].results[0].document).toBe(document);
-    } finally {
-      clone.mockRestore();
-    }
-  });
-
-  it('clones keys that shadow inherited properties as own data properties', async () => {
-    const shared = { value: 'original' };
-    const items = [shared];
-    Object.defineProperty(items, '__proto__', {
-      value: shared,
-      enumerable: true,
     });
-    const metadata = { ['__proto__']: shared, items };
-    const [snapshot] = await convertAsyncIterableToArray(
-      readUIMessageStream<UIMessage<typeof metadata>>({
-        message: { id: '1', role: 'assistant', parts: [], metadata },
-        stream: createUIMessageStream([{ type: 'text-start', id: 'text' }]),
-      }),
-    );
 
-    const copy = snapshot.metadata!;
-    expect(Object.getPrototypeOf(copy)).toBe(Object.prototype);
-    expect(Object.getPrototypeOf(copy.items)).toBe(Array.prototype);
-    expect(copy.items[0]).not.toBe(shared);
-    for (const target of [copy, copy.items]) {
-      const property = Object.getOwnPropertyDescriptor(target, '__proto__');
-      expect(property?.value).toBe(copy.items[0]);
-      expect(property).toMatchObject({
-        writable: true,
-        enumerable: true,
-        configurable: true,
+    it('preserves cycles and aliases through own __proto__ keys on objects and arrays', async () => {
+      const shared: Record<string, unknown> = {};
+      const items = [shared];
+      for (const target of [shared, items]) {
+        Object.defineProperty(target, '__proto__', {
+          value: shared,
+          enumerable: true,
+        });
+      }
+      const [snapshot] = await readSnapshots({ ['__proto__']: shared, items });
+      const copy = snapshot.metadata!;
+      expect(Object.getPrototypeOf(copy)).toBe(Object.prototype);
+      expect(Object.getPrototypeOf(copy.items)).toBe(Array.prototype);
+      expect(Object.getPrototypeOf(copy.items[0])).toBe(Object.prototype);
+      expect(copy.items[0]).not.toBe(shared);
+      for (const target of [copy, copy.items, copy.items[0]]) {
+        const property = Object.getOwnPropertyDescriptor(target, '__proto__');
+        expect(property?.value).toBe(copy.items[0]);
+        expect(property).toMatchObject({
+          writable: true,
+          enumerable: true,
+          configurable: true,
+        });
+      }
+    });
+
+    it('clones non-plain data and shared references natively without copying accumulated text', async () => {
+      const shared = { name: 'value' };
+      const metadata = { left: shared, right: shared, date: new Date(123) };
+      const clone = vi.spyOn(globalThis, 'structuredClone');
+      const [first, second, last] = await readSnapshots(metadata);
+
+      expect(clone).toHaveBeenCalled();
+      for (const [value] of clone.mock.calls) {
+        expect(value).toMatchObject({ parts: [{ type: 'text', text: '' }] });
+      }
+      expect(last.parts[0]).toMatchObject({
+        text: 'x'.repeat(1000),
+        state: 'done',
       });
-    }
-  });
-
-  it('preserves cycles through a single own __proto__ property', async () => {
-    const metadata: Record<string, unknown> = {};
-    Object.defineProperty(metadata, '__proto__', {
-      value: metadata,
-      enumerable: true,
+      expect(first.metadata!.left).toBe(first.metadata!.right);
+      expect(first.metadata!.left).not.toBe(shared);
+      first.metadata!.date.setTime(456);
+      expect(second.metadata!.date.getTime()).toBe(123);
+      expect(metadata.date.getTime()).toBe(123);
     });
-    const [snapshot] = await convertAsyncIterableToArray(
-      readUIMessageStream<UIMessage<typeof metadata>>({
-        message: { id: '1', role: 'assistant', parts: [], metadata },
-        stream: createUIMessageStream([{ type: 'text-start', id: 'text' }]),
-      }),
-    );
-
-    const copy = snapshot.metadata!;
-    expect(copy).not.toBe(metadata);
-    expect(Object.getPrototypeOf(copy)).toBe(Object.prototype);
-    expect(Object.getOwnPropertyDescriptor(copy, '__proto__')?.value).toBe(
-      copy,
-    );
-  });
-
-  it('preserves shared references and uses native clone semantics for non-plain data', async () => {
-    const shared = { name: 'value' };
-    const metadata = { left: shared, right: shared, date: new Date(123) };
-    const snapshots = await convertAsyncIterableToArray(
-      readUIMessageStream<UIMessage<typeof metadata>>({
-        message: { id: '1', role: 'assistant', parts: [], metadata },
-        stream: createUIMessageStream([
-          { type: 'text-start', id: 'text' },
-          { type: 'text-delta', id: 'text', delta: 'hello' },
-        ]),
-      }),
-    );
-
-    const first = snapshots[0].metadata!;
-    expect(first.left).toBe(first.right);
-    expect(first.left).not.toBe(shared);
-    first.date.setTime(456);
-    expect(snapshots[1].metadata!.date.getTime()).toBe(123);
-    expect(metadata.date.getTime()).toBe(123);
   });
 
   it('should isolate nested snapshot values from other snapshots and inputs', async () => {
@@ -814,9 +738,8 @@ describe('readUIMessageStream', () => {
     );
   });
 
-  it('should cancel the input stream when iteration exits early', async () => {
-    const cancel = vi.fn();
-    const stream = new ReadableStream<UIMessageChunk>({
+  function createCancellableStream(cancel: () => void) {
+    return new ReadableStream<UIMessageChunk>({
       start(controller) {
         controller.enqueue({ type: 'start', messageId: 'msg-123' });
         controller.enqueue({ type: 'text-start', id: 'text-1' });
@@ -828,6 +751,11 @@ describe('readUIMessageStream', () => {
       },
       cancel,
     });
+  }
+
+  it('should cancel the input stream when iteration exits early', async () => {
+    const cancel = vi.fn();
+    const stream = createCancellableStream(cancel);
 
     for await (const message of readUIMessageStream({ stream })) {
       if (
@@ -844,18 +772,7 @@ describe('readUIMessageStream', () => {
 
   it('should cancel the input stream when its reader is cancelled', async () => {
     const cancel = vi.fn();
-    const stream = new ReadableStream<UIMessageChunk>({
-      start(controller) {
-        controller.enqueue({ type: 'start', messageId: 'msg-123' });
-        controller.enqueue({ type: 'text-start', id: 'text-1' });
-        controller.enqueue({
-          type: 'text-delta',
-          id: 'text-1',
-          delta: 'Hello',
-        });
-      },
-      cancel,
-    });
+    const stream = createCancellableStream(cancel);
     const reader = readUIMessageStream({ stream }).getReader();
 
     try {
