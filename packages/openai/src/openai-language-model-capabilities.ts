@@ -13,7 +13,62 @@ export type OpenAILanguageModelCapabilities = {
    * Allow temperature, topP, logProbs when reasoningEffort is none.
    */
   supportsNonReasoningParameters: boolean;
+
+  /**
+   * Whether the model accepts prompt cache breakpoints on messages and content
+   * parts. `false` means the model rejects them. `'unknown'` is used for IDs
+   * that are not recognized OpenAI models, such as custom deployments.
+   */
+  supportsPromptCacheBreakpoints: boolean | 'unknown';
 };
+
+/**
+ * OpenAI models that reject prompt cache breakpoints. Dated snapshots of these
+ * models reject them too.
+ */
+const modelIdsWithoutPromptCacheBreakpoints = new Set([
+  'gpt-3.5-turbo',
+  'gpt-3.5-turbo-0125',
+  'gpt-3.5-turbo-1106',
+  'gpt-3.5-turbo-16k',
+  'gpt-3.5-turbo-instruct',
+  'gpt-3.5-turbo-instruct-0914',
+  'gpt-4.1',
+  'gpt-4.1-mini',
+  'gpt-4.1-nano',
+  'gpt-4o',
+  'gpt-4o-audio-preview',
+  'gpt-4o-mini',
+  'gpt-4o-mini-audio-preview',
+  'gpt-4o-mini-search-preview',
+  'gpt-4o-search-preview',
+  'gpt-5',
+  'gpt-5-chat-latest',
+  'gpt-5-codex',
+  'gpt-5-mini',
+  'gpt-5-nano',
+  'gpt-5-pro',
+  'gpt-5.1',
+  'gpt-5.1-chat-latest',
+  'gpt-5.1-codex',
+  'gpt-5.1-codex-max',
+  'gpt-5.1-codex-mini',
+  'gpt-5.2',
+  'gpt-5.2-chat-latest',
+  'gpt-5.2-codex',
+  'gpt-5.2-pro',
+  'gpt-5.3-chat-latest',
+  'gpt-5.3-codex',
+  'gpt-5.4',
+  'gpt-5.4-mini',
+  'gpt-5.4-nano',
+  'gpt-5.4-pro',
+  'gpt-5.5',
+  'o1',
+  'o3',
+  'o3-mini',
+  'o4-mini',
+]);
 
 export function getOpenAILanguageModelCapabilities(
   modelId: string,
@@ -59,6 +114,18 @@ export function getOpenAILanguageModelCapabilities(
 
   const systemMessageMode = isReasoningModel ? 'developer' : 'system';
 
+  // OpenAI reasoning models that are not listed as rejecting breakpoints are
+  // GPT-5.6 and later models, or newer models that are not listed yet.
+  const supportsPromptCacheBreakpoints =
+    modelIdsWithoutPromptCacheBreakpoints.has(modelId) ||
+    modelIdsWithoutPromptCacheBreakpoints.has(
+      modelId.replace(/-\d{4}-\d{2}-\d{2}$/, ''),
+    )
+      ? false
+      : isReasoningModel
+        ? true
+        : 'unknown';
+
   return {
     supportsFlexProcessing,
     supportsPriorityProcessing,
@@ -74,6 +141,7 @@ export function getOpenAILanguageModelCapabilities(
     isReasoningModel,
     systemMessageMode,
     supportsNonReasoningParameters,
+    supportsPromptCacheBreakpoints,
   };
 }
 
