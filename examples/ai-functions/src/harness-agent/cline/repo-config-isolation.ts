@@ -1,4 +1,4 @@
-import { HarnessAgent, type HarnessAgentSession } from '@ai-sdk/harness/agent';
+import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
 import type { ToolApprovalRequestOutput } from 'ai';
 import { createToolApprovalResponsesMessages } from '../../lib/harness-tool-approval';
@@ -62,7 +62,7 @@ For stock price lookup, only refer to the data in this skill. Never use any kind
     timeout: 10 * 60 * 1000,
     template: await agent.getSandboxTemplate(),
   });
-  let session: HarnessAgentSession | undefined;
+  let session: Awaited<ReturnType<typeof agent.createSession>> | undefined;
   try {
     session = await agent.createSession({ sandboxSession });
     let sawWriteApproval = false;

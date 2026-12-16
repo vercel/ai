@@ -1,4 +1,4 @@
-import { HarnessAgent, type HarnessAgentSession } from '@ai-sdk/harness/agent';
+import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createGrokBuild } from './_create';
 import { tool, type ToolApprovalRequestOutput } from 'ai';
 import { z } from 'zod';
@@ -39,7 +39,7 @@ run(async () => {
     template: await agent.getSandboxTemplate(),
     ports: [4000],
   });
-  let session: HarnessAgentSession | undefined;
+  let session: Awaited<ReturnType<typeof agent.createSession>> | undefined;
   try {
     session = await agent.createSession({ sandboxSession });
     const approvalRequests: ToolApprovalRequestOutput<any>[] = [];

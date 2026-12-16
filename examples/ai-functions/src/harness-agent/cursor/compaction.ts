@@ -1,4 +1,4 @@
-import { HarnessAgent, type HarnessAgentSession } from '@ai-sdk/harness/agent';
+import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createCursor } from './_create';
 import { run } from '../../lib/run';
 import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
@@ -19,7 +19,7 @@ run(async () => {
     template: await agent.getSandboxTemplate(),
   });
 
-  let session: HarnessAgentSession | undefined;
+  let session: Awaited<ReturnType<typeof agent.createSession>> | undefined;
   try {
     session = await agent.createSession({ sandboxSession });
     await agent.generate({

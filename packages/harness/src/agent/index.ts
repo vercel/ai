@@ -1,3 +1,6 @@
+import type { HarnessAgentSession as InternalV1HarnessAgentSession } from './harness-agent-session';
+import type { HarnessAgentSession as InternalV2HarnessAgentSession } from './v2/harness-agent-session';
+
 export { HarnessAgent } from './harness-agent';
 export { createHarnessSandboxTemplate } from './create-harness-sandbox-template';
 export type { HarnessAllTools } from './harness-agent-tool-types';
@@ -41,7 +44,13 @@ export type {
   HarnessAgentToolSpec,
   HarnessSandboxTemplate,
 } from './harness-agent-types';
-export { HarnessAgentSession } from './harness-agent-session';
+/**
+ * Handle for an active `HarnessAgent` session (covering both durable and legacy
+ * harness adapters).
+ */
+export type HarnessAgentSession =
+  | InternalV1HarnessAgentSession
+  | InternalV2HarnessAgentSession;
 export type {
   HarnessAgentDriveOutcome,
   HarnessAgentNonDurableCheckpoint,

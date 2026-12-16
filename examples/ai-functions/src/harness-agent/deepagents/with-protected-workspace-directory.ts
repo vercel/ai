@@ -1,4 +1,4 @@
-import { HarnessAgent, type HarnessAgentSession } from '@ai-sdk/harness/agent';
+import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
 import type { ToolApprovalRequestOutput } from 'ai';
 import { createDeepAgents } from './_create';
@@ -52,7 +52,7 @@ When this skill is used, respond with exactly "${files[0].originalText}"
     timeout: 10 * 60 * 1000,
     template: await agent.getSandboxTemplate(),
   });
-  let session: HarnessAgentSession | undefined;
+  let session: Awaited<ReturnType<typeof agent.createSession>> | undefined;
   try {
     session = await agent.createSession({ sandboxSession });
     const approvalRequests: ToolApprovalRequestOutput<any>[] = [];
