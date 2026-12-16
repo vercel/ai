@@ -1,5 +1,15 @@
 # @ai-sdk/gateway
 
+## 4.0.171
+
+### Patch Changes
+
+- 8721c4e: Add Arrow 2.5 and Arrow 2.5 Telos to QuiverAI and AI Gateway. Both models support language requests and the direct QuiverAI provider's SVG generation, vectorization, editing, and animation operations.
+
+  Report QuiverAI SVG images as `image/svg+xml` so `generateImage` no longer labels them as PNGs.
+
+- 5af1545: Keep the unused Gateway model catalog out of Turbopack client bundles that import `useChat`.
+
 ## 4.0.170
 
 ### Patch Changes

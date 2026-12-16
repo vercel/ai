@@ -1,5 +1,11 @@
 # @ai-sdk/google
 
+## 4.0.143
+
+### Patch Changes
+
+- 688b0f5: feat(google): support `mediaProcessing` (`'AGENTIC' | 'STATIC'`) on `GoogleFilePartOptions` for GenerateContent video parts
+
 ## 4.0.142
 
 ### Patch Changes
