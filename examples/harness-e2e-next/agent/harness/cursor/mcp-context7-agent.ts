@@ -3,14 +3,19 @@ import {
   createFileReporter,
   createTraceTreeReporter,
 } from '@ai-sdk/harness/agent';
-import { cursor } from '@ai-sdk/harness-cursor';
+import { createCursor } from '@ai-sdk/harness-cursor';
 import type { InferUITools, UIMessage } from 'ai';
 
 export const mcpContext7CursorHarnessAgent = new HarnessAgent({
-  harness: cursor,
-  mcpServers: {
-    context7: { url: 'https://mcp.context7.com/mcp' },
-  },
+  harness: createCursor({
+    mcpServers: {
+      context7: {
+        type: 'http',
+        url: 'https://mcp.context7.com/mcp',
+        headers: [],
+      },
+    },
+  }),
   telemetry: {
     integrations: [
       createTraceTreeReporter(),

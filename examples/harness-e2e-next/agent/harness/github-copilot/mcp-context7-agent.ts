@@ -3,14 +3,19 @@ import {
   createFileReporter,
   createTraceTreeReporter,
 } from '@ai-sdk/harness/agent';
-import { githubCopilot } from '@ai-sdk/harness-github-copilot';
+import { createGitHubCopilot } from '@ai-sdk/harness-github-copilot';
 import type { InferUITools, UIMessage } from 'ai';
 
 export const mcpContext7GitHubCopilotHarnessAgent = new HarnessAgent({
-  harness: githubCopilot,
-  mcpServers: {
-    context7: { url: 'https://mcp.context7.com/mcp' },
-  },
+  harness: createGitHubCopilot({
+    mcpServers: {
+      context7: {
+        type: 'http',
+        url: 'https://mcp.context7.com/mcp',
+        headers: [],
+      },
+    },
+  }),
   telemetry: {
     integrations: [
       createTraceTreeReporter(),

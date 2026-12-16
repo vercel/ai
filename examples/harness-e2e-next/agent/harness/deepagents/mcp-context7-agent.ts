@@ -3,14 +3,18 @@ import {
   createFileReporter,
   createTraceTreeReporter,
 } from '@ai-sdk/harness/agent';
-import { deepAgents } from '@ai-sdk/harness-deepagents';
+import { createDeepAgents } from '@ai-sdk/harness-deepagents';
 import type { InferUITools, UIMessage } from 'ai';
 
 export const mcpContext7DeepAgentsHarnessAgent = new HarnessAgent({
-  harness: deepAgents,
-  mcpServers: {
-    context7: { url: 'https://mcp.context7.com/mcp' },
-  },
+  harness: createDeepAgents({
+    mcpServers: {
+      context7: {
+        transport: 'http',
+        url: 'https://mcp.context7.com/mcp',
+      },
+    },
+  }),
   telemetry: {
     integrations: [
       createTraceTreeReporter(),
