@@ -1,3 +1,4 @@
+import type { JSONObject } from '@ai-sdk/provider';
 import {
   convertUint8ArrayToBase64,
   type ToolSet,
@@ -7,6 +8,7 @@ import type { TextStreamPart } from '../generate-text/stream-text-result';
 import { getToolCallInputSchemaInput } from '../generate-text/tool-call';
 import { convertDataContentToBase64String } from '../prompt/data-content';
 import { convertToLanguageModelV4FilePart } from '../prompt/file-part-data';
+import type { ProviderMetadata } from '../types';
 import type {
   FileUIPart,
   InferUIMessageMetadata,
@@ -118,9 +120,7 @@ export function toUIMessageChunk<
       return {
         type: 'text-start',
         id: part.id,
-        ...(part.providerMetadata != null
-          ? { providerMetadata: part.providerMetadata }
-          : {}),
+        ...getProviderMetadataFields(part),
       };
     }
 
@@ -129,9 +129,7 @@ export function toUIMessageChunk<
         type: 'text-delta',
         id: part.id,
         delta: part.text,
-        ...(part.providerMetadata != null
-          ? { providerMetadata: part.providerMetadata }
-          : {}),
+        ...getProviderMetadataFields(part),
       };
     }
 
@@ -140,9 +138,7 @@ export function toUIMessageChunk<
         type: 'text-end',
         id: part.id,
         ...(part.citations != null ? { citations: part.citations } : {}),
-        ...(part.providerMetadata != null
-          ? { providerMetadata: part.providerMetadata }
-          : {}),
+        ...getProviderMetadataFields(part),
       };
     }
 
@@ -155,9 +151,7 @@ export function toUIMessageChunk<
       return {
         type: partType,
         id: part.id,
-        ...(part.providerMetadata != null
-          ? { providerMetadata: part.providerMetadata }
-          : {}),
+        ...getProviderMetadataFields(part),
       };
     }
 
@@ -170,9 +164,7 @@ export function toUIMessageChunk<
         type: 'reasoning-delta',
         id: part.id,
         delta: part.text,
-        ...(part.providerMetadata != null
-          ? { providerMetadata: part.providerMetadata }
-          : {}),
+        ...getProviderMetadataFields(part),
       };
     }
 
@@ -186,9 +178,7 @@ export function toUIMessageChunk<
         type: part.type,
         mediaType: part.file.mediaType,
         url: `data:${part.file.mediaType};base64,${part.file.base64}`,
-        ...(part.providerMetadata != null
-          ? { providerMetadata: part.providerMetadata }
-          : {}),
+        ...getProviderMetadataFields(part),
       };
     }
 
@@ -203,9 +193,7 @@ export function toUIMessageChunk<
           sourceId: part.id,
           url: part.url,
           title: part.title,
-          ...(part.providerMetadata != null
-            ? { providerMetadata: part.providerMetadata }
-            : {}),
+          ...getProviderMetadataFields(part),
         };
       }
 
@@ -216,9 +204,7 @@ export function toUIMessageChunk<
           mediaType: part.mediaType,
           title: part.title,
           filename: part.filename,
-          ...(part.providerMetadata != null
-            ? { providerMetadata: part.providerMetadata }
-            : {}),
+          ...getProviderMetadataFields(part),
         };
       }
 
@@ -229,9 +215,7 @@ export function toUIMessageChunk<
       return {
         type: 'custom',
         kind: part.kind,
-        ...(part.providerMetadata != null
-          ? { providerMetadata: part.providerMetadata }
-          : {}),
+        ...getProviderMetadataFields(part),
       };
     }
 
@@ -245,15 +229,7 @@ export function toUIMessageChunk<
         ...(part.inputEncoding != null
           ? { inputEncoding: part.inputEncoding }
           : {}),
-        ...(part.providerExecuted != null
-          ? { providerExecuted: part.providerExecuted }
-          : {}),
-        ...(part.providerMetadata != null
-          ? { providerMetadata: part.providerMetadata }
-          : {}),
-        ...(part.toolMetadata != null
-          ? { toolMetadata: part.toolMetadata }
-          : {}),
+        ...getToolMetadataFields(part),
         ...(dynamic != null ? { dynamic } : {}),
         ...(part.title != null ? { title: part.title } : {}),
       };
@@ -276,15 +252,7 @@ export function toUIMessageChunk<
           toolCallId: part.toolCallId,
           toolName: part.toolName,
           input: part.input,
-          ...(part.providerExecuted != null
-            ? { providerExecuted: part.providerExecuted }
-            : {}),
-          ...(part.providerMetadata != null
-            ? { providerMetadata: part.providerMetadata }
-            : {}),
-          ...(part.toolMetadata != null
-            ? { toolMetadata: part.toolMetadata }
-            : {}),
+          ...getToolMetadataFields(part),
           ...(dynamic != null ? { dynamic } : {}),
           // streamText sends the model a tool result for an invalid tool call
           // only when the tool is not provider-executed
@@ -300,15 +268,7 @@ export function toUIMessageChunk<
         toolCallId: part.toolCallId,
         toolName: part.toolName,
         input: part.input,
-        ...(part.providerExecuted != null
-          ? { providerExecuted: part.providerExecuted }
-          : {}),
-        ...(part.providerMetadata != null
-          ? { providerMetadata: part.providerMetadata }
-          : {}),
-        ...(part.toolMetadata != null
-          ? { toolMetadata: part.toolMetadata }
-          : {}),
+        ...getToolMetadataFields(part),
         ...(dynamic != null ? { dynamic } : {}),
         ...(part.title != null ? { title: part.title } : {}),
       };
@@ -351,15 +311,7 @@ export function toUIMessageChunk<
         // UI stream chunks are serialized as JSON, which drops undefined
         // properties. Use null so tool outputs always keep the output field.
         output: part.output === undefined ? null : part.output,
-        ...(part.providerExecuted != null
-          ? { providerExecuted: part.providerExecuted }
-          : {}),
-        ...(part.providerMetadata != null
-          ? { providerMetadata: part.providerMetadata }
-          : {}),
-        ...(part.toolMetadata != null
-          ? { toolMetadata: part.toolMetadata }
-          : {}),
+        ...getToolMetadataFields(part),
         ...(part.preliminary != null ? { preliminary: part.preliminary } : {}),
         ...(dynamic != null ? { dynamic } : {}),
       };
@@ -380,15 +332,7 @@ export function toUIMessageChunk<
             ? part.error
             : JSON.stringify(part.error)
           : getToolErrorText(part.error),
-        ...(part.providerExecuted != null
-          ? { providerExecuted: part.providerExecuted }
-          : {}),
-        ...(part.providerMetadata != null
-          ? { providerMetadata: part.providerMetadata }
-          : {}),
-        ...(part.toolMetadata != null
-          ? { toolMetadata: part.toolMetadata }
-          : {}),
+        ...getToolMetadataFields(part),
         ...(dynamic != null ? { dynamic } : {}),
       };
     }
@@ -462,6 +406,27 @@ export function toUIMessageChunk<
       throw new Error(`Unknown chunk type: ${exhaustiveCheck}`);
     }
   }
+}
+
+function getProviderMetadataFields({
+  providerMetadata,
+}: {
+  providerMetadata?: ProviderMetadata;
+}) {
+  return providerMetadata != null ? { providerMetadata } : undefined;
+}
+
+function getToolMetadataFields(part: {
+  providerExecuted?: boolean;
+  providerMetadata?: ProviderMetadata;
+  toolMetadata?: JSONObject;
+}) {
+  const { providerExecuted, toolMetadata } = part;
+  return {
+    ...(providerExecuted != null ? { providerExecuted } : undefined),
+    ...getProviderMetadataFields(part),
+    ...(toolMetadata != null ? { toolMetadata } : undefined),
+  };
 }
 
 function convertUserMessageToUIParts(
