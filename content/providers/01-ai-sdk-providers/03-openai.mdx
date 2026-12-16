@@ -4014,8 +4014,15 @@ const sessionConfig = {
   responses. Keep readiness, errors, and terminal usage observable for
   the session features your application enables.
 
+To pre-negotiate the WebRTC event channel, pass the client's `dataChannelId`
+to `doCreateWebRTCSession` alongside `sdp`. OpenAI Live receives the same ID
+as `transport.dcid` in the JSON body. Omit it for standard channel negotiation.
+Pre-negotiation works independently of the other [WARP optimizations](https://developers.openai.com/api/docs/guides/realtime-webrtc-warp)
+(DTLS 1.3, SNAP and SPED), which depend on the browser or native WebRTC runtime.
+
 Keep microphone capture active during [standby](https://developers.openai.com/api/docs/guides/live-conversations#configure-standby).
-OpenAI bills standby at a reduced rate. Include `session.paused` and
+OpenAI bills silence before the idle timeout at the active rate and paused
+time at a reduced rate. Include `session.paused` and
 `session.resumed` in any server event allowlist. Read them through
 `event.rawType` when `event.type === 'custom'`. A pause keeps the connection
 open. Use `close()` to end the session and collect final usage.

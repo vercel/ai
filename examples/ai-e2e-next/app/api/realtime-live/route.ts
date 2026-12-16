@@ -2,30 +2,42 @@ import {
   openai,
   type Experimental_OpenAIRealtimeModelLiveOptions as OpenAIRealtimeModelLiveOptions,
 } from '@ai-sdk/openai';
-import type { Experimental_RealtimeSessionConfig } from 'ai';
+import { z } from 'zod/v4';
+
+const offerSchema = z.object({
+  sdp: z.string().max(65536).regex(/\S/),
+  dataChannelId: z.int().min(0).max(65534).optional(),
+  sessionConfig: z
+    .strictObject({
+      instructions: z.string().optional(),
+      voice: z.string().optional(),
+      providerOptions: z
+        .object({
+          openai: z.record(z.string(), z.unknown()).optional(),
+        })
+        .optional(),
+    })
+    .optional(),
+});
 
 // This local example needs application authentication before deployment.
 // The server, never browser input, selects data-channel permissions.
 export async function POST(request: Request) {
-  const { sdp, sessionConfig } = (await request.json()) as {
-    sdp: string;
-    sessionConfig?: Experimental_RealtimeSessionConfig;
-  };
-  if (typeof sdp !== 'string' || !sdp.trim() || sdp.length > 65536) {
-    return Response.json({ error: 'Invalid SDP offer' }, { status: 400 });
+  const offer = offerSchema.safeParse(await request.json().catch(() => null));
+  if (!offer.success) {
+    return Response.json({ error: 'Invalid WebRTC offer' }, { status: 400 });
   }
+  const { sdp, dataChannelId, sessionConfig } = offer.data;
   const result = await openai
     .experimental_realtime('gpt-live-1.1')
     .doCreateWebRTCSession({
       sdp,
+      dataChannelId,
       sessionConfig: {
         ...sessionConfig,
         providerOptions: {
-          ...sessionConfig?.providerOptions,
           openai: {
-            ...(sessionConfig?.providerOptions?.openai as
-              | OpenAIRealtimeModelLiveOptions
-              | undefined),
+            ...sessionConfig?.providerOptions?.openai,
             delegation: { type: 'client' },
             client: {
               dataChannel: {

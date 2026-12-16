@@ -4,9 +4,8 @@ import {
   openai,
   type Experimental_OpenAIRealtimeModelLiveOptions as OpenAIRealtimeModelLiveOptions,
 } from '@ai-sdk/openai';
-import { experimental_useRealtime as useRealtime } from '@ai-sdk/react';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { createDelegationHandler } from './delegation';
+import { useMemo, useRef, useState } from 'react';
+import { useLiveSession } from './use-live-session';
 
 // Keep the model stable: changing model/config identity replaces the session.
 const model = openai.experimental_realtime('gpt-live-1');
@@ -18,11 +17,7 @@ export default function LivePage() {
   );
   const [endpoint, setEndpoint] = useState('ws://localhost:4318/live');
   const [standby, setStandby] = useState(true);
-  const [inference, setInference] = useState<
-    'waiting for speech' | 'active' | 'standby'
-  >('waiting for speech');
   const [delegate, setDelegate] = useState(false);
-  const handler = useRef<ReturnType<typeof createDelegationHandler>>();
   const speechWake = transport === 'webrtc' && standby;
   const [instructions, setInstructions] = useState(
     'Be a concise, friendly English-speaking assistant. Accept corrections naturally. Delegate questions that need tools or current information.',
@@ -49,26 +44,16 @@ export default function LivePage() {
     }),
     [instructions, speechWake],
   );
-  const rt = useRealtime({
+  const rt = useLiveSession({
     model: transport === 'webrtc' ? webRTCModel : model,
     api:
       transport === 'webrtc'
-        ? { session: '/api/realtime-live' }
+        ? { session: '/api/realtime-live', dataChannelId: 4 }
         : { websocket: endpoint },
     sessionConfig,
     maxEvents: 200,
     onError: event => setError(event.message),
     onEvent: event => {
-      if (event.type === 'custom') {
-        if (event.rawType === 'session.paused') setInference('standby');
-        if (event.rawType === 'session.resumed') setInference('active');
-      } else if (event.type === 'transcript-fragment') {
-        // The first transcript can arrive without a first-wake notification.
-        setInference(current =>
-          current === 'waiting for speech' ? 'active' : current,
-        );
-      }
-      handler.current?.receive(event);
       // Retain event metadata without accumulating raw audio in the example UI.
       evidence.current.push(
         event.type === 'audio-chunk'
@@ -83,12 +68,6 @@ export default function LivePage() {
     rt.status === 'connected' ||
     rt.status === 'closing';
   const ready = rt.status === 'connected';
-  useEffect(() => {
-    if (rt.status !== 'connecting' && rt.status !== 'connected') {
-      handler.current?.stop();
-    }
-  }, [rt.status]);
-  useEffect(() => () => handler.current?.stop(), []);
   const clientDelegations =
     rt.session?.delegations.filter(
       item =>
@@ -166,7 +145,8 @@ export default function LivePage() {
               disabled={active}
               onChange={event => setDelegate(event.target.checked)}
             />{' '}
-            Send recent transcript to AI Gateway for delegated questions
+            Answer delegated questions using recent captions (AI Gateway if
+            configured, otherwise OpenAI)
           </label>
         </div>
       )}
@@ -199,13 +179,9 @@ export default function LivePage() {
             run(() => {
               evidence.current = [];
               setDelegationId('');
-              setInference('waiting for speech');
-              handler.current?.stop();
-              handler.current =
-                transport === 'webrtc' && delegate
-                  ? createDelegationHandler(rt.sendEvent, setError)
-                  : undefined;
-              return rt.connect();
+              return transport === 'webrtc' && delegate
+                ? rt.connectWithDelegation()
+                : rt.connect();
             })
           }
         >
@@ -247,7 +223,7 @@ export default function LivePage() {
         </button>
         <button
           id="greet"
-          disabled={!ready || (speechWake && inference !== 'active')}
+          disabled={!ready || (speechWake && rt.inference !== 'active')}
           onClick={() =>
             run(() =>
               rt.sendEvent({
@@ -282,7 +258,7 @@ export default function LivePage() {
       </div>
       <p id="status">
         {rt.status}
-        {ready && speechWake && ` · ${inference}`}
+        {ready && speechWake && ` · ${rt.inference}`}
         {rt.session?.sessionId ? ` · ${rt.session.sessionId}` : ''}
       </p>
       <p id="usage">

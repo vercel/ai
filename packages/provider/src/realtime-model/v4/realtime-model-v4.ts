@@ -65,6 +65,8 @@ export type RealtimeModelV4 = {
   /** Server-side SDP exchange. Return only the answer and session ID to the client. */
   doCreateWebRTCSession?(options: {
     sdp: string;
+    /** Match the client's pre-negotiated channel. Omit for in-band negotiation. */
+    dataChannelId?: number;
     sessionConfig?: RealtimeModelV4SessionConfig;
     abortSignal?: AbortSignal;
   }): PromiseLike<{ sessionId: string; sdp: string }>;

@@ -303,6 +303,42 @@ describe('OpenAIRealtimeModelLive', () => {
       transport: { type: 'webrtc', sdp: 'answer-sdp' },
     };
 
+    it.each([0, 4, 65534])(
+      'sends pre-negotiated channel %i in the Live transport body',
+      async dataChannelId => {
+        const fetch = vi
+          .fn<typeof globalThis.fetch>()
+          .mockResolvedValue(Response.json(success));
+        const model = createOpenAI({
+          apiKey: 'test-key',
+          fetch,
+        }).experimental_realtime('gpt-live-1.1');
+        await model.doCreateWebRTCSession({ sdp: 'offer', dataChannelId });
+        const [url, init] = fetch.mock.calls[0];
+        expect(String(url)).toBe('https://api.openai.com/v1/live/sessions');
+        expect(JSON.parse(init?.body as string).transport).toEqual({
+          type: 'webrtc',
+          sdp: 'offer',
+          dcid: dataChannelId,
+        });
+      },
+    );
+
+    it.each([-1, 4.5, 65535])(
+      'rejects channel ID %i before session creation',
+      async dataChannelId => {
+        const fetch = vi.fn<typeof globalThis.fetch>();
+        const model = createOpenAI({
+          apiKey: 'test-key',
+          fetch,
+        }).experimental_realtime('gpt-live-1.1');
+        await expect(
+          model.doCreateWebRTCSession({ sdp: 'offer', dataChannelId }),
+        ).rejects.toThrow();
+        expect(fetch).not.toHaveBeenCalled();
+      },
+    );
+
     it('negotiates GPT Live 1.1 with speech-triggered standby', async () => {
       const fetch = vi
         .fn<typeof globalThis.fetch>()

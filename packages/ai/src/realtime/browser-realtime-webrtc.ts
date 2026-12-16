@@ -78,12 +78,14 @@ export class BrowserRealtimeWebRTC {
 
   async connect({
     api,
+    dataChannelId,
     sessionConfig,
     stream,
     timeoutMs,
     capture = true,
   }: {
     api: string;
+    dataChannelId?: number;
     sessionConfig?: Partial<RealtimeSessionConfig>;
     /** Caller-owned tracks are detached, never stopped, on disconnect. */
     stream?: MediaStream;
@@ -98,6 +100,13 @@ export class BrowserRealtimeWebRTC {
     if (!current()) return;
     if (config == null)
       throw new Error('This model does not support WebRTC configuration');
+    if (
+      dataChannelId !== undefined &&
+      (!Number.isInteger(dataChannelId) ||
+        dataChannelId < 0 ||
+        dataChannelId > 65534)
+    )
+      throw new Error('dataChannelId must be an integer between 0 and 65534');
     const abort = new AbortController();
     this.abort = abort;
     const timeout = setTimeout(
@@ -178,7 +187,13 @@ export class BrowserRealtimeWebRTC {
         if (current() && pc.iceConnectionState === 'failed')
           this.fail(new Error('Realtime ICE connection failed'));
       };
-      const dc = pc.createDataChannel(config.dataChannelLabel);
+      const dc =
+        dataChannelId === undefined
+          ? pc.createDataChannel(config.dataChannelLabel)
+          : pc.createDataChannel(config.dataChannelLabel, {
+              negotiated: true,
+              id: dataChannelId,
+            });
       this.dc = dc;
       const codec = new RealtimeEventChannel({
         model: this.options.model,
@@ -244,7 +259,7 @@ export class BrowserRealtimeWebRTC {
       const response = await fetch(api, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sdp, sessionConfig }),
+        body: JSON.stringify({ sdp, sessionConfig, dataChannelId }),
         signal: abort.signal,
       });
       if (!response.ok)

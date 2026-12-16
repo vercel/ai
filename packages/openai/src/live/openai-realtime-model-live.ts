@@ -26,6 +26,12 @@ import type { OpenAIRealtimeModelConfig } from '../realtime/openai-realtime-mode
 
 export type OpenAIRealtimeModelLiveConfig = OpenAIRealtimeModelConfig;
 
+const webRTCOfferSchema = z.object({
+  type: z.literal('webrtc'),
+  sdp: z.string().min(1),
+  dcid: z.int().min(0).max(65534).optional(),
+});
+
 const webRTCSessionSchema = lazySchema(() =>
   zodSchema(
     z.object({
@@ -72,13 +78,12 @@ export class OpenAIRealtimeModelLive implements RealtimeModelV4 {
 
   async doCreateWebRTCSession({
     sdp,
+    dataChannelId,
     sessionConfig = {},
     abortSignal,
-  }: {
-    sdp: string;
-    sessionConfig?: RealtimeModelV4SessionConfig;
-    abortSignal?: AbortSignal;
-  }): Promise<{ sessionId: string; sdp: string }> {
+  }: Parameters<
+    NonNullable<RealtimeModelV4['doCreateWebRTCSession']>
+  >[0]): Promise<{ sessionId: string; sdp: string }> {
     const session = buildOpenAILiveSessionConfig(
       sessionConfig,
       this.modelId,
@@ -89,7 +94,11 @@ export class OpenAIRealtimeModelLive implements RealtimeModelV4 {
       headers: await resolve(this.config.headers),
       body: {
         session,
-        transport: { type: 'webrtc', sdp: z.string().min(1).parse(sdp) },
+        transport: webRTCOfferSchema.parse({
+          type: 'webrtc',
+          sdp,
+          dcid: dataChannelId,
+        }),
       },
       failedResponseHandler: openaiFailedResponseHandler,
       successfulResponseHandler: createJsonResponseHandler(webRTCSessionSchema),

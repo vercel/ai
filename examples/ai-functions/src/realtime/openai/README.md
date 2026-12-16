@@ -20,35 +20,25 @@ before deployment and overrides delegation and data-channel permissions on the
 server. It allows client lifecycle, captions, delegation, mute, context ACKs, and
 errors. WebRTC does not require the WebSocket relay.
 
+The example sets `api.dataChannelId` to `4` to pre-negotiate the event channel.
+The server forwards this value to `doCreateWebRTCSession` for OpenAI's
+`transport.dcid`. Omit `api.dataChannelId` to use standard negotiation.
+
 The WebRTC example uses GPT Live 1.1. An `OPENAI_API_KEY` with Live access
-is enough for voice and manual delegation. With **Wake on speech** enabled, speak
+is enough for voice and delegation. With **Wake on speech** enabled, speak
 first. After five seconds without transcript activity the model can enter
 standby. Keep the microphone active to wake it again. End the call to collect
 the final active and paused seconds. OpenAI bills standby at a reduced rate.
 
-To try automatic client delegation in development, set `AI_GATEWAY_API_KEY`
-on the Next.js server and enable **Send recent transcript to AI Gateway**
-before connecting. Ask “What time is it in New York? Please check the clock.”
-On delegation, the example sends up to 4,000 characters of recent transcript
-to the server. It supplies the current New York time to `openai/gpt-5-mini`
-through AI Gateway and returns the answer as commentary with the delegation
-ID. The voice connection goes directly to OpenAI. Leave the option unchecked
-to handle requests manually.
-
-For automatic delegation in your own app with just `OPENAI_API_KEY`, use
-the direct OpenAI provider in your server handler. Use the same transcript
-validation and return the text to the client for the matching delegation ID.
-
-```ts
-import { openai } from '@ai-sdk/openai';
-import { generateText } from 'ai';
-
-const { text } = await generateText({
-  model: openai('gpt-5.4-mini'),
-  system: `Answer in one sentence. The current time in New York is ${new Date().toLocaleString('en-US', { timeZone: 'America/New_York' })}.`,
-  prompt: transcript,
-});
-```
+To try automatic client delegation in development, enable **Answer delegated
+questions** before connecting. Ask “What time is it in New York? Please check
+the clock.” On delegation, the example sends up to 4,000 characters of recent
+captions to the server. The server supplies the current New York time to
+`openai('gpt-5.4-mini')` with the same OpenAI key. If you set
+`AI_GATEWAY_API_KEY`, the server uses `openai/gpt-5.4-mini` through AI Gateway
+for that text request. Voice connects directly to OpenAI in both cases.
+The client returns the answer as commentary with the delegation ID. Leave
+the option unchecked to handle requests manually.
 
 WebRTC negotiates audio formats through SDP and sends one live audio track,
 preferring an enabled, unmuted track. Capture state follows that sender track;

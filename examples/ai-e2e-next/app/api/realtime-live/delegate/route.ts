@@ -1,3 +1,4 @@
+import { openai } from '@ai-sdk/openai';
 import { generateText } from 'ai';
 import { z } from 'zod/v4';
 
@@ -5,7 +6,7 @@ import { z } from 'zod/v4';
 export async function POST(request: Request) {
   if (
     process.env.NODE_ENV === 'production' ||
-    !process.env.AI_GATEWAY_API_KEY
+    !(process.env.AI_GATEWAY_API_KEY || process.env.OPENAI_API_KEY)
   ) {
     return new Response(null, { status: 503 });
   }
@@ -15,7 +16,9 @@ export async function POST(request: Request) {
   if (!body.success) return new Response(null, { status: 400 });
 
   const result = await generateText({
-    model: 'openai/gpt-5-mini',
+    model: process.env.AI_GATEWAY_API_KEY
+      ? 'openai/gpt-5.4-mini'
+      : openai('gpt-5.4-mini'),
     system: `Answer the latest user question in this voice transcript in one short sentence.
 The current time in New York is ${new Date().toLocaleString('en-US', { timeZone: 'America/New_York' })}.
 If you lack the information to answer, say so. You cannot take actions.`,
