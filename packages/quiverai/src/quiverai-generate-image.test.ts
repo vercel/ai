@@ -63,6 +63,8 @@ describe('QuiverAI generateImage integration', () => {
     { modelId: 'arrow-2', useMiddleware: true },
     { modelId: 'arrow-2-telos', useMiddleware: false },
     { modelId: 'arrow-2-telos', useMiddleware: true },
+    { modelId: 'arrow-2.5', useMiddleware: false },
+    { modelId: 'arrow-2.5-telos', useMiddleware: false },
   ])(
     'generates multiple edits with $modelId (middleware: $useMiddleware)',
     async ({ modelId, useMiddleware }) => {
@@ -107,6 +109,7 @@ describe('QuiverAI generateImage integration', () => {
       expect(result.images).toHaveLength(2);
       expect(fetch).toHaveBeenCalledTimes(2);
       for (const image of result.images) {
+        expect(image.mediaType).toBe('image/svg+xml');
         expect(new TextDecoder().decode(image.uint8Array)).toBe(
           editSvgResponseFixture.data[0].svg,
         );

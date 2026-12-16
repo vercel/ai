@@ -9,25 +9,29 @@ import {
   bootstrapAiSdkRepo,
   refreshAiSdkRepo,
 } from '@/lib/ai-sdk-repo';
-import { getSandboxSession } from '@/lib/sandbox';
+import { createGetSandboxSession } from '@/lib/sandbox';
 import { getWorld } from '@/lib/world';
+
+const harness = createAiSdk({ tools: createAiSdkBuiltinTools() });
+
+const sandboxConfig = {
+  workDir: aiSdkSandboxWorkDir,
+  bootstrapHash: aiSdkSandboxBootstrapHash,
+  onBootstrap: bootstrapAiSdkRepo,
+  onSession: refreshAiSdkRepo,
+  trustPolicy: {
+    workDirAgentInstructions: true,
+    workDirAgentSkills: true,
+  },
+};
 
 export const agent = new HarnessAgent({
   id: 'ai-sdk-ai-sdk-coding',
-  harness: createAiSdk({ tools: createAiSdkBuiltinTools() }),
+  harness,
   world: getWorld(),
-  getSandboxSession,
+  getSandboxSession: createGetSandboxSession({ harness, sandboxConfig }),
   instructions: aiSdkInstructions,
-  sandboxConfig: {
-    workDir: aiSdkSandboxWorkDir,
-    bootstrapHash: aiSdkSandboxBootstrapHash,
-    onBootstrap: bootstrapAiSdkRepo,
-    onSession: refreshAiSdkRepo,
-    trustPolicy: {
-      workDirAgentInstructions: true,
-      workDirAgentSkills: true,
-    },
-  },
+  sandboxConfig,
 });
 
 export type AiSdkHarnessAgentMessage = UIMessage<

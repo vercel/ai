@@ -5,7 +5,7 @@ import { run } from '../../lib/run';
 
 run(async () => {
   const { images, usage } = await generateImage({
-    model: quiverai.image('arrow-2-telos'),
+    model: quiverai.image('arrow-2.5-telos'),
     prompt: 'A geometric compass icon with precise line work',
     providerOptions: {
       quiverai: {

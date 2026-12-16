@@ -8,25 +8,27 @@ import {
   bootstrapAiSdkRepo,
   refreshAiSdkRepo,
 } from '@/lib/ai-sdk-repo';
-import { getSandboxSession } from '@/lib/sandbox';
+import { createGetSandboxSession } from '@/lib/sandbox';
 import { getWorld } from '@/lib/world';
+
+const sandboxConfig = {
+  workDir: aiSdkSandboxWorkDir,
+  bootstrapHash: aiSdkSandboxBootstrapHash,
+  onBootstrap: bootstrapAiSdkRepo,
+  onSession: refreshAiSdkRepo,
+  trustPolicy: {
+    workDirAgentInstructions: true,
+    workDirAgentSkills: true,
+  },
+};
 
 export const agent = new HarnessAgent({
   id: 'pi-ai-sdk-coding',
   harness: pi,
   world: getWorld(),
-  getSandboxSession,
+  getSandboxSession: createGetSandboxSession({ harness: pi, sandboxConfig }),
   instructions: aiSdkInstructions,
-  sandboxConfig: {
-    workDir: aiSdkSandboxWorkDir,
-    bootstrapHash: aiSdkSandboxBootstrapHash,
-    onBootstrap: bootstrapAiSdkRepo,
-    onSession: refreshAiSdkRepo,
-    trustPolicy: {
-      workDirAgentInstructions: true,
-      workDirAgentSkills: true,
-    },
-  },
+  sandboxConfig,
 });
 
 export type PiHarnessAgentMessage = UIMessage<

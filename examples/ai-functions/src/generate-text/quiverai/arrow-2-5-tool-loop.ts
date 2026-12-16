@@ -8,7 +8,7 @@ run(async () => {
   const stagedFiles = new Map<string, string>();
 
   const result = await generateText({
-    model: quiverai('arrow-2'),
+    model: quiverai('arrow-2.5'),
     prompt:
       'Create a minimal blue compass icon and stage it as compass.svg. Refine it if needed, then explain the final design.',
     tools: {

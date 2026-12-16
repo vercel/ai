@@ -1,5 +1,14 @@
 # ai
 
+## 7.1.9
+
+### Patch Changes
+
+- 105c6d3: fix(ai): preserve text citations in `streamText` `onLanguageModelCallEnd` content
+- Updated dependencies [8721c4e]
+- Updated dependencies [5af1545]
+  - @ai-sdk/gateway@4.0.171
+
 ## 7.1.8
 
 ### Patch Changes

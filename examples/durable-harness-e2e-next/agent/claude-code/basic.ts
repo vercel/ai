@@ -3,7 +3,7 @@ import { claudeCode } from '@ai-sdk/harness-claude-code';
 import type { InferUITools, UIMessage } from 'ai';
 import { addNoteTool } from '@/lib/add-note-tool';
 import { badMarkerTool } from '@/lib/bad-marker-tool';
-import { getSandboxSession } from '@/lib/sandbox';
+import { createGetSandboxSession } from '@/lib/sandbox';
 import { getWorld } from '@/lib/world';
 
 /**
@@ -15,7 +15,7 @@ export const agent = new HarnessAgent({
   id: 'claude-code-basic',
   harness: claudeCode,
   world: getWorld(),
-  getSandboxSession,
+  getSandboxSession: createGetSandboxSession({ harness: claudeCode }),
   tools: { badMarker: badMarkerTool, addNote: addNoteTool },
 });
 

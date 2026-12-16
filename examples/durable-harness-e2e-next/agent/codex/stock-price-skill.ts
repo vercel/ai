@@ -3,7 +3,7 @@ import { codex } from '@ai-sdk/harness-codex';
 import type { InferUITools, UIMessage } from 'ai';
 import { addNoteTool } from '@/lib/add-note-tool';
 import { badMarkerTool } from '@/lib/bad-marker-tool';
-import { getSandboxSession } from '@/lib/sandbox';
+import { createGetSandboxSession } from '@/lib/sandbox';
 import { stockPriceLookupSkill } from '@/lib/stock-price-skill';
 import { getWorld } from '@/lib/world';
 
@@ -11,7 +11,7 @@ export const agent = new HarnessAgent({
   id: 'codex-stock-price-skill',
   harness: codex,
   world: getWorld(),
-  getSandboxSession,
+  getSandboxSession: createGetSandboxSession({ harness: codex }),
   tools: { badMarker: badMarkerTool, addNote: addNoteTool },
   skills: [stockPriceLookupSkill],
 });
