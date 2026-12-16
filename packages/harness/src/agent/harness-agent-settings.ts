@@ -270,20 +270,32 @@ export type BuiltinToolApprovalPolicy = {
    */
   readonly overrides?: {
     /**
-     * Approval policy for built-in shell command tools.
+     * Approval policy for built-in shell command tools (kind `shell`).
+     *
+     * Shell commands are evaluated exclusively against `bashCommands` (never
+     * against `fileReads` or `fileEdits`). Approving `bashCommands` broadly, or
+     * approving shell commands that can read or write files, means `fileReads`
+     * and `fileEdits` rules are no longer enforceable against shell access.
      */
     readonly bashCommands?: BuiltinToolCategoryPolicy<BashCommandRule>;
 
     /**
-     * Approval policy for built-in file write, edit, patch, and delete tools.
+     * Approval policy for dedicated built-in file write, edit, patch, and
+     * delete tools (kind `writeFile`, `editFile`, `patchFiles`, `deleteFile`).
+     *
+     * Applies exclusively to those file-edit tools, not to shell commands
+     * (which are governed by `bashCommands`).
      */
     readonly fileEdits?: BuiltinToolCategoryPolicy<FilePathRule>;
 
     /**
-     * Approval policy for built-in file read tools.
+     * Approval policy for dedicated built-in file read tools (kind `readFile`).
      *
-     * Throws `HarnessCapabilityUnsupportedError` at construction time if the
-     * configured harness declares no built-in file-read tool.
+     * Applies exclusively to file-read tools, not to shell commands (which are
+     * governed by `bashCommands`) or search tools (`grep`, `glob`,
+     * `listDirectory`). If the configured harness declares no built-in
+     * file-read tool, construction logs a warning and invoking the agent throws
+     * when the override is more restrictive than the top-level `status`.
      */
     readonly fileReads?: BuiltinToolCategoryPolicy<FilePathRule>;
   };

@@ -110,6 +110,10 @@ export type HarnessV2CanonicalToolCall =
   | {
       /**
        * Executes a shell command.
+       *
+       * Evaluated exclusively against `overrides.bashCommands` (or the
+       * top-level `builtinToolApprovalPolicy.status`), never against
+       * `overrides.fileReads` or `overrides.fileEdits`.
        */
       readonly kind: 'shell';
 
@@ -272,6 +276,10 @@ export type HarnessV2CanonicalTool<INPUT = unknown> =
   | {
       /**
        * Executes a shell command.
+       *
+       * Evaluated exclusively against `overrides.bashCommands` (or the
+       * top-level `builtinToolApprovalPolicy.status`), never against
+       * `overrides.fileReads` or `overrides.fileEdits`.
        */
       readonly kind: 'shell';
 

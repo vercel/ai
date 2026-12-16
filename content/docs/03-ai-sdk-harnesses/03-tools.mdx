@@ -384,11 +384,21 @@ Status values are the same ones used by AI SDK's tool approval configuration:
 - `'denied'`
 
 Rules within a category are evaluated top-to-bottom and the last
-matching rule wins. If you configure an override category (such as `fileReads`)
-on a harness that has no built-in tool in that category (for example, a harness
-that only reads files via shell commands), `HarnessAgent` throws a
-`HarnessCapabilityUnsupportedError` at construction time so security rules are
-never silently skipped.
+matching rule wins.
+
+`fileReads` and `fileEdits` apply exclusively to dedicated built-in file tools
+(like `readFile`, `writeFile`, `editFile`, `patchFiles`, `deleteFile`), never
+to shell commands (or search tools like `grep` and `glob`). If `bashCommands`
+is set to `'approved'` broadly, or approves shell commands that can read or
+write files, `fileReads` and `fileEdits` rules cannot be enforced against shell
+access.
+
+If you configure an override category (such as `fileReads`) on a harness that
+has no built-in tool in that category (for example, a harness that only reads
+files via shell commands), `HarnessAgent` logs a warning at construction time
+and throws when the agent is invoked if the unsupported override is more
+restrictive than the top-level `status`, so restrictive rules are never
+silently skipped.
 
 <Note>
   In V1, built-in tool approvals were configured with the more limited,
