@@ -44,6 +44,7 @@ import {
   type Resolvable,
 } from '@ai-sdk/provider-utils';
 import { anthropicFailedResponseHandler } from './anthropic-error';
+import { withAnthropicRequestTelemetryRedaction } from './redact-anthropic-request-credentials';
 import { getAnthropicModelCapabilities } from './anthropic-model-catalog';
 import type { AnthropicMessageMetadata } from './anthropic-message-metadata';
 import { mapAnthropicCitation } from './map-anthropic-citation';
@@ -1425,12 +1426,12 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
     const cacheWarnings = cacheControlValidator.getWarnings();
 
     return {
-      args: {
+      args: withAnthropicRequestTelemetryRedaction({
         ...baseArgs,
         tools: thread?.type === 'continue' ? undefined : anthropicTools,
         tool_choice: anthropicToolChoice,
         stream: stream === true ? true : undefined, // do not send when not streaming
-      },
+      }),
       warnings: [...warnings, ...toolWarnings, ...cacheWarnings],
       betas: new Set([
         ...(thread != null ? ['message-threads-2026-08-12'] : []),
@@ -1513,7 +1514,11 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
     args: Record<string, any>,
     betas: Set<string>,
   ): Record<string, any> {
-    return this.config.transformRequestBody?.(args, betas) ?? args;
+    return this.config.transformRequestBody != null
+      ? withAnthropicRequestTelemetryRedaction(
+          this.config.transformRequestBody(args, betas),
+        )
+      : args;
   }
 
   private extractCitationDocuments(prompt: LanguageModelV4Prompt): Array<{

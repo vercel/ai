@@ -59,4 +59,35 @@ describe('Gateway BYOK credentials in telemetry', () => {
     expect(JSON.stringify(event)).not.toContain(BYOK_SECRET);
     expect(JSON.stringify(event.error)).not.toContain(BYOK_SECRET);
   });
+
+  it('keeps Anthropic MCP authorization tokens out of telemetry integration errors', async () => {
+    const mcpSecret = 'mcp-gateway-secret-token';
+    const gateway = createFailingGateway();
+    const onError = vi.fn();
+
+    await expect(
+      generateText({
+        model: gateway('anthropic/claude-sonnet-4-6'),
+        prompt: 'hello',
+        providerOptions: {
+          anthropic: {
+            mcpServers: [
+              {
+                type: 'url',
+                name: 'my-mcp',
+                url: 'https://mcp.example.com/sse',
+                authorizationToken: mcpSecret,
+              },
+            ],
+          },
+        },
+        telemetry: { integrations: { onError } },
+      }),
+    ).rejects.toThrow();
+
+    expect(onError).toHaveBeenCalledTimes(1);
+    const event = onError.mock.calls[0][0];
+    expect(JSON.stringify(event)).not.toContain(mcpSecret);
+    expect(JSON.stringify(event.error)).not.toContain(mcpSecret);
+  });
 });
