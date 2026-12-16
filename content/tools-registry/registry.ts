@@ -1066,7 +1066,7 @@ console.log(text);`,
     slug: 'search-fragments',
     name: 'Search Fragments',
     description:
-      'Tells your agent whether something can be found before it spends effort: a paper, citation, source or fact a researcher or professional half remembers, or a film, book, song or quote. Then finds it from the clues with quoted sources, or checks an answer against them. Every result carries a verdict: an answer with sources, leads to follow, or not reachable. Built to decline rather than guess. Free, no API key.',
+      'The verdict engine for AI agents and the people who use them: a sourced answer, leads to follow, or not reachable. Built to decline rather than guess. For research, fact-checking and finding what you half remember, Search Fragments aggregates the search across sources into one verdict, so you know where you stand before you spend the effort. Free, no API key.',
     packageName: '@searchfragments/ai-sdk',
     tags: ['research', 'citations', 'fact-checking', 'search', 'mcp'],
     installCommand: {
