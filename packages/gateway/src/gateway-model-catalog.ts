@@ -2301,6 +2301,8 @@ export const gatewayModelDefinitions = {
     'perplexity/sonar': { providers: ['perplexity'], reasoning: true },
     'quiverai/arrow-2': { providers: ['quiverai'], reasoning: true },
     'quiverai/arrow-2-telos': { providers: ['quiverai'], reasoning: true },
+    'quiverai/arrow-2.5': { providers: ['quiverai'], reasoning: true },
+    'quiverai/arrow-2.5-telos': { providers: ['quiverai'], reasoning: true },
     'recursive/flint-v1.1': { providers: ['recursive'], reasoning: true },
     'reflection/beam': {
       providers: ['baseten', 'nebius', 'reflection', 'togetherai'],
