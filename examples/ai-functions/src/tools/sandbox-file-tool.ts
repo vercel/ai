@@ -13,12 +13,12 @@ export function sandboxReadTextFileTool() {
 
     execute: async (
       { path, startLine, endLine },
-      { abortSignal, experimental_sandbox: sandbox },
+      { abortSignal, experimental_sandboxWorkspace: workspace },
     ) => {
-      if (!sandbox) {
+      if (!workspace) {
         throw new Error('Sandbox is not available');
       }
-      const content = await sandbox.readTextFile({
+      const content = await workspace.readTextFile({
         path,
         startLine,
         endLine,
@@ -40,12 +40,15 @@ export function sandboxWriteTextFileTool() {
 
     execute: async (
       { path, content },
-      { abortSignal, experimental_sandbox: sandbox },
+      { abortSignal, experimental_sandboxWorkspace: workspace },
     ) => {
-      if (!sandbox) {
+      if (!workspace) {
         throw new Error('Sandbox is not available');
       }
-      await sandbox.writeTextFile({ path, content, abortSignal });
+      await workspace.writeFiles({
+        files: [{ path, content }],
+        abortSignal,
+      });
       return { ok: true };
     },
   });

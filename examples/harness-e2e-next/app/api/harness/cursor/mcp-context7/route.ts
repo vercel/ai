@@ -30,6 +30,7 @@ export async function POST(request: Request) {
         const { session } = await resumeOrCreateSession({
           agent: mcpContext7CursorHarnessAgent,
           chatId,
+          ports: [4319],
         });
 
         const result = await mcpContext7CursorHarnessAgent.stream({

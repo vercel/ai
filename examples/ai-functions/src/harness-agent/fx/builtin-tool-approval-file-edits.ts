@@ -1,11 +1,12 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createFx } from '@ai-sdk/harness-fx';
 import { getHarnessAgentAuth } from '../_auth';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
 import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
-import type { ToolApprovalRequestOutput } from 'ai';
+  experimental_createSandbox,
+  experimental_getSandbox,
+  type ToolApprovalRequestOutput,
+} from 'ai';
 import { createToolApprovalResponsesMessages } from '../../lib/harness-tool-approval';
 import { printFullStream } from '../../lib/print-full-stream';
 import { run } from '../../lib/run';
@@ -38,30 +39,54 @@ run(async () => {
         },
       },
     },
-    getSandboxSession: ({ sandboxId }) =>
-      resumeVercelNetworkSandboxSession({ sandboxId }),
+    getSandboxSession: async ({ sandboxId, abortSignal }) => {
+      const sandbox = await experimental_getSandbox({
+        provider: vercelSandbox,
+        sandboxId,
+        abortSignal,
+      });
+      await sandbox.resume({ abortSignal });
+      return sandbox;
+    },
   });
 
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
+  const sandbox = await experimental_createSandbox({
+    provider: vercelSandbox,
     timeout: 10 * 60 * 1000,
+    providerOptions: {
+      vercel: {
+        runtime: 'node24',
+      },
+    },
   });
   let session: Awaited<ReturnType<typeof agent.createSession>> | undefined;
   try {
-    await sandboxSession.writeTextFile({
-      path: 'regular.txt',
-      content: 'before\n',
+    await sandbox.workspace.writeFiles({
+      files: [
+        {
+          path: 'regular.txt',
+          content: 'before\n',
+        },
+      ],
     });
-    await sandboxSession.writeTextFile({
-      path: '.env.local',
-      content: INITIAL_ENV_CONTENT,
+    await sandbox.workspace.writeFiles({
+      files: [
+        {
+          path: '.env.local',
+          content: INITIAL_ENV_CONTENT,
+        },
+      ],
     });
-    await sandboxSession.writeTextFile({
-      path: '.agents/skills/test-skill/SKILL.md',
-      content: '# Test Skill\nOriginal skill content.\n',
+    await sandbox.workspace.writeFiles({
+      files: [
+        {
+          path: '.agents/skills/test-skill/SKILL.md',
+          content: '# Test Skill\nOriginal skill content.\n',
+        },
+      ],
     });
 
-    session = await agent.createSession({ sandboxSession });
+    session = await agent.createSession({ sandbox });
     const userApprovalRequests: ToolApprovalRequestOutput<any>[] = [];
 
     let streamResult = await agent.stream({
@@ -148,14 +173,16 @@ run(async () => {
       );
     }
 
-    const envAfter = await sandboxSession.readTextFile({ path: '.env.local' });
+    const envAfter = await sandbox.workspace.readTextFile({
+      path: '.env.local',
+    });
     if (envAfter !== INITIAL_ENV_CONTENT) {
       throw new Error(
         `Expected .env.local to remain unchanged, received ${JSON.stringify(envAfter)}.`,
       );
     }
 
-    const regularAfter = await sandboxSession.readTextFile({
+    const regularAfter = await sandbox.workspace.readTextFile({
       path: 'regular.txt',
     });
     if (regularAfter == null || !regularAfter.includes('updated-regular')) {
@@ -164,7 +191,7 @@ run(async () => {
       );
     }
 
-    const skillAfter = await sandboxSession.readTextFile({
+    const skillAfter = await sandbox.workspace.readTextFile({
       path: '.agents/skills/test-skill/SKILL.md',
     });
     if (skillAfter == null || !skillAfter.includes('Updated skill content')) {
@@ -182,6 +209,6 @@ run(async () => {
     ) {
       await session.destroy();
     }
-    await sandboxSession.destroy();
+    await sandbox.delete();
   }
 });

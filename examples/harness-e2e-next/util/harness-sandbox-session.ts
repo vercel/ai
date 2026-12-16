@@ -1,19 +1,18 @@
-import type {
-  HarnessV1NetworkSandboxSession,
-  HarnessV2,
-} from '@ai-sdk/harness';
+import type { HarnessV2 } from '@ai-sdk/harness';
 import {
   createHarnessSandboxTemplate,
-  HarnessSandboxAuthenticationError,
   type HarnessAgent,
   type HarnessAgentNonDurableCheckpoint,
   type HarnessAgentResumeSessionState,
   type HarnessAgentSandboxConfig,
 } from '@ai-sdk/harness/agent';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
 import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
+  experimental_createSandbox as createSandbox,
+  experimental_getSandbox as getSandbox,
+  Experimental_SandboxNotFoundError,
+  type Experimental_Sandbox as Sandbox,
+} from 'ai';
 
 export function getHarnessSandboxId(sessionId: string): string {
   return `ai-sdk-harness-session-${sessionId}`;
@@ -29,16 +28,19 @@ export async function getOrCreateHarnessSandboxSession({
   sandboxConfig?: HarnessAgentSandboxConfig;
   sandboxId: string;
   abortSignal?: AbortSignal;
-}): Promise<HarnessV1NetworkSandboxSession> {
+}): Promise<Sandbox> {
   try {
-    return await resumeVercelNetworkSandboxSession({
+    const sandbox = await getSandbox({
+      provider: vercelSandbox,
       sandboxId,
       abortSignal,
     });
+    await sandbox.resume({ abortSignal });
+    return sandbox;
   } catch (error) {
     if (
       abortSignal?.aborted ||
-      HarnessSandboxAuthenticationError.isInstance(error)
+      !Experimental_SandboxNotFoundError.isInstance(error)
     ) {
       throw error;
     }
@@ -48,11 +50,16 @@ export async function getOrCreateHarnessSandboxSession({
       harnesses: [harness],
       sandboxConfig: templateSandboxConfig,
     });
-    return createVercelNetworkSandboxSession({
-      sandboxId,
-      runtime: 'node24',
+    return createSandbox({
+      provider: vercelSandbox,
       abortSignal,
       template,
+      providerOptions: {
+        vercel: {
+          name: sandboxId,
+          runtime: 'node24',
+        },
+      },
     });
   }
 }
@@ -69,16 +76,26 @@ export async function acquireHarnessSandboxSession({
     | HarnessAgentResumeSessionState
     | HarnessAgentNonDurableCheckpoint;
   ports?: number[];
-}): Promise<HarnessV1NetworkSandboxSession> {
+}): Promise<Sandbox> {
   const sandboxId = getHarnessSandboxId(sessionId);
   if (resumeFrom != null) {
-    return resumeVercelNetworkSandboxSession({ sandboxId });
+    const sandbox = await getSandbox({
+      provider: vercelSandbox,
+      sandboxId,
+    });
+    await sandbox.resume();
+    return sandbox;
   }
 
-  return createVercelNetworkSandboxSession({
-    sandboxId,
-    runtime: 'node24',
+  return createSandbox({
+    provider: vercelSandbox,
     ...(ports == null ? {} : { ports }),
     template: await agent.getSandboxTemplate(),
+    providerOptions: {
+      vercel: {
+        name: sandboxId,
+        runtime: 'node24',
+      },
+    },
   });
 }

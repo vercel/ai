@@ -30,6 +30,7 @@ export async function POST(request: Request) {
         const { session } = await resumeOrCreateSession({
           agent: stockPriceSkillCursorHarnessAgent,
           chatId,
+          ports: [4319],
         });
 
         const result = await stockPriceSkillCursorHarnessAgent.stream({

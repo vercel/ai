@@ -11,13 +11,20 @@ import {
   createTraceTreeReporter,
 } from '@ai-sdk/harness/agent';
 import { claudeCode } from '@ai-sdk/harness-claude-code';
-import { resumeVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
-import type { InferUITools, UIMessage } from 'ai';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { experimental_getSandbox, type InferUITools, type UIMessage } from 'ai';
 
 export const weatherApprovalClaudeCodeHarnessAgent = new HarnessAgent({
   harness: claudeCode,
-  getSandboxSession: ({ sandboxId }) =>
-    resumeVercelNetworkSandboxSession({ sandboxId }),
+  getSandboxSession: async ({ sandboxId, abortSignal }) => {
+    const sandbox = await experimental_getSandbox({
+      provider: vercelSandbox,
+      sandboxId,
+      abortSignal,
+    });
+    await sandbox.resume({ abortSignal });
+    return sandbox;
+  },
   instructions: weatherInstructions,
   skills: [weatherForecastSkill, weatherCodesSkill],
   tools: { get_weather: weatherTool },
@@ -32,10 +39,14 @@ export const weatherApprovalClaudeCodeHarnessAgent = new HarnessAgent({
     },
   },
   sandboxConfig: {
-    onSession: async ({ session, sessionWorkDir, abortSignal }) => {
-      await session.writeTextFile({
-        path: `${sessionWorkDir}/weather-codes.md`,
-        content: WEATHER_CODES_REFERENCE,
+    onSession: async ({ workspace, sessionWorkDir, abortSignal }) => {
+      await workspace.writeFiles({
+        files: [
+          {
+            path: `${sessionWorkDir}/weather-codes.md`,
+            content: WEATHER_CODES_REFERENCE,
+          },
+        ],
         abortSignal,
       });
     },

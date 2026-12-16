@@ -1,10 +1,12 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createClaudeCode } from '@ai-sdk/harness-claude-code';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
 import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
-import { tool, type ToolApprovalRequestOutput } from 'ai';
+  experimental_createSandbox,
+  experimental_getSandbox,
+  tool,
+  type ToolApprovalRequestOutput,
+} from 'ai';
 import { z } from 'zod/v4';
 import { getHarnessAgentAuth } from '../_auth';
 import { createToolApprovalResponseMessages } from '../../lib/harness-tool-approval';
@@ -30,8 +32,15 @@ run(async () => {
   const agent = new HarnessAgent({
     auth: getHarnessAgentAuth(),
     harness: createClaudeCode(),
-    getSandboxSession: ({ sandboxId }) =>
-      resumeVercelNetworkSandboxSession({ sandboxId }),
+    getSandboxSession: async ({ sandboxId, abortSignal }) => {
+      const sandbox = await experimental_getSandbox({
+        provider: vercelSandbox,
+        sandboxId,
+        abortSignal,
+      });
+      await sandbox.resume({ abortSignal });
+      return sandbox;
+    },
     tools: {
       gated_write: gatedWrite,
       allowed_write: allowedWrite,
@@ -42,13 +51,18 @@ run(async () => {
     },
   });
 
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
+  const sandbox = await experimental_createSandbox({
+    provider: vercelSandbox,
     timeout: 10 * 60 * 1000,
     template: await agent.getSandboxTemplate(),
+    providerOptions: {
+      vercel: {
+        runtime: 'node24',
+      },
+    },
   });
   try {
-    const session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandbox });
     const toolCallNames: string[] = [];
     let approval: ToolApprovalRequestOutput<any> | undefined;
     const abortController = new AbortController();
@@ -132,6 +146,6 @@ run(async () => {
       );
     }
   } finally {
-    await sandboxSession.destroy();
+    await sandbox.delete();
   }
 });

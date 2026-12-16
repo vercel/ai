@@ -4,25 +4,35 @@ import type {
 } from '@ai-sdk/harness';
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createOpenCode } from '@ai-sdk/harness-opencode';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
 import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
-import type { ModelMessage } from 'ai';
+  experimental_createSandbox,
+  experimental_getSandbox,
+  type ModelMessage,
+} from 'ai';
 import { getHarnessAgentAuth } from '../_auth';
 import { run } from '../../lib/run';
 
 run(async () => {
-  const sandbox = await createVercelNetworkSandboxSession();
+  const sandbox = await experimental_createSandbox({
+    provider: vercelSandbox,
+  });
   try {
     const agent = new HarnessAgent({
       harness: createOpenCode(),
       auth: getHarnessAgentAuth(),
-      getSandboxSession: ({ sandboxId }) =>
-        resumeVercelNetworkSandboxSession({ sandboxId }),
+      getSandboxSession: async ({ sandboxId, abortSignal }) => {
+        const sandbox = await experimental_getSandbox({
+          provider: vercelSandbox,
+          sandboxId,
+          abortSignal,
+        });
+        await sandbox.resume({ abortSignal });
+        return sandbox;
+      },
     });
 
-    const session = await agent.createSession({ sandboxSession: sandbox });
+    const session = await agent.createSession({ sandbox });
     const prompt =
       'Use your built-in question tool to ask me a 3-question quiz about movie trivia. Do not continue until I answer, then tell me my score.';
     const messages: ModelMessage[] = [{ role: 'user', content: prompt }];
@@ -108,6 +118,6 @@ run(async () => {
       throw new Error(`Expected stoppedBy='model', got ${response.stoppedBy}`);
     }
   } finally {
-    await sandbox.stop();
+    await sandbox.delete();
   }
 });

@@ -11,13 +11,13 @@ export function sandboxShellTool() {
 
     execute: async (
       { command, workingDirectory },
-      { abortSignal, experimental_sandbox: sandbox },
+      { abortSignal, experimental_sandboxWorkspace: workspace },
     ) => {
       // TODO figure out type inference to turn the runtime error into a type error
-      if (!sandbox) {
+      if (!workspace) {
         throw new Error('Sandbox is not available');
       }
-      return sandbox.run({
+      return workspace.run({
         command,
         workingDirectory,
         abortSignal,

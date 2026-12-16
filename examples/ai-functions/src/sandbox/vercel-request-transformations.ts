@@ -1,44 +1,45 @@
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { experimental_createSandbox } from 'ai';
 import { run } from '../lib/run';
 
 const echoHost = 'httpbin.org';
 const injectedHeaderValue = 'injected-outside-the-sandbox';
 
 run(async () => {
-  const session = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
+  const sandbox = await experimental_createSandbox({
+    provider: vercelSandbox,
     timeout: 10 * 60 * 1000,
-    networkPolicy: 'deny-all',
+    networkPolicy: { mode: 'deny-all' },
+    providerOptions: {
+      vercel: {
+        runtime: 'node24',
+      },
+    },
   });
 
   try {
-    if (session.addRequestTransformations == null) {
-      throw new Error(
-        'Vercel Sandbox does not support request transformations.',
-      );
-    }
-    if (session.setNetworkPolicy == null) {
-      throw new Error('Vercel Sandbox does not support network policies.');
-    }
-
-    await session.addRequestTransformations([
-      {
-        match: {
-          host: echoHost,
-          path: { exact: '/headers' },
+    await sandbox.addRequestTransformations({
+      transformations: [
+        {
+          match: {
+            host: echoHost,
+            path: { exact: '/headers' },
+          },
+          transform: {
+            headers: { 'x-ai-sdk-example': injectedHeaderValue },
+          },
         },
-        transform: {
-          headers: { 'x-ai-sdk-example': injectedHeaderValue },
-        },
-      },
-    ]);
-
-    await session.setNetworkPolicy({
-      mode: 'custom',
-      allowedHosts: [echoHost],
+      ],
     });
 
-    const result = await session.run({
+    await sandbox.setNetworkPolicy({
+      policy: {
+        mode: 'custom',
+        allowedHosts: [echoHost],
+      },
+    });
+
+    const result = await sandbox.workspace.run({
       command:
         `node -e "fetch('https://${echoHost}/headers')` +
         `.then(async response => { if (!response.ok) throw new Error(String(response.status)); console.log(await response.text()); })"`,
@@ -53,6 +54,6 @@ run(async () => {
 
     console.log(result.stdout);
   } finally {
-    await session.destroy();
+    await sandbox.delete();
   }
 });

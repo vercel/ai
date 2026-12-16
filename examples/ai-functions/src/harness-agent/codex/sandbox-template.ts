@@ -1,9 +1,7 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createCodex } from '@ai-sdk/harness-codex';
-import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { experimental_createSandbox, experimental_getSandbox } from 'ai';
 import { getHarnessAgentAuth } from '../_auth';
 import { run } from '../../lib/run';
 
@@ -11,34 +9,50 @@ run(async () => {
   const agent = new HarnessAgent({
     auth: getHarnessAgentAuth(),
     harness: createCodex(),
-    getSandboxSession: ({ sandboxId }) =>
-      resumeVercelNetworkSandboxSession({ sandboxId }),
+    getSandboxSession: async ({ sandboxId, abortSignal }) => {
+      const sandbox = await experimental_getSandbox({
+        provider: vercelSandbox,
+        sandboxId,
+        abortSignal,
+      });
+      await sandbox.resume({ abortSignal });
+      return sandbox;
+    },
     sandboxConfig: {
       workDir: 'repo',
       bootstrapHash: 'project-tools-v1',
-      onBootstrap: async ({ session, workDir, abortSignal }) => {
-        await session.writeTextFile({
-          path: `${workDir}/TOOLS.md`,
-          content: 'Project tools ready.\n',
+      onBootstrap: async ({ workspace, workDir, abortSignal }) => {
+        await workspace.writeFiles({
+          files: [
+            {
+              path: `${workDir}/TOOLS.md`,
+              content: 'Project tools ready.\n',
+            },
+          ],
           abortSignal,
         });
       },
     },
   });
 
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
+  const sandbox = await experimental_createSandbox({
+    provider: vercelSandbox,
     timeout: 10 * 60 * 1000,
     template: await agent.getSandboxTemplate(),
+    providerOptions: {
+      vercel: {
+        runtime: 'node24',
+      },
+    },
   });
   try {
-    const session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandbox });
     const result = await agent.generate({
       session,
       prompt: 'In one sentence, what is the capital of France?',
     });
     console.log(result.text);
   } finally {
-    await sandboxSession.destroy();
+    await sandbox.delete();
   }
 });

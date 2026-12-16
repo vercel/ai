@@ -3,7 +3,8 @@ import type {
   HarnessV1QuestionsToolOutput,
 } from '@ai-sdk/harness';
 import { HarnessAgent } from '@ai-sdk/harness/agent';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { experimental_createSandbox } from 'ai';
 import { createGrokBuild } from './_create';
 import { printFullStream } from '../../lib/print-full-stream';
 import { run } from '../../lib/run';
@@ -12,13 +13,18 @@ run(async () => {
   const agent = new HarnessAgent({
     harness: createGrokBuild(),
   });
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
-    ports: [4000],
+  const sandbox = await experimental_createSandbox({
+    provider: vercelSandbox,
+    ports: [4319],
     timeout: 10 * 60 * 1000,
     template: await agent.getSandboxTemplate(),
+    providerOptions: {
+      vercel: {
+        runtime: 'node24',
+      },
+    },
   });
-  let session = await agent.createSession({ sandboxSession });
+  let session = await agent.createSession({ sandbox });
 
   try {
     const first = await agent.stream({
@@ -57,7 +63,7 @@ run(async () => {
     }
 
     session = await agent.createSession({
-      sandboxSession,
+      sandbox,
       sessionId,
       continueFrom,
     });
@@ -76,6 +82,6 @@ run(async () => {
     await printFullStream({ result: continued });
   } finally {
     await session.destroy();
-    await sandboxSession.destroy();
+    await sandbox.delete();
   }
 });

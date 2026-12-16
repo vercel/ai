@@ -1,11 +1,12 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createPi } from '@ai-sdk/harness-pi';
 import { getHarnessAgentAuth } from '../_auth';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
 import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
-import type { ToolApprovalRequestOutput } from 'ai';
+  experimental_createSandbox,
+  experimental_getSandbox,
+  type ToolApprovalRequestOutput,
+} from 'ai';
 import { printFullStream } from '../../lib/print-full-stream';
 import { run } from '../../lib/run';
 
@@ -17,22 +18,38 @@ run(async () => {
     builtinToolApprovalPolicy: {
       status: 'approved',
     },
-    getSandboxSession: ({ sandboxId }) =>
-      resumeVercelNetworkSandboxSession({ sandboxId }),
+    getSandboxSession: async ({ sandboxId, abortSignal }) => {
+      const sandbox = await experimental_getSandbox({
+        provider: vercelSandbox,
+        sandboxId,
+        abortSignal,
+      });
+      await sandbox.resume({ abortSignal });
+      return sandbox;
+    },
   });
 
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
+  const sandbox = await experimental_createSandbox({
+    provider: vercelSandbox,
     timeout: 10 * 60 * 1000,
+    providerOptions: {
+      vercel: {
+        runtime: 'node24',
+      },
+    },
   });
   let session: Awaited<ReturnType<typeof agent.createSession>> | undefined;
   try {
-    await sandboxSession.writeTextFile({
-      path: 'notes.txt',
-      content: 'Auto-approved sandbox note.\n',
+    await sandbox.workspace.writeFiles({
+      files: [
+        {
+          path: 'notes.txt',
+          content: 'Auto-approved sandbox note.\n',
+        },
+      ],
     });
 
-    session = await agent.createSession({ sandboxSession });
+    session = await agent.createSession({ sandbox });
     const userApprovalRequests: ToolApprovalRequestOutput<any>[] = [];
     const seenCanonicalKinds = new Set<string>();
 
@@ -79,7 +96,9 @@ run(async () => {
       }
     }
 
-    const summary = await sandboxSession.readTextFile({ path: 'summary.txt' });
+    const summary = await sandbox.workspace.readTextFile({
+      path: 'summary.txt',
+    });
     if (summary == null || !summary.includes('ok')) {
       throw new Error(
         `Expected summary.txt to contain "ok", received ${JSON.stringify(summary)}.`,
@@ -95,6 +114,6 @@ run(async () => {
     ) {
       await session.destroy();
     }
-    await sandboxSession.destroy();
+    await sandbox.delete();
   }
 });
