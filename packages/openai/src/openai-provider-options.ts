@@ -10,7 +10,7 @@ import type {
 } from './image/openai-image-model-options';
 import type {
   OpenAIEmbeddingModelDefinitions,
-  OpenAIModelIds,
+  OpenAIImageModelDefinitions,
   openaiModelDefinitions,
 } from './openai-model-catalog';
 
@@ -134,24 +134,21 @@ type OpenAIImageCombinedOptions = Omit<
 > &
   OpenAIImageModelGenerationOptions;
 
-/**
- * Model-aware OpenAI image provider options combining generation and edit
- * options. Animated GIF options (`outputFormat: 'gif'`, `frameCount`,
- * `frameDurationMs`), vector SVG output (`outputFormat: 'svg'`), and
- * `complexity` are suggested only for GPT Image 2.6 models.
- */
+type OpenAIImageOptionsForCapabilities<
+  Capabilities extends { readonly outputFormats: readonly string[] },
+  Format extends string = Capabilities['outputFormats'][number],
+> = NarrowProviderOptions<
+  OpenAIImageCombinedOptions,
+  Capabilities,
+  | ('gif' extends Format ? never : 'frameCount' | 'frameDurationMs')
+  | ('svg' extends Format ? never : 'svg'),
+  { outputFormat: Format }
+>;
+
+/** Model-aware image options derived from the catalog, including model aliases. */
 export type OpenAIImageModelProviderOptions<MODEL_ID extends string = string> =
-  string extends MODEL_ID
-    ? ExtensibleProviderOptions<OpenAIImageCombinedOptions>
-    : MODEL_ID extends unknown
-      ? MODEL_ID extends `gpt-image-2.6${string}`
-        ? ExtensibleProviderOptions<OpenAIImageCombinedOptions>
-        : MODEL_ID extends OpenAIModelIds['image']
-          ? NarrowProviderOptions<
-              OpenAIImageCombinedOptions,
-              unknown,
-              'frameCount' | 'frameDurationMs' | 'complexity' | 'svg',
-              { outputFormat: { readonly exclude: 'gif' | 'svg' } }
-            >
-          : ExtensibleProviderOptions<OpenAIImageCombinedOptions>
-      : never;
+  MODEL_ID extends keyof OpenAIImageModelDefinitions
+    ? OpenAIImageOptionsForCapabilities<
+        OpenAIImageModelDefinitions[MODEL_ID]['capabilities']['image']
+      >
+    : ExtensibleProviderOptions<OpenAIImageCombinedOptions>;

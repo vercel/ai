@@ -4232,18 +4232,18 @@ const { images } = await generateImage({
 
 {/* model-capabilities:openai-image:start */}
 
-| Model                    | Sizes                                  |
-| ------------------------ | -------------------------------------- |
-| `gpt-image-2.6-flare`    | Standard presets and custom dimensions |
-| `gpt-image-2.6-sunburst` | Standard presets and custom dimensions |
-| `gpt-image-2.5-flare`    | Standard presets and custom dimensions |
-| `gpt-image-2.5-sunburst` | Standard presets and custom dimensions |
-| `gpt-image-2`            | Standard presets and custom dimensions |
-| `gpt-image-1.5`          | 1024x1024, 1536x1024, 1024x1536        |
-| `gpt-image-1-mini`       | 1024x1024, 1536x1024, 1024x1536        |
-| `gpt-image-1`            | 1024x1024, 1536x1024, 1024x1536        |
-| `dall-e-3`               | 1024x1024, 1792x1024, 1024x1792        |
-| `dall-e-2`               | 256x256, 512x512, 1024x1024            |
+| Model                    | Generation Formats        | Complexity | Sizes                                  |
+| ------------------------ | ------------------------- | ---------- | -------------------------------------- |
+| `gpt-image-2.6-flare`    | png, jpeg, webp, gif, svg | <Check />  | Standard presets and custom dimensions |
+| `gpt-image-2.6-sunburst` | png, jpeg, webp, gif, svg | <Check />  | Standard presets and custom dimensions |
+| `gpt-image-2.5-flare`    | png, jpeg, webp           | <Cross />  | Standard presets and custom dimensions |
+| `gpt-image-2.5-sunburst` | png, jpeg, webp           | <Cross />  | Standard presets and custom dimensions |
+| `gpt-image-2`            | png, jpeg, webp           | <Cross />  | Standard presets and custom dimensions |
+| `gpt-image-1.5`          | png, jpeg, webp           | <Cross />  | 1024x1024, 1536x1024, 1024x1536        |
+| `gpt-image-1-mini`       | png, jpeg, webp           | <Cross />  | 1024x1024, 1536x1024, 1024x1536        |
+| `gpt-image-1`            | png, jpeg, webp           | <Cross />  | 1024x1024, 1536x1024, 1024x1536        |
+| `dall-e-3`               | png                       | <Cross />  | 1024x1024, 1792x1024, 1024x1792        |
+| `dall-e-2`               | png                       | <Cross />  | 256x256, 512x512, 1024x1024            |
 
 {/* model-capabilities:openai-image:end */}
 

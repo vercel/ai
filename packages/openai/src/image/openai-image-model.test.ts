@@ -2,6 +2,7 @@ import fs from 'node:fs';
 
 import { InvalidArgumentError } from '@ai-sdk/provider';
 import { createTestServer } from '@ai-sdk/test-server/with-vitest';
+import { openaiModelCapabilities } from '../openai-model-catalog';
 import { createOpenAI } from '../openai-provider';
 import { OpenAIImageModel } from './openai-image-model';
 import type {
@@ -22,6 +23,33 @@ const model = provider.image('dall-e-3');
 const server = createTestServer({
   'https://api.openai.com/v1/images/generations': {},
   'https://api.openai.com/v1/images/edits': {},
+});
+
+describe('image output capabilities', () => {
+  it.each(['gpt-image-2.6-flare', 'gpt-image-2.6-sunburst'])(
+    'advertises SVG, GIF and complexity for %s',
+    modelId => {
+      expect(
+        openaiModelCapabilities(modelId)?.endpoints.image?.capabilities,
+      ).toMatchObject({
+        outputFormats: ['png', 'jpeg', 'webp', 'gif', 'svg'],
+        complexity: true,
+      });
+    },
+  );
+
+  it.each([
+    'gpt-image-2.5-flare',
+    'gpt-image-2.5-flare-2026-09-08',
+    'gpt-image-1.5',
+  ])('advertises raster formats without complexity for %s', modelId => {
+    expect(
+      openaiModelCapabilities(modelId)?.endpoints.image?.capabilities,
+    ).toMatchObject({
+      outputFormats: ['png', 'jpeg', 'webp'],
+      complexity: false,
+    });
+  });
 });
 
 describe('image editing capabilities', () => {

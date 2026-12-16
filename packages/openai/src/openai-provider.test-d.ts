@@ -39,13 +39,31 @@ it('types GPT Image 2.5 models', () => {
   ).toExtend<ImageModelV4>();
 });
 
-it('narrows gif and svg outputFormat to GPT Image 2.6 models', () => {
+it('suggests image formats and related options from the model catalog', () => {
+  type KnownKeys<T> = keyof {
+    [K in keyof T as string extends K ? never : K]: T[K];
+  };
+  type Flare = OpenAIImageModelProviderOptions<'gpt-image-2.6-flare'>;
+  type Alias =
+    OpenAIImageModelProviderOptions<'gpt-image-2.5-flare-2026-09-08'>;
+  type DallE3 = OpenAIImageModelProviderOptions<'dall-e-3'>;
+  type ExtraKeys = 'svg' | 'frameCount' | 'frameDurationMs' | 'complexity';
+
+  expectTypeOf<Flare['outputFormat']>().toEqualTypeOf<
+    'png' | 'jpeg' | 'webp' | 'gif' | 'svg' | undefined
+  >();
+  expectTypeOf<ExtraKeys>().toExtend<KnownKeys<Flare>>();
+  expectTypeOf<Extract<ExtraKeys, KnownKeys<Alias>>>().toBeNever();
+  expectTypeOf<Extract<ExtraKeys, KnownKeys<DallE3>>>().toBeNever();
+  expectTypeOf<Alias['outputFormat']>().not.toEqualTypeOf<
+    Flare['outputFormat']
+  >();
+  expectTypeOf<DallE3['outputFormat']>().not.toEqualTypeOf<
+    Alias['outputFormat']
+  >();
   expectTypeOf<
-    OpenAIImageModelProviderOptions<'gpt-image-2.6-flare'>['outputFormat']
-  >().toEqualTypeOf<'png' | 'jpeg' | 'webp' | 'gif' | 'svg' | undefined>();
-  expectTypeOf<
-    OpenAIImageModelProviderOptions<'gpt-image-1.5'>['outputFormat']
-  >().not.toEqualTypeOf<'png' | 'jpeg' | 'webp' | 'gif' | 'svg' | undefined>();
+    OpenAIImageModelProviderOptions<'custom-image-model'>
+  >().toEqualTypeOf<OpenAIImageModelProviderOptions>();
 });
 
 it('types the explicit compaction trigger option', () => {
