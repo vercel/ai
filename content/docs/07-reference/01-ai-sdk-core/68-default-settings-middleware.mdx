@@ -48,28 +48,28 @@ Returns a middleware object that:
 ### Usage Example
 
 ```ts
-import { streamText, wrapLanguageModel, defaultSettingsMiddleware } from 'ai';
+import {
+  defaultSettingsMiddleware,
+  gateway,
+  streamText,
+  wrapLanguageModel,
+} from 'ai';
 
 // Create a model with default settings
 const modelWithDefaults = wrapLanguageModel({
   model: gateway('anthropic/claude-sonnet-4.5'),
   middleware: defaultSettingsMiddleware({
     settings: {
-      providerOptions: {
-        openai: {
-          reasoningEffort: 'high',
-        },
-      },
+      maxOutputTokens: 1000,
     },
   }),
 });
 
-// Use the model - default settings will be applied
-const result = await streamText({
+// Override the default token limit for this call.
+const result = streamText({
   model: modelWithDefaults,
   prompt: 'Your prompt here',
-  // These parameters will override the defaults
-  temperature: 0.8,
+  maxOutputTokens: 500,
 });
 ```
 
