@@ -52,11 +52,13 @@ storage by default, ensure you configure encryption on it):
 ```ts filename='lib/agent.ts'
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { claudeCode } from '@ai-sdk/harness-claude-code';
-import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
 import { createWorld } from '@workflow/world-vercel';
+import {
+  experimental_createSandbox,
+  experimental_getSandbox,
+  Experimental_SandboxNotFoundError,
+} from 'ai';
 
 export const world = createWorld();
 
@@ -67,9 +69,22 @@ export const agent = new HarnessAgent({
   instructions: 'You are a helpful coding assistant.',
   getSandboxSession: async ({ sandboxId }) => {
     try {
-      return await resumeVercelNetworkSandboxSession({ sandboxId });
-    } catch {
-      return createVercelNetworkSandboxSession({ sandboxId });
+      const sandbox = await experimental_getSandbox({
+        provider: vercelSandbox,
+        sandboxId,
+      });
+      await sandbox.resume();
+      return sandbox;
+    } catch (error) {
+      if (!Experimental_SandboxNotFoundError.isInstance(error)) {
+        throw error;
+      }
+      return experimental_createSandbox({
+        provider: vercelSandbox,
+        providerOptions: {
+          vercel: { name: sandboxId, runtime: 'node24' },
+        },
+      });
     }
   },
 });
@@ -336,10 +351,12 @@ restore it on the next request with `createSession({ resumeFrom })`.
 ```ts filename='lib/agent.ts'
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { claudeCode } from '@ai-sdk/harness-claude-code';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
 import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
+  experimental_createSandbox,
+  experimental_getSandbox,
+  Experimental_SandboxNotFoundError,
+} from 'ai';
 
 export const agent = new HarnessAgent({
   harness: claudeCode,
@@ -347,9 +364,22 @@ export const agent = new HarnessAgent({
   instructions: 'You are a helpful coding assistant.',
   getSandboxSession: async ({ sandboxId }) => {
     try {
-      return await resumeVercelNetworkSandboxSession({ sandboxId });
-    } catch {
-      return createVercelNetworkSandboxSession({ sandboxId });
+      const sandbox = await experimental_getSandbox({
+        provider: vercelSandbox,
+        sandboxId,
+      });
+      await sandbox.resume();
+      return sandbox;
+    } catch (error) {
+      if (!Experimental_SandboxNotFoundError.isInstance(error)) {
+        throw error;
+      }
+      return experimental_createSandbox({
+        provider: vercelSandbox,
+        providerOptions: {
+          vercel: { name: sandboxId, runtime: 'node24' },
+        },
+      });
     }
   },
 });
@@ -427,6 +457,6 @@ export async function POST(request: Request) {
 
 <Note>
   In V1, stateless chat routes persisted session state using `session.detach()`
-  and passed `sandboxSession` directly into `agent.createSession()`. See
-  [Migrating from V1 to V2](/docs/ai-sdk-harnesses/migrating-from-v1-to-v2).
+  and passed `sandbox` directly into `agent.createSession()`. See [Migrating
+  from V1 to V2](/docs/ai-sdk-harnesses/migrating-from-v1-to-v2).
 </Note>

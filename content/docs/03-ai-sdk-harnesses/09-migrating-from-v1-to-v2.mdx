@@ -57,32 +57,35 @@ process.
 
 ## Resolve Sandboxes via `getSandboxSession`
 
-In V1, you passed `sandboxSession` into `agent.createSession({ sandboxSession })`.
+In V1, you passed `sandbox` into `agent.createSession({ sandbox })`.
 
 In V2, `getSandboxSession` is **required** on the `HarnessAgent` constructor
-(even if you also pass an existing `sandboxSession` to `createSession()`),
+(even if you also pass an existing `sandbox` to `createSession()`),
 resuming an existing sandbox by `sandboxId` or creating it if it does not exist
 yet so both foreground requests and background drives can resolve the sandbox
 lazily.
 
 Pass `sandboxId` to `agent.createSession({ sandboxId })`. You can alternatively still
-pass an already instantiated `sandboxSession`, however this instance will only be used
-within that same process. For durable background drives, only its `sandboxId` will be
+pass an already instantiated `sandbox`, however this instance will only be used
+within that same process. For durable background drives, only its `id` will be
 stored, to reuse the same sandbox in another process.
 
 Bridge ports are no longer required for `HarnessV2` adapters, so you can omit a
-declaration of open ports like `ports: [4000]` when creating the sandbox.
+declaration of open ports like `ports: [4319]` when creating the sandbox.
 `agent.getSandboxTemplate()` remains available if you pre-bootstrap reusable sandbox
 snapshots.
 
 ```ts
 // Before (V1)
-const sandboxSession = await createVercelNetworkSandboxSession({
-  runtime: 'node24',
-  ports: [4000],
+const sandbox = await experimental_createSandbox({
+  provider: vercelSandbox,
+  ports: [4319],
   template: await agent.getSandboxTemplate(),
+  providerOptions: {
+    vercel: { runtime: 'node24' },
+  },
 });
-const session = await agent.createSession({ sandboxSession });
+const session = await agent.createSession({ sandbox });
 
 // After (V2)
 const agent = new HarnessAgent({
@@ -91,14 +94,24 @@ const agent = new HarnessAgent({
   world: createWorld(),
   getSandboxSession: async ({ sandboxId }) => {
     try {
-      return await resumeVercelNetworkSandboxSession({ sandboxId });
-    } catch {
-      return createVercelNetworkSandboxSession({
+      const sandbox = await experimental_getSandbox({
+        provider: vercelSandbox,
         sandboxId,
-        runtime: 'node24',
+      });
+      await sandbox.resume();
+      return sandbox;
+    } catch (error) {
+      if (!Experimental_SandboxNotFoundError.isInstance(error)) {
+        throw error;
+      }
+      return experimental_createSandbox({
+        provider: vercelSandbox,
         template: await createHarnessSandboxTemplate({
           harnesses: [claudeCode],
         }),
+        providerOptions: {
+          vercel: { name: sandboxId, runtime: 'node24' },
+        },
       });
     }
   },

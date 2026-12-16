@@ -38,19 +38,23 @@ pass it to `HarnessAgent`:
 
 ```ts
 import { HarnessAgent } from '@ai-sdk/harness/agent';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
+import { vercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { experimental_createSandbox } from 'ai';
 import { codexACPHarness } from './codex-acp-harness';
 
 const agent = new HarnessAgent({
   harness: codexACPHarness,
 });
 
-const sandboxSession = await createVercelNetworkSandboxSession({
-  runtime: 'node24',
-  ports: [4000],
+const sandbox = await experimental_createSandbox({
+  provider: vercelSandbox,
+  ports: [4319],
   template: await agent.getSandboxTemplate(),
+  providerOptions: {
+    vercel: { runtime: 'node24' },
+  },
 });
-const session = await agent.createSession({ sandboxSession });
+const session = await agent.createSession({ sandbox });
 try {
   const result = await agent.generate({
     session,
@@ -59,7 +63,7 @@ try {
   console.log(result.text);
 } finally {
   await session.destroy();
-  await sandboxSession.destroy();
+  await sandbox.delete();
 }
 ```
 
@@ -94,8 +98,9 @@ try {
   the host process.
 - `prepareSandbox`: optional synchronous or asynchronous callback for
   runtime-specific sandbox configuration. Receives `{ sandbox, workDir,
-abortSignal }`, where `sandbox` is the restricted sandbox session and
-  `workDir` is the session working directory. It runs after authentication
+abortSignal }`, where `sandbox` is the sandbox workspace
+  (`Experimental_SandboxWorkspace`) and `workDir` is the session working
+  directory. It runs after authentication
   files are written and before each new bridge process starts, including
   recovery starts. It is skipped when reconnecting to a live bridge. Errors
   reject startup without launching the bridge. Forward `abortSignal` to
@@ -330,14 +335,17 @@ one callback works for both authentication modes.
 
 ## Sandbox
 
-Every ACP harness requires a network sandbox with at least one exposed port,
+Every ACP harness requires a sandbox provider with at least one exposed port,
 e.g. `@ai-sdk/sandbox-vercel`:
 
 ```ts
-const sandboxSession = await createVercelNetworkSandboxSession({
-  runtime: 'node24',
-  ports: [4000],
+const sandbox = await experimental_createSandbox({
+  provider: vercelSandbox,
+  ports: [4319],
   template: await agent.getSandboxTemplate(),
+  providerOptions: {
+    vercel: { runtime: 'node24' },
+  },
 });
 ```
 
