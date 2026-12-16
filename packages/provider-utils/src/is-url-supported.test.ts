@@ -494,6 +494,18 @@ describe('isUrlSupported', () => {
       },
     );
 
+    it('does not match a frozen sticky pattern later in the URL', () => {
+      const pattern = /example/y;
+      pattern.lastIndex = 8;
+      Object.freeze(pattern);
+      const supportedUrls = { 'image/*': [pattern] };
+
+      expect(
+        isUrlSupported({ mediaType: 'image/png', url, supportedUrls }),
+      ).toBe(false);
+      expect(pattern.lastIndex).toBe(8);
+    });
+
     it('preserves frozen non-stateful regexp behavior', () => {
       const pattern = /https:\/\/example\.com\/asset/;
       pattern.lastIndex = 5;
