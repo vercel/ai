@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/harness-pi",
-  "version": "1.0.212",
+  "version": "2.0.0",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
@@ -20,7 +20,7 @@
   "scripts": {
     "build": "pnpm clean && tsdown",
     "build:watch": "pnpm clean && tsdown --watch",
-    "clean": "del-cli dist",
+    "clean": "del-cli dist *.tsbuildinfo",
     "type-check": "tsc --noEmit",
     "lint:types": "cd ../.. && oxlint --type-aware packages/harness-pi",
     "test": "pnpm test:node",
@@ -40,9 +40,12 @@
   },
   "dependencies": {
     "@ai-sdk/harness": "workspace:*",
+    "@ai-sdk/provider": "workspace:*",
     "@ai-sdk/provider-utils": "workspace:*",
-    "@earendil-works/pi-coding-agent": "^1.7.0",
-    "typebox": "^1.1.38"
+    "@earendil-works/pi-agent-core": "^1.5.0",
+    "@earendil-works/pi-ai": "^1.5.0",
+    "@earendil-works/pi-coding-agent": "^1.5.0",
+    "@earendil-works/pi-mcp": "^1.5.0"
   },
   "peerDependencies": {
     "zod": "^3.25.76 || ^4.1.8"
@@ -53,7 +56,6 @@
     "@typescript/native": "npm:typescript@7.0.2",
     "@vercel/ai-tsconfig": "workspace:*",
     "@vercel/ai-tsdown-config": "workspace:*",
-    "just-bash": "^2.14.5",
     "tsdown": "^0.23.0",
     "typescript": "npm:@typescript/typescript6@6.0.2",
     "zod": "4.6.7"

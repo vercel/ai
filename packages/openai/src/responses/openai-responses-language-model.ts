@@ -45,6 +45,7 @@ import {
   createOpenAIProviderStreamError,
   throwIfOpenAIStreamErrorBeforeOutput,
 } from '../openai-stream-error';
+import { removeUnsupportedPromptCacheBreakpoints } from '../remove-unsupported-prompt-cache-breakpoints';
 import { resolveOpenAIReasoningEffort } from '../resolve-openai-reasoning-effort';
 import type { applyPatchInputSchema } from '../tool/apply-patch';
 import type {
@@ -639,7 +640,12 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
 
     const { input, warnings: inputWarnings } =
       await convertToOpenAIResponsesInput({
-        prompt,
+        prompt: removeUnsupportedPromptCacheBreakpoints({
+          prompt,
+          providerOptionsNames: [providerOptionsName, 'openai'],
+          support: modelCapabilities.promptCache.breakpoints,
+          warnings,
+        }),
         toolNameMapping,
         systemMessageMode:
           openaiOptions?.systemMessageMode ??

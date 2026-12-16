@@ -340,7 +340,7 @@ For more on gateway routing, fallbacks, and other gateway-specific options, see 
 
 ## Type Safety
 
-By default, TypeScript infers the type of `providerOptions` from the model you pass to `generateText` or `streamText`. For supported providers, you get autocomplete and type checking for known options without importing a separate type or using `satisfies`.
+By default, TypeScript infers the type of `providerOptions` from the model you pass to `generateText`, `streamText`, or `ToolLoopAgent`. For supported providers, you get autocomplete and type checking for known options without importing a separate type or using `satisfies`.
 
 ```ts
 import { anthropic } from '@ai-sdk/anthropic';

@@ -13,7 +13,7 @@ See [Durability](/docs/agents/durability) for an overview of durable execution,
 recovery guarantees, and available agent integrations.
 
 To make an existing `ToolLoopAgent` durable on Azure Durable Task Scheduler
-instead, see [Azure Durable Task](/docs/agents/azure-durable-task).
+instead, see [Azure Durable Task](/providers/adapters/azure-durable-task).
 
 A standard `ToolLoopAgent` runs entirely in memory — if the process crashes, all progress is lost. For production agents that make multiple tool calls, this creates problems:
 
@@ -78,7 +78,7 @@ const agent = new WorkflowAgent({
 
 ### Model Resolution
 
-The `model` parameter accepts two forms:
+The `model` parameter accepts three forms:
 
 ```ts
 // String — AI Gateway model ID
@@ -87,7 +87,48 @@ new WorkflowAgent({ model: 'anthropic/claude-sonnet-5.5' });
 // Provider instance
 import { openai } from '@ai-sdk/openai';
 new WorkflowAgent({ model: openai('gpt-6-astra') });
+
+// Step function that creates the model inside the model step
+new WorkflowAgent({ model: createModel });
 ```
+
+Each model call runs in a durable step, and `WorkflowAgent` passes the model to
+that step. A model instance therefore has to be serializable by the workflow
+runtime. Provider instances from AI SDK providers are, but models returned by
+[`wrapLanguageModel()`](/docs/ai-sdk-core/middleware) are not, because their
+methods close over the middleware and the wrapped model. `WorkflowAgent` throws
+an error before the model call when it receives such a model.
+
+To use middleware, pass a step function that creates the model. The function is
+marked with `'use step'`, so the workflow passes a reference to it into the
+model step, and the model step calls it to create the model:
+
+```ts
+import { openai } from '@ai-sdk/openai';
+import { wrapLanguageModel } from 'ai';
+import { WorkflowAgent } from '@ai-sdk/workflow';
+import { loggingMiddleware } from './logging-middleware';
+
+async function createModel() {
+  'use step';
+  return wrapLanguageModel({
+    model: openai('gpt-6-astra'),
+    middleware: loggingMiddleware,
+  });
+}
+
+export async function agentWorkflow(prompt: string) {
+  'use workflow';
+  const agent = new WorkflowAgent({ model: createModel });
+  return agent.generate({ prompt });
+}
+```
+
+The function runs in every model step. The workflow callbacks, such as
+`prepareStep` and `onStepStart`, receive the function as `model`, and the step
+results report the provider and model id of the model that it created. A step
+function that is declared inside the workflow function can use the workflow's
+variables, which are passed to the step with the function reference.
 
 ## Using the Agent in a Workflow
 

@@ -1,5 +1,44 @@
 # ai
 
+## 7.1.8
+
+### Patch Changes
+
+- 8f17ea9: Infer Gateway and upstream `providerOptions` from the selected Gateway model, including when you pass a language model ID directly as a string.
+- 96916f5: feat(ai): add lazy UTF-8 `text` getter to `GeneratedFile`
+- ea7d695: feat(provider,ai,gateway): add optional `mediaTypes` to `ImageModelV4Result`
+- 1a4307a: Fix quadratic memory usage in `streamText` with `Output.array()` by sharing array storage across replayed updates and copying each partial array only when read.
+- 05fc2d1: Infer the `providerOptions` type of `ToolLoopAgent` from its model, with the same autocomplete and type checking as `generateText` and `streamText`.
+- Updated dependencies [759022f]
+- Updated dependencies [8f17ea9]
+- Updated dependencies [ea7d695]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+  - @ai-sdk/gateway@4.0.170
+
+## 7.1.7
+
+### Patch Changes
+
+- Updated dependencies [0115278]
+  - @ai-sdk/gateway@4.0.169
+
+## 7.1.6
+
+### Patch Changes
+
+- 0aa9b3f: Add model-aware `providerOptions` typing helpers (`WithProviderOptions`, `InferModelProviderOptions`, `ModelProviderOptionsInput`, `NarrowProviderOptions`, `NarrowByOptionConditions`, `ResolveCatalogModelRow`) to `@ai-sdk/provider` and wire `ModelProviderOptionsInput` across all AI SDK model-calling functions.
+- f91a433: Respect `includeToolsContext` in `executeTool` telemetry wrappers so that `generateText` and `streamText` only share explicitly included tool context properties with integrations.
+- Updated dependencies [0aa9b3f]
+- Updated dependencies [3ae25a1]
+- Updated dependencies [400bedd]
+- Updated dependencies [4fd8bd6]
+- Updated dependencies [caf9e56]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/gateway@4.0.168
+  - @ai-sdk/provider-utils@5.0.93
+
 ## 7.1.5
 
 ### Patch Changes

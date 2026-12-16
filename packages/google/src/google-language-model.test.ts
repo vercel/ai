@@ -1177,6 +1177,44 @@ describe('doGenerate', () => {
     ]);
   });
 
+  it('should send mediaProcessing on video file parts', async () => {
+    prepareJsonResponse({ content: 'done' });
+
+    await model.doGenerate({
+      prompt: [
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'file',
+              data: {
+                type: 'url',
+                url: new URL('https://www.youtube.com/watch?v=example'),
+              },
+              mediaType: 'video/mp4',
+              providerOptions: { google: { mediaProcessing: 'AGENTIC' } },
+            },
+          ],
+        },
+      ],
+    });
+
+    expect((await server.calls[0].requestBodyJson).contents).toEqual([
+      {
+        role: 'user',
+        parts: [
+          {
+            fileData: {
+              mimeType: 'video/mp4',
+              fileUri: 'https://www.youtube.com/watch?v=example',
+            },
+            mediaProcessing: 'AGENTIC',
+          },
+        ],
+      },
+    ]);
+  });
+
   it('should omit function call IDs from Vertex requests', async () => {
     prepareJsonResponse({ content: 'done' });
 
@@ -6922,6 +6960,45 @@ describe('doStream', () => {
               fileUri: 'https://www.youtube.com/watch?v=example',
             },
             videoMetadata,
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('should send mediaProcessing on video file parts', async () => {
+    prepareStreamResponse({ content: ['done'] });
+
+    const result = await model.doStream({
+      prompt: [
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'file',
+              data: {
+                type: 'url',
+                url: new URL('https://www.youtube.com/watch?v=example'),
+              },
+              mediaType: 'video/mp4',
+              providerOptions: { google: { mediaProcessing: 'AGENTIC' } },
+            },
+          ],
+        },
+      ],
+    });
+    await convertReadableStreamToArray(result.stream);
+
+    expect((await server.calls[0].requestBodyJson).contents).toEqual([
+      {
+        role: 'user',
+        parts: [
+          {
+            fileData: {
+              mimeType: 'video/mp4',
+              fileUri: 'https://www.youtube.com/watch?v=example',
+            },
+            mediaProcessing: 'AGENTIC',
           },
         ],
       },

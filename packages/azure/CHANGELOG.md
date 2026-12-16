@@ -1,5 +1,39 @@
 # @ai-sdk/azure
 
+## 4.0.145
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [ea7d695]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+  - @ai-sdk/deepseek@3.0.100
+  - @ai-sdk/openai@4.0.137
+
+## 4.0.144
+
+### Patch Changes
+
+- 96cfeda: fix(azure): read `promptCacheBreakpoint` on messages and content parts under both `providerOptions.azure` and `providerOptions.openai` for Azure OpenAI models. Responses models ignored a breakpoint under `openai`, and chat models ignored one under `azure`, so the breakpoint was not sent.
+- Updated dependencies [96cfeda]
+- Updated dependencies [8f41a51]
+  - @ai-sdk/openai@4.0.136
+
+## 4.0.143
+
+### Patch Changes
+
+- caf9e56: Add model-aware typed `providerOptions` across all model types for Tier 2 providers.
+- Updated dependencies [0aa9b3f]
+- Updated dependencies [7827ef1]
+- Updated dependencies [caf9e56]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/openai@4.0.135
+  - @ai-sdk/deepseek@3.0.99
+  - @ai-sdk/provider-utils@5.0.93
+
 ## 4.0.142
 
 ### Patch Changes

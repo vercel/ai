@@ -1,5 +1,35 @@
 # @ai-sdk/harness-pi
 
+## 2.0.0
+
+### Major Changes
+
+- 759022f: feat(harness): migrate adapter to new `HarnessV2` specification and support durable execution
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [ea7d695]
+- Updated dependencies [759022f]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+  - @ai-sdk/harness@2.0.0
+
+## 1.0.214
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.211
+
+## 1.0.213
+
+### Patch Changes
+
+- Updated dependencies [8e609bb]
+  - @ai-sdk/harness@1.0.210
+  - @ai-sdk/provider-utils@5.0.93
+
 ## 1.0.212
 
 ### Patch Changes

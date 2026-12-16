@@ -1,5 +1,34 @@
 # @ai-sdk/langchain
 
+## 3.0.199
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [8f17ea9]
+- Updated dependencies [96916f5]
+- Updated dependencies [ea7d695]
+- Updated dependencies [1a4307a]
+- Updated dependencies [759022f]
+- Updated dependencies [05fc2d1]
+  - @ai-sdk/provider-utils@5.0.94
+  - ai@7.1.8
+
+## 3.0.198
+
+### Patch Changes
+
+- ai@7.1.7
+
+## 3.0.197
+
+### Patch Changes
+
+- Updated dependencies [0aa9b3f]
+- Updated dependencies [f91a433]
+  - ai@7.1.6
+  - @ai-sdk/provider-utils@5.0.93
+
 ## 3.0.196
 
 ### Patch Changes

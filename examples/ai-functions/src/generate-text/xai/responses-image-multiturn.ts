@@ -12,7 +12,7 @@ async function main() {
 
   console.log('Turn 1: Describe the image');
   const result1 = await generateText({
-    model: xai.responses('grok-4-1-fast-non-reasoning'),
+    model: xai.responses('grok-4.7'),
     messages: [
       {
         role: 'user',
@@ -28,7 +28,7 @@ async function main() {
 
   console.log('Turn 2: Follow-up question about the image');
   const result2 = await generateText({
-    model: xai.responses('grok-4-1-fast-non-reasoning'),
+    model: xai.responses('grok-4.7'),
     messages: [
       {
         role: 'user',

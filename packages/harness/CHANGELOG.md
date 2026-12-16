@@ -1,5 +1,41 @@
 # @ai-sdk/harness
 
+## 2.0.0
+
+### Major Changes
+
+- 759022f: feat(harness): add `HarnessV2` specification focused on durable multitenant-friendly execution and update `HarnessAgent` around it
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [8f17ea9]
+- Updated dependencies [96916f5]
+- Updated dependencies [ea7d695]
+- Updated dependencies [1a4307a]
+- Updated dependencies [759022f]
+- Updated dependencies [05fc2d1]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+  - ai@7.1.8
+
+## 1.0.211
+
+### Patch Changes
+
+- ai@7.1.7
+
+## 1.0.210
+
+### Patch Changes
+
+- 8e609bb: fix(harness-claude-code): a host tool call that the bridge's MCP server rejected was still executed by the host, so Claude's retry ran the tool a second time. The host is now only asked to execute calls the MCP server accepts. A host tool result that arrives after the runtime already settled the call no longer keeps later steps of the turn from ending.
+- Updated dependencies [0aa9b3f]
+- Updated dependencies [f91a433]
+  - ai@7.1.6
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/provider-utils@5.0.93
+
 ## 1.0.209
 
 ### Patch Changes

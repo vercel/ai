@@ -23,6 +23,12 @@ export const googleFilePartOptionsSchema = z.object({
       ]),
     })
     .optional(),
+  /**
+   * Controls how Gemini processes a video file part. `AGENTIC` lets the model
+   * dynamically navigate the video timeline on demand; `STATIC` samples frames
+   * at a fixed rate.
+   */
+  mediaProcessing: z.enum(['AGENTIC', 'STATIC']).optional(),
   documentMetadata: z
     .object({
       /** Page numbers are 1-based and inclusive. */

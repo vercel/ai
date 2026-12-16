@@ -1,5 +1,43 @@
 # @ai-sdk/google-vertex
 
+## 5.0.164
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [ea7d695]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+  - @ai-sdk/anthropic@4.0.122
+  - @ai-sdk/google@4.0.142
+  - @ai-sdk/openai-compatible@3.0.107
+
+## 5.0.163
+
+### Patch Changes
+
+- 2006f96: feat(provider/google-vertex): add decision model support for `gemini-decision-2`
+- Updated dependencies [7181458]
+- Updated dependencies [2006f96]
+  - @ai-sdk/google@4.0.141
+
+## 5.0.162
+
+### Patch Changes
+
+- caf9e56: Add model-aware typed `providerOptions` across all model types for Tier 2 providers.
+- Updated dependencies [0aa9b3f]
+- Updated dependencies [7ea020b]
+- Updated dependencies [084b1f1]
+- Updated dependencies [7827ef1]
+- Updated dependencies [caf9e56]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/google@4.0.140
+  - @ai-sdk/anthropic@4.0.121
+  - @ai-sdk/openai-compatible@3.0.106
+  - @ai-sdk/provider-utils@5.0.93
+
 ## 5.0.161
 
 ### Patch Changes

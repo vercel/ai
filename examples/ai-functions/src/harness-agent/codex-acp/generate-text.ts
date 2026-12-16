@@ -24,7 +24,9 @@ run(async () => {
     console.log('finishReason:', result.finishReason);
     console.log('usage:', result.usage);
   } finally {
-    await session?.destroy();
+    if (session && 'destroy' in session) {
+      await session.destroy();
+    }
     await sandboxSession.destroy();
   }
 });

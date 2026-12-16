@@ -281,6 +281,8 @@ When using OpenAI language models on Azure, you can configure provider-specific 
 
 The same options are also accepted under `providerOptions.azure`. Responses models use `providerOptions.azure` when it is present and `providerOptions.openai` otherwise. Chat and completion models merge both, and `providerOptions.azure` wins when both set the same option.
 
+[Prompt cache breakpoints](/providers/ai-sdk-providers/openai#prompt-caching) on messages and content parts (`promptCacheBreakpoint`) are read from both keys as well. `providerOptions.azure` wins when both set one.
+
 ```ts highlight="12-14,24-26"
 import { azure, type OpenAILanguageModelResponsesOptions } from '@ai-sdk/azure';
 

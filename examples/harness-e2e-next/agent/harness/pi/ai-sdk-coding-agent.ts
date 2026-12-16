@@ -1,5 +1,6 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { pi } from '@ai-sdk/harness-pi';
+import { getOrCreateHarnessSandboxSession } from '@/util/harness-sandbox-session';
 import type { InferUITools, UIMessage } from 'ai';
 import {
   aiSdkCodingSandboxBootstrapHash,
@@ -19,12 +20,27 @@ will exceed sandbox memory. When asked to do this, use the corresponding
 
 export const aiSdkCodingPiHarnessAgent = new HarnessAgent({
   harness: pi,
+  getSandboxSession: ({ sandboxId, abortSignal }) =>
+    getOrCreateHarnessSandboxSession({
+      harness: pi,
+      sandboxConfig: {
+        workDir: aiSdkCodingSandboxWorkDir,
+        bootstrapHash: aiSdkCodingSandboxBootstrapHash,
+        onBootstrap: bootstrapAiSdkCodingRepo,
+      },
+      sandboxId,
+      abortSignal,
+    }),
   instructions,
   sandboxConfig: {
     workDir: aiSdkCodingSandboxWorkDir,
     bootstrapHash: aiSdkCodingSandboxBootstrapHash,
     onBootstrap: bootstrapAiSdkCodingRepo,
     onSession: refreshAiSdkCodingRepo,
+    trustPolicy: {
+      workDirAgentInstructions: true,
+      workDirAgentSkills: true,
+    },
   },
 });
 

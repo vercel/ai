@@ -1,5 +1,35 @@
 # @ai-sdk/code-mode
 
+## 2.0.8
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [8f17ea9]
+- Updated dependencies [96916f5]
+- Updated dependencies [ea7d695]
+- Updated dependencies [1a4307a]
+- Updated dependencies [759022f]
+- Updated dependencies [05fc2d1]
+  - @ai-sdk/provider-utils@5.0.94
+  - ai@7.1.8
+
+## 2.0.7
+
+### Patch Changes
+
+- ai@7.1.7
+
+## 2.0.6
+
+### Patch Changes
+
+- ab44cc3: chore(code-mode): upgrade `run` to 3.0.0. Each invocation now uses a separate native process. Linux requires Bubblewrap and user and network namespaces. Bundled deployments must include the platform executable.
+- Updated dependencies [0aa9b3f]
+- Updated dependencies [f91a433]
+  - ai@7.1.6
+  - @ai-sdk/provider-utils@5.0.93
+
 ## 2.0.5
 
 ### Patch Changes

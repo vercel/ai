@@ -1,5 +1,35 @@
 # @ai-sdk/gateway
 
+## 4.0.170
+
+### Patch Changes
+
+- 8f17ea9: Infer Gateway and upstream `providerOptions` from the selected Gateway model, including when you pass a language model ID directly as a string.
+- ea7d695: feat(provider,ai,gateway): add optional `mediaTypes` to `ImageModelV4Result`
+- Updated dependencies [759022f]
+- Updated dependencies [ea7d695]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+
+## 4.0.169
+
+### Patch Changes
+
+- 0115278: feat(gateway): add the `sessionId` and `sessionAffinity` options to `GatewayProviderOptions`
+
+## 4.0.168
+
+### Patch Changes
+
+- 3ae25a1: feat(provider/gateway): export `gatewayModelCapabilities` to look up a model's capabilities, serving providers, and supported provider options. The lookup returns only public catalog fields and options. Callers can modify the returned capabilities and provider options without affecting later lookups.
+- 400bedd: feat(provider/gateway): populate per-model providerOptions in gateway model catalog
+- 4fd8bd6: chore(provider/gateway): update gateway model settings files
+- caf9e56: Add model-aware typed `providerOptions` across all model types for Tier 2 providers.
+- Updated dependencies [0aa9b3f]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/provider-utils@5.0.93
+
 ## 4.0.167
 
 ### Patch Changes

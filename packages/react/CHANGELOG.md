@@ -1,5 +1,40 @@
 # @ai-sdk/react
 
+## 4.0.204
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [8f17ea9]
+- Updated dependencies [96916f5]
+- Updated dependencies [ea7d695]
+- Updated dependencies [1a4307a]
+- Updated dependencies [759022f]
+- Updated dependencies [05fc2d1]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+  - ai@7.1.8
+  - @ai-sdk/mcp@2.0.117
+
+## 4.0.203
+
+### Patch Changes
+
+- ai@7.1.7
+
+## 4.0.202
+
+### Patch Changes
+
+- cb446fc: fix(react): initialize `MCPAppRenderer` reliably during hydration and reload updated app HTML without adding browser history entries.
+- Updated dependencies [0aa9b3f]
+- Updated dependencies [d3943ba]
+- Updated dependencies [f91a433]
+  - ai@7.1.6
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/mcp@2.0.116
+  - @ai-sdk/provider-utils@5.0.93
+
 ## 4.0.201
 
 ### Patch Changes

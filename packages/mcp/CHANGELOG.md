@@ -1,5 +1,24 @@
 # @ai-sdk/mcp
 
+## 2.0.117
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [ea7d695]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+
+## 2.0.116
+
+### Patch Changes
+
+- d3943ba: fix(mcp): accept `params` (including `cursor`) in `listResourceTemplates` so callers can page through `resources/templates/list` like `listResources` and `listPrompts`, and type `nextCursor` on the result
+- Updated dependencies [0aa9b3f]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/provider-utils@5.0.93
+
 ## 2.0.115
 
 ### Patch Changes

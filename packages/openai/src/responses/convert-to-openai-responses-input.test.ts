@@ -1321,6 +1321,224 @@ describe('convertToOpenAIResponsesInput', () => {
     });
   });
 
+  describe('prompt cache breakpoint provider options keys', () => {
+    const promptCacheBreakpoint = { mode: 'explicit' } as const;
+
+    it('should read breakpoints under the openai key for Azure', async () => {
+      const providerOptions = { openai: { promptCacheBreakpoint } };
+
+      const result = await convertToOpenAIResponsesInput({
+        prompt: [
+          { role: 'system', content: 'Instructions', providerOptions },
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: 'Hello', providerOptions },
+              {
+                type: 'file',
+                mediaType: 'image/png',
+                data: {
+                  type: 'url',
+                  url: new URL('https://example.com/image.png'),
+                },
+                providerOptions,
+              },
+            ],
+          },
+          {
+            role: 'tool',
+            content: [
+              {
+                type: 'tool-result',
+                toolCallId: 'call_scalar',
+                toolName: 'lookup',
+                output: { type: 'text', value: 'stable tool output' },
+                providerOptions,
+              },
+              {
+                type: 'tool-result',
+                toolCallId: 'call_content',
+                toolName: 'lookup',
+                output: {
+                  type: 'content',
+                  value: [
+                    {
+                      type: 'text',
+                      text: 'stable tool content',
+                      providerOptions,
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+        toolNameMapping: testToolNameMapping,
+        systemMessageMode: 'developer',
+        providerOptionsName: 'azure',
+        store: true,
+      });
+
+      expect(result.input).toEqual([
+        {
+          role: 'developer',
+          content: [
+            {
+              type: 'input_text',
+              text: 'Instructions',
+              prompt_cache_breakpoint: promptCacheBreakpoint,
+            },
+          ],
+        },
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'input_text',
+              text: 'Hello',
+              prompt_cache_breakpoint: promptCacheBreakpoint,
+            },
+            {
+              type: 'input_image',
+              image_url: 'https://example.com/image.png',
+              detail: undefined,
+              prompt_cache_breakpoint: promptCacheBreakpoint,
+            },
+          ],
+        },
+        {
+          type: 'function_call_output',
+          call_id: 'call_scalar',
+          output: [
+            {
+              type: 'input_text',
+              text: 'stable tool output',
+              prompt_cache_breakpoint: promptCacheBreakpoint,
+            },
+          ],
+        },
+        {
+          type: 'function_call_output',
+          call_id: 'call_content',
+          output: [
+            {
+              type: 'input_text',
+              text: 'stable tool content',
+              prompt_cache_breakpoint: promptCacheBreakpoint,
+            },
+          ],
+        },
+      ]);
+      expect(result.warnings).toEqual([]);
+    });
+
+    it('should prefer the azure key over the openai key for Azure', async () => {
+      const result = await convertToOpenAIResponsesInput({
+        prompt: [
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'text',
+                text: 'Hello',
+                providerOptions: {
+                  azure: {
+                    promptCacheBreakpoint: { mode: 'explicit', ttl: '12h' },
+                  },
+                  openai: { promptCacheBreakpoint },
+                },
+              },
+            ],
+          },
+        ],
+        toolNameMapping: testToolNameMapping,
+        systemMessageMode: 'system',
+        providerOptionsName: 'azure',
+        store: true,
+      });
+
+      expect(result.input).toEqual([
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'input_text',
+              text: 'Hello',
+              prompt_cache_breakpoint: { mode: 'explicit', ttl: '12h' },
+            },
+          ],
+        },
+      ]);
+    });
+
+    it('should read a breakpoint under the openai key when the azure key has other options', async () => {
+      const result = await convertToOpenAIResponsesInput({
+        prompt: [
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'file',
+                mediaType: 'image/png',
+                data: {
+                  type: 'url',
+                  url: new URL('https://example.com/image.png'),
+                },
+                providerOptions: {
+                  azure: { imageDetail: 'low' },
+                  openai: { promptCacheBreakpoint },
+                },
+              },
+            ],
+          },
+        ],
+        toolNameMapping: testToolNameMapping,
+        systemMessageMode: 'system',
+        providerOptionsName: 'azure',
+        store: true,
+      });
+
+      expect(result.input).toEqual([
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'input_image',
+              image_url: 'https://example.com/image.png',
+              detail: 'low',
+              prompt_cache_breakpoint: promptCacheBreakpoint,
+            },
+          ],
+        },
+      ]);
+    });
+
+    it('should not read breakpoints under the openai key for other provider options names', async () => {
+      const result = await convertToOpenAIResponsesInput({
+        prompt: [
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'text',
+                text: 'Hello',
+                providerOptions: { openai: { promptCacheBreakpoint } },
+              },
+            ],
+          },
+        ],
+        toolNameMapping: testToolNameMapping,
+        systemMessageMode: 'system',
+        providerOptionsName: 'meta',
+        store: true,
+      });
+
+      expect(result.input).toEqual([
+        { role: 'user', content: [{ type: 'input_text', text: 'Hello' }] },
+      ]);
+    });
+  });
+
   describe('user messages', () => {
     it('should convert messages with only a text part to a string content', async () => {
       const result = await convertToOpenAIResponsesInput({

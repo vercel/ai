@@ -1656,6 +1656,47 @@ The following provider options are available:
 
 {/* model-capabilities:google-vertex-transcription:end */}
 
+### Decision Models
+
+Create an experimental decision model with `googleVertex.decisionModel(modelId)`.
+It calls the Gemini Decisions API on Vertex AI for Choice, Score, and Boolean
+questions. For more on decisions with the AI SDK see [Decisions](/docs/ai-sdk-core/decisions).
+
+```ts
+import { createGoogleVertex } from '@ai-sdk/google-vertex';
+import { experimental_decide } from 'ai';
+
+const googleVertex = createGoogleVertex({ location: 'global' });
+
+const { answers } = await experimental_decide({
+  model: googleVertex.decisionModel('gemini-decision-2'),
+  state: 'I was charged twice.',
+  questions: {
+    requestsRefund: {
+      type: 'boolean',
+      instructions: 'Is the customer requesting money back?',
+    },
+    department: {
+      type: 'choice',
+      instructions: 'Which team should handle this?',
+      criteria: { billing: 'Charges and refunds', support: 'Other requests' },
+    },
+  },
+});
+```
+
+The Decisions API on Vertex AI is available in the `global`, `us`, and `eu`
+locations. Other locations return a `404 Method not found` error. Decision
+models require Google Cloud credentials and do not support Express Mode API keys.
+
+Questions, answers, limits, and the result's `providerMetadata.google` are the
+same as for the [Google provider's decision models](/providers/ai-sdk-providers/google#decision-models).
+The visual resolution options are supported as well: set `resolution` on a file
+part or `mediaResolution` on the call under `providerOptions.googleVertex`
+(`providerOptions.vertex` and `providerOptions.google` are also accepted).
+The option types are exported as `GoogleVertexDecisionFileOptions` and
+`GoogleVertexDecisionModelOptions`.
+
 ## Google Vertex Anthropic Provider Usage
 
 The Google Vertex Anthropic provider for the [AI SDK](/docs) offers support for Anthropic's Claude models through the Google Vertex AI APIs. This section provides details on how to set up and use the Google Vertex Anthropic provider.
