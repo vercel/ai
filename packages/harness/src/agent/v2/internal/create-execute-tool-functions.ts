@@ -34,7 +34,7 @@ import {
 } from './builtin-tool-approval-policy';
 import { resolveCanonicalToolCall, resolveToolMetadata } from './builtin-tools';
 import { restrictSandboxSession } from './create-scoped-sandbox-session';
-import { isPlainJSONValue } from './utils';
+import { isPlainJSONValue, isSameJSONValue } from './utils';
 import {
   createToolApprovalUnsupportedError,
   describeToolCallDenial,
@@ -1206,6 +1206,27 @@ export function createExecuteToolFunctions(options: {
         ? builtinTools[toolName]
         : undefined;
       const key = `${TOOL_EFFECT_KEY_PREFIX}${toolCallId}`;
+      const existingEffect = log.getEffect({ key });
+      if (
+        existingEffect != null &&
+        existingEffect.end != null &&
+        !canRetry(existingEffect) &&
+        (existingEffect.start.data.name !==
+          `${TOOL_EFFECT_NAME_PREFIX}${toolName}` ||
+          !isPlainJSONValue({ value: existingEffect.start.data.input }) ||
+          !isSameJSONValue({
+            left: existingEffect.start.data.input as JSONValue,
+            right: input,
+          }))
+      ) {
+        return {
+          type: 'denied',
+          reason:
+            'This tool call ID was already used by a different tool call.',
+        };
+      }
+      const needsPolicyCheck =
+        existingEffect?.end == null || canRetry(existingEffect);
 
       if (execute == null) {
         if (tool == null) {
@@ -1240,9 +1261,6 @@ export function createExecuteToolFunctions(options: {
         const isDisabledByFiltering =
           activeBuiltinToolNames != null &&
           !activeBuiltinToolNames.includes(toolName);
-        const existingEffect = log.getEffect({ key });
-        const needsPolicyCheck =
-          existingEffect?.end == null || canRetry(existingEffect);
         if (isDisabledByFiltering && needsPolicyCheck) {
           const response = await resolveToolCallApproval({
             log,
@@ -1312,9 +1330,6 @@ export function createExecuteToolFunctions(options: {
         return output;
       }
 
-      const existingEffect = log.getEffect({ key });
-      const needsPolicyCheck =
-        existingEffect?.end == null || canRetry(existingEffect);
       if (tool != null && needsPolicyCheck) {
         const activeBuiltinToolNames = getActiveBuiltinToolNames?.();
         const isDisabledByFiltering =
