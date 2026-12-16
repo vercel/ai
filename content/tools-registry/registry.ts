@@ -1062,4 +1062,36 @@ console.log(text);`,
     websiteUrl: 'https://github-tools.com',
     npmUrl: 'https://www.npmjs.com/package/@github-tools/sdk',
   },
+  {
+    slug: 'search-fragments',
+    name: 'Search Fragments',
+    description:
+      'Tells your agent whether a half-remembered thing (a film, song, book, quote, person, place or paper) can be found before it spends effort, then finds it from the clues with quoted sources, or checks an answer against sources. Every result carries a verdict: an answer with sources, leads to follow, or not reachable. Built to decline rather than guess. Free, no API key.',
+    packageName: '@searchfragments/ai-sdk',
+    tags: ['search', 'verification', 'fact-checking', 'mcp'],
+    installCommand: {
+      pnpm: 'pnpm add @searchfragments/ai-sdk ai zod',
+      npm: 'npm install @searchfragments/ai-sdk ai zod',
+      yarn: 'yarn add @searchfragments/ai-sdk ai zod',
+      bun: 'bun add @searchfragments/ai-sdk ai zod',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import {
+  searchFragmentsTools,
+  SEARCH_FRAGMENTS_SYSTEM_PROMPT,
+} from '@searchfragments/ai-sdk';
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  system: SEARCH_FRAGMENTS_SYSTEM_PROMPT,
+  prompt: 'the film where a man checks into a hotel room that floods and he cannot leave',
+  tools: searchFragmentsTools(),
+  stopWhen: isStepCount(4),
+});
+
+console.log(text);`,
+    docsUrl: 'https://searchfragments.com/docs#ai-sdk',
+    websiteUrl: 'https://searchfragments.com',
+    npmUrl: 'https://www.npmjs.com/package/@searchfragments/ai-sdk',
+  },
 ];
