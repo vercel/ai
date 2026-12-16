@@ -60,17 +60,26 @@ function clonePlainData(value: unknown, seen: Map<object, unknown>): unknown {
   const array = Array.isArray(value);
   if (!array && Object.getPrototypeOf(value) !== Object.prototype)
     return unsupported;
-  const copy = array ? new Array(value.length) : {};
+
+  // Step markers and many tool results have a single field. Give the copy
+  // its own slot up front, including for keys inherited from Object.prototype.
+  const keys = Object.keys(value);
+  const singleKey = !array && keys.length === 1;
+  const copy = array
+    ? new Array(value.length)
+    : singleKey
+      ? { [keys[0]]: undefined }
+      : {};
   seen.set(value, copy);
 
-  for (const key of Object.keys(value)) {
+  for (const key of keys) {
     const property = Object.getOwnPropertyDescriptor(value, key);
     if (!property || !('value' in property)) return unsupported;
     const child = clonePlainData(property.value, seen);
     if (child === unsupported) return unsupported;
-    // Assignment is faster for new keys. Define inherited keys explicitly
-    // so a setter on Object.prototype or Array.prototype can't intercept them.
-    if (!(key in copy)) {
+    // Only assign directly if we already created an own slot or the key
+    // is absent. An inherited setter must never intercept the assignment.
+    if (singleKey || !(key in copy)) {
       (copy as Record<string, unknown>)[key] = child;
       continue;
     }

@@ -2,6 +2,7 @@ import type { ToolSet } from '@ai-sdk/provider-utils';
 import { getUIMessageSnapshot } from '../ui-message-stream/ui-message-snapshot';
 import type { UIMessage } from '../ui/ui-messages';
 import type { EnrichedStreamPart } from './stream-text';
+import type { TextStreamToolResultPart } from './stream-text-result';
 
 type TextPrefix = { text: string };
 
@@ -30,7 +31,9 @@ export function createToolResultReplay<
     const { message } = snapshot;
     if (!Array.isArray(message.parts)) return chunk;
     const parts = message.parts.slice();
-    const texts: StoredText[] = [];
+    // Preallocate only the slots we may retain. Most snapshots have one.
+    const texts = new Array<StoredText>(snapshot.texts.length);
+    let count = 0;
     for (const { index, text, source, seeded } of snapshot.texts) {
       const item = parts[index];
       // A tool may edit, reorder or replace parts before yielding a snapshot.
@@ -50,19 +53,41 @@ export function createToolResultReplay<
       } else if (text.length > prefix.text.length) {
         prefix.text = text;
       }
-      texts.push({ index, prefix, length: text.length });
+      texts[count++] = { index, prefix, length: text.length };
       parts[index] = { ...item, text: '' };
     }
-    if (texts.length === 0) return chunk;
+    if (count === 0) return chunk;
+    texts.length = count;
 
     const stored = { ...part, output: { ...message, parts } };
-    return {
-      get part() {
-        return { ...stored, output: restoreMessage(stored.output, texts) };
-      },
-      partialOutput: chunk.partialOutput,
-    };
+    return new ReplayToolResult<TOOLS, PARTIAL_OUTPUT>(
+      stored,
+      texts,
+      chunk.partialOutput,
+    );
   };
+}
+
+// A long stream keeps one of these per update. Share the getter across
+// updates instead of retaining a closure for every preliminary result.
+class ReplayToolResult<
+  TOOLS extends ToolSet,
+  PARTIAL_OUTPUT,
+> implements EnrichedStreamPart<TOOLS, PARTIAL_OUTPUT> {
+  constructor(
+    private readonly stored: TextStreamToolResultPart<TOOLS> & {
+      output: UIMessage;
+    },
+    private readonly texts: StoredText[],
+    readonly partialOutput: PARTIAL_OUTPUT | undefined,
+  ) {}
+
+  get part() {
+    return {
+      ...this.stored,
+      output: restoreMessage(this.stored.output, this.texts),
+    };
+  }
 }
 
 function restoreMessage(message: UIMessage, texts: StoredText[]): UIMessage {

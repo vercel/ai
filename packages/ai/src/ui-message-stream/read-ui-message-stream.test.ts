@@ -685,6 +685,27 @@ describe('readUIMessageStream', () => {
     }
   });
 
+  it('preserves cycles through a single own __proto__ property', async () => {
+    const metadata: Record<string, unknown> = {};
+    Object.defineProperty(metadata, '__proto__', {
+      value: metadata,
+      enumerable: true,
+    });
+    const [snapshot] = await convertAsyncIterableToArray(
+      readUIMessageStream<UIMessage<typeof metadata>>({
+        message: { id: '1', role: 'assistant', parts: [], metadata },
+        stream: createUIMessageStream([{ type: 'text-start', id: 'text' }]),
+      }),
+    );
+
+    const copy = snapshot.metadata!;
+    expect(copy).not.toBe(metadata);
+    expect(Object.getPrototypeOf(copy)).toBe(Object.prototype);
+    expect(Object.getOwnPropertyDescriptor(copy, '__proto__')?.value).toBe(
+      copy,
+    );
+  });
+
   it('preserves shared references and uses native clone semantics for non-plain data', async () => {
     const shared = { name: 'value' };
     const metadata = { left: shared, right: shared, date: new Date(123) };

@@ -48,6 +48,29 @@ describe('tool result replay', () => {
     });
   });
 
+  it('replays unedited prefixes when a tool changes one of several streaming parts', () => {
+    const prepare = createToolResultReplay();
+    const message: UIMessage = {
+      id: '1',
+      role: 'assistant',
+      parts: [
+        { type: 'text', state: 'streaming', text: 'one' },
+        { type: 'text', state: 'streaming', text: 'two' },
+        { type: 'text', state: 'streaming', text: 'three' },
+      ],
+    };
+    const snapshot = createUIMessageSnapshot(message, false);
+    snapshot.parts[1] = { type: 'text', state: 'done', text: 'edited' };
+    const earlier = prepare(result(snapshot));
+    for (const part of message.parts) {
+      if (part.type === 'text') part.text += ' more';
+    }
+    const later = prepare(result(createUIMessageSnapshot(message, false)));
+
+    expect(earlier.part).toMatchObject({ output: snapshot });
+    expect(later.part).toMatchObject({ output: message });
+  });
+
   it('preserves earlier text if a caller rewrites a seeded part', () => {
     const prepare = createToolResultReplay();
     const text: TextUIPart = {
