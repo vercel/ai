@@ -9,6 +9,7 @@ import {
 } from '@ai-sdk/provider';
 import { gateway } from '@ai-sdk/gateway';
 import {
+  type Context,
   createIdGenerator,
   type ToolSet,
   withUserAgentSuffix,
@@ -68,7 +69,7 @@ const generateCallId = createIdGenerator({
 /**
  * Requests cancellation of a batch.
  */
-export async function cancelBatch({
+export async function cancelBatch<RUNTIME_CONTEXT extends Context = Context>({
   provider,
   batch,
   providerOptions,
@@ -76,10 +77,10 @@ export async function cancelBatch({
   headers,
   timeout,
   telemetry,
-  runtimeContext = {},
+  runtimeContext = {} as RUNTIME_CONTEXT,
   onStart,
   onEnd,
-}: CancelBatchOptions): Promise<CancelBatchResult> {
+}: CancelBatchOptions<RUNTIME_CONTEXT>): Promise<CancelBatchResult> {
   const batchApi = resolveBatchApi(provider);
   validateBatchReference({ batchApi, batch });
 
@@ -95,18 +96,17 @@ export async function cancelBatch({
     abortSignal,
     getTotalTimeoutMs(timeout),
   );
-  const startEvent = {
-    callId: generateCallId(),
-    operationId: 'ai.cancelBatch' as const,
-    provider: batchApi.provider,
-    runtimeContext,
-    batchId: batch.id,
-  };
 
   return await runTracedBatchOperation({
     type: 'experimental_cancelBatch',
     telemetry,
-    startEvent,
+    createStartEvent: () => ({
+      callId: generateCallId(),
+      operationId: 'ai.cancelBatch' as const,
+      provider: batchApi.provider,
+      runtimeContext,
+      batchId: batch.id,
+    }),
     onStart,
     onEnd,
     execute: () =>
@@ -116,14 +116,14 @@ export async function cancelBatch({
         abortSignal: operationAbortSignal,
         headers: withUserAgentSuffix(headers ?? {}, `ai/${VERSION}`),
       }),
-    createEndEvent: () => startEvent,
+    createEndEvent: startEvent => startEvent,
   });
 }
 
 /**
  * Lists a page of batches.
  */
-export async function listBatches({
+export async function listBatches<RUNTIME_CONTEXT extends Context = Context>({
   provider,
   providerOptions,
   limit,
@@ -133,10 +133,10 @@ export async function listBatches({
   headers,
   timeout,
   telemetry,
-  runtimeContext = {},
+  runtimeContext = {} as RUNTIME_CONTEXT,
   onStart,
   onEnd,
-}: ListBatchesOptions = {}): Promise<ListBatchesResult> {
+}: ListBatchesOptions<RUNTIME_CONTEXT> = {}): Promise<ListBatchesResult> {
   const batchApi = resolveBatchApi(provider);
 
   const doListBatches = batchApi.doListBatches?.bind(batchApi);
@@ -155,18 +155,17 @@ export async function listBatches({
     maxRetries,
     abortSignal: operationAbortSignal,
   });
-  const startEvent = {
-    callId: generateCallId(),
-    operationId: 'ai.listBatches' as const,
-    provider: batchApi.provider,
-    runtimeContext,
-    ...(limit != null && { limit }),
-  };
 
   return await runTracedBatchOperation({
     type: 'experimental_listBatches',
     telemetry,
-    startEvent,
+    createStartEvent: () => ({
+      callId: generateCallId(),
+      operationId: 'ai.listBatches' as const,
+      provider: batchApi.provider,
+      runtimeContext,
+      ...(limit != null && { limit }),
+    }),
     onStart,
     onEnd,
     execute: async (): Promise<ListBatchesResult> => {
@@ -191,7 +190,7 @@ export async function listBatches({
         ...(providerMetadata != null && { providerMetadata }),
       };
     },
-    createEndEvent: result => ({
+    createEndEvent: (startEvent, result) => ({
       ...startEvent,
       batchCount: result.batches.length,
       hasMore: result.nextCursor != null,
@@ -205,6 +204,7 @@ export async function listBatches({
 export async function startBatch<
   TOOLS extends ToolSet,
   PROVIDER extends BatchProvider,
+  RUNTIME_CONTEXT extends Context = Context,
 >({
   provider,
   requests,
@@ -215,10 +215,14 @@ export async function startBatch<
   headers,
   timeout,
   telemetry,
-  runtimeContext = {},
+  runtimeContext = {} as RUNTIME_CONTEXT,
   onStart,
   onEnd,
-}: StartBatchOptions<TOOLS, PROVIDER>): Promise<StartBatchResult> {
+}: StartBatchOptions<
+  TOOLS,
+  PROVIDER,
+  RUNTIME_CONTEXT
+>): Promise<StartBatchResult> {
   validateRequests(requests);
 
   const batchApi = resolveBatchApi(provider);
@@ -226,19 +230,18 @@ export async function startBatch<
     abortSignal,
     getTotalTimeoutMs(timeout),
   );
-  const startEvent = {
-    callId: generateCallId(),
-    operationId: 'ai.startBatch' as const,
-    provider: batchApi.provider,
-    runtimeContext,
-    requestCount: requests.length,
-    models: summarizeBatchModels(requests),
-  };
 
   return await runTracedBatchOperation({
     type: 'experimental_startBatch',
     telemetry,
-    startEvent,
+    createStartEvent: () => ({
+      callId: generateCallId(),
+      operationId: 'ai.startBatch' as const,
+      provider: batchApi.provider,
+      runtimeContext,
+      requestCount: requests.length,
+      models: summarizeBatchModels(requests),
+    }),
     onStart,
     onEnd,
     execute: async (): Promise<StartBatchResult> => {
@@ -353,7 +356,7 @@ export async function startBatch<
         warnings,
       };
     },
-    createEndEvent: result => ({
+    createEndEvent: (startEvent, result) => ({
       ...startEvent,
       batchId: result.id,
       ...pickBatchStatusSummary(result),
@@ -388,7 +391,9 @@ function validateCompatibleTools({
 /**
  * Retrieves the latest normalized status for a batch.
  */
-export async function getBatchStatus({
+export async function getBatchStatus<
+  RUNTIME_CONTEXT extends Context = Context,
+>({
   provider,
   batch,
   providerOptions,
@@ -397,10 +402,10 @@ export async function getBatchStatus({
   headers,
   timeout,
   telemetry,
-  runtimeContext = {},
+  runtimeContext = {} as RUNTIME_CONTEXT,
   onStart,
   onEnd,
-}: GetBatchStatusOptions): Promise<BatchStatus> {
+}: GetBatchStatusOptions<RUNTIME_CONTEXT>): Promise<BatchStatus> {
   const batchApi = resolveBatchApi(provider);
   validateBatchReference({ batchApi, batch });
 
@@ -412,18 +417,17 @@ export async function getBatchStatus({
     maxRetries,
     abortSignal: operationAbortSignal,
   });
-  const startEvent = {
-    callId: generateCallId(),
-    operationId: 'ai.getBatchStatus' as const,
-    provider: batchApi.provider,
-    runtimeContext,
-    batchId: batch.id,
-  };
 
   return await runTracedBatchOperation({
     type: 'experimental_getBatchStatus',
     telemetry,
-    startEvent,
+    createStartEvent: () => ({
+      callId: generateCallId(),
+      operationId: 'ai.getBatchStatus' as const,
+      provider: batchApi.provider,
+      runtimeContext,
+      batchId: batch.id,
+    }),
     onStart,
     onEnd,
     execute: () =>
@@ -435,7 +439,7 @@ export async function getBatchStatus({
           headers: withUserAgentSuffix(headers ?? {}, `ai/${VERSION}`),
         }),
       ),
-    createEndEvent: status => ({
+    createEndEvent: (startEvent, status) => ({
       ...startEvent,
       ...pickBatchStatusSummary(status),
     }),
@@ -448,6 +452,7 @@ export async function getBatchStatus({
 export function getBatchResults<
   TOOLS extends ToolSet,
   OUTPUT extends Output | undefined = undefined,
+  RUNTIME_CONTEXT extends Context = Context,
 >({
   provider,
   batch,
@@ -459,10 +464,10 @@ export function getBatchResults<
   headers,
   timeout,
   telemetry,
-  runtimeContext = {},
+  runtimeContext = {} as RUNTIME_CONTEXT,
   onStart,
   onEnd,
-}: GetBatchResultsOptions<TOOLS, OUTPUT>) {
+}: GetBatchResultsOptions<TOOLS, OUTPUT, RUNTIME_CONTEXT>) {
   const batchApi = resolveBatchApi(provider);
   validateBatchReference({ batchApi, batch });
 
@@ -476,13 +481,7 @@ export function getBatchResults<
     maxRetries,
     abortSignal: operationAbortSignal,
   });
-  const startEvent = {
-    callId: generateCallId(),
-    operationId: 'ai.getBatchResults' as const,
-    provider: batchApi.provider,
-    runtimeContext,
-    batchId: batch.id,
-  };
+  const countResults = telemetry?.isEnabled !== false || onEnd != null;
   const resultCounts = {
     succeeded: 0,
     failed: 0,
@@ -502,7 +501,9 @@ export function getBatchResults<
         output,
         abortSignal: operationAbortSignal,
       });
-      resultCounts[convertedItem.status] += 1;
+      if (countResults) {
+        resultCounts[convertedItem.status] += 1;
+      }
       controller.enqueue(convertedItem);
     },
 
@@ -520,7 +521,13 @@ export function getBatchResults<
   void runTracedBatchOperation({
     type: 'experimental_getBatchResults',
     telemetry,
-    startEvent,
+    createStartEvent: () => ({
+      callId: generateCallId(),
+      operationId: 'ai.getBatchResults' as const,
+      provider: batchApi.provider,
+      runtimeContext,
+      batchId: batch.id,
+    }),
     onStart,
     onEnd,
     execute: async () => {
@@ -539,7 +546,7 @@ export function getBatchResults<
         preventClose: true,
       });
     },
-    createEndEvent: () => ({ ...startEvent, resultCounts }),
+    createEndEvent: startEvent => ({ ...startEvent, resultCounts }),
   })
     .then(() => transform.writable.close())
     .catch(error => transform.writable.abort(error).catch(() => {}));

@@ -1,11 +1,17 @@
 import { expectTypeOf, it } from 'vitest';
-import type {
-  Experimental_BatchEndEvent,
-  Experimental_BatchStartEvent,
-  Experimental_StartBatchOptions,
-  Experimental_GetBatchResultsOptions,
-  Telemetry,
-  TelemetryOptions,
+import {
+  experimental_startBatch as startBatch,
+  experimental_cancelBatch as cancelBatch,
+  experimental_listBatches as listBatches,
+  experimental_getBatchStatus as getBatchStatus,
+  experimental_getBatchResults as getBatchResults,
+  type Experimental_BatchReference,
+  type Experimental_BatchEndEvent,
+  type Experimental_BatchStartEvent,
+  type Experimental_StartBatchOptions,
+  type Experimental_GetBatchResultsOptions,
+  type Telemetry,
+  type TelemetryOptions,
 } from '../index';
 
 it('keeps batch events separate from stable lifecycle callbacks', () => {
@@ -46,4 +52,56 @@ it('narrows batch summaries by operation ID', () => {
     },
   };
   expectTypeOf(integration).toMatchTypeOf<Telemetry>();
+});
+
+it('infers runtime context for all batch callbacks and telemetry inclusion', () => {
+  const runtimeContext = { jobId: 'job', attempt: 1 };
+  const batch: Experimental_BatchReference = {
+    version: 2,
+    id: 'batch',
+    provider: 'test',
+  };
+  startBatch({
+    requests: [{ id: 'one', type: 'text', model: 'test', prompt: 'hello' }],
+    runtimeContext,
+    telemetry: { includeRuntimeContext: { jobId: true } },
+    onStart(event) {
+      expectTypeOf(event.runtimeContext).toEqualTypeOf<typeof runtimeContext>();
+    },
+    onEnd(event) {
+      expectTypeOf(event.runtimeContext).toEqualTypeOf<typeof runtimeContext>();
+    },
+  });
+  getBatchStatus({
+    batch,
+    runtimeContext,
+    telemetry: {
+      // @ts-expect-error Only keys from runtimeContext can be selected.
+      includeRuntimeContext: { unknownKey: true },
+    },
+    onEnd(event) {
+      expectTypeOf(event.runtimeContext.attempt).toEqualTypeOf<number>();
+    },
+  });
+  getBatchResults({
+    batch,
+    runtimeContext,
+    onEnd(event) {
+      expectTypeOf(event.runtimeContext.jobId).toEqualTypeOf<string>();
+      expectTypeOf(event.resultCounts.failed).toEqualTypeOf<number>();
+    },
+  });
+  cancelBatch({
+    batch,
+    runtimeContext,
+    onStart(event) {
+      expectTypeOf(event.runtimeContext).toEqualTypeOf<typeof runtimeContext>();
+    },
+  });
+  listBatches({
+    runtimeContext,
+    onEnd(event) {
+      expectTypeOf(event.runtimeContext).toEqualTypeOf<typeof runtimeContext>();
+    },
+  });
 });
