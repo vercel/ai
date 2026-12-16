@@ -34,6 +34,7 @@ export {
   type GrepToolInput,
   type LsOperations,
   type LsToolInput,
+  type ProviderConfig,
   type ReadOperations,
   type ReadToolDetails,
   type ReadToolInput,
@@ -42,3 +43,10 @@ export {
   type WriteOperations,
   type WriteToolInput,
 } from '@earendil-works/pi-coding-agent';
+
+/**
+ * Wraps raw bytes as a Node `Buffer` for Pi's `ReadOperations.readFile`.
+ */
+export function toReadFileResult(bytes: Uint8Array): Buffer {
+  return Buffer.from(bytes);
+}

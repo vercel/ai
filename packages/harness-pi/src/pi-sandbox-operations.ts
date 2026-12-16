@@ -2,6 +2,7 @@ import { createGlobMatcherV2, shellQuote } from '@ai-sdk/harness/utils';
 import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
 import {
   formatSize,
+  toReadFileResult,
   type EditOperations,
   type FindOperations,
   type LsOperations,
@@ -532,9 +533,7 @@ export function createPiSandboxOperations(options: {
   return {
     async readFile(filePath) {
       const bytes = await readBytes(filePath);
-      return typeof Buffer !== 'undefined'
-        ? Buffer.from(bytes)
-        : (bytes as Buffer);
+      return toReadFileResult(bytes);
     },
     async access(filePath) {
       /*

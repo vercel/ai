@@ -1,3 +1,7 @@
+import {
+  convertBase64ToUint8Array,
+  convertUint8ArrayToBase64,
+} from '@ai-sdk/provider-utils';
 import type { AgentToolResult } from '@earendil-works/pi-agent-core';
 import type { ImageContent, TextContent } from '@earendil-works/pi-ai';
 import {
@@ -13,6 +17,9 @@ import {
   type ReadToolInput,
 } from './pi-coding-agent-compat.node';
 import path from 'node:path';
+import { utf8ByteLength } from './pi-utf8';
+
+const textDecoder = new TextDecoder();
 
 const MAX_IMAGE_DIMENSION = 16_384;
 const MAX_IMAGE_PIXELS = 64_000_000;
@@ -36,9 +43,25 @@ type ImageDimensions = {
 };
 
 /**
+ * Decodes an ASCII byte slice from a `Uint8Array`.
+ */
+function readAscii(options: {
+  readonly bytes: Uint8Array;
+  readonly start: number;
+  readonly end: number;
+}): string {
+  const { bytes, start, end } = options;
+  let result = '';
+  for (let i = start; i < end; i++) {
+    result += String.fromCharCode(bytes[i]);
+  }
+  return result;
+}
+
+/**
  * Reads PNG dimensions from the `IHDR` chunk.
  */
-function readPngDimensions(buffer: Buffer): ImageDimensions | null {
+function readPngDimensions(buffer: Uint8Array): ImageDimensions | null {
   if (
     buffer.length < 24 ||
     buffer[0] !== 0x89 ||
@@ -49,36 +72,51 @@ function readPngDimensions(buffer: Buffer): ImageDimensions | null {
     buffer[5] !== 0x0a ||
     buffer[6] !== 0x1a ||
     buffer[7] !== 0x0a ||
-    buffer.toString('ascii', 12, 16) !== 'IHDR'
+    readAscii({ bytes: buffer, start: 12, end: 16 }) !== 'IHDR'
   ) {
     return null;
   }
+  const view = new DataView(
+    buffer.buffer,
+    buffer.byteOffset,
+    buffer.byteLength,
+  );
   return {
-    width: buffer.readUInt32BE(16),
-    height: buffer.readUInt32BE(20),
+    width: view.getUint32(16, false),
+    height: view.getUint32(20, false),
   };
 }
 
 /**
  * Reads GIF dimensions from the logical screen descriptor.
  */
-function readGifDimensions(buffer: Buffer): ImageDimensions | null {
+function readGifDimensions(buffer: Uint8Array): ImageDimensions | null {
   if (buffer.length < 10) return null;
-  const header = buffer.toString('ascii', 0, 6);
+  const header = readAscii({ bytes: buffer, start: 0, end: 6 });
   if (header !== 'GIF87a' && header !== 'GIF89a') return null;
+  const view = new DataView(
+    buffer.buffer,
+    buffer.byteOffset,
+    buffer.byteLength,
+  );
   return {
-    width: buffer.readUInt16LE(6),
-    height: buffer.readUInt16LE(8),
+    width: view.getUint16(6, true),
+    height: view.getUint16(8, true),
   };
 }
 
 /**
  * Reads JPEG dimensions from the first Start Of Frame (`SOF*`) marker.
  */
-function readJpegDimensions(buffer: Buffer): ImageDimensions | null {
+function readJpegDimensions(buffer: Uint8Array): ImageDimensions | null {
   if (buffer.length < 4 || buffer[0] !== 0xff || buffer[1] !== 0xd8) {
     return null;
   }
+  const view = new DataView(
+    buffer.buffer,
+    buffer.byteOffset,
+    buffer.byteLength,
+  );
   let offset = 2;
   let segments = 0;
   while (offset + 1 < buffer.length && segments < MAX_JPEG_SEGMENTS) {
@@ -95,7 +133,7 @@ function readJpegDimensions(buffer: Buffer): ImageDimensions | null {
       continue;
     }
     if (offset + 2 > buffer.length) return null;
-    const segmentLength = buffer.readUInt16BE(offset);
+    const segmentLength = view.getUint16(offset, false);
     if (segmentLength < 2 || offset + segmentLength > buffer.length) {
       return null;
     }
@@ -107,8 +145,8 @@ function readJpegDimensions(buffer: Buffer): ImageDimensions | null {
     if (isSof) {
       if (segmentLength < 7) return null;
       return {
-        height: buffer.readUInt16BE(offset + 3),
-        width: buffer.readUInt16BE(offset + 5),
+        height: view.getUint16(offset + 3, false),
+        width: view.getUint16(offset + 5, false),
       };
     }
     offset += segmentLength;
@@ -119,23 +157,28 @@ function readJpegDimensions(buffer: Buffer): ImageDimensions | null {
 /**
  * Reads WebP dimensions from `VP8 `, `VP8L`, or `VP8X` chunks.
  */
-function readWebpDimensions(buffer: Buffer): ImageDimensions | null {
+function readWebpDimensions(buffer: Uint8Array): ImageDimensions | null {
   if (
     buffer.length < 30 ||
-    buffer.toString('ascii', 0, 4) !== 'RIFF' ||
-    buffer.toString('ascii', 8, 12) !== 'WEBP'
+    readAscii({ bytes: buffer, start: 0, end: 4 }) !== 'RIFF' ||
+    readAscii({ bytes: buffer, start: 8, end: 12 }) !== 'WEBP'
   ) {
     return null;
   }
-  const chunkType = buffer.toString('ascii', 12, 16);
+  const view = new DataView(
+    buffer.buffer,
+    buffer.byteOffset,
+    buffer.byteLength,
+  );
+  const chunkType = readAscii({ bytes: buffer, start: 12, end: 16 });
   if (chunkType === 'VP8X') {
-    const width = 1 + buffer.readUIntLE(24, 3);
-    const height = 1 + buffer.readUIntLE(27, 3);
+    const width = 1 + (buffer[24] | (buffer[25] << 8) | (buffer[26] << 16));
+    const height = 1 + (buffer[27] | (buffer[28] << 8) | (buffer[29] << 16));
     return { width, height };
   }
   if (chunkType === 'VP8L') {
     if (buffer[20] !== 0x2f) return null;
-    const bits = buffer.readUInt32LE(21);
+    const bits = view.getUint32(21, true);
     return {
       width: (bits & 0x3fff) + 1,
       height: ((bits >> 14) & 0x3fff) + 1,
@@ -146,8 +189,8 @@ function readWebpDimensions(buffer: Buffer): ImageDimensions | null {
       return null;
     }
     return {
-      width: buffer.readUInt16LE(26) & 0x3fff,
-      height: buffer.readUInt16LE(28) & 0x3fff,
+      width: view.getUint16(26, true) & 0x3fff,
+      height: view.getUint16(28, true) & 0x3fff,
     };
   }
   return null;
@@ -158,7 +201,7 @@ function readWebpDimensions(buffer: Buffer): ImageDimensions | null {
  * (image spatial extents) box with bounded depth and box count.
  */
 function findAvifIspeDimensions(options: {
-  readonly buffer: Buffer;
+  readonly buffer: Uint8Array;
   readonly start: number;
   readonly end: number;
   readonly depth: number;
@@ -167,17 +210,26 @@ function findAvifIspeDimensions(options: {
   const { buffer, start, end, depth, state } = options;
   if (depth > MAX_ISOBMFF_DEPTH) return null;
 
+  const view = new DataView(
+    buffer.buffer,
+    buffer.byteOffset,
+    buffer.byteLength,
+  );
   let offset = start;
   while (offset + 8 <= end && state.boxes < MAX_ISOBMFF_BOXES) {
     state.boxes += 1;
-    let size = buffer.readUInt32BE(offset);
-    const type = buffer.toString('ascii', offset + 4, offset + 8);
+    let size = view.getUint32(offset, false);
+    const type = readAscii({
+      bytes: buffer,
+      start: offset + 4,
+      end: offset + 8,
+    });
     let headerSize = 8;
 
     if (size === 1) {
       if (offset + 16 > end) return null;
-      const hi = buffer.readUInt32BE(offset + 8);
-      const lo = buffer.readUInt32BE(offset + 12);
+      const hi = view.getUint32(offset + 8, false);
+      const lo = view.getUint32(offset + 12, false);
       if (hi > 0) return null;
       size = lo;
       headerSize = 16;
@@ -192,8 +244,8 @@ function findAvifIspeDimensions(options: {
     if (type === 'ispe') {
       if (boxEnd - payloadStart < 12) return null;
       return {
-        width: buffer.readUInt32BE(payloadStart + 4),
-        height: buffer.readUInt32BE(payloadStart + 8),
+        width: view.getUint32(payloadStart + 4, false),
+        height: view.getUint32(payloadStart + 8, false),
       };
     }
 
@@ -228,8 +280,11 @@ function findAvifIspeDimensions(options: {
 /**
  * Reads AVIF dimensions from its ISO BMFF `ispe` box.
  */
-function readAvifDimensions(buffer: Buffer): ImageDimensions | null {
-  if (buffer.length < 12 || buffer.toString('ascii', 4, 8) !== 'ftyp') {
+function readAvifDimensions(buffer: Uint8Array): ImageDimensions | null {
+  if (
+    buffer.length < 12 ||
+    readAscii({ bytes: buffer, start: 4, end: 8 }) !== 'ftyp'
+  ) {
     return null;
   }
   return findAvifIspeDimensions({
@@ -246,7 +301,7 @@ function readAvifDimensions(buffer: Buffer): ImageDimensions | null {
  * AVIF before invoking any host-side image decoder.
  */
 function readImageDimensions(options: {
-  readonly buffer: Buffer;
+  readonly buffer: Uint8Array;
   readonly mimeType: string;
 }): ImageDimensions | null {
   switch (baseMimeType(options.mimeType)) {
@@ -301,7 +356,7 @@ async function processImageBuffer(options: {
   /**
    * Raw image bytes read from the sandbox.
    */
-  buffer: Buffer;
+  buffer: Uint8Array;
 
   /**
    * Detected MIME type of the image.
@@ -347,15 +402,23 @@ async function processImageBuffer(options: {
   }
 
   const normalizedMimeType = normalizeSupportedImageMimeType(mimeType);
+  const inputBytes = new Uint8Array(
+    buffer.buffer,
+    buffer.byteOffset,
+    buffer.byteLength,
+  );
   let bytes: Uint8Array;
   let resolvedMimeType: string;
   let convertedFrom: string | undefined;
 
   if (normalizedMimeType != null) {
-    bytes = new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+    bytes = inputBytes;
     resolvedMimeType = normalizedMimeType;
   } else {
-    const converted = await convertToPng(buffer.toString('base64'), mimeType);
+    const converted = await convertToPng(
+      convertUint8ArrayToBase64(inputBytes),
+      mimeType,
+    );
     if (converted == null) {
       return {
         ok: false,
@@ -363,12 +426,7 @@ async function processImageBuffer(options: {
           '[Image omitted: could not be converted to a supported inline image format.]',
       };
     }
-    const pngBuffer = Buffer.from(converted.data, 'base64');
-    bytes = new Uint8Array(
-      pngBuffer.buffer,
-      pngBuffer.byteOffset,
-      pngBuffer.byteLength,
-    );
+    bytes = convertBase64ToUint8Array(converted.data);
     resolvedMimeType = converted.mimeType;
     convertedFrom = baseMimeType(mimeType);
   }
@@ -406,7 +464,7 @@ async function processImageBuffer(options: {
   }
   return {
     ok: true,
-    data: Buffer.from(bytes).toString('base64'),
+    data: convertUint8ArrayToBase64(bytes),
     mimeType: resolvedMimeType,
     hints,
   };
@@ -417,9 +475,9 @@ async function processImageBuffer(options: {
  */
 function selectLinesFromBuffer(options: {
   /**
-   * File content as a UTF-8 buffer.
+   * File content as a UTF-8 byte array.
    */
-  buffer: Buffer;
+  buffer: Uint8Array;
 
   /**
    * Zero-based line index to start reading from.
@@ -432,7 +490,7 @@ function selectLinesFromBuffer(options: {
   limit?: number;
 }) {
   const { buffer, startLine, limit } = options;
-  const allLines = buffer.toString('utf-8').split('\n');
+  const allLines = textDecoder.decode(buffer).split('\n');
   const endLine =
     limit === undefined
       ? undefined
@@ -441,7 +499,7 @@ function selectLinesFromBuffer(options: {
     allLines.slice(startLine, endLine).join('\n'),
   );
   const firstLineBytes = truncation.firstLineExceedsLimit
-    ? Buffer.byteLength(allLines[startLine] ?? '', 'utf-8')
+    ? utf8ByteLength(allLines[startLine] ?? '')
     : 0;
   return { totalFileLines: allLines.length, truncation, firstLineBytes };
 }

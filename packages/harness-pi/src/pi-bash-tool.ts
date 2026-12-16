@@ -345,7 +345,7 @@ async function executeBash(options: {
     }
     const content = output.snapshot().content;
     if (content === lastEmittedContent) return;
-    const contentBytes = Buffer.byteLength(content, 'utf-8');
+    const contentBytes = utf8ByteLength(content);
     if (progressBytesEmitted + contentBytes > MAX_PROGRESS_UPDATE_BYTES) {
       progressBytesEmitted = MAX_PROGRESS_UPDATE_BYTES;
       return;

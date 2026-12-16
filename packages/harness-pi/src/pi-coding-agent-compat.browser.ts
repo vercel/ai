@@ -11,6 +11,7 @@ import type {
   GrepToolInput,
   LsOperations,
   LsToolInput,
+  ProviderConfig,
   ReadOperations,
   ReadToolDetails,
   ReadToolInput,
@@ -34,6 +35,7 @@ export type {
   GrepToolInput,
   LsOperations,
   LsToolInput,
+  ProviderConfig,
   ReadOperations,
   ReadToolDetails,
   ReadToolInput,
@@ -658,4 +660,11 @@ export async function resizeImage(
  */
 export function formatDimensionNote(_result: ResizedImage): string | undefined {
   return undefined;
+}
+
+/**
+ * Browser-safe pass-through for Pi's `ReadOperations.readFile` result.
+ */
+export function toReadFileResult(bytes: Uint8Array): Buffer {
+  return bytes as Buffer;
 }
