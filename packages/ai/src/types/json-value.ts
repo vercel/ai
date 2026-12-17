@@ -1,5 +1,7 @@
-import type { JSONValue as OriginalJSONValue } from '@ai-sdk/provider';
+import type { JSONValue } from '@ai-sdk/core';
 import { z, type ZodType } from '../util/classic-zod';
+
+export type { JSONValue };
 
 export const jsonValueSchema: ZodType<JSONValue> = z.lazy(() =>
   z.union([
@@ -11,5 +13,3 @@ export const jsonValueSchema: ZodType<JSONValue> = z.lazy(() =>
     z.array(jsonValueSchema),
   ]),
 );
-
-export type JSONValue = OriginalJSONValue;

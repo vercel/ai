@@ -1,5 +1,5 @@
+import type { ErrorHandler } from '@ai-sdk/core';
 import type { UIMessage } from '../ui';
-import type { ErrorHandler } from '../util/error-handler';
 import type { InferUIMessageChunk } from './ui-message-chunks';
 import type { UIMessageStreamOutcome } from './ui-message-stream-outcome';
 

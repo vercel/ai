@@ -1,5 +1,5 @@
 import { expectTypeOf, it } from 'vitest';
-import { ExtractionMockModelV4 } from '../test/extraction-mock-model-v4';
+import { Experimental_ExtractionMockModelV4 as ExtractionMockModelV4 } from '@ai-sdk/core/test';
 import {
   experimental_extract as extract,
   type Experimental_ExtractionField as ExtractionField,

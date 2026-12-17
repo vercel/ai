@@ -1,9 +1,7 @@
 import type { ToolSet } from '@ai-sdk/provider-utils';
-import type {
-  TextStreamPart,
-  UIMessageStreamOptions,
-} from '../generate-text/stream-text-result';
-import { logWarnings } from '../logger/log-warnings';
+import type { TextStreamPart } from '@ai-sdk/core';
+import { logWarnings } from '@ai-sdk/core/internal';
+import type { UIMessageStreamOptions } from '../compat/stream-text-result';
 import type { UIMessage } from '../ui/ui-messages';
 import { getModelToolErrorText } from './get-model-tool-error-text';
 import { getResponseUIMessageId } from './get-response-ui-message-id';

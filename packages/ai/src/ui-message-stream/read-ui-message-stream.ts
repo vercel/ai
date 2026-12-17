@@ -6,11 +6,8 @@ import {
   type StreamingUIMessageState,
   type UIMessageStreamWriteOptions,
 } from '../ui/process-ui-message-stream';
-import {
-  createAsyncIterableStream,
-  type AsyncIterableStream,
-} from '../util/async-iterable-stream';
-import { consumeStream } from '../util/consume-stream';
+import { consumeStream, type AsyncIterableStream } from '@ai-sdk/core';
+import { createAsyncIterableStream } from '@ai-sdk/core/internal';
 
 function createUIMessageSnapshot<UI_MESSAGE extends UIMessage>(
   message: UI_MESSAGE,

@@ -3,7 +3,7 @@ import {
   convertReadableStreamToArray,
 } from '@ai-sdk/provider-utils/test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { TextStreamPart } from '../generate-text/stream-text-result';
+import type { TextStreamPart } from '../compat/stream-text-result';
 import { createUIMessageStreamResponse } from './create-ui-message-stream-response';
 import { toUIMessageStream } from './to-ui-message-stream';
 

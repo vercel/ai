@@ -6,12 +6,13 @@ import type {
 import { tool } from '@ai-sdk/provider-utils';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod/v4';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
-import { generateText } from './generate-text';
-import { createSteering, type SteeringOutcome } from './steering';
-import { isStepCount } from './stop-condition';
-
-vi.mock('../version', () => ({ VERSION: '0.0.0-test' }));
+import {
+  experimental_createSteering as createSteering,
+  isStepCount,
+  type Experimental_SteeringOutcome as SteeringOutcome,
+} from '@ai-sdk/core';
+import { MockLanguageModelV4 } from '@ai-sdk/core/test';
+import { generateText } from '../compat/generate-text';
 
 const usage = (output: number): LanguageModelV4Usage => ({
   inputTokens: {

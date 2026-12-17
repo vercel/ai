@@ -4,14 +4,13 @@ import {
   getRuntimeEnvironmentUserAgent,
   type ParseResult,
 } from '@ai-sdk/provider-utils';
+import { consumeStream, InvalidArgumentError } from '@ai-sdk/core';
 import { EmptyResponseBodyError } from '@ai-sdk/provider';
-import { InvalidArgumentError } from '../error/invalid-argument-error';
 import { UIMessageStreamError } from '../error/ui-message-stream-error';
 import {
   uiMessageChunkSchema,
   type UIMessageChunk,
 } from '../ui-message-stream/ui-message-chunks';
-import { consumeStream } from '../util/consume-stream';
 import { createUIApiCallError } from './create-ui-api-call-error';
 import { processTextStream } from './process-text-stream';
 import { VERSION } from '../version';

@@ -1,3 +1,5 @@
+import type { FinishReason } from '@ai-sdk/core';
+import type { ValueOf } from '@ai-sdk/core/internal';
 import { citationSchema, type Citation } from '../types/citation';
 import type { JSONObject } from '@ai-sdk/provider';
 import {
@@ -5,7 +7,6 @@ import {
   type ProviderMetadata,
 } from '../types/provider-metadata';
 import { jsonValueSchema } from '../types/json-value';
-import type { FinishReason } from '../types/language-model';
 import type {
   FileUIPart,
   InferUIMessageData,
@@ -14,7 +15,6 @@ import type {
   UIDataTypes,
   UIMessage,
 } from '../ui/ui-messages';
-import type { ValueOf } from '../util/value-of';
 import { z, type ZodType } from '../util/zod';
 import { lazySchema, zodSchema } from '@ai-sdk/provider-utils';
 
@@ -23,7 +23,7 @@ const toolMetadataSchema: ZodType<JSONObject> = z.record(
   z.optional(jsonValueSchema),
 );
 
-export const uiMessageChunkSchema = lazySchema(() =>
+export const uiMessageChunkSchema = /*#__PURE__*/ lazySchema(() =>
   zodSchema<UIMessageChunk>(
     z.union([
       z.looseObject({

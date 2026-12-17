@@ -1,17 +1,21 @@
 import { NoSuchModelError } from '@ai-sdk/provider';
 import { createTestServer } from '@ai-sdk/test-server/with-vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { UnsupportedModelVersionError } from '../error/unsupported-model-version-error';
-import { extract } from '../extract/extract';
-import { resolveExtractionModel } from '../model/resolve-model';
-import { ExtractionMockModelV4 } from '../test/extraction-mock-model-v4';
-import { MockProviderV2 } from '../test/mock-provider-v2';
-import { MockProviderV3 } from '../test/mock-provider-v3';
-import { MockProviderV4 } from '../test/mock-provider-v4';
-import { MockVideoModelV4 } from '../test/mock-video-model-v4';
-import { customProvider } from './custom-provider';
-import { NoSuchProviderError } from './no-such-provider-error';
-import { createProviderRegistry } from './provider-registry';
+import {
+  createProviderRegistry,
+  NoSuchProviderError,
+  UnsupportedModelVersionError,
+} from '@ai-sdk/core';
+import {
+  Experimental_ExtractionMockModelV4 as ExtractionMockModelV4,
+  MockProviderV2,
+  MockProviderV3,
+  MockProviderV4,
+  MockVideoModelV4,
+} from '@ai-sdk/core/test';
+import { gateway } from '@ai-sdk/gateway';
+import { resolveExtractionModel } from '@ai-sdk/core/internal';
+import { customProvider, experimental_extract as extract } from '../index';
 
 const model = new ExtractionMockModelV4();
 
@@ -235,7 +239,7 @@ describe('extraction model resolution', () => {
 
   it('requires an explicitly configured default provider to support extraction', () => {
     vi.stubGlobal('AI_SDK_DEFAULT_PROVIDER', new MockProviderV4());
-    expect(() => resolveExtractionModel('model')).toThrow(
+    expect(() => resolveExtractionModel('model', gateway)).toThrow(
       'The default provider does not support extraction models.',
     );
     expect(server.calls).toHaveLength(0);

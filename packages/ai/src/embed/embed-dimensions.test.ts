@@ -1,9 +1,8 @@
 import { APICallError } from '@ai-sdk/provider';
 import { describe, expect, it, vi } from 'vitest';
-import { InvalidArgumentError } from '../error/invalid-argument-error';
-import { MockEmbeddingModelV4 } from '../test/mock-embedding-model-v4';
-import { embed } from './embed';
-import { embedMany } from './embed-many';
+import { InvalidArgumentError } from '@ai-sdk/core';
+import { MockEmbeddingModelV4 } from '@ai-sdk/core/test';
+import { embed, embedMany } from '../index';
 
 type Options = Omit<Parameters<typeof embed>[0], 'value'>;
 

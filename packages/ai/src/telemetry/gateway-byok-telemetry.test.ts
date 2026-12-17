@@ -1,7 +1,7 @@
 import { createGateway } from '@ai-sdk/gateway';
 import { describe, expect, it, vi } from 'vitest';
-import { experimental_extract as extract } from '../extract';
-import { generateText } from '../generate-text';
+import { generateText } from '../compat/generate-text';
+import { experimental_extract as extract } from '../index';
 
 const BYOK_SECRET = 'sk-byok-telemetry-secret';
 const byok = { openai: [{ apiKey: BYOK_SECRET }] };

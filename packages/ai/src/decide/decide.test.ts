@@ -7,13 +7,15 @@ import {
   type Experimental_DecisionModelV4Question as DecisionQuestion,
 } from '@ai-sdk/provider';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { InvalidArgumentError } from '../error/invalid-argument-error';
-import { UnsupportedModelVersionError } from '../error/unsupported-model-version-error';
-import type { Telemetry } from '../telemetry/telemetry';
-import { DecisionMockModelV4 } from '../test/decision-mock-model-v4';
+import {
+  InvalidArgumentError,
+  UnsupportedModelVersionError,
+  type Experimental_DecisionStatePart as DecisionStatePart,
+  type Telemetry,
+} from '@ai-sdk/core';
+import { Experimental_DecisionMockModelV4 as DecisionMockModelV4 } from '@ai-sdk/core/test';
 import { createDownload, experimental_decide as decide } from '../index';
 import { VERSION } from '../version';
-import type { DecisionStatePart } from './decision-state';
 
 const questions = {
   topic: {

@@ -1,16 +1,28 @@
 import { describe, expectTypeOf, it } from 'vitest';
+import {
+  asSchema as coreAsSchema,
+  tool as coreTool,
+  type InferSchema as CoreInferSchema,
+  type Schema as CoreSchema,
+  type Tool as CoreTool,
+} from '@ai-sdk/provider-utils-core';
 import * as z3 from 'zod/v3';
 import * as z4 from 'zod/v4';
+import * as z4mini from 'zod/v4/mini';
 import type { $ZodType } from 'zod/v4/core';
 import {
   asSchema,
   zodSchema,
   type InferSchema,
+  type Schema,
   type StandardSchema,
 } from './schema';
-import { tool } from './types/tool';
-import type { InferToolInput } from './types/infer-tool-input';
-import type { InferToolOutput } from './types/infer-tool-output';
+import {
+  tool,
+  type Tool,
+  type InferToolInput,
+  type InferToolOutput,
+} from './index';
 
 describe('InferSchema type', () => {
   it('should work with StandardSchema', () => {
@@ -70,5 +82,37 @@ describe('InferSchema type', () => {
       | { state: 'loading'; weather?: never }
       | { state: 'ready'; weather: string }
     >();
+  });
+
+  it('interoperates with @ai-sdk/provider-utils-core across Zod 3, Zod 4, and Zod Mini', () => {
+    const z3Schema = z3.object({ city: z3.string() });
+    const z4Schema = z4.object({ city: z4.string() });
+    const miniSchema = z4mini.object({ city: z4mini.string() });
+
+    expectTypeOf<CoreInferSchema<typeof z3Schema>>().toEqualTypeOf<{
+      city: string;
+    }>();
+    expectTypeOf<CoreInferSchema<typeof z4Schema>>().toEqualTypeOf<{
+      city: string;
+    }>();
+    expectTypeOf<CoreInferSchema<typeof miniSchema>>().toEqualTypeOf<{
+      city: string;
+    }>();
+
+    const asCoreFromMini: CoreSchema<{ city: string }> = coreAsSchema(
+      zodSchema(miniSchema),
+    );
+    const asFullFromCore: Schema<{ city: string }> = asCoreFromMini;
+
+    const coreFromFullTool: CoreTool<{ city: string }, string> = tool({
+      inputSchema: z3Schema,
+      execute: async ({ city }) => city.toUpperCase(),
+    });
+    const fullFromCoreTool: Tool<{ city: string }, string> = coreTool({
+      inputSchema: z4Schema,
+      execute: async ({ city }) => city.toLowerCase(),
+    });
+
+    void [asFullFromCore, coreFromFullTool, fullFromCoreTool];
   });
 });

@@ -11,16 +11,16 @@ import { tool, type ModelMessage, type ToolSet } from '@ai-sdk/provider-utils';
 import { convertArrayToReadableStream } from '@ai-sdk/provider-utils/test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod/v4';
-import { ToolLoopAgent } from '../agent/tool-loop-agent';
-import { resetLogWarningsState } from '../logger/log-warnings';
-import { MockLanguageModelV2 } from '../test/mock-language-model-v2';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
-import { MockProviderV2 } from '../test/mock-provider-v2';
-import { generateText } from './generate-text';
-import { isStepCount } from './stop-condition';
-import { streamText } from './stream-text';
-
-vi.mock('../version', () => ({ VERSION: '0.0.0-test' }));
+import { ToolLoopAgent } from '../compat/tool-loop-agent';
+import { isStepCount } from '@ai-sdk/core';
+import {
+  MockLanguageModelV2,
+  MockLanguageModelV4,
+  MockProviderV2,
+  resetLogWarningsState,
+} from '@ai-sdk/core/test';
+import { generateText } from '../compat/generate-text';
+import { streamText } from '../compat/stream-text';
 
 const usage: LanguageModelV4Usage = {
   inputTokens: {

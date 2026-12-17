@@ -7,10 +7,11 @@ import {
   convertAsyncIterableToArray,
 } from '@ai-sdk/provider-utils/test';
 import { describe, expect, it } from 'vitest';
-import { generateText, Output, streamText } from '../generate-text';
-import { wrapLanguageModel } from '../middleware/wrap-language-model';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
-import { extractJsonMiddleware } from './extract-json-middleware';
+import { extractJsonMiddleware, wrapLanguageModel } from '@ai-sdk/core';
+import { MockLanguageModelV4 } from '@ai-sdk/core/test';
+import { generateText } from '../compat/generate-text';
+import * as Output from '../compat/output';
+import { streamText } from '../compat/stream-text';
 
 const testUsage: LanguageModelV4Usage = {
   inputTokens: {

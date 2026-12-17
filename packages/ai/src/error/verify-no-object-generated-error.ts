@@ -1,11 +1,11 @@
 import { expect } from 'vitest';
 
-import type {
-  FinishReason,
-  LanguageModelResponseMetadata,
-  LanguageModelUsage,
-} from '../types';
-import { NoObjectGeneratedError } from './no-object-generated-error';
+import {
+  NoObjectGeneratedError,
+  type FinishReason,
+  type LanguageModelResponseMetadata,
+  type LanguageModelUsage,
+} from '@ai-sdk/core';
 
 export function verifyNoObjectGeneratedError(
   error: unknown,

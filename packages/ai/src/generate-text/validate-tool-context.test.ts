@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod/v4';
-import { TypeValidationError } from '../error';
-import { validateToolContext } from './validate-tool-context';
+import { TypeValidationError } from '@ai-sdk/core';
+import { validateToolContext } from '../../internal/index';
 
 describe('validateToolContext', () => {
   it('returns the tool context as-is when no context schema is defined', async () => {

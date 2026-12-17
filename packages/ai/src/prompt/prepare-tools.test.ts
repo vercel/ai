@@ -5,8 +5,8 @@ import {
   type Tool,
 } from '@ai-sdk/provider-utils';
 import { describe, expect, it } from 'vitest';
-import { mockSandboxSessionFileStubs } from '../test/mock-sandbox';
-import { prepareTools } from './prepare-tools';
+import { mockSandboxSessionFileStubs } from '@ai-sdk/core/test';
+import { prepareTools } from '../../internal/index';
 
 const mockTools = {
   tool1: tool({

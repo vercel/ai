@@ -43,11 +43,10 @@ import {
   type Experimental_ImageBatchRequest as ImageBatchRequest,
   type Experimental_ImageBatchItemResult as ImageBatchItemResult,
 } from '../index';
-import type { AsyncIterableStream } from '../util/async-iterable-stream';
-import type { ContentPart } from '../generate-text/content-part';
+import type { AsyncIterableStream, ContentPart } from '@ai-sdk/core';
+import * as Output from '../compat/output';
 import { jsonSchema, type ToolSet } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
-import { Output } from '../generate-text';
 
 it('exposes typed Gateway async-job metadata', () => {
   expectTypeOf<

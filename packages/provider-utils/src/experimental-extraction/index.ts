@@ -1,1 +1,1 @@
-export { ExtractionLanguageModel as Experimental_ExtractionLanguageModel } from '../extraction-language-model';
+export * from '@ai-sdk/provider-utils-core/experimental-extraction';

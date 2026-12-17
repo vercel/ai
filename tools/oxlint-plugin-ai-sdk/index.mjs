@@ -296,7 +296,7 @@ const isDuplicateRecordGuardBody = node => {
  * `ai-sdk/no-duplicate-is-record`: disallow defining local `isRecord` helpers
  * or equivalent single-parameter object-record guards (`typeof x === 'object'`
  * with nullish/array checks). Only the canonical definitions in
- * `packages/provider-utils/src/is-record.ts` and
+ * `packages/provider-utils-core/src/is-record.ts` and
  * `packages/harness/src/bridge/is-record.ts` are allowlisted in `.oxlintrc.json`.
  */
 const noDuplicateIsRecord = {

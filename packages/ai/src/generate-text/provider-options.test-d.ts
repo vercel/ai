@@ -11,20 +11,23 @@ import type {
 } from '@ai-sdk/provider';
 import type { ProviderOptions } from '@ai-sdk/provider-utils';
 import { describe, expectTypeOf, it } from 'vitest';
-import { experimental_decide } from '../decide';
-import { embed, embedMany } from '../embed';
-import { experimental_extract } from '../extract';
-import { generateImage } from '../generate-image';
-import { generateSpeech } from '../generate-speech';
+import { MockLanguageModelV4 } from '@ai-sdk/core/test';
 import {
-  experimental_streamTextLowMemory,
-  generateText,
+  embed,
+  embedMany,
+  experimental_decide,
+  experimental_extract,
+  experimental_generateVideo,
+  generateImage,
+  generateSpeech,
+  transcribe,
+} from '../index';
+import type { LanguageModel } from '../compat/language-model';
+import { generateText } from '../compat/generate-text';
+import {
   streamText,
-} from '../generate-text';
-import { experimental_generateVideo } from '../generate-video';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
-import { transcribe } from '../transcribe';
-import type { LanguageModel } from '../types';
+  streamTextLowMemory as experimental_streamTextLowMemory,
+} from '../compat/stream-text';
 
 type KnownKeys<T> = keyof {
   [K in keyof T as string extends K ? never : K]: T[K];

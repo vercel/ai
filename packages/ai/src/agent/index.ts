@@ -1,16 +1,4 @@
-export {
-  type Agent,
-  type AgentCallParameters,
-  type AgentStreamParameters,
-} from './agent';
-export {
-  type ToolLoopAgentSettings,
-
-  /**
-   * @deprecated Use `ToolLoopAgentSettings` instead.
-   */
-  type ToolLoopAgentSettings as Experimental_AgentSettings,
-} from './tool-loop-agent-settings';
+export type { Agent } from '../compat/agent';
 export {
   ToolLoopAgent,
 
@@ -18,7 +6,7 @@ export {
    * @deprecated Use `ToolLoopAgent` instead.
    */
   ToolLoopAgent as Experimental_Agent,
-} from './tool-loop-agent';
+} from '../compat/tool-loop-agent';
 export {
   /**
    * @deprecated Use `InferAgentUIMessage` instead.

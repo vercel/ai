@@ -1,31 +1,33 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MockEmbeddingModelV2 } from '../test/mock-embedding-model-v2';
-import { MockEmbeddingModelV3 } from '../test/mock-embedding-model-v3';
+import {
+  MockEmbeddingModelV2,
+  MockEmbeddingModelV3,
+  MockEmbeddingModelV4,
+  MockImageModelV2,
+  MockImageModelV3,
+  MockImageModelV4,
+  MockLanguageModelV2,
+  MockLanguageModelV3,
+  MockLanguageModelV4,
+  MockProviderV2,
+  MockProviderV3,
+  MockRerankingModelV3,
+  MockRerankingModelV4,
+  MockSpeechModelV2,
+  MockSpeechModelV3,
+  MockSpeechModelV4,
+  MockTranscriptionModelV2,
+  MockTranscriptionModelV3,
+  MockTranscriptionModelV4,
+  MockVideoModelV3,
+  MockVideoModelV4,
+} from '@ai-sdk/core/test';
+import { customProvider } from '../index';
 import {
   NoSuchModelError,
   type FilesV4,
   type SkillsV4,
 } from '@ai-sdk/provider';
-import { MockEmbeddingModelV4 } from '../test/mock-embedding-model-v4';
-import { MockImageModelV2 } from '../test/mock-image-model-v2';
-import { MockImageModelV3 } from '../test/mock-image-model-v3';
-import { MockImageModelV4 } from '../test/mock-image-model-v4';
-import { MockLanguageModelV2 } from '../test/mock-language-model-v2';
-import { MockLanguageModelV3 } from '../test/mock-language-model-v3';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
-import { MockProviderV2 } from '../test/mock-provider-v2';
-import { MockProviderV3 } from '../test/mock-provider-v3';
-import { MockRerankingModelV3 } from '../test/mock-reranking-model-v3';
-import { MockRerankingModelV4 } from '../test/mock-reranking-model-v4';
-import { MockSpeechModelV2 } from '../test/mock-speech-model-v2';
-import { MockSpeechModelV3 } from '../test/mock-speech-model-v3';
-import { MockSpeechModelV4 } from '../test/mock-speech-model-v4';
-import { MockTranscriptionModelV2 } from '../test/mock-transcription-model-v2';
-import { MockTranscriptionModelV3 } from '../test/mock-transcription-model-v3';
-import { MockTranscriptionModelV4 } from '../test/mock-transcription-model-v4';
-import { MockVideoModelV3 } from '../test/mock-video-model-v3';
-import { MockVideoModelV4 } from '../test/mock-video-model-v4';
-import { customProvider } from './custom-provider';
 
 const mockLanguageModel = new MockLanguageModelV4();
 const mockEmbeddingModel = new MockEmbeddingModelV4();

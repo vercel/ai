@@ -1,4 +1,6 @@
-import type { ResolvedToolCallers } from '../generate-text/tool-caller-configuration';
+import { toolSearch } from '@ai-sdk/core';
+import { createToolSearchState } from '@ai-sdk/core/internal';
+import type { ResolvedToolCallers } from '@ai-sdk/core/test';
 import {
   experimental_toolCaller,
   tool,
@@ -6,8 +8,6 @@ import {
 } from '@ai-sdk/provider-utils';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod/v4';
-import { createToolSearchState } from './prepare-tool-search';
-import { toolSearch } from './tool-search';
 
 const caller = experimental_toolCaller(tool({ inputSchema: z.object({}) }), {
   type: 'local',

@@ -3,7 +3,7 @@ import { convertArrayToReadableStream } from '@ai-sdk/provider-utils/test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import z from 'zod/v4';
 import type { UIMessageChunk } from '../ui-message-stream/ui-message-chunks';
-import { consumeStream } from '../util/consume-stream';
+import { consumeStream } from '@ai-sdk/core';
 import { convertToModelMessages } from './convert-to-model-messages';
 import {
   createStreamingUIMessageState,

@@ -1,7 +1,9 @@
-// import globals
-import './global';
+// import gateway type augmentations so they are preserved in emitted .d.ts
+import './compat/language-model';
+export type { LanguageModel } from './compat/language-model';
 
-// re-exports:
+export * from '@ai-sdk/core';
+
 export {
   createGateway,
   gateway,
@@ -9,6 +11,8 @@ export {
   type GatewayModelId,
   type GatewayProviderMetadata,
 } from '@ai-sdk/gateway';
+
+// re-export runtime utilities directly so tool-only bundles avoid pulling in @ai-sdk/core
 export {
   asSchema,
   createIdGenerator,
@@ -16,55 +20,77 @@ export {
   experimental_toolCaller,
   generateId,
   jsonSchema,
+  lazySchema,
   parseJsonEventStream,
   tool,
   zodSchema,
-  type FlexibleSchema,
-  type IdGenerator,
-  type InferSchema,
-  type InferToolInput,
-  type InferToolOutput,
-  type Experimental_SandboxSession,
-  type Experimental_SandboxProcess,
-  type Experimental_SandboxFileStat,
-  type Experimental_SandboxDirectoryEntry,
-  type Experimental_ToolCallerTool,
-  type Schema,
-  type Tool,
-  type ToolApprovalRequest,
-  type ToolApprovalResponse,
-  type ToolExecuteFunction,
-  type ToolExecutionOptions,
-  type ToolSet,
 } from '@ai-sdk/provider-utils';
 
-// directory exports
-export * from './agent';
+export {
+  createAgentUIStream,
+  createAgentUIStreamResponse,
+  pipeAgentUIStreamToResponse,
+  ToolLoopAgent,
+  /**
+   * @deprecated Use `ToolLoopAgent` instead.
+   */
+  ToolLoopAgent as Experimental_Agent,
+  type Agent,
+  /**
+   * @deprecated Use `InferAgentUIMessage` instead.
+   */
+  type InferAgentUIMessage as Experimental_InferAgentUIMessage,
+  type InferAgentUIMessage,
+} from './agent';
+
+export { generateText } from './compat/generate-text';
+export * as Output from './compat/output';
+export { streamLanguageModelCall as experimental_streamLanguageModelCall } from './compat/stream-language-model-call';
+export {
+  streamText,
+  streamTextLowMemory as experimental_streamTextLowMemory,
+} from './compat/stream-text';
+export type {
+  StreamTextResult,
+  UIMessageStreamOptions,
+} from './compat/stream-text-result';
+export { fingerprintTools } from './compat/tool-fingerprint';
+export { generateObject } from './compat/generate-object';
+export { streamObject } from './compat/stream-object';
+
+export {
+  customProvider,
+  embed,
+  embedMany,
+  experimental_decide,
+  experimental_evaluate,
+  experimental_extract,
+  experimental_generateSpeech,
+  experimental_generateVideo,
+  experimental_getVideoStatus,
+  experimental_startVideo,
+  experimental_streamSpeech,
+  experimental_streamTranscribe,
+  experimental_streamTranslate,
+  experimental_transcribe,
+  generateImage,
+  generateSpeech,
+  rerank,
+  streamSpeechTranslation,
+  streamTranscription,
+  transcribe,
+} from './compat/with-gateway';
+
 export * from './batch';
-export * from './embed';
-export * from './error';
-export * from './decide';
-export * from './extract';
-export * from './generate-image';
-export * from './generate-object';
-export * from './generate-speech';
-export * from './generate-text';
-export * from './generate-video';
-export * from './logger';
-export * from './messages';
-export * from './middleware';
-export * from './prompt';
+export { UIMessageStreamError } from './error/ui-message-stream-error';
+export { MessageConversionError } from './prompt/message-conversion-error';
+export {
+  assistantModelMessageSchema,
+  modelMessageSchema,
+  systemModelMessageSchema,
+  toolModelMessageSchema,
+  userModelMessageSchema,
+} from './prompt/message';
 export * from './realtime';
-export * from './registry';
-export * from './rerank';
-export * from './telemetry';
-export * from './text-stream';
-export { toolSearch } from './tool-search/tool-search';
-export * from './transcribe';
-export * from './translate';
-export * from './types';
 export * from './ui';
 export * from './ui-message-stream';
-export * from './upload-file';
-export * from './upload-skill';
-export * from './util';

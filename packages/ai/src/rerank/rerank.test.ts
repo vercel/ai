@@ -3,11 +3,16 @@ import {
   type RerankingModelV4CallOptions,
 } from '@ai-sdk/provider';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import * as logWarningsModule from '../logger/log-warnings';
-import { MockRerankingModelV4 } from '../test/mock-reranking-model-v4';
-import { rerank } from './rerank';
-import type { RerankStartEvent, RerankEndEvent } from './rerank-events';
-import type { RerankResult } from './rerank-result';
+import type {
+  RerankEndEvent,
+  RerankResult,
+  RerankStartEvent,
+} from '@ai-sdk/core';
+import { logWarnings } from '@ai-sdk/core/internal';
+import { MockRerankingModelV4 } from '@ai-sdk/core/test';
+import { rerank } from '../index';
+
+vi.mock('../../../core/src/logger/log-warnings', { spy: true });
 
 describe('rerank', () => {
   describe('error handling', () => {
@@ -578,12 +583,11 @@ describe('rerank', () => {
   });
 
   describe('options.onEnd', () => {
-    let logWarningsSpy: ReturnType<typeof vi.spyOn>;
+    const logWarningsSpy = vi.mocked(logWarnings);
 
     beforeEach(() => {
-      logWarningsSpy = vi
-        .spyOn(logWarningsModule, 'logWarnings')
-        .mockImplementation(() => {});
+      logWarningsSpy.mockClear();
+      logWarningsSpy.mockImplementation(() => {});
     });
 
     afterEach(() => {

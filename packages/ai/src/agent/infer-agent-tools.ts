@@ -1,4 +1,4 @@
-import type { Agent } from './agent';
+import type { Agent } from '../compat/agent';
 
 /**
  * Infer the type of the tools of an agent.

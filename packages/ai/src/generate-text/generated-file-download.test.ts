@@ -5,10 +5,10 @@ import {
   convertReadableStreamToArray,
 } from '@ai-sdk/provider-utils/test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
-import { createDownload } from '../util/download/create-download';
-import { generateText } from './generate-text';
-import { streamText } from './stream-text';
+import { createDownload } from '@ai-sdk/core';
+import { MockLanguageModelV4 } from '@ai-sdk/core/test';
+import { generateText } from '../compat/generate-text';
+import { streamText } from '../compat/stream-text';
 
 const file: LanguageModelV4File = {
   type: 'file',

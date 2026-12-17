@@ -6,25 +6,13 @@ import {
   convertArrayToReadableStream,
   convertAsyncIterableToArray,
 } from '@ai-sdk/provider-utils/test';
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vitest,
-  vi,
-} from 'vitest';
-import * as logWarningsModule from '../logger/log-warnings';
-import { MockSpeechTranslationModelV4 } from '../test/mock-speech-translation-model-v4';
-import { experimental_streamTranslate } from './index';
-import { streamSpeechTranslation } from './stream-translate';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { experimental_streamTranslate } from '@ai-sdk/core';
+import { logWarnings } from '@ai-sdk/core/internal';
+import { Experimental_MockSpeechTranslationModelV4 as MockSpeechTranslationModelV4 } from '@ai-sdk/core/test';
+import { streamSpeechTranslation } from '../index';
 
-vi.mock('../version', () => {
-  return {
-    VERSION: '0.0.0-test',
-  };
-});
+vi.mock('../../../core/src/logger/log-warnings', { spy: true });
 
 const audio = convertArrayToReadableStream([new Uint8Array([1, 2, 3])]);
 const inputAudioFormat = { type: 'audio/pcm', rate: 16000 };
@@ -43,12 +31,11 @@ const createStreamResponse = (
 });
 
 describe('streamSpeechTranslation', () => {
-  let logWarningsSpy: ReturnType<typeof vitest.spyOn>;
+  const logWarningsSpy = vi.mocked(logWarnings);
 
   beforeEach(() => {
-    logWarningsSpy = vitest
-      .spyOn(logWarningsModule, 'logWarnings')
-      .mockImplementation(() => {});
+    logWarningsSpy.mockClear();
+    logWarningsSpy.mockImplementation(() => {});
   });
 
   afterEach(() => {

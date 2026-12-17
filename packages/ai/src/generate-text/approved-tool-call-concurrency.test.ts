@@ -7,9 +7,9 @@ import {
 import { convertArrayToReadableStream } from '@ai-sdk/provider-utils/test';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod/v4';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
-import { generateText } from './generate-text';
-import { streamText } from './stream-text';
+import { MockLanguageModelV4 } from '@ai-sdk/core/test';
+import { generateText } from '../compat/generate-text';
+import { streamText } from '../compat/stream-text';
 
 describe('approved tool call concurrency', () => {
   it.each(['generateText', 'streamText'] as const)(

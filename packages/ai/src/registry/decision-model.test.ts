@@ -5,19 +5,23 @@ import {
   Experimental_DecisionUnsupportedQuestionTypeError as DecisionUnsupportedQuestionTypeError,
   type Experimental_DecisionModelV4State as DecisionModelV4State,
 } from '@ai-sdk/provider';
-import type { DecisionState } from '../decide/decision-state';
-import { UnsupportedModelVersionError } from '../error/unsupported-model-version-error';
-import { decide } from '../decide/decide';
-import { resolveDecisionModel } from '../model/resolve-model';
-import { DecisionMockModelV4 } from '../test/decision-mock-model-v4';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
-import { MockProviderV2 } from '../test/mock-provider-v2';
-import { MockProviderV3 } from '../test/mock-provider-v3';
-import { MockProviderV4 } from '../test/mock-provider-v4';
-import { MockVideoModelV4 } from '../test/mock-video-model-v4';
-import { customProvider } from './custom-provider';
-import { createProviderRegistry } from './provider-registry';
-import { NoSuchProviderError } from './no-such-provider-error';
+import {
+  createProviderRegistry,
+  NoSuchProviderError,
+  UnsupportedModelVersionError,
+  type Experimental_DecisionState as DecisionState,
+} from '@ai-sdk/core';
+import {
+  Experimental_DecisionMockModelV4 as DecisionMockModelV4,
+  MockLanguageModelV4,
+  MockProviderV2,
+  MockProviderV3,
+  MockProviderV4,
+  MockVideoModelV4,
+} from '@ai-sdk/core/test';
+import { gateway } from '@ai-sdk/gateway';
+import { resolveDecisionModel } from '@ai-sdk/core/internal';
+import { customProvider, experimental_decide as decide } from '../index';
 
 const model = new DecisionMockModelV4();
 
@@ -310,7 +314,7 @@ describe('decision model resolution', () => {
 
   it('requires an explicitly configured default provider to support decision', () => {
     vi.stubGlobal('AI_SDK_DEFAULT_PROVIDER', new MockProviderV4());
-    expect(() => resolveDecisionModel('typesafe-ai/jev')).toThrow(
+    expect(() => resolveDecisionModel('typesafe-ai/jev', gateway)).toThrow(
       'The default provider does not support decision models.',
     );
     expect(server.calls).toHaveLength(0);

@@ -6,11 +6,13 @@ import type {
 import { tool } from '@ai-sdk/provider-utils';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod/v4';
-import { generateText } from '../generate-text/generate-text';
-import { isStepCount } from '../generate-text/stop-condition';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
-import { defaultInstructionsMiddleware } from './default-instructions-middleware';
-import { wrapLanguageModel } from './wrap-language-model';
+import { generateText } from '../compat/generate-text';
+import {
+  defaultInstructionsMiddleware,
+  isStepCount,
+  wrapLanguageModel,
+} from '@ai-sdk/core';
+import { MockLanguageModelV4 } from '@ai-sdk/core/test';
 
 const BASE_PARAMS: LanguageModelV4CallOptions = {
   prompt: [

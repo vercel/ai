@@ -1,18 +1,19 @@
 import type { JSONObject } from '@ai-sdk/provider';
 import { validateTypes, type FlexibleSchema } from '@ai-sdk/provider-utils';
+import {
+  parsePartialJson,
+  type ErrorHandler,
+  type FinishReason,
+  type ProviderMetadata,
+} from '@ai-sdk/core';
+import { createIdMap, mergeObjects } from '@ai-sdk/core/internal';
 import { UIMessageStreamError } from '../error/ui-message-stream-error';
-import type { ProviderMetadata } from '../types';
-import type { FinishReason } from '../types/language-model';
 import {
   isDataUIMessageChunk,
   type DataUIMessageChunk,
   type InferUIMessageChunk,
   type UIMessageChunk,
 } from '../ui-message-stream/ui-message-chunks';
-import { createIdMap } from '../util/create-id-map';
-import type { ErrorHandler } from '../util/error-handler';
-import { mergeObjects } from '../util/merge-objects';
-import { parsePartialJson } from '../util/parse-partial-json';
 import type { UIDataTypesToSchemas } from './chat';
 import {
   getStaticToolName,

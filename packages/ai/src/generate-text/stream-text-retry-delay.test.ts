@@ -2,8 +2,8 @@ import { APICallError, type LanguageModelV4StreamPart } from '@ai-sdk/provider';
 import { delay } from '@ai-sdk/provider-utils';
 import { convertArrayToReadableStream } from '@ai-sdk/provider-utils/test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
-import { streamText, streamTextLowMemory } from './stream-text';
+import { MockLanguageModelV4 } from '@ai-sdk/core/test';
+import { streamText, streamTextLowMemory } from '../compat/stream-text';
 
 const successParts: LanguageModelV4StreamPart[] = [
   { type: 'text-start', id: 'text' },

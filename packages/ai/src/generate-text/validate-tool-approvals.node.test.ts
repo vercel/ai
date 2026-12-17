@@ -2,7 +2,7 @@ import { runInNewContext } from 'node:vm';
 import { tool } from '@ai-sdk/provider-utils';
 import { expect, it } from 'vitest';
 import { z } from 'zod/v3';
-import { validateApprovedToolApprovals } from './validate-tool-approvals';
+import { validateApprovedToolApprovals } from '../../internal/index';
 
 it('should keep approvals for structurally equal cross-realm inputs', async () => {
   const input = runInNewContext(

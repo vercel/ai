@@ -1,9 +1,11 @@
 import { expectTypeOf } from 'vitest';
 import type { JSONObject } from '@ai-sdk/provider';
-import type { EmbedStartEvent } from '../embed/embed-events';
-import type { GenerateObjectStartEvent } from '../generate-object/structured-output-events';
-import type { GenerateTextStartEvent } from '../generate-text/generate-text-events';
-import type { RerankStartEvent } from '../rerank/rerank-events';
+import type {
+  EmbedStartEvent,
+  GenerateObjectStartEvent,
+  GenerateTextStartEvent,
+  RerankStartEvent,
+} from '@ai-sdk/core';
 import type {
   streamTranscription,
   generateSpeech,

@@ -12,28 +12,30 @@ import type {
   TranscriptionModelV4,
 } from '@ai-sdk/provider';
 import { describe, expectTypeOf, it } from 'vitest';
-import type { ExtractLiteralUnion } from '../util/extract-literal-union';
-import { customProvider } from './custom-provider';
 import {
   createProviderRegistry,
   type ProviderRegistryProvider,
-} from './provider-registry';
-import { MockEmbeddingModelV3 } from '../test/mock-embedding-model-v3';
-import { MockEmbeddingModelV4 } from '../test/mock-embedding-model-v4';
-import { MockImageModelV3 } from '../test/mock-image-model-v3';
-import { MockImageModelV4 } from '../test/mock-image-model-v4';
-import { MockLanguageModelV3 } from '../test/mock-language-model-v3';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
-import { MockProviderV3 } from '../test/mock-provider-v3';
-import { MockProviderV4 } from '../test/mock-provider-v4';
-import { MockRerankingModelV3 } from '../test/mock-reranking-model-v3';
-import { MockRerankingModelV4 } from '../test/mock-reranking-model-v4';
-import { MockSpeechModelV3 } from '../test/mock-speech-model-v3';
-import { MockSpeechModelV4 } from '../test/mock-speech-model-v4';
-import { MockTranscriptionModelV3 } from '../test/mock-transcription-model-v3';
-import { MockTranscriptionModelV4 } from '../test/mock-transcription-model-v4';
-import { MockVideoModelV3 } from '../test/mock-video-model-v3';
-import { MockVideoModelV4 } from '../test/mock-video-model-v4';
+} from '@ai-sdk/core';
+import {
+  MockEmbeddingModelV3,
+  MockEmbeddingModelV4,
+  MockImageModelV3,
+  MockImageModelV4,
+  MockLanguageModelV3,
+  MockLanguageModelV4,
+  MockProviderV3,
+  MockProviderV4,
+  MockRerankingModelV3,
+  MockRerankingModelV4,
+  MockSpeechModelV3,
+  MockSpeechModelV4,
+  MockTranscriptionModelV3,
+  MockTranscriptionModelV4,
+  MockVideoModelV3,
+  MockVideoModelV4,
+  type ExtractLiteralUnion,
+} from '@ai-sdk/core/test';
+import { customProvider } from '../index';
 
 type RegistryProvider = ProviderV4 | ProviderV3;
 

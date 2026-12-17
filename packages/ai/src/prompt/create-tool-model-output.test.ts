@@ -1,5 +1,5 @@
 import { tool, type Tool, type ToolResultOutput } from '@ai-sdk/provider-utils';
-import { createToolModelOutput } from './create-tool-model-output';
+import { createToolModelOutput } from '@ai-sdk/core/internal';
 import z from 'zod/v4';
 import { describe, it, expect } from 'vitest';
 

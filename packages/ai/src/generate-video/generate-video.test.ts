@@ -17,22 +17,18 @@ import {
   vi,
   vitest,
 } from 'vitest';
-import * as logWarningsModule from '../logger/log-warnings';
-import { MockVideoModelV4 } from '../test/mock-video-model-v4';
-import type { Warning } from '../types/warning';
-import { experimental_generateVideo } from './generate-video';
+import type { Warning } from '@ai-sdk/core';
+import { logWarnings } from '@ai-sdk/core/internal';
+import { MockVideoModelV4 } from '@ai-sdk/core/test';
+import { experimental_generateVideo } from '../index';
+
+vi.mock('../../../core/src/logger/log-warnings', { spy: true });
 
 const prompt = 'a cat walking on a beach';
 const testDate = new Date(2024, 0, 1);
 
 const mp4Base64 = 'AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDE=';
 const webmBase64 = 'GkXfo59ChoEBQveBAULygQRC84EIQoKEd2Vib';
-
-vi.mock('../version', () => {
-  return {
-    VERSION: '0.0.0-test',
-  };
-});
 
 const createMockResponse = (options: {
   videos: VideoModelV4VideoData[];
@@ -57,13 +53,12 @@ const createMockResponse = (options: {
 });
 
 describe('experimental_generateVideo', () => {
-  let logWarningsSpy: ReturnType<typeof vitest.spyOn>;
+  const logWarningsSpy = vi.mocked(logWarnings);
   const originalFetch = global.fetch;
 
   beforeEach(() => {
-    logWarningsSpy = vitest
-      .spyOn(logWarningsModule, 'logWarnings')
-      .mockImplementation(() => {});
+    logWarningsSpy.mockClear();
+    logWarningsSpy.mockImplementation(() => {});
 
     global.fetch = vi.fn(async () => {
       return new Response(convertBase64ToUint8Array(mp4Base64), {

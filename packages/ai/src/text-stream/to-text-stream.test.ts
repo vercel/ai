@@ -3,8 +3,8 @@ import {
   convertReadableStreamToArray,
 } from '@ai-sdk/provider-utils/test';
 import { describe, expect, it } from 'vitest';
-import type { TextStreamPart } from '../generate-text/stream-text-result';
-import { toTextStream } from './to-text-stream';
+import type { TextStreamPart } from '../compat/stream-text-result';
+import { toTextStream } from '@ai-sdk/core';
 
 describe('toTextStream', () => {
   it('keeps only text deltas', async () => {

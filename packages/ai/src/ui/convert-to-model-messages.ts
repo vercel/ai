@@ -10,9 +10,8 @@ import {
   type ToolApprovalResponse,
   type ToolResultPart,
 } from '@ai-sdk/provider-utils';
-import { createToolModelOutput } from '../prompt/create-tool-model-output';
+import { createToolModelOutput, getOwn } from '@ai-sdk/core/internal';
 import { MessageConversionError } from '../prompt/message-conversion-error';
-import { getOwn } from '../util/get-own';
 import {
   getToolName,
   isCustomContentUIPart,

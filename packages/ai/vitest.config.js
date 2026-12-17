@@ -1,15 +1,17 @@
-import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { defineConfig } from 'vitest/config';
 
-const version = JSON.parse(
-  readFileSync(new URL('./package.json', import.meta.url), 'utf-8'),
-).version;
+const coreDir = path.resolve(import.meta.dirname, '../core');
+
+export const coreSourceAliases = {
+  '@ai-sdk/core/internal': path.join(coreDir, 'internal/index.ts'),
+  '@ai-sdk/core/test': path.join(coreDir, 'test/index.ts'),
+  '@ai-sdk/core': path.join(coreDir, 'src/index.ts'),
+};
 
 export function createVitestConfig(environment) {
   return defineConfig({
-    define: {
-      __PACKAGE_VERSION__: JSON.stringify(version),
-    },
+    resolve: { alias: coreSourceAliases },
     test: {
       environment,
       include: ['**/*.test.ts{,x}'],

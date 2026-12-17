@@ -1,7 +1,6 @@
 import { describe, expectTypeOf, it } from 'vitest';
 import { z } from 'zod/v4';
-import { executeTool } from './execute-tool';
-import { tool } from './tool';
+import { executeTool, tool } from '../index';
 
 describe('executeTool', () => {
   it('infers the generator output type for non-streaming tools', () => {

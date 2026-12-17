@@ -2,31 +2,33 @@ import { gateway } from '@ai-sdk/gateway';
 import type { EmbeddingModelV2, LanguageModelV2 } from '@ai-sdk/provider';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 
-import { MockEmbeddingModelV3 } from '../test/mock-embedding-model-v3';
-import { MockEmbeddingModelV4 } from '../test/mock-embedding-model-v4';
-import { MockLanguageModelV3 } from '../test/mock-language-model-v3';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
-import { MockRerankingModelV3 } from '../test/mock-reranking-model-v3';
-import { MockRerankingModelV4 } from '../test/mock-reranking-model-v4';
-import { MockSpeechTranslationModelV4 } from '../test/mock-speech-translation-model-v4';
-import { MockSpeechModelV3 } from '../test/mock-speech-model-v3';
-import { MockSpeechModelV4 } from '../test/mock-speech-model-v4';
-import { MockTranscriptionModelV3 } from '../test/mock-transcription-model-v3';
-import { MockTranscriptionModelV4 } from '../test/mock-transcription-model-v4';
-import { MockVideoModelV3 } from '../test/mock-video-model-v3';
-import { MockVideoModelV4 } from '../test/mock-video-model-v4';
-import { customProvider } from '../registry/custom-provider';
-import { MockImageModelV2 } from '../test/mock-image-model-v2';
+import {
+  Experimental_MockSpeechTranslationModelV4 as MockSpeechTranslationModelV4,
+  MockEmbeddingModelV3,
+  MockEmbeddingModelV4,
+  MockImageModelV2,
+  MockLanguageModelV3,
+  MockLanguageModelV4,
+  MockRerankingModelV3,
+  MockRerankingModelV4,
+  MockSpeechModelV3,
+  MockSpeechModelV4,
+  MockTranscriptionModelV3,
+  MockTranscriptionModelV4,
+  MockVideoModelV3,
+  MockVideoModelV4,
+} from '@ai-sdk/core/test';
 import {
   resolveEmbeddingModel,
   resolveImageModel,
-  resolveLanguageModel,
   resolveRerankingModel,
   resolveSpeechModel,
   resolveSpeechTranslationModel,
   resolveTranscriptionModel,
   resolveVideoModel,
-} from './resolve-model';
+} from '@ai-sdk/core/internal';
+import { resolveLanguageModel } from '../../internal/index';
+import { customProvider } from '../index';
 
 /**
  * A class-based provider whose factories read private instance state, so they
@@ -238,10 +240,18 @@ describe('resolveEmbeddingModel', () => {
 
   describe('when a string is provided and the global default provider is not set', () => {
     it('should return a gateway embedding model', () => {
-      const resolvedModel = resolveEmbeddingModel('test-model-id');
+      const resolvedModel = resolveEmbeddingModel('test-model-id', gateway);
 
       expect(resolvedModel.provider).toBe('gateway');
       expect(resolvedModel.modelId).toBe('test-model-id');
+      expect(
+        customProvider({
+          embeddingModels: { alias: 'test-model-id' },
+        }).embeddingModel('alias'),
+      ).toMatchObject({
+        provider: 'gateway',
+        modelId: 'test-model-id',
+      });
     });
   });
 
@@ -312,7 +322,11 @@ describe('resolveSpeechModel', () => {
         .mockReturnValue(mockModel);
 
       try {
-        const resolvedModel = resolveSpeechModel('test-model-id');
+        expect(resolveSpeechModel('test-model-id', gateway)).toBe(mockModel);
+
+        const resolvedModel = customProvider({
+          speechModels: { alias: 'test-model-id' },
+        }).speechModel('alias');
 
         expect(resolvedModel?.provider).toBe('gateway');
         expect(resolvedModel?.modelId).toBe('test-model-id');
@@ -426,7 +440,13 @@ describe('resolveTranscriptionModel', () => {
         .mockReturnValue(mockModel);
 
       try {
-        const resolvedModel = resolveTranscriptionModel('test-model-id');
+        expect(resolveTranscriptionModel('test-model-id', gateway)).toBe(
+          mockModel,
+        );
+
+        const resolvedModel = customProvider({
+          transcriptionModels: { alias: 'test-model-id' },
+        }).transcriptionModel('alias');
 
         expect(resolvedModel?.provider).toBe('gateway');
         expect(resolvedModel?.modelId).toBe('test-model-id');
@@ -515,7 +535,7 @@ describe('resolveImageModel', () => {
 
   describe('when a string is provided and the global default provider is not set', () => {
     it('should return a gateway image model', () => {
-      const resolvedModel = resolveImageModel(
+      const mockModel = resolveImageModel(
         new MockImageModelV2({
           provider: 'gateway',
           modelId: 'test-model-id',
@@ -525,12 +545,15 @@ describe('resolveImageModel', () => {
       // gateway.imageModel returns V3 types; cast needed until gateway is updated to V4
       const imageModelSpy = vi
         .spyOn(gateway, 'imageModel')
-        .mockReturnValue(resolvedModel);
+        .mockReturnValue(mockModel);
 
       try {
-        const resolvedModel = resolveImageModel('test-model-id');
-
-        expect(resolvedModel).toBe(resolvedModel);
+        expect(resolveImageModel('test-model-id', gateway)).toBe(mockModel);
+        expect(
+          customProvider({
+            imageModels: { alias: 'test-model-id' },
+          }).imageModel('alias'),
+        ).toBe(mockModel);
       } finally {
         imageModelSpy.mockRestore();
       }
@@ -607,7 +630,11 @@ describe('resolveVideoModel', () => {
         .mockReturnValue(mockModel);
 
       try {
-        const resolvedModel = resolveVideoModel('test-model-id');
+        expect(resolveVideoModel('test-model-id', gateway)).toBe(mockModel);
+
+        const resolvedModel = customProvider({
+          videoModels: { alias: 'test-model-id' },
+        }).videoModel('alias');
 
         expect(resolvedModel.provider).toBe('gateway');
         expect(resolvedModel.modelId).toBe('test-model-id');
@@ -750,7 +777,11 @@ describe('resolveRerankingModel', () => {
         .mockReturnValue(mockModel);
 
       try {
-        const resolvedModel = resolveRerankingModel('test-model-id');
+        expect(resolveRerankingModel('test-model-id', gateway)).toBe(mockModel);
+
+        const resolvedModel = customProvider({
+          rerankingModels: { alias: 'test-model-id' },
+        }).rerankingModel('alias');
 
         expect(resolvedModel.provider).toBe('gateway');
         expect(resolvedModel.modelId).toBe('test-model-id');

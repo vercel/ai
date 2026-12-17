@@ -9,32 +9,33 @@ import {
 } from '@ai-sdk/provider';
 import { gateway } from '@ai-sdk/gateway';
 import { type ToolSet, withUserAgentSuffix } from '@ai-sdk/provider-utils';
-import { InvalidArgumentError } from '../error/invalid-argument-error';
-import { convertLanguageModelContent } from '../generate-text/convert-language-model-content';
 import {
+  DefaultGeneratedFile,
+  getTotalTimeoutMs,
+  InvalidArgumentError,
+  isDeepEqualData,
+  NoOutputGeneratedError,
+} from '@ai-sdk/core';
+import {
+  asAsyncIterableStream,
+  asLanguageModelUsage,
+  asProviderV4,
+  convertLanguageModelContent,
+  convertToLanguageModelPrompt,
   getImageProviderMetadata,
+  logWarnings,
+  mergeAbortSignals,
   normalizePrompt as normalizeImagePrompt,
+  prepareLanguageModelCallOptions,
+  prepareRetries,
+  prepareToolChoice,
   resolveImageMediaType,
-} from '../generate-image/generate-image';
-import { DefaultGeneratedFile } from '../generate-text/generated-file';
-import { NoOutputGeneratedError } from '../error/no-output-generated-error';
-import type { Output } from '../generate-text/output';
-import { parseToolCall } from '../generate-text/parse-tool-call';
-import { prepareToolChoice } from '../prompt/prepare-tool-choice';
-import { prepareTools } from '../prompt/prepare-tools';
-import { logWarnings } from '../logger/log-warnings';
-import { convertToLanguageModelPrompt } from '../prompt/convert-to-language-model-prompt';
-import { prepareLanguageModelCallOptions } from '../prompt/prepare-language-model-call-options';
-import { getTotalTimeoutMs } from '../prompt/request-options';
-import { standardizePrompt } from '../prompt/standardize-prompt';
-import { wrapGatewayError } from '../prompt/wrap-gateway-error';
-import { asLanguageModelUsage } from '../types/usage';
-import { asAsyncIterableStream } from '../util/async-iterable-stream';
-import { mergeAbortSignals } from '../util/merge-abort-signals';
-import { isDeepEqualData } from '../util/is-deep-equal-data';
-import { prepareRetries } from '../util/prepare-retries';
+  standardizePrompt,
+  wrapGatewayError,
+} from '@ai-sdk/core/internal';
+import type { Output } from '../compat/output';
+import { parseToolCall, prepareTools } from '../compat/tool-schemas';
 import { VERSION } from '../version';
-import { asProviderV4 } from '../model/as-provider-v4';
 import type {
   BatchItemResult,
   BatchProvider,

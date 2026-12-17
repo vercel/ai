@@ -13,7 +13,7 @@ import type {
   TextUIPart,
   UIMessage,
 } from '../ui/ui-messages';
-import { ToolLoopAgent } from './tool-loop-agent';
+import { ToolLoopAgent } from '../compat/tool-loop-agent';
 import type { InferAgentUIMessage } from './infer-agent-ui-message';
 
 describe('InferAgentUIMessage', () => {

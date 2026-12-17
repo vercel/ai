@@ -3,24 +3,24 @@ import {
   type Experimental_SandboxSession as SandboxSession,
 } from '@ai-sdk/provider-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { mockSandboxSessionFileStubs } from '../test/mock-sandbox';
+import {
+  TypeValidationError,
+  type ToolExecutionEndEvent,
+  type ToolExecutionStartEvent,
+  type TypedToolCall,
+  type TypedToolResult,
+} from '@ai-sdk/core';
+import {
+  executeToolCall,
+  mockSandboxSessionFileStubs,
+} from '@ai-sdk/core/test';
 import * as z from 'zod/v4';
-import { TypeValidationError } from '../error';
-import { now } from '../util/now';
-import { executeToolCall } from './execute-tool-call';
-import type { TypedToolCall } from './tool-call';
-import type { TypedToolResult } from './tool-result';
-import type {
-  ToolExecutionEndEvent,
-  ToolExecutionStartEvent,
-} from './tool-execution-events';
 
 // mock now function
-vi.mock('../util/now', () => ({
-  now: vi.fn(),
+const mockNow = vi.hoisted(() => vi.fn(() => 0));
+vi.mock('../../../core/src/util/now', () => ({
+  now: mockNow,
 }));
-
-const mockNow = vi.mocked(now);
 
 describe('executeToolCall', () => {
   beforeEach(() => {
@@ -875,9 +875,9 @@ describe('executeToolCall', () => {
           execute: () => PromiseLike<T>;
         },
       ) => Promise<T> = vi.fn(async ({ execute }) => {
-        now(); // simulate wrapper overhead before the tool runs
+        mockNow(); // simulate wrapper overhead before the tool runs
         const result = await execute();
-        now(); // simulate wrapper overhead after the tool runs
+        mockNow(); // simulate wrapper overhead after the tool runs
         return result;
       });
 

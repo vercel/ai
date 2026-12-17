@@ -18,10 +18,12 @@ import {
   vi,
   vitest,
 } from 'vitest';
-import * as logWarningsModule from '../logger/log-warnings';
-import { MockImageModelV4 } from '../test/mock-image-model-v4';
-import type { Warning } from '../types/warning';
-import { generateImage } from './generate-image';
+import type { Warning } from '@ai-sdk/core';
+import { logWarnings } from '@ai-sdk/core/internal';
+import { MockImageModelV4 } from '@ai-sdk/core/test';
+import { generateImage } from '../index';
+
+vi.mock('../../../core/src/logger/log-warnings', { spy: true });
 
 const prompt = 'sunny day at the beach';
 const testDate = new Date(2024, 0, 1);
@@ -31,12 +33,6 @@ const pngBase64 =
 const jpegBase64 =
   '/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAb/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAAAAX/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCdABmX/9k='; // 1x1 black JPEG
 const gifBase64 = 'R0lGODlhAQABAIAAAAUEBAAAACwAAAAAAQABAAACAkQBADs='; // 1x1 transparent GIF
-
-vi.mock('../version', () => {
-  return {
-    VERSION: '0.0.0-test',
-  };
-});
 
 const createMockResponse = (options: {
   images: string[] | Uint8Array[];
@@ -67,12 +63,11 @@ const createMockResponse = (options: {
 });
 
 describe('generateImage', () => {
-  let logWarningsSpy: ReturnType<typeof vitest.spyOn>;
+  const logWarningsSpy = vi.mocked(logWarnings);
 
   beforeEach(() => {
-    logWarningsSpy = vitest
-      .spyOn(logWarningsModule, 'logWarnings')
-      .mockImplementation(() => {});
+    logWarningsSpy.mockClear();
+    logWarningsSpy.mockImplementation(() => {});
   });
 
   afterEach(() => {

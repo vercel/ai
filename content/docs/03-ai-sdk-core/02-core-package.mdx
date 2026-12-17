@@ -1,0 +1,103 @@
+---
+title: Using @ai-sdk/core
+description: Choose between @ai-sdk/core and ai, pass explicit models or AI_SDK_DEFAULT_PROVIDER, and validate schemas without Zod or AI Gateway.
+---
+
+# Using `@ai-sdk/core`
+
+Choose `@ai-sdk/core` when you want the AI SDK v7 core engine without `zod`, `@ai-sdk/gateway`, UI helpers, or realtime APIs. Stay on `ai` (the default v7 entry point) if you rely on Vercel AI Gateway string-model defaults, `zodSchema()`, Zod 3/4/Mini compatibility adapters, `modelMessageSchema`, AI SDK UI helpers, or realtime APIs.
+
+The `ai` package re-exports the core runtime from `@ai-sdk/core`, so existing `ai` v7 usage is unchanged.
+
+## Installation
+
+<InstallPackages packages="@ai-sdk/core" />
+
+<Note>
+  `@ai-sdk/core` declares no `zod` peer dependency and no `@ai-sdk/gateway`
+  dependency. Separate provider packages bring their own dependencies: in AI SDK
+  v7, provider packages that depend on `@ai-sdk/provider-utils` still declare a
+  `zod` peer dependency. To keep a package or runtime free of `zod`, accept a
+  model instance from the caller or implement a custom model against
+  `@ai-sdk/provider`.
+</Note>
+
+## Models
+
+Pass a model instance directly to generation functions such as `generateText`, `streamText`, or `ToolLoopAgent`. Unlike `ai`, `@ai-sdk/core` has no built-in AI Gateway fallback, so passing a string model ID throws an error unless `globalThis.AI_SDK_DEFAULT_PROVIDER` is configured first.
+
+```ts
+import { customProvider, generateText } from '@ai-sdk/core';
+import type { LanguageModel } from '@ai-sdk/core';
+
+export async function runWithDefaultProvider(
+  model: Exclude<LanguageModel, string>,
+) {
+  globalThis.AI_SDK_DEFAULT_PROVIDER = customProvider({
+    languageModels: { default: model },
+  });
+
+  const { text } = await generateText({
+    model: 'default',
+    prompt: 'Say hello.',
+  });
+
+  return text;
+}
+```
+
+Use `Exclude<LanguageModel, string>` to type a model instance using only `@ai-sdk/core`, or install `@ai-sdk/provider` if you import `LanguageModelV4` directly. See [Provider & Model Management](/docs/ai-sdk-core/provider-management#global-provider-configuration) for more provider options.
+
+## Schemas and validation
+
+Tool inputs and structured outputs (`Output.object()`, `Output.array()`) accept either:
+
+- **`jsonSchema()`**: describes the JSON Schema sent to the model. On its own, `jsonSchema()` does not run runtime validation; pass a `{ validate }` callback when you want the SDK to validate parsed model or tool values at runtime. See [`jsonSchema()`](/docs/reference/ai-sdk-core/json-schema).
+- **Standard Schema with JSON Schema capability**: any schema implementing both `StandardSchemaV1` (`~standard.validate`) and `StandardJSONSchemaV1` (`~standard.jsonSchema`), such as ArkType or Zod 4.2+ classic when installed by your application, provides both JSON Schema conversion and runtime validation. Schemas without `~standard.jsonSchema` throw an error when converted.
+
+```ts
+import { generateText, isStepCount, jsonSchema, tool } from '@ai-sdk/core';
+import type { LanguageModel } from '@ai-sdk/core';
+
+const weatherInputSchema = jsonSchema<{ city: string }>(
+  {
+    type: 'object',
+    properties: { city: { type: 'string' } },
+    required: ['city'],
+    additionalProperties: false,
+  },
+  {
+    // Omit `validate` to send only the JSON Schema description without runtime validation.
+    validate: value =>
+      typeof value === 'object' &&
+      value !== null &&
+      'city' in value &&
+      typeof value.city === 'string'
+        ? { success: true, value: { city: value.city } }
+        : { success: false, error: new Error('city must be a string') },
+  },
+);
+
+export async function askWeather(model: Exclude<LanguageModel, string>) {
+  const { text } = await generateText({
+    model,
+    tools: {
+      weather: tool({
+        description: 'Get the current weather for a city.',
+        inputSchema: weatherInputSchema,
+        execute: async ({ city }) => ({ city, temperatureF: 72 }),
+      }),
+    },
+    stopWhen: isStepCount(2),
+    prompt: 'What is the weather in San Francisco?',
+  });
+
+  return text;
+}
+```
+
+## Shared utilities: `@ai-sdk/provider-utils-core`
+
+`@ai-sdk/provider-utils-core` is the zero-Zod base utility package shared by `@ai-sdk/core` and `@ai-sdk/provider-utils`. `@ai-sdk/provider-utils` builds on it to add Zod adapters (`zodSchema()`) for `ai` and provider packages; applications rarely need to install `@ai-sdk/provider-utils-core` directly.
+
+See the [AI SDK Core API Reference](/docs/reference/ai-sdk-core) for function signatures and options.

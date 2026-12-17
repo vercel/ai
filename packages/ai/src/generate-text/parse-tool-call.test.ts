@@ -6,9 +6,9 @@ import {
 } from '@ai-sdk/provider-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod/v4';
-import { InvalidToolInputError } from '../error/invalid-tool-input-error';
-import { isNodeRuntime } from '../util/is-node-runtime';
-import { parseToolCall } from './parse-tool-call';
+import { InvalidToolInputError } from '@ai-sdk/core';
+import { isNodeRuntime } from '@ai-sdk/core/test';
+import { parseToolCall } from '../../internal/index';
 
 describe('parseToolCall', () => {
   it('should successfully parse a valid tool call', async () => {

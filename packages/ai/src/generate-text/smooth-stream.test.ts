@@ -1,6 +1,6 @@
 import { convertArrayToReadableStream } from '@ai-sdk/provider-utils/test';
-import { smoothStream } from './smooth-stream';
-import type { TextStreamPart } from './stream-text-result';
+import { smoothStream } from '@ai-sdk/core';
+import type { TextStreamPart } from '../compat/stream-text-result';
 import type { ToolSet } from '@ai-sdk/provider-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 

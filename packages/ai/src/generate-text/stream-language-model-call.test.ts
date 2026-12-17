@@ -9,22 +9,20 @@ import {
 } from '@ai-sdk/provider-utils/test';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod/v4';
-import { NoSuchToolError } from '../error/no-such-tool-error';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
-import type {
-  LanguageModelCallEndEvent,
-  LanguageModelCallStartEvent,
-} from './language-model-events';
-import { now } from '../util/now';
-import { streamLanguageModelCall } from './stream-language-model-call';
-import type { ToolCallRepairFunction } from './tool-call-repair-function';
-import type { ToolInputRefinement } from './tool-input-refinement';
+import {
+  NoSuchToolError,
+  type LanguageModelCallEndEvent,
+  type LanguageModelCallStartEvent,
+  type ToolCallRepairFunction,
+  type ToolInputRefinement,
+} from '@ai-sdk/core';
+import { MockLanguageModelV4 } from '@ai-sdk/core/test';
+import { streamLanguageModelCall } from '../compat/stream-language-model-call';
 
-vi.mock('../util/now', () => ({
-  now: vi.fn(() => 0),
+const mockNow = vi.hoisted(() => vi.fn(() => 0));
+vi.mock('../../../core/src/util/now', () => ({
+  now: mockNow,
 }));
-
-const mockNow = vi.mocked(now);
 
 const testUsage: LanguageModelV4Usage = {
   inputTokens: {

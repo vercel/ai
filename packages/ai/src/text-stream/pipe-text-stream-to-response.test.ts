@@ -1,8 +1,7 @@
 import { convertArrayToReadableStream } from '@ai-sdk/provider-utils/test';
-import type { TextStreamPart } from '../generate-text/stream-text-result';
-import { createMockServerResponse } from '../test/mock-server-response';
-import { pipeTextStreamToResponse } from './pipe-text-stream-to-response';
-import { toTextStream } from './to-text-stream';
+import type { TextStreamPart } from '../compat/stream-text-result';
+import { pipeTextStreamToResponse, toTextStream } from '@ai-sdk/core';
+import { createMockServerResponse } from '@ai-sdk/core/test';
 import { describe, it, expect } from 'vitest';
 
 const cookies = [

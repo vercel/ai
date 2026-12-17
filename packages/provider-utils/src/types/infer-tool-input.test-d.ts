@@ -1,7 +1,6 @@
 import { describe, expectTypeOf, it } from 'vitest';
 import { z } from 'zod/v4';
-import type { InferToolInput } from './infer-tool-input';
-import { tool } from './tool';
+import { type InferToolInput, tool } from '../index';
 
 describe('InferToolInput', () => {
   it('infers the input type from a tool with inputSchema', () => {

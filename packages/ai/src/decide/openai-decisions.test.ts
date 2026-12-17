@@ -1,7 +1,7 @@
 import { createOpenAI } from '@ai-sdk/openai';
 import { InvalidResponseDataError } from '@ai-sdk/provider';
 import { expect, it, vi } from 'vitest';
-import { decide } from './decide';
+import { experimental_decide as decide } from '../index';
 
 const questions = {
   team: {

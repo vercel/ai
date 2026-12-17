@@ -5,19 +5,21 @@ import type {
   ToolSet,
 } from '@ai-sdk/provider-utils';
 import type { ServerResponse } from 'node:http';
-import type { Output } from '../generate-text/output';
-import type { StreamTextTransform } from '../generate-text/stream-text';
-import type { TimeoutConfiguration } from '../prompt/request-options';
+import type {
+  Experimental_Steering as Steering,
+  StreamTextTransform,
+  TimeoutConfiguration,
+} from '@ai-sdk/core';
+import type { Output } from '../compat/output';
 import { pipeUIMessageStreamToResponse } from '../ui-message-stream';
 import type { UIMessageStreamResponseInit } from '../ui-message-stream/ui-message-stream-response-init';
 import type { InferUITools, UIMessage, UIDataTypes } from '../ui/ui-messages';
-import type { Agent } from './agent';
+import type { Agent } from '../compat/agent';
 import type { convertToModelMessages } from '../ui/convert-to-model-messages';
 import {
   createAgentUIStream,
   type AgentUIMessageStreamOptions,
 } from './create-agent-ui-stream';
-import type { Steering } from '../generate-text/steering';
 
 /**
  * Pipes the agent UI message stream to a Node.js ServerResponse object.

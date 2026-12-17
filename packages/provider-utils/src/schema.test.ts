@@ -1,8 +1,14 @@
 import { TypeValidationError } from '@ai-sdk/provider';
+import {
+  asSchema as coreAsSchema,
+  safeValidateTypes as coreSafeValidateTypes,
+} from '@ai-sdk/provider-utils-core';
+import { isSchema as coreIsSchema } from '@ai-sdk/provider-utils-core/internal';
 import { describe, expect, it, vi } from 'vitest';
+import * as z3 from 'zod/v3';
 import * as z4 from 'zod/v4';
 import * as z4mini from 'zod/v4/mini';
-import { safeParseJSON } from './parse-json';
+import { safeParseJSON, safeValidateTypes } from './index';
 import { asSchema, zodSchema, type StandardSchema } from './schema';
 
 describe('asSchema', () => {
@@ -16,7 +22,37 @@ describe('asSchema', () => {
     });
   });
 
-  it('should validate with callable standard schemas', async () => {
+  it('should pass non-zod standard schemas through to core', async () => {
+    const valibotSchema: StandardSchema<{ text: string }> = {
+      '~standard': {
+        version: 1,
+        vendor: 'valibot',
+        validate: async value => ({ value: value as { text: string } }),
+        jsonSchema: {
+          input: () => ({
+            type: 'object',
+            properties: { text: { type: 'string' } },
+          }),
+          output: () => ({
+            type: 'object',
+            properties: { text: { type: 'string' } },
+          }),
+        },
+      },
+    };
+
+    const adapted = asSchema(valibotSchema);
+    expect(coreIsSchema(adapted)).toBe(true);
+    expect(await adapted.jsonSchema).toStrictEqual({
+      type: 'object',
+      additionalProperties: false,
+      properties: { text: { type: 'string' } },
+    });
+    await expect(adapted.validate?.({ text: 'ok' })).resolves.toStrictEqual({
+      success: true,
+      value: { text: 'ok' },
+    });
+
     class CallableStandardSchema {
       static readonly '~standard' = {
         version: 1 as const,
@@ -31,9 +67,9 @@ describe('asSchema', () => {
       };
     }
 
-    const schema = asSchema(CallableStandardSchema);
-
-    await expect(schema.validate?.({ model: 'test-model' })).resolves.toEqual({
+    await expect(
+      asSchema(CallableStandardSchema).validate?.({ model: 'test-model' }),
+    ).resolves.toEqual({
       success: true,
       value: { model: 'test-model' },
     });
@@ -405,350 +441,51 @@ describe('zodSchema', () => {
   });
 });
 
-describe('StandardSchema (StandardJSONSchemaV1)', () => {
-  // Helper to create a StandardSchema mock
-  function createStandardSchema<T>(options: {
-    jsonSchema: object;
-    validate: StandardSchema<T>['~standard']['validate'];
-  }): StandardSchema<T> {
-    return {
-      '~standard': {
-        version: 1,
-        vendor: 'custom',
-        validate: options.validate,
-        jsonSchema: {
-          input: () => options.jsonSchema,
-          output: () => options.jsonSchema,
-        },
-      },
-    } as StandardSchema<T>;
-  }
+describe('core interoperability', () => {
+  it.each([
+    {
+      label: 'zod/v3',
+      schema: z3.object({ text: z3.string() }),
+      expectedErrorCtor: z3.ZodError,
+    },
+    {
+      label: 'zod/v4',
+      schema: z4.object({ text: z4.string() }),
+      expectedErrorCtor: z4.ZodError,
+    },
+    {
+      label: 'zod/v4/mini',
+      schema: z4mini.object({ text: z4mini.string() }),
+      expectedErrorCtor: z4.core.$ZodError,
+    },
+  ])(
+    'shares canonical Schema symbol and Zod validation semantics for $label',
+    async ({ schema: inputSchema, expectedErrorCtor }) => {
+      const adapted = asSchema(inputSchema);
 
-  describe('json schema conversion', () => {
-    it('should return the JSON schema from input()', async () => {
-      const standardSchema = createStandardSchema<{
-        name: string;
-        age: number;
-      }>({
-        jsonSchema: {
-          type: 'object',
-          properties: {
-            name: { type: 'string' },
-            age: { type: 'number' },
-          },
-          required: ['name', 'age'],
-        },
-        validate: async value => ({
-          value: value as { name: string; age: number },
-        }),
+      expect(coreIsSchema(adapted)).toBe(true);
+      expect(coreAsSchema(adapted)).toBe(adapted);
+
+      const coreValid = await coreSafeValidateTypes({
+        value: { text: 'ok' },
+        schema: adapted,
       });
-
-      const schema = asSchema(standardSchema);
-
-      expect(await schema.jsonSchema).toStrictEqual({
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          name: { type: 'string' },
-          age: { type: 'number' },
-        },
-        required: ['name', 'age'],
-      });
-    });
-
-    it('should pass target draft-07 to jsonSchema.input()', async () => {
-      let capturedTarget: string | undefined;
-
-      const standardSchema: StandardSchema<{ text: string }> = {
-        '~standard': {
-          version: 1,
-          vendor: 'custom',
-          validate: async value => ({ value: value as { text: string } }),
-          jsonSchema: {
-            input: (options: { target?: string } = {}) => {
-              capturedTarget = options.target;
-              return {
-                type: 'object',
-                properties: { text: { type: 'string' } },
-              };
-            },
-            output: () => ({
-              type: 'object',
-              properties: { text: { type: 'string' } },
-            }),
-          },
-        },
-      };
-
-      const schema = asSchema(standardSchema);
-      const jsonSchema = await schema.jsonSchema;
-
-      expect(capturedTarget).toBe('draft-07');
-      expect(jsonSchema).toStrictEqual({
-        type: 'object',
-        additionalProperties: false,
-        properties: { text: { type: 'string' } },
-      });
-    });
-
-    it('should support nested objects', async () => {
-      const standardSchema = createStandardSchema<{
-        user: { name: string; email: string };
-      }>({
-        jsonSchema: {
-          type: 'object',
-          properties: {
-            user: {
-              type: 'object',
-              properties: {
-                name: { type: 'string' },
-                email: { type: 'string' },
-              },
-              required: ['name', 'email'],
-            },
-          },
-          required: ['user'],
-        },
-        validate: async value => ({
-          value: value as { user: { name: string; email: string } },
-        }),
-      });
-
-      const schema = asSchema(standardSchema);
-
-      expect(await schema.jsonSchema).toStrictEqual({
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          user: {
-            type: 'object',
-            additionalProperties: false,
-            properties: {
-              name: { type: 'string' },
-              email: { type: 'string' },
-            },
-            required: ['name', 'email'],
-          },
-        },
-        required: ['user'],
-      });
-    });
-
-    it('should support arrays', async () => {
-      const standardSchema = createStandardSchema<{ items: string[] }>({
-        jsonSchema: {
-          type: 'object',
-          properties: {
-            items: {
-              type: 'array',
-              items: { type: 'string' },
-            },
-          },
-          required: ['items'],
-        },
-        validate: async value => ({ value: value as { items: string[] } }),
-      });
-
-      const schema = asSchema(standardSchema);
-
-      expect(await schema.jsonSchema).toStrictEqual({
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          items: {
-            type: 'array',
-            items: { type: 'string' },
-          },
-        },
-        required: ['items'],
-      });
-    });
-  });
-
-  describe('output validation', () => {
-    describe.each([false, true])('async validation: %s', asyncValidation => {
-      it.each([
-        { issues: [{ message: 'Invalid input' }], includeValue: false },
-        { issues: [{ message: 'Invalid input' }], includeValue: true },
-        { issues: [], includeValue: false },
-        { issues: [], includeValue: true },
-      ])(
-        'should reject issues $issues with includeValue=$includeValue',
-        async ({ issues, includeValue }) => {
-          const input = { text: 123 };
-          const failure = { issues, ...(includeValue ? { value: input } : {}) };
-          const standardSchema = createStandardSchema<{ text: string }>({
-            jsonSchema: { type: 'object' },
-            validate: () =>
-              asyncValidation ? Promise.resolve(failure) : failure,
-          });
-
-          const result = await asSchema(standardSchema).validate!(input);
-
-          expect(result.success).toBe(false);
-          if (result.success) {
-            throw new Error('Expected validation to fail');
-          }
-          expect(result.error).toBeInstanceOf(TypeValidationError);
-          expect(result.error).toMatchObject({ value: input, cause: issues });
-
-          // JSON parsing must not turn a rejected schema result into success.
-          const parsed = await safeParseJSON({
-            text: JSON.stringify(input),
-            schema: standardSchema,
-          });
-          expect(parsed.success).toBe(false);
-        },
-      );
-
-      it('should accept an undefined value when issues are undefined', async () => {
-        const success = { value: undefined, issues: undefined };
-        const standardSchema = createStandardSchema<undefined>({
-          jsonSchema: {},
-          validate: () =>
-            asyncValidation ? Promise.resolve(success) : success,
-        });
-
-        await expect(
-          asSchema(standardSchema).validate!(undefined),
-        ).resolves.toEqual({ success: true, value: undefined });
-      });
-    });
-
-    it('should validate and return value for valid input', async () => {
-      const standardSchema = createStandardSchema<{
-        name: string;
-        age: number;
-      }>({
-        jsonSchema: {
-          type: 'object',
-          properties: {
-            name: { type: 'string' },
-            age: { type: 'number' },
-          },
-        },
-        validate: async value => {
-          const obj = value as any;
-          if (
-            typeof obj === 'object' &&
-            obj !== null &&
-            typeof obj.name === 'string' &&
-            typeof obj.age === 'number'
-          ) {
-            return { value: obj };
-          }
-          return { issues: [new Error('Invalid input')] };
-        },
-      });
-
-      const schema = asSchema(standardSchema);
-      const result = await schema.validate!({ name: 'John', age: 30 });
-
-      expect(result).toStrictEqual({
+      expect(coreValid).toStrictEqual({
         success: true,
-        value: { name: 'John', age: 30 },
-      });
-    });
-
-    it('should return error for invalid input', async () => {
-      const standardSchema = createStandardSchema<{
-        name: string;
-        age: number;
-      }>({
-        jsonSchema: {
-          type: 'object',
-          properties: {
-            name: { type: 'string' },
-            age: { type: 'number' },
-          },
-        },
-        validate: async value => {
-          const obj = value as any;
-          if (
-            typeof obj === 'object' &&
-            obj !== null &&
-            typeof obj.name === 'string' &&
-            typeof obj.age === 'number'
-          ) {
-            return { value: obj };
-          }
-          return { issues: [new Error('Invalid input')] };
-        },
+        value: { text: 'ok' },
+        rawValue: { text: 'ok' },
       });
 
-      const schema = asSchema(standardSchema);
-      const result = await schema.validate!({
-        name: 'John',
-        age: 'not a number',
+      const fullInvalid = await safeValidateTypes({
+        value: { text: 123 },
+        schema: inputSchema,
       });
-
-      expect(result.success).toBe(false);
-      if (!result.success) {
-        expect(result.error).toBeInstanceOf(Error);
-        expect(result.error.message).toContain('Type validation failed');
+      expect(fullInvalid.success).toBe(false);
+      if (fullInvalid.success) {
+        throw new Error('Expected validation failure');
       }
-    });
-
-    it('should support transform in validation', async () => {
-      const standardSchema = createStandardSchema<{ id: number; name: string }>(
-        {
-          jsonSchema: {
-            type: 'object',
-            properties: {
-              id: { type: 'string' }, // Input is string
-              name: { type: 'string' },
-            },
-          },
-          validate: async value => {
-            const obj = value as any;
-            // Transform string id to number
-            return {
-              value: {
-                id: parseInt(obj.id, 10),
-                name: obj.name,
-              },
-            };
-          },
-        },
-      );
-
-      const schema = asSchema(standardSchema);
-      const result = await schema.validate!({ id: '123', name: 'John' });
-
-      expect(result).toStrictEqual({
-        success: true,
-        value: { id: 123, name: 'John' },
-      });
-    });
-  });
-
-  describe('asSchema detection', () => {
-    it('should detect non-zod standard schema by vendor', async () => {
-      const standardSchema: StandardSchema<{ text: string }> = {
-        '~standard': {
-          version: 1,
-          vendor: 'valibot', // non-zod vendor
-          validate: async value => ({ value: value as { text: string } }),
-          jsonSchema: {
-            input: () => ({
-              type: 'object',
-              properties: { text: { type: 'string' } },
-            }),
-            output: () => ({
-              type: 'object',
-              properties: { text: { type: 'string' } },
-            }),
-          },
-        },
-      };
-
-      const schema = asSchema(standardSchema);
-
-      expect(await schema.jsonSchema).toStrictEqual({
-        type: 'object',
-        additionalProperties: false,
-        properties: { text: { type: 'string' } },
-      });
-    });
-  });
+      expect(fullInvalid.error).toBeInstanceOf(TypeValidationError);
+      expect(fullInvalid.error.cause).toBeInstanceOf(expectedErrorCtor);
+    },
+  );
 });

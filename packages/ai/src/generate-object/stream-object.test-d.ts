@@ -1,9 +1,8 @@
 import type { JSONValue } from '@ai-sdk/provider';
 import { describe, expectTypeOf, it } from 'vitest';
 import { z } from 'zod/v4';
-import type { AsyncIterableStream } from '../util/async-iterable-stream';
-import type { FinishReason } from '../types';
-import { streamObject } from './stream-object';
+import type { AsyncIterableStream, FinishReason } from '@ai-sdk/core';
+import { streamObject } from '../compat/stream-object';
 
 describe('streamObject', () => {
   it('should not accept timeout option', () => {

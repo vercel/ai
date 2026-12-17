@@ -1,12 +1,12 @@
 import { describe, expectTypeOf, it } from 'vitest';
 import { z } from 'zod/v4';
 import type { FlexibleSchema } from '../schema';
-import type { ToolResultOutput } from './content-part';
-import type { Context } from './context';
-import type { ExecutableTool } from './executable-tool';
-import type { ModelMessage } from './model-message';
-import type { SandboxSession } from './sandbox';
 import {
+  type ToolResultOutput,
+  type Context,
+  type ExecutableTool,
+  type ModelMessage,
+  type Experimental_SandboxSession as SandboxSession,
   dynamicTool,
   tool,
   type DynamicTool,
@@ -14,8 +14,8 @@ import {
   type ProviderDefinedTool,
   type ProviderExecutedTool,
   type Tool,
-} from './tool';
-import type { ToolExecuteFunction } from './tool-execute-function';
+  type ToolExecuteFunction,
+} from '../index';
 
 describe('DynamicTool', () => {
   it('should include dynamic tools in the Tool union', () => {

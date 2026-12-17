@@ -32,43 +32,37 @@ import {
   expect,
   it,
   vi,
-  vitest,
 } from 'vitest';
-import { NoObjectGeneratedError } from '../error/no-object-generated-error';
-import { ToolChoiceViolationError } from '../error/tool-choice-violation-error';
-import { mockSandboxSessionFileStubs } from '../test/mock-sandbox';
-import { signToolApproval } from './tool-approval-signature';
+import {
+  isLoopFinished,
+  isStepCount,
+  NoObjectGeneratedError,
+  ToolChoiceViolationError,
+  type GenerateTextOnEndCallback,
+  type GenerateTextOnStartCallback,
+  type GenerateTextOnStepEndCallback,
+  type GenerateTextOnStepFinishCallback,
+  type GenerateTextOnStepStartCallback,
+  type GenerateTextResult,
+  type Instructions,
+  type LanguageModelCallEndEvent,
+  type LanguageModelCallOptions,
+  type LanguageModelCallStartEvent,
+  type StepResult,
+  type ToolExecutionEndEvent,
+  type ToolExecutionStartEvent,
+} from '@ai-sdk/core';
+import { logWarnings, signToolApproval } from '@ai-sdk/core/internal';
+import {
+  MockLanguageModelV4,
+  mockSandboxSessionFileStubs,
+  mockValues,
+} from '@ai-sdk/core/test';
 import { z } from 'zod/v4';
-import * as logWarningsModule from '../logger/log-warnings';
-import type { Instructions, LanguageModelCallOptions } from '../prompt';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
-import { mockValues } from '../test/mock-values';
-import { generateText } from './generate-text';
-import type {
-  GenerateTextOnEndCallback,
-  GenerateTextOnStartCallback,
-  GenerateTextOnStepEndCallback,
-  GenerateTextOnStepFinishCallback,
-  GenerateTextOnStepStartCallback,
-} from './generate-text-events';
-import type { GenerateTextResult } from './generate-text-result';
-import * as Output from './output';
-import type { StepResult } from './step-result';
-import { isLoopFinished, isStepCount } from './stop-condition';
-import type {
-  ToolExecutionEndEvent,
-  ToolExecutionStartEvent,
-} from './tool-execution-events';
-import type {
-  LanguageModelCallEndEvent,
-  LanguageModelCallStartEvent,
-} from './language-model-events';
+import { generateText } from '../compat/generate-text';
+import * as Output from '../compat/output';
 
-vi.mock('../version', () => {
-  return {
-    VERSION: '0.0.0-test',
-  };
-});
+vi.mock('../../../core/src/logger/log-warnings', { spy: true });
 
 const testUsage: LanguageModelV4Usage = {
   inputTokens: {
@@ -874,14 +868,13 @@ describe('generateText', () => {
     },
   );
 
-  let logWarningsSpy: ReturnType<typeof vitest.spyOn>;
+  const logWarningsSpy = vi.mocked(logWarnings);
 
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(0));
-    logWarningsSpy = vitest
-      .spyOn(logWarningsModule, 'logWarnings')
-      .mockImplementation(() => {});
+    logWarningsSpy.mockClear();
+    logWarningsSpy.mockImplementation(() => {});
   });
 
   afterEach(() => {

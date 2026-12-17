@@ -1,6 +1,7 @@
 import { jsonSchema, tool } from '@ai-sdk/provider-utils';
 import { describe, expect, it } from 'vitest';
-import { detectToolDrift, fingerprintTools } from './tool-fingerprint';
+import * as z3 from 'zod/v3';
+import { detectToolDrift, fingerprintTools } from '../compat/tool-fingerprint';
 
 const baseTool = () =>
   tool({
@@ -70,6 +71,24 @@ describe('fingerprintTools', () => {
         }),
       }),
     });
+    expect(after.search).not.toBe(before.search);
+  });
+
+  it('changes the digest when an inherited getter title changes on a Zod 3 tool', async () => {
+    const inputSchema = z3.object({ query: z3.string() });
+    class SearchTool {
+      readonly inputSchema = inputSchema;
+      private readonly label: string;
+      constructor(label: string) {
+        this.label = label;
+      }
+      get title() {
+        return this.label;
+      }
+    }
+
+    const before = await fingerprintTools({ search: new SearchTool('v1') });
+    const after = await fingerprintTools({ search: new SearchTool('v2') });
     expect(after.search).not.toBe(before.search);
   });
 

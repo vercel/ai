@@ -1,8 +1,7 @@
 import { describe, expectTypeOf, it } from 'vitest';
 import { z } from 'zod/v4';
 import { tool, type Tool } from '@ai-sdk/provider-utils';
-import type { ActiveTools } from './active-tools';
-import { filterActiveTools } from './filter-active-tools';
+import { filterActiveTools, type ActiveTools } from '@ai-sdk/core';
 
 const mockTools = {
   tool1: tool({

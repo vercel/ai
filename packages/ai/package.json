@@ -61,6 +61,7 @@
     }
   },
   "dependencies": {
+    "@ai-sdk/core": "workspace:*",
     "@ai-sdk/gateway": "workspace:*",
     "@ai-sdk/provider": "workspace:*",
     "@ai-sdk/provider-utils": "workspace:*"

@@ -1,13 +1,9 @@
-import type { LanguageModelV4Citation } from '@ai-sdk/provider';
+import type { Citation, ProviderMetadata } from '@ai-sdk/core';
 import type { $ZodType } from 'zod/v4/core';
 import { z, type ZodType } from '../util/zod';
-import {
-  providerMetadataSchema,
-  type ProviderMetadata,
-} from './provider-metadata';
+import { providerMetadataSchema } from './provider-metadata';
 
-/** A reference supporting a generated text part. */
-export type Citation = LanguageModelV4Citation;
+export type { Citation };
 
 /**
  * Creates a citation schema that validates the provider metadata of the

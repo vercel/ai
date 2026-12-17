@@ -10,25 +10,24 @@ import {
   mockId,
 } from '@ai-sdk/provider-utils/test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mockSandboxSessionFileStubs } from '../test/mock-sandbox';
+import {
+  TypeValidationError,
+  type ToolExecutionEndEvent,
+  type ToolExecutionStartEvent,
+} from '@ai-sdk/core';
+import { asLanguageModelUsage, signToolApproval } from '@ai-sdk/core/internal';
+import {
+  executeToolsFromStream,
+  mockSandboxSessionFileStubs,
+} from '@ai-sdk/core/test';
 import { z } from 'zod/v4';
-import { TypeValidationError } from '../error';
-import { asLanguageModelUsage } from '../types/usage';
-import { now } from '../util/now';
-import { executeToolsFromStream } from './execute-tools-from-stream';
-import type { LanguageModelStreamPart } from './stream-language-model-call';
-import { signToolApproval } from './tool-approval-signature';
-import type {
-  ToolExecutionEndEvent,
-  ToolExecutionStartEvent,
-} from './tool-execution-events';
+import type { LanguageModelStreamPart } from '../compat/stream-language-model-call';
 
 // mock now function
-vi.mock('../util/now', () => ({
-  now: vi.fn(),
+const mockNow = vi.hoisted(() => vi.fn(() => 0));
+vi.mock('../../../core/src/util/now', () => ({
+  now: mockNow,
 }));
-
-const mockNow = vi.mocked(now);
 
 const finishChunk = {
   type: 'model-call-end' as const,

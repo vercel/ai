@@ -1,6 +1,6 @@
 import { convertArrayToReadableStream } from '@ai-sdk/provider-utils/test';
-import { createMockServerResponse } from '../test/mock-server-response';
-import type { TextStreamPart } from '../generate-text/stream-text-result';
+import { createMockServerResponse } from '@ai-sdk/core/test';
+import type { TextStreamPart } from '../compat/stream-text-result';
 import { pipeUIMessageStreamToResponse } from './pipe-ui-message-stream-to-response';
 import { toUIMessageStream } from './to-ui-message-stream';
 import { describe, it, expect } from 'vitest';

@@ -1,13 +1,16 @@
 import { tool } from '@ai-sdk/provider-utils';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod/v4';
-import { ToolLoopAgent } from '../agent/tool-loop-agent';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
-import { splitMessages } from './group-message-exchanges';
-import { mapToolResults } from './map-tool-results';
-import { createSummaryMessage, extractSummary } from './summary-message';
-import { tokenUsage } from './token-usage';
-import { validateModelMessages } from './validate-model-messages';
+import { ToolLoopAgent } from '../compat/tool-loop-agent';
+import {
+  createSummaryMessage,
+  extractSummary,
+  mapToolResults,
+  splitMessages,
+  tokenUsage,
+  validateModelMessages,
+} from '@ai-sdk/core';
+import { MockLanguageModelV4 } from '@ai-sdk/core/test';
 
 describe('compaction helpers with ToolLoopAgent + prepareStep', () => {
   it('aggregates real provider usage, trims tool results, splits safely, folds summaries, and validates before each step', async () => {

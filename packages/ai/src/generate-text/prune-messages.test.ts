@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pruneMessages } from './prune-messages';
+import { pruneMessages } from '@ai-sdk/core';
 import { convertToModelMessages } from '../ui/convert-to-model-messages';
 import type { ModelMessage } from '@ai-sdk/provider-utils';
 

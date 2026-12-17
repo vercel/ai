@@ -2,9 +2,8 @@ import {
   convertArrayToReadableStream,
   convertReadableStreamToArray,
 } from '@ai-sdk/provider-utils/test';
-import type { TextStreamPart } from '../generate-text/stream-text-result';
-import { createTextStreamResponse } from './create-text-stream-response';
-import { toTextStream } from './to-text-stream';
+import type { TextStreamPart } from '../compat/stream-text-result';
+import { createTextStreamResponse, toTextStream } from '@ai-sdk/core';
 import { describe, it, expect } from 'vitest';
 
 describe('createTextStreamResponse', () => {

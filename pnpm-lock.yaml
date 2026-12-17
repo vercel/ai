@@ -602,6 +602,9 @@ importers:
       '@ai-sdk/cohere':
         specifier: workspace:*
         version: link:../../packages/cohere
+      '@ai-sdk/core':
+        specifier: workspace:*
+        version: link:../../packages/core
       '@ai-sdk/deepgram':
         specifier: workspace:*
         version: link:../../packages/deepgram
@@ -2230,6 +2233,9 @@ importers:
 
   packages/ai:
     dependencies:
+      '@ai-sdk/core':
+        specifier: workspace:*
+        version: link:../core
       '@ai-sdk/gateway':
         specifier: workspace:*
         version: link:../gateway
@@ -2882,6 +2888,46 @@ importers:
       zod:
         specifier: 4.6.7
         version: 4.6.7
+
+  packages/core:
+    dependencies:
+      '@ai-sdk/provider':
+        specifier: workspace:*
+        version: link:../provider
+      '@ai-sdk/provider-utils-core':
+        specifier: workspace:*
+        version: link:../provider-utils-core
+    devDependencies:
+      '@ai-sdk/test-server':
+        specifier: workspace:*
+        version: link:../test-server
+      '@edge-runtime/vm':
+        specifier: ^5.0.0
+        version: 5.0.0
+      '@types/json-schema':
+        specifier: 7.0.15
+        version: 7.0.15
+      '@types/node':
+        specifier: 22.19.19
+        version: 22.19.19
+      '@typescript/native':
+        specifier: npm:typescript@7.0.2
+        version: typescript@7.0.2
+      '@vercel/ai-tsconfig':
+        specifier: workspace:*
+        version: link:../../tools/tsconfig
+      '@vercel/ai-tsdown-config':
+        specifier: workspace:*
+        version: link:../../tools/tsdown-config
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      tsdown:
+        specifier: ^0.23.0
+        version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
+      typescript:
+        specifier: npm:@typescript/typescript6@6.0.2
+        version: '@typescript/typescript6@6.0.2'
 
   packages/deepgram:
     dependencies:
@@ -4882,6 +4928,40 @@ importers:
       '@ai-sdk/provider':
         specifier: workspace:*
         version: link:../provider
+      '@ai-sdk/provider-utils-core':
+        specifier: workspace:*
+        version: link:../provider-utils-core
+    devDependencies:
+      '@types/node':
+        specifier: 22.19.19
+        version: 22.19.19
+      '@typescript/native':
+        specifier: npm:typescript@7.0.2
+        version: typescript@7.0.2
+      '@vercel/ai-tsconfig':
+        specifier: workspace:*
+        version: link:../../tools/tsconfig
+      '@vercel/ai-tsdown-config':
+        specifier: workspace:*
+        version: link:../../tools/tsdown-config
+      msw:
+        specifier: 2.7.0
+        version: 2.7.0(@types/node@22.19.19)(@typescript/typescript6@6.0.2)
+      tsdown:
+        specifier: ^0.23.0
+        version: 0.23.0(@typescript/typescript6@6.0.2)(@vue/language-core@3.3.11)(publint@0.3.21)(tsx@4.23.12)
+      typescript:
+        specifier: npm:@typescript/typescript6@6.0.2
+        version: '@typescript/typescript6@6.0.2'
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+
+  packages/provider-utils-core:
+    dependencies:
+      '@ai-sdk/provider':
+        specifier: workspace:*
+        version: link:../provider
       '@standard-schema/spec':
         specifier: ^1.1.0
         version: 1.1.0
@@ -4913,9 +4993,6 @@ importers:
       typescript:
         specifier: npm:@typescript/typescript6@6.0.2
         version: '@typescript/typescript6@6.0.2'
-      zod:
-        specifier: 4.6.7
-        version: 4.6.7
 
   packages/quiverai:
     dependencies:

@@ -3,7 +3,7 @@ import { createGoogle } from '@ai-sdk/google';
 import { createOpenAI } from '@ai-sdk/openai';
 import { Experimental_DecisionUnsupportedQuestionTypeError } from '@ai-sdk/provider';
 import { afterEach, expect, it, vi } from 'vitest';
-import { decide } from './decide';
+import { experimental_decide as decide } from '../index';
 
 afterEach(() => vi.unstubAllGlobals());
 

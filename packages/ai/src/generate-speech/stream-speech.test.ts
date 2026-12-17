@@ -11,17 +11,15 @@ import {
   convertReadableStreamToArray,
 } from '@ai-sdk/provider-utils/test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import * as logWarningsModule from '../logger/log-warnings';
-import { MockSpeechModelV4 } from '../test/mock-speech-model-v4';
-import { MockStreamingSpeechModelV4 } from '../test/mock-streaming-speech-model-v4';
-import type { Experimental_SpeechTextPart } from './index';
-import { streamSpeech } from './stream-speech';
+import type { Experimental_SpeechTextPart } from '@ai-sdk/core';
+import { logWarnings } from '@ai-sdk/core/internal';
+import {
+  Experimental_MockStreamingSpeechModelV4 as MockStreamingSpeechModelV4,
+  MockSpeechModelV4,
+} from '@ai-sdk/core/test';
+import { experimental_streamSpeech as streamSpeech } from '../index';
 
-vi.mock('../version', () => {
-  return {
-    VERSION: '0.0.0-test',
-  };
-});
+vi.mock('../../../core/src/logger/log-warnings', { spy: true });
 
 const testDate = new Date(2024, 0, 1);
 const mp3 = { type: 'audio/mpeg' };
@@ -45,12 +43,11 @@ const basicParts: SpeechModelV4StreamPart[] = [
 ];
 
 describe('experimental_streamSpeech', () => {
-  let logWarningsSpy: ReturnType<typeof vi.spyOn>;
+  const logWarningsSpy = vi.mocked(logWarnings);
 
   beforeEach(() => {
-    logWarningsSpy = vi
-      .spyOn(logWarningsModule, 'logWarnings')
-      .mockImplementation(() => {});
+    logWarningsSpy.mockClear();
+    logWarningsSpy.mockImplementation(() => {});
   });
 
   afterEach(() => {

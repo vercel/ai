@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod/v4';
-import { parseJsonEventStream } from './parse-json-event-stream';
+import { parseJsonEventStream } from './index';
 
 const MiB = 1024 * 1024;
 const maxEventSize = 64 * MiB;

@@ -2,8 +2,8 @@ import { createOpenAI } from '@ai-sdk/openai';
 import type { ModelMessage } from '@ai-sdk/provider-utils';
 import { createTestServer } from '@ai-sdk/test-server/with-vitest';
 import { describe, expect, it } from 'vitest';
-import { generateText } from './generate-text';
-import { streamText } from './stream-text';
+import { generateText } from '../compat/generate-text';
+import { streamText } from '../compat/stream-text';
 
 describe.each(['generate', 'stream'] as const)(
   'OpenAI positioned reasoning effort through %sText',

@@ -1,23 +1,20 @@
 import type { JSONObject, SpeechModelV4 } from '@ai-sdk/provider';
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-  vitest,
-} from 'vitest';
-import * as logWarningsModule from '../logger/log-warnings';
-import { MockSpeechModelV4 } from '../test/mock-speech-model-v4';
-import type { Warning } from '../types/warning';
-import { VERSION } from '../version';
-import { generateSpeech } from './generate-speech';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type {
+  GeneratedAudioFile,
+  GenerateSpeechEndEvent,
+  Warning,
+} from '@ai-sdk/core';
+import { logWarnings } from '@ai-sdk/core/internal';
 import {
   DefaultGeneratedAudioFile,
-  type GeneratedAudioFile,
-} from './generated-audio-file';
-import type { GenerateSpeechEndEvent } from './speech-events';
+  MockSpeechModelV4,
+} from '@ai-sdk/core/test';
+import { generateSpeech } from '../index';
+import { VERSION } from '../version';
+
+vi.mock('../../../core/src/logger/log-warnings', { spy: true });
+
 const audio = new Uint8Array([1, 2, 3, 4]); // Sample audio data
 const testDate = new Date(2024, 0, 1);
 const mockFile = new DefaultGeneratedAudioFile({
@@ -26,12 +23,6 @@ const mockFile = new DefaultGeneratedAudioFile({
 });
 
 const sampleText = 'This is a sample text to convert to speech.';
-
-vi.mock('../version', () => {
-  return {
-    VERSION: '0.0.0-test',
-  };
-});
 
 const createMockResponse = (options: {
   audio: GeneratedAudioFile;
@@ -52,12 +43,11 @@ const createMockResponse = (options: {
 });
 
 describe('generateSpeech', () => {
-  let logWarningsSpy: ReturnType<typeof vitest.spyOn>;
+  const logWarningsSpy = vi.mocked(logWarnings);
 
   beforeEach(() => {
-    logWarningsSpy = vitest
-      .spyOn(logWarningsModule, 'logWarnings')
-      .mockImplementation(() => {});
+    logWarningsSpy.mockClear();
+    logWarningsSpy.mockImplementation(() => {});
   });
 
   afterEach(() => {

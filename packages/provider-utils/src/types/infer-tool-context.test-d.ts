@@ -1,7 +1,6 @@
 import { describe, expectTypeOf, it } from 'vitest';
 import { z } from 'zod/v4';
-import type { InferToolContext } from './infer-tool-context';
-import { tool, type Tool } from './tool';
+import { type InferToolContext, tool, type Tool } from '../index';
 
 describe('InferToolContext', () => {
   it('infers the context type from a tool with contextSchema', () => {

@@ -1,6 +1,2 @@
-import { DecisionLanguageModel } from '../decision-language-model';
-
-/** @deprecated Use `Experimental_DecisionLanguageModel` from `@ai-sdk/provider-utils/experimental-decision` instead. */
-export const Experimental_EvaluationLanguageModel = DecisionLanguageModel;
-/** @deprecated Use `Experimental_DecisionLanguageModel` from `@ai-sdk/provider-utils/experimental-decision` instead. */
-export type Experimental_EvaluationLanguageModel = DecisionLanguageModel;
+export * from '@ai-sdk/provider-utils-core/experimental-evaluation';
+export type { Experimental_DecisionLanguageModel as DecisionLanguageModel } from '@ai-sdk/provider-utils-core/experimental-decision';

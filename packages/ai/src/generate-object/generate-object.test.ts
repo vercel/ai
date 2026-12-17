@@ -6,27 +6,14 @@ import {
 import { jsonSchema } from '@ai-sdk/provider-utils';
 import { convertReadableStreamToArray } from '@ai-sdk/provider-utils/test';
 import assert, { fail } from 'node:assert';
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vitest,
-  vi,
-} from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod/v4';
 import { verifyNoObjectGeneratedError as originalVerifyNoObjectGeneratedError } from '../error/verify-no-object-generated-error';
-import * as logWarningsModule from '../logger/log-warnings';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
-import { asLanguageModelUsage } from '../types/usage';
-import { generateObject } from './generate-object';
+import { asLanguageModelUsage, logWarnings } from '@ai-sdk/core/internal';
+import { MockLanguageModelV4 } from '@ai-sdk/core/test';
+import { generateObject } from '../compat/generate-object';
 
-vi.mock('../version', () => {
-  return {
-    VERSION: '0.0.0-test',
-  };
-});
+vi.mock('../../../core/src/logger/log-warnings', { spy: true });
 
 const dummyResponseValues = {
   finishReason: { unified: 'stop', raw: 'stop' } as const,
@@ -48,12 +35,11 @@ const dummyResponseValues = {
 };
 
 describe('generateObject', () => {
-  let logWarningsSpy: ReturnType<typeof vitest.spyOn>;
+  const logWarningsSpy = vi.mocked(logWarnings);
 
   beforeEach(() => {
-    logWarningsSpy = vitest
-      .spyOn(logWarningsModule, 'logWarnings')
-      .mockImplementation(() => {});
+    logWarningsSpy.mockClear();
+    logWarningsSpy.mockImplementation(() => {});
   });
 
   afterEach(() => {

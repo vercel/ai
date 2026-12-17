@@ -1,9 +1,11 @@
 import type { Experimental_ExtractionModelV4 as ExtractionModelV4 } from '@ai-sdk/provider';
 import { expectTypeOf, it } from 'vitest';
-import { ExtractionMockModelV4 } from '../test/extraction-mock-model-v4';
-import { MockProviderV4 } from '../test/mock-provider-v4';
-import { customProvider } from './custom-provider';
-import { createProviderRegistry } from './provider-registry';
+import { createProviderRegistry } from '@ai-sdk/core';
+import {
+  Experimental_ExtractionMockModelV4 as ExtractionMockModelV4,
+  MockProviderV4,
+} from '@ai-sdk/core/test';
+import { customProvider } from '../index';
 
 it('types custom extraction aliases', () => {
   const provider = customProvider({

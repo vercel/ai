@@ -1,4 +1,4 @@
-import { logWarnings } from '../logger/log-warnings';
+import { logWarnings } from '@ai-sdk/core/internal';
 
 const rawInputDeprecationWarning = {
   type: 'deprecated',

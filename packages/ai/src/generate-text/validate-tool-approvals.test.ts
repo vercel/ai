@@ -2,9 +2,11 @@ import { dynamicTool, jsonSchema, tool } from '@ai-sdk/provider-utils';
 import { describe, expect, it, vi } from 'vitest';
 import { z as z3 } from 'zod/v3';
 import { z as z4 } from 'zod/v4';
-import type { CollectedToolApprovals } from './collect-tool-approvals';
-import { signToolApproval } from './tool-approval-signature';
-import { validateApprovedToolApprovals } from './validate-tool-approvals';
+import {
+  signToolApproval,
+  validateApprovedToolApprovals,
+  type CollectedToolApprovals,
+} from '../../internal/index';
 
 function createApproval(
   toolCall: CollectedToolApprovals<any>['toolCall'],

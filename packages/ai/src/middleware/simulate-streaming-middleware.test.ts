@@ -4,20 +4,13 @@ import {
   convertAsyncIterableToArray,
   mockId,
 } from '@ai-sdk/provider-utils/test';
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-  vitest,
-} from 'vitest';
-import { streamText } from '../generate-text';
-import * as logWarningsModule from '../logger/log-warnings';
-import { wrapLanguageModel } from '../middleware/wrap-language-model';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
-import { simulateStreamingMiddleware } from './simulate-streaming-middleware';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { simulateStreamingMiddleware, wrapLanguageModel } from '@ai-sdk/core';
+import { logWarnings } from '@ai-sdk/core/internal';
+import { MockLanguageModelV4 } from '@ai-sdk/core/test';
+import { streamText } from '../compat/stream-text';
+
+vi.mock('../../../core/src/logger/log-warnings', { spy: true });
 
 const DEFAULT_SETTINGs = {
   prompt: 'Test prompt',
@@ -42,14 +35,13 @@ const testUsage: LanguageModelV4Usage = {
 };
 
 describe('simulateStreamingMiddleware', () => {
-  let logWarningsSpy: ReturnType<typeof vitest.spyOn>;
+  const logWarningsSpy = vi.mocked(logWarnings);
 
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2025-01-01'));
-    logWarningsSpy = vitest
-      .spyOn(logWarningsModule, 'logWarnings')
-      .mockImplementation(() => {});
+    logWarningsSpy.mockClear();
+    logWarningsSpy.mockImplementation(() => {});
   });
 
   afterEach(() => {

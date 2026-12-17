@@ -4,28 +4,26 @@ import type {
   Experimental_SandboxSession as SandboxSession,
   ToolSet,
 } from '@ai-sdk/provider-utils';
-import type {
-  GenerateTextOnStepEndCallback,
-  GenerateTextOnStepFinishCallback,
-} from '../generate-text/generate-text-events';
-import type { Output } from '../generate-text/output';
-import type { StreamTextTransform } from '../generate-text/stream-text';
-import type { UIMessageStreamOptions } from '../generate-text/stream-text-result';
-import type { TimeoutConfiguration } from '../prompt/request-options';
+import {
+  InvalidArgumentError,
+  type AsyncIterableStream,
+  type Experimental_Steering as Steering,
+  type GenerateTextOnStepEndCallback,
+  type GenerateTextOnStepFinishCallback,
+  type StreamTextTransform,
+  type TimeoutConfiguration,
+} from '@ai-sdk/core';
+import { createAsyncIterableStream } from '@ai-sdk/core/internal';
+import type { Output } from '../compat/output';
+import type { UIMessageStreamOptions } from '../compat/stream-text-result';
 import type { InferUIMessageChunk } from '../ui-message-stream';
 import type { UIMessageStreamOnStepEndCallback } from '../ui-message-stream/ui-message-stream-on-step-end-callback';
 import { toUIMessageStream } from '../ui-message-stream/to-ui-message-stream';
 import { convertToModelMessages } from '../ui/convert-to-model-messages';
 import type { InferUITools, UIMessage, UIDataTypes } from '../ui/ui-messages';
 import { validateUIMessagesForAgent } from '../ui/validate-ui-messages';
-import {
-  createAsyncIterableStream,
-  type AsyncIterableStream,
-} from '../util/async-iterable-stream';
-import { InvalidArgumentError } from '../error/invalid-argument-error';
-import type { Steering } from '../generate-text/steering';
-import type { Agent } from './agent';
-import { ToolLoopAgent } from './tool-loop-agent';
+import type { Agent } from '../compat/agent';
+import { ToolLoopAgent } from '../compat/tool-loop-agent';
 
 /**
  * UI stream options with separate generation and UI message step callbacks.
