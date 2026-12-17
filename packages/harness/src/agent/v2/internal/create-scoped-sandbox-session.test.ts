@@ -39,7 +39,19 @@ describe('createScopedSandboxSession', () => {
     const session = createMockSandboxSession();
     expect(() =>
       createScopedSandboxSession({ session, workDir: 'relative/dir' }),
-    ).toThrow('must be an absolute POSIX path');
+    ).toThrow('must be an absolute path');
+  });
+
+  test('accepts a Windows drive-rooted workDir and resolves relative paths against it', async () => {
+    const base = createMockSandboxSession();
+    const scoped = createScopedSandboxSession({
+      session: base,
+      workDir: 'D:\\Work\\session-1',
+    });
+    await scoped.stat({ path: 'notes.md' });
+    expect(base.stat).toHaveBeenCalledWith({
+      path: 'D:\\Work\\session-1\\notes.md',
+    });
   });
 
   test('resolves relative paths against workDir and preserves absolute paths on all file methods', async () => {

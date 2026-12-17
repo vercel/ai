@@ -1,5 +1,10 @@
 import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
 import { isSandboxOutputTruncated } from '../../../utils/sandbox-output-limits';
+import {
+  isAbsoluteSandboxPath,
+  isCanonicalizableTargetPath,
+  toCanonicalSandboxMatchPath,
+} from './sandbox-path';
 
 const MAX_CANONICAL_PATHS_OUTPUT_LENGTH = 256 * 1024;
 
@@ -27,7 +32,7 @@ const CANONICAL_PATH_SHELL_PRELUDE = [
   '  fi',
   '  canonical_path=${canonical_framed%"$frame"}',
   '  canonical_path=${canonical_path%"$nl"}',
-  '  case "$canonical_path" in /*) ;; *) return 1 ;; esac',
+  '  case "$canonical_path" in /*|[A-Za-z]:/*|[A-Za-z]:\\\\*) ;; *) return 1 ;; esac',
   '}',
   'resolve() {',
   '  resolve_target=$1',
@@ -105,12 +110,10 @@ function decodeAbsolutePosixPath(options: {
     bytes[i] = binary.charCodeAt(i);
   }
   const decoded = textDecoder.decode(bytes);
-  if (!decoded.startsWith('/') || decoded.includes('\0')) {
+  if (decoded.includes('\0') || !isAbsoluteSandboxPath(decoded)) {
     return undefined;
   }
-  return decoded.length > 1 && decoded.endsWith('/')
-    ? decoded.slice(0, -1)
-    : decoded;
+  return toCanonicalSandboxMatchPath(decoded);
 }
 
 /**
@@ -153,9 +156,7 @@ export async function resolveSandboxCanonicalPaths(options: {
   const seenTargets = new Set<string>();
   for (const target of targetPaths) {
     if (
-      target.length === 0 ||
-      target.includes('\0') ||
-      target.includes('\\') ||
+      !isCanonicalizableTargetPath({ target, workDir }) ||
       seenTargets.has(target)
     ) {
       continue;

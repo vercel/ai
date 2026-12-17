@@ -1161,4 +1161,101 @@ describe('allowsUngatedBuiltinTools', () => {
       }),
     ).toBe(false);
   });
+
+  describe('Windows and MSYS2 sandbox paths', () => {
+    const allowReadsPolicy = resolveBuiltinToolApprovalPolicy({
+      permissionMode: 'allow-reads',
+    });
+
+    test.each([
+      { target: 'D:\\Work\\notes.md', expected: 'approved' },
+      { target: 'd:\\Work\\notes.md', expected: 'approved' },
+      { target: 'd:/Work/notes.md', expected: 'approved' },
+      { target: 'notes.md', expected: 'approved' },
+      { target: 'nested\\new.txt', expected: 'approved' },
+      { target: 'D:\\Other\\notes.md', expected: 'user-approval' },
+      { target: 'D:\\work-evil\\notes.md', expected: 'user-approval' },
+      { target: 'C:\\Work\\notes.md', expected: 'user-approval' },
+      { target: 'D:notes.md', expected: 'user-approval' },
+      { target: '\\Work\\notes.md', expected: 'user-approval' },
+      { target: '/Work/notes.md', expected: 'user-approval' },
+      { target: '\\\\server\\share\\notes.md', expected: 'user-approval' },
+      { target: '~\\notes.md', expected: 'user-approval' },
+      { target: '~/notes.md', expected: 'user-approval' },
+    ])(
+      'evaluates native Windows path $target as $expected',
+      async ({ target, expected }) => {
+        const result = await evaluateBuiltinToolApprovalPolicy({
+          policy: allowReadsPolicy,
+          canonicalTool: { kind: 'readFile', filePath: target },
+          getWorkDir: async () => 'D:\\Work',
+          getHomeDir: async () => undefined,
+        });
+        expect(result.type).toBe(expected);
+      },
+    );
+
+    test.each([
+      { target: 'D:\\work\\notes.md', expected: 'approved' },
+      { target: 'd:\\work\\notes.md', expected: 'approved' },
+      { target: 'd:/work/notes.md', expected: 'approved' },
+      { target: 'nested\\new.txt', expected: 'approved' },
+      { target: '/d/work/notes.md', expected: 'approved' },
+      { target: 'D:\\other\\notes.md', expected: 'user-approval' },
+      { target: 'D:\\work-evil\\notes.md', expected: 'user-approval' },
+      { target: 'C:\\work\\notes.md', expected: 'user-approval' },
+      { target: 'D:notes.md', expected: 'user-approval' },
+      { target: '\\work\\notes.md', expected: 'user-approval' },
+      { target: '\\\\server\\share\\notes.md', expected: 'user-approval' },
+      { target: '~\\notes.md', expected: 'user-approval' },
+    ])(
+      'evaluates MSYS2 / Git Bash sandbox path $target as $expected',
+      async ({ target, expected }) => {
+        const result = await evaluateBuiltinToolApprovalPolicy({
+          policy: allowReadsPolicy,
+          canonicalTool: { kind: 'readFile', filePath: target },
+          getWorkDir: async () => '/d/work',
+          getHomeDir: async () => '/c/Users/alice',
+        });
+        expect(result.type).toBe(expected);
+      },
+    );
+
+    test('evaluates $HOME rules on native Windows sandboxes', async () => {
+      const policy = validateBuiltinToolApprovalPolicy({
+        policy: {
+          status: 'user-approval',
+          overrides: {
+            fileReads: {
+              status: 'user-approval',
+              rules: [{ path: '$HOME/**', status: 'approved' }],
+            },
+          },
+        },
+      });
+
+      expect(
+        await evaluateBuiltinToolApprovalPolicy({
+          policy,
+          canonicalTool: {
+            kind: 'readFile',
+            filePath: '~\\docs\\guide.md',
+          },
+          getWorkDir: async () => 'D:\\Work',
+          getHomeDir: async () => 'C:\\Users\\Alice',
+        }),
+      ).toEqual({ type: 'approved' });
+    });
+
+    test('still rejects backslash paths on standard POSIX sandboxes', async () => {
+      expect(
+        await evaluateBuiltinToolApprovalPolicy({
+          policy: allowReadsPolicy,
+          canonicalTool: { kind: 'readFile', filePath: 'nested\\new.txt' },
+          getWorkDir: async () => '/workspace',
+          getHomeDir: async () => '/home/alice',
+        }),
+      ).toEqual({ type: 'user-approval' });
+    });
+  });
 });
