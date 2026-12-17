@@ -141,95 +141,6 @@ test('the packed ai entry is a pure barrel and drops Zod for zero-Zod exports', 
     `Expected DefaultChatTransport from packed 'ai' to exclude classic Zod schemas and JSON Schema converters.`,
   );
 
-  // Verify the packed ai/ui subpath is a pure barrel and excludes gateway,
-  // oidc, core, classic Zod schemas, and JSON Schema converters.
-  const uiEntry = new URL(import.meta.resolve('ai/ui'));
-  const uiSource = ts.createSourceFile(
-    uiEntry.pathname,
-    await readFile(uiEntry, 'utf8'),
-    ts.ScriptTarget.Latest,
-  );
-  for (const statement of uiSource.statements) {
-    assert(
-      ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement),
-      'Keep runtime code out of the ai/ui entry so bundlers can tree-shake unused chunks.',
-    );
-    if (ts.isImportDeclaration(statement)) {
-      assert(
-        statement.importClause != null,
-        'Avoid bare side-effect imports in the ai/ui entry.',
-      );
-    }
-  }
-
-  const uiGuardResult = await build({
-    absWorkingDir: consumer,
-    stdin: {
-      contents: `export { isToolUIPart, getToolName } from 'ai/ui';`,
-      resolveDir: consumer,
-      loader: 'js',
-    },
-    bundle: true,
-    platform: 'browser',
-    format: 'esm',
-    target: 'es2022',
-    minify: true,
-    treeShaking: true,
-    metafile: true,
-    write: false,
-    conditions: ['browser'],
-    external: ['arktype', 'effect', '@valibot/to-json-schema'],
-  });
-  const uiGuardOutput = Object.values(uiGuardResult.metafile.outputs)[0];
-  const uiGuardZodInputs = Object.entries(uiGuardOutput.inputs).filter(
-    ([file, info]) =>
-      file.replace(/\\/g, '/').includes('/zod/') && info.bytesInOutput > 0,
-  );
-  assert.deepEqual(
-    uiGuardZodInputs,
-    [],
-    `Expected UI message guards from packed 'ai/ui' to bundle 0 bytes of Zod.`,
-  );
-
-  const uiAllResult = await build({
-    absWorkingDir: consumer,
-    stdin: {
-      contents: `export * from 'ai/ui';`,
-      resolveDir: consumer,
-      loader: 'js',
-    },
-    bundle: true,
-    platform: 'browser',
-    format: 'esm',
-    target: 'es2022',
-    minify: true,
-    treeShaking: true,
-    metafile: true,
-    write: false,
-    conditions: ['browser'],
-    external: ['arktype', 'effect', '@valibot/to-json-schema'],
-  });
-  const uiAllOutput = Object.values(uiAllResult.metafile.outputs)[0];
-  const disallowedUiInputs = Object.entries(uiAllOutput.inputs).filter(
-    ([file, info]) => {
-      if (info.bytesInOutput <= 0) return false;
-      const normalized = file.replace(/\\/g, '/');
-      return (
-        normalized.includes('/@ai-sdk/gateway/') ||
-        normalized.includes('/@vercel/oidc/') ||
-        /\/ai\/dist\/(core|realtime|classic-schemas)-/.test(normalized) ||
-        normalized.includes('/v4/classic/schemas.js') ||
-        normalized.includes('/v4/core/to-json-schema.js') ||
-        normalized.includes('/v4/core/json-schema-processors.js')
-      );
-    },
-  );
-  assert.deepEqual(
-    disallowedUiInputs,
-    [],
-    `Expected packed 'ai/ui' to exclude gateway, oidc, core/realtime chunks, classic Zod schemas, and JSON Schema converters.`,
-  );
-
   // Recursively verify packed ai .d.ts files do not leak zod/v4/mini,
   // zod/v4/core, or unused classic Zod factory imports.
   const distDir = dirname(fileURLToPath(entry));
@@ -260,6 +171,80 @@ test('the packed ai entry is a pure barrel and drops Zod for zero-Zod exports', 
         /^import\s+(?:type\s+)?\{\s*ZodType\s*\}\s+from\s+["']zod\/v4["'];?$/,
         `Unexpected zod import in ${file}: ${line}`,
       );
+    }
+  }
+});
+
+test('the packed ai/ui entry is a pure barrel with no gateway, core, or oidc chunk edges', async () => {
+  const uiEntry = new URL(import.meta.resolve('ai/ui'));
+  const entrySource = ts.createSourceFile(
+    uiEntry.pathname,
+    await readFile(uiEntry, 'utf8'),
+    ts.ScriptTarget.Latest,
+  );
+  let guardChunkUrl;
+  for (const statement of entrySource.statements) {
+    assert(
+      ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement),
+      'Keep runtime code out of the ai/ui entry so bundlers can tree-shake unused chunks.',
+    );
+    if (ts.isImportDeclaration(statement)) {
+      assert(
+        statement.importClause != null,
+        'Avoid bare side-effect imports in the ai/ui entry.',
+      );
+      if (
+        statement.importClause.namedBindings &&
+        ts.isNamedImports(statement.importClause.namedBindings) &&
+        statement.importClause.namedBindings.elements.some(
+          el => el.name.text === 'isToolUIPart',
+        ) &&
+        ts.isStringLiteral(statement.moduleSpecifier)
+      ) {
+        guardChunkUrl = new URL(statement.moduleSpecifier.text, uiEntry);
+      }
+    }
+  }
+  assert(guardChunkUrl, 'Expected ai/ui to re-export isToolUIPart.');
+
+  // Walk every static chunk edge reachable from ai/ui so chunk-level bundlers
+  // like Turbopack cannot pull gateway, oidc, core, realtime, or classic Zod.
+  const visited = new Set();
+  const queue = [uiEntry];
+  while (queue.length > 0) {
+    const url = queue.pop();
+    if (visited.has(url.href)) continue;
+    visited.add(url.href);
+    const source = ts.createSourceFile(
+      url.pathname,
+      await readFile(url, 'utf8'),
+      ts.ScriptTarget.Latest,
+    );
+    for (const statement of source.statements) {
+      if (
+        !(ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement)) ||
+        !statement.moduleSpecifier ||
+        !ts.isStringLiteral(statement.moduleSpecifier)
+      ) {
+        continue;
+      }
+      const spec = statement.moduleSpecifier.text;
+      assert(
+        spec !== '@ai-sdk/gateway' &&
+          spec !== '@vercel/oidc' &&
+          !spec.startsWith('zod/v4/classic') &&
+          !/(?:^|\/)(?:core|realtime|classic-schemas)-/.test(spec),
+        `Disallowed static import '${spec}' reachable from ai/ui via ${url.pathname}.`,
+      );
+      if (url.href === guardChunkUrl.href) {
+        assert(
+          !spec.startsWith('zod') && !/(?:^|\/)(?:zod-mini|ui-message-chunks)-/.test(spec),
+          `Expected isToolUIPart chunk to stay Zod-free, found '${spec}'.`,
+        );
+      }
+      if (spec.startsWith('.')) {
+        queue.push(new URL(spec, url));
+      }
     }
   }
 });
