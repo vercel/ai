@@ -311,6 +311,8 @@ const perplexityEmbeddingModelEntries = {
 };
 
 const perplexityDecisionModelEntries = {
+  'pplx-decider-v1.3': createDecisionModelEntry(true),
+  'pplx-decider-flash-v1.3': createDecisionModelEntry(true),
   'pplx-decider-v1.2': createDecisionModelEntry(true),
   'pplx-decider-flash-v1.2': createDecisionModelEntry(true),
   'pplx-decider-latest': createDecisionModelEntry(true),

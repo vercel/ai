@@ -236,3 +236,34 @@ it('types the session affinity options', () => {
   void invalidSessionId;
   void invalidSessionAffinity;
 });
+
+it('types the speed and service tier options', () => {
+  expectTypeOf<GatewayProviderOptions['speed']>().toEqualTypeOf<
+    'fast' | undefined
+  >();
+  expectTypeOf<GatewayProviderOptions['allowFallbackFromFast']>().toEqualTypeOf<
+    boolean | undefined
+  >();
+  expectTypeOf<GatewayProviderOptions['serviceTier']>().toEqualTypeOf<
+    'flex' | 'priority' | 'fast' | undefined
+  >();
+
+  const options = {
+    speed: 'fast',
+    allowFallbackFromFast: false,
+    serviceTier: 'fast',
+  } satisfies GatewayProviderOptions;
+
+  const invalidSpeed: GatewayProviderOptions = {
+    // @ts-expect-error speed only accepts 'fast'.
+    speed: 'ultrafast',
+  };
+  const invalidServiceTier: GatewayProviderOptions = {
+    // @ts-expect-error ultrafast is set through providerOptions.openai.
+    serviceTier: 'ultrafast',
+  };
+
+  void options;
+  void invalidSpeed;
+  void invalidServiceTier;
+});

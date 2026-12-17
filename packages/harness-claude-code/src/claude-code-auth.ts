@@ -20,6 +20,7 @@ import {
   secureJsonParse,
 } from '@ai-sdk/provider-utils';
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -42,6 +43,7 @@ const CLAUDE_OAUTH_ENV_VAR = 'CLAUDE_CODE_OAUTH_JSON';
 const CLAUDE_OAUTH_TOKEN_URL = 'https://platform.claude.com/v1/oauth/token';
 const CLAUDE_OAUTH_CLIENT_ID = '9d1c250a-e61b-44d9-88ed-5944d1962f5e';
 const CLAUDE_KEYCHAIN_SERVICE = 'Claude Code-credentials';
+const CLAUDE_KEYCHAIN_DEFAULT_ACCOUNT = 'claude-code-user';
 
 /**
  * Decoded Claude Code credential file or keychain JSON object.
@@ -208,9 +210,92 @@ async function writeMacOSKeychainPassword(options: {
 }
 
 /**
+ * Derives the macOS Keychain service name for Claude Code credentials.
+ * Uses the base service name by default, or appends the first 8 hex characters
+ * of the SHA-256 hash of the NFC-normalized `CLAUDE_CONFIG_DIR` when set.
+ */
+function getClaudeKeychainService(options: {
+  readonly env: Readonly<Record<string, string | undefined>>;
+}): string {
+  const customConfigDir = options.env.CLAUDE_CONFIG_DIR;
+  if (customConfigDir == null || customConfigDir.length === 0) {
+    return CLAUDE_KEYCHAIN_SERVICE;
+  }
+  const suffix = createHash('sha256')
+    .update(customConfigDir.normalize('NFC'))
+    .digest('hex')
+    .slice(0, 8);
+  return `${CLAUDE_KEYCHAIN_SERVICE}-${suffix}`;
+}
+
+/**
+ * Returns the ordered macOS Keychain account names to query for Claude Code
+ * credentials: `'claude-code-user'` first, then `env.USER` as a fallback for
+ * credentials written by earlier Claude Code versions.
+ */
+function getClaudeKeychainAccounts(options: {
+  readonly env: Readonly<Record<string, string | undefined>>;
+}): readonly string[] {
+  const accounts: string[] = [CLAUDE_KEYCHAIN_DEFAULT_ACCOUNT];
+  const fallbackUser = options.env.USER;
+  if (
+    fallbackUser != null &&
+    fallbackUser.length > 0 &&
+    fallbackUser !== CLAUDE_KEYCHAIN_DEFAULT_ACCOUNT
+  ) {
+    accounts.push(fallbackUser);
+  }
+  return accounts;
+}
+
+/**
+ * Looks up the first valid Claude Code credential record in the macOS Keychain
+ * across the candidate accounts, returning the matched service, account,
+ * record, and parsed login token.
+ */
+async function readClaudeKeychainCredential(options: {
+  readonly service: string;
+  readonly accounts: readonly string[];
+  readonly readKeychain: (options: {
+    service: string;
+    account: string;
+  }) => Promise<string | undefined>;
+}): Promise<
+  | {
+      readonly service: string;
+      readonly account: string;
+      readonly record: ClaudeCredentialRecord;
+      readonly token: HarnessV2LoginToken;
+    }
+  | undefined
+> {
+  for (const account of options.accounts) {
+    const keychainText = await options.readKeychain({
+      service: options.service,
+      account,
+    });
+    if (keychainText == null) continue;
+    const record = await parseClaudeCredentialRecord({ text: keychainText });
+    if (record == null) continue;
+    const token = parseLoginTokenV2({
+      value: record.claudeAiOauth ?? record,
+    });
+    if (token != null) {
+      return {
+        service: options.service,
+        account,
+        record,
+        token,
+      };
+    }
+  }
+  return undefined;
+}
+
+/**
  * Creates a host user credential store for Claude Code that reads and writes
  * `${CLAUDE_CONFIG_DIR ?? ~/.claude}/.credentials.json` atomically (`0o600`),
- * with a macOS Keychain fallback when using the default config directory.
+ * with a macOS Keychain fallback.
  */
 export function createClaudeCodeHostUserStore(
   options: {
@@ -239,7 +324,9 @@ export function createClaudeCodeHostUserStore(
       const homeDirectory = getHomeDirectory();
       const defaultConfigDirectory = resolve(join(homeDirectory, '.claude'));
       const configDirectory = resolve(
-        env.CLAUDE_CONFIG_DIR ?? defaultConfigDirectory,
+        env.CLAUDE_CONFIG_DIR != null && env.CLAUDE_CONFIG_DIR.length > 0
+          ? env.CLAUDE_CONFIG_DIR
+          : defaultConfigDirectory,
       );
       const credentialPath = join(configDirectory, '.credentials.json');
 
@@ -257,25 +344,22 @@ export function createClaudeCodeHostUserStore(
       }
 
       if (!isMacOS(getPlatform())) return;
-      if (configDirectory !== defaultConfigDirectory) return;
 
-      const keychainText = await readKeychain({
-        service: CLAUDE_KEYCHAIN_SERVICE,
-        account: env.USER ?? '',
+      const keychainMatch = await readClaudeKeychainCredential({
+        service: getClaudeKeychainService({ env }),
+        accounts: getClaudeKeychainAccounts({ env }),
+        readKeychain,
       });
-      if (keychainText == null) return;
-      const record = await parseClaudeCredentialRecord({ text: keychainText });
-      if (record == null) return;
-      return parseLoginTokenV2({
-        value: record.claudeAiOauth ?? record,
-      });
+      return keychainMatch?.token;
     },
 
     async write({ token, env }) {
       const homeDirectory = getHomeDirectory();
       const defaultConfigDirectory = resolve(join(homeDirectory, '.claude'));
       const configDirectory = resolve(
-        env.CLAUDE_CONFIG_DIR ?? defaultConfigDirectory,
+        env.CLAUDE_CONFIG_DIR != null && env.CLAUDE_CONFIG_DIR.length > 0
+          ? env.CLAUDE_CONFIG_DIR
+          : defaultConfigDirectory,
       );
       const credentialPath = join(configDirectory, '.credentials.json');
 
@@ -298,29 +382,24 @@ export function createClaudeCodeHostUserStore(
         }
       }
 
-      if (
-        isMacOS(getPlatform()) &&
-        configDirectory === defaultConfigDirectory
-      ) {
-        const account = env.USER ?? '';
-        const keychainText = await readKeychain({
-          service: CLAUDE_KEYCHAIN_SERVICE,
-          account,
+      if (isMacOS(getPlatform())) {
+        const keychainMatch = await readClaudeKeychainCredential({
+          service: getClaudeKeychainService({ env }),
+          accounts: getClaudeKeychainAccounts({ env }),
+          readKeychain,
         });
-        if (keychainText != null) {
-          const existing = await parseClaudeCredentialRecord({
-            text: keychainText,
+        if (keychainMatch != null) {
+          await writeKeychain({
+            service: keychainMatch.service,
+            account: keychainMatch.account,
+            password: JSON.stringify(
+              mergeClaudeCredentialRecord({
+                existing: keychainMatch.record,
+                token,
+              }),
+            ),
           });
-          if (existing != null) {
-            await writeKeychain({
-              service: CLAUDE_KEYCHAIN_SERVICE,
-              account,
-              password: JSON.stringify(
-                mergeClaudeCredentialRecord({ existing, token }),
-              ),
-            });
-            return;
-          }
+          return;
         }
       }
 
