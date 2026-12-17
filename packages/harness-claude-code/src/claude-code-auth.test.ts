@@ -1,518 +1,482 @@
-import * as childProcess from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import {
+  HarnessCapabilityUnsupportedError,
+  type HarnessV2Log,
+  type HarnessV2LogAdapterEvent,
+  type HarnessV2NetworkSandboxSession,
+} from '@ai-sdk/harness';
+import { isSandboxCredentialPlaceholder } from '@ai-sdk/harness/utils';
+import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
-  createClaudeCodeRequestTransformations,
-  resolveClaudeCodeAuthenticationMode,
-  resolveClaudeCodeEnv,
+  CLAUDE_CODE_AUTHENTICATION,
+  CLAUDE_CODE_CREDENTIAL_EVENT_TYPE,
+  createClaudeCodeHostUserStore,
+  prepareClaudeCodeSandboxAuth,
 } from './claude-code-auth';
-import {
-  createClaudeCodeSubscriptionRequestTransformations,
-  readClaudeCodeSubscription,
-  resolveClaudeCodeAuthentication,
-} from './claude-code-subscription';
+import { createClaudeCode } from './claude-code-harness';
 
-const noHelper = () => undefined;
-
-vi.mock('node:child_process', async importOriginal => {
-  const actual = await importOriginal<typeof childProcess>();
-  return {
-    ...actual,
-    execFileSync: vi.fn(actual.execFileSync),
-    execSync: vi.fn(actual.execSync),
+function createFakeLog(): {
+  log: HarnessV2Log;
+  adapterEvents: HarnessV2LogAdapterEvent[];
+} {
+  const adapterEvents: HarnessV2LogAdapterEvent[] = [];
+  const log = {
+    append: vi.fn(async (event: HarnessV2LogAdapterEvent) => {
+      if (adapterEvents.some(existing => existing.id === event.id)) {
+        return false;
+      }
+      adapterEvents.push(event);
+      return true;
+    }),
+    getAdapterEvents: (query?: { type?: string }) =>
+      adapterEvents.filter(
+        event => query?.type == null || event.type === query.type,
+      ),
   };
-});
+  return {
+    // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial log for unit tests.
+    log: log as unknown as HarnessV2Log,
+    adapterEvents,
+  };
+}
 
-describe('resolveClaudeCodeEnv', () => {
-  it('pins direct anthropic auth when selected', () => {
-    const env = resolveClaudeCodeEnv(
-      'direct',
-      { ANTHROPIC_API_KEY: 'sk-direct', AI_GATEWAY_API_KEY: 'gw-key' },
-      { readApiKeyHelper: noHelper },
-    );
-    expect(env).toEqual({ ANTHROPIC_API_KEY: 'sk-direct' });
-  });
+function createFakeNetworkSandbox() {
+  const addRequestTransformations = vi.fn(async () => {});
+  return {
+    // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox session for unit tests.
+    sandboxSession: {
+      addRequestTransformations,
+    } as unknown as HarnessV2NetworkSandboxSession,
+    addRequestTransformations,
+  };
+}
 
-  it('uses ANTHROPIC_* env in direct mode', () => {
-    const env = resolveClaudeCodeEnv(
-      'direct',
-      {
-        ANTHROPIC_API_KEY: 'sk-process',
-        ANTHROPIC_BASE_URL: 'https://api.example.com',
+describe('CLAUDE_CODE_AUTHENTICATION', () => {
+  test('is attached to createClaudeCode() and declares direct and login providers', () => {
+    const harness = createClaudeCode();
+    expect(harness.authentication).toBe(CLAUDE_CODE_AUTHENTICATION);
+    expect(CLAUDE_CODE_AUTHENTICATION.direct).toEqual({
+      providers: {
+        anthropic: {
+          apiKeyEnvVars: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'],
+          extraEnvVars: ['ANTHROPIC_BASE_URL'],
+        },
       },
-      { readApiKeyHelper: noHelper },
-    );
-    expect(env).toEqual({
-      ANTHROPIC_API_KEY: 'sk-process',
-      ANTHROPIC_BASE_URL: 'https://api.example.com',
+      defaultProvider: 'anthropic',
     });
-  });
-
-  it('routes through the gateway when gateway mode is selected', () => {
-    const env = resolveClaudeCodeEnv(
-      'ai-gateway',
-      { AI_GATEWAY_API_KEY: 'gw-explicit' },
-      { readApiKeyHelper: noHelper },
-    );
-    expect(env.AI_GATEWAY_API_KEY).toBe('gw-explicit');
-    expect(env.ANTHROPIC_API_KEY).toBe('gw-explicit');
-    expect(env.ANTHROPIC_BASE_URL).toBe('https://ai-gateway.vercel.sh');
-  });
-
-  it('uses gateway auth from the environment', () => {
-    const env = resolveClaudeCodeEnv(
-      'ai-gateway',
-      {
-        AI_GATEWAY_BASE_URL: 'https://gw.example',
-        VERCEL_OIDC_TOKEN: 'oidc-env',
-      },
-      { readApiKeyHelper: noHelper },
-    );
-    expect(env).toEqual({
-      AI_GATEWAY_API_KEY: 'oidc-env',
-      ANTHROPIC_API_KEY: 'oidc-env',
-      AI_GATEWAY_BASE_URL: 'https://gw.example',
-      ANTHROPIC_BASE_URL: 'https://gw.example',
+    expect(CLAUDE_CODE_AUTHENTICATION.login?.defaultProvider).toBe('claude');
+    const claudeLogin = CLAUDE_CODE_AUTHENTICATION.login?.providers.claude;
+    expect(claudeLogin?.envVars).toEqual(['CLAUDE_CODE_OAUTH_JSON']);
+    expect(claudeLogin?.oauth).toEqual({
+      tokenUrl: 'https://platform.claude.com/v1/oauth/token',
+      clientId: '9d1c250a-e61b-44d9-88ed-5944d1962f5e',
+      requestFormat: 'json',
     });
+    expect(claudeLogin?.hostUserStore).toBeDefined();
   });
 
-  it('auto-detects gateway when AI_GATEWAY_API_KEY is set', () => {
-    const env = resolveClaudeCodeEnv(
-      undefined,
-      { AI_GATEWAY_API_KEY: 'gw-auto' },
-      { readApiKeyHelper: noHelper },
-    );
-    expect(env.AI_GATEWAY_API_KEY).toBe('gw-auto');
-    expect(env.ANTHROPIC_API_KEY).toBe('gw-auto');
-  });
-
-  it('auto-detects gateway when VERCEL_OIDC_TOKEN is set', () => {
-    const env = resolveClaudeCodeEnv(
-      undefined,
-      { VERCEL_OIDC_TOKEN: 'oidc-auto' },
-      { readApiKeyHelper: noHelper },
-    );
-    expect(env.AI_GATEWAY_API_KEY).toBe('oidc-auto');
-    expect(env.ANTHROPIC_API_KEY).toBe('oidc-auto');
-    expect(env.AI_GATEWAY_BASE_URL).toBe('https://ai-gateway.vercel.sh');
-    expect(env.ANTHROPIC_BASE_URL).toBe('https://ai-gateway.vercel.sh');
-  });
-
-  it('auto-detects direct anthropic when only ANTHROPIC_API_KEY is set', () => {
-    const env = resolveClaudeCodeEnv(
-      undefined,
-      { ANTHROPIC_API_KEY: 'sk-auto' },
-      { readApiKeyHelper: noHelper },
-    );
-    expect(env).toEqual({ ANTHROPIC_API_KEY: 'sk-auto' });
-  });
-
-  it('uses a supplied authentication environment without ambient or helper fallback', () => {
-    const helper = vi.fn(() => 'helper-key');
-    const auth = { ANTHROPIC_API_KEY: 'programmatic-anthropic-key' };
+  test('decodeEnv accepts nested claudeAiOauth shape and top-level shape', () => {
+    const decodeEnv =
+      CLAUDE_CODE_AUTHENTICATION.login!.providers.claude.decodeEnv;
 
     expect(
-      resolveClaudeCodeEnv(
-        auth,
-        { AI_GATEWAY_API_KEY: 'ambient-gateway-key' },
-        { readApiKeyHelper: helper },
-      ),
-    ).toEqual({ ANTHROPIC_API_KEY: 'programmatic-anthropic-key' });
-    expect(helper).not.toHaveBeenCalled();
-    expect(
-      resolveClaudeCodeAuthenticationMode(auth, {
-        AI_GATEWAY_API_KEY: 'ambient-gateway-key',
+      decodeEnv({
+        env: {
+          CLAUDE_CODE_OAUTH_JSON: JSON.stringify({
+            claudeAiOauth: {
+              accessToken: 'nested-access',
+              refreshToken: 'nested-refresh',
+              expiresAt: 1700000000000,
+            },
+          }),
+        },
       }),
-    ).toBe('direct');
-  });
-
-  it('rejects nested authentication objects before reading ambient credentials', () => {
-    const auth = { anthropic: { apiKey: 'legacy-key' } } as never;
-
-    expect(() =>
-      resolveClaudeCodeEnv(
-        auth,
-        { AI_GATEWAY_API_KEY: 'ambient-gateway-key' },
-        { readApiKeyHelper: noHelper },
-      ),
-    ).toThrow(
-      'Invalid auth: expected an authentication mode or a flat record with string values.',
-    );
-    expect(() =>
-      resolveClaudeCodeAuthenticationMode(auth, {
-        AI_GATEWAY_API_KEY: 'ambient-gateway-key',
-      }),
-    ).toThrow(
-      'Invalid auth: expected an authentication mode or a flat record with string values.',
-    );
-  });
-
-  it('forwards host ANTHROPIC_BASE_URL alongside the api key', () => {
-    const env = resolveClaudeCodeEnv(
-      undefined,
-      {
-        ANTHROPIC_API_KEY: 'sk-auto',
-        ANTHROPIC_BASE_URL: 'https://ai-gateway.vercel.sh',
-      },
-      { readApiKeyHelper: noHelper },
-    );
-    expect(env).toEqual({
-      ANTHROPIC_API_KEY: 'sk-auto',
-      ANTHROPIC_BASE_URL: 'https://ai-gateway.vercel.sh',
-    });
-  });
-
-  it('forwards a base URL alongside the apiKeyHelper-supplied credentials', () => {
-    const env = resolveClaudeCodeEnv(
-      undefined,
-      { ANTHROPIC_BASE_URL: 'https://ai-gateway.vercel.sh' },
-      { readApiKeyHelper: () => 'vck_from_helper' },
-    );
-    expect(env).toEqual({
-      ANTHROPIC_API_KEY: 'vck_from_helper',
-      ANTHROPIC_AUTH_TOKEN: 'vck_from_helper',
-      ANTHROPIC_BASE_URL: 'https://ai-gateway.vercel.sh',
-    });
-  });
-
-  it('populates both ANTHROPIC_API_KEY and ANTHROPIC_AUTH_TOKEN from the apiKeyHelper', () => {
-    const env = resolveClaudeCodeEnv(
-      undefined,
-      {},
-      { readApiKeyHelper: () => 'vck_from_helper' },
-    );
-    expect(env).toEqual({
-      ANTHROPIC_API_KEY: 'vck_from_helper',
-      ANTHROPIC_AUTH_TOKEN: 'vck_from_helper',
-    });
-  });
-
-  it('prefers a static ANTHROPIC_API_KEY over the apiKeyHelper', () => {
-    const helper = vi.fn(() => 'sk-from-helper');
-    const env = resolveClaudeCodeEnv(
-      undefined,
-      { ANTHROPIC_API_KEY: 'sk-static' },
-      { readApiKeyHelper: helper },
-    );
-    expect(env.ANTHROPIC_API_KEY).toBe('sk-static');
-  });
-
-  it('returns an empty env when nothing is configured', () => {
-    const env = resolveClaudeCodeEnv(
-      undefined,
-      {},
-      {
-        readApiKeyHelper: noHelper,
-      },
-    );
-    expect(env).toEqual({});
-  });
-
-  it('supports string authentication modes', () => {
-    expect(
-      resolveClaudeCodeEnv(
-        'direct',
-        { ANTHROPIC_API_KEY: 'sk-direct' },
-        { readApiKeyHelper: noHelper },
-      ),
-    ).toEqual({ ANTHROPIC_API_KEY: 'sk-direct' });
-
-    expect(
-      resolveClaudeCodeEnv(
-        'ai-gateway',
-        { AI_GATEWAY_API_KEY: 'gw-mode' },
-        { readApiKeyHelper: noHelper },
-      ),
     ).toEqual({
-      AI_GATEWAY_API_KEY: 'gw-mode',
-      ANTHROPIC_API_KEY: 'gw-mode',
-      AI_GATEWAY_BASE_URL: 'https://ai-gateway.vercel.sh',
-      ANTHROPIC_BASE_URL: 'https://ai-gateway.vercel.sh',
+      accessToken: 'nested-access',
+      refreshToken: 'nested-refresh',
+      expiresAt: 1700000000000,
     });
+
+    expect(
+      decodeEnv({
+        env: {
+          CLAUDE_CODE_OAUTH_JSON: JSON.stringify({
+            accessToken: 'top-access',
+            refreshToken: 'top-refresh',
+            expiresAt: 1700000001000,
+          }),
+        },
+      }),
+    ).toEqual({
+      accessToken: 'top-access',
+      refreshToken: 'top-refresh',
+      expiresAt: 1700000001000,
+    });
+
+    expect(
+      decodeEnv({
+        env: {
+          CLAUDE_CODE_OAUTH_JSON: JSON.stringify({
+            accessToken: 'only-access',
+          }),
+        },
+      }),
+    ).toEqual({ accessToken: 'only-access' });
+
+    expect(decodeEnv({ env: {} })).toBeUndefined();
+    expect(
+      decodeEnv({ env: { CLAUDE_CODE_OAUTH_JSON: 'not-json' } }),
+    ).toBeUndefined();
+    expect(
+      decodeEnv({ env: { CLAUDE_CODE_OAUTH_JSON: JSON.stringify({}) } }),
+    ).toBeUndefined();
+  });
+
+  test('encodeEnv emits { claudeAiOauth: ... } JSON and round-trips through decodeEnv', () => {
+    const provider = CLAUDE_CODE_AUTHENTICATION.login!.providers.claude;
+    const token = {
+      accessToken: 'tok-access',
+      refreshToken: 'tok-refresh',
+      expiresAt: 1700000005000,
+    };
+    const encoded = provider.encodeEnv!({ token });
+    expect(Object.keys(encoded)).toEqual(['CLAUDE_CODE_OAUTH_JSON']);
+    expect(JSON.parse(encoded.CLAUDE_CODE_OAUTH_JSON)).toEqual({
+      claudeAiOauth: token,
+    });
+    expect(provider.decodeEnv({ env: encoded })).toEqual(token);
   });
 });
 
-describe('default apiKeyHelper reader', () => {
-  let homeDirectory: string;
-  let emptyPathDirectory: string;
-
-  beforeEach(async () => {
-    homeDirectory = await mkdtemp(join(tmpdir(), 'claude-code-auth-'));
-    emptyPathDirectory = await mkdtemp(join(tmpdir(), 'claude-code-path-'));
-    await mkdir(join(homeDirectory, '.claude'));
-    vi.stubEnv('HOME', homeDirectory);
-    vi.stubEnv('USERPROFILE', homeDirectory);
-    // No `sh` on PATH, as in a PowerShell or cmd session on Windows.
-    vi.stubEnv('PATH', emptyPathDirectory);
-  });
+describe('createClaudeCodeHostUserStore', () => {
+  const tempDirs: string[] = [];
 
   afterEach(async () => {
-    vi.clearAllMocks();
-    vi.unstubAllEnvs();
-    await rm(homeDirectory, { recursive: true, force: true });
-    await rm(emptyPathDirectory, { recursive: true, force: true });
+    await Promise.all(
+      tempDirs.splice(0).map(dir => rm(dir, { recursive: true, force: true })),
+    );
   });
 
-  async function writeApiKeyHelper(command: string) {
-    await writeFile(
-      join(homeDirectory, '.claude', 'settings.json'),
-      JSON.stringify({ apiKeyHelper: command }),
-    );
+  async function createTempDir(): Promise<string> {
+    const dir = await mkdtemp(join(tmpdir(), 'claude-code-auth-test-'));
+    tempDirs.push(dir);
+    return dir;
   }
 
-  it('falls back to the system shell when sh is not on PATH', async () => {
-    await writeApiKeyHelper('echo sk-from-helper');
-
-    expect(resolveClaudeCodeEnv(undefined, {})).toEqual({
-      ANTHROPIC_API_KEY: 'sk-from-helper',
-      ANTHROPIC_AUTH_TOKEN: 'sk-from-helper',
-    });
-  });
-
-  it('ignores an apiKeyHelper command that fails', async () => {
-    await writeApiKeyHelper('exit 1');
-
-    expect(resolveClaudeCodeEnv(undefined, {})).toEqual({});
-  });
-
-  it('preserves sh-based helpers when sh is available', async () => {
-    const command = 'printf "%s" "${HELPER_KEY:-sk-from-sh}"';
-    await writeApiKeyHelper(command);
-    const sh = vi
-      .mocked(childProcess.execFileSync)
-      .mockReturnValueOnce('sk-from-sh\n');
-    const systemShell = vi.mocked(childProcess.execSync);
-
-    expect(resolveClaudeCodeEnv(undefined, {})).toEqual({
-      ANTHROPIC_API_KEY: 'sk-from-sh',
-      ANTHROPIC_AUTH_TOKEN: 'sk-from-sh',
-    });
-    expect(sh).toHaveBeenCalledExactlyOnceWith('sh', ['-c', command], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-      windowsHide: true,
-    });
-    expect(systemShell).not.toHaveBeenCalled();
-  });
-
-  it.each([1, 127])(
-    'does not retry a helper that exits with status %s',
-    async status => {
-      await writeApiKeyHelper('exit ' + status);
-      const sh = vi
-        .mocked(childProcess.execFileSync)
-        .mockImplementationOnce(() => {
-          throw Object.assign(new Error('Command failed'), { status });
-        });
-      const systemShell = vi.mocked(childProcess.execSync);
-
-      expect(resolveClaudeCodeEnv(undefined, {})).toEqual({});
-      expect(sh).toHaveBeenCalledOnce();
-      expect(systemShell).not.toHaveBeenCalled();
-    },
-  );
-
-  it('does not fall back when sh cannot be launched due to permissions', async () => {
-    await writeApiKeyHelper('echo sk-from-helper');
-    vi.mocked(childProcess.execFileSync).mockImplementationOnce(() => {
-      throw Object.assign(new Error('spawnSync sh EACCES'), { code: 'EACCES' });
-    });
-    const systemShell = vi.mocked(childProcess.execSync);
-
-    expect(resolveClaudeCodeEnv(undefined, {})).toEqual({});
-    expect(systemShell).not.toHaveBeenCalled();
-  });
-});
-
-describe('resolveClaudeCodeAuthentication', () => {
-  it('does not inspect native storage in Gateway mode', async () => {
-    const readSubscription = vi.fn();
-    await resolveClaudeCodeAuthentication({
-      auth: 'ai-gateway',
-      processEnv: { AI_GATEWAY_API_KEY: 'gateway' },
-      readSubscription,
-    });
-    expect(readSubscription).not.toHaveBeenCalled();
-  });
-
-  it('prefers an explicit process OAuth token over native storage', async () => {
-    const readSubscription = vi.fn();
-    await expect(
-      resolveClaudeCodeAuthentication({
-        auth: 'direct',
-        processEnv: { CLAUDE_CODE_OAUTH_TOKEN: 'process-oauth-token' },
-        readSubscription,
-      }),
-    ).resolves.toEqual({
-      CLAUDE_CODE_OAUTH_TOKEN: 'process-oauth-token',
-    });
-    expect(readSubscription).not.toHaveBeenCalled();
-  });
-
-  it('uses a supplied OAuth authentication environment without ambient or native discovery', async () => {
-    const readSubscription = vi.fn();
-    await expect(
-      resolveClaudeCodeAuthentication({
-        auth: { CLAUDE_CODE_OAUTH_TOKEN: 'supplied-oauth-token' },
-        processEnv: { AI_GATEWAY_API_KEY: 'ambient-gateway-key' },
-        readSubscription,
-      }),
-    ).resolves.toEqual({
-      CLAUDE_CODE_OAUTH_TOKEN: 'supplied-oauth-token',
-    });
-    expect(readSubscription).not.toHaveBeenCalled();
-  });
-
-  it('uses native storage after direct environment credentials', async () => {
-    const readSubscription = vi.fn(async () => ({
-      CLAUDE_CODE_OAUTH_TOKEN: 'subscription-access-token',
-    }));
-    await expect(
-      resolveClaudeCodeAuthentication({
-        auth: 'direct',
-        processEnv: {},
-        readSubscription,
-      }),
-    ).resolves.toEqual({
-      CLAUDE_CODE_OAUTH_TOKEN: 'subscription-access-token',
-    });
-  });
-
-  it('refreshes and persists file-backed Claude credentials', async () => {
-    const configDirectory = await mkdtemp(join(tmpdir(), 'claude-auth-'));
-    const credentialPath = join(configDirectory, '.credentials.json');
+  test('reads and atomically writes .credentials.json in CLAUDE_CONFIG_DIR with mode 0o600', async () => {
+    const configDir = await createTempDir();
+    const credentialPath = join(configDir, '.credentials.json');
     await writeFile(
       credentialPath,
       JSON.stringify({
-        preserved: true,
+        otherField: 'preserve-me',
         claudeAiOauth: {
-          accessToken: 'old-access-token',
-          refreshToken: 'old-refresh-token',
-          expiresAt: Date.now() + 60_000,
+          accessToken: 'initial-access',
+          refreshToken: 'initial-refresh',
+          expiresAt: 1000,
+          subscriptionType: 'pro',
         },
       }),
-    );
-    const fetch = vi.fn(async () =>
-      Response.json({
-        access_token: 'new-access-token',
-        refresh_token: 'new-refresh-token',
-        expires_in: 3600,
-      }),
+      { mode: 0o600 },
     );
 
-    await expect(
-      readClaudeCodeSubscription({
-        env: { CLAUDE_CONFIG_DIR: configDirectory },
-        fetch,
-      }),
-    ).resolves.toEqual({
-      CLAUDE_CODE_OAUTH_TOKEN: 'new-access-token',
-      ANTHROPIC_BASE_URL: 'https://api.anthropic.com',
+    const store = createClaudeCodeHostUserStore({ platform: 'linux' });
+    const env = { CLAUDE_CONFIG_DIR: configDir };
+
+    expect(await store.read({ env })).toEqual({
+      accessToken: 'initial-access',
+      refreshToken: 'initial-refresh',
+      expiresAt: 1000,
     });
-    expect(JSON.parse(await readFile(credentialPath, 'utf8'))).toMatchObject({
-      preserved: true,
+
+    await store.write!({
+      env,
+      token: {
+        accessToken: 'refreshed-access',
+        refreshToken: 'refreshed-refresh',
+        expiresAt: 2000,
+      },
+    });
+
+    const writtenText = await readFile(credentialPath, 'utf8');
+    expect(JSON.parse(writtenText)).toEqual({
+      otherField: 'preserve-me',
       claudeAiOauth: {
-        accessToken: 'new-access-token',
-        refreshToken: 'new-refresh-token',
+        accessToken: 'refreshed-access',
+        refreshToken: 'refreshed-refresh',
+        expiresAt: 2000,
+        subscriptionType: 'pro',
+      },
+    });
+
+    const fileStat = await stat(credentialPath);
+    expect(fileStat.mode & 0o777).toBe(0o600);
+  });
+
+  test('falls back to macOS Keychain for default ~/.claude directory on darwin', async () => {
+    const homeDir = await createTempDir();
+    let keychainPayload = JSON.stringify({
+      claudeAiOauth: {
+        accessToken: 'keychain-access',
+        refreshToken: 'keychain-refresh',
+        expiresAt: 5000,
+        scopes: ['user:inference'],
+      },
+    });
+
+    const readKeychainPassword = vi.fn(async () => keychainPayload);
+    const writeKeychainPassword = vi.fn(
+      async ({ password }: { password: string }) => {
+        keychainPayload = password;
+      },
+    );
+
+    const store = createClaudeCodeHostUserStore({
+      homeDirectory: homeDir,
+      platform: 'darwin',
+      readKeychainPassword,
+      writeKeychainPassword,
+    });
+
+    const env = { USER: 'alice' };
+    expect(await store.read({ env })).toEqual({
+      accessToken: 'keychain-access',
+      refreshToken: 'keychain-refresh',
+      expiresAt: 5000,
+    });
+    expect(readKeychainPassword).toHaveBeenCalledWith({
+      service: 'Claude Code-credentials',
+      account: 'alice',
+    });
+
+    await store.write!({
+      env,
+      token: {
+        accessToken: 'new-keychain-access',
+        refreshToken: 'new-keychain-refresh',
+        expiresAt: 9000,
+      },
+    });
+    expect(writeKeychainPassword).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(keychainPayload)).toEqual({
+      claudeAiOauth: {
+        accessToken: 'new-keychain-access',
+        refreshToken: 'new-keychain-refresh',
+        expiresAt: 9000,
+        scopes: ['user:inference'],
       },
     });
   });
+
+  test('does not fall back to macOS Keychain when CLAUDE_CONFIG_DIR is overridden', async () => {
+    const homeDir = await createTempDir();
+    const customConfigDir = await createTempDir();
+    const readKeychainPassword = vi.fn(async () =>
+      JSON.stringify({ claudeAiOauth: { accessToken: 'should-not-be-read' } }),
+    );
+
+    const store = createClaudeCodeHostUserStore({
+      homeDirectory: homeDir,
+      platform: 'darwin',
+      readKeychainPassword,
+    });
+
+    expect(
+      await store.read({ env: { CLAUDE_CONFIG_DIR: customConfigDir } }),
+    ).toBeUndefined();
+    expect(readKeychainPassword).not.toHaveBeenCalled();
+  });
 });
 
-describe('resolveClaudeCodeAuthenticationMode', () => {
-  it('preserves direct auth despite ambient Gateway credentials', () => {
-    expect(
-      resolveClaudeCodeAuthenticationMode('direct', {
-        AI_GATEWAY_API_KEY: 'gateway-key',
-      }),
-    ).toBe('direct');
-  });
+describe('prepareClaudeCodeSandboxAuth', () => {
+  test('configures x-api-key transform and ANTHROPIC_API_KEY placeholder for ai-gateway', async () => {
+    const { log, adapterEvents } = createFakeLog();
+    const { sandboxSession, addRequestTransformations } =
+      createFakeNetworkSandbox();
 
-  it('resolves ambient Gateway credentials to Gateway auth', () => {
-    expect(
-      resolveClaudeCodeAuthenticationMode(undefined, {
-        VERCEL_OIDC_TOKEN: 'oidc-token',
-      }),
-    ).toBe('ai-gateway');
-  });
-});
+    const env = await prepareClaudeCodeSandboxAuth({
+      sandboxSession,
+      log,
+      authentication: {
+        mode: 'ai-gateway',
+        apiKey: 'vck-real-key',
+        baseUrl: 'https://ai-gateway.vercel.sh',
+      },
+    });
 
-describe('createClaudeCodeRequestTransformations', () => {
-  it('injects Anthropic API key and auth token headers at the configured endpoint', () => {
-    expect(
-      createClaudeCodeRequestTransformations({
-        env: {
-          ANTHROPIC_API_KEY: 'api-secret',
-          ANTHROPIC_AUTH_TOKEN: 'token-secret',
-          ANTHROPIC_BASE_URL: 'https://anthropic.example/v1',
-        },
-        sandboxEnv: {
-          ANTHROPIC_API_KEY: 'sandbox-api-secret',
-          ANTHROPIC_AUTH_TOKEN: 'sandbox-token-secret',
-        },
-        auth: 'direct',
-      }),
-    ).toEqual([
+    expect(env.ANTHROPIC_BASE_URL).toBe('https://ai-gateway.vercel.sh');
+    expect(isSandboxCredentialPlaceholder(env.ANTHROPIC_API_KEY)).toBe(true);
+    expect(adapterEvents).toHaveLength(1);
+    expect(adapterEvents[0].type).toBe(CLAUDE_CODE_CREDENTIAL_EVENT_TYPE);
+
+    expect(addRequestTransformations).toHaveBeenCalledWith([
       {
         match: {
-          host: 'anthropic.example',
-          path: { startsWith: '/v1' },
+          host: 'ai-gateway.vercel.sh',
           headers: [
             {
               key: { exact: 'x-api-key' },
-              value: { exact: 'sandbox-api-secret' },
+              value: { exact: env.ANTHROPIC_API_KEY },
             },
           ],
         },
         transform: {
-          headers: { 'x-api-key': 'api-secret' },
+          headers: { 'x-api-key': 'vck-real-key' },
         },
       },
+    ]);
+
+    const envSecond = await prepareClaudeCodeSandboxAuth({
+      sandboxSession,
+      log,
+      authentication: {
+        mode: 'ai-gateway',
+        apiKey: 'vck-real-key',
+        baseUrl: 'https://ai-gateway.vercel.sh',
+      },
+    });
+    expect(envSecond.ANTHROPIC_API_KEY).toBe(env.ANTHROPIC_API_KEY);
+  });
+
+  test('configures x-api-key transform for direct mode with ANTHROPIC_API_KEY', async () => {
+    const { log } = createFakeLog();
+    const { sandboxSession, addRequestTransformations } =
+      createFakeNetworkSandbox();
+
+    const env = await prepareClaudeCodeSandboxAuth({
+      sandboxSession,
+      log,
+      authentication: {
+        mode: 'direct',
+        provider: 'anthropic',
+        apiKey: 'sk-ant-real',
+        env: {
+          ANTHROPIC_API_KEY: 'sk-ant-real',
+          ANTHROPIC_BASE_URL: 'https://proxy.example.com',
+        },
+      },
+    });
+
+    expect(env.ANTHROPIC_BASE_URL).toBe('https://proxy.example.com');
+    expect(isSandboxCredentialPlaceholder(env.ANTHROPIC_API_KEY)).toBe(true);
+    expect(env.ANTHROPIC_AUTH_TOKEN).toBeUndefined();
+    expect(addRequestTransformations).toHaveBeenCalledWith([
       {
         match: {
-          host: 'anthropic.example',
-          path: { startsWith: '/v1' },
+          host: 'proxy.example.com',
+          headers: [
+            {
+              key: { exact: 'x-api-key' },
+              value: { exact: env.ANTHROPIC_API_KEY },
+            },
+          ],
+        },
+        transform: {
+          headers: { 'x-api-key': 'sk-ant-real' },
+        },
+      },
+    ]);
+  });
+
+  test('configures Bearer transform and ANTHROPIC_AUTH_TOKEN placeholder for direct mode without ANTHROPIC_API_KEY', async () => {
+    const { log } = createFakeLog();
+    const { sandboxSession, addRequestTransformations } =
+      createFakeNetworkSandbox();
+
+    const env = await prepareClaudeCodeSandboxAuth({
+      sandboxSession,
+      log,
+      authentication: {
+        mode: 'direct',
+        provider: 'anthropic',
+        apiKey: 'bearer-real-token',
+        env: {
+          ANTHROPIC_AUTH_TOKEN: 'bearer-real-token',
+        },
+      },
+    });
+
+    expect(env.ANTHROPIC_BASE_URL).toBe('https://api.anthropic.com');
+    expect(isSandboxCredentialPlaceholder(env.ANTHROPIC_AUTH_TOKEN)).toBe(true);
+    expect(env.ANTHROPIC_API_KEY).toBeUndefined();
+    expect(addRequestTransformations).toHaveBeenCalledWith([
+      {
+        match: {
+          host: 'api.anthropic.com',
           headers: [
             {
               key: { exact: 'Authorization' },
-              value: { exact: 'Bearer sandbox-token-secret' },
+              value: { exact: `Bearer ${env.ANTHROPIC_AUTH_TOKEN}` },
             },
           ],
         },
         transform: {
-          headers: { Authorization: 'Bearer token-secret' },
+          headers: { Authorization: 'Bearer bearer-real-token' },
         },
       },
     ]);
   });
 
-  it('uses the resolved Gateway route', () => {
-    expect(
-      createClaudeCodeRequestTransformations({
-        env: {
-          ANTHROPIC_API_KEY: 'gateway-secret',
-          ANTHROPIC_BASE_URL: 'https://gateway.example',
+  test('configures Bearer transform and CLAUDE_CODE_OAUTH_TOKEN placeholder for login mode', async () => {
+    const { log } = createFakeLog();
+    const { sandboxSession, addRequestTransformations } =
+      createFakeNetworkSandbox();
+
+    const env = await prepareClaudeCodeSandboxAuth({
+      sandboxSession,
+      log,
+      authentication: {
+        mode: 'login',
+        provider: 'claude',
+        token: {
+          accessToken: 'oauth-real-access',
+          refreshToken: 'oauth-real-refresh',
+          expiresAt: 1700000000000,
         },
-        sandboxEnv: {
-          ANTHROPIC_API_KEY: 'sandbox-gateway-secret',
-        },
-        auth: 'ai-gateway',
-      }),
-    ).toEqual([
+      },
+    });
+
+    expect(env.ANTHROPIC_BASE_URL).toBe('https://api.anthropic.com');
+    expect(isSandboxCredentialPlaceholder(env.CLAUDE_CODE_OAUTH_TOKEN)).toBe(
+      true,
+    );
+    expect(env.ANTHROPIC_API_KEY).toBeUndefined();
+    expect(addRequestTransformations).toHaveBeenCalledWith([
       {
         match: {
-          host: 'gateway.example',
+          host: 'api.anthropic.com',
           headers: [
             {
-              key: { exact: 'x-api-key' },
-              value: { exact: 'sandbox-gateway-secret' },
+              key: { exact: 'Authorization' },
+              value: { exact: `Bearer ${env.CLAUDE_CODE_OAUTH_TOKEN}` },
             },
           ],
         },
-        transform: { headers: { 'x-api-key': 'gateway-secret' } },
+        transform: {
+          headers: { Authorization: 'Bearer oauth-real-access' },
+        },
       },
     ]);
+  });
+
+  test('throws HarnessCapabilityUnsupportedError when sandbox lacks request transformations', async () => {
+    const { log } = createFakeLog();
+    // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- partial sandbox session for unit tests.
+    const sandboxWithoutNetwork = {} as unknown as SandboxSession;
+
+    await expect(
+      prepareClaudeCodeSandboxAuth({
+        sandboxSession: sandboxWithoutNetwork,
+        log,
+        authentication: {
+          mode: 'ai-gateway',
+          apiKey: 'vck-real-key',
+          baseUrl: 'https://ai-gateway.vercel.sh',
+        },
+      }),
+    ).rejects.toThrow(HarnessCapabilityUnsupportedError);
   });
 });

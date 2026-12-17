@@ -1,4 +1,4 @@
-import { withTelemetryRedaction } from '@ai-sdk/provider-utils';
+import { isRecord, withTelemetryRedaction } from '@ai-sdk/provider-utils';
 
 /** OpenAI owns both the SDK configuration paths and their wire equivalents. */
 export function redactOpenAIToolArgs(
@@ -57,8 +57,4 @@ export function withOpenAIResponseRedaction<T>(value: T): T {
       isRecord(tool) ? redactOpenAIToolArgs(tool.type, tool, true) : tool,
     ),
   }));
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
 }

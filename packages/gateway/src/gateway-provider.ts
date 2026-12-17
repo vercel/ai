@@ -48,6 +48,7 @@ import {
   GatewayTranscriptionModel,
   toGatewayTranscriptionUrl,
 } from './gateway-transcription-model';
+import { GatewayRealtimeModelLive } from './gateway-realtime-model-live';
 import { GatewayRealtimeModel } from './gateway-realtime-model';
 import type { GatewayEmbeddingModelId } from './gateway-embedding-model-settings';
 import type { GatewayDecisionModelId } from './gateway-decision-model-settings';
@@ -56,12 +57,18 @@ import type { GatewayImageModelId } from './gateway-image-model-settings';
 import type { GatewayRerankingModelId } from './gateway-reranking-model-settings';
 import type { GatewaySpeechModelId } from './gateway-speech-model-settings';
 import type { GatewayTranscriptionModelId } from './gateway-transcription-model-settings';
-import type { GatewayRealtimeModelId } from './gateway-realtime-model-settings';
+import {
+  gatewayLiveModelIds,
+  type GatewayKnownLiveModelId,
+  type GatewayRealtimeModelId,
+  type GatewayRealtimeOptions,
+} from './gateway-realtime-model-settings';
 import type { GatewayVideoModelId } from './gateway-video-model-settings';
 import { gatewayTools } from './gateway-tools';
 import { getVercelOidcToken, getVercelRequestId } from './vercel-environment';
 import type { GatewayModelId } from './gateway-language-model-settings';
 import {
+  InvalidArgumentError,
   LoadAPIKeyError,
   type EmbeddingModelV4,
   type Experimental_BatchV4 as BatchV4,
@@ -75,23 +82,40 @@ import {
   type Experimental_StreamingSpeechModelV4,
   type Experimental_RealtimeFactoryV4 as RealtimeFactoryV4,
   type Experimental_RealtimeFactoryV4GetTokenOptions as RealtimeFactoryV4GetTokenOptions,
+  type Experimental_RealtimeFactoryV4GetTokenResult as RealtimeFactoryV4GetTokenResult,
+  type Experimental_RealtimeModelV4 as RealtimeModelV4,
   type ProviderV4,
   type LanguageModelV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
+import type { GatewayModelOptions } from './gateway-model-options';
+import type { GatewayModelType } from './gateway-model-catalog';
 import { VERSION } from './version';
 
+type GatewayTypedModel<
+  MODEL,
+  TYPE extends GatewayModelType,
+  MODEL_ID extends string,
+> = WithProviderOptions<MODEL, GatewayModelOptions<TYPE, MODEL_ID>>;
+
 export interface GatewayProvider extends ProviderV4 {
-  (modelId: GatewayModelId): LanguageModelV4;
+  <MODEL_ID extends GatewayModelId>(
+    modelId: MODEL_ID,
+  ): GatewayTypedModel<LanguageModelV4, 'language', MODEL_ID>;
 
   /**
    * Creates a model for text generation.
    */
-  chat(modelId: GatewayModelId): LanguageModelV4;
+  chat<MODEL_ID extends GatewayModelId>(
+    modelId: MODEL_ID,
+  ): GatewayTypedModel<LanguageModelV4, 'language', MODEL_ID>;
 
   /**
    * Creates a model for text generation.
    */
-  languageModel(modelId: GatewayModelId): LanguageModelV4;
+  languageModel<MODEL_ID extends GatewayModelId>(
+    modelId: MODEL_ID,
+  ): GatewayTypedModel<LanguageModelV4, 'language', MODEL_ID>;
 
   /** Returns a BatchV4 interface for processing batches with AI Gateway. */
   experimental_batch(): BatchV4<{ text: GatewayModelId }>;
@@ -125,107 +149,140 @@ export interface GatewayProvider extends ProviderV4 {
   /**
    * Creates a model for generating text embeddings.
    */
-  embedding(modelId: GatewayEmbeddingModelId): EmbeddingModelV4;
+  embedding<MODEL_ID extends GatewayEmbeddingModelId>(
+    modelId: MODEL_ID,
+  ): GatewayTypedModel<EmbeddingModelV4, 'embedding', MODEL_ID>;
 
   /**
    * Creates a model for generating text embeddings.
    */
-  embeddingModel(modelId: GatewayEmbeddingModelId): EmbeddingModelV4;
+  embeddingModel<MODEL_ID extends GatewayEmbeddingModelId>(
+    modelId: MODEL_ID,
+  ): GatewayTypedModel<EmbeddingModelV4, 'embedding', MODEL_ID>;
 
   /**
    * @deprecated Use `embeddingModel` instead.
    */
-  textEmbeddingModel(modelId: GatewayEmbeddingModelId): EmbeddingModelV4;
+  textEmbeddingModel<MODEL_ID extends GatewayEmbeddingModelId>(
+    modelId: MODEL_ID,
+  ): GatewayTypedModel<EmbeddingModelV4, 'embedding', MODEL_ID>;
 
   /**
    * Creates a model for generating images.
    */
-  image(modelId: GatewayImageModelId): ImageModelV4;
+  image<MODEL_ID extends GatewayImageModelId>(
+    modelId: MODEL_ID,
+  ): GatewayTypedModel<ImageModelV4, 'image', MODEL_ID>;
 
   /**
    * Creates a model for generating images.
    */
-  imageModel(modelId: GatewayImageModelId): ImageModelV4;
+  imageModel<MODEL_ID extends GatewayImageModelId>(
+    modelId: MODEL_ID,
+  ): GatewayTypedModel<ImageModelV4, 'image', MODEL_ID>;
 
   /**
    * Creates a model for generating videos.
    */
-  video(modelId: GatewayVideoModelId): Experimental_VideoModelV4;
+  video<MODEL_ID extends GatewayVideoModelId>(
+    modelId: MODEL_ID,
+  ): GatewayTypedModel<Experimental_VideoModelV4, 'video', MODEL_ID>;
 
   /**
    * Creates a model for generating videos.
    */
-  videoModel(modelId: GatewayVideoModelId): Experimental_VideoModelV4;
+  videoModel<MODEL_ID extends GatewayVideoModelId>(
+    modelId: MODEL_ID,
+  ): GatewayTypedModel<Experimental_VideoModelV4, 'video', MODEL_ID>;
 
   /**
    * Creates a model for reranking documents.
    */
-  reranking(modelId: GatewayRerankingModelId): RerankingModelV4;
+  reranking<MODEL_ID extends GatewayRerankingModelId>(
+    modelId: MODEL_ID,
+  ): GatewayTypedModel<RerankingModelV4, 'reranking', MODEL_ID>;
 
   /**
    * Creates a model for reranking documents.
    */
-  rerankingModel(modelId: GatewayRerankingModelId): RerankingModelV4;
+  rerankingModel<MODEL_ID extends GatewayRerankingModelId>(
+    modelId: MODEL_ID,
+  ): GatewayTypedModel<RerankingModelV4, 'reranking', MODEL_ID>;
 
   /**
    * Creates a model for deciding answers to questions against shared state.
    */
-  decision(modelId: GatewayDecisionModelId): Experimental_DecisionModelV4;
+  decision<MODEL_ID extends GatewayDecisionModelId>(
+    modelId: MODEL_ID,
+  ): GatewayTypedModel<Experimental_DecisionModelV4, 'decision', MODEL_ID>;
 
   /**
    * Creates a model for deciding answers to questions against shared state.
    */
-  decisionModel(modelId: GatewayDecisionModelId): Experimental_DecisionModelV4;
+  decisionModel<MODEL_ID extends GatewayDecisionModelId>(
+    modelId: MODEL_ID,
+  ): GatewayTypedModel<Experimental_DecisionModelV4, 'decision', MODEL_ID>;
   /** @deprecated Use `decisionModel` instead. */
-  evaluationModel(
-    modelId: GatewayDecisionModelId,
-  ): Experimental_DecisionModelV4 & {
-    doEvaluate: Experimental_DecisionModelV4['doDecide'];
-  };
+  evaluationModel<MODEL_ID extends GatewayDecisionModelId>(
+    modelId: MODEL_ID,
+  ): GatewayTypedModel<
+    Experimental_DecisionModelV4 & {
+      doEvaluate: Experimental_DecisionModelV4['doDecide'];
+    },
+    'decision',
+    MODEL_ID
+  >;
   /** @deprecated Use `decision` instead. */
-  evaluation(
-    modelId: GatewayDecisionModelId,
-  ): ReturnType<GatewayProvider['evaluationModel']>;
+  evaluation: GatewayProvider['evaluationModel'];
 
   /**
    * Creates a model for extracting typed field values from shared state.
    */
-  extraction(modelId: GatewayExtractionModelId): Experimental_ExtractionModelV4;
+  extraction<MODEL_ID extends GatewayExtractionModelId>(
+    modelId: MODEL_ID,
+  ): GatewayTypedModel<Experimental_ExtractionModelV4, 'extraction', MODEL_ID>;
 
   /**
    * Creates a model for extracting typed field values from shared state.
    */
-  extractionModel(
-    modelId: GatewayExtractionModelId,
-  ): Experimental_ExtractionModelV4;
+  extractionModel<MODEL_ID extends GatewayExtractionModelId>(
+    modelId: MODEL_ID,
+  ): GatewayTypedModel<Experimental_ExtractionModelV4, 'extraction', MODEL_ID>;
 
   /**
    * Creates a model for text-to-speech generation.
    */
-  speech(modelId: GatewaySpeechModelId): SpeechModelV4;
+  speech<MODEL_ID extends GatewaySpeechModelId>(
+    modelId: MODEL_ID,
+  ): GatewayTypedModel<SpeechModelV4, 'speech', MODEL_ID>;
 
   /**
    * Creates a model for text-to-speech generation.
    */
-  speechModel(modelId: GatewaySpeechModelId): SpeechModelV4;
+  speechModel<MODEL_ID extends GatewaySpeechModelId>(
+    modelId: MODEL_ID,
+  ): GatewayTypedModel<SpeechModelV4, 'speech', MODEL_ID>;
 
   /**
    * Creates a model for audio transcription.
    */
-  transcription(modelId: GatewayTranscriptionModelId): TranscriptionModelV4;
+  transcription<MODEL_ID extends GatewayTranscriptionModelId>(
+    modelId: MODEL_ID,
+  ): GatewayTypedModel<TranscriptionModelV4, 'transcription', MODEL_ID>;
 
   /**
    * Creates a model for audio transcription.
    */
-  transcriptionModel(
-    modelId: GatewayTranscriptionModelId,
-  ): TranscriptionModelV4;
+  transcriptionModel<MODEL_ID extends GatewayTranscriptionModelId>(
+    modelId: MODEL_ID,
+  ): GatewayTypedModel<TranscriptionModelV4, 'transcription', MODEL_ID>;
 
   /**
    * Creates an experimental realtime model for bidirectional audio/text
-   * communication over WebSocket, normalized through the AI Gateway.
+   * communication over WebSocket, normalized through the AI Gateway. Known
+   * Live model IDs return a continuous Live model; `{ api }` overrides routing.
    */
-  experimental_realtime: RealtimeFactoryV4;
+  experimental_realtime: GatewayRealtimeFactory;
 
   /**
    * Experimental streaming-transcription entry point. Callable like
@@ -247,6 +304,34 @@ export interface GatewayProvider extends ProviderV4 {
    * Gateway-specific tools executed server-side.
    */
   tools: typeof gatewayTools;
+}
+
+/**
+ * Realtime factory: returns a turn-based realtime model or, for Live model IDs
+ * or `{ api: 'live' }`, a continuous Live model. `getToken` mints a client
+ * secret bound to the matching Gateway WebSocket route.
+ */
+export interface GatewayRealtimeFactory extends RealtimeFactoryV4 {
+  <MODEL_ID extends string>(
+    modelId: MODEL_ID,
+    options: { api: 'live' },
+  ): GatewayTypedModel<GatewayRealtimeModelLive, 'realtime', MODEL_ID>;
+  <MODEL_ID extends string>(
+    modelId: MODEL_ID,
+    options: { api: 'realtime' },
+  ): GatewayTypedModel<GatewayRealtimeModel, 'realtime', MODEL_ID>;
+  <MODEL_ID extends GatewayKnownLiveModelId>(
+    modelId: MODEL_ID,
+    options?: { api?: undefined },
+  ): GatewayTypedModel<GatewayRealtimeModelLive, 'realtime', MODEL_ID>;
+  <MODEL_ID extends GatewayRealtimeModelId>(
+    modelId: MODEL_ID,
+    options?: GatewayRealtimeOptions,
+  ): GatewayTypedModel<RealtimeModelV4, 'realtime', MODEL_ID>;
+
+  getToken(
+    options: RealtimeFactoryV4GetTokenOptions & GatewayRealtimeOptions,
+  ): Promise<RealtimeFactoryV4GetTokenResult>;
 }
 
 export type GatewayTranscriptionFactoryGetTokenOptions = {
@@ -272,7 +357,9 @@ export type GatewayTranscriptionFactoryGetTokenResult = {
  * the same auth subprotocol an API key does, without exposing the credential.
  */
 export interface GatewayTranscriptionFactory {
-  (modelId: GatewayTranscriptionModelId): TranscriptionModelV4;
+  <MODEL_ID extends GatewayTranscriptionModelId>(
+    modelId: MODEL_ID,
+  ): GatewayTypedModel<TranscriptionModelV4, 'transcription', MODEL_ID>;
 
   getToken(
     options: GatewayTranscriptionFactoryGetTokenOptions,
@@ -302,7 +389,9 @@ export type GatewaySpeechFactoryGetTokenResult = {
  * same auth subprotocol an API key does, without exposing the credential.
  */
 export interface GatewaySpeechFactory {
-  (modelId: GatewaySpeechModelId): Experimental_StreamingSpeechModelV4;
+  <MODEL_ID extends GatewaySpeechModelId>(
+    modelId: MODEL_ID,
+  ): GatewayTypedModel<Experimental_StreamingSpeechModelV4, 'speech', MODEL_ID>;
 
   getToken(
     options: GatewaySpeechFactoryGetTokenOptions,
@@ -461,7 +550,7 @@ export function createGateway(
   const mintClientSecret = async (params: {
     modelId: string;
     expiresAfterSeconds?: number;
-    routeKind?: 'speech' | 'transcription';
+    routeKind?: 'live' | 'speech' | 'transcription';
   }): Promise<{ token: string; expiresAt?: number }> => {
     assertGatewayClientSecretServerEnvironment();
     const auth = await getRealtimeAuthToken();
@@ -792,20 +881,36 @@ export function createGateway(
   // needs to drive the transport with a server-minted client secret. The
   // server-only boundary is enforced on minting itself (`mintClientSecret`),
   // which requires the Gateway credential.
-  const createRealtimeModel = (modelId: GatewayRealtimeModelId) =>
-    new GatewayRealtimeModel(modelId, {
-      provider: 'gateway.realtime',
-      baseURL,
-      teamIdOrSlug: options.teamIdOrSlug,
-      createClientSecret: mintClientSecret,
-      getHeaders,
-    });
+  const createRealtimeModel = (
+    modelId: GatewayRealtimeModelId,
+    realtimeOptions?: GatewayRealtimeOptions,
+  ) =>
+    resolveGatewayRealtimeApi(modelId, realtimeOptions) === 'live'
+      ? new GatewayRealtimeModelLive(modelId, {
+          provider: 'gateway.live',
+          baseURL,
+          teamIdOrSlug: options.teamIdOrSlug,
+          createClientSecret: mintClientSecret,
+          getHeaders,
+        })
+      : new GatewayRealtimeModel(modelId, {
+          provider: 'gateway.realtime',
+          baseURL,
+          teamIdOrSlug: options.teamIdOrSlug,
+          createClientSecret: mintClientSecret,
+          getHeaders,
+        });
   provider.experimental_realtime = Object.assign(
-    (modelId: GatewayRealtimeModelId) => createRealtimeModel(modelId),
+    (
+      modelId: GatewayRealtimeModelId,
+      realtimeOptions?: GatewayRealtimeOptions,
+    ) => createRealtimeModel(modelId, realtimeOptions),
     {
-      getToken: async (tokenOptions: RealtimeFactoryV4GetTokenOptions) => {
-        const { model: modelId, ...secretOptions } = tokenOptions;
-        const model = createRealtimeModel(modelId);
+      getToken: async (
+        tokenOptions: RealtimeFactoryV4GetTokenOptions & GatewayRealtimeOptions,
+      ) => {
+        const { model: modelId, api, ...secretOptions } = tokenOptions;
+        const model = createRealtimeModel(modelId, { api });
         const secret = await model.doCreateClientSecret(secretOptions);
         return {
           token: secret.token,
@@ -814,7 +919,7 @@ export function createGateway(
         };
       },
     },
-  ) as RealtimeFactoryV4;
+  ) as GatewayRealtimeFactory;
 
   provider.chat = provider.languageModel;
   provider.embedding = provider.embeddingModel;
@@ -874,6 +979,25 @@ export async function getGatewayAuthToken(
     token: oidcToken,
     authMethod: 'oidc',
   };
+}
+
+function resolveGatewayRealtimeApi(
+  modelId: string,
+  options?: GatewayRealtimeOptions,
+): 'live' | 'realtime' {
+  const api = options?.api;
+  if (api !== undefined) {
+    if (api !== 'live' && api !== 'realtime') {
+      throw new InvalidArgumentError({
+        argument: 'api',
+        message: 'AI Gateway realtime api must be "live" or "realtime".',
+      });
+    }
+    return api;
+  }
+  return (gatewayLiveModelIds as readonly string[]).includes(modelId)
+    ? 'live'
+    : 'realtime';
 }
 
 function assertGatewayClientSecretServerEnvironment(): void {

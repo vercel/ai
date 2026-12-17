@@ -60,6 +60,66 @@ function createResponse({
 }
 
 describe('QuiverAI language model', () => {
+  it('forwards sampling settings for Arrow 2.5', async () => {
+    server.urls[URL].response = {
+      type: 'json-value',
+      body: createResponse({ output: [] }),
+    };
+    const result = await createQuiverAI({ apiKey: 'test-api-key' })(
+      'arrow-2.5',
+    ).doGenerate({
+      prompt,
+      temperature: 0.4,
+      topP: 0.9,
+      presencePenalty: 0,
+    });
+    expect(await server.calls[0].requestBodyJson).toMatchObject({
+      model: 'arrow-2.5',
+      temperature: 0.4,
+      top_p: 0.9,
+      presence_penalty: 0,
+    });
+    expect(result.warnings).toEqual([]);
+  });
+
+  it.each(['doGenerate', 'doStream'] as const)(
+    'omits sampling settings and preserves the Arrow 2.5 Telos output budget in %s',
+    async method => {
+      server.urls[URL].response =
+        method === 'doGenerate'
+          ? { type: 'json-value', body: createResponse({ output: [] }) }
+          : { type: 'stream-chunks', chunks: ['data: [DONE]\n\n'] };
+      const result = await createQuiverAI({ apiKey: 'test-api-key' })(
+        'arrow-2.5-telos',
+      )[method]({
+        prompt,
+        temperature: 0.4,
+        topP: 0.9,
+        presencePenalty: 0,
+        maxOutputTokens: 125000,
+      });
+      const body = await server.calls[0].requestBodyJson;
+      expect(body).toMatchObject({
+        model: 'arrow-2.5-telos',
+        max_output_tokens: 125000,
+      });
+      expect(body).not.toHaveProperty('temperature');
+      expect(body).not.toHaveProperty('top_p');
+      expect(body).not.toHaveProperty('presence_penalty');
+      const warnings =
+        'stream' in result
+          ? (await convertReadableStreamToArray(result.stream)).find(
+              part => part.type === 'stream-start',
+            )?.warnings
+          : result.warnings;
+      expect(warnings).toEqual([
+        { type: 'unsupported', feature: 'temperature' },
+        { type: 'unsupported', feature: 'topP' },
+        { type: 'unsupported', feature: 'presencePenalty' },
+      ]);
+    },
+  );
+
   describe('workflow serialization', () => {
     function roundTripModel(model: LanguageModelV4) {
       const serialized = QuiverAILanguageModel[WORKFLOW_SERIALIZE](

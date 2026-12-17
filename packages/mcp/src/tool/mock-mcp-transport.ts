@@ -98,7 +98,7 @@ export class MockMCPTransport implements MCPTransport {
     failOnInvalidToolParams = false,
     initializeResult,
     sendError = false,
-    toolCallResults = {} as Record<string, CallToolResult>,
+    toolCallResults = {},
     completionResult,
   }: {
     overrideTools?: MCPTool[];

@@ -41,7 +41,10 @@ export default function AskUserQuestionsToolView({
             ? outputSummary(invocation.output)
             : undefined
         }
-        errorText={invocation.errorText}
+        errorText={
+          invocation.state === 'output-error' ? invocation.errorText : undefined
+        }
+        approval={'approval' in invocation ? invocation.approval : undefined}
       />
     );
   }

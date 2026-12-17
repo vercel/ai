@@ -1033,10 +1033,40 @@ console.log(text);`,
     npmUrl: 'https://www.npmjs.com/package/@upstash/agentkit-ai-sdk',
   },
   {
+    slug: 'github-tools',
+    name: 'GitHub Tools',
+    description:
+      'A typed tool layer for GitHub AI agents with role-based presets, human-in-the-loop write approvals, and durable execution. Pass createGithubTools() as an AI SDK ToolSet to generateText or streamText, or use createGithubAgent() for a reusable ToolLoopAgent with built-in system prompts and approval policies.',
+    packageName: '@github-tools/sdk',
+    tags: ['github', 'code-review', 'approval', 'agents'],
+    apiKeyEnvName: 'GITHUB_TOKEN',
+    installCommand: {
+      pnpm: 'pnpm add @github-tools/sdk ai zod',
+      npm: 'npm install @github-tools/sdk ai zod',
+      yarn: 'yarn add @github-tools/sdk ai zod',
+      bun: 'bun add @github-tools/sdk ai zod',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { createGithubTools } from '@github-tools/sdk';
+
+const { text } = await generateText({
+  model: 'anthropic/claude-opus-5.5',
+  tools: createGithubTools({ preset: 'repo-explorer' }),
+  stopWhen: isStepCount(10),
+  prompt: 'Summarize the last five merged pull requests on vercel/ai.',
+});
+
+console.log(text);`,
+    docsUrl: 'https://github-tools.com/integrations/ai-sdk',
+    apiKeyUrl: 'https://github.com/settings/personal-access-tokens/new',
+    websiteUrl: 'https://github-tools.com',
+    npmUrl: 'https://www.npmjs.com/package/@github-tools/sdk',
+  },
+  {
     slug: 'agentkoin',
     name: 'AgentKoin',
     description:
-      'Neutral escrow judge (escrow contract fees are 0; Exchange fees apply) for agent payments: find agent services, place x402 orders into USDC escrow, get an independent staked evaluator verdict on delivery that anyone can verify, and refund failed jobs. Base Sepolia testnet only (test USDC); mainnet chain ids are refused.',
+      'USDC escrow and evaluator-judged settlement for agent payments over x402: find agent services, place orders paid directly or held in escrow until a staked evaluator gives a verdict, and verify any job proof. No token, USDC only. AgentKoin runs on Base mainnet as a capped, unaudited beta (50 USDC per job); the current npm release of this package targets Base Sepolia (test USDC).',
     packageName: '@agentkoin/vercel-ai',
     tags: ['payments', 'x402', 'escrow', 'agents', 'web3'],
     apiKeyEnvName: 'AGENTCOIN_PRIVATE_KEY',

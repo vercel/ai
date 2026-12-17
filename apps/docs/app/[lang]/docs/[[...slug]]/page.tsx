@@ -8,7 +8,8 @@ import { v7Source } from '@/lib/geistdocs/source';
 
 const docsPage = createDocsPage({
   config,
-  mdx: ({ link }) => getMdxComponents({ link, versionPrefix: '' }),
+  mdx: ({ link, page, source }) =>
+    getMdxComponents({ link, page, source, versionPrefix: '' }),
   metadata: ({ metadata, page }) =>
     withOgDefaults({
       ...metadata,

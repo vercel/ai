@@ -4,11 +4,18 @@ import {
   createTraceTreeReporter,
 } from '@ai-sdk/harness/agent';
 import { fx } from '@ai-sdk/harness-fx';
+import { getOrCreateHarnessSandboxSession } from '@/util/harness-sandbox-session';
 import { getUserNameTool } from '@/lib/tools/get-user-name-tool';
 import type { InferUITools, UIMessage } from 'ai';
 
 export const fxHarnessAgent = new HarnessAgent({
   harness: fx,
+  getSandboxSession: ({ sandboxId, abortSignal }) =>
+    getOrCreateHarnessSandboxSession({
+      harness: fx,
+      sandboxId,
+      abortSignal,
+    }),
   tools: { getUserName: getUserNameTool },
   /*
    * Observability wired in code — this is a dev/testing app, so no env
@@ -24,7 +31,6 @@ export const fxHarnessAgent = new HarnessAgent({
    * here — every session's turns append to the same file. We scope it to an
    * agent-specific subfolder so concurrent agents don't interleave.
    */
-  debug: { enabled: true },
   telemetry: {
     integrations: [
       createTraceTreeReporter(),

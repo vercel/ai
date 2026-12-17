@@ -1,5 +1,217 @@
 # @ai-sdk/harness-cursor
 
+## 1.0.128
+
+### Patch Changes
+
+- @ai-sdk/harness@2.0.1
+- @ai-sdk/harness-acp@1.0.153
+
+## 1.0.127
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [ea7d695]
+- Updated dependencies [759022f]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+  - @ai-sdk/harness@2.0.0
+  - @ai-sdk/harness-acp@1.0.152
+
+## 1.0.126
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.211
+- @ai-sdk/harness-acp@1.0.151
+
+## 1.0.125
+
+### Patch Changes
+
+- Updated dependencies [0aa9b3f]
+- Updated dependencies [8e609bb]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/harness@1.0.210
+  - @ai-sdk/provider-utils@5.0.93
+  - @ai-sdk/harness-acp@1.0.150
+
+## 1.0.124
+
+### Patch Changes
+
+- Updated dependencies [9ac8756]
+  - @ai-sdk/provider-utils@5.0.92
+  - @ai-sdk/harness@1.0.209
+  - @ai-sdk/harness-acp@1.0.149
+
+## 1.0.123
+
+### Patch Changes
+
+- 35d69c3: refactor(harness): centralize `isRecord` type guard across harness packages
+- Updated dependencies [35d69c3]
+  - @ai-sdk/harness@1.0.208
+  - @ai-sdk/harness-acp@1.0.148
+
+## 1.0.122
+
+### Patch Changes
+
+- Updated dependencies [458ada9]
+- Updated dependencies [8bb09aa]
+  - @ai-sdk/harness-acp@1.0.147
+  - @ai-sdk/harness@1.0.207
+
+## 1.0.121
+
+### Patch Changes
+
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/harness@1.0.206
+  - @ai-sdk/harness-acp@1.0.146
+  - @ai-sdk/provider-utils@5.0.91
+
+## 1.0.120
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+  - @ai-sdk/harness@1.0.205
+  - @ai-sdk/harness-acp@1.0.145
+
+## 1.0.119
+
+### Patch Changes
+
+- Updated dependencies [c3bb1e4]
+- Updated dependencies [4c55494]
+  - @ai-sdk/harness@1.0.204
+  - @ai-sdk/harness-acp@1.0.144
+  - @ai-sdk/provider-utils@5.0.89
+
+## 1.0.118
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.203
+- @ai-sdk/harness-acp@1.0.143
+
+## 1.0.117
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.202
+- @ai-sdk/harness-acp@1.0.142
+
+## 1.0.116
+
+### Patch Changes
+
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+  - @ai-sdk/harness@1.0.201
+  - @ai-sdk/harness-acp@1.0.141
+
+## 1.0.115
+
+### Patch Changes
+
+- Updated dependencies [d085810]
+- Updated dependencies [6adfd2d]
+  - @ai-sdk/harness@1.0.200
+  - @ai-sdk/harness-acp@1.0.140
+
+## 1.0.114
+
+### Patch Changes
+
+- f234951: fix(harness-cursor): advertise subagent support and the custom `cursor/task` ACP extension method
+- Updated dependencies [f234951]
+- Updated dependencies [f958ef0]
+- Updated dependencies [8c87146]
+  - @ai-sdk/harness-acp@1.0.139
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+  - @ai-sdk/harness@1.0.199
+
+## 1.0.113
+
+### Patch Changes
+
+- Updated dependencies [0f4f233]
+  - @ai-sdk/harness@1.0.198
+  - @ai-sdk/harness-acp@1.0.138
+
+## 1.0.112
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+  - @ai-sdk/harness@1.0.197
+  - @ai-sdk/harness-acp@1.0.137
+
+## 1.0.111
+
+### Patch Changes
+
+- Updated dependencies [974e80e]
+  - @ai-sdk/harness@1.0.196
+  - @ai-sdk/harness-acp@1.0.136
+
+## 1.0.110
+
+### Patch Changes
+
+- Updated dependencies [80d778a]
+  - @ai-sdk/provider-utils@5.0.85
+  - @ai-sdk/harness@1.0.195
+  - @ai-sdk/harness-acp@1.0.135
+
+## 1.0.109
+
+### Patch Changes
+
+- Updated dependencies [aa7cb79]
+  - @ai-sdk/provider-utils@5.0.84
+  - @ai-sdk/harness@1.0.194
+  - @ai-sdk/harness-acp@1.0.134
+
+## 1.0.108
+
+### Patch Changes
+
+- Updated dependencies [7fffff9]
+- Updated dependencies [3334b4d]
+- Updated dependencies [d84bf24]
+  - @ai-sdk/harness@1.0.193
+  - @ai-sdk/harness-acp@1.0.133
+
+## 1.0.107
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.192
+- @ai-sdk/harness-acp@1.0.132
+
+## 1.0.106
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.191
+- @ai-sdk/harness-acp@1.0.131
+
+## 1.0.105
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.190
+- @ai-sdk/harness-acp@1.0.130
+
 ## 1.0.104
 
 ### Patch Changes

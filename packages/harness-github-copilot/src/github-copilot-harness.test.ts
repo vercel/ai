@@ -412,7 +412,7 @@ describe('createGitHubCopilot', () => {
     const tools = lastSettings().builtinTools!;
 
     await expect(
-      asSchema(tools.bash!.inputSchema!).validate?.({
+      asSchema(tools.bash!.inputSchema).validate?.({
         command: 'pwd',
         description: 'Print the working directory',
         mode: 'async',
@@ -420,7 +420,7 @@ describe('createGitHubCopilot', () => {
       }),
     ).resolves.toMatchObject({ success: true });
     await expect(
-      asSchema(tools.task!.inputSchema!).validate?.({
+      asSchema(tools.task!.inputSchema).validate?.({
         name: 'review',
         prompt: 'Review this repository',
         agent_type: 'code-review',

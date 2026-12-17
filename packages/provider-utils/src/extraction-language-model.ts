@@ -76,7 +76,7 @@ type Entry = readonly [string, ExtractionModelV4Field];
 
 function sum(values: (number | undefined)[]): number | undefined {
   return values.every(value => value != null)
-    ? values.reduce<number>((total, value) => total + value!, 0)
+    ? values.reduce<number>((total, value) => total + value, 0)
     : undefined;
 }
 

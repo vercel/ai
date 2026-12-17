@@ -1,6 +1,7 @@
 import {
   InvalidResponseDataError,
   type JSONObject,
+  type ModelProviderOptionsInput,
   type RerankingModelV4CallOptions,
   type RerankingModelV4Result,
 } from '@ai-sdk/provider';
@@ -45,6 +46,9 @@ const originalGenerateCallId = createIdGenerator({
 export async function rerank<
   VALUE extends JSONObject | string,
   RUNTIME_CONTEXT extends Context = Context,
+  MODEL extends RerankingModel = RerankingModel,
+  const OPTIONS extends ModelProviderOptionsInput<MODEL, OPTIONS> =
+    ModelProviderOptionsInput<MODEL, never>,
 >({
   model: modelArg,
   documents,
@@ -53,7 +57,7 @@ export async function rerank<
   maxRetries: maxRetriesArg,
   abortSignal,
   headers,
-  providerOptions,
+  providerOptions: providerOptionsInput,
   experimental_telemetry,
   telemetry = experimental_telemetry,
   runtimeContext = {} as RUNTIME_CONTEXT,
@@ -66,7 +70,7 @@ export async function rerank<
   /**
    * The reranking model to use.
    */
-  model: RerankingModel;
+  model: MODEL;
 
   /**
    * The documents that should be reranked.
@@ -123,7 +127,7 @@ export async function rerank<
    * to the provider from the AI SDK and enable provider-specific
    * functionality that can be fully encapsulated in the provider.
    */
-  providerOptions?: ProviderOptions;
+  providerOptions?: OPTIONS;
 
   /**
    * Callback that is called when the rerank operation begins,
@@ -160,6 +164,7 @@ export async function rerank<
     generateCallId?: () => string;
   };
 }): Promise<RerankResult<VALUE>> {
+  const providerOptions = providerOptionsInput as ProviderOptions | undefined;
   const model = resolveRerankingModel(modelArg);
   const callId = generateCallId();
   const resolvedOnStart = onStart ?? experimental_onStart;
