@@ -75,6 +75,8 @@ afterEach(() => {
 
 describe('API routing', () => {
   it.each([
+    ['mai-transcribe-2.5', undefined, 'speech', 'MAI-Transcribe-2.5'],
+    ['MAI-Transcribe-2.5', undefined, 'speech', 'MAI-Transcribe-2.5'],
     ['mai-transcribe-2', undefined, 'speech', 'MAI-Transcribe-2'],
     ['MAI-Transcribe-2', undefined, 'speech', 'MAI-Transcribe-2'],
     ['MaI-TrAnScRiBe-2', undefined, 'speech', 'MAI-Transcribe-2'],
@@ -592,6 +594,20 @@ describe('MAI-Transcribe-1.5', () => {
         { text: body.phrases[0].text, startSecond: 0, endSecond: 36.712 },
       ],
       response: { modelId: 'mai-transcribe-1.5', body },
+    });
+  });
+});
+
+describe('MAI-Transcribe-2.5', () => {
+  it('sends the model name and the segment timestamps default', async () => {
+    const { provider, definition } = setup();
+    await provider.transcription('mai-transcribe-2.5').doGenerate(input);
+    expect(definition()).toEqual({
+      enhancedMode: {
+        enabled: true,
+        model: 'MAI-Transcribe-2.5',
+        modelOptions: { timestamps: 'segment' },
+      },
     });
   });
 });
