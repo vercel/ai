@@ -206,6 +206,20 @@ describe('metaModelCapabilities', () => {
     });
   });
 
+  it('returns the capabilities of a realtime model', () => {
+    expect(
+      metaModelCapabilities('muse-realtime-voice-1.0')?.endpoints.realtime,
+    ).toMatchObject({
+      operation: 'realtime',
+      capabilities: {
+        conversation: 'turn-based',
+        transports: ['websocket'],
+        connections: ['server-websocket'],
+      },
+      providerOptions: { delegation: { support: true } },
+    });
+  });
+
   it('returns the capabilities of a video model', () => {
     expect(
       metaModelCapabilities('muse-video-2.0')?.endpoints.video,

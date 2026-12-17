@@ -22,6 +22,8 @@ import { MetaResponsesLanguageModel } from './meta-responses-language-model';
 import type { MetaResponsesModelId } from './meta-responses-language-model-options';
 import { metaTools } from './meta-tools';
 import { MetaVideoModel } from './meta-video-model';
+import { MetaRealtimeModel } from './realtime/meta-realtime-model';
+import type { MetaRealtimeModelId } from './realtime/meta-realtime-model-options';
 import type {
   MetaVideoModelId,
   MetaVideoModelOptions,
@@ -70,6 +72,12 @@ export interface MetaProvider extends ProviderV4 {
   videoModel(modelId: MetaVideoModelId): MetaTypedVideoModel;
 
   /**
+   * Creates a Meta speech-to-speech model for realtime voice conversations
+   * over a server-owned WebSocket.
+   */
+  experimental_realtime(modelId: MetaRealtimeModelId): MetaRealtimeModel;
+
+  /**
    * Tools that Meta runs for the model on the Responses API.
    */
   tools: typeof metaTools;
@@ -108,17 +116,18 @@ const defaultBaseURL = 'https://api.meta.ai/v1';
 export function createMeta(options: MetaProviderSettings = {}): MetaProvider {
   const baseURL =
     withoutTrailingSlash(options.baseURL ?? defaultBaseURL) ?? defaultBaseURL;
-  const getHeaders = () =>
+  const getApiKey = () =>
     resolveWith(options.apiKey, apiKey =>
+      loadApiKey({
+        apiKey,
+        environmentVariableName: 'META_API_KEY',
+        description: 'Meta Model API key',
+      }),
+    );
+  const getHeaders = () =>
+    resolveWith(getApiKey(), apiKey =>
       withUserAgentSuffix(
-        {
-          Authorization: `Bearer ${loadApiKey({
-            apiKey,
-            environmentVariableName: 'META_API_KEY',
-            description: 'Meta Model API key',
-          })}`,
-          ...options.headers,
-        },
+        { Authorization: `Bearer ${apiKey}`, ...options.headers },
         `ai-sdk-meta/${VERSION}`,
       ),
     );
@@ -148,6 +157,16 @@ export function createMeta(options: MetaProviderSettings = {}): MetaProvider {
       fetch: options.fetch,
     });
 
+  // Muse Realtime Voice authenticates in the session handshake, not a header.
+  const createRealtimeModel = (modelId: MetaRealtimeModelId) =>
+    new MetaRealtimeModel(modelId, {
+      provider: 'meta.realtime',
+      baseURL,
+      apiKey: getApiKey,
+      headers: () =>
+        withUserAgentSuffix({ ...options.headers }, `ai-sdk-meta/${VERSION}`),
+    });
+
   const provider = (modelId: MetaResponsesModelId) =>
     createResponsesModel(modelId);
 
@@ -161,6 +180,7 @@ export function createMeta(options: MetaProviderSettings = {}): MetaProvider {
   provider.embeddingModel = (modelId: string) => {
     throw new NoSuchModelError({ modelId, modelType: 'embeddingModel' });
   };
+  provider.experimental_realtime = createRealtimeModel;
   provider.tools = metaTools;
 
   return provider;

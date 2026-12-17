@@ -6,6 +6,7 @@ import type {
 import type { MetaImageModelOptions } from './meta-image-model-options';
 import type { MetaLanguageModelResponsesOptions } from './meta-responses-language-model-options';
 import type { MetaVideoModelOptions } from './meta-video-model-options';
+import type { MetaRealtimeModelOptions } from './realtime/meta-realtime-model-options';
 
 /** Options accepted under `providerOptions.meta`. */
 export const metaProviderOptions = {
@@ -92,6 +93,27 @@ export const metaProviderOptions = {
         'Stable end-user identifier, up to 64 characters, for abuse detection.',
     },
   } satisfies Record<keyof MetaVideoModelOptions, ProviderOptionDefinition>,
+  realtime: {
+    createResponse: {
+      description:
+        'Reply as soon as a user turn ends. Set to `false` to wait for `response-create`.',
+    },
+    delegation: {
+      description:
+        'Who handles delegated work: `client` (your agent) or `responses` (a Muse model, with `web_search`).',
+    },
+    delegationInstructions: {
+      description: 'What the delegated backend can do.',
+    },
+    maxOutputTokens: { description: 'Maximum tokens in each reply.' },
+    preseededHistory: {
+      description: 'Earlier turns to start the conversation from.',
+    },
+    safetyIdentifier: {
+      description:
+        'Stable end-user identifier for abuse detection. Meta rejects `responses` delegation without it.',
+    },
+  } satisfies Record<keyof MetaRealtimeModelOptions, ProviderOptionDefinition>,
 } as const satisfies ProviderOptionDefinitions;
 
 // Reasoning cannot be disabled, so `none` is not an accepted effort.
@@ -242,10 +264,33 @@ export function getMetaVideoModelEntry(_modelId: string) {
   return videoModelEntry;
 }
 
+const realtimeModelEntries = {
+  'muse-realtime-voice-1.0': {
+    capabilities: {
+      realtime: {
+        conversation: 'turn-based',
+        transports: ['websocket'],
+        connections: ['server-websocket'],
+      },
+    },
+    providerOptions: {
+      realtime: {
+        createResponse: true,
+        delegation: true,
+        delegationInstructions: true,
+        maxOutputTokens: true,
+        preseededHistory: true,
+        safetyIdentifier: true,
+      },
+    },
+  },
+} as const satisfies Record<string, ModelEntry>;
+
 export const metaModelCatalog: Readonly<Record<string, ModelEntry>> = {
   ...listedLanguageModelEntries,
   ...Object.fromEntries(imageModelIds.map(id => [id, imageModelEntry])),
   ...Object.fromEntries(videoModelIds.map(id => [id, videoModelEntry])),
+  ...realtimeModelEntries,
 };
 
 /** Known model IDs, derived from the declarations used to build the catalog. */
@@ -253,4 +298,5 @@ export type MetaModelIds = {
   language: keyof typeof languageModelDefinitions;
   image: (typeof imageModelIds)[number];
   video: (typeof videoModelIds)[number];
+  realtime: keyof typeof realtimeModelEntries;
 };

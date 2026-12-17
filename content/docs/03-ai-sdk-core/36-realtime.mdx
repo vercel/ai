@@ -43,7 +43,7 @@ for SDP setup, server-owned permissions, capture ownership, and graceful close.
 A trusted server can own the WebSocket instead of minting a browser token. Check
 `model.capabilities?.connections` for `server-websocket` and obtain the server-only
 settings with `await model.getServerWebSocketConfig?.({ intent: 'conversation' })`.
-OpenAI Realtime, Google, xAI and AI Gateway support this connection, alongside the
+OpenAI Realtime, Google, xAI, Meta and AI Gateway support this connection, alongside the
 existing OpenAI Live adapter. Returned headers can contain long-lived credentials;
 keep the descriptor on your server. The application owns socket lifetime,
 authorization, buffering, and reconnect policy.
@@ -74,7 +74,7 @@ The default intent is `conversation`. OpenAI Realtime also supports
 `inputAudioTranscription.model` explicitly when the factory model is a conversation
 model; otherwise the factory model ID is used for transcription. Instructions,
 voice, tools and output settings are rejected in transcription sessions. Google,
-xAI, AI Gateway and OpenAI Live reject a non-conversation intent. Google Live
+xAI, Meta, AI Gateway and OpenAI Live reject a non-conversation intent. Google Live
 translation remains a session provider option, rather than a connection intent.
 
 ### Usage snapshots
