@@ -1360,7 +1360,10 @@ describe('OpenAIResponsesLanguageModel', () => {
         expect(warnings).toStrictEqual([]);
       });
 
-      it.each(openaiResponsesReasoningModelIds)(
+      it.each([
+        ...openaiResponsesReasoningModelIds,
+        'global.openai.gpt-5.6-sol',
+      ])(
         'should send reasoningEffort and reasoningSummary provider options for %s',
         async modelId => {
           const { warnings } = await createModel(modelId).doGenerate({
