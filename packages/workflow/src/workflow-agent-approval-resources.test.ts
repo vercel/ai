@@ -237,9 +237,11 @@ for (const mode of ['generate', 'stream'] as const) {
 
     it('protects the history seen by the next approved tool call', async () => {
       const seen: string[][] = [];
+      const onToolExecutionEnd = vi.fn();
       const agent = new WorkflowAgent({
         model: model(),
         toolCallConcurrency: 1,
+        onToolExecutionEnd,
         tools: {
           action: tool({
             inputSchema: z.object({}),
@@ -253,6 +255,14 @@ for (const mode of ['generate', 'stream'] as const) {
         },
       });
       await agent[mode]({ messages: approvalMessages(2) });
+      expect(onToolExecutionEnd).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({ success: false, error: expect.any(String) }),
+      );
+      expect(onToolExecutionEnd).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({ success: true, output: 'done' }),
+      );
       expect(seen).toEqual([
         ['user', 'assistant', 'tool'],
         ['user', 'assistant', 'tool'],
