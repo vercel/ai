@@ -25,6 +25,10 @@ export type AzureTranscriptionModelOptions = InferSchema<
 // Azure Speech model names by lowercase model ID. MAI-Transcribe-1.5 only
 // accepts Azure's default timestamps (`none`).
 const maiTranscribeModels = new Map([
+  [
+    'mai-transcribe-2.5',
+    { name: 'MAI-Transcribe-2.5', supportsTimestamps: true },
+  ],
   ['mai-transcribe-2', { name: 'MAI-Transcribe-2', supportsTimestamps: true }],
   [
     'mai-transcribe-1.5',
