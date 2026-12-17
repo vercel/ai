@@ -1,6 +1,5 @@
 import { jsonSchema } from '@ai-sdk/provider-utils';
 import type { AiSdkBuiltinToolDefinition } from '../ai-sdk-harness';
-import { assertSupportedFilePath } from './file-path';
 
 const DEFAULT_LINE_COUNT = 400;
 const MAX_LINE_COUNT = 2000;
@@ -130,8 +129,6 @@ export function createAiSdkReadFileTool(): AiSdkBuiltinToolDefinition<
       { path, startLine = 1, lineCount = DEFAULT_LINE_COUNT },
       { abortSignal, experimental_sandbox },
     ) => {
-      assertSupportedFilePath({ toolName: 'readFile', path });
-
       if (experimental_sandbox == null) {
         throw new Error(
           'Cannot run readFile tool without an experimental_sandbox session.',

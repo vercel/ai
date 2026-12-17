@@ -1,6 +1,5 @@
 import { jsonSchema } from '@ai-sdk/provider-utils';
 import type { AiSdkBuiltinToolDefinition } from '../ai-sdk-harness';
-import { assertSupportedFilePath } from './file-path';
 
 /**
  * Input of a `writeFile` built-in tool call.
@@ -82,8 +81,6 @@ export function createAiSdkWriteFileTool(): AiSdkBuiltinToolDefinition<
       { path, content },
       { abortSignal, experimental_sandbox },
     ) => {
-      assertSupportedFilePath({ toolName: 'writeFile', path });
-
       if (experimental_sandbox == null) {
         throw new Error(
           'Cannot run writeFile tool without an experimental_sandbox session.',
