@@ -1,7 +1,28 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { getVercelRequestId } from './vercel-environment';
+import type * as Oidc from '@vercel/oidc';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { getVercelOidcToken, getVercelRequestId } from './vercel-environment';
 
 const SYMBOL_FOR_REQ_CONTEXT = Symbol.for('@vercel/request-context');
+
+const loadOidc = vi.hoisted(() => vi.fn());
+vi.mock('@vercel/oidc', async importOriginal => {
+  loadOidc();
+  return {
+    ...(await importOriginal<typeof Oidc>()),
+    getVercelOidcToken: vi
+      .fn()
+      .mockResolvedValueOnce('first')
+      .mockResolvedValueOnce('second'),
+  };
+});
+
+it('loads OIDC only for token lookups and resolves the token per request', async () => {
+  await getVercelRequestId();
+  expect(loadOidc).not.toHaveBeenCalled();
+
+  await expect(getVercelOidcToken()).resolves.toBe('first');
+  await expect(getVercelOidcToken()).resolves.toBe('second');
+});
 
 describe('getVercelRequestId', () => {
   const originalSymbolValue = (globalThis as any)[SYMBOL_FOR_REQ_CONTEXT];

@@ -72,7 +72,7 @@
     "@ai-sdk/provider": "workspace:*",
     "@ai-sdk/provider-utils": "workspace:*",
     "@babel/parser": "^7.29.0",
-    "@vercel/oidc": "3.2.0",
+    "@vercel/oidc": "6.0.3",
     "@workflow/core": "^5.1.0",
     "@workflow/utils": "^5.1.0",
     "@workflow/world": "^5.1.0",
