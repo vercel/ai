@@ -22,7 +22,18 @@ import { join } from 'path';
 // Exchange grouping and splitMessages add ~2.3 KiB to all exports (0 KiB to generateText/tool).
 // mapToolResults adds ~0.7 KiB to all exports (0 KiB to generateText/tool).
 // validateModelMessages adds ~8.5 KiB to all exports (0 KiB to generateText/tool).
-const LIMIT = 695 * 1024;
+const BROWSER_LIMIT = 695 * 1024;
+const TOOL_LIMIT = 8 * 1024;
+
+/*
+ * Stopgap limit bump to accommodate the `@vercel/oidc` v6.0.3 bundle size
+ * overhead (~155 KiB in Node single-file bundles, ~10.5 KiB in browser
+ * bundles). Monitor upstream `@vercel/oidc` releases for bundle size
+ * reductions and lower these limits again when possible.
+ */
+const NODE_LIMIT = 875 * 1024;
+const NODE_GENERATE_TEXT_LIMIT = 490 * 1024;
+const BROWSER_GENERATE_TEXT_LIMIT = 315 * 1024;
 
 interface BundleResult {
   size: number;
@@ -71,10 +82,10 @@ async function bundleForNode(
     condition: label,
     limit:
       entry === 'tool'
-        ? 8 * 1024
+        ? TOOL_LIMIT
         : entry === 'generateText'
-          ? 310 * 1024
-          : LIMIT,
+          ? NODE_GENERATE_TEXT_LIMIT
+          : NODE_LIMIT,
   };
 }
 
@@ -119,10 +130,10 @@ async function bundleForBrowser(
     condition: label,
     limit:
       entry === 'tool'
-        ? 8 * 1024
+        ? TOOL_LIMIT
         : entry === 'generateText'
-          ? 298 * 1024
-          : LIMIT,
+          ? BROWSER_GENERATE_TEXT_LIMIT
+          : BROWSER_LIMIT,
   };
 }
 
