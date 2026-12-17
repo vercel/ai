@@ -7,9 +7,10 @@ description: Use Meta Muse models with the AI SDK through the Meta Model API.
 
 The [Meta](https://dev.meta.ai) provider supports Muse language models through
 the [Responses API](https://dev.meta.ai/docs/protocols/responses), Muse Image
-through the [images API](https://dev.meta.ai/docs/muse-image), and Muse Video
-through the [videos API](https://dev.meta.ai/docs/muse-video) of the Meta Model
-API.
+through the [images API](https://dev.meta.ai/docs/muse-image), Muse Video
+through the [videos API](https://dev.meta.ai/docs/muse-video), and Muse Realtime
+Voice through the [realtime voice API](https://dev.meta.ai/docs/muse-realtime-voice)
+of the Meta Model API.
 
 ## Setup
 
@@ -52,7 +53,7 @@ const meta = createMeta({
 
 The following settings are optional:
 
-- **apiKey** _string | PromiseLike&lt;string&gt; | (() =&gt; string | PromiseLike&lt;string&gt;)_: The key sent as a bearer token in the `Authorization` header. Defaults to the `META_API_KEY` environment variable.
+- **apiKey** _string | PromiseLike&lt;string&gt; | (() =&gt; string | PromiseLike&lt;string&gt;)_: The key sent as a bearer token in the `Authorization` header, or in the session handshake for realtime models. Defaults to the `META_API_KEY` environment variable.
 
   Pass a function to resolve credentials before each request, including when keys
   rotate. The function can return a string or a promise. Credential caching and
@@ -553,40 +554,161 @@ rendered clip is not mistaken for a failed render.
 
 {/* model-capabilities:meta-video:end */}
 
+## Realtime Models
+
+<Note type="warning">Realtime is an experimental feature.</Note>
+
+You can hold spoken conversations with
+[Muse Realtime Voice](https://dev.meta.ai/docs/muse-realtime-voice) using the
+`.experimental_realtime()` factory method:
+
+```ts
+import { meta } from '@ai-sdk/meta';
+
+const model = meta.experimental_realtime('muse-realtime-voice-1.0');
+```
+
+Meta authenticates a session with your API key inside its first message, and
+has no short-lived browser tokens. Use a trusted
+[server-owned connection](/docs/ai-sdk-core/realtime#server-owned-connections),
+and relay audio to your users' devices from your server. The model cannot be
+passed to `experimental_useRealtime` in the browser: serializing the handshake
+there throws, so the key never reaches client code.
+
+Open the session with
+[`experimental_connectRealtime`](/docs/reference/ai-sdk-core/connect-realtime),
+which sends the session settings as the handshake:
+
+```ts
+import { meta } from '@ai-sdk/meta';
+import { experimental_connectRealtime as connectRealtime } from 'ai';
+import { WebSocket } from 'ws';
+
+const session = await connectRealtime({
+  model: meta.experimental_realtime('muse-realtime-voice-1.0'),
+  sessionConfig: {
+    instructions: 'You are a friendly assistant. Keep answers short.',
+    voice: 'rain',
+    turnDetection: { type: 'server-vad', silenceDurationMs: 600 },
+  },
+  webSocket: WebSocket,
+});
+
+for await (const event of session.events) {
+  if (event.type === 'audio-delta') playAudio(event.delta);
+}
+```
+
+The session settings are fixed once the session starts. After
+`session-created`, stream microphone audio with `input-audio-append` (16-bit PCM
+at 24 kHz). Keep streaming audio for the whole session, including silence
+between turns: Meta drops a connection that receives nothing for about two
+minutes. A complete example is in
+[`basic.ts`](https://github.com/vercel/ai/blob/main/examples/ai-functions/src/realtime/meta/basic.ts).
+
+Meta bills a session for as long as the socket is connected, including silence,
+so close it as soon as the conversation ends.
+
+### Turn Taking
+
+`turnDetection: { type: 'server-vad' }` lets the model detect the end of each
+turn. `silenceDurationMs` accepts `200`, `400`, `600`, `800` or `1000`. Set
+`turnDetection` to `{ type: 'disabled' }` for push-to-talk, and end each turn
+with `input-audio-commit`. To hold a reply until you send `response-create`, set
+`providerOptions.meta.createResponse` to `false`.
+
+Send `response-cancel` to stop a reply. When the user talks over a reply, the
+server stops it and trims it itself, so `input-audio-clear` and
+`conversation-item-truncate` are not supported.
+
+### Delegation
+
+The voice model doesn't call tools. When a request needs a lookup, reasoning or
+an action, it delegates the work while the conversation continues:
+
+- `delegation: { type: 'client' }`: your own agent does the work. On
+  `delegation-created`, send the result with `context-append` and the
+  `delegationId`, then `response-create`.
+- `delegation: { type: 'responses' }`: a Muse model does the work through the
+  Responses API. Meta rejects this mode without `safetyIdentifier`.
+  `delegation-created` still arrives, for information only: don't answer it
+  with `context-append`, which Meta rejects in this mode. Each step's result
+  and token usage arrive in the `raw` payload of a `custom` event with
+  `rawType: 'delegation.response.done'`. The provider supports `web_search` as
+  the delegated model's tool; function tools, which your app would run, are
+  not supported yet, so use client delegation for your own tools.
+
+```ts
+const config = {
+  instructions: 'You are a friendly assistant. Keep answers short.',
+  providerOptions: {
+    meta: {
+      delegation: {
+        type: 'responses',
+        model: 'muse-ember-1.1',
+        reasoningEffort: 'low',
+        tools: [{ type: 'web_search' }],
+      },
+      safetyIdentifier: 'user-1234',
+    },
+  },
+};
+```
+
+Without delegation, the model answers from its own knowledge alone. Use
+`context-append` without a `delegationId` to add a developer instruction at any
+time, for example to have the model speak first.
+
+### Realtime Model Capabilities
+
+{/* model-capabilities:meta-realtime:start */}
+
+| Model                     | Conversation | Transports | Connections      |
+| ------------------------- | ------------ | ---------- | ---------------- |
+| `muse-realtime-voice-1.0` | turn-based   | websocket  | server-websocket |
+
+{/* model-capabilities:meta-realtime:end */}
+
 ## Provider Option Reference
 
 The following option definitions are generated from the provider catalog.
 
 {/* model-capabilities:meta-provider-options:start */}
 
-| Operation | Option                 | Description                                                                                                     |
-| --------- | ---------------------- | --------------------------------------------------------------------------------------------------------------- |
-| language  | `include`              | Additional output to include, such as encrypted reasoning for stored responses.                                 |
-| language  | `instructions`         | Developer-level instructions for the request.                                                                   |
-| language  | `maxToolCalls`         | Maximum number of built-in tool calls.                                                                          |
-| language  | `metadata`             | Metadata to store with the response.                                                                            |
-| language  | `parallelToolCalls`    | Allow multiple tool calls in a single turn.                                                                     |
-| language  | `previousResponseId`   | Previous response ID to continue from.                                                                          |
-| language  | `promptCacheKey`       | Groups similar requests to improve cache hit rates.                                                             |
-| language  | `promptCacheRetention` | Prompt cache retention policy.                                                                                  |
-| language  | `reasoningEffort`      | Reasoning effort. Reasoning cannot be disabled; `none` is sent as `minimal`.                                    |
-| language  | `reasoningSummary`     | Reasoning summary level. Defaults to `detailed`.                                                                |
-| language  | `safetyIdentifier`     | Stable end-user identifier for abuse detection.                                                                 |
-| language  | `store`                | Store the response for later retrieval. Defaults to `false`.                                                    |
-| language  | `strictJsonSchema`     | Use strict JSON schema validation.                                                                              |
-| language  | `systemMessageMode`    | Role used for system messages.                                                                                  |
-| image     | `outputFormat`         | File type of the generated images.                                                                              |
-| image     | `reasoningStrength`    | How much the image generator refines its output.                                                                |
-| image     | `moderation`           | Moderation level.                                                                                               |
-| image     | `temperature`          | Sampling temperature for the planning step.                                                                     |
-| image     | `user`                 | End-user identifier for abuse detection.                                                                        |
-| image     | `toolEnablement`       | Tools the image generator may use before it renders.                                                            |
-| video     | `referenceImages`      | Up to 20 reference images (`fileId` or `imageUrl`), named `@Image1`, `@Image2`, ... in the prompt.              |
-| video     | `referenceVideos`      | Up to 5 reference videos (`videoUrl`, `fileId`, or `videoId`), named `@Video1`, `@Video2`, ... in the prompt.   |
-| video     | `referenceAudios`      | Up to 5 reference voice or music clips (`audioUrl` or `fileId`), named `@Audio1`, `@Audio2`, ... in the prompt. |
-| video     | `previousVideo`        | A clip to continue from its final frame (`videoUrl`, `fileId`, or `videoId`).                                   |
-| video     | `ratio`                | Output aspect ratio (`16:9`, `9:16`, `4:3`, `3:4`, `1:1`, or `21:9`). Overrides `aspectRatio`.                  |
-| video     | `resolution`           | Output resolution tier (`720p`). Overrides `resolution`.                                                        |
-| video     | `safetyIdentifier`     | Stable end-user identifier, up to 64 characters, for abuse detection.                                           |
+| Operation | Option                   | Description                                                                                                     |
+| --------- | ------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| language  | `include`                | Additional output to include, such as encrypted reasoning for stored responses.                                 |
+| language  | `instructions`           | Developer-level instructions for the request.                                                                   |
+| language  | `maxToolCalls`           | Maximum number of built-in tool calls.                                                                          |
+| language  | `metadata`               | Metadata to store with the response.                                                                            |
+| language  | `parallelToolCalls`      | Allow multiple tool calls in a single turn.                                                                     |
+| language  | `previousResponseId`     | Previous response ID to continue from.                                                                          |
+| language  | `promptCacheKey`         | Groups similar requests to improve cache hit rates.                                                             |
+| language  | `promptCacheRetention`   | Prompt cache retention policy.                                                                                  |
+| language  | `reasoningEffort`        | Reasoning effort. Reasoning cannot be disabled; `none` is sent as `minimal`.                                    |
+| language  | `reasoningSummary`       | Reasoning summary level. Defaults to `detailed`.                                                                |
+| language  | `safetyIdentifier`       | Stable end-user identifier for abuse detection.                                                                 |
+| language  | `store`                  | Store the response for later retrieval. Defaults to `false`.                                                    |
+| language  | `strictJsonSchema`       | Use strict JSON schema validation.                                                                              |
+| language  | `systemMessageMode`      | Role used for system messages.                                                                                  |
+| image     | `outputFormat`           | File type of the generated images.                                                                              |
+| image     | `reasoningStrength`      | How much the image generator refines its output.                                                                |
+| image     | `moderation`             | Moderation level.                                                                                               |
+| image     | `temperature`            | Sampling temperature for the planning step.                                                                     |
+| image     | `user`                   | End-user identifier for abuse detection.                                                                        |
+| image     | `toolEnablement`         | Tools the image generator may use before it renders.                                                            |
+| video     | `referenceImages`        | Up to 20 reference images (`fileId` or `imageUrl`), named `@Image1`, `@Image2`, ... in the prompt.              |
+| video     | `referenceVideos`        | Up to 5 reference videos (`videoUrl`, `fileId`, or `videoId`), named `@Video1`, `@Video2`, ... in the prompt.   |
+| video     | `referenceAudios`        | Up to 5 reference voice or music clips (`audioUrl` or `fileId`), named `@Audio1`, `@Audio2`, ... in the prompt. |
+| video     | `previousVideo`          | A clip to continue from its final frame (`videoUrl`, `fileId`, or `videoId`).                                   |
+| video     | `ratio`                  | Output aspect ratio (`16:9`, `9:16`, `4:3`, `3:4`, `1:1`, or `21:9`). Overrides `aspectRatio`.                  |
+| video     | `resolution`             | Output resolution tier (`720p`). Overrides `resolution`.                                                        |
+| video     | `safetyIdentifier`       | Stable end-user identifier, up to 64 characters, for abuse detection.                                           |
+| realtime  | `createResponse`         | Reply as soon as a user turn ends. Set to `false` to wait for `response-create`.                                |
+| realtime  | `delegation`             | Who handles delegated work: `client` (your agent) or `responses` (a Muse model, with `web_search`).             |
+| realtime  | `delegationInstructions` | What the delegated backend can do.                                                                              |
+| realtime  | `maxOutputTokens`        | Maximum tokens in each reply.                                                                                   |
+| realtime  | `preseededHistory`       | Earlier turns to start the conversation from.                                                                   |
+| realtime  | `safetyIdentifier`       | Stable end-user identifier for abuse detection. Meta rejects `responses` delegation without it.                 |
 
 {/* model-capabilities:meta-provider-options:end */}

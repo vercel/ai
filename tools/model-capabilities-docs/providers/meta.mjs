@@ -47,6 +47,15 @@ export const metaDocs = {
         ['Seed', 'seed'],
       ],
     },
+    {
+      id: 'meta-realtime',
+      capability: 'realtime',
+      columns: [
+        ['Conversation', 'conversation', String],
+        ['Transports', 'transports', values => values.join(', ')],
+        ['Connections', 'connections', values => values.join(', ')],
+      ],
+    },
   ],
   providerOptionTables: [{ id: 'meta-provider-options' }],
 };

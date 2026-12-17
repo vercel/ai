@@ -32,6 +32,11 @@ export type {
   MetaResponsesSourceDocumentProviderMetadata,
   MetaResponsesTextProviderMetadata,
 } from './meta-responses-provider-metadata';
+export { MetaRealtimeModel as Experimental_MetaRealtimeModel } from './realtime/meta-realtime-model';
+export type {
+  MetaRealtimeModelId as Experimental_MetaRealtimeModelId,
+  MetaRealtimeModelOptions as Experimental_MetaRealtimeModelOptions,
+} from './realtime/meta-realtime-model-options';
 export { VERSION } from './version';
 
 export { metaModelCapabilities } from './meta-model-capabilities';
