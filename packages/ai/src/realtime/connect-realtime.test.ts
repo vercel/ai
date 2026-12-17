@@ -482,10 +482,16 @@ describe('connectRealtime', () => {
       });
       const { connection, socket } = await open({ model });
 
-      await connection.close({ timeoutMs: 5 });
+      const closing = connection.close({ timeoutMs: 5 });
+      socket.serverSend({ final: true });
+      await closing;
 
       expect(socket.closedWith).toEqual([1000]);
-      await expect(collect(connection.events)).rejects.toThrow('timed out');
+      const iterator = connection.events[Symbol.asyncIterator]();
+      await expect(iterator.next()).resolves.toMatchObject({
+        value: { raw: { final: true } },
+      });
+      await expect(iterator.next()).rejects.toThrow('timed out');
     });
 
     it('resolves immediately when already closed', async () => {

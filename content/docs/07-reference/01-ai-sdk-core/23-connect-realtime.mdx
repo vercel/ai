@@ -112,7 +112,7 @@ open and, when `sessionConfig` is set, the startup event has been sent.
       name: 'close',
       type: '(options?: { timeoutMs?: number }) => Promise<void>',
       description:
-        'The first call sets the deadline and stops accepting new sends. Waits up to `timeoutMs` (default 15 seconds), including queued sends and any `session-close` event. On timeout or finalization failure, requests socket closure and resolves without waiting for the transport. Read `events` to receive final usage or observe errors.',
+        'The first call sets the deadline and stops accepting new sends. Waits up to `timeoutMs` (default 15 seconds), including queued sends and any `session-close` event. On timeout or finalization failure, requests socket closure and resolves without waiting for the transport. The iterator yields buffered events before throwing, so a timeout can follow final usage if the socket stays open.',
     },
   ]}
 />
