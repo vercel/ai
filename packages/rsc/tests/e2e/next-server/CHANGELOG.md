@@ -4,6 +4,12 @@
 
 ### Patch Changes
 
+- ai@6.0.350
+
+## 0.0.1
+
+### Patch Changes
+
 - ai@6.0.349
 
 ## 0.0.1
