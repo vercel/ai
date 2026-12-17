@@ -23,10 +23,12 @@ describe('createCodex', () => {
     driveRunMock.mockClear();
   });
 
-  test('forwards codexConfig and webSearch to CodexDrive', async () => {
+  test('forwards codexConfig, webSearch, backgroundTerminals, and subAgents to CodexDrive', async () => {
     const harness = createCodex({
       codexConfig: { model_reasoning_summary: 'concise' },
       webSearch: true,
+      backgroundTerminals: true,
+      subAgents: true,
     });
     const context = {} as HarnessV2DriveContext;
 
@@ -37,6 +39,8 @@ describe('createCodex', () => {
       sessionId: 'session-1',
       codexConfig: { model_reasoning_summary: 'concise' },
       webSearch: true,
+      backgroundTerminals: true,
+      subAgents: true,
     });
   });
 

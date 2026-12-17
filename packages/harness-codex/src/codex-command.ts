@@ -99,8 +99,33 @@ export function getCodexCommand(options: {
    * ignores any `.codex/config.toml` or `.codex/rules` in it.
    */
   workDir: string;
+
+  /**
+   * When `true`, leaves Codex's `unified_exec` feature enabled so background
+   * terminals can run.
+   */
+  backgroundTerminals?: boolean;
+
+  /**
+   * When `true`, leaves Codex's `multi_agent` feature enabled so sub-agents
+   * can be spawned.
+   */
+  subAgents?: boolean;
 }): string {
-  const { executablePath, provider, clientApp, codexHome, workDir } = options;
+  const {
+    executablePath,
+    provider,
+    clientApp,
+    codexHome,
+    workDir,
+    backgroundTerminals = false,
+    subAgents = false,
+  } = options;
+  const disabledFeatures = UNGATED_FEATURES.filter(
+    feature =>
+      !(backgroundTerminals && feature === 'unified_exec') &&
+      !(subAgents && feature === 'multi_agent'),
+  );
   const overrides: Array<[string, TomlValue]> = [
     ['model_provider', MODEL_PROVIDER_ID],
     [
@@ -114,7 +139,7 @@ export function getCodexCommand(options: {
         http_headers: { 'User-Agent': clientApp, 'x-client-app': clientApp },
       },
     ],
-    ...UNGATED_FEATURES.map((feature): [string, TomlValue] => [
+    ...disabledFeatures.map((feature): [string, TomlValue] => [
       `features.${feature}`,
       false,
     ]),
