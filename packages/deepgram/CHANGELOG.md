@@ -1,5 +1,13 @@
 # @ai-sdk/deepgram
 
+## 3.1.69
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - @ai-sdk/provider-utils@5.0.95
+
 ## 3.1.68
 
 ### Patch Changes

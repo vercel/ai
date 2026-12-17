@@ -1,5 +1,13 @@
 # @ai-sdk/black-forest-labs
 
+## 2.0.99
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - @ai-sdk/provider-utils@5.0.95
+
 ## 2.0.98
 
 ### Patch Changes

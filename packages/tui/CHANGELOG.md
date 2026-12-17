@@ -1,5 +1,11 @@
 # @ai-sdk/tui
 
+## 1.0.202
+
+### Patch Changes
+
+- ai@7.1.11
+
 ## 1.0.201
 
 ### Patch Changes
