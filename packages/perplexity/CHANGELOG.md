@@ -1,5 +1,11 @@
 # @ai-sdk/perplexity
 
+## 5.0.51
+
+### Patch Changes
+
+- c064d88: feat(provider/perplexity): add `pplx-decider-v1.3` and `pplx-decider-flash-v1.3` to the decision model catalog
+
 ## 5.0.50
 
 ### Patch Changes

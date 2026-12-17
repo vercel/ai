@@ -4,6 +4,15 @@
 
 ### Patch Changes
 
+- Updated dependencies [56dde4b]
+- Updated dependencies [56dde4b]
+  - ai@7.1.12
+  - @ai-sdk/rsc@3.0.203
+
+## 0.0.1
+
+### Patch Changes
+
 - ai@7.1.11
 - @ai-sdk/rsc@3.0.202
 

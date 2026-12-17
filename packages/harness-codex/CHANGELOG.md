@@ -1,5 +1,12 @@
 # @ai-sdk/harness-codex
 
+## 2.0.4
+
+### Patch Changes
+
+- Updated dependencies [af18c7a]
+  - @ai-sdk/harness@2.0.4
+
 ## 2.0.3
 
 ### Patch Changes
