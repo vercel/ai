@@ -1581,6 +1581,34 @@ instance per connection, because the first `session-update` creates the
 interaction and later ones update it. `session-close` completes the interaction,
 and the server confirms with a `session-closed` event.
 
+[`experimental_connectRealtime`](/docs/reference/ai-sdk-core/connect-realtime)
+handles the socket for you:
+
+```ts
+import { google } from '@ai-sdk/google';
+import { experimental_connectRealtime as connectRealtime } from 'ai';
+import { WebSocket } from 'ws';
+
+const session = await connectRealtime({
+  model: google.experimental_realtime('gemini-live-duplex-1', {
+    api: 'interactions',
+    conversation: 'continuous',
+  }),
+  sessionConfig: { voice: 'Kore' },
+  webSocket: WebSocket,
+});
+
+await session.send({
+  type: 'input-video-append',
+  frame: jpegBase64,
+  mediaType: 'image/jpeg',
+});
+
+for await (const event of session.events) {
+  if (event.type === 'audio-chunk') playAudio(event.delta);
+}
+```
+
 Configure the session with the normalized session config and
 `providerOptions.google`:
 
