@@ -55,6 +55,7 @@ describe('HarnessAgentSettings tool filtering types', () => {
       readonly type?: 'http';
       readonly url: string;
       readonly headers?: Readonly<Record<string, string>>;
+      readonly deferLoading?: boolean;
     }>();
     expectTypeOf<Settings['mcpServers']>().toEqualTypeOf<
       Readonly<Record<string, HarnessAgentMcpServerConfig>> | undefined

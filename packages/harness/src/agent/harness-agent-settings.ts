@@ -318,6 +318,12 @@ export type HarnessAgentMcpServerConfig = {
    * Request headers, including any server-specific authentication credentials.
    */
   readonly headers?: Readonly<Record<string, string>>;
+  /**
+   * Whether the harness may defer exposing this server's tools to the model
+   * until they are discovered via native tool search. Harnesses without native
+   * tool search ignore this flag and expose the server's tools eagerly.
+   */
+  readonly deferLoading?: boolean;
 };
 
 /**

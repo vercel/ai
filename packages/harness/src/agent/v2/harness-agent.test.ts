@@ -250,6 +250,7 @@ describe('HarnessAgent', () => {
       remote: {
         url: 'https://mcp.example.com',
         headers: { authorization: 'secret' },
+        deferLoading: true,
       },
     };
     let received: unknown;
@@ -272,9 +273,26 @@ describe('HarnessAgent', () => {
         remote: {
           url: 'https://mcp.example.com',
           headers: { authorization: 'secret' },
+          deferLoading: true,
         },
       },
     });
+  });
+
+  test('rejects non-boolean deferLoading on MCP server configuration', () => {
+    expect(
+      () =>
+        new HarnessAgent({
+          harness,
+          getSandboxSession,
+          mcpServers: {
+            remote: {
+              url: 'https://mcp.example.com',
+              deferLoading: 'yes' as never,
+            },
+          },
+        }),
+    ).toThrow('`deferLoading` must be a boolean');
   });
 
   test.each([
