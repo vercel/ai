@@ -31,7 +31,7 @@ import {
 } from 'ai/ui';
 ```
 
-Using `ai/ui` keeps browser bundles smaller and helps bundlers avoid pulling server-only generation code, `@ai-sdk/gateway`, or `@vercel/oidc` into client chunks. Server-only APIs such as `streamText`, `generateText`, `convertToModelMessages`, and `DirectChatTransport` remain on `ai`, and all shared types between `ai` and `ai/ui` are identical.
+This keeps browser bundles smaller and helps bundlers avoid pulling server-only generation code, `@ai-sdk/gateway`, or `@vercel/oidc` into client chunks. Server-only APIs such as `streamText`, `generateText`, `convertToModelMessages`, and `DirectChatTransport` remain on `ai`, and all shared types between `ai` and `ai/ui` are identical.
 
 ## UI Framework Support
 
