@@ -14,10 +14,13 @@ function getRuntimeChunkName(moduleId: string): string | undefined {
   }
 
   const rel = match[1];
+  if (rel === 'index' || rel === 'global') {
+    return undefined;
+  }
 
-  // Isolate Zod-dependent and transport-specific modules so importing
-  // unrelated exports (such as `wrapLanguageModel`, `tool`, or
-  // `createUIMessageStreamResponse`) never pulls Zod or heavy transports.
+  // Isolate Zod-dependent and transport-specific modules into a small set of
+  // cohesive chunks so importing zero-Zod helpers never pulls Zod, `dist/index.js`
+  // remains a pure import/export barrel, and Node.js ESM module loading stays fast.
   if (
     rel === 'prompt/message' ||
     rel === 'prompt/content-part' ||
@@ -31,12 +34,10 @@ function getRuntimeChunkName(moduleId: string): string | undefined {
   if (
     rel === 'util/zod' ||
     rel === 'util/zod-mini-factories' ||
-    rel === 'util/mini-json-value-schemas'
+    rel === 'util/mini-json-value-schemas' ||
+    rel === 'types/citation'
   ) {
     return 'zod-mini';
-  }
-  if (rel === 'types/citation') {
-    return 'citation-schema';
   }
   if (rel === 'ui-message-stream/ui-message-chunks') {
     return 'ui-message-chunks';
@@ -50,15 +51,33 @@ function getRuntimeChunkName(moduleId: string): string | undefined {
   if (rel === 'ui/default-chat-transport' || rel === 'ui/http-chat-transport') {
     return 'default-chat-transport';
   }
-  if (rel === 'realtime/validate-realtime-setup') {
-    return 'realtime-setup';
+  if (rel.startsWith('realtime/')) {
+    return 'realtime';
   }
-  if (rel === 'tool-search/prepare-tool-search') {
-    return 'generate-text';
+  if (
+    rel.startsWith('ui/') ||
+    rel.startsWith('ui-message-stream/') ||
+    rel.startsWith('text-stream/')
+  ) {
+    return 'ui-runtime';
+  }
+  if (
+    rel.startsWith('middleware/') ||
+    rel.startsWith('messages/') ||
+    rel.startsWith('model/') ||
+    rel.startsWith('error/') ||
+    rel.startsWith('util/') ||
+    rel.startsWith('logger/') ||
+    rel.startsWith('types/') ||
+    rel === 'version'
+  ) {
+    return 'helpers';
+  }
+  if (rel.startsWith('test/')) {
+    return 'test-mocks';
   }
 
-  const slash = rel.indexOf('/');
-  return slash === -1 ? undefined : rel.slice(0, slash);
+  return 'core';
 }
 
 export default defineConfig(
