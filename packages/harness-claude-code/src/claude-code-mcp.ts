@@ -208,14 +208,25 @@ export function parseClaudeCodeMcpToolName(options: {
 /**
  * Returns the tool specs of a server of the catalog.
  */
-export function getMcpToolSpecs(
-  server: ClaudeCodeMcpCatalog['servers'][number],
-): HarnessV2ToolSpec[] {
-  return server.tools.map(tool => ({
-    name: tool.name,
-    description: tool.description,
-    inputSchema: tool.inputSchema,
-  }));
+export function getMcpToolSpecs(options: {
+  server: ClaudeCodeMcpCatalog['servers'][number];
+  deferLoading?: boolean;
+}): HarnessV2ToolSpec[] {
+  const { server, deferLoading } = options;
+  return server.tools.map(tool =>
+    deferLoading === undefined
+      ? {
+          name: tool.name,
+          description: tool.description,
+          inputSchema: tool.inputSchema,
+        }
+      : {
+          name: tool.name,
+          description: tool.description,
+          inputSchema: tool.inputSchema,
+          deferLoading,
+        },
+  );
 }
 
 /**
