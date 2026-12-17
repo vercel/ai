@@ -906,6 +906,170 @@ describe('GoogleInteractionsRealtimeParser', () => {
     ).toStrictEqual({ type: 'speech-started', raw });
   });
 
+  describe('batched frames', () => {
+    it('parses each event of a turn-based batch in order with its own raw payload', () => {
+      const created = {
+        event_type: 'interaction.created',
+        interaction_id: 'int-1',
+      };
+      const audio = { event_type: 'output.audio.append', data: 'AAAA' };
+      const transcript = {
+        event_type: 'output.transcript.delta',
+        transcript_id: 'm1',
+        source: 'model',
+        text: 'Hi',
+      };
+      const call = {
+        event_type: 'function_call',
+        call_id: 'call-1',
+        name: 'get_weather',
+        arguments: { location: 'Paris' },
+      };
+      const idle = { event_type: 'interaction.status_update', status: 'idle' };
+      const completed = {
+        event_type: 'interaction.completed',
+        interaction: { id: 'int-1', status: 'completed' },
+      };
+      const parser = new GoogleInteractionsRealtimeParser('turn-based');
+
+      expect(
+        parser.parse({
+          ack_input_seq_num: 3,
+          events: [created, audio, transcript, call, idle, completed],
+        }),
+      ).toStrictEqual([
+        { type: 'session-created', sessionId: 'int-1', raw: created },
+        { type: 'session-started', sessionId: 'int-1', raw: created },
+        { type: 'response-created', responseId: 'google-resp-1', raw: audio },
+        {
+          type: 'audio-delta',
+          responseId: 'google-resp-1',
+          itemId: 'google-item-1',
+          delta: 'AAAA',
+          raw: audio,
+        },
+        {
+          type: 'audio-transcript-delta',
+          responseId: 'google-resp-1',
+          itemId: 'google-item-1',
+          delta: 'Hi',
+          raw: transcript,
+        },
+        {
+          type: 'function-call-arguments-delta',
+          responseId: 'google-resp-1',
+          itemId: 'google-item-1',
+          callId: 'call-1',
+          delta: '{"location":"Paris"}',
+          raw: call,
+        },
+        {
+          type: 'function-call-arguments-done',
+          responseId: 'google-resp-1',
+          itemId: 'google-item-1',
+          callId: 'call-1',
+          name: 'get_weather',
+          arguments: '{"location":"Paris"}',
+          raw: call,
+        },
+        {
+          type: 'audio-done',
+          responseId: 'google-resp-1',
+          itemId: 'google-item-1',
+          raw: idle,
+        },
+        {
+          type: 'response-done',
+          responseId: 'google-resp-1',
+          status: 'completed',
+          raw: idle,
+        },
+        {
+          type: 'session-closed',
+          sessionId: 'int-1',
+          usage: { seconds: 0 },
+          reason: 'completed',
+          raw: completed,
+        },
+      ]);
+    });
+
+    it('parses a continuous batch and keeps state across frames', () => {
+      const parser = new GoogleInteractionsRealtimeParser('continuous');
+      parser.parse({
+        events: [
+          {
+            event_type: 'output.transcript.start',
+            transcript_id: 'u1',
+            source: 'user',
+          },
+          {
+            event_type: 'output.transcript.delta',
+            transcript_id: 'u1',
+            text: 'Hel',
+          },
+        ],
+      });
+      const events = [
+        parser.parse({
+          events: [
+            { event_type: 'output.audio.append', data: 'BBBB' },
+            {
+              event_type: 'output.transcript.delta',
+              transcript_id: 'u1',
+              text: 'lo',
+            },
+            { event_type: 'output.transcript.stop', transcript_id: 'u1' },
+          ],
+        }),
+      ].flat();
+      expect(events.map(({ raw: _raw, ...event }) => event)).toStrictEqual([
+        { type: 'audio-chunk', delta: 'BBBB' },
+        {
+          type: 'input-transcription-completed',
+          itemId: 'google-input-u1',
+          transcript: 'Hello',
+        },
+        {
+          type: 'input-transcription-completed',
+          itemId: 'google-input-u1',
+          transcript: 'Hello',
+        },
+      ]);
+    });
+
+    it('returns a single event for a one-event batch and nothing for an empty batch', () => {
+      const raw = { event_type: 'interaction.requires_reconnection' };
+      const parser = new GoogleInteractionsRealtimeParser('turn-based');
+      expect(parser.parse({ events: [raw] })).toStrictEqual({
+        type: 'custom',
+        rawType: 'interaction.requires_reconnection',
+        raw,
+      });
+      expect(parser.parse({ events: [] })).toStrictEqual([]);
+    });
+
+    it('sums usage_update deltas delivered inside a batch', () => {
+      const parser = new GoogleInteractionsRealtimeParser('turn-based');
+      expect(
+        parser.parse({
+          events: [
+            { event_type: 'interaction.status_update', status: 'in_progress' },
+            {
+              event_type: 'usage_update',
+              usage: { total_input_tokens: 7, total_output_tokens: 3 },
+            },
+            { event_type: 'interaction.status_update', status: 'idle' },
+          ],
+        }),
+      ).toMatchObject([
+        { type: 'response-created' },
+        { type: 'custom', rawType: 'usage_update' },
+        { type: 'response-done', usage: { inputTokens: 7, outputTokens: 3 } },
+      ]);
+    });
+  });
+
   it('keeps unknown frames as custom events', () => {
     const raw = { event_type: 'output.something', value: 1 };
     expect(

@@ -425,7 +425,11 @@ export class GoogleInteractionsRealtimeParser {
   parse(
     raw: unknown,
   ): RealtimeModelV4ServerEvent | RealtimeModelV4ServerEvent[] {
-    const events = this.parseEvent(raw);
+    // The server may batch several events into one `{ events: [...] }` frame.
+    const events =
+      isRecord(raw) && Array.isArray(raw.events)
+        ? raw.events.flatMap(event => this.parseEvent(event))
+        : this.parseEvent(raw);
     return events.length === 1 ? events[0] : events;
   }
 
