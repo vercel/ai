@@ -5,9 +5,15 @@ import type {
 } from '@ai-sdk/harness';
 import { convertUint8ArrayToBase64 } from '@ai-sdk/provider-utils';
 import { createHash } from 'node:crypto';
+import { parseMcpToolName, type CodexMcpCatalog } from './codex-mcp';
+
+const HOST_TOOLS_NAMESPACE = 'host_tools';
+const HOST_TOOLS_NAMESPACE_DESCRIPTION = 'Deferred host tools.';
+const MAX_NAMESPACE_DESCRIPTION_LENGTH = 1024;
 
 /**
- * Dynamic tool that Codex offers the model for one of the app's own tools.
+ * Mapping between a Codex dynamic tool (with optional namespace) and the
+ * app's tool name.
  */
 export type CodexDynamicTool = {
   /**
@@ -16,19 +22,15 @@ export type CodexDynamicTool = {
   name: string;
 
   /**
+   * Namespace of the tool in Codex, when registered inside a dynamic tool
+   * namespace (required by Codex for deferred tools).
+   */
+  namespace?: string;
+
+  /**
    * Name of the app's tool.
    */
   toolName: string;
-
-  /**
-   * Description of the tool.
-   */
-  description: string;
-
-  /**
-   * JSON Schema of the tool's input.
-   */
-  inputSchema: unknown;
 };
 
 /**
@@ -74,37 +76,224 @@ export type CodexToolResponse = {
 };
 
 /**
- * Returns the dynamic tools of the app's tools and the tools of MCP servers.
- * Codex accepts names of up to 128 letters, digits, underscores, and dashes,
- * except `mcp` and names that start with `mcp__`, which it keeps for its own
- * MCP tools: an `mcp__` prefix becomes `mcp_`, and other names get a stable
- * alias derived from the name.
+ * Returns a lookup key that uniquely identifies a dynamic tool by its Codex
+ * namespace (if any) and Codex tool name. Neither namespace nor name may
+ * contain `:`, so `${namespace}:${name}` cannot collide with top-level names.
  */
-export function createCodexDynamicTools(
-  tools: ReadonlyArray<HarnessV2ToolSpec>,
-): CodexDynamicTool[] {
-  const validNames = new Set(
-    tools.map(tool => toCodexName(tool.name)).filter(isValidToolName),
+export function getCodexDynamicToolKey(options: {
+  namespace?: string;
+  name: string;
+}): string {
+  return options.namespace != null
+    ? `${options.namespace}:${options.name}`
+    : options.name;
+}
+
+/**
+ * Returns the `dynamicTools` payload for `thread/start` and the tool name
+ * mappings recorded on the thread. Codex accepts names of up to 128 letters,
+ * digits, underscores, and dashes, except `mcp` and names that start with
+ * `mcp__`, which it keeps for its own MCP tools: an `mcp__` prefix becomes
+ * `mcp_`, and other names get a stable alias derived from the name.
+ *
+ * Codex requires tools with `deferLoading: true` to live inside a dynamic tool
+ * namespace. Deferred MCP tools are grouped by their MCP server into a
+ * per-server namespace (`mcp_<server>`), and deferred host tools are grouped
+ * into `host_tools`.
+ */
+export function createCodexDynamicTools(options: {
+  tools: ReadonlyArray<HarnessV2ToolSpec>;
+  catalog?: CodexMcpCatalog;
+}) {
+  const { tools, catalog } = options;
+  const serverByName = new Map(
+    (catalog?.servers ?? []).map(server => [server.name, server]),
   );
-  const usedNames = new Set<string>();
-  return tools.map((tool, index) => {
-    let name = toCodexName(tool.name);
+  const usedNamespaces = new Set<string>([HOST_TOOLS_NAMESPACE]);
+  const mcpNamespaceByServer = new Map<
+    string,
+    { name: string; description: string }
+  >();
+
+  const getMcpNamespace = (serverName: string) => {
+    const existing = mcpNamespaceByServer.get(serverName);
+    if (existing != null) return existing;
+    const candidate = `mcp_${serverName}`;
+    const base = isValidToolName(candidate)
+      ? candidate
+      : `ai_sdk_ns_${createHash('sha256').update(serverName).digest('hex').slice(0, 16)}`;
+    let name = base;
+    let suffix = 0;
+    while (usedNamespaces.has(name)) {
+      name = `${base}_${suffix++}`;
+    }
+    usedNamespaces.add(name);
+    const instructions = serverByName.get(serverName)?.instructions?.trim();
+    const entry = {
+      name,
+      description: truncateNamespaceDescription(
+        instructions && instructions.length > 0
+          ? instructions
+          : `Tools from MCP server '${serverName}'.`,
+      ),
+    };
+    mcpNamespaceByServer.set(serverName, entry);
+    return entry;
+  };
+
+  const resolved = tools.map(tool => {
+    if (tool.deferLoading !== true) {
+      return { tool, rawName: toCodexName(tool.name) };
+    }
+    const mcpTool = parseMcpToolName({ toolName: tool.name, catalog });
+    if (mcpTool != null) {
+      const ns = getMcpNamespace(mcpTool.server);
+      return {
+        tool,
+        rawName: toCodexName(mcpTool.tool),
+        namespace: ns.name,
+        namespaceDescription: ns.description,
+      };
+    }
+    return {
+      tool,
+      rawName: toCodexName(tool.name),
+      namespace: HOST_TOOLS_NAMESPACE,
+      namespaceDescription: HOST_TOOLS_NAMESPACE_DESCRIPTION,
+    };
+  });
+
+  const validNamesByScope = new Map<string, Set<string>>();
+  for (const entry of resolved) {
+    if (isValidToolName(entry.rawName)) {
+      getOrCreateSet({
+        map: validNamesByScope,
+        key: entry.namespace ?? '',
+      }).add(entry.rawName);
+    }
+  }
+
+  const usedNamesByScope = new Map<string, Set<string>>();
+  const threadTools: CodexDynamicTool[] = [];
+  const dynamicTools: Array<
+    | {
+        type: 'function';
+        name: string;
+        description: string;
+        inputSchema: unknown;
+        deferLoading?: boolean;
+      }
+    | {
+        type: 'namespace';
+        name: string;
+        description: string;
+        tools: Array<{
+          type: 'function';
+          name: string;
+          description: string;
+          inputSchema: unknown;
+          deferLoading?: boolean;
+        }>;
+      }
+  > = [];
+  const namespaceSpecs = new Map<
+    string,
+    {
+      type: 'namespace';
+      name: string;
+      description: string;
+      tools: Array<{
+        type: 'function';
+        name: string;
+        description: string;
+        inputSchema: unknown;
+        deferLoading?: boolean;
+      }>;
+    }
+  >();
+
+  for (const [index, entry] of resolved.entries()) {
+    const scope = entry.namespace ?? '';
+    const usedNames = getOrCreateSet({ map: usedNamesByScope, key: scope });
+    const validNames = validNamesByScope.get(scope);
+    let name = entry.rawName;
     if (!isValidToolName(name) || usedNames.has(name)) {
-      const base = `ai_sdk_tool_${createHash('sha256').update(tool.name).digest('hex').slice(0, 16)}`;
+      const base = `ai_sdk_tool_${createHash('sha256').update(entry.tool.name).digest('hex').slice(0, 16)}`;
       name = base;
       let suffix = index;
-      while (usedNames.has(name) || validNames.has(name)) {
+      while (usedNames.has(name) || validNames?.has(name)) {
         name = `${base}_${suffix++}`;
       }
     }
     usedNames.add(name);
-    return {
+    threadTools.push({
       name,
-      toolName: tool.name,
-      description: tool.description ?? '',
-      inputSchema: tool.inputSchema ?? { type: 'object' },
+      ...(entry.namespace != null && { namespace: entry.namespace }),
+      toolName: entry.tool.name,
+    });
+
+    const fnSpec = {
+      type: 'function' as const,
+      name,
+      description: entry.tool.description ?? '',
+      inputSchema: entry.tool.inputSchema ?? { type: 'object' },
+      ...(entry.tool.deferLoading === true && { deferLoading: true }),
     };
-  });
+    if (entry.namespace == null) {
+      dynamicTools.push(fnSpec);
+      continue;
+    }
+    let ns = namespaceSpecs.get(entry.namespace);
+    if (ns == null) {
+      ns = {
+        type: 'namespace',
+        name: entry.namespace,
+        description: entry.namespaceDescription ?? '',
+        tools: [],
+      };
+      namespaceSpecs.set(entry.namespace, ns);
+      dynamicTools.push(ns);
+    }
+    ns.tools.push(fnSpec);
+  }
+
+  return { tools: threadTools, dynamicTools };
+}
+
+/**
+ * Truncates a namespace description so it satisfies Codex's 1024-character
+ * limit (and stays within 1024 UTF-8 bytes).
+ */
+function truncateNamespaceDescription(text: string): string {
+  if (Buffer.byteLength(text, 'utf8') <= MAX_NAMESPACE_DESCRIPTION_LENGTH) {
+    return text;
+  }
+  const limit = MAX_NAMESPACE_DESCRIPTION_LENGTH - 3;
+  let bytes = 0;
+  let end = 0;
+  for (const char of text) {
+    const charBytes = Buffer.byteLength(char, 'utf8');
+    if (bytes + charBytes > limit) break;
+    bytes += charBytes;
+    end += char.length;
+  }
+  return `${text.slice(0, end)}...`;
+}
+
+/**
+ * Returns the set for `key` in `map`, creating and storing an empty set when
+ * absent.
+ */
+function getOrCreateSet(options: {
+  map: Map<string, Set<string>>;
+  key: string;
+}): Set<string> {
+  let set = options.map.get(options.key);
+  if (set == null) {
+    set = new Set();
+    options.map.set(options.key, set);
+  }
+  return set;
 }
 
 /**

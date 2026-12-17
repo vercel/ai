@@ -65,6 +65,7 @@ export const codexItemSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('dynamicToolCall'),
     id: z.string(),
+    namespace: z.string().nullish(),
     tool: z.string(),
     arguments: z.unknown(),
     status: z.string(),
@@ -121,6 +122,7 @@ export const codexTokenUsageNotificationSchema = turnScopeSchema.extend({
  */
 export const codexToolCallSchema = turnScopeSchema.extend({
   callId: z.string(),
+  namespace: z.string().nullish(),
   tool: z.string(),
   arguments: z.unknown(),
 });
