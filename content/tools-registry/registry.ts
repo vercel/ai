@@ -1062,4 +1062,41 @@ console.log(text);`,
     websiteUrl: 'https://github-tools.com',
     npmUrl: 'https://www.npmjs.com/package/@github-tools/sdk',
   },
+  {
+    slug: 'amber-sandbox',
+    name: 'Amber',
+    description:
+      'Give agents an isolated Linux microVM from Amber. The tools run shell commands, run Python or JavaScript source with the interpreter in the sandbox image, and read and write files. The sandbox is created on the first tool call, shared by every tool in the set, and deleted by close(). Output returned to the model is bounded, and a non-zero exit code comes back as a result the model can act on.',
+    packageName: '@amber-sandbox/ai-sdk',
+    tags: ['code-execution', 'sandbox'],
+    apiKeyEnvName: 'AMBER_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add @amber-sandbox/ai-sdk',
+      npm: 'npm install @amber-sandbox/ai-sdk',
+      yarn: 'yarn add @amber-sandbox/ai-sdk',
+      bun: 'bun add @amber-sandbox/ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { createAmberTools } from '@amber-sandbox/ai-sdk';
+
+const amber = createAmberTools();
+
+try {
+  const { text } = await generateText({
+    model: 'anthropic/claude-sonnet-5.5',
+    tools: amber.tools,
+    stopWhen: isStepCount(10),
+    prompt:
+      'Which Linux distribution and kernel does the sandbox run, and how many CPUs does it have?',
+  });
+
+  console.log(text);
+} finally {
+  await amber.close();
+}`,
+    docsUrl: 'https://www.npmjs.com/package/@amber-sandbox/ai-sdk',
+    apiKeyUrl: 'https://sandbox.agent.cloud/console',
+    websiteUrl: 'https://sandbox.agent.cloud',
+    npmUrl: 'https://www.npmjs.com/package/@amber-sandbox/ai-sdk',
+  },
 ];
