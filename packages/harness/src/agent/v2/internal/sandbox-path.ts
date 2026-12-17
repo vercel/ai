@@ -212,7 +212,7 @@ export function resolveSandboxToolFilePath(options: {
       if (!collapse) {
         return `${homeDir.replace(/[\\/]+$/, '')}/${rest.replaceAll('\\', '/')}`;
       }
-      const resolved = win32.resolve(homeDir, rest);
+      const resolved = win32.resolve(win32.join(homeDir, rest));
       if (!isWindowsDrivePath(resolved)) return undefined;
       const normalized = toCanonicalSandboxMatchPath(resolved);
       return normalized.length > maxLength ? undefined : normalized;
@@ -222,7 +222,7 @@ export function resolveSandboxToolFilePath(options: {
       const base = homeDir.endsWith('/') ? homeDir.slice(0, -1) : homeDir;
       return `${base}/${rest}`;
     }
-    const resolved = posix.resolve(homeDir, rest);
+    const resolved = posix.resolve(posix.join(homeDir, rest));
     const normalized = toCanonicalSandboxMatchPath(resolved);
     return normalized.length > maxLength ? undefined : normalized;
   }
