@@ -1,5 +1,12 @@
 # @ai-sdk/svelte
 
+## 5.0.203
+
+### Patch Changes
+
+- Updated dependencies [24f345b]
+  - ai@7.1.13
+
 ## 5.0.202
 
 ### Patch Changes

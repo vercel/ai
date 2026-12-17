@@ -1,5 +1,11 @@
 # ai
 
+## 7.1.13
+
+### Patch Changes
+
+- 24f345b: Start realtime sessions with an empty configuration when `experimental_connectRealtime` is called without `sessionConfig`. If you send the startup event manually, pass `sessionConfig: false` to avoid sending it twice.
+
 ## 7.1.12
 
 ### Patch Changes
