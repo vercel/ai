@@ -32,7 +32,6 @@ export {
   prepareRetries,
   prepareToolCallConcurrency,
   prepareToolChoice,
-  resolveToolApproval,
   setAbortTimeout,
   signToolApproval,
   standardizePrompt,
@@ -44,8 +43,11 @@ export {
 } from '@ai-sdk/core/internal';
 
 // internal (ai-adapted wrappers)
-export { prepareTools } from '../src/compat/prepare-tools';
 export { resolveLanguageModel } from '../src/compat/resolve-model';
-export { parseToolCall } from '../src/compat/parse-tool-call';
-export { validateToolContext } from '../src/compat/validate-tool-context';
-export { validateApprovedToolApprovals } from '../src/compat/validate-tool-approvals';
+export {
+  parseToolCall,
+  prepareTools,
+  resolveToolApproval,
+  validateApprovedToolApprovals,
+  validateToolContext,
+} from '../src/compat/tool-schemas';

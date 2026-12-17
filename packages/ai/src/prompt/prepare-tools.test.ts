@@ -6,7 +6,7 @@ import {
 } from '@ai-sdk/provider-utils';
 import { describe, expect, it } from 'vitest';
 import { mockSandboxSessionFileStubs } from '@ai-sdk/core/test';
-import { prepareTools } from '../compat/prepare-tools';
+import { prepareTools } from '../../internal/index';
 
 const mockTools = {
   tool1: tool({

@@ -1,16 +1,4 @@
-export {
-  type Agent,
-  type AgentCallParameters,
-  type AgentStreamParameters,
-} from '../compat/agent';
-export {
-  type ToolLoopAgentSettings,
-
-  /**
-   * @deprecated Use `ToolLoopAgentSettings` instead.
-   */
-  type ToolLoopAgentSettings as Experimental_AgentSettings,
-} from '@ai-sdk/core';
+export type { Agent } from '../compat/agent';
 export {
   ToolLoopAgent,
 

@@ -9,9 +9,11 @@ import {
 import { describe, expectTypeOf, it } from 'vitest';
 import { z } from 'zod/v4';
 import type {
+  AsyncIterableStream,
   DeepPartial,
   GenerateTextAbortEvent,
   GenerateTextEndEvent,
+  Instructions,
   ProviderMetadata,
   StepResult,
   StreamTextEndEvent,
@@ -25,13 +27,11 @@ import {
   streamText,
   streamTextLowMemory as experimental_streamTextLowMemory,
 } from '../compat/stream-text';
-import type { Instructions } from '../prompt';
 import type { UIMessage } from '../ui';
 import type {
   UIMessageStreamOnEndCallback,
   UIMessageStreamOnFinishCallback,
 } from '../ui-message-stream';
-import type { AsyncIterableStream } from '../util';
 
 describe('streamText types', () => {
   describe('result shape', () => {

@@ -1,43 +1,18 @@
-import type {
-  EmbeddingModel,
-  Experimental_DecisionModel as DecisionModel,
-  Experimental_ExtractionModel as ExtractionModel,
-  ImageModel,
-  LanguageModel,
-  LogWarningsFunction,
-  RerankingModel,
-  SpeechModel,
-  TranscriptionModel,
-} from '@ai-sdk/core';
+import type { LanguageModel, LogWarningsFunction } from '@ai-sdk/core';
 import {
-  asEvaluationModel,
-  resolveDecisionModel as coreResolveDecisionModel,
-  resolveEmbeddingModel as coreResolveEmbeddingModel,
-  resolveExtractionModel as coreResolveExtractionModel,
-  resolveImageModel as coreResolveImageModel,
   resolveLanguageModel as coreResolveLanguageModel,
-  resolveRerankingModel as coreResolveRerankingModel,
-  resolveSpeechModel as coreResolveSpeechModel,
-  resolveSpeechTranslationModel as coreResolveSpeechTranslationModel,
-  resolveTranscriptionModel as coreResolveTranscriptionModel,
-  resolveVideoModel as coreResolveVideoModel,
   type DefaultProvider,
 } from '@ai-sdk/core/internal';
 import { gateway } from '@ai-sdk/gateway';
-import type {
-  EmbeddingModelV4,
-  Experimental_DecisionModelV4 as DecisionModelV4,
-  Experimental_ExtractionModelV4 as ExtractionModelV4,
-  Experimental_SpeechTranslationModelV4,
-  Experimental_VideoModelV4,
-  ImageModelV4,
-  LanguageModelV4,
-  RerankingModelV4,
-  SpeechModelV4,
-  TranscriptionModelV4,
-} from '@ai-sdk/provider';
+import type { LanguageModelV4 } from '@ai-sdk/provider';
+import { asSchema } from '@ai-sdk/provider-utils';
 
-export { asEvaluationModel };
+type CallOptions = {
+  _internal?: {
+    defaultProvider?: DefaultProvider;
+    asSchema?: typeof asSchema;
+  };
+};
 
 export function resolveLanguageModel(
   model: LanguageModel,
@@ -46,83 +21,46 @@ export function resolveLanguageModel(
   return coreResolveLanguageModel(model, onWarning, gateway);
 }
 
-export function resolveEmbeddingModel(model: EmbeddingModel): EmbeddingModelV4 {
-  return coreResolveEmbeddingModel(model, gateway);
-}
+export function withDefaultProvider<OPTIONS extends CallOptions>(
+  options: OPTIONS,
+  defaultAsSchema?: typeof asSchema,
+): OPTIONS {
+  if (options == null || typeof options !== 'object') {
+    return options;
+  }
 
-export function resolveTranscriptionModel(
-  model: TranscriptionModel,
-): TranscriptionModelV4 | undefined {
-  return coreResolveTranscriptionModel(model, gateway);
-}
-
-export function resolveSpeechTranslationModel(
-  model: Parameters<typeof coreResolveSpeechTranslationModel>[0],
-): Experimental_SpeechTranslationModelV4 {
-  return coreResolveSpeechTranslationModel(model, gateway);
-}
-
-export function resolveSpeechModel(
-  model: SpeechModel,
-): SpeechModelV4 | undefined {
-  return coreResolveSpeechModel(model, gateway);
-}
-
-export function resolveImageModel(model: ImageModel): ImageModelV4 {
-  return coreResolveImageModel(model, gateway);
-}
-
-export function resolveVideoModel(
-  model: Parameters<typeof coreResolveVideoModel>[0],
-): Experimental_VideoModelV4 {
-  return coreResolveVideoModel(model, gateway);
-}
-
-export function resolveRerankingModel(model: RerankingModel): RerankingModelV4 {
-  return coreResolveRerankingModel(model, gateway);
-}
-
-export function resolveDecisionModel(model: DecisionModel): DecisionModelV4 {
-  return coreResolveDecisionModel(model, gateway);
-}
-
-export function resolveExtractionModel(
-  model: ExtractionModel,
-): ExtractionModelV4 {
-  return coreResolveExtractionModel(model, gateway);
-}
-
-export function withLanguageModelDefaults<
-  OPTIONS extends {
-    _internal?: {
-      defaultProvider?: DefaultProvider;
-    };
-  },
->(options: OPTIONS): OPTIONS {
-  return {
-    ...options,
-    _internal: {
-      ...options._internal,
-      defaultProvider: options._internal?.defaultProvider ?? gateway,
-    },
+  const existingInternal = options._internal;
+  const internal = {
+    ...existingInternal,
+    defaultProvider: existingInternal?.defaultProvider ?? gateway,
+    asSchema: existingInternal?.asSchema ?? defaultAsSchema,
   };
+
+  // A non-configurable own `_internal` (e.g. frozen options) cannot be
+  // overridden by a Proxy `get` trap on `options` itself; proxy a shallow
+  // copy while forwarding reads to `options` so private getters & prototype
+  // methods keep their original receiver.
+  const target =
+    Object.getOwnPropertyDescriptor(options, '_internal')?.configurable ===
+    false
+      ? { ...options }
+      : options;
+
+  return new Proxy(target, {
+    get(_, key) {
+      return key === '_internal' ? internal : Reflect.get(options, key);
+    },
+  });
+}
+
+export function withLanguageModelDefaults<OPTIONS extends CallOptions>(
+  options: OPTIONS,
+): OPTIONS {
+  return withDefaultProvider(options, asSchema);
 }
 
 export function withGatewayDefault<FN extends (options: any) => any>(
   fn: FN,
 ): FN {
-  return ((options?: {
-    _internal?: {
-      defaultProvider?: DefaultProvider;
-    };
-  }) =>
-    options == null
-      ? fn(options)
-      : fn({
-          ...options,
-          _internal: {
-            ...options._internal,
-            defaultProvider: options._internal?.defaultProvider ?? gateway,
-          },
-        })) as FN;
+  return ((options: CallOptions) => fn(withDefaultProvider(options))) as FN;
 }

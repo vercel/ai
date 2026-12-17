@@ -2,8 +2,7 @@ import {
   Output as CoreOutput,
   type OutputInterface as Output,
 } from '@ai-sdk/core';
-import type { FlexibleSchema } from '@ai-sdk/provider-utils';
-import { adaptSchema } from './adapt-zod-schema';
+import { asSchema } from '@ai-sdk/provider-utils';
 
 export type { Output };
 
@@ -13,30 +12,14 @@ export {
   outputText as text,
 } from '@ai-sdk/core/internal';
 
-export const object: typeof CoreOutput.object = (({
+export const object: typeof CoreOutput.object = <T>({
   schema,
-  ...rest
-}: {
-  schema: FlexibleSchema;
-  name?: string;
-  description?: string;
-}) =>
-  CoreOutput.object({
-    ...rest,
-    schema: adaptSchema(schema),
-  })) as typeof CoreOutput.object;
+  ...options
+}: Parameters<typeof CoreOutput.object<T>>[0]) =>
+  CoreOutput.object({ ...options, schema: () => asSchema(schema) });
 
-export const array: typeof CoreOutput.array = (({
+export const array: typeof CoreOutput.array = <T>({
   element,
-  ...rest
-}: {
-  element: FlexibleSchema;
-  minItems?: number;
-  maxItems?: number;
-  name?: string;
-  description?: string;
-}) =>
-  CoreOutput.array({
-    ...rest,
-    element: adaptSchema(element),
-  })) as typeof CoreOutput.array;
+  ...options
+}: Parameters<typeof CoreOutput.array<T>>[0]) =>
+  CoreOutput.array({ ...options, element: () => asSchema(element) });

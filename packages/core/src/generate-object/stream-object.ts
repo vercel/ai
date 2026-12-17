@@ -10,6 +10,7 @@ import type {
 import {
   createIdGenerator,
   DelayedPromise,
+  type asSchema as coreAsSchema,
   type InferSchema,
   type FlexibleSchema,
   type ProviderOptions,
@@ -347,6 +348,7 @@ export function streamObject<
         currentDate?: () => Date;
         now?: () => number;
         defaultProvider?: DefaultProvider;
+        asSchema?: typeof coreAsSchema;
       };
     },
 ): StreamObjectResult<
@@ -404,6 +406,7 @@ export function streamObject<
       currentDate = () => new Date(),
       now = originalNow,
       defaultProvider,
+      asSchema,
     } = {},
     ...settings
   } = options;
@@ -430,6 +433,7 @@ export function streamObject<
     output,
     schema: inputSchema,
     enumValues,
+    asSchema,
   });
 
   return new DefaultStreamObjectResult({

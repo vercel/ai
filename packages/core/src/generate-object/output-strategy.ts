@@ -8,7 +8,7 @@ import {
   type JSONValue,
 } from '@ai-sdk/provider';
 import {
-  asSchema,
+  asSchema as defaultAsSchema,
   safeValidateTypes,
   type FlexibleSchema,
   type Schema,
@@ -410,10 +410,12 @@ export function getOutputStrategy<SCHEMA>({
   output,
   schema,
   enumValues,
+  asSchema = defaultAsSchema,
 }: {
   output: 'object' | 'array' | 'enum' | 'no-schema';
   schema?: FlexibleSchema<SCHEMA>;
   enumValues?: Array<SCHEMA>;
+  asSchema?: typeof defaultAsSchema;
 }): OutputStrategy<any, any, any> {
   switch (output) {
     case 'object':

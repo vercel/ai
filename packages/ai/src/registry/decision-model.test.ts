@@ -19,8 +19,9 @@ import {
   MockProviderV4,
   MockVideoModelV4,
 } from '@ai-sdk/core/test';
+import { gateway } from '@ai-sdk/gateway';
+import { resolveDecisionModel } from '@ai-sdk/core/internal';
 import { customProvider, experimental_decide as decide } from '../index';
-import { resolveDecisionModel } from '../compat/resolve-model';
 
 const model = new DecisionMockModelV4();
 
@@ -313,7 +314,7 @@ describe('decision model resolution', () => {
 
   it('requires an explicitly configured default provider to support decision', () => {
     vi.stubGlobal('AI_SDK_DEFAULT_PROVIDER', new MockProviderV4());
-    expect(() => resolveDecisionModel('typesafe-ai/jev')).toThrow(
+    expect(() => resolveDecisionModel('typesafe-ai/jev', gateway)).toThrow(
       'The default provider does not support decision models.',
     );
     expect(server.calls).toHaveLength(0);

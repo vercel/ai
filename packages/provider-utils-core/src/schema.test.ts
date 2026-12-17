@@ -14,7 +14,9 @@ function createStandardSchema<T>({
   validate,
   vendor = 'custom',
 }: {
-  jsonSchema?: Record<string, unknown>;
+  jsonSchema?:
+    | Record<string, unknown>
+    | ((options: { target: string }) => Record<string, unknown>);
   validate?: StandardSchema<T>['~standard']['validate'];
   vendor?: string;
 }): StandardSchema<T> {
@@ -26,8 +28,8 @@ function createStandardSchema<T>({
       ...(schema != null
         ? {
             jsonSchema: {
-              input: () => schema,
-              output: () => schema,
+              input: typeof schema === 'function' ? schema : () => schema,
+              output: typeof schema === 'function' ? schema : () => schema,
             },
           }
         : {}),
@@ -94,23 +96,76 @@ describe('schema (core)', () => {
     expect(createSchema).toHaveBeenCalledTimes(1);
   });
 
-  it('converts Standard JSON Schema with additionalProperties: false', async () => {
-    const standard = createStandardSchema<{ text: string }>({
-      vendor: 'valibot',
-      jsonSchema: {
-        type: 'object',
-        properties: { text: { type: 'string' } },
-        required: ['text'],
+  it('converts Standard JSON Schema with target draft-07 and recursive additionalProperties: false', async () => {
+    const input = vi.fn((_options: { target: string }) => ({
+      type: 'object',
+      properties: {
+        user: {
+          type: 'object',
+          properties: {
+            name: { type: 'string' },
+            email: { type: 'string' },
+          },
+          required: ['name', 'email'],
+        },
+        tags: {
+          type: 'array',
+          items: { type: 'string' },
+        },
+        entries: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: { id: { type: 'number' } },
+            required: ['id'],
+          },
+        },
       },
+      required: ['user', 'tags', 'entries'],
+    }));
+    const standard = createStandardSchema<{
+      user: { name: string; email: string };
+      tags: string[];
+      entries: Array<{ id: number }>;
+    }>({
+      vendor: 'valibot',
+      jsonSchema: input,
     });
 
     const schema = asSchema(standard);
+    expect(input).not.toHaveBeenCalled();
+
     expect(await schema.jsonSchema).toStrictEqual({
       type: 'object',
       additionalProperties: false,
-      properties: { text: { type: 'string' } },
-      required: ['text'],
+      properties: {
+        user: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            name: { type: 'string' },
+            email: { type: 'string' },
+          },
+          required: ['name', 'email'],
+        },
+        tags: {
+          type: 'array',
+          items: { type: 'string' },
+        },
+        entries: {
+          type: 'array',
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            properties: { id: { type: 'number' } },
+            required: ['id'],
+          },
+        },
+      },
+      required: ['user', 'tags', 'entries'],
     });
+    expect(input).toHaveBeenCalledTimes(1);
+    expect(input).toHaveBeenCalledWith({ target: 'draft-07' });
   });
 
   it('throws when a Standard Schema does not support JSON Schema conversion', () => {
@@ -122,6 +177,36 @@ describe('schema (core)', () => {
     expect(() => schema.jsonSchema).toThrow(
       "Standard schema vendor 'no-json-schema' does not support JSON Schema conversion.",
     );
+  });
+
+  it('validates with callable standard schemas', async () => {
+    class CallableStandardSchema {
+      static readonly '~standard' = {
+        version: 1 as const,
+        vendor: 'effect',
+        validate: (value: unknown) =>
+          typeof value === 'object' &&
+          value !== null &&
+          'model' in value &&
+          typeof value.model === 'string'
+            ? { value: { model: value.model } }
+            : { issues: [{ message: 'model must be a string' }] },
+      };
+    }
+
+    const schema = asSchema(CallableStandardSchema);
+
+    await expect(schema.validate!({ model: 'test-model' })).resolves.toEqual({
+      success: true,
+      value: { model: 'test-model' },
+    });
+
+    const invalid = await schema.validate!({ model: 123 });
+    expect(invalid.success).toBe(false);
+    if (invalid.success) {
+      throw new Error('Expected validation to fail');
+    }
+    expect(invalid.error).toBeInstanceOf(TypeValidationError);
   });
 
   describe.each([false, true])('async validation: %s', asyncValidation => {
@@ -147,6 +232,7 @@ describe('schema (core)', () => {
           throw new Error('Expected validation to fail');
         }
         expect(result.error).toBeInstanceOf(TypeValidationError);
+        expect(result.error.message).toContain('Type validation failed');
         expect(result.error).toMatchObject({ value: input, cause: issues });
 
         const parsed = await safeParseJSON({

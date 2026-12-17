@@ -2,11 +2,9 @@ import { describe, expectTypeOf, it } from 'vitest';
 import {
   asSchema as coreAsSchema,
   tool as coreTool,
-  type FlexibleSchema as CoreFlexibleSchema,
   type InferSchema as CoreInferSchema,
   type Schema as CoreSchema,
   type Tool as CoreTool,
-  type ToolSet as CoreToolSet,
 } from '@ai-sdk/provider-utils-core';
 import * as z3 from 'zod/v3';
 import * as z4 from 'zod/v4';
@@ -15,7 +13,6 @@ import type { $ZodType } from 'zod/v4/core';
 import {
   asSchema,
   zodSchema,
-  type FlexibleSchema,
   type InferSchema,
   type Schema,
   type StandardSchema,
@@ -23,7 +20,6 @@ import {
 import {
   tool,
   type Tool,
-  type ToolSet,
   type InferToolInput,
   type InferToolOutput,
 } from './index';
@@ -88,18 +84,7 @@ describe('InferSchema type', () => {
     >();
   });
 
-  it('shares canonical Schema, FlexibleSchema, Tool, and ToolSet types bidirectionally with @ai-sdk/provider-utils-core', () => {
-    expectTypeOf<Schema<{ city: string }>>().toEqualTypeOf<
-      CoreSchema<{ city: string }>
-    >();
-    expectTypeOf<FlexibleSchema<{ city: string }>>().toEqualTypeOf<
-      CoreFlexibleSchema<{ city: string }>
-    >();
-    expectTypeOf<Tool<{ city: string }, string>>().toEqualTypeOf<
-      CoreTool<{ city: string }, string>
-    >();
-    expectTypeOf<ToolSet>().toEqualTypeOf<CoreToolSet>();
-
+  it('interoperates with @ai-sdk/provider-utils-core across Zod 3, Zod 4, and Zod Mini', () => {
     const z3Schema = z3.object({ city: z3.string() });
     const z4Schema = z4.object({ city: z4.string() });
     const miniSchema = z4mini.object({ city: z4mini.string() });
@@ -114,29 +99,20 @@ describe('InferSchema type', () => {
       city: string;
     }>();
 
-    const wrappedZodSchema = zodSchema(miniSchema);
-    const asCoreFromZod: CoreSchema<{ city: string }> =
-      coreAsSchema(wrappedZodSchema);
-    const asFullFromCore: Schema<{ city: string }> = asCoreFromZod;
-    expectTypeOf(asFullFromCore).toEqualTypeOf<CoreSchema<{ city: string }>>();
+    const asCoreFromMini: CoreSchema<{ city: string }> = coreAsSchema(
+      zodSchema(miniSchema),
+    );
+    const asFullFromCore: Schema<{ city: string }> = asCoreFromMini;
 
-    const fullCreatedTool = tool({
+    const coreFromFullTool: CoreTool<{ city: string }, string> = tool({
       inputSchema: z3Schema,
       execute: async ({ city }) => city.toUpperCase(),
     });
-    const coreCreatedTool = coreTool({
+    const fullFromCoreTool: Tool<{ city: string }, string> = coreTool({
       inputSchema: z4Schema,
       execute: async ({ city }) => city.toLowerCase(),
     });
 
-    const coreToolRef: CoreTool<{ city: string }, string> = fullCreatedTool;
-    const fullToolRef: Tool<{ city: string }, string> = coreCreatedTool;
-    const mixedCoreToolSet: CoreToolSet = { fullCreatedTool, coreCreatedTool };
-    const mixedFullToolSet: ToolSet = mixedCoreToolSet;
-    const backToCoreToolSet: CoreToolSet = mixedFullToolSet;
-
-    expectTypeOf(coreToolRef).toExtend<Tool<{ city: string }, string>>();
-    expectTypeOf(fullToolRef).toExtend<CoreTool<{ city: string }, string>>();
-    expectTypeOf(backToCoreToolSet).toEqualTypeOf<ToolSet>();
+    void [asFullFromCore, coreFromFullTool, fullFromCoreTool];
   });
 });

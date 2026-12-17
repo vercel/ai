@@ -2,10 +2,8 @@
 import './compat/language-model';
 export type { LanguageModel } from './compat/language-model';
 
-// broad core re-export
 export * from '@ai-sdk/core';
 
-// gateway re-exports
 export {
   createGateway,
   gateway,
@@ -14,8 +12,7 @@ export {
   type GatewayProviderMetadata,
 } from '@ai-sdk/gateway';
 
-// provider-utils re-exports (preserves full v7 Zod compatibility with shared
-// Schema/Tool/ToolSet type identity via @ai-sdk/provider-utils-core)
+// re-export runtime utilities directly so tool-only bundles avoid pulling in @ai-sdk/core
 export {
   asSchema,
   createIdGenerator,
@@ -23,29 +20,12 @@ export {
   experimental_toolCaller,
   generateId,
   jsonSchema,
+  lazySchema,
   parseJsonEventStream,
   tool,
   zodSchema,
-  type FlexibleSchema,
-  type IdGenerator,
-  type InferSchema,
-  type InferToolInput,
-  type InferToolOutput,
-  type Experimental_SandboxSession,
-  type Experimental_SandboxProcess,
-  type Experimental_SandboxFileStat,
-  type Experimental_SandboxDirectoryEntry,
-  type Experimental_ToolCallerTool,
-  type Schema,
-  type Tool,
-  type ToolApprovalRequest,
-  type ToolApprovalResponse,
-  type ToolExecuteFunction,
-  type ToolExecutionOptions,
-  type ToolSet,
 } from '@ai-sdk/provider-utils';
 
-// agent overrides & UI agent helpers
 export {
   createAgentUIStream,
   createAgentUIStreamResponse,
@@ -56,21 +36,13 @@ export {
    */
   ToolLoopAgent as Experimental_Agent,
   type Agent,
-  type AgentCallParameters,
-  type AgentStreamParameters,
   /**
    * @deprecated Use `InferAgentUIMessage` instead.
    */
   type InferAgentUIMessage as Experimental_InferAgentUIMessage,
   type InferAgentUIMessage,
-  type ToolLoopAgentSettings,
-  /**
-   * @deprecated Use `ToolLoopAgentSettings` instead.
-   */
-  type ToolLoopAgentSettings as Experimental_AgentSettings,
 } from './agent';
 
-// generate-text & generate-object v7 overrides (UI stream methods, legacy Zod schemas, Gateway defaults)
 export { generateText } from './compat/generate-text';
 export * as Output from './compat/output';
 export { streamLanguageModelCall as experimental_streamLanguageModelCall } from './compat/stream-language-model-call';
@@ -86,7 +58,6 @@ export { fingerprintTools } from './compat/tool-fingerprint';
 export { generateObject } from './compat/generate-object';
 export { streamObject } from './compat/stream-object';
 
-// non-language model Gateway default overrides
 export {
   customProvider,
   embed,
@@ -110,7 +81,6 @@ export {
   transcribe,
 } from './compat/with-gateway';
 
-// ai-only modules & v7 compatibility exports
 export * from './batch';
 export { UIMessageStreamError } from './error/ui-message-stream-error';
 export { MessageConversionError } from './prompt/message-conversion-error';

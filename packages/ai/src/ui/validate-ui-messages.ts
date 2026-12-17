@@ -13,9 +13,8 @@ import {
   type MaybePromiseLike,
   type Tool,
 } from '@ai-sdk/provider-utils';
-import { isDeepEqualData } from '@ai-sdk/core';
+import { InvalidArgumentError, isDeepEqualData } from '@ai-sdk/core';
 import { getOwn, normalizeJsonValue } from '@ai-sdk/core/internal';
-import { InvalidArgumentError } from '../error';
 import type { ProviderMetadata } from '../types/provider-metadata';
 import { z, type ZodOutput, type ZodType } from '../util/zod';
 import type {

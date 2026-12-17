@@ -10,6 +10,7 @@ import {
   safeParseJSON as coreSafeParseJSON,
   safeValidateTypes as coreSafeValidateTypes,
   validateTypes as coreValidateTypes,
+  type FlexibleSchema,
 } from '@ai-sdk/provider-utils-core';
 import { adaptZodSchema } from './schema';
 
@@ -21,33 +22,27 @@ export const safeValidateTypes: typeof coreSafeValidateTypes = ({
   ...rest
 }) => coreSafeValidateTypes({ ...rest, schema: adaptZodSchema(schema) });
 
-export const parseJSON: typeof coreParseJSON = (({
+export const parseJSON: typeof coreParseJSON = ({
   text,
   schema,
 }: {
   text: string;
-  schema?: Parameters<typeof adaptZodSchema>[0];
+  schema?: FlexibleSchema;
 }) =>
   schema == null
     ? coreParseJSON({ text })
-    : coreParseJSON({
-        text,
-        schema: adaptZodSchema(schema),
-      })) as typeof coreParseJSON;
+    : coreParseJSON({ text, schema: adaptZodSchema(schema) });
 
-export const safeParseJSON: typeof coreSafeParseJSON = (({
+export const safeParseJSON: typeof coreSafeParseJSON = ({
   text,
   schema,
 }: {
   text: string;
-  schema?: Parameters<typeof adaptZodSchema>[0];
+  schema?: FlexibleSchema;
 }) =>
   schema == null
     ? coreSafeParseJSON({ text })
-    : coreSafeParseJSON({
-        text,
-        schema: adaptZodSchema(schema),
-      })) as typeof coreSafeParseJSON;
+    : coreSafeParseJSON({ text, schema: adaptZodSchema(schema) });
 
 export const parseJsonEventStream: typeof coreParseJsonEventStream = ({
   schema,

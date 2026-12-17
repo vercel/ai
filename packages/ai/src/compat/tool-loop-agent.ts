@@ -1,9 +1,10 @@
 import './language-model';
 import type {
-  GenerateTextResult,
+  AgentStreamParameters,
   LanguageModel,
   LanguageModelProviderOptionsInput,
   OutputInterface as Output,
+  ToolLoopAgent as CoreToolLoopAgent,
   ToolLoopAgentSettings,
 } from '@ai-sdk/core';
 import {
@@ -19,11 +20,6 @@ import {
 import { generateText } from './generate-text';
 import { streamText } from './stream-text';
 import type { StreamTextResult } from './stream-text-result';
-import type {
-  Agent,
-  AgentCallParameters,
-  AgentStreamParameters,
-} from './agent';
 
 export type { ToolLoopAgentCallExtensions };
 
@@ -47,26 +43,19 @@ class ToolLoopAgent<
     return aiRunner;
   }
 
-  /**
-   * The settings that the agent was created with. Read-only.
-   */
+  // Preserves Object.getOwnPropertyDescriptor(ToolLoopAgent.prototype, 'settings')?.get
   override get settings(): Readonly<
     ToolLoopAgentSettings<CALL_OPTIONS, TOOLS, RUNTIME_CONTEXT, OUTPUT>
   > {
     return super.settings;
   }
 
-  /**
-   * Streams an output from the agent (streaming).
-   */
-  override async stream(
-    options: AgentStreamParameters<CALL_OPTIONS, TOOLS, RUNTIME_CONTEXT> &
-      ToolLoopAgentCallExtensions,
-  ): Promise<StreamTextResult<TOOLS, RUNTIME_CONTEXT, OUTPUT>> {
-    return await streamText<TOOLS, RUNTIME_CONTEXT, OUTPUT>(
-      await this.prepareStreamOptions(options),
-    );
-  }
+  declare stream: ModelAwareToolLoopAgent<
+    CALL_OPTIONS,
+    TOOLS,
+    RUNTIME_CONTEXT,
+    OUTPUT
+  >['stream'];
 }
 
 /**
@@ -85,34 +74,7 @@ interface ModelAwareToolLoopAgent<
   TOOLS extends ToolSet = {},
   RUNTIME_CONTEXT extends Context = Context,
   OUTPUT extends Output = never,
-> extends Agent<CALL_OPTIONS, TOOLS, RUNTIME_CONTEXT, OUTPUT> {
-  readonly version: 'agent-v1';
-
-  /**
-   * The settings that the agent was created with. Read-only.
-   */
-  readonly settings: Readonly<
-    ToolLoopAgentSettings<CALL_OPTIONS, TOOLS, RUNTIME_CONTEXT, OUTPUT>
-  >;
-
-  /**
-   * The id of the agent.
-   */
-  readonly id: string | undefined;
-
-  /**
-   * The tools that the agent can use.
-   */
-  readonly tools: TOOLS;
-
-  /**
-   * Generates an output from the agent (non-streaming).
-   */
-  generate(
-    options: AgentCallParameters<CALL_OPTIONS, TOOLS, RUNTIME_CONTEXT> &
-      ToolLoopAgentCallExtensions,
-  ): Promise<GenerateTextResult<TOOLS, RUNTIME_CONTEXT, OUTPUT>>;
-
+> extends CoreToolLoopAgent<CALL_OPTIONS, TOOLS, RUNTIME_CONTEXT, OUTPUT> {
   /**
    * Streams an output from the agent (streaming).
    */

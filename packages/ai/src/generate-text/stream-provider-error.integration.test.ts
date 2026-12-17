@@ -13,7 +13,7 @@ import { createXai } from '@ai-sdk/xai';
 import { EventStreamCodec } from '@smithy/eventstream-codec';
 import { fromUtf8, toUtf8 } from '@smithy/util-utf8';
 import { describe, expect, it, vi } from 'vitest';
-import { StreamProviderError } from '../error';
+import { StreamProviderError } from '@ai-sdk/core';
 import { streamText } from '../compat/stream-text';
 
 const amazonBedrockEventStreamCodec = new EventStreamCodec(toUtf8, fromUtf8);

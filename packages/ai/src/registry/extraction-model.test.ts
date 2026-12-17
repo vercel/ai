@@ -13,8 +13,9 @@ import {
   MockProviderV4,
   MockVideoModelV4,
 } from '@ai-sdk/core/test';
+import { gateway } from '@ai-sdk/gateway';
+import { resolveExtractionModel } from '@ai-sdk/core/internal';
 import { customProvider, experimental_extract as extract } from '../index';
-import { resolveExtractionModel } from '../compat/resolve-model';
 
 const model = new ExtractionMockModelV4();
 
@@ -238,7 +239,7 @@ describe('extraction model resolution', () => {
 
   it('requires an explicitly configured default provider to support extraction', () => {
     vi.stubGlobal('AI_SDK_DEFAULT_PROVIDER', new MockProviderV4());
-    expect(() => resolveExtractionModel('model')).toThrow(
+    expect(() => resolveExtractionModel('model', gateway)).toThrow(
       'The default provider does not support extraction models.',
     );
     expect(server.calls).toHaveLength(0);

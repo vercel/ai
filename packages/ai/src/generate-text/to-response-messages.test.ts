@@ -1,8 +1,7 @@
 import { tool } from '@ai-sdk/provider-utils';
 import z from 'zod/v4';
 import { DefaultGeneratedFile } from '@ai-sdk/core';
-import { toResponseMessages } from '@ai-sdk/core/internal';
-import { parseToolCall } from '../compat/parse-tool-call';
+import { parseToolCall, toResponseMessages } from '../../internal/index';
 import { describe, it, expect } from 'vitest';
 
 describe('toResponseMessages', () => {

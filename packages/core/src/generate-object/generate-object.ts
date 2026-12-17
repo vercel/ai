@@ -3,6 +3,7 @@ import type { JSONValue } from '@ai-sdk/provider';
 import {
   createIdGenerator,
   withUserAgentSuffix,
+  type asSchema as coreAsSchema,
   type FlexibleSchema,
   type InferSchema,
   type ProviderOptions,
@@ -269,6 +270,7 @@ export async function generateObject<
         generateId?: () => string;
         currentDate?: () => Date;
         defaultProvider?: DefaultProvider;
+        asSchema?: typeof coreAsSchema;
       };
     },
 ): Promise<GenerateObjectResult<RESULT>> {
@@ -310,6 +312,7 @@ export async function generateObject<
       generateId = originalGenerateId,
       currentDate = () => new Date(),
       defaultProvider,
+      asSchema,
     } = {},
     ...settings
   } = options;
@@ -341,6 +344,7 @@ export async function generateObject<
     output,
     schema: inputSchema,
     enumValues,
+    asSchema,
   });
 
   const callSettings = prepareLanguageModelCallOptions(settings);

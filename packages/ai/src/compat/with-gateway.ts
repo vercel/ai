@@ -19,8 +19,7 @@ import {
   streamTranscription as coreStreamTranscription,
   transcribe as coreTranscribe,
 } from '@ai-sdk/core';
-import { gateway } from '@ai-sdk/gateway';
-import { withGatewayDefault } from './resolve-model';
+import { withDefaultProvider, withGatewayDefault } from './resolve-model';
 
 export const embed = /*#__PURE__*/ withGatewayDefault(coreEmbed);
 export const embedMany = /*#__PURE__*/ withGatewayDefault(coreEmbedMany);
@@ -43,13 +42,7 @@ export const experimental_startVideo = /*#__PURE__*/ withGatewayDefault(
 );
 export const experimental_getVideoStatus: typeof coreExperimentalGetVideoStatus =
   (model, options) =>
-    coreExperimentalGetVideoStatus(model, {
-      ...options,
-      _internal: {
-        ...options._internal,
-        defaultProvider: options._internal?.defaultProvider ?? gateway,
-      },
-    });
+    coreExperimentalGetVideoStatus(model, withDefaultProvider(options));
 export const transcribe = /*#__PURE__*/ withGatewayDefault(coreTranscribe);
 /** @deprecated Use `transcribe` instead. */
 export const experimental_transcribe = /*#__PURE__*/ withGatewayDefault(

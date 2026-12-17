@@ -12,8 +12,10 @@ import { z } from 'zod/v4';
 import { ToolLoopAgent } from '../agent';
 import type {
   GenerateTextEndEvent,
+  Instructions,
   LanguageModelRequestMetadata,
   LanguageModelUsage,
+  Prompt,
   ProviderMetadata,
   StepResult,
   ToolOrder,
@@ -22,7 +24,6 @@ import { MockLanguageModelV4, type ResponseMessage } from '@ai-sdk/core/test';
 import { generateText } from '../compat/generate-text';
 import * as Output from '../compat/output';
 import { streamText } from '../compat/stream-text';
-import type { Instructions, Prompt } from '../prompt';
 
 describe('generateText types', () => {
   it('should accept toolCallConcurrency', async () => {

@@ -10,9 +10,10 @@ import {
   mockId,
 } from '@ai-sdk/provider-utils/test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type {
-  ToolExecutionEndEvent,
-  ToolExecutionStartEvent,
+import {
+  TypeValidationError,
+  type ToolExecutionEndEvent,
+  type ToolExecutionStartEvent,
 } from '@ai-sdk/core';
 import { asLanguageModelUsage, signToolApproval } from '@ai-sdk/core/internal';
 import {
@@ -20,7 +21,6 @@ import {
   mockSandboxSessionFileStubs,
 } from '@ai-sdk/core/test';
 import { z } from 'zod/v4';
-import { TypeValidationError } from '../error';
 import type { LanguageModelStreamPart } from '../compat/stream-language-model-call';
 
 // mock now function

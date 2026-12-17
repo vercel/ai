@@ -34,8 +34,7 @@ import {
   wrapGatewayError,
 } from '@ai-sdk/core/internal';
 import type { Output } from '../compat/output';
-import { parseToolCall } from '../compat/parse-tool-call';
-import { prepareTools } from '../compat/prepare-tools';
+import { parseToolCall, prepareTools } from '../compat/tool-schemas';
 import { VERSION } from '../version';
 import type {
   BatchItemResult,

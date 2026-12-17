@@ -13,10 +13,7 @@ import type {
 } from '../generate-text/generate-text-events';
 import type { GenerateTextResult } from '../generate-text/generate-text-result';
 import type { Output } from '../generate-text/output';
-import {
-  streamText,
-  type StreamTextOptions,
-} from '../generate-text/stream-text';
+import { streamText } from '../generate-text/stream-text';
 import type { StreamTextResult } from '../generate-text/stream-text-result';
 import type { Steering } from '../generate-text/steering';
 import type { Prompt } from '../prompt';
@@ -311,7 +308,10 @@ class ToolLoopAgent<
     }
   }
 
-  protected async prepareStreamOptions({
+  /**
+   * Streams an output from the agent (streaming).
+   */
+  async stream({
     abortSignal,
     timeout,
     experimental_sandbox: sandbox,
@@ -330,13 +330,7 @@ class ToolLoopAgent<
     ...options
   }: AgentStreamParameters<CALL_OPTIONS, TOOLS, RUNTIME_CONTEXT> &
     ToolLoopAgentCallExtensions): Promise<
-    StreamTextOptions<
-      TOOLS,
-      RUNTIME_CONTEXT,
-      OUTPUT,
-      LanguageModel,
-      LanguageModelProviderOptionsInput<LanguageModel, never>
-    >
+    StreamTextResult<TOOLS, RUNTIME_CONTEXT, OUTPUT>
   > {
     const preparedCall = await this.prepareCall({
       ...options,
@@ -380,23 +374,11 @@ class ToolLoopAgent<
       onAbort: this.settings.onAbort,
     };
 
-    return {
+    return await this.runner.streamText<TOOLS, RUNTIME_CONTEXT, OUTPUT>({
       ...preparedCall,
       ...callbackArgs,
       headers: this.agentHeaders(preparedCall),
-    };
-  }
-
-  /**
-   * Streams an output from the agent (streaming).
-   */
-  async stream(
-    options: AgentStreamParameters<CALL_OPTIONS, TOOLS, RUNTIME_CONTEXT> &
-      ToolLoopAgentCallExtensions,
-  ): Promise<StreamTextResult<TOOLS, RUNTIME_CONTEXT, OUTPUT>> {
-    return await this.runner.streamText<TOOLS, RUNTIME_CONTEXT, OUTPUT>(
-      await this.prepareStreamOptions(options),
-    );
+    });
   }
 }
 
@@ -417,24 +399,12 @@ interface ModelAwareToolLoopAgent<
   RUNTIME_CONTEXT extends Context = Context,
   OUTPUT extends Output = never,
 > extends Agent<CALL_OPTIONS, TOOLS, RUNTIME_CONTEXT, OUTPUT> {
-  readonly version: 'agent-v1';
-
   /**
    * The settings that the agent was created with. Read-only.
    */
   readonly settings: Readonly<
     ToolLoopAgentSettings<CALL_OPTIONS, TOOLS, RUNTIME_CONTEXT, OUTPUT>
   >;
-
-  /**
-   * The id of the agent.
-   */
-  readonly id: string | undefined;
-
-  /**
-   * The tools that the agent can use.
-   */
-  readonly tools: TOOLS;
 
   /**
    * Generates an output from the agent (non-streaming).

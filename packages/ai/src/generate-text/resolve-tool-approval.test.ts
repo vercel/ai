@@ -1,8 +1,9 @@
 import { tool, type ModelMessage } from '@ai-sdk/provider-utils';
 import { describe, expect, it, vi } from 'vitest';
+import { z as z3 } from 'zod/v3';
 import { z } from 'zod/v4';
-import { TypeValidationError } from '../error';
-import { resolveToolApproval } from '@ai-sdk/core/internal';
+import { TypeValidationError } from '@ai-sdk/core';
+import { resolveToolApproval } from '../../internal/index';
 
 describe('resolveToolApproval', () => {
   const messages = [{ role: 'user', content: 'hello' }] as const;
@@ -659,6 +660,7 @@ describe('resolveToolApproval', () => {
           field: 'tool context',
           entityName: 'weather',
         });
+        expect(error.cause).toBeInstanceOf(z.ZodError);
       }
     }
   });
@@ -671,7 +673,7 @@ describe('resolveToolApproval', () => {
         tools: {
           weather: tool({
             inputSchema: z.object({ city: z.string() }),
-            contextSchema: z.object({ apiKey: z.string() }),
+            contextSchema: z3.object({ apiKey: z3.string() }),
             needsApproval: toolDefinedNeedsApproval,
           }),
         },
@@ -696,6 +698,7 @@ describe('resolveToolApproval', () => {
           field: 'tool context',
           entityName: 'weather',
         });
+        expect(error.cause).toBeInstanceOf(z3.ZodError);
       }
     }
   });

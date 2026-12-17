@@ -1,30 +1,17 @@
-import { fileURLToPath } from 'node:url';
+import path from 'node:path';
 import { defineConfig } from 'vitest/config';
+
+const coreDir = path.resolve(import.meta.dirname, '../core');
+
+export const coreSourceAliases = {
+  '@ai-sdk/core/internal': path.join(coreDir, 'internal/index.ts'),
+  '@ai-sdk/core/test': path.join(coreDir, 'test/index.ts'),
+  '@ai-sdk/core': path.join(coreDir, 'src/index.ts'),
+};
 
 export function createVitestConfig(environment) {
   return defineConfig({
-    resolve: {
-      alias: [
-        {
-          find: /^@ai-sdk\/core\/internal$/,
-          replacement: fileURLToPath(
-            new URL('../core/internal/index.ts', import.meta.url),
-          ),
-        },
-        {
-          find: /^@ai-sdk\/core\/test$/,
-          replacement: fileURLToPath(
-            new URL('../core/test/index.ts', import.meta.url),
-          ),
-        },
-        {
-          find: /^@ai-sdk\/core$/,
-          replacement: fileURLToPath(
-            new URL('../core/src/index.ts', import.meta.url),
-          ),
-        },
-      ],
-    },
+    resolve: { alias: coreSourceAliases },
     test: {
       environment,
       include: ['**/*.test.ts{,x}'],

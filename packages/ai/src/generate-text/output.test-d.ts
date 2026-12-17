@@ -8,8 +8,8 @@ import {
 import { describe, expectTypeOf, it } from 'vitest';
 import * as z3 from 'zod/v3';
 import { z } from 'zod/v4';
-import type { AsyncIterableStream } from '../util';
 import type {
+  AsyncIterableStream,
   DeepPartial,
   InferGenerateOutput as InferCompleteOutput,
   InferStreamOutput as InferPartialOutput,

@@ -44,7 +44,9 @@ import {
   type GenerateTextOnStepFinishCallback,
   type GenerateTextOnStepStartCallback,
   type GenerateTextResult,
+  type Instructions,
   type LanguageModelCallEndEvent,
+  type LanguageModelCallOptions,
   type LanguageModelCallStartEvent,
   type StepResult,
   type ToolExecutionEndEvent,
@@ -57,7 +59,6 @@ import {
   mockValues,
 } from '@ai-sdk/core/test';
 import { z } from 'zod/v4';
-import type { Instructions, LanguageModelCallOptions } from '../prompt';
 import { generateText } from '../compat/generate-text';
 import * as Output from '../compat/output';
 

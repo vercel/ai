@@ -38,10 +38,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   isLoopFinished,
   isStepCount,
+  NoOutputGeneratedError,
   RetryError,
+  StreamProviderError,
+  ToolChoiceViolationError,
   type GenerateTextOnEndCallback,
   type GenerateTextOnStartCallback,
   type GenerateTextOnStepStartCallback,
+  type Instructions,
+  type LanguageModelCallOptions,
   type OnToolExecutionEndCallback,
   type OnToolExecutionStartCallback,
   type StepResult,
@@ -65,12 +70,6 @@ import {
   type LanguageModelCallEndEvent,
   type Telemetry,
 } from '..';
-import {
-  NoOutputGeneratedError,
-  StreamProviderError,
-  ToolChoiceViolationError,
-} from '../error';
-import type { Instructions, LanguageModelCallOptions } from '../prompt';
 import { readUIMessageStream } from '../ui-message-stream/read-ui-message-stream';
 import { convertToModelMessages } from '../ui/convert-to-model-messages';
 import type { UIMessage } from '../ui/ui-messages';

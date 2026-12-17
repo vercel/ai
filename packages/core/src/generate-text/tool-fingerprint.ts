@@ -18,6 +18,24 @@ function tagDescription(description: unknown) {
   return { type: 'function' } as const;
 }
 
+export async function fingerprintToolsWithSchema(
+  tools: ToolSet,
+  resolveSchema: typeof asSchema,
+): Promise<Record<string, string>> {
+  const entries = await Promise.all(
+    Object.keys(tools).map(async name => {
+      const tool = tools[name];
+      const digest = await hashCanonical({
+        description: tagDescription(tool.description),
+        inputSchema: await resolveSchema(tool.inputSchema).jsonSchema,
+        title: tool.title,
+      });
+      return [name, digest] as const;
+    }),
+  );
+  return Object.fromEntries(entries);
+}
+
 /**
  * Fingerprint the server-controlled, security-relevant fields of each tool in a
  * `ToolSet`: `description` (string form only), the resolved input JSON schema,
@@ -27,21 +45,10 @@ function tagDescription(description: unknown) {
  * later fetches with {@link detectToolDrift} to catch MCP tool-definition drift
  * ("rug pull"). Baseline storage and the drift response are the app's concern.
  */
-export async function fingerprintTools(
+export function fingerprintTools(
   tools: ToolSet,
 ): Promise<Record<string, string>> {
-  const entries = await Promise.all(
-    Object.keys(tools).map(async name => {
-      const tool = tools[name];
-      const digest = await hashCanonical({
-        description: tagDescription(tool.description),
-        inputSchema: await asSchema(tool.inputSchema).jsonSchema,
-        title: tool.title,
-      });
-      return [name, digest] as const;
-    }),
-  );
-  return Object.fromEntries(entries);
+  return fingerprintToolsWithSchema(tools, asSchema);
 }
 
 /**

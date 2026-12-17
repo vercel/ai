@@ -42,6 +42,7 @@ export { filterIncludedContext } from '../src/telemetry/filter-included-context'
 export { createRestrictedTelemetryDispatcher } from '../src/generate-text/restricted-telemetry-dispatcher';
 export { DefaultStepResult } from '../src/generate-text/step-result';
 export { parseToolCall } from '../src/generate-text/parse-tool-call';
+export { fingerprintToolsWithSchema } from '../src/generate-text/tool-fingerprint';
 export { isOutputChunk } from '../src/generate-text/is-output-chunk';
 export {
   choice as outputChoice,
@@ -71,22 +72,13 @@ export {
   mapWithConcurrency,
   prepareToolCallConcurrency,
 } from '../src/generate-text/tool-call-concurrency';
-export type { GenerateTextOptions } from '../src/generate-text/generate-text';
-export type {
-  EnrichedStreamPart,
-  StreamTextOnAbortCallback,
-  StreamTextOptions,
-} from '../src/generate-text/stream-text';
-export {
-  createSingleConsumerStreamTextResult,
-  type StreamTextSingleConsumerResult,
-} from '../src/generate-text/stream-text-single-consumer-result';
-export type * from '../src/generate-text/stream-text-result';
+export type { StreamTextOptions } from '../src/generate-text/stream-text';
+export type { StreamTextSingleConsumerResult } from '../src/generate-text/stream-text-single-consumer-result';
+export type { TextStreamTextEndPart } from '../src/generate-text/stream-text-result';
 export {
   ToolLoopAgentBase,
   type ToolLoopAgentCallExtensions,
   type ToolLoopAgentRunner,
 } from '../src/agent/tool-loop-agent';
-export type { LanguageModelProviderOptionsInput } from '../src/types/language-model-provider-options';
 
 export * from './bridge';

@@ -68,7 +68,7 @@ describe('core schema and tool types', () => {
     });
 
     const tools: ToolSet = { weatherTool, dyn };
-    expectTypeOf(tools).toExtend<ToolSet>();
+    void tools;
     expectTypeOf(weatherTool).toExtend<
       Tool<{ city: string }, { temperature: number }>
     >();

@@ -18,17 +18,17 @@ import {
   MockVideoModelV3,
   MockVideoModelV4,
 } from '@ai-sdk/core/test';
-import { customProvider } from '../index';
 import {
   resolveEmbeddingModel,
   resolveImageModel,
-  resolveLanguageModel,
   resolveRerankingModel,
   resolveSpeechModel,
   resolveSpeechTranslationModel,
   resolveTranscriptionModel,
   resolveVideoModel,
-} from '../compat/resolve-model';
+} from '@ai-sdk/core/internal';
+import { resolveLanguageModel } from '../../internal/index';
+import { customProvider } from '../index';
 
 /**
  * A class-based provider whose factories read private instance state, so they
@@ -240,10 +240,18 @@ describe('resolveEmbeddingModel', () => {
 
   describe('when a string is provided and the global default provider is not set', () => {
     it('should return a gateway embedding model', () => {
-      const resolvedModel = resolveEmbeddingModel('test-model-id');
+      const resolvedModel = resolveEmbeddingModel('test-model-id', gateway);
 
       expect(resolvedModel.provider).toBe('gateway');
       expect(resolvedModel.modelId).toBe('test-model-id');
+      expect(
+        customProvider({
+          embeddingModels: { alias: 'test-model-id' },
+        }).embeddingModel('alias'),
+      ).toMatchObject({
+        provider: 'gateway',
+        modelId: 'test-model-id',
+      });
     });
   });
 
@@ -314,7 +322,11 @@ describe('resolveSpeechModel', () => {
         .mockReturnValue(mockModel);
 
       try {
-        const resolvedModel = resolveSpeechModel('test-model-id');
+        expect(resolveSpeechModel('test-model-id', gateway)).toBe(mockModel);
+
+        const resolvedModel = customProvider({
+          speechModels: { alias: 'test-model-id' },
+        }).speechModel('alias');
 
         expect(resolvedModel?.provider).toBe('gateway');
         expect(resolvedModel?.modelId).toBe('test-model-id');
@@ -428,7 +440,13 @@ describe('resolveTranscriptionModel', () => {
         .mockReturnValue(mockModel);
 
       try {
-        const resolvedModel = resolveTranscriptionModel('test-model-id');
+        expect(resolveTranscriptionModel('test-model-id', gateway)).toBe(
+          mockModel,
+        );
+
+        const resolvedModel = customProvider({
+          transcriptionModels: { alias: 'test-model-id' },
+        }).transcriptionModel('alias');
 
         expect(resolvedModel?.provider).toBe('gateway');
         expect(resolvedModel?.modelId).toBe('test-model-id');
@@ -517,7 +535,7 @@ describe('resolveImageModel', () => {
 
   describe('when a string is provided and the global default provider is not set', () => {
     it('should return a gateway image model', () => {
-      const resolvedModel = resolveImageModel(
+      const mockModel = resolveImageModel(
         new MockImageModelV2({
           provider: 'gateway',
           modelId: 'test-model-id',
@@ -527,12 +545,15 @@ describe('resolveImageModel', () => {
       // gateway.imageModel returns V3 types; cast needed until gateway is updated to V4
       const imageModelSpy = vi
         .spyOn(gateway, 'imageModel')
-        .mockReturnValue(resolvedModel);
+        .mockReturnValue(mockModel);
 
       try {
-        const resolvedModel = resolveImageModel('test-model-id');
-
-        expect(resolvedModel).toBe(resolvedModel);
+        expect(resolveImageModel('test-model-id', gateway)).toBe(mockModel);
+        expect(
+          customProvider({
+            imageModels: { alias: 'test-model-id' },
+          }).imageModel('alias'),
+        ).toBe(mockModel);
       } finally {
         imageModelSpy.mockRestore();
       }
@@ -609,7 +630,11 @@ describe('resolveVideoModel', () => {
         .mockReturnValue(mockModel);
 
       try {
-        const resolvedModel = resolveVideoModel('test-model-id');
+        expect(resolveVideoModel('test-model-id', gateway)).toBe(mockModel);
+
+        const resolvedModel = customProvider({
+          videoModels: { alias: 'test-model-id' },
+        }).videoModel('alias');
 
         expect(resolvedModel.provider).toBe('gateway');
         expect(resolvedModel.modelId).toBe('test-model-id');
@@ -752,7 +777,11 @@ describe('resolveRerankingModel', () => {
         .mockReturnValue(mockModel);
 
       try {
-        const resolvedModel = resolveRerankingModel('test-model-id');
+        expect(resolveRerankingModel('test-model-id', gateway)).toBe(mockModel);
+
+        const resolvedModel = customProvider({
+          rerankingModels: { alias: 'test-model-id' },
+        }).rerankingModel('alias');
 
         expect(resolvedModel.provider).toBe('gateway');
         expect(resolvedModel.modelId).toBe('test-model-id');

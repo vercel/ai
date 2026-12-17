@@ -1,13 +1,13 @@
 import type { EmbeddingModelV4 } from '@ai-sdk/provider';
 import assert from 'node:assert';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { InvalidResponseDataError } from '../error';
-import type {
-  Embedding,
-  EmbeddingModelUsage,
-  EmbedEndEvent,
-  EmbedStartEvent,
-  Warning,
+import {
+  InvalidResponseDataError,
+  type Embedding,
+  type EmbeddingModelUsage,
+  type EmbedEndEvent,
+  type EmbedStartEvent,
+  type Warning,
 } from '@ai-sdk/core';
 import { logWarnings } from '@ai-sdk/core/internal';
 import { MockEmbeddingModelV2, MockEmbeddingModelV4 } from '@ai-sdk/core/test';

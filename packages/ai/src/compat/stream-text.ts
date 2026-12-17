@@ -9,29 +9,12 @@ import {
 import type { StreamTextOptions } from '@ai-sdk/core/internal';
 import type { Context, ToolSet } from '@ai-sdk/provider-utils';
 import { withLanguageModelDefaults } from './resolve-model';
-import { withToolSchemas } from './adapt-zod-schema';
 import {
   adaptSingleConsumerStreamTextResult,
   adaptStreamTextResult,
 } from './stream-text-response';
 import type { StreamTextResult } from './stream-text-result';
 import type { StreamTextSingleConsumerResult } from './stream-text-single-consumer-result';
-
-export type {
-  StreamTextEndEvent,
-  StreamTextInclude,
-  StreamTextOnChunkCallback,
-  StreamTextOnEndCallback,
-  StreamTextOnErrorCallback,
-  StreamTextOnErrorRetryCallback,
-  StreamTextOnErrorResult,
-  StreamTextTransform,
-} from '@ai-sdk/core';
-export type {
-  EnrichedStreamPart,
-  StreamTextOnAbortCallback,
-  StreamTextOptions,
-} from '@ai-sdk/core/internal';
 
 /**
  * Generate a text and call tools for a given prompt using a language model.
@@ -50,7 +33,7 @@ export function streamText<
 ): StreamTextResult<TOOLS, RUNTIME_CONTEXT, OUTPUT> {
   return adaptStreamTextResult(
     coreStreamText<TOOLS, RUNTIME_CONTEXT, OUTPUT, MODEL, OPTIONS>(
-      withToolSchemas(withLanguageModelDefaults(options)),
+      withLanguageModelDefaults(options),
     ),
     options.tools,
   );
@@ -72,7 +55,7 @@ export function streamTextLowMemory<
 ): StreamTextSingleConsumerResult<TOOLS, RUNTIME_CONTEXT, OUTPUT> {
   return adaptSingleConsumerStreamTextResult(
     coreStreamTextLowMemory<TOOLS, RUNTIME_CONTEXT, OUTPUT, MODEL, OPTIONS>(
-      withToolSchemas(withLanguageModelDefaults(options)),
+      withLanguageModelDefaults(options),
     ),
     options.tools,
   );

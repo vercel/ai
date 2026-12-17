@@ -164,89 +164,55 @@ export interface StreamTextUIResponseMethods {
   ): Response;
 }
 
-function splitUIMessageStreamResponseOptions<UI_MESSAGE extends UIMessage>({
-  originalMessages,
-  generateMessageId,
-  onStepEnd,
-  onStepFinish,
-  onEnd,
-  onFinish,
-  messageMetadata,
-  sendReasoning,
-  sendSources,
-  sendStart,
-  sendFinish,
-  onError,
-  redactToolErrors,
-  ...init
-}: UIMessageStreamResponseInit & UIMessageStreamOptions<UI_MESSAGE> = {}): {
-  streamOptions: UIMessageStreamOptions<UI_MESSAGE>;
-  init: UIMessageStreamResponseInit;
-} {
-  return {
-    streamOptions: {
-      originalMessages,
-      generateMessageId,
-      onStepEnd: onStepEnd ?? onStepFinish,
-      onEnd: onEnd ?? onFinish,
-      messageMetadata,
-      sendReasoning,
-      sendSources,
-      sendStart,
-      sendFinish,
-      onError,
-      redactToolErrors,
-    },
-    init,
-  };
-}
-
-export function createStreamTextUIResponseMethods<TOOLS extends ToolSet>(
+function createStreamTextUIResponseMethods<TOOLS extends ToolSet>(
   result: { readonly stream: AsyncIterableStream<TextStreamPart<TOOLS>> },
   tools?: TOOLS,
 ): StreamTextUIResponseMethods {
-  const methods: StreamTextUIResponseMethods = {
-    toUIMessageStream<UI_MESSAGE extends UIMessage>(
-      options?: UIMessageStreamOptions<UI_MESSAGE>,
-    ): AsyncIterableStream<InferUIMessageChunk<UI_MESSAGE>> {
-      const { streamOptions } = splitUIMessageStreamResponseOptions(options);
-      return createAsyncIterableStream(
-        toUIMessageStreamHelper({
+  function responseOptions<UI_MESSAGE extends UIMessage>({
+    originalMessages,
+    generateMessageId,
+    onStepEnd,
+    onStepFinish,
+    onEnd,
+    onFinish,
+    messageMetadata,
+    sendReasoning,
+    sendSources,
+    sendStart,
+    sendFinish,
+    onError,
+    redactToolErrors,
+    ...init
+  }: UIMessageStreamResponseInit & UIMessageStreamOptions<UI_MESSAGE> = {}) {
+    return {
+      ...init,
+      stream: createAsyncIterableStream(
+        toUIMessageStreamHelper<TOOLS, UI_MESSAGE>({
           stream: result.stream,
           tools,
-          ...streamOptions,
+          originalMessages,
+          generateMessageId,
+          onStepEnd: onStepEnd ?? onStepFinish,
+          onEnd: onEnd ?? onFinish,
+          messageMetadata,
+          sendReasoning,
+          sendSources,
+          sendStart,
+          sendFinish,
+          onError,
+          redactToolErrors,
         }),
-      );
-    },
+      ),
+    };
+  }
 
-    pipeUIMessageStreamToResponse<UI_MESSAGE extends UIMessage>(
-      response: ServerResponse,
-      options?: UIMessageStreamResponseInit &
-        UIMessageStreamOptions<UI_MESSAGE>,
-    ) {
-      const { streamOptions, init } =
-        splitUIMessageStreamResponseOptions(options);
-      return pipeUIMessageStreamToResponse({
-        response,
-        stream: methods.toUIMessageStream(streamOptions),
-        ...init,
-      });
-    },
-
-    toUIMessageStreamResponse<UI_MESSAGE extends UIMessage>(
-      options?: UIMessageStreamResponseInit &
-        UIMessageStreamOptions<UI_MESSAGE>,
-    ): Response {
-      const { streamOptions, init } =
-        splitUIMessageStreamResponseOptions(options);
-      return createUIMessageStreamResponse({
-        stream: methods.toUIMessageStream(streamOptions),
-        ...init,
-      });
-    },
+  return {
+    toUIMessageStream: options => responseOptions(options).stream,
+    pipeUIMessageStreamToResponse: (response, options) =>
+      pipeUIMessageStreamToResponse({ ...responseOptions(options), response }),
+    toUIMessageStreamResponse: options =>
+      createUIMessageStreamResponse(responseOptions(options)),
   };
-
-  return methods;
 }
 
 /**

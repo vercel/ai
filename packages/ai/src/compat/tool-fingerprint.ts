@@ -1,24 +1,11 @@
 import {
   detectToolDrift,
-  fingerprintTools as coreFingerprintTools,
+  type fingerprintTools as coreFingerprintTools,
 } from '@ai-sdk/core';
-import { adaptSchema } from './adapt-zod-schema';
+import { fingerprintToolsWithSchema } from '@ai-sdk/core/internal';
+import { asSchema } from '@ai-sdk/provider-utils';
 
 export { detectToolDrift };
 
 export const fingerprintTools: typeof coreFingerprintTools = tools =>
-  coreFingerprintTools(
-    Object.fromEntries(
-      Object.keys(tools).map(name => {
-        const tool = tools[name];
-        const inputSchema =
-          tool?.inputSchema != null
-            ? adaptSchema(tool.inputSchema)
-            : tool?.inputSchema;
-        return [
-          name,
-          inputSchema === tool?.inputSchema ? tool : { ...tool, inputSchema },
-        ];
-      }),
-    ),
-  );
+  fingerprintToolsWithSchema(tools, asSchema);

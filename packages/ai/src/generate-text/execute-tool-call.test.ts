@@ -3,18 +3,18 @@ import {
   type Experimental_SandboxSession as SandboxSession,
 } from '@ai-sdk/provider-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type {
-  ToolExecutionEndEvent,
-  ToolExecutionStartEvent,
-  TypedToolCall,
-  TypedToolResult,
+import {
+  TypeValidationError,
+  type ToolExecutionEndEvent,
+  type ToolExecutionStartEvent,
+  type TypedToolCall,
+  type TypedToolResult,
 } from '@ai-sdk/core';
 import {
   executeToolCall,
   mockSandboxSessionFileStubs,
 } from '@ai-sdk/core/test';
 import * as z from 'zod/v4';
-import { TypeValidationError } from '../error';
 
 // mock now function
 const mockNow = vi.hoisted(() => vi.fn(() => 0));

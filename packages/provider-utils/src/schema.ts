@@ -5,10 +5,8 @@ import {
   lazySchema,
   type FlexibleSchema,
   type InferSchema,
-  type LazySchema,
   type Schema,
   type StandardSchema,
-  type ValidationResult,
 } from '@ai-sdk/provider-utils-core';
 import {
   addAdditionalPropertiesToJsonSchema,
@@ -22,13 +20,10 @@ import { zod3ToJsonSchema } from './to-json-schema/zod3-to-json-schema';
 
 export {
   jsonSchema,
-  lazySchema,
   type FlexibleSchema,
   type InferSchema,
-  type LazySchema,
   type Schema,
   type StandardSchema,
-  type ValidationResult,
 };
 
 // Compare the fields used by the adapter, rather than recursively comparing
@@ -48,12 +43,7 @@ export type ZodSchema<SCHEMA = any> =
 export function asSchema<OBJECT>(
   schema: FlexibleSchema<OBJECT> | undefined,
 ): Schema<OBJECT> {
-  return schema != null &&
-    !isSchema(schema) &&
-    '~standard' in schema &&
-    schema['~standard'].vendor === 'zod'
-    ? zodSchema(schema as ZodSchema<OBJECT>)
-    : asCoreSchema(schema);
+  return asCoreSchema(schema == null ? undefined : adaptZodSchema(schema));
 }
 
 export function adaptZodSchema<OBJECT>(

@@ -8,39 +8,9 @@ import type {
   UIMessageStreamOptions,
 } from './stream-text-response';
 
-export type { StreamTextUIResponseMethods, UIMessageStreamOptions };
+export type { UIMessageStreamOptions };
 export type { TextStreamPart } from '@ai-sdk/core';
-export type {
-  ConsumeStreamOptions,
-  TextStreamAbortPart,
-  TextStreamCustomPart,
-  TextStreamErrorPart,
-  TextStreamFilePart,
-  TextStreamFinishPart,
-  TextStreamFinishStepPart,
-  TextStreamPingPart,
-  TextStreamRawPart,
-  TextStreamReasoningDeltaPart,
-  TextStreamReasoningEndPart,
-  TextStreamReasoningFilePart,
-  TextStreamReasoningStartPart,
-  TextStreamSourcePart,
-  TextStreamStartPart,
-  TextStreamStartStepPart,
-  TextStreamSteeringMessagePart,
-  TextStreamTextDeltaPart,
-  TextStreamTextEndPart,
-  TextStreamTextStartPart,
-  TextStreamToolApprovalRequestPart,
-  TextStreamToolApprovalResponsePart,
-  TextStreamToolCallPart,
-  TextStreamToolErrorPart,
-  TextStreamToolInputDeltaPart,
-  TextStreamToolInputEndPart,
-  TextStreamToolInputStartPart,
-  TextStreamToolOutputDeniedPart,
-  TextStreamToolResultPart,
-} from '@ai-sdk/core/internal';
+export type { TextStreamTextEndPart } from '@ai-sdk/core/internal';
 
 /**
  * A result object for accessing different stream types and additional information.

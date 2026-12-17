@@ -4,9 +4,9 @@ import { z as z3 } from 'zod/v3';
 import { z as z4 } from 'zod/v4';
 import {
   signToolApproval,
+  validateApprovedToolApprovals,
   type CollectedToolApprovals,
-} from '@ai-sdk/core/internal';
-import { validateApprovedToolApprovals } from '../compat/validate-tool-approvals';
+} from '../../internal/index';
 
 function createApproval(
   toolCall: CollectedToolApprovals<any>['toolCall'],

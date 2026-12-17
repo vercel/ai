@@ -16,11 +16,4 @@ declare module '@ai-sdk/core' {
   }
 }
 
-export type {
-  CallWarning,
-  CallWarningRegistry,
-  FinishReason,
-  GlobalProviderModelId,
-  LanguageModel,
-  ToolChoice,
-} from '@ai-sdk/core';
+export type { LanguageModel } from '@ai-sdk/core';
