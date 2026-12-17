@@ -1,5 +1,13 @@
 # @ai-sdk/alibaba
 
+## 2.0.107
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - @ai-sdk/provider-utils@5.0.95
+
 ## 2.0.106
 
 ### Patch Changes

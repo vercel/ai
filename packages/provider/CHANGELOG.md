@@ -1,5 +1,13 @@
 # @ai-sdk/provider
 
+## 4.0.43
+
+### Patch Changes
+
+- afb8e01: feat(realtime): add `input-video-append` client event for streaming video frames to realtime models
+
+  The Google realtime model sends frames as Gemini Live realtime video input. OpenAI and xAI realtime models drop video frames, and other realtime models reject them as unsupported.
+
 ## 4.0.42
 
 ### Patch Changes

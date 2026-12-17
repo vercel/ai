@@ -1,5 +1,12 @@
 # @ai-sdk/tool-web-fetch
 
+## 2.0.11
+
+### Patch Changes
+
+- ai@7.1.11
+- @ai-sdk/provider-utils@5.0.95
+
 ## 2.0.10
 
 ### Patch Changes
