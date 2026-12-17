@@ -10,6 +10,8 @@ export type MistralChatModelId =
   | 'ministral-3b-latest'
   | 'ministral-8b-latest'
   | 'ministral-14b-latest'
+  | 'mistral-5-flash'
+  | 'mistral-5-nano'
   | 'mistral-large-latest'
   | 'mistral-medium-latest'
   | 'mistral-medium-3'
