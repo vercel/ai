@@ -1,9 +1,5 @@
 import { createCitationSchema } from '../types/citation';
-import {
-  TypeValidationError,
-  type JSONObject,
-  type JSONValue,
-} from '@ai-sdk/provider';
+import { TypeValidationError } from '@ai-sdk/provider';
 import {
   lazySchema,
   safeValidateTypes,
@@ -14,10 +10,9 @@ import {
   type Tool,
 } from '@ai-sdk/provider-utils';
 import { InvalidArgumentError } from '../error';
-import type { ProviderMetadata } from '../types/provider-metadata';
 import { getOwn } from '../util/get-own';
 import { isDeepEqualData } from '../util/is-deep-equal-data';
-import { normalizeJsonValue } from '../util/normalize-json-value';
+import { createMiniJsonValueSchemas } from '../util/mini-json-value-schemas';
 import { z, type ZodOutput, type ZodType } from '../util/zod';
 import type {
   DataUIPart,
@@ -29,56 +24,6 @@ import type {
 } from './ui-messages';
 import { markToolPartAsUnavailable } from './unavailable-tool';
 import { warnIfUIMessageHasDeprecatedRawInput } from './warn-if-ui-message-has-deprecated-raw-input';
-
-/**
- * Validates a JSON value in a single pass and reports an invalid JSON value
- * with a single issue.
- *
- * UI messages are untrusted input. The recursive JSON value schema tries
- * every alternative for every nested value and returns a copy of the value,
- * so accepting a value would need several times the memory of the value. It
- * also reports the issues of every alternative at every nesting level around
- * an invalid value, so the size of a validation error would grow much faster
- * than the input.
- */
-const jsonValueSchema = z.pipe(
-  z.unknown(),
-  z.transform((value: unknown, context) => {
-    const result = normalizeJsonValue(value);
-
-    if (!result.success) {
-      context.issues.push({
-        code: 'custom',
-        message:
-          'Invalid JSON value. Expected null, a string, a finite number, ' +
-          'a boolean, an array, or an object.',
-        input: value,
-        path: result.path,
-      });
-
-      return z.NEVER;
-    }
-
-    return result.value;
-  }),
-);
-
-// The values of the records are JSON values that have already been validated.
-const validatedJsonValueSchema = z.custom<JSONValue | undefined>();
-
-const toolMetadataSchema: ZodType<JSONObject> = z.pipe(
-  jsonValueSchema,
-  z.record(z.string(), validatedJsonValueSchema),
-);
-
-const providerMetadataSchema: ZodType<ProviderMetadata> = z.pipe(
-  jsonValueSchema,
-  z.record(z.string(), z.record(z.string(), validatedJsonValueSchema)),
-);
-
-const providerReferenceSchema = z.record(z.string(), z.string());
-
-const uiCitationSchema = createCitationSchema(providerMetadataSchema);
 
 function isEmptyObject(value: unknown): value is Record<string, never> {
   return (
@@ -148,6 +93,11 @@ function arrayUntilFirstInvalidElement<SCHEMA extends ZodType>(
 }
 
 const uiMessagesSchema = lazySchema(() => {
+  const { toolMetadataSchema, providerMetadataSchema } =
+    createMiniJsonValueSchemas();
+  const providerReferenceSchema = z.record(z.string(), z.string());
+  const uiCitationSchema = createCitationSchema(providerMetadataSchema);
+
   const approvalRequestedSchema = z.object({
     id: z.string(),
     approved: z.optional(z.never()),
