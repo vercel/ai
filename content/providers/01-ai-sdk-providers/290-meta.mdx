@@ -6,9 +6,10 @@ description: Use Meta Muse models with the AI SDK through the Meta Model API.
 # Meta Provider
 
 The [Meta](https://dev.meta.ai) provider supports Muse language models through
-the [Responses API](https://dev.meta.ai/docs/protocols/responses) and Muse Image
-through the [images API](https://dev.meta.ai/docs/image-generation) of the Meta
-Model API.
+the [Responses API](https://dev.meta.ai/docs/protocols/responses), Muse Image
+through the [images API](https://dev.meta.ai/docs/muse-image), and Muse Video
+through the [videos API](https://dev.meta.ai/docs/muse-video) of the Meta Model
+API.
 
 ## Setup
 
@@ -293,8 +294,8 @@ const sources = result.sources;
 Meta recommends a stable identifier for the end user behind a request, and
 requires one for some accounts. Requests without an identifier then fail with
 the message `This request requires an end-user identifier`. Set
-`safetyIdentifier` for language models, and `user` for
-[image models](#image-model-options):
+`safetyIdentifier` for language and [video models](#video-model-options), and
+`user` for [image models](#image-model-options):
 
 ```ts
 import { meta, type MetaLanguageModelResponsesOptions } from '@ai-sdk/meta';
@@ -446,33 +447,146 @@ const { image } = await generateImage({
 
 {/* model-capabilities:meta-image:end */}
 
+## Video Models
+
+Create a Muse Video model with `meta.video()` or `meta.videoModel()`:
+
+```ts
+import { meta } from '@ai-sdk/meta';
+import { experimental_generateVideo as generateVideo } from 'ai';
+
+const { video, providerMetadata } = await generateVideo({
+  model: meta.video('muse-video-2.0'),
+  prompt:
+    'A paper boat floats down a calm forest stream at sunrise. Static camera, soft water sounds.',
+  duration: 4,
+  aspectRatio: '16:9',
+  poll: { intervalMs: 10_000, timeoutMs: 600_000 },
+});
+
+console.log(providerMetadata.meta);
+```
+
+Muse Video 2 generates MP4 clips with audio at a fixed 24 fps, 4 to 30 seconds
+long (default 10 seconds), at 720p in `16:9` (default), `9:16`, `4:3`, `3:4`,
+`1:1`, or `21:9`. Every request needs a prompt. Standard `resolution` values
+that match Meta's 720p frame sizes (`1280x720`, `720x1280`, `960x720`,
+`720x960`, `720x720`, `1680x720`) map to `720p` and the matching ratio. `seed`,
+`n > 1` per call, `last_frame` frame images, `fps` other than `24`, and
+`generateAudio: false` are unsupported and emit warnings.
+
+Generation is asynchronous: `experimental_generateVideo` creates a job, polls it
+until it finishes (Meta recommends polling every 10 to 20 seconds), and downloads
+the MP4. Meta keeps completed videos for 30 days.
+
+### References and Continuation
+
+Name reference media in the prompt as `@Image1`, `@Video1`, `@Audio1`, and so
+on. `prompt.image` and a `first_frame` frame image are sent as ordinary
+reference images ahead of `referenceImages`, so describe their role in the
+prompt. Pass video or audio `inputReferences` with a `mediaType`; untyped URLs
+are sent as images with a warning. Use `previousVideo` to continue from the
+final frame of an earlier clip, and refer to it as "the previous video":
+
+```ts
+import { meta, type MetaVideoModelOptions } from '@ai-sdk/meta';
+import { experimental_generateVideo as generateVideo } from 'ai';
+
+const nextShot = await generateVideo({
+  model: meta.video('muse-video-2.0'),
+  prompt:
+    'Continue from the previous video. The paper boat drifts past a mossy stone as a golden leaf lands on the water.',
+  duration: 4,
+  providerOptions: {
+    meta: {
+      previousVideo: { videoId: 'video_abc123' },
+    } satisfies MetaVideoModelOptions,
+  },
+});
+```
+
+Input videos (`referenceVideos` and `previousVideo`) must be MP4 or MOV at
+24 fps, use one of the 720p frame sizes above with no rotation metadata, and be
+at least 4 seconds long. A request can include at most 30 seconds of input
+video in total.
+
+### Video Model Options
+
+The following options are available under `providerOptions.meta`. Their type is
+`MetaVideoModelOptions`.
+
+- **referenceImages** _Array&lt;&#123; fileId: string &#125; | &#123; imageUrl: string &#125;&gt;_:
+  Up to 20 reference images.
+- **referenceVideos** _Array&lt;&#123; videoUrl: string &#125; | &#123; fileId: string &#125; | &#123; videoId: string &#125;&gt;_:
+  Up to 5 reference videos.
+- **referenceAudios** _Array&lt;&#123; audioUrl: string &#125; | &#123; fileId: string &#125;&gt;_:
+  Up to 5 reference voice or music clips.
+- **previousVideo** _&#123; videoUrl: string &#125; | &#123; fileId: string &#125; | &#123; videoId: string &#125;_:
+  A clip to continue from its final frame.
+- **ratio** _'16:9' | '9:16' | '4:3' | '3:4' | '1:1' | '21:9'_:
+  Output aspect ratio. Takes precedence over `aspectRatio`. Defaults to `16:9`.
+- **resolution** _'720p'_:
+  Output resolution tier. Takes precedence over `resolution`. Defaults to `720p`.
+- **safetyIdentifier** _string_:
+  A stable identifier for the end user, up to 64 characters.
+
+### Video Provider Metadata and Errors
+
+`providerMetadata.meta` (`MetaVideoProviderMetadata`) contains the job `id`
+(usable as `{ videoId }` in `previousVideo` or `referenceVideos`), `seconds`,
+`size`, `createdAt`, `completedAt`, `referenceVideoCount`, `hasPreviousVideo`,
+`usage` when Meta returns it, and a `videos` array with one entry per job.
+
+A job that ends with `status: 'failed'` throws an error with Meta's `code`,
+`message`, `retryable` flag, and block reasons. If a job completes but its MP4
+cannot be downloaded, `MetaVideoContentDeliveryError`
+(`code: 'content_unavailable'`) carries the `videoId` and the job metadata, so a
+rendered clip is not mistaken for a failed render.
+
+### Video Model Capabilities
+
+{/* model-capabilities:meta-video:start */}
+
+| Model            | Image Input | First Frame                                                                     | Last Frame | Reference Images | Reference Video | Audio                                                                | Aspect Ratio | Resolution | Duration  | FPS                           | Seed      |
+| ---------------- | ----------- | ------------------------------------------------------------------------------- | ---------- | ---------------- | --------------- | -------------------------------------------------------------------- | ------------ | ---------- | --------- | ----------------------------- | --------- |
+| `muse-video-2.0` | <Check />   | Conditional: Sent as an ordinary reference image; steer its role in the prompt. | <Cross />  | <Check />        | <Check />       | Conditional: Audio is always generated; disabling it is unsupported. | <Check />    | <Check />  | <Check /> | Conditional: Fixed at 24 fps. | <Cross /> |
+
+{/* model-capabilities:meta-video:end */}
+
 ## Provider Option Reference
 
 The following option definitions are generated from the provider catalog.
 
 {/* model-capabilities:meta-provider-options:start */}
 
-| Operation | Option                 | Description                                                                     |
-| --------- | ---------------------- | ------------------------------------------------------------------------------- |
-| language  | `include`              | Additional output to include, such as encrypted reasoning for stored responses. |
-| language  | `instructions`         | Developer-level instructions for the request.                                   |
-| language  | `maxToolCalls`         | Maximum number of built-in tool calls.                                          |
-| language  | `metadata`             | Metadata to store with the response.                                            |
-| language  | `parallelToolCalls`    | Allow multiple tool calls in a single turn.                                     |
-| language  | `previousResponseId`   | Previous response ID to continue from.                                          |
-| language  | `promptCacheKey`       | Groups similar requests to improve cache hit rates.                             |
-| language  | `promptCacheRetention` | Prompt cache retention policy.                                                  |
-| language  | `reasoningEffort`      | Reasoning effort. Reasoning cannot be disabled; `none` is sent as `minimal`.    |
-| language  | `reasoningSummary`     | Reasoning summary level. Defaults to `detailed`.                                |
-| language  | `safetyIdentifier`     | Stable end-user identifier for abuse detection.                                 |
-| language  | `store`                | Store the response for later retrieval. Defaults to `false`.                    |
-| language  | `strictJsonSchema`     | Use strict JSON schema validation.                                              |
-| language  | `systemMessageMode`    | Role used for system messages.                                                  |
-| image     | `outputFormat`         | File type of the generated images.                                              |
-| image     | `reasoningStrength`    | How much the image generator refines its output.                                |
-| image     | `moderation`           | Moderation level.                                                               |
-| image     | `temperature`          | Sampling temperature for the planning step.                                     |
-| image     | `user`                 | End-user identifier for abuse detection.                                        |
-| image     | `toolEnablement`       | Tools the image generator may use before it renders.                            |
+| Operation | Option                 | Description                                                                                                     |
+| --------- | ---------------------- | --------------------------------------------------------------------------------------------------------------- |
+| language  | `include`              | Additional output to include, such as encrypted reasoning for stored responses.                                 |
+| language  | `instructions`         | Developer-level instructions for the request.                                                                   |
+| language  | `maxToolCalls`         | Maximum number of built-in tool calls.                                                                          |
+| language  | `metadata`             | Metadata to store with the response.                                                                            |
+| language  | `parallelToolCalls`    | Allow multiple tool calls in a single turn.                                                                     |
+| language  | `previousResponseId`   | Previous response ID to continue from.                                                                          |
+| language  | `promptCacheKey`       | Groups similar requests to improve cache hit rates.                                                             |
+| language  | `promptCacheRetention` | Prompt cache retention policy.                                                                                  |
+| language  | `reasoningEffort`      | Reasoning effort. Reasoning cannot be disabled; `none` is sent as `minimal`.                                    |
+| language  | `reasoningSummary`     | Reasoning summary level. Defaults to `detailed`.                                                                |
+| language  | `safetyIdentifier`     | Stable end-user identifier for abuse detection.                                                                 |
+| language  | `store`                | Store the response for later retrieval. Defaults to `false`.                                                    |
+| language  | `strictJsonSchema`     | Use strict JSON schema validation.                                                                              |
+| language  | `systemMessageMode`    | Role used for system messages.                                                                                  |
+| image     | `outputFormat`         | File type of the generated images.                                                                              |
+| image     | `reasoningStrength`    | How much the image generator refines its output.                                                                |
+| image     | `moderation`           | Moderation level.                                                                                               |
+| image     | `temperature`          | Sampling temperature for the planning step.                                                                     |
+| image     | `user`                 | End-user identifier for abuse detection.                                                                        |
+| image     | `toolEnablement`       | Tools the image generator may use before it renders.                                                            |
+| video     | `referenceImages`      | Up to 20 reference images (`fileId` or `imageUrl`), named `@Image1`, `@Image2`, ... in the prompt.              |
+| video     | `referenceVideos`      | Up to 5 reference videos (`videoUrl`, `fileId`, or `videoId`), named `@Video1`, `@Video2`, ... in the prompt.   |
+| video     | `referenceAudios`      | Up to 5 reference voice or music clips (`audioUrl` or `fileId`), named `@Audio1`, `@Audio2`, ... in the prompt. |
+| video     | `previousVideo`        | A clip to continue from its final frame (`videoUrl`, `fileId`, or `videoId`).                                   |
+| video     | `ratio`                | Output aspect ratio (`16:9`, `9:16`, `4:3`, `3:4`, `1:1`, or `21:9`). Overrides `aspectRatio`.                  |
+| video     | `resolution`           | Output resolution tier (`720p`). Overrides `resolution`.                                                        |
+| video     | `safetyIdentifier`     | Stable end-user identifier, up to 64 characters, for abuse detection.                                           |
 
 {/* model-capabilities:meta-provider-options:end */}

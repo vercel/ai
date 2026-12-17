@@ -1,8 +1,11 @@
 import {
   NoSuchModelError,
+  type Experimental_VideoModelV4,
+  type ExtensibleProviderOptions,
   type ImageModelV4,
   type LanguageModelV4,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   generateId,
@@ -18,7 +21,17 @@ import type { MetaImageModelId } from './meta-image-model-options';
 import { MetaResponsesLanguageModel } from './meta-responses-language-model';
 import type { MetaResponsesModelId } from './meta-responses-language-model-options';
 import { metaTools } from './meta-tools';
+import { MetaVideoModel } from './meta-video-model';
+import type {
+  MetaVideoModelId,
+  MetaVideoModelOptions,
+} from './meta-video-model-options';
 import { VERSION } from './version';
+
+type MetaTypedVideoModel = WithProviderOptions<
+  Experimental_VideoModelV4,
+  { meta?: ExtensibleProviderOptions<MetaVideoModelOptions> }
+>;
 
 export interface MetaProvider extends ProviderV4 {
   /**
@@ -45,6 +58,16 @@ export interface MetaProvider extends ProviderV4 {
    * Creates a Meta model for image generation and editing.
    */
   imageModel(modelId: MetaImageModelId): ImageModelV4;
+
+  /**
+   * Creates a Meta model for video generation.
+   */
+  video(modelId: MetaVideoModelId): MetaTypedVideoModel;
+
+  /**
+   * Creates a Meta model for video generation.
+   */
+  videoModel(modelId: MetaVideoModelId): MetaTypedVideoModel;
 
   /**
    * Tools that Meta runs for the model on the Responses API.
@@ -117,6 +140,14 @@ export function createMeta(options: MetaProviderSettings = {}): MetaProvider {
       fetch: options.fetch,
     });
 
+  const createVideoModel = (modelId: MetaVideoModelId): MetaTypedVideoModel =>
+    new MetaVideoModel(modelId, {
+      provider: 'meta.video',
+      baseURL,
+      headers: getHeaders,
+      fetch: options.fetch,
+    });
+
   const provider = (modelId: MetaResponsesModelId) =>
     createResponsesModel(modelId);
 
@@ -125,6 +156,8 @@ export function createMeta(options: MetaProviderSettings = {}): MetaProvider {
   provider.responses = createResponsesModel;
   provider.imageModel = createImageModel;
   provider.image = createImageModel;
+  provider.videoModel = createVideoModel;
+  provider.video = createVideoModel;
   provider.embeddingModel = (modelId: string) => {
     throw new NoSuchModelError({ modelId, modelType: 'embeddingModel' });
   };

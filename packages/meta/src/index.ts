@@ -6,6 +6,23 @@ export type {
   MetaImageModelOptions,
 } from './meta-image-model-options';
 export type {
+  MetaVideoAudioReference,
+  MetaVideoImageReference,
+  MetaVideoModelId,
+  MetaVideoModelOptions,
+  MetaVideoRatio,
+  MetaVideoResolution,
+  MetaVideoVideoReference,
+} from './meta-video-model-options';
+export { MetaVideoContentDeliveryError } from './meta-video-model';
+export type {
+  MetaVideoBlockReason,
+  MetaVideoErrorMetadata,
+  MetaVideoJobMetadata,
+  MetaVideoProviderMetadata,
+  MetaVideoUsageMetadata,
+} from './meta-video-model';
+export type {
   MetaLanguageModelResponsesOptions,
   MetaResponsesModelId,
 } from './meta-responses-language-model-options';

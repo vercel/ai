@@ -49,6 +49,8 @@ describe('lazy schema initialization', () => {
     // Responses schemas belong to @ai-sdk/openai, so import this package's
     // schema modules directly.
     await import('./meta-image-model');
+    await import('./meta-video-model');
+    await import('./meta-video-model-options');
     await import('./meta-error');
     expect(constructed).not.toHaveBeenCalled();
   });
