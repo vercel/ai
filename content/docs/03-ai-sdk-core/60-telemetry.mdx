@@ -814,6 +814,7 @@ span named for its operation ID, including any retries. The span includes
 `gen_ai.operation.name`, `gen_ai.provider.name`, and `ai.batch.id` when available.
 Additional attributes depend on the operation.
 
+- `gen_ai.request.model` on submission when all requests use the same model.
 - `ai.batch.request_count`, `ai.batch.models`, and `ai.batch.model_request_counts` on submission. The last attribute is a JSON array of `{ modelId, requestCount }` entries.
 - `ai.batch.status` and, when provided, `ai.batch.request_counts.total`, `.pending`, `.completed`, and `.failed` on submission and status checks.
 - `ai.batch.result_counts.succeeded`, `.failed`, `.cancelled`, and `.expired` on result retrieval.
