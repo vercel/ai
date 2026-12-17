@@ -966,6 +966,7 @@ export class ClaudeCodeDrive {
               ],
         mcpServers: getMcpServers({
           tools: settings.activeTools,
+          mcpServers: settings.mcpServers,
           hostToolResults,
           mcp,
         }),
@@ -2009,10 +2010,11 @@ type TurnMcp = {
  */
 function getMcpServers(options: {
   tools: HarnessV2TurnSettings['activeTools'];
+  mcpServers?: HarnessV2TurnSettings['mcpServers'];
   hostToolResults: HostToolResults;
   mcp?: TurnMcp;
 }): NonNullable<Options['mcpServers']> {
-  const { tools, hostToolResults, mcp } = options;
+  const { tools, mcpServers, hostToolResults, mcp } = options;
   const servers: NonNullable<Options['mcpServers']> = Object.create(null);
   if (tools.length > 0) {
     servers[HOST_TOOL_SERVER_NAME] = createToolServer({
@@ -2024,7 +2026,10 @@ function getMcpServers(options: {
   for (const server of mcp?.catalog.servers ?? []) {
     servers[server.name] = createToolServer({
       name: server.name,
-      tools: getMcpToolSpecs(server),
+      tools: getMcpToolSpecs({
+        server,
+        deferLoading: mcpServers?.[server.name]?.deferLoading,
+      }),
       results: mcp!.results,
     });
   }

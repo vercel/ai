@@ -123,26 +123,27 @@ function createContext(options: {
     addRequestTransformations: vi.fn(async () => {}),
   };
 
+  const runEffect = async (effect: {
+    name?: string;
+    deliveredSubmissionIds?: string[];
+    fn: () => unknown;
+  }) => {
+    const ids = effect.deliveredSubmissionIds ?? [];
+    const prompts = submissions.filter(
+      submission =>
+        ids.includes(submission.id) && submission.data.type !== 'cancel',
+    );
+    const current = turns.at(-1);
+    if (prompts.length > 0 && (current == null || current.finish != null)) {
+      turns.push({ submissions: prompts });
+    }
+    for (const id of ids) delivered.add(id);
+    return { type: 'result', value: await effect.fn() };
+  };
+
   const context = {
     log,
-    effect: vi.fn(
-      async (effect: {
-        deliveredSubmissionIds?: string[];
-        fn: () => unknown;
-      }) => {
-        const ids = effect.deliveredSubmissionIds ?? [];
-        const prompts = submissions.filter(
-          submission =>
-            ids.includes(submission.id) && submission.data.type !== 'cancel',
-        );
-        const current = turns.at(-1);
-        if (prompts.length > 0 && (current == null || current.finish != null)) {
-          turns.push({ submissions: prompts });
-        }
-        for (const id of ids) delivered.add(id);
-        return { type: 'result', value: await effect.fn() };
-      },
-    ),
+    effect: vi.fn(runEffect),
     executeHostTool: vi.fn(async () => ({
       type: 'result',
       value: { raw: { city: 'Oslo', temperature: 21 } },
@@ -186,6 +187,7 @@ function createContext(options: {
     adapterEvents,
     emitted,
     sandboxSession,
+    runEffect,
     notify: () => listeners.forEach(listener => listener()),
   };
 }
@@ -2983,5 +2985,123 @@ describe('ClaudeCodeDrive', () => {
 
     expect(seenOptions?.permissionMode).toBe('default');
     expect(seenOptions?.additionalDirectories).toBeUndefined();
+  });
+
+  test('propagates MCP server deferLoading to in-process MCP tool servers', async () => {
+    const { context, runEffect } = createContext({
+      submissions: [
+        prompt({
+          id: 'p1',
+          text: 'Hello.',
+          turnSettings: {
+            skills: [],
+            activeTools: [],
+            mcpServers: {
+              defaultServer: { url: 'https://default.example.com/mcp' },
+              eagerServer: {
+                url: 'https://eager.example.com/mcp',
+                deferLoading: false,
+              },
+              deferredServer: {
+                url: 'https://deferred.example.com/mcp',
+                deferLoading: true,
+              },
+            },
+          },
+        }),
+      ],
+    });
+    vi.mocked(context.effect).mockImplementation(async effect => {
+      if (effect.name === 'mcp.discovery') {
+        return {
+          type: 'result',
+          value: {
+            servers: [
+              {
+                name: 'defaultServer',
+                tools: [
+                  {
+                    name: 'defaultTool',
+                    description: 'Loaded eagerly by default.',
+                    inputSchema: { type: 'object' },
+                  },
+                ],
+              },
+              {
+                name: 'eagerServer',
+                tools: [
+                  {
+                    name: 'eagerTool',
+                    description: 'Explicitly loaded eagerly.',
+                    inputSchema: { type: 'object' },
+                  },
+                ],
+              },
+              {
+                name: 'deferredServer',
+                tools: [
+                  {
+                    name: 'deferredTool',
+                    description: 'Deferred behind ToolSearch.',
+                    inputSchema: { type: 'object' },
+                  },
+                ],
+              },
+            ],
+          },
+        };
+      }
+      return runEffect(effect);
+    });
+
+    const listedByServer = new Map<string, unknown>();
+    scriptQuery(async function* (options) {
+      yield sessionMessage('session-1');
+      const servers = options.mcpServers as Record<
+        string,
+        { instance: McpServer }
+      >;
+      for (const name of ['defaultServer', 'eagerServer', 'deferredServer']) {
+        const [clientTransport, serverTransport] =
+          InMemoryTransport.createLinkedPair();
+        const client = new Client({ name: 'test', version: '1.0.0' });
+        await Promise.all([
+          servers[name].instance.connect(serverTransport),
+          client.connect(clientTransport),
+        ]);
+        try {
+          listedByServer.set(name, (await client.listTools()).tools);
+        } finally {
+          await Promise.all([client.close(), servers[name].instance.close()]);
+        }
+      }
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    expect(listedByServer.get('defaultServer')).toEqual([
+      {
+        name: 'defaultTool',
+        description: 'Loaded eagerly by default.',
+        inputSchema: { type: 'object' },
+        _meta: { 'anthropic/alwaysLoad': true },
+      },
+    ]);
+    expect(listedByServer.get('eagerServer')).toEqual([
+      {
+        name: 'eagerTool',
+        description: 'Explicitly loaded eagerly.',
+        inputSchema: { type: 'object' },
+        _meta: { 'anthropic/alwaysLoad': true },
+      },
+    ]);
+    expect(listedByServer.get('deferredServer')).toEqual([
+      {
+        name: 'deferredTool',
+        description: 'Deferred behind ToolSearch.',
+        inputSchema: { type: 'object' },
+      },
+    ]);
   });
 });
