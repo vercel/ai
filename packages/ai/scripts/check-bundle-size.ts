@@ -29,13 +29,14 @@ const BROWSER_LIMIT = 696 * 1024;
 const TOOL_LIMIT = 8 * 1024;
 
 /*
- * Stopgap limit bump to accommodate the `@vercel/oidc` v6.0.3 bundle size
- * overhead (~155 KiB in Node single-file bundles, ~10.5 KiB in browser
- * bundles). Monitor upstream `@vercel/oidc` releases for bundle size
- * reductions and lower these limits again when possible.
+ * Stopgap limit bump to accommodate the remaining `@vercel/oidc` v6.0.4 bundle
+ * size overhead (~63 KiB in Node single-file bundles after dropping its bundled
+ * `zod` copy of ~92 KiB, ~10.5 KiB in browser bundles). Monitor upstream
+ * `@vercel/oidc` releases for further bundle size reductions and lower these
+ * limits again when possible.
  */
-const NODE_LIMIT = 875 * 1024;
-const NODE_GENERATE_TEXT_LIMIT = 490 * 1024;
+const NODE_LIMIT = 767 * 1024;
+const NODE_GENERATE_TEXT_LIMIT = 378 * 1024;
 const BROWSER_GENERATE_TEXT_LIMIT = 315 * 1024;
 
 interface BundleResult {
