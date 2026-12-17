@@ -44,6 +44,63 @@ test('the packed Gateway entry isolates the optional model catalog', async () =>
   assert.equal(typeof gatewayModelCapabilities, 'function');
 });
 
+test('the packed ai entry is a pure barrel and drops Zod for zero-Zod exports', async () => {
+  const entry = new URL(import.meta.resolve('ai'));
+  const source = ts.createSourceFile(
+    entry.pathname,
+    await readFile(entry, 'utf8'),
+    ts.ScriptTarget.Latest,
+  );
+  for (const statement of source.statements) {
+    assert(
+      ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement),
+      'Keep runtime code out of the ai root entry so Turbopack and other bundlers can tree-shake unused chunks.',
+    );
+    if (ts.isImportDeclaration(statement)) {
+      assert(
+        statement.importClause != null,
+        'Avoid bare side-effect imports in the ai root entry.',
+      );
+    }
+  }
+
+  for (const exportName of [
+    'wrapLanguageModel',
+    'validateModelMessages',
+    'createUIMessageStreamResponse',
+    'tool',
+  ]) {
+    const result = await build({
+      absWorkingDir: consumer,
+      stdin: {
+        contents: `export { ${exportName} } from 'ai';`,
+        resolveDir: consumer,
+        loader: 'js',
+      },
+      bundle: true,
+      platform: 'browser',
+      format: 'esm',
+      target: 'es2022',
+      minify: true,
+      treeShaking: true,
+      metafile: true,
+      write: false,
+      conditions: ['browser'],
+      external: ['arktype', 'effect', '@valibot/to-json-schema'],
+    });
+    const output = Object.values(result.metafile.outputs)[0];
+    const zodInputs = Object.entries(output.inputs).filter(
+      ([file, info]) =>
+        file.replace(/\\/g, '/').includes('/zod/') && info.bytesInOutput > 0,
+    );
+    assert.deepEqual(
+      zodInputs,
+      [],
+      `Expected ${exportName} from packed 'ai' to bundle 0 bytes of Zod.`,
+    );
+  }
+});
+
 test(
   'Next.js production server validates schemas and generates and streams through a provider',
   {
