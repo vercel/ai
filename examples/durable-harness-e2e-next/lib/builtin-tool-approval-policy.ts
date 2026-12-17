@@ -19,21 +19,19 @@ export const builtinToolApprovalPolicy: BuiltinToolApprovalPolicy = {
       ],
     },
     /*
-     * Only auto-approve shell commands that cannot read arbitrary file contents.
-     * `fileReads` rules (such as `/**\/.env*`) only apply to dedicated file
-     * tools, so file-reading commands like `cat`, `head`, `tail`, `grep`, `rg`,
-     * and `git diff` must remain under `user-approval`.
+     * Only auto-approve shell commands that cannot read or write arbitrary file
+     * contents. `fileReads` and `fileEdits` rules (such as `/**\/.env*`) only
+     * apply to dedicated file tools, so file-reading commands and unrestricted
+     * `git` flag prefixes (e.g. `git log -p`, `git log --output=...`) must
+     * remain under `user-approval`.
      */
     bashCommands: {
       status: 'user-approval',
       rules: [
         { prefix: ['ls'], status: 'approved' },
-        { prefix: ['pwd'], status: 'approved' },
+        { exact: ['pwd'], status: 'approved' },
         { prefix: ['which'], status: 'approved' },
-        {
-          prefix: ['git', ['status', 'log', 'branch']],
-          status: 'approved',
-        },
+        { exact: ['git', 'status'], status: 'approved' },
       ],
     },
   },
