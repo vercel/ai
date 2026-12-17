@@ -13,6 +13,7 @@ class VueChatState<
   private statusRef = ref<ChatStatus>('ready');
   private errorRef = ref<Error | undefined>(undefined);
   private queuedMessagesRef = ref([]) as Ref<UI_MESSAGE[]>;
+  private queuedSteeringMessagesRef = ref([]) as Ref<UI_MESSAGE[]>;
 
   constructor(messages?: UI_MESSAGE[]) {
     this.messagesRef = ref(messages ?? []) as Ref<UI_MESSAGE[]>;
@@ -48,6 +49,16 @@ class VueChatState<
 
   set experimental_queuedMessages(experimental_queuedMessages: UI_MESSAGE[]) {
     this.queuedMessagesRef.value = experimental_queuedMessages;
+  }
+
+  get experimental_queuedSteeringMessages(): UI_MESSAGE[] {
+    return this.queuedSteeringMessagesRef.value;
+  }
+
+  set experimental_queuedSteeringMessages(
+    experimental_queuedSteeringMessages: UI_MESSAGE[],
+  ) {
+    this.queuedSteeringMessagesRef.value = experimental_queuedSteeringMessages;
   }
 
   pushMessage = (message: UI_MESSAGE) => {
