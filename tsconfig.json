@@ -112,6 +112,9 @@
       "path": "packages/mcp"
     },
     {
+      "path": "packages/meta"
+    },
+    {
       "path": "packages/minimax"
     },
     {
