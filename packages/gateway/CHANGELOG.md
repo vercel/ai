@@ -1,5 +1,12 @@
 # @ai-sdk/gateway
 
+## 4.0.174
+
+### Patch Changes
+
+- ec3590a: feat(gateway): add `speed` and `allowFallbackFromFast` to `GatewayProviderOptions` and expose the existing `'fast'` `serviceTier` alias for `'priority'` in the SDK types
+- 8918723: Add model IDs for Mistral 5 Flash and Nano.
+
 ## 4.0.173
 
 ### Patch Changes

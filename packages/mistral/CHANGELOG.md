@@ -1,5 +1,11 @@
 # @ai-sdk/mistral
 
+## 4.0.103
+
+### Patch Changes
+
+- 8918723: Add model IDs for Mistral 5 Flash and Nano.
+
 ## 4.0.102
 
 ### Patch Changes
