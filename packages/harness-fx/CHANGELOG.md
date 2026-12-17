@@ -1,5 +1,12 @@
 # @ai-sdk/harness-fx
 
+## 2.0.5
+
+### Patch Changes
+
+- Updated dependencies [4ed66cc]
+  - @ai-sdk/harness@2.0.5
+
 ## 2.0.4
 
 ### Patch Changes

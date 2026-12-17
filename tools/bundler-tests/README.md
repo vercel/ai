@@ -27,10 +27,14 @@ source aliases, or access to the monorepo's `node_modules` through ancestor path
 `transpilePackages` forces webpack to process the published SDK output in the
 Next.js server bundle.
 
-A structural check guards the Gateway package layout used by Turbopack. It
-checks that the root contains only imports and exports, the runtime entries
-do not import the catalog, and the capability lookup remains exported. The
-suite does not build a Turbopack client application.
+A structural check guards the Gateway and `ai` package layouts used by
+Turbopack. For Gateway, it checks that the root contains only imports and
+exports, the runtime entries do not import the catalog, and the capability
+lookup remains exported. For `ai`, it checks that the root entry contains only
+named imports and exports with no runtime code and that zero-Zod exports
+(`wrapLanguageModel`, `validateModelMessages`, `createUIMessageStreamResponse`,
+and `tool`) bundle with 0 bytes of Zod. The suite does not build a Turbopack
+client application.
 
 The server test exercises JSON Schema conversion, valid and invalid input,
 lazy UI-message validation, and `generateText`/`streamText` through the real

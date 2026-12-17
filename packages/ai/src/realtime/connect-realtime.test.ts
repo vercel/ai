@@ -147,9 +147,32 @@ describe('connectRealtime', () => {
     },
   );
 
-  it('sends nothing on open without a session config', async () => {
-    const { socket } = await open();
+  it.each(['session-update', 'session-start'] as const)(
+    'starts with an empty config for %s when sessionConfig is omitted',
+    async startup => {
+      const model = createModel({
+        capabilities: {
+          conversation: 'continuous',
+          transports: ['websocket'],
+          startup,
+        },
+      });
+      const { socket } = await open({ model });
+      expect(socket.sent).toEqual([
+        JSON.stringify({ wire: startup, event: { type: startup, config: {} } }),
+      ]);
+    },
+  );
+
+  it('lets the caller start the session manually with sessionConfig: false', async () => {
+    const { connection, socket } = await open({ sessionConfig: false });
     expect(socket.sent).toEqual([]);
+    const event = {
+      type: 'session-update',
+      config: { instructions: 'Be brief.' },
+    } as const;
+    await connection.send(event);
+    expect(socket.sent).toEqual([JSON.stringify({ wire: event.type, event })]);
   });
 
   it('sends events in call order and skips events serialized to null', async () => {
@@ -165,7 +188,7 @@ describe('connectRealtime', () => {
         return { type: event.type };
       },
     });
-    const { connection, socket } = await open({ model });
+    const { connection, socket } = await open({ model, sessionConfig: false });
 
     await Promise.all([
       connection.send({ type: 'input-audio-append', audio: 'AA==' }),
@@ -188,7 +211,7 @@ describe('connectRealtime', () => {
         return { type: event.type };
       },
     });
-    const { connection, socket } = await open({ model });
+    const { connection, socket } = await open({ model, sessionConfig: false });
 
     await expect(
       connection.send({ type: 'session-start', config: {} }),
@@ -285,7 +308,7 @@ describe('connectRealtime', () => {
       getHealthCheckResponse: raw =>
         (raw as { type?: string }).type === 'ping' ? { type: 'pong' } : null,
     });
-    const { socket } = await open({ model });
+    const { socket } = await open({ model, sessionConfig: false });
 
     socket.serverSend({ type: 'ping' });
     socket.serverSend({ type: 'other' });
@@ -342,7 +365,7 @@ describe('connectRealtime', () => {
 
   describe('close', () => {
     it('closes the socket for models without session-close finalization', async () => {
-      const { connection, socket } = await open();
+      const { connection, socket } = await open({ sessionConfig: false });
       await connection.close();
 
       expect(socket.sent).toEqual([]);
@@ -359,7 +382,10 @@ describe('connectRealtime', () => {
           finalization: 'session-close',
         },
       });
-      const { connection, socket } = await open({ model });
+      const { connection, socket } = await open({
+        model,
+        sessionConfig: false,
+      });
 
       let closed = false;
       const closing = connection.close().then(() => {
@@ -395,6 +421,7 @@ describe('connectRealtime', () => {
 
     it('shares the first close deadline and rejects new sends during shutdown', async () => {
       const { connection, socket } = await open({
+        sessionConfig: false,
         model: createModel({
           capabilities: {
             conversation: 'turn-based',
@@ -436,6 +463,7 @@ describe('connectRealtime', () => {
 
     it('reports a failed finalization send without waiting for timeout', async () => {
       const { connection, socket } = await open({
+        sessionConfig: false,
         model: createModel({
           capabilities: {
             conversation: 'turn-based',
@@ -456,6 +484,7 @@ describe('connectRealtime', () => {
 
     it('bounds finalization even behind a stalled send', async () => {
       const { connection, socket } = await open({
+        sessionConfig: false,
         model: createModel({
           capabilities: {
             conversation: 'turn-based',

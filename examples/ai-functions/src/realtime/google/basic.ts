@@ -12,7 +12,6 @@ run(async () => {
     model: google.experimental_realtime('gemini-live-1', {
       api: 'interactions',
     }),
-    sessionConfig: { instructions: 'Answer in one or two short sentences.' },
     webSocket: WebSocket,
     abortSignal: AbortSignal.timeout(60_000),
   });

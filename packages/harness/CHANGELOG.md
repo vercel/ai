@@ -1,5 +1,13 @@
 # @ai-sdk/harness
 
+## 2.0.5
+
+### Patch Changes
+
+- 4ed66cc: feat(harness): allow opting in to readonly host access for direct provider authentication too, e.g. to read API keys from a host credential store
+- Updated dependencies [24f345b]
+  - ai@7.1.13
+
 ## 2.0.4
 
 ### Patch Changes

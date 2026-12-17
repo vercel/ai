@@ -131,4 +131,80 @@ describe('uiMessageChunkSchema', () => {
       }),
     ).rejects.toBeInstanceOf(TypeValidationError);
   });
+
+  it('validates providerMetadata, toolMetadata, and citations chunks', async () => {
+    const textEndChunk = {
+      type: 'text-end' as const,
+      id: 'txt-1',
+      providerMetadata: {
+        openai: { nested: [1, 'two', null, true], score: 0.5 },
+      },
+      citations: [
+        {
+          source: {
+            type: 'source' as const,
+            sourceType: 'url' as const,
+            id: 'src-1',
+            url: 'https://example.com',
+            title: 'Example',
+            providerMetadata: { openai: { rank: 1 } },
+          },
+          startIndex: 0,
+          endIndex: 5,
+          citedText: 'hello',
+        },
+      ],
+    };
+
+    await expect(
+      validateTypes({
+        schema: uiMessageChunkSchema,
+        value: textEndChunk,
+      }),
+    ).resolves.toEqual(textEndChunk);
+
+    const toolChunk = {
+      type: 'tool-input-available' as const,
+      toolCallId: 'call-1',
+      toolName: 'search',
+      input: { q: 'weather' },
+      toolMetadata: { source: 'mcp', tags: ['a', 'b'] },
+      providerMetadata: { anthropic: { cache: true } },
+    };
+
+    await expect(
+      validateTypes({
+        schema: uiMessageChunkSchema,
+        value: toolChunk,
+      }),
+    ).resolves.toEqual(toolChunk);
+  });
+
+  it('rejects non-JSON values in providerMetadata and toolMetadata', async () => {
+    await expect(
+      validateTypes({
+        schema: uiMessageChunkSchema,
+        value: {
+          type: 'text-start',
+          id: 'txt-1',
+          providerMetadata: {
+            openai: { bad: Number.NaN },
+          },
+        },
+      }),
+    ).rejects.toBeInstanceOf(TypeValidationError);
+
+    await expect(
+      validateTypes({
+        schema: uiMessageChunkSchema,
+        value: {
+          type: 'tool-input-available',
+          toolCallId: 'call-1',
+          toolName: 'search',
+          input: {},
+          toolMetadata: { bad: () => {} },
+        },
+      }),
+    ).rejects.toBeInstanceOf(TypeValidationError);
+  });
 });

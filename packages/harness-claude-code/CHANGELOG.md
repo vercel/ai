@@ -1,5 +1,13 @@
 # @ai-sdk/harness-claude-code
 
+## 2.0.5
+
+### Patch Changes
+
+- 4ed66cc: fix(harness-claude-code): restore support for `apiKeyHelper` and fix ignoring `CLAUDE_CONFIG_DIR`
+- Updated dependencies [4ed66cc]
+  - @ai-sdk/harness@2.0.5
+
 ## 2.0.4
 
 ### Patch Changes

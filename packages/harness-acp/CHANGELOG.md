@@ -1,5 +1,12 @@
 # @ai-sdk/harness-acp
 
+## 1.0.157
+
+### Patch Changes
+
+- Updated dependencies [4ed66cc]
+  - @ai-sdk/harness@2.0.5
+
 ## 1.0.156
 
 ### Patch Changes
