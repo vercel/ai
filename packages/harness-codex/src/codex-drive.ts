@@ -2021,7 +2021,14 @@ export class CodexDrive {
           ? { unified: 'tool-calls', raw: 'background-work' }
           : toHarnessFinishReason(turn.status),
       });
-      if (this.halted || this.suspended || this.cancelled) return;
+      if (this.halted || this.suspended) return;
+      if (this.cancelled) {
+        this.clearBackgroundWaitTimer({ active });
+        await this.finishCancelledTurn({ turn: active.turn, active });
+        active.settle({ type: 'finished' });
+        await this.closeServer();
+        return;
+      }
       if (active.completedBackgroundWork.length > 0) {
         await this.startBackgroundFollowUpTurn({ active });
         return;

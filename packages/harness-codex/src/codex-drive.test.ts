@@ -6599,4 +6599,69 @@ describe('CodexDrive', () => {
     expect(turnStarts).toHaveLength(1);
     expect(harness.context.finishTurn).not.toHaveBeenCalled();
   });
+
+  test('settles and finishes as cancelled when cancel arrives while finishOpenStep is awaiting', async () => {
+    const codex = createFakeCodex({
+      turns: [
+        ({ send, threadId, turnId }) => {
+          send({
+            method: 'turn/started',
+            params: { threadId, turn: started(turnId) },
+          });
+          send({
+            method: 'item/agentMessage/delta',
+            params: {
+              threadId,
+              turnId,
+              itemId: 'msg-cancel-step',
+              delta: 'Almost done.',
+            },
+          });
+          send({
+            method: 'item/completed',
+            params: {
+              threadId,
+              turnId,
+              item: {
+                type: 'agentMessage',
+                id: 'msg-cancel-step',
+                text: 'Almost done.',
+              },
+            },
+          });
+          send({
+            method: 'turn/completed',
+            params: {
+              threadId,
+              turn: { ...started(turnId), status: 'completed' },
+            },
+          });
+        },
+      ],
+    });
+    const harness = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Say hello' })],
+      codex,
+    });
+    harness.context.finishStep.mockImplementationOnce(async () => {
+      harness.submissions.push({
+        type: 'submission',
+        id: 'c1',
+        data: { type: 'cancel' },
+      });
+      harness.notify();
+    });
+
+    await new CodexDrive({
+      context: harness.context,
+      sessionId: 'session-1',
+    }).run();
+
+    expect(harness.context.finishTurn).toHaveBeenCalledTimes(1);
+    expect(harness.context.finishTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        finishReason: { unified: 'cancelled', raw: undefined },
+      }),
+    );
+  });
 });
