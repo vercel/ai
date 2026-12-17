@@ -22,7 +22,7 @@ This is equivalent to:
 
 ```tsx
 import { useChat } from '@ai-sdk/react';
-import { DefaultChatTransport } from 'ai';
+import { DefaultChatTransport } from 'ai/ui';
 
 const { messages, sendMessage } = useChat({
   transport: new DefaultChatTransport({
@@ -31,13 +31,20 @@ const { messages, sendMessage } = useChat({
 });
 ```
 
+<Note>
+  Import client-side transports (`DefaultChatTransport`, `HttpChatTransport`,
+  `TextStreamChatTransport`, `WebSocketChatTransport`) from `ai/ui` in browser
+  code so your client bundle excludes server-only generation and gateway code.
+  Server-side transports such as `DirectChatTransport` remain on `ai`.
+</Note>
+
 ## Custom Transport Configuration
 
 Configure the default transport with custom options:
 
 ```tsx
 import { useChat } from '@ai-sdk/react';
-import { DefaultChatTransport } from 'ai';
+import { DefaultChatTransport } from 'ai/ui';
 
 const { messages, sendMessage } = useChat({
   transport: new DefaultChatTransport({
@@ -105,7 +112,7 @@ interactions.
 
 ```tsx
 import { useChat } from '@ai-sdk/react';
-import { WebSocketChatTransport } from 'ai';
+import { WebSocketChatTransport } from 'ai/ui';
 import { useMemo } from 'react';
 
 export default function Chat() {
@@ -338,7 +345,7 @@ On the client, point the default transport at the route:
 'use client';
 
 import { useChat } from '@ai-sdk/react';
-import { DefaultChatTransport } from 'ai';
+import { DefaultChatTransport } from 'ai/ui';
 
 export default function Chat() {
   const { messages, sendMessage } = useChat({

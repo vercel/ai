@@ -15,6 +15,26 @@ AI SDK UI provides robust abstractions that simplify the complex tasks of managi
 
 These hooks are designed to reduce the complexity and time required to implement AI interactions, letting you focus on creating exceptional user experiences.
 
+## Importing Client UI Utilities (`ai/ui`)
+
+When writing browser or client-component code, import client-side UI transports, message guards, stream readers, and types from `ai/ui` instead of the root `ai` entrypoint:
+
+```tsx
+'use client';
+
+import { useChat } from '@ai-sdk/react';
+import {
+  DefaultChatTransport,
+  getToolName,
+  isToolUIPart,
+  type UIMessage,
+} from 'ai/ui';
+```
+
+`ai/ui` exports client-safe APIs — including `AbstractChat`, `DefaultChatTransport`, `HttpChatTransport`, `TextStreamChatTransport`, `WebSocketChatTransport`, `callCompletionApi`, `readUIMessageStream`, `convertFileListToFileUIParts`, `lastAssistantMessageIsCompleteWithToolCalls`, `lastAssistantMessageIsCompleteWithApprovalResponses`, `validateUIMessages` / `safeValidateUIMessages`, `uiMessageChunkSchema`, `UI_MESSAGE_STREAM_HEADERS`, `UIMessage` types and part guards (`isToolUIPart`, `getToolName`, `isTextUIPart`, etc.), `isDeepEqualData`, `parsePartialJson`, `generateId`, and `createIdGenerator` — without pulling server-only generation code, `@ai-sdk/gateway`, or `@vercel/oidc` into browser bundles.
+
+Keep server-only APIs such as `streamText`, `generateText`, `ToolLoopAgent`, `convertToModelMessages`, `createUIMessageStream`, `createUIMessageStreamResponse`, and `DirectChatTransport` imported from `ai` in your server routes. All shared types between `ai` and `ai/ui` are identical.
+
 ## UI Framework Support
 
 AI SDK UI supports the following frameworks: [React](https://react.dev/), [Svelte](https://svelte.dev/), [Vue.js](https://vuejs.org/),
