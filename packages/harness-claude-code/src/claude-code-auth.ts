@@ -2,8 +2,9 @@ import {
   HarnessCapabilityUnsupportedError,
   type HarnessV2Authentication,
   type HarnessV2Log,
-  type HarnessV2LoginProviderAuthentication,
+  type HarnessV2LoginHostUserStore,
   type HarnessV2LoginToken,
+  type HarnessV2ReadonlyHostUserStore,
   type HarnessV2ResolvedAuthentication,
   type HarnessV2ScopedSandboxSession,
 } from '@ai-sdk/harness';
@@ -19,11 +20,15 @@ import {
   safeParseJSON,
   secureJsonParse,
 } from '@ai-sdk/provider-utils';
-import { spawn } from 'node:child_process';
+import { exec, execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { promisify } from 'node:util';
+
+const execFileAsync = promisify(execFile);
+const execAsync = promisify(exec);
 
 /**
  * Type of the adapter event that stores a session's credential placeholder.
@@ -311,7 +316,7 @@ export function createClaudeCodeHostUserStore(
       password: string;
     }) => Promise<void>;
   } = {},
-): NonNullable<HarnessV2LoginProviderAuthentication['hostUserStore']> {
+): HarnessV2LoginHostUserStore {
   const getHomeDirectory = () => options.homeDirectory ?? homedir();
   const getPlatform = () => options.platform ?? process.platform;
   const readKeychain =
@@ -412,6 +417,173 @@ export function createClaudeCodeHostUserStore(
 }
 
 /**
+ * Resolves the Claude Code configuration directory, honoring
+ * `CLAUDE_CONFIG_DIR` when non-empty and falling back to `~/.claude`.
+ */
+function resolveClaudeConfigDirectory(options: {
+  readonly env: Readonly<Record<string, string | undefined>>;
+  readonly homeDirectory?: string;
+}): string | undefined {
+  const configuredDirectory = options.env.CLAUDE_CONFIG_DIR;
+  if (configuredDirectory != null && configuredDirectory.length > 0) {
+    return resolve(configuredDirectory);
+  }
+  const homeDirectory = options.homeDirectory ?? homedir();
+  if (!homeDirectory) return;
+  return resolve(join(homeDirectory, '.claude'));
+}
+
+/**
+ * Merges caller-provided environment overrides on top of `process.env` so
+ * helper-specific variables from `auth.env` take precedence while preserving
+ * host shell variables such as `PATH`, `HOME`, and `ComSpec`.
+ */
+function buildApiKeyHelperEnv(options: {
+  readonly env: Readonly<Record<string, string | undefined>>;
+}): NodeJS.ProcessEnv {
+  const merged: NodeJS.ProcessEnv = { ...process.env };
+  for (const [key, value] of Object.entries(options.env)) {
+    if (value !== undefined) {
+      merged[key] = value;
+    }
+  }
+  return merged;
+}
+
+/**
+ * Runs an executable directly with arguments and returns its UTF-8 stdout.
+ */
+type RunExecFile = (options: {
+  readonly file: string;
+  readonly args: readonly string[];
+  readonly env: Readonly<Record<string, string | undefined>>;
+}) => Promise<string>;
+
+/**
+ * Runs a shell command string through the platform system shell and returns
+ * its UTF-8 stdout.
+ */
+type RunSystemShell = (options: {
+  readonly command: string;
+  readonly env: Readonly<Record<string, string | undefined>>;
+}) => Promise<string>;
+
+/**
+ * Default `execFile` runner for invoking `sh` with `windowsHide` enabled.
+ */
+async function defaultRunExecFile(options: {
+  readonly file: string;
+  readonly args: readonly string[];
+  readonly env: Readonly<Record<string, string | undefined>>;
+}): Promise<string> {
+  const { stdout } = await execFileAsync(options.file, [...options.args], {
+    encoding: 'utf8',
+    env: buildApiKeyHelperEnv({ env: options.env }),
+    windowsHide: true,
+  });
+  return stdout;
+}
+
+/**
+ * Default `exec` runner for invoking the platform system shell with
+ * `windowsHide` enabled.
+ */
+async function defaultRunSystemShell(options: {
+  readonly command: string;
+  readonly env: Readonly<Record<string, string | undefined>>;
+}): Promise<string> {
+  const { stdout } = await execAsync(options.command, {
+    encoding: 'utf8',
+    env: buildApiKeyHelperEnv({ env: options.env }),
+    windowsHide: true,
+  });
+  return stdout;
+}
+
+/**
+ * Runs a Claude Code `apiKeyHelper` command, preserving `sh`-based helpers
+ * when `sh` is on `PATH` and falling back to the system shell (`/bin/sh` on
+ * macOS/Linux, `cmd.exe` on Windows) only when `sh` cannot be found
+ * (`ENOENT`), so a failing helper is never executed twice.
+ */
+async function runApiKeyHelperCommand(options: {
+  readonly command: string;
+  readonly env: Readonly<Record<string, string | undefined>>;
+  readonly runExecFile?: RunExecFile;
+  readonly runSystemShell?: RunSystemShell;
+}): Promise<string | undefined> {
+  const runExecFile = options.runExecFile ?? defaultRunExecFile;
+  const runSystemShell = options.runSystemShell ?? defaultRunSystemShell;
+
+  try {
+    let output: string;
+    try {
+      output = await runExecFile({
+        file: 'sh',
+        args: ['-c', options.command],
+        env: options.env,
+      });
+    } catch (error) {
+      if (
+        !(error instanceof Error) ||
+        !('code' in error) ||
+        error.code !== 'ENOENT'
+      ) {
+        return;
+      }
+      output = await runSystemShell({
+        command: options.command,
+        env: options.env,
+      });
+    }
+    const trimmed = output.trim();
+    return trimmed.length > 0 ? trimmed : undefined;
+  } catch {}
+}
+
+/**
+ * Creates a local host user direct API-key store for Claude Code that reads
+ * the `apiKeyHelper` setting from `${CLAUDE_CONFIG_DIR ?? ~/.claude}/settings.json`
+ * and executes it through the platform shell.
+ */
+export function createClaudeCodeDirectHostUserStore(
+  options: {
+    readonly homeDirectory?: string;
+    readonly runExecFile?: RunExecFile;
+    readonly runSystemShell?: RunSystemShell;
+  } = {},
+): HarnessV2ReadonlyHostUserStore<string> {
+  return {
+    async read({ env }) {
+      const configDirectory = resolveClaudeConfigDirectory({
+        env,
+        homeDirectory: options.homeDirectory,
+      });
+      if (configDirectory == null) return;
+
+      const settingsPath = join(configDirectory, 'settings.json');
+      const raw = await readFile(settingsPath, 'utf8').catch(() => undefined);
+      if (raw == null) return;
+
+      const parsed = await safeParseJSON({ text: raw });
+      if (!parsed.success || !isRecord(parsed.value)) return;
+
+      const command = parsed.value.apiKeyHelper;
+      if (typeof command !== 'string' || command.length === 0) {
+        return;
+      }
+
+      return runApiKeyHelperCommand({
+        command,
+        env,
+        runExecFile: options.runExecFile,
+        runSystemShell: options.runSystemShell,
+      });
+    },
+  };
+}
+
+/**
  * Declarative authentication specification for the Claude Code harness adapter.
  */
 export const CLAUDE_CODE_AUTHENTICATION: HarnessV2Authentication = {
@@ -420,6 +592,7 @@ export const CLAUDE_CODE_AUTHENTICATION: HarnessV2Authentication = {
       anthropic: {
         apiKeyEnvVars: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'],
         extraEnvVars: ['ANTHROPIC_BASE_URL'],
+        hostUserStore: createClaudeCodeDirectHostUserStore(),
       },
     },
     defaultProvider: 'anthropic',

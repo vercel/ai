@@ -6,13 +6,21 @@ import {
 } from '@ai-sdk/harness';
 import { isSandboxCredentialPlaceholder } from '@ai-sdk/harness/utils';
 import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   CLAUDE_CODE_AUTHENTICATION,
   CLAUDE_CODE_CREDENTIAL_EVENT_TYPE,
+  createClaudeCodeDirectHostUserStore,
   createClaudeCodeHostUserStore,
   prepareClaudeCodeSandboxAuth,
 } from './claude-code-auth';
@@ -58,15 +66,17 @@ describe('CLAUDE_CODE_AUTHENTICATION', () => {
   test('is attached to createClaudeCode() and declares direct and login providers', () => {
     const harness = createClaudeCode();
     expect(harness.authentication).toBe(CLAUDE_CODE_AUTHENTICATION);
-    expect(CLAUDE_CODE_AUTHENTICATION.direct).toEqual({
-      providers: {
-        anthropic: {
-          apiKeyEnvVars: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'],
-          extraEnvVars: ['ANTHROPIC_BASE_URL'],
-        },
-      },
-      defaultProvider: 'anthropic',
-    });
+    expect(CLAUDE_CODE_AUTHENTICATION.direct?.defaultProvider).toBe(
+      'anthropic',
+    );
+    const anthropicDirect =
+      CLAUDE_CODE_AUTHENTICATION.direct?.providers.anthropic;
+    expect(anthropicDirect?.apiKeyEnvVars).toEqual([
+      'ANTHROPIC_API_KEY',
+      'ANTHROPIC_AUTH_TOKEN',
+    ]);
+    expect(anthropicDirect?.extraEnvVars).toEqual(['ANTHROPIC_BASE_URL']);
+    expect(anthropicDirect?.hostUserStore).toBeDefined();
     expect(CLAUDE_CODE_AUTHENTICATION.login?.defaultProvider).toBe('claude');
     const claudeLogin = CLAUDE_CODE_AUTHENTICATION.login?.providers.claude;
     expect(claudeLogin?.envVars).toEqual(['CLAUDE_CODE_OAUTH_JSON']);
@@ -554,6 +564,265 @@ describe('createClaudeCodeHostUserStore', () => {
       account: 'alice',
       password: expect.any(String),
     });
+  });
+});
+
+describe('createClaudeCodeDirectHostUserStore', () => {
+  const tempDirs: string[] = [];
+
+  afterEach(async () => {
+    vi.unstubAllEnvs();
+    await Promise.all(
+      tempDirs.splice(0).map(dir => rm(dir, { recursive: true, force: true })),
+    );
+  });
+
+  async function createTempDir(): Promise<string> {
+    const dir = await mkdtemp(join(tmpdir(), 'claude-code-direct-auth-test-'));
+    tempDirs.push(dir);
+    return dir;
+  }
+
+  test('reads and runs apiKeyHelper from ~/.claude/settings.json when CLAUDE_CONFIG_DIR is unset', async () => {
+    const homeDir = await createTempDir();
+    await mkdir(join(homeDir, '.claude'));
+    await writeFile(
+      join(homeDir, '.claude', 'settings.json'),
+      JSON.stringify({ apiKeyHelper: 'echo sk-default-account' }),
+    );
+
+    const store = createClaudeCodeDirectHostUserStore({
+      homeDirectory: homeDir,
+    });
+    expect(await store.read({ env: {} })).toBe('sk-default-account');
+  });
+
+  test('honors CLAUDE_CONFIG_DIR instead of ~/.claude/settings.json', async () => {
+    const homeDir = await createTempDir();
+    await mkdir(join(homeDir, '.claude'));
+    await writeFile(
+      join(homeDir, '.claude', 'settings.json'),
+      JSON.stringify({ apiKeyHelper: 'echo sk-default-account' }),
+    );
+
+    const configDir = await createTempDir();
+    await writeFile(
+      join(configDir, 'settings.json'),
+      JSON.stringify({ apiKeyHelper: 'echo sk-work-account' }),
+    );
+
+    const store = createClaudeCodeDirectHostUserStore({
+      homeDirectory: homeDir,
+    });
+    expect(await store.read({ env: { CLAUDE_CONFIG_DIR: configDir } })).toBe(
+      'sk-work-account',
+    );
+  });
+
+  test('returns undefined when CLAUDE_CONFIG_DIR has no settings.json even if ~/.claude/settings.json has apiKeyHelper', async () => {
+    const homeDir = await createTempDir();
+    await mkdir(join(homeDir, '.claude'));
+    await writeFile(
+      join(homeDir, '.claude', 'settings.json'),
+      JSON.stringify({ apiKeyHelper: 'echo sk-default-account' }),
+    );
+
+    const emptyConfigDir = await createTempDir();
+    const store = createClaudeCodeDirectHostUserStore({
+      homeDirectory: homeDir,
+    });
+    expect(
+      await store.read({ env: { CLAUDE_CONFIG_DIR: emptyConfigDir } }),
+    ).toBeUndefined();
+  });
+
+  test('falls back to ~/.claude/settings.json when CLAUDE_CONFIG_DIR is empty', async () => {
+    const homeDir = await createTempDir();
+    await mkdir(join(homeDir, '.claude'));
+    await writeFile(
+      join(homeDir, '.claude', 'settings.json'),
+      JSON.stringify({ apiKeyHelper: 'echo sk-fallback-home' }),
+    );
+
+    const store = createClaudeCodeDirectHostUserStore({
+      homeDirectory: homeDir,
+    });
+    expect(await store.read({ env: { CLAUDE_CONFIG_DIR: '' } })).toBe(
+      'sk-fallback-home',
+    );
+  });
+
+  test('falls back to the system shell when sh is not on PATH', async () => {
+    const homeDir = await createTempDir();
+    const emptyPathDir = await createTempDir();
+    await mkdir(join(homeDir, '.claude'));
+    await writeFile(
+      join(homeDir, '.claude', 'settings.json'),
+      JSON.stringify({ apiKeyHelper: 'echo sk-from-system-shell' }),
+    );
+
+    vi.stubEnv('PATH', emptyPathDir);
+
+    const store = createClaudeCodeDirectHostUserStore({
+      homeDirectory: homeDir,
+    });
+    expect(await store.read({ env: {} })).toBe('sk-from-system-shell');
+  });
+
+  test('preserves sh-based helpers when sh is available', async () => {
+    const configDir = await createTempDir();
+    const command = 'printf "%s" "${HELPER_KEY:-sk-from-sh}"';
+    await writeFile(
+      join(configDir, 'settings.json'),
+      JSON.stringify({ apiKeyHelper: command }),
+    );
+
+    const runExecFile = vi.fn(async () => 'sk-from-sh\n');
+    const runSystemShell = vi.fn(async () => 'should-not-run');
+
+    const store = createClaudeCodeDirectHostUserStore({
+      runExecFile,
+      runSystemShell,
+    });
+
+    expect(await store.read({ env: { CLAUDE_CONFIG_DIR: configDir } })).toBe(
+      'sk-from-sh',
+    );
+    expect(runExecFile).toHaveBeenCalledExactlyOnceWith({
+      file: 'sh',
+      args: ['-c', command],
+      env: { CLAUDE_CONFIG_DIR: configDir },
+    });
+    expect(runSystemShell).not.toHaveBeenCalled();
+  });
+
+  test('forwards caller env overrides to the apiKeyHelper subprocess over process.env', async () => {
+    const configDir = await createTempDir();
+    await writeFile(
+      join(configDir, 'settings.json'),
+      JSON.stringify({
+        apiKeyHelper: 'printf "%s" "$TEST_API_KEY_HELPER_PROFILE"',
+      }),
+    );
+
+    vi.stubEnv('TEST_API_KEY_HELPER_PROFILE', 'sk-from-process-env');
+
+    const store = createClaudeCodeDirectHostUserStore();
+    expect(
+      await store.read({
+        env: {
+          CLAUDE_CONFIG_DIR: configDir,
+          TEST_API_KEY_HELPER_PROFILE: 'sk-from-auth-env',
+        },
+      }),
+    ).toBe('sk-from-auth-env');
+  });
+
+  test.each([1, 127])(
+    'does not retry a helper that exits with status %s',
+    async status => {
+      const configDir = await createTempDir();
+      await writeFile(
+        join(configDir, 'settings.json'),
+        JSON.stringify({ apiKeyHelper: `exit ${status}` }),
+      );
+
+      const runExecFile = vi.fn(async () => {
+        throw Object.assign(new Error('Command failed'), { code: status });
+      });
+      const runSystemShell = vi.fn(async () => 'should-not-run');
+
+      const store = createClaudeCodeDirectHostUserStore({
+        runExecFile,
+        runSystemShell,
+      });
+
+      expect(
+        await store.read({ env: { CLAUDE_CONFIG_DIR: configDir } }),
+      ).toBeUndefined();
+      expect(runExecFile).toHaveBeenCalledOnce();
+      expect(runSystemShell).not.toHaveBeenCalled();
+    },
+  );
+
+  test('does not fall back when sh cannot be launched due to permissions', async () => {
+    const configDir = await createTempDir();
+    await writeFile(
+      join(configDir, 'settings.json'),
+      JSON.stringify({ apiKeyHelper: 'echo sk-from-helper' }),
+    );
+
+    const runExecFile = vi.fn(async () => {
+      throw Object.assign(new Error('spawn sh EACCES'), { code: 'EACCES' });
+    });
+    const runSystemShell = vi.fn(async () => 'should-not-run');
+
+    const store = createClaudeCodeDirectHostUserStore({
+      runExecFile,
+      runSystemShell,
+    });
+
+    expect(
+      await store.read({ env: { CLAUDE_CONFIG_DIR: configDir } }),
+    ).toBeUndefined();
+    expect(runSystemShell).not.toHaveBeenCalled();
+  });
+
+  test('returns undefined for missing, malformed, empty, or failing settings', async () => {
+    const missingDir = await createTempDir();
+    const store = createClaudeCodeDirectHostUserStore();
+
+    expect(
+      await store.read({ env: { CLAUDE_CONFIG_DIR: missingDir } }),
+    ).toBeUndefined();
+
+    const malformedDir = await createTempDir();
+    await writeFile(join(malformedDir, 'settings.json'), '{not-json');
+    expect(
+      await store.read({ env: { CLAUDE_CONFIG_DIR: malformedDir } }),
+    ).toBeUndefined();
+
+    const noHelperDir = await createTempDir();
+    await writeFile(join(noHelperDir, 'settings.json'), JSON.stringify({}));
+    expect(
+      await store.read({ env: { CLAUDE_CONFIG_DIR: noHelperDir } }),
+    ).toBeUndefined();
+
+    const emptyHelperDir = await createTempDir();
+    await writeFile(
+      join(emptyHelperDir, 'settings.json'),
+      JSON.stringify({ apiKeyHelper: '' }),
+    );
+    expect(
+      await store.read({ env: { CLAUDE_CONFIG_DIR: emptyHelperDir } }),
+    ).toBeUndefined();
+
+    const nonStringHelperDir = await createTempDir();
+    await writeFile(
+      join(nonStringHelperDir, 'settings.json'),
+      JSON.stringify({ apiKeyHelper: 42 }),
+    );
+    expect(
+      await store.read({ env: { CLAUDE_CONFIG_DIR: nonStringHelperDir } }),
+    ).toBeUndefined();
+
+    const failingHelperDir = await createTempDir();
+    await writeFile(
+      join(failingHelperDir, 'settings.json'),
+      JSON.stringify({ apiKeyHelper: 'exit 1' }),
+    );
+    expect(
+      await store.read({ env: { CLAUDE_CONFIG_DIR: failingHelperDir } }),
+    ).toBeUndefined();
+
+    const whitespaceOutputDir = await createTempDir();
+    await writeFile(
+      join(whitespaceOutputDir, 'settings.json'),
+      JSON.stringify({ apiKeyHelper: 'printf "   \\n"' }),
+    );
+    expect(
+      await store.read({ env: { CLAUDE_CONFIG_DIR: whitespaceOutputDir } }),
+    ).toBeUndefined();
   });
 });
 
