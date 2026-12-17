@@ -1,5 +1,13 @@
 # ai-sdk-playground
 
+## 0.0.7
+
+### Patch Changes
+
+- ai@7.1.11
+- @ai-sdk/gateway@4.0.173
+- @ai-sdk/react@4.0.207
+
 ## 0.0.6
 
 ### Patch Changes

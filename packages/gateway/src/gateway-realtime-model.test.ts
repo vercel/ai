@@ -189,6 +189,16 @@ describe('GatewayRealtimeModel', () => {
       expect(createTestModel().serializeClientEvent(event)).toBe(event);
     });
 
+    it('passes input-video-append through unchanged', () => {
+      const event = {
+        type: 'input-video-append',
+        frame: 'AA==',
+        mediaType: 'image/jpeg',
+        eventId: 'frame-1',
+      } satisfies RealtimeClientEvent;
+      expect(createTestModel().serializeClientEvent(event)).toBe(event);
+    });
+
     it('passes session config through unchanged', () => {
       const config = { instructions: 'be concise', voice: 'alloy' };
       expect(createTestModel().buildSessionConfig(config)).toBe(config);

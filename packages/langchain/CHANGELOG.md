@@ -1,5 +1,12 @@
 # @ai-sdk/langchain
 
+## 3.0.202
+
+### Patch Changes
+
+- ai@7.1.11
+- @ai-sdk/provider-utils@5.0.95
+
 ## 3.0.201
 
 ### Patch Changes

@@ -1,5 +1,11 @@
 # @ai-sdk/tool-bash
 
+## 2.0.11
+
+### Patch Changes
+
+- ai@7.1.11
+
 ## 2.0.10
 
 ### Patch Changes

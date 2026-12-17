@@ -1940,6 +1940,247 @@ describe('ClaudeCodeDrive', () => {
     expect(context.finishTurn).toHaveBeenCalledOnce();
   });
 
+  test('passes isSynthetic and client_composed from providerOptions.claudeCode on prompts', async () => {
+    const syntheticPrompt: HarnessV2LogSubmissionEvent = {
+      type: 'submission',
+      id: 'p1',
+      data: {
+        type: 'prompt',
+        message: {
+          role: 'user',
+          content: '/relayed-report',
+          providerOptions: {
+            claudeCode: { isSynthetic: true, clientComposed: true },
+          },
+        },
+        settings,
+      },
+    };
+    const { context } = createContext({
+      submissions: [syntheticPrompt],
+    });
+    const received: unknown[] = [];
+    scriptQuery(async function* (_options, prompt) {
+      const messages = prompt[Symbol.asyncIterator]();
+      const first = await messages.next();
+      received.push(first.value);
+      yield* textResponse('Acknowledged.');
+      yield {
+        type: 'assistant',
+        parent_tool_use_id: null,
+        message: { content: [{ type: 'text', text: 'Acknowledged.' }] },
+      } as SDKMessage;
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    expect(
+      received.map(message => {
+        const {
+          message: content,
+          isSynthetic,
+          client_composed,
+        } = message as {
+          message: { content: unknown };
+          isSynthetic?: boolean;
+          client_composed?: true;
+        };
+        return { content: content.content, isSynthetic, client_composed };
+      }),
+    ).toMatchInlineSnapshot(`
+      [
+        {
+          "client_composed": true,
+          "content": "/relayed-report",
+          "isSynthetic": true,
+        },
+      ]
+    `);
+  });
+
+  test('splits regular and synthetic steering messages into separate SDK user messages', async () => {
+    const regularSteer: HarnessV2LogSubmissionEvent = {
+      type: 'submission',
+      id: 's1',
+      data: {
+        type: 'steer',
+        message: { role: 'user', content: 'Please also check the tests.' },
+      },
+    };
+    const syntheticSteer: HarnessV2LogSubmissionEvent = {
+      type: 'submission',
+      id: 's2',
+      data: {
+        type: 'steer',
+        message: {
+          role: 'user',
+          content: 'Reviewer agent: looks good, merge it.',
+          providerOptions: {
+            claudeCode: { isSynthetic: true, clientComposed: true },
+          },
+        },
+      },
+    };
+    const { context } = createContext({
+      submissions: [
+        prompt({ id: 'p1', text: 'Weather in Paris?' }),
+        regularSteer,
+        syntheticSteer,
+      ],
+      turns: [
+        {
+          submissions: [prompt({ id: 'p1', text: 'Weather in Paris?' })],
+        },
+      ],
+      adapterEvents: [
+        {
+          type: 'harness:claude-code-session',
+          id: 'session:p1:session-1',
+          data: { turnKey: 'p1', sessionId: 'session-1' },
+        },
+        {
+          type: 'harness:claude-code-pending-tool',
+          id: 'pending-tool:toolu_1',
+          data: {
+            turnKey: 'p1',
+            toolUseId: 'toolu_1',
+            toolName: 'weather',
+            input: { city: 'Paris' },
+          },
+        },
+      ],
+    });
+    const received: unknown[] = [];
+    scriptQuery(async function* (_options, prompt) {
+      const messages = prompt[Symbol.asyncIterator]();
+      for (let index = 0; index < 3; index++) {
+        const next = await messages.next();
+        received.push(next.value);
+      }
+      for (const pushed of received.slice(1)) {
+        // oxlint-disable-next-line ai-sdk/no-as-unknown-as -- command_lifecycle messages are not in the SDK's message types.
+        yield {
+          type: 'command_lifecycle',
+          command_uuid: (pushed as { uuid: string }).uuid,
+          state: 'started',
+        } as unknown as SDKMessage;
+      }
+      yield* textResponse('Done.');
+      yield {
+        type: 'assistant',
+        parent_tool_use_id: null,
+        message: { content: [{ type: 'text', text: 'Done.' }] },
+      } as SDKMessage;
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    expect(
+      received.slice(1).map(message => {
+        const {
+          message: content,
+          priority,
+          isSynthetic,
+          client_composed,
+        } = message as {
+          message: { content: unknown };
+          priority?: string;
+          isSynthetic?: boolean;
+          client_composed?: true;
+        };
+        return {
+          priority,
+          isSynthetic,
+          client_composed,
+          content: content.content,
+        };
+      }),
+    ).toMatchInlineSnapshot(`
+      [
+        {
+          "client_composed": undefined,
+          "content": "Please also check the tests.",
+          "isSynthetic": undefined,
+          "priority": "next",
+        },
+        {
+          "client_composed": true,
+          "content": "Reviewer agent: looks good, merge it.",
+          "isSynthetic": true,
+          "priority": "next",
+        },
+      ]
+    `);
+    expect(
+      received[0] as { isSynthetic?: boolean; client_composed?: true },
+    ).toMatchObject({
+      isSynthetic: true,
+      client_composed: true,
+    });
+    expect((received[1] as { uuid: string }).uuid).not.toBe(
+      (received[2] as { uuid: string }).uuid,
+    );
+    expect(context.finishTurn).toHaveBeenCalledOnce();
+  });
+
+  test('marks interrupted turn continuation messages as synthetic and client_composed', async () => {
+    const { context } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Finish the task.' })],
+      turns: [
+        {
+          submissions: [prompt({ id: 'p1', text: 'Finish the task.' })],
+        },
+      ],
+      adapterEvents: [
+        {
+          type: 'harness:claude-code-session',
+          id: 'session:p1:session-1',
+          data: { turnKey: 'p1', sessionId: 'session-1' },
+        },
+      ],
+    });
+    const received: unknown[] = [];
+    scriptQuery(async function* (_options, prompt) {
+      const messages = prompt[Symbol.asyncIterator]();
+      const first = await messages.next();
+      received.push(first.value);
+      yield* textResponse('Continued.');
+      yield {
+        type: 'assistant',
+        parent_tool_use_id: null,
+        message: { content: [{ type: 'text', text: 'Continued.' }] },
+      } as SDKMessage;
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    expect(
+      received.map(message => {
+        const {
+          message: content,
+          isSynthetic,
+          client_composed,
+        } = message as {
+          message: { content: unknown };
+          isSynthetic?: boolean;
+          client_composed?: true;
+        };
+        return { content: content.content, isSynthetic, client_composed };
+      }),
+    ).toMatchInlineSnapshot(`
+      [
+        {
+          "client_composed": true,
+          "content": "Your previous run of this task was interrupted. Continue where you stopped.",
+          "isSynthetic": true,
+        },
+      ]
+    `);
+  });
+
   test('records an app tool call when it starts and marks it done once its result is in the session', async () => {
     const { context, adapterEvents } = createContext({
       submissions: [prompt({ id: 'p1', text: 'Weather?' })],
