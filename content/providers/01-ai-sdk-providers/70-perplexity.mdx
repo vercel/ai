@@ -489,12 +489,22 @@ Use `perplexity.decisionModel()` with
 [Perplexity Decisions API](https://docs.perplexity.ai/docs/decisions/quickstart).
 This API is experimental and may change in patch releases.
 
+<Note>
+  The examples use the pinned `pplx-decider-v1.3` model ID. The Perplexity API
+  also accepts the `pplx-decider-latest` and `pplx-decider-flash-latest` aliases
+  when you call it directly. When you call Perplexity decision models through
+  [AI Gateway](/providers/ai-sdk-providers/ai-gateway), use the pinned gateway
+  ID, such as `perplexity/pplx-decider-v1.3` or
+  `perplexity/pplx-decider-flash-v1.3`. The `-latest` aliases aren't available
+  there.
+</Note>
+
 ```ts
 import { perplexity } from '@ai-sdk/perplexity';
 import { experimental_decide as decide } from 'ai';
 
 const result = await decide({
-  model: perplexity.decisionModel('pplx-decider-latest'),
+  model: perplexity.decisionModel('pplx-decider-v1.3'),
   state: { review: 'Great sound, but the battery stopped charging.' },
   questions: {
     defect: {
@@ -539,7 +549,7 @@ base64 data URLs:
 
 ```ts
 const result = await decide({
-  model: perplexity.decisionModel('pplx-decider-latest'),
+  model: perplexity.decisionModel('pplx-decider-v1.3'),
   state: [
     { type: 'text', text: 'Inspect the product for damage.' },
     { type: 'json', value: { product: 'glass vase' } },
@@ -628,7 +638,7 @@ import {
 import { experimental_decide as decide } from 'ai';
 
 const result = await decide({
-  model: perplexity.decisionModel('pplx-decider-latest'),
+  model: perplexity.decisionModel('pplx-decider-v1.3'),
   state: 'https://en.wikipedia.org/wiki/James_Webb_Space_Telescope',
   questions: {
     launched: {
@@ -670,16 +680,16 @@ for search, page-fetching, and failure behavior.
 
 {/* model-capabilities:perplexity-decision:start */}
 
-| Model                                  | Boolean   | Choice    | Score     | Box       | Image Input | Reasoning | Max Output Tokens |
-| -------------------------------------- | --------- | --------- | --------- | --------- | ----------- | --------- | ----------------- |
-| `pplx-decider-v1.2`                    | <Check /> | <Check /> | <Check /> | <Cross /> | <Check />   | <Cross /> | <Cross />         |
-| `pplx-decider-flash-v1.2`              | <Check /> | <Check /> | <Check /> | <Cross /> | <Check />   | <Cross /> | <Cross />         |
-| `pplx-decider-latest`                  | <Check /> | <Check /> | <Check /> | <Cross /> | <Check />   | <Cross /> | <Cross />         |
-| `pplx-decider-flash-latest`            | <Check /> | <Check /> | <Check /> | <Cross /> | <Check />   | <Cross /> | <Cross />         |
-| `perplexity/pplx-decider-latest`       | <Check /> | <Check /> | <Check /> | <Cross /> | <Check />   | <Cross /> | <Cross />         |
-| `perplexity/pplx-decider-flash-latest` | <Check /> | <Check /> | <Check /> | <Cross /> | <Check />   | <Cross /> | <Cross />         |
-| `pplx-decider-v1.1-27b`                | <Check /> | <Check /> | <Check /> | <Cross /> | <Check />   | <Cross /> | <Cross />         |
-| `pplx-decider-v1-27b`                  | <Check /> | <Check /> | <Check /> | <Cross /> | <Check />   | <Cross /> | <Cross />         |
+| Model                       | Boolean   | Choice    | Score     | Box       | Image Input | Reasoning | Max Output Tokens |
+| --------------------------- | --------- | --------- | --------- | --------- | ----------- | --------- | ----------------- |
+| `pplx-decider-v1.3`         | <Check /> | <Check /> | <Check /> | <Cross /> | <Check />   | <Cross /> | <Cross />         |
+| `pplx-decider-flash-v1.3`   | <Check /> | <Check /> | <Check /> | <Cross /> | <Check />   | <Cross /> | <Cross />         |
+| `pplx-decider-v1.2`         | <Check /> | <Check /> | <Check /> | <Cross /> | <Check />   | <Cross /> | <Cross />         |
+| `pplx-decider-flash-v1.2`   | <Check /> | <Check /> | <Check /> | <Cross /> | <Check />   | <Cross /> | <Cross />         |
+| `pplx-decider-latest`       | <Check /> | <Check /> | <Check /> | <Cross /> | <Check />   | <Cross /> | <Cross />         |
+| `pplx-decider-flash-latest` | <Check /> | <Check /> | <Check /> | <Cross /> | <Check />   | <Cross /> | <Cross />         |
+| `pplx-decider-v1.1-27b`     | <Check /> | <Check /> | <Check /> | <Cross /> | <Check />   | <Cross /> | <Cross />         |
+| `pplx-decider-v1-27b`       | <Check /> | <Check /> | <Check /> | <Cross /> | <Check />   | <Cross /> | <Cross />         |
 
 {/* model-capabilities:perplexity-decision:end */}
 

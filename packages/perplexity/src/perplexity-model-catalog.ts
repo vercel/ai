@@ -311,12 +311,12 @@ const perplexityEmbeddingModelEntries = {
 };
 
 const perplexityDecisionModelEntries = {
+  'pplx-decider-v1.3': createDecisionModelEntry(true),
+  'pplx-decider-flash-v1.3': createDecisionModelEntry(true),
   'pplx-decider-v1.2': createDecisionModelEntry(true),
   'pplx-decider-flash-v1.2': createDecisionModelEntry(true),
   'pplx-decider-latest': createDecisionModelEntry(true),
   'pplx-decider-flash-latest': createDecisionModelEntry(true),
-  'perplexity/pplx-decider-latest': createDecisionModelEntry(true),
-  'perplexity/pplx-decider-flash-latest': createDecisionModelEntry(true),
   'pplx-decider-v1.1-27b': createDecisionModelEntry(true),
   'pplx-decider-v1-27b': createDecisionModelEntry(true),
 };
