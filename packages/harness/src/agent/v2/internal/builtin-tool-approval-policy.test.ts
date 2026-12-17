@@ -1286,6 +1286,18 @@ describe('allowsUngatedBuiltinTools', () => {
           getHomeDir: async () => 'C:\\Users\\Alice',
         }),
       ).toEqual({ type: 'approved' });
+
+      expect(
+        await evaluateBuiltinToolApprovalPolicy({
+          policy,
+          canonicalTool: {
+            kind: 'readFile',
+            filePath: '~/docs/guide.md',
+          },
+          getWorkDir: async () => 'D:/Work',
+          getHomeDir: async () => '/c/Users/alice',
+        }),
+      ).toEqual({ type: 'approved' });
     });
 
     test('rejects backslash paths on POSIX sandboxes including single-letter roots like /w/session', async () => {

@@ -197,30 +197,48 @@ export function resolveSandboxToolFilePath(options: {
     return undefined;
   }
 
+  if (filePath.startsWith('~\\')) {
+    return undefined;
+  }
+  if (filePath === '~') {
+    if (homeDir == null) return undefined;
+    const result = collapse ? toCanonicalSandboxMatchPath(homeDir) : homeDir;
+    return result.length > maxLength ? undefined : result;
+  }
+  if (filePath.startsWith('~/')) {
+    if (homeDir == null) return undefined;
+    const rest = filePath.slice(2);
+    if (isWindowsDrivePath(homeDir)) {
+      if (!collapse) {
+        return `${homeDir.replace(/[\\/]+$/, '')}/${rest.replaceAll('\\', '/')}`;
+      }
+      const resolved = win32.resolve(homeDir, rest);
+      if (!isWindowsDrivePath(resolved)) return undefined;
+      const normalized = toCanonicalSandboxMatchPath(resolved);
+      return normalized.length > maxLength ? undefined : normalized;
+    }
+    if (rest.includes('\\')) return undefined;
+    if (!collapse) {
+      const base = homeDir.endsWith('/') ? homeDir.slice(0, -1) : homeDir;
+      return `${base}/${rest}`;
+    }
+    const resolved = posix.resolve(homeDir, rest);
+    const normalized = toCanonicalSandboxMatchPath(resolved);
+    return normalized.length > maxLength ? undefined : normalized;
+  }
+
   if (isWindowsDrivePath(workDir)) {
-    let expanded: string;
-    if (filePath === '~') {
-      if (homeDir == null) return undefined;
-      expanded = homeDir;
-    } else if (filePath.startsWith('~/')) {
-      if (homeDir == null) return undefined;
-      expanded = collapse
-        ? win32.join(homeDir, filePath.slice(2))
-        : `${homeDir.replace(/[\\/]+$/, '')}/${filePath.slice(2).replaceAll('\\', '/')}`;
-    } else if (filePath.startsWith('~\\') || isAmbiguousWindowsPath(filePath)) {
+    if (isAmbiguousWindowsPath(filePath)) {
       return undefined;
-    } else if (!collapse) {
+    }
+    if (!collapse) {
       if (isWindowsDrivePath(filePath)) {
         return filePath.replaceAll('\\', '/');
       }
       return `${workDir.replace(/[\\/]+$/, '')}/${filePath.replaceAll('\\', '/')}`;
-    } else {
-      expanded = filePath;
     }
 
-    if (!collapse) return expanded;
-
-    const resolved = win32.resolve(workDir, expanded);
+    const resolved = win32.resolve(workDir, filePath);
     if (!isWindowsDrivePath(resolved)) return undefined;
     const normalized = toCanonicalSandboxMatchPath(resolved);
     return normalized.length > maxLength ? undefined : normalized;
@@ -230,26 +248,13 @@ export function resolveSandboxToolFilePath(options: {
     return undefined;
   }
 
-  if (filePath === '~') {
-    if (homeDir == null) return undefined;
-    return collapse ? toCanonicalSandboxMatchPath(homeDir) : homeDir;
-  }
-
-  let expanded = filePath;
-  if (expanded.startsWith('~/')) {
-    if (homeDir == null) return undefined;
-    if (!collapse) {
-      const base = homeDir.endsWith('/') ? homeDir.slice(0, -1) : homeDir;
-      return `${base}/${expanded.slice(2)}`;
-    }
-    expanded = posix.join(homeDir, expanded.slice(2));
-  } else if (!collapse) {
-    if (expanded.startsWith('/')) return expanded;
+  if (!collapse) {
+    if (filePath.startsWith('/')) return filePath;
     const base = workDir.endsWith('/') ? workDir.slice(0, -1) : workDir;
-    return `${base}/${expanded}`;
+    return `${base}/${filePath}`;
   }
 
-  const resolved = posix.resolve(workDir, expanded);
+  const resolved = posix.resolve(workDir, filePath);
   const normalized = toCanonicalSandboxMatchPath(resolved);
   return normalized.length > maxLength ? undefined : normalized;
 }
