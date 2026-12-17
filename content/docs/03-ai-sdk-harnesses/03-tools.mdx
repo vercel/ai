@@ -256,6 +256,10 @@ Each entry in `mcpServers` is keyed by a server name and accepts:
 
 - `url`: Streamable HTTP endpoint of the remote MCP server.
 - `headers`: optional static HTTP headers sent with MCP requests.
+- `deferLoading`: optional boolean. When `true`, harnesses with native tool
+  search (such as Pi) defer exposing the server's tools to the model until they
+  are discovered via tool search; harnesses without native tool search ignore
+  this flag and expose the tools eagerly.
 
 Only remote Streamable HTTP servers are supported (stdio MCP servers are not
 supported). You can also override `mcpServers` per turn in `prepareCall`.

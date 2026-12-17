@@ -4455,6 +4455,14 @@ function validateAndCloneMcpServers(options: {
         'HarnessAgent: `mcpServers` must contain Streamable HTTP servers with a URL. Stdio servers are currently unsupported.',
       );
     }
+    if (
+      server.deferLoading !== undefined &&
+      typeof server.deferLoading !== 'boolean'
+    ) {
+      throw new Error(
+        'HarnessAgent: `mcpServers` `deferLoading` must be a boolean when provided.',
+      );
+    }
   }
   return structuredClone(mcpServers);
 }
