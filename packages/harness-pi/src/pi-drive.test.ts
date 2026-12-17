@@ -2253,5 +2253,73 @@ describe('PiDrive', () => {
         await server.close();
       }
     });
+
+    test('resumes an unfinished turn stopped right after tool_search completes without context length mismatch', async () => {
+      const execute = vi.fn(async ({ city }: { city: string }) => ({
+        city,
+        temp: 19,
+      }));
+      const { agent, session, runtime, hooks, readState } = await setup({
+        tools: {
+          weatherLookup: tool({
+            description: 'Look up weather forecast for a city.',
+            inputSchema: z.object({ city: z.string() }),
+            deferLoading: true,
+            execute,
+          }),
+        },
+      });
+      const stop = new AbortController();
+      let stoppedOnce = false;
+      hooks.wrapContext = context => {
+        if (stoppedOnce) return context;
+        const wrapped = withStop({ context, stopAbortSignal: stop.signal });
+        return {
+          ...wrapped,
+          executeBuiltinTool: async call => {
+            const output = await wrapped.executeBuiltinTool(call);
+            if (call.toolName === 'tool_search') {
+              stoppedOnce = true;
+              stop.abort();
+            }
+            return output;
+          },
+        };
+      };
+
+      const seenToolsPerModelCall: string[][] = [];
+      runtime.faux.setResponses([
+        context => {
+          seenToolsPerModelCall.push(getDeclaredToolNames(context.messages));
+          return fauxAssistantMessage(
+            [fauxToolCall('tool_search', { query: 'weather' }, { id: 's1' })],
+            { stopReason: 'toolUse' },
+          );
+        },
+        context => {
+          seenToolsPerModelCall.push(getDeclaredToolNames(context.messages));
+          return fauxAssistantMessage(
+            [fauxToolCall('weatherLookup', { city: 'Oslo' }, { id: 'w1' })],
+            { stopReason: 'toolUse' },
+          );
+        },
+        context => {
+          seenToolsPerModelCall.push(getDeclaredToolNames(context.messages));
+          return fauxAssistantMessage('Oslo is 19 degrees.');
+        },
+      ]);
+
+      await (
+        await agent.stream({ prompt: 'weather?', session })
+      ).consumeStream();
+      expect(stoppedOnce).toBe(true);
+      expect(readState().currentTurn?.ended).toBe(false);
+
+      await agent.drive({ session });
+      expect(readState().currentTurn?.ended).toBe(true);
+      expect(seenToolsPerModelCall[0]).not.toContain('weatherLookup');
+      expect(seenToolsPerModelCall[1]).toContain('weatherLookup');
+      expect(execute).toHaveBeenCalledOnce();
+    });
   });
 });

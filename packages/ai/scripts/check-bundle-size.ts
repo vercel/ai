@@ -23,7 +23,9 @@ import { join } from 'path';
 // mapToolResults adds ~0.7 KiB to all exports (0 KiB to generateText/tool).
 // validateModelMessages adds ~8.5 KiB to all exports (0 KiB to generateText/tool).
 // Built dist/index.js probes guard pure-barrel chunk splitting (including 0 KiB Zod for zero-Zod exports).
-const BROWSER_LIMIT = 695 * 1024;
+// Splitting runtime validation from JSON Schema conversion adds ~0.85 KiB
+// to all exports while removing ~38 KiB from DefaultChatTransport.
+const BROWSER_LIMIT = 696 * 1024;
 const TOOL_LIMIT = 8 * 1024;
 
 /*

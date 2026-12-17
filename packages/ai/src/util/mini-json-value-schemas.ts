@@ -1,5 +1,6 @@
 import type { JSONObject, JSONValue } from '@ai-sdk/provider';
 import { jsonSchema, type Schema } from '@ai-sdk/provider-utils';
+import { safeParseAsync } from 'zod/v4';
 import { config } from 'zod/v4/core';
 import en from 'zod/v4/locales/en.js';
 import type { ProviderMetadata } from '../types/provider-metadata';
@@ -26,8 +27,10 @@ export function createMiniValidatorSchema<T>(
       );
     },
     {
-      validate: value => {
-        const result = z.safeParse(miniSchema, value);
+      // Use the classic parser so callers still receive a ZodError with
+      // format() and flatten(), even though the schema uses Mini.
+      validate: async value => {
+        const result = await safeParseAsync(miniSchema, value);
         return result.success
           ? { success: true, value: result.data }
           : { success: false, error: result.error };

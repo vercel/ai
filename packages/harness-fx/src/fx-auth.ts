@@ -114,6 +114,12 @@ export type FxHostUserStoreOptions = {
    * Override for the OS keyring reader/writer.
    */
   keyring?: FxKeyring;
+
+  /**
+   * Override for `realpath` when canonicalizing `CODEX_HOME` for keyring
+   * account lookups.
+   */
+  resolveRealpath?: (path: string) => Promise<string>;
 };
 
 /**
@@ -314,13 +320,32 @@ function decodeCodexFxDocument(options: {
 }
 
 /**
+ * Returns true when a Codex CLI `auth.json` / keyring document resolves to
+ * ChatGPT OAuth mode, matching Codex's `AuthDotJson::resolved_mode()`.
+ */
+function isCodexChatgptAuthMode(options: {
+  document: Record<string, unknown>;
+}): boolean {
+  const { document } = options;
+  if (document.auth_mode != null) {
+    return document.auth_mode === 'chatgpt';
+  }
+  return (
+    document.OPENAI_API_KEY == null &&
+    document.personal_access_token == null &&
+    document.bedrock_api_key == null &&
+    document.bedrock_access_keys == null
+  );
+}
+
+/**
  * Decodes the Codex CLI's `auth.json` / keyring document format.
  */
 function decodeCodexNativeDocument(options: {
   document: Record<string, unknown>;
 }): HarnessV2LoginToken | undefined {
   const { document } = options;
-  if (document.auth_mode !== 'chatgpt' || !isRecord(document.tokens)) {
+  if (!isCodexChatgptAuthMode({ document }) || !isRecord(document.tokens)) {
     return;
   }
   const tokens = document.tokens;
@@ -573,15 +598,52 @@ async function readCodexCredentialsStoreMode(options: {
 }
 
 /**
+ * Formats a resolved Windows path with the extended-length prefix produced by
+ * Rust's `std::fs::canonicalize`: `\\?\` for drive paths and `\\?\UNC\` for
+ * UNC paths. Paths that already carry a `\\?\` or `\\.\` prefix are returned
+ * unchanged.
+ */
+function toWindowsExtendedLengthPath(options: {
+  readonly path: string;
+}): string {
+  const normalized = options.path.replace(/\//g, '\\');
+  if (normalized.startsWith('\\\\?\\') || normalized.startsWith('\\\\.\\')) {
+    return normalized;
+  }
+  if (normalized.startsWith('\\\\')) {
+    return `\\\\?\\UNC\\${normalized.slice(2)}`;
+  }
+  if (/^[A-Za-z]:\\/.test(normalized)) {
+    return `\\\\?\\${normalized}`;
+  }
+  return options.path;
+}
+
+/**
  * Computes the OS keyring account identifier used by the Codex CLI for a given
- * `codexHome` directory.
+ * `codexHome` directory (`cli|` + first 16 hex chars of SHA-256 of the
+ * canonicalized path). On Windows, adds Rust's extended-length path prefix
+ * (`\\?\` or `\\?\UNC\`) when `realpath` succeeds, and falls back to hashing
+ * the unresolved path when `realpath` fails.
  */
 async function computeCodexKeyringAccount(options: {
-  codexHome: string;
+  readonly codexHome: string;
+  readonly platform?: NodeJS.Platform;
+  readonly resolveRealpath?: (path: string) => Promise<string>;
 }): Promise<string> {
-  const canonicalHome = await realpath(options.codexHome).catch(
-    () => options.codexHome,
-  );
+  const platform = options.platform ?? process.platform;
+  const resolveRealpath = options.resolveRealpath ?? realpath;
+
+  let canonicalHome: string;
+  try {
+    const resolved = await resolveRealpath(options.codexHome);
+    canonicalHome = isWindows(platform)
+      ? toWindowsExtendedLengthPath({ path: resolved })
+      : resolved;
+  } catch {
+    canonicalHome = options.codexHome;
+  }
+
   return `cli|${createHash('sha256').update(canonicalHome).digest('hex').slice(0, 16)}`;
 }
 
@@ -821,6 +883,8 @@ export function createFxHostUserStore(
             if (keyring != null) {
               const account = await computeCodexKeyringAccount({
                 codexHome,
+                platform: getPlatform(),
+                resolveRealpath: options.resolveRealpath,
               });
               const text = await keyring.read({
                 service: CODEX_KEYRING_SERVICE,
@@ -876,6 +940,8 @@ export function createFxHostUserStore(
             if (keyring != null) {
               const account = await computeCodexKeyringAccount({
                 codexHome,
+                platform: getPlatform(),
+                resolveRealpath: options.resolveRealpath,
               });
               const text = await keyring.read({
                 service: CODEX_KEYRING_SERVICE,
