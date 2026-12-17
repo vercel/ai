@@ -2112,11 +2112,12 @@ The following gateway provider options are available:
 
   For full details, see [Provider Timeouts](https://vercel.com/docs/ai-gateway/models-and-providers/provider-timeouts).
 
-- **serviceTier** _'flex' | 'priority'_
+- **serviceTier** _'flex' | 'priority' | 'fast'_
 
   Unified service tier intent. The gateway translates it into whichever
   per-provider option each provider expects, and overrides any tier
-  also set in the per-provider options. Leave unset for provider
+  also set in the per-provider options. `'fast'` is an alias for
+  `'priority'`. Leave unset for provider
   default. See the [OpenAI](/providers/ai-sdk-providers/openai),
   [Google Generative AI](/providers/ai-sdk-providers/google),
   and [Google Vertex AI](/providers/ai-sdk-providers/google-vertex)
@@ -2137,6 +2138,29 @@ The following gateway provider options are available:
     },
   });
   ```
+
+  `serviceTier` doesn't accept `'ultrafast'`. To use Ultrafast on OpenAI
+  models that support it, set `providerOptions.openai.serviceTier: 'ultrafast'`
+  instead. With AI Gateway system credentials, a tier the model doesn't support
+  is dropped and the request runs on the default tier. See [Service
+  Tiers](https://vercel.com/docs/ai-gateway/models-and-providers/service-tiers)
+  for supported models and pricing.
+
+- **speed** _'fast'_
+
+  Requests the faster serving path for models that offer one, which is the same
+  as using the model's `-fast` ID, and usually costs more per token. For
+  models without a fast version, the option has no effect. See [Fast
+  Mode](https://vercel.com/docs/ai-gateway/models-and-providers/fast-mode).
+
+  Example: `speed: 'fast'` with `anthropic/claude-opus-5.5` routes to
+  `anthropic/claude-opus-5.5-fast`.
+
+- **allowFallbackFromFast** _boolean_
+
+  When a fast request (through `speed: 'fast'` or a `-fast` model ID) can't be
+  served by any fast provider, AI Gateway falls back to the standard model.
+  Set to `false` to fail the request instead. Defaults to `true`.
 
 - **caching** _'auto'_
 
