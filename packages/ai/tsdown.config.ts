@@ -48,7 +48,13 @@ function getRuntimeChunkName(moduleId: string): string | undefined {
   if (rel === 'ui/websocket-chat-transport') {
     return 'websocket-chat-transport';
   }
-  if (rel === 'ui/default-chat-transport' || rel === 'ui/http-chat-transport') {
+  // HttpChatTransport must not import ui-runtime: TextStreamChatTransport
+  // extends it when that chunk is evaluated.
+  if (
+    rel === 'ui/default-chat-transport' ||
+    rel === 'ui/http-chat-transport' ||
+    rel === 'ui/create-ui-api-call-error'
+  ) {
     return 'default-chat-transport';
   }
   if (rel.startsWith('realtime/')) {
