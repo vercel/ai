@@ -1,4 +1,4 @@
-import { build } from 'esbuild';
+import { build, type BuildOptions, type Metafile } from 'esbuild';
 import { writeFileSync, statSync } from 'fs';
 import { join } from 'path';
 
@@ -24,73 +24,44 @@ import { join } from 'path';
 // validateModelMessages adds ~8.5 KiB to all exports (0 KiB to generateText/tool).
 const LIMIT = 695 * 1024;
 
+// Single-file builds inline @vercel/oidc 6, including CLI refresh on Node.
+// Allow its measured growth only there; keep the original startup budgets.
+const NODE_OIDC_GROWTH = 157 * 1024;
+const BROWSER_OIDC_GROWTH = 8 * 1024;
+
 interface BundleResult {
   size: number;
-  path: string;
   condition: string;
   limit: number;
 }
 
-async function bundleForNode(
-  entry?: 'generateText' | 'tool',
-): Promise<BundleResult> {
-  const label = entry == null ? 'node' : `node-${entry}`;
-  const outfile = join(process.cwd(), 'dist-bundle-check', `${label}.js`);
-  const metafile = join(
-    process.cwd(),
-    'dist-bundle-check',
-    `${label}-meta.json`,
-  );
-
-  const result = await build({
-    ...(entry == null
-      ? { entryPoints: [join(process.cwd(), 'src', 'index.ts')] }
-      : {
-          stdin: {
-            contents: `export { ${entry} } from './src/index';`,
-            resolveDir: process.cwd(),
-            loader: 'ts' as const,
-          },
-        }),
-    bundle: true,
-    platform: 'node',
-    target: 'es2022',
-    format: 'esm',
-    outfile,
-    metafile: true,
-    minify: true,
-    treeShaking: true,
-    external: ['arktype', 'effect', '@valibot/to-json-schema'],
-  });
-  writeFileSync(metafile, JSON.stringify(result.metafile, null, 2));
-
-  const size = statSync(outfile).size;
-  return {
-    size,
-    path: outfile,
-    condition: label,
-    limit:
-      entry === 'tool'
-        ? 8 * 1024
-        : entry === 'generateText'
-          ? 310 * 1024
-          : LIMIT,
-  };
+function initialSize({ outputs }: Metafile, entry: string): number {
+  // Follow static imports transitively, counting shared chunks only once.
+  const paths = new Set([entry]);
+  let size = 0;
+  for (const path of paths) {
+    const output = outputs[path];
+    size += output.bytes;
+    for (const dependency of output.imports) {
+      if (!dependency.external && dependency.kind !== 'dynamic-import') {
+        paths.add(dependency.path);
+      }
+    }
+  }
+  return size;
 }
 
-async function bundleForBrowser(
-  entry?: 'generateText' | 'tool',
-): Promise<BundleResult> {
-  const label = entry == null ? 'browser' : `browser-${entry}`;
-  const outfile = join(process.cwd(), 'dist-bundle-check', `${label}.js`);
-  const metafile = join(
-    process.cwd(),
-    'dist-bundle-check',
-    `${label}-meta.json`,
-  );
-
-  const result = await build({
-    ...(entry == null
+async function bundle(
+  platform: 'node' | 'browser',
+  entry: 'all' | 'generateText' | 'tool',
+  limit: number,
+  singleFileGrowth = 0,
+): Promise<BundleResult[]> {
+  const label = entry === 'all' ? platform : `${platform}-${entry}`;
+  const outdir = 'dist-bundle-check';
+  const outfile = `${outdir}/${label}.js`;
+  const options = {
+    ...(entry === 'all'
       ? { entryPoints: [join(process.cwd(), 'src', 'index.ts')] }
       : {
           stdin: {
@@ -100,43 +71,61 @@ async function bundleForBrowser(
           },
         }),
     bundle: true,
-    platform: 'browser',
+    platform,
     target: 'es2022',
     format: 'esm',
-    outfile,
     metafile: true,
     minify: true,
     treeShaking: true,
-    conditions: ['browser'],
+    conditions: platform === 'browser' ? ['browser'] : undefined,
     external: ['arktype', 'effect', '@valibot/to-json-schema'],
-  });
-  writeFileSync(metafile, JSON.stringify(result.metafile, null, 2));
+  } satisfies BuildOptions;
 
-  const size = statSync(outfile).size;
-  return {
-    size,
-    path: outfile,
-    condition: label,
-    limit:
-      entry === 'tool'
-        ? 8 * 1024
-        : entry === 'generateText'
-          ? 298 * 1024
-          : LIMIT,
-  };
+  const { metafile } = await build({ ...options, outfile });
+  writeFileSync(
+    `${outdir}/${label}-meta.json`,
+    JSON.stringify(metafile, null, 2),
+  );
+  const results = [
+    {
+      size: statSync(outfile).size,
+      condition: label,
+      limit: limit + singleFileGrowth,
+    },
+  ];
+
+  if (singleFileGrowth > 0) {
+    const { metafile: split } = await build({
+      ...options,
+      outdir,
+      entryNames: label,
+      splitting: true,
+      write: false,
+    });
+    writeFileSync(
+      `${outdir}/${label}-initial-meta.json`,
+      JSON.stringify(split, null, 2),
+    );
+    results.push({
+      size: initialSize(split, outfile),
+      condition: `${label}-initial`,
+      limit,
+    });
+  }
+  return results;
 }
 
 function formatSize(bytes: number): string {
-  return `${(bytes / 1024).toFixed(2)} KB`;
+  return `${(bytes / 1024).toFixed(2)} KiB`;
 }
 
-function checkSize(result: BundleResult, limit: number): boolean {
-  const passed = result.size <= limit;
+function checkSize({ size, condition, limit }: BundleResult): boolean {
+  const passed = size <= limit;
   const status = passed ? '✅' : '❌';
-  const percentage = ((result.size / limit) * 100).toFixed(1);
+  const percentage = ((size / limit) * 100).toFixed(1);
 
   console.log(
-    `${status} ${result.condition.padEnd(10)} ${formatSize(result.size).padEnd(12)} (${percentage}% of ${formatSize(limit)} limit)`,
+    `${status} ${condition.padEnd(28)} ${formatSize(size).padEnd(12)} (${percentage}% of ${formatSize(limit)} limit)`,
   );
 
   return passed;
@@ -147,16 +136,16 @@ async function main() {
 
   try {
     const results = await Promise.all([
-      bundleForNode(),
-      bundleForBrowser(),
-      bundleForNode('generateText'),
-      bundleForBrowser('generateText'),
-      bundleForNode('tool'),
-      bundleForBrowser('tool'),
+      bundle('node', 'all', LIMIT, NODE_OIDC_GROWTH),
+      bundle('browser', 'all', LIMIT),
+      bundle('node', 'generateText', 310 * 1024, NODE_OIDC_GROWTH),
+      bundle('browser', 'generateText', 298 * 1024, BROWSER_OIDC_GROWTH),
+      bundle('node', 'tool', 8 * 1024),
+      bundle('browser', 'tool', 8 * 1024),
     ]);
 
     console.log('Bundle sizes:');
-    const checks = results.map(result => checkSize(result, result.limit));
+    const checks = results.flat().map(checkSize);
 
     console.log('\n---');
 
