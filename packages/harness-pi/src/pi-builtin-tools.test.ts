@@ -46,6 +46,7 @@ describe('PI_BUILTIN_TOOLS', () => {
     expect(PI_BUILTIN_TOOLS.grep.replay).toBe('safe');
     expect(PI_BUILTIN_TOOLS.find.replay).toBe('safe');
     expect(PI_BUILTIN_TOOLS.ls.replay).toBe('safe');
+    expect(PI_BUILTIN_TOOLS.tool_search.replay).toBe('safe');
     expect(PI_BUILTIN_TOOLS.read.description).toBe(
       PI_BUILTIN_TOOL_DEFINITIONS.read.description,
     );

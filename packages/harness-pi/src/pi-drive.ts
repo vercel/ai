@@ -86,6 +86,7 @@ import {
 import {
   createPiMcpRuntime,
   toPiMcpToolValue,
+  type PiMcpAgentTool,
   type PiMcpRuntime,
 } from './pi-mcp';
 import { buildPiSystemPrompt } from './pi-system-prompt';
@@ -95,6 +96,14 @@ import {
   toAgentToolResult,
   toBuiltinToolValue,
 } from './pi-tool-results';
+import {
+  extractLoadedPiToolNames,
+  formatPiToolSearchResult,
+  PI_TOOL_SEARCH_TOOL_NAME,
+  searchPiDeferredTools,
+  type PiDeferredToolEntry,
+  type PiToolSearchInput,
+} from './pi-tool-search';
 import { hydratePiSandboxSkills } from './pi-skills';
 import { toHarnessFinishReason, toHarnessUsage } from './pi-usage';
 import { toJSONValue } from './to-json-value';
@@ -443,6 +452,7 @@ export class PiDrive {
     pendingPrompts: [],
     modelEffects: [],
     toolOutputs: new Map(),
+    loadedDeferredToolNames: new Set(),
   };
 
   /**
@@ -494,7 +504,18 @@ export class PiDrive {
   /**
    * Executable tools reconstructed from the current turn's recorded catalog.
    */
-  private mcpTools: PiHostAgentTool[] = [];
+  private mcpTools: PiMcpAgentTool[] = [];
+
+  /**
+   * Deferred tool names already loaded by `tool_search` in this session.
+   */
+  private loadedDeferredToolNames = new Set<string>();
+
+  /**
+   * Whether `agent.state.tools` changed during the current step and must be
+   * pushed into Pi's running agent loop before the next step.
+   */
+  private toolsDirty = false;
 
   /**
    * Merged Pi messages handed to Pi whose delivery no model call recorded yet,
@@ -660,6 +681,7 @@ export class PiDrive {
    */
   private async restoreAgent(): Promise<PiRestoredTranscript> {
     this.state = this.readState();
+    this.loadedDeferredToolNames = new Set(this.state.loadedDeferredToolNames);
     const { currentTurn } = this.state;
     const resumedSettings =
       currentTurn != null && !currentTurn.ended
@@ -699,6 +721,9 @@ export class PiDrive {
           settings: initialSettings,
           projectContextFiles: workDirResources.projectContextFiles,
           skills: mergedInitialSkills,
+          includeToolSearch: this.shouldExposeToolSearch({
+            settings: initialSettings,
+          }),
         }),
         model: initialModel,
         thinkingLevel: resolvePiThinkingLevel({
@@ -709,6 +734,16 @@ export class PiDrive {
         messages: restored.messages,
       },
       streamFn: this.stream,
+      prepareNextTurn: () => {
+        if (!this.toolsDirty || this.agent == null) return;
+        this.toolsDirty = false;
+        return {
+          context: {
+            messages: this.agent.state.messages.slice(),
+            tools: this.agent.state.tools.slice(),
+          },
+        };
+      },
       sessionId: this.sessionId,
       toolExecution: 'sequential',
       steeringMode: 'all',
@@ -763,6 +798,7 @@ export class PiDrive {
         settings,
         projectContextFiles: workDirResources.projectContextFiles,
         skills: mergedSkills,
+        includeToolSearch: this.shouldExposeToolSearch({ settings }),
       }),
     });
     const turnModel = this.resolveModel({ settings });
@@ -844,40 +880,48 @@ export class PiDrive {
     const names = new Set<string>();
     this.mcpTools = runtime
       .createTools({ catalog: output.value })
-      .filter(tool => !hostNames.has(tool.name))
-      .map(tool => {
-        if (isPiBuiltinToolName(tool.name) || names.has(tool.name))
+      .filter(entry => !hostNames.has(entry.tool.name))
+      .map(entry => {
+        const { tool } = entry;
+        if (
+          isPiBuiltinToolName(tool.name) ||
+          tool.name === PI_TOOL_SEARCH_TOOL_NAME ||
+          names.has(tool.name)
+        )
           throw new Error('Pi MCP tool names collide with another tool.');
         names.add(tool.name);
         return {
-          ...tool,
-          execute: async (toolCallId, input) => {
-            this.throwIfHalted();
-            const result = await this.guard(
-              this.context.executeMcpTool({
-                toolCallId,
+          ...entry,
+          tool: {
+            ...tool,
+            execute: async (toolCallId, input) => {
+              this.throwIfHalted();
+              const result = await this.guard(
+                this.context.executeMcpTool({
+                  toolCallId,
+                  toolName: tool.name,
+                  input: toJSONValue({ value: input }),
+                  execute: ({ abortSignal }) =>
+                    this.translateCancel(async () =>
+                      toPiMcpToolValue({
+                        result: await tool.execute(
+                          toolCallId,
+                          input,
+                          AbortSignal.any([
+                            abortSignal,
+                            this.turnAbortController.signal,
+                          ]),
+                        ),
+                      }),
+                    ),
+                }),
+              );
+              return this.toToolResult({
+                output: result,
                 toolName: tool.name,
-                input: toJSONValue({ value: input }),
-                execute: ({ abortSignal }) =>
-                  this.translateCancel(async () =>
-                    toPiMcpToolValue({
-                      result: await tool.execute(
-                        toolCallId,
-                        input,
-                        AbortSignal.any([
-                          abortSignal,
-                          this.turnAbortController.signal,
-                        ]),
-                      ),
-                    }),
-                  ),
-              }),
-            );
-            return this.toToolResult({
-              output: result,
-              toolName: tool.name,
-              builtin: false,
-            });
+                builtin: false,
+              });
+            },
           },
         };
       });
@@ -1075,7 +1119,149 @@ export class PiDrive {
    * current turn, i.e. one that no host tool of the turn overrides.
    */
   private isBuiltinTool(toolName: string): boolean {
-    return isPiBuiltinToolName(toolName) && !this.hostToolNames.has(toolName);
+    return (
+      (isPiBuiltinToolName(toolName) ||
+        toolName === PI_TOOL_SEARCH_TOOL_NAME) &&
+      !this.hostToolNames.has(toolName)
+    );
+  }
+
+  /**
+   * Returns all deferred tools (host and MCP) declared for `settings`.
+   */
+  private getDeferredToolEntries(options: {
+    settings?: HarnessV2TurnSettings;
+  }): PiDeferredToolEntry[] {
+    const specs = options.settings?.activeTools ?? [];
+    const deferredHostTools: PiDeferredToolEntry[] = specs
+      .filter(spec => spec.deferLoading === true)
+      .map(spec => ({
+        name: spec.name,
+        description: spec.description ?? '',
+        inputSchema: spec.inputSchema,
+      }));
+    const deferredMcpTools: PiDeferredToolEntry[] = this.mcpTools
+      .filter(entry => entry.deferLoading)
+      .map(entry => ({
+        name: entry.tool.name,
+        description: entry.tool.description,
+        inputSchema: entry.tool.parameters,
+        serverName: entry.serverName,
+      }));
+    return [...deferredHostTools, ...deferredMcpTools];
+  }
+
+  /**
+   * Whether Pi's built-in `tool_search` tool should be exposed for `settings`.
+   */
+  private shouldExposeToolSearch(options: {
+    settings?: HarnessV2TurnSettings;
+  }): boolean {
+    const specs = options.settings?.activeTools ?? [];
+    const hostNames = new Set(specs.map(spec => spec.name));
+    if (hostNames.has(PI_TOOL_SEARCH_TOOL_NAME)) return false;
+    const activeBuiltinSet =
+      options.settings?.activeBuiltinToolNames != null
+        ? new Set(options.settings.activeBuiltinToolNames)
+        : undefined;
+    if (
+      activeBuiltinSet != null &&
+      !activeBuiltinSet.has(PI_TOOL_SEARCH_TOOL_NAME)
+    ) {
+      return false;
+    }
+    return (
+      this.getDeferredToolEntries({ settings: options.settings }).length > 0
+    );
+  }
+
+  /**
+   * Creates Pi's built-in `tool_search` tool, which searches deferred host and
+   * MCP tools, records the matched tools through `executeBuiltinTool()`, and
+   * immediately exposes them in `agent.state.tools` for subsequent steps.
+   */
+  private createToolSearchAgentTool(options: {
+    settings?: HarnessV2TurnSettings;
+  }): PiHostAgentTool {
+    const { settings } = options;
+    return createPiHostAgentTool({
+      spec: {
+        name: PI_TOOL_SEARCH_TOOL_NAME,
+        description:
+          'Search deferred tools by name, server, or description and load matching tools so they can be called on the next step.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            query: {
+              type: 'string',
+              description: 'Search query or tool name keywords.',
+            },
+            limit: {
+              type: 'integer',
+              minimum: 1,
+              maximum: 20,
+              description:
+                'Maximum number of matching tools to load (default: 8).',
+            },
+          },
+          required: ['query'],
+          additionalProperties: false,
+        },
+      },
+      execute: async ({ toolCallId, input }) => {
+        this.throwIfHalted();
+        const searchInput = input as PiToolSearchInput;
+        const output = await this.guard(
+          this.context.executeBuiltinTool({
+            toolCallId,
+            toolName: PI_TOOL_SEARCH_TOOL_NAME,
+            input: toJSONValue({ value: input }),
+            execute: async () => {
+              const matched = searchPiDeferredTools({
+                entries: this.getDeferredToolEntries({ settings }),
+                query:
+                  typeof searchInput?.query === 'string'
+                    ? searchInput.query
+                    : '',
+                limit:
+                  typeof searchInput?.limit === 'number'
+                    ? searchInput.limit
+                    : undefined,
+              });
+              const loaded = matched.map(({ name, description }) => ({
+                name,
+                description,
+              }));
+              return {
+                raw: { loaded },
+                modelOutput: {
+                  type: 'text',
+                  value: formatPiToolSearchResult({ loaded }),
+                },
+              };
+            },
+          }),
+        );
+        if (output.type === 'result') {
+          let addedAny = false;
+          for (const name of extractLoadedPiToolNames(output.value.raw)) {
+            if (!this.loadedDeferredToolNames.has(name)) {
+              this.loadedDeferredToolNames.add(name);
+              addedAny = true;
+            }
+          }
+          if (addedAny && this.agent != null) {
+            this.agent.state.tools = this.createAgentTools({ settings });
+            this.toolsDirty = true;
+          }
+        }
+        return this.toToolResult({
+          output,
+          toolName: PI_TOOL_SEARCH_TOOL_NAME,
+          builtin: true,
+        });
+      },
+    });
   }
 
   /**
@@ -1136,27 +1322,51 @@ export class PiDrive {
             }),
           ]
         : [];
-    const hostTools = specs.map(spec =>
-      createPiHostAgentTool({
-        spec,
-        execute: async ({ toolCallId, input }) => {
-          this.throwIfHalted();
-          const output = await this.guard(
-            this.context.executeHostTool({
-              toolCallId,
+    const toolSearchTools: PiHostAgentTool[] = this.shouldExposeToolSearch({
+      settings: options.settings,
+    })
+      ? [this.createToolSearchAgentTool({ settings: options.settings })]
+      : [];
+    const hostTools = specs
+      .filter(
+        spec =>
+          spec.deferLoading !== true ||
+          this.loadedDeferredToolNames.has(spec.name),
+      )
+      .map(spec =>
+        createPiHostAgentTool({
+          spec,
+          execute: async ({ toolCallId, input }) => {
+            this.throwIfHalted();
+            const output = await this.guard(
+              this.context.executeHostTool({
+                toolCallId,
+                toolName: spec.name,
+                input: toJSONValue({ value: input }),
+              }),
+            );
+            return this.toToolResult({
+              output,
               toolName: spec.name,
-              input: toJSONValue({ value: input }),
-            }),
-          );
-          return this.toToolResult({
-            output,
-            toolName: spec.name,
-            builtin: false,
-          });
-        },
-      }),
-    );
-    return [...builtinTools, ...questionTools, ...hostTools, ...this.mcpTools];
+              builtin: false,
+            });
+          },
+        }),
+      );
+    const activeMcpTools = this.mcpTools
+      .filter(
+        entry =>
+          !entry.deferLoading ||
+          this.loadedDeferredToolNames.has(entry.tool.name),
+      )
+      .map(entry => entry.tool);
+    return [
+      ...builtinTools,
+      ...questionTools,
+      ...toolSearchTools,
+      ...hostTools,
+      ...activeMcpTools,
+    ];
   }
 
   /**

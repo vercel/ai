@@ -2055,4 +2055,203 @@ describe('PiDrive', () => {
       expect(readResult).not.toContain('host-home-secret');
     });
   });
+
+  describe('deferred tools and tool_search', () => {
+    function getDeclaredToolNames(messages: readonly Message[]): string[] {
+      const names = new Set<string>();
+      for (const message of messages) {
+        if (message.role !== 'system') continue;
+        for (const removed of message.toolsRemoved ?? []) {
+          names.delete(removed.name);
+        }
+        for (const added of message.toolsAdded ?? []) {
+          names.add(added.name);
+        }
+      }
+      return [...names];
+    }
+
+    function getSystemPromptText(messages: readonly Message[]): string {
+      return messages
+        .filter(message => message.role === 'system')
+        .map(message => message.content)
+        .join('\n');
+    }
+
+    test('omits tool_search when no host or MCP tools have deferLoading enabled', async () => {
+      const { agent, session, runtime } = await setup({
+        tools: {
+          eagerTool: tool({
+            description: 'Always available.',
+            inputSchema: z.object({}),
+            execute: async () => 'ok',
+          }),
+        },
+      });
+      let seenToolNames: string[] = [];
+      let seenSystemPrompt = '';
+      runtime.faux.setResponses([
+        context => {
+          seenToolNames = getDeclaredToolNames(context.messages);
+          seenSystemPrompt = getSystemPromptText(context.messages);
+          return fauxAssistantMessage('done');
+        },
+      ]);
+
+      const result = await agent.generate({ prompt: 'hi', session });
+      expect(result.text).toBe('done');
+      expect(seenToolNames).toContain('eagerTool');
+      expect(seenToolNames).not.toContain('tool_search');
+      expect(seenSystemPrompt).not.toContain('- tool_search:');
+    });
+
+    test('defers host tools with deferLoading: true until loaded via tool_search', async () => {
+      const execute = vi.fn(async ({ city }: { city: string }) => ({
+        city,
+        temp: 22,
+      }));
+      const { agent, session, runtime } = await setup({
+        tools: {
+          weatherLookup: tool({
+            description: 'Look up weather forecast for a city.',
+            inputSchema: z.object({ city: z.string() }),
+            deferLoading: true,
+            execute,
+          }),
+        },
+      });
+      const seenToolsPerStep: string[][] = [];
+      runtime.faux.setResponses([
+        context => {
+          seenToolsPerStep.push(getDeclaredToolNames(context.messages));
+          return fauxAssistantMessage(
+            [fauxToolCall('tool_search', { query: 'weather' }, { id: 's1' })],
+            { stopReason: 'toolUse' },
+          );
+        },
+        context => {
+          seenToolsPerStep.push(getDeclaredToolNames(context.messages));
+          return fauxAssistantMessage(
+            [fauxToolCall('weatherLookup', { city: 'Oslo' }, { id: 'w1' })],
+            { stopReason: 'toolUse' },
+          );
+        },
+        context => {
+          seenToolsPerStep.push(getDeclaredToolNames(context.messages));
+          return fauxAssistantMessage('Oslo is 22 degrees.');
+        },
+      ]);
+
+      const result = await agent.generate({ prompt: 'weather?', session });
+      expect(result.text).toBe('Oslo is 22 degrees.');
+      expect(seenToolsPerStep[0]).toContain('tool_search');
+      expect(seenToolsPerStep[0]).not.toContain('weatherLookup');
+      expect(seenToolsPerStep[1]).toContain('weatherLookup');
+      expect(execute).toHaveBeenCalledOnce();
+    });
+
+    test('defers MCP server tools with deferLoading: true and restores loaded tools across process resume', async () => {
+      const server = await createTestMcpServer();
+      try {
+        const { agent, session, runtime, sandboxSession } = await setup({
+          mcpServers: {
+            remote: { url: server.url, deferLoading: true },
+          },
+        });
+        const turn1ToolsPerStep: string[][] = [];
+        runtime.faux.setResponses([
+          context => {
+            turn1ToolsPerStep.push(getDeclaredToolNames(context.messages));
+            return fauxAssistantMessage(
+              [fauxToolCall('tool_search', { query: 'lookup' }, { id: 's1' })],
+              { stopReason: 'toolUse' },
+            );
+          },
+          context => {
+            turn1ToolsPerStep.push(getDeclaredToolNames(context.messages));
+            return fauxAssistantMessage(
+              [
+                fauxToolCall(
+                  'mcp__remote__lookup',
+                  { query: 'one' },
+                  { id: 'm1' },
+                ),
+              ],
+              { stopReason: 'toolUse' },
+            );
+          },
+          () => fauxAssistantMessage('first: one'),
+        ]);
+
+        const turn1 = await agent.generate({
+          prompt: 'find and call lookup with one',
+          session,
+        });
+        expect(turn1.text).toBe('first: one');
+        expect(turn1ToolsPerStep[0]).toContain('tool_search');
+        expect(turn1ToolsPerStep[0]).not.toContain('mcp__remote__lookup');
+        expect(turn1ToolsPerStep[1]).toContain('mcp__remote__lookup');
+
+        const checkpoint = await agent.exportCheckpoint({ session });
+        const resumedRuntime = createTestModelRuntime();
+        const turn2ToolsPerStep: string[][] = [];
+        resumedRuntime.faux.setResponses([
+          context => {
+            turn2ToolsPerStep.push(getDeclaredToolNames(context.messages));
+            return fauxAssistantMessage(
+              [
+                fauxToolCall(
+                  'mcp__remote__lookup',
+                  { query: 'two' },
+                  { id: 'm2' },
+                ),
+              ],
+              { stopReason: 'toolUse' },
+            );
+          },
+          () => fauxAssistantMessage('second: two'),
+        ]);
+        const resumedHarness: HarnessV2<typeof PI_BUILTIN_TOOLS> = {
+          specificationVersion: 'harness-v2',
+          harnessId: 'pi',
+          builtinTools: PI_BUILTIN_TOOLS,
+          capabilities: {
+            vision: true,
+            steering: true,
+            structuredOutput: false,
+            manualCompaction: false,
+            browserRuntime: false,
+            builtinToolFiltering: true,
+          },
+          async drive({ sessionId, context }) {
+            await new PiDrive({
+              sessionId,
+              context,
+              runtime: resumedRuntime,
+            }).run();
+          },
+        };
+        const resumedAgent = new HarnessAgent({
+          harness: resumedHarness,
+          mcpServers: {
+            remote: { url: server.url, deferLoading: true },
+          },
+          sandboxConfig: { workDir: 'project' },
+          getSandboxSession: async () => sandboxSession,
+        });
+        const resumedSession = await resumedAgent.createSession({
+          resumeFrom: checkpoint,
+          sandboxSession,
+        });
+        const turn2 = await resumedAgent.generate({
+          prompt: 'call lookup with two without searching',
+          session: resumedSession,
+        });
+        expect(turn2.text).toBe('second: two');
+        expect(turn2ToolsPerStep[0]).toContain('mcp__remote__lookup');
+      } finally {
+        await server.close();
+      }
+    });
+  });
 });

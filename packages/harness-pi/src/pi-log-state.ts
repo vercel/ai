@@ -13,6 +13,10 @@ import type {
   ToolCall,
   ToolResultMessage,
 } from '@earendil-works/pi-ai';
+import {
+  extractLoadedPiToolNames,
+  PI_TOOL_SEARCH_TOOL_NAME,
+} from './pi-tool-search';
 import { toRecordedAgentToolResult } from './pi-tool-results';
 import { toPiJsonValue } from './to-json-value';
 
@@ -159,6 +163,12 @@ export type PiLogState = {
    * Output of the latest ended attempt of every tool effect, by tool call ID.
    */
   toolOutputs: Map<string, HarnessV2EffectOutput<HarnessV2ToolExecutionValue>>;
+
+  /**
+   * Names of deferred tools already loaded by completed `tool_search` calls in
+   * the session log.
+   */
+  loadedDeferredToolNames: Set<string>;
 
   /**
    * The turn started by the latest delivered prompt, if any prompt was
@@ -342,12 +352,18 @@ export function readPiLogState(options: {
     string,
     HarnessV2EffectOutput<HarnessV2ToolExecutionValue>
   >();
+  const loadedDeferredToolNames = new Set<string>();
+  const toolSearchEffectName = `tool.${PI_TOOL_SEARCH_TOOL_NAME}`;
   for (const { start, end } of log.getEffects({ keyPrefix: TOOL_KEY_PREFIX })) {
     if (end == null) continue;
-    toolOutputs.set(
-      start.data.key.slice(TOOL_KEY_PREFIX.length),
-      end.data.output as HarnessV2EffectOutput<HarnessV2ToolExecutionValue>,
-    );
+    const output = end.data
+      .output as HarnessV2EffectOutput<HarnessV2ToolExecutionValue>;
+    toolOutputs.set(start.data.key.slice(TOOL_KEY_PREFIX.length), output);
+    if (start.data.name === toolSearchEffectName && output.type === 'result') {
+      for (const name of extractLoadedPiToolNames(output.value.raw)) {
+        loadedDeferredToolNames.add(name);
+      }
+    }
   }
 
   const allSubmissions = log.getSubmissions();
@@ -403,6 +419,7 @@ export function readPiLogState(options: {
     pendingPrompts,
     modelEffects,
     toolOutputs,
+    loadedDeferredToolNames,
     currentTurn,
   };
 }
