@@ -11,14 +11,17 @@ const { atob } = globalThis;
  * @throws {InvalidArgumentError} If the data URL is malformed or cannot be decoded.
  */
 export function getTextFromDataUrl(dataUrl: string): string {
-  const [header, base64Content] = dataUrl.split(',');
+  const commaIndex = dataUrl.indexOf(',');
+  const header = commaIndex === -1 ? dataUrl : dataUrl.slice(0, commaIndex);
+  const content = commaIndex === -1 ? undefined : dataUrl.slice(commaIndex + 1);
   const mediaType = header.split(';')[0].split(':')[1];
   const charsetMatch = /(?:^|;)\s*charset\s*=\s*(?:"([^"]+)"|([^;\s]+))/i.exec(
     header,
   );
   const charset = charsetMatch?.[1] ?? charsetMatch?.[2];
+  const isBase64 = /;\s*base64\s*$/i.test(header);
 
-  if (mediaType == null || base64Content == null) {
+  if (mediaType == null || content == null) {
     throw new InvalidArgumentError({
       parameter: 'dataUrl',
       value: dataUrl,
@@ -27,7 +30,11 @@ export function getTextFromDataUrl(dataUrl: string): string {
   }
 
   try {
-    const byteString = atob(base64Content);
+    if (!isBase64) {
+      return decodeURIComponent(content);
+    }
+
+    const byteString = atob(content);
 
     if (charset == null) {
       return byteString;

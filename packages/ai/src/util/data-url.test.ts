@@ -50,10 +50,59 @@ describe('getTextFromDataUrl', () => {
     });
   });
 
+  it('throws InvalidArgumentError for malformed percent-encoding in a plain data URL', async () => {
+    const dataUrl = 'data:text/plain,100%';
+    const { getTextFromDataUrl } = await import('./data-url');
+    let error: unknown;
+
+    try {
+      getTextFromDataUrl(dataUrl);
+    } catch (caughtError) {
+      error = caughtError;
+    }
+
+    expect(InvalidArgumentError.isInstance(error)).toBe(true);
+    expect(error).toMatchObject({
+      parameter: 'dataUrl',
+      value: dataUrl,
+      message:
+        'Invalid argument for parameter dataUrl: Error decoding data URL',
+    });
+  });
+
   it('decodes a base64 text data URL', async () => {
     const { getTextFromDataUrl } = await import('./data-url');
 
     expect(getTextFromDataUrl('data:text/plain;base64,aGk=')).toBe('hi');
+  });
+
+  it('recognizes an uppercase base64 marker', async () => {
+    const { getTextFromDataUrl } = await import('./data-url');
+
+    expect(getTextFromDataUrl('data:text/plain;BASE64,aGk=')).toBe('hi');
+  });
+
+  it.each([
+    ['percent-encoded spaces', 'data:text/plain,Hello%20World', 'Hello World'],
+    ['commas in content', 'data:text/plain,Hello, World', 'Hello, World'],
+    ['multiple commas', 'data:text/plain,a,b,c', 'a,b,c'],
+    ['base64-looking literal text', 'data:text/plain,aGk=', 'aGk='],
+    [
+      'percent escapes',
+      'data:text/plain,100%25%20%26%20caf%C3%A9',
+      '100% & café',
+    ],
+    ['literal plus sign and non-ASCII', 'data:text/plain,1+1=café', '1+1=café'],
+    [
+      'declared charset',
+      'data:text/plain;charset=utf-8,Hello%20World',
+      'Hello World',
+    ],
+    ['empty content', 'data:text/plain,', ''],
+  ])('decodes %s in a non-base64 data URL', async (_, dataUrl, expected) => {
+    const { getTextFromDataUrl } = await import('./data-url');
+
+    expect(getTextFromDataUrl(dataUrl)).toBe(expected);
   });
 
   it.each([
