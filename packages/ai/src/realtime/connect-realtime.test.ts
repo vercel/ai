@@ -309,6 +309,29 @@ describe('connectRealtime', () => {
     await connection.close();
   });
 
+  it('serves overlapping reads in order and settles pending reads on return', async () => {
+    const { connection, socket } = await open();
+    const iterator = connection.events[Symbol.asyncIterator]();
+    const reads = [iterator.next(), iterator.next(), iterator.next()];
+    socket.serverSend({ n: 1 });
+    socket.serverSend({ n: 2 });
+    await flush();
+    await iterator.return?.();
+    expect(await Promise.all(reads)).toMatchObject([
+      { value: { raw: { n: 1 } } },
+      { value: { raw: { n: 2 } } },
+      { done: true },
+    ]);
+  });
+
+  it('rejects every pending read on failure', async () => {
+    const { connection, socket } = await open();
+    const iterator = connection.events[Symbol.asyncIterator]();
+    const reads = [iterator.next(), iterator.next()];
+    socket.serverClose(1011);
+    await Promise.all(reads.map(read => expect(read).rejects.toThrow('1011')));
+  });
+
   it('allows iterating the events only once', async () => {
     const { connection } = await open();
     connection.events[Symbol.asyncIterator]();
