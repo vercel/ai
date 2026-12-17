@@ -2011,10 +2011,17 @@ export class CodexDrive {
         return;
       }
       active.codexTurnId = undefined;
+      const hasBackgroundContinuation =
+        active.completedBackgroundWork.length > 0 ||
+        active.pendingCommands.size > 0 ||
+        active.pendingSubAgents.size > 0;
       await this.finishOpenStep({
         active,
-        finishReason: toHarnessFinishReason(turn.status),
+        finishReason: hasBackgroundContinuation
+          ? { unified: 'tool-calls', raw: 'background-work' }
+          : toHarnessFinishReason(turn.status),
       });
+      if (this.halted || this.suspended || this.cancelled) return;
       if (active.completedBackgroundWork.length > 0) {
         await this.startBackgroundFollowUpTurn({ active });
         return;

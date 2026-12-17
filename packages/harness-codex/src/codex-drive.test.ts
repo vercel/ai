@@ -6466,4 +6466,137 @@ describe('CodexDrive', () => {
         .some(submission => submission.id === 's1'),
     ).toBe(true);
   });
+
+  test('evaluates stopWhen before continuing a host turn for background work', async () => {
+    const gate = {
+      type: 'approved' as const,
+      partial: vi.fn(async () => {}),
+      result: vi.fn(async () => {}),
+      error: vi.fn(async () => {}),
+    };
+    const codex = createFakeCodex({
+      turns: [
+        ({ send, response, threadId, turnId }) => {
+          void (async () => {
+            send({
+              method: 'turn/started',
+              params: { threadId, turn: started(turnId) },
+            });
+            send({
+              method: 'item/started',
+              params: {
+                threadId,
+                turnId,
+                item: {
+                  type: 'commandExecution',
+                  id: 'cmd-stop-1',
+                  command: 'pnpm test',
+                  cwd: '/work',
+                  status: 'inProgress',
+                  processId: 'pty-1',
+                },
+              },
+            });
+            send({
+              id: 'req-stop-1',
+              method: 'item/commandExecution/requestApproval',
+              params: {
+                threadId,
+                turnId,
+                itemId: 'cmd-stop-1',
+                command: 'pnpm test',
+                cwd: '/work',
+              },
+            });
+            await response('req-stop-1');
+            send({
+              method: 'thread/tokenUsage/updated',
+              params: { threadId, turnId, tokenUsage: { last: usage } },
+            });
+            send({
+              method: 'item/agentMessage/delta',
+              params: {
+                threadId,
+                turnId,
+                itemId: 'msg-stop-1',
+                delta: 'Running in background.',
+              },
+            });
+            send({
+              method: 'item/completed',
+              params: {
+                threadId,
+                turnId,
+                item: {
+                  type: 'agentMessage',
+                  id: 'msg-stop-1',
+                  text: 'Running in background.',
+                },
+              },
+            });
+            send({
+              method: 'turn/completed',
+              params: {
+                threadId,
+                turn: { ...started(turnId), status: 'completed' },
+              },
+            });
+            await new Promise(resolve => setTimeout(resolve, 20));
+            send({
+              method: 'item/completed',
+              params: {
+                threadId,
+                turnId,
+                item: {
+                  type: 'commandExecution',
+                  id: 'cmd-stop-1',
+                  command: 'pnpm test',
+                  cwd: '/work',
+                  status: 'completed',
+                  processId: 'pty-1',
+                  exitCode: 0,
+                  aggregatedOutput: 'LATE_DONE\n',
+                },
+              },
+            });
+          })();
+        },
+      ],
+    });
+    const yieldController = new AbortController();
+    const harness = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Run tests in background' })],
+      codex,
+      allowUngatedBuiltinTools: true,
+    });
+    harness.context.yieldAbortSignal = yieldController.signal;
+    harness.context.gateBuiltinTool.mockResolvedValueOnce(gate);
+
+    const stepFinishReasons: Array<{ unified: string; raw?: string }> = [];
+    harness.context.finishStep.mockImplementation(async step => {
+      stepFinishReasons.push(step.finishReason);
+      if (
+        stepFinishReasons.length === 2 &&
+        step.finishReason.unified === 'tool-calls'
+      ) {
+        yieldController.abort();
+      }
+    });
+
+    await new CodexDrive({
+      context: harness.context,
+      sessionId: 'session-1',
+      backgroundTerminals: true,
+    }).run();
+
+    const turnStarts = codex.received.filter(
+      message => message.method === 'turn/start',
+    );
+    expect(stepFinishReasons).toEqual([
+      { unified: 'tool-calls', raw: undefined },
+      { unified: 'tool-calls', raw: 'background-work' },
+    ]);
+    expect(turnStarts).toHaveLength(1);
+    expect(harness.context.finishTurn).not.toHaveBeenCalled();
+  });
 });
