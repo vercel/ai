@@ -6,9 +6,9 @@ import {
 } from '@ai-sdk/provider-utils/test';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod/v4';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
+import { MockLanguageModelV4 } from '@ai-sdk/core/test';
 import { createAgentUIStream } from './create-agent-ui-stream';
-import { ToolLoopAgent } from './tool-loop-agent';
+import { ToolLoopAgent } from '../compat/tool-loop-agent';
 import { createAgentUIStreamResponse } from './create-agent-ui-stream-response';
 import type { UIMessage } from '../ui/ui-messages';
 import type { UIMessageStreamOnStepEndCallback } from '../ui-message-stream/ui-message-stream-on-step-end-callback';

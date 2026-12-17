@@ -8,11 +8,13 @@ import {
   convertReadableStreamToArray,
 } from '@ai-sdk/provider-utils/test';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { mockSandboxSessionFileStubs } from '../test/mock-sandbox';
+import {
+  MockLanguageModelV4,
+  mockSandboxSessionFileStubs,
+} from '@ai-sdk/core/test';
 import { z } from 'zod/v4';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
 import { createAgentUIStreamResponse } from './create-agent-ui-stream-response';
-import { ToolLoopAgent } from './tool-loop-agent';
+import { ToolLoopAgent } from '../compat/tool-loop-agent';
 
 describe('createAgentUIStreamResponse', () => {
   it('should reject repeated malformed parts before running the agent', async () => {

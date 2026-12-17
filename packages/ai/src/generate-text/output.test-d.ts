@@ -9,16 +9,18 @@ import { describe, expectTypeOf, it } from 'vitest';
 import * as z3 from 'zod/v3';
 import { z } from 'zod/v4';
 import type { AsyncIterableStream } from '../util';
-import type { DeepPartial } from '../util/deep-partial';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
-import { generateText } from './generate-text';
-import * as Output from './output';
 import type {
-  InferCompleteOutput,
-  InferElementOutput,
-  InferPartialOutput,
-} from './output-utils';
-import { streamText } from './stream-text';
+  DeepPartial,
+  InferGenerateOutput as InferCompleteOutput,
+  InferStreamOutput as InferPartialOutput,
+} from '@ai-sdk/core';
+import {
+  MockLanguageModelV4,
+  type InferElementOutput,
+} from '@ai-sdk/core/test';
+import { generateText } from '../compat/generate-text';
+import * as Output from '../compat/output';
+import { streamText } from '../compat/stream-text';
 
 type A = { type: 'a'; a: string };
 type B = { type: 'b'; b: number };

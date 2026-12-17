@@ -12,20 +12,34 @@ import {
   convertReadableStreamToArray,
 } from '@ai-sdk/provider-utils/test';
 import assert, { fail } from 'node:assert';
-import { afterEach, beforeEach, describe, expect, it, vitest } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  vitest,
+} from 'vitest';
 import { z } from 'zod/v4';
-import { NoObjectGeneratedError } from '../error/no-object-generated-error';
-import { verifyNoObjectGeneratedError } from '../error/verify-no-object-generated-error';
-import * as logWarningsModule from '../logger/log-warnings';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
-import { createMockServerResponse } from '../test/mock-server-response';
-import type { AsyncIterableStream } from '../util/async-iterable-stream';
-import { streamObject } from './stream-object';
-import type { StreamObjectResult } from './stream-object-result';
+import {
+  NoObjectGeneratedError,
+  type AsyncIterableStream,
+  type StreamObjectResult,
+} from '@ai-sdk/core';
 import {
   asLanguageModelUsage,
   createNullLanguageModelUsage,
-} from '../types/usage';
+  logWarnings,
+} from '@ai-sdk/core/internal';
+import {
+  createMockServerResponse,
+  MockLanguageModelV4,
+} from '@ai-sdk/core/test';
+import { verifyNoObjectGeneratedError } from '../error/verify-no-object-generated-error';
+import { streamObject } from '../compat/stream-object';
+
+vi.mock('../../../core/src/logger/log-warnings', { spy: true });
 
 const testUsage: LanguageModelV4Usage = {
   inputTokens: {
@@ -86,12 +100,11 @@ function createTestModel({
 }
 
 describe('streamObject', () => {
-  let logWarningsSpy: ReturnType<typeof vitest.spyOn>;
+  const logWarningsSpy = vi.mocked(logWarnings);
 
   beforeEach(() => {
-    logWarningsSpy = vitest
-      .spyOn(logWarningsModule, 'logWarnings')
-      .mockImplementation(() => {});
+    logWarningsSpy.mockClear();
+    logWarningsSpy.mockImplementation(() => {});
   });
 
   afterEach(() => {

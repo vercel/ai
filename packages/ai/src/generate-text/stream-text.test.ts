@@ -34,16 +34,30 @@ import {
   mockId,
 } from '@ai-sdk/provider-utils/test';
 import assert from 'node:assert';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-  vitest,
-} from 'vitest';
-import { mockSandboxSessionFileStubs } from '../test/mock-sandbox';
+  isLoopFinished,
+  isStepCount,
+  RetryError,
+  type GenerateTextOnEndCallback,
+  type GenerateTextOnStartCallback,
+  type GenerateTextOnStepStartCallback,
+  type OnToolExecutionEndCallback,
+  type OnToolExecutionStartCallback,
+  type StepResult,
+} from '@ai-sdk/core';
+import {
+  asLanguageModelUsage,
+  createNullLanguageModelUsage,
+  logWarnings,
+  signToolApproval,
+} from '@ai-sdk/core/internal';
+import {
+  createMockServerResponse,
+  MockLanguageModelV4,
+  mockSandboxSessionFileStubs,
+  mockValues,
+} from '@ai-sdk/core/test';
 import { z } from 'zod/v4';
 import {
   Output,
@@ -56,38 +70,19 @@ import {
   StreamProviderError,
   ToolChoiceViolationError,
 } from '../error';
-import * as logWarningsModule from '../logger/log-warnings';
-import { RetryError } from '../util/retry-error';
 import type { Instructions, LanguageModelCallOptions } from '../prompt';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
-import { createMockServerResponse } from '../test/mock-server-response';
-import { mockValues } from '../test/mock-values';
-import {
-  asLanguageModelUsage,
-  createNullLanguageModelUsage,
-} from '../types/usage';
 import { readUIMessageStream } from '../ui-message-stream/read-ui-message-stream';
 import { convertToModelMessages } from '../ui/convert-to-model-messages';
 import type { UIMessage } from '../ui/ui-messages';
 import { validateUIMessages } from '../ui/validate-ui-messages';
-import type { StepResult } from './step-result';
-import { isLoopFinished, isStepCount } from './stop-condition';
-import { streamText } from './stream-text';
-import { signToolApproval } from './tool-approval-signature';
+import { streamText } from '../compat/stream-text';
 import type {
   StreamTextResult,
   TextStreamPart,
   UIMessageStreamOptions,
-} from './stream-text-result';
-import type {
-  OnToolExecutionEndCallback,
-  OnToolExecutionStartCallback,
-} from './tool-execution-events';
-import type {
-  GenerateTextOnEndCallback,
-  GenerateTextOnStartCallback,
-  GenerateTextOnStepStartCallback,
-} from './generate-text-events';
+} from '../compat/stream-text-result';
+
+vi.mock('../../../core/src/logger/log-warnings', { spy: true });
 
 const defaultSettings = () =>
   ({
@@ -486,14 +481,13 @@ const modelWithReasoningFiles = new MockLanguageModelV4({
 });
 
 describe('streamText', () => {
-  let logWarningsSpy: ReturnType<typeof vitest.spyOn>;
+  const logWarningsSpy = vi.mocked(logWarnings);
 
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.setSystemTime(new Date(0));
-    logWarningsSpy = vitest
-      .spyOn(logWarningsModule, 'logWarnings')
-      .mockImplementation(() => {});
+    logWarningsSpy.mockClear();
+    logWarningsSpy.mockImplementation(() => {});
   });
 
   afterEach(() => {

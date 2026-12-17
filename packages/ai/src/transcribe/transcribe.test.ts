@@ -3,30 +3,18 @@ import {
   type JSONObject,
   type TranscriptionModelV4,
 } from '@ai-sdk/provider';
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vitest,
-  vi,
-} from 'vitest';
-import * as logWarningsModule from '../logger/log-warnings';
-import { MockTranscriptionModelV4 } from '../test/mock-transcription-model-v4';
-import { transcribe } from './transcribe';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   TranscriptionEndEvent,
   TranscriptionStartEvent,
-} from './transcription-events';
-import type { Warning } from '../types/warning';
+  Warning,
+} from '@ai-sdk/core';
+import { logWarnings } from '@ai-sdk/core/internal';
+import { MockTranscriptionModelV4 } from '@ai-sdk/core/test';
+import { transcribe } from '../index';
 import { VERSION } from '../version';
 
-vi.mock('../version', () => {
-  return {
-    VERSION: '0.0.0-test',
-  };
-});
+vi.mock('../../../core/src/logger/log-warnings', { spy: true });
 
 const audioData = new Uint8Array([1, 2, 3, 4]); // Sample audio data
 const testDate = new Date(2024, 0, 1);
@@ -78,12 +66,11 @@ const createMockResponse = (options: {
 });
 
 describe('transcribe', () => {
-  let logWarningsSpy: ReturnType<typeof vitest.spyOn>;
+  const logWarningsSpy = vi.mocked(logWarnings);
 
   beforeEach(() => {
-    logWarningsSpy = vitest
-      .spyOn(logWarningsModule, 'logWarnings')
-      .mockImplementation(() => {});
+    logWarningsSpy.mockClear();
+    logWarningsSpy.mockImplementation(() => {});
   });
 
   afterEach(() => {

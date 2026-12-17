@@ -6,23 +6,26 @@ import {
 } from '@ai-sdk/provider-utils';
 import { describe, expectTypeOf, it } from 'vitest';
 import { z } from 'zod/v4';
-import {
-  Output,
-  type GenerateTextOnEndCallback,
-  type Experimental_ToolCallers,
-  type LanguageModelCallEndEvent,
-  type ToolApprovalConfiguration,
-  type ToolInputRefinement,
-} from '../generate-text';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
-import type { AsyncIterableStream } from '../util/async-iterable-stream';
-import type { DeepPartial } from '../util/deep-partial';
-import type { AgentCallParameters, AgentStreamParameters } from './agent';
+import type {
+  AsyncIterableStream,
+  DeepPartial,
+  Experimental_ToolCallers,
+  GenerateTextOnEndCallback,
+  LanguageModelCallEndEvent,
+  ToolApprovalConfiguration,
+  ToolInputRefinement,
+  ToolLoopAgentSettings,
+} from '@ai-sdk/core';
+import { MockLanguageModelV4 } from '@ai-sdk/core/test';
+import * as Output from '../compat/output';
+import type {
+  AgentCallParameters,
+  AgentStreamParameters,
+} from '../compat/agent';
 import {
   ToolLoopAgent,
   type ToolLoopAgentCallExtensions,
-} from './tool-loop-agent';
-import type { ToolLoopAgentSettings } from './tool-loop-agent-settings';
+} from '../compat/tool-loop-agent';
 
 describe('ToolLoopAgent', () => {
   describe('settings', () => {

@@ -1,15 +1,15 @@
 import { tool } from '@ai-sdk/provider-utils';
 import { describe, expectTypeOf, it } from 'vitest';
 import { z } from 'zod/v4';
-import type { StepResult } from './step-result';
-import type { StaticToolCall } from './tool-call';
-import type { StaticToolError } from './tool-error';
 import type {
+  StaticToolCall,
+  StaticToolError,
+  StaticToolOutputDenied,
+  StaticToolResult,
+  StepResult,
   ToolExecutionEndEvent,
   ToolExecutionStartEvent,
-} from './tool-execution-events';
-import type { StaticToolOutputDenied } from './tool-output-denied';
-import type { StaticToolResult } from './tool-result';
+} from '@ai-sdk/core';
 
 describe('optional tools', () => {
   const search = tool({

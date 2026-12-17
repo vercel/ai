@@ -5,8 +5,8 @@ import {
 } from '@ai-sdk/provider-utils/test';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod/v4';
-import type { LanguageModelStreamPart } from './stream-language-model-call';
-import { invokeToolCallbacksFromStream } from './invoke-tool-callbacks-from-stream';
+import type { LanguageModelStreamPart } from '../compat/stream-language-model-call';
+import { invokeToolCallbacksFromStream } from '@ai-sdk/core/test';
 
 describe('invokeToolCallbacksFromStream', () => {
   it('should invoke tool callbacks in order with the tool context and pass through the stream', async () => {

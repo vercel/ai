@@ -9,27 +9,25 @@ import {
   mockId,
 } from '@ai-sdk/provider-utils/test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mockSandboxSessionFileStubs } from '../test/mock-sandbox';
-import { z } from 'zod/v4';
 import type {
   GenerateTextOnEndCallback,
   GenerateTextOnStartCallback,
   GenerateTextOnStepStartCallback,
-} from '../generate-text/generate-text-events';
-import type {
   ToolExecutionEndEvent,
   ToolExecutionStartEvent,
-} from '../generate-text/tool-execution-events';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
-import { now } from '../util/now';
-import { ToolLoopAgent } from './tool-loop-agent';
+} from '@ai-sdk/core';
+import {
+  MockLanguageModelV4,
+  mockSandboxSessionFileStubs,
+} from '@ai-sdk/core/test';
+import { z } from 'zod/v4';
+import { ToolLoopAgent } from '../compat/tool-loop-agent';
 
 // mock now function
-vi.mock('../util/now', () => ({
-  now: vi.fn(),
+const mockNow = vi.hoisted(() => vi.fn(() => 0));
+vi.mock('../../../core/src/util/now', () => ({
+  now: mockNow,
 }));
-
-const mockNow = vi.mocked(now);
 
 const testSettings = {
   _internal: {

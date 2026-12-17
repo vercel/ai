@@ -1,6 +1,6 @@
 import type { ProviderV4, SkillsV4 } from '@ai-sdk/provider';
 import { describe, it, expect, vi } from 'vitest';
-import { uploadSkill } from './upload-skill';
+import { uploadSkill } from '../index';
 
 function createMockSkills(overrides: Partial<SkillsV4> = {}): SkillsV4 {
   return {

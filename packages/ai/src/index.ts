@@ -1,7 +1,11 @@
-// import globals
-import './global';
+// import gateway type augmentations so they are preserved in emitted .d.ts
+import './compat/language-model';
+export type { LanguageModel } from './compat/language-model';
 
-// re-exports:
+// broad core re-export
+export * from '@ai-sdk/core';
+
+// gateway re-exports
 export {
   createGateway,
   gateway,
@@ -9,6 +13,9 @@ export {
   type GatewayModelId,
   type GatewayProviderMetadata,
 } from '@ai-sdk/gateway';
+
+// provider-utils re-exports (preserves full v7 Zod compatibility with shared
+// Schema/Tool/ToolSet type identity via @ai-sdk/provider-utils-core)
 export {
   asSchema,
   createIdGenerator,
@@ -38,33 +45,82 @@ export {
   type ToolSet,
 } from '@ai-sdk/provider-utils';
 
-// directory exports
-export * from './agent';
+// agent overrides & UI agent helpers
+export {
+  createAgentUIStream,
+  createAgentUIStreamResponse,
+  pipeAgentUIStreamToResponse,
+  ToolLoopAgent,
+  /**
+   * @deprecated Use `ToolLoopAgent` instead.
+   */
+  ToolLoopAgent as Experimental_Agent,
+  type Agent,
+  type AgentCallParameters,
+  type AgentStreamParameters,
+  /**
+   * @deprecated Use `InferAgentUIMessage` instead.
+   */
+  type InferAgentUIMessage as Experimental_InferAgentUIMessage,
+  type InferAgentUIMessage,
+  type ToolLoopAgentSettings,
+  /**
+   * @deprecated Use `ToolLoopAgentSettings` instead.
+   */
+  type ToolLoopAgentSettings as Experimental_AgentSettings,
+} from './agent';
+
+// generate-text & generate-object v7 overrides (UI stream methods, legacy Zod schemas, Gateway defaults)
+export { generateText } from './compat/generate-text';
+export * as Output from './compat/output';
+export { streamLanguageModelCall as experimental_streamLanguageModelCall } from './compat/stream-language-model-call';
+export {
+  streamText,
+  streamTextLowMemory as experimental_streamTextLowMemory,
+} from './compat/stream-text';
+export type {
+  StreamTextResult,
+  UIMessageStreamOptions,
+} from './compat/stream-text-result';
+export { fingerprintTools } from './compat/tool-fingerprint';
+export { generateObject } from './compat/generate-object';
+export { streamObject } from './compat/stream-object';
+
+// non-language model Gateway default overrides
+export {
+  customProvider,
+  embed,
+  embedMany,
+  experimental_decide,
+  experimental_evaluate,
+  experimental_extract,
+  experimental_generateSpeech,
+  experimental_generateVideo,
+  experimental_getVideoStatus,
+  experimental_startVideo,
+  experimental_streamSpeech,
+  experimental_streamTranscribe,
+  experimental_streamTranslate,
+  experimental_transcribe,
+  generateImage,
+  generateSpeech,
+  rerank,
+  streamSpeechTranslation,
+  streamTranscription,
+  transcribe,
+} from './compat/with-gateway';
+
+// ai-only modules & v7 compatibility exports
 export * from './batch';
-export * from './embed';
-export * from './error';
-export * from './decide';
-export * from './extract';
-export * from './generate-image';
-export * from './generate-object';
-export * from './generate-speech';
-export * from './generate-text';
-export * from './generate-video';
-export * from './logger';
-export * from './messages';
-export * from './middleware';
-export * from './prompt';
+export { UIMessageStreamError } from './error/ui-message-stream-error';
+export { MessageConversionError } from './prompt/message-conversion-error';
+export {
+  assistantModelMessageSchema,
+  modelMessageSchema,
+  systemModelMessageSchema,
+  toolModelMessageSchema,
+  userModelMessageSchema,
+} from './prompt/message';
 export * from './realtime';
-export * from './registry';
-export * from './rerank';
-export * from './telemetry';
-export * from './text-stream';
-export { toolSearch } from './tool-search/tool-search';
-export * from './transcribe';
-export * from './translate';
-export * from './types';
 export * from './ui';
 export * from './ui-message-stream';
-export * from './upload-file';
-export * from './upload-skill';
-export * from './util';

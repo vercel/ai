@@ -1,6 +1,4 @@
-import { DecisionMockModelV4 } from '../src/test/decision-mock-model-v4';
-
-import { simulateReadableStream as originalSimulateReadableStream } from '../src/util/simulate-readable-stream';
+import { simulateReadableStream as originalSimulateReadableStream } from '@ai-sdk/core';
 
 export {
   convertArrayToAsyncIterable,
@@ -8,34 +6,32 @@ export {
   convertReadableStreamToArray,
   mockId,
 } from '@ai-sdk/provider-utils/test';
-export { MockEmbeddingModelV3 } from '../src/test/mock-embedding-model-v3';
-export { MockEmbeddingModelV4 } from '../src/test/mock-embedding-model-v4';
-export { DecisionMockModelV4 as Experimental_DecisionMockModelV4 } from '../src/test/decision-mock-model-v4';
-export { ExtractionMockModelV4 as Experimental_ExtractionMockModelV4 } from '../src/test/extraction-mock-model-v4';
-export { MockImageModelV3 } from '../src/test/mock-image-model-v3';
-export { MockImageModelV4 } from '../src/test/mock-image-model-v4';
-export { MockLanguageModelV3 } from '../src/test/mock-language-model-v3';
-export { MockLanguageModelV4 } from '../src/test/mock-language-model-v4';
-export { MockProviderV3 } from '../src/test/mock-provider-v3';
-export { MockProviderV4 } from '../src/test/mock-provider-v4';
-export { MockSpeechModelV3 } from '../src/test/mock-speech-model-v3';
-export { MockSpeechModelV4 } from '../src/test/mock-speech-model-v4';
-export { MockSpeechTranslationModelV4 as Experimental_MockSpeechTranslationModelV4 } from '../src/test/mock-speech-translation-model-v4';
-export { MockStreamingSpeechModelV4 as Experimental_MockStreamingSpeechModelV4 } from '../src/test/mock-streaming-speech-model-v4';
-export { MockTranscriptionModelV3 } from '../src/test/mock-transcription-model-v3';
-export { MockTranscriptionModelV4 } from '../src/test/mock-transcription-model-v4';
-export { MockRerankingModelV3 } from '../src/test/mock-reranking-model-v3';
-export { MockRerankingModelV4 } from '../src/test/mock-reranking-model-v4';
-export { MockVideoModelV3 } from '../src/test/mock-video-model-v3';
-export { MockVideoModelV4 } from '../src/test/mock-video-model-v4';
-export { mockValues } from '../src/test/mock-values';
+export {
+  Experimental_DecisionMockModelV4,
+  Experimental_EvaluationMockModelV4,
+  Experimental_ExtractionMockModelV4,
+  Experimental_MockSpeechTranslationModelV4,
+  Experimental_MockStreamingSpeechModelV4,
+  MockEmbeddingModelV3,
+  MockEmbeddingModelV4,
+  MockImageModelV3,
+  MockImageModelV4,
+  MockLanguageModelV3,
+  MockLanguageModelV4,
+  MockProviderV3,
+  MockProviderV4,
+  MockRerankingModelV3,
+  MockRerankingModelV4,
+  MockSpeechModelV3,
+  MockSpeechModelV4,
+  MockTranscriptionModelV3,
+  MockTranscriptionModelV4,
+  MockVideoModelV3,
+  MockVideoModelV4,
+  mockValues,
+} from '@ai-sdk/core/test';
 
 /**
  * @deprecated Use `simulateReadableStream` from `ai` instead.
  */
 export const simulateReadableStream = originalSimulateReadableStream;
-
-/** @deprecated Use `Experimental_DecisionMockModelV4` instead. */
-export const Experimental_EvaluationMockModelV4 = DecisionMockModelV4;
-/** @deprecated Use `Experimental_DecisionMockModelV4` instead. */
-export type Experimental_EvaluationMockModelV4 = DecisionMockModelV4;

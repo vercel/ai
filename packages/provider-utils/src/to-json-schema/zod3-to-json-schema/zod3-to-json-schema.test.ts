@@ -7,7 +7,7 @@ import {
   type PostProcessCallback,
 } from './options';
 import { zod3ToJsonSchema } from './zod3-to-json-schema';
-import { delay } from '../../delay';
+import { delay } from '@ai-sdk/provider-utils-core';
 
 describe('zod3-to-json-schema', () => {
   beforeEach(() => {

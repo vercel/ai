@@ -1,15 +1,15 @@
 import type { ModelMessage, UserModelMessage } from '@ai-sdk/provider-utils';
 import { describe, expect, it } from 'vitest';
-import { pruneMessages } from '../generate-text/prune-messages';
-import { cloneModelMessages } from '../prompt/clone-model-message';
-import { convertToLanguageModelPrompt } from '../prompt/convert-to-language-model-prompt';
-import { modelMessageSchema } from '../prompt/message';
 import {
   createSummaryMessage,
   extractSummary,
   isSummaryMessage,
   markSummaryMessage,
-} from './summary-message';
+  pruneMessages,
+} from '@ai-sdk/core';
+import { convertToLanguageModelPrompt } from '@ai-sdk/core/internal';
+import { cloneModelMessages } from '@ai-sdk/core/test';
+import { modelMessageSchema } from '../prompt/message';
 
 type EveStoredHistoryMessage =
   | Exclude<ModelMessage, UserModelMessage>

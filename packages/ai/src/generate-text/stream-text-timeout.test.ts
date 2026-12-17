@@ -7,9 +7,9 @@ import { delay, DelayedPromise } from '@ai-sdk/provider-utils';
 import { convertArrayToReadableStream } from '@ai-sdk/provider-utils/test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod/v4';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
-import { isStepCount } from './stop-condition';
-import { streamText } from './stream-text';
+import { isStepCount } from '@ai-sdk/core';
+import { MockLanguageModelV4 } from '@ai-sdk/core/test';
+import { streamText } from '../compat/stream-text';
 
 const testUsage: LanguageModelV4Usage = {
   inputTokens: {

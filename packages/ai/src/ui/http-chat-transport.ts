@@ -5,7 +5,7 @@ import {
   type Resolvable,
 } from '@ai-sdk/provider-utils';
 import { EmptyResponseBodyError } from '@ai-sdk/provider';
-import { InvalidArgumentError } from '../error/invalid-argument-error';
+import { InvalidArgumentError } from '@ai-sdk/core';
 import type { UIMessageChunk } from '../ui-message-stream/ui-message-chunks';
 import type { ChatTransport } from './chat-transport';
 import { createUIApiCallError } from './create-ui-api-call-error';

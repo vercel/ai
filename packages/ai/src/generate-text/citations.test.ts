@@ -4,15 +4,14 @@ import {
   convertReadableStreamToArray,
 } from '@ai-sdk/provider-utils/test';
 import { describe, expect, it } from 'vitest';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
-import { simulateStreamingMiddleware } from '../middleware/simulate-streaming-middleware';
-import { wrapLanguageModel } from '../middleware/wrap-language-model';
+import { simulateStreamingMiddleware, wrapLanguageModel } from '@ai-sdk/core';
+import { MockLanguageModelV4 } from '@ai-sdk/core/test';
 import type { Citation } from '../types/citation';
 import { readUIMessageStream } from '../ui-message-stream/read-ui-message-stream';
 import { convertToModelMessages } from '../ui/convert-to-model-messages';
 import { validateUIMessages } from '../ui/validate-ui-messages';
-import { generateText } from './generate-text';
-import { streamText } from './stream-text';
+import { generateText } from '../compat/generate-text';
+import { streamText } from '../compat/stream-text';
 
 const citations: Array<Citation> = [
   {

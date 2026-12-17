@@ -7,27 +7,17 @@ import {
   convertArrayToReadableStream,
   convertAsyncIterableToArray,
 } from '@ai-sdk/provider-utils/test';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vitest,
-  vi,
-} from 'vitest';
-import * as logWarningsModule from '../logger/log-warnings';
-import { MockTranscriptionModelV4 } from '../test/mock-transcription-model-v4';
+  experimental_streamTranscribe,
+  type Experimental_StreamTranscriptionEndEvent as StreamTranscriptionEndEvent,
+} from '@ai-sdk/core';
+import { logWarnings } from '@ai-sdk/core/internal';
+import { MockTranscriptionModelV4 } from '@ai-sdk/core/test';
+import { streamTranscription } from '../index';
 import { VERSION } from '../version';
-import { experimental_streamTranscribe } from './index';
-import { streamTranscription } from './stream-transcribe';
-import type { StreamTranscriptionEndEvent } from './transcription-events';
 
-vi.mock('../version', () => {
-  return {
-    VERSION: '0.0.0-test',
-  };
-});
+vi.mock('../../../core/src/logger/log-warnings', { spy: true });
 
 const audio = convertArrayToReadableStream([new Uint8Array([1, 2, 3])]);
 const inputAudioFormat = { type: 'audio/pcm', rate: 16000 };
@@ -45,12 +35,11 @@ const createStreamResponse = (
 });
 
 describe('streamTranscription', () => {
-  let logWarningsSpy: ReturnType<typeof vitest.spyOn>;
+  const logWarningsSpy = vi.mocked(logWarnings);
 
   beforeEach(() => {
-    logWarningsSpy = vitest
-      .spyOn(logWarningsModule, 'logWarnings')
-      .mockImplementation(() => {});
+    logWarningsSpy.mockClear();
+    logWarningsSpy.mockImplementation(() => {});
   });
 
   afterEach(() => {
@@ -766,12 +755,11 @@ describe('streamTranscription', () => {
 });
 
 describe('experimental_streamTranscribe', () => {
-  let logWarningsSpy: ReturnType<typeof vitest.spyOn>;
+  const logWarningsSpy = vi.mocked(logWarnings);
 
   beforeEach(() => {
-    logWarningsSpy = vitest
-      .spyOn(logWarningsModule, 'logWarnings')
-      .mockImplementation(() => {});
+    logWarningsSpy.mockClear();
+    logWarningsSpy.mockImplementation(() => {});
   });
 
   afterEach(() => {

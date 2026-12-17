@@ -5,19 +5,22 @@ import {
   Experimental_DecisionUnsupportedQuestionTypeError as DecisionUnsupportedQuestionTypeError,
   type Experimental_DecisionModelV4State as DecisionModelV4State,
 } from '@ai-sdk/provider';
-import type { DecisionState } from '../decide/decision-state';
-import { UnsupportedModelVersionError } from '../error/unsupported-model-version-error';
-import { decide } from '../decide/decide';
-import { resolveDecisionModel } from '../model/resolve-model';
-import { DecisionMockModelV4 } from '../test/decision-mock-model-v4';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
-import { MockProviderV2 } from '../test/mock-provider-v2';
-import { MockProviderV3 } from '../test/mock-provider-v3';
-import { MockProviderV4 } from '../test/mock-provider-v4';
-import { MockVideoModelV4 } from '../test/mock-video-model-v4';
-import { customProvider } from './custom-provider';
-import { createProviderRegistry } from './provider-registry';
-import { NoSuchProviderError } from './no-such-provider-error';
+import {
+  createProviderRegistry,
+  NoSuchProviderError,
+  UnsupportedModelVersionError,
+  type Experimental_DecisionState as DecisionState,
+} from '@ai-sdk/core';
+import {
+  Experimental_DecisionMockModelV4 as DecisionMockModelV4,
+  MockLanguageModelV4,
+  MockProviderV2,
+  MockProviderV3,
+  MockProviderV4,
+  MockVideoModelV4,
+} from '@ai-sdk/core/test';
+import { customProvider, experimental_decide as decide } from '../index';
+import { resolveDecisionModel } from '../compat/resolve-model';
 
 const model = new DecisionMockModelV4();
 

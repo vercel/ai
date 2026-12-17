@@ -19,13 +19,30 @@ implementation shipped inside Zod 3. The fixture pins Next.js, React, esbuild,
 and its type-checking dependencies; other transitive dependencies resolve at
 install time. No API keys or live model calls are needed.
 
-The runner packs `ai`, `@ai-sdk/openai`, and their recursive workspace
-dependencies. It overrides every selected SDK dependency with the local tarball,
-including transitive dependencies. The consumer checks that package entry points
-resolve to built output inside its own installation. It has no workspace links,
-source aliases, or access to the monorepo's `node_modules` through ancestor paths.
-`transpilePackages` forces webpack to process the published SDK output in the
-Next.js server bundle.
+The runner packs `ai`, `@ai-sdk/core`, `@ai-sdk/openai`, and their recursive
+workspace dependencies. It overrides every selected SDK dependency with the
+local tarball, including transitive dependencies. Each consumer disables pnpm's
+global virtual store (`enableGlobalVirtualStore: false`) so `verify-install.mjs`
+confirms that package entry points resolve to built output inside its own
+installation, with no workspace links, source aliases, or access to the
+monorepo's `node_modules` through ancestor paths. `transpilePackages` forces
+webpack to process the published SDK output in the Next.js server bundle.
+
+Before the Zod lanes, the runner creates an isolated `@ai-sdk/core` consumer
+whose only production dependency is `@ai-sdk/core` (with `@ai-sdk/provider`,
+`@standard-schema/spec`, `@types/{node,json-schema}`, and `typescript` as dev
+dependencies). It verifies that `@ai-sdk/core`'s installed runtime closure and
+virtual store exclude `zod`, `ai`, `@ai-sdk/gateway`, `@vercel/oidc`, and full
+`@ai-sdk/provider-utils` (including optional and peer dependencies), then runs
+strict `tsc` (`skipLibCheck: false`) and Node runtime checks (`core-isolated.mts`)
+covering `generateText`, `streamText`, Standard Schema and `jsonSchema` tools,
+and missing vs. explicit `globalThis.AI_SDK_DEFAULT_PROVIDER`.
+
+Each Zod lane also runs strict `tsc` (`skipLibCheck: false`) and Node runtime
+checks (`core-mixed.mts`) verifying bidirectional schema/tool interoperability
+between `ai` and `@ai-sdk/core` (`asSchema`, `tool`, `ToolSet`, including
+`ai.gateway.tools.browserbaseFetch().inputSchema`) and shared `NoSuchToolError`
+identity/`instanceof`.
 
 A structural check guards the Gateway package layout used by Turbopack. It
 checks that the root contains only imports and exports, the runtime entries

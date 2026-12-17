@@ -8,15 +8,12 @@ import { tool, type ToolSet } from '@ai-sdk/provider-utils';
 import { convertArrayToReadableStream } from '@ai-sdk/provider-utils/test';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod/v4';
-import { ToolLoopAgent } from '../agent/tool-loop-agent';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
-import { generateText } from './generate-text';
-import { isStepCount, type StopCondition } from './stop-condition';
-import { streamText } from './stream-text';
-import type { TextStreamPart } from './stream-text-result';
-import type { StoppedBy } from './stopped-by';
-
-vi.mock('../version', () => ({ VERSION: '0.0.0-test' }));
+import { ToolLoopAgent } from '../compat/tool-loop-agent';
+import { isStepCount, type StopCondition, type StoppedBy } from '@ai-sdk/core';
+import { MockLanguageModelV4 } from '@ai-sdk/core/test';
+import { generateText } from '../compat/generate-text';
+import { streamText } from '../compat/stream-text';
+import type { TextStreamPart } from '../compat/stream-text-result';
 
 const usage: LanguageModelV4Usage = {
   inputTokens: {

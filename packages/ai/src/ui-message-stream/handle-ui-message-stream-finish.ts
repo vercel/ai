@@ -5,7 +5,7 @@ import {
   type UIMessageStreamWriteOptions,
 } from '../ui/process-ui-message-stream';
 import type { UIMessage } from '../ui/ui-messages';
-import type { ErrorHandler } from '../util/error-handler';
+import type { ErrorHandler } from '@ai-sdk/core';
 import type { InferUIMessageChunk, UIMessageChunk } from './ui-message-chunks';
 import type { UIMessageStreamOnEndCallback } from './ui-message-stream-on-end-callback';
 import type { UIMessageStreamOutcome } from './ui-message-stream-outcome';

@@ -1,17 +1,20 @@
 import { NoSuchModelError } from '@ai-sdk/provider';
 import { createTestServer } from '@ai-sdk/test-server/with-vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { UnsupportedModelVersionError } from '../error/unsupported-model-version-error';
-import { extract } from '../extract/extract';
-import { resolveExtractionModel } from '../model/resolve-model';
-import { ExtractionMockModelV4 } from '../test/extraction-mock-model-v4';
-import { MockProviderV2 } from '../test/mock-provider-v2';
-import { MockProviderV3 } from '../test/mock-provider-v3';
-import { MockProviderV4 } from '../test/mock-provider-v4';
-import { MockVideoModelV4 } from '../test/mock-video-model-v4';
-import { customProvider } from './custom-provider';
-import { NoSuchProviderError } from './no-such-provider-error';
-import { createProviderRegistry } from './provider-registry';
+import {
+  createProviderRegistry,
+  NoSuchProviderError,
+  UnsupportedModelVersionError,
+} from '@ai-sdk/core';
+import {
+  Experimental_ExtractionMockModelV4 as ExtractionMockModelV4,
+  MockProviderV2,
+  MockProviderV3,
+  MockProviderV4,
+  MockVideoModelV4,
+} from '@ai-sdk/core/test';
+import { customProvider, experimental_extract as extract } from '../index';
+import { resolveExtractionModel } from '../compat/resolve-model';
 
 const model = new ExtractionMockModelV4();
 

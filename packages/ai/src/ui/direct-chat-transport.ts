@@ -1,7 +1,7 @@
 import type { Context, ToolSet } from '@ai-sdk/provider-utils';
-import type { Agent } from '../agent/agent';
-import type { Output } from '../generate-text/output';
-import type { UIMessageStreamOptions } from '../generate-text/stream-text-result';
+import type { Agent } from '../compat/agent';
+import type { Output } from '../compat/output';
+import type { UIMessageStreamOptions } from '../compat/stream-text-result';
 import { toUIMessageStream } from '../ui-message-stream/to-ui-message-stream';
 import type { UIMessageChunk } from '../ui-message-stream/ui-message-chunks';
 import type { ChatTransport } from './chat-transport';

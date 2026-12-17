@@ -6,8 +6,8 @@ import {
 } from '@ai-sdk/provider';
 import { assert, describe, expect, it } from 'vitest';
 import { z } from 'zod/v4';
-import { DEFAULT_MAX_DOWNLOAD_SIZE } from './read-response-with-size-limit';
 import {
+  DEFAULT_MAX_DOWNLOAD_SIZE,
   createJsonErrorResponseHandler,
   createBinaryResponseHandler,
   createBinaryStreamResponseHandler,
@@ -15,12 +15,10 @@ import {
   createJsonLinesResponseHandler,
   createJsonResponseHandler,
   createStatusCodeErrorResponseHandler,
-} from './response-handler';
-import { jsonSchema, type FlexibleSchema, type StandardSchema } from './schema';
-import {
   convertBase64ToUint8Array,
   convertUint8ArrayToBase64,
-} from './uint8-utils';
+} from './index';
+import { jsonSchema, type FlexibleSchema, type StandardSchema } from './schema';
 
 function createOversizedResponse({
   body = '{}',

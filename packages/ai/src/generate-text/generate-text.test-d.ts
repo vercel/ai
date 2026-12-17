@@ -10,19 +10,19 @@ import {
 import { describe, expectTypeOf, it } from 'vitest';
 import { z } from 'zod/v4';
 import { ToolLoopAgent } from '../agent';
-import {
-  generateText,
-  Output,
-  streamText,
-  type ToolOrder,
-} from '../generate-text';
+import type {
+  GenerateTextEndEvent,
+  LanguageModelRequestMetadata,
+  LanguageModelUsage,
+  ProviderMetadata,
+  StepResult,
+  ToolOrder,
+} from '@ai-sdk/core';
+import { MockLanguageModelV4, type ResponseMessage } from '@ai-sdk/core/test';
+import { generateText } from '../compat/generate-text';
+import * as Output from '../compat/output';
+import { streamText } from '../compat/stream-text';
 import type { Instructions, Prompt } from '../prompt';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
-import type { LanguageModelRequestMetadata, ProviderMetadata } from '../types';
-import type { LanguageModelUsage } from '../types/usage';
-import type { GenerateTextEndEvent } from './generate-text-events';
-import type { ResponseMessage } from './response-message';
-import type { StepResult } from './step-result';
 
 describe('generateText types', () => {
   it('should accept toolCallConcurrency', async () => {

@@ -1,7 +1,6 @@
 import { describe, expectTypeOf, it } from 'vitest';
 import { z } from 'zod/v4';
-import type { InferToolOutput } from './infer-tool-output';
-import { tool } from './tool';
+import { type InferToolOutput, tool } from '../index';
 
 describe('InferToolOutput', () => {
   it('infers the output type from a tool with execute function', () => {

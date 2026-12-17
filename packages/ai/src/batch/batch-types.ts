@@ -12,19 +12,23 @@ import type {
   ProviderOptions,
   ToolSet,
 } from '@ai-sdk/provider-utils';
-import type { ContentPart } from '../generate-text/content-part';
-import type { Output } from '../generate-text/output';
-import type { InferCompleteOutput } from '../generate-text/output-utils';
-import type { ToolOrder } from '../generate-text/tool-order';
-import type { LanguageModelCallOptions } from '../prompt/language-model-call-options';
-import type { Prompt } from '../prompt/prompt';
-import type { FinishReason, ToolChoice } from '../types/language-model';
+import type {
+  ContentPart,
+  FinishReason,
+  GeneratedFile,
+  ImageModelResponseMetadata,
+  ImageModelUsage,
+  InferGenerateOutput as InferCompleteOutput,
+  LanguageModelCallOptions,
+  LanguageModelUsage,
+  Prompt,
+  ToolChoice,
+  ToolOrder,
+  Warning,
+} from '@ai-sdk/core';
+import type { GenerateImagePrompt } from '@ai-sdk/core/internal';
+import type { Output } from '../compat/output';
 import type { ProviderMetadata } from '../types/provider-metadata';
-import type { ImageModelUsage, LanguageModelUsage } from '../types/usage';
-import type { GenerateImagePrompt } from '../generate-image/generate-image';
-import type { GeneratedFile } from '../generate-text/generated-file';
-import type { ImageModelResponseMetadata } from '../types/image-model-response-metadata';
-import type { Warning } from '../types/warning';
 
 /**
  * Provider or lower-level batch interface used for batch processing.

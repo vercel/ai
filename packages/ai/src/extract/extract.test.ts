@@ -8,15 +8,17 @@ import {
 } from '@ai-sdk/provider';
 import { DownloadError } from '@ai-sdk/provider-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { InvalidArgumentError } from '../error/invalid-argument-error';
-import { UnsupportedModelVersionError } from '../error/unsupported-model-version-error';
+import {
+  InvalidArgumentError,
+  UnsupportedModelVersionError,
+  type Telemetry,
+} from '@ai-sdk/core';
+import { Experimental_ExtractionMockModelV4 as ExtractionMockModelV4 } from '@ai-sdk/core/test';
 import {
   createDownload,
   experimental_extract as extract,
   type Experimental_ExtractionStatePart,
 } from '../index';
-import { ExtractionMockModelV4 } from '../test/extraction-mock-model-v4';
-import type { Telemetry } from '../telemetry/telemetry';
 import { VERSION } from '../version';
 
 const state =

@@ -14,17 +14,20 @@ import type {
 import type { ProviderOptions } from '@ai-sdk/provider-utils';
 import { describe, expectTypeOf, it } from 'vitest';
 import { ToolLoopAgent } from '../agent';
-import { embed, embedMany } from '../embed';
-import { generateImage } from '../generate-image';
-import { generateSpeech } from '../generate-speech';
+import { MockLanguageModelV4 } from '@ai-sdk/core/test';
 import {
-  experimental_streamTextLowMemory,
-  generateText,
+  embed,
+  embedMany,
+  generateImage,
+  generateSpeech,
+  transcribe,
+} from '../index';
+import type { LanguageModel } from '../compat/language-model';
+import { generateText } from '../compat/generate-text';
+import {
   streamText,
-} from '../generate-text';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
-import { transcribe } from '../transcribe';
-import type { LanguageModel } from '../types';
+  streamTextLowMemory as experimental_streamTextLowMemory,
+} from '../compat/stream-text';
 
 type KnownKeys<T> = keyof {
   [K in keyof T as string extends K ? never : K]: T[K];

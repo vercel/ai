@@ -8,13 +8,13 @@ import {
 import { convertArrayToReadableStream } from '@ai-sdk/provider-utils/test';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod/v4';
-import { MissingToolResultsError } from '../error/missing-tool-result-error';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
+import { MissingToolResultsError } from '@ai-sdk/core';
+import { signToolApproval } from '@ai-sdk/core/internal';
+import { MockLanguageModelV4 } from '@ai-sdk/core/test';
 import { convertToModelMessages } from '../ui/convert-to-model-messages';
 import type { UIMessage } from '../ui/ui-messages';
-import { generateText } from './generate-text';
-import { streamText } from './stream-text';
-import { signToolApproval } from './tool-approval-signature';
+import { generateText } from '../compat/generate-text';
+import { streamText } from '../compat/stream-text';
 
 const usage: LanguageModelV4Usage = {
   inputTokens: {

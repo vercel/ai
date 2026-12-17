@@ -63,9 +63,7 @@
   },
   "dependencies": {
     "@ai-sdk/provider": "workspace:*",
-    "@standard-schema/spec": "^1.1.0",
-    "@workflow/serde": "4.1.0",
-    "eventsource-parser": "^3.1.1"
+    "@ai-sdk/provider-utils-core": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "22.19.19",

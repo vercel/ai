@@ -7,10 +7,9 @@ import type {
   ToolCall,
   ToolSet,
 } from '@ai-sdk/provider-utils';
+import type { DeepPartial, ProviderReference } from '@ai-sdk/core';
+import type { ValueOf } from '@ai-sdk/core/internal';
 import type { ProviderMetadata } from '../types/provider-metadata';
-import type { ProviderReference } from '../types/provider-reference';
-import type { DeepPartial } from '../util/deep-partial';
-import type { ValueOf } from '../util/value-of';
 
 /**
  * The data types that can be used in the UI message for the UI message data parts.

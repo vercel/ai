@@ -1,9 +1,11 @@
 import { convertArrayToReadableStream } from '@ai-sdk/provider-utils/test';
 import { describe, expect, it, vi } from 'vitest';
-import { createMockServerResponse } from '../test/mock-server-response';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
+import {
+  createMockServerResponse,
+  MockLanguageModelV4,
+} from '@ai-sdk/core/test';
 import { pipeAgentUIStreamToResponse } from './pipe-agent-ui-stream-to-response';
-import { ToolLoopAgent } from './tool-loop-agent';
+import { ToolLoopAgent } from '../compat/tool-loop-agent';
 
 describe('pipeAgentUIStreamToResponse', () => {
   it('calls onUIMessageStepEnd with the accumulated response message', async () => {

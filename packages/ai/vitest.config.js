@@ -1,14 +1,29 @@
-import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
-
-const version = JSON.parse(
-  readFileSync(new URL('./package.json', import.meta.url), 'utf-8'),
-).version;
 
 export function createVitestConfig(environment) {
   return defineConfig({
-    define: {
-      __PACKAGE_VERSION__: JSON.stringify(version),
+    resolve: {
+      alias: [
+        {
+          find: /^@ai-sdk\/core\/internal$/,
+          replacement: fileURLToPath(
+            new URL('../core/internal/index.ts', import.meta.url),
+          ),
+        },
+        {
+          find: /^@ai-sdk\/core\/test$/,
+          replacement: fileURLToPath(
+            new URL('../core/test/index.ts', import.meta.url),
+          ),
+        },
+        {
+          find: /^@ai-sdk\/core$/,
+          replacement: fileURLToPath(
+            new URL('../core/src/index.ts', import.meta.url),
+          ),
+        },
+      ],
     },
     test: {
       environment,

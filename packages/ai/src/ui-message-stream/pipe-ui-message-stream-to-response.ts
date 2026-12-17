@@ -1,6 +1,5 @@
 import type { ServerResponse } from 'node:http';
-import { prepareHeaders } from '../util/prepare-headers';
-import { writeToServerResponse } from '../util/write-to-server-response';
+import { prepareHeaders, writeToServerResponse } from '@ai-sdk/core/internal';
 import { createSseStreamWithKeepAlive } from './create-sse-stream-with-keep-alive';
 import { JsonToSseTransformStream } from './json-to-sse-transform-stream';
 import { UI_MESSAGE_STREAM_HEADERS } from './ui-message-stream-headers';

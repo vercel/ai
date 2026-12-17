@@ -2,21 +2,23 @@ import { gateway } from '@ai-sdk/gateway';
 import type { EmbeddingModelV2, LanguageModelV2 } from '@ai-sdk/provider';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 
-import { MockEmbeddingModelV3 } from '../test/mock-embedding-model-v3';
-import { MockEmbeddingModelV4 } from '../test/mock-embedding-model-v4';
-import { MockLanguageModelV3 } from '../test/mock-language-model-v3';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
-import { MockRerankingModelV3 } from '../test/mock-reranking-model-v3';
-import { MockRerankingModelV4 } from '../test/mock-reranking-model-v4';
-import { MockSpeechTranslationModelV4 } from '../test/mock-speech-translation-model-v4';
-import { MockSpeechModelV3 } from '../test/mock-speech-model-v3';
-import { MockSpeechModelV4 } from '../test/mock-speech-model-v4';
-import { MockTranscriptionModelV3 } from '../test/mock-transcription-model-v3';
-import { MockTranscriptionModelV4 } from '../test/mock-transcription-model-v4';
-import { MockVideoModelV3 } from '../test/mock-video-model-v3';
-import { MockVideoModelV4 } from '../test/mock-video-model-v4';
-import { customProvider } from '../registry/custom-provider';
-import { MockImageModelV2 } from '../test/mock-image-model-v2';
+import {
+  Experimental_MockSpeechTranslationModelV4 as MockSpeechTranslationModelV4,
+  MockEmbeddingModelV3,
+  MockEmbeddingModelV4,
+  MockImageModelV2,
+  MockLanguageModelV3,
+  MockLanguageModelV4,
+  MockRerankingModelV3,
+  MockRerankingModelV4,
+  MockSpeechModelV3,
+  MockSpeechModelV4,
+  MockTranscriptionModelV3,
+  MockTranscriptionModelV4,
+  MockVideoModelV3,
+  MockVideoModelV4,
+} from '@ai-sdk/core/test';
+import { customProvider } from '../index';
 import {
   resolveEmbeddingModel,
   resolveImageModel,
@@ -26,7 +28,7 @@ import {
   resolveSpeechTranslationModel,
   resolveTranscriptionModel,
   resolveVideoModel,
-} from './resolve-model';
+} from '../compat/resolve-model';
 
 /**
  * A class-based provider whose factories read private instance state, so they

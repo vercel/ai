@@ -1,7 +1,7 @@
 import { InvalidArgumentError } from '@ai-sdk/provider';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod/v4';
-import { resolveProviderOptions } from './resolve-provider-options';
+import { resolveProviderOptions } from './index';
 import { zodSchema } from './schema';
 
 const schema = zodSchema(

@@ -1,15 +1,15 @@
 import type { UserModelMessage } from '@ai-sdk/provider-utils';
 import { describe, expectTypeOf, it } from 'vitest';
-import { ToolLoopAgent } from '../agent/tool-loop-agent';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
-import { generateText } from './generate-text';
-import type { StepResult } from './step-result';
+import { ToolLoopAgent } from '../compat/tool-loop-agent';
 import {
-  createSteering,
-  type SteeringNotDeliveredReason,
-  type SteeringOutcome,
-} from './steering';
-import { streamText } from './stream-text';
+  experimental_createSteering as createSteering,
+  type Experimental_SteeringNotDeliveredReason as SteeringNotDeliveredReason,
+  type Experimental_SteeringOutcome as SteeringOutcome,
+  type StepResult,
+} from '@ai-sdk/core';
+import { MockLanguageModelV4 } from '@ai-sdk/core/test';
+import { generateText } from '../compat/generate-text';
+import { streamText } from '../compat/stream-text';
 
 describe('steering types', () => {
   it('should accept text and user messages', () => {

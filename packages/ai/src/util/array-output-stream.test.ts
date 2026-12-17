@@ -1,7 +1,7 @@
 import { asSchema } from '@ai-sdk/provider-utils';
 import { describe, expect, it, vi } from 'vitest';
 import * as z from 'zod/v4';
-import { createArrayOutputStreamParser } from './array-output-stream';
+import { createArrayOutputStreamParser } from '@ai-sdk/core/test';
 
 describe('createArrayOutputStreamParser', () => {
   it.each([1, 2, 7, 10000])(

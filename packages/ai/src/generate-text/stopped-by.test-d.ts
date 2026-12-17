@@ -1,5 +1,5 @@
 import { describe, expectTypeOf, it } from 'vitest';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
+import { MockLanguageModelV4 } from '@ai-sdk/core/test';
 import { generateText, streamText, type StoppedBy } from '../index';
 
 describe('stoppedBy', () => {

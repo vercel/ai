@@ -1,4 +1,4 @@
-import { ToolLoopAgent } from '../agent/tool-loop-agent';
+import { ToolLoopAgent } from '../compat/tool-loop-agent';
 import type {
   LanguageModelV4CallOptions,
   LanguageModelV4Usage,
@@ -7,12 +7,10 @@ import { experimental_toolCaller, tool } from '@ai-sdk/provider-utils';
 import { convertArrayToReadableStream } from '@ai-sdk/provider-utils/test';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod/v4';
-import { InvalidArgumentError } from '../error/invalid-argument-error';
-import { generateText } from '../generate-text/generate-text';
-import { streamText } from '../generate-text/stream-text';
-import { isStepCount } from '../generate-text/stop-condition';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
-import { toolSearch } from './tool-search';
+import { InvalidArgumentError, isStepCount, toolSearch } from '@ai-sdk/core';
+import { MockLanguageModelV4 } from '@ai-sdk/core/test';
+import { generateText } from '../compat/generate-text';
+import { streamText } from '../compat/stream-text';
 
 const usage: LanguageModelV4Usage = {
   inputTokens: {

@@ -1,9 +1,9 @@
 import { dynamicTool, tool } from '@ai-sdk/provider-utils';
 import { describe, expect, it, vi } from 'vitest';
 import * as z from 'zod/v4';
-import type { GeneratedFile } from '../generate-text';
-import type { TextStreamPart } from '../generate-text/stream-text-result';
-import { setToolCallInputSchemaInput } from '../generate-text/tool-call';
+import type { GeneratedFile } from '@ai-sdk/core';
+import { setToolCallInputSchemaInput } from '@ai-sdk/core/test';
+import type { TextStreamPart } from '../compat/stream-text-result';
 import type { ProviderMetadata } from '../types/provider-metadata';
 import { toUIMessageChunk } from './to-ui-message-chunk';
 

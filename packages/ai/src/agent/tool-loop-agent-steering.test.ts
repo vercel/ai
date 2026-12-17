@@ -8,15 +8,13 @@ import { convertArrayToReadableStream } from '@ai-sdk/provider-utils/test';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod/v4';
 import {
-  createSteering,
-  type SteeringOutcome,
-} from '../generate-text/steering';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
-import type { Agent } from './agent';
+  experimental_createSteering as createSteering,
+  type Experimental_SteeringOutcome as SteeringOutcome,
+} from '@ai-sdk/core';
+import { MockLanguageModelV4 } from '@ai-sdk/core/test';
+import type { Agent } from '../compat/agent';
 import { createAgentUIStream } from './create-agent-ui-stream';
-import { ToolLoopAgent } from './tool-loop-agent';
-
-vi.mock('../version', () => ({ VERSION: '0.0.0-test' }));
+import { ToolLoopAgent } from '../compat/tool-loop-agent';
 
 const usage: LanguageModelV4Usage = {
   inputTokens: {

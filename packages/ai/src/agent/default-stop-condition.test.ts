@@ -3,15 +3,15 @@ import { tool, type Tool } from '@ai-sdk/provider-utils';
 import { convertArrayToReadableStream } from '@ai-sdk/provider-utils/test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod/v4';
-import { ToolLoopAgent } from './tool-loop-agent';
-import type { ToolLoopAgentSettings } from './tool-loop-agent-settings';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
-import { generateText } from '../generate-text/generate-text';
+import { ToolLoopAgent } from '../compat/tool-loop-agent';
 import {
   isStepCount,
   type StopCondition,
-} from '../generate-text/stop-condition';
-import { streamText } from '../generate-text/stream-text';
+  type ToolLoopAgentSettings,
+} from '@ai-sdk/core';
+import { MockLanguageModelV4 } from '@ai-sdk/core/test';
+import { generateText } from '../compat/generate-text';
+import { streamText } from '../compat/stream-text';
 
 const tools: { test: Tool<Record<string, never>, string> } = {
   test: tool({

@@ -6,10 +6,10 @@ import {
 } from '@ai-sdk/provider-utils/test';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod/v4';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
-import { Output } from './index';
-import { isStepCount } from './stop-condition';
-import { streamText, streamTextLowMemory } from './stream-text';
+import { isStepCount } from '@ai-sdk/core';
+import { MockLanguageModelV4 } from '@ai-sdk/core/test';
+import * as Output from '../compat/output';
+import { streamText, streamTextLowMemory } from '../compat/stream-text';
 
 const usage = {
   inputTokens: {

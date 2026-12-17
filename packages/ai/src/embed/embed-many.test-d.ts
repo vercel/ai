@@ -1,7 +1,7 @@
 import type { Context } from '@ai-sdk/provider-utils';
 import { describe, it, expectTypeOf } from 'vitest';
-import { MockEmbeddingModelV4 } from '../test/mock-embedding-model-v4';
-import { embedMany } from './embed-many';
+import { MockEmbeddingModelV4 } from '@ai-sdk/core/test';
+import { embedMany } from '../index';
 
 describe('runtimeContext', () => {
   it('defaults to Context when omitted', async () => {

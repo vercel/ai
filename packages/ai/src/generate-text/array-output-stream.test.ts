@@ -6,11 +6,10 @@ import {
 import { describe, expect, it, vi } from 'vitest';
 import * as z3 from 'zod/v3';
 import * as z4 from 'zod/v4';
-import { streamObject } from '../generate-object/stream-object';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
-import { ArrayOutputSnapshot } from '../util/array-output-stream';
-import * as Output from './output';
-import { streamText } from './stream-text';
+import { streamObject } from '../compat/stream-object';
+import { ArrayOutputSnapshot, MockLanguageModelV4 } from '@ai-sdk/core/test';
+import * as Output from '../compat/output';
+import { streamText } from '../compat/stream-text';
 
 function modelFor(text: string) {
   return new MockLanguageModelV4({

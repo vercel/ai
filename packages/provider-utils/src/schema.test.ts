@@ -1,8 +1,14 @@
 import { TypeValidationError } from '@ai-sdk/provider';
+import {
+  asSchema as coreAsSchema,
+  safeValidateTypes as coreSafeValidateTypes,
+} from '@ai-sdk/provider-utils-core';
+import { isSchema as coreIsSchema } from '@ai-sdk/provider-utils-core/internal';
 import { describe, expect, it, vi } from 'vitest';
+import * as z3 from 'zod/v3';
 import * as z4 from 'zod/v4';
 import * as z4mini from 'zod/v4/mini';
-import { safeParseJSON } from './parse-json';
+import { safeParseJSON, safeValidateTypes } from './index';
 import { asSchema, zodSchema, type StandardSchema } from './schema';
 
 describe('asSchema', () => {
@@ -750,5 +756,54 @@ describe('StandardSchema (StandardJSONSchemaV1)', () => {
         properties: { text: { type: 'string' } },
       });
     });
+  });
+
+  describe('core interoperability', () => {
+    it.each([
+      {
+        label: 'zod/v3',
+        schema: z3.object({ text: z3.string() }),
+        expectedErrorCtor: z3.ZodError,
+      },
+      {
+        label: 'zod/v4',
+        schema: z4.object({ text: z4.string() }),
+        expectedErrorCtor: z4.ZodError,
+      },
+      {
+        label: 'zod/v4/mini',
+        schema: z4mini.object({ text: z4mini.string() }),
+        expectedErrorCtor: z4.core.$ZodError,
+      },
+    ])(
+      'shares canonical Schema symbol and Zod validation semantics for $label',
+      async ({ schema: inputSchema, expectedErrorCtor }) => {
+        const adapted = asSchema(inputSchema);
+
+        expect(coreIsSchema(adapted)).toBe(true);
+        expect(coreAsSchema(adapted)).toBe(adapted);
+
+        const coreValid = await coreSafeValidateTypes({
+          value: { text: 'ok' },
+          schema: adapted,
+        });
+        expect(coreValid).toStrictEqual({
+          success: true,
+          value: { text: 'ok' },
+          rawValue: { text: 'ok' },
+        });
+
+        const fullInvalid = await safeValidateTypes({
+          value: { text: 123 },
+          schema: inputSchema,
+        });
+        expect(fullInvalid.success).toBe(false);
+        if (fullInvalid.success) {
+          throw new Error('Expected validation failure');
+        }
+        expect(fullInvalid.error).toBeInstanceOf(TypeValidationError);
+        expect(fullInvalid.error.cause).toBeInstanceOf(expectedErrorCtor);
+      },
+    );
   });
 });

@@ -1,7 +1,7 @@
 import type { Context } from '@ai-sdk/provider-utils';
 import { describe, it, expectTypeOf } from 'vitest';
-import { MockRerankingModelV4 } from '../test/mock-reranking-model-v4';
-import { rerank } from './rerank';
+import { MockRerankingModelV4 } from '@ai-sdk/core/test';
+import { rerank } from '../index';
 
 describe('runtimeContext', () => {
   it('defaults to Context when omitted', async () => {

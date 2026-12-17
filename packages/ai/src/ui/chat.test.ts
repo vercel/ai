@@ -9,9 +9,9 @@ import {
   TestResponseController,
 } from '@ai-sdk/test-server/with-vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { InvalidArgumentError } from '../error/invalid-argument-error';
+import { InvalidArgumentError } from '@ai-sdk/core';
+import { createResolvablePromise } from '@ai-sdk/core/internal';
 import type { UIMessageChunk } from '../ui-message-stream/ui-message-chunks';
-import { createResolvablePromise } from '../util/create-resolvable-promise';
 import {
   AbstractChat,
   type ChatInit,

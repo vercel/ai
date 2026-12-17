@@ -3,17 +3,21 @@ import {
   type ToolSet,
   type UserModelMessage,
 } from '@ai-sdk/provider-utils';
-import type { TextStreamPart } from '../generate-text/stream-text-result';
-import { getToolCallInputSchemaInput } from '../generate-text/tool-call';
-import { convertDataContentToBase64String } from '../prompt/data-content';
-import { convertToLanguageModelV4FilePart } from '../prompt/file-part-data';
+import {
+  convertDataContentToBase64String,
+  isDeepEqualData,
+  type TextStreamPart,
+} from '@ai-sdk/core';
+import {
+  convertToLanguageModelV4FilePart,
+  getToolCallInputSchemaInput,
+} from '@ai-sdk/core/internal';
 import type {
   FileUIPart,
   InferUIMessageMetadata,
   TextUIPart,
   UIMessage,
 } from '../ui/ui-messages';
-import { isDeepEqualData } from '../util/is-deep-equal-data';
 import { getModelToolErrorText } from './get-model-tool-error-text';
 import type { InferUIMessageChunk } from './ui-message-chunks';
 

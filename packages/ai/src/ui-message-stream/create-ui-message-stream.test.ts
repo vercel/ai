@@ -1,7 +1,7 @@
 import { DelayedPromise } from '@ai-sdk/provider-utils';
 import { convertReadableStreamToArray } from '@ai-sdk/provider-utils/test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { consumeStream } from '../util/consume-stream';
+import { consumeStream } from '@ai-sdk/core';
 import { createUIMessageStream } from './create-ui-message-stream';
 import type { UIMessageChunk } from './ui-message-chunks';
 import type { UIMessageStreamWriter } from './ui-message-stream-writer';

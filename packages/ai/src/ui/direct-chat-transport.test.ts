@@ -5,8 +5,8 @@ import {
 } from '@ai-sdk/provider-utils/test';
 import { describe, expect, it, beforeEach, vi } from 'vitest';
 import { z } from 'zod/v4';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
-import { ToolLoopAgent } from '../agent/tool-loop-agent';
+import { MockLanguageModelV4 } from '@ai-sdk/core/test';
+import { ToolLoopAgent } from '../compat/tool-loop-agent';
 import { DirectChatTransport } from './direct-chat-transport';
 
 describe('DirectChatTransport', () => {

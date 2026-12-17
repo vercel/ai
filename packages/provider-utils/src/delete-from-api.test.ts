@@ -1,10 +1,10 @@
 import { APICallError } from '@ai-sdk/provider';
 import { describe, expect, it, vi } from 'vitest';
-import { deleteFromApi } from './delete-from-api';
 import {
+  deleteFromApi,
   createJsonResponseHandler,
   createStatusCodeErrorResponseHandler,
-} from './response-handler';
+} from './index';
 import { z } from 'zod/v4';
 
 const responseSchema = z.object({ id: z.string(), deleted: z.boolean() });

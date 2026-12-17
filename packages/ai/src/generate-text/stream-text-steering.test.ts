@@ -5,17 +5,18 @@ import type {
 } from '@ai-sdk/provider';
 import { tool } from '@ai-sdk/provider-utils';
 import { convertArrayToReadableStream } from '@ai-sdk/provider-utils/test';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { z } from 'zod/v4';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
+import {
+  experimental_createSteering as createSteering,
+  isStepCount,
+  type Experimental_SteeringOutcome as SteeringOutcome,
+} from '@ai-sdk/core';
+import { MockLanguageModelV4 } from '@ai-sdk/core/test';
 import { convertToModelMessages } from '../ui/convert-to-model-messages';
 import type { UIMessage } from '../ui/ui-messages';
 import { readUIMessageStream } from '../ui-message-stream/read-ui-message-stream';
-import { createSteering, type SteeringOutcome } from './steering';
-import { isStepCount } from './stop-condition';
-import { streamText } from './stream-text';
-
-vi.mock('../version', () => ({ VERSION: '0.0.0-test' }));
+import { streamText } from '../compat/stream-text';
 
 const usage: LanguageModelV4Usage = {
   inputTokens: {

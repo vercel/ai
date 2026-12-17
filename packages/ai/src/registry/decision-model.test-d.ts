@@ -3,16 +3,17 @@ import type {
   Experimental_DecisionModelV4 as DecisionModelV4,
   ProviderV4,
 } from '@ai-sdk/provider';
-import { decide } from '../decide/decide';
-import type { Provider } from '../types/provider';
-import type { DecisionModel } from '../decide/decision-result';
-import { DecisionMockModelV4 } from '../test/decision-mock-model-v4';
-import { MockProviderV4 } from '../test/mock-provider-v4';
 import {
   createProviderRegistry,
+  type Experimental_DecisionModel as DecisionModel,
+  type Provider,
   type ProviderRegistryProvider,
-} from './provider-registry';
-import { customProvider } from './custom-provider';
+} from '@ai-sdk/core';
+import {
+  Experimental_DecisionMockModelV4 as DecisionMockModelV4,
+  MockProviderV4,
+} from '@ai-sdk/core/test';
+import { customProvider, experimental_decide as decide } from '../index';
 
 it('keeps experimental decision out of stable contracts', () => {
   expectTypeOf<'decisionModel'>().not.toExtend<keyof ProviderV4>();

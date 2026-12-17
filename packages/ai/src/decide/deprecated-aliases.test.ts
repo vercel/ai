@@ -9,9 +9,11 @@ import {
   customProvider,
   createProviderRegistry,
 } from '../index';
-import { DecisionMockModelV4 } from '../test/decision-mock-model-v4';
-import { MockProviderV4 } from '../test/mock-provider-v4';
-import type { Telemetry } from '../telemetry/telemetry';
+import type { Telemetry } from '@ai-sdk/core';
+import {
+  Experimental_DecisionMockModelV4 as DecisionMockModelV4,
+  MockProviderV4,
+} from '@ai-sdk/core/test';
 
 const questions = {
   route: {

@@ -13,11 +13,10 @@ import {
   type MaybePromiseLike,
   type Tool,
 } from '@ai-sdk/provider-utils';
+import { isDeepEqualData } from '@ai-sdk/core';
+import { getOwn, normalizeJsonValue } from '@ai-sdk/core/internal';
 import { InvalidArgumentError } from '../error';
 import type { ProviderMetadata } from '../types/provider-metadata';
-import { getOwn } from '../util/get-own';
-import { isDeepEqualData } from '../util/is-deep-equal-data';
-import { normalizeJsonValue } from '../util/normalize-json-value';
 import { z, type ZodOutput, type ZodType } from '../util/zod';
 import type {
   DataUIPart,
@@ -147,7 +146,7 @@ function arrayUntilFirstInvalidElement<SCHEMA extends ZodType>(
   );
 }
 
-const uiMessagesSchema = lazySchema(() => {
+const uiMessagesSchema = /*#__PURE__*/ lazySchema(() => {
   const approvalRequestedSchema = z.object({
     id: z.string(),
     approved: z.optional(z.never()),

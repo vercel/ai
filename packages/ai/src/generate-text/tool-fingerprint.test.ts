@@ -1,6 +1,6 @@
 import { jsonSchema, tool } from '@ai-sdk/provider-utils';
 import { describe, expect, it } from 'vitest';
-import { detectToolDrift, fingerprintTools } from './tool-fingerprint';
+import { detectToolDrift, fingerprintTools } from '../compat/tool-fingerprint';
 
 const baseTool = () =>
   tool({

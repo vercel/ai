@@ -6,7 +6,7 @@ import {
   type Experimental_DecisionModelV4Input as DecisionQuestionInput,
 } from '@ai-sdk/provider';
 import { expectTypeOf, it } from 'vitest';
-import { DecisionMockModelV4 } from '../test/decision-mock-model-v4';
+import { Experimental_DecisionMockModelV4 as DecisionMockModelV4 } from '@ai-sdk/core/test';
 import {
   experimental_decide as decide,
   experimental_evaluate,

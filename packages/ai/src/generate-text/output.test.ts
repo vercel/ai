@@ -3,10 +3,9 @@ import { TypeValidationError, type JSONSchema7 } from '@ai-sdk/provider';
 import { jsonSchema } from '@ai-sdk/provider-utils';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod/v4';
-import { InvalidArgumentError } from '../error/invalid-argument-error';
-import { NoObjectGeneratedError } from '../error/no-object-generated-error';
+import { InvalidArgumentError, NoObjectGeneratedError } from '@ai-sdk/core';
 import { verifyNoObjectGeneratedError } from '../error/verify-no-object-generated-error';
-import { array, choice, json, object, text } from './output';
+import { array, choice, json, object, text } from '../compat/output';
 
 const context = {
   response: {

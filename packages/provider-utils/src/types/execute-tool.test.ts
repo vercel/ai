@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod/v4';
-import { executeTool } from './execute-tool';
-import { tool } from './tool';
-import type { ToolExecutionOptions } from './tool-execute-function';
+import { executeTool, tool, type ToolExecutionOptions } from '../index';
 describe('executeTool', () => {
   // Guards against re-introducing a "this-binding guard" (e.g. destructuring
   // `execute` off the tool before calling it), which would break class-based

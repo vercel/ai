@@ -1,4 +1,4 @@
-import type { FinishReason } from '../types/language-model';
+import type { FinishReason } from '@ai-sdk/core';
 import type { UIMessage } from '../ui/ui-messages';
 import type { UIMessageStreamOutcome } from './ui-message-stream-outcome';
 

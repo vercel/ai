@@ -12,9 +12,9 @@ import {
 } from '@ai-sdk/provider-utils/test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod/v4';
-import { InvalidArgumentError } from '../error/invalid-argument-error';
-import { Output } from '../generate-text';
-import { MockProviderV4 } from '../test/mock-provider-v4';
+import { InvalidArgumentError } from '@ai-sdk/core';
+import { MockProviderV4 } from '@ai-sdk/core/test';
+import * as Output from '../compat/output';
 import {
   cancelBatch,
   getBatchResults,
@@ -28,8 +28,6 @@ type MockBatchModelIds = {
   text: string;
   image: string;
 };
-
-vi.mock('../version', () => ({ VERSION: '0.0.0-test' }));
 
 const testUsage: LanguageModelV4Usage = {
   inputTokens: {

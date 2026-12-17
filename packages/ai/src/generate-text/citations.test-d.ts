@@ -6,8 +6,8 @@ import type {
 import { expectTypeOf, it } from 'vitest';
 import type { Citation, TextUIPart } from '../index';
 import type { UIMessageChunk } from '../ui-message-stream/ui-message-chunks';
-import type { ContentPart } from './content-part';
-import type { TextStreamTextEndPart } from './stream-text-result';
+import type { ContentPart } from '@ai-sdk/core';
+import type { TextStreamTextEndPart } from '../compat/stream-text-result';
 
 it('uses the same citation contract for providers, core, and UI', () => {
   expectTypeOf<Citation>().toEqualTypeOf<LanguageModelV4Citation>();

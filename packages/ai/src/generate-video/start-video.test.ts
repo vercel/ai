@@ -3,18 +3,11 @@ import {
   type Experimental_VideoModelV4CallOptions as VideoModelV4CallOptions,
 } from '@ai-sdk/provider';
 import { describe, expect, it, vi } from 'vitest';
-import { MockVideoModelV4 } from '../test/mock-video-model-v4';
-import { experimental_startVideo } from './start-video';
-import { experimental_getVideoStatus } from './get-video-status';
+import { MockVideoModelV4 } from '@ai-sdk/core/test';
+import { experimental_getVideoStatus, experimental_startVideo } from '../index';
 
 const prompt = 'a cat walking on a beach';
 const testDate = new Date(2024, 0, 1);
-
-vi.mock('../version', () => {
-  return {
-    VERSION: '0.0.0-test',
-  };
-});
 
 const createStartResponse = (overrides: object = {}) => ({
   operation: { taskId: 'task-123' },

@@ -26,6 +26,10 @@ These functions take a standardized approach to setting up [prompts](/docs/found
 
 Both `generateText` and `streamText` support [structured output](/docs/ai-sdk-core/generating-structured-data) via the `output` property (e.g. `Output.object()`, `Output.array()`), allowing you to generate typed, schema-validated data for information extraction, synthetic data generation, classification tasks, and [streaming generated UIs](/docs/ai-sdk-ui/object-generation).
 
+## Packages
+
+By default, import AI SDK Core functions from `ai`, which also includes Vercel AI Gateway string-model defaults, Zod adapters, UI helpers, and realtime APIs. If you want the AI SDK v7 core execution engine without `zod`, `@ai-sdk/gateway`, UI helpers, or realtime dependencies, use [`@ai-sdk/core`](./core-package).
+
 ## API Reference
 
 Please check out the [AI SDK Core API Reference](/docs/reference/ai-sdk-core) for more details on each function.

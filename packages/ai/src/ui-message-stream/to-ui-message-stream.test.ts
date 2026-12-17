@@ -5,9 +5,9 @@ import {
   convertReadableStreamToArray,
 } from '@ai-sdk/provider-utils/test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { TextStreamPart } from '../generate-text/stream-text-result';
-import { createToolModelOutput } from '../prompt/create-tool-model-output';
-import type { LanguageModelUsage } from '../types/usage';
+import type { TextStreamPart } from '../compat/stream-text-result';
+import type { LanguageModelUsage } from '@ai-sdk/core';
+import { createToolModelOutput } from '@ai-sdk/core/internal';
 import { convertToModelMessages } from '../ui/convert-to-model-messages';
 import type { UIMessage } from '../ui/ui-messages';
 import { readUIMessageStream } from './read-ui-message-stream';

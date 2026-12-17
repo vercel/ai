@@ -4,29 +4,20 @@ import {
 } from '@ai-sdk/provider';
 import { EXPERIMENTAL_EMBEDDING_MODEL_PROVIDER_OPTIONS_TRANSFORMER } from '@ai-sdk/provider-utils';
 import assert from 'node:assert';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-  vitest,
-} from 'vitest';
-import { InvalidArgumentError } from '../error/invalid-argument-error';
-import * as logWarningsModule from '../logger/log-warnings';
-import { MockEmbeddingModelV2 } from '../test/mock-embedding-model-v2';
-import { MockEmbeddingModelV4 } from '../test/mock-embedding-model-v4';
-import type { Embedding, EmbeddingModelUsage, Warning } from '../types';
-import { createResolvablePromise } from '../util/create-resolvable-promise';
-import { embedMany } from './embed-many';
-import type { EmbedStartEvent, EmbedEndEvent } from './embed-events';
+  InvalidArgumentError,
+  type Embedding,
+  type EmbeddingModelUsage,
+  type EmbedEndEvent,
+  type EmbedStartEvent,
+  type Warning,
+} from '@ai-sdk/core';
+import { createResolvablePromise, logWarnings } from '@ai-sdk/core/internal';
+import { MockEmbeddingModelV2, MockEmbeddingModelV4 } from '@ai-sdk/core/test';
+import { embedMany } from '../index';
 
-vi.mock('../version', () => {
-  return {
-    VERSION: '0.0.0-test',
-  };
-});
+vi.mock('../../../core/src/logger/log-warnings', { spy: true });
 
 const dummyEmbeddings = [
   [0.1, 0.2, 0.3],
@@ -702,12 +693,11 @@ describe('result.providerMetadata', () => {
 });
 
 describe('result.warnings', () => {
-  let logWarningsSpy: ReturnType<typeof vitest.spyOn>;
+  const logWarningsSpy = vi.mocked(logWarnings);
 
   beforeEach(() => {
-    logWarningsSpy = vitest
-      .spyOn(logWarningsModule, 'logWarnings')
-      .mockImplementation(() => {});
+    logWarningsSpy.mockClear();
+    logWarningsSpy.mockImplementation(() => {});
   });
 
   afterEach(() => {
@@ -820,12 +810,11 @@ describe('result.warnings', () => {
 });
 
 describe('logWarnings', () => {
-  let logWarningsSpy: ReturnType<typeof vitest.spyOn>;
+  const logWarningsSpy = vi.mocked(logWarnings);
 
   beforeEach(() => {
-    logWarningsSpy = vitest
-      .spyOn(logWarningsModule, 'logWarnings')
-      .mockImplementation(() => {});
+    logWarningsSpy.mockClear();
+    logWarningsSpy.mockImplementation(() => {});
   });
 
   afterEach(() => {

@@ -1,0 +1,17 @@
+{
+  "extends": ["//"],
+  "tasks": {
+    "build": {
+      "outputs": ["**/dist/**"]
+    },
+    "test:node22": {
+      "tags": ["$TURBO_EXTENDS$", "ci:cpus:8"]
+    },
+    "test:node24": {
+      "tags": ["$TURBO_EXTENDS$", "ci:cpus:8"]
+    },
+    "test:node26": {
+      "tags": ["$TURBO_EXTENDS$", "ci:cpus:8"]
+    }
+  }
+}

@@ -1,19 +1,31 @@
-import type { LanguageModelCallOptions } from './language-model-call-options';
-import type { RequestOptions } from './request-options';
-
-export type { LanguageModelCallOptions } from './language-model-call-options';
-export type { RequestOptions, TimeoutConfiguration } from './request-options';
-
-/** @deprecated Use `LanguageModelCallOptions` combined with `RequestOptions` instead. */
-export type CallSettings = LanguageModelCallOptions &
-  Omit<RequestOptions, 'timeout'>;
 export {
-  getTotalTimeoutMs,
-  getStepTimeoutMs,
-  getFirstChunkTimeoutMs,
+  convertDataContentToBase64String,
   getChunkTimeoutMs,
+  getFirstChunkTimeoutMs,
+  getStepTimeoutMs,
   getToolTimeoutMs,
-} from './request-options';
+  getTotalTimeoutMs,
+  type AssistantContent,
+  type AssistantModelMessage,
+  type CallSettings,
+  type DataContent,
+  type FilePart,
+  type ImagePart,
+  type Instructions,
+  type LanguageModelCallOptions,
+  type ModelMessage,
+  type Prompt,
+  type RequestOptions,
+  type SystemModelMessage,
+  type TextPart,
+  type TimeoutConfiguration,
+  type ToolCallPart,
+  type ToolContent,
+  type ToolModelMessage,
+  type ToolResultPart,
+  type UserContent,
+  type UserModelMessage,
+} from '@ai-sdk/core';
 export {
   assistantModelMessageSchema,
   modelMessageSchema,
@@ -21,23 +33,3 @@ export {
   toolModelMessageSchema,
   userModelMessageSchema,
 } from './message';
-export type { Instructions, Prompt } from './prompt';
-export { convertDataContentToBase64String } from './data-content';
-
-// re-export types from provider-utils
-export type {
-  AssistantContent,
-  AssistantModelMessage,
-  DataContent,
-  FilePart,
-  ImagePart,
-  ModelMessage,
-  SystemModelMessage,
-  TextPart,
-  ToolCallPart,
-  ToolContent,
-  ToolModelMessage,
-  ToolResultPart,
-  UserContent,
-  UserModelMessage,
-} from '@ai-sdk/provider-utils';

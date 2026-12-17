@@ -4,11 +4,12 @@ import {
   convertAsyncIterableToArray,
 } from '@ai-sdk/provider-utils/test';
 import { describe, expect, it } from 'vitest';
-import { generateText, Output, streamText } from '../generate-text';
-import type { TextStreamPart } from '../generate-text/stream-text-result';
-import { wrapLanguageModel } from '../middleware/wrap-language-model';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
-import { extractReasoningMiddleware } from './extract-reasoning-middleware';
+import { extractReasoningMiddleware, wrapLanguageModel } from '@ai-sdk/core';
+import { MockLanguageModelV4 } from '@ai-sdk/core/test';
+import { generateText } from '../compat/generate-text';
+import * as Output from '../compat/output';
+import { streamText } from '../compat/stream-text';
+import type { TextStreamPart } from '../compat/stream-text-result';
 
 const testUsage: LanguageModelV4Usage = {
   inputTokens: {

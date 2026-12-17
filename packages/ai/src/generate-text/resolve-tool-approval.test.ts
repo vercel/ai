@@ -2,7 +2,7 @@ import { tool, type ModelMessage } from '@ai-sdk/provider-utils';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod/v4';
 import { TypeValidationError } from '../error';
-import { resolveToolApproval } from './resolve-tool-approval';
+import { resolveToolApproval } from '@ai-sdk/core/internal';
 
 describe('resolveToolApproval', () => {
   const messages = [{ role: 'user', content: 'hello' }] as const;

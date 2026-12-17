@@ -1,19 +1,17 @@
 import { tool, type ToolSet } from '@ai-sdk/provider-utils';
 import { describe, expectTypeOf, it } from 'vitest';
 import { z } from 'zod/v4';
-import type { Callback } from '../util/callback';
 import type {
   GenerateTextEndEvent,
+  GenerateTextStartEvent,
   GenerateTextStepEndEvent,
   GenerateTextStepStartEvent,
-  GenerateTextStartEvent,
-} from './generate-text-events';
-import type { Output } from './output';
-import { createRestrictedTelemetryDispatcher } from './restricted-telemetry-dispatcher';
-import type {
   ToolExecutionEndEvent,
   ToolExecutionStartEvent,
-} from './tool-execution-events';
+} from '@ai-sdk/core';
+import { createRestrictedTelemetryDispatcher } from '@ai-sdk/core/internal';
+import type { Callback } from '@ai-sdk/core/test';
+import type { Output } from '../compat/output';
 
 describe('createRestrictedTelemetryDispatcher types', () => {
   type RuntimeContext = {

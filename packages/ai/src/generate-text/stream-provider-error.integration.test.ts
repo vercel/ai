@@ -14,7 +14,7 @@ import { EventStreamCodec } from '@smithy/eventstream-codec';
 import { fromUtf8, toUtf8 } from '@smithy/util-utf8';
 import { describe, expect, it, vi } from 'vitest';
 import { StreamProviderError } from '../error';
-import { streamText } from './stream-text';
+import { streamText } from '../compat/stream-text';
 
 const amazonBedrockEventStreamCodec = new EventStreamCodec(toUtf8, fromUtf8);
 

@@ -5,7 +5,7 @@ import {
   GatewayRateLimitError,
   GatewayAuthenticationError,
 } from '@ai-sdk/gateway';
-import { retryWithExponentialBackoffRespectingRetryHeaders } from './retry-with-exponential-backoff';
+import { retryWithExponentialBackoffRespectingRetryHeaders } from '@ai-sdk/core/test';
 
 describe('retryWithExponentialBackoffRespectingRetryHeaders', () => {
   beforeEach(() => {

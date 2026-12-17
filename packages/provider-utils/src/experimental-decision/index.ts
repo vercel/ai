@@ -1,1 +1,1 @@
-export { DecisionLanguageModel as Experimental_DecisionLanguageModel } from '../decision-language-model';
+export * from '@ai-sdk/provider-utils-core/experimental-decision';

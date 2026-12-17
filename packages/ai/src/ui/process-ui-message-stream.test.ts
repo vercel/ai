@@ -1,6 +1,6 @@
 import { convertArrayToReadableStream } from '@ai-sdk/provider-utils/test';
 import type { UIMessageChunk } from '../ui-message-stream/ui-message-chunks';
-import { consumeStream } from '../util/consume-stream';
+import { consumeStream } from '@ai-sdk/core';
 import {
   createStreamingUIMessageState,
   processUIMessageStream,

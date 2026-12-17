@@ -8,31 +8,30 @@ import {
 } from '@ai-sdk/provider-utils';
 import { describe, expectTypeOf, it } from 'vitest';
 import { z } from 'zod/v4';
+import type {
+  DeepPartial,
+  GenerateTextAbortEvent,
+  GenerateTextEndEvent,
+  ProviderMetadata,
+  StepResult,
+  StreamTextEndEvent,
+  StreamTextOnEndCallback,
+  StreamTextOnErrorCallback,
+  StreamTextOnErrorRetryCallback,
+} from '@ai-sdk/core';
+import { MockLanguageModelV4, type ResponseMessage } from '@ai-sdk/core/test';
+import * as Output from '../compat/output';
 import {
-  Output,
-  experimental_streamTextLowMemory,
   streamText,
-  type StreamTextEndEvent,
-  type StreamTextOnEndCallback,
-  type StreamTextOnErrorCallback,
-  type StreamTextOnErrorRetryCallback,
-} from '../generate-text';
+  streamTextLowMemory as experimental_streamTextLowMemory,
+} from '../compat/stream-text';
 import type { Instructions } from '../prompt';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
-import type { ProviderMetadata } from '../types';
 import type { UIMessage } from '../ui';
 import type {
   UIMessageStreamOnEndCallback,
   UIMessageStreamOnFinishCallback,
 } from '../ui-message-stream';
 import type { AsyncIterableStream } from '../util';
-import type { DeepPartial } from '../util/deep-partial';
-import type {
-  GenerateTextAbortEvent,
-  GenerateTextEndEvent,
-} from './generate-text-events';
-import type { ResponseMessage } from './response-message';
-import type { StepResult } from './step-result';
 
 describe('streamText types', () => {
   describe('result shape', () => {

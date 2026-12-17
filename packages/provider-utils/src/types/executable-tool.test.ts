@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod/v4';
-import { executeTool } from './execute-tool';
-import { isExecutableTool } from './executable-tool';
-import { tool } from './tool';
+import { executeTool, isExecutableTool, tool } from '../index';
 
 describe('isExecutableTool', () => {
   it('returns true for tools with an execute function', () => {

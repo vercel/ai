@@ -55,7 +55,7 @@
     },
     {
       "files": [
-        "packages/provider-utils/src/is-record.ts",
+        "packages/provider-utils-core/src/is-record.ts",
         "packages/harness/src/bridge/is-record.ts"
       ],
       "rules": {

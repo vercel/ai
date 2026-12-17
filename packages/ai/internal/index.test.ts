@@ -1,4 +1,4 @@
-import { InvalidArgumentError } from '../src/error/invalid-argument-error';
+import { InvalidArgumentError } from '@ai-sdk/core';
 import { prepareCallSettings, prepareLanguageModelCallOptions } from './index';
 import { describe, it, expect } from 'vitest';
 

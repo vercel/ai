@@ -5,38 +5,38 @@ import type {
   LanguageModelV4StreamPart,
 } from '@ai-sdk/provider';
 import { createOpenAI, openai } from '@ai-sdk/openai';
-import { wrapLanguageModel } from '../middleware/wrap-language-model';
-import { RetryError } from '../util/retry-error';
+import {
+  AI_SDK_TELEMETRY_TRACING_CHANNEL,
+  experimental_createSteering as createSteering,
+  isStepCount,
+  RetryError,
+  wrapLanguageModel,
+  type InferTelemetryEvent,
+  type TelemetryTracingChannelMessage,
+} from '@ai-sdk/core';
+import { createTelemetryDispatcher } from '@ai-sdk/core/internal';
+import {
+  Experimental_DecisionMockModelV4 as DecisionMockModelV4,
+  Experimental_ExtractionMockModelV4 as ExtractionMockModelV4,
+  isNodeRuntime,
+  MockEmbeddingModelV4,
+  MockLanguageModelV4,
+  MockRerankingModelV4,
+} from '@ai-sdk/core/test';
+import { generateText } from '../compat/generate-text';
+import {
+  embed,
+  embedMany,
+  experimental_decide as decide,
+  experimental_extract as extract,
+  rerank,
+} from '../index';
 import { DownloadError, tool } from '@ai-sdk/provider-utils';
 import { convertArrayToReadableStream } from '@ai-sdk/provider-utils/test';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod/v4';
-import { embed } from '../embed/embed';
-import { embedMany } from '../embed/embed-many';
-import { decide } from '../decide/decide';
-import { extract } from '../extract/extract';
-import { generateText } from '../generate-text';
-import { createSteering } from '../generate-text/steering';
-import { streamText } from '../generate-text/stream-text';
-import { isStepCount } from '../generate-text/stop-condition';
-import { rerank } from '../rerank/rerank';
-import { MockEmbeddingModelV4 } from '../test/mock-embedding-model-v4';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
-import { MockRerankingModelV4 } from '../test/mock-reranking-model-v4';
-import { DecisionMockModelV4 } from '../test/decision-mock-model-v4';
-import { ExtractionMockModelV4 } from '../test/extraction-mock-model-v4';
-import { createTelemetryDispatcher } from './create-telemetry-dispatcher';
-import type { InferTelemetryEvent } from './telemetry';
-import {
-  AI_SDK_TELEMETRY_TRACING_CHANNEL,
-  type TelemetryTracingChannelMessage,
-} from './tracing-channel';
-import { isNodeRuntime } from '../util/is-node-runtime';
+import { streamText } from '../compat/stream-text';
 import { VERSION } from '../version';
-
-vi.mock('../version', () => ({
-  VERSION: '0.0.0-test',
-}));
 
 type TelemetryTracingChannelAsyncEndMessage = TelemetryTracingChannelMessage & {
   result?: unknown;

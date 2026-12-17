@@ -1,11 +1,11 @@
 import { APICallError } from '@ai-sdk/provider';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod/v4';
-import { postJsonToApi } from './post-to-api';
 import {
+  postJsonToApi,
   createJsonResponseHandler,
   createStatusCodeErrorResponseHandler,
-} from './response-handler';
+} from './index';
 
 describe('postJsonToApi', () => {
   it('should mark socket errors while reading successful response bodies as retryable', async () => {
