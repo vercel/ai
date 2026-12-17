@@ -2970,8 +2970,14 @@ export function openaiModelCapabilities(
 }
 
 export function getOpenAILanguageModelEntry(
-  modelId: string,
+  requestedModelId: string,
 ): OpenAILanguageModelEntry {
+  // Bedrock prefixes OpenAI model IDs with the provider and optionally a region.
+  const modelId = requestedModelId.replace(
+    /^(?:(?:global|us|eu|apac|us-gov|jp|au|ca)\.)?openai\./,
+    '',
+  );
+
   if (
     Object.prototype.hasOwnProperty.call(
       openaiListedLanguageModelEntries,
