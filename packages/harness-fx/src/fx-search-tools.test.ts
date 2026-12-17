@@ -230,17 +230,32 @@ function testSandbox(session: FxToolSandbox['session']): FxToolSandbox {
   return { session, workDir: '/home/user', home: '/home/user' };
 }
 
+// Batch lines so reaching the byte limit doesn't require an async read per line.
+function* repeatLines(line: string) {
+  const chunk = new TextEncoder().encode(line.repeat(1024));
+  for (;;) {
+    yield chunk;
+  }
+}
+
+function* fileListing(path: (file: number) => string) {
+  const encoder = new TextEncoder();
+  for (let start = 0; start < 100_100; start += 1000) {
+    let chunk = '';
+    for (let file = start; file < Math.min(start + 1000, 100_100); file++) {
+      chunk += path(file) + '\n';
+    }
+    yield encoder.encode(chunk);
+  }
+}
+
 describe('searching a sandbox that prints without end', () => {
   test('bounds the file listing of glob_files', async () => {
     const { session, state } = createFakeSearchSession({
       stat: () => ({ type: 'directory', size: 0 }),
       command: () => ({
         chunks: function* () {
-          for (;;) {
-            yield new Uint8Array(
-              Buffer.from('/home/user/src/file.ts\n', 'utf8'),
-            );
-          }
+          yield* repeatLines('/home/user/src/file.ts\n');
         },
       }),
     });
@@ -262,9 +277,7 @@ describe('searching a sandbox that prints without end', () => {
       command: () => ({
         chunks: function* () {
           yield new Uint8Array(Buffer.from('./src/file.ts\u0000', 'utf8'));
-          for (;;) {
-            yield new Uint8Array(Buffer.from('1:needle\n', 'utf8'));
-          }
+          yield* repeatLines('1:needle\n');
         },
       }),
     });
@@ -348,11 +361,7 @@ describe('searching a sandbox that prints without end', () => {
       stat: () => ({ type: 'directory', size: 0 }),
       command: () => ({
         chunks: function* () {
-          for (let file = 0; file < 100_100; file++) {
-            yield new Uint8Array(
-              Buffer.from(`${workDir}/src/file${file}.ts\n`, 'utf8'),
-            );
-          }
+          yield* fileListing(file => `${workDir}/src/file${file}.ts`);
         },
       }),
     });
@@ -382,11 +391,7 @@ describe('searching a sandbox that prints without end', () => {
         chunks: function* () {
           // More files than the listing limit, none of them matching, before
           // the ones that do.
-          for (let file = 0; file < 100_100; file++) {
-            yield new Uint8Array(
-              Buffer.from(`${workDir}/other/f${file}.js\n`, 'utf8'),
-            );
-          }
+          yield* fileListing(file => `${workDir}/other/f${file}.js`);
           for (const name of ['a', 'b']) {
             yield new Uint8Array(
               Buffer.from(`${workDir}/src/${name}.ts\n`, 'utf8'),
@@ -595,9 +600,7 @@ describe('searching a sandbox that prints without end', () => {
       command: () => ({
         chunks: function* () {
           yield new Uint8Array(Buffer.from('./src/file.ts\u0000', 'utf8'));
-          for (;;) {
-            yield new Uint8Array(Buffer.from('1:needle\n', 'utf8'));
-          }
+          yield* repeatLines('1:needle\n');
         },
       }),
     });
