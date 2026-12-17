@@ -56,7 +56,9 @@ export type GatewayProviderOptions<QUESTION_ID extends string = string> = {
 
   /**
    * When `speed: 'fast'` (or a `-fast` model ID) is requested and no fast
-   * provider is available, fall back to the standard model. Defaults to `true`.
+   * provider is available, fall back to the standard model. Set to `false` to
+   * skip the automatic attempt at the standard version. Explicit
+   * `gateway.models` fallbacks still apply. Defaults to `true`.
    */
   allowFallbackFromFast?: boolean;
 
