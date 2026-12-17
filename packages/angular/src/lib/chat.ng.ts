@@ -76,7 +76,12 @@ class AngularChatState<
   replaceMessage = (index: number, message: UI_MESSAGE) => {
     this.#messages.update(msgs => {
       const copy = [...msgs];
-      copy[index] = message;
+      // The stream updates the message in place. Copy it and its parts, so that
+      // signals and inputs holding them see a new value.
+      copy[index] = {
+        ...message,
+        parts: message.parts.map(part => ({ ...part })),
+      };
       return copy;
     });
   };
