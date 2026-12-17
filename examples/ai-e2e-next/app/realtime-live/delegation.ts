@@ -8,6 +8,10 @@ import type {
 export function createDelegationHandler(
   send: (event: ClientEvent) => Promise<void>,
   onError: (message: string) => void,
+  getAnswer: (
+    transcript: string,
+    signal: AbortSignal,
+  ) => Promise<string> = requestAnswer,
 ) {
   const controller = new AbortController();
   const handled = new Set<string>();
@@ -16,15 +20,7 @@ export function createDelegationHandler(
 
   async function answer(delegationId: string) {
     try {
-      const response = await fetch('/api/realtime-live/delegate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ transcript }),
-        signal: controller.signal,
-      });
-      if (!response.ok)
-        throw new Error(`Delegation failed (${response.status})`);
-      const content = await response.text();
+      const content = await getAnswer(transcript, controller.signal);
       if (controller.signal.aborted) return;
       await send({
         type: 'context-append',
@@ -58,4 +54,15 @@ export function createDelegationHandler(
       }
     },
   };
+}
+
+async function requestAnswer(transcript: string, signal: AbortSignal) {
+  const response = await fetch('/api/realtime-live/delegate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ transcript }),
+    signal,
+  });
+  if (!response.ok) throw new Error(`Delegation failed (${response.status})`);
+  return response.text();
 }

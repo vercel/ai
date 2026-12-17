@@ -17,7 +17,13 @@ export default function LivePage() {
   );
   const [endpoint, setEndpoint] = useState('ws://localhost:4318/live');
   const [standby, setStandby] = useState(true);
-  const [delegate, setDelegate] = useState(false);
+  const [delegation, setDelegation] = useState<'manual' | 'browser' | 'server'>(
+    'manual',
+  );
+  const sideband = transport === 'webrtc' && delegation === 'server';
+  const session = sideband
+    ? '/api/realtime-live?delegation=server'
+    : '/api/realtime-live';
   const speechWake = transport === 'webrtc' && standby;
   const [instructions, setInstructions] = useState(
     'Be a concise, friendly English-speaking assistant. Accept corrections naturally. Delegate questions that need tools or current information.',
@@ -48,7 +54,7 @@ export default function LivePage() {
     model: transport === 'webrtc' ? webRTCModel : model,
     api:
       transport === 'webrtc'
-        ? { session: '/api/realtime-live', dataChannelId: 4 }
+        ? { session, dataChannelId: 4 }
         : { websocket: endpoint },
     sessionConfig,
     maxEvents: 200,
@@ -139,14 +145,18 @@ export default function LivePage() {
             Wake on speech and return to standby after 5 seconds
           </label>
           <label>
-            <input
-              type="checkbox"
-              checked={delegate}
+            Delegation{' '}
+            <select
+              value={delegation}
               disabled={active}
-              onChange={event => setDelegate(event.target.checked)}
-            />{' '}
-            Answer delegated questions using recent captions (AI Gateway if
-            configured, otherwise OpenAI)
+              onChange={event =>
+                setDelegation(event.target.value as typeof delegation)
+              }
+            >
+              <option value="manual">Manual</option>
+              <option value="browser">Automatic via browser</option>
+              <option value="server">Automatic via server sideband</option>
+            </select>
           </label>
         </div>
       )}
@@ -179,7 +189,7 @@ export default function LivePage() {
             run(() => {
               evidence.current = [];
               setDelegationId('');
-              return transport === 'webrtc' && delegate
+              return transport === 'webrtc' && delegation === 'browser'
                 ? rt.connectWithDelegation()
                 : rt.connect();
             })
@@ -223,7 +233,9 @@ export default function LivePage() {
         </button>
         <button
           id="greet"
-          disabled={!ready || (speechWake && rt.inference !== 'active')}
+          disabled={
+            !ready || sideband || (speechWake && rt.inference !== 'active')
+          }
           onClick={() =>
             run(() =>
               rt.sendEvent({
@@ -305,7 +317,7 @@ export default function LivePage() {
           ))}
         </div>
       </section>
-      <section>
+      <section hidden={sideband}>
         <h2>Context / client delegation result</h2>
         <p>
           Select a client delegation reported by this session, or append

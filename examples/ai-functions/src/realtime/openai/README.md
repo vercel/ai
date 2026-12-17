@@ -30,22 +30,32 @@ first. After five seconds without transcript activity the model can enter
 standby. Keep the microphone active to wake it again. End the call to collect
 the final active and paused seconds. OpenAI bills standby at a reduced rate.
 
-To try automatic client delegation in development, enable **Answer delegated
-questions** before connecting. Ask “What time is it in New York? Please check
-the clock.” On delegation, the example sends up to 4,000 characters of recent
-captions to the server. The server supplies the current New York time to
+To try automatic delegation in development, select a mode before connecting.
+Ask “What time is it in New York? Please check the clock.”
+
+- **Automatic via server sideband** attaches a server WebSocket to the new Live
+  session before returning the SDP answer. The server receives the transcript
+  and delegation events directly and returns commentary with the delegation ID.
+  The browser keeps WebRTC for audio, captions and call controls. Run this on
+  a local Node.js server that stays alive after responding. The example closes
+  the sideband on session end, disconnect or after ten minutes. Start a new
+  call if the sideband drops.
+- **Automatic via browser** forwards recent captions to the server and sends
+  the answer back over the data channel.
+- **Manual** lets you supply results yourself.
+
+Both automatic modes use up to 4,000 characters of recent captions.
+The server supplies the current New York time to
 `openai('gpt-5.4-mini')` with the same OpenAI key. If you set
 `AI_GATEWAY_API_KEY`, the server uses `openai/gpt-5.4-mini` through AI Gateway
 for that text request. Voice connects directly to OpenAI in both cases.
-The client returns the answer as commentary with the delegation ID. Leave
-the option unchecked to handle requests manually.
 
 WebRTC negotiates audio formats through SDP and sends one live audio track,
 preferring an enabled, unmuted track. Capture state follows that sender track;
 mute or ended events do not silently select another track. Browser microphone
 permission and a secure context are required. Use **Resume playback** after a
-blocked autoplay attempt. Live client delegation and manual context controls work
-the same on both transports.
+blocked autoplay attempt. Manual context controls are available on both transports
+when the server sideband is off.
 
 The hook owns paced PCM16 capture/playback and uses the OpenAI provider to serialize
 and parse events. The relay supplies server credentials and forwards ordered text
