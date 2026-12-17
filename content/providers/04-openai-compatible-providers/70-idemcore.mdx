@@ -1,0 +1,96 @@
+---
+title: Idemcore
+description: Use the Idemcore OpenAI compatible API with the AI SDK.
+---
+
+# Idemcore Provider
+
+[Idemcore](https://idemcore.net) provides open-weight models through an OpenAI-compatible API at `https://api.idemcore.net/v1`. You can use it with the AI SDK through the `@ai-sdk/openai-compatible` module.
+
+Idemcore decodes greedily (`temperature: 0`): the same input gives the same output, bit for bit, on the same hardware setup, as the [Idemcore docs](https://idemcore.net/docs) and the [open verifier](https://github.com/idemcore/idemcore-verifier) describe. Each response can carry a signed Ed25519 receipt that can be verified offline.
+
+## Setup
+
+The Idemcore provider is available via the `@ai-sdk/openai-compatible` module as it is compatible with the OpenAI API. You can install it with:
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+## Provider Instance
+
+To use Idemcore, create a custom provider instance with the `createOpenAICompatible` function from `@ai-sdk/openai-compatible`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const idemcore = createOpenAICompatible({
+  name: 'idemcore',
+  baseURL: 'https://api.idemcore.net/v1',
+  apiKey: process.env.IDEMCORE_API_KEY,
+});
+```
+
+<Note>
+  Create an API key in the [Idemcore console](https://console.idemcore.net) and
+  set the `IDEMCORE_API_KEY` environment variable with your API key.
+</Note>
+
+## Language Models
+
+You can create Idemcore models using the provider instance. Pass a model ID such as `qwen3.8-27b-idna` to the provider instance. `GET https://api.idemcore.net/v1/models` lists the current model IDs for your key.
+
+```ts
+const model = idemcore('qwen3.8-27b-idna');
+```
+
+Idemcore accepts `temperature` of `0` (or no temperature) and rejects other values, so set `temperature: 0` in your calls as in the examples below.
+
+### Example
+
+You can use Idemcore language models to generate text with the `generateText` function:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const idemcore = createOpenAICompatible({
+  name: 'idemcore',
+  baseURL: 'https://api.idemcore.net/v1',
+  apiKey: process.env.IDEMCORE_API_KEY,
+});
+
+const { text, response } = await generateText({
+  model: idemcore('qwen3.8-27b-idna'),
+  prompt: 'Name the three primary colors.',
+  temperature: 0,
+});
+
+console.log(text);
+console.log(response.headers?.['idemcore-receipt-id']);
+```
+
+The `Idemcore-Receipt-Id` response header holds the ID of the signed receipt for the call. You can check a receipt on the [Idemcore verify page](https://idemcore.net/verify) or offline with the [open verifier](https://github.com/idemcore/idemcore-verifier).
+
+Idemcore language models can also generate text in a streaming fashion with the `streamText` function:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { streamText } from 'ai';
+
+const idemcore = createOpenAICompatible({
+  name: 'idemcore',
+  baseURL: 'https://api.idemcore.net/v1',
+  apiKey: process.env.IDEMCORE_API_KEY,
+});
+
+const result = streamText({
+  model: idemcore('qwen3.8-27b-idna'),
+  prompt: 'Write a short haiku about reproducible results.',
+  temperature: 0,
+});
+
+for await (const textPart of result.textStream) {
+  process.stdout.write(textPart);
+}
+```
+
+See the [Idemcore AI SDK integration guide](https://idemcore.net/integrations/ai-sdk) for more examples. Model IDs and prices are listed on the [Idemcore pricing page](https://idemcore.net/pricing).
