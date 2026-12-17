@@ -176,6 +176,10 @@ export function useObject<
       // Resolve headers at request time (supports async functions for dynamic auth tokens)
       const resolvedHeaders = await resolve(headers);
 
+      if (abortController.signal.aborted) {
+        return;
+      }
+
       const actualFetch = fetch ?? getOriginalFetch();
       const response = await actualFetch(api, {
         method: 'POST',
@@ -243,7 +247,7 @@ export function useObject<
         }),
       );
     } catch (error) {
-      if (isAbortError(error)) {
+      if (abortController.signal.aborted || isAbortError(error)) {
         return;
       }
 
