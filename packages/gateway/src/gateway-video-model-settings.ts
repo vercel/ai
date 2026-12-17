@@ -34,6 +34,7 @@ export type GatewayVideoModelId =
   | 'klingai/kling-v3.0-i2v'
   | 'klingai/kling-v3.0-motion-control'
   | 'klingai/kling-v3.0-t2v'
+  | 'meta/muse-video-2.0'
   | 'minimax/minimax-h3'
   | 'minimax/minimax-h3-max'
   | 'spacexai/grok-imagine-video'
