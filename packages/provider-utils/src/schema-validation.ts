@@ -200,6 +200,16 @@ export async function validateStandardSchema<OBJECT>(
       };
 }
 
+function isStandardSchema(value: unknown): value is StandardSchema {
+  return (
+    (typeof value === 'object' || typeof value === 'function') &&
+    value !== null &&
+    '~standard' in value &&
+    typeof value['~standard'] === 'object' &&
+    value['~standard'] !== null
+  );
+}
+
 /**
  * Validates a value against any `FlexibleSchema` without pulling in JSON Schema
  * converters (`zod3ToJsonSchema`, `zod/v4/core` `toJSONSchema`).
@@ -212,6 +222,19 @@ export async function validateFlexibleSchema<OBJECT>(
     return schema.validate == null
       ? { success: true, value: value as OBJECT }
       : schema.validate(value);
+  }
+
+  // Check Standard Schema before `typeof schema === 'function'` because
+  // libraries such as ArkType expose callable schema functions with `'~standard'`.
+  if (isStandardSchema(schema)) {
+    if (schema['~standard'].vendor === 'zod') {
+      const zodCandidate = schema as ZodSchema<OBJECT>;
+      return isZod4Schema(zodCandidate)
+        ? validateZod4Schema(zodCandidate, value)
+        : validateZod3Schema(zodCandidate, value);
+    }
+
+    return validateStandardSchema(schema, value);
   }
 
   if (typeof schema === 'function') {
@@ -228,23 +251,6 @@ export async function validateFlexibleSchema<OBJECT>(
     return resolved.validate == null
       ? { success: true, value: value as OBJECT }
       : resolved.validate(value);
-  }
-
-  if (
-    typeof schema === 'object' &&
-    schema !== null &&
-    '~standard' in schema &&
-    schema['~standard'] != null &&
-    typeof schema['~standard'] === 'object'
-  ) {
-    if (schema['~standard'].vendor === 'zod') {
-      const zodCandidate = schema as ZodSchema<OBJECT>;
-      return isZod4Schema(zodCandidate)
-        ? validateZod4Schema(zodCandidate, value)
-        : validateZod3Schema(zodCandidate, value);
-    }
-
-    return validateStandardSchema(schema, value);
   }
 
   return {

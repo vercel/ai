@@ -123,4 +123,37 @@ describe('safeValidateTypes', () => {
       }
     }
   });
+
+  it('should validate callable Standard Schemas without invoking them as lazy factories', async () => {
+    const callableStandardSchema: StandardSchema<string> = Object.assign(
+      () => {
+        throw new Error('Should not be invoked as a lazy schema factory');
+      },
+      {
+        '~standard': {
+          version: 1 as const,
+          vendor: 'arktype',
+          validate: (value: unknown) =>
+            typeof value === 'string'
+              ? { value }
+              : { issues: [{ message: 'Expected string' }] },
+        },
+      },
+    );
+
+    const valid = await safeValidateTypes({
+      value: 'hello',
+      schema: callableStandardSchema,
+    });
+    expect(valid).toEqual({ success: true, value: 'hello', rawValue: 'hello' });
+
+    const invalid = await safeValidateTypes({
+      value: 123,
+      schema: callableStandardSchema,
+    });
+    expect(invalid.success).toBe(false);
+    if (!invalid.success) {
+      expect(invalid.error).toBeInstanceOf(TypeValidationError);
+    }
+  });
 });
