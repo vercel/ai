@@ -788,6 +788,19 @@ export class ClaudeCodeDrive {
       }
       outcomes.push(describePendingToolOutcome({ pendingTool, output }));
     }
+    const finishedStepCount = this.getSteps({ turnKey }).length;
+    const hasUnfinishedStep = pendingTools.some(pendingTool =>
+      pendingTool.stepNumber != null
+        ? finishedStepCount <= pendingTool.stepNumber
+        : !pendingTool.waited,
+    );
+    if (hasUnfinishedStep) {
+      await this.finishStep({
+        turnKey,
+        finishReason: { unified: 'tool-calls', raw: undefined },
+        usage: createEmptyHarnessV2Usage(),
+      });
+    }
     await this.runTurn({
       turn,
       initialMessage: createClaudeCodeUserMessage({
@@ -1304,6 +1317,7 @@ export class ClaudeCodeDrive {
             toolUseId,
             toolName: hostToolName,
             input: toolInput,
+            stepNumber: this.getSteps({ turnKey: options.turnKey }).length,
           },
         });
         this.runningHostToolUseIds.add(toolUseId);
@@ -2046,6 +2060,11 @@ type PendingTool = {
    * drive that stopped.
    */
   waited: boolean;
+
+  /**
+   * Zero-based step number in which the host tool call started.
+   */
+  stepNumber?: number;
 };
 
 /**

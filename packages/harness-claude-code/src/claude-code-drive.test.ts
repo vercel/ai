@@ -2102,6 +2102,90 @@ describe('ClaudeCodeDrive', () => {
         .filter(event => event.type === 'harness:claude-code-pending-tool-done')
         .map(event => event.id),
     ).toEqual(['pending-tool-done:toolu_1']);
+    expect(context.finishStep).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        stepNumber: 0,
+        finishReason: { unified: 'tool-calls', raw: undefined },
+      }),
+    );
+    expect(context.finishStep).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        stepNumber: 1,
+      }),
+    );
+    expect(context.finishTurn).toHaveBeenCalledOnce();
+  });
+
+  test('does not double-finish the step when resuming a host tool whose step was already finished', async () => {
+    const { context } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Deploy the app.' })],
+      turns: [
+        {
+          submissions: [prompt({ id: 'p1', text: 'Deploy the app.' })],
+        },
+      ],
+      adapterEvents: [
+        {
+          type: 'harness:claude-code-session',
+          id: 'session:p1:session-1',
+          data: { turnKey: 'p1', sessionId: 'session-1' },
+        },
+        {
+          type: 'harness:claude-code-host-tool',
+          id: 'host-tool:toolu_1',
+          data: {
+            turnKey: 'p1',
+            toolUseId: 'toolu_1',
+            toolName: 'deploy',
+            input: { env: 'prod' },
+            stepNumber: 0,
+          },
+        },
+        {
+          type: 'harness:claude-code-step',
+          id: 'step:p1:0',
+          data: {
+            turnKey: 'p1',
+            stepNumber: 0,
+            usage: {
+              inputTokens: {
+                total: 10,
+                noCache: 10,
+                cacheRead: 0,
+                cacheWrite: 0,
+              },
+              outputTokens: {
+                total: 5,
+                text: undefined,
+                reasoning: undefined,
+              },
+            },
+          },
+        },
+      ],
+    });
+    vi.mocked(context.executeHostTool).mockResolvedValueOnce({
+      type: 'interrupted',
+      retryable: false,
+    } as never);
+    scriptQuery(async function* () {
+      yield* textResponse('Checking status.');
+      yield {
+        type: 'assistant',
+        parent_tool_use_id: null,
+        message: { content: [{ type: 'text', text: 'Checking status.' }] },
+      } as SDKMessage;
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    expect(context.finishStep).toHaveBeenCalledOnce();
+    expect(context.finishStep).toHaveBeenCalledWith(
+      expect.objectContaining({ stepNumber: 1 }),
+    );
     expect(context.finishTurn).toHaveBeenCalledOnce();
   });
 
