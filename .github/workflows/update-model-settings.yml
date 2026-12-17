@@ -3,7 +3,8 @@
 # Regenerates the gateway model catalog (or legacy model settings files
 # on release branches) from the upstream gateway model list and opens
 # a PR for review on each release branch
-# (main, release-v6.0, release-v5.0).
+# (main, release-v6.0). release-v5.0 is intentionally excluded: the
+# v5 line no longer receives gateway model settings updates.
 #
 # The generated PRs are how new models become available in
 # `@ai-sdk/gateway`. They surface as IDE autocomplete
@@ -37,8 +38,6 @@ jobs:
             branch-prefix: update-gateway-models
           - target-branch: release-v6.0
             branch-prefix: update-gateway-models-v6
-          - target-branch: release-v5.0
-            branch-prefix: update-gateway-models-v5
 
     steps:
       - name: Configure Git
@@ -92,7 +91,7 @@ jobs:
           WORD3=$(tr -dc 'a-z' < /dev/urandom | head -c 5)
           CHANGESET_FILE=".changeset/${WORD1}-${WORD2}-${WORD3}.md"
 
-          if [ "${{ matrix.target-branch }}" == "release-v6.0" ] || [ "${{ matrix.target-branch }}" == "release-v5.0" ]; then
+          if [ "${{ matrix.target-branch }}" == "release-v6.0" ]; then
             CHANGESET_TITLE="Backport: chore(provider/gateway): update gateway model settings files"
           else
             CHANGESET_TITLE="chore(provider/gateway): update gateway model settings files"
@@ -186,8 +185,6 @@ jobs:
         run: |
           if [ "${{ matrix.target-branch }}" == "release-v6.0" ]; then
             PR_TITLE="Backport: chore(provider/gateway): update gateway model settings files v6"
-          elif [ "${{ matrix.target-branch }}" == "release-v5.0" ]; then
-            PR_TITLE="Backport: chore(provider/gateway): update gateway model settings files v5"
           else
             PR_TITLE="chore(provider/gateway): update gateway model settings files"
           fi
