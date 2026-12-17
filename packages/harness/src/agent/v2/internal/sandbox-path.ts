@@ -198,9 +198,12 @@ export function assertSupportedScopedSandboxPath(options: {
         'Use a path relative to the workspace or an absolute path instead.',
     );
   }
-  if (isWindowsDrivePath(workDir) && hasUnsafeWindowsPathSyntax(path)) {
+  if (
+    isWindowsDrivePath(workDir) &&
+    (isAmbiguousWindowsPath(path) || hasUnsafeWindowsPathSyntax(path))
+  ) {
     throw new Error(
-      `Scoped sandbox session does not support Windows alias path syntax: '${path}'.`,
+      `Scoped sandbox session does not support unsupported Windows path syntax: '${path}'.`,
     );
   }
 }

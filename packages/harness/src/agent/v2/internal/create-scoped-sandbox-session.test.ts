@@ -66,7 +66,7 @@ describe('createScopedSandboxSession', () => {
     });
   });
 
-  test('rejects Windows alias path syntax on Windows sandboxes without calling the underlying sandbox', () => {
+  test('rejects unsafe and ambiguous Windows path syntax on Windows sandboxes without calling the underlying sandbox', () => {
     const base = createMockSandboxSession();
     const scoped = createScopedSandboxSession({
       session: base,
@@ -77,9 +77,13 @@ describe('createScopedSandboxSession', () => {
       'D:\\Work\\session-1\\AGENTS.md:stream',
       'AGENTS.md.',
       'AGENTS.md ',
+      '/tmp/notes.md',
+      '\\tmp\\notes.md',
+      'D:notes.md',
+      '\\\\server\\share\\notes.md',
     ]) {
       expect(() => scoped.writeTextFile({ path, content: 'x' })).toThrow(
-        /Windows alias path syntax/,
+        /unsupported Windows path syntax/,
       );
     }
     expect(base.writeTextFile).not.toHaveBeenCalled();
