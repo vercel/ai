@@ -43,7 +43,8 @@ export type RealtimeConnection = {
   /**
    * Ends the session. Models that finalize with `session-close` receive it
    * first. Waits up to `timeoutMs` (default 15 seconds), including queued sends.
-   * On failure or timeout, requests socket closure and reports the error via events.
+   * The first close call sets the deadline. On failure or timeout,
+   * requests socket closure and reports the error via events.
    */
   close(options?: { timeoutMs?: number }): Promise<void>;
 };
@@ -205,7 +206,10 @@ export async function connectRealtime({
         settle(new Error('Realtime WebSocket failed to connect'));
       },
       onClose: ({ code, reason }) => {
-        const normal = code === 1000 || code === 1005;
+        const normal =
+          code === 1000 ||
+          code === 1005 ||
+          (closing && model.capabilities?.finalization !== 'session-close');
         const error = normal
           ? undefined
           : new Error(

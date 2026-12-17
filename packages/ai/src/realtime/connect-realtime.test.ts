@@ -385,6 +385,36 @@ describe('connectRealtime', () => {
       ]);
     });
 
+    it('accepts a dropped transport after requesting direct closure', async () => {
+      const { connection, socket } = await open();
+      const closing = connection.close();
+      socket.serverClose(1006);
+      await closing;
+      expect(await collect(connection.events)).toEqual([]);
+    });
+
+    it('shares the first close deadline and rejects new sends during shutdown', async () => {
+      const { connection, socket } = await open({
+        model: createModel({
+          capabilities: {
+            conversation: 'turn-based',
+            transports: ['websocket'],
+            finalization: 'session-close',
+          },
+        }),
+      });
+      const closing = connection.close();
+      expect(connection.close({ timeoutMs: 0 })).toBe(closing);
+      await expect(
+        connection.send({ type: 'session-update', config: {} }),
+      ).rejects.toThrow('not open');
+      await flush();
+      expect(socket.sent).toHaveLength(1);
+      socket.serverClose(1000);
+      await closing;
+      expect(await collect(connection.events)).toEqual([]);
+    });
+
     it('reports abnormal closure during finalization', async () => {
       const { connection, socket } = await open({
         model: createModel({
