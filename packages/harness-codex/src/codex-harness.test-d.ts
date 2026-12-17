@@ -12,10 +12,16 @@ describe('createCodex types', () => {
     const settings: CodexHarnessSettings = {
       codexConfig: { model_reasoning_summary: 'concise' },
       webSearch: true,
+      backgroundTerminals: true,
+      subAgents: true,
     };
     expectTypeOf(createCodex(settings)).toExtend<HarnessV2>();
 
     // @ts-expect-error - webSearch must be a boolean
     createCodex({ webSearch: 'live' });
+    // @ts-expect-error - backgroundTerminals must be a boolean
+    createCodex({ backgroundTerminals: 'yes' });
+    // @ts-expect-error - subAgents must be a boolean
+    createCodex({ subAgents: 1 });
   });
 });

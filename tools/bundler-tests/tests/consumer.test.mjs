@@ -5,9 +5,11 @@ import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
 import { build } from 'esbuild';
 import next from 'next';
 import ts from 'typescript';
+import webpack from 'webpack';
 
 // This file is copied into the isolated consumer so dependencies resolve there.
 const consumer = dirname(fileURLToPath(import.meta.url));
@@ -171,6 +173,24 @@ test('the packed ai entry is a pure barrel and drops Zod for zero-Zod exports', 
       );
     }
   }
+});
+
+test('DefaultChatTransport initializes in a webpack development bundle', async () => {
+  // Import just this transport: other imports can mask chunk evaluation cycles.
+  const filename = 'chat-transport.cjs';
+  const stats = await promisify(webpack)({
+    context: consumer,
+    mode: 'development',
+    target: 'node',
+    entry: './lib/check-chat-transport.mjs',
+    output: { path: consumer, filename, library: { type: 'commonjs2' } },
+  });
+  assert(!stats.hasErrors(), stats.toString({ all: false, errors: true }));
+
+  const { default: bundle } = await import(
+    pathToFileURL(join(consumer, filename)).href
+  );
+  assert.equal(typeof bundle.transport.sendMessages, 'function');
 });
 
 test(

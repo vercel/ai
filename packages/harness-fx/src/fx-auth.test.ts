@@ -302,6 +302,36 @@ describe('codex login provider', () => {
       expiresAt: 1_800_000_000_000,
       metadata: { accountId: 'acct_native' },
     });
+
+    const legacyNativeDecoded = codex.decodeEnv({
+      env: {
+        FX_CODEX_AUTH_JSON: JSON.stringify({
+          OPENAI_API_KEY: null,
+          tokens: {
+            access_token: jwt,
+            refresh_token: 'legacy_refresh',
+            account_id: 'acct_legacy',
+          },
+        }),
+      },
+    });
+    expect(legacyNativeDecoded).toEqual({
+      accessToken: jwt,
+      refreshToken: 'legacy_refresh',
+      expiresAt: 1_800_000_000_000,
+      metadata: { accountId: 'acct_legacy' },
+    });
+
+    expect(
+      codex.decodeEnv({
+        env: {
+          FX_CODEX_AUTH_JSON: JSON.stringify({
+            OPENAI_API_KEY: 'sk-test',
+            tokens: { access_token: jwt },
+          }),
+        },
+      }),
+    ).toBeUndefined();
   });
 
   test('reads and writes FX_HOME/chatgpt-auth.json and falls back to CODEX_HOME/auth.json and keyring', async () => {
@@ -385,6 +415,166 @@ describe('codex login provider', () => {
       env: { FX_HOME: fxHome, CODEX_HOME: codexHome },
     });
     expect(fromFxFile?.accessToken).toBe('fx_priority_access');
+  });
+
+  test('uses Windows extended-length drive path prefix (\\\\?\\) for Codex keyring lookups', async () => {
+    const home = await makeTempDir();
+    const codexHome = join(home, 'codex-home');
+    await mkdir(codexHome, { recursive: true });
+    await writeFile(
+      join(codexHome, 'config.toml'),
+      'cli_auth_credentials_store = "keyring"\n',
+    );
+
+    const jwt = makeJwt({ payload: { exp: 1_800_000_000 } });
+    const winDrivePath = 'C:\\Users\\me\\.codex';
+    const expectedAccount = `cli|${createHash('sha256')
+      .update(`\\\\?\\${winDrivePath}`)
+      .digest('hex')
+      .slice(0, 16)}`;
+
+    const { keyring, entries } = createMemoryKeyring();
+    entries.set(
+      `${CODEX_KEYRING_SERVICE}::${expectedAccount}`,
+      JSON.stringify({
+        auth_mode: 'chatgpt',
+        tokens: {
+          access_token: jwt,
+          refresh_token: 'win_drive_refresh',
+          account_id: 'acct_win_drive',
+        },
+      }),
+    );
+
+    const store = createFxHostUserStore({
+      provider: 'codex',
+      homeDirectory: home,
+      platform: 'win32',
+      keyring,
+      resolveRealpath: async () => winDrivePath,
+    });
+
+    const token = await store.read({ env: { CODEX_HOME: codexHome } });
+    expect(token?.accessToken).toBe(jwt);
+    expect(token?.metadata?.accountId).toBe('acct_win_drive');
+
+    await store.write!({
+      token: {
+        accessToken: 'win_drive_rotated',
+        refreshToken: 'win_drive_refresh_2',
+        metadata: { accountId: 'acct_win_drive' },
+      },
+      env: { CODEX_HOME: codexHome },
+    });
+    const updated = JSON.parse(
+      entries.get(`${CODEX_KEYRING_SERVICE}::${expectedAccount}`)!,
+    );
+    expect(updated.tokens.access_token).toBe('win_drive_rotated');
+  });
+
+  test('uses Windows extended-length UNC path prefix (\\\\?\\UNC\\) for Codex keyring lookups', async () => {
+    const home = await makeTempDir();
+    const codexHome = join(home, 'codex-home');
+    await mkdir(codexHome, { recursive: true });
+    await writeFile(
+      join(codexHome, 'config.toml'),
+      'cli_auth_credentials_store = "keyring"\n',
+    );
+
+    const jwt = makeJwt({ payload: { exp: 1_800_000_000 } });
+    const winUncPath = '\\\\server\\share\\.codex';
+    const expectedAccount = `cli|${createHash('sha256')
+      .update('\\\\?\\UNC\\server\\share\\.codex')
+      .digest('hex')
+      .slice(0, 16)}`;
+
+    const { keyring, entries } = createMemoryKeyring();
+    entries.set(
+      `${CODEX_KEYRING_SERVICE}::${expectedAccount}`,
+      JSON.stringify({
+        auth_mode: 'chatgpt',
+        tokens: {
+          access_token: jwt,
+          refresh_token: 'win_unc_refresh',
+          account_id: 'acct_win_unc',
+        },
+      }),
+    );
+
+    const store = createFxHostUserStore({
+      provider: 'codex',
+      homeDirectory: home,
+      platform: 'win32',
+      keyring,
+      resolveRealpath: async () => winUncPath,
+    });
+
+    const token = await store.read({ env: { CODEX_HOME: codexHome } });
+    expect(token?.accessToken).toBe(jwt);
+    expect(token?.metadata?.accountId).toBe('acct_win_unc');
+  });
+
+  test('does not double-prefix already-prefixed Windows paths and falls back when realpath fails', async () => {
+    const home = await makeTempDir();
+    const codexHome = join(home, 'codex-home');
+    await mkdir(codexHome, { recursive: true });
+    await writeFile(
+      join(codexHome, 'config.toml'),
+      'cli_auth_credentials_store = "keyring"\n',
+    );
+
+    const jwt = makeJwt({ payload: { exp: 1_800_000_000 } });
+    const prefixedPath = '\\\\?\\C:\\Users\\me\\.codex';
+    const prefixedAccount = `cli|${createHash('sha256')
+      .update(prefixedPath)
+      .digest('hex')
+      .slice(0, 16)}`;
+    const fallbackAccount = `cli|${createHash('sha256')
+      .update(codexHome)
+      .digest('hex')
+      .slice(0, 16)}`;
+
+    const { keyring, entries } = createMemoryKeyring();
+    entries.set(
+      `${CODEX_KEYRING_SERVICE}::${prefixedAccount}`,
+      JSON.stringify({
+        auth_mode: 'chatgpt',
+        tokens: { access_token: jwt, account_id: 'acct_prefixed' },
+      }),
+    );
+    entries.set(
+      `${CODEX_KEYRING_SERVICE}::${fallbackAccount}`,
+      JSON.stringify({
+        auth_mode: 'chatgpt',
+        tokens: { access_token: jwt, account_id: 'acct_fallback' },
+      }),
+    );
+
+    const prefixedStore = createFxHostUserStore({
+      provider: 'codex',
+      homeDirectory: home,
+      platform: 'win32',
+      keyring,
+      resolveRealpath: async () => prefixedPath,
+    });
+    expect(
+      (await prefixedStore.read({ env: { CODEX_HOME: codexHome } }))?.metadata
+        ?.accountId,
+    ).toBe('acct_prefixed');
+
+    const fallbackStore = createFxHostUserStore({
+      provider: 'codex',
+      homeDirectory: home,
+      platform: 'win32',
+      keyring,
+      resolveRealpath: async () => {
+        throw new Error('ENOENT');
+      },
+    });
+    expect(
+      (await fallbackStore.read({ env: { CODEX_HOME: codexHome } }))?.metadata
+        ?.accountId,
+    ).toBe('acct_fallback');
   });
 });
 

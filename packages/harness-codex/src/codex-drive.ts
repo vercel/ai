@@ -41,6 +41,13 @@ import {
   type CodexAppServerRequest,
 } from './codex-app-server';
 import { prepareCodexSandboxAuth, type CodexModelProvider } from './codex-auth';
+import {
+  BACKGROUND_WORK_TOOL_OUTPUT_NAME,
+  BACKGROUND_WORK_WAKE_UP_MESSAGE,
+  formatBackgroundWorkFollowUp,
+  type CompletedBackgroundWork,
+  type PendingBackgroundCommand,
+} from './codex-background-work';
 import { getCodexExecutablePath } from './codex-binary';
 import {
   APP_SERVER_TYPE,
@@ -209,6 +216,18 @@ const DEFAULT_MODEL = 'gpt-5.5';
 const DEFAULT_SUSPEND_SETTLE_MS = 1_500;
 
 /**
+ * Maximum time to wait while Codex is idle without any background terminal or
+ * sub-agent completing before ending the host turn.
+ */
+const DEFAULT_BACKGROUND_IDLE_TIMEOUT_MS = 30 * 60 * 1_000;
+
+/**
+ * Maximum cumulative time to wait for background terminals or sub-agents after
+ * the initial Codex turn completed before ending the host turn.
+ */
+const DEFAULT_BACKGROUND_MAX_WAIT_MS = 2 * 60 * 60 * 1_000;
+
+/**
  * Message that continues a turn that a stopped or crashed drive left behind.
  */
 const CONTINUE_MESSAGE =
@@ -244,6 +263,16 @@ const CODEX_REASONING_LEVELS: ReadonlyArray<HarnessReasoningLevelV2 | 'none'> =
 const MODEL_ITEM_TYPES = new Set<CodexItem['type']>([
   'agentMessage',
   'reasoning',
+]);
+
+/**
+ * Collab agent tools that start or resume work on `receiverThreadIds`.
+ */
+const SUB_AGENT_START_TOOLS = new Set([
+  'spawnAgent',
+  'sendInput',
+  'followupTask',
+  'resumeAgent',
 ]);
 
 /**
@@ -389,9 +418,76 @@ type ActiveTurn = {
   threadId: string;
 
   /**
-   * ID of the Codex turn, once known.
+   * ID of the currently running Codex turn, once known, or `undefined` while
+   * Codex is idle waiting for background terminals or sub-agents.
    */
   codexTurnId?: string;
+
+  /**
+   * All Codex turn IDs started during this host turn, used to match late
+   * background-work completions emitted against earlier Codex turns.
+   */
+  codexTurnIds: Set<string>;
+
+  /**
+   * Cached `turn/start` parameters reused for follow-up Codex turns within the
+   * same host turn.
+   */
+  turnStartParams: {
+    /**
+     * Model identifier passed to `turn/start`.
+     */
+    model: string;
+
+    /**
+     * Reasoning effort passed to `turn/start`, if configured.
+     */
+    effort?: string;
+
+    /**
+     * Strict JSON output schema passed to `turn/start`, if configured.
+     */
+    outputSchema?: JSONSchema7;
+  };
+
+  /**
+   * Background commands started in this host turn whose `item/completed` has
+   * not arrived yet.
+   */
+  pendingCommands: Map<string, PendingBackgroundCommand>;
+
+  /**
+   * Spawned sub-agent thread IDs whose terminal completion has not arrived yet.
+   */
+  pendingSubAgents: Set<string>;
+
+  /**
+   * Background completions waiting to be sent to Codex in the next follow-up
+   * `turn/start`.
+   */
+  completedBackgroundWork: CompletedBackgroundWork[];
+
+  /**
+   * Pending timer that coalesces concurrent background completions into a
+   * single follow-up `turn/start`.
+   */
+  followUpTimer?: ReturnType<typeof setTimeout>;
+
+  /**
+   * Whether the host turn is idle between Codex turns waiting for background
+   * terminals or sub-agents to finish.
+   */
+  idleWaitingForBackground: boolean;
+
+  /**
+   * Timestamp when the host turn first entered idle wait for background work.
+   */
+  backgroundWaitStartedAt?: number;
+
+  /**
+   * Pending timer capping idle wait for background work.
+   */
+  backgroundWaitTimer?: ReturnType<typeof setTimeout>;
 
   /**
    * Translator of the turn's items into stream parts.
@@ -479,6 +575,26 @@ export type CodexDriveOptions = {
    * Whether Codex may use live web search.
    */
   webSearch?: boolean;
+
+  /**
+   * Whether Codex may use `unified_exec` background terminals.
+   */
+  backgroundTerminals?: boolean;
+
+  /**
+   * Whether Codex may spawn `multi_agent` sub-agents.
+   */
+  subAgents?: boolean;
+
+  /**
+   * Override for the idle wait timeout while waiting on background work.
+   */
+  backgroundIdleTimeoutMs?: number;
+
+  /**
+   * Override for the maximum cumulative wait time for background work.
+   */
+  backgroundMaxWaitMs?: number;
 };
 
 /**
@@ -499,6 +615,14 @@ export class CodexDrive {
   private readonly codexConfig: Readonly<Record<string, unknown>> | undefined;
 
   private readonly webSearch: boolean;
+
+  private readonly backgroundTerminals: boolean;
+
+  private readonly subAgents: boolean;
+
+  private readonly backgroundIdleTimeoutMs: number;
+
+  private readonly backgroundMaxWaitMs: number;
 
   private halted = false;
 
@@ -566,6 +690,12 @@ export class CodexDrive {
     this.codexConfig =
       options.codexConfig != null ? { ...options.codexConfig } : undefined;
     this.webSearch = options.webSearch === true;
+    this.backgroundTerminals = options.backgroundTerminals === true;
+    this.subAgents = options.subAgents === true;
+    this.backgroundIdleTimeoutMs =
+      options.backgroundIdleTimeoutMs ?? DEFAULT_BACKGROUND_IDLE_TIMEOUT_MS;
+    this.backgroundMaxWaitMs =
+      options.backgroundMaxWaitMs ?? DEFAULT_BACKGROUND_MAX_WAIT_MS;
   }
 
   /**
@@ -575,6 +705,7 @@ export class CodexDrive {
   async run(): Promise<void> {
     const { context } = this;
     assertSupportedTrustPolicy(context.trustPolicy);
+    this.assertSupportedUngatedFeatures();
     if (context.stopAbortSignal.aborted) return;
 
     const unsubscribe = context.log.onAppend(() => this.onLogAppend());
@@ -890,6 +1021,7 @@ export class CodexDrive {
     const { turn, input } = options;
     const turnKey = getTurnKey({ turn });
     const settings = getTurnSettings({ turn, log: context.log });
+    this.assertSupportedBuiltinToolFiltering({ settings });
     const outputSchema = getOutputSchema({
       responseFormat: settings.responseFormat,
     });
@@ -965,11 +1097,23 @@ export class CodexDrive {
       context.unsafeEmit({ type: 'stream-start', warnings });
     }
 
+    const turnStartParams = {
+      model: getModel({ settings, provider }),
+      ...(effort != null && { effort }),
+      ...(outputSchema != null && { outputSchema }),
+    };
+
     const done = new Promise<TurnOutcome>(resolve => {
       this.active = {
         turn,
         turnKey,
         threadId,
+        codexTurnIds: new Set(),
+        turnStartParams,
+        pendingCommands: new Map(),
+        pendingSubAgents: new Set(),
+        completedBackgroundWork: [],
+        idleWaitingForBackground: false,
         toolNames: new Map(
           thread.tools.map(tool => [tool.name, tool.toolName]),
         ),
@@ -996,13 +1140,14 @@ export class CodexDrive {
           params: {
             threadId,
             input,
-            model: getModel({ settings, provider }),
-            ...(effort != null && { effort }),
-            ...(outputSchema != null && { outputSchema }),
+            ...turnStartParams,
           },
         }),
       );
-      active.codexTurnId ??= response.turn.id;
+      if (!active.codexTurnIds.has(response.turn.id)) {
+        active.codexTurnId ??= response.turn.id;
+        active.codexTurnIds.add(response.turn.id);
+      }
       await this.recordCodexTurn({ turnKey, codexTurnId: response.turn.id });
       await options.onStart?.();
       if (this.cancelled) this.interrupt();
@@ -1017,6 +1162,7 @@ export class CodexDrive {
       throw error;
     } finally {
       this.clearSuspendTimer({ active });
+      this.clearBackgroundWaitTimer({ active });
       for (const running of active.gates.values()) {
         await running.gate.error({
           message: 'The tool call did not complete before Codex stopped.',
@@ -1071,6 +1217,8 @@ export class CodexDrive {
           clientApp: CLIENT_APP,
           codexHome: codexHome.path,
           workDir,
+          backgroundTerminals: this.backgroundTerminals,
+          subAgents: this.subAgents,
         }),
       }),
       workingDirectory: workDir,
@@ -1822,19 +1970,79 @@ export class CodexDrive {
 
     if (method === 'turn/started' || method === 'turn/completed') {
       const parsed = codexTurnNotificationSchema.safeParse(params);
-      if (!parsed.success || parsed.data.threadId !== active.threadId) return;
+      if (!parsed.success) return;
       const { turn } = parsed.data;
+      if (parsed.data.threadId !== active.threadId) {
+        if (
+          method === 'turn/completed' &&
+          this.subAgents &&
+          active.pendingSubAgents.has(parsed.data.threadId) &&
+          (turn.status === 'completed' ||
+            turn.status === 'failed' ||
+            turn.status === 'interrupted')
+        ) {
+          active.pendingSubAgents.delete(parsed.data.threadId);
+          active.completedBackgroundWork.push({
+            type: 'subAgent',
+            agentThreadId: parsed.data.threadId,
+            status: turn.status,
+            ...(turn.error?.message != null && { error: turn.error.message }),
+          });
+          this.onBackgroundWorkCompleted({ active });
+        }
+        return;
+      }
       if (method === 'turn/started') {
         active.codexTurnId ??= turn.id;
+        active.codexTurnIds.add(turn.id);
         return;
       }
       if (turn.id !== active.codexTurnId) return;
       this.clearSuspendTimer({ active });
       this.emit(active.parts.close());
-      await this.completeTurn({
+      if (turn.status !== 'completed' || this.cancelled) {
+        this.clearBackgroundWaitTimer({ active });
+        await this.completeTurn({
+          active,
+          status: turn.status,
+          error: turn.error?.message,
+        });
+        active.settle({ type: 'finished' });
+        return;
+      }
+      active.codexTurnId = undefined;
+      const hasBackgroundContinuation =
+        active.completedBackgroundWork.length > 0 ||
+        active.pendingCommands.size > 0 ||
+        active.pendingSubAgents.size > 0;
+      await this.finishOpenStep({
         active,
-        status: turn.status,
-        error: turn.error?.message,
+        finishReason: hasBackgroundContinuation
+          ? { unified: 'tool-calls', raw: 'background-work' }
+          : toHarnessFinishReason(turn.status),
+      });
+      if (this.halted || this.suspended) return;
+      if (this.cancelled) {
+        this.clearBackgroundWaitTimer({ active });
+        await this.finishCancelledTurn({ turn: active.turn, active });
+        active.settle({ type: 'finished' });
+        await this.closeServer();
+        return;
+      }
+      if (active.completedBackgroundWork.length > 0) {
+        await this.startBackgroundFollowUpTurn({ active });
+        return;
+      }
+      if (active.pendingCommands.size > 0 || active.pendingSubAgents.size > 0) {
+        active.idleWaitingForBackground = true;
+        active.backgroundWaitStartedAt ??= Date.now();
+        this.scheduleBackgroundWaitTimeout({ active });
+        return;
+      }
+      this.clearBackgroundWaitTimer({ active });
+      await this.finishTurn({
+        turn: active.turn,
+        finishReason: toHarnessFinishReason(turn.status),
       });
       active.settle({ type: 'finished' });
       return;
@@ -1842,10 +2050,83 @@ export class CodexDrive {
 
     if (method === 'item/started' || method === 'item/completed') {
       const parsed = codexItemNotificationSchema.safeParse(params);
-      if (!parsed.success || !isActiveTurn({ active, scope: parsed.data })) {
+      if (!parsed.success || !isHostTurnScope({ active, scope: parsed.data })) {
         return;
       }
       const { item } = parsed.data;
+      if (this.subAgents && item.type === 'collabAgentToolCall') {
+        if (SUB_AGENT_START_TOOLS.has(item.tool)) {
+          if (
+            method === 'item/completed' &&
+            (item.status === 'failed' || item.status === 'interrupted')
+          ) {
+            for (const receiverThreadId of item.receiverThreadIds) {
+              active.pendingSubAgents.delete(receiverThreadId);
+            }
+          } else {
+            for (const receiverThreadId of item.receiverThreadIds) {
+              active.pendingSubAgents.add(receiverThreadId);
+            }
+          }
+          return;
+        }
+        if (
+          item.tool === 'closeAgent' &&
+          method === 'item/completed' &&
+          item.status === 'completed'
+        ) {
+          for (const receiverThreadId of item.receiverThreadIds) {
+            active.pendingSubAgents.delete(receiverThreadId);
+          }
+          return;
+        }
+      }
+      if (this.subAgents && item.type === 'subAgentActivity') {
+        if (
+          (item.kind === 'completed' || item.kind === 'interrupted') &&
+          active.pendingSubAgents.has(item.agentThreadId)
+        ) {
+          active.pendingSubAgents.delete(item.agentThreadId);
+          active.completedBackgroundWork.push({
+            type: 'subAgent',
+            agentThreadId: item.agentThreadId,
+            agentPath: item.agentPath,
+            status: item.kind,
+          });
+          this.onBackgroundWorkCompleted({ active });
+        }
+        return;
+      }
+      if (
+        this.backgroundTerminals &&
+        method === 'item/completed' &&
+        item.type === 'commandExecution' &&
+        parsed.data.turnId !== active.codexTurnId
+      ) {
+        active.pendingCommands.delete(item.id);
+        const running = active.gates.get(item.id);
+        active.gates.delete(item.id);
+        active.builtinCalls.delete(item.id);
+        if (running != null) {
+          await reportBuiltinOutcome({ gate: running.gate, item });
+        }
+        await this.recordToolDone({
+          toolCallId: running?.toolCallId ?? item.id,
+        });
+        active.completedBackgroundWork.push({
+          type: 'command',
+          id: item.id,
+          command: item.command,
+          status: item.status,
+          ...(item.exitCode != null && { exitCode: item.exitCode }),
+          output: item.aggregatedOutput ?? '',
+        });
+        this.onBackgroundWorkCompleted({ active });
+        return;
+      }
+      if (!isActiveTurn({ active, scope: parsed.data })) {
+        return;
+      }
       if (method === 'item/started' && item.type === 'userMessage') {
         if (active.steered) {
           active.steered = false;
@@ -1868,6 +2149,13 @@ export class CodexDrive {
             toolName: 'shell',
             input: { command: item.command, cwd: item.cwd },
           });
+          if (this.backgroundTerminals) {
+            active.pendingCommands.set(item.id, {
+              id: item.id,
+              command: item.command,
+              cwd: item.cwd,
+            });
+          }
         }
         if (item.type === 'fileChange') {
           active.builtinCalls.set(item.id, {
@@ -1897,6 +2185,9 @@ export class CodexDrive {
         await this.recordToolDone({ toolCallId: item.id });
       }
       if (item.type === 'commandExecution' || item.type === 'fileChange') {
+        if (item.type === 'commandExecution') {
+          active.pendingCommands.delete(item.id);
+        }
         const running = active.gates.get(item.id);
         active.gates.delete(item.id);
         active.builtinCalls.delete(item.id);
@@ -1948,6 +2239,220 @@ export class CodexDrive {
       if (await this.suspendIfWaiting({ active })) return;
       await this.finishStepIfDone({ active });
     }
+  }
+
+  /**
+   * Cancels any pending background-work idle wait or follow-up timer of the
+   * turn.
+   */
+  private clearBackgroundWaitTimer(options: { active: ActiveTurn }): void {
+    const { active } = options;
+    if (active.backgroundWaitTimer != null) {
+      clearTimeout(active.backgroundWaitTimer);
+      active.backgroundWaitTimer = undefined;
+    }
+    if (active.followUpTimer != null) {
+      clearTimeout(active.followUpTimer);
+      active.followUpTimer = undefined;
+    }
+  }
+
+  /**
+   * Schedules a safety timeout while Codex is idle waiting on background
+   * terminals or sub-agents so a leaked process or missed completion cannot
+   * keep the drive open indefinitely.
+   */
+  private scheduleBackgroundWaitTimeout(options: { active: ActiveTurn }): void {
+    const { active } = options;
+    this.clearBackgroundWaitTimer({ active });
+    const elapsed = Date.now() - (active.backgroundWaitStartedAt ?? Date.now());
+    const remainingMax = Math.max(0, this.backgroundMaxWaitMs - elapsed);
+    const delay = Math.min(this.backgroundIdleTimeoutMs, remainingMax);
+    active.backgroundWaitTimer = setTimeout(() => {
+      active.backgroundWaitTimer = undefined;
+      this.enqueue(async () => {
+        if (
+          this.active !== active ||
+          this.halted ||
+          this.suspended ||
+          this.cancelled ||
+          active.codexTurnId != null
+        ) {
+          return;
+        }
+        await this.finishTurn({
+          turn: active.turn,
+          finishReason: toHarnessFinishReason('completed'),
+        });
+        active.settle({ type: 'finished' });
+        await this.closeServer();
+      });
+    }, delay);
+  }
+
+  /**
+   * Reacts to a background terminal or sub-agent completion. When Codex is
+   * idle, schedules a zero-delay timer so completions that arrive together
+   * across consecutive stdout chunks share one follow-up `turn/start` on the
+   * same thread.
+   */
+  private onBackgroundWorkCompleted(options: { active: ActiveTurn }): void {
+    const { active } = options;
+    if (active.codexTurnId != null) return;
+    if (active.backgroundWaitTimer != null) {
+      clearTimeout(active.backgroundWaitTimer);
+      active.backgroundWaitTimer = undefined;
+    }
+    if (active.followUpTimer != null) return;
+    active.followUpTimer = setTimeout(() => {
+      active.followUpTimer = undefined;
+      this.enqueue(async () => {
+        await this.startBackgroundFollowUpTurn({ active });
+      });
+    }, 0);
+  }
+
+  /**
+   * Starts a follow-up Codex turn on the same thread carrying any completed
+   * background work (and optional steering messages) so the agent can read the
+   * results and respond within the same host turn.
+   */
+  private async startBackgroundFollowUpTurn(options: {
+    active: ActiveTurn;
+    extraInput?: ReadonlyArray<CodexUserInput>;
+    onStart?: () => Promise<void>;
+  }): Promise<void> {
+    const { active, extraInput, onStart } = options;
+    if (active.followUpTimer != null) {
+      clearTimeout(active.followUpTimer);
+      active.followUpTimer = undefined;
+    }
+    const { server } = this;
+    if (
+      this.active !== active ||
+      server == null ||
+      this.halted ||
+      this.suspended ||
+      this.cancelled ||
+      active.codexTurnId != null
+    ) {
+      return;
+    }
+
+    const hasExtraInput = extraInput != null && extraInput.length > 0;
+    const completions = active.completedBackgroundWork.splice(0);
+    if (!hasExtraInput && completions.length === 0) {
+      if (active.pendingCommands.size > 0 || active.pendingSubAgents.size > 0) {
+        this.scheduleBackgroundWaitTimeout({ active });
+      } else {
+        await this.finishTurn({
+          turn: active.turn,
+          finishReason: toHarnessFinishReason('completed'),
+        });
+        active.settle({ type: 'finished' });
+      }
+      return;
+    }
+
+    this.clearBackgroundWaitTimer({ active });
+    active.idleWaitingForBackground = false;
+    if (completions.length > 0) {
+      const callId = `bg_${active.codexTurnIds.size}_${Date.now()}`;
+      await server.request({
+        method: 'thread/inject_items',
+        params: {
+          threadId: active.threadId,
+          items: [
+            {
+              type: 'function_call',
+              call_id: callId,
+              name: BACKGROUND_WORK_TOOL_OUTPUT_NAME,
+              arguments: '{}',
+            },
+            {
+              type: 'function_call_output',
+              call_id: callId,
+              output: formatBackgroundWorkFollowUp({ completions }),
+            },
+          ],
+        },
+      });
+    }
+    const input: CodexUserInput[] = [
+      ...(completions.length > 0
+        ? [toCodexText(BACKGROUND_WORK_WAKE_UP_MESSAGE)]
+        : []),
+      ...(hasExtraInput ? extraInput : []),
+    ];
+    const response = codexTurnResponseSchema.parse(
+      await server.request({
+        method: 'turn/start',
+        params: {
+          threadId: active.threadId,
+          input,
+          ...active.turnStartParams,
+        },
+      }),
+    );
+    active.codexTurnId = response.turn.id;
+    active.codexTurnIds.add(response.turn.id);
+    await this.recordCodexTurn({
+      turnKey: active.turnKey,
+      codexTurnId: response.turn.id,
+    });
+    await onStart?.();
+    if (this.cancelled) this.interrupt();
+    else this.enqueue(() => this.deliverSteers());
+  }
+
+  /**
+   * Rejects opt-in ungated Codex features (`backgroundTerminals`, `subAgents`)
+   * unless the engine's built-in tool approval policy approves all built-in
+   * tools unconditionally.
+   */
+  private assertSupportedUngatedFeatures(): void {
+    const enabled = this.getEnabledUngatedFeatureNames();
+    if (
+      enabled.length === 0 ||
+      this.context.allowUngatedBuiltinTools === true
+    ) {
+      return;
+    }
+    throw new HarnessCapabilityUnsupportedError({
+      message: `Harness 'codex' cannot enable ${enabled.join(' or ')} unless \`builtinToolApprovalPolicy\` approves all built-in tools unconditionally.`,
+      harnessId: 'codex',
+    });
+  }
+
+  /**
+   * Rejects opt-in ungated Codex features when built-in tool filtering
+   * restricts `activeBuiltinToolNames`, since ungated tools would bypass the
+   * filter.
+   */
+  private assertSupportedBuiltinToolFiltering(options: {
+    settings: HarnessV2TurnSettings;
+  }): void {
+    const enabled = this.getEnabledUngatedFeatureNames();
+    if (
+      enabled.length === 0 ||
+      options.settings.activeBuiltinToolNames == null
+    ) {
+      return;
+    }
+    throw new HarnessCapabilityUnsupportedError({
+      message: `Harness 'codex' cannot enable ${enabled.join(' or ')} when built-in tool filtering restricts \`activeBuiltinToolNames\`.`,
+      harnessId: 'codex',
+    });
+  }
+
+  /**
+   * Names of opt-in ungated Codex settings enabled on this drive.
+   */
+  private getEnabledUngatedFeatureNames(): string[] {
+    const enabled: string[] = [];
+    if (this.backgroundTerminals) enabled.push('`backgroundTerminals`');
+    if (this.subAgents) enabled.push('`subAgents`');
+    return enabled;
   }
 
   /**
@@ -2140,6 +2645,18 @@ export class CodexDrive {
     if (this.halted || this.cancelled) return;
     if (this.hasPendingCancel()) {
       this.cancelled = true;
+      const active = this.active;
+      if (active != null && active.idleWaitingForBackground) {
+        this.enqueue(async () => {
+          if (this.active !== active || this.halted || this.suspended) return;
+          active.idleWaitingForBackground = false;
+          this.clearBackgroundWaitTimer({ active });
+          await this.finishCancelledTurn({ turn: active.turn, active });
+          active.settle({ type: 'finished' });
+          await this.closeServer();
+        });
+        return;
+      }
       this.interrupt();
       return;
     }
@@ -2150,12 +2667,13 @@ export class CodexDrive {
    * Gives the steering messages that wait in the log to the running Codex
    * turn, in order with its notifications. They count as delivered once
    * Codex took them: Codex rejects them once its turn ended, so they stay
-   * waiting and start the next turn.
+   * waiting and start the next turn. When Codex is idle waiting for
+   * background work, steering messages start a follow-up Codex turn instead.
    */
   private async deliverSteers(): Promise<void> {
     const { active, server } = this;
     if (
-      active?.codexTurnId == null ||
+      active == null ||
       server == null ||
       this.halted ||
       this.suspended ||
@@ -2170,6 +2688,29 @@ export class CodexDrive {
           submission.data.type === 'steer' && !this.given.has(submission.id),
       );
     if (steers.length === 0) return;
+
+    if (active.idleWaitingForBackground) {
+      const submissionIds = steers.map(submission => submission.id);
+      await this.startBackgroundFollowUpTurn({
+        active,
+        extraInput: toCodexInput({
+          messages: steers.map(submission => getMessage(submission)),
+        }),
+        onStart: async () => {
+          for (const id of submissionIds) this.given.add(id);
+          await this.context.effect({
+            key: `steer:${submissionIds.at(-1)}`,
+            name: 'codex.steer',
+            replay: 'safe',
+            input: { submissionIds },
+            deliveredSubmissionIds: submissionIds,
+            fn: async () => ({ submissionIds }),
+          });
+        },
+      });
+      return;
+    }
+    if (active.codexTurnId == null) return;
 
     const taken = await server
       .request({
@@ -2625,8 +3166,9 @@ async function reportBuiltinOutcome(options: {
 }
 
 /**
- * Whether a notification belongs to the active turn. Notifications of other
- * threads, e.g. those of subagents, and of other turns are skipped.
+ * Whether a notification belongs to the currently running Codex turn.
+ * Notifications of other threads, e.g. those of subagents, and of other turns
+ * are skipped.
  */
 function isActiveTurn(options: {
   active: ActiveTurn;
@@ -2634,7 +3176,24 @@ function isActiveTurn(options: {
 }): boolean {
   const { active, scope } = options;
   return (
-    scope.threadId === active.threadId && scope.turnId === active.codexTurnId
+    active.codexTurnId != null &&
+    scope.threadId === active.threadId &&
+    scope.turnId === active.codexTurnId
+  );
+}
+
+/**
+ * Whether a notification belongs to any Codex turn started during the active
+ * host turn, including earlier Codex turns whose background terminals or
+ * sub-agents may complete after their spawning Codex turn ended.
+ */
+function isHostTurnScope(options: {
+  active: ActiveTurn;
+  scope: { threadId: string; turnId: string };
+}): boolean {
+  const { active, scope } = options;
+  return (
+    scope.threadId === active.threadId && active.codexTurnIds.has(scope.turnId)
   );
 }
 

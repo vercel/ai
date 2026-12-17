@@ -2,6 +2,7 @@ import { TypeValidationError } from '@ai-sdk/provider';
 import { parseJsonEventStream, validateTypes } from '@ai-sdk/provider-utils';
 import { convertReadableStreamToArray } from '@ai-sdk/provider-utils/test';
 import { describe, expect, expectTypeOf, it } from 'vitest';
+import { ZodError } from 'zod/v4';
 import { uiMessageChunkSchema, type UIMessageChunk } from './ui-message-chunks';
 
 function createEventStream(value: unknown): ReadableStream<Uint8Array> {
@@ -16,6 +17,15 @@ function createEventStream(value: unknown): ReadableStream<Uint8Array> {
 }
 
 describe('uiMessageChunkSchema', () => {
+  it('returns a promise with a classic Zod error for an invalid chunk', async () => {
+    const validation = uiMessageChunkSchema().validate!({ type: 'text-start' });
+
+    await expect(validation).resolves.toMatchObject({
+      success: false,
+      error: expect.any(ZodError),
+    });
+  });
+
   it('accepts interrupted finish chunks over SSE', async () => {
     const chunk = { type: 'finish', finishReason: 'interrupted' };
 
