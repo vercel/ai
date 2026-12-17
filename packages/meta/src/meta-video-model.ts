@@ -854,7 +854,12 @@ export class MetaVideoModel implements VideoModelV4 {
       videoBytes = downloadResult.value;
       contentHeaders = downloadResult.responseHeaders;
     } catch (error) {
-      if (isAbortError(error) || options.abortSignal?.aborted) {
+      // The binary response handler wraps body-read aborts in APICallError, so
+      // surface the caller's abort reason directly instead of the wrapped error.
+      if (options.abortSignal?.aborted) {
+        throw options.abortSignal.reason;
+      }
+      if (isAbortError(error)) {
         throw error;
       }
 

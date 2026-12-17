@@ -964,6 +964,75 @@ describe('MetaVideoModel', () => {
       });
     });
 
+    it('propagates the caller AbortError when aborted while the MP4 body is downloading', async () => {
+      const callerController = new AbortController();
+      const contentFetch = vi.fn<typeof globalThis.fetch>(
+        async (input, init) => {
+          const url =
+            typeof input === 'string'
+              ? input
+              : input instanceof URL
+                ? input.toString()
+                : input.url;
+          if (url === VIDEOS_URL) {
+            return new Response(JSON.stringify(queuedJob), {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            });
+          }
+          if (url === STATUS_URL) {
+            return new Response(JSON.stringify(completedTextOnlyJob), {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            });
+          }
+          // Headers arrive, then the body stalls until fetch's signal aborts it.
+          const body = new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(MP4_BYTES);
+              init?.signal?.addEventListener(
+                'abort',
+                () =>
+                  controller.error(
+                    new DOMException(
+                      'The operation was aborted.',
+                      'AbortError',
+                    ),
+                  ),
+                { once: true },
+              );
+            },
+          });
+          setTimeout(() => callerController.abort(), 10);
+          return new Response(body, {
+            status: 200,
+            headers: { 'content-type': 'video/mp4' },
+          });
+        },
+      );
+      const abortableModel = createMeta({
+        apiKey: 'test-api-key',
+        fetch: contentFetch,
+      }).video('muse-video-2.0') as MetaVideoModel;
+
+      const started = await abortableModel.doStart(defaultOptions);
+      const error = await abortableModel
+        .doStatus({
+          operation: started.operation,
+          abortSignal: callerController.signal,
+        })
+        .catch(caught => caught);
+
+      expect(APICallError.isInstance(error)).toBe(false);
+      expect(error).toBe(callerController.signal.reason);
+      expect(error?.name).toBe('AbortError');
+      const fetchedUrls = contentFetch.mock.calls.map(([input]) =>
+        String(input),
+      );
+      expect(fetchedUrls.filter(url => url === VIDEOS_URL)).toHaveLength(1);
+      expect(fetchedUrls.filter(url => url === CONTENT_URL)).toHaveLength(1);
+    });
+
     it.each([null, {}, { videoId: '' }])(
       'rejects invalid operation %j before making requests',
       async invalidOperation => {
