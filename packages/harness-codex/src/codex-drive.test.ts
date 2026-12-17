@@ -6664,4 +6664,285 @@ describe('CodexDrive', () => {
       }),
     );
   });
+
+  test('forwards sub-agent activity and thread notifications as raw parts when subAgents is enabled', async () => {
+    const codex = createFakeCodex({
+      turns: [
+        ({ send, threadId, turnId }) => {
+          send({
+            method: 'turn/started',
+            params: { threadId, turn: started(turnId) },
+          });
+          send({
+            method: 'item/started',
+            params: {
+              threadId,
+              turnId,
+              item: {
+                type: 'collabAgentToolCall',
+                id: 'collab-1',
+                tool: 'spawnAgent',
+                senderThreadId: threadId,
+                receiverThreadIds: ['subagent-1'],
+                status: 'inProgress',
+              },
+            },
+          });
+          send({
+            method: 'item/started',
+            params: {
+              threadId,
+              turnId,
+              item: {
+                type: 'subAgentActivity',
+                id: 'act-1',
+                agentThreadId: 'subagent-1',
+                agentPath: '/root/helper',
+                kind: 'started',
+              },
+            },
+          });
+          send({
+            method: 'turn/started',
+            params: {
+              threadId: 'subagent-1',
+              turn: started('sub-turn-1'),
+            },
+          });
+          send({
+            method: 'item/completed',
+            params: {
+              threadId: 'subagent-1',
+              turnId: 'sub-turn-1',
+              item: {
+                type: 'commandExecution',
+                id: 'sub-cmd-1',
+                command: 'wc -l sample.txt',
+                cwd: '/work',
+                status: 'completed',
+                aggregatedOutput: '7\n',
+                exitCode: 0,
+              },
+            },
+          });
+          send({
+            method: 'item/agentMessage/delta',
+            params: {
+              threadId: 'subagent-1',
+              turnId: 'sub-turn-1',
+              itemId: 'sub-msg-1',
+              delta: 'subagent delta text',
+            },
+          });
+          send({
+            method: 'turn/completed',
+            params: {
+              threadId: 'subagent-1',
+              turn: { ...started('sub-turn-1'), status: 'completed' },
+            },
+          });
+          send({
+            method: 'item/completed',
+            params: {
+              threadId,
+              turnId,
+              item: {
+                type: 'subAgentActivity',
+                id: 'act-2',
+                agentThreadId: 'subagent-1',
+                agentPath: '/root/helper',
+                kind: 'completed',
+              },
+            },
+          });
+          send({
+            method: 'item/started',
+            params: {
+              threadId,
+              turnId,
+              item: {
+                type: 'collabAgentToolCall',
+                id: 'collab-2',
+                tool: 'wait',
+                senderThreadId: threadId,
+                receiverThreadIds: ['subagent-1'],
+                status: 'completed',
+              },
+            },
+          });
+          send({
+            method: 'item/agentMessage/delta',
+            params: {
+              threadId,
+              turnId,
+              itemId: 'msg-1',
+              delta: 'Main answer: 7 lines.',
+            },
+          });
+          send({
+            method: 'turn/completed',
+            params: {
+              threadId,
+              turn: { ...started(turnId), status: 'completed' },
+            },
+          });
+        },
+        ({ send, threadId, turnId }) => {
+          send({
+            method: 'turn/started',
+            params: { threadId, turn: started(turnId) },
+          });
+          send({
+            method: 'turn/completed',
+            params: {
+              threadId,
+              turn: { ...started(turnId), status: 'completed' },
+            },
+          });
+        },
+      ],
+    });
+    const harness = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Count lines using a subagent' })],
+      codex,
+      allowUngatedBuiltinTools: true,
+    });
+
+    await new CodexDrive({
+      context: harness.context,
+      sessionId: 'session-1',
+      subAgents: true,
+    }).run();
+
+    const rawParts = harness.emitted
+      .filter(part => part.type === 'raw')
+      .map(part => {
+        const value = part.rawValue as {
+          method: string;
+          params: Record<string, unknown>;
+        };
+        return {
+          method: value.method,
+          threadId: value.params.threadId,
+          itemType: (value.params.item as { type?: string } | undefined)?.type,
+        };
+      });
+
+    expect(rawParts).toEqual([
+      {
+        method: 'item/started',
+        threadId: 'thread-1',
+        itemType: 'collabAgentToolCall',
+      },
+      {
+        method: 'item/started',
+        threadId: 'thread-1',
+        itemType: 'subAgentActivity',
+      },
+      {
+        method: 'turn/started',
+        threadId: 'subagent-1',
+        itemType: undefined,
+      },
+      {
+        method: 'item/completed',
+        threadId: 'subagent-1',
+        itemType: 'commandExecution',
+      },
+      {
+        method: 'turn/completed',
+        threadId: 'subagent-1',
+        itemType: undefined,
+      },
+      {
+        method: 'item/completed',
+        threadId: 'thread-1',
+        itemType: 'subAgentActivity',
+      },
+      {
+        method: 'item/started',
+        threadId: 'thread-1',
+        itemType: 'collabAgentToolCall',
+      },
+    ]);
+    expect(
+      harness.emitted
+        .filter(part => part.type === 'text-delta')
+        .map(part => part.delta),
+    ).toEqual(['Main answer: 7 lines.']);
+  });
+
+  test('forwards sub-agent text and reasoning deltas as raw parts when forwardSubagentText is true', async () => {
+    const codex = createFakeCodex({
+      turns: [
+        ({ send, threadId, turnId }) => {
+          send({
+            method: 'turn/started',
+            params: { threadId, turn: started(turnId) },
+          });
+          send({
+            method: 'item/started',
+            params: {
+              threadId,
+              turnId,
+              item: {
+                type: 'subAgentActivity',
+                id: 'act-1',
+                agentThreadId: 'subagent-1',
+                agentPath: '/root/helper',
+                kind: 'started',
+              },
+            },
+          });
+          send({
+            method: 'item/agentMessage/delta',
+            params: {
+              threadId: 'subagent-1',
+              turnId: 'sub-turn-1',
+              itemId: 'sub-msg-1',
+              delta: 'hello from subagent',
+            },
+          });
+          send({
+            method: 'item/reasoning/summaryTextDelta',
+            params: {
+              threadId: 'subagent-1',
+              turnId: 'sub-turn-1',
+              itemId: 'sub-reason-1',
+              delta: 'thinking in subagent',
+            },
+          });
+          send({
+            method: 'turn/completed',
+            params: {
+              threadId,
+              turn: { ...started(turnId), status: 'completed' },
+            },
+          });
+        },
+      ],
+    });
+    const harness = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Run subagent' })],
+      codex,
+      allowUngatedBuiltinTools: true,
+    });
+
+    await new CodexDrive({
+      context: harness.context,
+      sessionId: 'session-1',
+      subAgents: true,
+      forwardSubagentText: true,
+    }).run();
+
+    const rawMethods = harness.emitted
+      .filter(part => part.type === 'raw')
+      .map(part => (part.rawValue as { method: string }).method);
+
+    expect(rawMethods).toEqual([
+      'item/started',
+      'item/agentMessage/delta',
+      'item/reasoning/summaryTextDelta',
+    ]);
+  });
 });

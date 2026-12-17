@@ -275,6 +275,20 @@ const SUB_AGENT_START_TOOLS = new Set([
   'resumeAgent',
 ]);
 
+const SUB_AGENT_LIFECYCLE_NOTIFICATIONS = new Set([
+  'turn/started',
+  'turn/completed',
+  'item/started',
+  'item/completed',
+  'thread/tokenUsage/updated',
+]);
+
+const SUB_AGENT_TEXT_DELTA_NOTIFICATIONS = new Set([
+  'item/agentMessage/delta',
+  'item/reasoning/summaryTextDelta',
+  'item/reasoning/textDelta',
+]);
+
 /**
  * Item types of tool calls that the model makes.
  */
@@ -462,6 +476,12 @@ type ActiveTurn = {
   pendingSubAgents: Set<string>;
 
   /**
+   * All sub-agent thread IDs observed during this host turn, retained after
+   * completion so trailing notifications from those threads are still forwarded.
+   */
+  knownSubAgentThreads: Set<string>;
+
+  /**
    * Background completions waiting to be sent to Codex in the next follow-up
    * `turn/start`.
    */
@@ -587,6 +607,12 @@ export type CodexDriveOptions = {
   subAgents?: boolean;
 
   /**
+   * Whether sub-agent text and reasoning delta notifications are forwarded as
+   * `raw` stream parts when `subAgents` is enabled.
+   */
+  forwardSubagentText?: boolean;
+
+  /**
    * Override for the idle wait timeout while waiting on background work.
    */
   backgroundIdleTimeoutMs?: number;
@@ -619,6 +645,8 @@ export class CodexDrive {
   private readonly backgroundTerminals: boolean;
 
   private readonly subAgents: boolean;
+
+  private readonly forwardSubagentText: boolean;
 
   private readonly backgroundIdleTimeoutMs: number;
 
@@ -692,6 +720,7 @@ export class CodexDrive {
     this.webSearch = options.webSearch === true;
     this.backgroundTerminals = options.backgroundTerminals === true;
     this.subAgents = options.subAgents === true;
+    this.forwardSubagentText = options.forwardSubagentText === true;
     this.backgroundIdleTimeoutMs =
       options.backgroundIdleTimeoutMs ?? DEFAULT_BACKGROUND_IDLE_TIMEOUT_MS;
     this.backgroundMaxWaitMs =
@@ -1112,6 +1141,7 @@ export class CodexDrive {
         turnStartParams,
         pendingCommands: new Map(),
         pendingSubAgents: new Set(),
+        knownSubAgentThreads: new Set(),
         completedBackgroundWork: [],
         idleWaitingForBackground: false,
         toolNames: new Map(
@@ -1974,6 +2004,12 @@ export class CodexDrive {
       const { turn } = parsed.data;
       if (parsed.data.threadId !== active.threadId) {
         if (
+          this.subAgents &&
+          active.knownSubAgentThreads.has(parsed.data.threadId)
+        ) {
+          this.emitSubAgentNotification(notification);
+        }
+        if (
           method === 'turn/completed' &&
           this.subAgents &&
           active.pendingSubAgents.has(parsed.data.threadId) &&
@@ -2048,6 +2084,25 @@ export class CodexDrive {
       return;
     }
 
+    if (
+      this.subAgents &&
+      params != null &&
+      typeof params === 'object' &&
+      'threadId' in params &&
+      typeof params.threadId === 'string' &&
+      params.threadId !== active.threadId &&
+      active.knownSubAgentThreads.has(params.threadId)
+    ) {
+      if (
+        SUB_AGENT_LIFECYCLE_NOTIFICATIONS.has(method) ||
+        (this.forwardSubagentText &&
+          SUB_AGENT_TEXT_DELTA_NOTIFICATIONS.has(method))
+      ) {
+        this.emitSubAgentNotification(notification);
+      }
+      return;
+    }
+
     if (method === 'item/started' || method === 'item/completed') {
       const parsed = codexItemNotificationSchema.safeParse(params);
       if (!parsed.success || !isHostTurnScope({ active, scope: parsed.data })) {
@@ -2055,6 +2110,10 @@ export class CodexDrive {
       }
       const { item } = parsed.data;
       if (this.subAgents && item.type === 'collabAgentToolCall') {
+        for (const receiverThreadId of item.receiverThreadIds) {
+          active.knownSubAgentThreads.add(receiverThreadId);
+        }
+        this.emitSubAgentNotification(notification);
         if (SUB_AGENT_START_TOOLS.has(item.tool)) {
           if (
             method === 'item/completed' &&
@@ -2068,9 +2127,7 @@ export class CodexDrive {
               active.pendingSubAgents.add(receiverThreadId);
             }
           }
-          return;
-        }
-        if (
+        } else if (
           item.tool === 'closeAgent' &&
           method === 'item/completed' &&
           item.status === 'completed'
@@ -2078,10 +2135,12 @@ export class CodexDrive {
           for (const receiverThreadId of item.receiverThreadIds) {
             active.pendingSubAgents.delete(receiverThreadId);
           }
-          return;
         }
+        return;
       }
       if (this.subAgents && item.type === 'subAgentActivity') {
+        active.knownSubAgentThreads.add(item.agentThreadId);
+        this.emitSubAgentNotification(notification);
         if (
           (item.kind === 'completed' || item.kind === 'interrupted') &&
           active.pendingSubAgents.has(item.agentThreadId)
@@ -2953,6 +3012,24 @@ export class CodexDrive {
       totalUsage,
       ...(options.error != null && { error: options.error }),
     });
+  }
+
+  /**
+   * Emits a JSON-RPC notification from a sub-agent or sub-agent activity item
+   * as a `raw` stream part without touching the main turn's step state.
+   */
+  private emitSubAgentNotification(
+    notification: CodexAppServerNotification,
+  ): void {
+    this.emit([
+      {
+        type: 'raw',
+        rawValue: {
+          method: notification.method,
+          params: (notification.params ?? null) as JSONValue,
+        },
+      },
+    ]);
   }
 
   /**
