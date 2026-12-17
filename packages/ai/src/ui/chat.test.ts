@@ -7602,6 +7602,43 @@ describe('Chat', () => {
       ]);
     });
 
+    it('should send messages that were not delivered in the order they were steered when the outcomes arrive out of order', async () => {
+      const helpers = createSteeringTransport();
+      const chat = createSteeringChat(helpers.transport);
+      const { sent } = await startResponse(chat, helpers);
+
+      const first = chat.experimental_sendSteeringMessage({ text: 'one' });
+      const second = chat.experimental_sendSteeringMessage({ text: 'two' });
+      const third = chat.experimental_sendSteeringMessage({ text: 'three' });
+      await helpers.waitForSteer(3);
+
+      helpers.finishAnswer(0);
+      await sent;
+
+      helpers.steers[2].resolve({ type: 'not-delivered' });
+      helpers.steers[1].resolve({ type: 'delivered' });
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(helpers.requests).toHaveLength(1);
+      expect(
+        chat.experimental_queuedSteeringMessages.map(getMessageText),
+      ).toEqual(['one', 'three']);
+
+      helpers.steers[0].resolve({ type: 'not-delivered' });
+      await helpers.waitForRequest(2);
+      helpers.answer(1, 'first answer');
+      await helpers.waitForRequest(3);
+      helpers.answer(2, 'third answer');
+      await Promise.all([first, second, third]);
+
+      expect(helpers.requests.map(request => request.messages.at(-1))).toEqual([
+        'user: weather in paris',
+        'user: one',
+        'user: three',
+      ]);
+      expect(chat.experimental_queuedSteeringMessages).toEqual([]);
+    });
+
     describe('experimental_removeQueuedSteeringMessage', () => {
       it('should remove a waiting message and not send it when it is not delivered', async () => {
         const helpers = createSteeringTransport();

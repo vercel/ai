@@ -516,7 +516,7 @@ export async function POST(req: Request) {
 }
 ```
 
-- A message that is not added, e.g. because the response finished first, is sent after the response like a queued message. It follows the rules of the queue, so a stop or an error keeps it in the paused queue.
+- A message that is not added, e.g. because the response finished first, is sent after the response like a queued message. It follows the rules of the queue, so a stop or an error keeps it in the paused queue. Messages that are not added are queued in the order they were steered.
 - Without a response in progress, `experimental_sendSteeringMessage` sends the message like `sendMessage`.
 - `experimental_sendQueuedSteeringMessageNow` interrupts the current model call when it has not produced any output yet, and makes it again with the message. Otherwise the message is added at the next step.
 - `experimental_removeQueuedSteeringMessage` removes the message right away. A message that was already added to a step can't be removed and is shown in the response.

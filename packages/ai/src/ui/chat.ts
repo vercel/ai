@@ -319,6 +319,8 @@ export abstract class AbstractChat<UI_MESSAGE extends UIMessage> {
   private queuedMessageOptions = new Map<string, ChatRequestOptions>();
   private queuedSteeringMessagesFallback: UI_MESSAGE[] = [];
   private queuedSteeringMessageOptions = new Map<string, ChatRequestOptions>();
+  // settles when all steering messages sent so far are delivered or queued:
+  private steeringOutcomes: Promise<unknown> = Promise.resolve();
   // a stop or an error pauses the queue. a paused response is not waiting for
   // the user, so resuming the queue skips that check:
   private isQueuePaused = false;
@@ -496,11 +498,29 @@ export abstract class AbstractChat<UI_MESSAGE extends UIMessage> {
       steeringMessage,
     ]);
 
+    const earlierOutcomes = this.steeringOutcomes;
+    const isQueued = this.steerMessage(
+      steeringMessage,
+      options,
+      earlierOutcomes,
+    );
+    this.steeringOutcomes = Promise.all([earlierOutcomes, isQueued]);
+
+    if (await isQueued) {
+      await this.settleQueue();
+    }
+  };
+
+  private async steerMessage(
+    message: UI_MESSAGE,
+    options: ChatRequestOptions | undefined,
+    earlierOutcomes: Promise<unknown>,
+  ): Promise<boolean> {
     let isDelivered = false;
     try {
       const outcome = await this.transport.experimental_steerMessage?.({
         chatId: this.id,
-        message: steeringMessage,
+        message,
         ...options,
       });
       isDelivered = outcome?.type === 'delivered';
@@ -510,39 +530,42 @@ export abstract class AbstractChat<UI_MESSAGE extends UIMessage> {
       }
     }
 
-    this.queuedSteeringMessageOptions.delete(steeringMessage.id);
+    // messages that were not added are queued in the order they were steered,
+    // also when their outcomes arrive in a different order:
+    if (!isDelivered) {
+      await earlierOutcomes;
+    }
+
+    this.queuedSteeringMessageOptions.delete(message.id);
 
     // removing the message, editing a message or regenerating drops it:
     if (
       !this.experimental_queuedSteeringMessages.some(
-        queued => queued.id === steeringMessage.id,
+        queued => queued.id === message.id,
       )
     ) {
-      return;
+      return false;
     }
 
     this.setQueuedSteeringMessages(
       this.experimental_queuedSteeringMessages.filter(
-        queued => queued.id !== steeringMessage.id,
+        queued => queued.id !== message.id,
       ),
     );
 
     if (isDelivered) {
-      return;
+      return false;
     }
 
     // a message that was not added is sent after the response like a queued
     // message, so a stop or an error keeps it in the paused queue:
     if (options != null) {
-      this.queuedMessageOptions.set(steeringMessage.id, options);
+      this.queuedMessageOptions.set(message.id, options);
     }
-    this.setQueuedMessages([
-      ...this.experimental_queuedMessages,
-      steeringMessage,
-    ]);
+    this.setQueuedMessages([...this.experimental_queuedMessages, message]);
 
-    await this.settleQueue();
-  };
+    return true;
+  }
 
   /**
    * Experimental. Removes a steering message that waits to be added to the
