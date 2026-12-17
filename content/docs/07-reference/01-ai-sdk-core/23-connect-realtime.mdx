@@ -60,10 +60,10 @@ for await (const event of session.events) {
     },
     {
       name: 'sessionConfig',
-      type: 'Experimental_RealtimeSessionConfig',
+      type: 'Experimental_RealtimeSessionConfig | false',
       isOptional: true,
       description:
-        "Sent as the model's startup event (`session-update` or `session-start`) right after the socket opens. Omit it to send the startup event yourself.",
+        "Sent as the model's startup event (`session-update` or `session-start`) right after the socket opens. Defaults to `{}` to start with provider defaults. Set to `false` to send the startup event yourself.",
     },
     {
       name: 'intent',
@@ -92,7 +92,7 @@ for await (const event of session.events) {
 ### Returns
 
 A `Promise<Experimental_RealtimeConnection>` that resolves once the socket is
-open and, when `sessionConfig` is set, the startup event has been sent.
+open and, unless `sessionConfig` is `false`, the startup event has been sent.
 
 <PropertiesTable
   content={[

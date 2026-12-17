@@ -102,6 +102,10 @@ for await (const event of session.events) {
 A complete Node example is in
 [`server.ts`](https://github.com/vercel/ai/blob/main/examples/ai-functions/src/realtime/openai/server.ts).
 
+Omit `sessionConfig` to start with provider defaults. If you send your own
+`session-update` or `session-start` to start the session, set `sessionConfig: false`
+to skip automatic startup.
+
 The default intent is `conversation`. OpenAI Realtime also supports
 `transcription`, which selects its dedicated endpoint and session shape. Set
 `inputAudioTranscription.model` explicitly when the factory model is a conversation

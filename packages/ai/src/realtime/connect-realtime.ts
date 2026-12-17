@@ -54,12 +54,12 @@ export type RealtimeConnection = {
  * connection that sends normalized client events and yields normalized server
  * events. The model's server credentials stay on the server.
  *
- * Resolves once the socket is open and, when `sessionConfig` is set, the
+ * Resolves once the socket is open and, unless `sessionConfig` is false, the
  * model's startup event has been sent.
  */
 export async function connectRealtime({
   model,
-  sessionConfig,
+  sessionConfig = {},
   intent,
   webSocket,
   abortSignal,
@@ -69,9 +69,10 @@ export async function connectRealtime({
 
   /**
    * Sent as the model's startup event (`session-update` or `session-start`)
-   * right after the socket opens. Omit it to send the startup event yourself.
+   * right after the socket opens. Defaults to `{}`. Set to `false` to send
+   * the startup event yourself.
    */
-  sessionConfig?: RealtimeSessionConfig;
+  sessionConfig?: RealtimeSessionConfig | false;
 
   /** Session intent passed to the model. Defaults to the model's default. */
   intent?: RealtimeSessionIntent;
@@ -169,7 +170,7 @@ export async function connectRealtime({
       onOpen: openedSocket => {
         socket = openedSocket;
         open = true;
-        if (sessionConfig == null) {
+        if (sessionConfig === false) {
           settle();
           return;
         }
