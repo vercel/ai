@@ -1,5 +1,11 @@
 # @ai-sdk/azure
 
+## 3.0.162
+
+### Patch Changes
+
+- 902835a: fix(azure): route mai-transcribe-2.5 to the Azure Speech API
+
 ## 3.0.161
 
 ### Patch Changes
