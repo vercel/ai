@@ -2,7 +2,6 @@ import type {
   HarnessV2ToolExecutionValue,
   HarnessV2TurnSettings,
 } from '@ai-sdk/harness';
-import type { JSONSchema7 } from '@ai-sdk/provider';
 import {
   McpClient,
   StreamableHttpTransport,
@@ -34,6 +33,10 @@ export type PiMcpCatalog = {
      */
     instructions?: string;
     /**
+     * Whether this server's tools are deferred behind `tool_search`.
+     */
+    deferLoading?: boolean;
+    /**
      * Original definitions paired with stable, model-facing names.
      */
     tools: Array<{
@@ -50,12 +53,32 @@ export type PiMcpCatalog = {
 };
 
 /**
+ * Executable MCP tool paired with its server metadata and deferral setting.
+ */
+export type PiMcpAgentTool = {
+  /**
+   * Pi agent tool definition for calling the remote MCP tool.
+   */
+  readonly tool: PiHostAgentTool;
+
+  /**
+   * Local configuration key of the MCP server that owns this tool.
+   */
+  readonly serverName: string;
+
+  /**
+   * Whether this tool is deferred behind `tool_search` until loaded.
+   */
+  readonly deferLoading: boolean;
+};
+
+/**
  * Turn-local native MCP access with discovery separated from executable tools.
  * Creating tools from a catalog does not open connections.
  */
 export type PiMcpRuntime = {
   discover(options: { abortSignal: AbortSignal }): Promise<PiMcpCatalog>;
-  createTools(options: { catalog: PiMcpCatalog }): PiHostAgentTool[];
+  createTools(options: { catalog: PiMcpCatalog }): PiMcpAgentTool[];
   close(): Promise<void>;
 };
 
@@ -157,9 +180,11 @@ export function createPiMcpRuntime(options: {
               }) as PiRecorded<Tool>,
             };
           });
+          const serverConfig = options.mcpServers[name];
           servers.push({
             name,
             instructions: client.instructions,
+            ...(serverConfig?.deferLoading === true && { deferLoading: true }),
             tools: mapped,
           });
         }
@@ -172,28 +197,32 @@ export function createPiMcpRuntime(options: {
     createTools({ catalog }) {
       return catalog.servers.flatMap(server =>
         server.tools.map(
-          ({ name, definition }): PiHostAgentTool => ({
-            name,
-            label: name,
-            description: definition.description ?? '',
-            parameters: definition.inputSchema as JSONSchema7,
-            execute: async (_toolCallId, input, signal) => {
-              const client = await connect(server.name);
-              const result = await client.callTool(
-                definition.name,
-                input as Record<string, unknown>,
-                {
-                  signal:
-                    signal == null
-                      ? options.abortSignal
-                      : AbortSignal.any([options.abortSignal, signal]),
-                },
-              );
-              return {
-                content: toLlmContent(result),
-                details: result,
-                isError: result.isError === true,
-              };
+          ({ name, definition }): PiMcpAgentTool => ({
+            serverName: server.name,
+            deferLoading: server.deferLoading === true,
+            tool: {
+              name,
+              label: name,
+              description: definition.description ?? '',
+              parameters: definition.inputSchema,
+              execute: async (_toolCallId, input, signal) => {
+                const client = await connect(server.name);
+                const result = await client.callTool(
+                  definition.name,
+                  input as Record<string, unknown>,
+                  {
+                    signal:
+                      signal == null
+                        ? options.abortSignal
+                        : AbortSignal.any([options.abortSignal, signal]),
+                  },
+                );
+                return {
+                  content: toLlmContent(result),
+                  details: result,
+                  isError: result.isError === true,
+                };
+              },
             },
           }),
         ),

@@ -147,6 +147,7 @@ function state(options: Partial<PiLogState>): PiLogState {
     pendingPrompts: [],
     modelEffects: [],
     toolOutputs: new Map(),
+    loadedDeferredToolNames: new Set(),
     ...options,
   };
 }
@@ -545,6 +546,50 @@ describe('restorePiTranscript', () => {
         ],
         isError: true,
       },
+    ]);
+  });
+
+  test('folds loaded deferred tool names from completed tool_search effects', () => {
+    const log = createStubLog({
+      effects: [
+        {
+          start: {
+            type: 'effect-start',
+            id: 'es1',
+            data: {
+              key: 'tool:c1',
+              name: 'tool.tool_search',
+              attempt: 1,
+              replay: 'safe',
+              input: { query: 'lookup' },
+              deliveredSubmissionIds: [],
+            },
+          },
+          end: {
+            type: 'effect-end',
+            id: 'ee1',
+            data: {
+              startId: 'es1',
+              output: {
+                type: 'result',
+                value: {
+                  raw: {
+                    loaded: [
+                      { name: 'mcp__remote__lookup', description: 'Lookup' },
+                      { name: 'deferredHost', description: 'Host' },
+                    ],
+                  },
+                },
+              },
+            },
+          },
+        },
+      ],
+    });
+
+    expect([...readPiLogState({ log }).loadedDeferredToolNames]).toEqual([
+      'mcp__remote__lookup',
+      'deferredHost',
     ]);
   });
 });
