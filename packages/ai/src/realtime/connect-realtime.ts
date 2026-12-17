@@ -82,7 +82,7 @@ export async function connectRealtime({
    */
   webSocket?: RealtimeWebSocketConstructor;
 
-  /** Closes the connection, or rejects while connecting. */
+  /** Rejects while connecting or errors the event iterator after opening. */
   abortSignal?: AbortSignal;
 }): Promise<RealtimeConnection> {
   if (
@@ -218,7 +218,7 @@ export async function connectRealtime({
         closing = true;
         settle(asError(reason));
         closeSocket(1000);
-        if (socket == null) finish();
+        finish(asError(reason));
       },
     });
 

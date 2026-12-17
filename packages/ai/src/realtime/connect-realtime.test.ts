@@ -496,11 +496,13 @@ describe('connectRealtime', () => {
         abortSignal: controller.signal,
       });
 
-      controller.abort();
+      controller.abort(new Error('session timed out'));
       await flush();
 
       expect(socket.closedWith).toEqual([1000]);
-      expect(await collect(connection.events)).toEqual([]);
+      await expect(collect(connection.events)).rejects.toThrow(
+        'session timed out',
+      );
     });
 
     it('rejects and closes when the startup event fails to serialize', async () => {
