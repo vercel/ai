@@ -1,5 +1,182 @@
 import { describe, expect, test } from 'vitest';
-import { toCodexToolResponse } from './codex-host-tools';
+import {
+  createCodexDynamicTools,
+  getCodexDynamicToolKey,
+  toCodexToolResponse,
+} from './codex-host-tools';
+import type { CodexMcpCatalog } from './codex-mcp';
+
+describe('createCodexDynamicTools', () => {
+  test('omits deferLoading and namespace for eager tools when deferLoading is false or undefined', () => {
+    const { tools, dynamicTools } = createCodexDynamicTools({
+      tools: [
+        {
+          name: 'weather',
+          description: 'Get weather',
+          inputSchema: { type: 'object' },
+        },
+        {
+          name: 'clock',
+          description: 'Get time',
+          inputSchema: { type: 'object' },
+          deferLoading: false,
+        },
+      ],
+    });
+
+    expect(tools).toEqual([
+      { name: 'weather', toolName: 'weather' },
+      { name: 'clock', toolName: 'clock' },
+    ]);
+    expect(dynamicTools).toEqual([
+      {
+        type: 'function',
+        name: 'weather',
+        description: 'Get weather',
+        inputSchema: { type: 'object' },
+      },
+      {
+        type: 'function',
+        name: 'clock',
+        description: 'Get time',
+        inputSchema: { type: 'object' },
+      },
+    ]);
+    expect('deferLoading' in dynamicTools[0]).toBe(false);
+    expect('deferLoading' in dynamicTools[1]).toBe(false);
+  });
+
+  test('wraps deferred host tools in host_tools namespace and deferred MCP tools in per-server namespaces', () => {
+    const catalog: CodexMcpCatalog = {
+      servers: [
+        {
+          name: 'docs',
+          instructions: 'Documentation tools.',
+          tools: [
+            {
+              name: 'search',
+              description: 'Search docs',
+              inputSchema: { type: 'object' },
+            },
+          ],
+        },
+        {
+          name: 'my.server',
+          tools: [
+            {
+              name: 'query',
+              description: 'Run query',
+              inputSchema: { type: 'object' },
+            },
+          ],
+        },
+      ],
+    };
+
+    const { tools, dynamicTools } = createCodexDynamicTools({
+      tools: [
+        {
+          name: 'eager_host',
+          description: 'Eager host tool',
+          inputSchema: { type: 'object' },
+        },
+        {
+          name: 'deferred_host',
+          description: 'Deferred host tool',
+          inputSchema: { type: 'object' },
+          deferLoading: true,
+        },
+        {
+          name: 'mcp__docs__search',
+          description: 'Search docs',
+          inputSchema: { type: 'object' },
+          deferLoading: true,
+        },
+        {
+          name: 'mcp__my.server__query',
+          description: 'Run query',
+          inputSchema: { type: 'object' },
+          deferLoading: true,
+        },
+      ],
+      catalog,
+    });
+
+    expect(tools).toEqual([
+      { name: 'eager_host', toolName: 'eager_host' },
+      {
+        name: 'deferred_host',
+        namespace: 'host_tools',
+        toolName: 'deferred_host',
+      },
+      {
+        name: 'search',
+        namespace: 'mcp_docs',
+        toolName: 'mcp__docs__search',
+      },
+      {
+        name: 'query',
+        namespace: expect.stringMatching(/^ai_sdk_ns_[0-9a-f]{16}$/),
+        toolName: 'mcp__my.server__query',
+      },
+    ]);
+    expect(dynamicTools).toEqual([
+      {
+        type: 'function',
+        name: 'eager_host',
+        description: 'Eager host tool',
+        inputSchema: { type: 'object' },
+      },
+      {
+        type: 'namespace',
+        name: 'host_tools',
+        description: 'Deferred host tools.',
+        tools: [
+          {
+            type: 'function',
+            name: 'deferred_host',
+            description: 'Deferred host tool',
+            inputSchema: { type: 'object' },
+            deferLoading: true,
+          },
+        ],
+      },
+      {
+        type: 'namespace',
+        name: 'mcp_docs',
+        description: 'Documentation tools.',
+        tools: [
+          {
+            type: 'function',
+            name: 'search',
+            description: 'Search docs',
+            inputSchema: { type: 'object' },
+            deferLoading: true,
+          },
+        ],
+      },
+      {
+        type: 'namespace',
+        name: expect.stringMatching(/^ai_sdk_ns_[0-9a-f]{16}$/),
+        description: "Tools from MCP server 'my.server'.",
+        tools: [
+          {
+            type: 'function',
+            name: 'query',
+            description: 'Run query',
+            inputSchema: { type: 'object' },
+            deferLoading: true,
+          },
+        ],
+      },
+    ]);
+
+    expect(getCodexDynamicToolKey({ name: 'eager_host' })).toBe('eager_host');
+    expect(
+      getCodexDynamicToolKey({ namespace: 'mcp_docs', name: 'search' }),
+    ).toBe('mcp_docs:search');
+  });
+});
 
 describe('toCodexToolResponse', () => {
   test('converts Uint8Array image file payloads in modelOutput to inputImage items', () => {

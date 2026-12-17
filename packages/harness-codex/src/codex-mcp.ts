@@ -172,12 +172,14 @@ export function createCodexMcpRuntime(options: {
  * Returns the tool specs of the catalog's tools, named
  * `mcp__<server>__<tool>`.
  */
-export function getMcpToolSpecs(
-  catalog: CodexMcpCatalog | undefined,
-): HarnessV2ToolSpec[] {
+export function getMcpToolSpecs(options: {
+  catalog?: CodexMcpCatalog;
+  mcpServers?: HarnessV2TurnSettings['mcpServers'];
+}): HarnessV2ToolSpec[] {
   const seen = new Set<string>();
   const specs: HarnessV2ToolSpec[] = [];
-  for (const server of catalog?.servers ?? []) {
+  for (const server of options.catalog?.servers ?? []) {
+    const deferLoading = options.mcpServers?.[server.name]?.deferLoading;
     for (const tool of server.tools) {
       const name = `mcp__${server.name}__${tool.name}`;
       if (seen.has(name)) {
@@ -190,6 +192,7 @@ export function getMcpToolSpecs(
         name,
         description: tool.description,
         inputSchema: tool.inputSchema,
+        ...(deferLoading === true && { deferLoading: true }),
       });
     }
   }

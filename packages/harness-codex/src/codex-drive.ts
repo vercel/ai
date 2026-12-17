@@ -56,6 +56,7 @@ import {
 } from './codex-command';
 import {
   createCodexDynamicTools,
+  getCodexDynamicToolKey,
   toCodexToolResponse,
   toCodexToolText,
   type CodexDynamicTool,
@@ -1064,7 +1065,13 @@ export class CodexDrive {
     const mcp = await this.prepareMcp({ turnKey, settings });
     if (this.halted) return;
 
-    const tools = [...settings.activeTools, ...getMcpToolSpecs(mcp?.catalog)];
+    const tools = [
+      ...settings.activeTools,
+      ...getMcpToolSpecs({
+        catalog: mcp?.catalog,
+        mcpServers: settings.mcpServers,
+      }),
+    ];
     const thread = await this.prepareThread({
       server,
       codexHome,
@@ -1115,7 +1122,13 @@ export class CodexDrive {
         completedBackgroundWork: [],
         idleWaitingForBackground: false,
         toolNames: new Map(
-          thread.tools.map(tool => [tool.name, tool.toolName]),
+          thread.tools.map(tool => [
+            getCodexDynamicToolKey({
+              namespace: tool.namespace,
+              name: tool.name,
+            }),
+            tool.toolName,
+          ]),
         ),
         activeToolNames: new Set(tools.map(tool => tool.name)),
         suspendedItemIds: new Set(),
@@ -1291,6 +1304,7 @@ export class CodexDrive {
         server,
         settings,
         tools,
+        catalog,
         workDir,
         provider,
         instructions,
@@ -1395,6 +1409,7 @@ export class CodexDrive {
     server: CodexAppServer;
     settings: HarnessV2TurnSettings;
     tools: ReadonlyArray<HarnessV2ToolSpec>;
+    catalog?: CodexMcpCatalog;
     workDir: string;
     provider: CodexModelProvider;
     instructions: string;
@@ -1435,24 +1450,22 @@ export class CodexDrive {
       return this.loadedThread;
     }
 
-    const tools = createCodexDynamicTools(options.tools);
+    const { tools, dynamicTools } = createCodexDynamicTools({
+      tools: options.tools,
+      catalog: options.catalog,
+    });
     const response = codexThreadResponseSchema.parse(
       await server.request({
         method: 'thread/start',
         params: {
           ...params,
-          dynamicTools: tools.map(({ name, description, inputSchema }) => ({
-            type: 'function',
-            name,
-            description,
-            inputSchema,
-          })),
+          dynamicTools,
         },
       }),
     );
     const thread = {
       threadId: response.thread.id,
-      tools: tools.map(({ name, toolName }) => ({ name, toolName })),
+      tools,
       instructions,
     };
     await this.context.log.append({
@@ -1643,8 +1656,13 @@ export class CodexDrive {
     ) {
       throw new Error('Codex called a tool outside of the running turn.');
     }
-    const { callId, tool, arguments: input } = parsed.data;
-    const toolName = active.toolNames.get(tool);
+    const { callId, namespace, tool, arguments: input } = parsed.data;
+    const toolName = active.toolNames.get(
+      getCodexDynamicToolKey({
+        namespace: namespace ?? undefined,
+        name: tool,
+      }),
+    );
     if (toolName == null) throw new Error(`Unknown tool: ${tool}`);
     this.clearSuspendTimer({ active });
     if (!active.activeToolNames.has(toolName)) {
@@ -2165,7 +2183,12 @@ export class CodexDrive {
         }
         const toolName =
           item.type === 'dynamicToolCall'
-            ? active.toolNames.get(item.tool)
+            ? active.toolNames.get(
+                getCodexDynamicToolKey({
+                  namespace: item.namespace ?? undefined,
+                  name: item.tool,
+                }),
+              )
             : undefined;
         if (item.type === 'dynamicToolCall' && toolName != null) {
           this.emit([
@@ -2997,7 +3020,7 @@ type CodexThread = {
    * Dynamic tool names of the app's tools and those of its MCP servers,
    * fixed when the thread started.
    */
-  tools: ReadonlyArray<Pick<CodexDynamicTool, 'name' | 'toolName'>>;
+  tools: ReadonlyArray<CodexDynamicTool>;
 
   /**
    * Developer instructions that the model has, if known.

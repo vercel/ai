@@ -529,6 +529,7 @@ const toolSettings: HarnessV2TurnSettings = {
  */
 function toolItem(options: {
   id: string;
+  namespace?: string;
   tool: string;
   args: Record<string, unknown>;
   status?: string;
@@ -536,6 +537,7 @@ function toolItem(options: {
   return {
     type: 'dynamicToolCall',
     id: options.id,
+    ...(options.namespace != null && { namespace: options.namespace }),
     tool: options.tool,
     arguments: options.args,
     status: options.status ?? 'inProgress',
@@ -552,27 +554,35 @@ async function callTool(options: {
   send: (message: Message) => void;
   response: (id: string) => Promise<Message>;
   id: string;
+  namespace?: string;
   tool: string;
   args: Record<string, unknown>;
 }): Promise<Message> {
-  const { threadId, turnId, send, response, id, tool, args } = options;
+  const { threadId, turnId, send, response, id, namespace, tool, args } =
+    options;
   const scope = { threadId, turnId };
   send({
     method: 'item/started',
-    params: { ...scope, item: toolItem({ id, tool, args }) },
+    params: { ...scope, item: toolItem({ id, namespace, tool, args }) },
   });
   const answered = response(`request-${id}`);
   send({
     id: `request-${id}`,
     method: 'item/tool/call',
-    params: { ...scope, callId: id, tool, arguments: args },
+    params: {
+      ...scope,
+      callId: id,
+      ...(namespace != null && { namespace }),
+      tool,
+      arguments: args,
+    },
   });
   const answer = await answered;
   send({
     method: 'item/completed',
     params: {
       ...scope,
-      item: toolItem({ id, tool, args, status: 'completed' }),
+      item: toolItem({ id, namespace, tool, args, status: 'completed' }),
     },
   });
   return answer;
@@ -1290,6 +1300,179 @@ describe('CodexDrive', () => {
       'mcp-secret',
     );
     expect(mcpClient.close).toHaveBeenCalled();
+  });
+
+  test('forwards deferLoading: true in dynamicTools namespaces for host tools and MCP servers and omits it when false or undefined', async () => {
+    const answers: Message[] = [];
+    const codex = createFakeCodex({
+      turns: [
+        ({ threadId, turnId, send, response }) => {
+          void (async () => {
+            send({
+              method: 'turn/started',
+              params: { threadId, turn: { id: turnId, status: 'inProgress' } },
+            });
+            answers.push(
+              await callTool({
+                threadId,
+                turnId,
+                send,
+                response,
+                id: 'call-host',
+                namespace: 'host_tools',
+                tool: 'deferred_host',
+                args: { query: 'kb' },
+              }),
+            );
+            answers.push(
+              await callTool({
+                threadId,
+                turnId,
+                send,
+                response,
+                id: 'call-mcp',
+                namespace: 'mcp_docs',
+                tool: 'search',
+                args: { query: 'defer' },
+              }),
+            );
+            textTurn('Done')({ threadId, turnId, send, response });
+          })();
+        },
+      ],
+    });
+    const { context, emitted } = createContext({
+      submissions: [
+        prompt({
+          id: 'p1',
+          text: 'Search deferred tools',
+          turnSettings: {
+            ...settings,
+            activeTools: [
+              {
+                name: 'eager_unset',
+                description: 'Eager host tool (unset)',
+                inputSchema: { type: 'object' },
+              },
+              {
+                name: 'eager_false',
+                description: 'Eager host tool (false)',
+                inputSchema: { type: 'object' },
+                deferLoading: false,
+              },
+              {
+                name: 'deferred_host',
+                description: 'Deferred host tool',
+                inputSchema: { type: 'object' },
+                deferLoading: true,
+              },
+            ],
+            mcpServers: {
+              docs: {
+                url: 'https://mcp.example.com/docs',
+                deferLoading: true,
+              },
+              status: {
+                url: 'https://mcp.example.com/status',
+                deferLoading: false,
+              },
+            },
+          },
+        }),
+      ],
+      codex,
+    });
+    context.executeHostTool.mockResolvedValue({
+      type: 'result',
+      value: { raw: { ok: true } },
+    });
+    context.executeMcpTool.mockImplementation(
+      async (call: {
+        execute: (options: { abortSignal: AbortSignal }) => Promise<unknown>;
+      }) => ({
+        type: 'result',
+        value: await call.execute({
+          abortSignal: new AbortController().signal,
+        }),
+      }),
+    );
+
+    await new CodexDrive({ context, sessionId: 'session-1' }).run();
+
+    const start = requests(codex).find(
+      request => request.method === 'thread/start',
+    );
+    expect(start?.params?.dynamicTools).toEqual([
+      {
+        type: 'function',
+        name: 'eager_unset',
+        description: 'Eager host tool (unset)',
+        inputSchema: { type: 'object' },
+      },
+      {
+        type: 'function',
+        name: 'eager_false',
+        description: 'Eager host tool (false)',
+        inputSchema: { type: 'object' },
+      },
+      {
+        type: 'namespace',
+        name: 'host_tools',
+        description: 'Deferred host tools.',
+        tools: [
+          {
+            type: 'function',
+            name: 'deferred_host',
+            description: 'Deferred host tool',
+            inputSchema: { type: 'object' },
+            deferLoading: true,
+          },
+        ],
+      },
+      {
+        type: 'namespace',
+        name: 'mcp_docs',
+        description: 'Search the docs before answering.',
+        tools: [
+          {
+            type: 'function',
+            name: 'search',
+            description: 'Searches the docs',
+            inputSchema: {
+              type: 'object',
+              properties: { query: { type: 'string' } },
+            },
+            deferLoading: true,
+          },
+        ],
+      },
+      {
+        type: 'function',
+        name: 'mcp_status__search',
+        description: 'Searches the docs',
+        inputSchema: {
+          type: 'object',
+          properties: { query: { type: 'string' } },
+        },
+      },
+    ]);
+    expect(context.executeHostTool.mock.calls[0]?.[0]).toMatchObject({
+      toolCallId: 'call-host',
+      toolName: 'deferred_host',
+      input: { query: 'kb' },
+    });
+    expect(context.executeMcpTool.mock.calls[0]?.[0]).toMatchObject({
+      toolCallId: 'call-mcp',
+      toolName: 'mcp__docs__search',
+      input: { query: 'defer' },
+    });
+    expect(
+      emitted
+        .filter(part => part.type === 'tool-call')
+        .map(part => part.toolName),
+    ).toEqual(['deferred_host', 'mcp__docs__search']);
+    expect(answers[0]?.result).toMatchObject({ success: true });
+    expect(answers[1]?.result).toMatchObject({ success: true });
   });
 
   test('denies a call of an MCP tool whose server a later turn does not have', async () => {
