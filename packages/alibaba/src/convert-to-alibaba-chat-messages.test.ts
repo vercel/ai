@@ -1,3 +1,4 @@
+import type { LanguageModelV3FilePart } from '@ai-sdk/provider';
 import { describe, it, expect } from 'vitest';
 import { convertToAlibabaChatMessages } from './convert-to-alibaba-chat-messages';
 import { CacheControlValidator } from './get-cache-control';
@@ -93,7 +94,7 @@ describe('convertToAlibabaChatMessages', () => {
       });
     });
 
-    it('should throw for file types other than image and video', () => {
+    it('should throw for file types other than image, audio, and video', () => {
       expect(() =>
         convertToAlibabaChatMessages({
           prompt: [
@@ -110,7 +111,56 @@ describe('convertToAlibabaChatMessages', () => {
           ],
         }),
       ).toThrow(
-        "'Only image and video file parts are supported' functionality not supported",
+        "'Only image, audio, and video file parts are supported' functionality not supported",
+      );
+    });
+  });
+
+  describe('audio file parts', () => {
+    function convertAudioPart(
+      part: Omit<LanguageModelV3FilePart, 'type'>,
+    ): unknown {
+      const result = convertToAlibabaChatMessages({
+        prompt: [{ role: 'user', content: [{ type: 'file', ...part }] }],
+      });
+      return (result[0].content as unknown[])[0];
+    }
+
+    it('should send an audio URL as input_audio', () => {
+      expect(
+        convertAudioPart({
+          mediaType: 'audio/wav',
+          data: new URL('https://example.com/speech.wav'),
+        }),
+      ).toEqual({
+        type: 'input_audio',
+        input_audio: { data: 'https://example.com/speech.wav', format: 'wav' },
+      });
+    });
+
+    it('should send inline audio as a data URL without a media type', () => {
+      expect(
+        convertAudioPart({ mediaType: 'audio/wav', data: 'UklGRg==' }),
+      ).toEqual({
+        type: 'input_audio',
+        input_audio: { data: 'data:;base64,UklGRg==', format: 'wav' },
+      });
+    });
+
+    it('should map audio/mpeg to the mp3 format', () => {
+      expect(
+        convertAudioPart({
+          mediaType: 'audio/mpeg',
+          data: new URL('https://example.com/speech.mp3'),
+        }),
+      ).toMatchObject({ input_audio: { format: 'mp3' } });
+    });
+
+    it('should throw for audio without a specific media type', () => {
+      expect(() =>
+        convertAudioPart({ mediaType: 'audio/*', data: 'UklGRg==' }),
+      ).toThrow(
+        "'audio file parts without a specific media type' functionality not supported",
       );
     });
   });

@@ -32,6 +32,11 @@ export type AlibabaChatUserMessageContent =
       cache_control?: AlibabaCacheControl;
     }
   | {
+      type: 'input_audio';
+      input_audio: { data: string; format: string };
+      cache_control?: AlibabaCacheControl;
+    }
+  | {
       type: 'video_url';
       video_url: { url: string };
       cache_control?: AlibabaCacheControl;

@@ -19,6 +19,24 @@ function formatFileUrl({
     : `data:${mediaType};base64,${convertToBase64(data as Uint8Array)}`;
 }
 
+function getAlibabaAudioFormat(mediaType: string): string {
+  switch (mediaType) {
+    case 'audio/*':
+      throw new UnsupportedFunctionalityError({
+        functionality: 'audio file parts without a specific media type',
+      });
+    case 'audio/mp3':
+    case 'audio/mpeg':
+      return 'mp3';
+    case 'audio/vnd.wave':
+    case 'audio/wave':
+    case 'audio/x-wav':
+      return 'wav';
+    default:
+      return mediaType.slice('audio/'.length);
+  }
+}
+
 export function convertToAlibabaChatMessages({
   prompt,
   cacheControlValidator,
@@ -103,6 +121,24 @@ export function convertToAlibabaChatMessages({
                   };
                 }
 
+                if (part.mediaType.startsWith('audio/')) {
+                  return {
+                    type: 'input_audio',
+                    input_audio: {
+                      // Model Studio expects inline audio as a data URL with
+                      // an empty media type; `format` carries it.
+                      data:
+                        part.data instanceof URL
+                          ? part.data.toString()
+                          : `data:;base64,${convertToBase64(part.data)}`,
+                      format: getAlibabaAudioFormat(part.mediaType),
+                    },
+                    ...(partCacheControl
+                      ? { cache_control: partCacheControl }
+                      : {}),
+                  };
+                }
+
                 if (part.mediaType.startsWith('video/')) {
                   const mediaType =
                     part.mediaType === 'video/*' ? 'video/mp4' : part.mediaType;
@@ -120,7 +156,7 @@ export function convertToAlibabaChatMessages({
 
                 throw new UnsupportedFunctionalityError({
                   functionality:
-                    'Only image and video file parts are supported',
+                    'Only image, audio, and video file parts are supported',
                 });
               }
             }
