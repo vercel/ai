@@ -9,7 +9,7 @@ run(async () => {
     providerOptions: {
       google: {
         cacheControl: {
-          mode: 'off',
+          mode: 'OFF',
         },
       },
     },

@@ -35,11 +35,11 @@ export const googleLanguageModelOptions = lazySchema(() =>
 
       /**
        * Optional. Controls request-level context caching behavior.
-       * Set `{ mode: 'off' }` to opt out of implicit cache writes for the request.
+       * Set `{ mode: 'OFF' }` to opt out of implicit cache writes for the request.
        */
       cacheControl: z
         .object({
-          mode: z.enum(['off']),
+          mode: z.enum(['OFF']),
         })
         .optional(),
 

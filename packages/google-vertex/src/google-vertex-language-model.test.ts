@@ -230,13 +230,13 @@ it.each(['googleVertex', 'vertex', 'google'] as const)(
       prompt: TEST_PROMPT,
       providerOptions: {
         [namespace]: {
-          cacheControl: { mode: 'off' },
+          cacheControl: { mode: 'OFF' },
         },
       },
     });
 
     expect((await server.calls[0].requestBodyJson).cacheControl).toEqual({
-      mode: 'off',
+      mode: 'OFF',
     });
   },
 );

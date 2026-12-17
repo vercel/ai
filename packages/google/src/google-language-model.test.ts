@@ -1988,13 +1988,13 @@ describe('doGenerate', () => {
       prompt: TEST_PROMPT,
       providerOptions: {
         google: {
-          cacheControl: { mode: 'off' },
+          cacheControl: { mode: 'OFF' },
         },
       },
     });
 
     expect(await server.calls[0].requestBodyJson).toMatchObject({
-      cacheControl: { mode: 'off' },
+      cacheControl: { mode: 'OFF' },
     });
   });
 
@@ -2025,29 +2025,32 @@ describe('doGenerate', () => {
         prompt: TEST_PROMPT,
         providerOptions: {
           [namespace]: {
-            cacheControl: { mode: 'off' },
+            cacheControl: { mode: 'OFF' },
           },
         },
       });
 
       expect(await server.calls[0].requestBodyJson).toMatchObject({
-        cacheControl: { mode: 'off' },
+        cacheControl: { mode: 'OFF' },
       });
     },
   );
 
-  it('should reject invalid cacheControl mode', async () => {
-    await expect(
-      model.doGenerate({
-        prompt: TEST_PROMPT,
-        providerOptions: {
-          google: {
-            cacheControl: { mode: 'invalid' },
+  it.each(['off', 'invalid'])(
+    'should reject invalid cacheControl mode %s',
+    async mode => {
+      await expect(
+        model.doGenerate({
+          prompt: TEST_PROMPT,
+          providerOptions: {
+            google: {
+              cacheControl: { mode },
+            },
           },
-        },
-      }),
-    ).rejects.toThrow();
-  });
+        }),
+      ).rejects.toThrow();
+    },
+  );
 
   it('should send sharedRequestType as X-Vertex-AI-LLM-Shared-Request-Type header on Vertex', async () => {
     prepareJsonResponse({ content: 'test response' });
@@ -7080,14 +7083,14 @@ describe('doStream', () => {
       prompt: TEST_PROMPT,
       providerOptions: {
         google: {
-          cacheControl: { mode: 'off' },
+          cacheControl: { mode: 'OFF' },
         },
       },
     });
     await convertReadableStreamToArray(result.stream);
 
     expect(await server.calls[0].requestBodyJson).toMatchObject({
-      cacheControl: { mode: 'off' },
+      cacheControl: { mode: 'OFF' },
     });
   });
 
