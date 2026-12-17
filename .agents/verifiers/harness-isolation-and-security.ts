@@ -5,28 +5,26 @@ import { join } from 'node:path';
 import { runVerifier } from '../../tools/verifiers/api.ts';
 import { readTextFile } from '../../tools/verifiers/utils.ts';
 
-const HOST_FS_WRITE_APIS = new Set([
-  'writeFile',
-  'writeFileSync',
-  'appendFile',
-  'appendFileSync',
-  'mkdir',
-  'mkdirSync',
-  'mkdtemp',
-  'mkdtempSync',
-  'open',
-  'openSync',
-  'createWriteStream',
-  'rename',
-  'renameSync',
-  'rm',
-  'rmSync',
-  'unlink',
-  'unlinkSync',
+const HOST_ACCESS_MODULES = new Set([
+  'node:fs',
+  'fs',
+  'node:fs/promises',
+  'fs/promises',
+  'node:child_process',
+  'child_process',
+  'node:os',
+  'os',
 ]);
 
-const FS_IMPORT_RE =
-  /import\s*\{([^}]*)\}\s*from\s*['"]node:fs(?:\/promises)?['"]/g;
+const HOST_MODULE_IMPORT_RE =
+  /(?:from|import|getBuiltinModule)\s*\(?\s*['"]((?:node:)?[a-z0-9_/-]+)['"]\s*\)?/g;
+
+const HOST_KEYRING_HELPER_RE =
+  /\b(?:readMacOSKeychainPassword|readLinuxSecretServicePassword|readWindowsCredentialManagerPassword)\b/;
+
+function stripComments(source: string): string {
+  return source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+}
 
 function getAdapterDir(file: string): string | undefined {
   const match = file.match(/^(packages\/harness-[^/]+)\//);
@@ -60,25 +58,18 @@ await runVerifier(async ({ files, reportViolation }) => {
     // HIS-2: Never store configuration or state on the host environment
     // (outside `src/*-auth.ts`, where opt-in OAuth token rotation is allowed).
     if (!/\/src\/[^/]+-auth\.ts$/.test(file)) {
-      const content = await readTextFile(file);
-      let hasHostWriteImport = false;
-      for (const match of content.matchAll(FS_IMPORT_RE)) {
-        const importedNames = (match[1] ?? '')
-          .split(',')
-          .map(part =>
-            part
-              .trim()
-              .replace(/^type\s+/, '')
-              .split(/\s+as\s+/)[0]
-              ?.trim(),
-          )
-          .filter((name): name is string => Boolean(name));
-        if (importedNames.some(name => HOST_FS_WRITE_APIS.has(name))) {
-          hasHostWriteImport = true;
-          break;
+      const code = stripComments(await readTextFile(file));
+      let hasHostAccess = HOST_KEYRING_HELPER_RE.test(code);
+      if (!hasHostAccess) {
+        for (const match of code.matchAll(HOST_MODULE_IMPORT_RE)) {
+          const specifier = match[1];
+          if (specifier != null && HOST_ACCESS_MODULES.has(specifier)) {
+            hasHostAccess = true;
+            break;
+          }
         }
       }
-      if (hasHostWriteImport) {
+      if (hasHostAccess) {
         reportViolation({ file, violationCode: 'HIS-2' });
       }
     }

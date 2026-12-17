@@ -24,16 +24,17 @@ A harness adapter must store its sessions and other internal artifacts exclusive
 
 - **Alternative**: If the underlying harness SDK or CLI cannot be configured to store its sessions and artifacts exclusively in `HarnessV2Log`, it must be run as an in-sandbox harness.
 
-## HIS-2: Never store configuration or state on the host environment
+## HIS-2: Never read or write the host filesystem or host services outside `hostUserStore`
 
 - **Severity**: blocker
-- **Applies to**: All harness adapter production source files outside `src/*-auth.ts`
+- **Applies to**: All harness adapter production source files (`packages/harness-*/src/**/*.ts`)
 
-A harness adapter must NEVER store any configuration or state on the host
-environment, so the adapter remains multitenant-compliant across concurrent
-sessions and processes.
+A harness adapter must NEVER read or write the host filesystem, host configuration, host state, or host OS services (such as macOS Keychain, Linux Secret Service, Windows Credential Manager, or local CLI subprocesses), so the adapter remains multitenant-compliant and does not leak host user data or credentials across concurrent sessions and processes.
 
-- Do not import or call host filesystem write/mutation APIs (`writeFile`, `mkdir`, `mkdtemp`, `appendFile`, `open`, `createWriteStream`, `rename`, `rm`, `unlink`) from `node:fs` or `node:fs/promises` outside `src/*-auth.ts` (where opt-in local OAuth token rotation is explicitly permitted).
+- **Sole exception (`hostUserStore`)**: Reading and writing local OS user credentials is permitted exclusively inside `HarnessV2LoginProviderAuthentication.hostUserStore` (`read` and `write`) callbacks declared in `src/*-auth.ts`. `HarnessAgent` invokes `hostUserStore` only when the caller explicitly opts in via `auth: { readHostUserCredentials: true }` (`packages/harness/src/agent/v2/internal/resolve-authentication.ts`).
+- Do not import or call `node:fs`, `node:fs/promises`, `node:child_process`, `node:os`, or OS keyring helpers (`readMacOSKeychainPassword`, `readLinuxSecretServicePassword`, `readWindowsCredentialManagerPassword`) outside `src/*-auth.ts`.
+- Inside `src/*-auth.ts`, ensure all host filesystem and host service calls are reachable only from `hostUserStore.read` and `hostUserStore.write` (never from `decodeEnv`, `encodeEnv`, `oauth`, or drive-time helpers).
+- Configure or wrap any underlying host-process harness SDK so it cannot probe or mutate the host filesystem or OS keyring directly (for example, overriding built-in file tools that probe the host via `node:fs`).
 
 ## HIS-3: Ignore untrusted sandbox `workDir` configuration files
 
