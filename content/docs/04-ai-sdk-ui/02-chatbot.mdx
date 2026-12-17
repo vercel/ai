@@ -407,7 +407,122 @@ return (
 - `sendMessage` resolves once the message is queued. Use `experimental_queuedMessages` to see where it is.
 - The queue lives in memory in the chat, so it is not saved and is lost on reload.
 
-To add a message to the response that is in progress instead of waiting for it to finish, use [steering](/docs/agents/loop-control#steering) on the server.
+To add a message to the response that is in progress instead of waiting for it to finish, use [steering messages](#steering-messages).
+
+### Steering Messages
+
+<Note>Steering messages are experimental.</Note>
+
+`experimental_sendSteeringMessage` adds a message to the response that is in progress, at its next step, with [steering](/docs/agents/loop-control#steering) on the server. The message waits in `experimental_queuedSteeringMessages` until the server reports whether it was added.
+
+```tsx filename="page.tsx"
+const {
+  messages,
+  experimental_queuedSteeringMessages,
+  experimental_sendSteeringMessage,
+  experimental_sendQueuedSteeringMessageNow,
+  experimental_removeQueuedSteeringMessage,
+} = useChat();
+
+return (
+  <>
+    {/* messages, with `steering-message` parts for the added messages */}
+
+    {experimental_queuedSteeringMessages.map(message => (
+      <div key={message.id}>
+        {message.parts.map(part => (part.type === 'text' ? part.text : ''))}
+        <button
+          onClick={() => experimental_sendQueuedSteeringMessageNow(message.id)}
+        >
+          Send now
+        </button>
+        <button
+          onClick={() => experimental_removeQueuedSteeringMessage(message.id)}
+        >
+          Remove
+        </button>
+      </div>
+    ))}
+
+    <form
+      onSubmit={e => {
+        e.preventDefault();
+        experimental_sendSteeringMessage({ text: input });
+        setInput('');
+      }}
+    >
+      <input value={input} onChange={e => setInput(e.target.value)} />
+    </form>
+  </>
+);
+```
+
+`DefaultChatTransport` sends steering messages to `${api}/steer`, e.g. `/api/chat/steer`, with the chat id and the message in the body. The route steers the generation that is running for the chat. Pass the message id to `steer()`, so the `steering-message` part in the response has the same id. `experimental_sendQueuedSteeringMessageNow` sends the message again with `interrupt: true`:
+
+```ts filename="app/api/chat/steer/route.ts"
+import { convertToModelMessages, safeValidateUIMessages } from 'ai';
+import { getSteering } from './steering-store';
+
+export async function POST(req: Request) {
+  const { id, message, interrupt } = await req.json();
+
+  // check that the chat belongs to the user before steering it
+
+  const validation = await safeValidateUIMessages({ messages: [message] });
+  if (!validation.success) {
+    return Response.json({ error: 'Invalid message' }, { status: 400 });
+  }
+
+  const [userMessage] = validation.data;
+  const [modelMessage] = await convertToModelMessages([userMessage]);
+  if (modelMessage?.role !== 'user') {
+    return Response.json({ error: 'Invalid message' }, { status: 400 });
+  }
+
+  // the steering object that was passed to the running generation:
+  const steering = getSteering(id);
+  if (steering == null) {
+    return Response.json({ type: 'not-delivered' });
+  }
+
+  const outcome = steering.steer(modelMessage, { id: userMessage.id });
+
+  // add a message that is already waiting without waiting for the next step:
+  if (interrupt === true) {
+    steering.interrupt(userMessage.id);
+  }
+
+  return Response.json(await outcome);
+}
+```
+
+`experimental_removeQueuedSteeringMessage` sends the chat id and the message id to `${api}/steer/remove`:
+
+```ts filename="app/api/chat/steer/remove/route.ts"
+import { getSteering } from '../steering-store';
+
+export async function POST(req: Request) {
+  const { id, messageId } = await req.json();
+
+  // check that the chat belongs to the user before changing it
+
+  if (typeof id !== 'string' || typeof messageId !== 'string') {
+    return Response.json({ error: 'Invalid request' }, { status: 400 });
+  }
+
+  return Response.json({
+    removed: getSteering(id)?.remove(messageId) ?? false,
+  });
+}
+```
+
+- A message that is not added, e.g. because the response finished first, is sent after the response like a queued message. It follows the rules of the queue, so a stop or an error keeps it in the paused queue.
+- Without a response in progress, `experimental_sendSteeringMessage` sends the message like `sendMessage`.
+- `experimental_sendQueuedSteeringMessageNow` interrupts the current model call when it has not produced any output yet, and makes it again with the message. Otherwise the message is added at the next step.
+- `experimental_removeQueuedSteeringMessage` removes the message right away. A message that was already added to a step can't be removed and is shown in the response.
+- Editing a message or regenerating drops the waiting steering messages.
+- The steering object lives in memory in the server process that runs the generation, so the steer route has to reach that process. When it can't find the generation, it reports the message as not added and it is sent after the response.
+- Custom transports support steering with the optional `experimental_steerMessage` and `experimental_removeSteeringMessage` methods. Without `experimental_steerMessage`, steering messages are queued.
 
 ## Event Callbacks
 
