@@ -74,8 +74,7 @@ import {
 } from './claude-code-mcp';
 import {
   ClaudeCodeInput,
-  createClaudeCodeUserMessage,
-  toClaudeCodeUserContent,
+  createClaudeCodeUserMessages,
 } from './claude-code-messages';
 import { createSandboxSpawn } from './claude-code-process';
 import { hydrateClaudeCodeSandboxSkills } from './claude-code-skills';
@@ -596,11 +595,9 @@ export class ClaudeCodeDrive {
     if (turn == null) return;
     await this.runTurn({
       turn,
-      initialMessage: createClaudeCodeUserMessage({
-        content: toClaudeCodeUserContent({
-          messages: submissions.map(submission => getMessage(submission)),
-        }),
-        uuid: randomUUID(),
+      initialMessages: createClaudeCodeUserMessages({
+        messages: submissions.map(submission => getMessage(submission)),
+        createUuid: randomUUID,
       }),
       resume: this.getLatestSessionId(),
     });
@@ -629,13 +626,9 @@ export class ClaudeCodeDrive {
     if (sessionId == null) {
       await this.runTurn({
         turn,
-        initialMessage: createClaudeCodeUserMessage({
-          content: toClaudeCodeUserContent({
-            messages: turn.submissions.map(submission =>
-              getMessage(submission),
-            ),
-          }),
-          uuid: randomUUID(),
+        initialMessages: createClaudeCodeUserMessages({
+          messages: turn.submissions.map(submission => getMessage(submission)),
+          createUuid: randomUUID,
         }),
         resume: this.getLatestSessionId(),
       });
@@ -766,9 +759,17 @@ export class ClaudeCodeDrive {
       }
       await this.runTurn({
         turn,
-        initialMessage: createClaudeCodeUserMessage({
-          content: CONTINUE_MESSAGE,
-          uuid: randomUUID(),
+        initialMessages: createClaudeCodeUserMessages({
+          messages: [
+            {
+              role: 'user',
+              content: CONTINUE_MESSAGE,
+              providerOptions: {
+                claudeCode: { isSynthetic: true, clientComposed: true },
+              },
+            },
+          ],
+          createUuid: randomUUID,
         }),
         resume: sessionId,
       });
@@ -790,9 +791,17 @@ export class ClaudeCodeDrive {
     }
     await this.runTurn({
       turn,
-      initialMessage: createClaudeCodeUserMessage({
-        content: outcomes.join('\n\n'),
-        uuid: randomUUID(),
+      initialMessages: createClaudeCodeUserMessages({
+        messages: [
+          {
+            role: 'user',
+            content: outcomes.join('\n\n'),
+            providerOptions: {
+              claudeCode: { isSynthetic: true, clientComposed: true },
+            },
+          },
+        ],
+        createUuid: randomUUID,
       }),
       resume: sessionId,
       onStart: async () => {
@@ -813,7 +822,7 @@ export class ClaudeCodeDrive {
    */
   private async runTurn(options: {
     turn: HarnessV2LogTurn;
-    initialMessage?: SDKUserMessage;
+    initialMessages?: ReadonlyArray<SDKUserMessage>;
     resume?: string;
     deniedDeferredTool?: { toolUseId: string; reason: string };
 
@@ -873,8 +882,10 @@ export class ClaudeCodeDrive {
     }
 
     const input = new ClaudeCodeInput();
-    if (options.initialMessage != null) {
-      input.push(options.initialMessage);
+    if (options.initialMessages != null) {
+      for (const message of options.initialMessages) {
+        input.push(message);
+      }
     }
     this.input = input;
 
@@ -1749,17 +1760,17 @@ export class ClaudeCodeDrive {
     });
     if (output.type !== 'result' || this.input !== input) return;
 
-    const uuid = randomUUID();
-    this.pushedSteers.set(uuid, false);
-    input.push(
-      createClaudeCodeUserMessage({
-        content: toClaudeCodeUserContent({
-          messages: steers.map(steer => getMessage(steer)),
-        }),
-        uuid,
-        steer: true,
-      }),
-    );
+    const messages = createClaudeCodeUserMessages({
+      messages: steers.map(steer => getMessage(steer)),
+      createUuid: randomUUID,
+      steer: true,
+    });
+    for (const message of messages) {
+      if (message.uuid != null) {
+        this.pushedSteers.set(message.uuid, false);
+      }
+      input.push(message);
+    }
   }
 
   /**

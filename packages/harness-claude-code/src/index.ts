@@ -3,4 +3,5 @@ export type {
   ClaudeCodeAutoModeConfig,
   ClaudeCodeHarnessSettings,
 } from './claude-code-harness';
+export type { ClaudeCodeUserMessageProviderOptions } from './claude-code-messages';
 export { VERSION } from './version';
