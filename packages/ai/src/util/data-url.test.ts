@@ -98,11 +98,29 @@ describe('getTextFromDataUrl', () => {
       'data:text/plain;charset=utf-8,Hello%20World',
       'Hello World',
     ],
+    [
+      'declared Windows-1252 charset',
+      'data:text/plain;charset="windows-1252",caf%E9%20%80+tax',
+      'café €+tax',
+    ],
+    [
+      'mixed literal and escaped UTF-8 bytes',
+      'data:text/plain;charset=utf-8,café%20%E2%82%AC',
+      'café €',
+    ],
     ['empty content', 'data:text/plain,', ''],
   ])('decodes %s in a non-base64 data URL', async (_, dataUrl, expected) => {
     const { getTextFromDataUrl } = await import('./data-url');
 
     expect(getTextFromDataUrl(dataUrl)).toBe(expected);
+  });
+
+  it('rejects malformed escapes with a declared charset', async () => {
+    const { getTextFromDataUrl } = await import('./data-url');
+
+    expect(() =>
+      getTextFromDataUrl('data:text/plain;charset=windows-1252,%2Q'),
+    ).toThrow('Error decoding data URL');
   });
 
   it.each([

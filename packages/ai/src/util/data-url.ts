@@ -31,7 +31,11 @@ export function getTextFromDataUrl(dataUrl: string): string {
 
   try {
     if (!isBase64) {
-      return decodeURIComponent(content);
+      return charset == null
+        ? decodeURIComponent(content)
+        : new TextDecoder(charset, { fatal: true, ignoreBOM: true }).decode(
+            percentDecodedBytes(content),
+          );
     }
 
     const byteString = atob(content);
@@ -50,4 +54,27 @@ export function getTextFromDataUrl(dataUrl: string): string {
       message: 'Error decoding data URL',
     });
   }
+}
+
+function percentDecodedBytes(content: string): Uint8Array {
+  const bytes = new TextEncoder().encode(content);
+  let writeIndex = 0;
+
+  for (let readIndex = 0; readIndex < bytes.length; readIndex++) {
+    if (bytes[readIndex] !== 0x25) {
+      bytes[writeIndex++] = bytes[readIndex];
+      continue;
+    }
+
+    const hex = String.fromCharCode(
+      ...bytes.subarray(readIndex + 1, readIndex + 3),
+    );
+    if (!/^[0-9a-f]{2}$/i.test(hex)) {
+      throw new URIError('Malformed percent escape');
+    }
+    bytes[writeIndex++] = Number.parseInt(hex, 16);
+    readIndex += 2;
+  }
+
+  return bytes.subarray(0, writeIndex);
 }
