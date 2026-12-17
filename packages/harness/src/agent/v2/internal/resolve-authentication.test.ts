@@ -212,6 +212,162 @@ describe('resolveAuthentication', () => {
     }
   });
 
+  it('never reads direct hostUserStore unless readHostUserCredentials is true', async () => {
+    const { store, abortController } = await setupEngineStore();
+    const read = vi.fn(async () => 'sk-from-host-helper');
+    const specWithDirectHost: HarnessV2Authentication = {
+      direct: {
+        providers: {
+          anthropic: {
+            apiKeyEnvVars: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'],
+            extraEnvVars: ['ANTHROPIC_BASE_URL'],
+            hostUserStore: { read },
+          },
+        },
+        defaultProvider: 'anthropic',
+      },
+    };
+
+    await expect(
+      resolveAuthentication({
+        auth: { mode: 'direct', env: {} },
+        spec: specWithDirectHost,
+        harnessId: 'test',
+        sessionId: 'sess_1',
+        store,
+        abortSignal: abortController.signal,
+      }),
+    ).rejects.toThrow('no direct API key found');
+    expect(read).not.toHaveBeenCalled();
+
+    const optedIn = await resolveAuthentication({
+      auth: {
+        mode: 'direct',
+        env: { ANTHROPIC_BASE_URL: 'https://proxy.example.com' },
+        readHostUserCredentials: true,
+      },
+      spec: specWithDirectHost,
+      harnessId: 'test',
+      sessionId: 'sess_1',
+      store,
+      abortSignal: abortController.signal,
+    });
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(optedIn).toEqual({
+      mode: 'direct',
+      provider: 'anthropic',
+      apiKey: 'sk-from-host-helper',
+      env: {
+        ANTHROPIC_API_KEY: 'sk-from-host-helper',
+        ANTHROPIC_BASE_URL: 'https://proxy.example.com',
+      },
+    });
+  });
+
+  it('prefers explicit env vars over direct hostUserStore even when readHostUserCredentials is true', async () => {
+    const { store, abortController } = await setupEngineStore();
+    const read = vi.fn(async () => 'sk-from-host-helper');
+    const specWithDirectHost: HarnessV2Authentication = {
+      direct: {
+        providers: {
+          anthropic: {
+            apiKeyEnvVars: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'],
+            hostUserStore: { read },
+          },
+          openai: {
+            apiKeyEnvVars: ['OPENAI_API_KEY'],
+          },
+        },
+        defaultProvider: 'anthropic',
+      },
+    };
+
+    const withAnthropicEnv = await resolveAuthentication({
+      auth: {
+        mode: 'auto',
+        env: { ANTHROPIC_API_KEY: 'sk-explicit-env' },
+        readHostUserCredentials: true,
+      },
+      spec: specWithDirectHost,
+      harnessId: 'test',
+      sessionId: 'sess_1',
+      store,
+      abortSignal: abortController.signal,
+    });
+    expect(withAnthropicEnv).toEqual({
+      mode: 'direct',
+      provider: 'anthropic',
+      apiKey: 'sk-explicit-env',
+      env: { ANTHROPIC_API_KEY: 'sk-explicit-env' },
+    });
+    expect(read).not.toHaveBeenCalled();
+
+    const withOtherProviderEnv = await resolveAuthentication({
+      auth: {
+        mode: 'auto',
+        env: { OPENAI_API_KEY: 'sk-openai-env' },
+        readHostUserCredentials: true,
+      },
+      spec: specWithDirectHost,
+      harnessId: 'test',
+      sessionId: 'sess_1',
+      store,
+      abortSignal: abortController.signal,
+    });
+    expect(withOtherProviderEnv).toEqual({
+      mode: 'direct',
+      provider: 'openai',
+      apiKey: 'sk-openai-env',
+      env: { OPENAI_API_KEY: 'sk-openai-env' },
+    });
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('falls through from direct hostUserStore to login in auto mode when direct store returns undefined', async () => {
+    const { store, abortController } = await setupEngineStore();
+    const directRead = vi.fn(async () => undefined);
+    const loginRead = vi.fn(async () => ({
+      accessToken: 'host-login-tok',
+      expiresAt: Date.now() + 3_600_000,
+    }));
+    const spec: HarnessV2Authentication = {
+      direct: {
+        providers: {
+          anthropic: {
+            apiKeyEnvVars: ['ANTHROPIC_API_KEY'],
+            hostUserStore: { read: directRead },
+          },
+        },
+        defaultProvider: 'anthropic',
+      },
+      login: {
+        providers: {
+          claude: {
+            envVars: ['CLAUDE_CODE_OAUTH_JSON'],
+            decodeEnv: () => undefined,
+            hostUserStore: { read: loginRead },
+          },
+        },
+        defaultProvider: 'claude',
+      },
+    };
+
+    const resolved = await resolveAuthentication({
+      auth: { mode: 'auto', env: {}, readHostUserCredentials: true },
+      spec,
+      harnessId: 'test',
+      sessionId: 'sess_1',
+      store,
+      abortSignal: abortController.signal,
+    });
+    expect(directRead).toHaveBeenCalledTimes(1);
+    expect(loginRead).toHaveBeenCalledTimes(1);
+    expect(resolved.mode).toBe('login');
+    if (resolved.mode === 'login') {
+      expect(resolved.token.accessToken).toBe('host-login-tok');
+    }
+  });
+
   it('refreshes expiring OAuth tokens, persists to store, reuses on later drives, and calls onCredentialsRefresh', async () => {
     const { store, abortController } = await setupEngineStore();
     const onCredentialsRefresh = vi.fn();
