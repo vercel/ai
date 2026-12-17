@@ -118,7 +118,7 @@ console.log(await result.usage);
 
 ### Reasoning Effort
 
-The models use `low` reasoning effort by default. Use the `reasoning` option to request more:
+If you don't set `reasoning`, GLM-5.3 and Kimi K3.1 Pro run at high effort on requests without tools and at low effort on requests with tools; the other models use their own default. Use the `reasoning` option to choose the effort:
 
 ```ts
 const { text } = await generateText({
