@@ -175,6 +175,54 @@ describe('useChat', () => {
     });
   });
 
+  describe('caller-owned message arrays', () => {
+    const createResponse = () => {
+      const { controller, transport } = createControlledTransport();
+      controller.enqueue({ type: 'text-start', id: '0' });
+      controller.enqueue({ type: 'text-delta', id: '0', delta: 'Hello' });
+      controller.enqueue({ type: 'text-end', id: '0' });
+      controller.close();
+      return transport;
+    };
+
+    it('does not add to the array passed as messages', async () => {
+      const initialMessages: UIMessage[] = [];
+      const transport = createResponse();
+      const scope = effectScope();
+      const chat = scope.run(() =>
+        useChat({ messages: initialMessages, transport }),
+      )!;
+
+      await chat.sendMessage({ text: 'hi' });
+
+      expect(chat.messages.value).toHaveLength(2);
+      expect(initialMessages).toHaveLength(0);
+
+      // Assigning the same array again resets the chat.
+      chat.messages.value = initialMessages;
+      expect(chat.messages.value).toHaveLength(0);
+
+      scope.stop();
+    });
+
+    it('does not add to an array assigned to messages', async () => {
+      const assignedMessages: UIMessage[] = [
+        { id: 'id-0', role: 'user', parts: [{ type: 'text', text: 'before' }] },
+      ];
+      const transport = createResponse();
+      const scope = effectScope();
+      const chat = scope.run(() => useChat({ transport }))!;
+
+      chat.messages.value = assignedMessages;
+      await chat.sendMessage({ text: 'hi' });
+
+      expect(chat.messages.value).toHaveLength(3);
+      expect(assignedMessages).toHaveLength(1);
+
+      scope.stop();
+    });
+  });
+
   describe('data protocol stream', () => {
     setupTestComponent(
       defineComponent({

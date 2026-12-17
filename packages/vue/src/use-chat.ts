@@ -90,7 +90,8 @@ class VueChatState<
     queuedMessagesRef: ShallowRef<UI_MESSAGE[]>;
     throttleWaitMs?: number;
   }) {
-    this.messagesValue = initialMessages;
+    // Copied, since this array is mutated and the caller owns the one it passes.
+    this.messagesValue = [...initialMessages];
     this.messagesRef = messagesRef;
     this.statusRef = statusRef;
     this.errorRef = errorRef;
@@ -114,7 +115,7 @@ class VueChatState<
 
   set messages(messages: UI_MESSAGE[]) {
     const previousMessages = this.messagesValue;
-    this.messagesValue = messages;
+    this.messagesValue = [...messages];
 
     for (let index = 0; index < messages.length; index++) {
       if (messages[index] !== previousMessages[index]) {
@@ -195,7 +196,7 @@ class VueChatState<
   }
 
   setMessagesFromConsumer(messages: UI_MESSAGE[]) {
-    this.messagesValue = messages;
+    this.messagesValue = [...messages];
     this.publishedMessages = messages;
     this.publishedMessageSources = messages;
     this.dirtyMessageIndices.clear();
