@@ -16,7 +16,7 @@ Even if you only use a single model provider, AI SDK gives you a cleaner, safer 
 - **Beyond text** — First-class APIs for embeddings, reranking, image generation, speech, transcription, video, and realtime—not just chat.
 - **Built for production & testing** — Includes mock models (`ai/test`), middleware, MCP clients, OpenTelemetry, batch and file APIs, and local [DevTools](https://ai-sdk.dev/docs/ai-sdk-core/devtools).
 - **Any model, zero lock-in** — Access 100+ models out of the box through [Vercel AI Gateway](https://vercel.com/docs/ai-gateway) with `'provider/model'` strings, or connect directly via provider packages like `@ai-sdk/openai`, `@ai-sdk/anthropic`, and `@ai-sdk/google`.
-- **Optional UI layer** — Add `@ai-sdk/react`, `@ai-sdk/vue`, `@ai-sdk/svelte`, `@ai-sdk/angular`, or `@ai-sdk/tui` only when you need streaming UI state, and import client-side UI utilities, transports, and types from `ai/ui` to keep browser bundles free of server-only code.
+- **Optional UI layer** — Add `@ai-sdk/react`, `@ai-sdk/vue`, `@ai-sdk/svelte`, `@ai-sdk/angular`, or `@ai-sdk/tui` only when you need streaming UI state, and use the `ai/ui` entrypoint in client code to keep browser bundles small.
 
 ## Installation
 
@@ -248,7 +248,7 @@ export function Chat() {
 }
 ```
 
-In client components, import UI transports, message guards, and types (`DefaultChatTransport`, `isToolUIPart`, `getToolName`, `UIMessage`, etc.) from `ai/ui` rather than `ai` so browser bundles exclude server-only generation and gateway code.
+In client components, you may import client-side UI transports, message helpers, and types from `ai/ui` instead of `ai`. This keeps browser bundles smaller by ensuring server-only generation and gateway code is never pulled into client chunks, while sharing identical types with `ai`.
 
 See the [AI SDK UI documentation](https://ai-sdk.dev/docs/ai-sdk-ui/overview) for full framework guides and generative UI examples.
 

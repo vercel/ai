@@ -60,7 +60,7 @@ Look up the current agent, tool, and type-safety APIs in the bundled docs (`node
 
 ## Client & UI Code: Import from `ai/ui`
 
-When writing client-side or browser-only UI code (components, hooks, transports, message part renderers, or UI stream readers), **always import UI utilities, transports, and types from `ai/ui` instead of `ai`**:
+When writing client-side or browser-only UI code (components, hooks, transports, message renderers, or UI stream readers), prefer importing from `ai/ui` instead of `ai`:
 
 ```tsx
 import { useChat } from '@ai-sdk/react';
@@ -68,14 +68,13 @@ import {
   DefaultChatTransport,
   getToolName,
   isToolUIPart,
-  lastAssistantMessageIsCompleteWithToolCalls,
   type UIMessage,
 } from 'ai/ui';
 ```
 
-- **Use `ai/ui` in client/UI modules** for `AbstractChat`, `DefaultChatTransport`, `HttpChatTransport`, `TextStreamChatTransport`, `WebSocketChatTransport`, `callCompletionApi`, `readUIMessageStream`, `uiMessageChunkSchema`, `UI_MESSAGE_STREAM_HEADERS`, `convertFileListToFileUIParts`, `lastAssistantMessageIsCompleteWithToolCalls`, `lastAssistantMessageIsCompleteWithApprovalResponses`, `validateUIMessages` / `safeValidateUIMessages`, UI message guards and types (`UIMessage`, `UIMessagePart`, `isToolUIPart`, `isStaticToolUIPart`, `isDynamicToolUIPart`, `getToolName`, `isTextUIPart`, `isFileUIPart`, `isDataUIPart`, `isReasoningUIPart`, etc.), `UIMessageStreamError`, `InvalidArgumentError`, `isDeepEqualData`, `parsePartialJson`, `generateId`, and `createIdGenerator`.
-- **Keep server-only APIs on `ai`** — `generateText`, `streamText`, `ToolLoopAgent`, `convertToModelMessages`, `createUIMessageStream`, `createUIMessageStreamResponse`, `pipeUIMessageStreamToResponse`, `DirectChatTransport`, and `gateway` belong on the server and are intentionally excluded from `ai/ui`.
-- **Why**: `ai/ui` is a pure client-safe barrel with zero transitive imports of server generation code, `@ai-sdk/gateway`, or `@vercel/oidc`, keeping browser bundles minimal across bundlers (including Turbopack). Types are shared with `ai` and remain 100% compatible.
+- **Use `ai/ui` for client/UI modules**: client chat transports, `AbstractChat`, UI message guards and types, stream readers, and client UI helpers. Check `node_modules/ai/dist/ui/index.d.ts` when verifying exact exports.
+- **Keep server-only APIs on `ai`**: model generation (`generateText`, `streamText`), agents (`ToolLoopAgent`), `convertToModelMessages`, stream response builders, `DirectChatTransport`, and `gateway` belong on the server.
+- **Why**: `ai/ui` excludes server-only generation code, `@ai-sdk/gateway`, and `@vercel/oidc`, keeping browser bundles smaller and easier for bundlers (including Turbopack) to tree-shake. Shared types with `ai` are identical.
 
 ## DevTools
 

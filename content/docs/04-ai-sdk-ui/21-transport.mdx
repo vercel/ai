@@ -32,10 +32,9 @@ const { messages, sendMessage } = useChat({
 ```
 
 <Note>
-  Import client-side transports (`DefaultChatTransport`, `HttpChatTransport`,
-  `TextStreamChatTransport`, `WebSocketChatTransport`) from `ai/ui` in browser
-  code so your client bundle excludes server-only generation and gateway code.
-  Server-side transports such as `DirectChatTransport` remain on `ai`.
+  You may import client-side transports from `ai/ui` in browser code so your
+  client bundle stays small and excludes server-only generation and gateway
+  code. Server-side transports such as `DirectChatTransport` remain on `ai`.
 </Note>
 
 ## Custom Transport Configuration
