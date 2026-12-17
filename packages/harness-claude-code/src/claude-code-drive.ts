@@ -789,13 +789,7 @@ export class ClaudeCodeDrive {
       }
       outcomes.push(describePendingToolOutcome({ pendingTool, output }));
     }
-    const finishedStepCount = this.getSteps({ turnKey }).length;
-    const hasUnfinishedStep = pendingTools.some(pendingTool =>
-      pendingTool.stepNumber != null
-        ? finishedStepCount <= pendingTool.stepNumber
-        : !pendingTool.waited,
-    );
-    if (hasUnfinishedStep) {
+    if (this.hasUnfinishedStepForPendingTools({ turnKey, pendingTools })) {
       await this.finishStep({
         turnKey,
         finishReason: { unified: 'tool-calls', raw: undefined },
@@ -1328,7 +1322,6 @@ export class ClaudeCodeDrive {
             toolUseId,
             toolName: hostToolName,
             input: toolInput,
-            stepNumber: this.getSteps({ turnKey: options.turnKey }).length,
           },
         });
         this.runningHostToolUseIds.add(toolUseId);
@@ -1642,6 +1635,35 @@ export class ClaudeCodeDrive {
       }
     }
     return [...pending.values()];
+  }
+
+  /**
+   * Whether any pending host tool call of a turn has no subsequent finished
+   * step event in the log, meaning the drive crashed before finishing its step.
+   */
+  private hasUnfinishedStepForPendingTools(options: {
+    turnKey: string;
+    pendingTools: ReadonlyArray<PendingTool>;
+  }): boolean {
+    const pendingIds = new Set(
+      options.pendingTools.map(tool => tool.toolUseId),
+    );
+    const openIds = new Set<string>();
+    for (const event of this.context.log.getAdapterEvents()) {
+      const data = event.data as { turnKey?: unknown; toolUseId?: unknown };
+      if (data.turnKey !== options.turnKey) continue;
+      if (
+        (event.type === HOST_TOOL_EVENT_TYPE ||
+          event.type === PENDING_TOOL_EVENT_TYPE) &&
+        typeof data.toolUseId === 'string' &&
+        pendingIds.has(data.toolUseId)
+      ) {
+        openIds.add(data.toolUseId);
+      } else if (event.type === STEP_EVENT_TYPE) {
+        openIds.clear();
+      }
+    }
+    return openIds.size > 0;
   }
 
   /**
@@ -2071,11 +2093,6 @@ type PendingTool = {
    * drive that stopped.
    */
   waited: boolean;
-
-  /**
-   * Zero-based step number in which the host tool call started.
-   */
-  stepNumber?: number;
 };
 
 /**

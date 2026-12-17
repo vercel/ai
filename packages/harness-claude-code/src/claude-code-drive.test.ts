@@ -2381,7 +2381,6 @@ describe('ClaudeCodeDrive', () => {
             toolUseId: 'toolu_1',
             toolName: 'deploy',
             input: { env: 'prod' },
-            stepNumber: 0,
           },
         },
         {
