@@ -362,6 +362,62 @@ describe('connectRealtime', () => {
       ]);
     });
 
+    it('reports abnormal closure during finalization', async () => {
+      const { connection, socket } = await open({
+        model: createModel({
+          capabilities: {
+            conversation: 'turn-based',
+            transports: ['websocket'],
+            finalization: 'session-close',
+          },
+        }),
+      });
+      const closing = connection.close();
+      await flush();
+      socket.serverClose(1011, 'finalization failed');
+      await closing;
+      await expect(collect(connection.events)).rejects.toThrow(
+        'finalization failed',
+      );
+    });
+
+    it('reports a failed finalization send without waiting for timeout', async () => {
+      const { connection, socket } = await open({
+        model: createModel({
+          capabilities: {
+            conversation: 'turn-based',
+            transports: ['websocket'],
+            finalization: 'session-close',
+          },
+          serializeClientEvent: () => {
+            throw new Error('cannot finalize');
+          },
+        }),
+      });
+      await connection.close();
+      expect(socket.closedWith).toEqual([1000]);
+      await expect(collect(connection.events)).rejects.toThrow(
+        'cannot finalize',
+      );
+    });
+
+    it('bounds finalization even behind a stalled send', async () => {
+      const { connection, socket } = await open({
+        model: createModel({
+          capabilities: {
+            conversation: 'turn-based',
+            transports: ['websocket'],
+            finalization: 'session-close',
+          },
+          serializeClientEvent: () => new Promise<never>(() => {}),
+        }),
+      });
+      void connection.send({ type: 'session-update', config: {} });
+      await connection.close({ timeoutMs: 5 });
+      expect(socket.closedWith).toEqual([1000]);
+      await expect(collect(connection.events)).rejects.toThrow('timed out');
+    });
+
     it('forces the close when the provider does not close in time', async () => {
       const model = createModel({
         capabilities: {
@@ -376,7 +432,7 @@ describe('connectRealtime', () => {
       await connection.close({ timeoutMs: 5 });
 
       expect(socket.closedWith).toEqual([1000]);
-      expect(await collect(connection.events)).toEqual([]);
+      await expect(collect(connection.events)).rejects.toThrow('timed out');
     });
 
     it('resolves immediately when already closed', async () => {

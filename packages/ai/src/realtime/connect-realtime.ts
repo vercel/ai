@@ -42,8 +42,8 @@ export type RealtimeConnection = {
 
   /**
    * Ends the session. Models that finalize with `session-close` receive it
-   * first, and the socket closes once the provider closes it or after
-   * `timeoutMs` (default 15 seconds). Resolves once the socket is closed.
+   * first. Waits up to `timeoutMs` (default 15 seconds), including queued sends.
+   * On failure or timeout, requests socket closure and reports the error via events.
    */
   close(options?: { timeoutMs?: number }): Promise<void>;
 };
@@ -108,7 +108,9 @@ export async function connectRealtime({
   let closed = false;
   let sendTail: Promise<void> = Promise.resolve();
   let closeSocket: (code?: number) => void = () => {};
-  const closeWaiters: Array<() => void> = [];
+  let finishClose: (() => void) | undefined;
+  let closePromise: Promise<void> | undefined;
+  let closeTimer: ReturnType<typeof setTimeout> | undefined;
   const events = new RealtimeEventQueue(() => {
     closing = true;
     closeSocket(1000);
@@ -120,7 +122,8 @@ export async function connectRealtime({
     open = false;
     if (error != null) events.fail(error);
     else events.end();
-    for (const resolve of closeWaiters.splice(0)) resolve();
+    clearTimeout(closeTimer);
+    finishClose?.();
   };
 
   const write = (wire: unknown) => {
@@ -202,7 +205,7 @@ export async function connectRealtime({
         settle(new Error('Realtime WebSocket failed to connect'));
       },
       onClose: ({ code, reason }) => {
-        const normal = closing || code === 1000 || code === 1005;
+        const normal = code === 1000 || code === 1005;
         const error = normal
           ? undefined
           : new Error(
@@ -224,31 +227,35 @@ export async function connectRealtime({
 
   return {
     events,
-    send,
-    close: async ({ timeoutMs = 15_000 } = {}) => {
-      if (closed) return;
-      const done = new Promise<void>(resolve => closeWaiters.push(resolve));
+    send: event =>
+      closing || closed
+        ? Promise.reject(new Error('Realtime connection is not open'))
+        : send(event),
+    close: ({ timeoutMs = 15_000 } = {}) => {
+      if (closed) return Promise.resolve();
+      if (closePromise != null) return closePromise;
+      closePromise = new Promise<void>(resolve => {
+        finishClose = resolve;
+      });
+      const failClose = (error: unknown) => {
+        if (closed) return;
+        finish(asError(error));
+        closeSocket(1000);
+      };
+      // Include queued sends and serialization in the shutdown deadline.
+      closeTimer = setTimeout(
+        () => failClose(new Error('Realtime connection close timed out')),
+        timeoutMs,
+      );
       if (!closing) {
         closing = true;
         if (model.capabilities?.finalization === 'session-close' && open) {
-          // Let the provider finalize and close; force the close on timeout.
-          await send({ type: 'session-close' }).catch(() => {});
+          void send({ type: 'session-close' }).catch(failClose);
         } else {
           closeSocket(1000);
         }
       }
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      await Promise.race([
-        done,
-        new Promise<void>(resolve => {
-          timer = setTimeout(() => {
-            closeSocket(1000);
-            finish();
-            resolve();
-          }, timeoutMs);
-        }),
-      ]);
-      clearTimeout(timer);
+      return closePromise;
     },
   };
 }
