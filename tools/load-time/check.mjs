@@ -6,12 +6,12 @@ import { fileURLToPath } from 'node:url';
 // increase is justified, and explain why in the pull request.
 const limits = {
   // Include headroom for Vercel CI runner variance (~282 ms observed on `ai`,
-  // ~158–186 ms on provider packages) while still catching large regressions.
+  // ~158–238 ms on provider packages) while still catching large regressions.
   ai: 300,
   '@ai-sdk/openai': 210,
   '@ai-sdk/openai-compatible': 175,
   '@ai-sdk/anthropic': 200,
-  '@ai-sdk/google': 205,
+  '@ai-sdk/google': 260,
 };
 const iterations = 50;
 const directory = dirname(fileURLToPath(import.meta.url));
