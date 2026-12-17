@@ -175,6 +175,8 @@ function getBatchStartAttributes(
   switch (event.operationId) {
     case 'ai.startBatch':
       return {
+        'gen_ai.request.model':
+          event.models.length === 1 ? event.models[0].modelId : undefined,
         'ai.batch.request_count': event.requestCount,
         'ai.batch.models':
           event.models.length > 0

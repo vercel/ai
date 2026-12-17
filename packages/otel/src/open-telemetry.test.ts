@@ -4866,6 +4866,24 @@ describe('OpenTelemetry batch operations', () => {
     doCancelBatch: async () => ({}),
   };
 
+  it('records gen_ai.request.model when all batch requests use the same model', async () => {
+    const { tracer, exporter } = createSdkTracer();
+    await startBatch({
+      provider,
+      telemetry: { integrations: new OpenTelemetry({ tracer }) },
+      requests: [
+        { id: 'a', type: 'text', model: 'alpha', prompt: 'First' },
+        { id: 'b', type: 'text', model: 'alpha', prompt: 'Second' },
+      ],
+    });
+
+    expect(exporter.getFinishedSpans()[0].attributes).toMatchObject({
+      'gen_ai.request.model': 'alpha',
+      'ai.batch.models': ['alpha'],
+      'ai.batch.request_count': 2,
+    });
+  });
+
   it('exports one client span per call with aggregate attributes even when content recording is off', async () => {
     const { tracer, exporter } = createSdkTracer();
     const telemetry = {
@@ -4906,7 +4924,7 @@ describe('OpenTelemetry batch operations', () => {
         'gen_ai.operation.name': span.name,
         'gen_ai.agent.name': 'nightly-batch',
       });
-      expect(span.attributes).not.toHaveProperty('gen_ai.request.model');
+      expect(span.attributes['gen_ai.request.model']).toBeUndefined();
       if (span.name !== 'ai.listBatches') {
         expect(span.attributes['ai.batch.id']).toBe(batch.id);
       }
