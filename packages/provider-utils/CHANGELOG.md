@@ -1,5 +1,28 @@
 # @ai-sdk/provider-utils
 
+## 5.0.94
+
+### Patch Changes
+
+- 759022f: feat(provider): add `SerializableValue` type and helpers as a broader variant of `JSONValue`
+- 759022f: feat(provider-utils): allow a tool to express whether it is replay-safe/idempotent via new `replay` property
+- Updated dependencies [759022f]
+- Updated dependencies [ea7d695]
+  - @ai-sdk/provider@4.0.42
+
+## 5.0.93
+
+### Patch Changes
+
+- Updated dependencies [0aa9b3f]
+  - @ai-sdk/provider@4.0.41
+
+## 5.0.92
+
+### Patch Changes
+
+- 9ac8756: refactor: avoid accumulating spreads in loops and reducers
+
 ## 5.0.91
 
 ### Patch Changes

@@ -54,6 +54,7 @@ import type { AnthropicMessageMetadata } from './anthropic-message-metadata';
 import { convertAnthropicUsage } from './convert-anthropic-usage';
 import { mapAnthropicStopReason } from './map-anthropic-stop-reason';
 import { mapAnthropicUsageIteration } from './map-anthropic-usage-iteration';
+import { withAnthropicRequestTelemetryRedaction } from './redact-anthropic-request-credentials';
 
 const anthropicBatchRequestIdPattern = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -309,7 +310,9 @@ export class AnthropicBatch implements BatchV4<{
     const { value: batch } = await postJsonToApi({
       url: this.getBatchUrl(''),
       headers: await this.getStartBatchHeaders({ betas: batchBetas, headers }),
-      body: { requests: preparedRequests },
+      body: withAnthropicRequestTelemetryRedaction({
+        requests: preparedRequests,
+      }),
       failedResponseHandler: anthropicFailedResponseHandler,
       successfulResponseHandler: createJsonResponseHandler(
         anthropicBatchResponseSchema,

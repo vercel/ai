@@ -1,5 +1,64 @@
 # @ai-sdk/gateway
 
+## 4.0.172
+
+### Patch Changes
+
+- a4d3a8c: feat(provider/typesafe-ai,gateway): add Jev 1.16.0 to the TypeSafe AI and AI Gateway decision model catalogs
+- 799c600: fix(provider/anthropic,gateway): redact Anthropic MCP server authorization tokens in telemetry copies of request and batch bodies
+- e531299: Update `@vercel/oidc` to 6.0.3 so Gateway and Harness can refresh local project tokens through the Vercel CLI with a DPoP login.
+
+## 4.0.171
+
+### Patch Changes
+
+- 8721c4e: Add Arrow 2.5 and Arrow 2.5 Telos to QuiverAI and AI Gateway. Both models support language requests and the direct QuiverAI provider's SVG generation, vectorization, editing, and animation operations.
+
+  Report QuiverAI SVG images as `image/svg+xml` so `generateImage` no longer labels them as PNGs.
+
+- 5af1545: Keep the unused Gateway model catalog out of Turbopack client bundles that import `useChat`.
+
+## 4.0.170
+
+### Patch Changes
+
+- 8f17ea9: Infer Gateway and upstream `providerOptions` from the selected Gateway model, including when you pass a language model ID directly as a string.
+- ea7d695: feat(provider,ai,gateway): add optional `mediaTypes` to `ImageModelV4Result`
+- Updated dependencies [759022f]
+- Updated dependencies [ea7d695]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+
+## 4.0.169
+
+### Patch Changes
+
+- 0115278: feat(gateway): add the `sessionId` and `sessionAffinity` options to `GatewayProviderOptions`
+
+## 4.0.168
+
+### Patch Changes
+
+- 3ae25a1: feat(provider/gateway): export `gatewayModelCapabilities` to look up a model's capabilities, serving providers, and supported provider options. The lookup returns only public catalog fields and options. Callers can modify the returned capabilities and provider options without affecting later lookups.
+- 400bedd: feat(provider/gateway): populate per-model providerOptions in gateway model catalog
+- 4fd8bd6: chore(provider/gateway): update gateway model settings files
+- caf9e56: Add model-aware typed `providerOptions` across all model types for Tier 2 providers.
+- Updated dependencies [0aa9b3f]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/provider-utils@5.0.93
+
+## 4.0.167
+
+### Patch Changes
+
+- 958a7bf: refactor: consolidate duplicate `isRecord` type guards
+- bf97671: refactor(gateway): validate Live provider options with Zod schemas
+- 6cba764: Add the GPT-6.3 Astra model ID to OpenAI and AI Gateway.
+- 29f62c4: chore(provider/gateway): update gateway model settings files
+- Updated dependencies [9ac8756]
+  - @ai-sdk/provider-utils@5.0.92
+
 ## 4.0.166
 
 ### Patch Changes

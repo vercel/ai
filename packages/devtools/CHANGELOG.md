@@ -1,5 +1,62 @@
 # @ai-sdk/devtools
 
+## 1.0.104
+
+### Patch Changes
+
+- ai@7.1.10
+
+## 1.0.103
+
+### Patch Changes
+
+- Updated dependencies [105c6d3]
+  - ai@7.1.9
+
+## 1.0.102
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [8f17ea9]
+- Updated dependencies [96916f5]
+- Updated dependencies [ea7d695]
+- Updated dependencies [1a4307a]
+- Updated dependencies [759022f]
+- Updated dependencies [05fc2d1]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+  - ai@7.1.8
+
+## 1.0.101
+
+### Patch Changes
+
+- ai@7.1.7
+
+## 1.0.100
+
+### Patch Changes
+
+- Updated dependencies [0aa9b3f]
+- Updated dependencies [f91a433]
+  - ai@7.1.6
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/provider-utils@5.0.93
+
+## 1.0.99
+
+### Patch Changes
+
+- 958a7bf: refactor: consolidate duplicate `isRecord` type guards
+- Updated dependencies [958a7bf]
+- Updated dependencies [9ac8756]
+- Updated dependencies [d18fcc9]
+- Updated dependencies [8f41d40]
+- Updated dependencies [2a7964a]
+  - ai@7.1.5
+  - @ai-sdk/provider-utils@5.0.92
+
 ## 1.0.98
 
 ### Patch Changes

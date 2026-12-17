@@ -1,5 +1,62 @@
 # @ai-sdk/harness-grok-build
 
+## 1.0.153
+
+### Patch Changes
+
+- Updated dependencies [a31efcf]
+- Updated dependencies [35f1d45]
+- Updated dependencies [e531299]
+  - @ai-sdk/harness@2.0.2
+  - @ai-sdk/harness-acp@1.0.154
+
+## 1.0.152
+
+### Patch Changes
+
+- @ai-sdk/harness@2.0.1
+- @ai-sdk/harness-acp@1.0.153
+
+## 1.0.151
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [ea7d695]
+- Updated dependencies [759022f]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+  - @ai-sdk/harness@2.0.0
+  - @ai-sdk/harness-acp@1.0.152
+
+## 1.0.150
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.211
+- @ai-sdk/harness-acp@1.0.151
+
+## 1.0.149
+
+### Patch Changes
+
+- Updated dependencies [0aa9b3f]
+- Updated dependencies [8e609bb]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/harness@1.0.210
+  - @ai-sdk/provider-utils@5.0.93
+  - @ai-sdk/harness-acp@1.0.150
+
+## 1.0.148
+
+### Patch Changes
+
+- Updated dependencies [9ac8756]
+  - @ai-sdk/provider-utils@5.0.92
+  - @ai-sdk/harness@1.0.209
+  - @ai-sdk/harness-acp@1.0.149
+
 ## 1.0.147
 
 ### Patch Changes

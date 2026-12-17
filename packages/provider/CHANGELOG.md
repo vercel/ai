@@ -1,5 +1,18 @@
 # @ai-sdk/provider
 
+## 4.0.42
+
+### Patch Changes
+
+- 759022f: feat(provider): add `SerializableValue` type and helpers as a broader variant of `JSONValue`
+- ea7d695: feat(provider,ai,gateway): add optional `mediaTypes` to `ImageModelV4Result`
+
+## 4.0.41
+
+### Patch Changes
+
+- 0aa9b3f: Add model-aware `providerOptions` typing helpers (`WithProviderOptions`, `InferModelProviderOptions`, `ModelProviderOptionsInput`, `NarrowProviderOptions`, `NarrowByOptionConditions`, `ResolveCatalogModelRow`) to `@ai-sdk/provider` and wire `ModelProviderOptionsInput` across all AI SDK model-calling functions.
+
 ## 4.0.40
 
 ### Patch Changes

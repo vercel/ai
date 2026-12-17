@@ -1,5 +1,42 @@
 # @ai-sdk/minimax
 
+## 3.0.100
+
+### Patch Changes
+
+- Updated dependencies [799c600]
+  - @ai-sdk/anthropic@4.0.123
+
+## 3.0.99
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [ea7d695]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+  - @ai-sdk/anthropic@4.0.122
+
+## 3.0.98
+
+### Patch Changes
+
+- fcf320a: Add model-aware typed `providerOptions` across all model types for Tier 3 providers.
+- Updated dependencies [0aa9b3f]
+- Updated dependencies [7827ef1]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/anthropic@4.0.121
+  - @ai-sdk/provider-utils@5.0.93
+
+## 3.0.97
+
+### Patch Changes
+
+- Updated dependencies [9ac8756]
+  - @ai-sdk/provider-utils@5.0.92
+  - @ai-sdk/anthropic@4.0.120
+
 ## 3.0.96
 
 ### Patch Changes

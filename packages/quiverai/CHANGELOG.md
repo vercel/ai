@@ -1,5 +1,43 @@
 # @ai-sdk/quiverai
 
+## 2.0.98
+
+### Patch Changes
+
+- 8721c4e: Add Arrow 2.5 and Arrow 2.5 Telos to QuiverAI and AI Gateway. Both models support language requests and the direct QuiverAI provider's SVG generation, vectorization, editing, and animation operations.
+
+  Report QuiverAI SVG images as `image/svg+xml` so `generateImage` no longer labels them as PNGs.
+
+## 2.0.97
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [ea7d695]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+  - @ai-sdk/open-responses@2.0.101
+
+## 2.0.96
+
+### Patch Changes
+
+- 3b51e8b: Add model-aware typed `providerOptions` across all model types for Tier 4 providers.
+- Updated dependencies [0aa9b3f]
+- Updated dependencies [fcf320a]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/open-responses@2.0.100
+  - @ai-sdk/provider-utils@5.0.93
+
+## 2.0.95
+
+### Patch Changes
+
+- Updated dependencies [9ac8756]
+  - @ai-sdk/provider-utils@5.0.92
+  - @ai-sdk/open-responses@2.0.99
+
 ## 2.0.94
 
 ### Patch Changes

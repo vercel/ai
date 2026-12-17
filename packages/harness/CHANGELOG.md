@@ -1,5 +1,69 @@
 # @ai-sdk/harness
 
+## 2.0.2
+
+### Patch Changes
+
+- a31efcf: fix(harness): bound local stream tap replay buffer
+- 35f1d45: fix(harness): reduce World RPCs and add in-process stream tap for local drives
+- e531299: Update `@vercel/oidc` to 6.0.3 so Gateway and Harness can refresh local project tokens through the Vercel CLI with a DPoP login.
+  - ai@7.1.10
+
+## 2.0.1
+
+### Patch Changes
+
+- Updated dependencies [105c6d3]
+  - ai@7.1.9
+
+## 2.0.0
+
+### Major Changes
+
+- 759022f: feat(harness): add `HarnessV2` specification focused on durable multitenant-friendly execution and update `HarnessAgent` around it
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [8f17ea9]
+- Updated dependencies [96916f5]
+- Updated dependencies [ea7d695]
+- Updated dependencies [1a4307a]
+- Updated dependencies [759022f]
+- Updated dependencies [05fc2d1]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+  - ai@7.1.8
+
+## 1.0.211
+
+### Patch Changes
+
+- ai@7.1.7
+
+## 1.0.210
+
+### Patch Changes
+
+- 8e609bb: fix(harness-claude-code): a host tool call that the bridge's MCP server rejected was still executed by the host, so Claude's retry ran the tool a second time. The host is now only asked to execute calls the MCP server accepts. A host tool result that arrives after the runtime already settled the call no longer keeps later steps of the turn from ending.
+- Updated dependencies [0aa9b3f]
+- Updated dependencies [f91a433]
+  - ai@7.1.6
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/provider-utils@5.0.93
+
+## 1.0.209
+
+### Patch Changes
+
+- Updated dependencies [958a7bf]
+- Updated dependencies [9ac8756]
+- Updated dependencies [d18fcc9]
+- Updated dependencies [8f41d40]
+- Updated dependencies [2a7964a]
+  - ai@7.1.5
+  - @ai-sdk/provider-utils@5.0.92
+
 ## 1.0.208
 
 ### Patch Changes

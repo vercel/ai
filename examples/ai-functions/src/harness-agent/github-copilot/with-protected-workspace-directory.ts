@@ -117,7 +117,9 @@ When this skill is used, respond with exactly "${files[0].originalText}"
     throw error;
   } finally {
     try {
-      await session?.destroy();
+      if (session && 'destroy' in session) {
+        await session.destroy();
+      }
     } finally {
       await sandboxSession.destroy();
     }

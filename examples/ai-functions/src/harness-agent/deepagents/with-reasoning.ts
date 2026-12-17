@@ -47,7 +47,9 @@ run(async () => {
       throw new Error('Reasoning emitted, but not displayed');
     }
   } finally {
-    await session?.destroy();
+    if (session && 'destroy' in session) {
+      await session.destroy();
+    }
     await sandboxSession.destroy();
   }
 });

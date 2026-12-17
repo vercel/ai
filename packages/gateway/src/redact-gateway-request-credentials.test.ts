@@ -108,12 +108,134 @@ describe('withGatewayRequestTelemetryRedaction', () => {
     expect(JSON.stringify(body)).toContain('sk-byok-batch');
   });
 
+  it('redacts Anthropic MCP authorization tokens in top-level and batch providerOptions', () => {
+    const singleBody = {
+      prompt: [],
+      providerOptions: {
+        gateway: { byok: { anthropic: [{ apiKey: 'sk-byok-anth' }] } },
+        anthropic: {
+          mcpServers: [
+            {
+              type: 'url',
+              name: 'authed-mcp',
+              url: 'https://mcp.example.com/sse',
+              authorizationToken: 'mcp-gateway-secret',
+            },
+            {
+              type: 'url',
+              name: 'public-mcp',
+              url: 'https://public.example.com/sse',
+            },
+          ],
+        },
+      },
+    };
+
+    const singleTelemetryView = redactTelemetryValue(
+      withGatewayRequestTelemetryRedaction(singleBody),
+    );
+    expect(singleTelemetryView).toStrictEqual({
+      prompt: [],
+      providerOptions: {
+        gateway: { byok: { anthropic: [{ apiKey: '[redacted]' }] } },
+        anthropic: {
+          mcpServers: [
+            {
+              type: 'url',
+              name: 'authed-mcp',
+              url: 'https://mcp.example.com/sse',
+              authorizationToken: '[redacted]',
+            },
+            {
+              type: 'url',
+              name: 'public-mcp',
+              url: 'https://public.example.com/sse',
+            },
+          ],
+        },
+      },
+    });
+    expect(JSON.stringify(singleBody)).toContain('mcp-gateway-secret');
+
+    const batchBody = {
+      requests: [
+        {
+          id: 'request-1',
+          type: 'text',
+          modelId: 'anthropic/claude-sonnet-4-6',
+          options: {
+            prompt: [],
+            providerOptions: {
+              anthropic: {
+                mcpServers: [
+                  {
+                    type: 'url',
+                    name: 'batch-mcp',
+                    url: 'https://mcp.example.com/sse',
+                    authorizationToken: 'mcp-batch-secret',
+                  },
+                ],
+              },
+            },
+          },
+        },
+      ],
+    };
+
+    const batchTelemetryView = redactTelemetryValue(
+      withGatewayRequestTelemetryRedaction(batchBody),
+    );
+    expect(batchTelemetryView).toStrictEqual({
+      requests: [
+        {
+          id: 'request-1',
+          type: 'text',
+          modelId: 'anthropic/claude-sonnet-4-6',
+          options: {
+            prompt: [],
+            providerOptions: {
+              anthropic: {
+                mcpServers: [
+                  {
+                    type: 'url',
+                    name: 'batch-mcp',
+                    url: 'https://mcp.example.com/sse',
+                    authorizationToken: '[redacted]',
+                  },
+                ],
+              },
+            },
+          },
+        },
+      ],
+    });
+    expect(JSON.stringify(batchBody)).toContain('mcp-batch-secret');
+  });
+
   it('preserves bodies without BYOK credentials', () => {
     const withoutByok = {
       prompt: [],
       providerOptions: { gateway: { tags: ['team-a'] } },
     };
     expect(withGatewayRequestTelemetryRedaction(withoutByok)).toBe(withoutByok);
+
+    const withoutMcpToken = {
+      prompt: [],
+      providerOptions: {
+        anthropic: {
+          mcpServers: [
+            {
+              type: 'url',
+              name: 'public-mcp',
+              url: 'https://public.example.com/sse',
+            },
+          ],
+        },
+      },
+    };
+    expect(withGatewayRequestTelemetryRedaction(withoutMcpToken)).toBe(
+      withoutMcpToken,
+    );
 
     const withoutProviderOptions = { prompt: [] };
     expect(withGatewayRequestTelemetryRedaction(withoutProviderOptions)).toBe(

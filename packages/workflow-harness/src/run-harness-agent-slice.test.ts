@@ -45,7 +45,7 @@ function fakeSession(
     suspendState?: HarnessV1ContinueTurnState;
     detachError?: Error;
   } = {},
-): HarnessAgentSession & {
+): Extract<HarnessAgentSession, { hasUnfinishedTurn: () => boolean }> & {
   suspendCalls: number;
   detachCalls: number;
   stopCalls: number;
@@ -78,7 +78,10 @@ function fakeSession(
     async destroy() {
       session.destroyCalls++;
     },
-  } as unknown as HarnessAgentSession & {
+  } as unknown as Extract<
+    HarnessAgentSession,
+    { hasUnfinishedTurn: () => boolean }
+  > & {
     suspendCalls: number;
     detachCalls: number;
     stopCalls: number;
