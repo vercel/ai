@@ -38,6 +38,12 @@ export type CodexHarnessSettings = {
    * filtering. Defaults to `false`.
    */
   readonly subAgents?: boolean;
+
+  /**
+   * When `true` and `subAgents` is enabled, also forwards sub-agent text and
+   * reasoning delta notifications as `raw` stream parts. Defaults to `false`.
+   */
+  readonly forwardSubagentText?: boolean;
 };
 
 /**
@@ -66,6 +72,7 @@ export function createCodex(
   const webSearch = settings?.webSearch;
   const backgroundTerminals = settings?.backgroundTerminals;
   const subAgents = settings?.subAgents;
+  const forwardSubagentText = settings?.forwardSubagentText;
   return {
     specificationVersion: 'harness-v2',
     harnessId: CODEX_HARNESS_ID,
@@ -88,6 +95,7 @@ export function createCodex(
         webSearch,
         backgroundTerminals,
         subAgents,
+        forwardSubagentText,
       });
       await drive.run();
     },
