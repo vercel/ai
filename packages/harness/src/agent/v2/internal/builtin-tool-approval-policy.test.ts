@@ -1214,6 +1214,10 @@ describe('allowsUngatedBuiltinTools', () => {
       for (const protectedTarget of [
         'D:\\Work\\AGENTS.md',
         'D:\\Work\\.agents\\rules.md',
+        'D:\\Work\\AGENTS.md::$DATA',
+        'D:\\Work\\AGENTS.md:stream',
+        'D:\\Work\\AGENTS.md.',
+        'D:\\Work\\AGENTS.md ',
       ]) {
         const result = await evaluateBuiltinToolApprovalPolicy({
           policy: allowEditsPolicy,

@@ -66,6 +66,25 @@ describe('createScopedSandboxSession', () => {
     });
   });
 
+  test('rejects Windows alias path syntax on Windows sandboxes without calling the underlying sandbox', () => {
+    const base = createMockSandboxSession();
+    const scoped = createScopedSandboxSession({
+      session: base,
+      workDir: 'D:\\Work\\session-1',
+    });
+    for (const path of [
+      'AGENTS.md::$DATA',
+      'D:\\Work\\session-1\\AGENTS.md:stream',
+      'AGENTS.md.',
+      'AGENTS.md ',
+    ]) {
+      expect(() => scoped.writeTextFile({ path, content: 'x' })).toThrow(
+        /Windows alias path syntax/,
+      );
+    }
+    expect(base.writeTextFile).not.toHaveBeenCalled();
+  });
+
   test('rejects home-relative paths without calling the underlying sandbox', async () => {
     const base = createMockSandboxSession();
     const scoped = createScopedSandboxSession({

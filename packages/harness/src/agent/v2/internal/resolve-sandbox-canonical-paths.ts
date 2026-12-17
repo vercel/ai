@@ -1,9 +1,8 @@
 import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
 import { isSandboxOutputTruncated } from '../../../utils/sandbox-output-limits';
 import {
-  isAbsoluteSandboxPath,
   isCanonicalizableTargetPath,
-  toCanonicalSandboxMatchPath,
+  normalizeCanonicalSandboxPath,
 } from './sandbox-path';
 
 const MAX_CANONICAL_PATHS_OUTPUT_LENGTH = 256 * 1024;
@@ -110,10 +109,7 @@ function decodeAbsolutePosixPath(options: {
     bytes[i] = binary.charCodeAt(i);
   }
   const decoded = textDecoder.decode(bytes);
-  if (decoded.includes('\0') || !isAbsoluteSandboxPath(decoded)) {
-    return undefined;
-  }
-  return toCanonicalSandboxMatchPath(decoded);
+  return normalizeCanonicalSandboxPath(decoded);
 }
 
 /**

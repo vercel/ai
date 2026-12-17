@@ -26,6 +26,31 @@ function isAmbiguousWindowsPath(value: string): boolean {
 }
 
 /**
+ * Returns whether a Windows path contains NTFS/Win32 aliasing syntax that is
+ * illegal in ordinary Windows filenames: colons beyond a leading drive
+ * designator (NTFS alternate data streams such as `AGENTS.md::$DATA`), or
+ * trailing dots/spaces on a non-`.`/`..` path segment (silently stripped by
+ * Win32 APIs, such as `AGENTS.md.` or `AGENTS.md `).
+ */
+function hasUnsafeWindowsPathSyntax(value: string): boolean {
+  const afterDrive = isWindowsDrivePath(value) ? value.slice(2) : value;
+  if (afterDrive.includes(':')) {
+    return true;
+  }
+  for (const segment of afterDrive.split(/[\\/]/)) {
+    if (
+      segment.length > 0 &&
+      segment !== '.' &&
+      segment !== '..' &&
+      /[ .]$/.test(segment)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Returns whether `value` is an absolute POSIX or Windows drive-rooted sandbox
  * path.
  */
@@ -134,6 +159,53 @@ export function toCanonicalSandboxMatchPath(value: string): string {
 }
 
 /**
+ * Validates and normalizes a canonicalized absolute sandbox path returned from
+ * a sandbox probe, returning `undefined` if it is malformed or uses unsafe
+ * platform alias syntax.
+ */
+export function normalizeCanonicalSandboxPath(
+  value: string,
+): string | undefined {
+  if (value.includes('\0') || !isAbsoluteSandboxPath(value)) {
+    return undefined;
+  }
+  if (isWindowsDrivePath(value) && hasUnsafeWindowsPathSyntax(value)) {
+    return undefined;
+  }
+  return toCanonicalSandboxMatchPath(value);
+}
+
+/**
+ * Throws if `path` uses syntax unsupported by `createScopedSandboxSession` for
+ * `workDir` (home-relative `~` paths, or Windows alias syntax such as NTFS
+ * streams and trailing dots/spaces).
+ */
+export function assertSupportedScopedSandboxPath(options: {
+  /**
+   * Absolute work directory of the scoped sandbox session.
+   */
+  workDir: string;
+
+  /**
+   * Caller-supplied target path.
+   */
+  path: string;
+}): void {
+  const { workDir, path } = options;
+  if (path === '~' || path.startsWith('~/') || path.startsWith('~\\')) {
+    throw new Error(
+      `Scoped sandbox session does not support home-relative paths: '${path}'. ` +
+        'Use a path relative to the workspace or an absolute path instead.',
+    );
+  }
+  if (isWindowsDrivePath(workDir) && hasUnsafeWindowsPathSyntax(path)) {
+    throw new Error(
+      `Scoped sandbox session does not support Windows alias path syntax: '${path}'.`,
+    );
+  }
+}
+
+/**
  * Returns whether a raw target path is acceptable to pass to sandbox
  * canonicalization for the given `workDir`.
  */
@@ -150,8 +222,10 @@ export function isCanonicalizableTargetPath(options: {
 }): boolean {
   const { target, workDir } = options;
   if (target.length === 0 || target.includes('\0')) return false;
-  if (!isWindowsDrivePath(workDir) && target.includes('\\')) return false;
-  return true;
+  if (isWindowsDrivePath(workDir)) {
+    return !hasUnsafeWindowsPathSyntax(target);
+  }
+  return !target.includes('\\');
 }
 
 /**
@@ -209,6 +283,7 @@ export function resolveSandboxToolFilePath(options: {
     if (homeDir == null) return undefined;
     const rest = filePath.slice(2);
     if (isWindowsDrivePath(homeDir)) {
+      if (hasUnsafeWindowsPathSyntax(rest)) return undefined;
       if (!collapse) {
         return `${homeDir.replace(/[\\/]+$/, '')}/${rest.replaceAll('\\', '/')}`;
       }
@@ -228,7 +303,10 @@ export function resolveSandboxToolFilePath(options: {
   }
 
   if (isWindowsDrivePath(workDir)) {
-    if (isAmbiguousWindowsPath(filePath)) {
+    if (
+      isAmbiguousWindowsPath(filePath) ||
+      hasUnsafeWindowsPathSyntax(filePath)
+    ) {
       return undefined;
     }
     if (!collapse) {
