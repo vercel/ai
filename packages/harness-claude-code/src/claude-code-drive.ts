@@ -789,6 +789,13 @@ export class ClaudeCodeDrive {
       }
       outcomes.push(describePendingToolOutcome({ pendingTool, output }));
     }
+    if (this.hasUnfinishedStepForPendingTools({ turnKey, pendingTools })) {
+      await this.finishStep({
+        turnKey,
+        finishReason: { unified: 'tool-calls', raw: undefined },
+        usage: createEmptyHarnessV2Usage(),
+      });
+    }
     await this.runTurn({
       turn,
       initialMessages: createClaudeCodeUserMessages({
@@ -1628,6 +1635,35 @@ export class ClaudeCodeDrive {
       }
     }
     return [...pending.values()];
+  }
+
+  /**
+   * Whether any pending host tool call of a turn has no subsequent finished
+   * step event in the log, meaning the drive crashed before finishing its step.
+   */
+  private hasUnfinishedStepForPendingTools(options: {
+    turnKey: string;
+    pendingTools: ReadonlyArray<PendingTool>;
+  }): boolean {
+    const pendingIds = new Set(
+      options.pendingTools.map(tool => tool.toolUseId),
+    );
+    const openIds = new Set<string>();
+    for (const event of this.context.log.getAdapterEvents()) {
+      const data = event.data as { turnKey?: unknown; toolUseId?: unknown };
+      if (data.turnKey !== options.turnKey) continue;
+      if (
+        (event.type === HOST_TOOL_EVENT_TYPE ||
+          event.type === PENDING_TOOL_EVENT_TYPE) &&
+        typeof data.toolUseId === 'string' &&
+        pendingIds.has(data.toolUseId)
+      ) {
+        openIds.add(data.toolUseId);
+      } else if (event.type === STEP_EVENT_TYPE) {
+        openIds.clear();
+      }
+    }
+    return openIds.size > 0;
   }
 
   /**
