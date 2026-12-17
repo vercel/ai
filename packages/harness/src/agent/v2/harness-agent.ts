@@ -1371,7 +1371,7 @@ export class HarnessAgent<
     const localTap = createTap ? createLocalDriveStreamTap() : undefined;
     const drivePromise = (async (): Promise<HarnessAgentDriveOutcome> => {
       try {
-        if (startIndexPromise != null && localTap == null) {
+        if (startIndexPromise != null) {
           await startIndexPromise;
         }
         return await this.runDrive({

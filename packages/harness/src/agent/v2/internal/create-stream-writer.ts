@@ -565,21 +565,25 @@ function encodeRecord(options: {
    * Record to encode.
    */
   record: HarnessAgentStreamPartRecord;
-}): string {
+}): { line: string; encodedPart: JSONValue } {
   const { record } = options;
+  const encodedPart = jsonEncodeSerializableValue({
+    value: record.part as SerializableValue,
+  });
   const envelope: Record<string, JSONValue> = Object.assign(
     Object.create(null),
     {
       version: STREAM_RECORD_VERSION,
-      part: jsonEncodeSerializableValue({
-        value: record.part as SerializableValue,
-      }),
+      part: encodedPart,
     },
   );
   if (record.startId != null) envelope.startId = record.startId;
   if (record.key != null) envelope.key = record.key;
   if (record.timestamp != null) envelope.timestamp = record.timestamp;
-  return encodeJSONRecord({ record: envelope, field: 'part' }) + '\n';
+  return {
+    line: encodeJSONRecord({ record: envelope, field: 'part' }) + '\n',
+    encodedPart,
+  };
 }
 
 /**
@@ -743,7 +747,9 @@ export function createStreamWriter(options: {
       recordTimestamps && record.timestamp == null
         ? { ...record, timestamp: Date.now() }
         : record;
-    const encoded = encodeRecord({ record: stampedRecord });
+    const { line: encoded, encodedPart } = encodeRecord({
+      record: stampedRecord,
+    });
     const encodedBytes = textEncoder.encode(encoded).byteLength;
     if (
       bufferedRecords + 1 > maxBufferedRecords ||
@@ -759,7 +765,14 @@ export function createStreamWriter(options: {
     bufferedBytes += encodedBytes;
     bufferedRecords += 1;
     sending ??= send();
-    onEmit?.(stampedRecord);
+    if (onEmit != null) {
+      onEmit({
+        ...stampedRecord,
+        part: jsonDecodeSerializableValue({
+          value: encodedPart,
+        }) as HarnessAgentStreamPart,
+      });
+    }
     observer?.observe({ part: record.part, startId: record.startId });
   }
 
