@@ -309,6 +309,29 @@ describe('connectRealtime', () => {
     await connection.close();
   });
 
+  it('serves overlapping reads in order and settles pending reads on return', async () => {
+    const { connection, socket } = await open();
+    const iterator = connection.events[Symbol.asyncIterator]();
+    const reads = [iterator.next(), iterator.next(), iterator.next()];
+    socket.serverSend({ n: 1 });
+    socket.serverSend({ n: 2 });
+    await flush();
+    await iterator.return?.();
+    expect(await Promise.all(reads)).toMatchObject([
+      { value: { raw: { n: 1 } } },
+      { value: { raw: { n: 2 } } },
+      { done: true },
+    ]);
+  });
+
+  it('rejects every pending read on failure', async () => {
+    const { connection, socket } = await open();
+    const iterator = connection.events[Symbol.asyncIterator]();
+    const reads = [iterator.next(), iterator.next()];
+    socket.serverClose(1011);
+    await Promise.all(reads.map(read => expect(read).rejects.toThrow('1011')));
+  });
+
   it('allows iterating the events only once', async () => {
     const { connection } = await open();
     connection.events[Symbol.asyncIterator]();
@@ -362,6 +385,92 @@ describe('connectRealtime', () => {
       ]);
     });
 
+    it('accepts a dropped transport after requesting direct closure', async () => {
+      const { connection, socket } = await open();
+      const closing = connection.close();
+      socket.serverClose(1006);
+      await closing;
+      expect(await collect(connection.events)).toEqual([]);
+    });
+
+    it('shares the first close deadline and rejects new sends during shutdown', async () => {
+      const { connection, socket } = await open({
+        model: createModel({
+          capabilities: {
+            conversation: 'turn-based',
+            transports: ['websocket'],
+            finalization: 'session-close',
+          },
+        }),
+      });
+      const closing = connection.close();
+      expect(connection.close({ timeoutMs: 0 })).toBe(closing);
+      await expect(
+        connection.send({ type: 'session-update', config: {} }),
+      ).rejects.toThrow('not open');
+      await flush();
+      expect(socket.sent).toHaveLength(1);
+      socket.serverClose(1000);
+      await closing;
+      expect(await collect(connection.events)).toEqual([]);
+    });
+
+    it('reports abnormal closure during finalization', async () => {
+      const { connection, socket } = await open({
+        model: createModel({
+          capabilities: {
+            conversation: 'turn-based',
+            transports: ['websocket'],
+            finalization: 'session-close',
+          },
+        }),
+      });
+      const closing = connection.close();
+      await flush();
+      socket.serverClose(1011, 'finalization failed');
+      await closing;
+      await expect(collect(connection.events)).rejects.toThrow(
+        'finalization failed',
+      );
+    });
+
+    it('reports a failed finalization send without waiting for timeout', async () => {
+      const { connection, socket } = await open({
+        model: createModel({
+          capabilities: {
+            conversation: 'turn-based',
+            transports: ['websocket'],
+            finalization: 'session-close',
+          },
+          serializeClientEvent: () => {
+            throw new Error('cannot finalize');
+          },
+        }),
+      });
+      await connection.close();
+      expect(socket.closedWith).toEqual([1000]);
+      await expect(collect(connection.events)).rejects.toThrow(
+        'cannot finalize',
+      );
+    });
+
+    it('bounds finalization even behind a stalled send', async () => {
+      const { connection, socket } = await open({
+        model: createModel({
+          capabilities: {
+            conversation: 'turn-based',
+            transports: ['websocket'],
+            finalization: 'session-close',
+          },
+          serializeClientEvent: () => new Promise<never>(() => {}),
+        }),
+      });
+      void connection.send({ type: 'session-update', config: {} });
+      await connection.close({ timeoutMs: 5 });
+      expect(socket.closedWith).toEqual([1000]);
+      await expect(collect(connection.events)).rejects.toThrow('timed out');
+    });
+
     it('forces the close when the provider does not close in time', async () => {
       const model = createModel({
         capabilities: {
@@ -373,10 +482,16 @@ describe('connectRealtime', () => {
       });
       const { connection, socket } = await open({ model });
 
-      await connection.close({ timeoutMs: 5 });
+      const closing = connection.close({ timeoutMs: 5 });
+      socket.serverSend({ final: true });
+      await closing;
 
       expect(socket.closedWith).toEqual([1000]);
-      expect(await collect(connection.events)).toEqual([]);
+      const iterator = connection.events[Symbol.asyncIterator]();
+      await expect(iterator.next()).resolves.toMatchObject({
+        value: { raw: { final: true } },
+      });
+      await expect(iterator.next()).rejects.toThrow('timed out');
     });
 
     it('resolves immediately when already closed', async () => {
@@ -440,11 +555,13 @@ describe('connectRealtime', () => {
         abortSignal: controller.signal,
       });
 
-      controller.abort();
+      controller.abort(new Error('session timed out'));
       await flush();
 
       expect(socket.closedWith).toEqual([1000]);
-      expect(await collect(connection.events)).toEqual([]);
+      await expect(collect(connection.events)).rejects.toThrow(
+        'session timed out',
+      );
     });
 
     it('rejects and closes when the startup event fails to serialize', async () => {

@@ -84,7 +84,7 @@ for await (const event of session.events) {
       type: 'AbortSignal',
       isOptional: true,
       description:
-        'Closes the connection. Rejects the returned promise while connecting.',
+        'Rejects the connection promise while connecting. After opening, closes the socket and throws the abort reason from the event iterator.',
     },
   ]}
 />
@@ -112,7 +112,7 @@ open and, when `sessionConfig` is set, the startup event has been sent.
       name: 'close',
       type: '(options?: { timeoutMs?: number }) => Promise<void>',
       description:
-        'Ends the session. Models that finalize with `session-close` receive it first, and the socket closes once the provider closes it or after `timeoutMs` (default 15 seconds). Resolves once the socket is closed.',
+        'The first call sets the deadline and stops accepting new sends. Waits up to `timeoutMs` (default 15 seconds), including queued sends and any `session-close` event. On timeout or finalization failure, requests socket closure and resolves without waiting for the transport. The iterator yields buffered events before throwing, so a timeout can follow final usage if the socket stays open.',
     },
   ]}
 />
@@ -122,7 +122,8 @@ open and, when `sessionConfig` is set, the startup event has been sent.
 - Use it on a trusted server only: the connection uses the long-lived
   credentials of the provider the model was created with.
 - Provider health checks (for example, ping/pong) are answered automatically.
-- Events are buffered until you read them. Keep reading `events` while the
-  session is open so audio does not accumulate in memory.
+- The event buffer has no size limit. A slow reader does not slow down the
+  provider, so audio can accumulate in memory. Start reading `events` as soon
+  as you connect. If you cannot keep up, close the session or abort it.
 - Reconnects are not automatic. Handle provider reconnection notices (exposed
   as `custom` events) in your application.
