@@ -5830,15 +5830,32 @@ describe('CodexDrive', () => {
     const turnStarts = codex.received.filter(
       message => message.method === 'turn/start',
     );
+    const injected = codex.received.filter(
+      message => message.method === 'thread/inject_items',
+    );
     expect(gate.result).toHaveBeenCalledWith({
       raw: { exitCode: 0, output: 'BG_DONE\n' },
       isError: false,
     });
+    expect(injected).toHaveLength(1);
+    const injectedItems = injected[0]?.params?.items as Array<
+      Record<string, unknown>
+    >;
+    expect(injectedItems).toHaveLength(2);
+    expect(injectedItems[0]?.type).toBe('function_call');
+    expect(injectedItems[0]?.name).toBe('background_work');
+    expect(injectedItems[1]?.type).toBe('function_call_output');
+    expect(injectedItems[1]?.call_id).toBe(injectedItems[0]?.call_id);
+    expect(String(injectedItems[1]?.output)).toContain('pnpm test');
+    expect(String(injectedItems[1]?.output)).toContain('"exitCode": 0');
+    expect(String(injectedItems[1]?.output)).toContain('BG_DONE');
     expect(turnStarts).toHaveLength(2);
-    const followUp = JSON.stringify(turnStarts[1]?.params?.input);
-    expect(followUp).toContain('pnpm test');
-    expect(followUp).toContain('exit code 0');
-    expect(followUp).toContain('BG_DONE');
+    expect(JSON.stringify(turnStarts[1]?.params?.input)).not.toContain(
+      'BG_DONE',
+    );
+    expect(JSON.stringify(turnStarts[1]?.params?.input)).not.toContain(
+      'pnpm test',
+    );
     expect(harness.context.finishStep).toHaveBeenCalledTimes(2);
     expect(harness.context.finishTurn).toHaveBeenCalledTimes(1);
     expect(
@@ -5973,10 +5990,21 @@ describe('CodexDrive', () => {
     const turnStarts = codex.received.filter(
       message => message.method === 'turn/start',
     );
+    const injected = codex.received.filter(
+      message => message.method === 'thread/inject_items',
+    );
+    expect(injected).toHaveLength(1);
+    const injectedItems = injected[0]?.params?.items as Array<
+      Record<string, unknown>
+    >;
+    expect(String(injectedItems[1]?.output)).toContain('root/worker-1');
+    expect(String(injectedItems[1]?.output)).toContain('sub-thread-1');
+    expect(String(injectedItems[1]?.output)).toContain('sub-thread-2');
+    expect(String(injectedItems[1]?.output)).toContain('worker crashed');
     expect(turnStarts).toHaveLength(2);
-    const followUp = JSON.stringify(turnStarts[1]?.params?.input);
-    expect(followUp).toContain('root/worker-1 (thread sub-thread-1) completed');
-    expect(followUp).toContain('thread sub-thread-2 failed: worker crashed');
+    expect(JSON.stringify(turnStarts[1]?.params?.input)).not.toContain(
+      'worker crashed',
+    );
     expect(harness.context.finishTurn).toHaveBeenCalledTimes(1);
     expect(
       harness.emitted
@@ -6197,9 +6225,17 @@ describe('CodexDrive', () => {
     const turnStarts = codex.received.filter(
       message => message.method === 'turn/start',
     );
+    const injected = codex.received.filter(
+      message => message.method === 'thread/inject_items',
+    );
+    expect(injected).toHaveLength(1);
+    const injectedItems = injected[0]?.params?.items as Array<
+      Record<string, unknown>
+    >;
+    expect(String(injectedItems[1]?.output)).toContain('sub-thread-completed');
     expect(turnStarts).toHaveLength(2);
-    expect(JSON.stringify(turnStarts[1]?.params?.input)).toContain(
-      'thread sub-thread-completed completed',
+    expect(JSON.stringify(turnStarts[1]?.params?.input)).not.toContain(
+      'sub-thread-completed',
     );
     expect(harness.context.finishTurn).toHaveBeenCalledTimes(1);
     expect(

@@ -42,6 +42,8 @@ import {
 } from './codex-app-server';
 import { prepareCodexSandboxAuth, type CodexModelProvider } from './codex-auth';
 import {
+  BACKGROUND_WORK_TOOL_OUTPUT_NAME,
+  BACKGROUND_WORK_WAKE_UP_MESSAGE,
   formatBackgroundWorkFollowUp,
   type CompletedBackgroundWork,
   type PendingBackgroundCommand,
@@ -2304,15 +2306,9 @@ export class CodexDrive {
       return;
     }
 
+    const hasExtraInput = extraInput != null && extraInput.length > 0;
     const completions = active.completedBackgroundWork.splice(0);
-    const input: CodexUserInput[] = [];
-    if (completions.length > 0) {
-      input.push(toCodexText(formatBackgroundWorkFollowUp({ completions })));
-    }
-    if (extraInput != null && extraInput.length > 0) {
-      input.push(...extraInput);
-    }
-    if (input.length === 0) {
+    if (!hasExtraInput && completions.length === 0) {
       if (active.pendingCommands.size > 0 || active.pendingSubAgents.size > 0) {
         this.scheduleBackgroundWaitTimeout({ active });
       } else {
@@ -2327,6 +2323,34 @@ export class CodexDrive {
 
     this.clearBackgroundWaitTimer({ active });
     active.idleWaitingForBackground = false;
+    if (completions.length > 0) {
+      const callId = `bg_${active.codexTurnIds.size}_${Date.now()}`;
+      await server.request({
+        method: 'thread/inject_items',
+        params: {
+          threadId: active.threadId,
+          items: [
+            {
+              type: 'function_call',
+              call_id: callId,
+              name: BACKGROUND_WORK_TOOL_OUTPUT_NAME,
+              arguments: '{}',
+            },
+            {
+              type: 'function_call_output',
+              call_id: callId,
+              output: formatBackgroundWorkFollowUp({ completions }),
+            },
+          ],
+        },
+      });
+    }
+    const input: CodexUserInput[] = [
+      ...(completions.length > 0
+        ? [toCodexText(BACKGROUND_WORK_WAKE_UP_MESSAGE)]
+        : []),
+      ...(hasExtraInput ? extraInput : []),
+    ];
     const response = codexTurnResponseSchema.parse(
       await server.request({
         method: 'turn/start',
