@@ -6,8 +6,10 @@ import { InvalidArgumentError } from '../error/invalid-argument-error';
 const { atob } = globalThis;
 
 /**
- * Converts a data URL of type text/* to a text string.
+ * Converts a base64-encoded data URL of type text/* to a text string.
  *
+ * @deprecated Use `await (await fetch(dataUrl)).text()` or decode the base64
+ * payload directly. Will be removed in the next major version.
  * @throws {InvalidArgumentError} If the data URL is malformed or cannot be decoded.
  */
 export function getTextFromDataUrl(dataUrl: string): string {
