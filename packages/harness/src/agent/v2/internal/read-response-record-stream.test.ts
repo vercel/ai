@@ -551,6 +551,147 @@ describe('readResponseRecordStream', () => {
       { part: { type: 'session-idle' } },
     ]);
   });
+
+  test('retires the localTap replay buffer when abortSignal is already aborted before subscribing', async () => {
+    const world = new InMemoryWorld();
+    const tap = createLocalDriveStreamTap();
+    const driveEnd = new DelayedPromise<'ran' | 'skipped'>();
+    const abortController = new AbortController();
+    abortController.abort();
+
+    tap.publish({
+      record: {
+        part: { type: 'start-turn', submissionIds: ['p1'] },
+        key: 'turn-start:t1',
+      },
+    });
+
+    const reading = readAll(
+      readResponseRecordStream({
+        encryption,
+        world,
+        session,
+        startIndex: 0,
+        startSubmissionId: 'p1',
+        abortSignal: abortController.signal,
+        driveEnd: driveEnd.promise,
+        localTap: tap,
+      }),
+    );
+
+    expect(await reading).toEqual([]);
+
+    tap.publish({
+      record: {
+        part: { type: 'text-delta', id: 'a', delta: 'background' },
+        startId: 'a',
+      },
+    });
+
+    expect(tap.subscribe({ listener: () => {} })).toBeUndefined();
+    tap.complete();
+    driveEnd.resolve('ran');
+  });
+
+  test('discardReplayBuffer does not disrupt an already-subscribed live listener', () => {
+    const tap = createLocalDriveStreamTap();
+    const received: HarnessAgentStreamPartRecord[] = [];
+    const unsubscribe = tap.subscribe({
+      listener: record => received.push(record),
+    });
+
+    expect(unsubscribe).toBeDefined();
+    tap.discardReplayBuffer();
+    tap.publish({
+      record: {
+        part: { type: 'text-delta', id: 'a', delta: 'still-live' },
+        startId: 'a',
+      },
+    });
+
+    expect(received).toEqual([
+      {
+        part: { type: 'text-delta', id: 'a', delta: 'still-live' },
+        startId: 'a',
+      },
+    ]);
+    unsubscribe?.();
+    tap.complete();
+  });
+
+  test('falls back to the World stream when localTap exceeds maxReplayBufferRecords', async () => {
+    const world = new InMemoryWorld();
+    const tap = createLocalDriveStreamTap({ maxReplayBufferRecords: 2 });
+    const driveEnd = new DelayedPromise<'ran' | 'skipped'>();
+    const records: HarnessAgentStreamPartRecord[] = [
+      {
+        part: { type: 'start-turn', submissionIds: ['p1'] },
+        key: 'turn-start:t1',
+      },
+      { part: { type: 'text-delta', id: 'a', delta: 'one' }, startId: 'a' },
+      { part: { type: 'text-delta', id: 'a', delta: 'two' }, startId: 'a' },
+      { part: { type: 'session-idle' } },
+    ];
+
+    for (const record of records) {
+      tap.publish({ record });
+    }
+    await writeRecords({ world, records });
+    tap.complete();
+    driveEnd.resolve('ran');
+
+    const reading = readAll(
+      readResponseRecordStream({
+        encryption,
+        world,
+        session,
+        startIndex: 0,
+        startSubmissionId: 'p1',
+        driveEnd: driveEnd.promise,
+        localTap: tap,
+      }),
+    );
+
+    expect(await reading).toEqual(records);
+  });
+
+  test('falls back to the World stream when localTap exceeds maxReplayBufferBytes', async () => {
+    const world = new InMemoryWorld();
+    const tap = createLocalDriveStreamTap({ maxReplayBufferBytes: 32 });
+    const driveEnd = new DelayedPromise<'ran' | 'skipped'>();
+    const records: HarnessAgentStreamPartRecord[] = [
+      {
+        part: { type: 'start-turn', submissionIds: ['p1'] },
+        key: 'turn-start:t1',
+      },
+      {
+        part: { type: 'text-delta', id: 'a', delta: 'x'.repeat(64) },
+        startId: 'a',
+      },
+      { part: { type: 'session-idle' } },
+    ];
+
+    for (const record of records) {
+      tap.publish({ record, bytes: 20 });
+    }
+    await writeRecords({ world, records });
+    tap.complete();
+    driveEnd.resolve('ran');
+
+    const reading = readAll(
+      readResponseRecordStream({
+        encryption,
+        world,
+        session,
+        startIndex: 0,
+        startSubmissionId: 'p1',
+        driveEnd: driveEnd.promise,
+        localTap: tap,
+      }),
+    );
+
+    expect(await reading).toEqual(records);
+  });
 });
 
 describe('findLatestResponseStartTurnId', () => {

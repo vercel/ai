@@ -655,7 +655,10 @@ export function createStreamWriter(options: {
    * same-process stream fan-out while durable World persistence runs
    * asynchronously.
    */
-  onEmit?: (record: HarnessAgentStreamPartRecord) => void;
+  onEmit?: (options: {
+    record: HarnessAgentStreamPartRecord;
+    bytes: number;
+  }) => void;
   /**
    * When `true`, attaches epoch `timestamp` (ms) to each emitted record so
    * durable telemetry preserves original span timing across drives.
@@ -767,10 +770,13 @@ export function createStreamWriter(options: {
     sending ??= send();
     if (onEmit != null) {
       onEmit({
-        ...stampedRecord,
-        part: jsonDecodeSerializableValue({
-          value: encodedPart,
-        }) as HarnessAgentStreamPart,
+        record: {
+          ...stampedRecord,
+          part: jsonDecodeSerializableValue({
+            value: encodedPart,
+          }) as HarnessAgentStreamPart,
+        },
+        bytes: encodedBytes,
       });
     }
     observer?.observe({ part: record.part, startId: record.startId });
