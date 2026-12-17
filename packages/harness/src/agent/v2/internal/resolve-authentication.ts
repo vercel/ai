@@ -289,6 +289,44 @@ function getOrderedProviderNames(options: {
 }
 
 /**
+ * Resolves one direct provider's API key from its local host user credential
+ * store, forwarding any configured extra environment variables from `env`.
+ */
+async function resolveDirectProviderFromHostUserStore(options: {
+  readonly provider: string;
+  readonly providerConfig: HarnessV2DirectProviderAuthentication;
+  readonly env: Readonly<Record<string, string | undefined>>;
+}): Promise<ResolvedDirectAuthentication | undefined> {
+  const { provider, providerConfig, env } = options;
+  if (providerConfig.hostUserStore == null) {
+    return undefined;
+  }
+
+  const apiKey = await providerConfig.hostUserStore.read({ env });
+  if (!isNonEmptyString(apiKey)) {
+    return undefined;
+  }
+
+  const resolvedEnv: Record<string, string> = Object.create(null);
+  if (providerConfig.apiKeyEnvVars.length > 0) {
+    resolvedEnv[providerConfig.apiKeyEnvVars[0]] = apiKey;
+  }
+  for (const envVar of providerConfig.extraEnvVars ?? []) {
+    const value = env[envVar];
+    if (isNonEmptyString(value)) {
+      resolvedEnv[envVar] = value;
+    }
+  }
+
+  return {
+    mode: 'direct',
+    provider,
+    apiKey,
+    env: resolvedEnv,
+  };
+}
+
+/**
  * Resolves direct API-key authentication across declared providers.
  */
 async function resolveDirect(options: {
@@ -296,6 +334,7 @@ async function resolveDirect(options: {
   readonly explicitProvider?: string;
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly isExplicitEnv: boolean;
+  readonly readHostUserCredentials: boolean;
   readonly harnessId: string;
   readonly strictProvider: boolean;
 }): Promise<ResolvedDirectAuthentication | undefined> {
@@ -317,6 +356,19 @@ async function resolveDirect(options: {
     });
     if (resolved != null) {
       return resolved;
+    }
+  }
+
+  if (options.readHostUserCredentials) {
+    for (const provider of candidates) {
+      const resolved = await resolveDirectProviderFromHostUserStore({
+        provider,
+        providerConfig: options.directConfig.providers[provider],
+        env: options.env,
+      });
+      if (resolved != null) {
+        return resolved;
+      }
     }
   }
 
@@ -576,6 +628,7 @@ export async function resolveAuthentication(options: {
       explicitProvider: config.provider,
       env,
       isExplicitEnv,
+      readHostUserCredentials,
       harnessId,
       strictProvider: true,
     });
@@ -634,6 +687,7 @@ export async function resolveAuthentication(options: {
       explicitProvider: config.provider,
       env,
       isExplicitEnv,
+      readHostUserCredentials,
       harnessId,
       strictProvider: false,
     });
