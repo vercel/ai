@@ -434,11 +434,29 @@ function resolveClaudeConfigDirectory(options: {
 }
 
 /**
+ * Merges caller-provided environment overrides on top of `process.env` so
+ * helper-specific variables from `auth.env` take precedence while preserving
+ * host shell variables such as `PATH`, `HOME`, and `ComSpec`.
+ */
+function buildApiKeyHelperEnv(options: {
+  readonly env: Readonly<Record<string, string | undefined>>;
+}): NodeJS.ProcessEnv {
+  const merged: NodeJS.ProcessEnv = { ...process.env };
+  for (const [key, value] of Object.entries(options.env)) {
+    if (value !== undefined) {
+      merged[key] = value;
+    }
+  }
+  return merged;
+}
+
+/**
  * Runs an executable directly with arguments and returns its UTF-8 stdout.
  */
 type RunExecFile = (options: {
   readonly file: string;
   readonly args: readonly string[];
+  readonly env: Readonly<Record<string, string | undefined>>;
 }) => Promise<string>;
 
 /**
@@ -447,6 +465,7 @@ type RunExecFile = (options: {
  */
 type RunSystemShell = (options: {
   readonly command: string;
+  readonly env: Readonly<Record<string, string | undefined>>;
 }) => Promise<string>;
 
 /**
@@ -455,9 +474,11 @@ type RunSystemShell = (options: {
 async function defaultRunExecFile(options: {
   readonly file: string;
   readonly args: readonly string[];
+  readonly env: Readonly<Record<string, string | undefined>>;
 }): Promise<string> {
   const { stdout } = await execFileAsync(options.file, [...options.args], {
     encoding: 'utf8',
+    env: buildApiKeyHelperEnv({ env: options.env }),
     windowsHide: true,
   });
   return stdout;
@@ -469,9 +490,11 @@ async function defaultRunExecFile(options: {
  */
 async function defaultRunSystemShell(options: {
   readonly command: string;
+  readonly env: Readonly<Record<string, string | undefined>>;
 }): Promise<string> {
   const { stdout } = await execAsync(options.command, {
     encoding: 'utf8',
+    env: buildApiKeyHelperEnv({ env: options.env }),
     windowsHide: true,
   });
   return stdout;
@@ -485,6 +508,7 @@ async function defaultRunSystemShell(options: {
  */
 async function runApiKeyHelperCommand(options: {
   readonly command: string;
+  readonly env: Readonly<Record<string, string | undefined>>;
   readonly runExecFile?: RunExecFile;
   readonly runSystemShell?: RunSystemShell;
 }): Promise<string | undefined> {
@@ -497,6 +521,7 @@ async function runApiKeyHelperCommand(options: {
       output = await runExecFile({
         file: 'sh',
         args: ['-c', options.command],
+        env: options.env,
       });
     } catch (error) {
       if (
@@ -506,7 +531,10 @@ async function runApiKeyHelperCommand(options: {
       ) {
         return;
       }
-      output = await runSystemShell({ command: options.command });
+      output = await runSystemShell({
+        command: options.command,
+        env: options.env,
+      });
     }
     const trimmed = output.trim();
     return trimmed.length > 0 ? trimmed : undefined;
@@ -547,6 +575,7 @@ export function createClaudeCodeDirectHostUserStore(
 
       return runApiKeyHelperCommand({
         command,
+        env,
         runExecFile: options.runExecFile,
         runSystemShell: options.runSystemShell,
       });

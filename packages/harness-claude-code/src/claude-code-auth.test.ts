@@ -691,8 +691,31 @@ describe('createClaudeCodeDirectHostUserStore', () => {
     expect(runExecFile).toHaveBeenCalledExactlyOnceWith({
       file: 'sh',
       args: ['-c', command],
+      env: { CLAUDE_CONFIG_DIR: configDir },
     });
     expect(runSystemShell).not.toHaveBeenCalled();
+  });
+
+  test('forwards caller env overrides to the apiKeyHelper subprocess over process.env', async () => {
+    const configDir = await createTempDir();
+    await writeFile(
+      join(configDir, 'settings.json'),
+      JSON.stringify({
+        apiKeyHelper: 'printf "%s" "$TEST_API_KEY_HELPER_PROFILE"',
+      }),
+    );
+
+    vi.stubEnv('TEST_API_KEY_HELPER_PROFILE', 'sk-from-process-env');
+
+    const store = createClaudeCodeDirectHostUserStore();
+    expect(
+      await store.read({
+        env: {
+          CLAUDE_CONFIG_DIR: configDir,
+          TEST_API_KEY_HELPER_PROFILE: 'sk-from-auth-env',
+        },
+      }),
+    ).toBe('sk-from-auth-env');
   });
 
   test.each([1, 127])(
