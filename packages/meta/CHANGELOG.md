@@ -1,5 +1,16 @@
 # @ai-sdk/meta
 
+## 3.0.6
+
+### Patch Changes
+
+- 87af305: feat(meta): add Muse Realtime Voice (`muse-realtime-voice-1.0`) realtime model support
+- Updated dependencies [a32f3bd]
+- Updated dependencies [d4d07c1]
+- Updated dependencies [38a108e]
+  - @ai-sdk/openai@4.0.140
+  - @ai-sdk/provider-utils@5.0.96
+
 ## 3.0.5
 
 ### Patch Changes

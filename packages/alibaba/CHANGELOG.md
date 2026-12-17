@@ -1,5 +1,14 @@
 # @ai-sdk/alibaba
 
+## 2.0.108
+
+### Patch Changes
+
+- 35de659: feat(alibaba): support audio file parts as `input_audio` content
+- Updated dependencies [d4d07c1]
+- Updated dependencies [38a108e]
+  - @ai-sdk/provider-utils@5.0.96
+
 ## 2.0.107
 
 ### Patch Changes

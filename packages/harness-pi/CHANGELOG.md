@@ -1,5 +1,17 @@
 # @ai-sdk/harness-pi
 
+## 2.0.6
+
+### Patch Changes
+
+- 8e2562c: feat(harness-pi): support deferred MCP server tools via tool search for `mcpServers` configured with `deferLoading`
+- Updated dependencies [d4d07c1]
+- Updated dependencies [13b0b61]
+- Updated dependencies [38a108e]
+- Updated dependencies [20df747]
+  - @ai-sdk/provider-utils@5.0.96
+  - @ai-sdk/harness@2.0.6
+
 ## 2.0.5
 
 ### Patch Changes
