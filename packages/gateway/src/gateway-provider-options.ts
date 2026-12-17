@@ -54,6 +54,12 @@ export type GatewayProviderOptions<QUESTION_ID extends string = string> = {
    */
   [key: string]: unknown;
 
+  /**
+   * When `speed: 'fast'` (or a `-fast` model ID) is requested and no fast
+   * provider is available, fall back to the standard model. Defaults to `true`.
+   */
+  allowFallbackFromFast?: boolean;
+
   /** Request-scoped BYOK credentials to use instead of cached credentials. */
   byok?: Record<string, Array<Record<string, unknown>>>;
 
@@ -129,8 +135,12 @@ export type GatewayProviderOptions<QUESTION_ID extends string = string> = {
   /** Entity identifier against which quota is tracked. */
   quotaEntityId?: string;
 
-  /** Unified service tier intent. */
-  serviceTier?: 'flex' | 'priority';
+  /**
+   * Unified service tier intent. AI Gateway translates it into the tier
+   * option of the provider that serves the request. `'fast'` is an alias
+   * for `'priority'`.
+   */
+  serviceTier?: 'flex' | 'priority' | 'fast';
 
   /**
    * Set to `false` to stop AI Gateway from pinning and promoting providers
@@ -148,6 +158,11 @@ export type GatewayProviderOptions<QUESTION_ID extends string = string> = {
 
   /** Sort providers by a performance or cost metric before routing. */
   sort?: 'cost' | 'tps' | 'ttft';
+
+  /**
+   * Request the faster serving path (`'fast'`) for models that offer one.
+   */
+  speed?: 'fast';
 
   /** User-specified tags for reporting and filtering usage. */
   tags?: string[];
