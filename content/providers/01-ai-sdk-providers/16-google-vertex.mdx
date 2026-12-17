@@ -1351,6 +1351,8 @@ const { image } = await generateImage({
 });
 ```
 
+When Vertex returns usage metadata, `providerMetadata.vertex.usageMetadata` includes the original token counts, including counts by modality when available. The aggregate `usage` totals are unchanged.
+
 Gemini image models also support image editing by providing input images:
 
 ```ts
