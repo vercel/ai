@@ -2,6 +2,7 @@ import type { ToolSet } from '@ai-sdk/provider-utils';
 import { describe, expect, it } from 'vitest';
 import { createUIMessageSnapshot } from '../ui-message-stream/ui-message-snapshot';
 import type { TextUIPart, UIMessage } from '../ui/ui-messages';
+import { replaySources } from '../util/replay-snapshot';
 import type { EnrichedStreamPart } from './stream-text';
 import { createToolResultReplay } from './tool-result-replay';
 
@@ -34,6 +35,30 @@ function result(
 }
 
 describe('tool result replay', () => {
+  it('captures registered outputs by identity and restores them on each read', () => {
+    const prepare = createToolResultReplay();
+    const progress = { completed: 0 };
+    replaySources.set(progress, {
+      capture() {
+        const { completed } = progress;
+        return { restore: () => ({ completed }) };
+      },
+    });
+
+    progress.completed = 1;
+    const copy = result({ ...progress });
+    expect(prepare(copy)).toBe(copy);
+
+    const first = prepare(result(progress));
+    progress.completed = 2;
+    const second = prepare(result(progress));
+    const read = first.part;
+    if (read.type !== 'tool-result') throw new Error('Expected a tool result');
+    (read.output as typeof progress).completed = 3;
+    expect(first.part).toMatchObject({ output: { completed: 1 } });
+    expect(second.part).toMatchObject({ output: { completed: 2 } });
+  });
+
   it('materializes independent prefixes for late readers, including out-of-order yields', () => {
     const prepare = createToolResultReplay();
     const message = streamingMessage('one');

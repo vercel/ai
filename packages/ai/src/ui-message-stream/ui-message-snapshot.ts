@@ -1,29 +1,25 @@
 import type { UIMessage } from '../ui/ui-messages';
+import { replaySources } from '../util/replay-snapshot';
+
+type TextPrefix = { text: string };
+
+type StoredText = {
+  index: number;
+  prefix: TextPrefix;
+  length: number;
+  next: StoredText | undefined;
+};
 
 type SnapshotText = {
   index: number;
   text: string;
-  source: object;
+  prefixes: WeakMap<object, TextPrefix>;
   seeded: boolean;
 };
 
-// Only SDK-created messages have replay metadata. An arbitrary tool result
-// might have a parts property or its own serialization behavior.
-const snapshots = new WeakMap<
-  object,
-  { message: UIMessage; texts: SnapshotText[] }
->();
-
-export function getUIMessageSnapshot(value: unknown) {
-  return typeof value === 'object' && value != null
-    ? snapshots.get(value)
-    : undefined;
-}
-
-// processUIMessageStream appends to a text/reasoning part and creates a new
-// part on reset. Use an opaque key per part so old snapshots don't keep the
-// live part (including its future text and metadata) alive.
-const textSources = new WeakMap<object, object>();
+// Live part → replay buffer → longest text captured in that buffer.
+// Keeping an early snapshot must not keep the live part or later text alive.
+const textSources = new WeakMap<object, WeakMap<object, TextPrefix>>();
 
 export function createUIMessageSnapshot<UI_MESSAGE extends UIMessage>(
   message: UI_MESSAGE,
@@ -36,16 +32,79 @@ export function createUIMessageSnapshot<UI_MESSAGE extends UIMessage>(
       (part.type === 'text' || part.type === 'reasoning') &&
       part.state === 'streaming'
     ) {
-      let source = textSources.get(part);
-      if (source == null) {
-        source = {};
-        textSources.set(part, source);
+      let prefixes = textSources.get(part);
+      if (prefixes == null) {
+        prefixes = new WeakMap();
+        textSources.set(part, prefixes);
       }
-      texts.push({ index, text: part.text, source, seeded });
+      texts.push({ index, text: part.text, prefixes, seeded });
     }
   });
-  if (texts.length > 0) snapshots.set(snapshot, { message: snapshot, texts });
+  if (texts.length > 0) {
+    replaySources.set(snapshot, new UIMessageSource(snapshot, texts));
+  }
   return snapshot;
+}
+
+class UIMessageSource {
+  constructor(
+    private readonly message: UIMessage,
+    private readonly texts: SnapshotText[],
+  ) {}
+
+  capture(scope: object) {
+    const { message } = this;
+    if (!Array.isArray(message.parts)) return;
+    const parts = message.parts.slice();
+    // Most messages have one streaming part. Only allocate a record per prefix.
+    let texts: StoredText | undefined;
+    for (const { index, text, prefixes, seeded } of this.texts) {
+      const item = parts[index];
+      // A tool may edit, reorder or replace parts before yielding a snapshot.
+      if (
+        (item?.type !== 'text' && item?.type !== 'reasoning') ||
+        item.text !== text
+      ) {
+        continue;
+      }
+
+      let prefix = prefixes.get(scope);
+      // Only a caller-supplied initial message can be mutated outside of the
+      // reader. Don't scan growing strings on every ordinary delta.
+      if (prefix == null || (seeded && !text.startsWith(prefix.text))) {
+        prefix = { text };
+        prefixes.set(scope, prefix);
+      } else if (text.length > prefix.text.length) {
+        prefix.text = text;
+      }
+      texts = { index, prefix, length: text.length, next: texts };
+      parts[index] = { ...item, text: '' };
+    }
+    return texts && new StoredUIMessage({ ...message, parts }, texts);
+  }
+}
+
+class StoredUIMessage {
+  constructor(
+    private readonly message: UIMessage,
+    private readonly texts: StoredText,
+  ) {}
+
+  restore(): UIMessage {
+    const parts = this.message.parts.slice();
+    for (
+      let text: StoredText | undefined = this.texts;
+      text;
+      text = text.next
+    ) {
+      const { index, prefix, length } = text;
+      const part = parts[index];
+      if (part.type === 'text' || part.type === 'reasoning') {
+        parts[index] = { ...part, text: prefix.text.slice(0, length) };
+      }
+    }
+    return { ...this.message, parts };
+  }
 }
 
 // Native structured cloning also copies strings. For plain data (in particular
