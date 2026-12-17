@@ -320,13 +320,32 @@ function decodeCodexFxDocument(options: {
 }
 
 /**
+ * Returns true when a Codex CLI `auth.json` / keyring document resolves to
+ * ChatGPT OAuth mode, matching Codex's `AuthDotJson::resolved_mode()`.
+ */
+function isCodexChatgptAuthMode(options: {
+  document: Record<string, unknown>;
+}): boolean {
+  const { document } = options;
+  if (document.auth_mode != null) {
+    return document.auth_mode === 'chatgpt';
+  }
+  return (
+    document.OPENAI_API_KEY == null &&
+    document.personal_access_token == null &&
+    document.bedrock_api_key == null &&
+    document.bedrock_access_keys == null
+  );
+}
+
+/**
  * Decodes the Codex CLI's `auth.json` / keyring document format.
  */
 function decodeCodexNativeDocument(options: {
   document: Record<string, unknown>;
 }): HarnessV2LoginToken | undefined {
   const { document } = options;
-  if (document.auth_mode !== 'chatgpt' || !isRecord(document.tokens)) {
+  if (!isCodexChatgptAuthMode({ document }) || !isRecord(document.tokens)) {
     return;
   }
   const tokens = document.tokens;

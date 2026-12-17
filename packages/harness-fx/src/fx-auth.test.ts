@@ -302,6 +302,36 @@ describe('codex login provider', () => {
       expiresAt: 1_800_000_000_000,
       metadata: { accountId: 'acct_native' },
     });
+
+    const legacyNativeDecoded = codex.decodeEnv({
+      env: {
+        FX_CODEX_AUTH_JSON: JSON.stringify({
+          OPENAI_API_KEY: null,
+          tokens: {
+            access_token: jwt,
+            refresh_token: 'legacy_refresh',
+            account_id: 'acct_legacy',
+          },
+        }),
+      },
+    });
+    expect(legacyNativeDecoded).toEqual({
+      accessToken: jwt,
+      refreshToken: 'legacy_refresh',
+      expiresAt: 1_800_000_000_000,
+      metadata: { accountId: 'acct_legacy' },
+    });
+
+    expect(
+      codex.decodeEnv({
+        env: {
+          FX_CODEX_AUTH_JSON: JSON.stringify({
+            OPENAI_API_KEY: 'sk-test',
+            tokens: { access_token: jwt },
+          }),
+        },
+      }),
+    ).toBeUndefined();
   });
 
   test('reads and writes FX_HOME/chatgpt-auth.json and falls back to CODEX_HOME/auth.json and keyring', async () => {

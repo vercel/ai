@@ -207,6 +207,36 @@ describe('CODEX_AUTHENTICATION', () => {
         },
       }),
     ).toBeUndefined();
+
+    const decodedWithoutAuthMode = codexLogin.decodeEnv({
+      env: {
+        [CODEX_AUTH_JSON_ENV_VAR]: JSON.stringify({
+          OPENAI_API_KEY: null,
+          tokens: {
+            access_token: jwt,
+            refresh_token: 'legacy_refresh',
+            account_id: 'acct_legacy',
+          },
+        }),
+      },
+    });
+    expect(decodedWithoutAuthMode).toEqual({
+      accessToken: jwt,
+      refreshToken: 'legacy_refresh',
+      expiresAt: 1_800_000_000_000,
+      metadata: { accountId: 'acct_legacy' },
+    });
+
+    expect(
+      codexLogin.decodeEnv({
+        env: {
+          [CODEX_AUTH_JSON_ENV_VAR]: JSON.stringify({
+            OPENAI_API_KEY: 'sk-test',
+            tokens: { access_token: jwt },
+          }),
+        },
+      }),
+    ).toBeUndefined();
   });
 });
 
