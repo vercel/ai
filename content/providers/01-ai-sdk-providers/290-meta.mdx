@@ -467,76 +467,26 @@ const { video, providerMetadata } = await generateVideo({
 console.log(providerMetadata.meta);
 ```
 
-Prompt text is required for every request, including requests that supply
-reference media. Muse Video 2 generates MP4 clips (H.264 at a fixed 24 fps with
-AAC audio) from 4 to 30 seconds long (default 10 seconds) at 720p in `16:9`
-(default), `9:16`, `4:3`, `3:4`, `1:1`, or `21:9`. Standard `resolution` values
-matching Meta's documented 720p frame sizes (`1280x720`, `720x1280`, `960x720`,
-`720x960`, `720x720`, `1680x720`) are mapped to `720p` and imply the matching
-`ratio` when neither `aspectRatio` nor `providerOptions.meta.ratio` is set.
+Muse Video 2 generates MP4 clips with audio at a fixed 24 fps, 4 to 30 seconds
+long (default 10 seconds), at 720p in `16:9` (default), `9:16`, `4:3`, `3:4`,
+`1:1`, or `21:9`. Every request needs a prompt. Standard `resolution` values
+that match Meta's 720p frame sizes (`1280x720`, `720x1280`, `960x720`,
+`720x960`, `720x720`, `1680x720`) map to `720p` and the matching ratio. `seed`,
+`n > 1` per call, `last_frame` frame images, `fps` other than `24`, and
+`generateAudio: false` are unsupported and emit warnings.
 
-Video generation runs asynchronously on `/v1/videos`: `doStart` creates a job,
-and `doStatus` polls `/v1/videos/{video_id}` until `status` is `completed` or
-`failed`, then downloads the MP4 from `/v1/videos/{video_id}/content`.
-`experimental_generateVideo` orchestrates polling (configure cadence and timeout
-via the top-level `poll` option; Meta recommends polling every 10 to 20
-seconds), and `experimental_startVideo` / `experimental_getVideoStatus` expose
-the same flow for decoupled polling. Completed videos are retained by Meta for
-30 days after the job finishes (and are removed earlier if the project is
-deleted), so download them within that window.
+Generation is asynchronous: `experimental_generateVideo` creates a job, polls it
+until it finishes (Meta recommends polling every 10 to 20 seconds), and downloads
+the MP4. Meta keeps completed videos for 30 days.
 
-Audio is always generated alongside the video (`generateAudio: false` emits a
-warning), frame rate is fixed at 24 fps (`fps` values other than `24` emit a
-warning), and `seed`, `n > 1` per API call, and `last_frame` frame images are
-unsupported and emit warnings.
+### References and Continuation
 
-### References, Editing, and Continuation
-
-Reference media can be passed via standard `prompt.image`, `frameImages`
-(`first_frame`), `inputReferences`, or under `providerOptions.meta`:
-
-- **Input combinations**: Core normalization applies before the request reaches
-  Meta: when both `prompt.image` and a `first_frame` in `frameImages` are
-  provided, `first_frame` overrides `prompt.image` with a warning; when
-  `frameImages` is provided alongside `inputReferences`, `inputReferences` are
-  dropped with a warning.
-- **First frame and reference images** (`referenceImages`, up to 20): Meta does
-  not have a dedicated first-frame parameter, so `prompt.image` and
-  `first_frame` are sent as ordinary entries in `reference_images` (prepended
-  before any `providerOptions.meta.referenceImages`). Name them `@Image1`,
-  `@Image2`, and so on in the prompt and describe each image's role (for
-  example, the opening frame, a character, or a visual style).
-- **Reference videos** (`referenceVideos`, up to 5): name them `@Video1`,
-  `@Video2`, and so on in the prompt to edit, restyle, or match motion. Each
-  provider-option item accepts `{ videoUrl }`, `{ fileId }`, or `{ videoId }`.
-- **Reference audio** (`referenceAudios`, up to 5): name them `@Audio1`,
-  `@Audio2`, and so on in the prompt for voice or audio references. Each
-  provider-option item accepts `{ audioUrl }` or `{ fileId }`.
-- **Typed `inputReferences` URLs**: When passing non-image URLs through
-  `inputReferences`, use the `{ data, mediaType }` form so Meta routes them to
-  `reference_videos` or `reference_audios` (untyped URLs default to images with
-  a compatibility warning):
-
-```ts
-import { meta } from '@ai-sdk/meta';
-import { experimental_generateVideo as generateVideo } from 'ai';
-
-const edited = await generateVideo({
-  model: meta.video('muse-video-2.0'),
-  prompt:
-    'Restyle @Video1 as a hand-painted watercolor and narrate in the voice from @Audio1.',
-  inputReferences: [
-    { data: 'https://example.com/clip.mp4', mediaType: 'video/mp4' },
-    { data: 'https://example.com/voice.wav', mediaType: 'audio/wav' },
-  ],
-  duration: 4,
-  aspectRatio: '16:9',
-});
-```
-
-- **Clip continuation** (`previousVideo`): continue from the final frame of a
-  prior clip (`{ videoId }`, `{ fileId }`, or `{ videoUrl }`) and refer to it as
-  `"the previous video"` in the prompt:
+Name reference media in the prompt as `@Image1`, `@Video1`, `@Audio1`, and so
+on. `prompt.image` and a `first_frame` frame image are sent as ordinary
+reference images ahead of `referenceImages`, so describe their role in the
+prompt. Pass video or audio `inputReferences` with a `mediaType`; untyped URLs
+are sent as images with a warning. Use `previousVideo` to continue from the
+final frame of an earlier clip, and refer to it as "the previous video":
 
 ```ts
 import { meta, type MetaVideoModelOptions } from '@ai-sdk/meta';
@@ -547,7 +497,6 @@ const nextShot = await generateVideo({
   prompt:
     'Continue from the previous video. The paper boat drifts past a mossy stone as a golden leaf lands on the water.',
   duration: 4,
-  aspectRatio: '16:9',
   providerOptions: {
     meta: {
       previousVideo: { videoId: 'video_abc123' },
@@ -556,11 +505,10 @@ const nextShot = await generateVideo({
 });
 ```
 
-- **Input video constraints**: Every clip passed in `reference_videos` or
-  `previous_video` must be an MP4 or MOV container at 24 fps, match one of
-  Meta's documented 720p output frame sizes with no rotation metadata, be at
-  least 4 seconds long, and keep total input video across a request to at most
-  30 seconds.
+Input videos (`referenceVideos` and `previousVideo`) must be MP4 or MOV at
+24 fps, use one of the 720p frame sizes above with no rotation metadata, and be
+at least 4 seconds long. A request can include at most 30 seconds of input
+video in total.
 
 ### Video Model Options
 
@@ -584,32 +532,16 @@ The following options are available under `providerOptions.meta`. Their type is
 
 ### Video Provider Metadata and Errors
 
-Completed jobs return metadata under `providerMetadata.meta` (`MetaVideoProviderMetadata`):
+`providerMetadata.meta` (`MetaVideoProviderMetadata`) contains the job `id`
+(usable as `{ videoId }` in `previousVideo` or `referenceVideos`), `seconds`,
+`size`, `createdAt`, `completedAt`, `referenceVideoCount`, `hasPreviousVideo`,
+`usage` when Meta returns it, and a `videos` array with one entry per job.
 
-- **id**: Meta's video job ID (can be passed to `previousVideo` or
-  `referenceVideos` as `{ videoId }`).
-- **seconds**: Output clip length in whole seconds, parsed as a number.
-- **size**: Output dimensions string (for example `'1280x720'`).
-- **createdAt** / **completedAt**: Unix timestamps in seconds when returned.
-- **referenceVideoCount**: Number of `reference_videos` entries sent.
-- **hasPreviousVideo**: Whether `previous_video` was sent.
-- **usage**: When returned by Meta, includes `outputVideoSeconds`,
-  `inputVideoSeconds`, and `inputImages`.
-- **videos**: Array of per-job metadata objects (concatenated across calls when
-  generating multiple clips with `n > 1`).
-
-HTTP errors at create time (such as `400` validation or
-`content_policy_violation` rejections) throw non-retryable `APICallError` with
-the response status and Meta's error payload. Asynchronous jobs that end with
-`status: 'failed'` return `status: 'error'` from `experimental_getVideoStatus`
-with Meta's `code`, `message`, `retryable` flag, and optional `blockReasons` in
-both `error` and `providerMetadata.meta.error`; `experimental_generateVideo`
-throws an `Error` with that formatted message. If a job finishes
-(`status: 'completed'`) but downloading the MP4 from `/v1/videos/{video_id}/content`
-fails, `doStatus` throws `MetaVideoContentDeliveryError` (an `APICallError`
-subclass with `code: 'content_unavailable'`, `videoId`, `videoMetadata`, and
-`providerMetadata`), so callers can distinguish a rendered-but-undelivered clip
-from a failed render and retry delivery without creating a new job.
+A job that ends with `status: 'failed'` throws an error with Meta's `code`,
+`message`, `retryable` flag, and block reasons. If a job completes but its MP4
+cannot be downloaded, `MetaVideoContentDeliveryError`
+(`code: 'content_unavailable'`) carries the `videoId` and the job metadata, so a
+rendered clip is not mistaken for a failed render.
 
 ### Video Model Capabilities
 
