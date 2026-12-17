@@ -1,0 +1,146 @@
+---
+title: Uttapen
+description: Learn how to use the Uttapen provider for the AI SDK.
+---
+
+# Uttapen Provider
+
+[Uttapen](https://uttapen.ir/en) is an OpenAI-compatible gateway to 400+ models from OpenAI, Anthropic, Google, DeepSeek and more, with one API key and a prepaid wallet.
+
+The [Uttapen provider](https://github.com/uttapen-ir/uttapen-ai-sdk-provider) for the AI SDK supports:
+
+- **Language models**: streaming, tool calling, image input, structured output and reasoning
+- **Embedding models**
+- **Image models**
+- **Router models**: `uttapen/tuta`, `uttapen/rivan` and `uttapen/piko` select the underlying model per request
+
+Learn more in the [Uttapen documentation](https://uttapen.ir/en/docs).
+
+## Setup
+
+The Uttapen provider is available in the `uttapen-ai-sdk-provider` module. You can install it with:
+
+<InstallPackages packages="uttapen-ai-sdk-provider" />
+
+Create an API key in your [Uttapen dashboard](https://uttapen.ir/en) and set it as an environment variable:
+
+```bash
+UTTAPEN_API_KEY=your-api-key
+```
+
+## Provider Instance
+
+You can import the default provider instance `uttapen` from `uttapen-ai-sdk-provider`:
+
+```ts
+import { uttapen } from 'uttapen-ai-sdk-provider';
+```
+
+If you need a customized setup, you can import `createUttapen` from `uttapen-ai-sdk-provider` and create a provider instance with your settings:
+
+```ts
+import { createUttapen } from 'uttapen-ai-sdk-provider';
+
+const uttapen = createUttapen({
+  apiKey: process.env.UTTAPEN_API_KEY ?? '',
+});
+```
+
+You can use the following optional settings to customize the Uttapen provider instance:
+
+- **baseURL** _string_
+
+  Use a different URL prefix for API calls, e.g. to use proxy servers.
+  The default prefix is `https://api.uttapen.ir/v1`.
+
+- **apiKey** _string_
+
+  API key that is being sent using the `Authorization` header.
+  It defaults to the `UTTAPEN_API_KEY` environment variable.
+
+- **headers** _Record&lt;string,string&gt;_
+
+  Custom headers to include in the requests.
+
+- **fetch** _(input: RequestInfo, init?: RequestInit) => Promise&lt;Response&gt;_
+
+  Custom [fetch](https://developer.mozilla.org/en-US/docs/Web/API/fetch) implementation.
+  You can use it as a middleware to intercept requests,
+  or to provide a custom fetch implementation for e.g. testing.
+
+## Language Models
+
+You can create language models using a provider instance.
+The first argument is the model ID, for example:
+
+```ts
+const model = uttapen('uttapen/tuta');
+```
+
+Model IDs use the `vendor/model` form, e.g. `openai/gpt-5.4` or `anthropic/claude-sonnet-5.5`.
+The full list is available without an API key at `https://api.uttapen.ir/v1/models`.
+
+### Example
+
+You can use Uttapen language models to generate text with the `generateText` function:
+
+```ts
+import { uttapen } from 'uttapen-ai-sdk-provider';
+import { generateText } from 'ai';
+
+const { text } = await generateText({
+  model: uttapen('uttapen/tuta'),
+  prompt: 'Write a vegetarian lasagna recipe for 4 people.',
+});
+```
+
+Uttapen language models can also be used in the `streamText` function
+(see [AI SDK Core](/docs/ai-sdk-core)):
+
+```ts
+import { uttapen } from 'uttapen-ai-sdk-provider';
+import { streamText } from 'ai';
+
+const result = streamText({
+  model: uttapen('anthropic/claude-sonnet-5.5'),
+  prompt: 'Explain how a hash map works.',
+});
+
+for await (const delta of result.textStream) {
+  process.stdout.write(delta);
+}
+```
+
+## Embedding Models
+
+You can create embedding models using the `.embeddingModel()` factory method:
+
+```ts
+import { uttapen } from 'uttapen-ai-sdk-provider';
+import { embed } from 'ai';
+
+const { embedding } = await embed({
+  model: uttapen.embeddingModel('openai/text-embedding-3-small'),
+  value: 'sunny day at the beach',
+});
+```
+
+## Image Models
+
+You can create image models using the `.imageModel()` factory method:
+
+```ts
+import { uttapen } from 'uttapen-ai-sdk-provider';
+import { generateImage } from 'ai';
+
+const { image } = await generateImage({
+  model: uttapen.imageModel('openai/gpt-image-2'),
+  prompt: 'A lighthouse on a cliff at sunset',
+});
+```
+
+## Additional Resources
+
+- [Uttapen documentation](https://uttapen.ir/en/docs)
+- [Uttapen provider on GitHub](https://github.com/uttapen-ir/uttapen-ai-sdk-provider)
+- [Uttapen provider on npm](https://www.npmjs.com/package/uttapen-ai-sdk-provider)
