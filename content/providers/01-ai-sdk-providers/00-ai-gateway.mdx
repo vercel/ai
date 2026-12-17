@@ -2114,11 +2114,11 @@ The following gateway provider options are available:
 
 - **serviceTier** _'flex' | 'priority' | 'fast'_
 
-  Unified service tier intent. The gateway translates it into whichever
-  per-provider option each provider expects, and overrides any tier
-  also set in the per-provider options. `'fast'` is an alias for
-  `'priority'`. Leave unset for provider
-  default. See the [OpenAI](/providers/ai-sdk-providers/openai),
+  Unified service tier intent. On supported provider paths, the gateway
+  translates it into whichever per-provider option each provider expects, and
+  overrides any tier also set in the per-provider options. `'fast'` is an alias
+  for `'priority'`. Leave unset for provider default. See the
+  [OpenAI](/providers/ai-sdk-providers/openai),
   [Google Generative AI](/providers/ai-sdk-providers/google),
   and [Google Vertex AI](/providers/ai-sdk-providers/google-vertex)
   provider docs for tier semantics, model availability, and graceful
@@ -2153,14 +2153,15 @@ The following gateway provider options are available:
   models without a fast version, the option has no effect. See [Fast
   Mode](https://vercel.com/docs/ai-gateway/models-and-providers/fast-mode).
 
-  Example: `speed: 'fast'` with `anthropic/claude-opus-5.5` routes to
-  `anthropic/claude-opus-5.5-fast`.
+  Example: `speed: 'fast'` with `anthropic/claude-opus-5.5` tries
+  `anthropic/claude-opus-5.5-fast` first.
 
 - **allowFallbackFromFast** _boolean_
 
   When a fast request (through `speed: 'fast'` or a `-fast` model ID) can't be
   served by any fast provider, AI Gateway falls back to the standard model.
-  Set to `false` to fail the request instead. Defaults to `true`.
+  Set to `false` to skip the automatic attempt at the standard version.
+  Explicit `gateway.models` fallbacks still apply. Defaults to `true`.
 
 - **caching** _'auto'_
 
