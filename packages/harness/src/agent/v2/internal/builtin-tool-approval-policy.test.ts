@@ -1,6 +1,7 @@
 import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
 import { describe, expect, test, vi } from 'vitest';
 import {
+  allowsUngatedBuiltinTools,
   evaluateBuiltinToolApprovalPolicy,
   getUnsupportedRestrictiveBuiltinToolApprovalPolicyError,
   resolveBuiltinToolApprovalPolicy,
@@ -1074,5 +1075,90 @@ describe('file path rule matching', () => {
         getHomeDir,
       }),
     ).resolves.toEqual({ type: 'user-approval' });
+  });
+});
+
+describe('allowsUngatedBuiltinTools', () => {
+  test('returns true for default undefined policy and approve-all policies', () => {
+    expect(
+      allowsUngatedBuiltinTools({
+        policy: validateBuiltinToolApprovalPolicy({ policy: undefined }),
+      }),
+    ).toBe(true);
+
+    expect(
+      allowsUngatedBuiltinTools({
+        policy: validateBuiltinToolApprovalPolicy({
+          policy: { status: 'approved' },
+        }),
+      }),
+    ).toBe(true);
+
+    expect(
+      allowsUngatedBuiltinTools({
+        policy: validateBuiltinToolApprovalPolicy({
+          policy: {
+            status: 'approved',
+            overrides: {
+              bashCommands: {
+                status: 'approved',
+                rules: [{ prefix: ['git'], status: 'approved' }],
+              },
+              fileReads: {
+                status: 'approved',
+                rules: [{ path: '$WORKDIR/**', status: 'approved' }],
+              },
+            },
+          },
+        }),
+      }),
+    ).toBe(true);
+  });
+
+  test('returns false when default status, override status, or any rule is restrictive', () => {
+    expect(
+      allowsUngatedBuiltinTools({
+        policy: validateBuiltinToolApprovalPolicy({
+          policy: { status: 'user-approval' },
+        }),
+      }),
+    ).toBe(false);
+
+    expect(
+      allowsUngatedBuiltinTools({
+        policy: validateBuiltinToolApprovalPolicy({
+          policy: { status: 'denied' },
+        }),
+      }),
+    ).toBe(false);
+
+    expect(
+      allowsUngatedBuiltinTools({
+        policy: validateBuiltinToolApprovalPolicy({
+          policy: {
+            status: 'approved',
+            overrides: {
+              fileEdits: { status: 'user-approval' },
+            },
+          },
+        }),
+      }),
+    ).toBe(false);
+
+    expect(
+      allowsUngatedBuiltinTools({
+        policy: validateBuiltinToolApprovalPolicy({
+          policy: {
+            status: 'approved',
+            overrides: {
+              bashCommands: {
+                status: 'approved',
+                rules: [{ prefix: ['rm'], status: 'denied' }],
+              },
+            },
+          },
+        }),
+      }),
+    ).toBe(false);
   });
 });

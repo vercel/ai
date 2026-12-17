@@ -163,6 +163,7 @@ async function setup() {
     gateBuiltinTool,
     sandbox,
     trustPolicy,
+    allowUngatedBuiltinTools: true,
     stopAbortSignal: abortController.signal,
     yieldAbortSignal: yieldController.signal,
   });
@@ -212,6 +213,7 @@ describe('createDriveContext', () => {
     expect(context.gateBuiltinTool).toBe(gateBuiltinTool);
     expect(context.sandbox).toBe(sandbox);
     expect(context.trustPolicy).toBe(trustPolicy);
+    expect(context.allowUngatedBuiltinTools).toBe(true);
     expect(context.finishStep).toBe(finishStep);
     expect(context.finishTurn).toBe(finishTurn);
     expect(context.stopAbortSignal).toBe(abortController.signal);
