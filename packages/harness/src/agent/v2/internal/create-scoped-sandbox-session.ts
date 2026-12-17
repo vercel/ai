@@ -108,6 +108,12 @@ function resolveScopedPath(options: {
   if (path === undefined) {
     return workDir;
   }
+  if (path === '~' || path.startsWith('~/') || path.startsWith('~\\')) {
+    throw new Error(
+      `Scoped sandbox session does not support home-relative paths: '${path}'. ` +
+        'Use a path relative to the workspace or an absolute path instead.',
+    );
+  }
   return isAbsolutePathForRoot({ path, root: workDir })
     ? path
     : joinSandboxPath({ base: workDir, paths: [path] });

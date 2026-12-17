@@ -66,6 +66,27 @@ describe('createScopedSandboxSession', () => {
     });
   });
 
+  test('rejects home-relative paths without calling the underlying sandbox', async () => {
+    const base = createMockSandboxSession();
+    const scoped = createScopedSandboxSession({
+      session: base,
+      workDir: '/workspace/session-1',
+    });
+    for (const path of [
+      '~',
+      '~/',
+      '~/../protected.txt',
+      '~\\..\\protected.txt',
+    ]) {
+      expect(() => scoped.stat({ path })).toThrow(/home-relative paths/);
+      expect(() => scoped.writeTextFile({ path, content: 'x' })).toThrow(
+        /home-relative paths/,
+      );
+    }
+    expect(base.stat).not.toHaveBeenCalled();
+    expect(base.writeTextFile).not.toHaveBeenCalled();
+  });
+
   test('resolves relative paths against workDir and preserves absolute paths on all file methods', async () => {
     const base = createMockSandboxSession();
     const scoped = createScopedSandboxSession({
