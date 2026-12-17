@@ -2148,5 +2148,53 @@ describe('createLog lookups', () => {
         }),
       ).resolves.toBe(true);
     });
+
+    test('skips pre-write events.list for fenced in-band appends and appendFresh', async () => {
+      const { world, log } = await setup();
+      await log.refresh();
+      await log.armFence();
+
+      const listSpy = vi.spyOn(world.events, 'list');
+
+      await expect(
+        log.append({
+          type: 'drive-start',
+          id: 'drive-start:fenced',
+          data: { driveId: 'fenced' },
+        }),
+      ).resolves.toBe(true);
+      await expect(
+        log.appendFresh({
+          type: 'submission',
+          id: 'sub-fresh-1',
+          data: {
+            type: 'prompt',
+            message: { role: 'user', content: 'hi' },
+            settings: {
+              activeTools: [],
+              skills: [],
+            },
+          },
+        }),
+      ).resolves.toBe(true);
+
+      expect(listSpy).not.toHaveBeenCalled();
+
+      await expect(
+        log.append({
+          type: 'drive-start',
+          id: 'drive-start:fenced',
+          data: { driveId: 'fenced' },
+        }),
+      ).resolves.toBe(false);
+      await expect(
+        log.append({
+          type: 'drive-start',
+          id: 'drive-start:fenced',
+          data: { driveId: 'different' },
+        }),
+      ).rejects.toThrow('event ID already has different content');
+      expect(listSpy).not.toHaveBeenCalled();
+    });
   });
 });

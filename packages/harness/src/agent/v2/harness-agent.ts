@@ -95,8 +95,10 @@ import {
   type HarnessAgentStreamWriter,
 } from './internal/create-stream-writer';
 import {
+  createLocalDriveStreamTap,
   findLatestResponseStartTurnId,
   readResponseRecordStream,
+  type LocalDriveStreamTap,
 } from './internal/read-response-record-stream';
 import {
   attachSessionDrive,
@@ -510,6 +512,16 @@ export class HarnessAgent<
   private readonly localDriveStartIndices = new WeakMap<
     Promise<HarnessAgentDriveOutcome>,
     Promise<number>
+  >();
+
+  /**
+   * In-process stream taps for local drives started by `stream()` /
+   * `generate()`, keyed by their drive promise so `openStream()` can consume
+   * records synchronously without round-tripping through the World stream.
+   */
+  private readonly localDriveStreamTaps = new WeakMap<
+    Promise<HarnessAgentDriveOutcome>,
+    LocalDriveStreamTap
   >();
 
   /**
@@ -1312,7 +1324,28 @@ export class HarnessAgent<
      */
     queueJobId?: string;
   }): Promise<HarnessAgentDriveOutcome> {
-    const { session, queueJobId } = options;
+    return this.driveInternal({
+      session: options.session,
+      queueJobId: options.queueJobId,
+      trackStartIndex: true,
+      createTap: false,
+    });
+  }
+
+  /**
+   * Claims and runs a session drive, optionally reusing a pre-refreshed log
+   * and publishing stream records to an in-process tap for same-process
+   * consumers.
+   */
+  private driveInternal(options: {
+    session: HarnessAgentSession;
+    queueJobId?: string;
+    initialLog?: HarnessAgentLog;
+    trackStartIndex: boolean;
+    createTap: boolean;
+  }): Promise<HarnessAgentDriveOutcome> {
+    const { session, queueJobId, initialLog, trackStartIndex, createTap } =
+      options;
     const { runId } = session;
     const streamName = session.getStreamName();
     this.connectQueue();
@@ -1320,26 +1353,44 @@ export class HarnessAgent<
 
     if (!claimSessionDrive({ world: this.world, session })) {
       const skipped = Promise.resolve<HarnessAgentDriveOutcome>('skipped');
-      this.localDriveStartIndices.set(
-        skipped,
-        this.world.streams
-          .getInfo(runId, streamName)
-          .then(info => info.tailIndex + 1),
-      );
+      if (trackStartIndex) {
+        this.localDriveStartIndices.set(
+          skipped,
+          this.world.streams
+            .getInfo(runId, streamName)
+            .then(info => info.tailIndex + 1),
+        );
+      }
       return skipped;
     }
-    const startIndexPromise = this.world.streams
-      .getInfo(runId, streamName)
-      .then(info => info.tailIndex + 1);
+    const startIndexPromise = trackStartIndex
+      ? this.world.streams
+          .getInfo(runId, streamName)
+          .then(info => info.tailIndex + 1)
+      : undefined;
+    const localTap = createTap ? createLocalDriveStreamTap() : undefined;
     const drivePromise = (async (): Promise<HarnessAgentDriveOutcome> => {
       try {
-        await startIndexPromise;
-        return await this.runDrive({ session, queueJobId });
+        if (startIndexPromise != null) {
+          await startIndexPromise;
+        }
+        return await this.runDrive({
+          session,
+          queueJobId,
+          initialLog,
+          localTap,
+        });
       } finally {
+        localTap?.complete();
         releaseSessionDrive({ world: this.world, session });
       }
     })();
-    this.localDriveStartIndices.set(drivePromise, startIndexPromise);
+    if (startIndexPromise != null) {
+      this.localDriveStartIndices.set(drivePromise, startIndexPromise);
+    }
+    if (localTap != null) {
+      this.localDriveStreamTaps.set(drivePromise, localTap);
+    }
     attachSessionDrive({ world: this.world, session, driveEnd: drivePromise });
     return drivePromise;
   }
@@ -1389,6 +1440,7 @@ export class HarnessAgent<
     readonly submissionId: string;
     readonly runtimeContext: RUNTIME_CONTEXT;
     readonly toolsContext: InferToolSetContext<TUserTools>;
+    readonly log: HarnessAgentLog;
   }> {
     const { session, prompt, messages, callOptions } = options;
     const prepared = await this.preparePromptCall({
@@ -1415,7 +1467,7 @@ export class HarnessAgent<
             }),
           }
         : undefined;
-    await log.append({
+    await log.appendFresh({
       type: 'submission',
       id: submissionId,
       data: {
@@ -1430,6 +1482,7 @@ export class HarnessAgent<
       submissionId,
       runtimeContext: prepared.runtimeContext,
       toolsContext: prepared.toolsContext,
+      log,
     };
   }
 
@@ -1524,6 +1577,11 @@ export class HarnessAgent<
       return sharedLog;
     };
 
+    const driveEnd = end.type === 'local-drive' ? end.drive : undefined;
+    const localTap =
+      driveEnd != null ? this.localDriveStreamTaps.get(driveEnd) : undefined;
+    let resolveStartIndex: (() => Promise<number>) | undefined;
+
     switch (start.type) {
       case 'latest-api-response': {
         const log = await getLog();
@@ -1544,7 +1602,11 @@ export class HarnessAgent<
         if (end.type === 'local-drive') {
           const driveStartIndex = this.localDriveStartIndices.get(end.drive);
           if (driveStartIndex != null) {
-            startIndex = await driveStartIndex;
+            if (localTap != null) {
+              resolveStartIndex = () => driveStartIndex;
+            } else {
+              startIndex = await driveStartIndex;
+            }
           }
         }
         break;
@@ -1556,12 +1618,14 @@ export class HarnessAgent<
             'HarnessAgent.readStream: unknown local drive promise.',
           );
         }
-        startIndex = await driveStartIndex;
+        if (localTap != null) {
+          resolveStartIndex = () => driveStartIndex;
+        } else {
+          startIndex = await driveStartIndex;
+        }
         break;
       }
     }
-
-    const driveEnd = end.type === 'local-drive' ? end.drive : undefined;
 
     let initialRuntimeContext =
       initialContext?.runtimeContext ??
@@ -1657,6 +1721,8 @@ export class HarnessAgent<
         startIndex,
         abortSignal,
         driveEnd,
+        localTap,
+        resolveStartIndex,
       }),
       abortSignal,
       tools: this.tools,
@@ -2117,7 +2183,11 @@ export class HarnessAgent<
         isTurnPaused({ log })
       ) {
         await this.continue({ session });
-        const drive = this.drive({ session });
+        const drive = this.driveInternal({
+          session,
+          trackStartIndex: true,
+          createTap: true,
+        });
         void drive.catch(() => {});
 
         return this.openStream({
@@ -2189,7 +2259,12 @@ export class HarnessAgent<
       if (selectedClientResults.length > 0) {
         await appendClientToolResults({ log, results: selectedClientResults });
       }
-      const drive = this.drive({ session });
+      const drive = this.driveInternal({
+        session,
+        initialLog: log,
+        trackStartIndex: true,
+        createTap: true,
+      });
       void drive.catch(() => {});
 
       return this.openStream({
@@ -2214,7 +2289,11 @@ export class HarnessAgent<
         await waitForSettlingDrive({ world: this.world, session, log });
         if (isTurnPaused({ log })) {
           await this.continue({ session });
-          const drive = this.drive({ session });
+          const drive = this.driveInternal({
+            session,
+            trackStartIndex: true,
+            createTap: true,
+          });
           void drive.catch(() => {});
 
           return this.openStream({
@@ -2227,23 +2306,25 @@ export class HarnessAgent<
       }
     }
 
-    const { submissionId, runtimeContext, toolsContext } =
+    const { submissionId, runtimeContext, toolsContext, log } =
       await this.submitPrompt({
         session,
         prompt: call.prompt,
         messages: call.messages,
         callOptions: call.options,
       });
-    const encryption = await this.getStorageEncryption({ session });
-    const log = createLog({ world: this.world, runId, encryption });
-    await log.refresh();
     const drive =
       isAwaitingToolApproval({ log }) ||
       isAwaitingClientToolResult({ log }) ||
       isTurnPaused({ log })
         ? undefined
         : (getActiveSessionDrive({ world: this.world, session }) ??
-          this.drive({ session }));
+          this.driveInternal({
+            session,
+            initialLog: log,
+            trackStartIndex: false,
+            createTap: true,
+          }));
     void drive?.catch(() => {});
 
     return this.openStream({
@@ -2566,6 +2647,17 @@ export class HarnessAgent<
      * ID of the queue job whose delivery runs the drive.
      */
     queueJobId?: string;
+
+    /**
+     * Pre-refreshed log from the caller (`startResponse()`), reused on the
+     * first pass to avoid a redundant `world.events.list()` round-trip.
+     */
+    initialLog?: HarnessAgentLog;
+
+    /**
+     * Optional in-process stream tap for same-process consumers.
+     */
+    localTap?: LocalDriveStreamTap;
   }): Promise<SessionDriveOutcome> {
     this.assertSupportedBuiltinToolApprovalPolicy();
     const agentId = this.durable ? this.id : undefined;
@@ -2581,18 +2673,28 @@ export class HarnessAgent<
       session: options.session,
     });
     let backstopScheduled = false;
-    const onBeforeStart = async (): Promise<void> => {
+    const onBeforeStart = async (beforeStartOptions?: {
+      deadline?: Date;
+    }): Promise<void> => {
       if (backstopScheduled) return;
       backstopScheduled = true;
-      await this.sendBackstop({ runId: options.session.runId });
+      await this.sendBackstop({
+        runId: options.session.runId,
+        deadline: beforeStartOptions?.deadline,
+      });
     };
+    let initialLog = options.initialLog;
     let ran = false;
     for (;;) {
+      const passInitialLog = initialLog;
+      initialLog = undefined;
       const pass = await runDrivePass({
         encryption,
         world: this.world,
         session: options.session,
         queueJobId: options.queueJobId,
+        initialLog: passInitialLog,
+        localTap: options.localTap,
         scheduleRetry,
         onBeforeStart,
         harness: this.harness,
@@ -2661,11 +2763,15 @@ export class HarnessAgent<
    * Sends a backstop for a drive of the session that is about to start, if
    * the agent is durable.
    */
-  private async sendBackstop(options: { runId: string }): Promise<void> {
+  private async sendBackstop(options: {
+    runId: string;
+    deadline?: Date;
+  }): Promise<void> {
     if (!this.durable || this.id == null) return;
     await sendDurableHarnessAgentBackstop({
       world: this.world,
       queueJob: { runId: options.runId, agentId: this.id },
+      deadline: options.deadline,
     });
   }
 }
@@ -2788,6 +2894,16 @@ async function runDrivePass(options: {
   queueJobId?: string;
 
   /**
+   * Pre-refreshed log to reuse on the first pass of a local drive.
+   */
+  initialLog?: HarnessAgentLog;
+
+  /**
+   * Optional in-process stream tap for same-process consumers.
+   */
+  localTap?: LocalDriveStreamTap;
+
+  /**
    * Schedules a retry queue job when a durable direct drive fails with a
    * non-permanent error and leaves the turn unfinished.
    */
@@ -2797,7 +2913,7 @@ async function runDrivePass(options: {
    * Called right before `startDrive` appends `drive-start` when open work is
    * confirmed, so backstops are never scheduled for idle sessions.
    */
-  onBeforeStart?: () => Promise<void>;
+  onBeforeStart?: (options?: { deadline?: Date }) => Promise<void>;
 
   /**
    * Harness adapter that drives the session.
@@ -2953,14 +3069,20 @@ async function runDrivePass(options: {
       (yieldTimer as { unref?: () => void }).unref?.();
     }
 
-    log = createLog({
-      world,
-      runId,
-      encryption,
-      onFenceRefused: () => {
-        stopController.abort(new HarnessDriveSupersededError());
-      },
-    });
+    const onFenceRefused = () => {
+      stopController.abort(new HarnessDriveSupersededError());
+    };
+    if (options.initialLog != null) {
+      log = options.initialLog;
+      log.setOnFenceRefused(onFenceRefused);
+    } else {
+      log = createLog({
+        world,
+        runId,
+        encryption,
+        onFenceRefused,
+      });
+    }
     const driveLogForObservers = log;
     const observerContextCache = new Map<
       string,
@@ -3077,6 +3199,10 @@ async function runDrivePass(options: {
       session,
       abortSignal: stopAbortSignal,
       observer: streamObserver,
+      onEmit:
+        options.localTap != null
+          ? record => options.localTap!.publish({ record })
+          : undefined,
       recordTimestamps: telemetryActive,
     });
 
@@ -3124,7 +3250,11 @@ async function runDrivePass(options: {
         session,
         tools: userTools,
         builtinTools: harness.builtinTools,
-        onBeforeStart: options.onBeforeStart,
+        onBeforeStart:
+          options.onBeforeStart != null
+            ? () => options.onBeforeStart!({ deadline: runtimeDeadline })
+            : undefined,
+        skipInitialRefresh: options.initialLog != null,
         driveIdentity: {
           driveId,
           ...(runtimeDeadline != null && {
@@ -3563,6 +3693,9 @@ async function runDrivePass(options: {
       stopCrashListener?.();
       stopPauseListener?.();
       clearTimeout(yieldTimer);
+      if (options.initialLog != null) {
+        log?.setOnFenceRefused(undefined);
+      }
       try {
         await Promise.all([writer?.flush(), lifecycleObserver?.flush()]);
       } finally {

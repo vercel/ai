@@ -8567,4 +8567,38 @@ describe('non-durable checkpoints (exportCheckpoint / createSession({ resumeFrom
     await agent.generate({ session, prompt: 'turn 3' });
     expect(seenPromptCounts).toEqual([1, 2, 3]);
   });
+
+  test('streams local drives via in-process tap without World stream reads or redundant events.list RPCs', async () => {
+    const world = new InMemoryWorld();
+    const agent = new HarnessAgent({
+      harness: createFakeHarness(),
+      world,
+      getSandboxSession,
+    });
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+
+    const listSpy = vi.spyOn(world.events, 'list');
+    const getInfoSpy = vi.spyOn(world.streams, 'getInfo');
+    const getStreamSpy = vi.spyOn(world.streams, 'get');
+    const writeStreamSpy = vi.spyOn(world.streams, 'write');
+
+    const result = await agent.stream({ session, prompt: 'hi there' });
+    expect(await result.text).toBe('echo: hi there');
+
+    const outputStreamName = session.getStreamName();
+    expect(
+      getInfoSpy.mock.calls.filter(([, name]) => name === outputStreamName),
+    ).toEqual([]);
+    expect(
+      getStreamSpy.mock.calls.filter(([, name]) => name === outputStreamName),
+    ).toEqual([]);
+    expect(
+      writeStreamSpy.mock.calls.filter(([, name]) => name === outputStreamName)
+        .length,
+    ).toBeGreaterThan(0);
+    expect(listSpy.mock.calls.length).toBeLessThanOrEqual(5);
+
+    const replayed = await agent.readStream({ session });
+    expect(await replayed.text).toBe('echo: hi there');
+  });
 });

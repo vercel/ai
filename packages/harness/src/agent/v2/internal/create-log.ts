@@ -1034,6 +1034,13 @@ export type HarnessAgentLog = {
   append(event: HarnessAgentLogEvent): Promise<boolean>;
 
   /**
+   * Appends an event whose ID is freshly generated, skipping the pre-write
+   * `world.events.list()` check. Local idempotency (`isCommitted`), in-band
+   * fencing, and write-error reconciliation still apply unchanged.
+   */
+  appendFresh(event: HarnessAgentLogEvent): Promise<boolean>;
+
+  /**
    * Registers a callback for matching new events and returns an unsubscribe
    * function. Each matching canonical event first observed while registered is
    * delivered once, in committed order, with an independent payload snapshot.
@@ -1298,6 +1305,19 @@ export type HarnessAgentLog = {
    * World's writer fence.
    */
   isFenceRefused(): boolean;
+
+  /**
+   * Returns whether the log has already observed the World's in-band sequence
+   * counter from a previous refresh or write, so `armFence()` will not need to
+   * probe the World.
+   */
+  hasObservedSeqInBand(): boolean;
+
+  /**
+   * Updates the callback invoked once when an in-band write is refused by the
+   * World's writer fence.
+   */
+  setOnFenceRefused(callback: (() => void) | undefined): void;
 };
 
 const LOG_STEP_NAME = 'harness-agent-log';
@@ -1564,12 +1584,14 @@ export function createLog({
   world,
   runId,
   encryption,
-  onFenceRefused,
+  onFenceRefused: initialOnFenceRefused,
 }: CreateLogOptions): HarnessAgentLog {
+  let onFenceRefused = initialOnFenceRefused;
   const listeners = new Set<LogListener>();
   const byId = new Map<string, LogRecord>();
   const evictedProgressIds = new Set<string>();
   const hintStreamName = runId + '_harness_agent_log_hints';
+  const hintWriterId = createUlid();
   let position = 0;
   let cursor: string | undefined;
   let queue: Promise<unknown> = Promise.resolve();
@@ -2208,7 +2230,9 @@ export function createLog({
     publishingHint = true;
     hintRequested = false;
     void Promise.resolve()
-      .then(() => world.streams.write(runId, hintStreamName, '\n'))
+      .then(() =>
+        world.streams.write(runId, hintStreamName, `${hintWriterId}\n`),
+      )
       .catch(() => {})
       .finally(() => {
         publishingHint = false;
@@ -2294,6 +2318,11 @@ export function createLog({
      * Encoded envelope reused unchanged by physical resend attempts.
      */
     bytes: Uint8Array;
+    /**
+     * Whether the caller guarantees the event ID is freshly generated, so a
+     * pre-write remote list check can be skipped.
+     */
+    skipPreRefresh?: boolean;
   }): Promise<boolean> {
     if (writeFailure) throw writeFailure;
     checkLookups();
@@ -2301,8 +2330,14 @@ export function createLog({
     if (useInBand && fenceRefused) {
       throw refuseFence();
     }
-    await refreshUnlocked();
     if (isCommitted({ event: options.event })) return false;
+    const canSkipPreRefresh =
+      options.skipPreRefresh === true ||
+      (useInBand && expectedSeqInBand != null);
+    if (!canSkipPreRefresh) {
+      await refreshUnlocked();
+      if (isCommitted({ event: options.event })) return false;
+    }
     if (
       useInBand &&
       expectedSeqInBand != null &&
@@ -2464,11 +2499,28 @@ export function createLog({
         reader = stream.getReader();
         current.reader = reader;
         scheduleRefresh();
+        const hintDecoder = new TextDecoder();
+        let hintBuffer = '';
         while (!abortSignal.aborted) {
           const chunk = await reader.read();
           if (chunk.done) break;
           received = true;
-          scheduleRefresh();
+          hintBuffer += hintDecoder.decode(chunk.value, { stream: true });
+          let hasForeignHint = false;
+          for (
+            let newlineIndex = hintBuffer.indexOf('\n');
+            newlineIndex !== -1;
+            newlineIndex = hintBuffer.indexOf('\n')
+          ) {
+            const line = hintBuffer.slice(0, newlineIndex);
+            hintBuffer = hintBuffer.slice(newlineIndex + 1);
+            if (line !== hintWriterId) {
+              hasForeignHint = true;
+            }
+          }
+          if (hasForeignHint) {
+            scheduleRefresh();
+          }
         }
       } catch {
       } finally {
@@ -2484,37 +2536,53 @@ export function createLog({
     }
   }
 
+  function appendEvent(options: {
+    event: HarnessAgentLogEvent;
+    skipPreRefresh?: boolean;
+  }): Promise<boolean> {
+    const { event, skipPreRefresh } = options;
+    const encoded = jsonEncodeSerializableValue({
+      value: {
+        type: event.type,
+        data: event.data,
+        id: event.id,
+      } as SerializableValue,
+    });
+    const snapshot = jsonDecodeSerializableValue({
+      value: encoded,
+    }) as HarnessAgentLogEvent;
+    const bytes = new TextEncoder().encode(
+      encodeJSONRecord({
+        record: { version: 1, event: encoded },
+        field: 'event',
+      }),
+    );
+    return exclusive(async () => {
+      if (writeFailure) throw writeFailure;
+      checkLookups();
+      let encrypted: Uint8Array;
+      try {
+        encrypted = await encryption.encrypt({ data: bytes });
+      } catch (error) {
+        if (HarnessStorageEncryptionError.isInstance(error))
+          writeFailure = error;
+        throw error;
+      }
+      return appendUnlocked({
+        event: snapshot,
+        bytes: encrypted,
+        skipPreRefresh,
+      });
+    });
+  }
+
   return {
-    async append(event) {
-      const encoded = jsonEncodeSerializableValue({
-        value: {
-          type: event.type,
-          data: event.data,
-          id: event.id,
-        } as SerializableValue,
-      });
-      const snapshot = jsonDecodeSerializableValue({
-        value: encoded,
-      }) as HarnessAgentLogEvent;
-      const bytes = new TextEncoder().encode(
-        encodeJSONRecord({
-          record: { version: 1, event: encoded },
-          field: 'event',
-        }),
-      );
-      return exclusive(async () => {
-        if (writeFailure) throw writeFailure;
-        checkLookups();
-        let encrypted: Uint8Array;
-        try {
-          encrypted = await encryption.encrypt({ data: bytes });
-        } catch (error) {
-          if (HarnessStorageEncryptionError.isInstance(error))
-            writeFailure = error;
-          throw error;
-        }
-        return appendUnlocked({ event: snapshot, bytes: encrypted });
-      });
+    append(event) {
+      return appendEvent({ event });
+    },
+
+    appendFresh(event) {
+      return appendEvent({ event, skipPreRefresh: true });
     },
 
     refresh() {
@@ -2551,6 +2619,14 @@ export function createLog({
 
     isFenceRefused() {
       return fenceRefused;
+    },
+
+    hasObservedSeqInBand() {
+      return observedSeqInBand != null;
+    },
+
+    setOnFenceRefused(callback) {
+      onFenceRefused = callback;
     },
 
     getSubmissions() {
