@@ -54,6 +54,18 @@ describe('createScopedSandboxSession', () => {
     });
   });
 
+  test('resolves drive-prefixed paths relative to workDir on a POSIX sandbox', async () => {
+    const base = createMockSandboxSession();
+    const scoped = createScopedSandboxSession({
+      session: base,
+      workDir: '/workspace/session-1',
+    });
+    await scoped.stat({ path: 'C:/../sibling/file.txt' });
+    expect(base.stat).toHaveBeenCalledWith({
+      path: '/workspace/session-1/sibling/file.txt',
+    });
+  });
+
   test('resolves relative paths against workDir and preserves absolute paths on all file methods', async () => {
     const base = createMockSandboxSession();
     const scoped = createScopedSandboxSession({

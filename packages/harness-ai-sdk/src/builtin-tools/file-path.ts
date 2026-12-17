@@ -22,7 +22,7 @@ export function assertSupportedFilePath(options: {
   readonly path: string;
 }): void {
   const { toolName, path } = options;
-  if (path === '~' || path.startsWith('~/')) {
+  if (path === '~' || path.startsWith('~/') || path.startsWith('~\\')) {
     throw new Error(
       `The ${toolName} tool does not support home-relative paths: '${path}'. ` +
         'Use a path relative to the workspace or an absolute path instead.',

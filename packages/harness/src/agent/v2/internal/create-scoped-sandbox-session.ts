@@ -8,7 +8,11 @@ import {
   type Experimental_WritableSandboxProcess as WritableSandboxProcess,
 } from '@ai-sdk/provider-utils';
 import type { HarnessV2NetworkSandboxSession } from '../../../v2/harness-v2-network-sandbox-session';
-import { isAbsoluteSandboxPath, joinSandboxPath } from './sandbox-path';
+import {
+  isAbsolutePathForRoot,
+  isAbsoluteSandboxPath,
+  joinSandboxPath,
+} from './sandbox-path';
 
 const DEFAULT_MAX_RUN_OUTPUT_LENGTH = 8 * 1024 * 1024;
 const DEFAULT_MAX_READ_BYTES = 10 * 1024 * 1024;
@@ -104,7 +108,7 @@ function resolveScopedPath(options: {
   if (path === undefined) {
     return workDir;
   }
-  return isAbsoluteSandboxPath(path)
+  return isAbsolutePathForRoot({ path, root: workDir })
     ? path
     : joinSandboxPath({ base: workDir, paths: [path] });
 }

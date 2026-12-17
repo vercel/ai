@@ -4,7 +4,6 @@ const WINDOWS_DRIVE_ABSOLUTE_PATTERN = /^[a-zA-Z]:[\\/]/;
 const WINDOWS_DRIVE_RELATIVE_PATTERN = /^[a-zA-Z]:(?![\\/])/;
 const WINDOWS_ROOT_RELATIVE_PATTERN = /^[\\/](?![\\/])/;
 const WINDOWS_UNC_PATTERN = /^(?:\\\\|\/\/)/;
-const MSYS_DRIVE_PATH_PATTERN = /^\/[a-zA-Z](?:\/|$)/;
 
 /**
  * Returns whether `value` is a Windows drive-rooted absolute path such as
@@ -12,14 +11,6 @@ const MSYS_DRIVE_PATH_PATTERN = /^\/[a-zA-Z](?:\/|$)/;
  */
 function isWindowsDrivePath(value: string): boolean {
   return WINDOWS_DRIVE_ABSOLUTE_PATTERN.test(value);
-}
-
-/**
- * Returns whether `value` is an MSYS2 / Git Bash drive path such as `/d/work`
- * or `/d`.
- */
-function isMsysDrivePath(value: string): boolean {
-  return MSYS_DRIVE_PATH_PATTERN.test(value);
 }
 
 /**
@@ -35,21 +26,32 @@ function isAmbiguousWindowsPath(value: string): boolean {
 }
 
 /**
- * Converts a Windows drive-rooted path (`D:\Work\notes.md`) to its MSYS2 / Git
- * Bash POSIX equivalent (`/d/Work/notes.md`).
- */
-function windowsDrivePathToMsysPath(value: string): string {
-  const drive = value[0].toLowerCase();
-  const rest = value.slice(2).replaceAll('\\', '/').replace(/\/+$/, '');
-  return rest.length === 0 ? `/${drive}` : `/${drive}${rest}`;
-}
-
-/**
  * Returns whether `value` is an absolute POSIX or Windows drive-rooted sandbox
  * path.
  */
 export function isAbsoluteSandboxPath(value: string): boolean {
   return posix.isAbsolute(value) || isWindowsDrivePath(value);
+}
+
+/**
+ * Returns whether `path` is an absolute path matching the path flavor of
+ * `root` (Windows drive-rooted when `root` is Windows drive-rooted; POSIX
+ * `/`-rooted when `root` is POSIX).
+ */
+export function isAbsolutePathForRoot(options: {
+  /**
+   * Candidate path to inspect.
+   */
+  path: string;
+
+  /**
+   * Absolute sandbox root path determining the sandbox's path flavor.
+   */
+  root: string;
+}): boolean {
+  return isWindowsDrivePath(options.root)
+    ? isWindowsDrivePath(options.path)
+    : posix.isAbsolute(options.path);
 }
 
 /**
@@ -113,9 +115,10 @@ export function joinSandboxPath(options: {
 }
 
 /**
- * Normalizes an absolute POSIX or Windows drive-rooted path into the canonical
- * slash-separated form used by policy glob matching (`/`-rooted for POSIX,
- * lowercase drive letter `d:/...` for Windows).
+ * Normalizes an absolute POSIX or Windows drive-rooted path into a slash-rooted
+ * canonical form used by policy glob matching (`/...` for POSIX, `/d:/...` for
+ * Windows) so universal slash-rooted rules such as `/**\/AGENTS.md` apply
+ * consistently across both path flavors.
  */
 export function toCanonicalSandboxMatchPath(value: string): string {
   if (!isWindowsDrivePath(value)) {
@@ -124,8 +127,8 @@ export function toCanonicalSandboxMatchPath(value: string): string {
       : value;
   }
   const slashed = value.replaceAll('\\', '/');
-  const lowerDrive = `${slashed[0].toLowerCase()}${slashed.slice(1)}`;
-  return lowerDrive.length > 3 && lowerDrive.endsWith('/')
+  const lowerDrive = `/${slashed[0].toLowerCase()}${slashed.slice(1)}`;
+  return lowerDrive.length > 4 && lowerDrive.endsWith('/')
     ? lowerDrive.replace(/\/+$/, '')
     : lowerDrive;
 }
@@ -153,9 +156,9 @@ export function isCanonicalizableTargetPath(options: {
 
 /**
  * Expands a raw tool file path to an absolute sandbox path (optionally
- * collapsing `.` and `..` segments for lexical matching). Supports POSIX,
- * native Windows drive-rooted, and MSYS2 / Git Bash drive sandboxes while
- * rejecting ambiguous Windows forms and POSIX backslashes.
+ * collapsing `.` and `..` segments for lexical matching). Uses Windows path
+ * semantics only when `workDir` is Windows drive-rooted, and preserves strict
+ * POSIX backslash rejection otherwise.
  */
 export function resolveSandboxToolFilePath(options: {
   /**
@@ -199,12 +202,12 @@ export function resolveSandboxToolFilePath(options: {
     if (filePath === '~') {
       if (homeDir == null) return undefined;
       expanded = homeDir;
-    } else if (filePath.startsWith('~/') || filePath.startsWith('~\\')) {
+    } else if (filePath.startsWith('~/')) {
       if (homeDir == null) return undefined;
       expanded = collapse
         ? win32.join(homeDir, filePath.slice(2))
         : `${homeDir.replace(/[\\/]+$/, '')}/${filePath.slice(2).replaceAll('\\', '/')}`;
-    } else if (isAmbiguousWindowsPath(filePath)) {
+    } else if (filePath.startsWith('~\\') || isAmbiguousWindowsPath(filePath)) {
       return undefined;
     } else if (!collapse) {
       if (isWindowsDrivePath(filePath)) {
@@ -223,30 +226,16 @@ export function resolveSandboxToolFilePath(options: {
     return normalized.length > maxLength ? undefined : normalized;
   }
 
-  let candidate = filePath;
-  if (isMsysDrivePath(workDir)) {
-    if (isWindowsDrivePath(candidate)) {
-      candidate = windowsDrivePathToMsysPath(candidate);
-    } else if (
-      WINDOWS_DRIVE_RELATIVE_PATTERN.test(candidate) ||
-      WINDOWS_UNC_PATTERN.test(candidate) ||
-      candidate.startsWith('~\\') ||
-      candidate.startsWith('\\')
-    ) {
-      return undefined;
-    } else if (candidate.includes('\\')) {
-      candidate = candidate.replaceAll('\\', '/');
-    }
-  } else if (candidate.includes('\\')) {
+  if (filePath.includes('\\')) {
     return undefined;
   }
 
-  if (candidate === '~') {
+  if (filePath === '~') {
     if (homeDir == null) return undefined;
     return collapse ? toCanonicalSandboxMatchPath(homeDir) : homeDir;
   }
 
-  let expanded = candidate;
+  let expanded = filePath;
   if (expanded.startsWith('~/')) {
     if (homeDir == null) return undefined;
     if (!collapse) {
