@@ -481,4 +481,178 @@ describe('HttpChatTransport', () => {
       });
     });
   });
+
+  describe('experimental_steerMessage', () => {
+    const message: UIMessage = {
+      id: 'm456',
+      role: 'user',
+      parts: [{ type: 'text', text: 'I meant Paris, Texas.' }],
+    };
+
+    it('should post the message to the steer endpoint with the chat body and headers', async () => {
+      const fetch = vi.fn<typeof globalThis.fetch>(
+        async () => new Response(JSON.stringify({ type: 'delivered' })),
+      );
+      const transport = new MockHttpChatTransport({
+        api: '/api/chat?region=eu',
+        body: { sessionId: 's1' },
+        headers: { authorization: 'Bearer token' },
+        credentials: 'include',
+        fetch,
+      });
+
+      const outcome = await transport.experimental_steerMessage({
+        chatId: 'c123',
+        message,
+        body: { extra: true },
+        headers: { 'x-request': '1' },
+      });
+
+      expect(outcome).toEqual({ type: 'delivered' });
+      expect(fetch).toHaveBeenCalledTimes(1);
+
+      const [url, init] = fetch.mock.calls[0];
+      expect(url).toBe('/api/chat/steer?region=eu');
+      expect(init).toMatchObject({
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'content-type': 'application/json',
+          authorization: 'Bearer token',
+          'x-request': '1',
+        },
+      });
+      expect(JSON.parse(init?.body as string)).toMatchInlineSnapshot(`
+        {
+          "extra": true,
+          "id": "c123",
+          "message": {
+            "id": "m456",
+            "parts": [
+              {
+                "text": "I meant Paris, Texas.",
+                "type": "text",
+              },
+            ],
+            "role": "user",
+          },
+          "sessionId": "s1",
+        }
+      `);
+    });
+
+    it('should report every outcome other than delivered as not delivered', async () => {
+      const responses = [
+        { type: 'not-delivered', reason: 'finished' },
+        { type: 'unknown' },
+        null,
+      ];
+
+      for (const body of responses) {
+        const transport = new MockHttpChatTransport({
+          fetch: async () => new Response(JSON.stringify(body)),
+        });
+
+        expect(
+          await transport.experimental_steerMessage({
+            chatId: 'c123',
+            message,
+          }),
+        ).toEqual({ type: 'not-delivered' });
+      }
+    });
+
+    it('should throw APICallError for a non-OK response', async () => {
+      const transport = new MockHttpChatTransport({
+        fetch: async () => new Response('Unauthorized', { status: 401 }),
+      });
+
+      const error = await transport
+        .experimental_steerMessage({ chatId: 'c123', message })
+        .catch(error => error);
+
+      expect(APICallError.isInstance(error)).toBe(true);
+      expect(error).toMatchObject({
+        message: 'Unauthorized',
+        url: '/api/chat/steer',
+        statusCode: 401,
+      });
+    });
+
+    it('should send interrupt in the body', async () => {
+      const fetch = vi.fn<typeof globalThis.fetch>(
+        async () => new Response(JSON.stringify({ type: 'delivered' })),
+      );
+      const transport = new MockHttpChatTransport({ fetch });
+
+      await transport.experimental_steerMessage({
+        chatId: 'c123',
+        message,
+        interrupt: true,
+      });
+
+      expect(JSON.parse(fetch.mock.calls[0][1]?.body as string)).toMatchObject({
+        id: 'c123',
+        message: { id: 'm456' },
+        interrupt: true,
+      });
+    });
+  });
+
+  describe('experimental_removeSteeringMessage', () => {
+    it('should post the message id to the remove endpoint with the chat body and headers', async () => {
+      const fetch = vi.fn<typeof globalThis.fetch>(
+        async () => new Response(JSON.stringify({ removed: true })),
+      );
+      const transport = new MockHttpChatTransport({
+        api: '/api/chat?region=eu',
+        body: { sessionId: 's1' },
+        headers: { authorization: 'Bearer token' },
+        credentials: 'include',
+        fetch,
+      });
+
+      await transport.experimental_removeSteeringMessage({
+        chatId: 'c123',
+        messageId: 'm456',
+        headers: { 'x-request': '1' },
+      });
+
+      const [url, init] = fetch.mock.calls[0];
+      expect(url).toBe('/api/chat/steer/remove?region=eu');
+      expect(init).toMatchObject({
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'content-type': 'application/json',
+          authorization: 'Bearer token',
+          'x-request': '1',
+        },
+      });
+      expect(JSON.parse(init?.body as string)).toEqual({
+        sessionId: 's1',
+        id: 'c123',
+        messageId: 'm456',
+      });
+    });
+
+    it('should throw APICallError for a non-OK response', async () => {
+      const transport = new MockHttpChatTransport({
+        fetch: async () => new Response('Not found', { status: 404 }),
+      });
+
+      const error = await transport
+        .experimental_removeSteeringMessage({
+          chatId: 'c123',
+          messageId: 'm456',
+        })
+        .catch(error => error);
+
+      expect(APICallError.isInstance(error)).toBe(true);
+      expect(error).toMatchObject({
+        url: '/api/chat/steer/remove',
+        statusCode: 404,
+      });
+    });
+  });
 });
