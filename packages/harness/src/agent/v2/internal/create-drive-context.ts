@@ -1,10 +1,10 @@
-import { posix } from 'node:path';
 import type { SerializableValue } from '@ai-sdk/provider';
 import {
   cloneSerializableValue,
   generateId,
   type Experimental_SandboxSession as SandboxSession,
 } from '@ai-sdk/provider-utils';
+import { joinSandboxPath, normalizeSandboxRootPath } from './sandbox-path';
 import type {
   HarnessV2DriveContext,
   HarnessV2ExecuteMcpToolFunction,
@@ -425,11 +425,13 @@ export async function resolveSessionWorkDir(options: {
     sandboxSession,
     abortSignal,
   });
-  const sessionWorkDir = posix.join(
+  const sessionWorkDir = joinSandboxPath({
     base,
-    workDir ??
-      `${encodePathSegment({ value: harnessId })}-${encodePathSegment({ value: sessionId })}`,
-  );
+    paths: [
+      workDir ??
+        `${encodePathSegment({ value: harnessId })}-${encodePathSegment({ value: sessionId })}`,
+    ],
+  });
 
   const result = await sandboxSession.run({
     command: 'mkdir -p "$WORK_DIR"',
@@ -469,13 +471,14 @@ async function resolveDefaultWorkingDirectory(options: {
       `Failed to resolve sandbox default working directory (exit ${result.exitCode}): ${result.stderr || result.stdout}`,
     );
   }
-  const cwd = result.stdout.trim();
-  if (!posix.isAbsolute(cwd)) {
+  const rawCwd = result.stdout.trim();
+  const cwd = normalizeSandboxRootPath(rawCwd);
+  if (cwd == null) {
     throw new Error(
-      `Failed to resolve sandbox default working directory: expected an absolute path, got ${JSON.stringify(cwd)}.`,
+      `Failed to resolve sandbox default working directory: expected an absolute path, got ${JSON.stringify(rawCwd)}.`,
     );
   }
-  return cwd === '/' ? cwd : cwd.replace(/\/+$/, '');
+  return cwd;
 }
 
 /**

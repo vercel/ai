@@ -1,6 +1,9 @@
-import { posix } from 'node:path';
 import { createGlobMatcher } from '../../../utils/v2/glob-matcher';
 import type { AbsoluteFilePathGlobPattern } from '../../harness-agent-settings';
+import {
+  resolveSandboxToolFilePath,
+  toCanonicalSandboxMatchPath,
+} from './sandbox-path';
 
 export const MAX_TOOL_FILE_PATH_LENGTH = 8192;
 export const MAX_FILE_PATH_RULE_PATTERN_LENGTH = 4096;
@@ -23,40 +26,20 @@ export function normalizeToolFilePath(options: {
   filePath: string;
 
   /**
-   * Absolute POSIX path of the session's work directory.
+   * Absolute POSIX or Windows drive-rooted path of the session's work directory.
    */
   workDir: string;
 
   /**
-   * Absolute POSIX path of the sandbox user's home directory, if known.
+   * Absolute POSIX or Windows drive-rooted path of the sandbox user's home directory, if known.
    */
   homeDir?: string;
 }): string | undefined {
-  const { filePath, workDir, homeDir } = options;
-  if (
-    filePath.length === 0 ||
-    filePath.length > MAX_TOOL_FILE_PATH_LENGTH ||
-    filePath.includes('\0') ||
-    filePath.includes('\\')
-  ) {
-    return undefined;
-  }
-
-  let expanded = filePath;
-  if (expanded === '~') {
-    if (homeDir == null) return undefined;
-    expanded = homeDir;
-  } else if (expanded.startsWith('~/')) {
-    if (homeDir == null) return undefined;
-    expanded = posix.join(homeDir, expanded.slice(2));
-  }
-
-  const resolved = posix.resolve(workDir, expanded);
-  const normalized =
-    resolved.length > 1 && resolved.endsWith('/')
-      ? resolved.slice(0, -1)
-      : resolved;
-  return normalized.length > MAX_TOOL_FILE_PATH_LENGTH ? undefined : normalized;
+  return resolveSandboxToolFilePath({
+    ...options,
+    maxLength: MAX_TOOL_FILE_PATH_LENGTH,
+    collapse: true,
+  });
 }
 
 /**
@@ -101,11 +84,15 @@ export function expandPolicyGlobPattern(options: {
   let expanded: string;
 
   if (pattern.startsWith('$WORKDIR/')) {
-    const base = workDir === '/' ? '' : workDir.replace(/\/+$/, '');
+    const canonicalWorkDir = toCanonicalSandboxMatchPath(workDir);
+    const base =
+      canonicalWorkDir === '/' ? '' : canonicalWorkDir.replace(/\/+$/, '');
     expanded = `${escapeGlobLiteral(base)}/${pattern.slice('$WORKDIR/'.length)}`;
   } else if (pattern.startsWith('$HOME/')) {
     if (homeDir == null) return undefined;
-    const base = homeDir === '/' ? '' : homeDir.replace(/\/+$/, '');
+    const canonicalHomeDir = toCanonicalSandboxMatchPath(homeDir);
+    const base =
+      canonicalHomeDir === '/' ? '' : canonicalHomeDir.replace(/\/+$/, '');
     expanded = `${escapeGlobLiteral(base)}/${pattern.slice('$HOME/'.length)}`;
   } else {
     expanded = pattern;

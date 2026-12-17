@@ -26,6 +26,10 @@ import {
 } from './match-file-path-glob';
 import { resolveSandboxCanonicalPaths } from './resolve-sandbox-canonical-paths';
 import {
+  isValidSandboxHomePath,
+  resolveSandboxToolFilePath,
+} from './sandbox-path';
+import {
   normalizeApprovalStatusValue,
   type ResolvedToolApprovalStatus,
 } from './tool-approval';
@@ -443,28 +447,11 @@ function expandUncollapsedToolFilePath(options: {
   readonly workDir: string;
   readonly homeDir?: string;
 }): string | undefined {
-  const { filePath, workDir, homeDir } = options;
-  if (
-    filePath.length === 0 ||
-    filePath.length > MAX_TOOL_FILE_PATH_LENGTH ||
-    filePath.includes('\0') ||
-    filePath.includes('\\')
-  ) {
-    return undefined;
-  }
-  if (filePath === '~') {
-    return homeDir;
-  }
-  if (filePath.startsWith('~/')) {
-    if (homeDir == null) return undefined;
-    const base = homeDir.endsWith('/') ? homeDir.slice(0, -1) : homeDir;
-    return `${base}/${filePath.slice(2)}`;
-  }
-  if (filePath.startsWith('/')) {
-    return filePath;
-  }
-  const base = workDir.endsWith('/') ? workDir.slice(0, -1) : workDir;
-  return `${base}/${filePath}`;
+  return resolveSandboxToolFilePath({
+    ...options,
+    maxLength: MAX_TOOL_FILE_PATH_LENGTH,
+    collapse: false,
+  });
 }
 
 /**
@@ -581,7 +568,12 @@ async function evaluateFilePathCategory(options: {
   );
   const needsHomeDir =
     hasHomeRule ||
-    filePaths.some(filePath => filePath === '~' || filePath.startsWith('~/'));
+    filePaths.some(
+      filePath =>
+        filePath === '~' ||
+        filePath.startsWith('~/') ||
+        filePath.startsWith('~\\'),
+    );
 
   const [workDir, rawHomeDir] = await Promise.all([
     getWorkDir(),
@@ -592,10 +584,7 @@ async function evaluateFilePathCategory(options: {
       : Promise.resolve(undefined),
   ]);
   const homeDir =
-    rawHomeDir != null &&
-    rawHomeDir.startsWith('/') &&
-    !rawHomeDir.includes('\0') &&
-    !rawHomeDir.includes('\\')
+    rawHomeDir != null && isValidSandboxHomePath(rawHomeDir)
       ? rawHomeDir
       : undefined;
 

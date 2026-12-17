@@ -1,4 +1,3 @@
-import { posix } from 'node:path';
 import {
   extractLines,
   type Experimental_SandboxProcess as SandboxProcess,
@@ -9,6 +8,12 @@ import {
   type Experimental_WritableSandboxProcess as WritableSandboxProcess,
 } from '@ai-sdk/provider-utils';
 import type { HarnessV2NetworkSandboxSession } from '../../../v2/harness-v2-network-sandbox-session';
+import {
+  assertSupportedScopedSandboxPath,
+  isAbsolutePathForRoot,
+  isAbsoluteSandboxPath,
+  joinSandboxPath,
+} from './sandbox-path';
 
 const DEFAULT_MAX_RUN_OUTPUT_LENGTH = 8 * 1024 * 1024;
 const DEFAULT_MAX_READ_BYTES = 10 * 1024 * 1024;
@@ -104,7 +109,10 @@ function resolveScopedPath(options: {
   if (path === undefined) {
     return workDir;
   }
-  return posix.isAbsolute(path) ? path : posix.join(workDir, path);
+  assertSupportedScopedSandboxPath({ workDir, path });
+  return isAbsolutePathForRoot({ path, root: workDir })
+    ? path
+    : joinSandboxPath({ base: workDir, paths: [path] });
 }
 
 /**
@@ -224,9 +232,9 @@ export function createScopedSandboxSession<
   options: ScopedSandboxSessionOptions<TSession>,
 ): ScopedSandboxSession<TSession> {
   const { session, workDir, limits } = options;
-  if (!posix.isAbsolute(workDir)) {
+  if (!isAbsoluteSandboxPath(workDir)) {
     throw new Error(
-      `createScopedSandboxSession: \`workDir\` must be an absolute POSIX path, received ${JSON.stringify(workDir)}.`,
+      `createScopedSandboxSession: \`workDir\` must be an absolute path, received ${JSON.stringify(workDir)}.`,
     );
   }
   const maxRunOutputLength =

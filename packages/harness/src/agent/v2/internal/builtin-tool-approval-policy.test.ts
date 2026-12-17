@@ -1161,4 +1161,187 @@ describe('allowsUngatedBuiltinTools', () => {
       }),
     ).toBe(false);
   });
+
+  describe('Windows sandbox paths', () => {
+    const allowReadsPolicy = resolveBuiltinToolApprovalPolicy({
+      permissionMode: 'allow-reads',
+    });
+    const allowEditsPolicy = resolveBuiltinToolApprovalPolicy({
+      permissionMode: 'allow-edits',
+    });
+
+    test.each([
+      { target: 'D:\\Work\\notes.md', expected: 'approved' },
+      { target: 'd:\\Work\\notes.md', expected: 'approved' },
+      { target: 'd:/Work/notes.md', expected: 'approved' },
+      { target: 'notes.md', expected: 'approved' },
+      { target: 'nested\\new.txt', expected: 'approved' },
+      { target: 'D:\\Other\\notes.md', expected: 'user-approval' },
+      { target: 'D:\\work-evil\\notes.md', expected: 'user-approval' },
+      { target: 'C:\\Work\\notes.md', expected: 'user-approval' },
+      { target: 'D:notes.md', expected: 'user-approval' },
+      { target: '\\Work\\notes.md', expected: 'user-approval' },
+      { target: '/Work/notes.md', expected: 'user-approval' },
+      { target: '\\\\server\\share\\notes.md', expected: 'user-approval' },
+      { target: '~\\notes.md', expected: 'user-approval' },
+      { target: '~/notes.md', expected: 'user-approval' },
+    ])(
+      'evaluates native Windows path $target as $expected',
+      async ({ target, expected }) => {
+        const result = await evaluateBuiltinToolApprovalPolicy({
+          policy: allowReadsPolicy,
+          canonicalTool: { kind: 'readFile', filePath: target },
+          getWorkDir: async () => 'D:\\Work',
+          getHomeDir: async () => undefined,
+        });
+        expect(result.type).toBe(expected);
+      },
+    );
+
+    test('enforces slash-rooted protected-file rules on native Windows paths (lexical and canonical)', async () => {
+      const b64 = (value: string) => Buffer.from(value).toString('base64');
+      const createWinSandbox = (target: string): SandboxSession =>
+        ({
+          run: vi.fn(async () => ({
+            exitCode: 0,
+            stdout: [`W ${b64('D:\\Work')}`, `T 0 ${b64(target)}`, 'E'].join(
+              '\n',
+            ),
+            stderr: '',
+          })),
+        }) as never;
+
+      for (const protectedTarget of [
+        'D:\\Work\\AGENTS.md',
+        'D:\\Work\\.agents\\rules.md',
+        'D:\\Work\\AGENTS.md::$DATA',
+        'D:\\Work\\AGENTS.md:stream',
+        'D:\\Work\\AGENTS.md.',
+        'D:\\Work\\AGENTS.md ',
+      ]) {
+        const result = await evaluateBuiltinToolApprovalPolicy({
+          policy: allowEditsPolicy,
+          canonicalTool: { kind: 'editFile', filePath: protectedTarget },
+          getWorkDir: async () => 'D:\\Work',
+          getHomeDir: async () => 'C:\\Users\\Alice',
+          getSandboxSession: async () => createWinSandbox(protectedTarget),
+        });
+        expect(result.type).toBe('user-approval');
+      }
+
+      const normalTarget = 'D:\\Work\\src\\app.ts';
+      const allowed = await evaluateBuiltinToolApprovalPolicy({
+        policy: allowEditsPolicy,
+        canonicalTool: { kind: 'editFile', filePath: normalTarget },
+        getWorkDir: async () => 'D:\\Work',
+        getHomeDir: async () => 'C:\\Users\\Alice',
+        getSandboxSession: async () => createWinSandbox(normalTarget),
+      });
+      expect(allowed.type).toBe('approved');
+    });
+
+    test('rejects backslash home-relative paths on Windows so deny rules cannot be bypassed', async () => {
+      const policy = validateBuiltinToolApprovalPolicy({
+        policy: {
+          status: 'user-approval',
+          overrides: {
+            fileReads: {
+              status: 'approved',
+              rules: [{ path: '$WORKDIR/protected.txt', status: 'denied' }],
+            },
+          },
+        },
+      });
+
+      expect(
+        await evaluateBuiltinToolApprovalPolicy({
+          policy,
+          canonicalTool: {
+            kind: 'readFile',
+            filePath: '~\\..\\protected.txt',
+          },
+          getWorkDir: async () => 'D:\\Work',
+          getHomeDir: async () => 'C:\\Users\\Alice',
+        }),
+      ).toEqual({ type: 'denied' });
+    });
+
+    test('evaluates $HOME rules on native Windows sandboxes for ~/ paths', async () => {
+      const policy = validateBuiltinToolApprovalPolicy({
+        policy: {
+          status: 'user-approval',
+          overrides: {
+            fileReads: {
+              status: 'user-approval',
+              rules: [{ path: '$HOME/**', status: 'approved' }],
+            },
+          },
+        },
+      });
+
+      expect(
+        await evaluateBuiltinToolApprovalPolicy({
+          policy,
+          canonicalTool: {
+            kind: 'readFile',
+            filePath: '~/docs/guide.md',
+          },
+          getWorkDir: async () => 'D:\\Work',
+          getHomeDir: async () => 'C:\\Users\\Alice',
+        }),
+      ).toEqual({ type: 'approved' });
+
+      expect(
+        await evaluateBuiltinToolApprovalPolicy({
+          policy,
+          canonicalTool: {
+            kind: 'readFile',
+            filePath: '~//docs/guide.md',
+          },
+          getWorkDir: async () => 'D:\\Work',
+          getHomeDir: async () => 'C:\\Users\\Alice',
+        }),
+      ).toEqual({ type: 'approved' });
+
+      expect(
+        await evaluateBuiltinToolApprovalPolicy({
+          policy,
+          canonicalTool: {
+            kind: 'readFile',
+            filePath: '~//docs/guide.md',
+          },
+          getWorkDir: async () => '/workspace',
+          getHomeDir: async () => '/home/alice',
+        }),
+      ).toEqual({ type: 'approved' });
+
+      expect(
+        await evaluateBuiltinToolApprovalPolicy({
+          policy,
+          canonicalTool: {
+            kind: 'readFile',
+            filePath: '~/docs/guide.md',
+          },
+          getWorkDir: async () => 'D:/Work',
+          getHomeDir: async () => '/c/Users/alice',
+        }),
+      ).toEqual({ type: 'approved' });
+    });
+
+    test('rejects backslash paths on POSIX sandboxes including single-letter roots like /w/session', async () => {
+      for (const workDir of ['/workspace', '/w/session']) {
+        expect(
+          await evaluateBuiltinToolApprovalPolicy({
+            policy: allowReadsPolicy,
+            canonicalTool: {
+              kind: 'readFile',
+              filePath: 'p\\q/../../sibling/file.txt',
+            },
+            getWorkDir: async () => workDir,
+            getHomeDir: async () => '/home/alice',
+          }),
+        ).toEqual({ type: 'user-approval' });
+      }
+    });
+  });
 });
