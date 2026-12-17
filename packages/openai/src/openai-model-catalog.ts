@@ -34,6 +34,9 @@ export const openaiProviderOptions = {
     },
     promptCacheRetention: { description: 'Prompt cache retention policy.' },
     reasoningEffort: { description: 'Reasoning effort.' },
+    persistentReasoning: {
+      description: 'Enable a 24-hour persistent reasoning deadline.',
+    },
     reasoningEffortUpdate: {
       description: 'Reasoning effort update from this response onward.',
     },
@@ -219,6 +222,7 @@ export const openaiModelDefinitions = {
     systemMessageMode: 'developer',
     providerOptions: {
       serviceTier: withoutUltrafast,
+      persistentReasoning: { condition: 'Stored Responses API requests only.' },
     },
   },
   'gpt-6.2-astra': {
@@ -2186,6 +2190,7 @@ function withProviderOptions(
           parallelToolCalls: language.tools.usage,
           allowedTools: language.tools.usage,
           reasoningEffort: language.reasoning.support,
+          persistentReasoning: false,
           reasoningSummary: language.reasoning.support,
           reasoningMode: language.reasoning.support,
           reasoningContext: language.reasoning.support,
@@ -2994,13 +2999,20 @@ export function getOpenAILanguageModelEntry(
     const entry = openaiListedLanguageModelEntries[baseModelId];
     if (
       !entry.capabilities.language.endpoints.responses.videoUnderstanding &&
-      !entry.capabilities.language.endpoints.responses.audioUnderstanding
+      !entry.capabilities.language.endpoints.responses.audioUnderstanding &&
+      entry.providerOptions.language.persistentReasoning === false
     ) {
       return entry;
     }
 
     return {
       ...entry,
+      providerOptions: {
+        language: {
+          ...entry.providerOptions.language,
+          persistentReasoning: false,
+        },
+      },
       capabilities: {
         ...entry.capabilities,
         language: {

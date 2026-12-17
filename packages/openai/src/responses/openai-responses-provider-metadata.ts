@@ -18,6 +18,7 @@ export type ResponsesProviderMetadata = {
   logprobs?: Array<OpenAIResponsesLogprobs>;
   serviceTier?: string;
   reasoningContext?: string;
+  reasoningDeadline?: { deadline: string; reason: string };
   promptCacheDiagnostics?: OpenAIResponsesPromptCacheDiagnostics;
   inputTransformations?: Array<OpenAIResponsesInputTransformation>;
 };
