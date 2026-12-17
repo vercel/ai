@@ -1,5 +1,18 @@
 # ai
 
+## 7.1.12
+
+### Patch Changes
+
+- 56dde4b: feat(ai): add `experimental_connectRealtime` for server-owned realtime connections
+
+  Opens a server-side WebSocket connection to a realtime model, sends the startup event, and returns `send()`, `close()` and an async iterable of normalized server events.
+
+- 56dde4b: Report realtime connection failures and aborts through the event iterator, reject new sends during shutdown, include queued sends in the close timeout, and settle overlapping event reads.
+- Updated dependencies [ec3590a]
+- Updated dependencies [8918723]
+  - @ai-sdk/gateway@4.0.174
+
 ## 7.1.11
 
 ### Patch Changes

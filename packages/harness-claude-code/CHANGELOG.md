@@ -1,5 +1,15 @@
 # @ai-sdk/harness-claude-code
 
+## 2.0.4
+
+### Patch Changes
+
+- af9e86f: fix(harness-claude-code): finish interrupted step after recovering pending host tools
+- 8a7d2c5: fix(harness-claude-code): support marking messages as synthetic and client-composed, and mark the adapter's own synthetic messages as such
+- 9089f6f: fix(harness-claude-code): fix macOS Keychain credential lookup and write-back
+- Updated dependencies [af18c7a]
+  - @ai-sdk/harness@2.0.4
+
 ## 2.0.3
 
 ### Patch Changes
