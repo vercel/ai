@@ -66,8 +66,6 @@ provides it, using one parser for each connection and discarding it on disconnec
 Stateless models can use `model.parseServerEvent(raw)` directly. Serialize outgoing normalized events with
 `await model.serializeClientEvent(event, options)`. Use the same `intent` when
 building a session configuration with `model.buildSessionConfig(config, options)`.
-A complete Node example is in
-[`server.ts`](https://github.com/vercel/ai/blob/main/examples/ai-functions/src/realtime/openai/server.ts).
 
 To skip the wiring, use
 [`experimental_connectRealtime`](/docs/reference/ai-sdk-core/connect-realtime).
@@ -81,7 +79,7 @@ import { WebSocket } from 'ws';
 
 const session = await connectRealtime({
   model: openai.experimental_realtime('gpt-realtime-2.1', { api: 'realtime' }),
-  sessionConfig: { instructions: 'Be concise.' },
+  sessionConfig: { instructions: 'Be concise.', outputModalities: ['text'] },
   webSocket: WebSocket,
 });
 
@@ -90,11 +88,16 @@ await session.send({
   item: { type: 'text-message', role: 'user', text: 'Hello!' },
 });
 
+await session.send({ type: 'response-create', options: { modalities: ['text'] } });
+
 for await (const event of session.events) {
   if (event.type === 'text-delta') process.stdout.write(event.delta);
   if (event.type === 'response-done') await session.close();
 }
 ```
+
+A complete Node example is in
+[`server.ts`](https://github.com/vercel/ai/blob/main/examples/ai-functions/src/realtime/openai/server.ts).
 
 The default intent is `conversation`. OpenAI Realtime also supports
 `transcription`, which selects its dedicated endpoint and session shape. Set
