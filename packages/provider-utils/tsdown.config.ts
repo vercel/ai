@@ -20,21 +20,29 @@ function getProviderUtilsRuntimeChunkName(
     return undefined;
   }
 
-  // Isolate schema/Zod-dependent utilities so consumers importing non-Zod
-  // helpers (such as `asArray`, `tool`, `generateId`, or `combineHeaders`)
-  // never load Zod modules even on Zod versions with top-level side effects.
+  // Isolate JSON Schema conversion (`zod3ToJsonSchema`, `zod/v4/core`
+  // `toJSONSchema`) from runtime validation (`validateTypes`, `parseJSON`,
+  // `parseJsonEventStream`) and zero-Zod helpers (`asArray`, `tool`,
+  // `generateId`, etc.).
   if (
     rel === 'schema' ||
     rel.startsWith('to-json-schema/') ||
-    rel === 'validate-types' ||
+    rel === 'add-additional-properties-to-json-schema' ||
     rel === 'json-binary-field-scanner' ||
-    rel === 'parse-json' ||
-    rel === 'parse-json-event-stream' ||
-    rel === 'parse-provider-options' ||
-    rel === 'resolve-provider-options' ||
     rel === 'response-handler'
   ) {
     return 'schema';
+  }
+
+  if (
+    rel === 'schema-validation' ||
+    rel === 'validate-types' ||
+    rel === 'parse-json' ||
+    rel === 'parse-json-event-stream' ||
+    rel === 'parse-provider-options' ||
+    rel === 'resolve-provider-options'
+  ) {
+    return 'validate';
   }
 
   return 'utils';

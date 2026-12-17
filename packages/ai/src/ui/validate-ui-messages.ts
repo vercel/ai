@@ -4,7 +4,6 @@ import {
   lazySchema,
   safeValidateTypes,
   validateTypes,
-  zodSchema,
   type FlexibleSchema,
   type MaybePromiseLike,
   type Tool,
@@ -12,7 +11,10 @@ import {
 import { InvalidArgumentError } from '../error';
 import { getOwn } from '../util/get-own';
 import { isDeepEqualData } from '../util/is-deep-equal-data';
-import { createMiniJsonValueSchemas } from '../util/mini-json-value-schemas';
+import {
+  createMiniJsonValueSchemas,
+  createMiniValidatorSchema,
+} from '../util/mini-json-value-schemas';
 import { z, type ZodOutput, type ZodType } from '../util/zod';
 import type {
   DataUIPart,
@@ -465,7 +467,7 @@ const uiMessagesSchema = lazySchema(() => {
       }
     });
 
-  return zodSchema(
+  return createMiniValidatorSchema(
     arrayUntilFirstInvalidElement(() => messageSchema).check(
       z.minLength(1, 'Messages array must not be empty'),
     ),

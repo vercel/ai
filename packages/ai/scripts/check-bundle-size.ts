@@ -145,6 +145,7 @@ async function bundleDistForBrowser(
     | 'wrapLanguageModel'
     | 'validateModelMessages'
     | 'createUIMessageStreamResponse'
+    | 'DefaultChatTransport'
     | 'tool'
     | 'generateText',
   limit: number,
@@ -233,6 +234,7 @@ async function main() {
       bundleDistForBrowser('wrapLanguageModel', 16 * 1024, 0),
       bundleDistForBrowser('validateModelMessages', 16 * 1024, 0),
       bundleDistForBrowser('createUIMessageStreamResponse', 8 * 1024, 0),
+      bundleDistForBrowser('DefaultChatTransport', 60 * 1024, 36 * 1024),
       bundleDistForBrowser('tool', TOOL_LIMIT, 0),
       bundleDistForBrowser('generateText', BROWSER_GENERATE_TEXT_LIMIT),
     ]);

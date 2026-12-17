@@ -119,16 +119,24 @@ test('the packed ai entry is a pure barrel and drops Zod for zero-Zod exports', 
     conditions: ['browser'],
     external: ['arktype', 'effect', '@valibot/to-json-schema'],
   });
+  // DefaultChatTransport must not retain classic Zod schema classes or
+  // JSON Schema converters (to-json-schema / json-schema-processors).
   const chatOutput = Object.values(chatResult.metafile.outputs)[0];
-  const classicSchemaInputs = Object.entries(chatOutput.inputs).filter(
-    ([file, info]) =>
-      file.replace(/\\/g, '/').includes('/v4/classic/schemas.js') &&
-      info.bytesInOutput > 0,
+  const disallowedChatInputs = Object.entries(chatOutput.inputs).filter(
+    ([file, info]) => {
+      if (info.bytesInOutput <= 0) return false;
+      const normalized = file.replace(/\\/g, '/');
+      return (
+        normalized.includes('/v4/classic/schemas.js') ||
+        normalized.includes('/v4/core/to-json-schema.js') ||
+        normalized.includes('/v4/core/json-schema-processors.js')
+      );
+    },
   );
   assert.deepEqual(
-    classicSchemaInputs,
+    disallowedChatInputs,
     [],
-    `Expected DefaultChatTransport from packed 'ai' to exclude classic Zod schemas.`,
+    `Expected DefaultChatTransport from packed 'ai' to exclude classic Zod schemas and JSON Schema converters.`,
   );
 
   // Recursively verify packed ai .d.ts files do not leak zod/v4/mini,
