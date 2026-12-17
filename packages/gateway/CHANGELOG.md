@@ -1,5 +1,13 @@
 # @ai-sdk/gateway
 
+## 4.0.172
+
+### Patch Changes
+
+- a4d3a8c: feat(provider/typesafe-ai,gateway): add Jev 1.16.0 to the TypeSafe AI and AI Gateway decision model catalogs
+- 799c600: fix(provider/anthropic,gateway): redact Anthropic MCP server authorization tokens in telemetry copies of request and batch bodies
+- e531299: Update `@vercel/oidc` to 6.0.3 so Gateway and Harness can refresh local project tokens through the Vercel CLI with a DPoP login.
+
 ## 4.0.171
 
 ### Patch Changes

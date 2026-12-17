@@ -1,5 +1,11 @@
 # @ai-sdk/openai
 
+## 4.0.138
+
+### Patch Changes
+
+- 9d97319: feat(openai): support `outputFormat: 'svg'` for GPT Image 2.6 generation
+
 ## 4.0.137
 
 ### Patch Changes

@@ -1,5 +1,11 @@
 # @ai-sdk/anthropic
 
+## 4.0.123
+
+### Patch Changes
+
+- 799c600: fix(provider/anthropic,gateway): redact Anthropic MCP server authorization tokens in telemetry copies of request and batch bodies
+
 ## 4.0.122
 
 ### Patch Changes
