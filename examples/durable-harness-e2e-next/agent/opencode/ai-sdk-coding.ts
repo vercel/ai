@@ -8,25 +8,30 @@ import {
   bootstrapAiSdkRepo,
   refreshAiSdkRepo,
 } from '@/lib/ai-sdk-repo';
-import { getSandboxSession } from '@/lib/sandbox';
+import { createGetSandboxSession } from '@/lib/sandbox';
 import { getWorld } from '@/lib/world';
+
+const sandboxConfig = {
+  workDir: aiSdkSandboxWorkDir,
+  bootstrapHash: aiSdkSandboxBootstrapHash,
+  onBootstrap: bootstrapAiSdkRepo,
+  onSession: refreshAiSdkRepo,
+  trustPolicy: {
+    workDirAgentInstructions: true,
+    workDirAgentSkills: true,
+  },
+};
 
 export const agent = new HarnessAgent({
   id: 'opencode-ai-sdk-coding',
   harness: openCode,
   world: getWorld(),
-  getSandboxSession,
+  getSandboxSession: createGetSandboxSession({
+    harness: openCode,
+    sandboxConfig,
+  }),
   instructions: aiSdkInstructions,
-  sandboxConfig: {
-    workDir: aiSdkSandboxWorkDir,
-    bootstrapHash: aiSdkSandboxBootstrapHash,
-    onBootstrap: bootstrapAiSdkRepo,
-    onSession: refreshAiSdkRepo,
-    trustPolicy: {
-      workDirAgentInstructions: true,
-      workDirAgentSkills: true,
-    },
-  },
+  sandboxConfig,
 });
 
 export type OpenCodeHarnessAgentMessage = UIMessage<

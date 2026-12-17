@@ -2651,6 +2651,7 @@ export const gatewayModelDefinitions = {
     'typesafe-ai/jev': { providers: ['typesafe-ai'] },
     'typesafe-ai/jev-1.13.0': { providers: ['digitalocean', 'typesafe-ai'] },
     'typesafe-ai/jev-1.14.0': { providers: ['typesafe-ai'] },
+    'typesafe-ai/jev-1.16.0': { providers: ['typesafe-ai'] },
   },
   extraction: {
     'scaledown/extract-1': { providers: ['scaledown'] },

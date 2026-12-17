@@ -26,6 +26,7 @@ import {
   type HarnessAgentDriveProcess,
 } from './drive-process';
 import { HarnessDriveSupersededError } from './errors';
+import { isInBandFenceSupported } from './in-band-fence';
 import { isPendingClientToolCall } from './client-tool';
 import {
   createToolApprovalRequestPart,
@@ -154,6 +155,12 @@ export async function startDrive(options: {
    * confirms this drive will actually start or repair work.
    */
   onBeforeStart?: () => Promise<void>;
+
+  /**
+   * Skips the initial `log.refresh()` when the caller just refreshed `log` and
+   * (on a fencing World) the log has already observed `seqInBand`.
+   */
+  skipInitialRefresh?: boolean;
 }): Promise<boolean> {
   const {
     log,
@@ -165,8 +172,14 @@ export async function startDrive(options: {
     tools,
     builtinTools,
     onBeforeStart,
+    skipInitialRefresh = false,
   } = options;
-  await log.refresh();
+  const canSkipInitialRefresh =
+    skipInitialRefresh &&
+    (!isInBandFenceSupported({ world }) || log.hasObservedSeqInBand());
+  if (!canSkipInitialRefresh) {
+    await log.refresh();
+  }
 
   const abandoned = log.getEffects().filter(attempt => attempt.end == null);
   if (
@@ -206,8 +219,7 @@ export async function startDrive(options: {
       pausedNeedsRepair;
     if (!repair) return false;
 
-    await onBeforeStart?.();
-    await log.armFence();
+    await Promise.all([onBeforeStart?.(), log.armFence()]);
     try {
       await log.append({
         type: 'drive-start',
@@ -244,7 +256,6 @@ export async function startDrive(options: {
     return false;
   }
 
-  await onBeforeStart?.();
   /*
    * Ownership fencing is enforced at the World event log via the World's
    * in-band writer fence, which prevents concurrent or stale drives from
@@ -259,7 +270,7 @@ export async function startDrive(options: {
    * remain outside the sandbox; it only leaves a narrow correctness window
    * for already-running sandbox processes after an ungraceful host crash.
    */
-  await log.armFence();
+  await Promise.all([onBeforeStart?.(), log.armFence()]);
   try {
     await log.append({
       type: 'drive-start',

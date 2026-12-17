@@ -169,9 +169,10 @@ const STATE_KEY = Symbol.for('@ai-sdk/harness//durable-agent-queue');
 export async function sendDurableHarnessAgentBackstop(options: {
   world: World;
   queueJob: DurableHarnessAgentQueueJob;
+  deadline?: Date;
 }): Promise<boolean> {
   const { world, queueJob } = options;
-  const deadline = await world.getRuntimeDeadline?.();
+  const deadline = options.deadline ?? (await world.getRuntimeDeadline?.());
   if (deadline == null) return false;
   const delaySeconds =
     Math.max(1, Math.ceil((deadline.getTime() - Date.now()) / 1000)) +

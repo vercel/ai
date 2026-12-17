@@ -4,7 +4,7 @@ import type { InferUITools, UIMessage } from 'ai';
 import { addNoteTool } from '@/lib/add-note-tool';
 import { badMarkerTool } from '@/lib/bad-marker-tool';
 import { builtinToolApprovalPolicy } from '@/lib/builtin-tool-approval-policy';
-import { getSandboxSession } from '@/lib/sandbox';
+import { createGetSandboxSession } from '@/lib/sandbox';
 import { getWorld } from '@/lib/world';
 
 /**
@@ -16,7 +16,7 @@ export const agent = new HarnessAgent({
   id: 'claude-code-builtin-tool-approval',
   harness: claudeCode,
   world: getWorld(),
-  getSandboxSession,
+  getSandboxSession: createGetSandboxSession({ harness: claudeCode }),
   tools: { badMarker: badMarkerTool, addNote: addNoteTool },
   builtinToolApprovalPolicy,
 });

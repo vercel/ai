@@ -2,7 +2,7 @@ import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { claudeCode } from '@ai-sdk/harness-claude-code';
 import type { InferUITools, UIMessage } from 'ai';
 import { addNoteTool } from '@/lib/add-note-tool';
-import { getSandboxSession } from '@/lib/sandbox';
+import { createGetSandboxSession } from '@/lib/sandbox';
 import { weatherTool } from '@/lib/weather-tool';
 import { getWorld } from '@/lib/world';
 
@@ -15,7 +15,7 @@ export const agent = new HarnessAgent({
   id: 'claude-code-weather-tool-approval',
   harness: claudeCode,
   world: getWorld(),
-  getSandboxSession,
+  getSandboxSession: createGetSandboxSession({ harness: claudeCode }),
   tools: { weather: weatherTool, addNote: addNoteTool },
   toolApproval: { weather: 'user-approval', addNote: 'user-approval' },
 });
