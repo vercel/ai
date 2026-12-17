@@ -6,7 +6,8 @@ import { InvalidArgumentError } from 'ai';
  * bypass a filter for `example.com`.
  */
 function normalizeHostname(hostname: string): string {
-  return hostname.toLowerCase().replace(/\.+$/, '');
+  // The lookbehind keeps trailing-dot stripping linear on long dot runs.
+  return hostname.toLowerCase().replace(/(?<!\.)\.+$/, '');
 }
 
 export function normalizeDomains({

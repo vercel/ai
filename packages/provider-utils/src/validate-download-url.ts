@@ -34,9 +34,10 @@ export function validateDownloadUrl(url: string): void {
     });
   }
 
-  // Strip a trailing dot so a fully-qualified name like `localhost.` (which resolves
+  // Strip trailing dots so a fully-qualified name like `localhost.` (which resolves
   // identically to `localhost`) cannot bypass the hostname blocklist below.
-  const hostname = parsed.hostname.toLowerCase().replace(/\.+$/, '');
+  // The lookbehind keeps this linear on hostnames with long runs of dots.
+  const hostname = parsed.hostname.toLowerCase().replace(/(?<!\.)\.+$/, '');
 
   // Block empty hostname
   if (!hostname) {
