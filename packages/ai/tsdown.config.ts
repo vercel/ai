@@ -28,11 +28,7 @@ function getRuntimeChunkName(moduleId: string): string | undefined {
   ) {
     return 'classic-schemas';
   }
-  if (
-    rel === 'util/zod' ||
-    rel === 'util/zod-mini-factories' ||
-    rel === 'util/mini-json-value-schemas'
-  ) {
+  if (rel === 'util/zod' || rel === 'util/zod-mini-factories') {
     return 'zod-mini';
   }
   if (rel === 'types/citation') {
