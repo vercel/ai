@@ -207,3 +207,36 @@ it.each([
     ]);
   },
 );
+
+it.each(['googleVertex', 'vertex', 'google'] as const)(
+  'should send cacheControl through Vertex using %s providerOptions',
+  async namespace => {
+    server.urls[TEST_URL].response = {
+      type: 'json-value',
+      body: {
+        candidates: [
+          {
+            content: { parts: [{ text: 'Done' }], role: 'model' },
+            finishReason: 'STOP',
+            index: 0,
+          },
+        ],
+      },
+    };
+
+    const provider = createGoogleVertex({ apiKey: 'test-api-key' });
+
+    await provider('gemini-2.5-flash').doGenerate({
+      prompt: TEST_PROMPT,
+      providerOptions: {
+        [namespace]: {
+          cacheControl: { mode: 'off' },
+        },
+      },
+    });
+
+    expect((await server.calls[0].requestBodyJson).cacheControl).toEqual({
+      mode: 'off',
+    });
+  },
+);

@@ -1981,6 +1981,74 @@ describe('doGenerate', () => {
     expect(body).not.toHaveProperty('serviceTier');
   });
 
+  it('should send cacheControl in request body when specified', async () => {
+    prepareJsonResponse({ content: 'test response' });
+
+    await model.doGenerate({
+      prompt: TEST_PROMPT,
+      providerOptions: {
+        google: {
+          cacheControl: { mode: 'off' },
+        },
+      },
+    });
+
+    expect(await server.calls[0].requestBodyJson).toMatchObject({
+      cacheControl: { mode: 'off' },
+    });
+  });
+
+  it('should not send cacheControl in request body when not specified', async () => {
+    prepareJsonResponse({ content: 'test response' });
+
+    await model.doGenerate({
+      prompt: TEST_PROMPT,
+    });
+
+    const body = await server.calls[0].requestBodyJson;
+    expect(body).not.toHaveProperty('cacheControl');
+  });
+
+  it.each(['googleVertex', 'vertex', 'google'] as const)(
+    'should send cacheControl in request body on Vertex using %s providerOptions',
+    async namespace => {
+      prepareJsonResponse({ content: 'test response' });
+
+      const vertexModel = new GoogleLanguageModel('gemini-pro', {
+        provider: 'google.vertex.chat',
+        baseURL: 'https://generativelanguage.googleapis.com/v1beta',
+        headers: { 'x-goog-api-key': 'test-api-key' },
+        generateId: () => 'test-id',
+      });
+
+      await vertexModel.doGenerate({
+        prompt: TEST_PROMPT,
+        providerOptions: {
+          [namespace]: {
+            cacheControl: { mode: 'off' },
+          },
+        },
+      });
+
+      expect(await server.calls[0].requestBodyJson).toMatchObject({
+        cacheControl: { mode: 'off' },
+      });
+    },
+  );
+
+  it('should reject invalid cacheControl mode', async () => {
+    await expect(
+      model.doGenerate({
+        prompt: TEST_PROMPT,
+        providerOptions: {
+          google: {
+            cacheControl: { mode: 'invalid' },
+          },
+        },
+      }),
+    ).rejects.toThrow();
+  });
+
   it('should send sharedRequestType as X-Vertex-AI-LLM-Shared-Request-Type header on Vertex', async () => {
     prepareJsonResponse({ content: 'test response' });
 
@@ -7003,6 +7071,24 @@ describe('doStream', () => {
         ],
       },
     ]);
+  });
+
+  it('should send cacheControl in stream request body when specified', async () => {
+    prepareStreamResponse({ content: ['done'] });
+
+    const result = await model.doStream({
+      prompt: TEST_PROMPT,
+      providerOptions: {
+        google: {
+          cacheControl: { mode: 'off' },
+        },
+      },
+    });
+    await convertReadableStreamToArray(result.stream);
+
+    expect(await server.calls[0].requestBodyJson).toMatchObject({
+      cacheControl: { mode: 'off' },
+    });
   });
 
   describe('in-stream errors', () => {

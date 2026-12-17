@@ -34,6 +34,16 @@ export const googleLanguageModelOptions = lazySchema(() =>
       cachedContent: z.string().optional(),
 
       /**
+       * Optional. Controls request-level context caching behavior.
+       * Set `{ mode: 'off' }` to opt out of implicit cache writes for the request.
+       */
+      cacheControl: z
+        .object({
+          mode: z.enum(['off']),
+        })
+        .optional(),
+
+      /**
        * Optional. Enable structured output. Default is true.
        *
        * This is useful when the JSON Schema contains elements that are
