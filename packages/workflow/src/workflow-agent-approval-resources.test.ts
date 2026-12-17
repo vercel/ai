@@ -178,6 +178,87 @@ for (const mode of ['generate', 'stream'] as const) {
       },
     );
 
+    it.each([16, 17])(
+      'preserves the abort lifecycle when replaying %i approvals',
+      async count => {
+        const controller = new AbortController();
+        const reason = new Error('cancelled');
+        const onAbort = vi.fn();
+        const onError = vi.fn();
+        const m = model();
+        const execute = vi.fn(async () => {
+          controller.abort(reason);
+          return 'done';
+        });
+        const agent = new WorkflowAgent({
+          model: m,
+          tools: {
+            action: tool({
+              inputSchema: z.object({}),
+              needsApproval: true,
+              execute,
+            }),
+          },
+        });
+        const options = {
+          messages: approvalMessages(count),
+          abortSignal: controller.signal,
+          onAbort,
+          onError,
+        };
+
+        if (mode === 'generate') {
+          await expect(agent.generate(options)).rejects.toBe(reason);
+        } else {
+          const result = await agent.stream(options);
+          expect(result.steps).toEqual([]);
+          if (count === 17) {
+            expect(result.messages.at(-1)).toMatchObject({
+              role: 'tool',
+              content: expect.arrayContaining([
+                expect.objectContaining({
+                  toolCallId: 'call-16',
+                  output: {
+                    type: 'error-text',
+                    value: 'Tool execution cancelled.',
+                  },
+                }),
+              ]),
+            });
+          }
+        }
+        expect(execute).toHaveBeenCalledTimes(16);
+        expect(onAbort).toHaveBeenCalledExactlyOnceWith({ steps: [] });
+        expect(onError).not.toHaveBeenCalled();
+        expect(m.doGenerateCalls).toHaveLength(0);
+        expect(m.doStreamCalls).toHaveLength(0);
+      },
+    );
+
+    it('protects the history seen by the next approved tool call', async () => {
+      const seen: string[][] = [];
+      const agent = new WorkflowAgent({
+        model: model(),
+        toolCallConcurrency: 1,
+        tools: {
+          action: tool({
+            inputSchema: z.object({}),
+            needsApproval: true,
+            execute: async (_, { messages }) => {
+              seen.push(messages.map(message => message.role));
+              if (seen.length === 1) messages.reverse();
+              return 'done';
+            },
+          }),
+        },
+      });
+      await agent[mode]({ messages: approvalMessages(2) });
+      expect(seen).toEqual([
+        ['user', 'assistant', 'tool'],
+        ['user', 'assistant', 'tool'],
+      ]);
+    });
+
     it.each([true, false])(
       'shares one history across replay callbacks (tool messages: %s)',
       async includeMessages => {

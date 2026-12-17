@@ -1146,5 +1146,10 @@ responses. Both `generate()` and `stream()` reject larger batches with an
 `InvalidArgumentError` before evaluating approvals, executing tools, or calling
 the model. The limit also applies when `toolCallConcurrency` is set explicitly.
 
-Tools, approval policies, and callbacks share one conversation array per step.
-Treat this array as read-only. If a consumer needs to change it, copy it first.
+If you abort during replay, queued tools do not run. After in-flight calls
+settle, `onAbort` runs once. `generate()` rejects with the abort reason and
+`stream()` returns the conversation with cancellation results for skipped calls.
+
+The shared conversation array for each step is shallow-frozen. Copy it with
+`[...messages]` before reordering, adding, or removing messages. The message
+objects are still shared, so treat them as read-only too.

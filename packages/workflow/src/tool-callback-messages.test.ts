@@ -15,6 +15,9 @@ describe('createToolCallbackMessages', () => {
     expect(filter).not.toHaveBeenCalled();
     const snapshot = getMessages();
     expect(snapshot).toEqual([messages[1]]);
+    expect(Object.isFrozen(snapshot)).toBe(true);
+    expect(Object.isFrozen(messages)).toBe(false);
+    expect(Object.isFrozen(messages[1])).toBe(false);
     expect(getMessages()).toBe(snapshot);
     expect(filter).toHaveBeenCalledOnce();
     expect(slice).not.toHaveBeenCalled();

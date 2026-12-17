@@ -573,7 +573,8 @@ export type WorkflowAgentOptions<
     /**
      * Whether tools receive the conversation as `messages` in their execution
      * options. The messages are all messages sent to the model for the step
-     * that called the tool, without the system prompt.
+     * that called the tool, without the system prompt. The shared array is
+     * shallow-frozen. Copy it before changing the order or adding messages.
      *
      * When a tool's `execute` function is a workflow step (`'use step'`), its
      * arguments are stored as the step input, so the conversation is stored
@@ -1152,7 +1153,8 @@ export type WorkflowAgentCallOptions<
     /**
      * Whether tools receive the conversation as `messages` in their execution
      * options. The messages are all messages sent to the model for the step
-     * that called the tool, without the system prompt.
+     * that called the tool, without the system prompt. The shared array is
+     * shallow-frozen. Copy it before changing the order or adding messages.
      *
      * When a tool's `execute` function is a workflow step (`'use step'`), its
      * arguments are stored as the step input, so the conversation is stored
@@ -2298,8 +2300,23 @@ export class WorkflowAgent<
           approval => !approval.providerExecuted,
         ),
         concurrency: toolCallConcurrency ?? DEFAULT_APPROVAL_CONCURRENCY,
-        abortSignal: effectiveAbortSignal,
         execute: async approval => {
+          // Let in-flight calls settle and reach the normal pre-model abort
+          // handler instead of throwing from the concurrency worker. Each
+          // skipped call still needs a result to keep the history valid.
+          if (effectiveAbortSignal?.aborted) {
+            return {
+              modelResult: {
+                type: 'tool-result' as const,
+                toolCallId: approval.toolCallId,
+                toolName: approval.toolName,
+                output: {
+                  type: 'error-text' as const,
+                  value: 'Tool execution cancelled.',
+                },
+              },
+            };
+          }
           const tool = Object.prototype.hasOwnProperty.call(
             this.tools,
             approval.toolName,

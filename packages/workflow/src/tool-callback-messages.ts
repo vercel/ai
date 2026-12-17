@@ -18,6 +18,8 @@ export function createToolCallbackMessages(messages: LanguageModelV4Prompt) {
       snapshot = messages.filter(
         (message, index) => index < end && message.role !== 'system',
       );
+      // Protect the shared array without freezing caller-owned messages.
+      Object.freeze(snapshot);
     }
     return snapshot;
   };
