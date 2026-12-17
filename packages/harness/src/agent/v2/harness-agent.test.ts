@@ -2668,6 +2668,37 @@ describe('HarnessAgent turns', () => {
     });
   });
 
+  test('closes immediately without cancelling the background drive when abortSignal is already aborted before openStream', async () => {
+    const release = new DelayedPromise<void>();
+    const harness = createFakeHarness({
+      afterModel: () => release.promise,
+    });
+    const { world, agent, session } = await setup({ harness });
+    const abortController = new AbortController();
+    abortController.abort();
+
+    const result = await agent.stream({
+      prompt: 'hello',
+      session,
+      abortSignal: abortController.signal,
+    });
+    const types: string[] = [];
+    for await (const part of result.fullStream) {
+      types.push(part.type);
+    }
+
+    expect(types).toEqual(['start', 'abort']);
+    release.resolve();
+    await vi.waitFor(async () => {
+      const events = await readLogEvents({
+        world,
+        runId: session.runId,
+        types: ['finish-turn'],
+      });
+      expect(events).toHaveLength(1);
+    });
+  });
+
   test('records an approved built-in tool call that never ended as interrupted', async () => {
     const harness = createFakeHarness({
       builtinTools: {

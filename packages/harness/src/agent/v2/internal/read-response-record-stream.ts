@@ -7,23 +7,31 @@ import {
 } from './create-stream-writer';
 import type { SessionDriveOutcome } from './session-drives';
 
+const DEFAULT_MAX_REPLAY_BUFFER_BYTES = 1 * 1024 * 1024;
+const DEFAULT_MAX_REPLAY_BUFFER_RECORDS = 1_000;
+const replayTextEncoder = new TextEncoder();
+
 /**
  * In-process pub/sub tap connecting a local drive's stream writer to a
  * same-process `readResponseRecordStream()` consumer.
  *
- * Records emitted before the initial subscriber attaches are buffered so none
- * are missed. Once the first subscriber attaches and drains that buffer, the
- * buffer is released so long-running drives do not retain every emitted record
- * in memory; any late subscriber that arrives after the buffer was released
- * returns `undefined` from `subscribe()` so it can fall back to the durable
- * World stream.
+ * Records emitted before the initial subscriber attaches are buffered up to
+ * bounded record and byte limits so none are missed. Once the first subscriber
+ * attaches and drains that buffer, or if the buffer is retired or exceeds its
+ * limits, the buffer is released so long-running drives do not retain every
+ * emitted record in memory; any late subscriber that arrives after the buffer
+ * was released returns `undefined` from `subscribe()` so it can fall back to
+ * the durable World stream.
  */
 export type LocalDriveStreamTap = {
   /**
    * Publishes an accepted stream record synchronously to active subscribers
    * (or buffers it until the initial subscriber attaches).
    */
-  publish(options: { record: HarnessAgentStreamPartRecord }): void;
+  publish(options: {
+    record: HarnessAgentStreamPartRecord;
+    bytes?: number;
+  }): void;
 
   /**
    * Subscribes to records from this drive. Replays any buffered records in
@@ -36,6 +44,13 @@ export type LocalDriveStreamTap = {
   }): (() => void) | undefined;
 
   /**
+   * Drops the initial replay buffer without cancelling active subscribers or
+   * marking the tap complete. Subsequent `subscribe()` calls return
+   * `undefined` so readers fall back to the durable World stream.
+   */
+  discardReplayBuffer(): void;
+
+  /**
    * Marks the tap complete once the drive settles, releasing buffered records
    * and subscribers.
    */
@@ -45,16 +60,35 @@ export type LocalDriveStreamTap = {
 /**
  * Creates a `LocalDriveStreamTap` for one local drive execution.
  */
-export function createLocalDriveStreamTap(): LocalDriveStreamTap {
+export function createLocalDriveStreamTap(options?: {
+  maxReplayBufferBytes?: number;
+  maxReplayBufferRecords?: number;
+}): LocalDriveStreamTap {
+  const maxReplayBufferBytes =
+    options?.maxReplayBufferBytes ?? DEFAULT_MAX_REPLAY_BUFFER_BYTES;
+  const maxReplayBufferRecords =
+    options?.maxReplayBufferRecords ?? DEFAULT_MAX_REPLAY_BUFFER_RECORDS;
   const listeners = new Set<(record: HarnessAgentStreamPartRecord) => void>();
   let replayBuffer: HarnessAgentStreamPartRecord[] | undefined = [];
+  let replayBufferBytes = 0;
   let completed = false;
 
   return {
-    publish({ record }) {
+    publish({ record, bytes }) {
       if (completed) return;
       if (replayBuffer != null) {
-        replayBuffer.push(record);
+        const recordBytes =
+          bytes ?? replayTextEncoder.encode(JSON.stringify(record)).byteLength;
+        if (
+          replayBuffer.length + 1 > maxReplayBufferRecords ||
+          replayBufferBytes + recordBytes > maxReplayBufferBytes
+        ) {
+          replayBuffer = undefined;
+          replayBufferBytes = 0;
+        } else {
+          replayBuffer.push(record);
+          replayBufferBytes += recordBytes;
+        }
       }
       for (const listener of [...listeners]) {
         listener(record);
@@ -67,6 +101,7 @@ export function createLocalDriveStreamTap(): LocalDriveStreamTap {
 
       const buffered = replayBuffer;
       replayBuffer = undefined;
+      replayBufferBytes = 0;
       listeners.add(listener);
 
       for (const record of buffered) {
@@ -79,9 +114,15 @@ export function createLocalDriveStreamTap(): LocalDriveStreamTap {
       };
     },
 
+    discardReplayBuffer() {
+      replayBuffer = undefined;
+      replayBufferBytes = 0;
+    },
+
     complete() {
       completed = true;
       replayBuffer = undefined;
+      replayBufferBytes = 0;
       listeners.clear();
     },
   };
@@ -308,6 +349,7 @@ export function readResponseRecordStream(options: {
 
       if (abortSignal != null) {
         if (abortSignal.aborted) {
+          localTap?.discardReplayBuffer();
           close();
           return;
         }

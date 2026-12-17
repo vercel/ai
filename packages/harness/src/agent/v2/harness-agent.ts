@@ -1558,183 +1558,191 @@ export class HarnessAgent<
       initialContext,
     } = options;
     this.connectQueue();
-    const encryption = await this.getStorageEncryption({ session });
-
-    let startTurnId: string | undefined;
-    let startSubmissionId: string | undefined;
-    let startIndex = 0;
-    let sharedLog: HarnessAgentLog | undefined;
-
-    const getLog = async (): Promise<HarnessAgentLog> => {
-      if (sharedLog == null) {
-        sharedLog = createLog({
-          world: this.world,
-          runId: session.runId,
-          encryption,
-        });
-        await sharedLog.refresh();
-      }
-      return sharedLog;
-    };
-
     const driveEnd = end.type === 'local-drive' ? end.drive : undefined;
     const localTap =
       driveEnd != null ? this.localDriveStreamTaps.get(driveEnd) : undefined;
-    let resolveStartIndex: (() => Promise<number>) | undefined;
 
-    switch (start.type) {
-      case 'latest-api-response': {
-        const log = await getLog();
-        const latestTurnId = log.getLatestTurn()?.start.data.turnId;
-        if (latestTurnId == null) {
-          throw new Error('HarnessAgent.readStream: the session has no turn.');
+    try {
+      const encryption = await this.getStorageEncryption({ session });
+
+      let startTurnId: string | undefined;
+      let startSubmissionId: string | undefined;
+      let startIndex = 0;
+      let sharedLog: HarnessAgentLog | undefined;
+
+      const getLog = async (): Promise<HarnessAgentLog> => {
+        if (sharedLog == null) {
+          sharedLog = createLog({
+            world: this.world,
+            runId: session.runId,
+            encryption,
+          });
+          await sharedLog.refresh();
         }
-        startTurnId = await findLatestResponseStartTurnId({
-          encryption,
-          world: this.world,
-          session,
-          latestTurnId,
-        });
-        break;
-      }
-      case 'submission': {
-        startSubmissionId = start.submissionId;
-        if (end.type === 'local-drive') {
-          const driveStartIndex = this.localDriveStartIndices.get(end.drive);
-          if (driveStartIndex != null) {
-            if (localTap != null) {
-              resolveStartIndex = () => driveStartIndex;
-            } else {
-              startIndex = await driveStartIndex;
+        return sharedLog;
+      };
+
+      let resolveStartIndex: (() => Promise<number>) | undefined;
+
+      switch (start.type) {
+        case 'latest-api-response': {
+          const log = await getLog();
+          const latestTurnId = log.getLatestTurn()?.start.data.turnId;
+          if (latestTurnId == null) {
+            throw new Error(
+              'HarnessAgent.readStream: the session has no turn.',
+            );
+          }
+          startTurnId = await findLatestResponseStartTurnId({
+            encryption,
+            world: this.world,
+            session,
+            latestTurnId,
+          });
+          break;
+        }
+        case 'submission': {
+          startSubmissionId = start.submissionId;
+          if (end.type === 'local-drive') {
+            const driveStartIndex = this.localDriveStartIndices.get(end.drive);
+            if (driveStartIndex != null) {
+              if (localTap != null) {
+                resolveStartIndex = () => driveStartIndex;
+              } else {
+                startIndex = await driveStartIndex;
+              }
             }
           }
+          break;
         }
-        break;
+        case 'local-drive': {
+          const driveStartIndex = this.localDriveStartIndices.get(start.drive);
+          if (driveStartIndex == null) {
+            throw new Error(
+              'HarnessAgent.readStream: unknown local drive promise.',
+            );
+          }
+          if (localTap != null) {
+            resolveStartIndex = () => driveStartIndex;
+          } else {
+            startIndex = await driveStartIndex;
+          }
+          break;
+        }
       }
-      case 'local-drive': {
-        const driveStartIndex = this.localDriveStartIndices.get(start.drive);
-        if (driveStartIndex == null) {
-          throw new Error(
-            'HarnessAgent.readStream: unknown local drive promise.',
+
+      let initialRuntimeContext =
+        initialContext?.runtimeContext ??
+        this.runtimeContext ??
+        ({} as RUNTIME_CONTEXT);
+      let initialToolsContext = (initialContext?.toolsContext ??
+        this.toolsContext) as InferToolSetContext<
+        HarnessAllTools<THarness, TUserTools>
+      >;
+      let resolveTurnContext:
+        | ((options: { submissionIds?: readonly string[] }) => Promise<{
+            runtimeContext: RUNTIME_CONTEXT;
+            toolsContext: InferToolSetContext<
+              HarnessAllTools<THarness, TUserTools>
+            >;
+          }>)
+        | undefined;
+
+      if (this.prepareCall != null) {
+        const turnContextCache = new Map<
+          string,
+          Promise<{
+            runtimeContext: RUNTIME_CONTEXT;
+            toolsContext: InferToolSetContext<
+              HarnessAllTools<THarness, TUserTools>
+            >;
+          }>
+        >();
+        if (initialContext != null && start.type === 'submission') {
+          turnContextCache.set(
+            start.submissionId,
+            Promise.resolve({
+              runtimeContext: initialRuntimeContext,
+              toolsContext: initialToolsContext,
+            }),
           );
         }
-        if (localTap != null) {
-          resolveStartIndex = () => driveStartIndex;
-        } else {
-          startIndex = await driveStartIndex;
-        }
-        break;
-      }
-    }
 
-    let initialRuntimeContext =
-      initialContext?.runtimeContext ??
-      this.runtimeContext ??
-      ({} as RUNTIME_CONTEXT);
-    let initialToolsContext = (initialContext?.toolsContext ??
-      this.toolsContext) as InferToolSetContext<
-      HarnessAllTools<THarness, TUserTools>
-    >;
-    let resolveTurnContext:
-      | ((options: { submissionIds?: readonly string[] }) => Promise<{
-          runtimeContext: RUNTIME_CONTEXT;
-          toolsContext: InferToolSetContext<
-            HarnessAllTools<THarness, TUserTools>
-          >;
-        }>)
-      | undefined;
-
-    if (this.prepareCall != null) {
-      const turnContextCache = new Map<
-        string,
-        Promise<{
-          runtimeContext: RUNTIME_CONTEXT;
-          toolsContext: InferToolSetContext<
-            HarnessAllTools<THarness, TUserTools>
-          >;
-        }>
-      >();
-      if (initialContext != null && start.type === 'submission') {
-        turnContextCache.set(
-          start.submissionId,
-          Promise.resolve({
-            runtimeContext: initialRuntimeContext,
-            toolsContext: initialToolsContext,
-          }),
-        );
-      }
-
-      resolveTurnContext = async ({ submissionIds }) => {
-        const log = await getLog();
-        let promptSubmission = findLatestPromptSubmission({
-          log,
-          submissionIds,
-        });
-        if (
-          promptSubmission == null &&
-          submissionIds != null &&
-          submissionIds.length > 0
-        ) {
-          await log.refresh();
-          promptSubmission = findLatestPromptSubmission({
+        resolveTurnContext = async ({ submissionIds }) => {
+          const log = await getLog();
+          let promptSubmission = findLatestPromptSubmission({
             log,
             submissionIds,
           });
-        }
-        if (promptSubmission == null) {
-          return {
-            runtimeContext: this.runtimeContext ?? ({} as RUNTIME_CONTEXT),
-            toolsContext: this.toolsContext as InferToolSetContext<
-              HarnessAllTools<THarness, TUserTools>
-            >,
-          };
-        }
-        let cached = turnContextCache.get(promptSubmission.id);
-        if (cached == null) {
-          cached = this.resolvePromptSubmissionContext({
-            submission: promptSubmission,
-          }).then(context => ({
-            runtimeContext: context.runtimeContext,
-            toolsContext: context.toolsContext as InferToolSetContext<
-              HarnessAllTools<THarness, TUserTools>
-            >,
-          }));
-          turnContextCache.set(promptSubmission.id, cached);
-        }
-        return cached;
-      };
+          if (
+            promptSubmission == null &&
+            submissionIds != null &&
+            submissionIds.length > 0
+          ) {
+            await log.refresh();
+            promptSubmission = findLatestPromptSubmission({
+              log,
+              submissionIds,
+            });
+          }
+          if (promptSubmission == null) {
+            return {
+              runtimeContext: this.runtimeContext ?? ({} as RUNTIME_CONTEXT),
+              toolsContext: this.toolsContext as InferToolSetContext<
+                HarnessAllTools<THarness, TUserTools>
+              >,
+            };
+          }
+          let cached = turnContextCache.get(promptSubmission.id);
+          if (cached == null) {
+            cached = this.resolvePromptSubmissionContext({
+              submission: promptSubmission,
+            }).then(context => ({
+              runtimeContext: context.runtimeContext,
+              toolsContext: context.toolsContext as InferToolSetContext<
+                HarnessAllTools<THarness, TUserTools>
+              >,
+            }));
+            turnContextCache.set(promptSubmission.id, cached);
+          }
+          return cached;
+        };
 
-      if (initialContext == null && start.type === 'local-drive') {
-        const resolved = await resolveTurnContext({});
-        initialRuntimeContext = resolved.runtimeContext;
-        initialToolsContext = resolved.toolsContext;
+        if (initialContext == null && start.type === 'local-drive') {
+          const resolved = await resolveTurnContext({});
+          initialRuntimeContext = resolved.runtimeContext;
+          initialToolsContext = resolved.toolsContext;
+        }
       }
-    }
 
-    return new HarnessStreamTextResult({
-      records: readResponseRecordStream({
-        encryption,
-        world: this.world,
-        session,
-        startTurnId,
-        startSubmissionId,
-        startIndex,
+      return new HarnessStreamTextResult({
+        records: readResponseRecordStream({
+          encryption,
+          world: this.world,
+          session,
+          startTurnId,
+          startSubmissionId,
+          startIndex,
+          abortSignal,
+          driveEnd,
+          localTap,
+          resolveStartIndex,
+        }),
         abortSignal,
-        driveEnd,
-        localTap,
-        resolveStartIndex,
-      }),
-      abortSignal,
-      tools: this.tools,
-      builtinTools: this.harness.builtinTools,
-      harnessId: this.harnessId,
-      callId: generateId(),
-      excludeInitialTurnPrompts: start.type !== 'local-drive',
-      output: this.output,
-      runtimeContext: initialRuntimeContext,
-      toolsContext: initialToolsContext,
-      resolveTurnContext,
-    });
+        tools: this.tools,
+        builtinTools: this.harness.builtinTools,
+        harnessId: this.harnessId,
+        callId: generateId(),
+        excludeInitialTurnPrompts: start.type !== 'local-drive',
+        output: this.output,
+        runtimeContext: initialRuntimeContext,
+        toolsContext: initialToolsContext,
+        resolveTurnContext,
+      });
+    } catch (error) {
+      localTap?.discardReplayBuffer();
+      throw error;
+    }
   }
 
   /**
@@ -3201,7 +3209,7 @@ async function runDrivePass(options: {
       observer: streamObserver,
       onEmit:
         options.localTap != null
-          ? record => options.localTap!.publish({ record })
+          ? ({ record, bytes }) => options.localTap!.publish({ record, bytes })
           : undefined,
       recordTimestamps: telemetryActive,
     });
