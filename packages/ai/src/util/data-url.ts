@@ -5,6 +5,7 @@ import { InvalidArgumentError } from '../error/invalid-argument-error';
 // "TypeError: Illegal invocation: function called with incorrect this reference"
 const { atob } = globalThis;
 
+// TODO AI SDK 8: remove getTextFromDataUrl
 /**
  * Converts a base64-encoded data URL of type text/* to a text string.
  *
