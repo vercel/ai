@@ -1,0 +1,128 @@
+---
+title: experimental_connectRealtime
+description: API reference for experimental_connectRealtime.
+---
+
+# `experimental_connectRealtime()`
+
+<Note type="warning">
+  `experimental_connectRealtime` is part of the experimental realtime API.
+</Note>
+
+Opens a [server-owned](/docs/ai-sdk-core/realtime#server-owned-connections)
+WebSocket connection to a realtime model. It sends normalized client events and
+yields normalized server events, so you don't wire the socket, the serializer,
+and the event parser yourself. Provider credentials stay on your server.
+
+```ts
+import { google } from '@ai-sdk/google';
+import { experimental_connectRealtime as connectRealtime } from 'ai';
+import { WebSocket } from 'ws';
+
+const session = await connectRealtime({
+  model: google.experimental_realtime('gemini-live-duplex-1', {
+    api: 'interactions',
+    conversation: 'continuous',
+  }),
+  sessionConfig: { voice: 'Kore' },
+  webSocket: WebSocket,
+});
+
+await session.send({
+  type: 'input-video-append',
+  frame: jpegBase64,
+  mediaType: 'image/jpeg',
+});
+
+for await (const event of session.events) {
+  if (event.type === 'audio-chunk') playAudio(event.delta);
+}
+```
+
+## Import
+
+<Snippet
+  text={`import { experimental_connectRealtime } from "ai"`}
+  prompt={false}
+/>
+
+## API Signature
+
+### Parameters
+
+<PropertiesTable
+  content={[
+    {
+      name: 'model',
+      type: 'RealtimeModel',
+      description:
+        'A realtime model that supports server-owned WebSocket connections (`server-websocket` in `model.capabilities.connections`).',
+    },
+    {
+      name: 'sessionConfig',
+      type: 'Experimental_RealtimeSessionConfig',
+      isOptional: true,
+      description:
+        "Sent as the model's startup event (`session-update` or `session-start`) right after the socket opens. Omit it to send the startup event yourself.",
+    },
+    {
+      name: 'intent',
+      type: "'conversation' | 'transcription'",
+      isOptional: true,
+      description:
+        'Session intent passed to the model. Defaults to the model default.',
+    },
+    {
+      name: 'webSocket',
+      type: 'Experimental_RealtimeWebSocketConstructor',
+      isOptional: true,
+      description:
+        'WebSocket implementation. Provider credentials are sent as headers, which the global `WebSocket` of browsers and Node.js does not support. Pass a header-capable implementation such as `WebSocket` from `ws`.',
+    },
+    {
+      name: 'abortSignal',
+      type: 'AbortSignal',
+      isOptional: true,
+      description:
+        'Closes the connection. Rejects the returned promise while connecting.',
+    },
+  ]}
+/>
+
+### Returns
+
+A `Promise<Experimental_RealtimeConnection>` that resolves once the socket is
+open and, when `sessionConfig` is set, the startup event has been sent.
+
+<PropertiesTable
+  content={[
+    {
+      name: 'events',
+      type: 'AsyncIterable<Experimental_RealtimeServerEvent>',
+      description:
+        'Normalized server events in arrival order. Iterate once. Iteration ends when the socket closes, and throws when the socket closes abnormally or a frame cannot be parsed. Stopping the iteration early closes the connection.',
+    },
+    {
+      name: 'send',
+      type: '(event: Experimental_RealtimeClientEvent) => Promise<void>',
+      description:
+        'Serializes a normalized client event with the model and sends it. Events are sent in call order. Events the model serializes to `null` are skipped.',
+    },
+    {
+      name: 'close',
+      type: '(options?: { timeoutMs?: number }) => Promise<void>',
+      description:
+        'Ends the session. Models that finalize with `session-close` receive it first, and the socket closes once the provider closes it or after `timeoutMs` (default 15 seconds). Resolves once the socket is closed.',
+    },
+  ]}
+/>
+
+## Notes
+
+- Use it on a trusted server only: the connection uses the long-lived
+  credentials of the provider the model was created with.
+- Provider health checks (for example, ping/pong) are answered automatically.
+- Events are buffered until you read them. Keep reading `events` while the
+  session is open so audio does not accumulate in memory.
+- Reconnects are not automatic. Handle provider reconnection notices (exposed
+  as `custom` events) in your application.
