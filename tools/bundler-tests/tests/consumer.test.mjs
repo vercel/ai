@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -98,6 +98,70 @@ test('the packed ai entry is a pure barrel and drops Zod for zero-Zod exports', 
       [],
       `Expected ${exportName} from packed 'ai' to bundle 0 bytes of Zod.`,
     );
+  }
+
+  // DefaultChatTransport must not retain classic Zod schema classes.
+  const chatResult = await build({
+    absWorkingDir: consumer,
+    stdin: {
+      contents: `export { DefaultChatTransport } from 'ai';`,
+      resolveDir: consumer,
+      loader: 'js',
+    },
+    bundle: true,
+    platform: 'browser',
+    format: 'esm',
+    target: 'es2022',
+    minify: true,
+    treeShaking: true,
+    metafile: true,
+    write: false,
+    conditions: ['browser'],
+    external: ['arktype', 'effect', '@valibot/to-json-schema'],
+  });
+  const chatOutput = Object.values(chatResult.metafile.outputs)[0];
+  const classicSchemaInputs = Object.entries(chatOutput.inputs).filter(
+    ([file, info]) =>
+      file.replace(/\\/g, '/').includes('/v4/classic/schemas.js') &&
+      info.bytesInOutput > 0,
+  );
+  assert.deepEqual(
+    classicSchemaInputs,
+    [],
+    `Expected DefaultChatTransport from packed 'ai' to exclude classic Zod schemas.`,
+  );
+
+  // Recursively verify packed ai .d.ts files do not leak zod/v4/mini,
+  // zod/v4/core, or unused classic Zod factory imports.
+  const distDir = dirname(fileURLToPath(entry));
+  async function collectDts(dir) {
+    const entries = await readdir(dir, { withFileTypes: true });
+    const files = [];
+    for (const e of entries) {
+      const fullPath = join(dir, e.name);
+      if (e.isDirectory()) {
+        files.push(...(await collectDts(fullPath)));
+      } else if (e.name.endsWith('.d.ts')) {
+        files.push(fullPath);
+      }
+    }
+    return files;
+  }
+  const dtsFiles = await collectDts(distDir);
+  assert(dtsFiles.length > 0);
+  for (const file of dtsFiles) {
+    const content = await readFile(file, 'utf8');
+    const zodImports =
+      content.match(/^import[^\n]*["']zod(?:\/[^"']*)?["'][^\n]*/gm) ?? [];
+    for (const line of zodImports) {
+      assert(!line.includes('zod/v4/mini'), `Leaked zod/v4/mini in ${file}`);
+      assert(!line.includes('zod/v4/core'), `Leaked zod/v4/core in ${file}`);
+      assert.match(
+        line,
+        /^import\s+(?:type\s+)?\{\s*ZodType\s*\}\s+from\s+["']zod\/v4["'];?$/,
+        `Unexpected zod import in ${file}: ${line}`,
+      );
+    }
   }
 });
 
