@@ -28263,6 +28263,36 @@ describe('streamText', () => {
         });
       });
 
+      it('keeps concurrent and late readers intact when one iterator exits early', async () => {
+        const first = result.stream;
+        const other = convertAsyncIterableToArray(result.stream);
+        for await (const part of first) {
+          if (part.type === 'tool-result' && part.preliminary) break;
+        }
+
+        expect(first.locked).toBe(false);
+        const parts = await other;
+        expect(parts.at(-1)?.type).toBe('finish');
+        expect(await convertAsyncIterableToArray(result.stream)).toEqual(parts);
+      });
+
+      it('keeps concurrent and late readers intact when a UI message stream iterator exits early', async () => {
+        const first = result.toUIMessageStream();
+        const other = convertAsyncIterableToArray(result.toUIMessageStream());
+        for await (const chunk of first) {
+          if (chunk.type === 'tool-output-available' && chunk.preliminary) {
+            break;
+          }
+        }
+
+        expect(first.locked).toBe(false);
+        const chunks = await other;
+        expect(chunks.at(-1)?.type).toBe('finish');
+        expect(
+          await convertAsyncIterableToArray(result.toUIMessageStream()),
+        ).toEqual(chunks);
+      });
+
       it('should include preliminary tool results in full stream', async () => {
         expect(await convertAsyncIterableToArray(result.stream))
           .toMatchInlineSnapshot(`
