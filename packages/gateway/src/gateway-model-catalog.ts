@@ -1194,6 +1194,8 @@ export const gatewayModelDefinitions = {
     'mistral/ministral-14b': { providers: ['mistral'], reasoning: false },
     'mistral/ministral-3b': { providers: ['mistral'], reasoning: false },
     'mistral/ministral-8b': { providers: ['mistral'], reasoning: false },
+    'mistral/mistral-5-flash': { providers: ['mistral'], reasoning: true },
+    'mistral/mistral-5-nano': { providers: ['mistral'], reasoning: true },
     'mistral/mistral-large-3': { providers: ['mistral'], reasoning: false },
     'mistral/mistral-large-4': { providers: ['mistral'], reasoning: true },
     'mistral/mistral-medium-3.5': { providers: ['mistral'], reasoning: true },
