@@ -1,6 +1,5 @@
 import { google } from '@ai-sdk/google';
-import { parseJSON } from '@ai-sdk/provider-utils';
-import type { Experimental_RealtimeClientEvent } from 'ai';
+import { experimental_connectRealtime as connectRealtime } from 'ai';
 import { readFile } from 'node:fs/promises';
 import { WebSocket } from 'ws';
 import { run } from '../../lib/run';
@@ -9,89 +8,47 @@ import { run } from '../../lib/run';
 const framePath = process.argv[2];
 
 run(async () => {
-  const model = google.experimental_realtime('gemini-live-1', {
-    api: 'interactions',
+  const session = await connectRealtime({
+    model: google.experimental_realtime('gemini-live-1', {
+      api: 'interactions',
+    }),
+    sessionConfig: { instructions: 'Answer in one or two short sentences.' },
+    webSocket: WebSocket,
+    abortSignal: AbortSignal.timeout(60_000),
   });
-  const { url, headers } = await model.getServerWebSocketConfig();
-  const socket = new WebSocket(url, { headers, handshakeTimeout: 10_000 });
-  const frame =
-    framePath != null ? (await readFile(framePath)).toString('base64') : null;
 
-  await new Promise<void>((resolve, reject) => {
-    let done = false;
-    const timeout = setTimeout(
-      () => finish(new Error('Session timed out')),
-      60_000,
-    );
-    const finish = (error?: Error) => {
-      if (done) return;
-      done = true;
-      clearTimeout(timeout);
-      if (socket.readyState === WebSocket.OPEN) socket.close(1000);
-      else socket.terminate();
-      if (error) reject(error);
-      else resolve();
-    };
-    const send = async (event: Experimental_RealtimeClientEvent) => {
-      const wire = await model.serializeClientEvent(event);
-      if (wire == null || done || socket.readyState !== WebSocket.OPEN) return;
-      socket.send(JSON.stringify(wire));
-    };
-
-    socket.on('open', () => {
-      void send({
-        type: 'session-update',
-        config: { instructions: 'Answer in one or two short sentences.' },
-      });
-    });
-    socket.on('error', finish);
-    socket.on('close', () => finish());
-    socket.on('message', data => {
-      if (done) return;
-      void (async () => {
-        const raw = await parseJSON({ text: data.toString() });
-        const events = [model.parseServerEvent(raw)].flat();
-        for (const event of events) {
-          switch (event.type) {
-            case 'session-created':
-              console.log('Interaction:', event.sessionId);
-              if (frame != null) {
-                await send({
-                  type: 'input-video-append',
-                  frame,
-                  mediaType: 'image/jpeg',
-                });
-              }
-              await send({
-                type: 'conversation-item-create',
-                item: {
-                  type: 'text-message',
-                  role: 'user',
-                  text:
-                    frame != null
-                      ? 'Describe what you see.'
-                      : 'Why does the sky turn orange at sunset?',
-                },
-              });
-              break;
-            case 'audio-transcript-delta':
-              process.stdout.write(event.delta);
-              break;
-            case 'response-done':
-              console.log('\nUsage:', event.usage);
-              // Completes the interaction; the server confirms with
-              // `session-closed`.
-              await send({ type: 'session-close' });
-              break;
-            case 'session-closed':
-              finish();
-              break;
-            case 'error':
-              finish(new Error(event.message));
-              break;
-          }
+  for await (const event of session.events) {
+    switch (event.type) {
+      case 'session-created':
+        if (framePath != null) {
+          await session.send({
+            type: 'input-video-append',
+            frame: (await readFile(framePath)).toString('base64'),
+            mediaType: 'image/jpeg',
+          });
         }
-      })().catch(finish);
-    });
-  });
+        await session.send({
+          type: 'conversation-item-create',
+          item: {
+            type: 'text-message',
+            role: 'user',
+            text:
+              framePath != null
+                ? 'Describe what you see.'
+                : 'Why does the sky turn orange at sunset?',
+          },
+        });
+        break;
+      case 'audio-transcript-delta':
+        process.stdout.write(event.delta);
+        break;
+      case 'response-done':
+        console.log('\nUsage:', event.usage);
+        // Completes the interaction; the events end once the server closes.
+        void session.close();
+        break;
+      case 'error':
+        throw new Error(event.message);
+    }
+  }
 });
