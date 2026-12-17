@@ -65,6 +65,7 @@ export class AlibabaLanguageModel implements LanguageModelV3 {
   }
 
   readonly supportedUrls: Record<string, RegExp[]> = {
+    'audio/*': [/^https?:\/\/.*$/],
     'image/*': [/^https?:\/\/.*$/],
     'video/*': [/^https?:\/\/.*$/],
   };
