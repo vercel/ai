@@ -343,6 +343,10 @@ export function serializeXaiRealtimeClientEvent(
     case 'input-audio-clear':
       return { type: 'input_audio_buffer.clear' };
 
+    case 'input-video-append':
+      // xAI realtime has no streaming video input; frames are dropped.
+      return null;
+
     case 'conversation-item-create': {
       const item = event.item;
       switch (item.type) {

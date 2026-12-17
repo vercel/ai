@@ -258,6 +258,25 @@ Keep model and session configuration objects stable across renders. Use module
 scope as above, or `useMemo` when configuration depends on props. Replacing either
 object replaces the hook's session.
 
+## Video Input
+
+Models that accept realtime video take still frames from a camera or screen
+share alongside audio. Send each frame as a base64-encoded image with the
+`input-video-append` client event:
+
+```ts
+await realtime.sendEvent({
+  type: 'input-video-append',
+  frame: jpegBase64, // one still frame, without a data: URL prefix
+  mediaType: 'image/jpeg',
+});
+```
+
+The provider decides the frame rate and image formats it accepts (Google Live
+models take about one JPEG frame per second). Providers without video input
+either drop frames (OpenAI and xAI) or reject them with an
+`UnsupportedFunctionalityError`.
+
 ## Tool Calling
 
 Realtime tool execution is client-driven. The provider sends tool calls over the
