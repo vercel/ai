@@ -108,7 +108,7 @@ To see `WorkflowAgent` in action, check out [these examples](#examples).
       type: 'number',
       isOptional: true,
       description:
-        'Maximum number of local tool calls executing concurrently within a step, including approved calls. Must be a positive integer. Set to 1 for sequential execution in model order. Defaults to unlimited concurrency. Can be changed by prepareCall; explicit generate/stream call options take precedence. Provider-executed tools are unaffected.',
+        'Maximum number of local tool calls executing concurrently within a step, including approved calls. Must be a positive integer. Set to 1 for sequential execution in model order. Defaults to unlimited concurrency for new calls and 16 for approvals resumed from history. Can be changed by prepareCall; explicit generate/stream call options take precedence. Provider-executed tools are unaffected. Continuations with more than 1,000 approval responses in the final tool message are rejected before tool or model execution, regardless of this setting.',
     },
     {
       name: 'includeMessagesInToolExecution',
@@ -648,7 +648,7 @@ In addition to the options in the table, `stream()` accepts the generation setti
       type: 'number',
       isOptional: true,
       description:
-        'Override the local tool call concurrency limit for this call. Must be a positive integer. Set to 1 for sequential execution in model order, including approved calls. Takes precedence over the constructor and prepareCall.',
+        'Override the local tool call concurrency limit for this call. Must be a positive integer. Set to 1 for sequential execution in model order, including approved calls. Takes precedence over the constructor and prepareCall. Without a configured limit, approvals resumed from history execute at most 16 at a time. Continuations with more than 1,000 approval responses are rejected regardless of this setting.',
     },
     {
       name: 'includeMessagesInToolExecution',

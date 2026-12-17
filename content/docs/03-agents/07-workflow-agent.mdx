@@ -1134,7 +1134,17 @@ const agent = new WorkflowAgent({
 
 The limit applies to both `generate()` and `stream()`, including approved tool
 calls resumed from message history. It must be a positive integer. By default,
-all local calls execute concurrently; provider-executed tools are unaffected.
-You can also return the setting from `prepareCall` or pass it to `generate()` or
-`stream()`. Explicit call options take precedence over `prepareCall`, which takes
-precedence over the constructor default.
+new local calls execute concurrently, while approved calls resumed from history
+execute at most 16 at a time. Provider-executed tools are unaffected by the
+concurrency setting. You can also return the setting from `prepareCall` or pass
+it to `generate()` or `stream()`. Explicit call options take precedence over
+`prepareCall`, which takes precedence over the constructor default.
+
+A continuation can contain at most 1,000 tool approval responses in its final
+tool message. This includes approved, denied, duplicate, and provider-executed
+responses. Both `generate()` and `stream()` reject larger batches with an
+`InvalidArgumentError` before evaluating approvals, executing tools, or calling
+the model. The limit also applies when `toolCallConcurrency` is set explicitly.
+
+Tools, approval policies, and callbacks share one conversation array per step.
+Treat this array as read-only. If a consumer needs to change it, copy it first.
