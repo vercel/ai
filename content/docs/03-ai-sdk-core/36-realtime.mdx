@@ -88,7 +88,10 @@ await session.send({
   item: { type: 'text-message', role: 'user', text: 'Hello!' },
 });
 
-await session.send({ type: 'response-create', options: { modalities: ['text'] } });
+await session.send({
+  type: 'response-create',
+  options: { modalities: ['text'] },
+});
 
 for await (const event of session.events) {
   if (event.type === 'text-delta') process.stdout.write(event.delta);
