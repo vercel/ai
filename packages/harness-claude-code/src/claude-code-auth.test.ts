@@ -226,21 +226,37 @@ describe('createClaudeCodeHostUserStore', () => {
     expect(fileStat.mode & 0o777).toBe(0o600);
   });
 
-  test('falls back to macOS Keychain for default ~/.claude directory on darwin', async () => {
+  test('reads and writes back to macOS Keychain using the claude-code-user account by default', async () => {
     const homeDir = await createTempDir();
-    let keychainPayload = JSON.stringify({
-      claudeAiOauth: {
-        accessToken: 'keychain-access',
-        refreshToken: 'keychain-refresh',
-        expiresAt: 5000,
-        scopes: ['user:inference'],
-      },
-    });
+    const keychainItems = new Map<string, string>([
+      [
+        'Claude Code-credentials\0claude-code-user',
+        JSON.stringify({
+          claudeAiOauth: {
+            accessToken: 'keychain-access',
+            refreshToken: 'keychain-refresh',
+            expiresAt: 5000,
+            scopes: ['user:inference'],
+          },
+        }),
+      ],
+    ]);
 
-    const readKeychainPassword = vi.fn(async () => keychainPayload);
+    const readKeychainPassword = vi.fn(
+      async ({ service, account }: { service: string; account: string }) =>
+        keychainItems.get(`${service}\0${account}`),
+    );
     const writeKeychainPassword = vi.fn(
-      async ({ password }: { password: string }) => {
-        keychainPayload = password;
+      async ({
+        service,
+        account,
+        password,
+      }: {
+        service: string;
+        account: string;
+        password: string;
+      }) => {
+        keychainItems.set(`${service}\0${account}`, password);
       },
     );
 
@@ -257,9 +273,10 @@ describe('createClaudeCodeHostUserStore', () => {
       refreshToken: 'keychain-refresh',
       expiresAt: 5000,
     });
+    expect(readKeychainPassword).toHaveBeenCalledTimes(1);
     expect(readKeychainPassword).toHaveBeenCalledWith({
       service: 'Claude Code-credentials',
-      account: 'alice',
+      account: 'claude-code-user',
     });
 
     await store.write!({
@@ -271,7 +288,16 @@ describe('createClaudeCodeHostUserStore', () => {
       },
     });
     expect(writeKeychainPassword).toHaveBeenCalledTimes(1);
-    expect(JSON.parse(keychainPayload)).toEqual({
+    expect(writeKeychainPassword).toHaveBeenCalledWith({
+      service: 'Claude Code-credentials',
+      account: 'claude-code-user',
+      password: expect.any(String),
+    });
+    expect(
+      JSON.parse(
+        keychainItems.get('Claude Code-credentials\0claude-code-user')!,
+      ),
+    ).toEqual({
       claudeAiOauth: {
         accessToken: 'new-keychain-access',
         refreshToken: 'new-keychain-refresh',
@@ -281,11 +307,176 @@ describe('createClaudeCodeHostUserStore', () => {
     });
   });
 
-  test('does not fall back to macOS Keychain when CLAUDE_CONFIG_DIR is overridden', async () => {
+  test('falls back to env.USER account in macOS Keychain and writes refreshed tokens back to the same account', async () => {
     const homeDir = await createTempDir();
-    const customConfigDir = await createTempDir();
-    const readKeychainPassword = vi.fn(async () =>
-      JSON.stringify({ claudeAiOauth: { accessToken: 'should-not-be-read' } }),
+    const keychainItems = new Map<string, string>([
+      [
+        'Claude Code-credentials\0alice',
+        JSON.stringify({
+          claudeAiOauth: {
+            accessToken: 'legacy-access',
+            refreshToken: 'legacy-refresh',
+            expiresAt: 5000,
+            scopes: ['user:inference'],
+          },
+        }),
+      ],
+    ]);
+
+    const readKeychainPassword = vi.fn(
+      async ({ service, account }: { service: string; account: string }) =>
+        keychainItems.get(`${service}\0${account}`),
+    );
+    const writeKeychainPassword = vi.fn(
+      async ({
+        service,
+        account,
+        password,
+      }: {
+        service: string;
+        account: string;
+        password: string;
+      }) => {
+        keychainItems.set(`${service}\0${account}`, password);
+      },
+    );
+
+    const store = createClaudeCodeHostUserStore({
+      homeDirectory: homeDir,
+      platform: 'darwin',
+      readKeychainPassword,
+      writeKeychainPassword,
+    });
+
+    const env = { USER: 'alice' };
+    expect(await store.read({ env })).toEqual({
+      accessToken: 'legacy-access',
+      refreshToken: 'legacy-refresh',
+      expiresAt: 5000,
+    });
+    expect(readKeychainPassword.mock.calls).toEqual([
+      [{ service: 'Claude Code-credentials', account: 'claude-code-user' }],
+      [{ service: 'Claude Code-credentials', account: 'alice' }],
+    ]);
+
+    await store.write!({
+      env,
+      token: {
+        accessToken: 'refreshed-legacy-access',
+        refreshToken: 'refreshed-legacy-refresh',
+        expiresAt: 9000,
+      },
+    });
+    expect(writeKeychainPassword).toHaveBeenCalledTimes(1);
+    expect(writeKeychainPassword).toHaveBeenCalledWith({
+      service: 'Claude Code-credentials',
+      account: 'alice',
+      password: expect.any(String),
+    });
+    expect(keychainItems.has('Claude Code-credentials\0claude-code-user')).toBe(
+      false,
+    );
+    expect(
+      JSON.parse(keychainItems.get('Claude Code-credentials\0alice')!),
+    ).toEqual({
+      claudeAiOauth: {
+        accessToken: 'refreshed-legacy-access',
+        refreshToken: 'refreshed-legacy-refresh',
+        expiresAt: 9000,
+        scopes: ['user:inference'],
+      },
+    });
+  });
+
+  test('derives the macOS Keychain service name from CLAUDE_CONFIG_DIR and writes refreshed tokens back to the same item', async () => {
+    const homeDir = await createTempDir();
+    const derivedService = 'Claude Code-credentials-1e91dd84';
+    const keychainItems = new Map<string, string>([
+      [
+        `${derivedService}\0claude-code-user`,
+        JSON.stringify({
+          claudeAiOauth: {
+            accessToken: 'custom-dir-access',
+            refreshToken: 'custom-dir-refresh',
+            expiresAt: 6000,
+            scopes: ['user:inference'],
+          },
+        }),
+      ],
+    ]);
+
+    const readKeychainPassword = vi.fn(
+      async ({ service, account }: { service: string; account: string }) =>
+        keychainItems.get(`${service}\0${account}`),
+    );
+    const writeKeychainPassword = vi.fn(
+      async ({
+        service,
+        account,
+        password,
+      }: {
+        service: string;
+        account: string;
+        password: string;
+      }) => {
+        keychainItems.set(`${service}\0${account}`, password);
+      },
+    );
+
+    const store = createClaudeCodeHostUserStore({
+      homeDirectory: homeDir,
+      platform: 'darwin',
+      readKeychainPassword,
+      writeKeychainPassword,
+    });
+
+    const env = { CLAUDE_CONFIG_DIR: '/Users/me/.claude-work' };
+    expect(await store.read({ env })).toEqual({
+      accessToken: 'custom-dir-access',
+      refreshToken: 'custom-dir-refresh',
+      expiresAt: 6000,
+    });
+    expect(readKeychainPassword).toHaveBeenCalledTimes(1);
+    expect(readKeychainPassword).toHaveBeenCalledWith({
+      service: derivedService,
+      account: 'claude-code-user',
+    });
+
+    await store.write!({
+      env,
+      token: {
+        accessToken: 'refreshed-custom-dir-access',
+        refreshToken: 'refreshed-custom-dir-refresh',
+        expiresAt: 10000,
+      },
+    });
+    expect(writeKeychainPassword).toHaveBeenCalledTimes(1);
+    expect(writeKeychainPassword).toHaveBeenCalledWith({
+      service: derivedService,
+      account: 'claude-code-user',
+      password: expect.any(String),
+    });
+    expect(
+      JSON.parse(keychainItems.get(`${derivedService}\0claude-code-user`)!),
+    ).toEqual({
+      claudeAiOauth: {
+        accessToken: 'refreshed-custom-dir-access',
+        refreshToken: 'refreshed-custom-dir-refresh',
+        expiresAt: 10000,
+        scopes: ['user:inference'],
+      },
+    });
+  });
+
+  test('NFC-normalizes CLAUDE_CONFIG_DIR when deriving the macOS Keychain service name', async () => {
+    const homeDir = await createTempDir();
+    const observedServices: string[] = [];
+    const emptyKeychain = new Map<string, string>();
+    const readKeychainPassword = vi.fn(
+      async ({ service }: { service: string; account: string }) => {
+        observedServices.push(service);
+        return emptyKeychain.get(service);
+      },
     );
 
     const store = createClaudeCodeHostUserStore({
@@ -294,10 +485,85 @@ describe('createClaudeCodeHostUserStore', () => {
       readKeychainPassword,
     });
 
-    expect(
-      await store.read({ env: { CLAUDE_CONFIG_DIR: customConfigDir } }),
-    ).toBeUndefined();
-    expect(readKeychainPassword).not.toHaveBeenCalled();
+    await store.read({ env: { CLAUDE_CONFIG_DIR: '/Users/me/caf\u00e9' } });
+    await store.read({ env: { CLAUDE_CONFIG_DIR: '/Users/me/cafe\u0301' } });
+
+    expect(observedServices).toHaveLength(2);
+    expect(observedServices[0]).toMatch(
+      /^Claude Code-credentials-[0-9a-f]{8}$/,
+    );
+    expect(observedServices[1]).toBe(observedServices[0]);
+  });
+
+  test('falls back to env.USER under the CLAUDE_CONFIG_DIR Keychain service and writes back to the same item', async () => {
+    const homeDir = await createTempDir();
+    const derivedService = 'Claude Code-credentials-1e91dd84';
+    const keychainItems = new Map<string, string>([
+      [
+        `${derivedService}\0alice`,
+        JSON.stringify({
+          claudeAiOauth: {
+            accessToken: 'custom-legacy-access',
+            refreshToken: 'custom-legacy-refresh',
+            expiresAt: 7000,
+          },
+        }),
+      ],
+    ]);
+
+    const readKeychainPassword = vi.fn(
+      async ({ service, account }: { service: string; account: string }) =>
+        keychainItems.get(`${service}\0${account}`),
+    );
+    const writeKeychainPassword = vi.fn(
+      async ({
+        service,
+        account,
+        password,
+      }: {
+        service: string;
+        account: string;
+        password: string;
+      }) => {
+        keychainItems.set(`${service}\0${account}`, password);
+      },
+    );
+
+    const store = createClaudeCodeHostUserStore({
+      homeDirectory: homeDir,
+      platform: 'darwin',
+      readKeychainPassword,
+      writeKeychainPassword,
+    });
+
+    const env = {
+      CLAUDE_CONFIG_DIR: '/Users/me/.claude-work',
+      USER: 'alice',
+    };
+    expect(await store.read({ env })).toEqual({
+      accessToken: 'custom-legacy-access',
+      refreshToken: 'custom-legacy-refresh',
+      expiresAt: 7000,
+    });
+    expect(readKeychainPassword.mock.calls).toEqual([
+      [{ service: derivedService, account: 'claude-code-user' }],
+      [{ service: derivedService, account: 'alice' }],
+    ]);
+
+    await store.write!({
+      env,
+      token: {
+        accessToken: 'refreshed-custom-legacy-access',
+        refreshToken: 'refreshed-custom-legacy-refresh',
+        expiresAt: 11000,
+      },
+    });
+    expect(writeKeychainPassword).toHaveBeenCalledTimes(1);
+    expect(writeKeychainPassword).toHaveBeenCalledWith({
+      service: derivedService,
+      account: 'alice',
+      password: expect.any(String),
+    });
   });
 });
 

@@ -1122,6 +1122,8 @@ describe('doGenerate', () => {
     });
 
     describe.each([
+      'mistral-5-flash',
+      'mistral-5-nano',
       'zai-glm-5-3',
       'zai-glm-5',
       'zai-glm-latest',
