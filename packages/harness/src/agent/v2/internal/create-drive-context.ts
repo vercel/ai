@@ -319,6 +319,12 @@ export function createDriveContext(options: {
   trustPolicy: HarnessV2TrustPolicy;
 
   /**
+   * Whether the session's built-in tool approval policy approves all built-in
+   * tools unconditionally.
+   */
+  allowUngatedBuiltinTools: boolean;
+
+  /**
    * Normalized additional HTTP headers for model requests, if configured.
    */
   headers?: Readonly<Record<string, string>>;
@@ -347,6 +353,7 @@ export function createDriveContext(options: {
     gateBuiltinTool,
     sandbox,
     trustPolicy,
+    allowUngatedBuiltinTools,
     headers,
     stopAbortSignal,
     yieldAbortSignal,
@@ -363,6 +370,7 @@ export function createDriveContext(options: {
     gateBuiltinTool,
     sandbox,
     trustPolicy,
+    allowUngatedBuiltinTools,
     ...(headers != null && { headers }),
     finishStep,
     finishTurn,

@@ -153,6 +153,7 @@ import {
   getNonDurableHarnessAgentWorkflowName,
 } from './internal/workflow-name';
 import {
+  allowsUngatedBuiltinTools,
   getUnsupportedRestrictiveBuiltinToolApprovalPolicyError,
   resolveBuiltinToolApprovalPolicy,
   type NormalizedBuiltinToolApprovalPolicy,
@@ -3575,6 +3576,9 @@ async function runDrivePass(options: {
         return { session: scopedSession, workDir: sessionWorkDir };
       },
       trustPolicy: options.trustPolicy,
+      allowUngatedBuiltinTools: allowsUngatedBuiltinTools({
+        policy: builtinToolApprovalPolicy,
+      }),
       headers: options.headers,
       stopAbortSignal,
       yieldAbortSignal,

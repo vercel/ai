@@ -1038,3 +1038,42 @@ export function resolveBuiltinToolApprovalPolicy(options: {
   }
   return policy;
 }
+
+/**
+ * Whether `status` allows a built-in tool call to run without user approval
+ * or denial.
+ */
+function isUnconditionallyApprovedStatus(
+  status: ResolvedToolApprovalStatus,
+): boolean {
+  return status.type === 'not-applicable' || status.type === 'approved';
+}
+
+/**
+ * Returns `true` when `policy` unconditionally approves every built-in tool
+ * call (no default or override status or rule can require user approval or
+ * deny a call).
+ */
+export function allowsUngatedBuiltinTools(options: {
+  /**
+   * Normalized `builtinToolApprovalPolicy`.
+   */
+  policy: NormalizedBuiltinToolApprovalPolicy;
+}): boolean {
+  const { policy } = options;
+  if (!isUnconditionallyApprovedStatus(policy.status)) return false;
+
+  const overrides = [
+    policy.overrides.bashCommands,
+    policy.overrides.fileEdits,
+    policy.overrides.fileReads,
+  ];
+  for (const override of overrides) {
+    if (override == null) continue;
+    if (!isUnconditionallyApprovedStatus(override.status)) return false;
+    for (const rule of override.rules) {
+      if (!isUnconditionallyApprovedStatus(rule.status)) return false;
+    }
+  }
+  return true;
+}
