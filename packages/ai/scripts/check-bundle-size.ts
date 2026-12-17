@@ -149,11 +149,14 @@ async function bundleDistForBrowser(
     | 'createUIMessageStreamResponse'
     | 'DefaultChatTransport'
     | 'tool'
-    | 'generateText',
+    | 'generateText'
+    | 'ui:isToolUIPart'
+    | 'ui:DefaultChatTransport'
+    | 'ui:*',
   limit: number,
   maxZodBytes?: number,
 ): Promise<BundleResult> {
-  const label = `dist-browser-${entry}`;
+  const label = `dist-browser-${entry.replace(/[:*]/g, m => (m === '*' ? 'all' : '-'))}`;
   const outfile = join(process.cwd(), 'dist-bundle-check', `${label}.js`);
   const metafile = join(
     process.cwd(),
@@ -161,9 +164,15 @@ async function bundleDistForBrowser(
     `${label}-meta.json`,
   );
 
+  const contents = entry.startsWith('ui:')
+    ? entry === 'ui:*'
+      ? `export * from './dist/ui/index.js';`
+      : `export { ${entry.slice(3)} } from './dist/ui/index.js';`
+    : `export { ${entry} } from './dist/index.js';`;
+
   const result = await build({
     stdin: {
-      contents: `export { ${entry} } from './dist/index.js';`,
+      contents,
       resolveDir: process.cwd(),
       loader: 'js' as const,
     },
@@ -237,6 +246,9 @@ async function main() {
       bundleDistForBrowser('validateModelMessages', 16 * 1024, 0),
       bundleDistForBrowser('createUIMessageStreamResponse', 8 * 1024, 0),
       bundleDistForBrowser('DefaultChatTransport', 60 * 1024, 36 * 1024),
+      bundleDistForBrowser('ui:isToolUIPart', 4 * 1024, 0),
+      bundleDistForBrowser('ui:DefaultChatTransport', 60 * 1024, 36 * 1024),
+      bundleDistForBrowser('ui:*', 135 * 1024, 40 * 1024),
       bundleDistForBrowser('tool', TOOL_LIMIT, 0),
       bundleDistForBrowser('generateText', BROWSER_GENERATE_TEXT_LIMIT),
     ]);

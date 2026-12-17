@@ -19,7 +19,8 @@
     "CHANGELOG.md",
     "internal.d.ts",
     "README.md",
-    "test.d.ts"
+    "test.d.ts",
+    "ui.d.ts"
   ],
   "directories": {
     "doc": "./docs"
@@ -58,6 +59,11 @@
       "types": "./dist/test/index.d.ts",
       "import": "./dist/test/index.js",
       "default": "./dist/test/index.js"
+    },
+    "./ui": {
+      "types": "./dist/ui/index.d.ts",
+      "import": "./dist/ui/index.js",
+      "default": "./dist/ui/index.js"
     }
   },
   "dependencies": {

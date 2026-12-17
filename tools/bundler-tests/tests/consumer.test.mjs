@@ -141,6 +141,95 @@ test('the packed ai entry is a pure barrel and drops Zod for zero-Zod exports', 
     `Expected DefaultChatTransport from packed 'ai' to exclude classic Zod schemas and JSON Schema converters.`,
   );
 
+  // Verify the packed ai/ui subpath is a pure barrel and excludes gateway,
+  // oidc, core, classic Zod schemas, and JSON Schema converters.
+  const uiEntry = new URL(import.meta.resolve('ai/ui'));
+  const uiSource = ts.createSourceFile(
+    uiEntry.pathname,
+    await readFile(uiEntry, 'utf8'),
+    ts.ScriptTarget.Latest,
+  );
+  for (const statement of uiSource.statements) {
+    assert(
+      ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement),
+      'Keep runtime code out of the ai/ui entry so bundlers can tree-shake unused chunks.',
+    );
+    if (ts.isImportDeclaration(statement)) {
+      assert(
+        statement.importClause != null,
+        'Avoid bare side-effect imports in the ai/ui entry.',
+      );
+    }
+  }
+
+  const uiGuardResult = await build({
+    absWorkingDir: consumer,
+    stdin: {
+      contents: `export { isToolUIPart, getToolName } from 'ai/ui';`,
+      resolveDir: consumer,
+      loader: 'js',
+    },
+    bundle: true,
+    platform: 'browser',
+    format: 'esm',
+    target: 'es2022',
+    minify: true,
+    treeShaking: true,
+    metafile: true,
+    write: false,
+    conditions: ['browser'],
+    external: ['arktype', 'effect', '@valibot/to-json-schema'],
+  });
+  const uiGuardOutput = Object.values(uiGuardResult.metafile.outputs)[0];
+  const uiGuardZodInputs = Object.entries(uiGuardOutput.inputs).filter(
+    ([file, info]) =>
+      file.replace(/\\/g, '/').includes('/zod/') && info.bytesInOutput > 0,
+  );
+  assert.deepEqual(
+    uiGuardZodInputs,
+    [],
+    `Expected UI message guards from packed 'ai/ui' to bundle 0 bytes of Zod.`,
+  );
+
+  const uiAllResult = await build({
+    absWorkingDir: consumer,
+    stdin: {
+      contents: `export * from 'ai/ui';`,
+      resolveDir: consumer,
+      loader: 'js',
+    },
+    bundle: true,
+    platform: 'browser',
+    format: 'esm',
+    target: 'es2022',
+    minify: true,
+    treeShaking: true,
+    metafile: true,
+    write: false,
+    conditions: ['browser'],
+    external: ['arktype', 'effect', '@valibot/to-json-schema'],
+  });
+  const uiAllOutput = Object.values(uiAllResult.metafile.outputs)[0];
+  const disallowedUiInputs = Object.entries(uiAllOutput.inputs).filter(
+    ([file, info]) => {
+      if (info.bytesInOutput <= 0) return false;
+      const normalized = file.replace(/\\/g, '/');
+      return (
+        normalized.includes('/@ai-sdk/gateway/') ||
+        normalized.includes('/@vercel/oidc/') ||
+        /\/ai\/dist\/(core|realtime|classic-schemas)-/.test(normalized) ||
+        normalized.includes('/v4/classic/schemas.js') ||
+        normalized.includes('/v4/core/to-json-schema.js') ||
+        normalized.includes('/v4/core/json-schema-processors.js')
+      );
+    },
+  );
+  assert.deepEqual(
+    disallowedUiInputs,
+    [],
+    `Expected packed 'ai/ui' to exclude gateway, oidc, core/realtime chunks, classic Zod schemas, and JSON Schema converters.`,
+  );
+
   // Recursively verify packed ai .d.ts files do not leak zod/v4/mini,
   // zod/v4/core, or unused classic Zod factory imports.
   const distDir = dirname(fileURLToPath(entry));
