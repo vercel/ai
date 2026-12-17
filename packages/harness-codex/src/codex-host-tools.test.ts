@@ -210,6 +210,41 @@ describe('createCodexDynamicTools', () => {
     expect(ns.description.length).toBe(1024);
     expect(ns.description.endsWith('...')).toBe(true);
   });
+
+  test('does not split surrogate pairs when truncating MCP namespace descriptions', () => {
+    const instructions = `${'a'.repeat(1018)}😀${'b'.repeat(20)}`;
+    const { dynamicTools } = createCodexDynamicTools({
+      tools: [
+        {
+          name: 'mcp__emoji__search',
+          description: 'Search',
+          inputSchema: { type: 'object' },
+          deferLoading: true,
+        },
+      ],
+      catalog: {
+        servers: [
+          {
+            name: 'emoji',
+            instructions,
+            tools: [
+              {
+                name: 'search',
+                description: 'Search',
+                inputSchema: { type: 'object' },
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+    const ns = dynamicTools[0];
+    expect(ns.type).toBe('namespace');
+    expect(ns.description).toBe(`${'a'.repeat(1018)}...`);
+    expect(ns.description.isWellFormed()).toBe(true);
+    expect(Buffer.byteLength(ns.description, 'utf8')).toBeLessThanOrEqual(1024);
+  });
 });
 
 describe('toCodexToolResponse', () => {

@@ -269,9 +269,13 @@ function truncateNamespaceDescription(text: string): string {
     return text;
   }
   const limit = MAX_NAMESPACE_DESCRIPTION_LENGTH - 3;
-  let end = Math.min(text.length, limit);
-  while (end > 0 && Buffer.byteLength(text.slice(0, end), 'utf8') > limit) {
-    end--;
+  let bytes = 0;
+  let end = 0;
+  for (const char of text) {
+    const charBytes = Buffer.byteLength(char, 'utf8');
+    if (bytes + charBytes > limit) break;
+    bytes += charBytes;
+    end += char.length;
   }
   return `${text.slice(0, end)}...`;
 }
