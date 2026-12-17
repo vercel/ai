@@ -352,17 +352,19 @@ export function readPiLogState(options: {
     string,
     HarnessV2EffectOutput<HarnessV2ToolExecutionValue>
   >();
-  const loadedDeferredToolNames = new Set<string>();
+  const toolSearchEffects: Array<{
+    toolCallId: string;
+    output: HarnessV2EffectOutput<HarnessV2ToolExecutionValue>;
+  }> = [];
   const toolSearchEffectName = `tool.${PI_TOOL_SEARCH_TOOL_NAME}`;
   for (const { start, end } of log.getEffects({ keyPrefix: TOOL_KEY_PREFIX })) {
     if (end == null) continue;
+    const toolCallId = start.data.key.slice(TOOL_KEY_PREFIX.length);
     const output = end.data
       .output as HarnessV2EffectOutput<HarnessV2ToolExecutionValue>;
-    toolOutputs.set(start.data.key.slice(TOOL_KEY_PREFIX.length), output);
-    if (start.data.name === toolSearchEffectName && output.type === 'result') {
-      for (const name of extractLoadedPiToolNames(output.value.raw)) {
-        loadedDeferredToolNames.add(name);
-      }
+    toolOutputs.set(toolCallId, output);
+    if (start.data.name === toolSearchEffectName) {
+      toolSearchEffects.push({ toolCallId, output });
     }
   }
 
@@ -413,6 +415,31 @@ export function readPiLogState(options: {
         submissions: undelivered,
         fallbackSettings: allPrompts.at(-1)?.settings,
       });
+
+  const reenteredToolCallIds = new Set<string>();
+  const lastModelEffect = modelEffects.at(-1);
+  if (
+    lastModelEffect != null &&
+    currentTurn != null &&
+    !currentTurn.ended &&
+    lastModelEffect.ordinal >= currentTurn.firstModelOrdinal &&
+    lastModelEffect.output?.type === 'result'
+  ) {
+    for (const block of lastModelEffect.output.value.content) {
+      if (block.type === 'toolCall') {
+        reenteredToolCallIds.add(block.id);
+      }
+    }
+  }
+  const loadedDeferredToolNames = new Set<string>();
+  for (const { toolCallId, output } of toolSearchEffects) {
+    if (reenteredToolCallIds.has(toolCallId)) continue;
+    if (output.type === 'result') {
+      for (const name of extractLoadedPiToolNames(output.value.raw)) {
+        loadedDeferredToolNames.add(name);
+      }
+    }
+  }
 
   return {
     prompts: allPrompts,
