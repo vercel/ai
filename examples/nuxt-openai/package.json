@@ -10,9 +10,9 @@
     "clean": "del-cli .nuxt"
   },
   "dependencies": {
-    "@ai-sdk/vue": "3.0.348",
+    "@ai-sdk/vue": "3.0.349",
     "@ai-sdk/openai": "3.0.150",
-    "ai": "6.0.348",
+    "ai": "6.0.349",
     "zod": "3.25.76"
   },
   "devDependencies": {

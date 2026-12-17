@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/svelte",
-  "version": "4.0.348",
+  "version": "4.0.349",
   "license": "Apache-2.0",
   "scripts": {
     "build": "pnpm prepack",
