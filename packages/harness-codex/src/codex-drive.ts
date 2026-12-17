@@ -266,6 +266,16 @@ const MODEL_ITEM_TYPES = new Set<CodexItem['type']>([
 ]);
 
 /**
+ * Collab agent tools that start or resume work on `receiverThreadIds`.
+ */
+const SUB_AGENT_START_TOOLS = new Set([
+  'spawnAgent',
+  'sendInput',
+  'followupTask',
+  'resumeAgent',
+]);
+
+/**
  * Item types of tool calls that the model makes.
  */
 const TOOL_ITEM_TYPES = new Set<CodexItem['type']>([
@@ -2030,24 +2040,32 @@ export class CodexDrive {
         return;
       }
       const { item } = parsed.data;
-      if (
-        this.subAgents &&
-        item.type === 'collabAgentToolCall' &&
-        item.tool === 'spawnAgent'
-      ) {
+      if (this.subAgents && item.type === 'collabAgentToolCall') {
+        if (SUB_AGENT_START_TOOLS.has(item.tool)) {
+          if (
+            method === 'item/completed' &&
+            (item.status === 'failed' || item.status === 'interrupted')
+          ) {
+            for (const receiverThreadId of item.receiverThreadIds) {
+              active.pendingSubAgents.delete(receiverThreadId);
+            }
+          } else {
+            for (const receiverThreadId of item.receiverThreadIds) {
+              active.pendingSubAgents.add(receiverThreadId);
+            }
+          }
+          return;
+        }
         if (
+          item.tool === 'closeAgent' &&
           method === 'item/completed' &&
-          (item.status === 'failed' || item.status === 'interrupted')
+          item.status === 'completed'
         ) {
           for (const receiverThreadId of item.receiverThreadIds) {
             active.pendingSubAgents.delete(receiverThreadId);
           }
-        } else {
-          for (const receiverThreadId of item.receiverThreadIds) {
-            active.pendingSubAgents.add(receiverThreadId);
-          }
+          return;
         }
-        return;
       }
       if (this.subAgents && item.type === 'subAgentActivity') {
         if (
@@ -2288,8 +2306,9 @@ export class CodexDrive {
   private async startBackgroundFollowUpTurn(options: {
     active: ActiveTurn;
     extraInput?: ReadonlyArray<CodexUserInput>;
+    onStart?: () => Promise<void>;
   }): Promise<void> {
-    const { active, extraInput } = options;
+    const { active, extraInput, onStart } = options;
     if (active.followUpTimer != null) {
       clearTimeout(active.followUpTimer);
       active.followUpTimer = undefined;
@@ -2367,6 +2386,7 @@ export class CodexDrive {
       turnKey: active.turnKey,
       codexTurnId: response.turn.id,
     });
+    await onStart?.();
     if (this.cancelled) this.interrupt();
     else this.enqueue(() => this.deliverSteers());
   }
@@ -2657,20 +2677,22 @@ export class CodexDrive {
 
     if (active.idleWaitingForBackground) {
       const submissionIds = steers.map(submission => submission.id);
-      for (const id of submissionIds) this.given.add(id);
-      await this.context.effect({
-        key: `steer:${submissionIds.at(-1)}`,
-        name: 'codex.steer',
-        replay: 'safe',
-        input: { submissionIds },
-        deliveredSubmissionIds: submissionIds,
-        fn: async () => ({ submissionIds }),
-      });
       await this.startBackgroundFollowUpTurn({
         active,
         extraInput: toCodexInput({
           messages: steers.map(submission => getMessage(submission)),
         }),
+        onStart: async () => {
+          for (const id of submissionIds) this.given.add(id);
+          await this.context.effect({
+            key: `steer:${submissionIds.at(-1)}`,
+            name: 'codex.steer',
+            replay: 'safe',
+            input: { submissionIds },
+            deliveredSubmissionIds: submissionIds,
+            fn: async () => ({ submissionIds }),
+          });
+        },
       });
       return;
     }

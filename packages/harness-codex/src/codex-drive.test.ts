@@ -6244,4 +6244,226 @@ describe('CodexDrive', () => {
         .map(part => part.delta),
     ).toEqual(['Sub-agent finished.']);
   });
+
+  test('re-tracks a completed sub-agent when sendInput assigns it a follow-up task', async () => {
+    const codex = createFakeCodex({
+      turns: [
+        ({ send, threadId, turnId }) => {
+          void (async () => {
+            send({
+              method: 'turn/started',
+              params: { threadId, turn: started(turnId) },
+            });
+            send({
+              method: 'item/completed',
+              params: {
+                threadId,
+                turnId,
+                item: {
+                  type: 'collabAgentToolCall',
+                  id: 'collab-spawn',
+                  tool: 'spawnAgent',
+                  senderThreadId: threadId,
+                  receiverThreadIds: ['sub-reuse-1'],
+                  status: 'completed',
+                },
+              },
+            });
+            send({
+              method: 'turn/completed',
+              params: {
+                threadId,
+                turn: { ...started(turnId), status: 'completed' },
+              },
+            });
+            await new Promise(resolve => setTimeout(resolve, 15));
+            send({
+              method: 'turn/completed',
+              params: {
+                threadId: 'sub-reuse-1',
+                turn: { id: 'sub-turn-1', status: 'completed', error: null },
+              },
+            });
+          })();
+        },
+        ({ send, threadId, turnId }) => {
+          void (async () => {
+            send({
+              method: 'turn/started',
+              params: { threadId, turn: started(turnId) },
+            });
+            send({
+              method: 'item/completed',
+              params: {
+                threadId,
+                turnId,
+                item: {
+                  type: 'collabAgentToolCall',
+                  id: 'collab-send-input',
+                  tool: 'sendInput',
+                  senderThreadId: threadId,
+                  receiverThreadIds: ['sub-reuse-1'],
+                  status: 'completed',
+                },
+              },
+            });
+            send({
+              method: 'turn/completed',
+              params: {
+                threadId,
+                turn: { ...started(turnId), status: 'completed' },
+              },
+            });
+            await new Promise(resolve => setTimeout(resolve, 15));
+            send({
+              method: 'turn/completed',
+              params: {
+                threadId: 'sub-reuse-1',
+                turn: { id: 'sub-turn-2', status: 'completed', error: null },
+              },
+            });
+          })();
+        },
+        ({ send, threadId, turnId }) => {
+          send({
+            method: 'turn/started',
+            params: { threadId, turn: started(turnId) },
+          });
+          send({
+            method: 'item/agentMessage/delta',
+            params: {
+              threadId,
+              turnId,
+              itemId: 'msg-reuse-done',
+              delta: 'Second sub-agent task finished.',
+            },
+          });
+          send({
+            method: 'item/completed',
+            params: {
+              threadId,
+              turnId,
+              item: {
+                type: 'agentMessage',
+                id: 'msg-reuse-done',
+                text: 'Second sub-agent task finished.',
+              },
+            },
+          });
+          send({
+            method: 'turn/completed',
+            params: {
+              threadId,
+              turn: { ...started(turnId), status: 'completed' },
+            },
+          });
+        },
+      ],
+    });
+    const harness = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Run two tasks on sub-agent' })],
+      codex,
+      allowUngatedBuiltinTools: true,
+    });
+
+    await new CodexDrive({
+      context: harness.context,
+      sessionId: 'session-1',
+      subAgents: true,
+    }).run();
+
+    const turnStarts = codex.received.filter(
+      message => message.method === 'turn/start',
+    );
+    expect(turnStarts).toHaveLength(3);
+    expect(harness.context.finishTurn).toHaveBeenCalledTimes(1);
+    expect(
+      harness.emitted
+        .filter(part => part.type === 'text-delta')
+        .map(part => part.delta),
+    ).toEqual(['Second sub-agent task finished.']);
+  });
+
+  test('does not mark an idle steering message delivered when follow-up turn/start fails', async () => {
+    const codex = createFakeCodex({
+      turns: [
+        ({ send, threadId, turnId }) => {
+          send({
+            method: 'turn/started',
+            params: { threadId, turn: started(turnId) },
+          });
+          send({
+            method: 'item/completed',
+            params: {
+              threadId,
+              turnId,
+              item: {
+                type: 'collabAgentToolCall',
+                id: 'collab-steer',
+                tool: 'spawnAgent',
+                senderThreadId: threadId,
+                receiverThreadIds: ['sub-steer-1'],
+                status: 'completed',
+              },
+            },
+          });
+          send({
+            method: 'turn/completed',
+            params: {
+              threadId,
+              turn: { ...started(turnId), status: 'completed' },
+            },
+          });
+        },
+      ],
+    });
+    const origSpawn = codex.spawn;
+    codex.spawn = vi.fn(async opts => {
+      const proc = await origSpawn(opts);
+      let turnStartCount = 0;
+      const origWriter = proc.stdin.getWriter();
+      const decoder = new TextDecoder();
+      const stdin = new WritableStream<Uint8Array>({
+        async write(chunk) {
+          const text = decoder.decode(chunk, { stream: true });
+          if (text.includes('"method":"turn/start"')) {
+            turnStartCount += 1;
+            if (turnStartCount === 2) {
+              await proc.kill();
+              return;
+            }
+          }
+          await origWriter.write(chunk);
+        },
+      });
+      return { ...proc, stdin };
+    });
+    const harness = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Spawn worker' })],
+      codex,
+      allowUngatedBuiltinTools: true,
+    });
+
+    const runPromise = new CodexDrive({
+      context: harness.context,
+      sessionId: 'session-1',
+      subAgents: true,
+    }).run();
+
+    await new Promise(resolve => setTimeout(resolve, 25));
+    harness.submissions.push(steer({ id: 's1', text: 'Also check logs' }));
+    harness.notify();
+
+    await expect(runPromise).rejects.toThrow();
+
+    const steerEffects = harness.context.effect.mock.calls.filter(
+      ([arg]) => arg.name === 'codex.steer',
+    );
+    expect(steerEffects).toHaveLength(0);
+    expect(
+      harness.context.log
+        .getUndeliveredSubmissions()
+        .some(submission => submission.id === 's1'),
+    ).toBe(true);
+  });
 });
