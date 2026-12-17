@@ -1,5 +1,14 @@
 # ai
 
+## 7.1.11
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - @ai-sdk/gateway@4.0.173
+  - @ai-sdk/provider-utils@5.0.95
+
 ## 7.1.10
 
 ### Patch Changes

@@ -1,5 +1,13 @@
 # @ai-sdk/heygen
 
+## 3.0.39
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - @ai-sdk/provider-utils@5.0.95
+
 ## 3.0.38
 
 ### Patch Changes
