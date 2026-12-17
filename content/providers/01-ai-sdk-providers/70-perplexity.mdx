@@ -489,18 +489,6 @@ Use `perplexity.decisionModel()` with
 [Perplexity Decisions API](https://docs.perplexity.ai/docs/decisions/quickstart).
 This API is experimental and may change in patch releases.
 
-<Note>
-  The examples use the pinned `pplx-decider-v1.3` model ID. The Perplexity API
-  also accepts the `pplx-decider-latest` and `pplx-decider-flash-latest` aliases
-  when you call it directly. They currently point to v1.3. When you call
-  Perplexity decision models through
-  [AI Gateway](/providers/ai-sdk-providers/ai-gateway), use the pinned gateway
-  ID, such as `perplexity/pplx-decider-v1.3` or
-  `perplexity/pplx-decider-flash-v1.3`. The `-latest` aliases, including the
-  `perplexity/`-prefixed ones, aren't available there. For example:
-  `decide({ model: 'perplexity/pplx-decider-v1.3', ... })`.
-</Note>
-
 ```ts
 import { perplexity } from '@ai-sdk/perplexity';
 import { experimental_decide as decide } from 'ai';
