@@ -10,17 +10,20 @@ import type {
   UIDataTypes,
   UIMessage,
 } from '../ui/ui-messages';
-import { createMiniJsonValueSchemas } from '../util/mini-json-value-schemas';
+import {
+  createMiniJsonValueSchemas,
+  createMiniValidatorSchema,
+} from '../util/mini-json-value-schemas';
 import type { ValueOf } from '../util/value-of';
 import { z } from '../util/zod';
-import { lazySchema, zodSchema } from '@ai-sdk/provider-utils';
+import { lazySchema } from '@ai-sdk/provider-utils';
 
 export const uiMessageChunkSchema = lazySchema(() => {
   const { toolMetadataSchema, providerMetadataSchema } =
     createMiniJsonValueSchemas();
   const citationSchema = createCitationSchema(providerMetadataSchema);
 
-  return zodSchema<UIMessageChunk>(
+  return createMiniValidatorSchema<UIMessageChunk>(
     z.union([
       z.looseObject({
         type: z.literal('text-start'),

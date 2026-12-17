@@ -1,7 +1,36 @@
 import type { JSONObject, JSONValue } from '@ai-sdk/provider';
+import { jsonSchema, type Schema } from '@ai-sdk/provider-utils';
+import { config } from 'zod/v4/core';
+import en from 'zod/v4/locales/en.js';
 import type { ProviderMetadata } from '../types/provider-metadata';
 import { normalizeJsonValue } from './normalize-json-value';
 import { z, type ZodType } from './zod';
+
+/**
+ * Wraps an internal Zod Mini schema as a validation-only `Schema<T>` without
+ * pulling in `zodSchema` (which retains `zod3ToJsonSchema` and `toJSONSchema`).
+ */
+export function createMiniValidatorSchema<T>(
+  miniSchema: ZodType<T>,
+): Schema<T> {
+  // Mini does not initialize the default locale. Preserve classic Zod's error
+  // messages while allowing a consumer-configured locale to take precedence.
+  if (!config().localeError) {
+    config(en());
+  }
+
+  return jsonSchema<T>(
+    {},
+    {
+      validate: value => {
+        const result = z.safeParse(miniSchema, value);
+        return result.success
+          ? { success: true, value: result.data }
+          : { success: false, error: result.error };
+      },
+    },
+  );
+}
 
 /**
  * Creates Zod Mini schemas for untrusted JSON values, tool metadata, and
