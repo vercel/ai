@@ -1,5 +1,14 @@
 # @ai-sdk/harness
 
+## 2.0.2
+
+### Patch Changes
+
+- a31efcf: fix(harness): bound local stream tap replay buffer
+- 35f1d45: fix(harness): reduce World RPCs and add in-process stream tap for local drives
+- e531299: Update `@vercel/oidc` to 6.0.3 so Gateway and Harness can refresh local project tokens through the Vercel CLI with a DPoP login.
+  - ai@7.1.10
+
 ## 2.0.1
 
 ### Patch Changes

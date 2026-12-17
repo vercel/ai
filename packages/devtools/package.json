@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/devtools",
-  "version": "1.0.103",
+  "version": "1.0.104",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

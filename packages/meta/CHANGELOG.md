@@ -1,5 +1,13 @@
 # @ai-sdk/meta
 
+## 3.0.4
+
+### Patch Changes
+
+- 78da9a2: feat(meta): add Muse Video 2 (`muse-video-2.0`) video generation model support
+- Updated dependencies [9d97319]
+  - @ai-sdk/openai@4.0.138
+
 ## 3.0.3
 
 ### Patch Changes
