@@ -1,5 +1,12 @@
 # @ai-sdk/provider-utils
 
+## 5.0.96
+
+### Patch Changes
+
+- d4d07c1: perf(ai): decouple runtime schema validation from JSON Schema converters and drop `zodSchema()` wrapper on internal UI Mini validators, reducing `DefaultChatTransport` / `WebSocketChatTransport` browser bundles by ~38 KiB
+- 38a108e: perf(ai): emit a pure re-export `dist/index.js` barrel with split runtime chunks so bundlers tree-shake unused Zod schemas without `@__PURE__` annotations, and lazily initialize `generateId`
+
 ## 5.0.95
 
 ### Patch Changes

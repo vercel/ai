@@ -1,5 +1,22 @@
 # @ai-sdk/harness
 
+## 2.0.6
+
+### Patch Changes
+
+- 13b0b61: fix(harness): support Windows paths
+- 20df747: feat(harness): support `deferLoading` on MCP servers config to ensure all its tools are not eagerly loaded where supported by the harness adapter
+- Updated dependencies [808ed47]
+- Updated dependencies [d4d07c1]
+- Updated dependencies [85e5691]
+- Updated dependencies [94e47c0]
+- Updated dependencies [74b142e]
+- Updated dependencies [81bdf5a]
+- Updated dependencies [38a108e]
+- Updated dependencies [298c5ff]
+  - ai@7.1.14
+  - @ai-sdk/provider-utils@5.0.96
+
 ## 2.0.5
 
 ### Patch Changes

@@ -1,5 +1,14 @@
 # @ai-sdk/google
 
+## 4.0.145
+
+### Patch Changes
+
+- ac1553b: feat(google): support request-level `cacheControl` provider option
+- Updated dependencies [d4d07c1]
+- Updated dependencies [38a108e]
+  - @ai-sdk/provider-utils@5.0.96
+
 ## 4.0.144
 
 ### Patch Changes

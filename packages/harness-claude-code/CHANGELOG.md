@@ -1,5 +1,18 @@
 # @ai-sdk/harness-claude-code
 
+## 2.0.6
+
+### Patch Changes
+
+- f64dc5e: feat(harness-claude-code): support lazy-loading MCP server tools when the MCP server is configured with `deferLoading`
+- Updated dependencies [d4d07c1]
+- Updated dependencies [13b0b61]
+- Updated dependencies [38a108e]
+- Updated dependencies [20df747]
+  - @ai-sdk/provider-utils@5.0.96
+  - @ai-sdk/harness@2.0.6
+  - @ai-sdk/mcp@2.0.119
+
 ## 2.0.5
 
 ### Patch Changes

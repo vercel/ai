@@ -1,5 +1,21 @@
 # @ai-sdk/harness-codex
 
+## 2.0.6
+
+### Patch Changes
+
+- e943512: fix(harness-codex): restore login / subscription auth support and fix Windows keyring path hashing
+- 701e77f: feat(harness-codex): support `deferLoading` on `tools` and `mcpServers`
+- facf5c3: fix(harness-codex): fix `backgroundTerminals` and `subAgents` support via new opt-in harness adapter settings, with full-turn lifecycle handling
+- de879ee: feat(harness-codex): forward subagent activity notifications as raw stream parts
+- Updated dependencies [d4d07c1]
+- Updated dependencies [13b0b61]
+- Updated dependencies [38a108e]
+- Updated dependencies [20df747]
+  - @ai-sdk/provider-utils@5.0.96
+  - @ai-sdk/harness@2.0.6
+  - @ai-sdk/mcp@2.0.119
+
 ## 2.0.5
 
 ### Patch Changes
