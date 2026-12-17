@@ -568,7 +568,12 @@ async function withDeadlineAbort<T>({
   try {
     return await Promise.race([fnPromise, timeoutPromise]);
   } catch (error) {
-    if (timedOut && !callerAbortSignal?.aborted) {
+    // Response handlers wrap body-read aborts in APICallError, so surface the
+    // caller's abort reason directly instead of the wrapped error.
+    if (callerAbortSignal?.aborted) {
+      throw callerAbortSignal.reason ?? createAbortError();
+    }
+    if (timedOut) {
       throw createTimeoutError(videoId, pollTimeoutMs);
     }
     throw error;
@@ -1023,7 +1028,9 @@ export class MetaVideoModel implements VideoModelV3 {
         abortSignal: options.abortSignal,
       });
 
-      if (Date.now() >= deadline) {
+      // Timers can fire slightly before Date.now() reaches the deadline, so a
+      // sleep clamped to the remaining time always ends the poll loop.
+      if (pollIntervalMs >= remainingBeforeSleep || Date.now() >= deadline) {
         throw createTimeoutError(videoId, pollTimeoutMs);
       }
 
