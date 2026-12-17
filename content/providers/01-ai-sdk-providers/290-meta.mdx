@@ -575,32 +575,35 @@ and relay audio to your users' devices from your server. The model cannot be
 passed to `experimental_useRealtime` in the browser: serializing the handshake
 there throws, so the key never reaches client code.
 
+Open the session with
+[`experimental_connectRealtime`](/docs/reference/ai-sdk-core/connect-realtime),
+which sends the session settings as the handshake:
+
 ```ts
+import { meta } from '@ai-sdk/meta';
+import { experimental_connectRealtime as connectRealtime } from 'ai';
 import { WebSocket } from 'ws';
 
-const { url, headers } = await model.getServerWebSocketConfig();
-const socket = new WebSocket(url, { headers });
-
-socket.on('open', async () => {
-  // The first event becomes the session handshake, which carries the API key.
-  const handshake = await model.serializeClientEvent({
-    type: 'session-update',
-    config: {
-      instructions: 'You are a friendly assistant. Keep answers short.',
-      voice: 'rain',
-      turnDetection: { type: 'server-vad', silenceDurationMs: 600 },
-    },
-  });
-  socket.send(JSON.stringify(handshake));
+const session = await connectRealtime({
+  model: meta.experimental_realtime('muse-realtime-voice-1.0'),
+  sessionConfig: {
+    instructions: 'You are a friendly assistant. Keep answers short.',
+    voice: 'rain',
+    turnDetection: { type: 'server-vad', silenceDurationMs: 600 },
+  },
+  webSocket: WebSocket,
 });
+
+for await (const event of session.events) {
+  if (event.type === 'audio-delta') playAudio(event.delta);
+}
 ```
 
-Send `session-update` once, as the first event: the settings are fixed for the
-session. After `session-created`, stream microphone audio with
-`input-audio-append` (16-bit PCM at 24 kHz) and parse incoming messages with
-`model.parseServerEvent()`. Keep streaming audio for the whole session,
-including silence between turns: Meta drops a connection that receives nothing
-for about two minutes. A complete example is in
+The session settings are fixed once the session starts. After
+`session-created`, stream microphone audio with `input-audio-append` (16-bit PCM
+at 24 kHz). Keep streaming audio for the whole session, including silence
+between turns: Meta drops a connection that receives nothing for about two
+minutes. A complete example is in
 [`basic.ts`](https://github.com/vercel/ai/blob/main/examples/ai-functions/src/realtime/meta/basic.ts).
 
 Meta bills a session for as long as the socket is connected, including silence,
