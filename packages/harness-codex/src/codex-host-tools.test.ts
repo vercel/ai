@@ -176,6 +176,40 @@ describe('createCodexDynamicTools', () => {
       getCodexDynamicToolKey({ namespace: 'mcp_docs', name: 'search' }),
     ).toBe('mcp_docs:search');
   });
+
+  test('truncates MCP namespace descriptions exceeding 1024 characters', () => {
+    const longInstructions = 'a'.repeat(1500);
+    const { dynamicTools } = createCodexDynamicTools({
+      tools: [
+        {
+          name: 'mcp__context7__query-docs',
+          description: 'Query docs',
+          inputSchema: { type: 'object' },
+          deferLoading: true,
+        },
+      ],
+      catalog: {
+        servers: [
+          {
+            name: 'context7',
+            instructions: longInstructions,
+            tools: [
+              {
+                name: 'query-docs',
+                description: 'Query docs',
+                inputSchema: { type: 'object' },
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+    const ns = dynamicTools[0];
+    expect(ns.type).toBe('namespace');
+    expect(ns.description.length).toBe(1024);
+    expect(ns.description.endsWith('...')).toBe(true);
+  });
 });
 
 describe('toCodexToolResponse', () => {

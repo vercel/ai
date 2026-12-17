@@ -9,6 +9,7 @@ import { parseMcpToolName, type CodexMcpCatalog } from './codex-mcp';
 
 const HOST_TOOLS_NAMESPACE = 'host_tools';
 const HOST_TOOLS_NAMESPACE_DESCRIPTION = 'Deferred host tools.';
+const MAX_NAMESPACE_DESCRIPTION_LENGTH = 1024;
 
 /**
  * Mapping between a Codex dynamic tool (with optional namespace) and the
@@ -130,10 +131,11 @@ export function createCodexDynamicTools(options: {
     const instructions = serverByName.get(serverName)?.instructions?.trim();
     const entry = {
       name,
-      description:
+      description: truncateNamespaceDescription(
         instructions && instructions.length > 0
           ? instructions
           : `Tools from MCP server '${serverName}'.`,
+      ),
     };
     mcpNamespaceByServer.set(serverName, entry);
     return entry;
@@ -256,6 +258,22 @@ export function createCodexDynamicTools(options: {
   }
 
   return { tools: threadTools, dynamicTools };
+}
+
+/**
+ * Truncates a namespace description so it satisfies Codex's 1024-character
+ * limit (and stays within 1024 UTF-8 bytes).
+ */
+function truncateNamespaceDescription(text: string): string {
+  if (Buffer.byteLength(text, 'utf8') <= MAX_NAMESPACE_DESCRIPTION_LENGTH) {
+    return text;
+  }
+  const limit = MAX_NAMESPACE_DESCRIPTION_LENGTH - 3;
+  let end = Math.min(text.length, limit);
+  while (end > 0 && Buffer.byteLength(text.slice(0, end), 'utf8') > limit) {
+    end--;
+  }
+  return `${text.slice(0, end)}...`;
 }
 
 /**
