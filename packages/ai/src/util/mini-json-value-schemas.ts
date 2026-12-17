@@ -20,7 +20,11 @@ export function createMiniValidatorSchema<T>(
   }
 
   return jsonSchema<T>(
-    {},
+    () => {
+      throw new Error(
+        'JSON Schema conversion is not supported for this internal validator.',
+      );
+    },
     {
       validate: value => {
         const result = z.safeParse(miniSchema, value);

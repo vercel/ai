@@ -216,12 +216,27 @@ export async function validateFlexibleSchema<OBJECT>(
 
   if (typeof schema === 'function') {
     const resolved = schema();
+    if (!isSchema(resolved)) {
+      return {
+        success: false,
+        error: new TypeValidationError({
+          value,
+          cause: new Error('Invalid lazy schema.'),
+        }),
+      };
+    }
     return resolved.validate == null
       ? { success: true, value: value as OBJECT }
       : resolved.validate(value);
   }
 
-  if ('~standard' in schema) {
+  if (
+    typeof schema === 'object' &&
+    schema !== null &&
+    '~standard' in schema &&
+    schema['~standard'] != null &&
+    typeof schema['~standard'] === 'object'
+  ) {
     if (schema['~standard'].vendor === 'zod') {
       const zodCandidate = schema as ZodSchema<OBJECT>;
       return isZod4Schema(zodCandidate)
@@ -232,5 +247,11 @@ export async function validateFlexibleSchema<OBJECT>(
     return validateStandardSchema(schema, value);
   }
 
-  return { success: true, value: value as OBJECT };
+  return {
+    success: false,
+    error: new TypeValidationError({
+      value,
+      cause: new Error('Invalid schema.'),
+    }),
+  };
 }

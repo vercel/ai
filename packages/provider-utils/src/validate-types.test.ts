@@ -102,4 +102,25 @@ describe('safeValidateTypes', () => {
       expect(result.error.message).toContain('Type validation failed');
     }
   });
+
+  it('should fail closed when given an unrecognized or malformed schema', async () => {
+    const invalidSchemas = [
+      {} as any,
+      null as any,
+      undefined as any,
+      (() => ({})) as any,
+    ];
+
+    for (const invalidSchema of invalidSchemas) {
+      const result = await safeValidateTypes({
+        value: { anything: true },
+        schema: invalidSchema,
+      });
+
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        expect(result.error).toBeInstanceOf(TypeValidationError);
+      }
+    }
+  });
 });
