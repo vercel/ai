@@ -604,7 +604,12 @@ the response status and Meta's error payload. Asynchronous jobs that end with
 `status: 'failed'` return `status: 'error'` from `experimental_getVideoStatus`
 with Meta's `code`, `message`, `retryable` flag, and optional `blockReasons` in
 both `error` and `providerMetadata.meta.error`; `experimental_generateVideo`
-throws an `Error` with that formatted message.
+throws an `Error` with that formatted message. If a job finishes
+(`status: 'completed'`) but downloading the MP4 from `/v1/videos/{video_id}/content`
+fails, `doStatus` throws `MetaVideoContentDeliveryError` (an `APICallError`
+subclass with `code: 'content_unavailable'`, `videoId`, `videoMetadata`, and
+`providerMetadata`), so callers can distinguish a rendered-but-undelivered clip
+from a failed render and retry delivery without creating a new job.
 
 ### Video Model Capabilities
 

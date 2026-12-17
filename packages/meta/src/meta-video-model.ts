@@ -1,5 +1,6 @@
 import {
   AISDKError,
+  APICallError,
   InvalidResponseDataError,
   type Experimental_VideoModelV4 as VideoModelV4,
   type Experimental_VideoModelV4CallOptions as VideoModelV4CallOptions,
@@ -14,8 +15,10 @@ import {
   createBinaryResponseHandler,
   createJsonResponseHandler,
   encodePathSegment,
+  getErrorMessage,
   getFromApi,
   getTopLevelMediaType,
+  isAbortError,
   lazySchema,
   parseProviderOptions,
   postJsonToApi,
@@ -85,6 +88,78 @@ export type MetaVideoJobMetadata = {
 export type MetaVideoProviderMetadata = MetaVideoJobMetadata & {
   videos?: Array<MetaVideoJobMetadata>;
 };
+
+const contentDeliveryErrorName = 'AI_MetaVideoContentDeliveryError';
+const contentDeliveryErrorMarker = `vercel.ai.error.${contentDeliveryErrorName}`;
+const contentDeliveryErrorSymbol = Symbol.for(contentDeliveryErrorMarker);
+
+/**
+ * Error thrown when a Meta video job finished (`status: 'completed'`) but
+ * downloading the MP4 from `/v1/videos/{video_id}/content` failed.
+ *
+ * Extends `APICallError` so retryable transport/rate-limit errors (`429`/`5xx`)
+ * are still retried as status checks without re-creating the job, while
+ * preserving the completed job's `videoId`, `videoMetadata`, and
+ * `providerMetadata` if delivery fails permanently or exhausts retries.
+ */
+export class MetaVideoContentDeliveryError extends APICallError {
+  private readonly [contentDeliveryErrorSymbol] = true; // used in isInstance
+
+  readonly videoId: string;
+  readonly code = 'content_unavailable' as const;
+  readonly videoMetadata: MetaVideoJobMetadata;
+  readonly providerMetadata: { meta: MetaVideoProviderMetadata };
+
+  constructor({
+    videoId,
+    videoMetadata,
+    message,
+    url,
+    statusCode,
+    responseHeaders,
+    responseBody,
+    isRetryable,
+    data,
+    cause,
+  }: {
+    videoId: string;
+    videoMetadata: MetaVideoJobMetadata;
+    message: string;
+    url: string;
+    statusCode?: number;
+    responseHeaders?: Record<string, string>;
+    responseBody?: string;
+    isRetryable: boolean;
+    data?: unknown;
+    cause?: unknown;
+  }) {
+    super({
+      message,
+      url,
+      requestBodyValues: undefined,
+      statusCode,
+      responseHeaders,
+      responseBody,
+      isRetryable,
+      data,
+      cause,
+    });
+
+    this.name = contentDeliveryErrorName;
+    this.videoId = videoId;
+    this.videoMetadata = videoMetadata;
+    this.providerMetadata = {
+      meta: {
+        ...videoMetadata,
+        videos: [videoMetadata],
+      },
+    };
+  }
+
+  static isInstance(error: unknown): error is MetaVideoContentDeliveryError {
+    return AISDKError.hasMarker(error, contentDeliveryErrorMarker);
+  }
+}
 
 type MetaVideoOperation = {
   videoId: string;
@@ -758,10 +833,15 @@ export class MetaVideoModel implements VideoModelV4 {
 
     // Download the MP4 binary through the authenticated /content endpoint.
     // Because this runs inside doStatus, retryable 429/5xx download failures
-    // are retried as status checks without re-creating the video job.
-    const { value: videoBytes, responseHeaders: contentHeaders } =
-      await getFromApi({
-        url: `${this.config.baseURL}/videos/${encodePathSegment(operation.videoId)}/content`,
+    // are retried as status checks without re-creating the video job, and
+    // MetaVideoContentDeliveryError preserves the completed job metadata if
+    // delivery fails permanently or exhausts retries.
+    const contentUrl = `${this.config.baseURL}/videos/${encodePathSegment(operation.videoId)}/content`;
+    let videoBytes: Uint8Array;
+    let contentHeaders: Record<string, string> | undefined;
+    try {
+      const downloadResult = await getFromApi({
+        url: contentUrl,
         validateUrl: true,
         trustedOrigin: this.config.baseURL,
         credentialedOrigin: this.config.baseURL,
@@ -771,6 +851,27 @@ export class MetaVideoModel implements VideoModelV4 {
         abortSignal: options.abortSignal,
         fetch: this.config.fetch,
       });
+      videoBytes = downloadResult.value;
+      contentHeaders = downloadResult.responseHeaders;
+    } catch (error) {
+      if (isAbortError(error) || options.abortSignal?.aborted) {
+        throw error;
+      }
+
+      const apiError = APICallError.isInstance(error) ? error : undefined;
+      throw new MetaVideoContentDeliveryError({
+        videoId: operation.videoId,
+        videoMetadata: jobMetadata,
+        message: `Meta video content download failed after completion for video ${operation.videoId}: ${getErrorMessage(error)}`,
+        url: apiError?.url ?? contentUrl,
+        statusCode: apiError?.statusCode,
+        responseHeaders: apiError?.responseHeaders,
+        responseBody: apiError?.responseBody,
+        data: apiError?.data,
+        isRetryable: apiError?.isRetryable ?? false,
+        cause: error,
+      });
+    }
 
     const contentType = contentHeaders?.['content-type']?.split(';')[0]?.trim();
     const mediaType =

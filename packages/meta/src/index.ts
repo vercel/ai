@@ -14,6 +14,7 @@ export type {
   MetaVideoResolution,
   MetaVideoVideoReference,
 } from './meta-video-model-options';
+export { MetaVideoContentDeliveryError } from './meta-video-model';
 export type {
   MetaVideoBlockReason,
   MetaVideoErrorMetadata,

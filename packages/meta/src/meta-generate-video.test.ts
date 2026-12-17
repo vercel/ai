@@ -1,8 +1,9 @@
 import { APICallError } from '@ai-sdk/provider';
 import type { FetchFunction } from '@ai-sdk/provider-utils';
-import { experimental_generateVideo as generateVideo } from 'ai';
+import { experimental_generateVideo as generateVideo, RetryError } from 'ai';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createMeta } from './meta-provider';
+import { MetaVideoContentDeliveryError } from './meta-video-model';
 
 vi.mock('./version', () => ({
   VERSION: '0.0.0-test',
@@ -452,5 +453,223 @@ describe('Meta experimental_generateVideo integration', () => {
       isRetryable: false,
       message: 'Reference image rejected by content policy.',
     });
+  });
+
+  it('preserves completed job metadata via MetaVideoContentDeliveryError when /content fails permanently (404) or exhausts retries (429)', async () => {
+    let createCount = 0;
+    let contentCount = 0;
+
+    const fetch404 = vi.fn<FetchFunction>(async (input, init) => {
+      const url = getRequestUrl(input);
+      const method = init?.method ?? 'GET';
+
+      if (method === 'POST' && url === 'https://api.meta.ai/v1/videos') {
+        createCount++;
+        return jsonResponse({
+          id: 'video_delivered_404',
+          status: 'queued',
+          size: '1280x720',
+          seconds: '4',
+        });
+      }
+      if (url === 'https://api.meta.ai/v1/videos/video_delivered_404') {
+        return jsonResponse({
+          id: 'video_delivered_404',
+          status: 'completed',
+          created_at: 1797465600,
+          completed_at: 1797465620,
+          size: '1280x720',
+          seconds: '4',
+          usage: {
+            output_video_seconds: 4,
+            input_video_seconds: 4,
+            input_images: 0,
+          },
+        });
+      }
+      contentCount++;
+      return jsonResponse(
+        {
+          error: {
+            message: 'Content missing',
+            code: 'video_not_found',
+            type: 'invalid_request_error',
+          },
+        },
+        404,
+      );
+    });
+
+    const meta404 = createMeta({ apiKey: 'test-api-key', fetch: fetch404 });
+    const err404 = await generateVideo({
+      model: meta404.video('muse-video-2.0'),
+      prompt: 'Continue scene.',
+      duration: 4,
+      providerOptions: { meta: { previousVideo: { videoId: 'video_prev_1' } } },
+      poll: { delay: async () => {} },
+    }).catch(caught => caught);
+
+    expect(createCount).toBe(1);
+    expect(contentCount).toBe(1);
+    expect(MetaVideoContentDeliveryError.isInstance(err404)).toBe(true);
+    expect(err404).toMatchObject({
+      code: 'content_unavailable',
+      videoId: 'video_delivered_404',
+      statusCode: 404,
+      isRetryable: false,
+      providerMetadata: {
+        meta: {
+          id: 'video_delivered_404',
+          status: 'completed',
+          seconds: 4,
+          size: '1280x720',
+          referenceVideoCount: 0,
+          hasPreviousVideo: true,
+          usage: {
+            outputVideoSeconds: 4,
+            inputVideoSeconds: 4,
+            inputImages: 0,
+          },
+          videos: [{ id: 'video_delivered_404', seconds: 4 }],
+        },
+      },
+    });
+
+    let retryCreateCount = 0;
+    let retryContentCount = 0;
+    const fetch429 = vi.fn<FetchFunction>(async (input, init) => {
+      const url = getRequestUrl(input);
+      const method = init?.method ?? 'GET';
+
+      if (method === 'POST' && url === 'https://api.meta.ai/v1/videos') {
+        retryCreateCount++;
+        return jsonResponse({
+          id: 'video_delivered_429',
+          status: 'queued',
+          size: '1280x720',
+          seconds: '4',
+        });
+      }
+      if (url === 'https://api.meta.ai/v1/videos/video_delivered_429') {
+        return jsonResponse({
+          id: 'video_delivered_429',
+          status: 'completed',
+          size: '1280x720',
+          seconds: '4',
+          usage: {
+            output_video_seconds: 4,
+            input_video_seconds: 0,
+            input_images: 0,
+          },
+        });
+      }
+      retryContentCount++;
+      return jsonResponse(
+        {
+          error: { message: 'Still rate limited', code: 'rate_limit_exceeded' },
+        },
+        429,
+        { 'retry-after-ms': '1' },
+      );
+    });
+
+    const meta429 = createMeta({ apiKey: 'test-api-key', fetch: fetch429 });
+    const err429 = await generateVideo({
+      model: meta429.video('muse-video-2.0'),
+      prompt: 'Quiet lake.',
+      duration: 4,
+      poll: { delay: async () => {} },
+    }).catch(caught => caught);
+
+    expect(retryCreateCount).toBe(1);
+    expect(retryContentCount).toBe(3); // initial + 2 core status retries
+    expect(RetryError.isInstance(err429)).toBe(true);
+    expect(MetaVideoContentDeliveryError.isInstance(err429.lastError)).toBe(
+      true,
+    );
+    expect(err429.lastError).toMatchObject({
+      code: 'content_unavailable',
+      videoId: 'video_delivered_429',
+      statusCode: 429,
+      providerMetadata: {
+        meta: {
+          id: 'video_delivered_429',
+          status: 'completed',
+          seconds: 4,
+          size: '1280x720',
+          usage: {
+            outputVideoSeconds: 4,
+            inputVideoSeconds: 0,
+            inputImages: 0,
+          },
+        },
+      },
+    });
+  });
+
+  it('follows /content 302 redirect to CDN without forwarding Authorization cross-origin', async () => {
+    let createCount = 0;
+    const seenHeaders: Record<string, Headers> = {};
+
+    const fetch = vi.fn<FetchFunction>(async (input, init) => {
+      const url = getRequestUrl(input);
+      const method = init?.method ?? 'GET';
+      seenHeaders[url] = new Headers(init?.headers);
+
+      if (method === 'POST' && url === 'https://api.meta.ai/v1/videos') {
+        createCount++;
+        return jsonResponse({
+          id: 'video_redirect',
+          status: 'queued',
+          size: '1280x720',
+          seconds: '4',
+        });
+      }
+      if (url === 'https://api.meta.ai/v1/videos/video_redirect') {
+        return jsonResponse({
+          id: 'video_redirect',
+          status: 'completed',
+          size: '1280x720',
+          seconds: '4',
+          usage: {
+            output_video_seconds: 4,
+            input_video_seconds: 0,
+            input_images: 0,
+          },
+        });
+      }
+      if (url === 'https://api.meta.ai/v1/videos/video_redirect/content') {
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'https://cdn.example.com/signed/video.mp4' },
+        });
+      }
+      if (url === 'https://cdn.example.com/signed/video.mp4') {
+        return mp4Response();
+      }
+      throw new Error(`Unexpected request: ${method} ${url}`);
+    });
+
+    const meta = createMeta({ apiKey: 'test-api-key', fetch });
+    const result = await generateVideo({
+      model: meta.video('muse-video-2.0'),
+      prompt: 'Redirected clip.',
+      duration: 4,
+      poll: { delay: async () => {} },
+    });
+
+    expect(createCount).toBe(1);
+    expect(result.video.mediaType).toBe('video/mp4');
+    expect(result.video.uint8Array).toEqual(MP4_BYTES);
+    expect(
+      seenHeaders['https://api.meta.ai/v1/videos/video_redirect/content'].get(
+        'authorization',
+      ),
+    ).toBe('Bearer test-api-key');
+    expect(
+      seenHeaders['https://cdn.example.com/signed/video.mp4'].get(
+        'authorization',
+      ),
+    ).toBeNull();
   });
 });

@@ -6,7 +6,10 @@ import {
 import { createTestServer } from '@ai-sdk/test-server/with-vitest';
 import { describe, expect, it, vi } from 'vitest';
 import { createMeta } from './meta-provider';
-import { MetaVideoModel } from './meta-video-model';
+import {
+  MetaVideoContentDeliveryError,
+  MetaVideoModel,
+} from './meta-video-model';
 
 vi.mock('./version', () => ({
   VERSION: '0.0.0-test',
@@ -16,6 +19,7 @@ const VIDEOS_URL = 'https://api.meta.ai/v1/videos';
 const STATUS_URL = 'https://api.meta.ai/v1/videos/video_abc123';
 const CONTENT_URL = 'https://api.meta.ai/v1/videos/video_abc123/content';
 const CDN_URL = 'https://cdn.example.com/videos/video_abc123.mp4';
+const STORAGE_URL = 'https://storage.example.net/blobs/video_abc123.mp4';
 
 const MP4_BYTES = new Uint8Array([
   0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70,
@@ -86,6 +90,7 @@ const server = createTestServer({
   [STATUS_URL]: {},
   [CONTENT_URL]: {},
   [CDN_URL]: {},
+  [STORAGE_URL]: {},
 });
 
 const provider = createMeta({ apiKey: 'test-api-key' });
@@ -709,7 +714,7 @@ describe('MetaVideoModel', () => {
       },
     );
 
-    it('follows cross-origin redirects on /content without leaking authorization headers', async () => {
+    it('follows a multi-hop cross-origin redirect chain on /content without leaking auth or custom headers', async () => {
       server.urls[STATUS_URL].response = {
         type: 'json-value',
         body: completedTextOnlyJob,
@@ -721,12 +726,21 @@ describe('MetaVideoModel', () => {
         body: '',
       };
       server.urls[CDN_URL].response = {
+        type: 'error',
+        status: 302,
+        headers: { location: STORAGE_URL },
+        body: '',
+      };
+      server.urls[STORAGE_URL].response = {
         type: 'binary',
         headers: { 'content-type': 'video/mp4' },
         body: Buffer.from(MP4_BYTES),
       };
 
-      const result = await model.doStatus({ operation: baseOperation });
+      const result = await model.doStatus({
+        operation: baseOperation,
+        headers: { 'x-custom-header': 'secret-header' },
+      });
 
       expect(result.status).toBe('completed');
       if (result.status === 'completed') {
@@ -734,11 +748,19 @@ describe('MetaVideoModel', () => {
           { type: 'binary', data: MP4_BYTES, mediaType: 'video/mp4' },
         ]);
       }
+      expect(server.calls[1].requestUrl).toBe(CONTENT_URL);
       expect(server.calls[1].requestHeaders.authorization).toBe(
         'Bearer test-api-key',
       );
+      expect(server.calls[1].requestHeaders['x-custom-header']).toBe(
+        'secret-header',
+      );
       expect(server.calls[2].requestUrl).toBe(CDN_URL);
       expect(server.calls[2].requestHeaders.authorization).toBeUndefined();
+      expect(server.calls[2].requestHeaders['x-custom-header']).toBeUndefined();
+      expect(server.calls[3].requestUrl).toBe(STORAGE_URL);
+      expect(server.calls[3].requestHeaders.authorization).toBeUndefined();
+      expect(server.calls[3].requestHeaders['x-custom-header']).toBeUndefined();
     });
 
     it('maps failed content_policy_violation job to error with code, retryable, and blockReasons', async () => {
@@ -831,10 +853,10 @@ describe('MetaVideoModel', () => {
       ).rejects.toBeInstanceOf(InvalidResponseDataError);
     });
 
-    it('propagates API errors from /content download', async () => {
+    it('throws MetaVideoContentDeliveryError preserving completed job metadata when /content returns 404', async () => {
       server.urls[STATUS_URL].response = {
         type: 'json-value',
-        body: completedTextOnlyJob,
+        body: completedMultiVideoInputJob,
       };
       server.urls[CONTENT_URL].response = {
         type: 'error',
@@ -848,11 +870,97 @@ describe('MetaVideoModel', () => {
         }),
       };
 
-      await expect(
-        model.doStatus({ operation: baseOperation }),
-      ).rejects.toMatchObject({
+      const error = await model
+        .doStatus({
+          operation: {
+            videoId: 'video_abc123',
+            referenceVideoCount: 2,
+            hasPreviousVideo: true,
+          },
+        })
+        .catch(caught => caught);
+
+      expect(MetaVideoContentDeliveryError.isInstance(error)).toBe(true);
+      expect(APICallError.isInstance(error)).toBe(true);
+      expect(error).toMatchObject({
+        name: 'AI_MetaVideoContentDeliveryError',
+        code: 'content_unavailable',
+        videoId: 'video_abc123',
         statusCode: 404,
-        message: 'Video content has expired.',
+        isRetryable: false,
+        videoMetadata: {
+          id: 'video_abc123',
+          status: 'completed',
+          seconds: 4,
+          size: '1280x720',
+          referenceVideoCount: 2,
+          hasPreviousVideo: true,
+          usage: {
+            outputVideoSeconds: 4,
+            inputVideoSeconds: 12,
+            inputImages: 1,
+          },
+        },
+        providerMetadata: {
+          meta: {
+            id: 'video_abc123',
+            status: 'completed',
+            seconds: 4,
+            size: '1280x720',
+            referenceVideoCount: 2,
+            hasPreviousVideo: true,
+            usage: {
+              outputVideoSeconds: 4,
+              inputVideoSeconds: 12,
+              inputImages: 1,
+            },
+            videos: [
+              {
+                id: 'video_abc123',
+                status: 'completed',
+                seconds: 4,
+                size: '1280x720',
+                referenceVideoCount: 2,
+                hasPreviousVideo: true,
+                usage: {
+                  outputVideoSeconds: 4,
+                  inputVideoSeconds: 12,
+                  inputImages: 1,
+                },
+              },
+            ],
+          },
+        },
+      });
+      expect(error.message).toContain('video_abc123');
+      expect(error.message).toContain('Video content has expired.');
+    });
+
+    it('marks MetaVideoContentDeliveryError retryable on transient 503 from /content so status retries succeed', async () => {
+      server.urls[STATUS_URL].response = {
+        type: 'json-value',
+        body: completedTextOnlyJob,
+      };
+      server.urls[CONTENT_URL].response = {
+        type: 'error',
+        status: 503,
+        body: JSON.stringify({
+          error: { message: 'Temporary storage outage', type: 'server_error' },
+        }),
+      };
+
+      const error = await model
+        .doStatus({ operation: baseOperation })
+        .catch(caught => caught);
+
+      expect(MetaVideoContentDeliveryError.isInstance(error)).toBe(true);
+      expect(APICallError.isInstance(error)).toBe(true);
+      expect(error.statusCode).toBe(503);
+      expect(error.isRetryable).toBe(true);
+      expect(error.videoMetadata).toMatchObject({
+        id: 'video_abc123',
+        status: 'completed',
+        seconds: 4,
       });
     });
 
