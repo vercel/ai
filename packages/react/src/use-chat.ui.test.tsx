@@ -4465,4 +4465,258 @@ describe('use-chat', () => {
       expect(controllers).toHaveLength(2);
     });
   });
+
+  describe('experimental_sendSteeringMessage', () => {
+    afterEach(cleanup);
+
+    it('should render waiting steering messages until the transport reports the outcome', async () => {
+      const controllers: ReadableStreamDefaultController<UIMessageChunk>[] = [];
+      const outcomes: Array<
+        (outcome: { type: 'delivered' | 'not-delivered' }) => void
+      > = [];
+      const transport: ChatTransport<UIMessage> = {
+        sendMessages: async () =>
+          new ReadableStream<UIMessageChunk>({
+            start(controller) {
+              controllers.push(controller);
+            },
+          }),
+        reconnectToStream: async () => null,
+        experimental_steerMessage: () =>
+          new Promise(resolve => {
+            outcomes.push(resolve);
+          }),
+      };
+
+      const Test = () => {
+        const {
+          sendMessage,
+          experimental_queuedSteeringMessages,
+          experimental_sendSteeringMessage,
+        } = useChat({ transport });
+
+        return (
+          <div>
+            <div data-testid="steering">
+              {experimental_queuedSteeringMessages
+                .map(message =>
+                  message.parts
+                    .map(part => (part.type === 'text' ? part.text : ''))
+                    .join(''),
+                )
+                .join('|')}
+            </div>
+            <button
+              data-testid="send"
+              onClick={() => sendMessage({ text: 'first' })}
+            />
+            <button
+              data-testid="steer"
+              onClick={() =>
+                experimental_sendSteeringMessage({ text: 'paris texas' })
+              }
+            />
+          </div>
+        );
+      };
+
+      render(<Test />);
+
+      await userEvent.click(screen.getByTestId('send'));
+      await vi.waitFor(() => expect(controllers).toHaveLength(1));
+
+      await userEvent.click(screen.getByTestId('steer'));
+      await vi.waitFor(() => expect(outcomes).toHaveLength(1));
+      await vi.waitFor(() =>
+        expect(screen.getByTestId('steering')).toHaveTextContent('paris texas'),
+      );
+
+      await act(async () => {
+        outcomes[0]({ type: 'delivered' });
+      });
+      await vi.waitFor(() =>
+        expect(screen.getByTestId('steering')).toBeEmptyDOMElement(),
+      );
+
+      await act(async () => {
+        controllers[0].enqueue({ type: 'start' });
+        controllers[0].enqueue({ type: 'finish' });
+        controllers[0].close();
+      });
+
+      expect(controllers).toHaveLength(1);
+    });
+
+    it('should send a waiting steering message now and remove it through the transport', async () => {
+      const controllers: ReadableStreamDefaultController<UIMessageChunk>[] = [];
+      const steers: Array<{ id: string; interrupt: boolean | undefined }> = [];
+      const removes: string[] = [];
+      const transport: ChatTransport<UIMessage> = {
+        sendMessages: async () =>
+          new ReadableStream<UIMessageChunk>({
+            start(controller) {
+              controllers.push(controller);
+            },
+          }),
+        reconnectToStream: async () => null,
+        experimental_steerMessage: ({ message, interrupt }) => {
+          steers.push({ id: message.id, interrupt });
+          return new Promise(() => {});
+        },
+        experimental_removeSteeringMessage: async ({ messageId }) => {
+          removes.push(messageId);
+        },
+      };
+
+      const Test = () => {
+        const {
+          sendMessage,
+          experimental_queuedSteeringMessages,
+          experimental_sendSteeringMessage,
+          experimental_sendQueuedSteeringMessageNow,
+          experimental_removeQueuedSteeringMessage,
+        } = useChat({ transport });
+
+        return (
+          <div>
+            <div data-testid="steering">
+              {experimental_queuedSteeringMessages
+                .map(message => message.id)
+                .join('|')}
+            </div>
+            <button
+              data-testid="send"
+              onClick={() => sendMessage({ text: 'first' })}
+            />
+            <button
+              data-testid="steer"
+              onClick={() =>
+                experimental_sendSteeringMessage({ text: 'paris texas' })
+              }
+            />
+            <button
+              data-testid="send-now"
+              onClick={() =>
+                experimental_sendQueuedSteeringMessageNow(
+                  experimental_queuedSteeringMessages[0].id,
+                )
+              }
+            />
+            <button
+              data-testid="remove"
+              onClick={() =>
+                experimental_removeQueuedSteeringMessage(
+                  experimental_queuedSteeringMessages[0].id,
+                )
+              }
+            />
+          </div>
+        );
+      };
+
+      render(<Test />);
+
+      await userEvent.click(screen.getByTestId('send'));
+      await vi.waitFor(() => expect(controllers).toHaveLength(1));
+      await userEvent.click(screen.getByTestId('steer'));
+      await vi.waitFor(() => expect(steers).toHaveLength(1));
+      const id = steers[0].id;
+      await vi.waitFor(() =>
+        expect(screen.getByTestId('steering')).toHaveTextContent(id),
+      );
+
+      await userEvent.click(screen.getByTestId('send-now'));
+      await vi.waitFor(() => expect(steers).toHaveLength(2));
+      expect(steers).toEqual([
+        { id, interrupt: undefined },
+        { id, interrupt: true },
+      ]);
+
+      await userEvent.click(screen.getByTestId('remove'));
+      await vi.waitFor(() => expect(removes).toEqual([id]));
+      await vi.waitFor(() =>
+        expect(screen.getByTestId('steering')).toBeEmptyDOMElement(),
+      );
+
+      await act(async () => {
+        controllers[0].enqueue({ type: 'start' });
+        controllers[0].enqueue({ type: 'finish' });
+        controllers[0].close();
+      });
+    });
+
+    it('should not send a message that was not delivered through a new transport after switching chats', async () => {
+      const oldControllers: ReadableStreamDefaultController<UIMessageChunk>[] =
+        [];
+      const oldOutcomes: Array<
+        (outcome: { type: 'delivered' | 'not-delivered' }) => void
+      > = [];
+      const newSendMessages = vi.fn(
+        async () =>
+          new ReadableStream<UIMessageChunk>({
+            start(controller) {
+              controller.close();
+            },
+          }),
+      );
+      const newSteerMessage = vi.fn(async () => ({
+        type: 'delivered' as const,
+      }));
+      const oldTransport: ChatTransport<UIMessage> = {
+        sendMessages: async () =>
+          new ReadableStream<UIMessageChunk>({
+            start(controller) {
+              oldControllers.push(controller);
+            },
+          }),
+        reconnectToStream: async () => null,
+        experimental_steerMessage: () =>
+          new Promise(resolve => {
+            oldOutcomes.push(resolve);
+          }),
+      };
+      const newTransport: ChatTransport<UIMessage> = {
+        sendMessages: newSendMessages,
+        reconnectToStream: async () => null,
+        experimental_steerMessage: newSteerMessage,
+      };
+
+      let helpers: ReturnType<typeof useChat>;
+      function Test({ tenant }: { tenant: 'old' | 'new' }) {
+        helpers = useChat({
+          id: tenant,
+          transport: tenant === 'old' ? oldTransport : newTransport,
+        });
+        return null;
+      }
+
+      const view = render(<Test tenant="old" />);
+      let sent: Promise<void>;
+      let steered: Promise<void>;
+      await act(async () => {
+        sent = helpers.sendMessage({ text: 'old tenant private history' });
+      });
+      await vi.waitFor(() => expect(oldControllers).toHaveLength(1));
+      await act(async () => {
+        steered = helpers.experimental_sendSteeringMessage({
+          text: 'old tenant private steer',
+        });
+      });
+      await vi.waitFor(() => expect(oldOutcomes).toHaveLength(1));
+
+      view.rerender(<Test tenant="new" />);
+      await act(async () => {
+        oldOutcomes[0]({ type: 'not-delivered' });
+        await Promise.all([sent, steered]);
+        await new Promise(resolve => setTimeout(resolve, 50));
+      });
+
+      expect(oldControllers).toHaveLength(1);
+      expect(newSendMessages).not.toHaveBeenCalled();
+      expect(newSteerMessage).not.toHaveBeenCalled();
+      expect(helpers!.id).toBe('new');
+      expect(helpers!.experimental_queuedSteeringMessages).toEqual([]);
+      expect(helpers!.messages).toEqual([]);
+    });
+  });
 });

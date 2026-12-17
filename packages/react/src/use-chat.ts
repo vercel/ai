@@ -42,6 +42,10 @@ export type UseChatHelpers<UI_MESSAGE extends UIMessage> = {
   | 'experimental_queuedMessages'
   | 'experimental_removeQueuedMessage'
   | 'experimental_sendQueuedMessageNow'
+  | 'experimental_queuedSteeringMessages'
+  | 'experimental_sendSteeringMessage'
+  | 'experimental_removeQueuedSteeringMessage'
+  | 'experimental_sendQueuedSteeringMessageNow'
 >;
 
 export type UseChatOptions<UI_MESSAGE extends UIMessage> = (
@@ -165,6 +169,7 @@ type ChatSnapshot<UI_MESSAGE extends UIMessage> = {
   status: Chat<UI_MESSAGE>['status'];
   error: Error | undefined;
   experimental_queuedMessages: UI_MESSAGE[];
+  experimental_queuedSteeringMessages: UI_MESSAGE[];
 };
 
 function readChatSnapshot<UI_MESSAGE extends UIMessage>(
@@ -176,6 +181,8 @@ function readChatSnapshot<UI_MESSAGE extends UIMessage>(
     status: chat.status,
     error: chat.error,
     experimental_queuedMessages: chat.experimental_queuedMessages,
+    experimental_queuedSteeringMessages:
+      chat.experimental_queuedSteeringMessages,
   };
 }
 
@@ -188,7 +195,9 @@ function equalChatSnapshots<UI_MESSAGE extends UIMessage>(
     current.messages === next.messages &&
     current.status === next.status &&
     current.error === next.error &&
-    current.experimental_queuedMessages === next.experimental_queuedMessages
+    current.experimental_queuedMessages === next.experimental_queuedMessages &&
+    current.experimental_queuedSteeringMessages ===
+      next.experimental_queuedSteeringMessages
   );
 }
 
@@ -246,6 +255,14 @@ export function useChat<UI_MESSAGE extends UIMessage = UIMessage>({
       sendMessages: sendOptions => getTransport().sendMessages(sendOptions),
       reconnectToStream: reconnectOptions =>
         getTransport().reconnectToStream(reconnectOptions),
+      get experimental_steerMessage() {
+        const transport = getTransport();
+        return transport.experimental_steerMessage?.bind(transport);
+      },
+      get experimental_removeSteeringMessage() {
+        const transport = getTransport();
+        return transport.experimental_removeSteeringMessage?.bind(transport);
+      },
     },
     onToolCall: arg => latestRef.current.onToolCall?.(arg),
     onData: arg => latestRef.current.onData?.(arg),
@@ -330,7 +347,13 @@ export function useChat<UI_MESSAGE extends UIMessage = UIMessage>({
     };
   }, [chat, throttleWaitMs]);
 
-  const { messages, status, error, experimental_queuedMessages } = snapshot;
+  const {
+    messages,
+    status,
+    error,
+    experimental_queuedMessages,
+    experimental_queuedSteeringMessages,
+  } = snapshot;
 
   const setMessages = useCallback(
     (
@@ -375,5 +398,11 @@ export function useChat<UI_MESSAGE extends UIMessage = UIMessage>({
     experimental_queuedMessages,
     experimental_removeQueuedMessage: chat.experimental_removeQueuedMessage,
     experimental_sendQueuedMessageNow: chat.experimental_sendQueuedMessageNow,
+    experimental_queuedSteeringMessages,
+    experimental_sendSteeringMessage: chat.experimental_sendSteeringMessage,
+    experimental_removeQueuedSteeringMessage:
+      chat.experimental_removeQueuedSteeringMessage,
+    experimental_sendQueuedSteeringMessageNow:
+      chat.experimental_sendQueuedSteeringMessageNow,
   };
 }

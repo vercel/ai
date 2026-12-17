@@ -31,6 +31,7 @@ class ReactChatState<
   #status: ChatStatus = 'ready';
   #error: Error | undefined = undefined;
   #queuedMessages: UI_MESSAGE[] = [];
+  #queuedSteeringMessages: UI_MESSAGE[] = [];
 
   #messagesCallbacks = new Set<() => void>();
   #queuedMessagesCallbacks = new Set<() => void>();
@@ -65,6 +66,17 @@ class ReactChatState<
 
   set experimental_queuedMessages(newQueuedMessages: UI_MESSAGE[]) {
     this.#queuedMessages = newQueuedMessages;
+    this.#queuedMessagesCallbacks.forEach(callback => callback());
+  }
+
+  get experimental_queuedSteeringMessages(): UI_MESSAGE[] {
+    return this.#queuedSteeringMessages;
+  }
+
+  set experimental_queuedSteeringMessages(
+    newQueuedSteeringMessages: UI_MESSAGE[],
+  ) {
+    this.#queuedSteeringMessages = newQueuedSteeringMessages;
     this.#queuedMessagesCallbacks.forEach(callback => callback());
   }
 
