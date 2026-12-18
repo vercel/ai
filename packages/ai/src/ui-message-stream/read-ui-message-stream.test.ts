@@ -2,6 +2,7 @@ import {
   convertArrayToReadableStream,
   convertAsyncIterableToArray,
 } from '@ai-sdk/provider-utils/test';
+import { convertToModelMessages } from '../ui/convert-to-model-messages';
 import type { UIMessage } from '../ui/ui-messages';
 import { validateUIMessages } from '../ui/validate-ui-messages';
 import type { UIMessageChunk } from './ui-message-chunks';
@@ -13,6 +14,47 @@ function createUIMessageStream(parts: UIMessageChunk[]) {
 }
 
 describe('readUIMessageStream', () => {
+  it('keeps a running result and its late output in separate steps after persistence', async () => {
+    const running = {
+      type: 'tool-result',
+      toolName: 'build',
+      toolCallId: 'a',
+      output: { type: 'text', value: 'Building' },
+      providerOptions: { test: { status: 'running' } },
+    } as const;
+    const messages = await convertAsyncIterableToArray(
+      readUIMessageStream({
+        stream: createUIMessageStream([
+          { type: 'start', messageId: 'msg' },
+          { type: 'start-step' },
+          {
+            type: 'tool-input-available',
+            toolName: 'build',
+            toolCallId: 'a',
+            input: {},
+          },
+          { type: 'finish-step', runningToolResults: [running] },
+          { type: 'start-step' },
+          { type: 'text-start', id: 'b' },
+          { type: 'text-delta', id: 'b', delta: 'Working' },
+          { type: 'text-end', id: 'b' },
+          { type: 'tool-output-available', toolCallId: 'a', output: 'Done' },
+          { type: 'finish-step', lateToolCallIds: ['a'] },
+        ]),
+      }),
+    );
+    const saved = await validateUIMessages({ messages: [messages.at(-1)] });
+    expect(await convertToModelMessages(saved)).toMatchObject([
+      { role: 'assistant', content: [{ type: 'tool-call', toolCallId: 'a' }] },
+      { role: 'tool', content: [running] },
+      { role: 'assistant', content: [{ type: 'text', text: 'Working' }] },
+      {
+        role: 'tool',
+        content: [{ toolCallId: 'a', output: { value: 'Done' } }],
+      },
+    ]);
+  });
+
   it.each([false, true])(
     'resumes raw text input after persistence (dynamic: %s)',
     async dynamic => {

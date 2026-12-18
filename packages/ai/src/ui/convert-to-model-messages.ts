@@ -30,6 +30,7 @@ import {
   type InferUIMessageTools,
   type ReasoningFileUIPart,
   type ReasoningUIPart,
+  type StepStartUIPart,
   type TextUIPart,
   type ToolUIPart,
   type UIMessage,
@@ -179,8 +180,16 @@ export async function convertToModelMessages<UI_MESSAGE extends UIMessage>(
             | DataUIPart<InferUIMessageData<UI_MESSAGE>>
           > = [];
 
+          type ToolPart =
+            | ToolUIPart<InferUIMessageTools<UI_MESSAGE>>
+            | DynamicToolUIPart;
+          const pending = new Map<string, ToolPart>();
+          let step: StepStartUIPart | undefined;
+
           async function processBlock() {
-            if (block.length === 0) {
+            const currentStep = step;
+            step = undefined;
+            if (block.length === 0 && !currentStep?.lateToolCallIds?.length) {
               return;
             }
 
@@ -335,10 +344,19 @@ export async function convertToModelMessages<UI_MESSAGE extends UIMessage>(
                 isToolUIPart(part) &&
                 (part.providerExecuted !== true ||
                   part.approval?.approved != null),
-            ) as (
-              | ToolUIPart<InferUIMessageTools<UI_MESSAGE>>
-              | DynamicToolUIPart
-            )[];
+            ) as ToolPart[];
+
+            // Replay late outputs alongside this step's results without repeating
+            // the original assistant call or its approval.
+            const late = new Set<ToolPart>();
+            for (const id of currentStep?.lateToolCallIds ?? []) {
+              const part = pending.get(id);
+              if (part != null) {
+                toolParts.push(part);
+                late.add(part);
+                pending.delete(id);
+              }
+            }
 
             // tool message with tool results
             if (toolParts.length > 0) {
@@ -347,7 +365,10 @@ export async function convertToModelMessages<UI_MESSAGE extends UIMessage>(
                   [];
                 for (const toolPart of toolParts) {
                   // add approval response for approved tool calls:
-                  if (toolPart.approval?.approved != null) {
+                  if (
+                    !late.has(toolPart) &&
+                    toolPart.approval?.approved != null
+                  ) {
                     content.push({
                       type: 'tool-approval-response' as const,
                       approvalId: toolPart.approval.id,
@@ -380,6 +401,17 @@ export async function convertToModelMessages<UI_MESSAGE extends UIMessage>(
                   // assistant content. Skip adding to tool message to avoid duplicates
                   // (which would create orphaned function_call_output entries).
                   if (toolPart.providerExecuted === true) {
+                    continue;
+                  }
+
+                  const running = currentStep?.runningToolResults?.find(
+                    result =>
+                      result.toolCallId === toolPart.toolCallId &&
+                      result.toolName === getToolName(toolPart),
+                  );
+                  if (running != null) {
+                    content.push(running);
+                    pending.set(toolPart.toolCallId, toolPart);
                     continue;
                   }
 
@@ -454,6 +486,7 @@ export async function convertToModelMessages<UI_MESSAGE extends UIMessage>(
               block.push(part as (typeof block)[number]);
             } else if (part.type === 'step-start') {
               await processBlock();
+              step = part;
             } else if (part.type === 'steering-message') {
               // steering messages were added to the run between two steps:
               await processBlock();

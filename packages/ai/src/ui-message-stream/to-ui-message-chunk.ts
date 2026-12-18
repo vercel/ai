@@ -364,7 +364,13 @@ export function toUIMessageChunk<
     }
 
     case 'finish-step': {
-      return { type: 'finish-step' };
+      return {
+        type: 'finish-step',
+        ...(part.runningToolResults && {
+          runningToolResults: part.runningToolResults,
+        }),
+        ...(part.lateToolCallIds && { lateToolCallIds: part.lateToolCallIds }),
+      };
     }
 
     case 'start': {

@@ -1,3 +1,4 @@
+import { asyncToolStepFields } from './async-tool-step';
 import { createCitationSchema } from '../types/citation';
 import { TypeValidationError } from '@ai-sdk/provider';
 import {
@@ -203,6 +204,7 @@ const uiMessagesSchema = lazySchema(() => {
       }),
       z.object({
         type: z.literal('step-start'),
+        ...asyncToolStepFields(providerMetadataSchema),
       }),
     ],
     {

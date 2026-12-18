@@ -976,6 +976,18 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
             }
 
             case 'finish-step': {
+              if (chunk.runningToolResults || chunk.lateToolCallIds) {
+                const step = state.message.parts.findLast(
+                  part => part.type === 'step-start',
+                );
+                if (step?.type === 'step-start') {
+                  if (chunk.runningToolResults)
+                    step.runningToolResults = chunk.runningToolResults;
+                  if (chunk.lateToolCallIds)
+                    step.lateToolCallIds = chunk.lateToolCallIds;
+                  write();
+                }
+              }
               // Active parts are closed by their explicit end chunks. A merged
               // stream's step can finish while another stream's part is active.
               break;
