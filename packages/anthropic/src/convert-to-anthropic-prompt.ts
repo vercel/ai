@@ -204,6 +204,7 @@ export async function convertToAnthropicPrompt({
   let system: AnthropicPrompt['system'] = undefined;
   const messages: AnthropicPrompt['messages'] = [];
   let lastUserMessageIndex = -1;
+  const runningResults = new Map<string, number>();
 
   async function shouldEnableCitations(
     providerMetadata: SharedV4ProviderMetadata | undefined,
@@ -471,14 +472,23 @@ export async function convertToAnthropicPrompt({
 
       case 'user': {
         // combines all user and tool messages in this block into a single message:
-        const anthropicContent: AnthropicUserMessage['content'] = [];
+        // Streaming may leave an empty assistant block that is omitted from
+        // the wire. Keep adjacent results in the same outgoing user message.
+        const previous = messages.at(-1);
+        const append = previous?.role === 'user' && runningResults.size > 0;
+        const anthropicContent: AnthropicUserMessage['content'] = append
+          ? previous.content
+          : [];
+        if (!append) runningResults.clear();
 
         for (const message of block.messages) {
           const { role, content } = message;
           switch (role) {
             case 'user': {
               if (content.length > 0) {
-                lastUserMessageIndex = messages.length;
+                lastUserMessageIndex = append
+                  ? messages.length - 1
+                  : messages.length;
               }
 
               for (let j = 0; j < content.length; j++) {
@@ -890,7 +900,15 @@ export async function convertToAnthropicPrompt({
                 )?.status;
                 const isError =
                   output.type === 'error-text' || output.type === 'error-json';
-                anthropicContent.push({
+                // An empty assistant turn is omitted from history. When that
+                // merges two results, replace the acknowledgement in place.
+                const index =
+                  runningResults.get(part.toolCallId) ??
+                  anthropicContent.length;
+                if (status === 'running')
+                  runningResults.set(part.toolCallId, index);
+                else runningResults.delete(part.toolCallId);
+                anthropicContent[index] = {
                   type: 'tool_result',
                   tool_use_id: part.toolCallId,
                   ...(toolsetName != null && { toolset_name: toolsetName }),
@@ -900,7 +918,7 @@ export async function convertToAnthropicPrompt({
                     ? { status: isError ? 'failed' : status }
                     : { is_error: isError || undefined }),
                   cache_control: cacheControl,
-                });
+                };
               }
 
               break;
@@ -912,7 +930,7 @@ export async function convertToAnthropicPrompt({
           }
         }
 
-        messages.push({ role: 'user', content: anthropicContent });
+        if (!append) messages.push({ role: 'user', content: anthropicContent });
 
         break;
       }

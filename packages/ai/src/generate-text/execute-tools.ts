@@ -67,8 +67,8 @@ export async function executeTools<TOOLS extends ToolSet>({
       const background =
         asyncTools &&
         running.some(part => part.toolCallId === toolCall.toolCallId);
-      const execute = () =>
-        executeToolCall<TOOLS>({
+      const execute = () => {
+        const execution = executeToolCall<TOOLS>({
           ...options,
           toolCall,
           tools: step?.tools ?? tools,
@@ -81,6 +81,15 @@ export async function executeTools<TOOLS extends ToolSet>({
             onPreliminaryToolResult: undefined,
           }),
         });
+
+        // A foreground stream error belongs to this call. Handle it before
+        // the scheduler treats an escaping rejection as fatal to the queue.
+        return !background && onError
+          ? execution.catch((error): undefined => {
+              onError(error);
+            })
+          : execution;
+      };
 
       // A synthetic wait answer doesn't execute user work and must not queue
       // behind the very calls it is waiting for.
@@ -98,11 +107,7 @@ export async function executeTools<TOOLS extends ToolSet>({
         void asyncTools.start(execution);
         return;
       }
-      const result = await execution.catch(error => {
-        if (!onError) throw error;
-        onError(error);
-        return null;
-      });
+      const result = await execution;
       if (result) onResult?.(result);
       return result;
     },
