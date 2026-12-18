@@ -267,6 +267,38 @@ describe('async tools', () => {
     },
   );
 
+  it('streamText drains pending results when the next step disables tools', async () => {
+    const model = new MockLanguageModelV4({
+      doGenerate: [
+        { ...dummyResponseValues, content: [call('build')] },
+        {
+          ...dummyResponseValues,
+          content: [{ type: 'text', text: 'Working' }],
+        },
+        { ...dummyResponseValues, content: [{ type: 'text', text: 'Done' }] },
+      ],
+    });
+    const options = {
+      model: wrapLanguageModel({
+        model,
+        middleware: simulateStreamingMiddleware(),
+      }),
+      prompt: 'Build',
+      tools: {
+        wait,
+        build: tool({ inputSchema: z.object({}), execute: () => 'built' }),
+      },
+      stopWhen: isStepCount(3),
+      prepareStep: ({ stepNumber }: { stepNumber: number }) =>
+        stepNumber === 1 ? { toolChoice: 'none' as const } : {},
+    };
+    await streamText(options).consumeStream();
+    expect(model.doGenerateCalls[2].prompt.at(-1)).toMatchObject({
+      role: 'tool',
+      content: [{ toolCallId: 'build', output: { value: 'built' } }],
+    });
+  });
+
   it.each(['wait', 'end turn', 'tools disabled'])(
     'delivers a late result after %s',
     async mode => {
