@@ -11,7 +11,10 @@ import {
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod/v4';
 import { createAiSdk } from './ai-sdk-harness';
-import { createAiSdkBuiltinTools } from './builtin-tools';
+import {
+  createAiSdkBuiltinTools,
+  createAiSdkToolSearchTool,
+} from './builtin-tools';
 import {
   createTestMcpServer,
   installTestDefaultProvider,
@@ -1187,5 +1190,257 @@ describe('AiSdkDrive integration', () => {
       restore();
       await sandboxSession.destroy();
     }
+  });
+
+  describe('deferred tools and toolSearch', () => {
+    function getStepToolNames(
+      call: { options: { tools?: Array<{ name: string }> } } | undefined,
+    ): string[] {
+      return (call?.options.tools ?? []).map(item => item.name);
+    }
+
+    it('ignores deferLoading on host and MCP tools when no toolSearch built-in tool is configured', async () => {
+      const mcpServer = await createTestMcpServer({
+        tools: [
+          {
+            name: 'echo',
+            description: 'Echo text.',
+            inputSchema: {
+              type: 'object',
+              properties: { text: { type: 'string' } },
+              required: ['text'],
+            },
+            handler: args => ({
+              content: [{ type: 'text', text: String(args.text) }],
+            }),
+          },
+        ],
+      });
+      const { calls, restore } = installTestDefaultProvider({
+        steps: [textStreamParts({ text: 'Ready.' })],
+      });
+      const sandboxSession = await createJustBashNetworkSandboxSession();
+      try {
+        const agent = new HarnessAgent({
+          harness: createAiSdk({ tools: createAiSdkBuiltinTools() }),
+          tools: {
+            deferredHost: tool({
+              description: 'Deferred host tool.',
+              inputSchema: z.object({}),
+              deferLoading: true,
+              execute: async () => 'ok',
+            }),
+          },
+          mcpServers: {
+            demo: { url: mcpServer.url, deferLoading: true },
+          },
+          getSandboxSession: async () => sandboxSession,
+        });
+        const session = await agent.createSession({ sandboxSession });
+        const result = await agent.generate({ session, prompt: 'Hello' });
+
+        expect(result.text).toBe('Ready.');
+        const stepTools = getStepToolNames(calls[0]);
+        expect(stepTools).toContain('deferredHost');
+        expect(stepTools).toContain('mcp__demo__echo');
+        expect(stepTools).not.toContain('toolSearch');
+      } finally {
+        restore();
+        await mcpServer.close();
+        await sandboxSession.destroy();
+      }
+    });
+
+    it('omits toolSearch when configured but no host or MCP tools have deferLoading', async () => {
+      const { calls, restore } = installTestDefaultProvider({
+        steps: [textStreamParts({ text: 'Ready.' })],
+      });
+      const sandboxSession = await createJustBashNetworkSandboxSession();
+      try {
+        const agent = new HarnessAgent({
+          harness: createAiSdk({
+            tools: createAiSdkBuiltinTools({ toolSearch: true }),
+          }),
+          tools: {
+            eagerHost: tool({
+              description: 'Always loaded.',
+              inputSchema: z.object({}),
+              execute: async () => 'ok',
+            }),
+          },
+          getSandboxSession: async () => sandboxSession,
+        });
+        const session = await agent.createSession({ sandboxSession });
+        const result = await agent.generate({ session, prompt: 'Hello' });
+
+        expect(result.text).toBe('Ready.');
+        const stepTools = getStepToolNames(calls[0]);
+        expect(stepTools).toContain('eagerHost');
+        expect(stepTools).not.toContain('toolSearch');
+      } finally {
+        restore();
+        await sandboxSession.destroy();
+      }
+    });
+
+    it('defers host tools with deferLoading: true until discovered via toolSearch', async () => {
+      const { calls, restore } = installTestDefaultProvider({
+        steps: [
+          toolCallStreamParts({
+            calls: [
+              {
+                toolCallId: 'search-1',
+                toolName: 'toolSearch',
+                input: { query: 'weather' },
+              },
+            ],
+          }),
+          toolCallStreamParts({
+            calls: [
+              {
+                toolCallId: 'weather-1',
+                toolName: 'weatherLookup',
+                input: { city: 'Oslo' },
+              },
+            ],
+          }),
+          textStreamParts({ text: 'Oslo is 22C.' }),
+        ],
+      });
+      const sandboxSession = await createJustBashNetworkSandboxSession();
+      try {
+        const agent = new HarnessAgent({
+          harness: createAiSdk({
+            tools: {
+              ...createAiSdkBuiltinTools(),
+              toolSearch: createAiSdkToolSearchTool(),
+            },
+          }),
+          tools: {
+            weatherLookup: tool({
+              description: 'Look up weather forecast for a city.',
+              inputSchema: z.object({ city: z.string() }),
+              deferLoading: true,
+              execute: async ({ city }) => ({ city, tempC: 22 }),
+            }),
+          },
+          getSandboxSession: async () => sandboxSession,
+        });
+        const session = await agent.createSession({ sandboxSession });
+        const result = await agent.generate({
+          session,
+          prompt: 'Weather in Oslo?',
+        });
+
+        expect(result.text).toBe('Oslo is 22C.');
+        expect(calls).toHaveLength(3);
+        expect(getStepToolNames(calls[0])).toContain('toolSearch');
+        expect(getStepToolNames(calls[0])).not.toContain('weatherLookup');
+        expect(getStepToolNames(calls[1])).toContain('weatherLookup');
+      } finally {
+        restore();
+        await sandboxSession.destroy();
+      }
+    });
+
+    it('defers MCP server tools with deferLoading: true and restores discovered tools across checkpoint resume', async () => {
+      const mcpServer = await createTestMcpServer({
+        tools: [
+          {
+            name: 'echo',
+            description: 'Echo the provided text back.',
+            inputSchema: {
+              type: 'object',
+              properties: { text: { type: 'string' } },
+              required: ['text'],
+            },
+            handler: args => ({
+              content: [{ type: 'text', text: `echo:${String(args.text)}` }],
+            }),
+          },
+        ],
+      });
+      const { calls, restore } = installTestDefaultProvider({
+        steps: [
+          toolCallStreamParts({
+            calls: [
+              {
+                toolCallId: 'search-1',
+                toolName: 'toolSearch',
+                input: { query: 'echo' },
+              },
+            ],
+          }),
+          toolCallStreamParts({
+            calls: [
+              {
+                toolCallId: 'mcp-1',
+                toolName: 'mcp__demo__echo',
+                input: { text: 'one' },
+              },
+            ],
+          }),
+          textStreamParts({ text: 'First: echo:one' }),
+          toolCallStreamParts({
+            calls: [
+              {
+                toolCallId: 'mcp-2',
+                toolName: 'mcp__demo__echo',
+                input: { text: 'two' },
+              },
+            ],
+          }),
+          textStreamParts({ text: 'Second: echo:two' }),
+        ],
+      });
+      const sandboxSession = await createJustBashNetworkSandboxSession();
+      try {
+        const agent1 = new HarnessAgent({
+          harness: createAiSdk({
+            tools: createAiSdkBuiltinTools({ toolSearch: true }),
+          }),
+          mcpServers: {
+            demo: { url: mcpServer.url, deferLoading: true },
+          },
+          getSandboxSession: async () => sandboxSession,
+        });
+        const session1 = await agent1.createSession({ sandboxSession });
+        const turn1 = await agent1.generate({
+          session: session1,
+          prompt: 'Find and call echo with one.',
+        });
+
+        expect(turn1.text).toBe('First: echo:one');
+        expect(getStepToolNames(calls[0])).toContain('toolSearch');
+        expect(getStepToolNames(calls[0])).not.toContain('mcp__demo__echo');
+        expect(getStepToolNames(calls[1])).toContain('mcp__demo__echo');
+
+        const checkpoint = await agent1.exportCheckpoint({ session: session1 });
+        const agent2 = new HarnessAgent({
+          harness: createAiSdk({
+            tools: createAiSdkBuiltinTools({ toolSearch: true }),
+          }),
+          mcpServers: {
+            demo: { url: mcpServer.url, deferLoading: true },
+          },
+          getSandboxSession: async () => sandboxSession,
+        });
+        const session2 = await agent2.createSession({
+          resumeFrom: checkpoint,
+          sandboxSession,
+        });
+        const turn2 = await agent2.generate({
+          session: session2,
+          prompt: 'Call echo with two without searching.',
+        });
+
+        expect(turn2.text).toBe('Second: echo:two');
+        expect(getStepToolNames(calls[3])).toContain('mcp__demo__echo');
+      } finally {
+        restore();
+        await mcpServer.close();
+        await sandboxSession.destroy();
+      }
+    });
   });
 });

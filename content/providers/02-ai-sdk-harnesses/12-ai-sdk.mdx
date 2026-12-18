@@ -202,6 +202,11 @@ To include ready-made sandbox tools, pass `createAiSdkBuiltinTools()` from
 - `writeFile`: creates or overwrites files in the session's sandbox.
 - `askUserQuestions`: asks the user structured clarifying questions
   (client-executed).
+- `toolSearch` (opt-in): pass `createAiSdkBuiltinTools({ toolSearch: true })`
+  (or register `createAiSdkToolSearchTool()` under any name in
+  `createAiSdk({ tools })`) to enable `deferLoading: true` on host tools and
+  `mcpServers`. On turns without any deferred tools, the harness omits the
+  tool-search tool from model requests.
 
 ## Authentication
 
