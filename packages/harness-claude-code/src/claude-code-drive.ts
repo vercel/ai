@@ -2213,7 +2213,11 @@ function getModelOptions(options: {
   >;
 }): { model?: string; settings: ClaudeCodeSettings } {
   const { model, deniedDeferredTool, skillOverrides } = options;
-  const settings: ClaudeCodeSettings = { autoMemoryEnabled: false };
+  const settings: ClaudeCodeSettings = {
+    autoMemoryEnabled: false,
+    // Skill shell expansion bypasses the tool hooks that enforce approval.
+    disableSkillShellExecution: true,
+  };
   if (skillOverrides != null) {
     settings.skillOverrides = { ...skillOverrides };
   }
