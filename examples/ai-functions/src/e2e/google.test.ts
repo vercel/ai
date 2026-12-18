@@ -56,6 +56,7 @@ createFeatureTestSuite({
     invalidModel: provider.chat('no-such-model'),
     languageModels: [
       createSearchGroundedModel('gemini-2.5-flash'),
+      createChatModel('gemini-helium'),
       createChatModel('gemini-2.5-flash'),
       // Gemini 2.0 and Pro models have low quota limits and may require billing enabled.
       // createChatModel('gemini-2.5-flash-image'),

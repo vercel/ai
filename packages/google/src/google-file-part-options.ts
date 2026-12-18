@@ -13,6 +13,7 @@ export const googleVideoMetadataSchema = z.object({
 export type GoogleVideoMetadata = z.infer<typeof googleVideoMetadataSchema>;
 
 export const googleFilePartOptionsSchema = z.object({
+  mediaProcessing: z.enum(['AUTO', 'AGENTIC', 'STATIC']).optional(),
   /** Rendering resolution for this file, including tool-result files. */
   mediaResolution: z
     .object({

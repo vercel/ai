@@ -349,7 +349,11 @@ function getFileProcessingField(
     return {};
   }
 
-  if (processing === 'agentic' || processing === 'static') {
+  if (
+    processing === 'auto' ||
+    processing === 'agentic' ||
+    processing === 'static'
+  ) {
     return { processing };
   }
 

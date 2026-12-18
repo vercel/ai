@@ -3,6 +3,25 @@ import { describe, expect, it } from 'vitest';
 import { convertToGoogleInteractionsInput } from './convert-to-google-interactions-input';
 
 describe('convertToGoogleInteractionsInput', () => {
+  it.each(['agentic', 'auto'])('maps %s video processing', processing => {
+    const { input } = convertToGoogleInteractionsInput({
+      prompt: [
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'file',
+              mediaType: 'video/mp4',
+              data: new URL('https://example.com/video.mp4'),
+              providerOptions: { google: { processing } },
+            },
+          ],
+        },
+      ],
+    });
+    expect(input).toMatchObject([{ content: [{ type: 'video', processing }] }]);
+  });
+
   describe('image reference types', () => {
     it('annotates base and mask images and warns on non-image parts', () => {
       const prompt: LanguageModelV3Prompt = [
