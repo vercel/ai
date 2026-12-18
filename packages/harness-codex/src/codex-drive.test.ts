@@ -1137,7 +1137,7 @@ describe('CodexDrive', () => {
         {
           "content": "---
       name: deploy
-      description: Deploys.
+      description: "Deploys."
       ---
 
       Run deploy.
@@ -1147,7 +1147,7 @@ describe('CodexDrive', () => {
         {
           "content": "---
       name: secret
-      description: Secret.
+      description: "Secret."
       ---
 
       PELICAN-42

@@ -550,7 +550,8 @@ function renderSkillFile({
   skill: HarnessV1Skill;
   trailingNewline: boolean;
 }): string {
-  const content = `---\nname: ${skill.name}\ndescription: ${skill.description}\n---\n\n${skill.content}`;
+  // Keep descriptions as data: line breaks must not introduce frontmatter keys.
+  const content = `---\nname: ${skill.name}\ndescription: ${JSON.stringify(skill.description)}\n---\n\n${skill.content}`;
   return trailingNewline ? `${content}\n` : content;
 }
 
