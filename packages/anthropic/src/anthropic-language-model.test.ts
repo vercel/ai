@@ -99,6 +99,55 @@ describe('AnthropicLanguageModel', () => {
       ]);
     });
 
+    it('keeps wait alongside a selected async function when forced choice falls back', async () => {
+      prepareJsonFixtureResponse('anthropic-text');
+      await provider('claude-opus-5-5').doGenerate({
+        prompt: TEST_PROMPT,
+        tools: [
+          {
+            type: 'function',
+            name: 'build',
+            inputSchema: { type: 'object' },
+            providerOptions: { anthropic: { async: true } },
+          },
+          { type: 'function', name: 'other', inputSchema: { type: 'object' } },
+          wait,
+        ],
+        toolChoice: { type: 'tool', toolName: 'build' },
+      });
+      expect(await server.calls[0].requestBodyJson).toMatchObject({
+        tools: [{ name: 'build' }, { type: 'wait_20261101' }],
+        tool_choice: { type: 'auto' },
+      });
+    });
+
+    it('replaces a running result when an empty turn leaves both results in one message', async () => {
+      prepareJsonFixtureResponse('anthropic-text');
+      await provider('claude-opus-4-8').doGenerate({
+        prompt: [
+          ...prompt,
+          {
+            role: 'tool',
+            content: [
+              {
+                type: 'tool-result',
+                toolName: 'build',
+                toolCallId: 'a',
+                output: { type: 'text', value: 'Done' },
+              },
+            ],
+          },
+        ],
+        tools: [
+          { type: 'function', name: 'build', inputSchema: { type: 'object' } },
+          wait,
+        ],
+      });
+      expect(
+        (await server.calls[0].requestBodyJson).messages[2].content,
+      ).toEqual([{ type: 'tool_result', tool_use_id: 'a', content: 'Done' }]);
+    });
+
     it('does not require wait when JSON mode removes the async tools', async () => {
       prepareJsonFixtureResponse('anthropic-text');
       await provider('claude-opus-4-8').doGenerate({

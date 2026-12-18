@@ -1141,10 +1141,14 @@ async function generateTextInternal<
                   toolsContext =
                     prepareStepResult?.toolsContext ?? toolsContext;
 
+                  const active = prepareStepResult?.activeTools ?? activeTools;
                   const stepActiveTools = filterActiveTools({
                     tools,
-                    activeTools: prepareStepResult?.activeTools ?? activeTools,
+                    activeTools: active,
                   });
+                  // Keep declarations needed for history without enabling new calls.
+                  const historyTools =
+                    active?.length === 0 ? asyncTools.historyTools : undefined;
                   const {
                     executionTools,
                     modelTools: stepModelTools,
@@ -1160,7 +1164,7 @@ async function generateTextInternal<
                     prepareStepResult?.toolOrder ?? toolOrder;
 
                   const stepTools = await prepareTools({
-                    tools: stepModelTools as ActiveToolSubset<
+                    tools: (historyTools ?? stepModelTools) as ActiveToolSubset<
                       TOOLS,
                       ActiveTools<NoInfer<TOOLS>>
                     >,
@@ -1176,7 +1180,9 @@ async function generateTextInternal<
                   });
 
                   const stepToolChoice = prepareToolChoice({
-                    toolChoice: prepareStepResult?.toolChoice ?? toolChoice,
+                    toolChoice: historyTools
+                      ? 'none'
+                      : (prepareStepResult?.toolChoice ?? toolChoice),
                   });
                   const stepExecutionTools =
                     // Disable new calls without skipping collection of earlier results.
