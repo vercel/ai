@@ -339,6 +339,7 @@ export class GoogleVertexImageModel implements ImageModelV3 {
       warnings,
       providerMetadata: {
         vertex: {
+          ...(result.usage.raw != null && { usageMetadata: result.usage.raw }),
           images: images.map(() => ({})),
         },
       },
