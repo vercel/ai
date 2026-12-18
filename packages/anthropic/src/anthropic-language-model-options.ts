@@ -6,6 +6,18 @@ import {
 import { z } from 'zod/v4';
 import type { AnthropicModelIds } from './anthropic-model-catalog';
 
+export const anthropicToolResultProviderOptions = lazySchema(() =>
+  zodSchema(
+    z.object({
+      status: z.enum(['running', 'completed', 'failed']).optional(),
+    }),
+  ),
+);
+
+export type AnthropicToolResultProviderOptions = InferSchema<
+  typeof anthropicToolResultProviderOptions
+>;
+
 // https://docs.claude.com/en/docs/about-claude/models/overview
 export type AnthropicModelId = AnthropicModelIds['language'] | (string & {});
 
