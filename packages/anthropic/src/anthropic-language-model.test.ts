@@ -99,6 +99,28 @@ describe('AnthropicLanguageModel', () => {
       ]);
     });
 
+    it('does not require wait when JSON mode removes the async tools', async () => {
+      prepareJsonFixtureResponse('anthropic-text');
+      await provider('claude-opus-4-8').doGenerate({
+        prompt: TEST_PROMPT,
+        tools: [
+          {
+            type: 'function',
+            name: 'build',
+            inputSchema: { type: 'object' },
+            providerOptions: { anthropic: { async: true } },
+          },
+          wait,
+        ],
+        toolChoice: { type: 'none' },
+        responseFormat: { type: 'json', schema: { type: 'object' } },
+        providerOptions: { anthropic: { structuredOutputMode: 'jsonTool' } },
+      });
+      expect((await server.calls[0].requestBodyJson).tools).toMatchObject([
+        { name: 'json' },
+      ]);
+    });
+
     it('requires the wait tool for a running call', async () => {
       await expect(
         provider('claude-opus-4-8').doGenerate({ prompt }),

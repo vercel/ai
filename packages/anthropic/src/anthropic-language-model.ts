@@ -1396,7 +1396,11 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
       tools?.some(
         tool =>
           tool.type === 'function' &&
-          tool.providerOptions?.anthropic?.async === true,
+          tool.providerOptions?.anthropic?.async === true &&
+          anthropicTools?.some(
+            prepared =>
+              'input_schema' in prepared && prepared.name === tool.name,
+          ),
       )
     ) {
       throw new InvalidArgumentError({
