@@ -168,6 +168,9 @@ function getTopLevelMediaType(mediaType: string): string {
 const isVideoFile = (f: Experimental_VideoModelV3File) =>
   f.mediaType != null && getTopLevelMediaType(f.mediaType) === 'video';
 
+const isAudioFile = (f: Experimental_VideoModelV3File) =>
+  f.mediaType != null && getTopLevelMediaType(f.mediaType) === 'audio';
+
 function resolveReferenceContent(
   options: Parameters<Experimental_VideoModelV3['doGenerate']>[0],
   byteDanceOptions: ByteDanceVideoProviderOptions | undefined,
@@ -187,15 +190,27 @@ function resolveReferenceContent(
           feature: 'inputReferences',
           details:
             'ByteDance requires an explicit mediaType to route URL references as ' +
-            'video or image. Pass { data: url, mediaType: "video/mp4" } for video ' +
+            'video, audio or image. Pass { data: url, mediaType: "video/mp4" } for video ' +
             'references. The reference was treated as an image.',
         });
       }
 
       const url = convertImageModelFileToDataUri(reference);
-      return isVideoFile(reference)
-        ? { type: 'video_url', video_url: { url }, role: 'reference_video' }
-        : { type: 'image_url', image_url: { url }, role: 'reference_image' };
+      if (isVideoFile(reference)) {
+        return {
+          type: 'video_url',
+          video_url: { url },
+          role: 'reference_video',
+        };
+      }
+      if (isAudioFile(reference)) {
+        return {
+          type: 'audio_url',
+          audio_url: { url },
+          role: 'reference_audio',
+        };
+      }
+      return { type: 'image_url', image_url: { url }, role: 'reference_image' };
     });
   }
 
