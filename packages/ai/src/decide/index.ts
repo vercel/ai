@@ -14,6 +14,7 @@ import type {
 } from './decision-result';
 
 export { decide as experimental_decide } from './decide';
+export { validateDecisionAnswers as experimental_validateDecisionAnswers } from './validate-decision';
 export type {
   DecideStartEvent as Experimental_DecideStartEvent,
   DecideEndEvent as Experimental_DecideEndEvent,
