@@ -1,9 +1,9 @@
 import type { Experimental_SandboxSession as SandboxSession } from 'ai';
 
-export const aiSdkCodingSandboxWorkDir = 'ai-sdk';
-export const aiSdkCodingSandboxBootstrapHash = 'vercel-ai-shallow-clone-v1';
+export const aiSdkSandboxWorkDir = 'ai-sdk';
+export const aiSdkSandboxBootstrapHash = 'vercel-ai-shallow-clone-20261218';
 
-export async function bootstrapAiSdkCodingRepo({
+export async function bootstrapAiSdkRepo({
   session,
   workDir,
   abortSignal,
@@ -27,7 +27,7 @@ export async function bootstrapAiSdkCodingRepo({
   await installAiSdkDependencies({ session, workDir, abortSignal });
 }
 
-export async function refreshAiSdkCodingRepo({
+export async function refreshAiSdkRepo({
   session,
   sessionWorkDir,
   abortSignal,
@@ -68,13 +68,56 @@ export async function refreshAiSdkCodingRepo({
     workDir: sessionWorkDir,
     abortSignal,
   });
-  if (beforePull !== afterPull) {
+  if (
+    beforePull !== afterPull &&
+    (await hasDependencyManifestChanges({
+      session,
+      workDir: sessionWorkDir,
+      before: beforePull,
+      after: afterPull,
+      abortSignal,
+    }))
+  ) {
     await installAiSdkDependencies({
       session,
       workDir: sessionWorkDir,
       abortSignal,
     });
   }
+}
+
+async function hasDependencyManifestChanges({
+  session,
+  workDir,
+  before,
+  after,
+  abortSignal,
+}: {
+  readonly session: SandboxSession;
+  readonly workDir: string;
+  readonly before: string;
+  readonly after: string;
+  readonly abortSignal?: AbortSignal;
+}): Promise<boolean> {
+  const diffResult = await session.run({
+    command: 'git diff --name-only "$BEFORE" "$AFTER"',
+    workingDirectory: workDir,
+    env: { BEFORE: before, AFTER: after },
+    abortSignal,
+  });
+  if (diffResult.exitCode !== 0) {
+    return true;
+  }
+  return diffResult.stdout
+    .split('\n')
+    .map(line => line.trim())
+    .some(
+      file =>
+        file === 'pnpm-lock.yaml' ||
+        file === 'pnpm-workspace.yaml' ||
+        file === 'package.json' ||
+        file.endsWith('/package.json'),
+    );
 }
 
 async function gitHead({

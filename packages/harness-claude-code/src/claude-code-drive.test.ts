@@ -473,6 +473,27 @@ describe('ClaudeCodeDrive', () => {
     );
   });
 
+  test.each([false, true])(
+    'disables skill shell expansion with workDirAgentSkills=%s',
+    async workDirAgentSkills => {
+      const { context } = createContext({
+        submissions: [prompt({ id: 'p1', text: 'Hi.' })],
+        trustPolicy: { workDirAgentSkills },
+      });
+      scriptQuery(async function* () {
+        yield sessionMessage('session-1');
+        yield result();
+      });
+
+      await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+      const options: Options = queryMock.mock.calls[0][0].options;
+      expect(options.settings).toEqual(
+        expect.objectContaining({ disableSkillShellExecution: true }),
+      );
+    },
+  );
+
   test('keeps the work directory closed by default', async () => {
     const { context } = createContext({
       submissions: [prompt({ id: 'p1', text: 'Hi.' })],
@@ -497,6 +518,7 @@ describe('ClaudeCodeDrive', () => {
         "settingSources": [],
         "settings": {
           "autoMemoryEnabled": false,
+          "disableSkillShellExecution": true,
         },
         "strictMcpConfig": true,
         "systemPrompt": {
@@ -1011,6 +1033,7 @@ describe('ClaudeCodeDrive', () => {
     expect(options.settings).toMatchInlineSnapshot(`
       {
         "autoMemoryEnabled": false,
+        "disableSkillShellExecution": true,
         "modelOverrides": {
           "claude-opus-5-5": "anthropic/claude-opus-5.5",
         },
@@ -2950,6 +2973,7 @@ describe('ClaudeCodeDrive', () => {
     expect(seenOptions?.settings).toEqual(
       expect.objectContaining({
         autoMemoryEnabled: false,
+        disableSkillShellExecution: true,
         skillOverrides: { init: 'off' },
       }),
     );

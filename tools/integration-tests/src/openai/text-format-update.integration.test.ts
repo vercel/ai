@@ -4,11 +4,9 @@ import {
 } from '@ai-sdk/openai';
 import type { ModelMessage } from '@ai-sdk/provider-utils';
 import { createTestServer } from '@ai-sdk/test-server/with-vitest';
+import { generateText, Output, streamText } from 'ai';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod/v4';
-import { generateText } from './generate-text';
-import { streamText } from './stream-text';
-import * as Output from './output';
 
 const url = 'https://api.openai.com/v1/responses';
 const schema = z.object({ total: z.number() });

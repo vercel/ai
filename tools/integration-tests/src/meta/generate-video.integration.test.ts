@@ -1,11 +1,7 @@
+import { createMeta } from '@ai-sdk/meta';
 import type { FetchFunction } from '@ai-sdk/provider-utils';
 import { experimental_generateVideo as generateVideo } from 'ai';
 import { describe, expect, it, vi } from 'vitest';
-import { createMeta } from './meta-provider';
-
-vi.mock('./version', () => ({
-  VERSION: '0.0.0-test',
-}));
 
 const VIDEOS_URL = 'https://api.meta.ai/v1/videos';
 const MP4_BYTES = new Uint8Array([

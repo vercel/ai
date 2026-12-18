@@ -2,6 +2,7 @@ import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
 import {
   Output,
+  createGateway,
   isStepCount,
   tool,
   type ToolApprovalRequestOutput,
@@ -19,6 +20,37 @@ import {
 } from './test-helpers';
 
 describe('AiSdkDrive integration', () => {
+  it('uses session authentication even when a global provider is installed', async () => {
+    const { restore } = installTestDefaultProvider({
+      steps: [textStreamParts({ text: 'Done.' })],
+    });
+    const sandboxSession = await createJustBashNetworkSandboxSession();
+    try {
+      const agent = new HarnessAgent({
+        harness: createAiSdk(),
+        auth: async () => ({
+          env: {
+            AI_GATEWAY_API_KEY: 'session-key',
+            AI_GATEWAY_BASE_URL: 'https://session.example',
+          },
+        }),
+        getSandboxSession: async () => sandboxSession,
+      });
+      const session = await agent.createSession({ sandboxSession });
+      await agent.generate({ session, prompt: 'Hello' });
+
+      expect(createGateway).toHaveBeenCalledWith(
+        expect.objectContaining({
+          apiKey: 'session-key',
+          baseURL: 'https://session.example/v4/ai',
+        }),
+      );
+    } finally {
+      restore();
+      await sandboxSession.destroy();
+    }
+  });
+
   it('reconstructs full history across turns and enforces openai.store = false', async () => {
     const { calls, restore } = installTestDefaultProvider({
       steps: [
@@ -1151,6 +1183,48 @@ describe('AiSdkDrive integration', () => {
       expect(resumed.stoppedBy).toBe('model');
       expect(resumed.text).toBe('You chose React!');
       expect(calls).toHaveLength(2);
+    } finally {
+      restore();
+      await sandboxSession.destroy();
+    }
+  });
+
+  it('starts the turn before sandbox setup finishes so steering is accepted during slow onSession', async () => {
+    const { restore } = installTestDefaultProvider({
+      steps: [textStreamParts({ text: 'Done.' })],
+    });
+    const sandboxSession = await createJustBashNetworkSandboxSession({
+      sandboxId: 'sandbox-slow-on-session',
+    });
+    const onSessionStarted = Promise.withResolvers<void>();
+    const releaseOnSession = Promise.withResolvers<void>();
+
+    try {
+      const agent = new HarnessAgent({
+        harness: createAiSdk(),
+        sandboxConfig: {
+          workDir: '.',
+          onSession: async () => {
+            onSessionStarted.resolve();
+            await releaseOnSession.promise;
+          },
+          trustPolicy: {
+            workDirAgentInstructions: true,
+          },
+        },
+        getSandboxSession: async () => sandboxSession,
+      });
+
+      const session = await agent.createSession({ sandboxSession });
+      const stream = await agent.stream({ session, prompt: 'Hello' });
+      await onSessionStarted.promise;
+
+      await expect(
+        agent.steer({ session, prompt: 'Actually stop.' }),
+      ).resolves.toMatchObject({ submissionId: expect.any(String) });
+
+      releaseOnSession.resolve();
+      expect(await stream.text).toBe('Done.');
     } finally {
       restore();
       await sandboxSession.destroy();

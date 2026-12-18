@@ -705,10 +705,12 @@ export class PiDrive {
       }
     }
 
-    const [initialSkills, workDirResources] = await Promise.all([
-      this.hydrateSkills({ settings: initialSettings }),
-      this.loadWorkDirTrustResources(),
-    ]);
+    const [initialSkills, workDirResources] = restored.resume
+      ? await Promise.all([
+          this.hydrateSkills({ settings: initialSettings }),
+          this.loadWorkDirTrustResources(),
+        ])
+      : [[], { projectContextFiles: [], skills: [] }];
     const mergedInitialSkills = mergeSkillsV2({
       configured: initialSkills,
       workDir: workDirResources.skills,
@@ -779,6 +781,25 @@ export class PiDrive {
     for (const prompt of prompts) {
       this.given.add(prompt.id);
     }
+    const submissionIds = prompts.map(prompt => prompt.id);
+    const delivery = await this.guard(
+      this.context.effect({
+        key: `turn:${prompts.at(-1)!.id}`,
+        name: 'turn',
+        replay: 'safe',
+        input: {
+          submissionIds,
+          firstModelOrdinal: this.turnFirstOrdinal,
+        },
+        deliveredSubmissionIds: submissionIds,
+        fn: async () => null,
+      }),
+    );
+    if (delivery.type === 'error') throw new Error(delivery.error.message);
+    if (delivery.type === 'interrupted') {
+      if (!this.turnCancelled) this.halt();
+      return;
+    }
     if (!(await this.prepareMcp({ prompts }))) return;
     const message = toMergedPiUserMessage({
       messages: prompts.map(prompt => prompt.message),
@@ -789,6 +810,7 @@ export class PiDrive {
       this.hydrateSkills({ settings }),
       this.loadWorkDirTrustResources(),
     ]);
+    if (this.halted || this.turnCancelled) return;
     const mergedSkills = mergeSkillsV2({
       configured: hydratedSkills,
       workDir: workDirResources.skills,
@@ -811,12 +833,6 @@ export class PiDrive {
     });
     this.pendingReasoningWarnings = reasoningWarnings;
     agent.state.tools = this.createAgentTools({ settings });
-    if (Object.keys(settings.mcpServers ?? {}).length === 0) {
-      this.handed.push({
-        ids: prompts.map(prompt => prompt.id),
-        message,
-      });
-    }
     await agent.prompt(message);
   }
 
@@ -859,7 +875,6 @@ export class PiDrive {
           submissionIds,
           firstModelOrdinal: this.turnFirstOrdinal,
         },
-        deliveredSubmissionIds: submissionIds,
         fn: ({ abortSignal }) =>
           this.translateCancel(() =>
             runtime.discover({
@@ -944,6 +959,20 @@ export class PiDrive {
   private setSystemPrompt(options: { systemPrompt: string }): void {
     const agent = this.agent!;
     if (agent.state.systemPrompt === options.systemPrompt) return;
+    if (
+      agent.state.messages.length === 0 ||
+      (agent.state.messages.length === 1 &&
+        agent.state.messages[0].role === 'system')
+    ) {
+      agent.state.messages = [
+        {
+          role: 'system',
+          content: options.systemPrompt,
+          timestamp: Date.now(),
+        },
+      ];
+      return;
+    }
     agent.state.messages = [
       ...agent.state.messages,
       {
