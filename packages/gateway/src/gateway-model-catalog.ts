@@ -1051,6 +1051,14 @@ export const gatewayModelDefinitions = {
     'google/gemini-helium': {
       providers: ['google', 'vertex'],
       reasoning: true,
+      overrides: {
+        google: {
+          imageConfig: {
+            condition:
+              'The Gemini API accepts imageSize, but does not support aspectRatio for this model. Image generation was not verified. 8K imageSize is rejected by Gateway.',
+          },
+        },
+      },
     },
     'google/gemini-4-neon': {
       providers: ['google', 'vertex'],
