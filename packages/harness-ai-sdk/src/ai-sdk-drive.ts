@@ -812,6 +812,32 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
     }
 
     try {
+      if (!initialDelivered && initialSubmissionIds.length > 0) {
+        const turnOutcome = await this.context.effect<null>({
+          key: `turn:${turnIndex}`,
+          name: 'turn',
+          replay: 'safe',
+          input: { submissionIds: initialSubmissionIds },
+          deliveredSubmissionIds: initialSubmissionIds,
+          fn: async () => null,
+        });
+        if (turnOutcome.type === 'error') {
+          throw new Error(turnOutcome.error.message);
+        }
+        if (turnOutcome.type === 'interrupted') {
+          if (this.turnCancelled) {
+            await this.context.finishTurn({
+              finishReason: CANCELLED_FINISH_REASON,
+              totalUsage: createEmptyHarnessV2Usage(),
+            });
+            return true;
+          }
+          this.halt();
+          return false;
+        }
+        initialDelivered = true;
+      }
+
       const hasMcpServers =
         settings.mcpServers != null &&
         Object.keys(settings.mcpServers).length > 0;
