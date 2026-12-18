@@ -11,6 +11,10 @@ const nextConfig: NextConfig = {
   typescript: {
     ignoreBuildErrors: true,
   },
+  // Turbo excludes .next/cache from the build outputs restored in CI.
+  experimental: {
+    turbopackFileSystemCacheForBuild: !process.env.CI,
+  },
   transpilePackages: ['pi-mcp-adapter'],
   outputFileTracingIncludes: {
     '/**': [
