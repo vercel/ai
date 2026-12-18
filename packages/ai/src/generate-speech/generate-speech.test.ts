@@ -557,4 +557,26 @@ describe('generateSpeech', () => {
       error,
     });
   });
+
+  it('should default missing warnings to an empty array', async () => {
+    const onEnd = vi.fn();
+    const { warnings: _omitted, ...responseWithoutWarnings } =
+      createMockResponse({
+        audio: mockFile,
+      });
+
+    const result = await generateSpeech({
+      model: new MockSpeechModelV4({
+        doGenerate: async () => responseWithoutWarnings as any,
+      }),
+      text: sampleText,
+      telemetry: { integrations: { onEnd } },
+    });
+
+    expect(result.audio.uint8Array).toEqual(audio);
+    expect(result.warnings).toEqual([]);
+    expect(onEnd).toHaveBeenCalledWith(
+      expect.objectContaining({ warnings: [] }),
+    );
+  });
 });
