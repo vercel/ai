@@ -120,28 +120,34 @@ describe('async tools', () => {
     },
   });
 
-  it('propagates background context failures before waiting', async () => {
+  it('stops queued calls and propagates background failures before waiting', async () => {
+    const validate = vi.fn(() => false);
     await expect(
       generateText({
         model: new MockLanguageModelV4({
           doGenerate: [
-            { ...dummyResponseValues, content: [call('build')] },
+            {
+              ...dummyResponseValues,
+              content: [call('build', 'a'), call('build', 'b')],
+            },
             { ...dummyResponseValues, content: [call('wait')] },
           ],
         }),
         prompt: 'Build',
         stopWhen: isStepCount(2),
+        toolCallConcurrency: 1,
         toolsContext: { build: { label: '' } },
         tools: {
           wait,
           build: tool({
             inputSchema: z.object({}),
-            contextSchema: z.object({ label: z.string().min(1) }),
+            contextSchema: z.object({ label: z.string() }).refine(validate),
             execute: () => 'built',
           }),
         },
       }),
     ).rejects.toThrow('Type validation failed');
+    expect(validate).toHaveBeenCalledTimes(1);
   });
 
   it.each([false, true])(
@@ -261,7 +267,7 @@ describe('async tools', () => {
     },
   );
 
-  it.each(['wait', 'end turn'])(
+  it.each(['wait', 'end turn', 'tools disabled'])(
     'delivers a late result after %s',
     async mode => {
       const job = new DelayedPromise<string>();
@@ -284,7 +290,10 @@ describe('async tools', () => {
         stopWhen: isStepCount(4),
         // The build cannot finish until the model gets a second step.
         prepareStep: ({ stepNumber }) => {
-          if (stepNumber === 1) job.resolve('success');
+          if (stepNumber === 1) {
+            job.resolve('success');
+            if (mode === 'tools disabled') return { toolChoice: 'none' };
+          }
           return {};
         },
         tools: {

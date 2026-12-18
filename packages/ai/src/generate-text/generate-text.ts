@@ -1179,7 +1179,8 @@ async function generateTextInternal<
                     toolChoice: prepareStepResult?.toolChoice ?? toolChoice,
                   });
                   const stepExecutionTools =
-                    stepToolChoice.type === 'none' ? undefined : executionTools;
+                    // Disable new calls without skipping collection of earlier results.
+                    stepToolChoice.type === 'none' ? {} : executionTools;
 
                   // The messages array of a step is created for that step.
                   // `prepareStep` can return the same array for several steps
