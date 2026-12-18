@@ -3,7 +3,11 @@ import type {
   Experimental_OpenResponsesExtensionContentPart,
 } from '@ai-sdk/open-responses';
 import type { JSONObject, JSONValue } from '@ai-sdk/provider';
-import { isRecord, validateTypes } from '@ai-sdk/provider-utils';
+import {
+  generateId as defaultGenerateId,
+  isRecord,
+  validateTypes,
+} from '@ai-sdk/provider-utils';
 import { metaWebSearchArgsSchema } from './meta-tools';
 
 function decodeWebSearchAction(rawAction: unknown): {
@@ -137,28 +141,53 @@ export const metaWebSearchExtension: Experimental_OpenResponsesBareExtension = {
     return encoded;
   },
 
-  decodeItem({ item }): Experimental_OpenResponsesExtensionContentPart[] {
+  decodeItem({
+    item,
+    toolName,
+    generateId,
+  }): Experimental_OpenResponsesExtensionContentPart[] {
+    const resolvedToolName = toolName ?? 'web_search';
+    const nextId = generateId ?? defaultGenerateId;
     const { action, sources } = decodeWebSearchAction(item.action);
     const result: JSONObject = {
       ...(action != null && { action }),
       ...(sources != null && { sources }),
     };
 
-    return [
+    const parts: Experimental_OpenResponsesExtensionContentPart[] = [
       {
         type: 'tool-call',
         toolCallId: item.id,
-        toolName: 'web_search',
+        toolName: resolvedToolName,
         input: '{}',
         providerExecuted: true,
       },
       {
         type: 'tool-result',
         toolCallId: item.id,
-        toolName: 'web_search',
+        toolName: resolvedToolName,
         result,
       },
     ];
+
+    if (Array.isArray(sources)) {
+      for (const source of sources) {
+        if (
+          isRecord(source) &&
+          source.type === 'url' &&
+          typeof source.url === 'string'
+        ) {
+          parts.push({
+            type: 'source',
+            sourceType: 'url',
+            id: nextId(),
+            url: source.url,
+          });
+        }
+      }
+    }
+
+    return parts;
   },
 
   decodeEvent() {

@@ -9,7 +9,6 @@ export type MetaResponsesModelId = MetaModelIds['language'] | (string & {});
  */
 export type MetaLanguageModelResponsesOptions = Pick<
   OpenResponsesLanguageModelOptions,
-  | 'instructions'
   | 'maxToolCalls'
   | 'metadata'
   | 'parallelToolCalls'
@@ -22,6 +21,11 @@ export type MetaLanguageModelResponsesOptions = Pick<
   | 'strictJsonSchema'
   | 'systemMessageMode'
 > & {
+  /**
+   * Developer-level instructions for the request.
+   */
+  instructions?: string;
+
   /**
    * The prompt cache retention policy.
    */
