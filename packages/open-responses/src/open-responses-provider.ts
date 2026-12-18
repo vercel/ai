@@ -64,13 +64,18 @@ export interface OpenResponsesProviderSettings<NAME extends string = string> {
   /**
    * Custom headers to include in the requests.
    */
-  headers?: Resolvable<Record<string, string>>;
+  headers?: Resolvable<Record<string, string | undefined>>;
 
   /**
    * Custom fetch implementation. You can use it as a middleware to intercept requests,
    * or to provide a custom fetch implementation for e.g. testing.
    */
   fetch?: FetchFunction;
+
+  /**
+   * Optional ID generator for generated parts such as URL citation sources.
+   */
+  generateId?: () => string;
 
   /**
    * Custom handler for non-successful HTTP responses.
@@ -170,7 +175,7 @@ export function createOpenResponses<NAME extends string = string>(
       fetch: options.fetch,
       failedResponseHandler: options.failedResponseHandler,
       getResponseErrorMetadata: options.getResponseErrorMetadata,
-      generateId: () => generateId(),
+      generateId: options.generateId ?? (() => generateId()),
       extensionRegistry,
       strictResponseInput: options.strictResponseInput,
       customToolId,
