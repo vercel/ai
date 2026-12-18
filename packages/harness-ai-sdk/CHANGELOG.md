@@ -1,5 +1,15 @@
 # @ai-sdk/harness-ai-sdk
 
+## 1.0.8
+
+### Patch Changes
+
+- fe7b0b0: feat(harness-ai-sdk): add opt-in `toolSearch` tool via `createAiSdkToolSearchTool()`
+- f7c6fb3: fix(harness-ai-sdk): avoid turn start from being blocked by sandbox onSession processing
+- Updated dependencies [8dd6b7c]
+  - @ai-sdk/harness@2.0.8
+  - @ai-sdk/tool-bash@2.0.15
+
 ## 1.0.7
 
 ### Patch Changes
