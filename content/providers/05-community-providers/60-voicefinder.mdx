@@ -1,0 +1,145 @@
+---
+title: Voicefinder
+description: Learn how to use the Voicefinder provider for the AI SDK.
+---
+
+# Voicefinder Provider
+
+The [Voicefinder provider](https://github.com/voicefinder-io/voicefinder-ai-sdk-provider) adds text to speech with [Voicefinder](https://voicefinder.io)'s Voyager 1 model to the AI SDK: 800+ realistic voices in 55+ languages and accents, emotion tags and natural-language direction.
+
+Every file Voicefinder returns carries an inaudible AI-content watermark and signed [C2PA Content Credentials](https://c2pa.org). The provider returns the file exactly as the API delivers it.
+
+## Setup
+
+The Voicefinder provider is available in the `@voicefinder/ai-sdk-provider` module. You can install it with:
+
+<InstallPackages packages="@voicefinder/ai-sdk-provider" />
+
+Get an API key at [voicefinder.io/app/developers](https://voicefinder.io/app/developers) and set it as the `VOICEFINDER_API_KEY` environment variable.
+
+## Provider Instance
+
+You can import the default provider instance `voicefinder` from `@voicefinder/ai-sdk-provider`. It reads the API key from `VOICEFINDER_API_KEY`:
+
+```ts
+import { voicefinder } from '@voicefinder/ai-sdk-provider';
+```
+
+If you need a customized setup, use `createVoicefinder` to create a provider instance with your settings:
+
+```ts
+import { createVoicefinder } from '@voicefinder/ai-sdk-provider';
+
+const voicefinder = createVoicefinder({
+  apiKey: process.env.VOICEFINDER_API_KEY,
+});
+```
+
+You can use the following optional settings to customize the Voicefinder provider instance:
+
+- **apiKey** _string_
+
+  API key that is sent in the `x-api-key` header. It defaults to the `VOICEFINDER_API_KEY` environment variable.
+
+- **baseURL** _string_
+
+  Base URL for the API calls. The default is `https://api.voicefinder.io/v1`.
+
+- **headers** _Record&lt;string,string&gt;_
+
+  Custom headers to include in the requests.
+
+- **fetch** _(input: RequestInfo, init?: RequestInit) => Promise&lt;Response&gt;_
+
+  Custom [fetch](https://developer.mozilla.org/en-US/docs/Web/API/fetch) implementation.
+
+## Speech Models
+
+You can create speech models that call the Voicefinder text-to-speech API with the `.speech()` factory method:
+
+```ts
+import { voicefinder } from '@voicefinder/ai-sdk-provider';
+import { generateSpeech } from 'ai';
+
+const { audio } = await generateSpeech({
+  model: voicefinder.speech('voyager-1'),
+  text: 'Hello from Voicefinder!',
+  voice: 'ece473e1-5f02-44b3-9042-3f25d79f6679', // Abigail, English (US)
+  language: 'en',
+});
+```
+
+The standard `generateSpeech` options map to Voicefinder as follows:
+
+- **voice**: a voice ID. Without one, the provider uses Abigail (English, United States).
+- **language**: an ISO 639-1 code or region tag (`en`, `es`, `pt-BR`). Omit it to detect the language from the text. The accent comes from the voice.
+- **outputFormat**: `mp3` (default, 48 kHz), `wav` (48 kHz), `wav_8000`, `wav_16000`, `wav_24000`, `wav_44100` or `wav_48000`. Raw PCM, μ-law, A-law and Opus are not available because they cannot carry the C2PA Content Credentials; `pcm` is answered with a WAV at the same rate and any other format with MP3, both with a warning.
+- **speed**: 0.85 to 1.25.
+- **instructions**: natural-language direction for the whole read, up to 500 characters.
+
+Each call generates the whole text before the first byte is sent, so latency is per request, not per token.
+
+### Voices
+
+`listVoices` returns the voice catalogue (free of charge) and follows pagination:
+
+```ts
+const voices = await voicefinder.listVoices({ language: 'es' });
+
+console.log(voices.map(v => `${v.voiceId} ${v.name} (${v.language})`));
+```
+
+### Provider Options
+
+You can pass Voicefinder-specific options with `providerOptions.voicefinder`:
+
+```ts
+import { voicefinder } from '@voicefinder/ai-sdk-provider';
+import { generateSpeech } from 'ai';
+
+const { audio } = await generateSpeech({
+  model: voicefinder.speech('voyager-1'),
+  text: '[excited] We did it!',
+  voice: 'ece473e1-5f02-44b3-9042-3f25d79f6679',
+  providerOptions: {
+    voicefinder: {
+      emotionIntensity: 4.5,
+      seed: 42,
+    },
+  },
+});
+```
+
+- **styleId** _string_
+
+  One of the voice's recorded styles, from `styles` in `listVoices()`.
+
+- **emotionIntensity** _number_
+
+  How strongly emotion tags such as `[excited]` come through: 1 natural (default), 3 marked, 4.5 very marked, 6 maximum.
+
+- **seed** _number_
+
+  Integer from 0 to 2147483647 for a reproducible take.
+
+- **direction** _string_
+
+  Natural-language direction, up to 500 characters. Overrides `instructions`.
+
+- **naturalDirection** _boolean_
+
+  Set to `false` so that notes in square brackets are not interpreted and unknown tags return an error.
+
+`providerMetadata.voicefinder` reports the request ID, the credits used, the audio duration, the format delivered and whether the file is watermarked and C2PA-signed.
+
+### Model Capabilities
+
+| Model       | Instructions        | Speed               | Language            |
+| ----------- | ------------------- | ------------------- | ------------------- |
+| `voyager-1` | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
+
+## Additional Resources
+
+- [Voicefinder Provider Repository](https://github.com/voicefinder-io/voicefinder-ai-sdk-provider)
+- [NPM Package](https://www.npmjs.com/package/@voicefinder/ai-sdk-provider)
+- [Voicefinder API Documentation](https://voicefinder.io/en/developers)
