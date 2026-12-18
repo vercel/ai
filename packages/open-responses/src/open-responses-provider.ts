@@ -115,6 +115,19 @@ export interface OpenResponsesProviderSettings<NAME extends string = string> {
   userAgentSuffix?: string;
 
   /**
+   * Supported URL patterns by media type that the endpoint can fetch directly.
+   *
+   * @default `{ 'image/*': [/^https?:\/\/.*$/] }`
+   */
+  supportedUrls?: OpenResponsesConfig['supportedUrls'];
+
+  /**
+   * Optional function to transform the request body before sending it to the
+   * endpoint (for example, to inject vendor-specific fields).
+   */
+  transformRequestBody?: OpenResponsesConfig['transformRequestBody'];
+
+  /**
    * Codecs for Open Responses extension tools, items, and streaming events.
    *
    * @experimental This API may change in a future release.
@@ -162,6 +175,8 @@ export function createOpenResponses<NAME extends string = string>(
       strictResponseInput: options.strictResponseInput,
       customToolId,
       structuredOutputs: options.structuredOutputs,
+      supportedUrls: options.supportedUrls,
+      transformRequestBody: options.transformRequestBody,
     });
   };
 

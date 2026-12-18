@@ -251,6 +251,7 @@ const coreEventTypes = new Set([
   'response.incomplete',
   'response.output_item.added',
   'response.output_item.done',
+  'response.output_text.annotation.added',
   'response.output_text.delta',
   'response.output_text.done',
   'response.reasoning_summary_part.added',

@@ -471,6 +471,13 @@ describe('OpenResponsesLanguageModel', () => {
               },
             },
           },
+          {
+            type: 'source',
+            sourceType: 'url',
+            id: 'id-0',
+            url: 'https://example.com/source',
+            title: 'Example source',
+          },
         ]);
 
         await model.doGenerate({
@@ -2688,7 +2695,12 @@ describe('OpenResponsesLanguageModel', () => {
                   "raw": undefined,
                   "unified": "stop",
                 },
-                "providerMetadata": undefined,
+                "providerMetadata": {
+                  "lmstudio": {
+                    "responseId": "resp_051ebd7ab60063870069d4fe8ac1348194bf06d0a4646af05f",
+                    "serviceTier": "default",
+                  },
+                },
                 "type": "finish",
                 "usage": {
                   "inputTokens": {
@@ -2717,6 +2729,438 @@ describe('OpenResponsesLanguageModel', () => {
               },
             ]
           `);
+      });
+    });
+
+    describe('spec parity options and features', () => {
+      function prepareJsonFixture(filename: string) {
+        server.urls[URL].response = {
+          type: 'json-value',
+          body: JSON.parse(
+            fs.readFileSync(
+              `src/responses/__fixtures__/${filename}.json`,
+              'utf8',
+            ),
+          ),
+        };
+      }
+
+      it('should pass through Open Responses CreateResponseBody options in doGenerate', async () => {
+        prepareJsonFixture('lmstudio-basic.1');
+
+        await createModel().doGenerate({
+          prompt: [
+            { role: 'system', content: 'System rule.' },
+            { role: 'user', content: [{ type: 'text', text: 'Hello' }] },
+          ],
+          responseFormat: {
+            type: 'json',
+            schema: {
+              type: 'object',
+              properties: { answer: { type: 'string' } },
+            },
+          },
+          tools: [
+            {
+              type: 'function',
+              name: 'lookup',
+              inputSchema: { type: 'object', properties: {} },
+            },
+          ],
+          providerOptions: {
+            lmstudio: {
+              instructions: 'Top-level instructions.',
+              systemMessageMode: 'developer',
+              store: false,
+              include: [
+                'reasoning.encrypted_content',
+                'message.output_text.logprobs',
+              ],
+              previousResponseId: 'resp_prev',
+              metadata: { env: 'test' },
+              parallelToolCalls: false,
+              maxToolCalls: 3,
+              safetyIdentifier: 'user-123',
+              promptCacheKey: 'cache-1',
+              truncation: 'disabled',
+              serviceTier: 'priority',
+              background: true,
+              topLogprobs: 2,
+              textVerbosity: 'low',
+              strictJsonSchema: false,
+            },
+          },
+        });
+
+        expect(await server.calls[0].requestBodyJson).toMatchObject({
+          instructions: 'Top-level instructions.',
+          input: [
+            { type: 'message', role: 'developer', content: 'System rule.' },
+            {
+              type: 'message',
+              role: 'user',
+              content: [{ type: 'input_text', text: 'Hello' }],
+            },
+          ],
+          store: false,
+          include: [
+            'reasoning.encrypted_content',
+            'message.output_text.logprobs',
+          ],
+          previous_response_id: 'resp_prev',
+          metadata: { env: 'test' },
+          parallel_tool_calls: false,
+          max_tool_calls: 3,
+          safety_identifier: 'user-123',
+          prompt_cache_key: 'cache-1',
+          truncation: 'disabled',
+          service_tier: 'priority',
+          background: true,
+          top_logprobs: 2,
+          tools: [{ type: 'function', name: 'lookup', strict: false }],
+          text: {
+            verbosity: 'low',
+            format: {
+              type: 'json_schema',
+              strict: false,
+            },
+          },
+        });
+      });
+
+      it('should send stream_options in doStream', async () => {
+        prepareChunksFixtureResponse('lmstudio-basic.1');
+
+        const result = await createModel().doStream({
+          prompt: TEST_PROMPT,
+          providerOptions: {
+            lmstudio: {
+              streamOptions: { includeObfuscation: false },
+            },
+          },
+        });
+        await convertReadableStreamToArray(result.stream);
+
+        expect(await server.calls[0].requestBodyJson).toMatchObject({
+          stream: true,
+          stream_options: { include_obfuscation: false },
+        });
+      });
+
+      it('should return responseId, serviceTier, and logprobs (only when requested) in providerMetadata', async () => {
+        server.urls[URL].response = {
+          type: 'json-value',
+          body: {
+            id: 'resp_meta_1',
+            object: 'response',
+            created_at: 0,
+            model: 'test-model',
+            status: 'completed',
+            service_tier: 'priority',
+            output: [
+              {
+                id: 'msg_1',
+                type: 'message',
+                role: 'assistant',
+                status: 'completed',
+                phase: 'commentary',
+                content: [
+                  {
+                    type: 'output_text',
+                    text: 'Hi',
+                    annotations: [],
+                    logprobs: [
+                      {
+                        token: 'Hi',
+                        logprob: -0.1,
+                        bytes: [72, 105],
+                        top_logprobs: [],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+            usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
+          },
+        };
+
+        const withoutLogprobs = await createModel().doGenerate({
+          prompt: TEST_PROMPT,
+        });
+        expect(withoutLogprobs.providerMetadata).toEqual({
+          lmstudio: {
+            responseId: 'resp_meta_1',
+            serviceTier: 'priority',
+          },
+        });
+        expect(withoutLogprobs.content[0]).toMatchObject({
+          type: 'text',
+          text: 'Hi',
+          providerMetadata: {
+            lmstudio: { itemId: 'msg_1', phase: 'commentary' },
+          },
+        });
+
+        const withLogprobs = await createModel().doGenerate({
+          prompt: TEST_PROMPT,
+          providerOptions: {
+            lmstudio: {
+              topLogprobs: 1,
+            },
+          },
+        });
+        expect(withLogprobs.providerMetadata).toEqual({
+          lmstudio: {
+            responseId: 'resp_meta_1',
+            serviceTier: 'priority',
+            logprobs: [
+              [
+                {
+                  token: 'Hi',
+                  logprob: -0.1,
+                  bytes: [72, 105],
+                  top_logprobs: [],
+                },
+              ],
+            ],
+          },
+        });
+      });
+
+      it('should stream phase, function_call input deltas, and deduplicated url_citation sources', async () => {
+        server.urls[URL].response = {
+          type: 'stream-chunks',
+          chunks: [
+            `data: ${JSON.stringify({
+              type: 'response.created',
+              sequence_number: 0,
+              response: {
+                id: 'resp_stream_1',
+                object: 'response',
+                created_at: 1700000000,
+                model: 'test-model',
+                status: 'in_progress',
+                service_tier: 'default',
+                output: [],
+              },
+            })}\n\n`,
+            `data: ${JSON.stringify({
+              type: 'response.output_item.added',
+              sequence_number: 1,
+              output_index: 0,
+              item: {
+                id: 'msg_1',
+                type: 'message',
+                role: 'assistant',
+                status: 'in_progress',
+                phase: 'commentary',
+                content: [],
+              },
+            })}\n\n`,
+            `data: ${JSON.stringify({
+              type: 'response.output_text.delta',
+              sequence_number: 2,
+              item_id: 'msg_1',
+              output_index: 0,
+              content_index: 0,
+              delta: 'Checking',
+            })}\n\n`,
+            `data: ${JSON.stringify({
+              type: 'response.output_text.annotation.added',
+              sequence_number: 3,
+              item_id: 'msg_1',
+              output_index: 0,
+              content_index: 0,
+              annotation_index: 0,
+              annotation: {
+                type: 'url_citation',
+                start_index: 0,
+                end_index: 8,
+                url: 'https://example.com',
+                title: 'Example',
+              },
+            })}\n\n`,
+            `data: ${JSON.stringify({
+              type: 'response.output_item.done',
+              sequence_number: 4,
+              output_index: 0,
+              item: {
+                id: 'msg_1',
+                type: 'message',
+                role: 'assistant',
+                status: 'completed',
+                phase: 'commentary',
+                content: [
+                  {
+                    type: 'output_text',
+                    text: 'Checking',
+                    annotations: [
+                      {
+                        type: 'url_citation',
+                        start_index: 0,
+                        end_index: 8,
+                        url: 'https://example.com',
+                        title: 'Example',
+                      },
+                    ],
+                  },
+                ],
+              },
+            })}\n\n`,
+            `data: ${JSON.stringify({
+              type: 'response.output_item.added',
+              sequence_number: 5,
+              output_index: 1,
+              item: {
+                id: 'fc_1',
+                type: 'function_call',
+                call_id: 'call_1',
+                name: 'weather',
+                arguments: '',
+                status: 'in_progress',
+              },
+            })}\n\n`,
+            `data: ${JSON.stringify({
+              type: 'response.function_call_arguments.delta',
+              sequence_number: 6,
+              item_id: 'fc_1',
+              output_index: 1,
+              call_id: 'call_1',
+              delta: '{"city":"SF"}',
+            })}\n\n`,
+            `data: ${JSON.stringify({
+              type: 'response.output_item.done',
+              sequence_number: 7,
+              output_index: 1,
+              item: {
+                id: 'fc_1',
+                type: 'function_call',
+                call_id: 'call_1',
+                name: 'weather',
+                arguments: '{"city":"SF"}',
+                status: 'completed',
+              },
+            })}\n\n`,
+            `data: ${JSON.stringify({
+              type: 'response.completed',
+              sequence_number: 8,
+              response: {
+                id: 'resp_stream_1',
+                object: 'response',
+                created_at: 1700000000,
+                model: 'test-model',
+                status: 'completed',
+                service_tier: 'default',
+                output: [],
+                usage: { input_tokens: 5, output_tokens: 3, total_tokens: 8 },
+              },
+            })}\n\n`,
+            'data: [DONE]\n\n',
+          ],
+        };
+
+        const result = await createModel().doStream({ prompt: TEST_PROMPT });
+        const parts = await convertReadableStreamToArray(result.stream);
+
+        expect(parts).toContainEqual({
+          type: 'text-start',
+          id: 'msg_1',
+          providerMetadata: {
+            lmstudio: { itemId: 'msg_1', phase: 'commentary' },
+          },
+        });
+        expect(parts).toContainEqual({
+          type: 'text-end',
+          id: 'msg_1',
+          providerMetadata: {
+            lmstudio: {
+              itemId: 'msg_1',
+              phase: 'commentary',
+              annotations: [
+                {
+                  type: 'url_citation',
+                  start_index: 0,
+                  end_index: 8,
+                  url: 'https://example.com',
+                  title: 'Example',
+                },
+              ],
+            },
+          },
+        });
+        expect(parts.filter(part => part.type === 'source')).toEqual([
+          {
+            type: 'source',
+            sourceType: 'url',
+            id: 'id-0',
+            url: 'https://example.com',
+            title: 'Example',
+          },
+        ]);
+        expect(parts).toContainEqual({
+          type: 'tool-input-start',
+          id: 'call_1',
+          toolName: 'weather',
+        });
+        expect(parts).toContainEqual({
+          type: 'tool-input-delta',
+          id: 'call_1',
+          delta: '{"city":"SF"}',
+        });
+        expect(parts).toContainEqual({
+          type: 'tool-input-end',
+          id: 'call_1',
+        });
+      });
+
+      it('should support configurable supportedUrls and transformRequestBody', async () => {
+        prepareJsonFixture('lmstudio-basic.1');
+
+        const model = new OpenResponsesLanguageModel('test-model', {
+          provider: 'lmstudio.responses',
+          providerOptionsName: 'lmstudio',
+          url: URL,
+          headers: () => ({ Authorization: 'Bearer test-key' }),
+          generateId: mockId(),
+          supportedUrls: {
+            'image/*': [/^https?:\/\/.*$/],
+            'application/pdf': [/^https?:\/\/.*$/],
+          },
+          transformRequestBody: (body, { providerOptions, warnings }) => {
+            warnings.push({ type: 'other', message: 'transformed' });
+            return {
+              ...body,
+              custom_field: providerOptions?.lmstudio?.customField,
+            };
+          },
+        });
+
+        expect(model.supportedUrls).toEqual({
+          'image/*': [/^https?:\/\/.*$/],
+          'application/pdf': [/^https?:\/\/.*$/],
+        });
+
+        const result = await model.doGenerate({
+          prompt: TEST_PROMPT,
+          providerOptions: {
+            lmstudio: { customField: 'hello' },
+          },
+        });
+
+        expect(await server.calls[0].requestBodyJson).toMatchObject({
+          custom_field: 'hello',
+        });
+        expect(result.warnings).toContainEqual({
+          type: 'other',
+          message: 'transformed',
+        });
+
+        expect(() =>
+          OpenResponsesLanguageModel[WORKFLOW_SERIALIZE](model),
+        ).toThrow(
+          'Open Responses models with a transformRequestBody hook cannot be serialized across workflow boundaries.',
+        );
       });
     });
   });
