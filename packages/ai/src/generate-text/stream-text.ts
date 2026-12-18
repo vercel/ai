@@ -19,9 +19,9 @@ import {
   type InferToolSetContext,
   type ModelMessage,
   type ProviderOptions,
-  type ToolApprovalResponse,
   type ToolContent,
   type ToolSet,
+  type ToolResultPart,
   type UserModelMessage,
 } from '@ai-sdk/provider-utils';
 import type { ServerResponse } from 'node:http';
@@ -37,8 +37,6 @@ import { cloneModelMessages } from '../prompt/clone-model-message';
 import { createToolModelOutput } from '../prompt/create-tool-model-output';
 import type { LanguageModelCallOptions } from '../prompt/language-model-call-options';
 import { prepareLanguageModelCallOptions } from '../prompt/prepare-language-model-call-options';
-import { prepareToolChoice } from '../prompt/prepare-tool-choice';
-import { prepareTools } from '../prompt/prepare-tools';
 import type { Instructions, Prompt } from '../prompt/prompt';
 import {
   getChunkTimeoutMs,
@@ -106,12 +104,11 @@ import {
   type ExecuteToolsStreamPart,
 } from './execute-tools-from-stream';
 import { isOutputChunk } from './is-output-chunk';
-import { createToolSearchState } from '../tool-search/prepare-tool-search';
+import type { ToolApprovalResponseOutput } from './tool-approval-response-output';
+import { AsyncToolExecution } from './async-tool-execution';
+import { hasUnansweredToolCalls } from './execute-tools';
 import { executeToolCall } from './execute-tool-call';
-import {
-  filterActiveTools,
-  type ActiveToolSubset,
-} from './filter-active-tools';
+import { createStepToolPreparer } from './prepare-step-tools';
 import type {
   GenerateTextAbortEvent,
   GenerateTextEndEvent,
@@ -164,6 +161,7 @@ import {
   type StoppedBy,
 } from './stopped-by';
 import {
+  mayStopAfterStep,
   isStepCount,
   isStopConditionMet,
   type StopCondition,
@@ -188,8 +186,6 @@ import { toResponseMessages } from './to-response-messages';
 import type { ToolApprovalConfiguration } from './tool-approval-configuration';
 import {
   appendToolCallerMessages,
-  prepareToolsForToolCallers,
-  resolveToolCallerConfiguration,
   type Experimental_ToolCallers,
 } from './tool-caller-configuration';
 import type { TypedToolCall } from './tool-call';
@@ -1577,13 +1573,9 @@ class DefaultStreamTextResult<
     this.retention = retention;
     this.outputSpecification = output;
     this.tools = tools;
-    const resolvedToolCallers = resolveToolCallerConfiguration({
+    const prepareStepTools = createStepToolPreparer({
       tools,
       toolCallers: experimental_toolCallers,
-    });
-    const prepareToolSearch = createToolSearchState({
-      tools,
-      toolCallers: resolvedToolCallers,
     });
 
     const telemetryDispatcher = createRestrictedTelemetryDispatcher<
@@ -1657,6 +1649,7 @@ class DefaultStreamTextResult<
     // Track provider-executed tool calls that support deferred results
     // (e.g., code_execution in programmatic tool calling scenarios).
     // These tools may not return their results in the same turn as their call.
+    const asyncTools = new AsyncToolExecution<TOOLS>(steeringRun);
     const pendingDeferredToolCalls = new Map<string, { toolName: string }>();
 
     let recordedNoOutputError: NoOutputGeneratedError | undefined;
@@ -1759,6 +1752,7 @@ class DefaultStreamTextResult<
           const recordedContent = stepContentAccumulator.content;
           const stepResponseMessages = await toResponseMessages({
             content: recordedContent,
+            runningToolResults: part.runningToolResults,
             tools,
           });
 
@@ -1826,6 +1820,7 @@ class DefaultStreamTextResult<
       },
 
       async flush(controller) {
+        asyncTools.stop();
         // steering messages that are still waiting cannot be delivered anymore:
         steeringRun?.end(
           recordedSteps.length === 0 || recordedNoOutputError != null
@@ -2056,6 +2051,7 @@ class DefaultStreamTextResult<
             await abort();
           } else {
             steeringRun?.end('error');
+            asyncTools.stop();
             // an erroring stream skips the event processor flush:
             await notifyStepError(wrapGatewayError(error));
             await telemetryDispatcher.onError?.({ callId, error });
@@ -2065,6 +2061,7 @@ class DefaultStreamTextResult<
       },
 
       cancel(reason) {
+        asyncTools.stop();
         removeAbortListener();
         steeringRun?.end('aborted');
         return reader.cancel(reason);
@@ -2567,43 +2564,23 @@ class DefaultStreamTextResult<
           );
           currentStepModel = stepModel;
 
-          const stepActiveTools = filterActiveTools({
-            tools,
-            activeTools: prepareStepResult?.activeTools ?? activeTools,
-          });
-          const {
-            executionTools,
-            modelTools: stepModelTools,
-            toolCallerMessages,
-          } = prepareToolsForToolCallers({
-            tools: prepareToolSearch(stepActiveTools, {
-              toolsContext,
-              experimental_sandbox: stepSandbox,
-            }),
-            toolCallers: resolvedToolCallers,
-          });
+          const stepActiveTools = prepareStepResult?.activeTools ?? activeTools;
           const stepToolOrder = prepareStepResult?.toolOrder ?? toolOrder;
-
-          const stepTools = await prepareTools({
-            tools: stepModelTools as ActiveToolSubset<
-              TOOLS,
-              ActiveTools<NoInfer<TOOLS>>
-            >,
-            toolOrder: stepToolOrder as ToolOrder<
-              ActiveToolSubset<TOOLS, ActiveTools<NoInfer<TOOLS>>>
-            >,
-            // active tools context is a subset of the tools context, so we can cast to the unknown type
-            toolsContext: toolsContext as unknown as InferToolSetContext<
-              ActiveToolSubset<TOOLS, ActiveTools<NoInfer<TOOLS>>>
-            >,
+          const {
+            stepTools,
+            stepModelTools,
+            stepExecutionTools,
+            choice,
+            stepToolChoice,
+            toolCallerMessages,
+          } = await prepareStepTools({
+            activeTools: stepActiveTools,
+            historyTools: asyncTools.historyTools,
+            toolChoice: prepareStepResult?.toolChoice ?? toolChoice,
+            toolOrder: stepToolOrder,
+            toolsContext,
             experimental_sandbox: stepSandbox,
           });
-
-          const stepToolChoice = prepareToolChoice({
-            toolChoice: prepareStepResult?.toolChoice ?? toolChoice,
-          });
-          const stepExecutionTools =
-            stepToolChoice.type === 'none' ? undefined : executionTools;
 
           // The messages array of a step is created for that step.
           // `prepareStep` can return the same array for several steps or
@@ -2746,8 +2723,7 @@ class DefaultStreamTextResult<
                 return streamLanguageModelCall({
                   model: stepModel,
                   tools: stepModelTools as TOOLS,
-                  toolOrder: stepToolOrder,
-                  toolChoice: prepareStepResult?.toolChoice ?? toolChoice,
+                  toolChoice: choice,
                   instructions: stepInstructions,
                   messages: stepMessages,
                   allowSystemInMessages,
@@ -2762,8 +2738,6 @@ class DefaultStreamTextResult<
                   callId,
                   executeLanguageModelCallInTelemetryContext:
                     telemetryDispatcher.executeLanguageModelCall,
-                  toolsContext,
-                  experimental_sandbox: stepSandbox,
                   onLanguageModelCallStart: filterNullable(
                     onLanguageModelCallStart,
                     telemetryDispatcher.onLanguageModelCallStart,
@@ -2794,9 +2768,8 @@ class DefaultStreamTextResult<
                       instructions: stepInstructions,
                       messages: stepMessages,
                       tools,
-                      toolChoice: prepareStepResult?.toolChoice ?? toolChoice,
-                      activeTools:
-                        prepareStepResult?.activeTools ?? activeTools,
+                      toolChoice: choice,
+                      activeTools: stepActiveTools,
                       toolOrder: stepToolOrder,
                       steps: [...recordedSteps],
                       providerOptions: stepProviderOptions,
@@ -2815,6 +2788,7 @@ class DefaultStreamTextResult<
                     openStep = { event: stepStartEvent };
                   },
                   _internal: {
+                    preparedTools: stepTools,
                     now,
                   },
                   ...stepCallSettings,
@@ -3186,7 +3160,16 @@ class DefaultStreamTextResult<
                     telemetryDispatcher.runInTracingChannelSpan!(options),
                   );
 
-          const streamWithToolResults = executeToolsFromStream({
+          let runningToolResults: ToolResultPart[] = [];
+          const streamWithToolResults = executeToolsFromStream<
+            TOOLS,
+            RUNTIME_CONTEXT
+          >({
+            asyncTools,
+            lastStep: mayStopAfterStep(stopConditions, currentStep),
+            onRunningToolResults: results => {
+              runningToolResults = results;
+            },
             stream: streamAfterToolCallbackInvocation,
             tools: stepExecutionTools as TOOLS,
             callId,
@@ -3229,7 +3212,8 @@ class DefaultStreamTextResult<
 
           const stepToolCalls: TypedToolCall<TOOLS>[] = [];
           const stepToolOutputs: ToolOutput<TOOLS>[] = [];
-          const stepToolApprovalResponses: ToolApprovalResponse[] = [];
+          const stepToolApprovalResponses: ToolApprovalResponseOutput<TOOLS>[] =
+            [];
           let warnings: SharedV4Warning[] | undefined;
 
           let stepFinishReason: FinishReason = 'other';
@@ -3540,6 +3524,9 @@ class DefaultStreamTextResult<
 
                   const finishStepPart: TextStreamPart<TOOLS> = {
                     type: 'finish-step',
+                    ...(runningToolResults.length > 0 && {
+                      runningToolResults,
+                    }),
                     finishReason: stepFinishReason,
                     rawFinishReason: stepRawFinishReason,
                     usage: stepUsage,
@@ -3627,9 +3614,12 @@ class DefaultStreamTextResult<
 
                     // Continue only after all client tool calls have been executed or denied:
                     if (
-                      clientToolCalls.length !==
-                      clientToolOutputs.length +
-                        deniedToolApprovalResponses.length
+                      hasUnansweredToolCalls({
+                        calls: clientToolCalls,
+                        outputs: clientToolOutputs,
+                        running: runningToolResults,
+                        denied: deniedToolApprovalResponses,
+                      })
                     ) {
                       steeringEndReason = 'waiting-for-tool-results';
                       stoppedBy = getPendingToolCallStoppedBy(
@@ -3642,6 +3632,7 @@ class DefaultStreamTextResult<
                     // provider results, or steering messages:
                     if (
                       clientToolCalls.length === 0 &&
+                      clientToolOutputs.length === 0 &&
                       pendingDeferredToolCalls.size === 0
                     ) {
                       // queued messages wait for a task that was not cut off:

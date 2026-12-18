@@ -30,8 +30,6 @@ import { convertToLanguageModelPrompt } from '../prompt/convert-to-language-mode
 import { createToolModelOutput } from '../prompt/create-tool-model-output';
 import type { LanguageModelCallOptions } from '../prompt/language-model-call-options';
 import { prepareLanguageModelCallOptions } from '../prompt/prepare-language-model-call-options';
-import { prepareToolChoice } from '../prompt/prepare-tool-choice';
-import { prepareTools } from '../prompt/prepare-tools';
 import type { Prompt } from '../prompt/prompt';
 import {
   getChunkTimeoutMs,
@@ -68,13 +66,9 @@ import type { ActiveTools } from './active-tools';
 import { calculateTokensPerSecond } from './calculate-tokens-per-second';
 import { collectToolApprovals } from './collect-tool-approvals';
 import { convertLanguageModelContent } from './convert-language-model-content';
-import { createToolSearchState } from '../tool-search/prepare-tool-search';
 import { AsyncToolExecution } from './async-tool-execution';
 import { executeTools, hasUnansweredToolCalls } from './execute-tools';
-import {
-  filterActiveTools,
-  type ActiveToolSubset,
-} from './filter-active-tools';
+import { createStepToolPreparer } from './prepare-step-tools';
 import type {
   GenerateTextOnEndCallback,
   GenerateTextOnStartCallback,
@@ -115,7 +109,7 @@ import {
   type StoppedBy,
 } from './stopped-by';
 import {
-  isLastStep,
+  mayStopAfterStep,
   isStepCount,
   isStopConditionMet,
   type StopCondition,
@@ -127,8 +121,6 @@ import type { ToolApprovalRequestOutput } from './tool-approval-request-output';
 import type { ToolApprovalResponseOutput } from './tool-approval-response-output';
 import {
   appendToolCallerMessages,
-  prepareToolsForToolCallers,
-  resolveToolCallerConfiguration,
   type Experimental_ToolCallers,
 } from './tool-caller-configuration';
 import type { TypedToolCall } from './tool-call';
@@ -689,13 +681,9 @@ async function generateTextInternal<
   const resolvedToolCallConcurrency =
     prepareToolCallConcurrency(toolCallConcurrency);
   const model = resolveLanguageModel(modelArg, onWarning);
-  const resolvedToolCallers = resolveToolCallerConfiguration({
+  const prepareStepTools = createStepToolPreparer({
     tools,
     toolCallers: experimental_toolCallers,
-  });
-  const prepareToolSearch = createToolSearchState({
-    tools,
-    toolCallers: resolvedToolCallers,
   });
   const stopConditions = asArray(stopWhen);
   const resolvedOnStart = onStart ?? experimental_onStart;
@@ -1142,55 +1130,25 @@ async function generateTextInternal<
                   toolsContext =
                     prepareStepResult?.toolsContext ?? toolsContext;
 
-                  const active = prepareStepResult?.activeTools ?? activeTools;
-                  const stepActiveTools = filterActiveTools({
-                    tools,
-                    activeTools: active,
-                    historyTools: asyncTools.historyTools,
-                  });
-                  // Keep declarations needed for history without enabling new calls.
-                  const historyTools = active && asyncTools.historyTools;
-                  const {
-                    executionTools,
-                    modelTools: stepModelTools,
-                    toolCallerMessages,
-                  } = prepareToolsForToolCallers({
-                    tools: prepareToolSearch(stepActiveTools, {
-                      toolsContext,
-                      experimental_sandbox: stepSandbox,
-                    }),
-                    toolCallers: resolvedToolCallers,
-                  });
+                  const stepActiveTools =
+                    prepareStepResult?.activeTools ?? activeTools;
                   const stepToolOrder =
                     prepareStepResult?.toolOrder ?? toolOrder;
-
-                  const stepTools = await prepareTools({
-                    tools: (historyTools
-                      ? { ...historyTools, ...stepModelTools }
-                      : stepModelTools) as ActiveToolSubset<
-                      TOOLS,
-                      ActiveTools<NoInfer<TOOLS>>
-                    >,
-                    toolOrder: stepToolOrder as ToolOrder<
-                      ActiveToolSubset<TOOLS, ActiveTools<NoInfer<TOOLS>>>
-                    >,
-                    // active tools context is a subset of the tools context, so we can cast to the unknown type
-                    toolsContext:
-                      toolsContext as unknown as InferToolSetContext<
-                        ActiveToolSubset<TOOLS, ActiveTools<NoInfer<TOOLS>>>
-                      >,
+                  const {
+                    stepTools,
+                    stepModelTools,
+                    stepExecutionTools,
+                    choice,
+                    stepToolChoice,
+                    toolCallerMessages,
+                  } = await prepareStepTools({
+                    activeTools: stepActiveTools,
+                    historyTools: asyncTools.historyTools,
+                    toolChoice: prepareStepResult?.toolChoice ?? toolChoice,
+                    toolOrder: stepToolOrder,
+                    toolsContext,
                     experimental_sandbox: stepSandbox,
                   });
-
-                  const stepToolChoice = prepareToolChoice({
-                    toolChoice:
-                      historyTools && active.length === 0
-                        ? 'none'
-                        : (prepareStepResult?.toolChoice ?? toolChoice),
-                  });
-                  const stepExecutionTools =
-                    // Disable new calls without skipping collection of earlier results.
-                    stepToolChoice.type === 'none' ? {} : executionTools;
 
                   // The messages array of a step is created for that step.
                   // `prepareStep` can return the same array for several steps
@@ -1253,8 +1211,8 @@ async function generateTextInternal<
                     instructions: stepInstructions,
                     messages: stepMessages,
                     tools,
-                    toolChoice: prepareStepResult?.toolChoice ?? toolChoice,
-                    activeTools: prepareStepResult?.activeTools ?? activeTools,
+                    toolChoice: choice,
+                    activeTools: stepActiveTools,
                     toolOrder: stepToolOrder,
                     steps: [...steps],
                     providerOptions: stepProviderOptions,
@@ -1392,13 +1350,9 @@ async function generateTextInternal<
                             // tool calls are rejected with tool choice none,
                             // so user callbacks must not process them:
                             repairToolCall:
-                              stepToolChoice.type === 'none'
-                                ? undefined
-                                : repairToolCall,
+                              choice === 'none' ? undefined : repairToolCall,
                             refineToolInput:
-                              stepToolChoice.type === 'none'
-                                ? undefined
-                                : refineToolInput,
+                              choice === 'none' ? undefined : refineToolInput,
                             instructions: stepInstructions,
                             messages: stepMessages,
                             abortSignal: mergedAbortSignal,
@@ -1683,7 +1637,7 @@ async function generateTextInternal<
                   ) {
                     const execution = await executeTools<TOOLS>({
                       asyncTools,
-                      lastStep: isLastStep(stopConditions, stepNumber),
+                      lastStep: mayStopAfterStep(stopConditions, stepNumber),
                       allToolCalls: stepToolCalls,
                       rawFinishReason: currentModelResponse.finishReason.raw,
                       toolCalls: clientToolCalls.filter(

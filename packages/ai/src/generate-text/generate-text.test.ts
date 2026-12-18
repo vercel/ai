@@ -43,6 +43,9 @@ import * as logWarningsModule from '../logger/log-warnings';
 import type { Instructions, LanguageModelCallOptions } from '../prompt';
 import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
 import { mockValues } from '../test/mock-values';
+import { simulateStreamingMiddleware } from '../middleware/simulate-streaming-middleware';
+import { wrapLanguageModel } from '../middleware/wrap-language-model';
+import { streamText } from './stream-text';
 import { generateText } from './generate-text';
 import type {
   GenerateTextOnEndCallback,
@@ -54,7 +57,7 @@ import type {
 import type { GenerateTextResult } from './generate-text-result';
 import * as Output from './output';
 import type { StepResult } from './step-result';
-import { isLoopFinished, isStepCount } from './stop-condition';
+import { hasToolCall, isLoopFinished, isStepCount } from './stop-condition';
 import type {
   ToolExecutionEndEvent,
   ToolExecutionStartEvent,
@@ -117,21 +120,28 @@ describe('async tools', () => {
     },
   });
 
-  it('returns the actual tool output at the default step limit', async () => {
-    const result = await generateText({
-      model: new MockLanguageModelV4({
-        doGenerate: { ...dummyResponseValues, content: [call('build')] },
-      }),
-      prompt: 'Build',
-      tools: {
-        wait,
-        build: tool({ inputSchema: z.object({}), execute: () => 'built' }),
-      },
-    });
-    expect(result.toolResults).toMatchObject([
-      { toolName: 'build', output: 'built' },
-    ]);
-  });
+  it.each([undefined, hasToolCall('build')])(
+    'returns the build output before stopping (%s)',
+    async stopWhen => {
+      const options = {
+        model: wrapLanguageModel({
+          model: new MockLanguageModelV4({
+            doGenerate: { ...dummyResponseValues, content: [call('build')] },
+          }),
+          middleware: simulateStreamingMiddleware(),
+        }),
+        prompt: 'Build',
+        stopWhen,
+        tools: {
+          wait,
+          build: tool({ inputSchema: z.object({}), execute: () => 'built' }),
+        },
+      };
+      const expected = [{ toolName: 'build', output: 'built' }];
+      expect((await generateText(options)).toolResults).toMatchObject(expected);
+      expect(await streamText(options).toolResults).toMatchObject(expected);
+    },
+  );
 
   it('stops queued calls and propagates background failures before waiting', async () => {
     const validate = vi.fn(() => false);
@@ -229,52 +239,148 @@ describe('async tools', () => {
     expect(list).not.toHaveBeenCalled();
   });
 
-  it('keeps async calls and subsequent foreground work within toolCallConcurrency', async () => {
-    const events: string[] = [];
-    const release = new DelayedPromise<void>();
-    const model = new MockLanguageModelV4({
-      doGenerate: [
-        {
-          ...dummyResponseValues,
-          content: [call('build', 'a'), call('build', 'b')],
+  it.each(['generateText', 'streamText'])(
+    '%s keeps async calls and subsequent foreground work within toolCallConcurrency',
+    async api => {
+      const events: string[] = [];
+      const release = new DelayedPromise<void>();
+      const model = new MockLanguageModelV4({
+        doGenerate: [
+          {
+            ...dummyResponseValues,
+            content: [call('build', 'a'), call('build', 'b')],
+          },
+          { ...dummyResponseValues, content: [call('list', 'c')] },
+        ],
+      });
+      const options = {
+        model: wrapLanguageModel({
+          model,
+          middleware: simulateStreamingMiddleware(),
+        }),
+        prompt: 'Build',
+        toolCallConcurrency: 1,
+        stopWhen: isStepCount(2),
+        tools: {
+          wait,
+          build: tool({
+            inputSchema: z.object({}),
+            execute: async (_, { toolCallId }) => {
+              events.push(toolCallId + ':start');
+              await release.promise;
+              events.push(toolCallId + ':end');
+              return 'built';
+            },
+          }),
+          list: tool({
+            inputSchema: z.object({}),
+            execute: () => events.push('list'),
+          }),
         },
-        { ...dummyResponseValues, content: [call('list', 'c')] },
-      ],
-    });
-    const options = {
-      model,
-      prompt: 'Build',
-      toolCallConcurrency: 1,
-      stopWhen: isStepCount(2),
-      tools: {
-        wait,
-        build: tool({
-          inputSchema: z.object({}),
-          execute: async (_, { toolCallId }) => {
-            events.push(toolCallId + ':start');
-            await release.promise;
-            events.push(toolCallId + ':end');
-            return 'built';
+      };
+      const outputs =
+        api === 'generateText'
+          ? generateText(options).then(result => result.toolResults)
+          : streamText(options).toolResults;
+      // The model can take another step while the first build holds the slot.
+      await vi.waitFor(() => expect(model.doGenerateCalls).toHaveLength(2));
+      release.resolve();
+      expect((await outputs).map(part => part.toolCallId)).toEqual([
+        'c',
+        'a',
+        'b',
+      ]);
+      expect(events).toEqual(['a:start', 'a:end', 'b:start', 'b:end', 'list']);
+    },
+  );
+
+  it('streamText reports a context error once and runs the next queued tool', async () => {
+    const errors: unknown[] = [];
+    const result = streamText({
+      model: wrapLanguageModel({
+        model: new MockLanguageModelV4({
+          doGenerate: {
+            ...dummyResponseValues,
+            content: [call('invalid'), call('list')],
           },
         }),
-        list: tool({
+        middleware: simulateStreamingMiddleware(),
+      }),
+      prompt: 'Run both',
+      toolCallConcurrency: 1,
+      toolsContext: { invalid: { label: '' } },
+      tools: {
+        invalid: tool({
           inputSchema: z.object({}),
-          execute: () => events.push('list'),
+          contextSchema: z.object({ label: z.string().min(1) }),
+          execute: () => 'invalid',
         }),
+        list: tool({ inputSchema: z.object({}), execute: () => 'listed' }),
       },
-    };
-    const done = generateText(options);
-    // The model can take another step while the first build holds the slot.
-    await vi.waitFor(() => expect(model.doGenerateCalls).toHaveLength(2));
-    release.resolve();
-    const result = await done;
-    expect(result.toolResults.map(part => part.toolCallId)).toEqual([
-      'c',
-      'a',
-      'b',
+      onError: ({ error }) => {
+        errors.push(error);
+      },
+    });
+    await result.consumeStream();
+    expect(errors).toMatchObject([{ name: 'AI_TypeValidationError' }]);
+    expect(await result.toolResults).toMatchObject([
+      { toolName: 'list', output: 'listed' },
     ]);
-    expect(events).toEqual(['a:start', 'a:end', 'b:start', 'b:end', 'list']);
   });
+
+  it.each([
+    { toolChoice: 'none' as const },
+    { activeTools: [] },
+    { activeTools: ['list'] as const },
+  ])(
+    'streamText drains pending results when the next step disables tools: %o',
+    async disabled => {
+      const callsWait = disabled.activeTools?.length;
+      const model = new MockLanguageModelV4({
+        doGenerate: [
+          { ...dummyResponseValues, content: [call('build')] },
+          {
+            ...dummyResponseValues,
+            content: callsWait
+              ? [call('wait')]
+              : [{ type: 'text', text: 'Working' }],
+          },
+          { ...dummyResponseValues, content: [{ type: 'text', text: 'Done' }] },
+        ],
+      });
+      const options = {
+        model: wrapLanguageModel({
+          model,
+          middleware: simulateStreamingMiddleware(),
+        }),
+        prompt: 'Build',
+        tools: {
+          wait,
+          list: tool({ inputSchema: z.object({}), execute: () => 'listed' }),
+          build: tool({ inputSchema: z.object({}), execute: () => 'built' }),
+        },
+        stopWhen: isStepCount(3),
+        prepareStep: ({ stepNumber }: { stepNumber: number }) =>
+          stepNumber === 1 ? disabled : {},
+      };
+      await streamText(options).consumeStream();
+      expect(model.doGenerateCalls[1]).toMatchObject({
+        toolChoice: { type: callsWait ? 'auto' : 'none' },
+        tools: expect.arrayContaining([
+          expect.objectContaining({ name: 'wait' }),
+        ]),
+      });
+      expect(model.doGenerateCalls[2].prompt.at(-1)).toMatchObject({
+        role: 'tool',
+        content: [
+          ...(callsWait
+            ? [{ toolCallId: 'wait', output: { value: 'ready' } }]
+            : []),
+          { toolCallId: 'build', output: { value: 'built' } },
+        ],
+      });
+    },
+  );
 
   it.each([
     'wait',

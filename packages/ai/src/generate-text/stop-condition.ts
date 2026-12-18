@@ -28,8 +28,8 @@ export function isStepCount(stepCount: number): StopCondition<any, any> {
   return withStepLimit(stepCount, ({ steps }) => steps.length === stepCount);
 }
 
-// Only the built-in count conditions have a predictable last step. Never
-// invoke a user's predicate before the step and its callbacks have completed.
+// A custom stop condition may need this step's tool outputs. Finish calls
+// inline when we can't predict the limit, rather than running the predicate early.
 const stepLimits = new WeakMap<StopCondition<any, any>, number>();
 
 export function withStepLimit(
@@ -40,12 +40,12 @@ export function withStepLimit(
   return condition;
 }
 
-export function isLastStep(
+export function mayStopAfterStep(
   conditions: StopCondition<any, any>[],
   stepNumber: number,
 ) {
   return conditions.some(
-    condition => stepLimits.get(condition) === stepNumber + 1,
+    condition => (stepLimits.get(condition) ?? 0) <= stepNumber + 1,
   );
 }
 
@@ -56,7 +56,7 @@ export function isLastStep(
  * natural termination conditions.
  */
 export function isLoopFinished(): StopCondition<any, any> {
-  return () => false;
+  return isStepCount(Infinity);
 }
 
 /**

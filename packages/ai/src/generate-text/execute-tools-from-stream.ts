@@ -6,11 +6,13 @@ import type {
   ModelMessage,
   Experimental_SandboxSession as SandboxSession,
   ToolSet,
+  ToolResultPart,
 } from '@ai-sdk/provider-utils';
 import type { TimeoutConfiguration } from '../prompt/request-options';
 import type { Telemetry, TelemetryDispatcher } from '../telemetry/telemetry';
 import { getOwn } from '../util/get-own';
-import { executeToolCall } from './execute-tool-call';
+import type { AsyncToolExecution } from './async-tool-execution';
+import { executeTools } from './execute-tools';
 import { isToolExecutionAllowedFinishReason } from './is-tool-execution-allowed-finish-reason';
 import { resolveToolApproval } from './resolve-tool-approval';
 import type { LanguageModelStreamPart } from './stream-language-model-call';
@@ -26,7 +28,6 @@ import type {
   OnToolExecutionStartCallback,
 } from './tool-execution-events';
 import type { StaticToolOutputDenied } from './tool-output-denied';
-import { mapWithConcurrency } from './tool-call-concurrency';
 
 export type ToolExecutionEndStreamPart = {
   type: 'tool-execution-end';
@@ -50,6 +51,9 @@ export function executeToolsFromStream<
 >({
   stream,
   tools,
+  asyncTools,
+  lastStep,
+  onRunningToolResults,
   callId,
   messages,
   abortSignal,
@@ -68,6 +72,9 @@ export function executeToolsFromStream<
 }: {
   stream: ReadableStream<ExecuteToolsInputStreamPart<TOOLS>>;
   tools: TOOLS | undefined;
+  asyncTools?: AsyncToolExecution<TOOLS>;
+  lastStep?: boolean;
+  onRunningToolResults?: (results: ToolResultPart[]) => void;
   callId: string;
   messages: ModelMessage[];
   abortSignal: AbortSignal | undefined;
@@ -86,6 +93,7 @@ export function executeToolsFromStream<
   >;
   toolCallConcurrency?: number;
 }): ReadableStream<ExecuteToolsStreamPart<TOOLS>> {
+  const allToolCalls: TypedToolCall<TOOLS>[] = [];
   const toolCallsToExecute: Array<TypedToolCall<TOOLS>> = [];
 
   // forward stream
@@ -104,6 +112,7 @@ export function executeToolsFromStream<
         controller.enqueue(chunk);
 
         if (isStreamRetryAttemptBoundaryPart(chunk)) {
+          allToolCalls.length = 0;
           toolCallsToExecute.length = 0;
           return;
         }
@@ -112,6 +121,7 @@ export function executeToolsFromStream<
 
         switch (chunkType) {
           case 'tool-call': {
+            allToolCalls.push(chunk);
             if (chunk.invalid) {
               return;
             }
@@ -124,6 +134,12 @@ export function executeToolsFromStream<
               return;
             }
 
+            const canExecute =
+              !chunk.providerExecuted &&
+              (tool.execute != null ||
+                (tool.type === 'provider' &&
+                  !tool.isProviderExecuted &&
+                  tool.asyncToolExecution != null));
             const toolApprovalStatus = await resolveToolApproval({
               tools,
               toolCall: chunk,
@@ -138,7 +154,7 @@ export function executeToolsFromStream<
             // callers that rely on deterministic id sequences. They execute
             // directly (when not provider-executed).
             if (toolApprovalStatus.type === 'not-applicable') {
-              if (tool.execute != null && chunk.providerExecuted !== true) {
+              if (canExecute) {
                 toolCallsToExecute.push(chunk);
               }
 
@@ -223,7 +239,7 @@ export function executeToolsFromStream<
 
             // approved tool calls continue to execution (when not
             // provider-executed):
-            if (tool.execute != null && chunk.providerExecuted !== true) {
+            if (canExecute) {
               toolCallsToExecute.push(chunk);
             }
 
@@ -235,48 +251,37 @@ export function executeToolsFromStream<
               return;
             }
 
-            await mapWithConcurrency({
-              items: toolCallsToExecute,
-              concurrency: toolCallConcurrency,
+            if (tools == null) return;
+            const { running } = await executeTools<TOOLS>({
+              tools,
+              asyncTools,
+              lastStep,
+              toolCalls: toolCallsToExecute,
+              allToolCalls,
+              rawFinishReason: chunk.rawFinishReason,
+              toolCallConcurrency,
+              callId,
+              messages,
               abortSignal,
-              execute: async toolCall => {
-                try {
-                  // Note: we don't await the tool execution here (by leaving out 'await' on recordSpan),
-                  // because we want to process the next chunk as soon as possible.
-                  // This is important for the case where the tool execution takes a long time.
-                  const result = await executeToolCall({
-                    toolCall,
-                    tools,
-                    callId,
-                    messages,
-                    abortSignal,
-                    timeout,
-                    experimental_sandbox: sandbox,
-                    toolsContext,
-                    onToolExecutionStart,
-                    onToolExecutionEnd,
-                    executeToolInTelemetryContext,
-                    runInTracingChannelSpan,
-                    onPreliminaryToolResult: result => {
-                      controller.enqueue(result);
-                    },
-                  });
-                  if (result != null) {
-                    controller.enqueue({
-                      type: 'tool-execution-end',
-                      toolCallId: result.output.toolCallId,
-                      toolExecutionMs: result.toolExecutionMs,
-                    });
-                    controller.enqueue(result.output);
-                  }
-                } catch (error) {
-                  controller.enqueue({
-                    type: 'error',
-                    error,
-                  });
-                }
+              timeout,
+              experimental_sandbox: sandbox,
+              toolsContext,
+              onToolExecutionStart,
+              onToolExecutionEnd,
+              executeToolInTelemetryContext,
+              runInTracingChannelSpan,
+              onPreliminaryToolResult: result => controller.enqueue(result),
+              onResult: result => {
+                controller.enqueue({
+                  type: 'tool-execution-end',
+                  toolCallId: result.output.toolCallId,
+                  toolExecutionMs: result.toolExecutionMs,
+                });
+                controller.enqueue(result.output);
               },
+              onError: error => controller.enqueue({ type: 'error', error }),
             });
+            onRunningToolResults?.(running);
           }
         }
       },
