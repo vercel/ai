@@ -8,6 +8,7 @@ import {
   postToApi,
   type ResponseHandler,
   safeValidateTypes,
+  serializeJsonBody,
   zodSchema,
 } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
@@ -29,9 +30,14 @@ function toHex(buffer: ArrayBuffer): string {
   ).join('');
 }
 
-export async function sha256Hex(value: string): Promise<string> {
+export async function sha256Hex(
+  value: string | Uint8Array<ArrayBuffer>,
+): Promise<string> {
   return toHex(
-    await crypto.subtle.digest('SHA-256', textEncoder.encode(value)),
+    await crypto.subtle.digest(
+      'SHA-256',
+      typeof value === 'string' ? textEncoder.encode(value) : value,
+    ),
   );
 }
 
@@ -58,7 +64,7 @@ export async function buildTc3CanonicalRequest({
   payload,
   headers,
 }: {
-  payload: string;
+  payload: string | Uint8Array<ArrayBuffer>;
   /** Headers to sign. Names are lowercased and sorted. */
   headers: Record<string, string>;
 }): Promise<{ canonicalRequest: string; signedHeaders: string }> {
@@ -101,7 +107,7 @@ export async function createTc3Authorization({
   service: string;
   /** Unix timestamp in seconds; must match the `X-TC-Timestamp` header. */
   timestamp: number;
-  payload: string;
+  payload: string | Uint8Array<ArrayBuffer>;
   headers: Record<string, string>;
 }): Promise<string> {
   const date = new Date(timestamp * 1000).toISOString().slice(0, 10);
@@ -286,7 +292,7 @@ export async function postTencentCloudApi<T>({
   fetch?: FetchFunction;
   abortSignal?: AbortSignal;
 }): Promise<{ value: T; responseHeaders?: Record<string, string> }> {
-  const payload = JSON.stringify(body);
+  const payload = serializeJsonBody(body);
 
   const authorization = await createTc3Authorization({
     secretId: credentials.secretId,
