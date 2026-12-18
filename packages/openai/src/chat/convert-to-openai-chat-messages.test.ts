@@ -1425,7 +1425,7 @@ describe('prompt cache breakpoint provider options keys', () => {
           ],
         },
       ],
-      promptCacheBreakpointNamespaces: ['openai', 'azure'],
+      providerOptionsNames: ['openai', 'azure'],
     });
 
     expect(result.messages).toEqual([
@@ -1489,7 +1489,7 @@ describe('prompt cache breakpoint provider options keys', () => {
           },
         },
       ],
-      promptCacheBreakpointNamespaces: ['openai', 'azure'],
+      providerOptionsNames: ['openai', 'azure'],
     });
 
     // The two breakpoints are equal, so compare by identity.
@@ -1512,6 +1512,121 @@ describe('prompt cache breakpoint provider options keys', () => {
 
     expect(result.messages).toEqual([
       { role: 'system', content: 'You are a helpful assistant.' },
+    ]);
+  });
+});
+
+describe('imageDetail providerOptions', () => {
+  it('should read imageDetail from configured providerOptionsNames', async () => {
+    const result = await convertToOpenAIChatMessages({
+      prompt: [
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'file',
+              mediaType: 'image/png',
+              data: {
+                type: 'url',
+                url: new URL('https://example.com/a.png'),
+              },
+              providerOptions: { azure: { imageDetail: 'low' } },
+            },
+          ],
+        },
+      ],
+      providerOptionsNames: ['openai', 'azure'],
+    });
+
+    expect(result.messages).toEqual([
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'image_url',
+            image_url: {
+              url: 'https://example.com/a.png',
+              detail: 'low',
+            },
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('should prefer the later key when several keys set imageDetail', async () => {
+    const result = await convertToOpenAIChatMessages({
+      prompt: [
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'file',
+              mediaType: 'image/png',
+              data: {
+                type: 'url',
+                url: new URL('https://example.com/a.png'),
+              },
+              providerOptions: {
+                openai: { imageDetail: 'high' },
+                azure: { imageDetail: 'low' },
+              },
+            },
+          ],
+        },
+      ],
+      providerOptionsNames: ['openai', 'azure'],
+    });
+
+    expect(result.messages).toEqual([
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'image_url',
+            image_url: {
+              url: 'https://example.com/a.png',
+              detail: 'low',
+            },
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('should read imageDetail under the openai key only by default', async () => {
+    const result = await convertToOpenAIChatMessages({
+      prompt: [
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'file',
+              mediaType: 'image/png',
+              data: {
+                type: 'url',
+                url: new URL('https://example.com/a.png'),
+              },
+              providerOptions: { azure: { imageDetail: 'low' } },
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(result.messages).toEqual([
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'image_url',
+            image_url: {
+              url: 'https://example.com/a.png',
+              detail: undefined,
+            },
+          },
+        ],
+      },
     ]);
   });
 });
