@@ -120,6 +120,96 @@ describe('async tools', () => {
     },
   });
 
+  it('propagates background context failures before waiting', async () => {
+    await expect(
+      generateText({
+        model: new MockLanguageModelV4({
+          doGenerate: [
+            { ...dummyResponseValues, content: [call('build')] },
+            { ...dummyResponseValues, content: [call('wait')] },
+          ],
+        }),
+        prompt: 'Build',
+        stopWhen: isStepCount(2),
+        toolsContext: { build: { label: '' } },
+        tools: {
+          wait,
+          build: tool({
+            inputSchema: z.object({}),
+            contextSchema: z.object({ label: z.string().min(1) }),
+            execute: () => 'built',
+          }),
+        },
+      }),
+    ).rejects.toThrow('Type validation failed');
+  });
+
+  it.each([false, true])(
+    'returns the build result before pausing for approval (previous step: %s)',
+    async previous => {
+      const result = await generateText({
+        model: new MockLanguageModelV4({
+          doGenerate: previous
+            ? [
+                { ...dummyResponseValues, content: [call('build')] },
+                { ...dummyResponseValues, content: [call('deploy')] },
+              ]
+            : [
+                {
+                  ...dummyResponseValues,
+                  content: [call('build'), call('deploy')],
+                },
+              ],
+        }),
+        prompt: 'Build and deploy',
+        stopWhen: isStepCount(3),
+        tools: {
+          wait,
+          build: tool({ inputSchema: z.object({}), execute: () => 'built' }),
+          deploy: tool({
+            inputSchema: z.object({}),
+            needsApproval: true,
+            execute: () => 'deployed',
+          }),
+        },
+      });
+      expect(result.stoppedBy).toBe('approval');
+      expect(result.toolResults).toMatchObject([
+        { toolName: 'build', output: 'built' },
+      ]);
+    },
+  );
+
+  it('aborts foreground work queued behind an unresponsive background tool', async () => {
+    const controller = new AbortController();
+    const list = vi.fn(() => 'listed');
+    const model = new MockLanguageModelV4({
+      doGenerate: [
+        { ...dummyResponseValues, content: [call('build')] },
+        { ...dummyResponseValues, content: [call('list')] },
+      ],
+    });
+    const done = generateText({
+      model,
+      prompt: 'Build',
+      toolCallConcurrency: 1,
+      abortSignal: controller.signal,
+      stopWhen: isStepCount(2),
+      tools: {
+        wait,
+        build: tool({
+          inputSchema: z.object({}),
+          execute: () => new Promise<string>(() => {}),
+        }),
+        list: tool({ inputSchema: z.object({}), execute: list }),
+      },
+    });
+    await vi.waitFor(() => expect(model.doGenerateCalls).toHaveLength(2));
+    controller.abort();
+    await expect(done).rejects.toMatchObject({ name: 'AbortError' });
+    expect(list).not.toHaveBeenCalled();
+  });
+
   it.each(['generateText', 'streamText'])(
     '%s keeps async calls and subsequent foreground work within toolCallConcurrency',
     async api => {

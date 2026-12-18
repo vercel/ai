@@ -95,7 +95,7 @@ export async function executeTools<TOOLS extends ToolSet>({
             )
           : execute();
       if (background) {
-        asyncTools.start(execution);
+        void asyncTools.start(execution);
         return;
       }
       const result = await execution.catch(error => {

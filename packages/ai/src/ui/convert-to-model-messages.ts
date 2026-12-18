@@ -497,6 +497,20 @@ export async function convertToModelMessages<UI_MESSAGE extends UIMessage>(
             }
           }
 
+          // A disconnect can persist the final output on the original tool
+          // part before finish-step records its delivery in the last step.
+          if (step && !step.lateToolCallIds && pending.size > 0) {
+            step = {
+              ...step,
+              lateToolCallIds: [...pending.values()]
+                .filter(
+                  part =>
+                    part.state === 'output-error' ||
+                    (part.state === 'output-available' && !part.preliminary),
+                )
+                .map(part => part.toolCallId),
+            };
+          }
           await processBlock();
 
           break;

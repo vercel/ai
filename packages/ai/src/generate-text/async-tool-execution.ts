@@ -29,7 +29,7 @@ function findWaitTool(tools: ToolSet) {
 
 /** One queue per generation. Only results from previous steps can be delivered. */
 export class AsyncToolExecution<TOOLS extends ToolSet> {
-  private readonly pending = new Set<Execution<TOOLS>>();
+  private pending = 0;
   private readonly ready: Array<NonNullable<Awaited<Execution<TOOLS>>>> = [];
   private readonly controller = new AbortController();
   private wake?: () => void;
@@ -57,7 +57,22 @@ export class AsyncToolExecution<TOOLS extends ToolSet> {
     if (this.active < limit) {
       this.active++;
     } else {
-      await new Promise<void>(resolve => this.waiting.push(resolve));
+      const signal = abortSignal
+        ? AbortSignal.any([this.signal, abortSignal])
+        : this.signal;
+      signal.throwIfAborted();
+      await new Promise<void>((resolve, reject) => {
+        const acquire = () => {
+          signal.removeEventListener('abort', cancel);
+          resolve();
+        };
+        const cancel = () => {
+          this.waiting.splice(this.waiting.indexOf(acquire), 1);
+          reject(signal.reason);
+        };
+        this.waiting.push(acquire);
+        signal.addEventListener('abort', cancel, { once: true });
+      });
     }
 
     try {
@@ -72,19 +87,18 @@ export class AsyncToolExecution<TOOLS extends ToolSet> {
     }
   }
 
-  start(execution: Execution<TOOLS>) {
-    this.pending.add(execution);
-    execution
-      .then(result => {
-        this.pending.delete(execution);
-        if (result != null) this.ready.push(result);
-        this.wake?.();
-      })
-      .catch(error => {
-        // Errors outside the tool (e.g. a lifecycle callback) fail the run.
-        this.controller.abort(error);
-        this.wake?.();
-      });
+  async start(execution: Execution<TOOLS>) {
+    this.pending++;
+    try {
+      const result = await execution;
+      if (result != null) this.ready.push(result);
+    } catch (error) {
+      // Context validation and other failures outside the tool fail the run.
+      this.controller.abort(error);
+    } finally {
+      this.pending--;
+      this.wake?.();
+    }
   }
 
   async prepareStep({
@@ -107,11 +121,27 @@ export class AsyncToolExecution<TOOLS extends ToolSet> {
     const startedAt = Date.now();
     const canSend = protocol.canSendResults(rawFinishReason);
 
+    // A new generation cannot resume this queue after a user approval or
+    // a client-side call. Finish outstanding work and run this step inline.
+    const pausing = allToolCalls.some(
+      call =>
+        !call.providerExecuted &&
+        !call.invalid &&
+        (!toolCalls.includes(call) ||
+          (call.toolName !== waitName &&
+            !getOwn(tools, call.toolName)?.execute)),
+    );
+    if (pausing && canSend) {
+      while (this.pending > 0) {
+        await this.waitForResult(Infinity, abortSignal, false);
+      }
+    }
+
     // Never hold up another call's first result. An empty turn also waits,
     // but without adding a synthetic wait call to the conversation.
     if (
       canSend &&
-      this.pending.size > 0 &&
+      this.pending > 0 &&
       this.ready.length === 0 &&
       allToolCalls.every(call => call.toolName === waitName) &&
       allToolCalls.length === toolCalls.length
@@ -126,7 +156,7 @@ export class AsyncToolExecution<TOOLS extends ToolSet> {
 
     this.signal.throwIfAborted();
     const late = canSend ? this.ready.splice(0) : [];
-    for (const call of toolCalls) {
+    for (const call of pausing ? [] : toolCalls) {
       const tool = getOwn(tools, call.toolName);
       if (tool == null || tool.type === 'provider' || tool.execute == null)
         continue;
@@ -152,7 +182,7 @@ export class AsyncToolExecution<TOOLS extends ToolSet> {
 
     const answer = protocol.getWaitResult({
       hasResults: late.length > 0,
-      hasRunningCalls: this.pending.size > 0 || running.length > 0,
+      hasRunningCalls: this.pending > 0 || running.length > 0,
       elapsedMs: Date.now() - startedAt,
     });
     return {
@@ -163,9 +193,14 @@ export class AsyncToolExecution<TOOLS extends ToolSet> {
     };
   }
 
-  private async waitForResult(timeout: number, abortSignal?: AbortSignal) {
+  private async waitForResult(
+    timeout: number,
+    abortSignal?: AbortSignal,
+    allowSteering = true,
+  ) {
+    this.signal.throwIfAborted();
     abortSignal?.throwIfAborted();
-    if (this.steering?.hasPendingMessages()) return;
+    if (allowSteering && this.steering?.hasPendingMessages()) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let unsubscribe: (() => void) | undefined;
     try {
@@ -173,7 +208,7 @@ export class AsyncToolExecution<TOOLS extends ToolSet> {
         this.wake = () => resolve();
         if (Number.isFinite(timeout)) timer = setTimeout(resolve, timeout);
         abortSignal?.addEventListener('abort', this.wake, { once: true });
-        unsubscribe = this.steering?.watchMessage(resolve);
+        if (allowSteering) unsubscribe = this.steering?.watchMessage(resolve);
       });
       abortSignal?.throwIfAborted();
     } finally {
