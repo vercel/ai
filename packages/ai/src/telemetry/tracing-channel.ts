@@ -12,6 +12,11 @@ export type TelemetryTracingEventType =
   | 'generateSpeech'
   | 'transcribe'
   | 'streamTranscribe'
+  | 'experimental_startBatch'
+  | 'experimental_getBatchStatus'
+  | 'experimental_getBatchResults'
+  | 'experimental_cancelBatch'
+  | 'experimental_listBatches'
   | 'experimental_decide'
   | 'experimental_extract';
 

@@ -1,3 +1,4 @@
+import type { BatchEndEvent, BatchStartEvent } from '../batch/batch-events';
 import type {
   EmbedEndEvent,
   EmbedStartEvent,
@@ -176,6 +177,8 @@ export interface TelemetryDispatcher {
   onEmbedEnd?: Callback<EmbeddingModelCallEndEvent>;
   onRerankStart?: Callback<RerankingModelCallStartEvent>;
   onRerankEnd?: Callback<RerankingModelCallEndEvent>;
+  experimental_onBatchStart?: Callback<BatchStartEvent>;
+  experimental_onBatchEnd?: Callback<BatchEndEvent>;
   experimental_onDecideStart?: Callback<DecideStartEvent>;
   experimental_onDecisionModelCallStart?: Callback<DecisionModelCallStartEvent>;
   experimental_onDecisionModelCallEnd?: Callback<DecisionModelCallEndEvent>;
@@ -393,6 +396,12 @@ export interface Telemetry {
 
   /** Called when an experimental extraction operation completes. */
   experimental_onExtractEnd?: Callback<InferTelemetryEvent<ExtractEndEvent>>;
+
+  /** Called before an experimental batch operation begins. */
+  experimental_onBatchStart?: Callback<InferTelemetryEvent<BatchStartEvent>>;
+
+  /** Called when a batch operation succeeds, after streaming for result retrieval. */
+  experimental_onBatchEnd?: Callback<InferTelemetryEvent<BatchEndEvent>>;
 
   /** Called when an experimental streaming transcription operation begins. */
   experimental_onStreamTranscriptionStart?: Callback<
