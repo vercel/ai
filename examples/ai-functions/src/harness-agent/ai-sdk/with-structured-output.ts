@@ -6,6 +6,7 @@ import {
 import { Output } from 'ai';
 import { z } from 'zod';
 import { createAiSdk } from '@ai-sdk/harness-ai-sdk';
+import { createAiSdkBuiltinTools } from '@ai-sdk/harness-ai-sdk/builtin-tools';
 import { getHarnessAgentAuth } from '../_auth';
 import { run } from '../../lib/run';
 
@@ -26,7 +27,9 @@ const output = Output.object({
 });
 
 run(async () => {
-  const harness = createAiSdk();
+  const harness = createAiSdk({
+    tools: createAiSdkBuiltinTools({ toolSearch: true }),
+  });
   if (!harness.capabilities.structuredOutput) {
     console.log(
       `Harness '${harness.harnessId}' does not advertise structured output support; skipping.`,

@@ -18,7 +18,7 @@ run(async () => {
   try {
     const agent = new HarnessAgent({
       harness: createAiSdk({
-        tools: createAiSdkBuiltinTools(),
+        tools: createAiSdkBuiltinTools({ toolSearch: true }),
       }),
       auth: getHarnessAgentAuth(),
       getSandboxSession: ({ sandboxId }) =>

@@ -9,7 +9,9 @@ import { getOrCreateHarnessSandboxSession } from '@/util/harness-sandbox-session
 import { recipeStructuredOutput } from '@/lib/recipe-structured-output';
 import type { InferUITools, UIMessage } from 'ai';
 
-const harness = createAiSdk({ tools: createAiSdkBuiltinTools() });
+const harness = createAiSdk({
+  tools: createAiSdkBuiltinTools({ toolSearch: true }),
+});
 
 export const recipeStructuredOutputAiSdkHarnessAgent = new HarnessAgent({
   harness,
