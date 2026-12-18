@@ -221,7 +221,13 @@ export class RevaiTranscriptionModel implements TranscriptionModelV4 {
 
       // Wait before polling again (only if we need to continue polling)
       if (jobResponse.status !== 'transcribed') {
-        await delay(pollingInterval);
+        // Prefer the caller's abort reason over the generic error from `delay`.
+        try {
+          await delay(pollingInterval, { abortSignal: options.abortSignal });
+        } catch (error) {
+          options.abortSignal?.throwIfAborted();
+          throw error;
+        }
       }
     }
 

@@ -206,3 +206,36 @@ describe('doGenerate', () => {
     });
   });
 });
+
+describe('doGenerate abort signal', () => {
+  it('should stop waiting between polls when aborted', async () => {
+    const abortController = new AbortController();
+    const json = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { 'content-type': 'application/json' },
+      });
+
+    const model = createRevai({
+      apiKey: 'test-api-key',
+      fetch: async (input, init) => {
+        init?.signal?.throwIfAborted();
+        if (init?.method === 'GET') {
+          setTimeout(
+            () => abortController.abort(new Error('caller aborted')),
+            10,
+          );
+        }
+        return json({ id: 'test-id', status: 'in_progress' });
+      },
+    }).transcription('machine');
+
+    await expect(
+      model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+        abortSignal: abortController.signal,
+      }),
+    ).rejects.toThrow('caller aborted');
+  });
+});

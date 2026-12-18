@@ -13,6 +13,7 @@ import {
   combineHeaders,
   convertBase64ToUint8Array,
   createJsonResponseHandler,
+  delay,
   extractResponseHeaders,
   parseProviderOptions,
   postJsonToApi,
@@ -344,7 +345,13 @@ export class AssemblyAITranscriptionModel implements TranscriptionModelV4 {
         );
       }
 
-      await new Promise(resolve => setTimeout(resolve, pollingInterval));
+      // Prefer the caller's abort reason over the generic error from `delay`.
+      try {
+        await delay(pollingInterval, { abortSignal });
+      } catch (error) {
+        abortSignal?.throwIfAborted();
+        throw error;
+      }
     }
   }
 
