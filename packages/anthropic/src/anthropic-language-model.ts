@@ -1528,6 +1528,7 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
   }> {
     const isCitationPart = (part: {
       type: string;
+      data?: { type?: string };
       mediaType?: string;
       providerOptions?: { anthropic?: { citations?: { enabled?: boolean } } };
     }) => {
@@ -1536,6 +1537,7 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
       }
 
       if (
+        part.data?.type !== 'text' &&
         part.mediaType !== 'application/pdf' &&
         part.mediaType !== 'text/plain'
       ) {
