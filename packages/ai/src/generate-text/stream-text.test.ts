@@ -139,6 +139,73 @@ const testUsage2: LanguageModelV4Usage = {
   },
 };
 
+it('streams a late tool failure once and resumes the agent', async () => {
+  const job = new DelayedPromise<string>();
+  const call = (toolName: string) => ({
+    stream: convertArrayToReadableStream<LanguageModelV4StreamPart>([
+      { type: 'tool-call', toolCallId: toolName, toolName, input: '{}' },
+      {
+        type: 'finish',
+        usage: testUsage,
+        finishReason: { unified: 'tool-calls', raw: 'tool_use' },
+      },
+    ]),
+  });
+  const model = new MockLanguageModelV4({
+    doStream: [
+      call('build'),
+      call('wait'),
+      {
+        stream: convertArrayToReadableStream<LanguageModelV4StreamPart>([
+          {
+            type: 'finish',
+            usage: testUsage,
+            finishReason: { unified: 'stop', raw: 'end_turn' },
+          },
+        ]),
+      },
+    ],
+  });
+  const agent = new ToolLoopAgent({
+    model,
+    tools: {
+      build: tool({ inputSchema: z.object({}), execute: () => job.promise }),
+      wait: tool({
+        type: 'provider',
+        id: 'test.wait',
+        args: {},
+        isProviderExecuted: false,
+        inputSchema: z.object({}),
+        asyncToolExecution: {
+          getRunningResult: () => ({ text: 'running', providerOptions: {} }),
+          getWaitTimeoutMs: () => undefined,
+          getWaitResult: () => 'ready',
+          canSendResults: () => true,
+        },
+      }),
+    },
+  });
+  const result = await agent.stream({ prompt: 'Build' });
+  const errors = [];
+  for await (const part of result.fullStream) {
+    if (part.type === 'finish-step' && part.runningToolResults?.length) {
+      job.reject(new Error('build failed'));
+    }
+    if (part.type === 'tool-error') errors.push(part.toolCallId);
+  }
+  expect(errors).toEqual(['build']);
+  expect(model.doStreamCalls[2].prompt.at(-1)).toMatchObject({
+    role: 'tool',
+    content: [
+      { toolCallId: 'wait' },
+      {
+        toolCallId: 'build',
+        output: { type: 'error-text', value: 'Error: build failed' },
+      },
+    ],
+  });
+});
+
 function createTestModel({
   warnings = [],
   stream = convertArrayToReadableStream([

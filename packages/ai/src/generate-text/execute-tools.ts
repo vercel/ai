@@ -38,6 +38,7 @@ export async function executeTools<TOOLS extends ToolSet>({
   rawFinishReason,
   toolCallConcurrency,
   onResult,
+  onError,
   ...options
 }: Omit<Parameters<typeof executeToolCall<TOOLS>>[0], 'toolCall' | 'tools'> & {
   toolCalls: TypedToolCall<TOOLS>[];
@@ -46,6 +47,7 @@ export async function executeTools<TOOLS extends ToolSet>({
   asyncTools?: AsyncToolExecution<TOOLS>;
   rawFinishReason?: string;
   toolCallConcurrency?: number;
+  onError?: (error: unknown) => void;
   onResult?: (result: ExecutionResult<TOOLS>) => void;
 }) {
   const step = await asyncTools?.prepareStep({
@@ -80,7 +82,11 @@ export async function executeTools<TOOLS extends ToolSet>({
         );
         return;
       }
-      const result = await executeToolCall<TOOLS>(args);
+      const result = await executeToolCall<TOOLS>(args).catch(error => {
+        if (!onError) throw error;
+        onError(error);
+        return null;
+      });
       if (result) onResult?.(result);
       return result;
     },

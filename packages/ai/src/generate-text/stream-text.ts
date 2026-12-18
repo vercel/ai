@@ -19,9 +19,9 @@ import {
   type InferToolSetContext,
   type ModelMessage,
   type ProviderOptions,
-  type ToolApprovalResponse,
   type ToolContent,
   type ToolSet,
+  type ToolResultPart,
   type UserModelMessage,
 } from '@ai-sdk/provider-utils';
 import type { ServerResponse } from 'node:http';
@@ -107,6 +107,9 @@ import {
 } from './execute-tools-from-stream';
 import { isOutputChunk } from './is-output-chunk';
 import { createToolSearchState } from '../tool-search/prepare-tool-search';
+import type { ToolApprovalResponseOutput } from './tool-approval-response-output';
+import { AsyncToolExecution } from './async-tool-execution';
+import { hasUnansweredToolCalls } from './execute-tools';
 import { executeToolCall } from './execute-tool-call';
 import {
   filterActiveTools,
@@ -1657,6 +1660,7 @@ class DefaultStreamTextResult<
     // Track provider-executed tool calls that support deferred results
     // (e.g., code_execution in programmatic tool calling scenarios).
     // These tools may not return their results in the same turn as their call.
+    const asyncTools = new AsyncToolExecution<TOOLS>(steeringRun);
     const pendingDeferredToolCalls = new Map<string, { toolName: string }>();
 
     let recordedNoOutputError: NoOutputGeneratedError | undefined;
@@ -1759,6 +1763,7 @@ class DefaultStreamTextResult<
           const recordedContent = stepContentAccumulator.content;
           const stepResponseMessages = await toResponseMessages({
             content: recordedContent,
+            runningToolResults: part.runningToolResults,
             tools,
           });
 
@@ -1826,6 +1831,7 @@ class DefaultStreamTextResult<
       },
 
       async flush(controller) {
+        asyncTools.stop();
         // steering messages that are still waiting cannot be delivered anymore:
         steeringRun?.end(
           recordedSteps.length === 0 || recordedNoOutputError != null
@@ -2056,6 +2062,7 @@ class DefaultStreamTextResult<
             await abort();
           } else {
             steeringRun?.end('error');
+            asyncTools.stop();
             // an erroring stream skips the event processor flush:
             await notifyStepError(wrapGatewayError(error));
             await telemetryDispatcher.onError?.({ callId, error });
@@ -2065,6 +2072,7 @@ class DefaultStreamTextResult<
       },
 
       cancel(reason) {
+        asyncTools.stop();
         removeAbortListener();
         steeringRun?.end('aborted');
         return reader.cancel(reason);
@@ -3186,7 +3194,15 @@ class DefaultStreamTextResult<
                     telemetryDispatcher.runInTracingChannelSpan!(options),
                   );
 
-          const streamWithToolResults = executeToolsFromStream({
+          let runningToolResults: ToolResultPart[] = [];
+          const streamWithToolResults = executeToolsFromStream<
+            TOOLS,
+            RUNTIME_CONTEXT
+          >({
+            asyncTools,
+            onRunningToolResults: results => {
+              runningToolResults = results;
+            },
             stream: streamAfterToolCallbackInvocation,
             tools: stepExecutionTools as TOOLS,
             callId,
@@ -3229,7 +3245,8 @@ class DefaultStreamTextResult<
 
           const stepToolCalls: TypedToolCall<TOOLS>[] = [];
           const stepToolOutputs: ToolOutput<TOOLS>[] = [];
-          const stepToolApprovalResponses: ToolApprovalResponse[] = [];
+          const stepToolApprovalResponses: ToolApprovalResponseOutput<TOOLS>[] =
+            [];
           let warnings: SharedV4Warning[] | undefined;
 
           let stepFinishReason: FinishReason = 'other';
@@ -3540,6 +3557,9 @@ class DefaultStreamTextResult<
 
                   const finishStepPart: TextStreamPart<TOOLS> = {
                     type: 'finish-step',
+                    ...(runningToolResults.length > 0 && {
+                      runningToolResults,
+                    }),
                     finishReason: stepFinishReason,
                     rawFinishReason: stepRawFinishReason,
                     usage: stepUsage,
@@ -3627,9 +3647,12 @@ class DefaultStreamTextResult<
 
                     // Continue only after all client tool calls have been executed or denied:
                     if (
-                      clientToolCalls.length !==
-                      clientToolOutputs.length +
-                        deniedToolApprovalResponses.length
+                      hasUnansweredToolCalls({
+                        calls: clientToolCalls,
+                        outputs: clientToolOutputs,
+                        running: runningToolResults,
+                        denied: deniedToolApprovalResponses,
+                      })
                     ) {
                       steeringEndReason = 'waiting-for-tool-results';
                       stoppedBy = getPendingToolCallStoppedBy(
@@ -3642,6 +3665,7 @@ class DefaultStreamTextResult<
                     // provider results, or steering messages:
                     if (
                       clientToolCalls.length === 0 &&
+                      clientToolOutputs.length === 0 &&
                       pendingDeferredToolCalls.size === 0
                     ) {
                       // queued messages wait for a task that was not cut off:
