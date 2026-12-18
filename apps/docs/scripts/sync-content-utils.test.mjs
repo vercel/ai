@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { parseSegment, transformDir, transformMdx } from './sync-content-utils.mjs';
 
 test('parseSegment removes numeric ordering prefixes', () => {
@@ -191,4 +192,32 @@ title: Tools
   assert.match(transformed, /#multi-step-calls-using-stopwhen\)/);
   assert.match(transformed, /#attachments\)/);
   assert.doesNotMatch(transformed, /using-stopwhen-using-stopwhen/);
+});
+
+test('transformDir syncs OpenAI-compatible provider pages and index links every entry', t => {
+  const src = join(
+    dirname(fileURLToPath(import.meta.url)),
+    '../../../content/providers/04-openai-compatible-providers',
+  );
+  const out = mkdtempSync(join(tmpdir(), 'sync-openai-compat-'));
+  t.after(() => {
+    rmSync(out, { recursive: true, force: true });
+  });
+
+  transformDir(src, out);
+
+  const meta = JSON.parse(readFileSync(join(out, 'meta.json'), 'utf8'));
+  assert.ok(meta.pages.includes('logits'));
+
+  const indexMdx = readFileSync(join(out, 'index.mdx'), 'utf8');
+  for (const slug of meta.pages) {
+    assert.ok(
+      indexMdx.includes(`/providers/openai-compatible-providers/${slug})`),
+      `expected index.mdx to link ${slug}`,
+    );
+  }
+
+  const logitsMdx = readFileSync(join(out, 'logits.mdx'), 'utf8');
+  assert.match(logitsMdx, /^title:\s*Logits$/m);
+  assert.doesNotMatch(logitsMdx, /^# Logits Provider$/m);
 });
