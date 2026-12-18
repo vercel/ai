@@ -1,0 +1,76 @@
+---
+title: Unbound AI
+description: Use Unbound AI chat models with the AI SDK for text generation, streaming, image input and tool calls.
+---
+
+# Unbound AI
+
+The [Unbound AI](https://useunbound.ai/models) provider connects the AI SDK to Unbound's Chat Completions API. You can use the same client for text generation and streaming, then choose models that accept images or support tools.
+
+## Setup
+
+Install the `unbound-ai-sdk-provider` package alongside `ai` and `zod`. Use Node.js 22.12 or later with AI SDK 7.
+
+<InstallPackages packages="unbound-ai-sdk-provider" />
+
+Create an [Unbound AI API key](https://useunbound.ai/settings/api/keys) and set `UNBOUND_API_KEY` in your server environment. Keep this variable out of client-side bundles.
+
+## Generate text
+
+Pass a public [model ID](https://useunbound.ai/docs/models) to `unbound`. Use the ID exactly as it appears in the catalog.
+
+```ts
+import { generateText } from 'ai';
+import { unbound } from 'unbound-ai-sdk-provider';
+
+const { text } = await generateText({
+  model: unbound('deepseek-v4-1-flash-1214'),
+  prompt: 'Write a changelog entry for a faster file search.',
+});
+
+console.log(text);
+```
+
+## Stream text
+
+```ts
+import { streamText } from 'ai';
+import { unbound } from 'unbound-ai-sdk-provider';
+
+const result = streamText({
+  model: unbound('deepseek-v4-1-flash-1214'),
+  prompt: 'Explain how a database index speeds up a query.',
+});
+
+for await (const chunk of result.textStream) {
+  process.stdout.write(chunk);
+}
+```
+
+## Choose a model at runtime
+
+`listModels()` retrieves the public chat catalog without using your API key. Each entry includes context and output limits, accepted inputs, tool support and retail USD prices per million tokens. `bundledModels` is an offline snapshot and may have older prices.
+
+```ts
+import { bundledModels, listModels } from 'unbound-ai-sdk-provider';
+
+const models = await listModels().catch(() => bundledModels);
+const candidates = models.filter(
+  model => model.tools && model.input_modalities.includes('image'),
+);
+
+console.table(candidates.map(model => ({ id: model.id, ...model.pricing })));
+```
+
+## Use a separate API key
+
+To create a client with a different server-side credential, pass `apiKey` to `createUnbound`.
+
+```ts
+import { createUnbound } from 'unbound-ai-sdk-provider';
+
+const client = createUnbound({ apiKey: process.env.PROJECT_UNBOUND_KEY });
+const model = client('deepseek-v4-1-flash-1214');
+```
+
+See the [package source](https://github.com/UseUnboundAI/ai-sdk-unbound) for the provider implementation and tests.
