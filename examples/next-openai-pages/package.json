@@ -9,8 +9,8 @@
   },
   "dependencies": {
     "@ai-sdk/openai": "3.0.150",
-    "@ai-sdk/react": "3.0.353",
-    "ai": "6.0.350",
+    "@ai-sdk/react": "3.0.354",
+    "ai": "6.0.351",
     "next": "^15.5.21",
     "react": "^18",
     "react-dom": "^18",

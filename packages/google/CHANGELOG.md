@@ -1,5 +1,11 @@
 # @ai-sdk/google
 
+## 3.0.156
+
+### Patch Changes
+
+- 3782c36: Add Gemini Helium with minimal through xhigh thinking levels and support automatic video processing in the Google APIs.
+
 ## 3.0.155
 
 ### Patch Changes

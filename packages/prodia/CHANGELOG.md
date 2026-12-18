@@ -1,5 +1,11 @@
 # @ai-sdk/prodia
 
+## 1.0.76
+
+### Patch Changes
+
+- ec4ac62: Use the configured fetch implementation when downloading input images for video generation.
+
 ## 1.0.75
 
 ### Patch Changes
