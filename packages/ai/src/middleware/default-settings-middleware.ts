@@ -21,6 +21,7 @@ export function defaultSettingsMiddleware({
     tools?: LanguageModelV4CallOptions['tools'];
     toolChoice?: LanguageModelV4CallOptions['toolChoice'];
     headers?: LanguageModelV4CallOptions['headers'];
+    reasoning?: LanguageModelV4CallOptions['reasoning'];
     providerOptions?: LanguageModelV4CallOptions['providerOptions'];
   }>;
 }): LanguageModelMiddleware {
