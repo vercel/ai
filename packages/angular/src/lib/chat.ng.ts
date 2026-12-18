@@ -24,6 +24,7 @@ class AngularChatState<
   readonly #status = signal<ChatStatus>('ready');
   readonly #error = signal<Error | undefined>(undefined);
   readonly #queuedMessages = signal<UI_MESSAGE[]>([]);
+  readonly #queuedSteeringMessages = signal<UI_MESSAGE[]>([]);
 
   get messages(): UI_MESSAGE[] {
     return this.#messages();
@@ -55,6 +56,16 @@ class AngularChatState<
 
   set experimental_queuedMessages(experimental_queuedMessages: UI_MESSAGE[]) {
     this.#queuedMessages.set(experimental_queuedMessages);
+  }
+
+  get experimental_queuedSteeringMessages(): UI_MESSAGE[] {
+    return this.#queuedSteeringMessages();
+  }
+
+  set experimental_queuedSteeringMessages(
+    experimental_queuedSteeringMessages: UI_MESSAGE[],
+  ) {
+    this.#queuedSteeringMessages.set(experimental_queuedSteeringMessages);
   }
 
   constructor(initialMessages: UI_MESSAGE[] = []) {

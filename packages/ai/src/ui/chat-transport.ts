@@ -99,4 +99,56 @@ export interface ChatTransport<UI_MESSAGE extends UIMessage> {
       abortSignal?: AbortSignal;
     } & ChatRequestOptions,
   ) => Promise<ReadableStream<UIMessageChunk> | null>;
+
+  /**
+   * Experimental. Adds a user message to the response in progress for the
+   * chat session with steering, e.g. by calling `steer()` on the steering
+   * object of the running generation. Chats call it from
+   * `experimental_sendSteeringMessage`. Without it, those messages are queued.
+   *
+   * @param options - Configuration object containing:
+   * @param options.chatId - Unique identifier for the chat session
+   * @param options.message - The user message to add to the response
+   * @param options.interrupt - Whether to add the message without waiting for the next step, e.g. by calling `interrupt()` on the steering object. The message can already be waiting from an earlier call with the same id
+   * @param options.headers - Additional HTTP headers to include in the request
+   * @param options.body - Additional JSON properties to include in the request body
+   * @param options.metadata - Custom metadata to attach to the request
+   *
+   * @returns Promise resolving to whether the message was added to the
+   * response. Chats queue messages that were not added and send them after
+   * the response.
+   */
+  experimental_steerMessage?: (
+    options: {
+      /** Unique identifier for the chat session */
+      chatId: string;
+      /** The user message to add to the response */
+      message: UI_MESSAGE;
+      /** Whether to add the message without waiting for the next step */
+      interrupt?: boolean;
+    } & ChatRequestOptions,
+  ) => Promise<{ type: 'delivered' | 'not-delivered' }>;
+
+  /**
+   * Experimental. Removes a steering message that waits to be added to the
+   * response in progress, e.g. by calling `remove()` on the steering object
+   * of the running generation. Chats call it from
+   * `experimental_removeQueuedSteeringMessage`. Without it, removed messages
+   * can still be added to the response.
+   *
+   * @param options - Configuration object containing:
+   * @param options.chatId - Unique identifier for the chat session
+   * @param options.messageId - The id of the steering message to remove
+   * @param options.headers - Additional HTTP headers to include in the request
+   * @param options.body - Additional JSON properties to include in the request body
+   * @param options.metadata - Custom metadata to attach to the request
+   */
+  experimental_removeSteeringMessage?: (
+    options: {
+      /** Unique identifier for the chat session */
+      chatId: string;
+      /** The id of the steering message to remove */
+      messageId: string;
+    } & ChatRequestOptions,
+  ) => Promise<void>;
 }
