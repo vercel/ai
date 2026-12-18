@@ -2853,7 +2853,7 @@ describe('createACP', () => {
       content:
         '---\n' +
         'name: release-notes\n' +
-        'description: Prepare release notes.\n' +
+        'description: "Prepare release notes."\n' +
         '---\n\n' +
         'Use active voice.',
     });
@@ -2917,7 +2917,7 @@ describe('createACP', () => {
       content:
         '---\n' +
         'name: release-notes\n' +
-        'description: Prepare concise release notes.\n' +
+        'description: "Prepare concise release notes."\n' +
         '---\n\n' +
         'Use active voice.',
     });

@@ -148,12 +148,13 @@
     },
     "test:browser": {
       "dependsOn": ["^build", "build"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/tools/test-browser.sh"],
       "outputs": [
         "test-results/**",
         "test-results.json",
         "playwright-report/**"
       ],
-      "tags": ["ci", "ci:os:ubuntu", "ci:cpus:4"]
+      "tags": ["ci", "ci:cpus:4"]
     },
     "test:windows": {
       "dependsOn": ["^build", "build"]
