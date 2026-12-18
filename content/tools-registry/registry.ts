@@ -1062,4 +1062,34 @@ console.log(text);`,
     websiteUrl: 'https://github-tools.com',
     npmUrl: 'https://www.npmjs.com/package/@github-tools/sdk',
   },
+  {
+    slug: 'safetocall',
+    name: 'SafeToCall',
+    description:
+      'Check a token, spender or contract on an EVM chain before an agent swaps, approves or deposits: simulated buy and sell for tokens, owner powers, recent proxy upgrades, queued timelock changes and who can change the contract. Returns no_flags_found, caution or stop with a not_checked list. Read-only, on Ethereum, Base, Arbitrum, Optimism, Polygon and BSC. Also includes guardSendTool, which checks the destination of your own transaction-sending tool before it runs. Free by default through the public MCP endpoint (rate-limited); an API key or x402 payment returns the full signed answer.',
+    packageName: 'safetocall',
+    tags: ['crypto', 'web3', 'security', 'x402'],
+    installCommand: {
+      pnpm: 'pnpm add safetocall',
+      npm: 'npm install safetocall',
+      yarn: 'yarn add safetocall',
+      bun: 'bun add safetocall',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { safeToCallTools } from 'safetocall/ai-sdk';
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  prompt:
+    'Before I approve 0x6fF5693b99212Da76ad316178A184AB56D299b43 on Base, check it and tell me the verdict and what was not checked.',
+  tools: safeToCallTools(), // free by default; safeToCallTools({ apiKey }) for the full signed answer
+  stopWhen: isStepCount(3),
+});
+
+console.log(text);`,
+    docsUrl: 'https://safetocall.xyz/docs/ai-sdk',
+    apiKeyUrl: 'https://safetocall.xyz/buy',
+    websiteUrl: 'https://safetocall.xyz',
+    npmUrl: 'https://www.npmjs.com/package/safetocall',
+  },
 ];
