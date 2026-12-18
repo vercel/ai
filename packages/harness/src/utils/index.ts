@@ -56,10 +56,12 @@ export {
 } from './credential-forwarding';
 export {
   createCredentialRequestTransformation,
+  createCredentialRequestTransformations,
   generateSandboxCredentialPlaceholder,
   isSandboxCredentialPlaceholder,
   maskSandboxCredentials,
   warnCredentialBrokeringUnavailable,
+  type CredentialRequestTransformationRoute,
 } from './sandbox-credential-brokering';
 export { resolveSandboxHomeDir } from './sandbox-home-dir';
 export { shellQuote } from './shell-quote';

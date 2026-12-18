@@ -1,9 +1,7 @@
+import { createAzure } from '@ai-sdk/azure';
 import type { FetchFunction } from '@ai-sdk/provider-utils';
 import { generateImage } from 'ai';
 import { describe, expect, it, vi } from 'vitest';
-import { createAzure } from './azure-openai-provider';
-
-vi.mock('./version', () => ({ VERSION: '0.0.0-test' }));
 
 function setup() {
   const fetch = vi.fn<FetchFunction>(

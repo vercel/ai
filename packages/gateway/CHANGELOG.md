@@ -1,5 +1,13 @@
 # @ai-sdk/gateway
 
+## 4.0.176
+
+### Patch Changes
+
+- 111ac8a: Send `x-vercel-oidc-token` on requests to `https://ai-gateway.vercel.sh` when using OIDC auth or when a Vercel runtime OIDC token is available.
+- 86e3054: Add Gemini Helium with minimal through xhigh thinking levels and support automatic video processing in the Google APIs.
+- 86fbde9: Update `@vercel/oidc` to 6.0.4 to drop its bundled `zod` copy and reduce Node bundle size by ~90 KiB.
+
 ## 4.0.175
 
 ### Patch Changes

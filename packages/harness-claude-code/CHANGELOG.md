@@ -1,5 +1,14 @@
 # @ai-sdk/harness-claude-code
 
+## 2.0.7
+
+### Patch Changes
+
+- fd62755: fix(harness-claude-code): harden credential brokering to only match specific routes
+- Updated dependencies [fd62755]
+- Updated dependencies [86fbde9]
+  - @ai-sdk/harness@2.0.7
+
 ## 2.0.6
 
 ### Patch Changes

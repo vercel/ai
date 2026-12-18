@@ -10,6 +10,7 @@ import {
 } from '@ai-sdk/harness';
 import {
   createCredentialRequestTransformation,
+  createCredentialRequestTransformations,
   generateSandboxCredentialPlaceholder,
   isMacOS,
   parseLoginTokenV2,
@@ -660,13 +661,18 @@ export async function prepareClaudeCodeSandboxAuth(options: {
   switch (authentication.mode) {
     case 'ai-gateway': {
       const apiKey = authentication.apiKey ?? authentication.oidcToken;
-      await sandboxSession.addRequestTransformations([
-        createCredentialRequestTransformation({
+      await sandboxSession.addRequestTransformations(
+        createCredentialRequestTransformations({
           matchUrl: authentication.baseUrl,
           matchHeaders: { 'x-api-key': placeholder },
           transformHeaders: { ...headers, 'x-api-key': apiKey },
+          routes: [
+            { method: ['POST'], path: '/v1/messages' },
+            { method: ['POST'], path: '/v1/messages/count_tokens' },
+            { method: ['GET'], path: '/v1/models' },
+          ],
         }),
-      ]);
+      );
       return {
         ANTHROPIC_BASE_URL: authentication.baseUrl,
         ANTHROPIC_API_KEY: placeholder,

@@ -1,5 +1,5 @@
 import { createGoogle } from '@ai-sdk/google';
-import { generateText, jsonSchema, streamText } from '..';
+import { generateText, jsonSchema, streamText } from 'ai';
 import { describe, expect, it } from 'vitest';
 
 // Synthetic protocol cases; every request is handled by the local fetch below.

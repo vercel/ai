@@ -805,6 +805,32 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
     }
 
     try {
+      if (!initialDelivered && initialSubmissionIds.length > 0) {
+        const turnOutcome = await this.context.effect<null>({
+          key: `turn:${turnIndex}`,
+          name: 'turn',
+          replay: 'safe',
+          input: { submissionIds: initialSubmissionIds },
+          deliveredSubmissionIds: initialSubmissionIds,
+          fn: async () => null,
+        });
+        if (turnOutcome.type === 'error') {
+          throw new Error(turnOutcome.error.message);
+        }
+        if (turnOutcome.type === 'interrupted') {
+          if (this.turnCancelled) {
+            await this.context.finishTurn({
+              finishReason: CANCELLED_FINISH_REASON,
+              totalUsage: createEmptyHarnessV2Usage(),
+            });
+            return true;
+          }
+          this.halt();
+          return false;
+        }
+        initialDelivered = true;
+      }
+
       const hasMcpServers =
         settings.mcpServers != null &&
         Object.keys(settings.mcpServers).length > 0;
@@ -1406,18 +1432,14 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
   }
 
   /**
-   * Resolves an AI Gateway model slug into a `LanguageModel` (or returns the
-   * raw slug when `globalThis.AI_SDK_DEFAULT_PROVIDER` is installed in tests).
+   * Resolve the model with the session's authentication. A raw slug would
+   * let the process-wide default provider override the session's Gateway.
    */
   private async resolveModel(options: {
     modelId: string;
   }): Promise<
     ToolLoopAgentSettings<never, ToolSet, Context, OutputInterface>['model']
   > {
-    if (globalThis.AI_SDK_DEFAULT_PROVIDER != null) {
-      return options.modelId;
-    }
-
     const authentication = await this.context.authentication();
     if (authentication.mode !== 'ai-gateway') {
       throw new Error(

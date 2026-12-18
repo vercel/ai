@@ -1,5 +1,13 @@
 # @ai-sdk/langchain
 
+## 3.0.206
+
+### Patch Changes
+
+- Updated dependencies [824f1f5]
+- Updated dependencies [bb46f0c]
+  - ai@7.1.15
+
 ## 3.0.205
 
 ### Patch Changes
