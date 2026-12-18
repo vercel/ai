@@ -1188,4 +1188,46 @@ describe('AiSdkDrive integration', () => {
       await sandboxSession.destroy();
     }
   });
+
+  it('starts the turn before sandbox setup finishes so steering is accepted during slow onSession', async () => {
+    const { restore } = installTestDefaultProvider({
+      steps: [textStreamParts({ text: 'Done.' })],
+    });
+    const sandboxSession = await createJustBashNetworkSandboxSession({
+      sandboxId: 'sandbox-slow-on-session',
+    });
+    const onSessionStarted = Promise.withResolvers<void>();
+    const releaseOnSession = Promise.withResolvers<void>();
+
+    try {
+      const agent = new HarnessAgent({
+        harness: createAiSdk(),
+        sandboxConfig: {
+          workDir: '.',
+          onSession: async () => {
+            onSessionStarted.resolve();
+            await releaseOnSession.promise;
+          },
+          trustPolicy: {
+            workDirAgentInstructions: true,
+          },
+        },
+        getSandboxSession: async () => sandboxSession,
+      });
+
+      const session = await agent.createSession({ sandboxSession });
+      const stream = await agent.stream({ session, prompt: 'Hello' });
+      await onSessionStarted.promise;
+
+      await expect(
+        agent.steer({ session, prompt: 'Actually stop.' }),
+      ).resolves.toMatchObject({ submissionId: expect.any(String) });
+
+      releaseOnSession.resolve();
+      expect(await stream.text).toBe('Done.');
+    } finally {
+      restore();
+      await sandboxSession.destroy();
+    }
+  });
 });
