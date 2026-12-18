@@ -30,6 +30,15 @@ export type ByteDanceVideoProviderOptions = {
   returnLastFrame?: boolean | null;
   serviceTier?: 'default' | 'flex' | null;
   draft?: boolean | null;
+  /**
+   * Guides how Seedance 2.5 and later interpret an omni reference task, and
+   * validates its constraints when the task is created.
+   */
+  omniReferenceTaskType?: 'auto' | 'reference' | 'edit' | 'extend';
+  /**
+   * Container format of the generated video. Seedance 2.5 and later support `mov`.
+   */
+  outputFormat?: 'mp4' | 'mov';
   lastFrameImage?: string | null;
   referenceImages?: string[] | null;
   referenceVideos?: string[] | null;
@@ -46,6 +55,8 @@ const HANDLED_PROVIDER_OPTIONS = new Set([
   'returnLastFrame',
   'serviceTier',
   'draft',
+  'omniReferenceTaskType',
+  'outputFormat',
   'lastFrameImage',
   'referenceImages',
   'referenceVideos',
@@ -64,6 +75,10 @@ export const byteDanceVideoProviderOptionsSchema = lazySchema(() =>
         returnLastFrame: z.boolean().nullish(),
         serviceTier: z.enum(['default', 'flex']).nullish(),
         draft: z.boolean().nullish(),
+        omniReferenceTaskType: z
+          .enum(['auto', 'reference', 'edit', 'extend'])
+          .optional(),
+        outputFormat: z.enum(['mp4', 'mov']).optional(),
         lastFrameImage: z.string().nullish(),
         referenceImages: z.array(z.string()).nullish(),
         referenceVideos: z.array(z.string()).nullish(),
@@ -76,6 +91,8 @@ export const byteDanceVideoProviderOptionsSchema = lazySchema(() =>
 );
 
 const RESOLUTION_MAP: Record<string, string> = {
+  '854x480': '480p',
+  '480x854': '480p',
   '864x496': '480p',
   '496x864': '480p',
   '752x560': '480p',
@@ -116,6 +133,12 @@ const RESOLUTION_MAP: Record<string, string> = {
   '1088x1920': '1080p',
   '2176x928': '1080p',
   '928x2176': '1080p',
+  '3840x2160': '4k',
+  '2160x3840': '4k',
+  '3326x2494': '4k',
+  '2494x3326': '4k',
+  '2880x2880': '4k',
+  '4398x1886': '4k',
 };
 
 interface ByteDanceVideoModelConfig extends ByteDanceConfig {
@@ -145,6 +168,9 @@ function getTopLevelMediaType(mediaType: string): string {
 const isVideoFile = (f: Experimental_VideoModelV3File) =>
   f.mediaType != null && getTopLevelMediaType(f.mediaType) === 'video';
 
+const isAudioFile = (f: Experimental_VideoModelV3File) =>
+  f.mediaType != null && getTopLevelMediaType(f.mediaType) === 'audio';
+
 function resolveReferenceContent(
   options: Parameters<Experimental_VideoModelV3['doGenerate']>[0],
   byteDanceOptions: ByteDanceVideoProviderOptions | undefined,
@@ -164,15 +190,27 @@ function resolveReferenceContent(
           feature: 'inputReferences',
           details:
             'ByteDance requires an explicit mediaType to route URL references as ' +
-            'video or image. Pass { data: url, mediaType: "video/mp4" } for video ' +
+            'video, audio or image. Pass { data: url, mediaType: "video/mp4" } for video ' +
             'references. The reference was treated as an image.',
         });
       }
 
       const url = convertImageModelFileToDataUri(reference);
-      return isVideoFile(reference)
-        ? { type: 'video_url', video_url: { url }, role: 'reference_video' }
-        : { type: 'image_url', image_url: { url }, role: 'reference_image' };
+      if (isVideoFile(reference)) {
+        return {
+          type: 'video_url',
+          video_url: { url },
+          role: 'reference_video',
+        };
+      }
+      if (isAudioFile(reference)) {
+        return {
+          type: 'audio_url',
+          audio_url: { url },
+          role: 'reference_audio',
+        };
+      }
+      return { type: 'image_url', image_url: { url }, role: 'reference_image' };
     });
   }
 
@@ -357,6 +395,12 @@ export class ByteDanceVideoModel implements Experimental_VideoModelV3 {
       if (byteDanceOptions.draft != null) {
         body.draft = byteDanceOptions.draft;
       }
+      if (byteDanceOptions.omniReferenceTaskType != null) {
+        body.omni_reference_task_type = byteDanceOptions.omniReferenceTaskType;
+      }
+      if (byteDanceOptions.outputFormat != null) {
+        body.output_format = byteDanceOptions.outputFormat;
+      }
       // Pass through any additional options not explicitly handled
       for (const [key, value] of Object.entries(byteDanceOptions)) {
         if (!HANDLED_PROVIDER_OPTIONS.has(key)) {
@@ -452,7 +496,8 @@ export class ByteDanceVideoModel implements Experimental_VideoModelV3 {
         {
           type: 'url',
           url: videoUrl,
-          mediaType: 'video/mp4',
+          mediaType:
+            response.output_format === 'mov' ? 'video/quicktime' : 'video/mp4',
         },
       ],
       warnings,
@@ -490,6 +535,7 @@ const byteDanceStatusResponseSchema = lazySchema(() =>
       id: z.string().nullish(),
       model: z.string().nullish(),
       status: z.string(),
+      output_format: z.string().nullish(),
       content: z
         .object({
           video_url: z.string().nullish(),

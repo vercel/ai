@@ -314,6 +314,25 @@ describe('ByteDanceVideoModel', () => {
       });
     });
 
+    it.each([
+      ['3840x2160', '4k'],
+      ['2160x3840', '4k'],
+      ['3326x2494', '4k'],
+      ['2494x3326', '4k'],
+      ['2880x2880', '4k'],
+      ['4398x1886', '4k'],
+      ['854x480', '480p'],
+      ['480x854', '480p'],
+    ] as const)('should map %s resolution to %s', async (resolution, level) => {
+      const model = createBasicModel();
+
+      await model.doGenerate({ ...defaultOptions, resolution });
+
+      expect(await server.calls[0].requestBodyJson).toMatchObject({
+        resolution: level,
+      });
+    });
+
     it('should pass through unmapped resolution values', async () => {
       const model = createBasicModel();
 
@@ -366,6 +385,34 @@ describe('ByteDanceVideoModel', () => {
         url: 'https://bytedance.cdn/files/video-output.mp4',
         mediaType: 'video/mp4',
       });
+    });
+
+    it('should report video/quicktime for mov output', async () => {
+      server.urls[
+        'https://ark.ap-southeast.bytepluses.com/api/v3/contents/generations/tasks/test-task-id-123'
+      ].response = {
+        type: 'json-value',
+        body: {
+          id: 'test-task-id-123',
+          status: 'succeeded',
+          output_format: 'mov',
+          content: {
+            video_url: 'https://bytedance.cdn/files/video-output.mov',
+          },
+        },
+      };
+
+      const model = createBasicModel();
+
+      const result = await model.doGenerate({ ...defaultOptions });
+
+      expect(result.videos).toStrictEqual([
+        {
+          type: 'url',
+          url: 'https://bytedance.cdn/files/video-output.mov',
+          mediaType: 'video/quicktime',
+        },
+      ]);
     });
 
     it('should return warnings array', async () => {
@@ -676,6 +723,32 @@ describe('ByteDanceVideoModel', () => {
       });
     });
 
+    it('should pass omniReferenceTaskType and outputFormat in snake_case', async () => {
+      const model = createBasicModel();
+
+      await model.doGenerate({
+        ...defaultOptions,
+        providerOptions: {
+          bytedance: {
+            omniReferenceTaskType: 'edit',
+            outputFormat: 'mov',
+          },
+        },
+      });
+
+      expect(await server.calls[0].requestBodyJson).toStrictEqual({
+        model: 'seedance-1-0-pro-250528',
+        content: [
+          {
+            type: 'text',
+            text: prompt,
+          },
+        ],
+        omni_reference_task_type: 'edit',
+        output_format: 'mov',
+      });
+    });
+
     it('should pass draft option', async () => {
       const model = createBasicModel({
         modelId: 'seedance-1-5-pro-251215',
@@ -979,6 +1052,36 @@ describe('ByteDanceVideoModel', () => {
       ]);
     });
 
+    it('should add a reference audio from inputReferences with audio media type', async () => {
+      const model = createBasicModel({
+        modelId: 'dreamina-seedance-2-6-261215',
+      });
+
+      await model.doGenerate({
+        ...defaultOptions,
+        inputReferences: [
+          {
+            type: 'url',
+            url: 'https://example.com/a.mp3',
+            mediaType: 'audio/mpeg',
+          },
+        ],
+      });
+
+      const requestBody = await server.calls[0].requestBodyJson;
+      expect(requestBody.content).toStrictEqual([
+        {
+          type: 'text',
+          text: prompt,
+        },
+        {
+          type: 'audio_url',
+          audio_url: { url: 'https://example.com/a.mp3' },
+          role: 'reference_audio',
+        },
+      ]);
+    });
+
     it('should add a reference image from inputReferences with image media type', async () => {
       const model = createBasicModel({
         modelId: 'dreamina-seedance-2-0-260128',
@@ -1064,7 +1167,7 @@ describe('ByteDanceVideoModel', () => {
         feature: 'inputReferences',
         details:
           'ByteDance requires an explicit mediaType to route URL references as ' +
-          'video or image. Pass { data: url, mediaType: "video/mp4" } for video ' +
+          'video, audio or image. Pass { data: url, mediaType: "video/mp4" } for video ' +
           'references. The reference was treated as an image.',
       });
 
