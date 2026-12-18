@@ -1,5 +1,11 @@
 # @ai-sdk/openai
 
+## 4.0.141
+
+### Patch Changes
+
+- 293c920: fix(azure): read `imageDetail` on image parts under both `providerOptions.azure` and `providerOptions.openai` for Azure OpenAI models
+
 ## 4.0.140
 
 ### Patch Changes

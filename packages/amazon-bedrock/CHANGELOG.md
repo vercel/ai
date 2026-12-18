@@ -1,5 +1,12 @@
 # @ai-sdk/amazon-bedrock
 
+## 5.0.168
+
+### Patch Changes
+
+- Updated dependencies [293c920]
+  - @ai-sdk/openai@4.0.141
+
 ## 5.0.167
 
 ### Patch Changes

@@ -1,5 +1,13 @@
 # @ai-sdk/harness-claude-code
 
+## 2.0.8
+
+### Patch Changes
+
+- 8dd6b7c: Quote skill descriptions when writing YAML frontmatter and disable Claude Code skill shell expansion so skills cannot bypass built-in tool approval policies.
+- Updated dependencies [8dd6b7c]
+  - @ai-sdk/harness@2.0.8
+
 ## 2.0.7
 
 ### Patch Changes

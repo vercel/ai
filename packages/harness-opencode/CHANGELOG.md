@@ -1,5 +1,12 @@
 # @ai-sdk/harness-opencode
 
+## 2.0.8
+
+### Patch Changes
+
+- Updated dependencies [8dd6b7c]
+  - @ai-sdk/harness@2.0.8
+
 ## 2.0.7
 
 ### Patch Changes

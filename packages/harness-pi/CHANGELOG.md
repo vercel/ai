@@ -1,5 +1,13 @@
 # @ai-sdk/harness-pi
 
+## 2.0.8
+
+### Patch Changes
+
+- ac59468: fix(harness-pi): avoid turn start from being blocked by sandbox onSession processing
+- Updated dependencies [8dd6b7c]
+  - @ai-sdk/harness@2.0.8
+
 ## 2.0.7
 
 ### Patch Changes

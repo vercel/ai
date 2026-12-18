@@ -1,5 +1,12 @@
 # @ai-sdk/meta
 
+## 3.0.7
+
+### Patch Changes
+
+- Updated dependencies [293c920]
+  - @ai-sdk/openai@4.0.141
+
 ## 3.0.6
 
 ### Patch Changes
