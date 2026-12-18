@@ -1,6 +1,6 @@
 import type { FetchFunction } from '@ai-sdk/provider-utils';
 import { createTestServer } from '@ai-sdk/test-server/with-vitest';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ProdiaVideoModel } from './prodia-video-model';
 
 const prompt = 'A cat walking on a beach';
@@ -480,6 +480,48 @@ describe('ProdiaVideoModel', () => {
       expect(jobCall?.requestHeaders['content-type']).toContain(
         'multipart/form-data',
       );
+    });
+
+    it('uses the configured fetch on every image hop and stops when it rejects the download', async () => {
+      const fetch = vi
+        .fn<FetchFunction>()
+        .mockResolvedValueOnce(
+          new Response(null, {
+            status: 302,
+            headers: { location: '/other.png' },
+          }),
+        )
+        .mockResolvedValueOnce(new Response(null, { status: 403 }));
+      const model = createBasicModel({
+        modelId: 'inference.wan2-2.lightning.img2vid.v0',
+        fetch,
+      });
+      const abortSignal = new AbortController().signal;
+
+      await expect(
+        model.doGenerate({
+          prompt,
+          n: 1,
+          aspectRatio: undefined,
+          resolution: undefined,
+          duration: undefined,
+          fps: undefined,
+          seed: undefined,
+          generateAudio: undefined,
+          image: { type: 'url', url: 'https://cdn.example.com/input.png' },
+          frameImages: undefined,
+          inputReferences: undefined,
+          providerOptions: {},
+          abortSignal,
+        }),
+      ).rejects.toMatchObject({ name: 'AI_DownloadError', statusCode: 403 });
+
+      const init = { redirect: 'manual', signal: abortSignal };
+      expect(fetch.mock.calls).toEqual([
+        ['https://cdn.example.com/input.png', init],
+        ['https://cdn.example.com/other.png', init],
+      ]);
+      expect(server.calls).toHaveLength(0);
     });
 
     it('blocks an image URL pointing at a private address (SSRF guard)', async () => {
