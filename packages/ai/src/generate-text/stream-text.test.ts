@@ -31291,6 +31291,136 @@ describe('streamText', () => {
       expect(execute).not.toHaveBeenCalled();
     });
 
+    describe('when the approval policy denies a tool call that the client approved', () => {
+      const userMessage: UIMessage = {
+        id: 'msg-1',
+        role: 'user',
+        parts: [{ type: 'text', text: 'Delete notes.txt' }],
+      };
+      const approvedMessage: UIMessage = {
+        id: 'msg-2',
+        role: 'assistant',
+        parts: [
+          { type: 'step-start' },
+          {
+            type: 'tool-deleteFile',
+            toolCallId: 'call-1',
+            state: 'approval-responded',
+            input: { path: 'notes.txt' },
+            approval: { id: 'approval-1', approved: true },
+          },
+        ],
+      };
+
+      const execute = vi.fn();
+      const tools = {
+        deleteFile: tool({
+          inputSchema: z.object({ path: z.string() }),
+          execute,
+        }),
+      };
+
+      let chunks: Array<{ type: string }>;
+      let deniedMessage: UIMessage;
+
+      beforeEach(async () => {
+        const result = streamText({
+          model: createTestModel({
+            stream: convertArrayToReadableStream([
+              { type: 'stream-start', warnings: [] },
+              { type: 'text-start', id: '1' },
+              { type: 'text-delta', id: '1', delta: 'Not deleted.' },
+              { type: 'text-end', id: '1' },
+              {
+                type: 'finish',
+                finishReason: { unified: 'stop', raw: 'stop' },
+                usage: testUsage,
+              },
+            ]),
+          }),
+          tools,
+          // the server-side policy denies the call when it is checked again:
+          toolApproval: {
+            deleteFile: { type: 'denied', reason: 'File deletion is disabled' },
+          },
+          messages: await convertToModelMessages(
+            [userMessage, approvedMessage],
+            { tools },
+          ),
+        });
+
+        const [chunkStream, messageStream] = result.toUIMessageStream().tee();
+        const [streamedChunks, messages] = await Promise.all([
+          convertReadableStreamToArray(chunkStream),
+          convertReadableStreamToArray(
+            readUIMessageStream({
+              message: structuredClone(approvedMessage),
+              stream: messageStream,
+            }),
+          ),
+        ]);
+
+        chunks = streamedChunks;
+        deniedMessage = messages.at(-1)!;
+      });
+
+      it('should not execute the tool', async () => {
+        expect(execute).not.toHaveBeenCalled();
+      });
+
+      it('should send the denial and its reason in the UI message stream', async () => {
+        expect(
+          chunks.filter(chunk =>
+            ['tool-approval-response', 'tool-output-denied'].includes(
+              chunk.type,
+            ),
+          ),
+        ).toEqual([
+          {
+            type: 'tool-approval-response',
+            approvalId: 'approval-1',
+            approved: false,
+            reason: 'File deletion is disabled',
+          },
+          {
+            type: 'tool-output-denied',
+            toolCallId: 'call-1',
+          },
+        ]);
+      });
+
+      it('should record the tool call as not approved, with the reason', async () => {
+        expect(
+          deniedMessage.parts.find(part => part.type === 'tool-deleteFile'),
+        ).toMatchObject({
+          state: 'output-denied',
+          approval: {
+            id: 'approval-1',
+            approved: false,
+            reason: 'File deletion is disabled',
+          },
+        });
+      });
+
+      it('should send the reason to the model in the next request', async () => {
+        const modelMessages = await convertToModelMessages(
+          [userMessage, deniedMessage],
+          { tools },
+        );
+
+        expect(
+          modelMessages
+            .flatMap(message =>
+              message.role === 'tool' ? message.content : [],
+            )
+            .find(part => part.type === 'tool-result'),
+        ).toMatchObject({
+          toolCallId: 'call-1',
+          output: { type: 'error-text', value: 'File deletion is disabled' },
+        });
+      });
+    });
+
     it('should surface the reason for streamed user approval requests', async () => {
       const result = streamText({
         model: createTestModel({
