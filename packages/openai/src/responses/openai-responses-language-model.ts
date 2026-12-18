@@ -1957,7 +1957,6 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
       isOutputChunk: isResponseOutputChunk,
       isAcceptedChunk: isResponseInProgressChunk,
       url,
-      requestBodyValues: body,
       responseHeaders,
     });
 

@@ -274,7 +274,6 @@ export class OpenAICompletionLanguageModel implements LanguageModelV4 {
       getError: chunk => ('error' in chunk ? chunk.error : undefined),
       isOutputChunk: isOpenAICompletionOutputChunk,
       url,
-      requestBodyValues: body,
       responseHeaders,
     });
 

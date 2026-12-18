@@ -44,7 +44,6 @@ export async function throwIfOpenAIStreamErrorBeforeOutput<T>({
   isAcceptedChunk,
   acceptedGraceMs = 50,
   url,
-  requestBodyValues,
   responseHeaders,
 }: {
   stream: ReadableStream<ParseResult<T>>;
@@ -66,7 +65,6 @@ export async function throwIfOpenAIStreamErrorBeforeOutput<T>({
    */
   acceptedGraceMs?: number;
   url: string;
-  requestBodyValues: unknown;
   responseHeaders?: Record<string, string>;
 }): Promise<ReadableStream<ParseResult<T>>> {
   const [streamForEarlyError, streamForConsumer] = stream.tee();
@@ -111,7 +109,6 @@ export async function throwIfOpenAIStreamErrorBeforeOutput<T>({
         throw createOpenAIStreamError({
           frame: errorFrame,
           url,
-          requestBodyValues,
           responseHeaders,
         });
       }
@@ -175,12 +172,10 @@ async function raceWithTimeout<T>(
 function createOpenAIStreamError({
   frame,
   url,
-  requestBodyValues,
   responseHeaders,
 }: {
   frame: unknown;
   url: string;
-  requestBodyValues: unknown;
   responseHeaders?: Record<string, string>;
 }): APICallError {
   const streamError = createOpenAIProviderStreamError(frame);
@@ -189,7 +184,7 @@ function createOpenAIStreamError({
       streamError?.message ??
       'OpenAI stream failed before any output was generated',
     url,
-    requestBodyValues,
+    requestBodyValues: undefined,
     statusCode: streamError?.statusCode ?? 500,
     responseHeaders,
     responseBody: JSON.stringify(frame),
