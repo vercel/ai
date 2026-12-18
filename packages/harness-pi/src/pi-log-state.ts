@@ -391,12 +391,21 @@ export function readPiLogState(options: {
       : modelEffects.find(record =>
           record.deliveredSubmissionIds.some(id => turnSubmissionIds.has(id)),
         );
+  const turnDelivery =
+    lastSubmission == null
+      ? undefined
+      : log.getEffect({ key: `turn:${lastSubmission.id}` });
   const discovery =
     lastSubmission == null
       ? undefined
       : log.getEffect({ key: `mcp-discovery:${lastSubmission.id}` });
   const firstModelOrdinal =
     firstModelEffect?.ordinal ??
+    (
+      turnDelivery?.start.data.input as
+        | { firstModelOrdinal?: number }
+        | undefined
+    )?.firstModelOrdinal ??
     (discovery?.start.data.input as { firstModelOrdinal?: number } | undefined)
       ?.firstModelOrdinal;
   if (turn != null && turnPrompts.length > 0 && firstModelOrdinal != null) {
