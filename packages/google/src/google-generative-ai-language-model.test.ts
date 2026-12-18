@@ -3122,28 +3122,31 @@ describe('doGenerate', () => {
     `);
   });
 
-  it('should pass thinkingLevel in provider options', async () => {
-    prepareJsonResponse({});
+  it.each(['high', 'xhigh'])(
+    'should pass thinkingLevel %s in provider options',
+    async thinkingLevel => {
+      prepareJsonResponse({});
 
-    await model.doGenerate({
-      prompt: TEST_PROMPT,
-      providerOptions: {
-        google: {
-          thinkingConfig: {
-            thinkingLevel: 'high',
+      await model.doGenerate({
+        prompt: TEST_PROMPT,
+        providerOptions: {
+          google: {
+            thinkingConfig: {
+              thinkingLevel,
+            },
           },
         },
-      },
-    });
+      });
 
-    expect(await server.calls[0].requestBodyJson).toMatchObject({
-      generationConfig: {
-        thinkingConfig: {
-          thinkingLevel: 'high',
+      expect(await server.calls[0].requestBodyJson).toMatchObject({
+        generationConfig: {
+          thinkingConfig: {
+            thinkingLevel,
+          },
         },
-      },
-    });
-  });
+      });
+    },
+  );
 });
 
 describe('doStream', () => {
