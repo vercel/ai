@@ -1,5 +1,16 @@
 # ai
 
+## 7.1.15
+
+### Patch Changes
+
+- 824f1f5: feat(ai): add `ai/ui` subpath export for client-side UI utilities and transports
+- bb46f0c: chore(ai): deprecate `getTextFromDataUrl` and clarify that it requires base64-encoded data URLs
+- Updated dependencies [111ac8a]
+- Updated dependencies [86e3054]
+- Updated dependencies [86fbde9]
+  - @ai-sdk/gateway@4.0.176
+
 ## 7.1.14
 
 ### Patch Changes

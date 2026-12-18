@@ -1,5 +1,14 @@
 # @ai-sdk/harness-grok-build
 
+## 1.0.158
+
+### Patch Changes
+
+- Updated dependencies [fd62755]
+- Updated dependencies [86fbde9]
+  - @ai-sdk/harness@2.0.7
+  - @ai-sdk/harness-acp@1.0.159
+
 ## 1.0.157
 
 ### Patch Changes
