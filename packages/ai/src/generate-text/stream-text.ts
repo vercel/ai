@@ -2579,6 +2579,7 @@ class DefaultStreamTextResult<
             tools: prepareToolSearch(stepActiveTools, {
               toolsContext,
               experimental_sandbox: stepSandbox,
+              messages: prepareStepResult?.messages ?? stepInputMessages,
             }),
             toolCallers: resolvedToolCallers,
           });

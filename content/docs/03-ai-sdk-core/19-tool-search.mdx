@@ -76,7 +76,9 @@ step, it receives the updated capability catalog and can call
 
 In both modes, search loads up to five matches by default, respects `activeTools`
 and caller routing, and keeps discovered tools available for the rest of the
-generation.
+generation. Tools found or called earlier in the messages you pass in stay loaded
+too, so the next turn of a conversation starts with the same tool list as the last
+step of the previous one.
 MCP client tools work too: add `deferLoading: true` to the tools returned by
 `client.tools()`.
 
