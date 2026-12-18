@@ -1,7 +1,7 @@
 import type { Experimental_SandboxSession as SandboxSession } from 'ai';
 
 export const aiSdkSandboxWorkDir = '.';
-export const aiSdkSandboxBootstrapHash = 'vercel-ai-shallow-clone-v1';
+export const aiSdkSandboxBootstrapHash = 'vercel-ai-shallow-clone-20261218';
 
 /*
  * Default sandbox resources do not allow a full parallel build of all packages.
@@ -66,9 +66,48 @@ export async function refreshAiSdkRepo({
     );
   }
   const afterPull = await gitHead({ session, abortSignal });
-  if (beforePull !== afterPull) {
+  if (
+    beforePull !== afterPull &&
+    (await hasDependencyManifestChanges({
+      session,
+      before: beforePull,
+      after: afterPull,
+      abortSignal,
+    }))
+  ) {
     await installAiSdkDependencies({ session, abortSignal });
   }
+}
+
+async function hasDependencyManifestChanges({
+  session,
+  before,
+  after,
+  abortSignal,
+}: {
+  readonly session: SandboxSession;
+  readonly before: string;
+  readonly after: string;
+  readonly abortSignal?: AbortSignal;
+}): Promise<boolean> {
+  const diffResult = await session.run({
+    command: 'git diff --name-only "$BEFORE" "$AFTER"',
+    env: { BEFORE: before, AFTER: after },
+    abortSignal,
+  });
+  if (diffResult.exitCode !== 0) {
+    return true;
+  }
+  return diffResult.stdout
+    .split('\n')
+    .map(line => line.trim())
+    .some(
+      file =>
+        file === 'pnpm-lock.yaml' ||
+        file === 'pnpm-workspace.yaml' ||
+        file === 'package.json' ||
+        file.endsWith('/package.json'),
+    );
 }
 
 async function gitHead({
