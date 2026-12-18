@@ -606,6 +606,68 @@ export const anthropicModelDefinitions = {
   },
 } satisfies Record<string, GoogleVertexAnthropicModelRow>;
 
+// OpenAI partner models on Vertex AI
+
+export type GoogleVertexOpenAIModelRow = {
+  image: ModelCapability;
+  objectGeneration: ModelCapability;
+  tools: ModelCapability;
+  toolStreaming: ModelCapability;
+  reasoning: ModelCapability;
+};
+
+export const openaiModelDefinitions = {
+  'gpt-6.3-astra': {
+    image: true,
+    objectGeneration: true,
+    tools: true,
+    toolStreaming: true,
+    reasoning: true,
+  },
+  'gpt-6.2-astra': {
+    image: true,
+    objectGeneration: true,
+    tools: true,
+    toolStreaming: true,
+    reasoning: true,
+  },
+  'gpt-6.2-sol': {
+    image: true,
+    objectGeneration: true,
+    tools: true,
+    toolStreaming: true,
+    reasoning: true,
+  },
+  'gpt-6-luna': {
+    image: true,
+    objectGeneration: true,
+    tools: true,
+    toolStreaming: true,
+    reasoning: true,
+  },
+  'gpt-6.1-sol': {
+    image: true,
+    objectGeneration: true,
+    tools: true,
+    toolStreaming: true,
+    reasoning: true,
+  },
+  'gpt-6.1-terra': {
+    image: true,
+    objectGeneration: true,
+    tools: true,
+    toolStreaming: true,
+    reasoning: true,
+  },
+  'gpt-6-astra': {
+    image: true,
+    objectGeneration: true,
+    tools: true,
+    toolStreaming: true,
+    reasoning: true,
+  },
+} satisfies Record<string, GoogleVertexOpenAIModelRow>;
+
 // xAI models on Vertex AI
 
 export type GoogleVertexXaiModelRow = {
@@ -795,6 +857,7 @@ export type GoogleVertexModelIds = {
   transcription: TranscriptionModelIdFor<'cloud-speech'>;
   geminiTranscription: TranscriptionModelIdFor<'gemini'>;
   anthropic: keyof typeof anthropicModelDefinitions;
+  openai: keyof typeof openaiModelDefinitions;
   xai: keyof typeof xaiModelDefinitions;
   maas: keyof typeof maasModelDefinitions;
 };
