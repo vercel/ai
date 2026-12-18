@@ -242,6 +242,42 @@ describe('StdioMCPTransport', () => {
         expect(onMessageSpy).toHaveBeenCalledWith(message);
       });
     });
+
+    it('should split messages across chunks, including a multi-byte character', async () => {
+      const first = {
+        jsonrpc: '2.0',
+        id: '1',
+        method: 'test',
+        params: { t: 'é€' },
+      };
+      const second = { jsonrpc: '2.0', id: '2', method: 'test', params: {} };
+      const third = { jsonrpc: '2.0', id: '3', method: 'test', params: {} };
+      const bytes = Buffer.from(
+        [first, second, third].map(m => JSON.stringify(m)).join('\n') + '\n',
+      );
+      // Cut inside the 3-byte '€' and inside the second line.
+      const euro = bytes.indexOf(Buffer.from('€'));
+      // Also cut right before a newline, so the next chunk starts with it.
+      const cuts = [
+        euro + 1,
+        euro + 2,
+        bytes.indexOf('"2"') + 1,
+        bytes.indexOf('\n'),
+      ];
+      let start = 0;
+      for (const cut of [...cuts.sort((a, b) => a - b), bytes.length]) {
+        mockStdout.emit('data', bytes.subarray(start, cut));
+        start = cut;
+      }
+
+      await vi.waitFor(() => {
+        expect(onMessageSpy.mock.calls.map(([m]) => m)).toEqual([
+          first,
+          second,
+          third,
+        ]);
+      });
+    });
   });
 
   describe('deserializeMessage', () => {
