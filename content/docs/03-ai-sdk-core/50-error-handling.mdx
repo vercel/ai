@@ -182,11 +182,13 @@ behavior and does not request recovery. Provider error events that are
 recovered are not emitted as final `error` parts.
 
 <Note type="warning">
-  Non-tool output emitted before a provider error cannot be retracted. A retried
-  model step may therefore append repeated or divergent partial text, reasoning,
-  files, or sources to consumer streams. Open text and reasoning parts are ended
-  before recovered output begins so UI consumers do not retain them in a
-  streaming state. Failed-attempt output is excluded from the recovered step
+  Non-tool output emitted before a provider error remains in consumer streams. A
+  retried model step may therefore append repeated or divergent partial text,
+  reasoning, files, or sources to `textStream`. Open text and reasoning parts are
+  ended before recovered output begins, and a `reset-step` part follows them in
+  the full stream. UI message streams forward it as a `reset-step` chunk, so
+  `useChat` and `readUIMessageStream` remove the failed attempt's output from the
+  message. Failed-attempt output is excluded from the recovered step
   result, structured output parsing, response messages, and subsequent model
   steps. Final request and response metadata come from the recovered attempt.
   Retries also add latency and may incur additional provider usage and cost.

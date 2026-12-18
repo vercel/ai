@@ -3895,7 +3895,7 @@ describe('streamText', () => {
       expect(await result.steps).toHaveLength(1);
     });
 
-    it('should close partial text and reasoning before recovered UI output', async () => {
+    it('should remove partial text and reasoning of a failed attempt from the UI message', async () => {
       let callCount = 0;
 
       const result = streamText({
@@ -3962,19 +3962,6 @@ describe('streamText', () => {
         },
         {
           type: 'text',
-          text: 'partial text',
-          providerMetadata: undefined,
-          state: 'done',
-        },
-        {
-          type: 'reasoning',
-          id: 'failed-reasoning',
-          text: 'partial reasoning',
-          providerMetadata: undefined,
-          state: 'done',
-        },
-        {
-          type: 'text',
           text: 'recovered text',
           providerMetadata: undefined,
           state: 'done',
@@ -3987,6 +3974,208 @@ describe('streamText', () => {
           state: 'done',
         },
       ]);
+    });
+
+    it('should send a reset-step part after the streamed output of a failed attempt', async () => {
+      let callCount = 0;
+
+      const result = streamText({
+        model: new MockLanguageModelV4({
+          doStream: async () => ({
+            stream:
+              callCount++ === 0
+                ? convertArrayToReadableStream([
+                    { type: 'text-start', id: '1' },
+                    { type: 'text-delta', id: '1', delta: 'partial ' },
+                    { type: 'error', error: new Error('provider error') },
+                  ])
+                : convertArrayToReadableStream([
+                    { type: 'text-start', id: '2' },
+                    { type: 'text-delta', id: '2', delta: 'recovered' },
+                    { type: 'text-end', id: '2' },
+                    {
+                      type: 'finish',
+                      finishReason: { unified: 'stop', raw: 'stop' },
+                      usage: testUsage,
+                    },
+                  ]),
+          }),
+        }),
+        prompt: 'test-input',
+        streamRetries: 1,
+        onError: () => {},
+      });
+
+      const parts = await convertAsyncIterableToArray(result.fullStream);
+
+      expect(parts.map(part => part.type)).toStrictEqual([
+        'start',
+        'start-step',
+        'text-start',
+        'text-delta',
+        'text-end',
+        'reset-step',
+        'text-start',
+        'text-delta',
+        'text-end',
+        'finish-step',
+        'finish',
+      ]);
+      expect(await result.text).toBe('recovered');
+    });
+
+    it('should keep earlier steps in the UI message when a later step is retried before it streamed output', async () => {
+      let callCount = 0;
+
+      const result = streamText({
+        model: new MockLanguageModelV4({
+          doStream: async () => {
+            switch (callCount++) {
+              case 0:
+                return {
+                  stream: convertArrayToReadableStream([
+                    {
+                      type: 'tool-call',
+                      toolCallId: 'tool-call-1',
+                      toolName: 'tool1',
+                      input: '{}',
+                    },
+                    {
+                      type: 'finish',
+                      finishReason: {
+                        unified: 'tool-calls',
+                        raw: 'tool-calls',
+                      },
+                      usage: testUsage,
+                    },
+                  ]),
+                };
+              case 1:
+                return {
+                  stream: convertArrayToReadableStream([
+                    { type: 'error', error: new Error('provider error') },
+                  ]),
+                };
+              default:
+                return {
+                  stream: convertArrayToReadableStream([
+                    { type: 'text-start', id: '1' },
+                    { type: 'text-delta', id: '1', delta: 'recovered' },
+                    { type: 'text-end', id: '1' },
+                    {
+                      type: 'finish',
+                      finishReason: { unified: 'stop', raw: 'stop' },
+                      usage: testUsage,
+                    },
+                  ]),
+                };
+            }
+          },
+        }),
+        prompt: 'test-input',
+        tools: {
+          tool1: tool({
+            inputSchema: z.object({}),
+            execute: async () => 'tool result',
+          }),
+        },
+        stopWhen: isStepCount(2),
+        streamRetries: 1,
+        onError: () => {},
+      });
+
+      const chunks = await convertAsyncIterableToArray(
+        result.toUIMessageStream(),
+      );
+      const messages = await convertAsyncIterableToArray(
+        readUIMessageStream({
+          stream: convertArrayToReadableStream(chunks),
+        }),
+      );
+
+      expect(callCount).toBe(3);
+      expect(chunks.map(chunk => chunk.type)).not.toContain('reset-step');
+      expect(messages.at(-1)?.parts.map(part => part.type)).toEqual([
+        'step-start',
+        'tool-tool1',
+        'step-start',
+        'text',
+      ]);
+    });
+
+    it('should not send a reset-step part for approved tool results when the first step is retried before it streamed output', async () => {
+      let callCount = 0;
+
+      const result = streamText({
+        model: new MockLanguageModelV4({
+          doStream: async () => ({
+            stream:
+              callCount++ === 0
+                ? convertArrayToReadableStream([
+                    { type: 'error', error: new Error('provider error') },
+                  ])
+                : convertArrayToReadableStream([
+                    { type: 'text-start', id: '1' },
+                    { type: 'text-delta', id: '1', delta: 'recovered' },
+                    { type: 'text-end', id: '1' },
+                    {
+                      type: 'finish',
+                      finishReason: { unified: 'stop', raw: 'stop' },
+                      usage: testUsage,
+                    },
+                  ]),
+          }),
+        }),
+        tools: {
+          deleteFile: tool({
+            inputSchema: z.object({ path: z.string() }),
+            execute: async () => 'deleted',
+          }),
+        },
+        toolApproval: {
+          deleteFile: 'user-approval',
+        },
+        messages: [
+          { role: 'user', content: 'test-input' },
+          {
+            role: 'assistant',
+            content: [
+              {
+                input: { path: 'file.txt' },
+                toolCallId: 'call-1',
+                toolName: 'deleteFile',
+                type: 'tool-call',
+              },
+              {
+                approvalId: 'id-1',
+                toolCallId: 'call-1',
+                type: 'tool-approval-request',
+              },
+            ],
+          },
+          {
+            role: 'tool',
+            content: [
+              {
+                approvalId: 'id-1',
+                type: 'tool-approval-response',
+                approved: true,
+              },
+            ],
+          },
+        ],
+        streamRetries: 1,
+        onError: () => {},
+      });
+
+      const parts = await convertAsyncIterableToArray(result.fullStream);
+
+      expect(callCount).toBe(2);
+      expect(parts).toContainEqual(
+        expect.objectContaining({ type: 'tool-result', toolCallId: 'call-1' }),
+      );
+      expect(parts.map(part => part.type)).not.toContain('reset-step');
+      expect(await result.text).toBe('recovered');
     });
 
     it('should stream tool parts incrementally when recovery is not configured', async () => {
