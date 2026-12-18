@@ -283,16 +283,16 @@ describe('async tools', () => {
     'no active tools',
     'partial selection',
   ])('delivers a late result after %s', async mode => {
+    const callsWait = mode === 'wait' || mode === 'partial selection';
     const job = new DelayedPromise<string>();
     const model = new MockLanguageModelV4({
       doGenerate: [
         { ...dummyResponseValues, content: [call('build')] },
         {
           ...dummyResponseValues,
-          content:
-            mode === 'wait'
-              ? [call('wait')]
-              : [{ type: 'text', text: 'Working' }],
+          content: callsWait
+            ? [call('wait')]
+            : [{ type: 'text', text: 'Working' }],
         },
         { ...dummyResponseValues, content: [{ type: 'text', text: 'Done' }] },
       ],
@@ -340,7 +340,7 @@ describe('async tools', () => {
     expect(model.doGenerateCalls[2].prompt.at(-1)).toMatchObject({
       role: 'tool',
       content: [
-        ...(mode === 'wait'
+        ...(callsWait
           ? [{ toolCallId: 'wait', output: { value: 'ready' } }]
           : []),
         { toolCallId: 'build', output: { value: 'success' } },

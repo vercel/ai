@@ -1146,6 +1146,7 @@ async function generateTextInternal<
                   const stepActiveTools = filterActiveTools({
                     tools,
                     activeTools: active,
+                    historyTools: asyncTools.historyTools,
                   });
                   // Keep declarations needed for history without enabling new calls.
                   const historyTools = active && asyncTools.historyTools;
