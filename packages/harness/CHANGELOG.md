@@ -1,5 +1,15 @@
 # @ai-sdk/harness
 
+## 2.0.7
+
+### Patch Changes
+
+- fd62755: feat(harness): expose new `createCredentialRequestTransformations()` helper for matching specific routes when credential brokering
+- 86fbde9: Update `@vercel/oidc` to 6.0.4 to drop its bundled `zod` copy and reduce Node bundle size by ~90 KiB.
+- Updated dependencies [824f1f5]
+- Updated dependencies [bb46f0c]
+  - ai@7.1.15
+
 ## 2.0.6
 
 ### Patch Changes
