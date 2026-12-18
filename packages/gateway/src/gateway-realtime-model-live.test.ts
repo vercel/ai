@@ -17,6 +17,7 @@ import { createGateway } from './gateway-provider';
 vi.mock('./vercel-environment', () => ({
   getVercelOidcToken: vi.fn(),
   getVercelRequestId: vi.fn(),
+  getVercelRuntimeOidcToken: vi.fn(),
 }));
 
 const serverOnlyIt = typeof globalThis.window === 'undefined' ? it : it.skip;
