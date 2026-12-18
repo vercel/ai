@@ -1,0 +1,146 @@
+---
+title: Malibu
+description: Learn how to use the Malibu provider for the AI SDK.
+---
+
+# Malibu
+
+[Malibu](https://malibu.tech) is an inference router providing access to 50+ uncensored, hardware-attested Intel TDX TEE, and frontier language models through a single OpenAI-compatible endpoint at `https://api.malibu.tech/v1`.
+
+Learn more in the [Malibu documentation](https://malibu.tech/docs) and inspect live enclave attestation at [malibu.tech/verify](https://malibu.tech/verify/).
+
+## Setup
+
+The Malibu provider is available in the `@malibu-ai/ai-sdk-provider` module. You can install it with:
+
+<InstallPackages packages="@malibu-ai/ai-sdk-provider" />
+
+Create an API key in the [Malibu Console](https://malibu.tech/console/keys/) and set it as an environment variable:
+
+```bash
+export MALIBU_API_KEY="your-api-key"
+```
+
+## Provider Instance
+
+You can import the default provider instance `malibu` from `@malibu-ai/ai-sdk-provider`:
+
+```ts
+import { malibu } from '@malibu-ai/ai-sdk-provider';
+```
+
+If you need a customized setup, use `createMalibu` to configure a provider instance:
+
+```ts
+import { createMalibu } from '@malibu-ai/ai-sdk-provider';
+
+const malibu = createMalibu({
+  apiKey: process.env.MALIBU_API_KEY ?? '',
+});
+```
+
+You can pass the following optional settings to `createMalibu`:
+
+- **baseURL** _string_
+
+  Override the base URL for API requests. Defaults to `https://api.malibu.tech/v1`.
+
+- **apiKey** _Resolvable&lt;string&gt;_
+
+  API key sent in the `Authorization` Bearer header. Defaults to the `MALIBU_API_KEY` environment variable, resolved lazily when a request runs.
+
+- **headers** _Record&lt;string, string&gt;_
+
+  Custom headers included on every request.
+
+- **queryParams** _Record&lt;string, string&gt;_
+
+  Optional URL query parameters included on every request.
+
+- **fetch** _(input: RequestInfo | URL, init?: RequestInit) => Promise&lt;Response&gt;_
+
+  Custom [fetch](https://developer.mozilla.org/en-US/docs/Web/API/fetch) implementation for proxies, logging, or testing.
+
+- **includeUsage** _boolean_
+
+  Include token usage in streaming responses. Defaults to `true`.
+
+- **supportsStructuredOutputs** _boolean_
+
+  Enable JSON schema structured outputs for compatible models. Defaults to `true`.
+
+## Language Models
+
+Create a language model instance by passing any Malibu model ID to `malibu()` or `malibu.chatModel()`:
+
+```ts
+const model = malibu('deepseek-v4.1-flash');
+```
+
+### Generate Text
+
+```ts
+import { malibu } from '@malibu-ai/ai-sdk-provider';
+import { generateText } from 'ai';
+
+const { text } = await generateText({
+  model: malibu('deepseek-v4.1-flash'),
+  prompt: 'Explain RFC 9458 Oblivious HTTP in two sentences.',
+});
+
+console.log(text);
+```
+
+### Stream Text and Tool Calling
+
+`malibu()` supports streaming via `streamText` and function tool calls:
+
+```ts
+import { malibu } from '@malibu-ai/ai-sdk-provider';
+import { streamText, tool } from 'ai';
+import { z } from 'zod';
+
+const result = streamText({
+  model: malibu('deepseek-v4.1-flash-uncensored'),
+  prompt: 'Look up the status of node 42.',
+  tools: {
+    getNodeStatus: tool({
+      description: 'Fetch node status by numeric ID',
+      inputSchema: z.object({ id: z.number() }),
+      execute: async ({ id }) => ({ id, status: 'operational' }),
+    }),
+  },
+});
+
+for await (const delta of result.textStream) {
+  process.stdout.write(delta);
+}
+```
+
+### Selected Models
+
+| Model ID | Notes |
+| --- | --- |
+| `deepseek-v4.1-flash` | Coding and reasoning |
+| `deepseek-v4.1-flash-uncensored` | Uncensored coding and general tasks |
+| `deepseek-v4.1-flash-uncensored-tee` | Hardware-attested Intel TDX TEE route |
+| `glm-5.3-flash-uncensored` | Fast uncensored community pool model |
+| `kimi-k3.1-pro-uncensored` | Long-context uncensored reasoning |
+| `qwen-4-35b-uncensored` | Open-weight uncensored model |
+| `claude-sonnet-5.5` | Frontier model via unified credits |
+| `gpt-6.2-astra` | Frontier model via unified credits |
+
+<Note>
+  See the [Malibu Model Catalog](https://malibu.tech/models/) or query
+  `GET https://api.malibu.tech/v1/models` for the full live list of callable model
+  IDs. Any live Malibu model ID string can be passed to `malibu(modelId)`.
+</Note>
+
+## Additional Resources
+
+- [Malibu AI SDK Provider Repository](https://github.com/malibu-integrations/ai-sdk-provider)
+- [NPM Package](https://www.npmjs.com/package/@malibu-ai/ai-sdk-provider)
+- [Malibu Documentation](https://malibu.tech/docs)
+- [Malibu Model Catalog](https://malibu.tech/models/)
+- [TEE Verification](https://malibu.tech/verify/)
+- [Malibu Console](https://malibu.tech/console/keys/)
