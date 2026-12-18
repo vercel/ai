@@ -786,17 +786,37 @@ export async function prepareCodexSandboxAuth(options: {
 
   const provider = getProvider({ authentication });
   const placeholder = await getCredentialPlaceholder({ log });
-  await sandboxSession.addRequestTransformations([
-    createCredentialRequestTransformation({
-      matchUrl: provider.baseUrl,
-      matchHeaders: { Authorization: `Bearer ${placeholder}` },
-      transformHeaders: {
-        ...headers,
-        ...provider.headers,
-        Authorization: `Bearer ${provider.apiKey}`,
-      },
-    }),
-  ]);
+  const transformation = createCredentialRequestTransformation({
+    matchUrl: provider.baseUrl,
+    matchHeaders: { Authorization: `Bearer ${placeholder}` },
+    transformHeaders: {
+      ...headers,
+      ...provider.headers,
+      Authorization: `Bearer ${provider.apiKey}`,
+    },
+  });
+  if (authentication.mode === 'ai-gateway') {
+    /*
+     * Gateway's API prefix also serves account data. Codex uses the HTTP
+     * Responses API and model catalog, including behind custom base paths.
+     */
+    const basePath = new URL(provider.baseUrl).pathname;
+    await sandboxSession.addRequestTransformations(
+      [
+        { method: 'POST', path: 'responses' },
+        { method: 'GET', path: 'models' },
+      ].map(({ method, path }) => ({
+        match: {
+          ...transformation.match,
+          method: [method],
+          path: { exact: `${basePath}/${path}` },
+        },
+        transform: transformation.transform,
+      })),
+    );
+  } else {
+    await sandboxSession.addRequestTransformations([transformation]);
+  }
   return {
     baseUrl: provider.baseUrl,
     environment: { [CODEX_API_KEY_ENV_VAR]: placeholder },
