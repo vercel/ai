@@ -4383,9 +4383,9 @@ importers:
 
   packages/meta:
     dependencies:
-      '@ai-sdk/openai':
+      '@ai-sdk/open-responses':
         specifier: workspace:*
-        version: link:../openai
+        version: link:../open-responses
       '@ai-sdk/provider':
         specifier: workspace:*
         version: link:../provider

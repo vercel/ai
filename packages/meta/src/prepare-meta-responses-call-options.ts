@@ -17,7 +17,7 @@ const META_ENCRYPTED_REASONING_PREFIX = 'Q-PaDg';
 
 /**
  * Adapts call options to the parts of Meta's Responses API that differ from
- * the OpenAI Responses API, before they reach the OpenAI Responses model.
+ * the Open Responses defaults, before they reach the Open Responses model.
  */
 export function prepareMetaResponsesCallOptions({
   modelId,
@@ -31,54 +31,53 @@ export function prepareMetaResponsesCallOptions({
 } {
   const warnings: SharedV4Warning[] = [];
 
-  // The OpenAI Responses model reads the request options from `meta` and
-  // falls back to `openai`, so the defaults go into the one it will read.
-  const namespace =
-    options.providerOptions?.meta == null &&
-    options.providerOptions?.openai != null
-      ? 'openai'
-      : 'meta';
+  // Normalize `providerOptions.openai` fallback into `providerOptions.meta`
+  // so existing callers migrating from `@ai-sdk/openai` continue to work.
+  const sourceOptions =
+    options.providerOptions?.meta ?? options.providerOptions?.openai;
   const requestOptions: JSONObject = {
-    ...options.providerOptions?.[namespace],
+    ...sourceOptions,
   };
 
   let reasoning = options.reasoning;
 
-  // Meta models are reasoning models, which the OpenAI Responses model cannot
-  // tell from their IDs. Without this it would drop the reasoning options.
-  requestOptions.forceReasoning ??= true;
-
-  if (requestOptions.forceReasoning === true) {
-    if (requestOptions.reasoningEffort === 'none') {
-      // Meta rejects `none`. Omitting the effort would use the model default
-      // of `high` or `max`, so `minimal` is the closest that Meta accepts.
-      requestOptions.reasoningEffort = 'minimal';
-      warnings.push({
-        type: 'compatibility',
-        feature: 'reasoningEffort',
-        details:
-          'reasoningEffort "none" is not supported by Meta models. mapped to effort "minimal".',
-      });
-    } else if (requestOptions.reasoningEffort == null) {
-      reasoning =
-        mapReasoningToProviderEffort({
-          reasoning,
-          effortMap: Object.fromEntries(
-            getMetaLanguageModelEntry(
-              modelId,
-            ).capabilities.language.reasoning.efforts.map(effort => [
-              effort,
-              effort,
-            ]),
-          ),
-          warnings,
-        }) ?? reasoning;
+  if (requestOptions.reasoningEffort === 'none') {
+    // Meta rejects `none`. Omitting the effort would use the model default
+    // of `high` or `max`, so `minimal` is the closest that Meta accepts.
+    requestOptions.reasoningEffort = 'minimal';
+    warnings.push({
+      type: 'compatibility',
+      feature: 'reasoningEffort',
+      details:
+        'reasoningEffort "none" is not supported by Meta models. mapped to effort "minimal".',
+    });
+  } else if (requestOptions.reasoningEffort == null) {
+    const mappedEffort = mapReasoningToProviderEffort({
+      reasoning,
+      effortMap: Object.fromEntries(
+        getMetaLanguageModelEntry(
+          modelId,
+        ).capabilities.language.reasoning.efforts.map(effort => [
+          effort,
+          effort,
+        ]),
+      ),
+      warnings,
+    });
+    if (mappedEffort != null) {
+      requestOptions.reasoningEffort = mappedEffort;
+      reasoning = undefined;
     }
+  }
 
-    // Meta returns reasoning text only as a summary, and only on request.
-    if (requestOptions.reasoningSummary === undefined) {
-      requestOptions.reasoningSummary = 'detailed';
-    }
+  // Meta returns reasoning text only as a summary, and only on request.
+  if (requestOptions.reasoningSummary === undefined) {
+    requestOptions.reasoningSummary = 'detailed';
+  }
+
+  // Default system messages to `developer` role items in `input`.
+  if (requestOptions.systemMessageMode === undefined) {
+    requestOptions.systemMessageMode = 'developer';
   }
 
   // Meta recommends replaying encrypted reasoning without storing responses.
@@ -90,23 +89,28 @@ export function prepareMetaResponsesCallOptions({
     requestOptions.store = false;
   }
 
-  const prompt = options.prompt.map(prepareMessage);
-
-  // With stored responses, the OpenAI Responses model refers to earlier
-  // assistant text and reasoning by item ID. Meta accepts item references but
-  // does not resolve them, so their content would be lost without notice.
+  // Automatically request encrypted reasoning when `store: false` unless
+  // continuing from `previousResponseId` (Meta rejects the combination).
   if (
-    requestOptions.store === true &&
-    requestOptions.previousResponseId == null &&
-    prompt.some(hasStoredAssistantItems)
+    requestOptions.store === false &&
+    requestOptions.previousResponseId == null
   ) {
-    warnings.push({
-      type: 'other',
-      message:
-        'store: true sends earlier assistant text and reasoning as item references, which the Meta API does not resolve, so the model does not see them. ' +
-        'Leave store at its default of false, or continue from the stored response with previousResponseId.',
-    });
+    const existingInclude = Array.isArray(requestOptions.include)
+      ? requestOptions.include.filter(
+          (item): item is string => typeof item === 'string',
+        )
+      : [];
+    if (!existingInclude.includes('reasoning.encrypted_content')) {
+      requestOptions.include = [
+        ...existingInclude,
+        'reasoning.encrypted_content',
+      ];
+    }
   }
+
+  const prompt = options.prompt.map(message =>
+    prepareMessage(message, warnings),
+  );
 
   return {
     options: {
@@ -115,7 +119,7 @@ export function prepareMetaResponsesCallOptions({
       prompt,
       providerOptions: {
         ...options.providerOptions,
-        [namespace]: requestOptions,
+        meta: requestOptions,
       },
     },
     warnings,
@@ -124,6 +128,7 @@ export function prepareMetaResponsesCallOptions({
 
 function prepareMessage(
   message: LanguageModelV4Message,
+  warnings: SharedV4Warning[],
 ): LanguageModelV4Message {
   if (message.role !== 'assistant') {
     return message;
@@ -135,17 +140,30 @@ function prepareMessage(
   const metaReasoningItemIds = getMetaReasoningItemIds(message);
 
   let changed = false;
-  const content = message.content.map((part, index) => {
+  const content: typeof message.content = [];
+
+  for (let index = 0; index < message.content.length; index++) {
+    const part = message.content[index];
+
     if (part.type === 'reasoning') {
-      const providerOptions = adoptOpenAIReasoningState({
-        providerOptions: part.providerOptions,
+      const prepared = prepareReasoningPart({
+        part,
         metaReasoningItemIds,
       });
-      if (providerOptions == null) {
-        return part;
+      if (prepared == null) {
+        changed = true;
+        warnings.push({
+          type: 'other',
+          message:
+            'Skipping reasoning part without Meta encrypted reasoning content.',
+        });
+        continue;
       }
-      changed = true;
-      return { ...part, providerOptions };
+      if (prepared !== part) {
+        changed = true;
+      }
+      content.push(prepared);
+      continue;
     }
 
     if (part.type === 'text' && part.providerOptions?.meta?.phase == null) {
@@ -159,31 +177,21 @@ function prepareMessage(
 
       if (phase != null) {
         changed = true;
-        return {
+        content.push({
           ...part,
           providerOptions: {
             ...part.providerOptions,
             meta: { ...part.providerOptions?.meta, phase },
           },
-        };
+        });
+        continue;
       }
     }
 
-    return part;
-  });
+    content.push(part);
+  }
 
   return changed ? { ...message, content } : message;
-}
-
-function hasStoredAssistantItems(message: LanguageModelV4Message): boolean {
-  return (
-    message.role === 'assistant' &&
-    message.content.some(
-      part =>
-        (part.type === 'text' || part.type === 'reasoning') &&
-        typeof part.providerOptions?.meta?.itemId === 'string',
-    )
-  );
 }
 
 /**
@@ -210,10 +218,11 @@ function isMetaEncryptedReasoning(value: unknown): value is string {
 }
 
 /**
- * Returns the IDs of the reasoning items under `providerOptions.openai` that
- * Meta encrypted. A streamed reasoning item with several summary parts has one
- * reasoning part per summary, and only the last one carries the encrypted
- * content.
+ * Returns the IDs of reasoning items in this assistant message that carry
+ * encrypted Meta reasoning (under either `providerOptions.meta` or
+ * `providerOptions.openai`). A streamed reasoning item with several summary
+ * parts has one reasoning part per summary, and only the last one carries the
+ * encrypted content.
  */
 function getMetaReasoningItemIds(
   message: LanguageModelV4Message & { role: 'assistant' },
@@ -221,11 +230,23 @@ function getMetaReasoningItemIds(
   const itemIds = new Set<string>();
 
   for (const part of message.content) {
-    const openaiOptions = part.providerOptions?.openai;
+    if (part.type !== 'reasoning') {
+      continue;
+    }
 
+    const metaOptions = part.providerOptions?.meta;
+    if (metaOptions != null) {
+      if (
+        typeof metaOptions.itemId === 'string' &&
+        typeof metaOptions.reasoningEncryptedContent === 'string'
+      ) {
+        itemIds.add(metaOptions.itemId);
+      }
+      continue;
+    }
+
+    const openaiOptions = part.providerOptions?.openai;
     if (
-      part.type === 'reasoning' &&
-      part.providerOptions?.meta == null &&
       typeof openaiOptions?.itemId === 'string' &&
       isMetaEncryptedReasoning(openaiOptions.reasoningEncryptedContent)
     ) {
@@ -236,10 +257,70 @@ function getMetaReasoningItemIds(
   return itemIds;
 }
 
+function prepareReasoningPart({
+  part,
+  metaReasoningItemIds,
+}: {
+  part: Extract<
+    (LanguageModelV4Message & { role: 'assistant' })['content'][number],
+    { type: 'reasoning' }
+  >;
+  metaReasoningItemIds: Set<string>;
+}): typeof part | undefined {
+  const providerOptions =
+    part.providerOptions?.meta != null
+      ? part.providerOptions
+      : adoptOpenAIReasoningState({
+          providerOptions: part.providerOptions,
+          metaReasoningItemIds,
+        });
+
+  const metaOptions = providerOptions?.meta;
+  if (metaOptions == null) {
+    return undefined;
+  }
+
+  const hasEncrypted =
+    typeof metaOptions.reasoningEncryptedContent === 'string';
+  const itemId =
+    typeof metaOptions.itemId === 'string' ? metaOptions.itemId : undefined;
+  if (!hasEncrypted && (itemId == null || !metaReasoningItemIds.has(itemId))) {
+    return undefined;
+  }
+
+  // Meta reasoning items carry summary text and encrypted content, never raw
+  // `reasoning_text` content. Ensure `reasoningSummary` and `reasoningContent: null`
+  // are present so `convertToOpenResponsesInput` does not emit `reasoning_text`.
+  const needsSummaryNormalization =
+    !('reasoningContent' in metaOptions) ||
+    (metaOptions.reasoningSummary == null && part.text.length > 0);
+
+  if (!needsSummaryNormalization) {
+    return providerOptions === part.providerOptions
+      ? part
+      : { ...part, providerOptions };
+  }
+
+  return {
+    ...part,
+    providerOptions: {
+      ...providerOptions,
+      meta: {
+        ...metaOptions,
+        reasoningContent: null,
+        ...(metaOptions.reasoningSummary == null &&
+          part.text.length > 0 && {
+            reasoningSummary: [{ type: 'summary_text', text: part.text }],
+          }),
+      },
+    },
+  };
+}
+
 /**
  * Moves Meta reasoning that was recorded under `providerOptions.openai` to
  * `providerOptions.meta`, so that existing conversations keep their reasoning.
- * Reasoning from other providers is left as is and is not sent to Meta.
+ * Reasoning from other providers is skipped.
  */
 function adoptOpenAIReasoningState({
   providerOptions,

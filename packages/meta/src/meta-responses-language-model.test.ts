@@ -80,8 +80,9 @@ describe('MetaResponsesLanguageModel', () => {
       expect(body).toEqual({
         model: 'muse-spark-1.3',
         input: [
-          { role: 'developer', content: 'You are helpful.' },
+          { type: 'message', role: 'developer', content: 'You are helpful.' },
           {
+            type: 'message',
             role: 'user',
             content: [{ type: 'input_text', text: 'Hello' }],
           },
@@ -90,6 +91,36 @@ describe('MetaResponsesLanguageModel', () => {
         store: false,
         include: ['reasoning.encrypted_content'],
       });
+    });
+
+    it('passes temperature and topP through without warnings', async () => {
+      const { body, result } = await generateRequestBody({
+        temperature: 0.7,
+        topP: 0.9,
+      });
+
+      expect(body).toMatchObject({
+        temperature: 0.7,
+        top_p: 0.9,
+      });
+      expect(result.warnings).toEqual([]);
+    });
+
+    it('sends promptCacheRetention via transformRequestBody', async () => {
+      const { body, result } = await generateRequestBody({
+        providerOptions: {
+          meta: {
+            promptCacheKey: 'cache-key',
+            promptCacheRetention: '24h',
+          } satisfies MetaLanguageModelResponsesOptions,
+        },
+      });
+
+      expect(body).toMatchObject({
+        prompt_cache_key: 'cache-key',
+        prompt_cache_retention: '24h',
+      });
+      expect(result.warnings).toEqual([]);
     });
 
     it('sends the reasoning effort with the detailed summary default', async () => {
@@ -233,6 +264,7 @@ describe('MetaResponsesLanguageModel', () => {
 
       expect(body.input.slice(1)).toEqual([
         {
+          type: 'message',
           role: 'assistant',
           content: 'Reading the file.',
           phase: 'commentary',
@@ -248,7 +280,7 @@ describe('MetaResponsesLanguageModel', () => {
           call_id: 'call_1',
           output: 'contents',
         },
-        { role: 'assistant', content: 'The file is fine.' },
+        { type: 'message', role: 'assistant', content: 'The file is fine.' },
       ]);
     });
 
@@ -257,7 +289,7 @@ describe('MetaResponsesLanguageModel', () => {
         tools: [
           {
             type: 'provider',
-            id: 'openai.web_search',
+            id: 'meta.web_search',
             name: 'web_search',
             args: { searchContextSize: 'low' },
           },
@@ -267,10 +299,7 @@ describe('MetaResponsesLanguageModel', () => {
       expect(body.tools).toEqual([
         { type: 'web_search', search_context_size: 'low' },
       ]);
-      expect(body.include).toEqual([
-        'web_search_call.action.sources',
-        'reasoning.encrypted_content',
-      ]);
+      expect(body.include).toEqual(['reasoning.encrypted_content']);
     });
 
     it('replays web search results on the next turn', async () => {
@@ -278,7 +307,7 @@ describe('MetaResponsesLanguageModel', () => {
         tools: [
           {
             type: 'provider',
-            id: 'openai.web_search',
+            id: 'meta.web_search',
             name: 'web_search',
             args: {},
           },
@@ -356,9 +385,19 @@ describe('MetaResponsesLanguageModel', () => {
           summary: [],
         },
         {
+          id: 'msg_1',
+          type: 'message',
+          status: 'completed',
           role: 'assistant',
-          content: 'Checking the latest release.',
           phase: 'commentary',
+          content: [
+            {
+              type: 'output_text',
+              text: 'Checking the latest release.',
+              annotations: [],
+              logprobs: [],
+            },
+          ],
         },
         {
           type: 'web_search_call',
@@ -376,8 +415,22 @@ describe('MetaResponsesLanguageModel', () => {
           encrypted_content: 'Q-PaDgsecond',
           summary: [],
         },
-        { role: 'assistant', content: 'The latest version is 26.' },
         {
+          id: 'msg_2',
+          type: 'message',
+          status: 'completed',
+          role: 'assistant',
+          content: [
+            {
+              type: 'output_text',
+              text: 'The latest version is 26.',
+              annotations: [],
+              logprobs: [],
+            },
+          ],
+        },
+        {
+          type: 'message',
           role: 'user',
           content: [{ type: 'input_text', text: 'Which sources did you use?' }],
         },
@@ -426,6 +479,7 @@ describe('MetaResponsesLanguageModel', () => {
 
       expect(body.input).toEqual([
         {
+          type: 'message',
           role: 'user',
           content: [
             { type: 'input_text', text: 'Describe these files.' },
@@ -438,10 +492,15 @@ describe('MetaResponsesLanguageModel', () => {
               filename: 'document.pdf',
               file_data: 'data:application/pdf;base64,AQIDBAU=',
             },
-            { type: 'input_image', image_url: 'https://example.com/image.png' },
+            {
+              type: 'input_image',
+              image_url: 'https://example.com/image.png',
+              detail: 'auto',
+            },
             {
               type: 'input_image',
               image_url: 'data:image/png;base64,AAECAw==',
+              detail: 'auto',
             },
           ],
         },
@@ -482,6 +541,8 @@ describe('MetaResponsesLanguageModel', () => {
             meta: {
               itemId:
                 'rs_6b19cade681651974c0b48e6:rs_01a25cc071827040bcad53fa9014b4dd',
+              reasoningSummary: [],
+              reasoningContent: null,
               reasoningEncryptedContent: expect.stringMatching(/^Q-PaDg/),
             },
           },
@@ -494,7 +555,7 @@ describe('MetaResponsesLanguageModel', () => {
           },
         },
       ]);
-      expect(result.finishReason).toEqual({ unified: 'stop' });
+      expect(result.finishReason).toEqual({ unified: 'stop', raw: undefined });
       expect(result.providerMetadata).toEqual({
         meta: {
           responseId: 'resp_6b19cade681651974c0b48e6',
@@ -523,7 +584,10 @@ describe('MetaResponsesLanguageModel', () => {
           },
         },
       });
-      expect(result.finishReason).toEqual({ unified: 'tool-calls' });
+      expect(result.finishReason).toEqual({
+        unified: 'tool-calls',
+        raw: undefined,
+      });
     });
 
     it('returns web search calls, results, and sources', async () => {
@@ -540,7 +604,7 @@ describe('MetaResponsesLanguageModel', () => {
         tools: [
           {
             type: 'provider',
-            id: 'openai.web_search',
+            id: 'meta.web_search',
             name: 'web_search',
             args: { searchContextSize: 'low' },
           },
@@ -551,7 +615,7 @@ describe('MetaResponsesLanguageModel', () => {
       expect(result.content.map(part => part.type)).toEqual(
         expect.arrayContaining(['tool-call', 'tool-result', 'source']),
       );
-      expect(result.finishReason).toEqual({ unified: 'stop' });
+      expect(result.finishReason).toEqual({ unified: 'stop', raw: undefined });
     });
 
     it('replays reasoning from provider metadata', async () => {
@@ -589,8 +653,78 @@ describe('MetaResponsesLanguageModel', () => {
           encrypted_content: 'Q-PaDgencrypted',
           summary: [{ type: 'summary_text', text: 'Recalling the capital.' }],
         },
-        { role: 'assistant', content: 'Paris.' },
+        {
+          id: 'msg_abc123:456',
+          type: 'message',
+          status: 'completed',
+          role: 'assistant',
+          content: [
+            {
+              type: 'output_text',
+              text: 'Paris.',
+              annotations: [],
+              logprobs: [],
+            },
+          ],
+        },
       ]);
+    });
+
+    it('replays full assistant items when store is true without warnings', async () => {
+      const { body, result } = await generateRequestBody({
+        providerOptions: {
+          meta: { store: true },
+        },
+        prompt: [
+          ...TEST_PROMPT,
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'reasoning',
+                text: 'Thinking.',
+                providerOptions: {
+                  meta: {
+                    itemId: 'rs_stored',
+                    reasoningEncryptedContent: 'Q-PaDgstored',
+                  },
+                },
+              },
+              {
+                type: 'text',
+                text: 'Paris.',
+                providerOptions: { meta: { itemId: 'msg_stored' } },
+              },
+            ],
+          },
+          { role: 'user', content: [{ type: 'text', text: 'And Spain?' }] },
+        ],
+      });
+
+      expect(body.store).toBe(true);
+      expect(body.input.slice(1, 3)).toEqual([
+        {
+          type: 'reasoning',
+          id: 'rs_stored',
+          encrypted_content: 'Q-PaDgstored',
+          summary: [{ type: 'summary_text', text: 'Thinking.' }],
+        },
+        {
+          id: 'msg_stored',
+          type: 'message',
+          status: 'completed',
+          role: 'assistant',
+          content: [
+            {
+              type: 'output_text',
+              text: 'Paris.',
+              annotations: [],
+              logprobs: [],
+            },
+          ],
+        },
+      ]);
+      expect(result.warnings).toEqual([]);
     });
 
     it('replays a reasoning-only turn directly before the next user message', async () => {
@@ -619,14 +753,22 @@ describe('MetaResponsesLanguageModel', () => {
       // Meta accepts a reasoning item that is followed by a user message, for
       // example after a response that reached the output token limit.
       expect(body.input).toEqual([
-        { role: 'user', content: [{ type: 'input_text', text: 'Hello' }] },
+        {
+          type: 'message',
+          role: 'user',
+          content: [{ type: 'input_text', text: 'Hello' }],
+        },
         {
           type: 'reasoning',
           id: 'rs_abc123',
           encrypted_content: 'Q-PaDgencrypted',
           summary: [],
         },
-        { role: 'user', content: [{ type: 'input_text', text: 'Continue.' }] },
+        {
+          type: 'message',
+          role: 'user',
+          content: [{ type: 'input_text', text: 'Continue.' }],
+        },
       ]);
       expect(result.warnings).toEqual([]);
     });
@@ -668,7 +810,7 @@ describe('MetaResponsesLanguageModel', () => {
           encrypted_content: 'Q-PaDglegacy',
           summary: [],
         },
-        { role: 'assistant', content: 'Paris.' },
+        { type: 'message', role: 'assistant', content: 'Paris.' },
       ]);
       expect(result.warnings).toEqual([
         {
@@ -717,7 +859,7 @@ describe('MetaResponsesLanguageModel', () => {
             { type: 'summary_text', text: 'Multiplying the two numbers.' },
           ],
         },
-        { role: 'assistant', content: '7, 391' },
+        { type: 'message', role: 'assistant', content: '7, 391' },
       ]);
       expect(result.warnings).toEqual([]);
     });
@@ -757,6 +899,7 @@ describe('MetaResponsesLanguageModel', () => {
       });
 
       expect(body.input[1]).toEqual({
+        type: 'message',
         role: 'assistant',
         content: 'The file is fine.',
         phase: 'final_answer',
@@ -830,7 +973,6 @@ describe('MetaResponsesLanguageModel', () => {
         'rs_6b1afc3ee48f2937d17842e2:rs_01a26169556e70038a08aea7ed661174';
 
       expect(parts).toMatchSnapshot();
-      // the encrypted reasoning is on the last summary part only:
       expect(
         parts.filter(
           part =>
@@ -839,29 +981,25 @@ describe('MetaResponsesLanguageModel', () => {
       ).toEqual([
         {
           type: 'reasoning-start',
-          id: `${itemId}:0`,
-          providerMetadata: {
-            meta: { itemId, reasoningEncryptedContent: null },
-          },
+          id: itemId,
         },
         {
           type: 'reasoning-end',
-          id: `${itemId}:0`,
-          providerMetadata: { meta: { itemId } },
-        },
-        {
-          type: 'reasoning-start',
-          id: `${itemId}:1`,
-          providerMetadata: {
-            meta: { itemId, reasoningEncryptedContent: null },
-          },
-        },
-        {
-          type: 'reasoning-end',
-          id: `${itemId}:1`,
+          id: itemId,
           providerMetadata: {
             meta: {
               itemId,
+              reasoningContent: null,
+              reasoningSummary: [
+                {
+                  type: 'summary_text',
+                  text: 'Applying river-crossing logic and abstract arithmetic under output constraints.',
+                },
+                {
+                  type: 'summary_text',
+                  text: 'Verifying the river-crossing sequence and applying abstract multiplication under output constraints.',
+                },
+              ],
               reasoningEncryptedContent: expect.stringMatching(/^Q-PaDg/),
             },
           },
@@ -898,6 +1036,13 @@ describe('MetaResponsesLanguageModel', () => {
             meta: {
               itemId:
                 'rs_6b19cb5f847b9d9ab5f140f4:rs_01a25cc26de47614a54ebad4c9ac9e3c',
+              reasoningContent: null,
+              reasoningSummary: [
+                {
+                  type: 'summary_text',
+                  text: 'Counting primes in a numeric range under abstract output constraints.',
+                },
+              ],
               reasoningEncryptedContent: expect.stringMatching(/^Q-PaDg/),
             },
           },
@@ -956,8 +1101,7 @@ describe('MetaResponsesLanguageModel', () => {
           provider: 'meta.responses',
           baseURL: 'https://api.meta.ai/v1',
           headers: {
-            authorization: 'Bearer test-api-key',
-            'user-agent': 'ai-sdk-meta/0.0.0-test',
+            Authorization: 'Bearer test-api-key',
           },
         },
       });
