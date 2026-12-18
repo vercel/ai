@@ -30,6 +30,7 @@ function findWaitTool(tools: ToolSet) {
 /** One queue per generation. Only results from previous steps can be delivered. */
 export class AsyncToolExecution<TOOLS extends ToolSet> {
   private pending = 0;
+  private protocol?: ProviderDefinedTool['asyncToolExecution'];
   private readonly ready: Array<NonNullable<Awaited<Execution<TOOLS>>>> = [];
   private readonly controller = new AbortController();
   private wake?: () => void;
@@ -79,6 +80,10 @@ export class AsyncToolExecution<TOOLS extends ToolSet> {
       this.signal.throwIfAborted();
       abortSignal?.throwIfAborted();
       return await execute();
+    } catch (error) {
+      // Abort before handing off the slot: the caller sees the rejection later.
+      this.controller.abort(error);
+      throw error;
     } finally {
       // Hand the slot directly to the oldest queued call.
       const next = this.waiting.shift();
@@ -116,21 +121,25 @@ export class AsyncToolExecution<TOOLS extends ToolSet> {
   }) {
     const running: ToolResultPart[] = [];
     const waitTool = findWaitTool(tools);
-    if (!waitTool) return { tools, running, late: [] };
-    const { name: waitName, tool: wait, protocol } = waitTool;
+    // A later step can disable tools. Keep the protocol for delivering
+    // existing results, but only an active wait tool may start new work.
+    if (waitTool) this.protocol = waitTool.protocol;
+    if (!this.protocol) return { tools, running, late: [] };
     const startedAt = Date.now();
-    const canSend = protocol.canSendResults(rawFinishReason);
+    const canSend = this.protocol.canSendResults(rawFinishReason);
 
     // A new generation cannot resume this queue after a user approval or
     // a client-side call. Finish outstanding work and run this step inline.
-    const pausing = allToolCalls.some(
-      call =>
-        !call.providerExecuted &&
-        !call.invalid &&
-        (!toolCalls.includes(call) ||
-          (call.toolName !== waitName &&
-            !getOwn(tools, call.toolName)?.execute)),
-    );
+    const pausing =
+      !waitTool ||
+      allToolCalls.some(
+        call =>
+          !call.providerExecuted &&
+          !call.invalid &&
+          (!toolCalls.includes(call) ||
+            (call.toolName !== waitTool.name &&
+              !getOwn(tools, call.toolName)?.execute)),
+      );
     if (pausing && canSend) {
       while (this.pending > 0) {
         await this.waitForResult(Infinity, abortSignal, false);
@@ -140,15 +149,16 @@ export class AsyncToolExecution<TOOLS extends ToolSet> {
     // Never hold up another call's first result. An empty turn also waits,
     // but without adding a synthetic wait call to the conversation.
     if (
+      waitTool &&
       canSend &&
       this.pending > 0 &&
       this.ready.length === 0 &&
-      allToolCalls.every(call => call.toolName === waitName) &&
+      allToolCalls.every(call => call.toolName === waitTool.name) &&
       allToolCalls.length === toolCalls.length
     ) {
       const timeout = Math.min(
         ...toolCalls.map(
-          call => protocol.getWaitTimeoutMs(call.input) ?? Infinity,
+          call => waitTool.protocol.getWaitTimeoutMs(call.input) ?? Infinity,
         ),
       );
       await this.waitForResult(timeout, abortSignal);
@@ -156,6 +166,9 @@ export class AsyncToolExecution<TOOLS extends ToolSet> {
 
     this.signal.throwIfAborted();
     const late = canSend ? this.ready.splice(0) : [];
+    if (!waitTool) return { tools, running, late };
+
+    const { name: waitName, tool: wait, protocol } = waitTool;
     for (const call of pausing ? [] : toolCalls) {
       const tool = getOwn(tools, call.toolName);
       if (tool == null || tool.type === 'provider' || tool.execute == null)
