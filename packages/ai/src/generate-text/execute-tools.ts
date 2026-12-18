@@ -36,6 +36,7 @@ export async function executeTools<TOOLS extends ToolSet>({
   tools,
   asyncTools,
   rawFinishReason,
+  lastStep,
   toolCallConcurrency,
   onResult,
   ...options
@@ -45,6 +46,7 @@ export async function executeTools<TOOLS extends ToolSet>({
   tools: TOOLS;
   asyncTools?: AsyncToolExecution<TOOLS>;
   rawFinishReason?: string;
+  lastStep?: boolean;
   toolCallConcurrency?: number;
   onResult?: (result: ExecutionResult<TOOLS>) => void;
 }) {
@@ -53,6 +55,7 @@ export async function executeTools<TOOLS extends ToolSet>({
     toolCalls,
     allToolCalls,
     rawFinishReason,
+    lastStep,
     abortSignal: options.abortSignal,
   });
   const running = step?.running ?? [];

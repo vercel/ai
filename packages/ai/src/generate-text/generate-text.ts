@@ -115,6 +115,7 @@ import {
   type StoppedBy,
 } from './stopped-by';
 import {
+  isLastStep,
   isStepCount,
   isStopConditionMet,
   type StopCondition,
@@ -1147,8 +1148,7 @@ async function generateTextInternal<
                     activeTools: active,
                   });
                   // Keep declarations needed for history without enabling new calls.
-                  const historyTools =
-                    active?.length === 0 ? asyncTools.historyTools : undefined;
+                  const historyTools = active && asyncTools.historyTools;
                   const {
                     executionTools,
                     modelTools: stepModelTools,
@@ -1164,7 +1164,9 @@ async function generateTextInternal<
                     prepareStepResult?.toolOrder ?? toolOrder;
 
                   const stepTools = await prepareTools({
-                    tools: (historyTools ?? stepModelTools) as ActiveToolSubset<
+                    tools: (historyTools
+                      ? { ...historyTools, ...stepModelTools }
+                      : stepModelTools) as ActiveToolSubset<
                       TOOLS,
                       ActiveTools<NoInfer<TOOLS>>
                     >,
@@ -1180,9 +1182,10 @@ async function generateTextInternal<
                   });
 
                   const stepToolChoice = prepareToolChoice({
-                    toolChoice: historyTools
-                      ? 'none'
-                      : (prepareStepResult?.toolChoice ?? toolChoice),
+                    toolChoice:
+                      historyTools && active.length === 0
+                        ? 'none'
+                        : (prepareStepResult?.toolChoice ?? toolChoice),
                   });
                   const stepExecutionTools =
                     // Disable new calls without skipping collection of earlier results.
@@ -1679,6 +1682,7 @@ async function generateTextInternal<
                   ) {
                     const execution = await executeTools<TOOLS>({
                       asyncTools,
+                      lastStep: isLastStep(stopConditions, stepNumber),
                       allToolCalls: stepToolCalls,
                       rawFinishReason: currentModelResponse.finishReason.raw,
                       toolCalls: clientToolCalls.filter(

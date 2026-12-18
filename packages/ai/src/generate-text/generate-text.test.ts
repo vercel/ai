@@ -117,6 +117,22 @@ describe('async tools', () => {
     },
   });
 
+  it('returns the actual tool output at the default step limit', async () => {
+    const result = await generateText({
+      model: new MockLanguageModelV4({
+        doGenerate: { ...dummyResponseValues, content: [call('build')] },
+      }),
+      prompt: 'Build',
+      tools: {
+        wait,
+        build: tool({ inputSchema: z.object({}), execute: () => 'built' }),
+      },
+    });
+    expect(result.toolResults).toMatchObject([
+      { toolName: 'build', output: 'built' },
+    ]);
+  });
+
   it('stops queued calls and propagates background failures before waiting', async () => {
     const validate = vi.fn(() => false);
     await expect(
@@ -251,70 +267,87 @@ describe('async tools', () => {
     // The model can take another step while the first build holds the slot.
     await vi.waitFor(() => expect(model.doGenerateCalls).toHaveLength(2));
     release.resolve();
-    await done;
+    const result = await done;
+    expect(result.toolResults.map(part => part.toolCallId)).toEqual([
+      'c',
+      'a',
+      'b',
+    ]);
     expect(events).toEqual(['a:start', 'a:end', 'b:start', 'b:end', 'list']);
   });
 
-  it.each(['wait', 'end turn', 'tools disabled', 'no active tools'])(
-    'delivers a late result after %s',
-    async mode => {
-      const job = new DelayedPromise<string>();
-      const model = new MockLanguageModelV4({
-        doGenerate: [
-          { ...dummyResponseValues, content: [call('build')] },
-          {
-            ...dummyResponseValues,
-            content:
-              mode === 'wait'
-                ? [call('wait')]
-                : [{ type: 'text', text: 'Working' }],
-          },
-          { ...dummyResponseValues, content: [{ type: 'text', text: 'Done' }] },
-        ],
-      });
-      const result = await generateText({
-        model,
-        prompt: 'Build',
-        stopWhen: isStepCount(4),
-        // The build cannot finish until the model gets a second step.
-        prepareStep: ({ stepNumber }) => {
-          if (stepNumber === 1) {
-            job.resolve('success');
-            if (mode === 'tools disabled') return { toolChoice: 'none' };
-            if (mode === 'no active tools') return { activeTools: [] };
-          }
-          return {};
+  it.each([
+    'wait',
+    'end turn',
+    'tools disabled',
+    'no active tools',
+    'partial selection',
+  ])('delivers a late result after %s', async mode => {
+    const job = new DelayedPromise<string>();
+    const model = new MockLanguageModelV4({
+      doGenerate: [
+        { ...dummyResponseValues, content: [call('build')] },
+        {
+          ...dummyResponseValues,
+          content:
+            mode === 'wait'
+              ? [call('wait')]
+              : [{ type: 'text', text: 'Working' }],
         },
-        tools: {
-          build: tool({
-            inputSchema: z.object({}),
-            execute: () => job.promise,
-          }),
-          wait,
-        },
+        { ...dummyResponseValues, content: [{ type: 'text', text: 'Done' }] },
+      ],
+    });
+    const result = await generateText({
+      model,
+      prompt: 'Build',
+      stopWhen: isStepCount(4),
+      // The build cannot finish until the model gets a second step.
+      prepareStep: ({ stepNumber }) => {
+        if (stepNumber === 1) {
+          job.resolve('success');
+          if (mode === 'tools disabled') return { toolChoice: 'none' };
+          if (mode === 'no active tools') return { activeTools: [] };
+          if (mode === 'partial selection') return { activeTools: ['list'] };
+        }
+        return {};
+      },
+      tools: {
+        build: tool({
+          inputSchema: z.object({}),
+          execute: () => job.promise,
+        }),
+        list: tool({ inputSchema: z.object({}), execute: () => 'listed' }),
+        wait,
+      },
+    });
+    if (mode === 'partial selection') {
+      expect(model.doGenerateCalls[1].tools?.map(tool => tool.name)).toEqual([
+        'wait',
+        'build',
+        'list',
+      ]);
+    }
+    if (mode === 'no active tools') {
+      expect(model.doGenerateCalls[1]).toMatchObject({
+        tools: [{ name: 'wait' }, { name: 'build' }],
+        toolChoice: { type: 'none' },
       });
-      if (mode === 'no active tools') {
-        expect(model.doGenerateCalls[1]).toMatchObject({
-          tools: [{ name: 'wait' }, { name: 'build' }],
-          toolChoice: { type: 'none' },
-        });
-      }
-      expect(model.doGenerateCalls[1].prompt.at(-1)).toMatchObject({
-        role: 'tool',
-        content: [{ toolCallId: 'build', output: { value: 'running' } }],
-      });
-      expect(model.doGenerateCalls[2].prompt.at(-1)).toMatchObject({
-        role: 'tool',
-        content: [
-          ...(mode === 'wait'
-            ? [{ toolCallId: 'wait', output: { value: 'ready' } }]
-            : []),
-          { toolCallId: 'build', output: { value: 'success' } },
-        ],
-      });
-      expect(result.text).toBe('Done');
-    },
-  );
+    }
+    expect(model.doGenerateCalls[1].prompt.at(-1)).toMatchObject({
+      role: 'tool',
+      content: [{ toolCallId: 'build', output: { value: 'running' } }],
+    });
+    expect(model.doGenerateCalls[2].prompt.at(-1)).toMatchObject({
+      role: 'tool',
+      content: [
+        ...(mode === 'wait'
+          ? [{ toolCallId: 'wait', output: { value: 'ready' } }]
+          : []),
+        { toolCallId: 'build', output: { value: 'success' } },
+      ],
+    });
+    expect(result.text).toBe('Done');
+  });
 });
 
 describe('abort signal handling', () => {
