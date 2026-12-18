@@ -14976,49 +14976,56 @@ describe('mid-conversation tool changes', () => {
     );
   });
 
-  it('should warn and ignore computer tools added by value', async () => {
-    prepareJsonFixtureResponse('anthropic-text');
+  it.each([
+    {
+      id: 'anthropic.computer_20251124',
+      name: 'computer',
+      args: { displayWidthPx: 1024, displayHeightPx: 768 },
+    },
+    { id: 'anthropic.wait_20261101', name: 'wait', args: {} },
+  ])(
+    'should warn and ignore $name added by value',
+    async ({ id, name, args }) => {
+      prepareJsonFixtureResponse('anthropic-text');
 
-    const { warnings } = await provider('claude-opus-4-8').doGenerate({
-      prompt: [
-        { role: 'user', content: [{ type: 'text', text: 'Say OK.' }] },
-        {
-          role: 'system',
-          content: '',
-          providerOptions: {
-            anthropic: {
-              toolChanges: [
-                {
-                  type: 'tool_addition',
-                  tool: {
-                    type: 'provider',
-                    id: 'anthropic.computer_20251124',
-                    name: 'computer',
-                    args: {
-                      displayWidthPx: 1024,
-                      displayHeightPx: 768,
+      const { warnings } = await provider('claude-opus-4-8').doGenerate({
+        prompt: [
+          { role: 'user', content: [{ type: 'text', text: 'Say OK.' }] },
+          {
+            role: 'system',
+            content: '',
+            providerOptions: {
+              anthropic: {
+                toolChanges: [
+                  {
+                    type: 'tool_addition',
+                    tool: {
+                      type: 'provider',
+                      id,
+                      name,
+                      args,
                     },
                   },
-                },
-              ],
+                ],
+              },
             },
           },
-        },
-      ],
-    });
+        ],
+      });
 
-    const requestBody = await server.calls[0].requestBodyJson;
-    expect(requestBody.messages).toHaveLength(1);
-    expect(
-      server.calls[0].requestHeaders['anthropic-beta'] ?? '',
-    ).not.toContain('inline-tools-2026-09-15');
-    expect(warnings).toContainEqual(
-      expect.objectContaining({
-        type: 'other',
-        message: expect.stringContaining('cannot be added by value'),
-      }),
-    );
-  });
+      const requestBody = await server.calls[0].requestBodyJson;
+      expect(requestBody.messages).toHaveLength(1);
+      expect(
+        server.calls[0].requestHeaders['anthropic-beta'] ?? '',
+      ).not.toContain('inline-tools-2026-09-15');
+      expect(warnings).toContainEqual(
+        expect.objectContaining({
+          type: 'other',
+          message: expect.stringContaining('cannot be added by value'),
+        }),
+      );
+    },
+  );
 
   it('should keep the response name of a declared computer toolset when an inline computer tool is ignored', async () => {
     server.urls['https://api.anthropic.com/v1/messages'].response = {
