@@ -126,6 +126,7 @@ describe('AnthropicLanguageModel', () => {
       await provider('claude-opus-4-8').doGenerate({
         prompt: [
           ...prompt,
+          { role: 'assistant', content: [{ type: 'text', text: '' }] },
           {
             role: 'tool',
             content: [
