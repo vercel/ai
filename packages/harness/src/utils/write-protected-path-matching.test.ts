@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { matchesWriteProtectedPath } from './write-protected-path-matching';
+import {
+  isInsideWriteProtectionPath,
+  matchesWriteProtectedPath,
+} from './write-protected-path-matching';
 
 describe('filesystem-aware write protection matching', () => {
   it.each([
@@ -114,5 +117,109 @@ describe('filesystem-aware write protection matching', () => {
         ]),
       }),
     ).toBe(false);
+  });
+
+  it.each([
+    {
+      equivalence: 'canonically equivalent',
+      protectedPath: '/work/caf\u00e9',
+      variantPath: '/work/cafe\u0301',
+    },
+    {
+      equivalence: 'case-folded',
+      protectedPath: '/work/Straße',
+      variantPath: '/work/STRASSE',
+    },
+    {
+      equivalence: 'compatibility-equivalent',
+      protectedPath: '/work/.claude',
+      variantPath: '/work/.\uff43\uff4c\uff41\uff55\uff44\uff45',
+    },
+    {
+      equivalence: 'ignorable-character',
+      protectedPath: '/work/.claude',
+      variantPath: '/work/.cla\u200cude',
+    },
+  ])(
+    'matches a $equivalence variant of a missing name',
+    ({ protectedPath, variantPath }) => {
+      expect(
+        matchesWriteProtectedPath({
+          targets: [
+            { path: `${variantPath}/new.json`, isMultiLinkFile: false },
+          ],
+          protectedPaths: [protectedPath],
+          anyProtectedPathExists: false,
+          pathIdentities: new Map([
+            [protectedPath, null],
+            [variantPath, null],
+          ]),
+        }),
+      ).toBe(true);
+    },
+  );
+
+  it.each([
+    {
+      name: 'a new non-ASCII file',
+      target: '/work/r\u00e9sum\u00e9.md',
+      identity: null,
+    },
+    {
+      name: 'a new non-Latin file',
+      target: '/work/新文件.txt',
+      identity: null,
+    },
+    {
+      name: 'a file in a new non-ASCII directory',
+      target: '/work/caf\u00e9/notes.md',
+      identity: null,
+    },
+    {
+      name: 'an existing non-ASCII file',
+      target: '/work/na\u00efve.md',
+      identity: '1:2',
+    },
+  ])(
+    'distinguishes $name from a missing protected path',
+    ({ target, identity }) => {
+      const targetPrefix = target.split('/').slice(0, 3).join('/');
+      expect(
+        matchesWriteProtectedPath({
+          targets: [{ path: target, isMultiLinkFile: false }],
+          protectedPaths: ['/work/.claude'],
+          anyProtectedPathExists: false,
+          pathIdentities: new Map([
+            ['/work/.claude', null],
+            [targetPrefix, identity],
+          ]),
+        }),
+      ).toBe(false);
+    },
+  );
+
+  it('matches two different missing non-ASCII names', () => {
+    // Case-insensitive HFS+ treats U+10A0 and U+10D0 as one name, while
+    // current Unicode case folding keeps them apart.
+    expect(
+      matchesWriteProtectedPath({
+        targets: [{ path: '/work/\u10d0/new.json', isMultiLinkFile: false }],
+        protectedPaths: ['/work/\u10a0'],
+        anyProtectedPathExists: false,
+        pathIdentities: new Map([
+          ['/work/\u10a0', null],
+          ['/work/\u10d0', null],
+        ]),
+      }),
+    ).toBe(true);
+  });
+
+  it('keeps a non-ASCII working directory ambiguous when choosing symlink targets to scan', () => {
+    expect(
+      isInsideWriteProtectionPath({
+        parent: '/tmp/w\u00f6rk',
+        candidate: '/tmp/shared',
+      }),
+    ).toBe(true);
   });
 });
