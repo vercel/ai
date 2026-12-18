@@ -230,8 +230,10 @@ async function convertFunctionToolResultOutput({
 
             case 'file': {
               const topLevel = getTopLevelMediaType(item.mediaType);
-              const imageDetail =
-                item.providerOptions?.[providerOptionsName]?.imageDetail;
+              const imageDetail = getImageDetail(
+                item.providerOptions,
+                providerOptionsName,
+              );
 
               if (item.data.type === 'reference') {
                 const fileId = resolveProviderReference({
@@ -619,6 +621,21 @@ async function parseFilePartOptions({
     });
   }
   return options;
+}
+
+function getImageDetail(
+  providerOptions: SharedV4ProviderOptions | undefined,
+  providerOptionsName: string,
+) {
+  // Azure also accepts OpenAI options under `openai`. `azure` wins for this
+  // option alone, so an `imageDetail` under `openai` is still read when the
+  // same part has other `azure` options.
+  return (
+    providerOptions?.[providerOptionsName]?.imageDetail ??
+    (providerOptionsName === 'azure'
+      ? providerOptions?.openai?.imageDetail
+      : undefined)
+  );
 }
 
 function getPromptCacheBreakpoint(
@@ -1168,9 +1185,10 @@ export async function convertToOpenAIResponsesInput({
                         return {
                           type: 'input_image' as const,
                           file_id: fileId,
-                          detail:
-                            part.providerOptions?.[providerOptionsName]
-                              ?.imageDetail,
+                          detail: getImageDetail(
+                            part.providerOptions,
+                            providerOptionsName,
+                          ),
                           ...(promptCacheBreakpoint != null && {
                             prompt_cache_breakpoint: promptCacheBreakpoint,
                           }),
@@ -1203,9 +1221,10 @@ export async function convertToOpenAIResponsesInput({
                               : {
                                   image_url: `data:${resolveFullMediaType({ part })};base64,${convertToBase64(part.data.data)}`,
                                 }),
-                          detail:
-                            part.providerOptions?.[providerOptionsName]
-                              ?.imageDetail,
+                          detail: getImageDetail(
+                            part.providerOptions,
+                            providerOptionsName,
+                          ),
                           ...(promptCacheBreakpoint != null && {
                             prompt_cache_breakpoint: promptCacheBreakpoint,
                           }),
