@@ -23,8 +23,9 @@ export function hasUnansweredToolCalls({
   denied: { toolCall: { toolCallId: string } }[];
 }) {
   if (calls.length === 0) return false;
-  const answered = new Set(outputs.map(output => output.toolCallId));
-  for (const result of running) answered.add(result.toolCallId);
+  const answered = new Set(
+    [...outputs, ...running].map(result => result.toolCallId),
+  );
   for (const response of denied) answered.add(response.toolCall.toolCallId);
   return calls.some(call => !answered.has(call.toolCallId));
 }

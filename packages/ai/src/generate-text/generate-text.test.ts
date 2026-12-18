@@ -57,7 +57,7 @@ import type {
 import type { GenerateTextResult } from './generate-text-result';
 import * as Output from './output';
 import type { StepResult } from './step-result';
-import { isLoopFinished, isStepCount } from './stop-condition';
+import { hasToolCall, isLoopFinished, isStepCount } from './stop-condition';
 import type {
   ToolExecutionEndEvent,
   ToolExecutionStartEvent,
@@ -120,21 +120,28 @@ describe('async tools', () => {
     },
   });
 
-  it('returns the actual tool output at the default step limit', async () => {
-    const result = await generateText({
-      model: new MockLanguageModelV4({
-        doGenerate: { ...dummyResponseValues, content: [call('build')] },
-      }),
-      prompt: 'Build',
-      tools: {
-        wait,
-        build: tool({ inputSchema: z.object({}), execute: () => 'built' }),
-      },
-    });
-    expect(result.toolResults).toMatchObject([
-      { toolName: 'build', output: 'built' },
-    ]);
-  });
+  it.each([undefined, hasToolCall('build')])(
+    'returns the build output before stopping (%s)',
+    async stopWhen => {
+      const options = {
+        model: wrapLanguageModel({
+          model: new MockLanguageModelV4({
+            doGenerate: { ...dummyResponseValues, content: [call('build')] },
+          }),
+          middleware: simulateStreamingMiddleware(),
+        }),
+        prompt: 'Build',
+        stopWhen,
+        tools: {
+          wait,
+          build: tool({ inputSchema: z.object({}), execute: () => 'built' }),
+        },
+      };
+      const expected = [{ toolName: 'build', output: 'built' }];
+      expect((await generateText(options)).toolResults).toMatchObject(expected);
+      expect(await streamText(options).toolResults).toMatchObject(expected);
+    },
+  );
 
   it('stops queued calls and propagates background failures before waiting', async () => {
     const validate = vi.fn(() => false);
@@ -328,12 +335,15 @@ describe('async tools', () => {
   ])(
     'streamText drains pending results when the next step disables tools: %o',
     async disabled => {
+      const callsWait = disabled.activeTools?.length;
       const model = new MockLanguageModelV4({
         doGenerate: [
           { ...dummyResponseValues, content: [call('build')] },
           {
             ...dummyResponseValues,
-            content: [{ type: 'text', text: 'Working' }],
+            content: callsWait
+              ? [call('wait')]
+              : [{ type: 'text', text: 'Working' }],
           },
           { ...dummyResponseValues, content: [{ type: 'text', text: 'Done' }] },
         ],
@@ -355,14 +365,19 @@ describe('async tools', () => {
       };
       await streamText(options).consumeStream();
       expect(model.doGenerateCalls[1]).toMatchObject({
-        toolChoice: { type: disabled.activeTools?.length ? 'auto' : 'none' },
+        toolChoice: { type: callsWait ? 'auto' : 'none' },
         tools: expect.arrayContaining([
           expect.objectContaining({ name: 'wait' }),
         ]),
       });
       expect(model.doGenerateCalls[2].prompt.at(-1)).toMatchObject({
         role: 'tool',
-        content: [{ toolCallId: 'build', output: { value: 'built' } }],
+        content: [
+          ...(callsWait
+            ? [{ toolCallId: 'wait', output: { value: 'ready' } }]
+            : []),
+          { toolCallId: 'build', output: { value: 'built' } },
+        ],
       });
     },
   );
@@ -374,16 +389,16 @@ describe('async tools', () => {
     'no active tools',
     'partial selection',
   ])('delivers a late result after %s', async mode => {
+    const callsWait = mode === 'wait' || mode === 'partial selection';
     const job = new DelayedPromise<string>();
     const model = new MockLanguageModelV4({
       doGenerate: [
         { ...dummyResponseValues, content: [call('build')] },
         {
           ...dummyResponseValues,
-          content:
-            mode === 'wait'
-              ? [call('wait')]
-              : [{ type: 'text', text: 'Working' }],
+          content: callsWait
+            ? [call('wait')]
+            : [{ type: 'text', text: 'Working' }],
         },
         { ...dummyResponseValues, content: [{ type: 'text', text: 'Done' }] },
       ],
@@ -431,7 +446,7 @@ describe('async tools', () => {
     expect(model.doGenerateCalls[2].prompt.at(-1)).toMatchObject({
       role: 'tool',
       content: [
-        ...(mode === 'wait'
+        ...(callsWait
           ? [{ toolCallId: 'wait', output: { value: 'ready' } }]
           : []),
         { toolCallId: 'build', output: { value: 'success' } },

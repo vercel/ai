@@ -109,7 +109,7 @@ import {
   type StoppedBy,
 } from './stopped-by';
 import {
-  isLastStep,
+  mayStopAfterStep,
   isStepCount,
   isStopConditionMet,
   type StopCondition,
@@ -1130,6 +1130,8 @@ async function generateTextInternal<
                   toolsContext =
                     prepareStepResult?.toolsContext ?? toolsContext;
 
+                  const stepActiveTools =
+                    prepareStepResult?.activeTools ?? activeTools;
                   const stepToolOrder =
                     prepareStepResult?.toolOrder ?? toolOrder;
                   const {
@@ -1140,7 +1142,7 @@ async function generateTextInternal<
                     stepToolChoice,
                     toolCallerMessages,
                   } = await prepareStepTools({
-                    activeTools: prepareStepResult?.activeTools ?? activeTools,
+                    activeTools: stepActiveTools,
                     historyTools: asyncTools.historyTools,
                     toolChoice: prepareStepResult?.toolChoice ?? toolChoice,
                     toolOrder: stepToolOrder,
@@ -1210,7 +1212,7 @@ async function generateTextInternal<
                     messages: stepMessages,
                     tools,
                     toolChoice: choice,
-                    activeTools: prepareStepResult?.activeTools ?? activeTools,
+                    activeTools: stepActiveTools,
                     toolOrder: stepToolOrder,
                     steps: [...steps],
                     providerOptions: stepProviderOptions,
@@ -1348,13 +1350,9 @@ async function generateTextInternal<
                             // tool calls are rejected with tool choice none,
                             // so user callbacks must not process them:
                             repairToolCall:
-                              stepToolChoice.type === 'none'
-                                ? undefined
-                                : repairToolCall,
+                              choice === 'none' ? undefined : repairToolCall,
                             refineToolInput:
-                              stepToolChoice.type === 'none'
-                                ? undefined
-                                : refineToolInput,
+                              choice === 'none' ? undefined : refineToolInput,
                             instructions: stepInstructions,
                             messages: stepMessages,
                             abortSignal: mergedAbortSignal,
@@ -1639,7 +1637,7 @@ async function generateTextInternal<
                   ) {
                     const execution = await executeTools<TOOLS>({
                       asyncTools,
-                      lastStep: isLastStep(stopConditions, stepNumber),
+                      lastStep: mayStopAfterStep(stopConditions, stepNumber),
                       allToolCalls: stepToolCalls,
                       rawFinishReason: currentModelResponse.finishReason.raw,
                       toolCalls: clientToolCalls.filter(

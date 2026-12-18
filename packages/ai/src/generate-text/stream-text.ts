@@ -161,7 +161,7 @@ import {
   type StoppedBy,
 } from './stopped-by';
 import {
-  isLastStep,
+  mayStopAfterStep,
   isStepCount,
   isStopConditionMet,
   type StopCondition,
@@ -2564,6 +2564,7 @@ class DefaultStreamTextResult<
           );
           currentStepModel = stepModel;
 
+          const stepActiveTools = prepareStepResult?.activeTools ?? activeTools;
           const stepToolOrder = prepareStepResult?.toolOrder ?? toolOrder;
           const {
             stepTools,
@@ -2573,7 +2574,7 @@ class DefaultStreamTextResult<
             stepToolChoice,
             toolCallerMessages,
           } = await prepareStepTools({
-            activeTools: prepareStepResult?.activeTools ?? activeTools,
+            activeTools: stepActiveTools,
             historyTools: asyncTools.historyTools,
             toolChoice: prepareStepResult?.toolChoice ?? toolChoice,
             toolOrder: stepToolOrder,
@@ -2768,8 +2769,7 @@ class DefaultStreamTextResult<
                       messages: stepMessages,
                       tools,
                       toolChoice: choice,
-                      activeTools:
-                        prepareStepResult?.activeTools ?? activeTools,
+                      activeTools: stepActiveTools,
                       toolOrder: stepToolOrder,
                       steps: [...recordedSteps],
                       providerOptions: stepProviderOptions,
@@ -3166,7 +3166,7 @@ class DefaultStreamTextResult<
             RUNTIME_CONTEXT
           >({
             asyncTools,
-            lastStep: isLastStep(stopConditions, currentStep),
+            lastStep: mayStopAfterStep(stopConditions, currentStep),
             onRunningToolResults: results => {
               runningToolResults = results;
             },

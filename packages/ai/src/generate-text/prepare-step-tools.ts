@@ -40,12 +40,15 @@ export function createStepToolPreparer<TOOLS extends ToolSet>({
     toolsContext: InferToolSetContext<TOOLS>;
     experimental_sandbox?: SandboxSession;
   }) {
-    const active = filterActiveTools({ tools, activeTools });
-    const { executionTools, modelTools, toolCallerMessages } =
-      prepareToolsForToolCallers({
-        tools: search(active, context),
-        toolCallers: callers,
-      });
+    const active = filterActiveTools({ tools, activeTools, historyTools });
+    const {
+      executionTools,
+      modelTools: stepModelTools,
+      toolCallerMessages,
+    } = prepareToolsForToolCallers({
+      tools: search(active, context),
+      toolCallers: callers,
+    });
 
     // History may require declarations for inactive tools. Send them only to
     // the provider, keeping parsing, callbacks and execution scoped to active tools.
@@ -55,14 +58,14 @@ export function createStepToolPreparer<TOOLS extends ToolSet>({
       stepTools: await prepareTools<ToolSet>({
         tools:
           activeTools && historyTools
-            ? { ...historyTools, ...modelTools }
-            : modelTools,
+            ? { ...historyTools, ...stepModelTools }
+            : stepModelTools,
         toolOrder,
         ...context,
       }),
       choice,
       stepToolChoice: prepareToolChoice({ toolChoice: choice }),
-      stepModelTools: modelTools,
+      stepModelTools,
       stepExecutionTools: choice === 'none' ? {} : executionTools,
       toolCallerMessages,
     };
