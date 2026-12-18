@@ -2,6 +2,7 @@ import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
 import {
   Output,
+  createGateway,
   isStepCount,
   tool,
   type ToolApprovalRequestOutput,
@@ -19,6 +20,37 @@ import {
 } from './test-helpers';
 
 describe('AiSdkDrive integration', () => {
+  it('uses session authentication even when a global provider is installed', async () => {
+    const { restore } = installTestDefaultProvider({
+      steps: [textStreamParts({ text: 'Done.' })],
+    });
+    const sandboxSession = await createJustBashNetworkSandboxSession();
+    try {
+      const agent = new HarnessAgent({
+        harness: createAiSdk(),
+        auth: async () => ({
+          env: {
+            AI_GATEWAY_API_KEY: 'session-key',
+            AI_GATEWAY_BASE_URL: 'https://session.example',
+          },
+        }),
+        getSandboxSession: async () => sandboxSession,
+      });
+      const session = await agent.createSession({ sandboxSession });
+      await agent.generate({ session, prompt: 'Hello' });
+
+      expect(createGateway).toHaveBeenCalledWith(
+        expect.objectContaining({
+          apiKey: 'session-key',
+          baseURL: 'https://session.example/v4/ai',
+        }),
+      );
+    } finally {
+      restore();
+      await sandboxSession.destroy();
+    }
+  });
+
   it('reconstructs full history across turns and enforces openai.store = false', async () => {
     const { calls, restore } = installTestDefaultProvider({
       steps: [
