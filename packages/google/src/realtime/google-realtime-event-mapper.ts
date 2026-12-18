@@ -693,7 +693,10 @@ export function buildGoogleSessionConfig(
   }
 
   if (config?.inputAudioTranscription != null) {
-    setup.inputAudioTranscription = {};
+    const { language } = config.inputAudioTranscription;
+    setup.inputAudioTranscription = language
+      ? { languageCodes: [language] }
+      : {};
   }
 
   if (config?.outputAudioTranscription != null) {
