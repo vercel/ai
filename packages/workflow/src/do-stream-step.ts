@@ -1,175 +1,172 @@
 import type {
-  JSONObject,
-  LanguageModelV4CallOptions,
   LanguageModelV4Prompt,
-  LanguageModelV4Source,
   SharedV4ProviderMetadata,
 } from '@ai-sdk/provider';
-import { isAbortError } from '@ai-sdk/provider-utils';
 import {
   experimental_streamLanguageModelCall as streamModelCall,
   gateway,
-  type Experimental_LanguageModelStreamPart,
-  type FinishReason,
-  type LanguageModel,
-  type LanguageModelUsage,
-  type ModelMessage,
-  type StopCondition,
-  type ToolCallRepairFunction,
-  type ToolChoice,
-  type ToolSet,
+  NoOutputGeneratedError,
 } from 'ai';
-import { prepareRetries } from 'ai/internal';
-import type { ProviderOptions } from './workflow-agent.js';
+import { isOutputChunk, logWarnings, prepareRetries } from 'ai/internal';
+import { createIdGenerator } from '@ai-sdk/provider-utils';
+import { languageModelPromptToModelMessages } from './language-model-prompt-to-model-messages.js';
+import {
+  resolveWorkflowAgentModel,
+  type WorkflowAgentModel,
+} from './workflow-agent-model.js';
+import {
+  createModelCallTimeouts,
+  readUntilAborted,
+} from './model-call-timeouts.js';
 import {
   resolveSerializableTools,
   type SerializableToolDef,
 } from './serializable-schema.js';
+import {
+  runModelCallWithTelemetry,
+  type LanguageModelCallTelemetry,
+} from './model-call-telemetry.js';
 
-export type ModelCallStreamPart<TTools extends ToolSet = ToolSet> =
-  | Experimental_LanguageModelStreamPart<TTools>
-  | {
-      type: 'tool-approval-request';
-      approvalId: string;
-      toolCallId: string;
-      signature?: string;
-    }
-  | { type: 'reset-step' };
+import {
+  asFatalModelStepError,
+  MODEL_STEP_MAX_RETRIES,
+} from './model-step-retries.js';
+import type {
+  ModelCallFinish as StreamFinish,
+  ModelCallOptions as DoStreamStepOptions,
+  ModelCallPerformance,
+  ModelCallRawContentPart as DoStreamStepRawContentPart,
+  ModelCallResult as DoStreamStepResult,
+  ModelCallStreamPart,
+  ParsedToolCall,
+  ProviderExecutedToolResult,
+  ToolInputLifecycleEvent,
+} from './model-call.js';
 
-export type ModelStopCondition = StopCondition<NoInfer<ToolSet>, any>;
-
-/**
- * Provider-executed tool result captured from the stream.
- */
-export interface ProviderExecutedToolResult {
-  toolCallId: string;
-  toolName: string;
-  result: unknown;
-  isError?: boolean;
-}
-
-/**
- * Options for the doStreamStep function.
- */
-export interface DoStreamStepOptions {
-  maxOutputTokens?: number;
-  temperature?: number;
-  topP?: number;
-  topK?: number;
-  presencePenalty?: number;
-  frequencyPenalty?: number;
-  stopSequences?: string[];
-  seed?: number;
-  maxRetries?: number;
-  abortSignal?: AbortSignal;
-  timeoutAt?: number;
-  headers?: Record<string, string | undefined>;
-  reasoning?: LanguageModelV4CallOptions['reasoning'];
-  providerOptions?: ProviderOptions;
-  toolChoice?: ToolChoice<ToolSet>;
-  includeRawChunks?: boolean;
-  repairToolCall?: ToolCallRepairFunction<ToolSet>;
-  responseFormat?: LanguageModelV4CallOptions['responseFormat'];
-}
-
-/**
- * Parsed tool call from the stream (parsed by streamModelCall's transform).
- */
-export interface ParsedToolCall {
-  type: 'tool-call';
-  toolCallId: string;
-  toolName: string;
-  input: unknown;
-  providerExecuted?: boolean;
-  providerMetadata?: SharedV4ProviderMetadata;
-  title?: string;
-  toolMetadata?: JSONObject;
-  dynamic?: boolean;
-  invalid?: boolean;
-  error?: unknown;
-}
-
-/**
- * Finish metadata from the stream.
- */
-export interface StreamFinish {
-  finishReason: FinishReason;
-  rawFinishReason: string | undefined;
-  usage: LanguageModelUsage;
-  providerMetadata?: Record<string, unknown>;
-}
-
-export type DoStreamStepRawContentPart =
-  | {
-      type: 'text';
-      text: string;
-      providerMetadata?: SharedV4ProviderMetadata;
-    }
-  | {
-      type: 'file';
-      data: string;
-      mediaType: string;
-      providerMetadata?: SharedV4ProviderMetadata;
-    }
-  | LanguageModelV4Source
-  | {
-      type: 'tool-call';
-      toolCallIndex: number;
-    };
-
-/**
- * Compact callback replay data. The start event establishes the tool name for
- * a call, so delta events do not repeat it and available events reuse the
- * parsed input already present in `toolCalls`.
- */
-export type ToolInputLifecycleEvent =
-  | ['start', toolCallId: string, toolName: string]
-  | ['delta', toolCallId: string, inputTextDelta: string]
-  | ['available', toolCallId: string];
-
-/**
- * Minimal aggregates needed to reconstruct a `StepResult` outside the step
- * boundary. By returning only these fields (instead of a fully-populated
- * StepResult plus the raw `chunks[]` array), the durable event log doesn't
- * carry StepResult's redundant derived fields — duplicate tool-call lists,
- * `text`, `files`, `sources`, `reasoningText`, or the tool-result arrays
- * populated after execution. It also avoids the per-chunk `chunks[]` snapshot
- * the iterator never reads. The caller reconstructs the full StepResult via
- * `buildStepResult`.
- */
-export interface DoStreamStepRawResult {
-  content: DoStreamStepRawContentPart[];
-  reasoning: Array<{ text: string }>;
-  responseMetadata?: { id?: string; timestamp?: Date; modelId?: string };
-  warnings?: unknown[];
-}
-
-export type DoStreamStepResult =
-  | { aborted: true }
-  | {
-      aborted?: false;
-      toolCalls: ParsedToolCall[];
-      finish: StreamFinish | undefined;
-      raw: DoStreamStepRawResult;
-      providerExecutedToolResults: Map<string, ProviderExecutedToolResult>;
-      /**
-       * Optional for compatibility with model-step results persisted before
-       * tool input lifecycle callback replay was added.
-       */
-      toolInputLifecycleEvents?: ToolInputLifecycleEvent[];
-      /** Present when the model stream emitted an error part. */
-      terminalError?: unknown;
-    };
+// Preserve existing imports while the durable step keeps its name and payload.
+export type {
+  ModelCallFinish as StreamFinish,
+  ModelCallOptions as DoStreamStepOptions,
+  ModelCallRawContentPart as DoStreamStepRawContentPart,
+  ModelCallRawResult as DoStreamStepRawResult,
+  ModelCallResult as DoStreamStepResult,
+  ModelCallStreamPart,
+  ModelStopCondition,
+  ParsedToolCall,
+  ProviderExecutedToolResult,
+  ToolInputLifecycleEvent,
+} from './model-call.js';
 
 export async function doStreamStep(
   conversationPrompt: LanguageModelV4Prompt,
-  modelInit: LanguageModel,
-  writable?: WritableStream<ModelCallStreamPart<ToolSet>>,
+  modelInit: WorkflowAgentModel,
+  writable?: WritableStream<ModelCallStreamPart>,
   serializedTools?: Record<string, SerializableToolDef>,
   options?: DoStreamStepOptions,
 ): Promise<DoStreamStepResult> {
   'use step';
 
+  try {
+    return await runModelCallWithTelemetry({
+      telemetry: options?.telemetry,
+      serializedTools,
+      execute: languageModelCallTelemetry =>
+        streamModelStep(
+          conversationPrompt,
+          modelInit,
+          writable,
+          serializedTools,
+          options,
+          languageModelCallTelemetry,
+        ),
+    });
+  } catch (error) {
+    // Model-call retries are handled below. A fatal failure keeps the
+    // workflow runtime from adding another retry layer around the step.
+    throw asFatalModelStepError(error);
+  }
+}
+
+doStreamStep.maxRetries = MODEL_STEP_MAX_RETRIES;
+
+// Short: the id is repeated on every part of a response, and it only has to
+// tell apart the executions of one model call.
+const generateAttemptId = createIdGenerator({ size: 8 });
+
+/** Where one execution of a model step writes its stream parts. */
+interface ModelStepOutput {
+  writer: WritableStreamDefaultWriter<ModelCallStreamPart>;
+  /** Identifies this execution on every part it writes. */
+  attemptId: string;
+  /** Settles when the part that announces this execution was written. */
+  announced: Promise<void>;
+}
+
+async function streamModelStep(
+  conversationPrompt: LanguageModelV4Prompt,
+  modelInit: WorkflowAgentModel,
+  writable: WritableStream<ModelCallStreamPart> | undefined,
+  serializedTools: Record<string, SerializableToolDef> | undefined,
+  options: DoStreamStepOptions | undefined,
+  languageModelCallTelemetry: LanguageModelCallTelemetry | undefined,
+): Promise<DoStreamStepResult> {
+  if (writable == null) {
+    return streamModelCallToOutput(
+      conversationPrompt,
+      modelInit,
+      undefined,
+      serializedTools,
+      options,
+      languageModelCallTelemetry,
+    );
+  }
+
+  // A model step can run more than once: the workflow runtime runs it again
+  // when an execution did not report its outcome, and an execution that the
+  // runtime has given up on can still be writing. Every part carries the id of
+  // the execution that wrote it, so a reader can keep one execution's parts.
+  const attemptId = generateAttemptId();
+  // Acquire the writer once to avoid per-chunk lock overhead.
+  const writer = writable.getWriter();
+  // Before the model is called, so that these writes overlap the provider
+  // request: first the parts the workflow held back for this step, then the
+  // part that announces this execution. It invalidates parts left by an
+  // earlier execution. Later writes are queued behind these; they are awaited
+  // before the first of them.
+  const announced = Promise.all([
+    ...(options?.streamPrelude ?? []).map(part => writer.write(part)),
+    writer.write({ type: 'reset-step', attemptId }),
+  ]).then(() => {});
+  announced.catch(() => {});
+
+  try {
+    const result = await streamModelCallToOutput(
+      conversationPrompt,
+      modelInit,
+      { writer, attemptId, announced },
+      serializedTools,
+      options,
+      languageModelCallTelemetry,
+    );
+    // A call that ends before it streams anything still has to deliver the
+    // parts that the workflow handed to it.
+    await announced;
+    return result;
+  } finally {
+    writer.releaseLock();
+  }
+}
+
+async function streamModelCallToOutput(
+  conversationPrompt: LanguageModelV4Prompt,
+  modelInit: WorkflowAgentModel,
+  output: ModelStepOutput | undefined,
+  serializedTools: Record<string, SerializableToolDef> | undefined,
+  options: DoStreamStepOptions | undefined,
+  languageModelCallTelemetry: LanguageModelCallTelemetry | undefined,
+): Promise<DoStreamStepResult> {
+  const writer = output?.writer;
+  const attemptId = output?.attemptId;
   const timeout =
     options?.timeoutAt == null ? undefined : options.timeoutAt - Date.now();
 
@@ -180,31 +177,51 @@ export async function doStreamStep(
     return { aborted: true };
   }
 
-  const abortSignal =
+  const callAbortSignal =
     timeout == null
       ? options?.abortSignal
       : options?.abortSignal == null
         ? AbortSignal.timeout(timeout)
         : AbortSignal.any([options.abortSignal, AbortSignal.timeout(timeout)]);
 
+  // The step, first-chunk, and chunk timeouts apply to this model call only.
+  const timeouts = createModelCallTimeouts({
+    abortSignal: callAbortSignal,
+    stepTimeoutMs: options?.stepTimeoutMs,
+    firstChunkTimeoutMs: options?.firstChunkTimeoutMs,
+    chunkTimeoutMs: options?.chunkTimeoutMs,
+  });
+  const abortSignal = timeouts.abortSignal;
+
   // Resolve model inside step (must happen here for serialization boundary)
-  const model: LanguageModel =
-    typeof modelInit === 'string'
-      ? gateway.languageModel(modelInit)
-      : modelInit;
+  const resolvedModel = await resolveWorkflowAgentModel(modelInit);
+  const model =
+    typeof resolvedModel === 'string'
+      ? gateway.languageModel(resolvedModel)
+      : resolvedModel;
 
   // Reconstruct tools from serializable definitions with Ajv validation.
   // Tools are serialized before crossing the step boundary because zod schemas
   // contain functions that can't be serialized by the workflow runtime.
   const toolInputLifecycleEvents: ToolInputLifecycleEvent[] = [];
+  const repairedToolCallIds = new Set<string>();
+  const repairToolCall = options?.repairToolCall;
+  const trackedRepairToolCall = repairToolCall
+    ? async (repairOptions: Parameters<typeof repairToolCall>[0]) => {
+        const repaired = await repairToolCall(repairOptions);
+        if (repaired != null) {
+          repairedToolCallIds.add(repairOptions.toolCall.toolCallId);
+        }
+        return repaired;
+      }
+    : undefined;
   const tools = serializedTools
     ? resolveSerializableTools(serializedTools)
     : undefined;
-
   // streamModelCall derives the model responseFormat from its output spec.
   // WorkflowAgent parses output outside the model-call helper, so this minimal
   // output spec only carries the responseFormat across the step boundary.
-  const output =
+  const outputSpec: Parameters<typeof streamModelCall>[0]['output'] =
     options?.responseFormat == null
       ? undefined
       : {
@@ -215,12 +232,8 @@ export async function doStreamStep(
               'WorkflowAgent does not use streamModelCall output parsing.',
             );
           },
-          async parsePartialOutput() {
-            return undefined;
-          },
-          createElementStreamTransform() {
-            return undefined;
-          },
+          async parsePartialOutput() {},
+          createElementStreamTransform() {},
         };
 
   // streamModelCall handles prompt standardization, tool preparation,
@@ -230,6 +243,8 @@ export async function doStreamStep(
     maxRetries: options?.maxRetries,
     abortSignal,
   });
+  // The step timeout covers dispatch, SDK retries, and stream consumption.
+  timeouts.startStepTimeout();
   const modelStream = await (async () => {
     try {
       const { stream } = await retry(() =>
@@ -238,16 +253,17 @@ export async function doStreamStep(
           // streamModelCall expects Prompt (ModelMessage[]) but we pass the
           // pre-converted LanguageModelV4Prompt. standardizePrompt inside
           // streamModelCall handles both formats.
-          messages: conversationPrompt as unknown as ModelMessage[],
+          messages: languageModelPromptToModelMessages(conversationPrompt),
           allowSystemInMessages: true,
           tools,
           toolChoice: options?.toolChoice,
+          toolOrder: options?.toolOrder,
           includeRawChunks: options?.includeRawChunks,
           providerOptions: options?.providerOptions,
           abortSignal,
           headers: options?.headers,
           reasoning: options?.reasoning,
-          output,
+          output: outputSpec,
           maxOutputTokens: options?.maxOutputTokens,
           temperature: options?.temperature,
           topP: options?.topP,
@@ -256,14 +272,20 @@ export async function doStreamStep(
           frequencyPenalty: options?.frequencyPenalty,
           stopSequences: options?.stopSequences,
           seed: options?.seed,
-          repairToolCall: options?.repairToolCall,
+          repairToolCall: trackedRepairToolCall,
+          download: options?.download,
+          ...languageModelCallTelemetry,
         }),
       );
 
       return stream;
     } catch (error) {
-      if (abortSignal?.aborted && isAbortError(error)) {
-        return undefined;
+      timeouts.clear();
+
+      // An abort reason is an ordinary error, so the aborted signal decides
+      // whether the failure is an abort.
+      if (abortSignal?.aborted) {
+        return;
       }
 
       throw error;
@@ -285,25 +307,36 @@ export async function doStreamStep(
   // Minimal aggregation — only what buildStepResult needs outside the step.
   const content: DoStreamStepRawContentPart[] = [];
   const textPartIndexes = new Map<string, number>();
-  const reasoningParts: Array<{ text: string }> = [];
+  const reasoningParts: Array<{
+    text: string;
+    providerMetadata?: SharedV4ProviderMetadata;
+  }> = [];
+  const reasoningPartIndexes = new Map<string, number>();
   let responseMetadata:
     | { id?: string; timestamp?: Date; modelId?: string }
     | undefined;
   let warnings: unknown[] | undefined;
+  let performance: ModelCallPerformance | undefined;
   let terminalError: unknown;
   let hasTerminalError = false;
+  let hasReceivedOutputChunk = false;
   const ongoingToolCallToolNames = new Map<string, string>();
 
-  // Acquire writer once before the loop to avoid per-chunk lock overhead
-  const writer = writable?.getWriter();
+  // The provider response stream has started. Like in streamText, the wait
+  // for its first output chunk starts here.
+  timeouts.startFirstChunkTimeout();
 
   try {
-    // A workflow step can be retried after already writing partial output.
-    // Reset the current UI step before every attempt so a retry invalidates
-    // chunks left behind by an earlier execution.
-    await writer?.write({ type: 'reset-step' });
+    await output?.announced;
 
-    for await (const part of modelStream) {
+    for await (const part of readUntilAborted(modelStream, abortSignal)) {
+      // Only model output counts for the first-chunk and chunk timeouts.
+      // Metadata, start and end markers, and empty deltas do not.
+      if (isOutputChunk(part)) {
+        hasReceivedOutputChunk = true;
+        timeouts.onOutputChunk();
+      }
+
       switch (part.type) {
         case 'tool-input-start':
           ongoingToolCallToolNames.set(part.id, part.toolName);
@@ -351,8 +384,34 @@ export async function doStreamStep(
           });
           textPartIndexes.delete(part.id);
           break;
+        case 'reasoning-start':
+          upsertReasoningContentPart({
+            content,
+            reasoningParts,
+            reasoningPartIndexes,
+            id: part.id,
+            providerMetadata: part.providerMetadata,
+          });
+          break;
         case 'reasoning-delta':
-          reasoningParts.push({ text: part.text });
+          upsertReasoningContentPart({
+            content,
+            reasoningParts,
+            reasoningPartIndexes,
+            id: part.id,
+            textDelta: part.text,
+            providerMetadata: part.providerMetadata,
+          });
+          break;
+        case 'reasoning-end':
+          upsertReasoningContentPart({
+            content,
+            reasoningParts,
+            reasoningPartIndexes,
+            id: part.id,
+            providerMetadata: part.providerMetadata,
+          });
+          reasoningPartIndexes.delete(part.id);
           break;
         case 'file':
           content.push({
@@ -365,20 +424,28 @@ export async function doStreamStep(
           });
           break;
         case 'source':
+        case 'custom':
           content.push(part);
+          break;
+        case 'tool-approval-request':
+          content.push({
+            type: 'tool-approval-request',
+            approvalId: part.approvalId,
+            toolCallId: part.toolCall.toolCallId,
+          });
           break;
         case 'tool-call': {
           // parseToolCall adds dynamic/invalid/error at runtime
-          const toolCallPart = part as typeof part & Partial<ParsedToolCall>;
+          const toolCallPart = part;
           const toolCallIndex = toolCalls.length;
           const lifecycleToolName = ongoingToolCallToolNames.get(
             toolCallPart.toolCallId,
           );
           ongoingToolCallToolNames.delete(toolCallPart.toolCallId);
-          if (
-            lifecycleToolName != null &&
-            serializedTools?.[lifecycleToolName]?.hasOnInputAvailable
-          ) {
+          // A provider can send the tool call without streaming the input
+          // first, so the tool name does not always come from a start event.
+          const availableToolName = lifecycleToolName ?? toolCallPart.toolName;
+          if (serializedTools?.[availableToolName]?.hasOnInputAvailable) {
             toolInputLifecycleEvents.push([
               'available',
               toolCallPart.toolCallId,
@@ -407,24 +474,35 @@ export async function doStreamStep(
               toolName: part.toolName,
               result: part.output,
               isError: false,
+              dynamic: part.dynamic,
+              providerMetadata: part.providerMetadata,
+            });
+            content.push({
+              type: 'provider-tool-result',
+              toolCallId: part.toolCallId,
             });
           }
           break;
         case 'tool-error': {
-          const errorPart = part as typeof part & {
-            providerExecuted?: boolean;
-          };
+          const errorPart = part;
           if (errorPart.providerExecuted) {
             providerExecutedToolResults.set(errorPart.toolCallId, {
               toolCallId: errorPart.toolCallId,
               toolName: errorPart.toolName,
               result: errorPart.error,
               isError: true,
+              dynamic: errorPart.dynamic,
+              providerMetadata: errorPart.providerMetadata,
+            });
+            content.push({
+              type: 'provider-tool-result',
+              toolCallId: errorPart.toolCallId,
             });
           }
           break;
         }
         case 'model-call-end':
+          timeouts.clearOutputTimeouts();
           finish = {
             finishReason: part.finishReason,
             rawFinishReason: part.rawFinishReason,
@@ -433,6 +511,7 @@ export async function doStreamStep(
               | Record<string, unknown>
               | undefined,
           };
+          performance = part.performance;
           break;
         case 'model-call-start':
           warnings = part.warnings;
@@ -450,9 +529,24 @@ export async function doStreamStep(
             approvalId: part.approvalId,
             toolCallId: part.toolCall.toolCallId,
             ...(part.signature != null ? { signature: part.signature } : {}),
+            attemptId,
           });
-        } else {
-          await writer.write(part);
+        } else if (
+          // The original schema must validate and normalize these calls outside
+          // the step before they become available to UI stream consumers. The
+          // matching `tool-error` for an invalid call (emitted by
+          // streamModelCall immediately after the `tool-call`) is deferred as
+          // well, so `writeDeferredToolCalls` stays the sole emitter.
+          // Otherwise the UI stream would receive a duplicate `tool-error`
+          // chunk, and the one written here would arrive before its deferred
+          // `tool-call`.
+          !(
+            (part.type === 'tool-call' ||
+              (part.type === 'tool-error' && !part.providerExecuted)) &&
+            serializedTools?.[part.toolName]?.hasOwnValidator
+          )
+        ) {
+          await writer.write({ ...part, attemptId });
         }
       }
 
@@ -466,13 +560,13 @@ export async function doStreamStep(
       }
     }
   } catch (error) {
-    if (abortSignal?.aborted && isAbortError(error)) {
+    if (abortSignal?.aborted) {
       return { aborted: true };
     }
 
     throw error;
   } finally {
-    writer?.releaseLock();
+    timeouts.clear();
   }
 
   if (
@@ -482,24 +576,38 @@ export async function doStreamStep(
     return { aborted: true };
   }
 
+  if (finish == null && !hasReceivedOutputChunk && !hasTerminalError) {
+    terminalError = new NoOutputGeneratedError({
+      message:
+        'No output generated. The model stream ended without a finish chunk.',
+    });
+    hasTerminalError = true;
+  }
+
+  logWarnings({
+    warnings: (warnings ?? []) as Parameters<typeof logWarnings>[0]['warnings'],
+    provider: model.provider,
+    model: model.modelId,
+  });
+
   return {
+    ...(attemptId != null ? { attemptId } : {}),
     toolCalls,
     finish,
     raw: {
       content,
       reasoning: reasoningParts,
       responseMetadata,
+      performance,
       warnings,
     },
+    model: { provider: model.provider, modelId: model.modelId },
     providerExecutedToolResults,
     toolInputLifecycleEvents,
+    repairedToolCallIds: [...repairedToolCallIds],
     ...(hasTerminalError ? { terminalError } : {}),
   };
 }
-
-// Model-call retries are handled above so the workflow runtime must not add
-// another retry layer around the durable step.
-doStreamStep.maxRetries = 0;
 
 function upsertTextContentPart({
   content,
@@ -539,4 +647,37 @@ function upsertTextContentPart({
   if (providerMetadata != null) {
     part.providerMetadata = providerMetadata;
   }
+}
+
+function upsertReasoningContentPart({
+  content,
+  reasoningParts,
+  reasoningPartIndexes,
+  id,
+  textDelta,
+  providerMetadata,
+}: {
+  content: DoStreamStepRawContentPart[];
+  reasoningParts: Array<{
+    text: string;
+    providerMetadata?: SharedV4ProviderMetadata;
+  }>;
+  reasoningPartIndexes: Map<string, number>;
+  id: string;
+  textDelta?: string;
+  providerMetadata?: SharedV4ProviderMetadata;
+}) {
+  let partIndex = reasoningPartIndexes.get(id);
+  if (partIndex == null) {
+    partIndex =
+      reasoningParts.push({
+        text: '',
+        ...(providerMetadata != null ? { providerMetadata } : {}),
+      }) - 1;
+    reasoningPartIndexes.set(id, partIndex);
+    content.push({ type: 'reasoning', reasoningIndex: partIndex });
+  }
+  const part = reasoningParts[partIndex];
+  if (textDelta != null) part.text += textDelta;
+  if (providerMetadata != null) part.providerMetadata = providerMetadata;
 }

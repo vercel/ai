@@ -16,7 +16,7 @@ import { z } from 'zod';
 const app = express();
 app.use(express.json({ strict: false })); // Allow primitives (for analyze endpoint)
 
-const defaultModel = 'openai/gpt-5.6';
+const defaultModel = 'openai/gpt-6-astra';
 
 app.post('/api/chat', async (req: Request, res: Response) => {
   const { messages, selectedModel } = req.body;
@@ -99,5 +99,5 @@ app.post('/api/analyze', async (req: Request, res: Response) => {
 });
 
 app.listen(3000, () => {
-  console.log(`Example app listening on port ${3000}`);
+  console.log('Example app listening on port 3000');
 });

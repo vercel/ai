@@ -97,13 +97,13 @@ describe('AmazonBedrockProvider', () => {
   describe('createAmazonBedrock', () => {
     it('should create a provider instance with default options', () => {
       const provider = createAmazonBedrock();
-      const model = provider('anthropic.claude-v2');
+      provider('anthropic.claude-v2');
 
       const constructorCall = AmazonBedrockChatLanguageModelMock.mock.calls[0];
       expect(constructorCall[0]).toBe('anthropic.claude-v2');
       expect(constructorCall[1].headers()).toMatchObject({});
       expect(constructorCall[1].headers()['user-agent']).toContain(
-        'ai-sdk/amazon-bedrock/0.0.0-test',
+        'ai-sdk-amazon-bedrock/0.0.0-test',
       );
       expect(constructorCall[1].baseUrl()).toBe(
         'https://bedrock-runtime.us-east-1.amazonaws.com',
@@ -124,7 +124,7 @@ describe('AmazonBedrockProvider', () => {
       const constructorCall = AmazonBedrockChatLanguageModelMock.mock.calls[0];
       expect(constructorCall[1].headers()).toMatchObject(customHeaders);
       expect(constructorCall[1].headers()['user-agent']).toContain(
-        'ai-sdk/amazon-bedrock/0.0.0-test',
+        'ai-sdk-amazon-bedrock/0.0.0-test',
       );
       expect(constructorCall[1].baseUrl()).toBe('https://custom.url');
     });
@@ -160,7 +160,6 @@ describe('AmazonBedrockProvider', () => {
           if (environmentVariableName === 'AWS_ENDPOINT_URL') {
             return 'https://global.example.com';
           }
-          return undefined;
         },
       );
 
@@ -274,7 +273,7 @@ describe('AmazonBedrockProvider', () => {
       expect(constructorCall[0]).toBe('anthropic.claude-v2');
       expect(constructorCall[1].headers()).toMatchObject({});
       expect(constructorCall[1].headers()['user-agent']).toContain(
-        'ai-sdk/amazon-bedrock/0.0.0-test',
+        'ai-sdk-amazon-bedrock/0.0.0-test',
       );
       expect(constructorCall[1].baseUrl()).toBe(
         'https://bedrock-runtime.us-east-1.amazonaws.com',
@@ -311,7 +310,7 @@ describe('AmazonBedrockProvider', () => {
       const constructorCall = AmazonBedrockEmbeddingModelMock.mock.calls[0];
       expect(constructorCall[1].headers()).toMatchObject(customHeaders);
       expect(constructorCall[1].headers()['user-agent']).toContain(
-        'ai-sdk/amazon-bedrock/0.0.0-test',
+        'ai-sdk-amazon-bedrock/0.0.0-test',
       );
     });
 
@@ -345,7 +344,7 @@ describe('AmazonBedrockProvider', () => {
         expect(constructorCall[0]).toBe('anthropic.claude-v2');
         expect(constructorCall[1].headers()).toMatchObject({});
         expect(constructorCall[1].headers()['user-agent']).toContain(
-          'ai-sdk/amazon-bedrock/',
+          'ai-sdk-amazon-bedrock/',
         );
         expect(constructorCall[1].baseUrl()).toBe(
           'https://bedrock-runtime.us-east-1.amazonaws.com',
@@ -363,7 +362,7 @@ describe('AmazonBedrockProvider', () => {
           },
         );
 
-        const provider = createAmazonBedrock({
+        createAmazonBedrock({
           region: 'us-east-1',
         });
 
@@ -385,11 +384,10 @@ describe('AmazonBedrockProvider', () => {
             if (environmentVariableName === 'AWS_BEARER_TOKEN_BEDROCK') {
               return 'env-api-key';
             }
-            return undefined;
           },
         );
 
-        const provider = createAmazonBedrock({
+        createAmazonBedrock({
           apiKey: 'options-api-key',
           region: 'us-east-1',
         });
@@ -426,7 +424,7 @@ describe('AmazonBedrockProvider', () => {
       it('should pass custom fetch function to API key authentication', () => {
         const customFetch = vi.fn();
 
-        const provider = createAmazonBedrock({
+        createAmazonBedrock({
           apiKey: 'test-api-key',
           region: 'us-east-1',
           fetch: customFetch,
@@ -445,7 +443,7 @@ describe('AmazonBedrockProvider', () => {
 
         const customFetch = vi.fn();
 
-        const provider = createAmazonBedrock({
+        createAmazonBedrock({
           region: 'us-east-1',
           accessKeyId: 'test-access-key',
           secretAccessKey: 'test-secret-key',
@@ -474,7 +472,7 @@ describe('AmazonBedrockProvider', () => {
           'custom-header': 'value',
         });
         expect(constructorCall[1].headers()['user-agent']).toContain(
-          'ai-sdk/amazon-bedrock/0.0.0-test',
+          'ai-sdk-amazon-bedrock/0.0.0-test',
         );
         expect(mockCreateApiKeyFetchFunction).toHaveBeenCalledWith(
           'test-api-key',
@@ -497,7 +495,7 @@ describe('AmazonBedrockProvider', () => {
           'custom-header': 'value',
         });
         expect(constructorCall[1].headers()['user-agent']).toContain(
-          'ai-sdk/amazon-bedrock/0.0.0-test',
+          'ai-sdk-amazon-bedrock/0.0.0-test',
         );
         expect(mockCreateApiKeyFetchFunction).toHaveBeenCalledWith(
           'test-api-key',
@@ -607,6 +605,17 @@ describe('AmazonBedrockProvider', () => {
       const constructorCall = AmazonBedrockEmbeddingModelMock.mock.calls[0];
       expect(constructorCall[0]).toBe(modelId);
       expect(model).toBeInstanceOf(AmazonBedrockEmbeddingModel);
+    });
+
+    it('should pass chat model settings to the model', () => {
+      const provider = createAmazonBedrock();
+      const modelId =
+        'arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/qibm5eutlkcy';
+
+      provider(modelId, { modelFamily: 'anthropic' });
+
+      const constructorCall = AmazonBedrockChatLanguageModelMock.mock.calls[0];
+      expect(constructorCall[1].modelFamily).toBe('anthropic');
     });
 
     it('should pass embedding model settings to the model', () => {

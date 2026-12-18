@@ -1,33 +1,60 @@
 import {
   NoSuchModelError,
   type EmbeddingModelV4,
+  type ExtensibleProviderOptions,
   type RerankingModelV4,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
+  resolveWith,
+  type Resolvable,
   loadApiKey,
   withoutTrailingSlash,
   withUserAgentSuffix,
   type FetchFunction,
 } from '@ai-sdk/provider-utils';
 import { VoyageEmbeddingModel } from './voyage-embedding-model';
-import type { VoyageEmbeddingModelId } from './voyage-embedding-model-options';
-import type { VoyageRerankingModelId } from './reranking/voyage-reranking-model-options';
+import type {
+  VoyageEmbeddingModelId,
+  VoyageEmbeddingModelOptions,
+} from './voyage-embedding-model-options';
+import type {
+  VoyageRerankingModelId,
+  VoyageRerankingModelOptions,
+} from './reranking/voyage-reranking-model-options';
 import { VoyageRerankingModel } from './reranking/voyage-reranking-model';
 import { VERSION } from './version';
 
+type VoyageTypedModel<MODEL, OPTIONS> = WithProviderOptions<
+  MODEL,
+  { voyage?: ExtensibleProviderOptions<OPTIONS> }
+>;
+
 export interface VoyageProvider extends ProviderV4 {
-  embedding(modelId: VoyageEmbeddingModelId): EmbeddingModelV4;
-  embeddingModel(modelId: VoyageEmbeddingModelId): EmbeddingModelV4;
-  textEmbedding(modelId: VoyageEmbeddingModelId): EmbeddingModelV4;
-  textEmbeddingModel(modelId: VoyageEmbeddingModelId): EmbeddingModelV4;
-  reranking(modelId: VoyageRerankingModelId): RerankingModelV4;
-  rerankingModel(modelId: VoyageRerankingModelId): RerankingModelV4;
+  embedding(
+    modelId: VoyageEmbeddingModelId,
+  ): VoyageTypedModel<EmbeddingModelV4, VoyageEmbeddingModelOptions>;
+  embeddingModel(
+    modelId: VoyageEmbeddingModelId,
+  ): VoyageTypedModel<EmbeddingModelV4, VoyageEmbeddingModelOptions>;
+  textEmbedding(
+    modelId: VoyageEmbeddingModelId,
+  ): VoyageTypedModel<EmbeddingModelV4, VoyageEmbeddingModelOptions>;
+  textEmbeddingModel(
+    modelId: VoyageEmbeddingModelId,
+  ): VoyageTypedModel<EmbeddingModelV4, VoyageEmbeddingModelOptions>;
+  reranking(
+    modelId: VoyageRerankingModelId,
+  ): VoyageTypedModel<RerankingModelV4, VoyageRerankingModelOptions>;
+  rerankingModel(
+    modelId: VoyageRerankingModelId,
+  ): VoyageTypedModel<RerankingModelV4, VoyageRerankingModelOptions>;
 }
 
 export interface VoyageProviderSettings {
   baseURL?: string;
-  apiKey?: string;
+  apiKey?: Resolvable<string>;
   headers?: Record<string, string>;
   fetch?: FetchFunction;
 }
@@ -39,16 +66,18 @@ export function createVoyage(
     withoutTrailingSlash(options.baseURL) ?? 'https://api.voyageai.com/v1';
 
   const getHeaders = () =>
-    withUserAgentSuffix(
-      {
-        Authorization: `Bearer ${loadApiKey({
-          apiKey: options.apiKey,
-          environmentVariableName: 'VOYAGE_API_KEY',
-          description: 'Voyage',
-        })}`,
-        ...options.headers,
-      },
-      `ai-sdk/voyage/${VERSION}`,
+    resolveWith(options.apiKey, apiKey =>
+      withUserAgentSuffix(
+        {
+          Authorization: `Bearer ${loadApiKey({
+            apiKey,
+            environmentVariableName: 'VOYAGE_API_KEY',
+            description: 'Voyage',
+          })}`,
+          ...options.headers,
+        },
+        `ai-sdk-voyage/${VERSION}`,
+      ),
     );
 
   const createEmbeddingModel = (modelId: VoyageEmbeddingModelId) =>

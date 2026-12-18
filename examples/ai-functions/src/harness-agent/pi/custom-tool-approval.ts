@@ -1,23 +1,23 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
-import { createPi } from './_create';
+import { createPi } from '@ai-sdk/harness-pi';
+import { getHarnessAgentAuth } from '../_auth';
+import {
+  createVercelNetworkSandboxSession,
+  resumeVercelNetworkSandboxSession,
+} from '@ai-sdk/sandbox-vercel';
 import { tool, type ToolApprovalRequestOutput } from 'ai';
 import { z } from 'zod';
+import { createToolApprovalResponseMessages } from '../../lib/harness-tool-approval';
 import { printFullStream } from '../../lib/print-full-stream';
 import { run } from '../../lib/run';
-import { createToolApprovalResponseMessages } from '../../lib/harness-tool-approval';
-import { createVercelSandbox } from '@ai-sdk/sandbox-vercel';
-
-const pi = createPi();
 
 run(async () => {
-  const sandbox = createVercelSandbox({
-    runtime: 'node24',
-    timeout: 10 * 60 * 1000,
-  });
+  const executedCities: string[] = [];
   const weather = tool({
     description: 'Get the current temperature for a city.',
     inputSchema: z.object({ city: z.string() }),
     execute: async ({ city }: { city: string }) => {
+      executedCities.push(city);
       const temps: Record<string, number> = {
         Paris: 12,
         Tokyo: 18,
@@ -28,16 +28,20 @@ run(async () => {
   });
 
   const agent = new HarnessAgent({
-    harness: pi,
-    sandbox,
+    auth: getHarnessAgentAuth(),
+    harness: createPi(),
     tools: { weather },
-    toolApproval: {
-      weather: 'user-approval',
-    },
+    toolApproval: { weather: 'user-approval' },
+    getSandboxSession: ({ sandboxId }) =>
+      resumeVercelNetworkSandboxSession({ sandboxId }),
   });
-
-  const session = await agent.createSession();
+  const sandboxSession = await createVercelNetworkSandboxSession({
+    runtime: 'node24',
+    timeout: 10 * 60 * 1000,
+  });
+  let session: Awaited<ReturnType<typeof agent.createSession>> | undefined;
   try {
+    session = await agent.createSession({ sandboxSession });
     const first = await agent.stream({
       session,
       prompt:
@@ -53,6 +57,9 @@ run(async () => {
     if (approval?.toolCall.toolName !== 'weather') {
       throw new Error('Expected a weather tool approval request.');
     }
+    if (executedCities.length > 0) {
+      throw new Error('The weather tool ran before it was approved.');
+    }
 
     const second = await agent.stream({
       session,
@@ -62,7 +69,19 @@ run(async () => {
       }),
     });
     await printFullStream({ result: second });
+    if (executedCities.length !== 1) {
+      throw new Error(
+        `Expected one weather execution, received ${executedCities.length}.`,
+      );
+    }
+    console.log('finishReason:', await second.finishReason);
   } finally {
-    await session.destroy();
+    if (
+      session != null &&
+      'destroy' in session &&
+      typeof session.destroy === 'function'
+    )
+      await session.destroy();
+    await sandboxSession.destroy();
   }
 });

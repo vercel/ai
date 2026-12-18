@@ -14,10 +14,12 @@ export class TextStreamChatTransport<
   }
 
   protected processResponseStream(
-    stream: ReadableStream<Uint8Array<ArrayBufferLike>>,
+    stream: ReadableStream<Uint8Array>,
   ): ReadableStream<UIMessageChunk> {
     return transformTextToUiMessageStream({
-      stream: stream.pipeThrough(new TextDecoderStream()),
+      stream: stream.pipeThrough(
+        new TextDecoderStream() as ReadableWritablePair<string, Uint8Array>,
+      ),
     });
   }
 }

@@ -1,6 +1,6 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { pi } from '@ai-sdk/harness-pi';
-import { createVercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { resumeVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
 import type { InferUITools, UIMessage } from 'ai';
 import {
   aiSdkCodingSandboxBootstrapHash,
@@ -20,15 +20,18 @@ will exceed sandbox memory. When asked to do this, use the corresponding
 
 export const aiSdkCodingPiHarnessAgent = new HarnessAgent({
   harness: pi,
+  getSandboxSession: ({ sandboxId }) =>
+    resumeVercelNetworkSandboxSession({ sandboxId }),
   instructions,
-  sandbox: createVercelSandbox({
-    runtime: 'node24',
-  }),
   sandboxConfig: {
     workDir: aiSdkCodingSandboxWorkDir,
     bootstrapHash: aiSdkCodingSandboxBootstrapHash,
     onBootstrap: bootstrapAiSdkCodingRepo,
     onSession: refreshAiSdkCodingRepo,
+    trustPolicy: {
+      workDirAgentInstructions: true,
+      workDirAgentSkills: true,
+    },
   },
 });
 

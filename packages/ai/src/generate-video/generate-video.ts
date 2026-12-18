@@ -3,9 +3,11 @@ import type {
   Experimental_VideoModelV4CallOptions,
   Experimental_VideoModelV4File,
   Experimental_VideoModelV4Result,
+  Experimental_VideoModelV4OperationStatusResult,
   Experimental_VideoModelV4OperationWebhook,
   Experimental_VideoModelV4FrameImage,
   Experimental_VideoModelV4FrameType,
+  ModelProviderOptionsInput,
   SharedV4ProviderMetadata,
 } from '@ai-sdk/provider';
 import {
@@ -28,6 +30,8 @@ import { resolveVideoModel } from '../model/resolve-model';
 import type { VideoModel } from '../types/video-model';
 import type { VideoModelResponseMetadata } from '../types/video-model-response-metadata';
 import type { Warning } from '../types/warning';
+import { getOwn } from '../util/get-own';
+import { setOwn } from '../util/set-own';
 import { createDownload } from '../util/download/create-download';
 import { prepareRetries } from '../util/prepare-retries';
 import { VERSION } from '../version';
@@ -113,7 +117,11 @@ export type GenerateVideoWebhookFactory = () => PromiseLike<{
  */
 const defaultDownload = createDownload();
 
-export async function experimental_generateVideo({
+export async function experimental_generateVideo<
+  MODEL extends VideoModel = VideoModel,
+  const OPTIONS extends ModelProviderOptionsInput<MODEL, OPTIONS> =
+    ModelProviderOptionsInput<MODEL, never>,
+>({
   model: modelArg,
   prompt: promptArg,
   n = 1,
@@ -126,7 +134,7 @@ export async function experimental_generateVideo({
   frameImages,
   inputReferences,
   generateAudio,
-  providerOptions,
+  providerOptions: providerOptionsInput,
   maxRetries: maxRetriesArg,
   abortSignal,
   headers,
@@ -137,7 +145,7 @@ export async function experimental_generateVideo({
   /**
    * The video model to use.
    */
-  model: VideoModel;
+  model: MODEL;
 
   /**
    * The prompt that should be used to generate the video.
@@ -226,7 +234,7 @@ export async function experimental_generateVideo({
    * Additional provider-specific options that are passed through to the provider
    * as body parameters.
    */
-  providerOptions?: ProviderOptions;
+  providerOptions?: OPTIONS;
 
   /**
    * Maximum number of retries per video model call. Set to 0 to disable retries.
@@ -280,6 +288,7 @@ export async function experimental_generateVideo({
    */
   webhook?: GenerateVideoWebhookFactory;
 }): Promise<GenerateVideoResult> {
+  const providerOptions = providerOptionsInput as ProviderOptions | undefined;
   const model = resolveVideoModel(modelArg);
 
   const headersWithUserAgent = withUserAgentSuffix(
@@ -287,7 +296,7 @@ export async function experimental_generateVideo({
     `ai/${VERSION}`,
   );
 
-  const { retry } = prepareRetries({
+  const { maxRetries, retry } = prepareRetries({
     maxRetries: maxRetriesArg,
     abortSignal,
   });
@@ -363,6 +372,7 @@ export async function experimental_generateVideo({
           callOptions,
           poll,
           webhook,
+          maxRetries,
           retry,
         });
       }
@@ -373,12 +383,18 @@ export async function experimental_generateVideo({
 
   // collect result videos, warnings, and response metadata
   const videos: Array<GeneratedFile> = [];
+  let uploadedVideos = 0;
   const responses: Array<VideoModelResponseMetadata> = [];
   const providerMetadata: SharedV4ProviderMetadata = {};
 
   for (const result of results) {
     for (const videoData of result.videos) {
       switch (videoData.type) {
+        case 'uploaded': {
+          uploadedVideos++;
+          break;
+        }
+
         case 'url': {
           const { data, mediaType: downloadedMediaType } = await downloadFn({
             url: new URL(videoData.url),
@@ -451,7 +467,7 @@ export async function experimental_generateVideo({
     }
   }
 
-  if (videos.length === 0) {
+  if (videos.length === 0 && uploadedVideos === 0) {
     throw new NoVideoGeneratedError({ responses });
   }
 
@@ -463,13 +479,31 @@ export async function experimental_generateVideo({
     });
   }
 
-  return {
+  const result = {
     video: videos[0],
     videos,
+    uploadedVideos,
     warnings,
     responses,
     providerMetadata,
   };
+
+  if (videos.length === 0) {
+    // Keep upload-only results safe to serialize or spread. Normal results
+    // retain their existing enumerable video data property.
+    Object.defineProperty(result, 'video', {
+      enumerable: false,
+      get() {
+        throw new NoVideoGeneratedError({
+          message:
+            'Videos were delivered to the upload destination. Use uploadedVideos instead of video.',
+          responses,
+        });
+      },
+    });
+  }
+
+  return result;
 }
 
 async function executeStartStatusFlow({
@@ -477,12 +511,14 @@ async function executeStartStatusFlow({
   callOptions,
   poll: pollConfig,
   webhook: webhookFactory,
+  maxRetries,
   retry,
 }: {
   model: Experimental_VideoModelV4;
   callOptions: Experimental_VideoModelV4CallOptions;
   poll?: GenerateVideoPollOptions;
   webhook?: GenerateVideoWebhookFactory;
+  maxRetries: number;
   retry: <OUTPUT>(fn: () => PromiseLike<OUTPUT>) => PromiseLike<OUTPUT>;
 }): Promise<Experimental_VideoModelV4Result> {
   // 1. If webhook and provider supports it, set up the webhook
@@ -538,6 +574,9 @@ async function executeStartStatusFlow({
   const timeoutMs = pollConfig?.timeoutMs ?? 600_000;
   const delay = pollConfig?.delay ?? defaultDelay;
   const startTime = Date.now();
+  const pollingTimeoutError = new Error(
+    `Video generation timed out after ${timeoutMs}ms.`,
+  );
 
   if (webhookReceived != null) {
     // 3a. Webhook flow: wait for webhook, then get final status
@@ -554,23 +593,67 @@ async function executeStartStatusFlow({
       // 3b. Polling flow (also used when webhooks are not supported)
       const elapsedMs = Date.now() - startTime;
       if (elapsedMs >= timeoutMs) {
-        throw new Error(`Video generation timed out after ${timeoutMs}ms.`);
+        throw pollingTimeoutError;
       }
       await delay(Math.min(intervalMs, timeoutMs - elapsedMs), {
         abortSignal: callOptions.abortSignal,
       });
       if (Date.now() - startTime >= timeoutMs) {
-        throw new Error(`Video generation timed out after ${timeoutMs}ms.`);
+        throw pollingTimeoutError;
       }
     }
 
-    const statusResult = await retry(() =>
-      model.doStatus!({
-        operation: startResult.operation,
-        abortSignal: callOptions.abortSignal,
-        headers: callOptions.headers,
-      }),
-    );
+    let statusResult: Experimental_VideoModelV4OperationStatusResult;
+    if (webhookReceived != null) {
+      statusResult = await retry(() =>
+        model.doStatus!({
+          operation: startResult.operation,
+          abortSignal: callOptions.abortSignal,
+          headers: callOptions.headers,
+        }),
+      );
+    } else {
+      const statusTimeoutController = new AbortController();
+      const statusAbortSignal = mergeAbortSignals(
+        callOptions.abortSignal,
+        statusTimeoutController.signal,
+      );
+      const statusTimeoutId = setTimeout(
+        () => statusTimeoutController.abort(pollingTimeoutError),
+        timeoutMs - (Date.now() - startTime),
+      );
+      const statusTimeoutPromise = new Promise<never>((_, reject) => {
+        statusTimeoutController.signal.addEventListener(
+          'abort',
+          () => reject(pollingTimeoutError),
+          { once: true },
+        );
+      });
+      const { retry: statusRetry } = prepareRetries({
+        maxRetries,
+        abortSignal: statusAbortSignal,
+      });
+
+      try {
+        statusResult = await Promise.race([
+          statusRetry(() =>
+            model.doStatus!({
+              operation: startResult.operation,
+              abortSignal: statusAbortSignal,
+              headers: callOptions.headers,
+            }),
+          ),
+          statusTimeoutPromise,
+        ]);
+      } catch (error) {
+        if (statusTimeoutController.signal.aborted) {
+          throw pollingTimeoutError;
+        }
+        throw error;
+      } finally {
+        clearTimeout(statusTimeoutId);
+      }
+    }
 
     if (statusResult.status === 'error') {
       throw new Error(statusResult.error);
@@ -646,17 +729,17 @@ function mergeProviderMetadata(
   source: SharedV4ProviderMetadata,
 ): void {
   for (const [providerName, metadataValue] of Object.entries(source)) {
-    const existingMetadata = target[providerName];
+    const existingMetadata = getOwn(target, providerName);
     if (
       existingMetadata != null &&
       typeof existingMetadata === 'object' &&
       metadataValue != null &&
       typeof metadataValue === 'object'
     ) {
-      target[providerName] = {
+      setOwn(target, providerName, {
         ...existingMetadata,
         ...metadataValue,
-      };
+      });
 
       if (
         'videos' in existingMetadata &&
@@ -670,7 +753,7 @@ function mergeProviderMetadata(
         ];
       }
     } else {
-      target[providerName] = metadataValue;
+      setOwn(target, providerName, metadataValue);
     }
   }
 }
@@ -839,8 +922,6 @@ function normalizeImageData(
       data: bytes,
     };
   }
-
-  return undefined;
 }
 
 /**
@@ -864,7 +945,7 @@ function normalizeReferenceData(
     'data' in reference;
 
   if (!isObjectForm) {
-    return normalizeImageData(reference as DataContent, {
+    return normalizeImageData(reference, {
       restrictToImages: false,
     });
   }

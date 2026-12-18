@@ -40,6 +40,7 @@ vi.mock('../version', () => {
 
 const createMockResponse = (options: {
   images: string[] | Uint8Array[];
+  mediaTypes?: ImageModelV4Result['mediaTypes'];
   warnings?: Warning[];
   timestamp?: Date;
   modelId?: string;
@@ -49,6 +50,7 @@ const createMockResponse = (options: {
   isRetryable?: ImageModelV4Result['isRetryable'];
 }) => ({
   images: options.images,
+  ...(options.mediaTypes != null ? { mediaTypes: options.mediaTypes } : {}),
   isRetryable: options.isRetryable,
   warnings: options.warnings ?? [],
   providerMetadata: options.providerMetaData ?? {
@@ -312,6 +314,35 @@ describe('generateImage', () => {
         uint8Array: convertBase64ToUint8Array(pngBase64),
         mediaType: 'image/png',
       });
+    });
+
+    it('should prefer explicit mediaTypes over byte detection and fall back when missing or generic', async () => {
+      const svgBase64 = convertUint8ArrayToBase64(
+        new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>'),
+      );
+
+      const result = await generateImage({
+        model: new MockImageModelV4({
+          doGenerate: async () =>
+            createMockResponse({
+              images: [svgBase64, jpegBase64, gifBase64, pngBase64],
+              mediaTypes: [
+                'image/svg+xml',
+                undefined,
+                'application/octet-stream',
+                '',
+              ],
+            }),
+        }),
+        prompt,
+      });
+
+      expect(result.images.map(image => image.mediaType)).toStrictEqual([
+        'image/svg+xml',
+        'image/jpeg',
+        'image/gif',
+        'image/png',
+      ]);
     });
   });
 
@@ -1210,6 +1241,45 @@ describe('generateImage', () => {
     });
   });
   describe('provider metadata merging', () => {
+    it.each(['__proto__', 'constructor', 'toString'])(
+      'preserves metadata for provider %s across calls and images',
+      async providerName => {
+        const result = await generateImage({
+          model: new MockImageModelV4({
+            maxImagesPerCall: 1,
+            doGenerate: async () =>
+              createMockResponse({
+                images: [pngBase64],
+                providerMetaData: {
+                  [providerName]: { images: [{ seed: 42 }] },
+                },
+              }),
+          }),
+          prompt,
+          n: 2,
+        });
+
+        expect(Object.getPrototypeOf(result.providerMetadata)).toBe(
+          Object.prototype,
+        );
+        expect(Object.hasOwn(result.providerMetadata, providerName)).toBe(true);
+        expect(Object.entries(result.providerMetadata)).toStrictEqual([
+          [providerName, { images: [{ seed: 42 }, { seed: 42 }] }],
+        ]);
+        for (const image of result.images) {
+          expect(Object.getPrototypeOf(image.providerMetadata)).toBe(
+            Object.prototype,
+          );
+          expect(Object.hasOwn(image.providerMetadata!, providerName)).toBe(
+            true,
+          );
+          expect(Object.entries(image.providerMetadata!)).toStrictEqual([
+            [providerName, { seed: 42 }],
+          ]);
+        }
+      },
+    );
+
     it('should merge provider metadata from multiple calls', async () => {
       let callCount = 0;
 

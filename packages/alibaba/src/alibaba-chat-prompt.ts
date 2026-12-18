@@ -1,4 +1,4 @@
-export type AlibabaCacheControl = { type: string };
+export type AlibabaCacheControl = { type: string; ttl?: string };
 
 export type AlibabaChatPrompt = Array<AlibabaChatMessage>;
 
@@ -30,11 +30,22 @@ export type AlibabaChatUserMessageContent =
       type: 'image_url';
       image_url: { url: string };
       cache_control?: AlibabaCacheControl;
+    }
+  | {
+      type: 'input_audio';
+      input_audio: { data: string; format: string };
+      cache_control?: AlibabaCacheControl;
+    }
+  | {
+      type: 'video_url';
+      video_url: { url: string };
+      cache_control?: AlibabaCacheControl;
     };
 
 export interface AlibabaChatAssistantMessage {
   role: 'assistant';
   content: string | null | Array<AlibabaChatAssistantMessageContent>;
+  reasoning_content?: string;
   tool_calls?: Array<{
     id: string;
     type: 'function';

@@ -1,466 +1,123 @@
-import type { HarnessV1BuiltinTool } from '@ai-sdk/harness';
-import type { ACPHarnessSettings } from '@ai-sdk/harness-acp';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createFx } from './fx-harness';
-import { VERSION } from './version';
+import { HarnessAgent } from '@ai-sdk/harness/agent';
+import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
+import { describe, expect, test, vi } from 'vitest';
+import { FX_AUTHENTICATION } from './fx-auth';
+import { FX_BUILTIN_TOOLS } from './fx-builtin-tools';
+import { createFx, fx } from './fx-harness';
+import type * as FxModelRuntimeModule from './fx-model-runtime';
+import type { TestModelRuntime } from './test-helpers';
 
-const mocks = vi.hoisted(() => ({
-  createACP: vi.fn(),
+const runtime = vi.hoisted(() => ({
+  current: undefined as TestModelRuntime | undefined,
+  lastAuthentication: undefined as unknown,
 }));
 
-vi.mock('@ai-sdk/harness-acp', () => ({
-  createACP: mocks.createACP,
+vi.mock('./fx-model-runtime', async importOriginal => ({
+  ...(await importOriginal<typeof FxModelRuntimeModule>()),
+  createFxModelRuntime: (options: { authentication: unknown }) => {
+    runtime.lastAuthentication = options.authentication;
+    return runtime.current;
+  },
 }));
 
 describe('createFx', () => {
-  beforeEach(() => {
-    mocks.createACP.mockClear();
-  });
+  test('creates a HarnessV2 adapter with fx built-in tools and authentication spec', () => {
+    const harness = createFx();
 
-  it('enforces the fx ACP implementation', () => {
-    createFx();
-
-    const settings = mocks.createACP.mock.calls[0]?.[0] as ACPHarnessSettings;
-
-    expect({
-      version: settings.version,
-      harnessId: settings.harnessId,
-      clientApp: settings.clientApp,
-      source: settings.source,
-      executable: settings.executable,
-      args: settings.args,
-      credentialEnv: settings.credentialEnv,
-      providerAuthentication: settings.providerAuthentication,
-      instructionMapping: settings.instructionMapping,
-      permissionModeMapping: settings.permissionModeMapping,
-      builtinTools: Object.fromEntries(
-        Object.entries(
-          (settings.builtinTools ?? {}) as Record<string, HarnessV1BuiltinTool>,
-        ).map(([name, value]) => [
-          name,
-          {
-            nativeName: value.nativeName,
-            commonName: value.commonName,
-            toolUseKind: value.toolUseKind,
-          },
-        ]),
-      ),
-    }).toMatchInlineSnapshot(`
-      {
-        "args": [
-          "acp",
-        ],
-        "builtinTools": {
-          "ask_user_question": {
-            "commonName": undefined,
-            "nativeName": undefined,
-            "toolUseKind": undefined,
-          },
-          "copy_file": {
-            "commonName": undefined,
-            "nativeName": undefined,
-            "toolUseKind": "edit",
-          },
-          "create_folder": {
-            "commonName": undefined,
-            "nativeName": undefined,
-            "toolUseKind": "edit",
-          },
-          "delete_file": {
-            "commonName": undefined,
-            "nativeName": undefined,
-            "toolUseKind": "edit",
-          },
-          "edit_file": {
-            "commonName": undefined,
-            "nativeName": undefined,
-            "toolUseKind": "edit",
-          },
-          "file_info": {
-            "commonName": undefined,
-            "nativeName": undefined,
-            "toolUseKind": "readonly",
-          },
-          "glob": {
-            "commonName": "glob",
-            "nativeName": "glob_files",
-            "toolUseKind": "readonly",
-          },
-          "grep": {
-            "commonName": "grep",
-            "nativeName": "grep_files",
-            "toolUseKind": "readonly",
-          },
-          "install_skill": {
-            "commonName": undefined,
-            "nativeName": undefined,
-            "toolUseKind": "edit",
-          },
-          "list_files": {
-            "commonName": undefined,
-            "nativeName": undefined,
-            "toolUseKind": "readonly",
-          },
-          "mcp_features": {
-            "commonName": undefined,
-            "nativeName": undefined,
-            "toolUseKind": "readonly",
-          },
-          "mcp_search_tools": {
-            "commonName": undefined,
-            "nativeName": undefined,
-            "toolUseKind": "readonly",
-          },
-          "mcp_select_tool": {
-            "commonName": undefined,
-            "nativeName": undefined,
-            "toolUseKind": "readonly",
-          },
-          "memory": {
-            "commonName": undefined,
-            "nativeName": undefined,
-            "toolUseKind": undefined,
-          },
-          "open_file": {
-            "commonName": undefined,
-            "nativeName": undefined,
-            "toolUseKind": undefined,
-          },
-          "read_file": {
-            "commonName": undefined,
-            "nativeName": undefined,
-            "toolUseKind": "readonly",
-          },
-          "read_tool_result": {
-            "commonName": undefined,
-            "nativeName": undefined,
-            "toolUseKind": "readonly",
-          },
-          "rename_file": {
-            "commonName": undefined,
-            "nativeName": undefined,
-            "toolUseKind": "edit",
-          },
-          "semantic_search": {
-            "commonName": undefined,
-            "nativeName": undefined,
-            "toolUseKind": "readonly",
-          },
-          "skill": {
-            "commonName": undefined,
-            "nativeName": undefined,
-            "toolUseKind": "readonly",
-          },
-          "subagent": {
-            "commonName": undefined,
-            "nativeName": undefined,
-            "toolUseKind": undefined,
-          },
-          "terminal": {
-            "commonName": undefined,
-            "nativeName": undefined,
-            "toolUseKind": "bash",
-          },
-          "vision": {
-            "commonName": undefined,
-            "nativeName": undefined,
-            "toolUseKind": undefined,
-          },
-          "webSearch": {
-            "commonName": "webSearch",
-            "nativeName": "web_search",
-            "toolUseKind": "readonly",
-          },
-          "web_fetch": {
-            "commonName": undefined,
-            "nativeName": undefined,
-            "toolUseKind": "readonly",
-          },
-          "write_file": {
-            "commonName": undefined,
-            "nativeName": undefined,
-            "toolUseKind": "edit",
-          },
-        },
-        "clientApp": {
-          "name": "ai-sdk/harness-fx",
-          "version": "0.0.0-test",
-        },
-        "credentialEnv": [
-          "VERCEL_OIDC_TOKEN",
-          "AI_GATEWAY_API_KEY",
-        ],
-        "executable": "fx",
-        "harnessId": "fx",
-        "instructionMapping": {
-          "path": ".fx/AGENTS.md",
-          "type": "filesystem",
-        },
-        "permissionModeMapping": {
-          "allow-all": {
-            "modeId": "code",
-            "type": "session-mode",
-          },
-          "allow-edits": {
-            "modeId": "ask",
-            "type": "session-mode",
-          },
-          "allow-reads": {
-            "modeId": "ask",
-            "type": "session-mode",
-          },
-        },
-        "providerAuthentication": {
-          "gateway": {
-            "env": {
-              "AI_GATEWAY_API_KEY": {
-                "$source": "gateway-api-key",
-              },
-              "AI_GATEWAY_BASE_URL": {
-                "$source": "gateway-base-url",
-              },
-            },
-          },
-        },
-        "source": {
-          "command": "curl -fsSL https://fx.sh/setup.sh | bash",
-          "type": "install-command",
-        },
-        "version": "v1",
-      }
-    `);
-  });
-
-  it('forwards user-configurable settings', () => {
-    const mintBridgeToken = (sandboxId: string) => `token-for-${sandboxId}`;
-    const credentialForwarding = async ({
-      credential,
-    }: {
-      credential: string;
-    }) => `ephemeral-${credential}`;
-    const portEndpoint = { url: 'wss://sandbox.example/bridge' };
-    createFx({
-      auth: 'direct',
-      credentialForwarding,
-      port: 4319,
-      portEndpoint,
-      startupTimeoutMs: 45_000,
-      mcpServers: { external: { command: 'external-mcp' } },
-      mintBridgeToken,
+    expect(harness.specificationVersion).toBe('harness-v2');
+    expect(harness.harnessId).toBe('fx');
+    expect(harness.builtinTools).toBe(FX_BUILTIN_TOOLS);
+    expect(harness.authentication).toBe(FX_AUTHENTICATION);
+    expect(harness.capabilities).toEqual({
+      vision: true,
+      steering: true,
+      structuredOutput: true,
+      manualCompaction: false,
+      browserRuntime: true,
+      builtinToolFiltering: true,
     });
-
-    const settings = mocks.createACP.mock.calls[0]?.[0] as ACPHarnessSettings;
-
-    expect({
-      auth: settings.auth,
-      credentialForwarding: settings.credentialForwarding,
-      port: settings.port,
-      portEndpoint: settings.portEndpoint,
-      startupTimeoutMs: settings.startupTimeoutMs,
-      mcpServers: settings.mcpServers,
-      mintBridgeToken: settings.mintBridgeToken,
-    }).toEqual({
-      auth: 'direct',
-      credentialForwarding,
-      port: 4319,
-      portEndpoint,
-      startupTimeoutMs: 45_000,
-      mcpServers: { external: { command: 'external-mcp' } },
-      mintBridgeToken,
-    });
-    expect(settings.modelMapping).toEqual({
-      type: 'session-config-option',
-      path: 'model',
-    });
+    expect(fx.harnessId).toBe('fx');
   });
 
-  it('classifies tool calls from configured external MCP servers', () => {
-    createFx({
-      mcpServers: {
-        context7: { type: 'http', url: 'https://mcp.context7.com/mcp' },
-        'github 🚀': { command: 'github-mcp' },
-      },
+  test('runs a HarnessAgent turn with a built-in tool call', async () => {
+    const { createTestModelRuntime, readFixture } =
+      await import('./test-helpers');
+    runtime.current = createTestModelRuntime({
+      responses: [
+        await readFixture({ name: 'gateway-read-file-0.sse.txt' }),
+        await readFixture({ name: 'gateway-read-file-1.sse.txt' }),
+      ],
     });
-
-    const settings = mocks.createACP.mock.calls[0]?.[0] as ACPHarnessSettings;
-    const isMcpToolCall = settings.isMcpToolCall!;
-
-    expect(
-      isMcpToolCall({
-        toolCallId: 'context7-call',
-        title: 'mcp_context7_resolve-library-id',
-      }),
-    ).toBe(true);
-    expect(
-      isMcpToolCall({
-        toolCallId: 'github-call',
-        title: 'mcp_github______create_issue',
-      }),
-    ).toBe(true);
-    expect(
-      isMcpToolCall({
-        toolCallId: 'host-tool-call',
-        title: 'mcp_ai-sdk-harness-tools_weather',
-      }),
-    ).toBe(false);
-    expect(
-      isMcpToolCall({
-        toolCallId: 'fx-mcp-discovery-call',
-        title: 'mcp_search_tools',
-      }),
-    ).toBe(false);
-    expect(
-      isMcpToolCall({
-        toolCallId: 'builtin-call',
-        title: 'Reading file',
-      }),
-    ).toBe(false);
-  });
-
-  it('brokers fx credentials only to AI Gateway', () => {
-    createFx();
-
-    const settings = mocks.createACP.mock.calls[0]?.[0] as ACPHarnessSettings;
-
-    expect(
-      settings.credentialBrokering?.({
-        env: {
-          VERCEL_OIDC_TOKEN: 'oidc-secret',
-          AI_GATEWAY_API_KEY: 'gateway-secret',
-        },
-        sandboxEnv: {
-          VERCEL_OIDC_TOKEN: 'sandbox-oidc-secret',
-          AI_GATEWAY_API_KEY: 'sandbox-gateway-secret',
-        },
-        headers: { 'x-tenant': 'acme' },
-      }),
-    ).toEqual([
-      {
-        match: {
-          host: 'ai-gateway.vercel.sh',
-          headers: [
-            {
-              key: { exact: 'Authorization' },
-              value: { exact: 'Bearer sandbox-oidc-secret' },
-            },
-          ],
-        },
-        transform: {
-          headers: {
-            'x-tenant': 'acme',
-            Authorization: 'Bearer oidc-secret',
-            'x-client-app': 'ai-sdk/harness-fx/0.0.0-test',
-          },
-        },
-      },
-    ]);
-
-    expect(
-      settings.credentialBrokering?.({
-        env: { AI_GATEWAY_API_KEY: 'gateway-secret' },
-        sandboxEnv: { AI_GATEWAY_API_KEY: 'sandbox-gateway-secret' },
-      }),
-    ).toEqual([
-      {
-        match: {
-          host: 'ai-gateway.vercel.sh',
-          headers: [
-            {
-              key: { exact: 'Authorization' },
-              value: { exact: 'Bearer sandbox-gateway-secret' },
-            },
-          ],
-        },
-        transform: {
-          headers: {
-            Authorization: 'Bearer gateway-secret',
-            'x-client-app': 'ai-sdk/harness-fx/0.0.0-test',
-          },
-        },
-      },
-    ]);
-
-    expect(
-      settings.credentialBrokering?.({
-        env: {
-          AI_GATEWAY_API_KEY: 'gateway-secret',
-          AI_GATEWAY_BASE_URL: 'https://gateway.example/v1',
-        },
-        sandboxEnv: {
-          AI_GATEWAY_API_KEY: 'sandbox-gateway-secret',
-        },
-      }),
-    ).toEqual([
-      {
-        match: {
-          host: 'gateway.example',
-          path: { startsWith: '/v1' },
-          headers: [
-            {
-              key: { exact: 'Authorization' },
-              value: { exact: 'Bearer sandbox-gateway-secret' },
-            },
-          ],
-        },
-        transform: {
-          headers: {
-            Authorization: 'Bearer gateway-secret',
-            'x-client-app': 'ai-sdk/harness-fx/0.0.0-test',
-          },
-        },
-      },
-    ]);
-
-    expect(settings.credentialBrokering?.({ env: {}, sandboxEnv: {} })).toEqual(
-      [],
-    );
-  });
-
-  it('brokers the Gateway key selected from a supplied authentication environment', () => {
-    createFx({
+    const sandboxSession = await createJustBashNetworkSandboxSession({
+      sandboxId: 'sandbox-1',
+    });
+    await sandboxSession.writeTextFile({
+      path: `${sandboxSession.defaultWorkingDirectory}/project/notes.txt`,
+      content: 'FIRST LINE\nsecond line\n',
+    });
+    const agent = new HarnessAgent({
+      harness: createFx(),
       auth: {
-        AI_GATEWAY_API_KEY: 'explicit-gateway-key',
-        AI_GATEWAY_BASE_URL: 'https://gateway.example/v1',
+        mode: 'ai-gateway',
+        env: { AI_GATEWAY_API_KEY: 'test-gateway-key' },
       },
+      sandboxConfig: { workDir: 'project' },
+      getSandboxSession: async () => sandboxSession,
+    });
+    const session = await agent.createSession({ sandboxSession });
+
+    const result = await agent.generate({
+      prompt: 'Read notes.txt',
+      session,
     });
 
-    const settings = mocks.createACP.mock.calls[0]?.[0] as ACPHarnessSettings;
-
-    expect(
-      settings.credentialBrokering?.({
-        env: {
-          AI_GATEWAY_API_KEY: 'explicit-gateway-key',
-          AI_GATEWAY_BASE_URL: 'https://gateway.example/v1',
-          VERCEL_OIDC_TOKEN: 'ambient-oidc-token',
-        },
-        sandboxEnv: {
-          AI_GATEWAY_API_KEY: 'sandbox-explicit-gateway-key',
-          VERCEL_OIDC_TOKEN: 'sandbox-ambient-oidc-token',
-        },
-      }),
-    ).toEqual([
+    expect(runtime.lastAuthentication).toEqual({
+      mode: 'ai-gateway',
+      apiKey: 'test-gateway-key',
+      baseUrl: 'https://ai-gateway.vercel.sh',
+    });
+    expect(result.text).toContain('FIRST LINE');
+    expect(result.toolCalls).toMatchObject([
       {
-        match: {
-          host: 'gateway.example',
-          path: { startsWith: '/v1' },
-          headers: [
-            {
-              key: { exact: 'Authorization' },
-              value: { exact: 'Bearer sandbox-explicit-gateway-key' },
-            },
-          ],
-        },
-        transform: {
-          headers: {
-            Authorization: 'Bearer explicit-gateway-key',
-            'x-client-app': 'ai-sdk/harness-fx/0.0.0-test',
-          },
-        },
+        toolCallId: 'toolu_01BEfCB8M29YcjDxsHPQxXER',
+        toolName: 'read_file',
+        input: { path: 'notes.txt' },
       },
     ]);
+    expect(result.toolResults).toMatchObject([
+      { toolCallId: 'toolu_01BEfCB8M29YcjDxsHPQxXER', toolName: 'read_file' },
+    ]);
+    expect(runtime.current.requests[1].body).toContain('FIRST LINE');
   });
 
-  it('exposes a test version outside the bundle', () => {
-    expect(VERSION).toBe('0.0.0-test');
+  test('trims file paths in canonicalTool.getFilePath before approval evaluation', () => {
+    const readTool = FX_BUILTIN_TOOLS.read_file.canonicalTool;
+    const editTool = FX_BUILTIN_TOOLS.edit_file.canonicalTool;
+    const writeTool = FX_BUILTIN_TOOLS.write_file.canonicalTool;
+    expect(readTool?.kind).toBe('readFile');
+    expect(editTool?.kind).toBe('editFile');
+    expect(writeTool?.kind).toBe('writeFile');
+    if (readTool?.kind === 'readFile') {
+      expect(readTool.getFilePath({ path: '  /etc/passwd ' })).toBe(
+        '/etc/passwd',
+      );
+    }
+    if (editTool?.kind === 'editFile') {
+      expect(
+        editTool.getFilePath({
+          path: ' AGENTS.md',
+          old_string: 'a',
+          new_string: 'b',
+        }),
+      ).toBe('AGENTS.md');
+    }
+    if (writeTool?.kind === 'writeFile') {
+      expect(
+        writeTool.getFilePath({
+          path: '\t~/.ssh/id_rsa\n',
+          content: 'x',
+        }),
+      ).toBe('~/.ssh/id_rsa');
+    }
   });
 });

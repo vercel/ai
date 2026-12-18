@@ -1,13 +1,15 @@
 import {
   APICallError,
+  InvalidResponseDataError,
+  UnsupportedFunctionalityError,
   type JSONValue,
   type LanguageModelV4,
-  type LanguageModelV4Prompt,
   type LanguageModelV4CallOptions,
   type LanguageModelV4Content,
   type LanguageModelV4FinishReason,
   type LanguageModelV4FunctionTool,
   type LanguageModelV4GenerateResult,
+  type LanguageModelV4Prompt,
   type LanguageModelV4ProviderTool,
   type LanguageModelV4StreamPart,
   type LanguageModelV4StreamResult,
@@ -16,30 +18,35 @@ import {
   type SharedV4Warning,
 } from '@ai-sdk/provider';
 import {
+  resolve,
   combineHeaders,
   createEventSourceResponseHandler,
   createJsonResponseHandler,
   createToolNameMapping,
   generateId,
-  isCustomReasoning,
-  parseProviderOptions,
+  isRecord,
   postJsonToApi,
+  resolveProviderOptions,
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
   type InferSchema,
   type ParseResult,
 } from '@ai-sdk/provider-utils';
+import { normalizeOpenAIJsonSchema } from '../normalize-openai-json-schema';
+import { withOpenAIResponseRedaction } from '../redact-openai-tool-credentials';
 import {
   prepareOpenAIConfigForWorkflowDeserialize,
   type OpenAIConfig,
 } from '../openai-config';
 import { openaiFailedResponseHandler } from '../openai-error';
-import { getOpenAILanguageModelCapabilities } from '../openai-language-model-capabilities';
+import { getOpenAILanguageModelEntry } from '../openai-model-catalog';
 import {
   createOpenAIProviderStreamError,
   throwIfOpenAIStreamErrorBeforeOutput,
 } from '../openai-stream-error';
+import { removeUnsupportedPromptCacheBreakpoints } from '../remove-unsupported-prompt-cache-breakpoints';
+import { resolveOpenAIReasoningEffort } from '../resolve-openai-reasoning-effort';
 import type { applyPatchInputSchema } from '../tool/apply-patch';
 import type {
   codeInterpreterInputSchema,
@@ -50,15 +57,19 @@ import type { fileSearchOutputSchema } from '../tool/file-search';
 import type { imageGenerationOutputSchema } from '../tool/image-generation';
 import type { localShellInputSchema } from '../tool/local-shell';
 import type { mcpOutputSchema } from '../tool/mcp';
+import type {
+  programmaticToolCallingInputSchema,
+  programmaticToolCallingOutputSchema,
+} from '../tool/programmatic-tool-calling';
 import type { shellInputSchema, shellOutputSchema } from '../tool/shell';
 import type {
   toolSearchInputSchema,
   toolSearchOutputSchema,
 } from '../tool/tool-search';
 import type {
-  programmaticToolCallingInputSchema,
-  programmaticToolCallingOutputSchema,
-} from '../tool/programmatic-tool-calling';
+  OpenAIVideoReadInput,
+  OpenAIVideoReadOutput,
+} from '../tool/video-read';
 import type { webSearchOutputSchema } from '../tool/web-search';
 import {
   convertOpenAIResponsesUsage,
@@ -69,33 +80,49 @@ import {
   expandParallelToolCall,
   isUndeclaredParallelToolCall,
 } from './expand-parallel-tool-call';
+import {
+  mapOpenAIResponsesAnnotationSource,
+  mapOpenAIResponsesCitations,
+} from './map-openai-responses-annotation';
 import { mapOpenAIResponseFinishReason } from './map-openai-responses-finish-reason';
 import {
   openaiResponsesChunkSchema,
   openaiResponsesResponseSchema,
+  type OpenAIResponsesApplyPatchOperationDiffDeltaChunk,
+  type OpenAIResponsesApplyPatchOperationDiffDoneChunk,
   type OpenAIResponsesChunk,
+  type OpenAIResponsesComputerAction,
   type OpenAIResponsesIncludeOptions,
   type OpenAIResponsesIncludeValue,
   type OpenAIResponsesLogprobs,
   type OpenAIResponsesWebSearchAction,
-  type OpenAIResponsesApplyPatchOperationDiffDeltaChunk,
-  type OpenAIResponsesApplyPatchOperationDiffDoneChunk,
-  type OpenAIResponsesComputerAction,
 } from './openai-responses-api';
 import {
   openaiLanguageModelResponsesOptionsSchema,
   TOP_LOGPROBS_MAX,
+  type OpenAILanguageModelResponsesOptions,
+  type OpenAIResponsesAdditionalTool,
   type OpenAIResponsesModelId,
 } from './openai-responses-language-model-options';
-import { prepareResponsesTools } from './openai-responses-prepare-tools';
+import {
+  findAdditionalToolDefinition,
+  prepareResponsesTools,
+} from './openai-responses-prepare-tools';
+import { normalizeOpenAIResponsesTextFormat } from './openai-responses-text-format';
 import type {
   ResponsesCompactionProviderMetadata,
   ResponsesProviderMetadata,
   ResponsesReasoningProviderMetadata,
-  ResponsesSourceDocumentProviderMetadata,
   ResponsesTextProviderMetadata,
   ResponsesToolCallProviderMetadata,
 } from './openai-responses-provider-metadata';
+
+/**
+ * `response.completed` repeats every output item, including base64 image
+ * generation results, so it can be much larger than the default maximum event
+ * size. The limit is about the maximum length of a string in V8.
+ */
+const MAX_RESPONSES_EVENT_SIZE = 512 * 1024 * 1024;
 
 /**
  * Extracts a mapping from MCP approval request IDs to their corresponding tool call IDs
@@ -203,10 +230,183 @@ function mapComputerCallInput({
   };
 }
 
+function mapVideoMetadataCallInput(part: {
+  execution: 'client' | 'server';
+  file_id?: string | null;
+  video_id?: string | null;
+}): OpenAIVideoReadInput {
+  return {
+    type: 'metadata',
+    execution: part.execution,
+    ...(part.file_id != null && { fileId: part.file_id }),
+    ...(part.video_id != null && { videoId: part.video_id }),
+  };
+}
+
+function mapVideoMetadataCallOutput(part: {
+  execution: 'client' | 'server';
+  output?:
+    | string
+    | {
+        duration_seconds: number;
+        has_audio: boolean;
+        height: number;
+        width: number;
+        source_fps?: number | null;
+      }
+    | null;
+}) {
+  return {
+    type: 'metadata' as const,
+    execution: part.execution,
+    output:
+      part.output == null
+        ? ''
+        : typeof part.output === 'string'
+          ? part.output
+          : {
+              durationSeconds: part.output.duration_seconds,
+              width: part.output.width,
+              height: part.output.height,
+              hasAudio: part.output.has_audio,
+              ...(part.output.source_fps != null && {
+                sourceFps: part.output.source_fps,
+              }),
+            },
+  };
+}
+
+function mapVideoReadCallInput(part: {
+  execution?: 'client' | 'server' | null;
+  status: 'in_progress' | 'completed' | 'incomplete';
+  file_id?: string | null;
+  video_id?: string | null;
+  start_seconds?: number | null;
+  end_seconds?: number | null;
+  modalities?: Array<'frames' | 'audio'> | null;
+  frames?: {
+    fps: number;
+    crop?: { x: number; y: number; width: number; height: number } | null;
+    size?: { width: number; height: number } | null;
+  } | null;
+  compression?: number | null;
+}): OpenAIVideoReadInput {
+  if (
+    part.status !== 'completed' ||
+    part.start_seconds == null ||
+    part.end_seconds == null ||
+    part.modalities == null
+  ) {
+    throw new InvalidResponseDataError({
+      data: part,
+      message: 'OpenAI returned an incomplete video read call.',
+    });
+  }
+
+  return {
+    type: 'read',
+    execution: part.execution ?? (part.video_id != null ? 'client' : 'server'),
+    status: part.status,
+    ...(part.file_id != null && { fileId: part.file_id }),
+    ...(part.video_id != null && { videoId: part.video_id }),
+    startSeconds: part.start_seconds,
+    endSeconds: part.end_seconds,
+    modalities: part.modalities,
+    ...(part.frames != null && {
+      frames: {
+        fps: part.frames.fps,
+        ...(part.frames.crop != null && { crop: part.frames.crop }),
+        ...(part.frames.size != null && { size: part.frames.size }),
+      },
+    }),
+    ...(part.compression != null && { compression: part.compression }),
+  };
+}
+
+function mapVideoReadCallOutput(part: {
+  execution: 'client' | 'server';
+  status: 'in_progress' | 'completed' | 'incomplete';
+  output?:
+    | string
+    | {
+        frames?: Array<{
+          timestamp_seconds: number;
+          image_url?: string | null;
+        }> | null;
+        audio?: {
+          start_seconds: number;
+          audio_url?: string | null;
+        } | null;
+      }
+    | null;
+}): OpenAIVideoReadOutput {
+  if (part.status !== 'completed') {
+    throw new InvalidResponseDataError({
+      data: part,
+      message: 'OpenAI returned an incomplete video read output.',
+    });
+  }
+
+  return {
+    type: 'read',
+    execution: part.execution,
+    status: part.status,
+    ...(part.output != null && {
+      output:
+        typeof part.output === 'string'
+          ? part.output
+          : {
+              ...(part.output.frames != null && {
+                frames: part.output.frames.map(frame => ({
+                  timestampSeconds: frame.timestamp_seconds,
+                  ...(frame.image_url != null && { imageUrl: frame.image_url }),
+                })),
+              }),
+              ...(part.output.audio != null && {
+                audio: {
+                  startSeconds: part.output.audio.start_seconds,
+                  ...(part.output.audio.audio_url != null && {
+                    audioUrl: part.output.audio.audio_url,
+                  }),
+                },
+              }),
+            },
+    }),
+  };
+}
+
 export const openaiResponsesSupportedUrls: Record<string, RegExp[]> = {
   'image/*': [/^https?:\/\/.*$/],
   'application/pdf': [/^https?:\/\/.*$/],
 };
+
+/**
+ * Enforces OpenAI's configuration update restrictions,
+ * returning a string describing the unsupported reason if any.
+ *
+ * @see https://developers.openai.com/api/docs/guides/reasoning#change-reasoning-mid-conversation
+ */
+function getConfigurationUpdateUnsupportedReason({
+  modelCapabilities,
+  options,
+}: {
+  modelCapabilities: { configurationUpdates: boolean };
+  options: OpenAILanguageModelResponsesOptions | undefined;
+}): string | undefined {
+  if (!modelCapabilities.configurationUpdates) {
+    return 'Configuration updates are only supported by GPT-6 and later models';
+  }
+
+  if (
+    options?.reasoningMode === 'pro' ||
+    options?.contextManagement != null ||
+    options?.truncation === 'auto'
+  ) {
+    return 'Configuration updates require standard reasoning mode without automatic compaction or automatic truncation';
+  }
+
+  return undefined;
+}
 
 export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
   readonly specificationVersion = 'v4';
@@ -227,7 +427,7 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
     config: Parameters<typeof prepareOpenAIConfigForWorkflowDeserialize>[0];
   }) {
     return new OpenAIResponsesLanguageModel(
-      options.modelId as OpenAIResponsesModelId,
+      options.modelId,
       prepareOpenAIConfigForWorkflowDeserialize(options.config),
     );
   }
@@ -268,7 +468,10 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
     options: LanguageModelV4CallOptions;
   }) {
     const warnings: SharedV4Warning[] = [];
-    const modelCapabilities = getOpenAILanguageModelCapabilities(modelId);
+    const {
+      capabilities: { language: modelCapabilities },
+      requestConfig: { language: modelRequestConfig },
+    } = getOpenAILanguageModelEntry(modelId);
 
     if (topK != null) {
       warnings.push({ type: 'unsupported', feature: 'topK' });
@@ -290,41 +493,24 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
       warnings.push({ type: 'unsupported', feature: 'stopSequences' });
     }
 
-    const providerOptionsName = config.provider.includes('azure')
-      ? 'azure'
-      : 'openai';
-    let openaiOptions = await parseProviderOptions({
-      provider: providerOptionsName,
+    const providerOptionsName =
+      config.providerOptionsName ??
+      (config.provider.includes('azure') ? 'azure' : 'openai');
+    // The provider key (e.g. `azure`) and `openai` are alternatives: the first
+    // present one is used as a whole.
+    const { options: openaiOptions } = await resolveProviderOptions({
       providerOptions,
+      namespaces: [providerOptionsName, 'openai'],
+      resolution: 'first',
       schema: openaiLanguageModelResponsesOptionsSchema,
     });
 
-    if (openaiOptions == null && providerOptionsName !== 'openai') {
-      openaiOptions = await parseProviderOptions({
-        provider: 'openai',
-        providerOptions,
-        schema: openaiLanguageModelResponsesOptionsSchema,
-      });
-    }
-
-    let resolvedReasoningEffort =
-      openaiOptions?.reasoningEffort ??
-      (isCustomReasoning(reasoning) ? reasoning : undefined);
-
-    if (
-      resolvedReasoningEffort != null &&
-      modelCapabilities.supportedReasoningEfforts != null &&
-      !modelCapabilities.supportedReasoningEfforts.includes(
-        resolvedReasoningEffort,
-      )
-    ) {
-      warnings.push({
-        type: 'unsupported',
-        feature: 'reasoningEffort',
-        details: `${modelId} only supports the following reasoning efforts: ${modelCapabilities.supportedReasoningEfforts.join(', ')}`,
-      });
-      resolvedReasoningEffort = undefined;
-    }
+    const resolvedReasoningEffort = resolveOpenAIReasoningEffort({
+      providerReasoningEffort: openaiOptions?.reasoningEffort,
+      reasoning,
+      supportedReasoningEfforts: modelCapabilities.reasoning.efforts,
+      warnings,
+    });
 
     const resolvedReasoningSummary =
       openaiOptions?.reasoningSummary !== undefined
@@ -334,7 +520,8 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
           : undefined;
 
     const isReasoningModel =
-      openaiOptions?.forceReasoning ?? modelCapabilities.isReasoningModel;
+      openaiOptions?.forceReasoning ??
+      modelCapabilities.reasoning.support === true;
 
     if (openaiOptions?.conversation && openaiOptions?.previousResponseId) {
       warnings.push({
@@ -359,6 +546,7 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
         'openai.apply_patch': 'apply_patch',
         'openai.tool_search': 'tool_search',
         'openai.programmatic_tool_calling': 'programmatic_tool_calling',
+        'openai.video_read': 'video_read',
       },
     });
 
@@ -367,6 +555,10 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
     // function declares output_schema. Preserve the affected SDK tool names so
     // prompt conversion can apply that encoding only to their results.
     const outputSchemaToolNames = new Set<string>();
+    const supportsVideoUnderstanding =
+      modelCapabilities.endpoints.responses.videoUnderstanding;
+    const supportsAudioUnderstanding =
+      modelCapabilities.endpoints.responses.audioUnderstanding;
     const {
       tools: openaiTools,
       toolChoice: openaiToolChoice,
@@ -378,24 +570,96 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
       toolNameMapping,
       customProviderToolNames,
       outputSchemaToolNames,
-      supportsAsyncToolCalling: modelCapabilities.supportsAsyncToolCalling,
+      supportsAsyncToolCalling: modelCapabilities.tools.async,
+      supportsVideoUnderstanding,
+      providerOptionsName,
     });
+    const videoReadExecution = openaiTools?.find(
+      (tool): tool is Extract<typeof tool, { type: 'video_read' }> =>
+        tool.type === 'video_read',
+    )?.execution;
+
+    if (
+      videoReadExecution === 'client' &&
+      openaiOptions?.previousResponseId != null
+    ) {
+      throw new UnsupportedFunctionalityError({
+        functionality: 'client video reads with previousResponseId',
+        message:
+          'Omit previousResponseId to use the default stateless client video loop.',
+      });
+    }
+
+    const store =
+      openaiOptions?.store ??
+      (videoReadExecution === 'client' && openaiOptions?.conversation == null
+        ? false
+        : undefined);
+
+    // Prompts can contain client-supplied conversation history. Only the tools
+    // registered for this request may be loaded from such history; each entry
+    // resolves to the definition derived from its registered tool. Cache the
+    // resolutions because replayed history can repeat an entry.
+    const additionalToolResolutions = new Map<
+      string,
+      ReturnType<typeof findAdditionalToolDefinition>
+    >();
+    const allowedToolNames =
+      openaiOptions?.allowedTools != null
+        ? new Set(
+            openaiOptions.allowedTools.toolNames.map(name =>
+              toolNameMapping.toProviderToolName(name),
+            ),
+          )
+        : undefined;
+    const findAdditionalToolForRequest = ({
+      type,
+      name,
+    }: Pick<OpenAIResponsesAdditionalTool, 'type' | 'name'>) => {
+      const key = `${type}:${name}`;
+      let resolution = additionalToolResolutions.get(key);
+
+      if (resolution == null) {
+        resolution = findAdditionalToolDefinition({
+          tools,
+          providerOptionsName,
+          additionalTool: { type, name },
+          allowedToolNames,
+        });
+        additionalToolResolutions.set(key, resolution);
+      }
+
+      return resolution;
+    };
+
+    const configurationUpdateUnsupportedReason =
+      getConfigurationUpdateUnsupportedReason({
+        modelCapabilities,
+        options: openaiOptions,
+      });
 
     const { input, warnings: inputWarnings } =
       await convertToOpenAIResponsesInput({
-        prompt,
+        prompt: removeUnsupportedPromptCacheBreakpoints({
+          prompt,
+          providerOptionsNames: [providerOptionsName, 'openai'],
+          support: modelCapabilities.promptCache.breakpoints,
+          warnings,
+        }),
         toolNameMapping,
         systemMessageMode:
           openaiOptions?.systemMessageMode ??
           (isReasoningModel
             ? 'developer'
-            : modelCapabilities.systemMessageMode),
+            : modelRequestConfig.systemMessageMode),
         providerOptionsName,
+        configurationUpdateUnsupportedReason,
         explicitMessageItemType: config.explicitMessageItemType,
         fileIdPrefixes: config.fileIdPrefixes,
         passThroughUnsupportedFiles:
           openaiOptions?.passThroughUnsupportedFiles ?? false,
-        store: openaiOptions?.store ?? true,
+        store: store ?? true,
+        isReasoningModel,
         hasConversation: openaiOptions?.conversation != null,
         hasPreviousResponseId: openaiOptions?.previousResponseId != null,
         hasLocalShellTool: hasOpenAITool('openai.local_shell'),
@@ -403,37 +667,85 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
         hasApplyPatchTool: hasOpenAITool('openai.apply_patch'),
         hasComputerTool: hasOpenAITool('openai.computer'),
         toolSearchToolName: getOpenAIToolName('openai.tool_search'),
+        videoReadToolName: getOpenAIToolName('openai.video_read'),
+        videoReadExecution,
+        supportsVideoUnderstanding,
+        supportsAudioUnderstanding,
         customProviderToolNames:
           customProviderToolNames.size > 0
             ? customProviderToolNames
             : undefined,
         outputSchemaToolNames:
           outputSchemaToolNames.size > 0 ? outputSchemaToolNames : undefined,
+        findAdditionalToolDefinition: findAdditionalToolForRequest,
       });
 
     warnings.push(...inputWarnings);
 
-    const reasoningEffortUpdate = openaiOptions?.reasoningEffortUpdate;
-    const configurationUpdateIsSupported =
-      reasoningEffortUpdate == null ||
-      (modelCapabilities.supportsConfigurationUpdate &&
-        openaiOptions?.reasoningMode !== 'pro' &&
-        openaiOptions?.contextManagement == null &&
-        openaiOptions?.truncation !== 'auto');
+    // The schema accepts update efforts supported by any supported model. Check
+    // whether this specific model supports the requested effort.
+    const supportedReasoningEfforts = modelCapabilities.reasoning.efforts;
+    const getUpdateEffortUnsupportedReason = (effort: string | undefined) =>
+      effort != null && supportedReasoningEfforts?.includes(effort) === false
+        ? `${modelId} only supports the following reasoning efforts: ${supportedReasoningEfforts.join(', ')}`
+        : undefined;
 
-    if (reasoningEffortUpdate != null && !configurationUpdateIsSupported) {
+    // Reject configuration updates whose effort value is unsupported by the selected model.
+    for (const item of input) {
+      if (item.type === 'configuration_update') {
+        const unsupportedReason = getUpdateEffortUnsupportedReason(
+          item.reasoning?.effort,
+        );
+        if (unsupportedReason != null) {
+          throw new UnsupportedFunctionalityError({
+            functionality: 'Message-level reasoningEffortUpdate',
+            message: unsupportedReason,
+          });
+        }
+      }
+    }
+
+    const reasoningEffortUpdate = openaiOptions?.reasoningEffortUpdate;
+    const requestUpdateUnsupportedReason =
+      configurationUpdateUnsupportedReason ??
+      getUpdateEffortUnsupportedReason(reasoningEffortUpdate);
+    if (
+      reasoningEffortUpdate != null &&
+      requestUpdateUnsupportedReason != null
+    ) {
       warnings.push({
         type: 'unsupported',
         feature: 'reasoningEffortUpdate',
-        details: !modelCapabilities.supportsConfigurationUpdate
-          ? 'reasoningEffortUpdate is only supported by GPT-6 and later models'
-          : 'reasoningEffortUpdate requires standard reasoning mode without automatic compaction or automatic truncation',
+        details: requestUpdateUnsupportedReason,
       });
     } else if (reasoningEffortUpdate != null) {
-      input.unshift({
-        type: 'configuration_update',
-        reasoning: { effort: reasoningEffortUpdate },
-      });
+      const firstItem = input[0];
+      // If the first item already sets this effort, prepending another update
+      // would create an adjacent pair that OpenAI rejects.
+      if (
+        firstItem?.type !== 'configuration_update' ||
+        firstItem.reasoning?.effort !== reasoningEffortUpdate
+      ) {
+        input.unshift({
+          type: 'configuration_update',
+          reasoning: { effort: reasoningEffortUpdate },
+        });
+      }
+    }
+
+    // Conversion and prepending can make updates adjacent, so check afterward
+    // to catch combinations that OpenAI would reject.
+    for (let i = 1; i < input.length; i++) {
+      if (
+        input[i - 1].type === 'configuration_update' &&
+        input[i].type === 'configuration_update'
+      ) {
+        throw new UnsupportedFunctionalityError({
+          functionality: 'Adjacent configuration updates',
+          message:
+            'Configuration updates cannot be consecutive. Set reasoningEffortUpdate and textFormatUpdate in the same empty system message, and omit request-level reasoningEffortUpdate when using message-level updates.',
+        });
+      }
     }
 
     // A compaction trigger is a request control, not conversation history.
@@ -444,6 +756,21 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
     }
 
     const strictJsonSchema = openaiOptions?.strictJsonSchema ?? true;
+    const normalizedResponseFormatSchema =
+      openaiOptions?.textFormat == null &&
+      responseFormat?.type === 'json' &&
+      responseFormat.schema != null
+        ? normalizeOpenAIJsonSchema(responseFormat.schema)
+        : undefined;
+
+    if (normalizedResponseFormatSchema != null) {
+      warnings.push(...normalizedResponseFormatSchema.warnings);
+    }
+
+    const requestTextFormat =
+      openaiOptions?.textFormat != null
+        ? normalizeOpenAIResponsesTextFormat(openaiOptions.textFormat, warnings)
+        : undefined;
 
     let include: OpenAIResponsesIncludeOptions = openaiOptions?.include;
 
@@ -486,7 +813,11 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
       ) as LanguageModelV4ProviderTool | undefined
     )?.name;
 
-    if (webSearchToolName) {
+    if (
+      webSearchToolName &&
+      config.supportsWebSearchSourcesInclude !== false &&
+      openaiOptions?.includeWebSearchSources !== false
+    ) {
       addInclude('web_search_call.action.sources');
     }
 
@@ -495,34 +826,41 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
       addInclude('code_interpreter_call.outputs');
     }
 
-    const store = openaiOptions?.store;
-
     // store defaults to true in the OpenAI responses API, so check for false exactly:
-    if (store === false && isReasoningModel) {
+    if (
+      store === false &&
+      isReasoningModel &&
+      (config.supportsEncryptedReasoningWithPreviousResponseId !== false ||
+        openaiOptions?.previousResponseId == null)
+    ) {
       addInclude('reasoning.encrypted_content');
     }
 
     const baseArgs = {
-      model: modelId,
+      model: config.requestModelId ?? modelId,
       input,
       temperature,
       top_p: topP,
       max_output_tokens: maxOutputTokens,
 
-      ...((responseFormat?.type === 'json' || openaiOptions?.textVerbosity) && {
+      ...((responseFormat?.type === 'json' ||
+        requestTextFormat != null ||
+        openaiOptions?.textVerbosity) && {
         text: {
-          ...(responseFormat?.type === 'json' && {
-            format:
-              responseFormat.schema != null
-                ? {
-                    type: 'json_schema',
-                    strict: strictJsonSchema,
-                    name: responseFormat.name ?? 'response',
-                    description: responseFormat.description,
-                    schema: responseFormat.schema,
-                  }
-                : { type: 'json_object' },
-          }),
+          ...(requestTextFormat != null
+            ? { format: requestTextFormat }
+            : responseFormat?.type === 'json' && {
+                format:
+                  normalizedResponseFormatSchema != null
+                    ? {
+                        type: 'json_schema',
+                        strict: strictJsonSchema,
+                        name: responseFormat.name ?? 'response',
+                        description: responseFormat.description,
+                        schema: normalizedResponseFormatSchema.schema,
+                      }
+                    : { type: 'json_object' },
+              }),
           ...(openaiOptions?.textVerbosity && {
             verbosity: openaiOptions.textVerbosity,
           }),
@@ -541,7 +879,13 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
       service_tier: openaiOptions?.serviceTier,
       include,
       prompt_cache_key: openaiOptions?.promptCacheKey,
-      prompt_cache_options: openaiOptions?.promptCacheOptions,
+      prompt_cache_options: openaiOptions?.promptCacheOptions && {
+        mode: openaiOptions.promptCacheOptions.mode,
+        ttl: openaiOptions.promptCacheOptions.ttl,
+        prewarm: openaiOptions.promptCacheOptions.prewarm,
+        comparison_response_id:
+          openaiOptions.promptCacheOptions.comparisonResponseId,
+      },
       prompt_cache_retention: openaiOptions?.promptCacheRetention,
       safety_identifier: openaiOptions?.safetyIdentifier,
       top_logprobs: topLogprobs,
@@ -579,7 +923,7 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
     };
 
     if (
-      modelCapabilities.supportsConfigurationUpdate &&
+      !modelCapabilities.promptCache.retention &&
       baseArgs.prompt_cache_retention != null
     ) {
       baseArgs.prompt_cache_retention = undefined;
@@ -594,12 +938,21 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
     // remove unsupported settings for reasoning models
     // see https://platform.openai.com/docs/guides/reasoning#limitations
     if (isReasoningModel) {
-      // when reasoning effort is none, gpt-5.1 models allow temperature, topP, logprobs
+      // Input updates change the effort used to validate sampling parameters.
+      let effectiveReasoningEffort = resolvedReasoningEffort;
+      for (const item of input) {
+        if (item.type === 'configuration_update') {
+          effectiveReasoningEffort =
+            item.reasoning?.effort ?? effectiveReasoningEffort;
+        }
+      }
+
+      // supported models allow temperature, topP, and logprobs when reasoning effort is none
       //  https://platform.openai.com/docs/guides/latest-model#gpt-5-1-parameter-compatibility
       if (
         !(
-          resolvedReasoningEffort === 'none' &&
-          modelCapabilities.supportsNonReasoningParameters
+          effectiveReasoningEffort === 'none' &&
+          modelCapabilities.reasoning.sampling === 'reasoning-effort-none'
         )
       ) {
         if (baseArgs.temperature != null) {
@@ -621,7 +974,7 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
         }
 
         if (
-          modelCapabilities.supportedReasoningEfforts != null &&
+          modelCapabilities.endpoints.responses.logprobsRequireNonReasoning &&
           (baseArgs.top_logprobs != null ||
             baseArgs.include?.includes('message.output_text.logprobs'))
         ) {
@@ -677,7 +1030,7 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
     // Validate flex processing support
     if (
       openaiOptions?.serviceTier === 'flex' &&
-      !modelCapabilities.supportsFlexProcessing
+      !modelCapabilities.serviceTiers.flex
     ) {
       warnings.push({
         type: 'unsupported',
@@ -693,7 +1046,7 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
     if (
       (openaiOptions?.serviceTier === 'priority' ||
         openaiOptions?.serviceTier === 'fast') &&
-      !modelCapabilities.supportsPriorityProcessing
+      !modelCapabilities.serviceTiers.priority
     ) {
       warnings.push({
         type: 'unsupported',
@@ -717,11 +1070,11 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
 
     return {
       webSearchToolName,
-      args: {
+      args: withOpenAIResponseRedaction({
         ...baseArgs,
         tools: openaiTools,
         tool_choice: openaiToolChoice,
-      },
+      }),
       warnings: [...warnings, ...toolWarnings],
       store,
       toolNameMapping,
@@ -751,7 +1104,7 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
     } = await this.getArgs(options);
     const url = this.config.url({
       path: '/responses',
-      modelId: this.modelId,
+      modelId: this.config.requestModelId ?? this.modelId,
     });
 
     const approvalRequestIdToDummyToolCallIdFromPrompt =
@@ -763,7 +1116,10 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
       rawValue: rawResponse,
     } = await postJsonToApi({
       url,
-      headers: combineHeaders(this.config.headers?.(), options.headers),
+      headers: combineHeaders(
+        await resolve(this.config.headers),
+        options.headers,
+      ),
       body,
       failedResponseHandler: openaiFailedResponseHandler,
       successfulResponseHandler: createJsonResponseHandler(
@@ -806,10 +1162,27 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
       options.tools?.filter(
         (tool): tool is LanguageModelV4FunctionTool => tool.type === 'function',
       ) ?? [];
+    const hasWebSearchActionSources = response.output.some(
+      part =>
+        part.type === 'web_search_call' &&
+        part.action?.type === 'search' &&
+        part.action.sources?.some(source => source.type === 'url'),
+    );
+
+    const hasFileSearchResults = response.output.some(
+      part =>
+        part.type === 'file_search_call' && (part.results?.length ?? 0) > 0,
+    );
+    const retrievedFileIds = new Set<string>();
 
     // flag that checks if there have been client-side tool calls (not executed by openai)
     let hasFunctionCall = false;
     const hostedToolSearchCallIds: string[] = [];
+
+    // flag that checks if the model refused to answer:
+    let hasRefusal = false;
+
+    let structuredOutputText: string | undefined;
 
     // map response content to content array
     for (const part of response.output) {
@@ -904,6 +1277,83 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
           break;
         }
 
+        case 'video_metadata_call': {
+          const isHosted = part.execution === 'server';
+          if (!isHosted) {
+            hasFunctionCall = true;
+          }
+
+          content.push({
+            type: 'tool-call',
+            toolCallId: part.call_id,
+            toolName: toolNameMapping.toCustomToolName('video_read'),
+            input: JSON.stringify(mapVideoMetadataCallInput(part)),
+            ...(isHosted ? { providerExecuted: true } : {}),
+            providerMetadata: {
+              [providerOptionsName]: {
+                itemId: part.id,
+              },
+            },
+          });
+
+          break;
+        }
+
+        case 'video_metadata_call_output': {
+          content.push({
+            type: 'tool-result',
+            toolCallId: part.call_id,
+            toolName: toolNameMapping.toCustomToolName('video_read'),
+            result: mapVideoMetadataCallOutput(part),
+            providerMetadata: {
+              [providerOptionsName]: {
+                itemId: part.id,
+              },
+            },
+          });
+
+          break;
+        }
+
+        case 'video_read_call': {
+          const mappedInput = mapVideoReadCallInput(part);
+          const isHosted = mappedInput.execution === 'server';
+          if (!isHosted) {
+            hasFunctionCall = true;
+          }
+
+          content.push({
+            type: 'tool-call',
+            toolCallId: part.call_id,
+            toolName: toolNameMapping.toCustomToolName('video_read'),
+            input: JSON.stringify(mappedInput),
+            ...(isHosted ? { providerExecuted: true } : {}),
+            providerMetadata: {
+              [providerOptionsName]: {
+                itemId: part.id,
+              },
+            },
+          });
+
+          break;
+        }
+
+        case 'video_read_call_output': {
+          content.push({
+            type: 'tool-result',
+            toolCallId: part.call_id,
+            toolName: toolNameMapping.toCustomToolName('video_read'),
+            result: mapVideoReadCallOutput(part),
+            providerMetadata: {
+              [providerOptionsName]: {
+                itemId: part.id,
+              },
+            },
+          });
+
+          break;
+        }
+
         case 'local_shell_call': {
           content.push({
             type: 'tool-call',
@@ -930,6 +1380,8 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
             input: JSON.stringify({
               action: {
                 commands: part.action.commands,
+                timeoutMs: part.action.timeout_ms ?? undefined,
+                maxOutputLength: part.action.max_output_length ?? undefined,
               },
             } satisfies InferSchema<typeof shellInputSchema>),
             ...(isShellProviderExecuted && { providerExecuted: true }),
@@ -949,6 +1401,9 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
             toolCallId: part.call_id,
             toolName: toolNameMapping.toCustomToolName('shell'),
             result: {
+              ...(part.max_output_length != null && {
+                maxOutputLength: part.max_output_length,
+              }),
               output: part.output.map(item => ({
                 stdout: item.stdout,
                 stderr: item.stderr,
@@ -966,7 +1421,39 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
         }
 
         case 'message': {
+          // Parse only the last final answer for JSON output, while preserving
+          // every message and its metadata in the generated content.
+          if (
+            options.responseFormat?.type === 'json' &&
+            part.phase === 'final_answer'
+          ) {
+            structuredOutputText = part.content
+              .map(contentPart =>
+                contentPart.type === 'output_text'
+                  ? contentPart.text
+                  : contentPart.refusal,
+              )
+              .join('');
+          }
+
           for (const contentPart of part.content) {
+            if (contentPart.type === 'refusal') {
+              hasRefusal = true;
+
+              content.push({
+                type: 'text',
+                text: contentPart.refusal,
+                providerMetadata: {
+                  [providerOptionsName]: {
+                    itemId: part.id,
+                    ...(part.phase != null && { phase: part.phase }),
+                  } satisfies ResponsesTextProviderMetadata,
+                },
+              });
+
+              continue;
+            }
+
             if (
               options.providerOptions?.[providerOptionsName]?.logprobs &&
               contentPart.logprobs
@@ -985,78 +1472,35 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
             content.push({
               type: 'text',
               text: contentPart.text,
+              ...(contentPart.annotations.some(
+                annotation => annotation.type !== 'file_path',
+              ) && {
+                citations: mapOpenAIResponsesCitations(
+                  contentPart.annotations,
+                  providerOptionsName,
+                ),
+              }),
               providerMetadata: {
                 [providerOptionsName]: providerMetadata,
               },
             });
 
             for (const annotation of contentPart.annotations) {
-              if (annotation.type === 'url_citation') {
-                content.push({
-                  type: 'source',
-                  sourceType: 'url',
-                  id: this.config.generateId?.() ?? generateId(),
-                  url: annotation.url,
-                  title: annotation.title,
-                });
-              } else if (annotation.type === 'file_citation') {
-                content.push({
-                  type: 'source',
-                  sourceType: 'document',
-                  id: this.config.generateId?.() ?? generateId(),
-                  mediaType: 'text/plain',
-                  title: annotation.filename,
-                  filename: annotation.filename,
-                  providerMetadata: {
-                    [providerOptionsName]: {
-                      type: annotation.type,
-                      fileId: annotation.file_id,
-                      index: annotation.index,
-                    } satisfies Extract<
-                      ResponsesSourceDocumentProviderMetadata,
-                      { type: 'file_citation' }
-                    >,
-                  },
-                });
-              } else if (annotation.type === 'container_file_citation') {
-                content.push({
-                  type: 'source',
-                  sourceType: 'document',
-                  id: this.config.generateId?.() ?? generateId(),
-                  mediaType: 'text/plain',
-                  title: annotation.filename,
-                  filename: annotation.filename,
-                  providerMetadata: {
-                    [providerOptionsName]: {
-                      type: annotation.type,
-                      fileId: annotation.file_id,
-                      containerId: annotation.container_id,
-                    } satisfies Extract<
-                      ResponsesSourceDocumentProviderMetadata,
-                      { type: 'container_file_citation' }
-                    >,
-                  },
-                });
-              } else if (annotation.type === 'file_path') {
-                content.push({
-                  type: 'source',
-                  sourceType: 'document',
-                  id: this.config.generateId?.() ?? generateId(),
-                  mediaType: 'application/octet-stream',
-                  title: annotation.file_id,
-                  filename: annotation.file_id,
-                  providerMetadata: {
-                    [providerOptionsName]: {
-                      type: annotation.type,
-                      fileId: annotation.file_id,
-                      index: annotation.index,
-                    } satisfies Extract<
-                      ResponsesSourceDocumentProviderMetadata,
-                      { type: 'file_path' }
-                    >,
-                  },
-                });
+              // Use citation-derived sources only when retrieval data is unavailable.
+              if (
+                (annotation.type === 'url_citation' &&
+                  hasWebSearchActionSources) ||
+                (annotation.type === 'file_citation' && hasFileSearchResults)
+              ) {
+                continue;
               }
+              content.push(
+                mapOpenAIResponsesAnnotationSource(
+                  annotation,
+                  providerOptionsName,
+                  this.config.generateId?.() ?? generateId(),
+                ),
+              );
             }
           }
 
@@ -1184,8 +1628,21 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
             toolName: toolNameMapping.toCustomToolName(
               webSearchToolName ?? 'web_search',
             ),
-            result: mapWebSearchOutput(part.action),
+            ...mapWebSearchResult(part),
           });
+
+          if (part.action?.type === 'search') {
+            for (const source of part.action.sources ?? []) {
+              if (source.type === 'url') {
+                content.push({
+                  type: 'source',
+                  sourceType: 'url',
+                  id: this.config.generateId?.() ?? generateId(),
+                  url: source.url,
+                });
+              }
+            }
+          }
 
           break;
         }
@@ -1323,6 +1780,26 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
                 })) ?? null,
             } satisfies InferSchema<typeof fileSearchOutputSchema>,
           });
+          for (const result of part.results ?? []) {
+            if (retrievedFileIds.has(result.file_id)) {
+              continue;
+            }
+            retrievedFileIds.add(result.file_id);
+            content.push({
+              type: 'source',
+              sourceType: 'document',
+              id: this.config.generateId?.() ?? generateId(),
+              mediaType: 'text/plain',
+              title: result.filename,
+              filename: result.filename,
+              providerMetadata: {
+                [providerOptionsName]: {
+                  type: 'file_search',
+                  fileId: result.file_id,
+                },
+              },
+            });
+          }
           break;
         }
 
@@ -1397,6 +1874,12 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
         ...(response.reasoning?.context != null
           ? { reasoningContext: response.reasoning.context }
           : {}),
+        ...(response.prompt_cache_diagnostics != null
+          ? { promptCacheDiagnostics: response.prompt_cache_diagnostics }
+          : {}),
+        ...(response.input_transformations != null
+          ? { inputTransformations: response.input_transformations }
+          : {}),
       } satisfies ResponsesProviderMetadata,
     };
 
@@ -1404,10 +1887,12 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
 
     return {
       content,
+      ...(structuredOutputText !== undefined && { structuredOutputText }),
       finishReason: {
         unified: mapOpenAIResponseFinishReason({
           finishReason: response.incomplete_details?.reason,
           hasFunctionCall,
+          hasRefusal,
         }),
         raw: response.incomplete_details?.reason ?? undefined,
       },
@@ -1418,7 +1903,7 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
         timestamp: new Date(response.created_at! * 1000),
         modelId: response.model,
         headers: responseHeaders,
-        body: rawResponse,
+        body: withOpenAIResponseRedaction(rawResponse),
       },
       providerMetadata,
       warnings,
@@ -1440,19 +1925,23 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
 
     const url = this.config.url({
       path: '/responses',
-      modelId: this.modelId,
+      modelId: this.config.requestModelId ?? this.modelId,
     });
 
     const { responseHeaders, value: response } = await postJsonToApi({
       url,
-      headers: combineHeaders(this.config.headers?.(), options.headers),
-      body: {
+      headers: combineHeaders(
+        await resolve(this.config.headers),
+        options.headers,
+      ),
+      body: withOpenAIResponseRedaction({
         ...body,
         stream: true,
-      },
+      }),
       failedResponseHandler: openaiFailedResponseHandler,
       successfulResponseHandler: createEventSourceResponseHandler(
         openaiResponsesChunkSchema,
+        { maxEventSize: MAX_RESPONSES_EVENT_SIZE },
       ),
       abortSignal: options.abortSignal,
       fetch: this.config.fetch,
@@ -1487,8 +1976,9 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
       string
     >();
 
+    // A clean end without the provider's completion signal is interrupted.
     let finishReason: LanguageModelV4FinishReason = {
-      unified: 'other',
+      unified: 'interrupted',
       raw: undefined,
     };
     let usage: OpenAIResponsesUsage | undefined = undefined;
@@ -1516,18 +2006,25 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
     > = {};
 
     // set annotations in 'text-end' part providerMetadata.
-    const ongoingAnnotations: Array<
+    let ongoingAnnotations: Array<
       Extract<
         OpenAIResponsesChunk,
         { type: 'response.output_text.annotation.added' }
       >['annotation']
     > = [];
+    let hasWebSearchActionSources = false;
+    let hasFileSearchResults = false;
+    const retrievedFileIds = new Set<string>();
+    const fallbackAnnotations: typeof ongoingAnnotations = [];
 
     // track the phase of the current message being streamed
     let activeMessagePhase: 'commentary' | 'final_answer' | undefined;
 
     // flag that checks if there have been client-side tool calls (not executed by openai)
     let hasFunctionCall = false;
+
+    // flag that checks if the model refused to answer:
+    let hasRefusal = false;
 
     const activeReasoning: Record<
       string,
@@ -1554,6 +2051,8 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
 
     let serviceTier: string | undefined;
     let reasoningContext: ResponsesProviderMetadata['reasoningContext'];
+    let promptCacheDiagnostics: ResponsesProviderMetadata['promptCacheDiagnostics'];
+    let inputTransformations: ResponsesProviderMetadata['inputTransformations'];
     const hostedToolSearchCallIds: string[] = [];
     let encounteredStreamError = false;
 
@@ -1628,6 +2127,7 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
                   type: 'tool-input-start',
                   id: value.item.call_id,
                   toolName,
+                  inputEncoding: 'text',
                 });
               } else if (value.item.type === 'web_search_call') {
                 ongoingToolCalls[value.output_index] = {
@@ -1735,6 +2235,13 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
               } else if (value.item.type === 'tool_search_output') {
                 // handled on output_item.done so we can pair it with the call
               } else if (
+                value.item.type === 'video_metadata_call' ||
+                value.item.type === 'video_metadata_call_output' ||
+                value.item.type === 'video_read_call' ||
+                value.item.type === 'video_read_call_output'
+              ) {
+                // handled on output_item.done with the finalized item fields
+              } else if (
                 value.item.type === 'mcp_call' ||
                 value.item.type === 'mcp_list_tools' ||
                 value.item.type === 'mcp_approval_request'
@@ -1793,7 +2300,7 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
                 // shell_call_output is handled in output_item.done
               } else if (value.item.type === 'message') {
                 activeOutputItemIds[value.output_index] = value.item.id;
-                ongoingAnnotations.splice(0, ongoingAnnotations.length);
+                ongoingAnnotations = [];
                 activeMessagePhase = value.item.phase ?? undefined;
                 controller.enqueue({
                   type: 'text-start',
@@ -1840,6 +2347,14 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
                 controller.enqueue({
                   type: 'text-end',
                   id: itemId,
+                  ...(ongoingAnnotations.some(
+                    annotation => annotation.type !== 'file_path',
+                  ) && {
+                    citations: mapOpenAIResponsesCitations(
+                      ongoingAnnotations,
+                      providerOptionsName,
+                    ),
+                  }),
                   providerMetadata: {
                     [providerOptionsName]: {
                       itemId,
@@ -2049,8 +2564,22 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
                   toolName: toolNameMapping.toCustomToolName(
                     webSearchToolName ?? 'web_search',
                   ),
-                  result: mapWebSearchOutput(value.item.action),
+                  ...mapWebSearchResult(value.item),
                 });
+
+                if (value.item.action?.type === 'search') {
+                  for (const source of value.item.action.sources ?? []) {
+                    if (source.type === 'url') {
+                      hasWebSearchActionSources = true;
+                      controller.enqueue({
+                        type: 'source',
+                        sourceType: 'url',
+                        id: self.config.generateId?.() ?? generateId(),
+                        url: source.url,
+                      });
+                    }
+                  }
+                }
               } else if (value.item.type === 'computer_call') {
                 ongoingToolCalls[value.output_index] = undefined;
 
@@ -2123,6 +2652,27 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
                       })) ?? null,
                   } satisfies InferSchema<typeof fileSearchOutputSchema>,
                 });
+                for (const result of value.item.results ?? []) {
+                  hasFileSearchResults = true;
+                  if (retrievedFileIds.has(result.file_id)) {
+                    continue;
+                  }
+                  retrievedFileIds.add(result.file_id);
+                  controller.enqueue({
+                    type: 'source',
+                    sourceType: 'document',
+                    id: self.config.generateId?.() ?? generateId(),
+                    mediaType: 'text/plain',
+                    title: result.filename,
+                    filename: result.filename,
+                    providerMetadata: {
+                      [providerOptionsName]: {
+                        type: 'file_search',
+                        fileId: result.file_id,
+                      },
+                    },
+                  });
+                }
               } else if (value.item.type === 'code_interpreter_call') {
                 ongoingToolCalls[value.output_index] = undefined;
 
@@ -2200,6 +2750,102 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
                   result: {
                     tools: value.item.tools,
                   } satisfies InferSchema<typeof toolSearchOutputSchema>,
+                  providerMetadata: {
+                    [providerOptionsName]: {
+                      itemId: value.item.id,
+                    },
+                  },
+                });
+              } else if (value.item.type === 'video_metadata_call') {
+                const toolName = toolNameMapping.toCustomToolName('video_read');
+                const mappedInput = mapVideoMetadataCallInput(value.item);
+                const input = JSON.stringify(mappedInput);
+                const isHosted = mappedInput.execution === 'server';
+                if (!isHosted) {
+                  hasFunctionCall = true;
+                }
+
+                controller.enqueue({
+                  type: 'tool-input-start',
+                  id: value.item.call_id,
+                  toolName,
+                  ...(isHosted ? { providerExecuted: true } : {}),
+                });
+                controller.enqueue({
+                  type: 'tool-input-delta',
+                  id: value.item.call_id,
+                  delta: input,
+                });
+                controller.enqueue({
+                  type: 'tool-input-end',
+                  id: value.item.call_id,
+                });
+                controller.enqueue({
+                  type: 'tool-call',
+                  toolCallId: value.item.call_id,
+                  toolName,
+                  input,
+                  ...(isHosted ? { providerExecuted: true } : {}),
+                  providerMetadata: {
+                    [providerOptionsName]: {
+                      itemId: value.item.id,
+                    },
+                  },
+                });
+              } else if (value.item.type === 'video_metadata_call_output') {
+                controller.enqueue({
+                  type: 'tool-result',
+                  toolCallId: value.item.call_id,
+                  toolName: toolNameMapping.toCustomToolName('video_read'),
+                  result: mapVideoMetadataCallOutput(value.item),
+                  providerMetadata: {
+                    [providerOptionsName]: {
+                      itemId: value.item.id,
+                    },
+                  },
+                });
+              } else if (value.item.type === 'video_read_call') {
+                const toolName = toolNameMapping.toCustomToolName('video_read');
+                const mappedInput = mapVideoReadCallInput(value.item);
+                const input = JSON.stringify(mappedInput);
+                const isHosted = mappedInput.execution === 'server';
+                if (!isHosted) {
+                  hasFunctionCall = true;
+                }
+
+                controller.enqueue({
+                  type: 'tool-input-start',
+                  id: value.item.call_id,
+                  toolName,
+                  ...(isHosted ? { providerExecuted: true } : {}),
+                });
+                controller.enqueue({
+                  type: 'tool-input-delta',
+                  id: value.item.call_id,
+                  delta: input,
+                });
+                controller.enqueue({
+                  type: 'tool-input-end',
+                  id: value.item.call_id,
+                });
+                controller.enqueue({
+                  type: 'tool-call',
+                  toolCallId: value.item.call_id,
+                  toolName,
+                  input,
+                  ...(isHosted ? { providerExecuted: true } : {}),
+                  providerMetadata: {
+                    [providerOptionsName]: {
+                      itemId: value.item.id,
+                    },
+                  },
+                });
+              } else if (value.item.type === 'video_read_call_output') {
+                controller.enqueue({
+                  type: 'tool-result',
+                  toolCallId: value.item.call_id,
+                  toolName: toolNameMapping.toCustomToolName('video_read'),
+                  result: mapVideoReadCallOutput(value.item),
                   providerMetadata: {
                     [providerOptionsName]: {
                       itemId: value.item.id,
@@ -2372,6 +3018,9 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
                   input: JSON.stringify({
                     action: {
                       commands: value.item.action.commands,
+                      timeoutMs: value.item.action.timeout_ms ?? undefined,
+                      maxOutputLength:
+                        value.item.action.max_output_length ?? undefined,
                     },
                   } satisfies InferSchema<typeof shellInputSchema>),
                   ...(isShellProviderExecuted && {
@@ -2387,6 +3036,9 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
                   toolCallId: value.item.call_id,
                   toolName: toolNameMapping.toCustomToolName('shell'),
                   result: {
+                    ...(value.item.max_output_length != null && {
+                      maxOutputLength: value.item.max_output_length,
+                    }),
                     output: value.item.output.map(
                       (item: {
                         stdout: string;
@@ -2593,6 +3245,20 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
               ) {
                 logprobs.push(value.logprobs);
               }
+            } else if (isRefusalDeltaChunk(value)) {
+              hasRefusal = true;
+
+              const itemId = resolveOutputItemId({
+                itemId: value.item_id,
+                outputIndex: value.output_index,
+              });
+              controller.enqueue({
+                type: 'text-delta',
+                id: itemId,
+                delta: value.delta,
+              });
+            } else if (isRefusalDoneChunk(value)) {
+              hasRefusal = true;
             } else if (value.type === 'response.reasoning_summary_part.added') {
               const itemId = resolveOutputItemId({
                 itemId: value.item_id,
@@ -2693,11 +3359,16 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
                   unified: mapOpenAIResponseFinishReason({
                     finishReason: value.response.incomplete_details?.reason,
                     hasFunctionCall,
+                    hasRefusal,
                   }),
                   raw: value.response.incomplete_details?.reason ?? undefined,
                 };
               }
               usage = value.response.usage ?? undefined;
+              promptCacheDiagnostics =
+                value.response.prompt_cache_diagnostics ?? undefined;
+              inputTransformations =
+                value.response.input_transformations ?? undefined;
               if (typeof value.response.service_tier === 'string') {
                 serviceTier = value.response.service_tier;
               }
@@ -2705,6 +3376,10 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
                 reasoningContext = value.response.reasoning.context;
               }
             } else if (isResponseFailedChunk(value)) {
+              promptCacheDiagnostics =
+                value.response.prompt_cache_diagnostics ?? undefined;
+              inputTransformations =
+                value.response.input_transformations ?? undefined;
               const incompleteReason =
                 value.response.incomplete_details?.reason;
               finishReason = {
@@ -2739,71 +3414,21 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
               }
             } else if (isResponseAnnotationAddedChunk(value)) {
               ongoingAnnotations.push(value.annotation);
-              if (value.annotation.type === 'url_citation') {
-                controller.enqueue({
-                  type: 'source',
-                  sourceType: 'url',
-                  id: self.config.generateId?.() ?? generateId(),
-                  url: value.annotation.url,
-                  title: value.annotation.title,
-                });
-              } else if (value.annotation.type === 'file_citation') {
-                controller.enqueue({
-                  type: 'source',
-                  sourceType: 'document',
-                  id: self.config.generateId?.() ?? generateId(),
-                  mediaType: 'text/plain',
-                  title: value.annotation.filename,
-                  filename: value.annotation.filename,
-                  providerMetadata: {
-                    [providerOptionsName]: {
-                      type: value.annotation.type,
-                      fileId: value.annotation.file_id,
-                      index: value.annotation.index,
-                    } satisfies Extract<
-                      ResponsesSourceDocumentProviderMetadata,
-                      { type: 'file_citation' }
-                    >,
-                  },
-                });
-              } else if (value.annotation.type === 'container_file_citation') {
-                controller.enqueue({
-                  type: 'source',
-                  sourceType: 'document',
-                  id: self.config.generateId?.() ?? generateId(),
-                  mediaType: 'text/plain',
-                  title: value.annotation.filename,
-                  filename: value.annotation.filename,
-                  providerMetadata: {
-                    [providerOptionsName]: {
-                      type: value.annotation.type,
-                      fileId: value.annotation.file_id,
-                      containerId: value.annotation.container_id,
-                    } satisfies Extract<
-                      ResponsesSourceDocumentProviderMetadata,
-                      { type: 'container_file_citation' }
-                    >,
-                  },
-                });
-              } else if (value.annotation.type === 'file_path') {
-                controller.enqueue({
-                  type: 'source',
-                  sourceType: 'document',
-                  id: self.config.generateId?.() ?? generateId(),
-                  mediaType: 'application/octet-stream',
-                  title: value.annotation.file_id,
-                  filename: value.annotation.file_id,
-                  providerMetadata: {
-                    [providerOptionsName]: {
-                      type: value.annotation.type,
-                      fileId: value.annotation.file_id,
-                      index: value.annotation.index,
-                    } satisfies Extract<
-                      ResponsesSourceDocumentProviderMetadata,
-                      { type: 'file_path' }
-                    >,
-                  },
-                });
+              if (
+                value.annotation.type === 'url_citation' ||
+                value.annotation.type === 'file_citation'
+              ) {
+                // Retrieval events may arrive after the annotation. Decide the
+                // compatibility fallback once the complete source set is known.
+                fallbackAnnotations.push(value.annotation);
+              } else {
+                controller.enqueue(
+                  mapOpenAIResponsesAnnotationSource(
+                    value.annotation,
+                    providerOptionsName,
+                    self.config.generateId?.() ?? generateId(),
+                  ),
+                );
               }
             } else if (isErrorChunk(value)) {
               encounteredStreamError = true;
@@ -2816,6 +3441,23 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
           },
 
           flush(controller) {
+            for (const annotation of fallbackAnnotations) {
+              if (
+                (annotation.type === 'url_citation' &&
+                  hasWebSearchActionSources) ||
+                (annotation.type === 'file_citation' && hasFileSearchResults)
+              ) {
+                continue;
+              }
+              controller.enqueue(
+                mapOpenAIResponsesAnnotationSource(
+                  annotation,
+                  providerOptionsName,
+                  self.config.generateId?.() ?? generateId(),
+                ),
+              );
+            }
+
             for (const toolCall of Object.values(ongoingToolCalls)) {
               if (!toolCall?.suppressInputStreaming) {
                 continue;
@@ -2842,6 +3484,12 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
                 ...(logprobs.length > 0 ? { logprobs } : {}),
                 ...(serviceTier !== undefined ? { serviceTier } : {}),
                 ...(reasoningContext !== undefined ? { reasoningContext } : {}),
+                ...(promptCacheDiagnostics !== undefined
+                  ? { promptCacheDiagnostics }
+                  : {}),
+                ...(inputTransformations !== undefined
+                  ? { inputTransformations }
+                  : {}),
               } satisfies ResponsesProviderMetadata,
             };
 
@@ -2868,13 +3516,23 @@ function isTextDeltaChunk(
   return chunk.type === 'response.output_text.delta';
 }
 
-function isOpenAIChatCompletionChunk(value: unknown): boolean {
-  const chunk = asRecord(value);
+function isRefusalDeltaChunk(
+  chunk: OpenAIResponsesChunk,
+): chunk is OpenAIResponsesChunk & { type: 'response.refusal.delta' } {
+  return chunk.type === 'response.refusal.delta';
+}
 
+function isRefusalDoneChunk(
+  chunk: OpenAIResponsesChunk,
+): chunk is OpenAIResponsesChunk & { type: 'response.refusal.done' } {
+  return chunk.type === 'response.refusal.done';
+}
+
+function isOpenAIChatCompletionChunk(value: unknown): boolean {
   return (
-    chunk != null &&
-    Array.isArray(chunk.choices) &&
-    typeof chunk.type !== 'string'
+    isRecord(value) &&
+    Array.isArray(value.choices) &&
+    typeof value.type !== 'string'
   );
 }
 
@@ -2904,12 +3562,6 @@ function createOpenAIResponsesChatCompletionsMismatchError({
     data: value,
     isRetryable: false,
   });
-}
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === 'object' && value != null
-    ? (value as Record<string, unknown>)
-    : undefined;
 }
 
 function isResponseOutputItemDoneChunk(
@@ -3028,7 +3680,21 @@ function isResponseOutputChunk(chunk: OpenAIResponsesChunk): boolean {
   );
 }
 
-export function mapWebSearchOutput(
+export function mapWebSearchResult({
+  action,
+  status,
+}: {
+  action?: OpenAIResponsesWebSearchAction | null;
+  status: string;
+}):
+  | { isError: true; result: { status: string } }
+  | { result: InferSchema<typeof webSearchOutputSchema> } {
+  return status === 'completed'
+    ? { result: mapWebSearchOutput(action) }
+    : { isError: true, result: { status } };
+}
+
+function mapWebSearchOutput(
   action: OpenAIResponsesWebSearchAction | null | undefined,
 ): InferSchema<typeof webSearchOutputSchema> {
   if (action == null) {

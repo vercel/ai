@@ -27,10 +27,11 @@ export async function POST(request: Request) {
   return createUIMessageStreamResponse({
     stream: createUIMessageStream({
       execute: async ({ writer }) => {
-        const session = await resumeOrCreateSession(
-          aiSdkCodingDeepAgentsHarnessAgent,
+        const { session } = await resumeOrCreateSession({
+          agent: aiSdkCodingDeepAgentsHarnessAgent,
           chatId,
-        );
+          ports: [4000],
+        });
 
         const result = await aiSdkCodingDeepAgentsHarnessAgent.stream({
           session,
@@ -41,7 +42,8 @@ export async function POST(request: Request) {
           toUIMessageStream({
             stream: result.stream,
             onError: getHarnessE2EErrorMessage,
-            onFinish: () => detachAndPersist(chatId, session),
+            originalMessages: body.messages,
+            onFinish: () => detachAndPersist({ chatId, session }),
           }),
         );
       },

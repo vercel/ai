@@ -1,5 +1,7 @@
 import type { RerankingModelV4, SharedV4Warning } from '@ai-sdk/provider';
 import {
+  resolve,
+  type Resolvable,
   combineHeaders,
   createJsonResponseHandler,
   parseProviderOptions,
@@ -15,10 +17,11 @@ import {
   cohereRerankingModelOptionsSchema,
   type CohereRerankingModelId,
 } from './cohere-reranking-model-options';
+import type { CohereRerankingProviderMetadata } from './cohere-reranking-provider-metadata';
 type CohereRerankingConfig = {
   provider: string;
   baseURL: string;
-  headers: () => Record<string, string | undefined>;
+  headers: Resolvable<Record<string, string | undefined>>;
   fetch?: FetchFunction;
 };
 
@@ -70,7 +73,7 @@ export class CohereRerankingModel implements RerankingModelV4 {
       rawValue,
     } = await postJsonToApi({
       url: `${this.config.baseURL}/rerank`,
-      headers: combineHeaders(this.config.headers(), headers),
+      headers: combineHeaders(await resolve(this.config.headers), headers),
       body: {
         model: this.modelId,
         query,
@@ -81,6 +84,14 @@ export class CohereRerankingModel implements RerankingModelV4 {
         top_n: topN,
         max_tokens_per_doc: rerankingOptions?.maxTokensPerDoc,
         priority: rerankingOptions?.priority,
+        relevant_spans:
+          rerankingOptions?.relevantSpans != null
+            ? {
+                mode: 'enabled',
+                threshold: rerankingOptions.relevantSpans.threshold,
+                max_spans: rerankingOptions.relevantSpans.maxSpans,
+              }
+            : undefined,
       } satisfies CohereRerankingInput,
       failedResponseHandler: cohereFailedResponseHandler,
       successfulResponseHandler: createJsonResponseHandler(
@@ -95,6 +106,16 @@ export class CohereRerankingModel implements RerankingModelV4 {
         index: result.index,
         relevanceScore: result.relevance_score,
       })),
+      ...(rerankingOptions?.relevantSpans != null && {
+        providerMetadata: {
+          cohere: {
+            relevantSpans: response.results.map(result => ({
+              index: result.index,
+              spans: result.relevant_spans ?? [],
+            })),
+          },
+        } satisfies CohereRerankingProviderMetadata,
+      }),
       warnings,
       response: {
         id: response.id ?? undefined,

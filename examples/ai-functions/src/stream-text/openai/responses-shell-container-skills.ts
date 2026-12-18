@@ -2,7 +2,6 @@ import { openai } from '@ai-sdk/openai';
 import { streamText } from 'ai';
 import { readFileSync } from 'fs';
 import { run } from '../../lib/run';
-import { saveRawChunks } from '../../lib/save-raw-chunks';
 
 const skillZip = readFileSync('data/island-rescue-skill.zip').toString(
   'base64',
@@ -10,7 +9,7 @@ const skillZip = readFileSync('data/island-rescue-skill.zip').toString(
 
 run(async () => {
   const result = streamText({
-    model: openai.responses('gpt-5.6'),
+    model: openai.responses('gpt-6-astra'),
     tools: {
       shell: openai.tools.shell({
         environment: {

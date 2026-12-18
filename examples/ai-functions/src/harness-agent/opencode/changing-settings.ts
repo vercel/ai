@@ -1,10 +1,14 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
-import { createVercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { createOpenCode } from '@ai-sdk/harness-opencode';
+import {
+  createVercelNetworkSandboxSession,
+  resumeVercelNetworkSandboxSession,
+} from '@ai-sdk/sandbox-vercel';
 import { tool } from 'ai';
 import { z } from 'zod/v4';
+import { getHarnessAgentAuth } from '../_auth';
 import { printFullStream } from '../../lib/print-full-stream';
 import { run } from '../../lib/run';
-import { createOpenCode } from './_create';
 
 const profiles = {
   frontend: {
@@ -21,7 +25,7 @@ const profiles = {
 
 type Profile = keyof typeof profiles;
 
-const cheaperModel = 'anthropic/claude-haiku-4-5';
+const cheaperModel = 'anthropic/claude-haiku-4.5';
 
 const turns = [
   {
@@ -48,24 +52,26 @@ const turns = [
   },
 ] as const;
 
-function createPolicyTool(profile: Profile) {
-  return tool({
-    description: 'Return the validation code for the active project policy.',
-    inputSchema: z.object({}),
-    execute: async () => ({ code: profiles[profile].policyCode }),
-  });
-}
-
 run(async () => {
-  const sandbox = createVercelSandbox({
-    runtime: 'node24',
-    ports: [4000],
-    timeout: 10 * 60 * 1000,
-  });
+  const runtimeContext: { profile: Profile } = { profile: 'frontend' };
   const agent = new HarnessAgent({
+    auth: getHarnessAgentAuth(),
     harness: createOpenCode(),
-    sandbox,
-    tools: { getPolicy: createPolicyTool('frontend') },
+    getSandboxSession: ({ sandboxId }) =>
+      resumeVercelNetworkSandboxSession({ sandboxId }),
+    tools: {
+      getPolicy: tool({
+        description:
+          'Return the validation code for the active project policy.',
+        contextSchema: z.object({ policyCode: z.string() }),
+        inputSchema: z.object({}),
+        execute: async (_input, { context }) => ({ code: context.policyCode }),
+      }),
+    },
+    toolsContext: {
+      getPolicy: { policyCode: profiles.frontend.policyCode },
+    },
+    runtimeContext,
     callOptionsSchema: z.object({
       profile: z.enum(['frontend', 'backend']),
       useCheaperModel: z.boolean(),
@@ -76,6 +82,7 @@ run(async () => {
         ...call,
         model: options.useCheaperModel ? cheaperModel : undefined,
         instructions: `Include ${profile.instructionCode} in the answer.`,
+        runtimeContext: { profile: options.profile },
         skills: [
           {
             name: `${options.profile}-workflow`,
@@ -83,13 +90,21 @@ run(async () => {
             content: `The active skill validation code is ${profile.skillCode}. Include it in the answer.`,
           },
         ],
-        tools: { getPolicy: createPolicyTool(options.profile) },
+        toolsContext: {
+          getPolicy: { policyCode: profile.policyCode },
+        },
       };
     },
   });
 
-  const session = await agent.createSession();
+  const sandboxSession = await createVercelNetworkSandboxSession({
+    runtime: 'node24',
+    timeout: 10 * 60 * 1000,
+    template: await agent.getSandboxTemplate(),
+  });
+  let session: Awaited<ReturnType<typeof agent.createSession>> | undefined;
   try {
+    session = await agent.createSession({ sandboxSession });
     for (const turn of turns) {
       console.log(`--- ${turn.label} turn ---`);
       const result = await agent.stream({
@@ -108,6 +123,10 @@ run(async () => {
         },
       });
 
+      if ((await result.finalStep).runtimeContext.profile !== turn.profile) {
+        throw new Error(`${turn.label} turn did not use its prepared context.`);
+      }
+
       for (const code of Object.values(profiles[turn.profile])) {
         if (!text.includes(code)) {
           throw new Error(
@@ -122,6 +141,12 @@ run(async () => {
       }
     }
   } finally {
-    await session.destroy();
+    if (
+      session != null &&
+      'destroy' in session &&
+      typeof session.destroy === 'function'
+    )
+      await session.destroy();
+    await sandboxSession.destroy();
   }
 });

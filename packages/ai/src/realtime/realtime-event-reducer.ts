@@ -1,5 +1,6 @@
 import { safeParseJSON } from '@ai-sdk/provider-utils';
 import type { RealtimeServerEvent } from '../types/realtime-model';
+import type { RealtimeSessionState } from './realtime-session-state';
 import type {
   DynamicToolUIPart,
   TextUIPart,
@@ -10,6 +11,7 @@ export type RealtimeStatus =
   | 'disconnected'
   | 'connecting'
   | 'connected'
+  | 'closing'
   | 'error';
 
 export interface RealtimeState {
@@ -18,6 +20,7 @@ export interface RealtimeState {
   events: RealtimeServerEvent[];
   isCapturing: boolean;
   isPlaying: boolean;
+  session?: RealtimeSessionState;
 }
 
 export type RealtimeReducerEffect =
@@ -91,7 +94,7 @@ export class RealtimeEventReducer {
         {
           id: `user-${Date.now()}`,
           role: 'user',
-          parts: [{ type: 'text', text, state: 'done' } as TextUIPart],
+          parts: [{ type: 'text', text, state: 'done' }],
         },
       ],
     };
@@ -312,7 +315,7 @@ export class RealtimeEventReducer {
                     type: 'text',
                     text: transcript,
                     state: 'done',
-                  } as TextUIPart,
+                  },
                 ],
               }
             : message,
@@ -334,7 +337,7 @@ export class RealtimeEventReducer {
           type: 'text',
           text: transcript,
           state: 'done',
-        } as TextUIPart,
+        },
       ],
     });
 
@@ -362,7 +365,7 @@ export class RealtimeEventReducer {
         stateWithMessage,
         location.messageId,
         location.partIndex,
-        { type: 'text', text, state: 'streaming' } as TextUIPart,
+        { type: 'text', text, state: 'streaming' },
       );
     }
 
@@ -376,10 +379,7 @@ export class RealtimeEventReducer {
 
         return {
           ...message,
-          parts: [
-            ...message.parts,
-            { type: 'text', text, state: 'streaming' } as TextUIPart,
-          ],
+          parts: [...message.parts, { type: 'text', text, state: 'streaming' }],
         };
       }),
     };
@@ -402,7 +402,7 @@ export class RealtimeEventReducer {
       state,
       location.messageId,
       location.partIndex,
-      { type: 'text', text, state: 'done' } as TextUIPart,
+      { type: 'text', text, state: 'done' },
     );
   }
 
@@ -417,9 +417,7 @@ export class RealtimeEventReducer {
         if (message.id !== messageId) return message;
 
         const existingPart = message.parts.find(
-          part =>
-            part.type === 'dynamic-tool' &&
-            (part as DynamicToolUIPart).toolCallId === callId,
+          part => part.type === 'dynamic-tool' && part.toolCallId === callId,
         );
         if (existingPart != null) return message;
 
@@ -433,7 +431,7 @@ export class RealtimeEventReducer {
               toolCallId: callId,
               state: 'input-streaming',
               input: undefined,
-            } as DynamicToolUIPart,
+            },
           ],
         };
       }),
@@ -456,7 +454,7 @@ export class RealtimeEventReducer {
           ...message,
           parts: message.parts.map(part => {
             if (part.type !== 'dynamic-tool') return part;
-            const toolPart = part as DynamicToolUIPart;
+            const toolPart = part;
             if (toolPart.toolCallId !== callId) return part;
 
             return {
@@ -488,7 +486,7 @@ export class RealtimeEventReducer {
           ...message,
           parts: message.parts.map(part => {
             if (part.type !== 'dynamic-tool') return part;
-            const toolPart = part as DynamicToolUIPart;
+            const toolPart = part;
             if (toolPart.toolCallId !== callId) return part;
 
             return {

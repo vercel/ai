@@ -34,10 +34,8 @@ function findNetworkError(
       return errorWithCode;
     }
 
-    current = (current as Error & { cause?: unknown }).cause;
+    current = current.cause;
   }
-
-  return undefined;
 }
 
 export function handleFetchError({

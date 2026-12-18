@@ -165,14 +165,105 @@ describe('GoogleBatch', () => {
 
     await expect(
       batch.doStartBatch({
-        requests: [{ id: 'image-1', type: 'image' } as never],
+        requests: [{ id: 'audio-1', type: 'audio' } as never],
       }),
     ).rejects.toMatchObject({
       name: 'AI_UnsupportedFunctionalityError',
-      functionality: 'batch request type: image',
+      functionality: 'batch request type: audio',
     });
 
     expect(server.calls).toHaveLength(0);
+  });
+
+  it('rejects response schemas because the batch endpoint does not reliably enforce them', async () => {
+    const batch = createGoogle({ apiKey: 'test-api-key' }).experimental_batch();
+
+    await expect(
+      batch.doStartBatch({
+        requests: [
+          request('schema', 'Hello', {
+            responseFormat: {
+              type: 'json',
+              schema: { type: 'object', properties: {} },
+            },
+          }),
+        ],
+      }),
+    ).rejects.toMatchObject({
+      name: 'AI_UnsupportedFunctionalityError',
+      functionality: 'structured output schemas in Google batches',
+      message: expect.stringContaining(
+        'providerOptions.google.structuredOutputs',
+      ),
+    });
+
+    expect(server.calls).toHaveLength(0);
+  });
+
+  it('allows response schemas when structuredOutputs is disabled and does not send the schema', async () => {
+    server.urls[urls.create].response = {
+      type: 'json-value',
+      body: operation(),
+    };
+    const batch = createGoogle({ apiKey: 'test-api-key' }).experimental_batch();
+
+    await batch.doStartBatch({
+      requests: [
+        request('schema', 'Hello', {
+          responseFormat: {
+            type: 'json',
+            schema: { type: 'object', properties: {} },
+          },
+          providerOptions: { google: { structuredOutputs: false } },
+        }),
+      ],
+    });
+
+    const body = (await server.calls[0].requestBodyJson) as {
+      batch: {
+        inputConfig: {
+          requests: {
+            requests: Array<{
+              request: { generationConfig: Record<string, unknown> };
+            }>;
+          };
+        };
+      };
+    };
+    const { generationConfig } =
+      body.batch.inputConfig.requests.requests[0].request;
+    expect(generationConfig.responseMimeType).toBe('application/json');
+    expect(generationConfig).not.toHaveProperty('responseJsonSchema');
+  });
+
+  it('allows JSON mode without a schema', async () => {
+    server.urls[urls.create].response = {
+      type: 'json-value',
+      body: operation(),
+    };
+    const batch = createGoogle({ apiKey: 'test-api-key' }).experimental_batch();
+
+    await batch.doStartBatch({
+      requests: [
+        request('json', 'Hello', { responseFormat: { type: 'json' } }),
+      ],
+    });
+
+    expect(await server.calls[0].requestBodyJson).toMatchObject({
+      batch: {
+        inputConfig: {
+          requests: {
+            requests: [
+              {
+                request: {
+                  generationConfig: { responseMimeType: 'application/json' },
+                },
+              },
+            ],
+          },
+        },
+      },
+    });
   });
 
   it('rejects mixed models before creating a batch', async () => {
@@ -345,6 +436,62 @@ describe('GoogleBatch', () => {
 
     expect(mockFetch).toHaveBeenCalledTimes(1);
     expect(mockFetch.mock.calls[0][1]?.signal).toBe(abortController.signal);
+  });
+
+  it('starts an inline image generation batch', async () => {
+    server.urls[urls.create].response = {
+      type: 'json-value',
+      body: operation({}, { done: false }),
+    };
+    const batch = createGoogle({
+      apiKey: 'test-api-key',
+      generateId: () => 'test-id',
+    }).experimental_batch();
+
+    await batch.doStartBatch({
+      requests: [
+        {
+          id: 'image-1',
+          type: 'image',
+          modelId: 'gemini-2.5-flash',
+          options: {
+            prompt: 'A red panda',
+            n: 1,
+            size: undefined,
+            aspectRatio: '16:9',
+            seed: 42,
+            files: undefined,
+            mask: undefined,
+            providerOptions: {},
+          },
+        },
+      ],
+    });
+
+    expect(await server.calls[0].requestBodyJson).toEqual({
+      batch: {
+        displayName: 'ai-sdk-batch-test-id',
+        inputConfig: {
+          requests: {
+            requests: [
+              {
+                metadata: { key: 'image-1' },
+                request: {
+                  contents: [
+                    { role: 'user', parts: [{ text: 'A red panda' }] },
+                  ],
+                  generationConfig: {
+                    seed: 42,
+                    responseModalities: ['IMAGE'],
+                    imageConfig: { aspectRatio: '16:9' },
+                  },
+                },
+              },
+            ],
+          },
+        },
+      },
+    });
   });
 
   it('cancels a batch', async () => {
@@ -771,6 +918,41 @@ describe('GoogleBatch', () => {
     ).resolves.toMatchObject({ requestCounts });
   });
 
+  it.each([16, 4096])(
+    'applies the factory maxLineBytes setting of %s',
+    async maxLineBytes => {
+      server.urls[urls.batch].response = {
+        type: 'json-value',
+        body: operation({ output: { responsesFile: 'files/batch-output' } }),
+      };
+      server.urls[urls.output].response = {
+        type: 'stream-chunks',
+        chunks: [
+          JSON.stringify({
+            key: 'france',
+            response: googleResponse({ id: 'response-france', text: 'Paris' }),
+          }) + '\n',
+        ],
+      };
+      const batch = createGoogle({
+        apiKey: 'test-api-key',
+        batchResultDownloads: { maxLineBytes },
+      }).experimental_batch();
+      const stream = await batch.doGetBatchResults({
+        batchId: 'batches/batch-123',
+      });
+      const results = convertReadableStreamToArray(stream);
+      if (maxLineBytes === 16) {
+        await expect(results).rejects.toMatchObject({
+          name: 'AI_DownloadError',
+          url: urls.output,
+        });
+      } else {
+        await expect(results).resolves.toHaveLength(1);
+      }
+    },
+  );
+
   it('streams successful and failed results across JSONL chunk boundaries', async () => {
     const usageMetadata = {
       promptTokenCount: 10,
@@ -855,6 +1037,55 @@ describe('GoogleBatch', () => {
     expect(server.calls.map(call => call.requestUrl)).toEqual([
       urls.batch,
       urls.output,
+    ]);
+  });
+
+  it('converts generated image results', async () => {
+    prepareOutput([
+      {
+        key: 'image-1',
+        response: {
+          candidates: [
+            {
+              content: {
+                role: 'model',
+                parts: [
+                  {
+                    inlineData: {
+                      mimeType: 'image/png',
+                      data: 'aGVsbG8=',
+                    },
+                  },
+                ],
+              },
+              finishReason: 'STOP',
+            },
+          ],
+          usageMetadata: {
+            promptTokenCount: 2,
+            candidatesTokenCount: 3,
+            totalTokenCount: 5,
+          },
+        },
+      },
+    ]);
+    const batch = createGoogle({ apiKey: 'test-api-key' }).experimental_batch();
+
+    const results = await convertReadableStreamToArray(
+      await batch.doGetBatchResults({ batchId: 'batches/batch-123' }),
+    );
+
+    expect(results).toMatchObject([
+      {
+        type: 'image',
+        id: 'image-1',
+        status: 'succeeded',
+        result: {
+          images: ['aGVsbG8='],
+          usage: { inputTokens: 2, outputTokens: 3, totalTokens: 5 },
+          providerMetadata: { google: { images: [{}] } },
+        },
+      },
     ]);
   });
 
@@ -1294,13 +1525,9 @@ describe('GoogleBatch', () => {
       expect(results).toHaveLength(3);
       expect(results).toMatchObject([
         {
+          type: 'image',
           id: 'image-request',
-          status: 'failed',
-          error: {
-            message:
-              'Google returned a "file" content block, but that content is not supported in AI SDK text batches.',
-            code: 'unsupported_content',
-          },
+          status: 'succeeded',
         },
         {
           id: 'text-request',

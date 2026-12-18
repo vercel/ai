@@ -1,24 +1,28 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
-import { createOpenCode } from './_create';
+import { createOpenCode } from '@ai-sdk/harness-opencode';
+import {
+  createVercelNetworkSandboxSession,
+  resumeVercelNetworkSandboxSession,
+} from '@ai-sdk/sandbox-vercel';
+import { getHarnessAgentAuth } from '../_auth';
 import { printFullStream } from '../../lib/print-full-stream';
 import { run } from '../../lib/run';
-import { createVercelSandbox } from '@ai-sdk/sandbox-vercel';
-
-const openCode = createOpenCode();
 
 run(async () => {
-  const sandbox = createVercelSandbox({
-    runtime: 'node24',
-    ports: [4000],
-    timeout: 10 * 60 * 1000,
-  });
   const agent = new HarnessAgent({
-    harness: openCode,
-    sandbox,
+    auth: getHarnessAgentAuth(),
+    harness: createOpenCode(),
+    getSandboxSession: ({ sandboxId }) =>
+      resumeVercelNetworkSandboxSession({ sandboxId }),
   });
 
-  const session = await agent.createSession();
+  const sandboxSession = await createVercelNetworkSandboxSession({
+    runtime: 'node24',
+    timeout: 10 * 60 * 1000,
+    template: await agent.getSandboxTemplate(),
+  });
   try {
+    const session = await agent.createSession({ sandboxSession });
     console.log('--- turn 1 ---');
     const first = await agent.stream({
       session,
@@ -26,7 +30,7 @@ run(async () => {
     });
     await printFullStream({ result: first });
 
-    console.log('\n--- turn 2 ---');
+    console.log('--- turn 2 ---');
     const second = await agent.stream({
       session,
       prompt: 'What is my name? Answer in one word.',
@@ -42,6 +46,6 @@ run(async () => {
       throw new Error('Second turn did not retain context from previous turn');
     }
   } finally {
-    await session.destroy();
+    await sandboxSession.destroy();
   }
 });

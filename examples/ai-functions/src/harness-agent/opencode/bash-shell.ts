@@ -1,30 +1,34 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
-import { createOpenCode } from './_create';
+import { createOpenCode } from '@ai-sdk/harness-opencode';
+import {
+  createVercelNetworkSandboxSession,
+  resumeVercelNetworkSandboxSession,
+} from '@ai-sdk/sandbox-vercel';
+import { getHarnessAgentAuth } from '../_auth';
 import { printFullStream } from '../../lib/print-full-stream';
 import { run } from '../../lib/run';
-import { createVercelSandbox } from '@ai-sdk/sandbox-vercel';
-
-const openCode = createOpenCode();
 
 run(async () => {
-  const sandbox = createVercelSandbox({
-    runtime: 'node24',
-    ports: [4000],
-    timeout: 10 * 60 * 1000,
-  });
   const agent = new HarnessAgent({
-    harness: openCode,
-    sandbox,
+    auth: getHarnessAgentAuth(),
+    harness: createOpenCode(),
+    getSandboxSession: ({ sandboxId }) =>
+      resumeVercelNetworkSandboxSession({ sandboxId }),
   });
 
-  const session = await agent.createSession();
+  const sandboxSession = await createVercelNetworkSandboxSession({
+    runtime: 'node24',
+    timeout: 10 * 60 * 1000,
+    template: await agent.getSandboxTemplate(),
+  });
   try {
+    const session = await agent.createSession({ sandboxSession });
     const result = await agent.stream({
       session,
       prompt: 'Run `uname -a` and tell me what kernel this sandbox is running.',
     });
     await printFullStream({ result });
   } finally {
-    await session.destroy();
+    await sandboxSession.destroy();
   }
 });

@@ -1,75 +1,113 @@
 import type {
-  HarnessV1QuestionsToolInput,
-  HarnessV1QuestionsToolOutput,
+  HarnessV2QuestionsToolInput,
+  HarnessV2QuestionsToolOutput,
 } from '@ai-sdk/harness';
 import { HarnessAgent } from '@ai-sdk/harness/agent';
-import { createVercelSandbox } from '@ai-sdk/sandbox-vercel';
-import { createClaudeCode } from './_create';
-import { printFullStream } from '../../lib/print-full-stream';
+import { createClaudeCode } from '@ai-sdk/harness-claude-code';
+import {
+  createVercelNetworkSandboxSession,
+  resumeVercelNetworkSandboxSession,
+} from '@ai-sdk/sandbox-vercel';
+import type { ModelMessage } from 'ai';
+import { getHarnessAgentAuth } from '../_auth';
 import { run } from '../../lib/run';
 
 run(async () => {
-  const agent = new HarnessAgent({
-    harness: createClaudeCode(),
-    sandbox: createVercelSandbox({
-      runtime: 'node24',
-      ports: [4000],
-      timeout: 10 * 60 * 1000,
-    }),
-  });
-  let session = await agent.createSession();
-
+  const sandbox = await createVercelNetworkSandboxSession();
   try {
-    const first = await agent.stream({
-      session,
-      prompt:
-        'Use your built-in question tool to ask which framework I prefer. Offer React and Vue. Do not continue until I answer.',
+    const agent = new HarnessAgent({
+      harness: createClaudeCode(),
+      auth: getHarnessAgentAuth(),
+      getSandboxSession: ({ sandboxId }) =>
+        resumeVercelNetworkSandboxSession({ sandboxId }),
     });
-    await printFullStream({ result: first });
 
-    const toolCall = (await first.toolCalls).find(
-      toolCall => toolCall.toolName === 'askUserQuestions',
-    );
-    if (toolCall == null) {
-      throw new Error('Expected an askUserQuestions tool call.');
-    }
-    const input = toolCall.input as HarnessV1QuestionsToolInput;
-    const question = input.questions[0];
-    const option = question.options?.[0];
-    if (question == null || option == null) {
-      throw new Error('Expected a question with at least one option.');
-    }
+    const session = await agent.createSession({ sandboxSession: sandbox });
+    const prompt =
+      'Use your built-in question tool to ask me a 3-question quiz about movie trivia. Do not continue until I answer, then tell me my score.';
+    const messages: ModelMessage[] = [{ role: 'user', content: prompt }];
 
-    const output: HarnessV1QuestionsToolOutput = {
-      action: 'answered',
-      answers: {
-        [question.id]: { optionIds: [option.id] },
-      },
-    };
-    const sessionId = session.sessionId;
-    const continueFrom = await session.suspendTurn();
-    const pendingResult = continueFrom.pendingToolResults?.find(
-      result => result.toolCallId === toolCall.toolCallId,
-    );
-    if (pendingResult == null) {
-      throw new Error('Expected serialized pending question state.');
-    }
-
-    session = await agent.createSession({ sessionId, continueFrom });
-    const continued = await agent.continueStream({
+    let response = await agent.generate({
       session,
-      toolResultContinuations: [
-        {
-          type: 'tool-result',
-          toolCallId: toolCall.toolCallId,
-          toolName: 'askUserQuestions',
-          output: { type: 'json', value: output },
-          providerOptions: pendingResult.providerOptions,
-        },
-      ],
+      prompt,
     });
-    await printFullStream({ result: continued });
+    let questionCallCount = 0;
+
+    for (
+      let round = 0;
+      round < 6 && response.stoppedBy === 'tool-without-execute';
+      round++
+    ) {
+      const questionCalls = response.toolCalls.filter(
+        call => call.toolName === 'askUserQuestions',
+      );
+      if (questionCalls.length === 0) {
+        throw new Error(
+          `Expected askUserQuestions tool call when stoppedBy='tool-without-execute', got: ${response.toolCalls.map(c => c.toolName).join(', ')}`,
+        );
+      }
+
+      messages.push({
+        role: 'assistant',
+        content: questionCalls.map(call => ({
+          type: 'tool-call' as const,
+          toolCallId: call.toolCallId,
+          toolName: call.toolName,
+          input: call.input,
+        })),
+      });
+
+      const toolResults = questionCalls.map(call => {
+        questionCallCount += 1;
+        const input = call.input as HarnessV2QuestionsToolInput;
+        const answers: Record<
+          string,
+          { optionIds: string[]; freeform?: string }
+        > = Object.create(null);
+
+        for (const question of input.questions) {
+          const firstOption = question.options?.[0];
+          if (firstOption != null) {
+            answers[question.id] = { optionIds: [firstOption.id] };
+          } else {
+            answers[question.id] = { optionIds: [], freeform: 'The Matrix' };
+          }
+        }
+
+        const output: HarnessV2QuestionsToolOutput = {
+          action: 'answered',
+          answers,
+        };
+        return {
+          type: 'tool-result' as const,
+          toolCallId: call.toolCallId,
+          toolName: call.toolName,
+          output: { type: 'json' as const, value: output },
+        };
+      });
+
+      messages.push({
+        role: 'tool',
+        content: toolResults,
+      });
+
+      response = await agent.generate({
+        session,
+        messages,
+      });
+    }
+
+    console.log(
+      `Completed after ${questionCallCount} askUserQuestions call(s). Final text:`,
+      response.text,
+    );
+    if (questionCallCount === 0) {
+      throw new Error('Expected askUserQuestions to be called at least once.');
+    }
+    if (response.stoppedBy !== 'model') {
+      throw new Error(`Expected stoppedBy='model', got ${response.stoppedBy}`);
+    }
   } finally {
-    await session.destroy();
+    await sandbox.stop();
   }
 });

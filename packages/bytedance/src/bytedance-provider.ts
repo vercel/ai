@@ -1,17 +1,23 @@
 import {
   NoSuchModelError,
   type Experimental_VideoModelV4,
+  type ExtensibleProviderOptions,
   type ImageModelV4,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
+  resolveWith,
+  type Resolvable,
   loadApiKey,
   withoutTrailingSlash,
   type FetchFunction,
 } from '@ai-sdk/provider-utils';
 import { ByteDanceImageModel } from './bytedance-image-model';
+import type { ByteDanceImageModelOptions } from './bytedance-image-model-options';
 import type { ByteDanceImageModelId } from './bytedance-image-settings';
 import { ByteDanceVideoModel } from './bytedance-video-model';
+import type { ByteDanceVideoModelOptions } from './bytedance-video-model-options';
 import type { ByteDanceVideoModelId } from './bytedance-video-settings';
 
 export interface ByteDanceProviderSettings {
@@ -19,7 +25,7 @@ export interface ByteDanceProviderSettings {
    * ByteDance Ark API key. Default value is taken from the `ARK_API_KEY`
    * environment variable.
    */
-  apiKey?: string;
+  apiKey?: Resolvable<string>;
 
   /**
    * Base URL for the API calls.
@@ -39,26 +45,39 @@ export interface ByteDanceProviderSettings {
   fetch?: FetchFunction;
 }
 
+type ByteDanceTypedModel<MODEL, OPTIONS> = WithProviderOptions<
+  MODEL,
+  { bytedance?: ExtensibleProviderOptions<OPTIONS> }
+>;
+
 export interface ByteDanceProvider extends ProviderV4 {
   /**
    * Creates a model for video generation.
    */
-  video(modelId: ByteDanceVideoModelId): Experimental_VideoModelV4;
+  video(
+    modelId: ByteDanceVideoModelId,
+  ): ByteDanceTypedModel<Experimental_VideoModelV4, ByteDanceVideoModelOptions>;
 
   /**
    * Creates a model for video generation.
    */
-  videoModel(modelId: ByteDanceVideoModelId): Experimental_VideoModelV4;
+  videoModel(
+    modelId: ByteDanceVideoModelId,
+  ): ByteDanceTypedModel<Experimental_VideoModelV4, ByteDanceVideoModelOptions>;
 
   /**
    * Creates a model for image generation.
    */
-  image(modelId: ByteDanceImageModelId): ImageModelV4;
+  image(
+    modelId: ByteDanceImageModelId,
+  ): ByteDanceTypedModel<ImageModelV4, ByteDanceImageModelOptions>;
 
   /**
    * Creates a model for image generation.
    */
-  imageModel(modelId: ByteDanceImageModelId): ImageModelV4;
+  imageModel(
+    modelId: ByteDanceImageModelId,
+  ): ByteDanceTypedModel<ImageModelV4, ByteDanceImageModelOptions>;
 }
 
 const defaultBaseURL = 'https://ark.ap-southeast.bytepluses.com/api/v3';
@@ -71,15 +90,16 @@ export function createByteDance(
 ): ByteDanceProvider {
   const baseURL = withoutTrailingSlash(options.baseURL ?? defaultBaseURL);
 
-  const getHeaders = () => ({
-    Authorization: `Bearer ${loadApiKey({
-      apiKey: options.apiKey,
-      environmentVariableName: 'ARK_API_KEY',
-      description: 'ByteDance ModelArk',
-    })}`,
-    'Content-Type': 'application/json',
-    ...options.headers,
-  });
+  const getHeaders = () =>
+    resolveWith(options.apiKey, apiKey => ({
+      Authorization: `Bearer ${loadApiKey({
+        apiKey,
+        environmentVariableName: 'ARK_API_KEY',
+        description: 'ByteDance ModelArk',
+      })}`,
+      'Content-Type': 'application/json',
+      ...options.headers,
+    }));
 
   const createVideoModel = (modelId: ByteDanceVideoModelId) =>
     new ByteDanceVideoModel(modelId, {

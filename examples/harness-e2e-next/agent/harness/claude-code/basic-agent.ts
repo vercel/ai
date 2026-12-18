@@ -4,16 +4,18 @@ import {
   createTraceTreeReporter,
 } from '@ai-sdk/harness/agent';
 import { claudeCode } from '@ai-sdk/harness-claude-code';
-import { createVercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { getOrCreateHarnessSandboxSession } from '@/util/harness-sandbox-session';
 import { getUserNameTool } from '@/lib/tools/get-user-name-tool';
 import type { InferUITools, UIMessage } from 'ai';
 
 export const claudeCodeHarnessAgent = new HarnessAgent({
   harness: claudeCode,
-  sandbox: createVercelSandbox({
-    runtime: 'node24',
-    ports: [4000],
-  }),
+  getSandboxSession: ({ sandboxId, abortSignal }) =>
+    getOrCreateHarnessSandboxSession({
+      harness: claudeCode,
+      sandboxId,
+      abortSignal,
+    }),
   tools: { getUserName: getUserNameTool },
   /*
    * Observability wired in code — this is a dev/testing app, so no env
@@ -29,7 +31,6 @@ export const claudeCodeHarnessAgent = new HarnessAgent({
    * here — every session's turns append to the same file. We scope it to an
    * agent-specific subfolder so concurrent agents don't interleave.
    */
-  debug: { enabled: true },
   telemetry: {
     integrations: [
       createTraceTreeReporter(),

@@ -1,7 +1,4 @@
 import type { NextConfig } from 'next';
-import { withWorkflow } from 'workflow/next';
-
-type WebpackExternalCallback = (error?: Error | null, result?: string) => void;
 
 const nextConfig: NextConfig = {
   // `ws` (used by the harness bridge transport) does a guarded
@@ -10,33 +7,37 @@ const nextConfig: NextConfig = {
   env: {
     WS_NO_BUFFER_UTIL: '1',
   },
-  serverExternalPackages: [
-    '@cline/agents',
-    '@earendil-works/pi-coding-agent',
-    '@vercel/oidc',
-  ],
-  webpack: config => {
-    const externalizeHarnessDependencies = (
-      { request }: { request?: string },
-      callback: WebpackExternalCallback,
-    ) => {
-      if (
-        request &&
-        (request.startsWith('@cline/') ||
-          request.startsWith('@earendil-works/'))
-      ) {
-        return callback(null, `import ${request}`);
-      }
-      return callback();
-    };
-    const existing = config.externals;
-    config.externals = Array.isArray(existing)
-      ? [externalizeHarnessDependencies, ...existing]
-      : existing
-        ? [externalizeHarnessDependencies, existing]
-        : [externalizeHarnessDependencies];
-    return config;
+  // type checking runs separately
+  typescript: {
+    ignoreBuildErrors: true,
   },
+  // Turbo excludes .next/cache from the build outputs restored in CI.
+  experimental: {
+    turbopackFileSystemCacheForBuild: !process.env.CI,
+  },
+  transpilePackages: ['pi-mcp-adapter'],
+  outputFileTracingIncludes: {
+    '/**': [
+      './agent/harness/acp-codex/bridge/package.json',
+      './agent/harness/acp-codex/bridge/pnpm-lock.yaml',
+    ],
+  },
+  serverExternalPackages: [
+    'libfx',
+    '@cline/agents',
+    '@cline/core',
+    '@earendil-works/pi-ai',
+    '@earendil-works/pi-agent-core',
+    '@earendil-works/pi-coding-agent',
+    '@opencode/client',
+    '@opencode/core',
+    '@opencode/plugin',
+    '@opencode/schema',
+    '@opencode/server',
+    '@opencode/util',
+    '@vercel/oidc',
+    '@vercel/sandbox',
+  ],
 };
 
-export default withWorkflow(nextConfig, {});
+export default nextConfig;

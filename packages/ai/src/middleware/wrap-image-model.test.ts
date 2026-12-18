@@ -28,7 +28,7 @@ describe('wrapImageModel', () => {
         }),
         middleware: {
           specificationVersion: 'v4',
-          overrideModelId: ({ model }) => 'override-model',
+          overrideModelId: () => 'override-model',
         },
       });
 
@@ -71,7 +71,7 @@ describe('wrapImageModel', () => {
         }),
         middleware: {
           specificationVersion: 'v4',
-          overrideProvider: ({ model }) => 'override-provider',
+          overrideProvider: () => 'override-provider',
         },
       });
 
@@ -115,6 +115,99 @@ describe('wrapImageModel', () => {
       });
 
       expect(wrappedModel.maxImagesPerCall).toBe(3);
+    });
+  });
+
+  describe('image editing capabilities', () => {
+    it('should preserve asynchronously resolved unknown capabilities', async () => {
+      const wrappedModel = wrapImageModel({
+        model: new MockImageModelV4({
+          supportsFileInputs: Promise.resolve(undefined),
+          supportsMaskInputs: Promise.resolve(undefined),
+        }),
+        middleware: { specificationVersion: 'v4' },
+      });
+
+      await expect(wrappedModel.supportsFileInputs).resolves.toBeUndefined();
+      await expect(wrappedModel.supportsMaskInputs).resolves.toBeUndefined();
+    });
+
+    it('should allow asynchronous overrides to mark support as unknown', async () => {
+      const wrappedModel = wrapImageModel({
+        model: new MockImageModelV4({
+          supportsFileInputs: true,
+          supportsMaskInputs: false,
+        }),
+        middleware: {
+          specificationVersion: 'v4',
+          overrideSupportsFileInputs: async () => undefined,
+          overrideSupportsMaskInputs: async () => undefined,
+        },
+      });
+
+      await expect(wrappedModel.supportsFileInputs).resolves.toBeUndefined();
+      await expect(wrappedModel.supportsMaskInputs).resolves.toBeUndefined();
+    });
+
+    it('should pass through capabilities by default', async () => {
+      const wrappedModel = wrapImageModel({
+        model: new MockImageModelV4({
+          supportsFileInputs: Promise.resolve(true),
+          supportsMaskInputs: false,
+        }),
+        middleware: {
+          specificationVersion: 'v4',
+        },
+      });
+
+      await expect(wrappedModel.supportsFileInputs).resolves.toBe(true);
+      expect(wrappedModel.supportsMaskInputs).toBe(false);
+    });
+
+    it('should use middleware capability overrides', async () => {
+      const wrappedModel = wrapImageModel({
+        model: new MockImageModelV4({
+          supportsFileInputs: false,
+          supportsMaskInputs: false,
+        }),
+        middleware: {
+          specificationVersion: 'v4',
+          overrideSupportsFileInputs: () => true,
+          overrideSupportsMaskInputs: () => Promise.resolve(true),
+        },
+      });
+
+      expect(wrappedModel.supportsFileInputs).toBe(true);
+      await expect(wrappedModel.supportsMaskInputs).resolves.toBe(true);
+    });
+
+    it('should allow middleware to override known capabilities to unknown', () => {
+      const wrappedModel = wrapImageModel({
+        model: new MockImageModelV4({
+          supportsFileInputs: true,
+          supportsMaskInputs: false,
+        }),
+        middleware: {
+          specificationVersion: 'v4',
+          overrideSupportsFileInputs: () => undefined,
+          overrideSupportsMaskInputs: () => undefined,
+        },
+      });
+
+      expect(wrappedModel.supportsFileInputs).toBeUndefined();
+      expect(wrappedModel.supportsMaskInputs).toBeUndefined();
+    });
+
+    it('should preserve unknown capabilities', () => {
+      const wrappedModel = wrapImageModel({
+        model: new MockImageModelV4(),
+        middleware: {
+          specificationVersion: 'v4',
+        },
+      });
+
+      expect(wrappedModel.supportsFileInputs).toBeUndefined();
+      expect(wrappedModel.supportsMaskInputs).toBeUndefined();
     });
   });
 
@@ -218,8 +311,8 @@ describe('wrapImageModel', () => {
     });
   });
 
-  it('should support models that use \"this\" context in maxImagesPerCall', async () => {
-    let maxImagesPerCallThis: unknown = undefined;
+  it('should support models that use "this" context in maxImagesPerCall', async () => {
+    let maxImagesPerCallThis: unknown;
 
     class MockImageModelWithThisContext extends MockImageModelV4 {
       readonly value = 42;
@@ -346,7 +439,7 @@ describe('wrapImageModel', () => {
           const result = await doGenerate();
           return {
             ...result,
-            wrapped: `wrapGenerate1(${(result as any).wrapped ?? 'result'})`,
+            wrapped: `wrapGenerate1(${result.wrapped ?? 'result'})`,
           };
         });
 
@@ -356,7 +449,7 @@ describe('wrapImageModel', () => {
           const result = await doGenerate();
           return {
             ...result,
-            wrapped: `wrapGenerate2(${(result as any).wrapped ?? 'result'})`,
+            wrapped: `wrapGenerate2(${result.wrapped ?? 'result'})`,
           };
         });
 

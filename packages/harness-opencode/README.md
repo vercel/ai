@@ -1,30 +1,41 @@
-# AI SDK OpenCode Harness
+# AI SDK - OpenCode Harness
 
-The OpenCode harness connects `HarnessAgent` to OpenCode through a sandboxed
-bridge.
+`HarnessV2` adapter backed by [`@opencode/core`](https://www.npmjs.com/package/@opencode/core) that drives durable `HarnessAgent` sessions with OpenCode. The runtime runs in the host process while built-in tools operate on the session's sandbox.
 
-## Native OpenCode configuration
+-> **Note**: This package is experimental.
 
-Use `openCodeConfig` to pass native OpenCode settings that do not have a
-dedicated adapter option. For example, OpenCode supports selecting a model for
-an individual agent:
+## Setup
 
-```ts
-import { createOpenCode } from '@ai-sdk/harness-opencode';
-
-const adapter = createOpenCode({
-  openCodeConfig: {
-    agent: {
-      general: {
-        model: 'provider/model-id',
-      },
-    },
-  },
-});
+```bash
+npm i ai @ai-sdk/harness-opencode @ai-sdk/harness @ai-sdk/sandbox-vercel zod
 ```
 
-Adapter-managed settings take precedence when the same key is present in
-`openCodeConfig`. Agent-local `permission` and deprecated `tools` settings are
-ignored so they cannot bypass harness permissions or built-in tool filtering.
+## Usage
 
-See the AI SDK documentation for usage.
+```ts
+import { HarnessAgent } from '@ai-sdk/harness/agent';
+import { openCode } from '@ai-sdk/harness-opencode';
+import {
+  createVercelNetworkSandboxSession,
+  resumeVercelNetworkSandboxSession,
+} from '@ai-sdk/sandbox-vercel';
+
+const agent = new HarnessAgent({
+  harness: openCode,
+  getSandboxSession: ({ sandboxId }) =>
+    resumeVercelNetworkSandboxSession({ sandboxId }),
+});
+
+const sandboxSession = await createVercelNetworkSandboxSession({
+  runtime: 'node24',
+});
+const session = await agent.createSession({ sandboxSession });
+
+const result = await agent.generate({
+  session,
+  prompt: 'Read README.md and summarise the goals.',
+});
+console.log(result.text);
+```
+
+See the [OpenCode Harness documentation](https://ai-sdk.dev/providers/ai-sdk-harnesses/opencode) for more information.

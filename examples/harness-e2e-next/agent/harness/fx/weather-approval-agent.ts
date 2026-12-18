@@ -11,22 +11,30 @@ import {
   createTraceTreeReporter,
 } from '@ai-sdk/harness/agent';
 import { fx } from '@ai-sdk/harness-fx';
-import { createVercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { getOrCreateHarnessSandboxSession } from '@/util/harness-sandbox-session';
 import type { InferUITools, UIMessage } from 'ai';
 
 export const weatherApprovalFxHarnessAgent = new HarnessAgent({
   harness: fx,
+  getSandboxSession: ({ sandboxId, abortSignal }) =>
+    getOrCreateHarnessSandboxSession({
+      harness: fx,
+      sandboxId,
+      abortSignal,
+    }),
   instructions: weatherInstructions,
   skills: [weatherForecastSkill, weatherCodesSkill],
   tools: { get_weather: weatherTool },
   toolApproval: {
     get_weather: 'user-approval',
   },
-  permissionMode: 'allow-edits',
-  sandbox: createVercelSandbox({
-    runtime: 'node24',
-    ports: [4000],
-  }),
+  builtinToolApprovalPolicy: {
+    status: 'user-approval',
+    overrides: {
+      fileReads: { status: 'approved' },
+      fileEdits: { status: 'approved' },
+    },
+  },
   sandboxConfig: {
     onSession: async ({ session, sessionWorkDir, abortSignal }) => {
       await session.writeTextFile({
@@ -36,7 +44,6 @@ export const weatherApprovalFxHarnessAgent = new HarnessAgent({
       });
     },
   },
-  debug: { enabled: true },
   telemetry: {
     integrations: [
       createTraceTreeReporter(),

@@ -70,7 +70,7 @@ export async function prepareTools<TOOLS extends ToolSet>({
         break;
       }
       default: {
-        const exhaustiveCheck: never = toolType as never;
+        const exhaustiveCheck: never = toolType;
         throw new Error(`Unsupported tool type: ${exhaustiveCheck}`);
       }
     }
@@ -105,7 +105,7 @@ function orderToolEntries<TOOLS extends ToolSet>({
   return [...orderedTools, ...unorderedTools];
 }
 
-function resolveToolDescription<TOOLS extends ToolSet>({
+export function resolveToolDescription<TOOLS extends ToolSet>({
   tool,
   toolName,
   toolsContext,

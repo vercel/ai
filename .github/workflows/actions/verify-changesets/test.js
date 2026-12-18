@@ -266,6 +266,39 @@ test('invalid changeset - still rejected in pre-release mode', async () => {
   );
 });
 
+test('invalid version bump - rejected with pre-release allowed bumps message', async () => {
+  const event = {
+    pull_request: {
+      labels: [],
+    },
+  };
+  const env = {
+    CHANGED_FILES: '.changeset/invalid-bump.md',
+  };
+
+  const readFile = mock.fn(async path => {
+    if (path.endsWith('pre.json')) {
+      return '{"mode":"pre","tag":"beta"}';
+    }
+
+    return `---\n@ai-sdk/provider: invalid-bump\n---\n## Test changeset`;
+  });
+  const lstat = mockLstat();
+
+  await assert.rejects(
+    () => verifyChangesets(event, env, readFile, lstat),
+    Object.assign(
+      new Error(
+        `Invalid .changeset file - invalid version bump (only "patch", "minor", "major" are allowed)`,
+      ),
+      {
+        path: '.changeset/invalid-bump.md',
+        frontmatter: '---\n@ai-sdk/provider: invalid-bump\n---',
+      },
+    ),
+  );
+});
+
 test('major update - rejected when not in pre-release mode', async () => {
   const event = {
     pull_request: {
@@ -426,6 +459,44 @@ test('package code change but changeset missing that package', async () => {
   );
 });
 
+test('package script-only change does not require changeset', async () => {
+  const event = { pull_request: { labels: [] } };
+  const env = {
+    CHANGED_FILES: '',
+    CHANGED_PACKAGE_FILES: 'packages/ai/scripts/check-bundle-size.ts',
+  };
+
+  const readFile = mockReadFile(() => {});
+  const lstat = mockLstat();
+
+  await verifyChangesets(event, env, readFile, lstat);
+  assert.strictEqual(readFile.mock.callCount(), 1);
+  assert.strictEqual(lstat.mock.callCount(), 0);
+});
+
+test('package script and source changes still require changeset', async () => {
+  const event = { pull_request: { labels: [] } };
+  const env = {
+    CHANGED_FILES: '',
+    CHANGED_PACKAGE_FILES:
+      'packages/ai/scripts/check-bundle-size.ts packages/ai/src/index.ts',
+  };
+
+  const readFile = mockReadFile(async path => {
+    if (path.endsWith('package.json')) {
+      return JSON.stringify({ name: 'ai' });
+    }
+  });
+  const lstat = mockLstat();
+
+  await assert.rejects(
+    () => verifyChangesets(event, env, readFile, lstat),
+    new Error(
+      `Missing changeset - packages were modified but no .changeset/*.md file was found. Run 'pnpm changeset' to create one.`,
+    ),
+  );
+});
+
 test('package test-only change does not require changeset', async () => {
   const event = { pull_request: { labels: [] } };
   const env = {
@@ -454,6 +525,107 @@ test('package markdown-only change does not require changeset', async () => {
   await verifyChangesets(event, env, readFile, lstat);
   assert.strictEqual(readFile.mock.callCount(), 1);
   assert.strictEqual(lstat.mock.callCount(), 0);
+});
+
+test('package example and docs changes do not require changesets', async t => {
+  for (const dir of ['examples', 'docs']) {
+    for (const ext of ['ts', 'tsx', 'js', 'jsx', 'mts', 'mjs', 'cts', 'cjs']) {
+      await t.test(`${dir}/basic/index.${ext}`, async () => {
+        const event = { pull_request: { labels: [] } };
+        const env = {
+          CHANGED_FILES: '',
+          CHANGED_PACKAGE_FILES: `packages/devtools/${dir}/basic/index.${ext} packages/devtools/README.md`,
+        };
+
+        const readFile = mockReadFile(async path => {
+          if (path.endsWith('package.json')) {
+            return JSON.stringify({ name: '@ai-sdk/devtools' });
+          }
+        });
+        const lstat = mockLstat();
+
+        await verifyChangesets(event, env, readFile, lstat);
+        assert.strictEqual(readFile.mock.callCount(), 1);
+        assert.strictEqual(lstat.mock.callCount(), 0);
+      });
+    }
+  }
+});
+
+test('package example and docs changes do not exempt source changes', async () => {
+  const event = { pull_request: { labels: [] } };
+  const env = {
+    CHANGED_FILES: '',
+    CHANGED_PACKAGE_FILES:
+      'packages/devtools/examples/basic/index.ts packages/devtools/docs/basic.ts packages/devtools/src/index.ts',
+  };
+
+  const readFile = mockReadFile(async path => {
+    if (path.endsWith('package.json')) {
+      return JSON.stringify({ name: '@ai-sdk/devtools' });
+    }
+  });
+  const lstat = mockLstat();
+
+  await assert.rejects(
+    () => verifyChangesets(event, env, readFile, lstat),
+    new Error(
+      `Missing changeset - packages were modified but no .changeset/*.md file was found. Run 'pnpm changeset' to create one.`,
+    ),
+  );
+});
+
+test('package examples do not require an entry alongside other package changesets', async () => {
+  const event = { pull_request: { labels: [] } };
+  const env = {
+    CHANGED_FILES: '.changeset/feature.md',
+    CHANGED_PACKAGE_FILES:
+      'packages/ai/src/index.ts packages/devtools/examples/basic/index.ts packages/devtools/docs/basic.ts',
+  };
+
+  const readFile = mockReadFile(async path => {
+    if (path.endsWith('package.json')) {
+      return JSON.stringify({
+        name: path.includes('packages/ai/') ? 'ai' : '@ai-sdk/devtools',
+      });
+    }
+
+    return `---\nai: patch\n---\n## New feature`;
+  });
+  const lstat = mockLstat();
+
+  await verifyChangesets(event, env, readFile, lstat);
+});
+
+test('other source directories still require changesets', async t => {
+  for (const dir of [
+    'src/examples',
+    'src/docs',
+    'examples-helper',
+    'docs-helper',
+  ]) {
+    await t.test(dir, async () => {
+      const event = { pull_request: { labels: [] } };
+      const env = {
+        CHANGED_FILES: '',
+        CHANGED_PACKAGE_FILES: `packages/ai/${dir}/index.ts`,
+      };
+
+      const readFile = mockReadFile(async path => {
+        if (path.endsWith('package.json')) {
+          return JSON.stringify({ name: 'ai' });
+        }
+      });
+      const lstat = mockLstat();
+
+      await assert.rejects(
+        () => verifyChangesets(event, env, readFile, lstat),
+        new Error(
+          `Missing changeset - packages were modified but no .changeset/*.md file was found. Run 'pnpm changeset' to create one.`,
+        ),
+      );
+    });
+  }
 });
 
 test('package code change bypassed with "minor" label', async () => {

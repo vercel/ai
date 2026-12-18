@@ -1,16 +1,20 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
-import { createVercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { createFx } from '@ai-sdk/harness-fx';
+import {
+  createVercelNetworkSandboxSession,
+  resumeVercelNetworkSandboxSession,
+} from '@ai-sdk/sandbox-vercel';
 import { tool } from 'ai';
-import { z } from 'zod';
+import { z } from 'zod/v4';
+import { getHarnessAgentAuth } from '../_auth';
 import { printFullStream } from '../../lib/print-full-stream';
 import { run } from '../../lib/run';
-import { createFx } from './_create';
 
 run(async () => {
   const weather = tool({
     description: 'Get the current temperature for a city.',
     inputSchema: z.object({ city: z.string() }),
-    execute: async ({ city }) => {
+    execute: async ({ city }: { city: string }) => {
       await new Promise(resolve => setTimeout(resolve, 1_000));
 
       const temperatures: Record<string, number> = {
@@ -23,19 +27,22 @@ run(async () => {
   });
 
   const agent = new HarnessAgent({
+    auth: getHarnessAgentAuth(),
     harness: createFx(),
-    sandbox: createVercelSandbox({
-      runtime: 'node24',
-      ports: [4000],
-      timeout: 10 * 60 * 1000,
-    }),
+    getSandboxSession: ({ sandboxId }) =>
+      resumeVercelNetworkSandboxSession({ sandboxId }),
     tools: { weather },
   });
 
-  const session = await agent.createSession();
+  const sandboxSession = await createVercelNetworkSandboxSession({
+    runtime: 'node24',
+    timeout: 10 * 60 * 1000,
+    template: await agent.getSandboxTemplate(),
+  });
   let steered = false;
 
   try {
+    const session = await agent.createSession({ sandboxSession });
     const result = await agent.stream({
       session,
       prompt:
@@ -49,9 +56,9 @@ run(async () => {
 
         steered = true;
         console.log('\nSTEER: Actually, I meant Paris, Texas.');
-        await agent.experimental_steer({
+        await agent.steer({
           session,
-          text: 'Actually, I meant Paris, Texas.',
+          prompt: 'Actually, I meant Paris, Texas.',
         });
       },
     });
@@ -60,6 +67,6 @@ run(async () => {
       throw new Error('Expected the weather tool call to trigger steering.');
     }
   } finally {
-    await session.destroy();
+    await sandboxSession.destroy();
   }
 });

@@ -1,7 +1,7 @@
 'use client';
 
 import { useChat } from '@ai-sdk/react';
-import { WorkflowChatTransport } from '@ai-sdk/workflow';
+import { WorkflowChatTransport } from '@ai-sdk/workflow/client';
 import { useRef, useEffect, useMemo, useState } from 'react';
 
 export default function TestChat() {
@@ -108,7 +108,7 @@ export default function TestChat() {
             {log.map((entry, i) => (
               <div
                 key={i}
-                className={`${
+                className={
                   entry.includes('POST response')
                     ? 'text-blue-600'
                     : entry.includes('Chat ended')
@@ -116,7 +116,7 @@ export default function TestChat() {
                       : entry.includes('error') || entry.includes('Error')
                         ? 'text-red-600'
                         : 'text-gray-600'
-                }`}
+                }
               >
                 {entry}
               </div>

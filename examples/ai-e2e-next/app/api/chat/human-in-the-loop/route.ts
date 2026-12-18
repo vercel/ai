@@ -41,7 +41,7 @@ export async function POST(req: Request) {
       );
 
       const result = streamText({
-        model: openai('gpt-4o'),
+        model: openai('gpt-6-astra'),
         messages: await convertToModelMessages(processedMessages),
         tools,
         stopWhen: isStepCount(20),
@@ -59,7 +59,7 @@ export async function POST(req: Request) {
       console.log('Parts count:', responseMessage.parts.length);
       console.log('Messages:', JSON.stringify(messages, null, 2));
     },
-    onFinish: ({}) => {
+    onFinish: () => {
       // save messages here
       console.log('Finished!');
     },

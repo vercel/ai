@@ -16,7 +16,7 @@ const getMutableAIState = $getMutableAIState<AIProviderNoActions>;
 // mock function to fetch weather data
 const fetchWeatherData = async (location: string) => {
   await new Promise(resolve => setTimeout(resolve, 1000));
-  return { temperature: '72°F' };
+  return { location, temperature: '72°F' };
 };
 
 export async function submitUserMessage(content: string) {
@@ -36,7 +36,7 @@ export async function submitUserMessage(content: string) {
   let textNode: React.ReactNode;
 
   const result = await streamUI({
-    model: openai('gpt-5-mini'),
+    model: openai('gpt-6-luna'),
     initial: <Message role="assistant">Working on that...</Message>,
     instructions: 'You are a weather assistant.',
     messages: aiState

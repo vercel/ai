@@ -9,6 +9,10 @@ import type {
   Experimental_BatchV4Status as BatchV4Status,
   Experimental_TextBatchV4Request as TextBatchV4Request,
   Experimental_TextBatchV4ItemResult as TextBatchV4ItemResult,
+  Experimental_ImageBatchV4Request as ImageBatchV4Request,
+  Experimental_ImageBatchV4ItemResult as ImageBatchV4ItemResult,
+  ImageModelV4CallOptions,
+  ImageModelV4Result,
   LanguageModelV4,
   LanguageModelV4CallOptions,
   LanguageModelV4GenerateResult,
@@ -36,10 +40,14 @@ import {
   type Experimental_TextBatchGenerationResult as TextBatchGenerationResult,
   type Experimental_TextBatchItemResult as TextBatchItemResult,
   type Experimental_TextBatchRequest as TextBatchRequest,
+  type Experimental_ImageBatchRequest as ImageBatchRequest,
+  type Experimental_ImageBatchItemResult as ImageBatchItemResult,
 } from '../index';
 import type { AsyncIterableStream } from '../util/async-iterable-stream';
 import type { ContentPart } from '../generate-text/content-part';
 import { jsonSchema, type ToolSet } from '@ai-sdk/provider-utils';
+import { z } from 'zod/v4';
+import { Output } from '../generate-text';
 
 it('exposes typed Gateway async-job metadata', () => {
   expectTypeOf<
@@ -85,7 +93,10 @@ it('accepts shared definition-only tools when starting and reading a batch', () 
   };
 
   expectTypeOf<
-    StartBatchOptions<typeof tools>['requests'][number]['tools']
+    Extract<
+      StartBatchOptions<typeof tools>['requests'][number],
+      { type: 'text' }
+    >['tools']
   >().toEqualTypeOf<typeof tools | undefined>();
   expectTypeOf<GetBatchResultsOptions<typeof tools>['tools']>().toEqualTypeOf<
     typeof tools | undefined
@@ -93,7 +104,7 @@ it('accepts shared definition-only tools when starting and reading a batch', () 
   expectTypeOf<'tools'>().not.toMatchTypeOf<keyof GetBatchStatusOptions>();
 });
 
-it('only exposes text-generation call options to batch providers', () => {
+it('exposes modality-specific call options to batch providers', () => {
   type BatchCallOptions = TextBatchV4Request['options'];
   type ExpectedBatchCallOptions = Pick<
     LanguageModelV4CallOptions,
@@ -116,9 +127,9 @@ it('only exposes text-generation call options to batch providers', () => {
   expectTypeOf<keyof BatchV4Request>().toEqualTypeOf<
     'id' | 'type' | 'modelId' | 'options'
   >();
-  expectTypeOf<TextBatchV4Request<'model-a'>>().toEqualTypeOf<
-    BatchV4Request<{ text: 'model-a' }>
-  >();
+  expectTypeOf<
+    Extract<BatchV4Request<{ text: 'model-a' }>, { type: 'text' }>
+  >().toEqualTypeOf<TextBatchV4Request<'model-a'>>();
   expectTypeOf<BatchCallOptions>().toEqualTypeOf<ExpectedBatchCallOptions>();
   expectTypeOf<
     Extract<
@@ -129,6 +140,20 @@ it('only exposes text-generation call options to batch providers', () => {
   expectTypeOf<
     TextBatchV4Request<'model-a'>['modelId']
   >().toEqualTypeOf<'model-a'>();
+  expectTypeOf<ImageBatchV4Request<'image-a'>['options']>().toEqualTypeOf<
+    Pick<
+      ImageModelV4CallOptions,
+      | 'prompt'
+      | 'n'
+      | 'size'
+      | 'aspectRatio'
+      | 'seed'
+      | 'files'
+      | 'mask'
+      | 'providerOptions'
+    >
+  >();
+  expectTypeOf<ImageBatchRequest['type']>().toEqualTypeOf<'image'>();
 });
 
 it('uses serializable response timestamps', () => {
@@ -147,12 +172,8 @@ it('flattens successful Core items while reusing provider status and errors', ()
   expectTypeOf<BatchError>().toEqualTypeOf<BatchV4Error>();
   expectTypeOf<BatchStatus>().toEqualTypeOf<BatchV4Status>();
   type SucceededItem = Extract<TextBatchItemResult, { status: 'succeeded' }>;
-  expectTypeOf<SucceededItem>().toEqualTypeOf<
-    TextBatchGenerationResult & {
-      readonly id: string;
-      readonly status: 'succeeded';
-    }
-  >();
+  expectTypeOf<SucceededItem['text']>().toEqualTypeOf<string>();
+  expectTypeOf<SucceededItem['id']>().toEqualTypeOf<string>();
   expectTypeOf<'result'>().not.toMatchTypeOf<keyof SucceededItem>();
 });
 
@@ -177,7 +198,7 @@ it('defines batch support as a standalone provider service', () => {
   >().toEqualTypeOf<TestProvider | undefined>();
   expectTypeOf<
     StartBatchOptions<ToolSet, TestProvider>['requests'][number]['model']
-  >().toEqualTypeOf<ModelId>();
+  >().toEqualTypeOf<ModelId | 'image-model'>();
   expectTypeOf<GetBatchStatusOptions['provider']>().toEqualTypeOf<
     BatchProvider | undefined
   >();
@@ -193,12 +214,19 @@ it('defines batch support as a standalone provider service', () => {
   expectTypeOf<
     ReturnType<NonNullable<TestBatchApi['doListBatches']>>
   >().toEqualTypeOf<PromiseLike<BatchV4ListResult>>();
-  expectTypeOf<BatchV4ItemResult>().toEqualTypeOf<TextBatchV4ItemResult>();
+  expectTypeOf<BatchV4ItemResult>().toEqualTypeOf<
+    TextBatchV4ItemResult | ImageBatchV4ItemResult
+  >();
   expectTypeOf<
     Extract<TextBatchV4ItemResult, { status: 'succeeded' }>['result']
   >().toEqualTypeOf<LanguageModelV4GenerateResult>();
   expectTypeOf<TextBatchV4ItemResult['type']>().toEqualTypeOf<'text'>();
-  expectTypeOf<'type'>().not.toMatchTypeOf<keyof TextBatchItemResult>();
+  expectTypeOf<ImageBatchV4ItemResult['type']>().toEqualTypeOf<'image'>();
+  expectTypeOf<
+    Extract<ImageBatchV4ItemResult, { status: 'succeeded' }>['result']
+  >().toEqualTypeOf<ImageModelV4Result>();
+  expectTypeOf<TextBatchItemResult['type']>().toEqualTypeOf<'text'>();
+  expectTypeOf<ImageBatchItemResult['type']>().toEqualTypeOf<'image'>();
 });
 
 it('infers per-request model IDs from the provider batch service', () => {
@@ -222,8 +250,20 @@ it('infers per-request model IDs from the provider batch service', () => {
     requests: [
       {
         id: 'request-1',
+        type: 'image',
+        model: 'image-model',
+        prompt: 'hello',
+      },
+    ],
+  });
+
+  startBatch({
+    provider,
+    requests: [
+      // @ts-expect-error request model ID is inferred from provider.experimental_batch()
+      {
+        id: 'request-1',
         type: 'text',
-        // @ts-expect-error request model ID is inferred from provider.experimental_batch()
         model: 'image-model',
         prompt: 'hello',
       },
@@ -250,7 +290,9 @@ it('allows the default provider to be omitted', () => {
 });
 
 it('exports the experimental batch functions with the public result types', () => {
-  expectTypeOf(startBatch).returns.resolves.toEqualTypeOf<StartBatchResult>();
+  expectTypeOf<ReturnType<typeof startBatch>>().toEqualTypeOf<
+    Promise<StartBatchResult>
+  >();
   expectTypeOf(getBatchStatus).returns.resolves.toEqualTypeOf<BatchStatus>();
   expectTypeOf(cancelBatch).returns.resolves.toEqualTypeOf<CancelBatchResult>();
   expectTypeOf(listBatches).returns.resolves.toEqualTypeOf<ListBatchesResult>();
@@ -261,6 +303,36 @@ it('exports the experimental batch functions with the public result types', () =
     tools: {},
   });
   expectTypeOf(getBatchResults).returns.toEqualTypeOf<
-    AsyncIterableStream<TextBatchItemResult>
+    AsyncIterableStream<TextBatchItemResult | ImageBatchItemResult>
+  >();
+});
+
+it('infers the parsed output of text batch results from the output specification', async () => {
+  const output = Output.object({ schema: z.object({ text: z.string() }) });
+
+  const results = getBatchResults({
+    batch: {} as BatchReference,
+    output,
+  });
+  for await (const item of results) {
+    if (item.type === 'text' && item.status === 'succeeded') {
+      expectTypeOf(item.output).toEqualTypeOf<{ text: string } | undefined>();
+      expectTypeOf(item.outputError).toEqualTypeOf<BatchError | undefined>();
+      if (item.outputError == null) {
+        expectTypeOf(item.output).toEqualTypeOf<{ text: string }>();
+      }
+    }
+  }
+
+  for await (const item of getBatchResults({ batch: {} as BatchReference })) {
+    if (item.type === 'text' && item.status === 'succeeded') {
+      expectTypeOf(item).not.toHaveProperty('output');
+    }
+  }
+});
+
+it('accepts an output specification when starting a batch', () => {
+  expectTypeOf<StartBatchOptions['output']>().toEqualTypeOf<
+    Output.Output | undefined
   >();
 });

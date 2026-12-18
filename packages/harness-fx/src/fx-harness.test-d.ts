@@ -1,38 +1,23 @@
-import { expectTypeOf, test } from 'vitest';
-import { createFx } from './fx-harness';
+import type { HarnessV2 } from '@ai-sdk/harness';
+import { describe, expectTypeOf, test } from 'vitest';
+import { createFx, fx, type FxHarnessSettings } from './index';
 
-test('preserves fx built-in tool types', () => {
-  const harness = createFx({
-    credentialForwarding: async ({ credential }) => credential,
-    mintBridgeToken: sandboxId => sandboxId,
+describe('createFx types', () => {
+  test('createFx returns a HarnessV2 adapter', () => {
+    expectTypeOf(createFx()).toExtend<HarnessV2>();
+    expectTypeOf(fx).toExtend<HarnessV2>();
   });
 
-  expectTypeOf<keyof typeof harness.builtinTools>().toEqualTypeOf<
-    | 'glob'
-    | 'grep'
-    | 'webSearch'
-    | 'list_files'
-    | 'read_file'
-    | 'write_file'
-    | 'edit_file'
-    | 'delete_file'
-    | 'rename_file'
-    | 'copy_file'
-    | 'create_folder'
-    | 'file_info'
-    | 'memory'
-    | 'semantic_search'
-    | 'open_file'
-    | 'web_fetch'
-    | 'terminal'
-    | 'skill'
-    | 'install_skill'
-    | 'subagent'
-    | 'mcp_search_tools'
-    | 'mcp_select_tool'
-    | 'mcp_features'
-    | 'ask_user_question'
-    | 'vision'
-    | 'read_tool_result'
-  >();
+  test('createFx accepts FxHarnessSettings', () => {
+    const settings: FxHarnessSettings = {
+      serviceTier: 'fast',
+      backend: 'auto',
+    };
+    expectTypeOf(createFx(settings)).toExtend<HarnessV2>();
+
+    // @ts-expect-error - invalid serviceTier
+    createFx({ serviceTier: 'turbo' });
+    // @ts-expect-error - invalid backend
+    createFx({ backend: 'js' });
+  });
 });

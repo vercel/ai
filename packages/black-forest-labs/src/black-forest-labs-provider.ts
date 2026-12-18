@@ -1,18 +1,24 @@
 import {
   NoSuchModelError,
   type Experimental_VideoModelV4,
+  type ExtensibleProviderOptions,
   type ImageModelV4,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
+  resolveWith,
+  type Resolvable,
   loadApiKey,
   withoutTrailingSlash,
   withUserAgentSuffix,
   type FetchFunction,
 } from '@ai-sdk/provider-utils';
 import { BlackForestLabsImageModel } from './black-forest-labs-image-model';
+import type { BlackForestLabsImageModelOptions } from './black-forest-labs-image-model-options';
 import type { BlackForestLabsImageModelId } from './black-forest-labs-image-settings';
 import { BlackForestLabsVideoModel } from './black-forest-labs-video-model';
+import type { BlackForestLabsVideoModelOptions } from './black-forest-labs-video-model-options';
 import type { BlackForestLabsVideoModelId } from './black-forest-labs-video-settings';
 import { VERSION } from './version';
 
@@ -20,7 +26,7 @@ export interface BlackForestLabsProviderSettings {
   /**
    * Black Forest Labs API key. Default value is taken from the `BFL_API_KEY` environment variable.
    */
-  apiKey?: string;
+  apiKey?: Resolvable<string>;
 
   /**
    * Base URL for the API calls. Defaults to `https://api.bfl.ai/v1`.
@@ -51,26 +57,45 @@ export interface BlackForestLabsProviderSettings {
   pollTimeoutMillis?: number;
 }
 
+type BlackForestLabsTypedModel<MODEL, OPTIONS> = WithProviderOptions<
+  MODEL,
+  { blackForestLabs?: ExtensibleProviderOptions<OPTIONS> }
+>;
+
 export interface BlackForestLabsProvider extends ProviderV4 {
   /**
    * Creates a model for image generation.
    */
-  image(modelId: BlackForestLabsImageModelId): ImageModelV4;
+  image(
+    modelId: BlackForestLabsImageModelId,
+  ): BlackForestLabsTypedModel<ImageModelV4, BlackForestLabsImageModelOptions>;
 
   /**
    * Creates a model for image generation.
    */
-  imageModel(modelId: BlackForestLabsImageModelId): ImageModelV4;
+  imageModel(
+    modelId: BlackForestLabsImageModelId,
+  ): BlackForestLabsTypedModel<ImageModelV4, BlackForestLabsImageModelOptions>;
 
   /**
    * Creates a model for video generation.
    */
-  video(modelId: BlackForestLabsVideoModelId): Experimental_VideoModelV4;
+  video(
+    modelId: BlackForestLabsVideoModelId,
+  ): BlackForestLabsTypedModel<
+    Experimental_VideoModelV4,
+    BlackForestLabsVideoModelOptions
+  >;
 
   /**
    * Creates a model for video generation.
    */
-  videoModel(modelId: BlackForestLabsVideoModelId): Experimental_VideoModelV4;
+  videoModel(
+    modelId: BlackForestLabsVideoModelId,
+  ): BlackForestLabsTypedModel<
+    Experimental_VideoModelV4,
+    BlackForestLabsVideoModelOptions
+  >;
 
   /**
    * @deprecated Use `embeddingModel` instead.
@@ -85,16 +110,18 @@ export function createBlackForestLabs(
 ): BlackForestLabsProvider {
   const baseURL = withoutTrailingSlash(options.baseURL ?? defaultBaseURL);
   const getHeaders = () =>
-    withUserAgentSuffix(
-      {
-        'x-key': loadApiKey({
-          apiKey: options.apiKey,
-          environmentVariableName: 'BFL_API_KEY',
-          description: 'Black Forest Labs',
-        }),
-        ...options.headers,
-      },
-      `ai-sdk/black-forest-labs/${VERSION}`,
+    resolveWith(options.apiKey, apiKey =>
+      withUserAgentSuffix(
+        {
+          'x-key': loadApiKey({
+            apiKey,
+            environmentVariableName: 'BFL_API_KEY',
+            description: 'Black Forest Labs',
+          }),
+          ...options.headers,
+        },
+        `ai-sdk-black-forest-labs/${VERSION}`,
+      ),
     );
 
   const createImageModel = (modelId: BlackForestLabsImageModelId) =>

@@ -1,16 +1,24 @@
+import { getMoonshotAILanguageModelEntry } from './moonshotai-model-catalog';
 import {
   NoSuchModelError,
   type LanguageModelV4,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
+  type Resolvable,
+  resolveWith,
   loadApiKey,
   withoutTrailingSlash,
   withUserAgentSuffix,
   type FetchFunction,
 } from '@ai-sdk/provider-utils';
 import { MoonshotAIChatLanguageModel } from './moonshotai-chat-language-model';
-import type { MoonshotAIChatModelId } from './moonshotai-chat-options';
+import type {
+  MoonshotAIChatModelId,
+  MoonshotAILanguageModelOptions,
+} from './moonshotai-chat-options';
+import type { MoonshotAIModelProviderOptions } from './moonshotai-provider-options';
 import { VERSION } from './version';
 
 export type { MoonshotAIErrorData } from './moonshotai-chat-api-types';
@@ -19,8 +27,9 @@ export interface MoonshotAIProviderSettings {
   /**
    * Moonshot API key. Default value is taken from the `MOONSHOT_API_KEY`
    * environment variable.
+   * A function is called before each request and may return a promise.
    */
-  apiKey?: string;
+  apiKey?: Resolvable<string>;
   /**
    * Base URL for the API calls.
    */
@@ -36,21 +45,38 @@ export interface MoonshotAIProviderSettings {
   fetch?: FetchFunction;
 }
 
+type MoonshotAITypedLanguageModel<MODEL_ID extends string = string> =
+  WithProviderOptions<
+    LanguageModelV4,
+    {
+      moonshotai?: MoonshotAIModelProviderOptions<
+        MoonshotAILanguageModelOptions,
+        MODEL_ID
+      >;
+    }
+  >;
+
 export interface MoonshotAIProvider extends ProviderV4 {
   /**
    * Creates a model for text generation.
    */
-  (modelId: MoonshotAIChatModelId): LanguageModelV4;
+  <MODEL_ID extends MoonshotAIChatModelId>(
+    modelId: MODEL_ID,
+  ): MoonshotAITypedLanguageModel<MODEL_ID>;
 
   /**
    * Creates a chat model for text generation.
    */
-  chatModel(modelId: MoonshotAIChatModelId): LanguageModelV4;
+  chatModel<MODEL_ID extends MoonshotAIChatModelId>(
+    modelId: MODEL_ID,
+  ): MoonshotAITypedLanguageModel<MODEL_ID>;
 
   /**
    * Creates a language model for text generation.
    */
-  languageModel(modelId: MoonshotAIChatModelId): LanguageModelV4;
+  languageModel<MODEL_ID extends MoonshotAIChatModelId>(
+    modelId: MODEL_ID,
+  ): MoonshotAITypedLanguageModel<MODEL_ID>;
 }
 
 const defaultBaseURL = 'https://api.moonshot.ai/v1';
@@ -58,16 +84,10 @@ const defaultBaseURL = 'https://api.moonshot.ai/v1';
 export function getModelStructuredOutputSupport(
   modelId: MoonshotAIChatModelId,
 ): boolean {
-  return (
-    modelId.startsWith('kimi-k') ||
-    modelId === 'moonshot-v1-8k' ||
-    modelId === 'moonshot-v1-32k' ||
-    modelId === 'moonshot-v1-128k' ||
-    modelId === 'moonshot-v1-auto' ||
-    modelId === 'moonshot-v1-8k-vision-preview' ||
-    modelId === 'moonshot-v1-32k-vision-preview' ||
-    modelId === 'moonshot-v1-128k-vision-preview'
-  );
+  // All known Moonshot models support structured output. Future IDs inherit
+  // that support instead of depending on a specific family name.
+  return getMoonshotAILanguageModelEntry(modelId).requestConfig.language
+    .supportsStructuredOutputs;
 }
 
 export function createMoonshotAI(
@@ -75,16 +95,18 @@ export function createMoonshotAI(
 ): MoonshotAIProvider {
   const baseURL = withoutTrailingSlash(options.baseURL ?? defaultBaseURL);
   const getHeaders = () =>
-    withUserAgentSuffix(
-      {
-        Authorization: `Bearer ${loadApiKey({
-          apiKey: options.apiKey,
-          environmentVariableName: 'MOONSHOT_API_KEY',
-          description: 'Moonshot API key',
-        })}`,
-        ...options.headers,
-      },
-      `ai-sdk/moonshotai/${VERSION}`,
+    resolveWith(options.apiKey, apiKey =>
+      withUserAgentSuffix(
+        {
+          Authorization: `Bearer ${loadApiKey({
+            apiKey,
+            environmentVariableName: 'MOONSHOT_API_KEY',
+            description: 'Moonshot API key',
+          })}`,
+          ...options.headers,
+        },
+        `ai-sdk-moonshotai/${VERSION}`,
+      ),
     );
 
   const createChatModel = (modelId: MoonshotAIChatModelId) => {

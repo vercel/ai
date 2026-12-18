@@ -1,37 +1,59 @@
 import {
   NoSuchModelError,
+  type ExtensibleProviderOptions,
   type TranscriptionModelV4,
   type SpeechModelV4,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
+  resolveWith,
+  type Resolvable,
   loadApiKey,
   withUserAgentSuffix,
   type FetchFunction,
+  type WebSocketConstructor,
 } from '@ai-sdk/provider-utils';
 import { DeepgramTranscriptionModel } from './deepgram-transcription-model';
+import type { DeepgramTranscriptionModelOptions } from './deepgram-transcription-model-options';
 import type { DeepgramTranscriptionModelId } from './deepgram-transcription-options';
 import { DeepgramSpeechModel } from './deepgram-speech-model';
+import type { DeepgramSpeechModelOptions } from './deepgram-speech-model-options';
 import type { DeepgramSpeechModelId } from './deepgram-speech-options';
 import { VERSION } from './version';
+
+type DeepgramTypedModel<MODEL, OPTIONS> = WithProviderOptions<
+  MODEL,
+  { deepgram?: ExtensibleProviderOptions<OPTIONS> }
+>;
 
 export interface DeepgramProvider extends ProviderV4 {
   (
     modelId: DeepgramTranscriptionModelId,
     settings?: {},
   ): {
-    transcription: DeepgramTranscriptionModel;
+    transcription: DeepgramTypedModel<
+      DeepgramTranscriptionModel,
+      DeepgramTranscriptionModelOptions
+    >;
   };
 
   /**
    * Creates a model for transcription.
    */
-  transcription(modelId: DeepgramTranscriptionModelId): TranscriptionModelV4;
+  transcription(
+    modelId: DeepgramTranscriptionModelId,
+  ): DeepgramTypedModel<
+    TranscriptionModelV4,
+    DeepgramTranscriptionModelOptions
+  >;
 
   /**
    * Creates a model for speech generation.
    */
-  speech(modelId: DeepgramSpeechModelId): SpeechModelV4;
+  speech(
+    modelId: DeepgramSpeechModelId,
+  ): DeepgramTypedModel<SpeechModelV4, DeepgramSpeechModelOptions>;
 
   /**
    * @deprecated Use `embeddingModel` instead.
@@ -41,9 +63,10 @@ export interface DeepgramProvider extends ProviderV4 {
 
 export interface DeepgramProviderSettings {
   /**
-   * API key for authenticating requests.
+   * API key for authenticating requests. May be a string, promise, or a
+   * synchronous/asynchronous callback called before each request.
    */
-  apiKey?: string;
+  apiKey?: Resolvable<string>;
 
   /**
    * Custom headers to include in the requests.
@@ -55,6 +78,9 @@ export interface DeepgramProviderSettings {
    * or to provide a custom fetch implementation for e.g. testing.
    */
   fetch?: FetchFunction;
+
+  /** Custom WebSocket implementation for streaming transcription and speech. */
+  webSocket?: WebSocketConstructor;
 }
 
 /**
@@ -64,16 +90,18 @@ export function createDeepgram(
   options: DeepgramProviderSettings = {},
 ): DeepgramProvider {
   const getHeaders = () =>
-    withUserAgentSuffix(
-      {
-        authorization: `Token ${loadApiKey({
-          apiKey: options.apiKey,
-          environmentVariableName: 'DEEPGRAM_API_KEY',
-          description: 'Deepgram',
-        })}`,
-        ...options.headers,
-      },
-      `ai-sdk/deepgram/${VERSION}`,
+    resolveWith(options.apiKey, apiKey =>
+      withUserAgentSuffix(
+        {
+          authorization: `Token ${loadApiKey({
+            apiKey,
+            environmentVariableName: 'DEEPGRAM_API_KEY',
+            description: 'Deepgram',
+          })}`,
+          ...options.headers,
+        },
+        `ai-sdk-deepgram/${VERSION}`,
+      ),
     );
 
   const createTranscriptionModel = (modelId: DeepgramTranscriptionModelId) =>
@@ -82,6 +110,7 @@ export function createDeepgram(
       url: ({ path }) => `https://api.deepgram.com${path}`,
       headers: getHeaders,
       fetch: options.fetch,
+      webSocket: options.webSocket,
     });
 
   const createSpeechModel = (modelId: DeepgramSpeechModelId) =>
@@ -90,6 +119,7 @@ export function createDeepgram(
       url: ({ path }) => `https://api.deepgram.com${path}`,
       headers: getHeaders,
       fetch: options.fetch,
+      webSocket: options.webSocket,
     });
 
   const provider = function (modelId: DeepgramTranscriptionModelId) {
@@ -130,7 +160,7 @@ export function createDeepgram(
     });
   };
 
-  return provider as DeepgramProvider;
+  return provider;
 }
 
 /**

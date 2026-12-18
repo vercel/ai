@@ -9,19 +9,32 @@ description: Use skills with AI SDK harnesses.
 be useful for project conventions, workflow guidance, domain-specific procedures,
 or any other instructions that should be discoverable by the underlying harness
 runtime. You can configure skills for a `HarnessAgent` or replace them between
-completed turns.
+turns with `prepareCall`.
 
 ## Define Skills
 
 Pass skills to `HarnessAgent` with the `skills` setting:
 
 ```ts
+import { HarnessAgent } from '@ai-sdk/harness/agent';
+import { claudeCode } from '@ai-sdk/harness-claude-code';
+import {
+  createVercelNetworkSandboxSession,
+  resumeVercelNetworkSandboxSession,
+} from '@ai-sdk/sandbox-vercel';
+import { createWorld } from '@workflow/world-local';
+
 const agent = new HarnessAgent({
+  id: 'refactor-assistant',
   harness: claudeCode,
-  sandbox: createVercelSandbox({
-    runtime: 'node24',
-    ports: [4000],
-  }),
+  world: createWorld(),
+  getSandboxSession: async ({ sandboxId }) => {
+    try {
+      return await resumeVercelNetworkSandboxSession({ sandboxId });
+    } catch {
+      return createVercelNetworkSandboxSession({ sandboxId });
+    }
+  },
   skills: [
     {
       name: 'careful-refactors',
@@ -58,7 +71,7 @@ always being loaded into the agent's context like regular `instructions`.
 
 Use `instructions` for broad agent behavior and current-session priorities.
 
-Skills can be changed between completed turns using `callOptionsSchema` and
+Skills can be changed between turns using `callOptionsSchema` and
 `prepareCall`. See [Change Settings Between Turns](/docs/ai-sdk-harnesses/harness-agent#change-settings-between-turns)
 for details.
 

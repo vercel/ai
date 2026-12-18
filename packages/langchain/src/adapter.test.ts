@@ -183,6 +183,7 @@ describe('toUIMessageStream', () => {
     const toolMsg = new ToolMessage({
       tool_call_id: 'call-1',
       content: 'Sunny, 72°F',
+      name: 'get_weather',
     });
     toolMsg.id = 'msg-1';
 
@@ -201,6 +202,12 @@ describe('toUIMessageStream', () => {
           "type": "start",
         },
         {
+          "dynamic": true,
+          "toolCallId": "call-1",
+          "toolName": "get_weather",
+          "type": "tool-input-start",
+        },
+        {
           "output": "Sunny, 72°F",
           "toolCallId": "call-1",
           "type": "tool-output-available",
@@ -210,6 +217,345 @@ describe('toUIMessageStream', () => {
         },
       ]
     `);
+  });
+
+  it('should preserve bare tool lifecycles when tool call ids repeat across steps', async () => {
+    const firstToolMessage = new ToolMessage({
+      tool_call_id: 'call-reused',
+      content: 'first result',
+      name: 'first_tool',
+      id: 'tool-message-1',
+    });
+    const secondToolMessage = new ToolMessage({
+      tool_call_id: 'call-reused',
+      content: 'second result',
+      name: 'second_tool',
+      id: 'tool-message-2',
+    });
+    const inputStream = convertArrayToReadableStream([
+      [
+        'messages',
+        [firstToolMessage, { langgraph_step: 1, langgraph_node: 'tools' }],
+      ],
+      [
+        'messages',
+        [secondToolMessage, { langgraph_step: 2, langgraph_node: 'tools' }],
+      ],
+    ]);
+
+    const [rawStream, messageStream] = toUIMessageStream(inputStream).tee();
+    const rawChunks = await convertReadableStreamToArray(rawStream);
+
+    let finalMessage: UIMessage | undefined;
+    for await (const message of readUIMessageStream({
+      stream: messageStream,
+    })) {
+      finalMessage = message;
+    }
+
+    expect(
+      rawChunks
+        .filter(
+          chunk =>
+            chunk.type === 'tool-input-start' ||
+            chunk.type === 'tool-output-available',
+        )
+        .map(chunk => ({
+          type: chunk.type,
+          toolCallId: chunk.toolCallId,
+          ...('toolName' in chunk ? { toolName: chunk.toolName } : {}),
+          ...('output' in chunk ? { output: chunk.output } : {}),
+        })),
+    ).toEqual([
+      {
+        type: 'tool-input-start',
+        toolCallId: 'call-reused',
+        toolName: 'first_tool',
+      },
+      {
+        type: 'tool-output-available',
+        toolCallId: 'call-reused',
+        output: 'first result',
+      },
+      {
+        type: 'tool-input-start',
+        toolCallId: 'call-reused',
+        toolName: 'second_tool',
+      },
+      {
+        type: 'tool-output-available',
+        toolCallId: 'call-reused',
+        output: 'second result',
+      },
+    ]);
+    expect(
+      finalMessage?.parts
+        .filter(part => part.type === 'dynamic-tool')
+        .map(part => ({
+          toolCallId: part.toolCallId,
+          toolName: part.toolName,
+          output: 'output' in part ? part.output : undefined,
+        })),
+    ).toEqual([
+      {
+        toolCallId: 'call-reused',
+        toolName: 'first_tool',
+        output: 'first result',
+      },
+      {
+        toolCallId: 'call-reused',
+        toolName: 'second_tool',
+        output: 'second result',
+      },
+    ]);
+  });
+
+  it('should preserve bare tool lifecycles when tool call ids repeat across namespaces', async () => {
+    const firstNamespace = ['tools:first'];
+    const secondNamespace = ['tools:second'];
+    const firstToolMessage = new ToolMessage({
+      tool_call_id: 'call-reused',
+      content: 'first result',
+      name: 'first_tool',
+      id: 'tool-message-1',
+    });
+    const secondToolMessage = new ToolMessage({
+      tool_call_id: 'call-reused',
+      content: 'second result',
+      name: 'second_tool',
+      id: 'tool-message-2',
+    });
+    const inputStream = convertArrayToReadableStream([
+      [
+        firstNamespace,
+        'messages',
+        [firstToolMessage, { langgraph_step: 1, langgraph_node: 'tools' }],
+      ],
+      [
+        secondNamespace,
+        'messages',
+        [secondToolMessage, { langgraph_step: 1, langgraph_node: 'tools' }],
+      ],
+    ]);
+
+    const [rawStream, messageStream] = toUIMessageStream(inputStream).tee();
+    const rawChunks = await convertReadableStreamToArray(rawStream);
+
+    let finalMessage: UIMessage | undefined;
+    for await (const message of readUIMessageStream({
+      stream: messageStream,
+    })) {
+      finalMessage = message;
+    }
+
+    expect(
+      rawChunks
+        .filter(
+          chunk =>
+            chunk.type === 'tool-input-start' ||
+            chunk.type === 'tool-output-available',
+        )
+        .map(chunk => ({
+          type: chunk.type,
+          toolCallId: chunk.toolCallId,
+          providerMetadata: chunk.providerMetadata,
+          ...('toolName' in chunk ? { toolName: chunk.toolName } : {}),
+          ...('output' in chunk ? { output: chunk.output } : {}),
+        })),
+    ).toEqual([
+      {
+        type: 'tool-input-start',
+        toolCallId: 'call-reused',
+        toolName: 'first_tool',
+        providerMetadata: {
+          langchain: { namespace: firstNamespace },
+        },
+      },
+      {
+        type: 'tool-output-available',
+        toolCallId: 'call-reused',
+        output: 'first result',
+        providerMetadata: {
+          langchain: { namespace: firstNamespace },
+        },
+      },
+      {
+        type: 'tool-input-start',
+        toolCallId: 'call-reused',
+        toolName: 'second_tool',
+        providerMetadata: {
+          langchain: { namespace: secondNamespace },
+        },
+      },
+      {
+        type: 'tool-output-available',
+        toolCallId: 'call-reused',
+        output: 'second result',
+        providerMetadata: {
+          langchain: { namespace: secondNamespace },
+        },
+      },
+    ]);
+    expect(
+      finalMessage?.parts
+        .filter(part => part.type === 'dynamic-tool')
+        .map(part => ({
+          toolCallId: part.toolCallId,
+          toolName: part.toolName,
+          output: 'output' in part ? part.output : undefined,
+          callProviderMetadata: part.callProviderMetadata,
+          resultProviderMetadata:
+            'resultProviderMetadata' in part
+              ? part.resultProviderMetadata
+              : undefined,
+        })),
+    ).toEqual([
+      {
+        toolCallId: 'call-reused',
+        toolName: 'first_tool',
+        output: 'first result',
+        callProviderMetadata: {
+          langchain: { namespace: firstNamespace },
+        },
+        resultProviderMetadata: {
+          langchain: { namespace: firstNamespace },
+        },
+      },
+      {
+        toolCallId: 'call-reused',
+        toolName: 'second_tool',
+        output: 'second result',
+        callProviderMetadata: {
+          langchain: { namespace: secondNamespace },
+        },
+        resultProviderMetadata: {
+          langchain: { namespace: secondNamespace },
+        },
+      },
+    ]);
+  });
+
+  it('should keep an unfinished tool call separate from a bare same-id lifecycle in another namespace', async () => {
+    const firstNamespace = ['tools:first'];
+    const secondNamespace = ['tools:second'];
+    const secondToolMessage = new ToolMessage({
+      tool_call_id: 'call-reused',
+      content: 'second result',
+      name: 'second_tool',
+      id: 'tool-message-2',
+    });
+    const inputStream = convertArrayToReadableStream([
+      [
+        firstNamespace,
+        'messages',
+        [
+          new AIMessageChunk({
+            id: 'message-1',
+            content: '',
+            tool_call_chunks: [
+              {
+                id: 'call-reused',
+                name: 'first_tool',
+                args: '{"query":"first"}',
+                index: 0,
+              },
+            ],
+          }),
+          { langgraph_step: 1, langgraph_node: 'model' },
+        ],
+      ],
+      [
+        secondNamespace,
+        'messages',
+        [secondToolMessage, { langgraph_step: 1, langgraph_node: 'tools' }],
+      ],
+    ]);
+
+    const [rawStream, messageStream] = toUIMessageStream(inputStream).tee();
+    const rawChunks = await convertReadableStreamToArray(rawStream);
+
+    let finalMessage: UIMessage | undefined;
+    for await (const message of readUIMessageStream({
+      stream: messageStream,
+    })) {
+      finalMessage = message;
+    }
+
+    expect(
+      rawChunks
+        .filter(
+          chunk =>
+            chunk.type === 'tool-input-start' ||
+            chunk.type === 'tool-output-available',
+        )
+        .map(chunk => ({
+          type: chunk.type,
+          toolCallId: chunk.toolCallId,
+          providerMetadata: chunk.providerMetadata,
+          ...('toolName' in chunk ? { toolName: chunk.toolName } : {}),
+          ...('output' in chunk ? { output: chunk.output } : {}),
+        })),
+    ).toEqual([
+      {
+        type: 'tool-input-start',
+        toolCallId: 'call-reused',
+        toolName: 'first_tool',
+        providerMetadata: {
+          langchain: { namespace: firstNamespace },
+        },
+      },
+      {
+        type: 'tool-input-start',
+        toolCallId: 'call-reused',
+        toolName: 'second_tool',
+        providerMetadata: {
+          langchain: { namespace: secondNamespace },
+        },
+      },
+      {
+        type: 'tool-output-available',
+        toolCallId: 'call-reused',
+        output: 'second result',
+        providerMetadata: {
+          langchain: { namespace: secondNamespace },
+        },
+      },
+    ]);
+    expect(
+      finalMessage?.parts
+        .filter(part => part.type === 'dynamic-tool')
+        .map(part => ({
+          toolCallId: part.toolCallId,
+          toolName: part.toolName,
+          output: 'output' in part ? part.output : undefined,
+          callProviderMetadata: part.callProviderMetadata,
+          resultProviderMetadata:
+            'resultProviderMetadata' in part
+              ? part.resultProviderMetadata
+              : undefined,
+        })),
+    ).toEqual([
+      {
+        toolCallId: 'call-reused',
+        toolName: 'first_tool',
+        output: undefined,
+        callProviderMetadata: {
+          langchain: { namespace: firstNamespace },
+        },
+        resultProviderMetadata: undefined,
+      },
+      {
+        toolCallId: 'call-reused',
+        toolName: 'second_tool',
+        output: 'second result',
+        callProviderMetadata: {
+          langchain: { namespace: secondNamespace },
+        },
+        resultProviderMetadata: {
+          langchain: { namespace: secondNamespace },
+        },
+      },
+    ]);
   });
 
   it('should handle custom events', async () => {
@@ -996,6 +1342,12 @@ describe('toUIMessageStream', () => {
           "type": "start",
         },
         {
+          "dynamic": true,
+          "toolCallId": "call-abc",
+          "toolName": "unknown",
+          "type": "tool-input-start",
+        },
+        {
           "output": "Tool result here",
           "toolCallId": "call-abc",
           "type": "tool-output-available",
@@ -1051,6 +1403,208 @@ describe('toUIMessageStream', () => {
           "toolCallId": "call-123",
           "toolName": "get_weather",
           "type": "tool-input-available",
+        },
+        {
+          "type": "finish",
+        },
+      ]
+    `);
+  });
+
+  it('should emit completed tool lifecycles from values-only streams', async () => {
+    const toolCallId = 'call-completed';
+    const messages = [
+      new HumanMessage({
+        content: 'list products',
+        id: 'human-message',
+      }),
+      new AIMessage({
+        content: '',
+        id: 'ai-message',
+        tool_calls: [
+          {
+            id: toolCallId,
+            name: 'searchProducts',
+            args: { query: 'list' },
+          },
+        ],
+      }),
+    ];
+    const inputStream = convertArrayToReadableStream([
+      [
+        'values',
+        {
+          messages,
+        },
+      ],
+      [
+        'values',
+        {
+          messages: [
+            ...messages,
+            new ToolMessage({
+              content: '{"products":["p1","p2","p3"]}',
+              id: 'tool-message',
+              tool_call_id: toolCallId,
+            }),
+          ],
+        },
+      ],
+    ]);
+
+    const result = await convertReadableStreamToArray(
+      toUIMessageStream(inputStream),
+    );
+
+    expect(result).toMatchInlineSnapshot(`
+      [
+        {
+          "type": "start",
+        },
+        {
+          "dynamic": true,
+          "toolCallId": "call-completed",
+          "toolName": "searchProducts",
+          "type": "tool-input-start",
+        },
+        {
+          "dynamic": true,
+          "input": {
+            "query": "list",
+          },
+          "toolCallId": "call-completed",
+          "toolName": "searchProducts",
+          "type": "tool-input-available",
+        },
+        {
+          "output": "{"products":["p1","p2","p3"]}",
+          "toolCallId": "call-completed",
+          "type": "tool-output-available",
+        },
+        {
+          "type": "finish",
+        },
+      ]
+    `);
+  });
+
+  it('should not replay a trailing historical tool lifecycle from an initial values snapshot', async () => {
+    const toolCallId = 'call-historical';
+    const historicalMessages = [
+      new HumanMessage({
+        content: 'list products',
+        id: 'human-message',
+      }),
+      new AIMessage({
+        content: '',
+        id: 'ai-message',
+        tool_calls: [
+          {
+            id: toolCallId,
+            name: 'searchProducts',
+            args: { query: 'list' },
+          },
+        ],
+      }),
+      new ToolMessage({
+        content: '{"products":["p1","p2","p3"]}',
+        id: 'tool-message',
+        tool_call_id: toolCallId,
+      }),
+    ];
+    const inputStream = convertArrayToReadableStream([
+      ['values', { messages: historicalMessages }],
+      [
+        'values',
+        {
+          messages: [
+            ...historicalMessages,
+            new AIMessage({
+              content: 'There are three products.',
+              id: 'new-ai-message',
+            }),
+          ],
+        },
+      ],
+    ]);
+
+    const result = await convertReadableStreamToArray(
+      toUIMessageStream(inputStream),
+    );
+
+    expect(result).toEqual([{ type: 'start' }, { type: 'finish' }]);
+  });
+
+  it('should not duplicate tool outputs across tools and values modes', async () => {
+    const toolCallId = 'call-completed';
+    const messages = [
+      new AIMessage({
+        content: '',
+        id: 'ai-message',
+        tool_calls: [
+          {
+            id: toolCallId,
+            name: 'searchProducts',
+            args: { query: 'list' },
+          },
+        ],
+      }),
+      new ToolMessage({
+        content: '{"products":["p1","p2","p3"]}',
+        id: 'tool-message',
+        tool_call_id: toolCallId,
+      }),
+    ];
+    const inputStream = convertArrayToReadableStream([
+      [
+        'tools',
+        {
+          event: 'on_tool_start',
+          toolCallId,
+          name: 'searchProducts',
+          input: { query: 'list' },
+        },
+      ],
+      [
+        'tools',
+        {
+          event: 'on_tool_end',
+          toolCallId,
+          name: 'searchProducts',
+          output: '{"products":["p1","p2","p3"]}',
+        },
+      ],
+      ['values', { messages }],
+    ]);
+
+    const result = await convertReadableStreamToArray(
+      toUIMessageStream(inputStream),
+    );
+
+    expect(result).toMatchInlineSnapshot(`
+      [
+        {
+          "type": "start",
+        },
+        {
+          "dynamic": true,
+          "toolCallId": "call-completed",
+          "toolName": "searchProducts",
+          "type": "tool-input-start",
+        },
+        {
+          "dynamic": true,
+          "input": {
+            "query": "list",
+          },
+          "toolCallId": "call-completed",
+          "toolName": "searchProducts",
+          "type": "tool-input-available",
+        },
+        {
+          "output": "{"products":["p1","p2","p3"]}",
+          "toolCallId": "call-completed",
+          "type": "tool-output-available",
         },
         {
           "type": "finish",
@@ -1892,6 +2446,477 @@ describe('toUIMessageStream', () => {
         },
       ]
     `);
+  });
+
+  it('should not duplicate reasoning on terminal response.completed chunk in direct model stream', async () => {
+    const reasoningChunk1 = new AIMessageChunk({
+      content: [{ type: 'reasoning', reasoning: 'Step 1. ' }],
+      id: 'resp_1',
+    });
+    const reasoningChunk2 = new AIMessageChunk({
+      content: [{ type: 'reasoning', reasoning: 'Step 2.' }],
+      id: 'resp_1',
+    });
+    const textChunk = new AIMessageChunk({
+      content: [{ type: 'text', text: 'Answer' }],
+      id: 'resp_1',
+    });
+    const terminalChunk = new AIMessageChunk({
+      content: [],
+      id: 'resp_1',
+      response_metadata: {
+        model_provider: 'openai',
+        output: [
+          {
+            id: 'rs_1',
+            type: 'reasoning',
+            summary: [{ type: 'summary_text', text: 'Step 1. Step 2.' }],
+          },
+        ],
+      },
+    });
+    Object.defineProperty(terminalChunk, 'contentBlocks', {
+      get: () => [
+        { type: 'reasoning', reasoning: 'Step 1. Step 2.', id: 'rs_1' },
+      ],
+    });
+
+    const inputStream = convertArrayToReadableStream([
+      reasoningChunk1,
+      reasoningChunk2,
+      textChunk,
+      terminalChunk,
+    ]);
+
+    const result = await convertReadableStreamToArray(
+      toUIMessageStream(inputStream),
+    );
+
+    expect(result).toEqual([
+      { type: 'start' },
+      { type: 'reasoning-start', id: 'resp_1' },
+      { type: 'reasoning-delta', delta: 'Step 1. ', id: 'resp_1' },
+      { type: 'reasoning-delta', delta: 'Step 2.', id: 'resp_1' },
+      { type: 'reasoning-end', id: 'resp_1' },
+      { type: 'text-start', id: 'resp_1' },
+      { type: 'text-delta', delta: 'Answer', id: 'resp_1' },
+      { type: 'text-end', id: 'resp_1' },
+      { type: 'finish' },
+    ]);
+  });
+
+  it('should not duplicate reasoning on terminal response.completed chunk in streamEvents', async () => {
+    const terminalChunk = new AIMessageChunk({
+      content: [],
+      id: 'resp_2',
+      response_metadata: {
+        model_provider: 'openai',
+        output: [
+          {
+            id: 'rs_2',
+            type: 'reasoning',
+            summary: [{ type: 'summary_text', text: 'Thinking deeply...' }],
+          },
+        ],
+      },
+    });
+    Object.defineProperty(terminalChunk, 'contentBlocks', {
+      get: () => [
+        { type: 'reasoning', reasoning: 'Thinking deeply...', id: 'rs_2' },
+      ],
+    });
+
+    const inputStream = convertArrayToReadableStream([
+      {
+        event: 'on_chat_model_start',
+        run_id: 'run-1',
+        data: {},
+      },
+      {
+        event: 'on_chat_model_stream',
+        run_id: 'run-1',
+        data: {
+          chunk: {
+            id: 'run-1',
+            content: [],
+            contentBlocks: [
+              { type: 'reasoning', reasoning: 'Thinking deeply...' },
+            ],
+          },
+        },
+      },
+      {
+        event: 'on_chat_model_stream',
+        run_id: 'run-1',
+        data: {
+          chunk: {
+            id: 'run-1',
+            content: '399',
+          },
+        },
+      },
+      {
+        event: 'on_chat_model_stream',
+        run_id: 'run-1',
+        data: {
+          chunk: terminalChunk,
+        },
+      },
+    ]);
+
+    const result = await convertReadableStreamToArray(
+      toUIMessageStream(inputStream),
+    );
+
+    expect(result).toEqual([
+      { type: 'start' },
+      { type: 'reasoning-start', id: 'run-1' },
+      { type: 'reasoning-delta', delta: 'Thinking deeply...', id: 'run-1' },
+      { type: 'reasoning-end', id: 'run-1' },
+      { type: 'text-start', id: 'run-1' },
+      { type: 'text-delta', delta: '399', id: 'run-1' },
+      { type: 'text-end', id: 'run-1' },
+      { type: 'finish' },
+    ]);
+  });
+
+  it('should not duplicate reasoning or leak prior turn reasoning in multi-turn LangGraph streams', async () => {
+    const turn2Delta = new AIMessageChunk({
+      id: 'resp_turn_2',
+      content: [{ type: 'reasoning', reasoning: 'Turn 2 thought' }],
+    });
+    Object.defineProperty(turn2Delta, 'contentBlocks', {
+      get: () => [{ type: 'reasoning', reasoning: 'Turn 2 thought' }],
+    });
+
+    const turn2Text = new AIMessageChunk({
+      id: 'resp_turn_2',
+      content: '400',
+    });
+
+    const turn2Terminal = new AIMessageChunk({
+      id: 'resp_turn_2',
+      content: [],
+      response_metadata: {
+        model_provider: 'openai',
+        output: [
+          {
+            id: 'rs_turn_2',
+            type: 'reasoning',
+            summary: [{ type: 'summary_text', text: 'Turn 2 thought' }],
+          },
+        ],
+      },
+    });
+    Object.defineProperty(turn2Terminal, 'contentBlocks', {
+      get: () => [
+        { type: 'reasoning', reasoning: 'Turn 2 thought', id: 'rs_turn_2' },
+      ],
+    });
+
+    const turn1AiMessage = new AIMessage({
+      id: 'resp_turn_1',
+      content: '391',
+      response_metadata: {
+        model_provider: 'openai',
+        output: [
+          {
+            id: 'rs_turn_1',
+            type: 'reasoning',
+            summary: [{ type: 'summary_text', text: 'Turn 1 thought' }],
+          },
+        ],
+      },
+    });
+
+    const turn2AiMessage = new AIMessage({
+      id: 'resp_turn_2',
+      content: '400',
+      response_metadata: {
+        model_provider: 'openai',
+        output: [
+          {
+            id: 'rs_turn_2',
+            type: 'reasoning',
+            summary: [{ type: 'summary_text', text: 'Turn 2 thought' }],
+          },
+        ],
+      },
+    });
+
+    const inputStream = convertArrayToReadableStream([
+      // Initial checkpoint snapshot for Turn 2
+      [
+        'values',
+        {
+          messages: [
+            new HumanMessage({ id: 'h-1', content: '17 * 23?' }),
+            turn1AiMessage,
+            new HumanMessage({ id: 'h-2', content: 'Add 9' }),
+          ],
+        },
+      ],
+      ['messages', [turn2Delta, { langgraph_step: 4 }]],
+      ['messages', [turn2Text, { langgraph_step: 4 }]],
+      ['messages', [turn2Terminal, { langgraph_step: 4 }]],
+      [
+        'values',
+        {
+          messages: [
+            new HumanMessage({ id: 'h-1', content: '17 * 23?' }),
+            turn1AiMessage,
+            new HumanMessage({ id: 'h-2', content: 'Add 9' }),
+            turn2AiMessage,
+          ],
+        },
+      ],
+    ]);
+
+    const result = await convertReadableStreamToArray(
+      toUIMessageStream(inputStream),
+    );
+
+    const reasoningChunks = result.filter(
+      c =>
+        c.type === 'reasoning-start' ||
+        c.type === 'reasoning-delta' ||
+        c.type === 'reasoning-end',
+    );
+    expect(reasoningChunks).toEqual([
+      { type: 'reasoning-start', id: 'resp_turn_2' },
+      { type: 'reasoning-delta', delta: 'Turn 2 thought', id: 'resp_turn_2' },
+      { type: 'reasoning-end', id: 'resp_turn_2' },
+    ]);
+  });
+
+  it('should not leak prior turn citations in multi-turn LangGraph streams', async () => {
+    const turn1AiMessage = new AIMessage({
+      id: 'resp_turn_1',
+      content: [
+        {
+          type: 'text',
+          text: 'Turn 1 answer',
+          annotations: [
+            {
+              type: 'citation',
+              url: 'https://old-turn.example',
+              title: 'Old Source',
+            },
+          ],
+        },
+      ],
+    });
+
+    const turn2AiMessage = new AIMessage({
+      id: 'resp_turn_2',
+      content: [
+        {
+          type: 'text',
+          text: 'Turn 2 answer',
+          annotations: [
+            {
+              type: 'citation',
+              url: 'https://new-turn.example',
+              title: 'New Source',
+            },
+          ],
+        },
+      ],
+    });
+
+    const inputStream = convertArrayToReadableStream([
+      [
+        'values',
+        {
+          messages: [
+            new HumanMessage({ id: 'h-1', content: 'First question' }),
+            turn1AiMessage,
+            new HumanMessage({ id: 'h-2', content: 'Follow up' }),
+          ],
+        },
+      ],
+      [
+        'values',
+        {
+          messages: [
+            new HumanMessage({ id: 'h-1', content: 'First question' }),
+            turn1AiMessage,
+            new HumanMessage({ id: 'h-2', content: 'Follow up' }),
+            turn2AiMessage,
+          ],
+        },
+      ],
+    ]);
+
+    const result = await convertReadableStreamToArray(
+      toUIMessageStream(inputStream),
+    );
+
+    expect(result.filter(c => c.type === 'source-url')).toEqual([
+      {
+        type: 'source-url',
+        sourceId: 'https://new-turn.example',
+        url: 'https://new-turn.example',
+        title: 'New Source',
+      },
+    ]);
+  });
+
+  it('should emit output-only reasoning once in streamEvents when no deltas were streamed', async () => {
+    const terminalChunk = new AIMessageChunk({
+      content: [],
+      id: 'resp_output_only',
+      response_metadata: {
+        model_provider: 'openai',
+        output: [
+          {
+            id: 'rs_output_only',
+            type: 'reasoning',
+            summary: [
+              { type: 'summary_text', text: 'Only in final output...' },
+            ],
+          },
+        ],
+      },
+    });
+
+    const inputStream = convertArrayToReadableStream([
+      {
+        event: 'on_chat_model_start',
+        run_id: 'run-output-only',
+        data: {},
+      },
+      {
+        event: 'on_chat_model_stream',
+        run_id: 'run-output-only',
+        data: {
+          chunk: {
+            id: 'run-output-only',
+            content: 'Final text',
+          },
+        },
+      },
+      {
+        event: 'on_chat_model_stream',
+        run_id: 'run-output-only',
+        data: {
+          chunk: terminalChunk,
+        },
+      },
+    ]);
+
+    const result = await convertReadableStreamToArray(
+      toUIMessageStream(inputStream),
+    );
+
+    expect(
+      result.filter(
+        c =>
+          c.type === 'reasoning-start' ||
+          c.type === 'reasoning-delta' ||
+          c.type === 'reasoning-end',
+      ),
+    ).toEqual([
+      { type: 'reasoning-start', id: 'resp_output_only' },
+      {
+        type: 'reasoning-delta',
+        delta: 'Only in final output...',
+        id: 'resp_output_only',
+      },
+      { type: 'reasoning-end', id: 'resp_output_only' },
+    ]);
+  });
+
+  it('should reset reasoningEmitted across multiple on_chat_model_start turns in streamEvents', async () => {
+    const turn2TerminalChunk = new AIMessageChunk({
+      content: [],
+      id: 'resp_turn_2',
+      response_metadata: {
+        model_provider: 'openai',
+        output: [
+          {
+            id: 'rs_turn_2',
+            type: 'reasoning',
+            summary: [{ type: 'summary_text', text: 'Turn 2 output-only' }],
+          },
+        ],
+      },
+    });
+
+    const inputStream = convertArrayToReadableStream([
+      {
+        event: 'on_chat_model_start',
+        run_id: 'run-1',
+        data: {},
+      },
+      {
+        event: 'on_chat_model_stream',
+        run_id: 'run-1',
+        data: {
+          chunk: {
+            id: 'run-1',
+            content: [],
+            contentBlocks: [{ type: 'reasoning', reasoning: 'Turn 1 delta' }],
+          },
+        },
+      },
+      {
+        event: 'on_chat_model_stream',
+        run_id: 'run-1',
+        data: {
+          chunk: {
+            id: 'run-1',
+            content: 'Calling tool...',
+          },
+        },
+      },
+      {
+        event: 'on_chat_model_start',
+        run_id: 'run-2',
+        data: {},
+      },
+      {
+        event: 'on_chat_model_stream',
+        run_id: 'run-2',
+        data: {
+          chunk: {
+            id: 'run-2',
+            content: 'Final answer',
+          },
+        },
+      },
+      {
+        event: 'on_chat_model_stream',
+        run_id: 'run-2',
+        data: {
+          chunk: turn2TerminalChunk,
+        },
+      },
+    ]);
+
+    const result = await convertReadableStreamToArray(
+      toUIMessageStream(inputStream),
+    );
+
+    expect(
+      result.filter(
+        c =>
+          c.type === 'reasoning-start' ||
+          c.type === 'reasoning-delta' ||
+          c.type === 'reasoning-end',
+      ),
+    ).toEqual([
+      { type: 'reasoning-start', id: 'run-1' },
+      { type: 'reasoning-delta', delta: 'Turn 1 delta', id: 'run-1' },
+      { type: 'reasoning-end', id: 'run-1' },
+      { type: 'reasoning-start', id: 'resp_turn_2' },
+      {
+        type: 'reasoning-delta',
+        delta: 'Turn 2 output-only',
+        id: 'resp_turn_2',
+      },
+      { type: 'reasoning-end', id: 'resp_turn_2' },
+    ]);
   });
 });
 
@@ -3612,7 +4637,7 @@ describe('toUIMessageStream callbacks', () => {
     const onError = vi.fn();
     const onFinish = vi.fn();
 
-    async function* errorStream(): AsyncGenerator<unknown> {
+    async function* errorStream(): AsyncGenerator {
       yield ['values', { messages: [] }];
       throw new Error('Stream failed');
     }
@@ -3635,7 +4660,7 @@ describe('toUIMessageStream callbacks', () => {
     const onError = vi.fn();
     const onFinish = vi.fn();
 
-    async function* abortStream(): AsyncGenerator<unknown> {
+    async function* abortStream(): AsyncGenerator {
       yield ['values', { messages: [] }];
       throw new DOMException('Aborted', 'AbortError');
     }
@@ -3678,7 +4703,7 @@ describe('toUIMessageStream callbacks', () => {
   it('should call onFinal before onError on error', async () => {
     const callOrder: string[] = [];
 
-    async function* errorStream(): AsyncGenerator<unknown> {
+    async function* errorStream(): AsyncGenerator {
       yield ['values', { messages: [] }];
       throw new Error('Stream failed');
     }
@@ -3704,7 +4729,7 @@ describe('toUIMessageStream callbacks', () => {
   it('should call onFinal before onAbort on abort', async () => {
     const callOrder: string[] = [];
 
-    async function* abortStream(): AsyncGenerator<unknown> {
+    async function* abortStream(): AsyncGenerator {
       yield ['values', { messages: [] }];
       throw new DOMException('Aborted', 'AbortError');
     }

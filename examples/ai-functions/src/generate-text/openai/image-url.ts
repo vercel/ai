@@ -4,7 +4,7 @@ import { run } from '../../lib/run';
 
 run(async () => {
   const result = await generateText({
-    model: openai('gpt-4o'),
+    model: openai('gpt-6-astra'),
     messages: [
       {
         role: 'user',
@@ -28,5 +28,5 @@ run(async () => {
   console.log(result.text);
   console.log();
   console.log('REQUEST');
-  console.log(JSON.stringify(result.request!.body, null, 2));
+  console.log(JSON.stringify(result.request.body, null, 2));
 });

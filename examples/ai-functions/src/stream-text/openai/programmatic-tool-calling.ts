@@ -27,7 +27,7 @@ run(async () => {
   let stepIndex = 0;
 
   const result = streamText({
-    model: openai('gpt-5.6'),
+    model: openai('gpt-6-astra'),
     stopWhen: isStepCount(10),
     prompt:
       'Compare inventory with demand for sku_123. Use a hosted JavaScript program to call both tools in parallel, then return whether inventory is sufficient.',
@@ -64,11 +64,11 @@ run(async () => {
     include: {
       rawChunks: true,
     },
-    onStepFinish: async ({ request, response }) => {
+    onStepFinish: async () => {
       stepIndex++;
       console.log(`\n${'='.repeat(60)}`);
       console.log(`STEP ${stepIndex}`);
-      console.log(`${'='.repeat(60)}`);
+      console.log('='.repeat(60));
     },
   });
 
@@ -81,7 +81,7 @@ run(async () => {
 
   console.log(`\n\n${'='.repeat(60)}`);
   console.log('FINAL RESULT');
-  console.log(`${'='.repeat(60)}`);
+  console.log('='.repeat(60));
   console.log('Text:', text);
   console.log('Steps:', steps.length);
 

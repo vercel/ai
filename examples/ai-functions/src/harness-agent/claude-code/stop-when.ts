@@ -1,57 +1,77 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
-import { createClaudeCode } from './_create';
-import { createVercelSandbox } from '@ai-sdk/sandbox-vercel';
-import { isStepCount } from 'ai';
-import { printFullStream } from '../../lib/print-full-stream';
+import { createClaudeCode } from '@ai-sdk/harness-claude-code';
+import {
+  createVercelNetworkSandboxSession,
+  resumeVercelNetworkSandboxSession,
+} from '@ai-sdk/sandbox-vercel';
+import { stepCountIs, tool } from 'ai';
+import { z } from 'zod/v4';
+import { getHarnessAgentAuth } from '../_auth';
 import { run } from '../../lib/run';
 
-const claudeCode = createClaudeCode();
-
-const prompt = `
-Create a small TypeScript command-line program in this workspace.
-
-Requirements:
-- Write the program to src/index.ts.
-- Have it print the first ten Fibonacci numbers.
-- Run or inspect the program to verify it.
-- Summarize the completed work.
-`;
-
 run(async () => {
-  const agent = new HarnessAgent({
-    harness: claudeCode,
-    sandbox: createVercelSandbox({
-      runtime: 'node24',
-      ports: [4000],
-      timeout: 10 * 60 * 1000,
-    }),
-    stopWhen: isStepCount(1),
-  });
-
-  let session = await agent.createSession();
-  let isFirstSlice = true;
+  const sandbox = await createVercelNetworkSandboxSession();
   try {
-    for (let slice = 1; ; slice += 1) {
-      console.log(`--- slice ${slice} ---`);
-      const result = isFirstSlice
-        ? await agent.stream({ session, prompt })
-        : await agent.continueStream({ session });
-      isFirstSlice = false;
+    const agent = new HarnessAgent({
+      harness: createClaudeCode(),
+      auth: getHarnessAgentAuth(),
+      getSandboxSession: ({ sandboxId }) =>
+        resumeVercelNetworkSandboxSession({ sandboxId }),
+      stopWhen: stepCountIs(1),
+      tools: {
+        getFirstCode: tool({
+          description: 'Returns the first verification code.',
+          inputSchema: z.object({}),
+          execute: async () => ({ code: 'STEP_ONE_11' }),
+        }),
+        getSecondCode: tool({
+          description: 'Returns the second verification code.',
+          inputSchema: z.object({}),
+          execute: async () => ({ code: 'STEP_TWO_22' }),
+        }),
+      },
+    });
 
-      await printFullStream({ result });
-      console.log('steps:', (await result.steps).length);
+    const session = await agent.createSession({ sandboxSession: sandbox });
 
-      if (!session.hasUnfinishedTurn()) {
-        console.log('finishReason:', await result.finishReason);
-        console.log('usage:', await result.usage);
-        break;
-      }
+    let slice = 1;
+    let result = await agent.generate({
+      session,
+      prompt:
+        'First call getFirstCode (and wait for its result before calling anything else). Then call getSecondCode. Finally reply with both codes.',
+    });
 
-      const sessionId = session.sessionId;
-      const continueFrom = await session.suspendTurn();
-      session = await agent.createSession({ sessionId, continueFrom });
+    console.log(
+      `Slice ${slice}: steps=${result.steps.length}, finishReason=${result.finishReason}, stoppedBy=${result.stoppedBy}`,
+    );
+
+    if (result.stoppedBy !== 'stop-condition') {
+      throw new Error(
+        `Expected first slice to stop with stoppedBy='stop-condition', got ${result.stoppedBy}`,
+      );
+    }
+
+    while (result.stoppedBy === 'stop-condition') {
+      slice += 1;
+      result = await agent.generate({
+        session,
+        messages: [],
+      });
+      console.log(
+        `Slice ${slice}: steps=${result.steps.length}, finishReason=${result.finishReason}, stoppedBy=${result.stoppedBy}`,
+      );
+    }
+
+    console.log('\nFinal text:', result.text);
+    if (
+      !result.text.includes('STEP_ONE_11') ||
+      !result.text.includes('STEP_TWO_22')
+    ) {
+      throw new Error(
+        `Final text did not include both verification codes: ${result.text}`,
+      );
     }
   } finally {
-    await session.destroy();
+    await sandbox.stop();
   }
 });

@@ -1,19 +1,16 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
-import { createClaudeCode } from './_create';
+import { createClaudeCode } from '@ai-sdk/harness-claude-code';
+import {
+  createVercelNetworkSandboxSession,
+  resumeVercelNetworkSandboxSession,
+} from '@ai-sdk/sandbox-vercel';
 import { tool } from 'ai';
-import { z } from 'zod';
+import { z } from 'zod/v4';
+import { getHarnessAgentAuth } from '../_auth';
 import { printFullStream } from '../../lib/print-full-stream';
 import { run } from '../../lib/run';
-import { createVercelSandbox } from '@ai-sdk/sandbox-vercel';
-
-const claudeCode = createClaudeCode();
 
 run(async () => {
-  const sandbox = createVercelSandbox({
-    runtime: 'node24',
-    ports: [4000],
-    timeout: 10 * 60 * 1000,
-  });
   const weather = tool({
     description: 'Get the current temperature for a city.',
     inputSchema: z.object({ city: z.string() }),
@@ -27,15 +24,24 @@ run(async () => {
     },
   });
 
+  const inactiveTools = ['Read', 'Bash', 'Glob', 'Grep'] as const;
   const agent = new HarnessAgent({
-    harness: claudeCode,
-    sandbox,
+    auth: getHarnessAgentAuth(),
+    harness: createClaudeCode(),
+    getSandboxSession: ({ sandboxId }) =>
+      resumeVercelNetworkSandboxSession({ sandboxId }),
     tools: { weather },
-    inactiveTools: ['read', 'bash', 'glob', 'grep', 'Monitor'],
+    inactiveTools: [...inactiveTools],
   });
 
-  const session = await agent.createSession();
+  const sandboxSession = await createVercelNetworkSandboxSession({
+    runtime: 'node24',
+    timeout: 10 * 60 * 1000,
+    template: await agent.getSandboxTemplate(),
+  });
+  let session: Awaited<ReturnType<typeof agent.createSession>> | undefined;
   try {
+    session = await agent.createSession({ sandboxSession });
     const result = await agent.stream({
       session,
       prompt:
@@ -43,7 +49,25 @@ run(async () => {
     });
 
     await printFullStream({ result });
+    const toolCalls = await result.toolCalls;
+    if (!toolCalls.some(call => call.toolName === 'weather')) {
+      throw new Error('Expected `weather` tool to be called.');
+    }
+    const disallowedCall = toolCalls.find(call =>
+      (inactiveTools as ReadonlyArray<string>).includes(call.toolName),
+    );
+    if (disallowedCall != null) {
+      throw new Error(
+        `Unexpected call to inactive tool: ${disallowedCall.toolName}`,
+      );
+    }
   } finally {
-    await session.destroy();
+    if (
+      session != null &&
+      'destroy' in session &&
+      typeof session.destroy === 'function'
+    )
+      await session.destroy();
+    await sandboxSession.destroy();
   }
 });

@@ -5,19 +5,25 @@ description: Learn how to use the Pi harness adapter.
 
 # Pi Harness
 
-The Pi harness adapter connects `HarnessAgent` to
-`@earendil-works/pi-coding-agent`. Pi runs in the host Node.js process and uses
-the sandbox as a remote filesystem and shell. It does not install a bridge
-inside the sandbox.
+The Pi harness adapter connects `HarnessAgent` to Pi's agent loop
+(`@earendil-works/pi-agent-core` and `@earendil-works/pi-coding-agent`). Pi runs
+in the host Node.js process and uses the sandbox as a remote filesystem and
+shell. Nothing is installed inside the sandbox.
 
 <Note>
   Harness packages are **experimental**. Expect breaking changes between
   releases as this early API gets further refined.
 </Note>
 
+<Note>
+  This adapter now implements the Harness V2 specification. If you are upgrading
+  from V1, see [Migrating from V1 to
+  V2](/docs/ai-sdk-harnesses/migrating-from-v1-to-v2).
+</Note>
+
 ## Setup
 
-<InstallPackages packages="@ai-sdk/harness @ai-sdk/harness-pi @ai-sdk/sandbox-vercel" />
+<InstallPackages packages="@ai-sdk/harness @ai-sdk/harness-pi @ai-sdk/sandbox-vercel @workflow/world-local" />
 
 ## Import
 
@@ -25,49 +31,57 @@ inside the sandbox.
 import { pi, createPi } from '@ai-sdk/harness-pi';
 ```
 
-`pi` is equivalent to `createPi()` with its default configuration.
+`pi` is equivalent to `createPi()`.
 
 ## Basic Usage
 
 ```ts
-import { HarnessAgent } from '@ai-sdk/harness/agent';
+import {
+  createHarnessSandboxTemplate,
+  HarnessAgent,
+} from '@ai-sdk/harness/agent';
 import { pi } from '@ai-sdk/harness-pi';
-import { createVercelSandbox } from '@ai-sdk/sandbox-vercel';
+import {
+  createVercelNetworkSandboxSession,
+  resumeVercelNetworkSandboxSession,
+} from '@ai-sdk/sandbox-vercel';
+import { createWorld } from '@workflow/world-local'; // For local development.
 
 const agent = new HarnessAgent({
+  id: 'coding-assistant',
   harness: pi,
-  model: 'anthropic/claude-sonnet-4.6',
-  sandbox: createVercelSandbox({
-    runtime: 'node24',
-  }),
+  model: 'anthropic/claude-sonnet-5.5',
+  world: createWorld(),
+  getSandboxSession: async ({ sandboxId }) => {
+    try {
+      return await resumeVercelNetworkSandboxSession({ sandboxId });
+    } catch {
+      return createVercelNetworkSandboxSession({
+        sandboxId,
+        runtime: 'node24',
+        template: await createHarnessSandboxTemplate({ harnesses: [pi] }),
+      });
+    }
+  },
 });
 
-const session = await agent.createSession();
+const session = await agent.createSession({ sandboxId: 'my-sandbox' });
 
-let exitCode = 0;
-try {
-  const result = await agent.stream({
-    session,
-    prompt: 'Check the test failures and fix the production code.',
-  });
+const result = await agent.stream({
+  session,
+  prompt: 'Check the test failures and fix the production code.',
+});
 
-  for await (const part of result.stream) {
-    if (part.type === 'text-delta') {
-      process.stdout.write(part.text);
-    }
+for await (const part of result.fullStream) {
+  if (part.type === 'text-delta') {
+    process.stdout.write(part.text);
   }
-} catch (err) {
-  exitCode = 1;
-  console.error(err);
-} finally {
-  await session.destroy();
-  process.exit(exitCode);
 }
 ```
 
 To use this agent, ensure environment variables include `VERCEL_OIDC_TOKEN` for
-Vercel Sandbox, and one of the variables listed under [authentication](#authentication)
-for Pi.
+Vercel Sandbox, and one of the variables listed under
+[Authentication](#authentication) for Pi.
 
 ## Adapter Settings
 
@@ -75,118 +89,77 @@ Use `createPi()` to configure the runtime:
 
 ```ts
 const harness = createPi({
-  thinkingLevel: 'medium',
+  cacheRetention: 'long',
 });
 ```
 
 Settings:
 
-- `auth`: authentication mode (`auto`, `openai`, `anthropic`, `custom`, or
-  `ai-gateway`) or an isolated authentication environment.
-- `extensionFactories`: trusted inline Pi extension factories that run in the
-  host Node.js process.
-- `mcpServers`: MCP server definitions keyed by server name.
-- `thinkingLevel`: Pi thinking level (`off`, `minimal`, `low`, `medium`,
-  `high`, `xhigh`, or `max`).
-
-## Inline Extensions
-
-Use `extensionFactories` to load trusted inline Pi extensions for each harness
-session:
-
-```ts
-const harness = createPi({
-  extensionFactories: [
-    pi => {
-      pi.on('agent_start', () => {
-        console.log('Pi agent started');
-      });
-    },
-  ],
-});
-```
-
-Routine resource refreshes between turns reuse the active extension runtime and
-do not reinitialize factories. If the underlying Pi session is rebuilt, the
-factories initialize again for the new Pi runtime.
-
-Extension factories execute in the host Node.js process with access to the host
-environment, so only pass factories you trust. This setting enables only the
-factories you explicitly provide. Filesystem extension discovery remains
-disabled, including user, project, and settings-based extensions. Themes and
-prompt templates also remain disabled.
+- `providers`: explicit Pi provider configurations keyed by provider ID. Use
+  this to register custom models and their API protocol without coupling model
+  metadata to authentication environment variables.
+- `cacheRetention`: default prompt cache retention for model requests (`'none'`,
+  `'short'`, or `'long'`). For Anthropic models, `'long'` uses the 1-hour cache
+  instead of the 5-minute default. Defaults to `'short'`.
 
 ## Authentication
 
-The `auth` setting selects which credentials Pi reads from the host environment:
+Configure authentication through `HarnessAgent`'s `auth` option. By default, the
+adapter resolves credentials from the host environment:
 
-- `auto` (default): use AI Gateway credentials when available, then fall back
-  to all provider credentials found in the environment.
-- `openai`: use `OPENAI_API_KEY` and the optional `OPENAI_BASE_URL`.
-- `anthropic`: use `ANTHROPIC_API_KEY` and the optional
-  `ANTHROPIC_AUTH_TOKEN` and `ANTHROPIC_BASE_URL`.
-- `custom`: register all providers configured through environment variables.
-- `ai-gateway`: use `AI_GATEWAY_API_KEY` or `VERCEL_OIDC_TOKEN` and the
-  optional `AI_GATEWAY_BASE_URL`.
+- **AI Gateway**: `AI_GATEWAY_API_KEY` or `VERCEL_OIDC_TOKEN` (with optional
+  `AI_GATEWAY_BASE_URL`).
+- **Direct provider API keys**: standard provider environment variables such as
+  `ANTHROPIC_API_KEY` and `OPENAI_API_KEY`.
+- **Pi OAuth login**: `PI_AUTH_JSON` or Pi's host `auth.json` file under
+  `PI_CODING_AGENT_DIR` (defaults to `~/.pi/agent/auth.json`).
 
-```ts
-const harness = createPi({ auth: 'ai-gateway' });
-```
-
-Pass an authentication environment to use programmatically resolved
-credentials without reading `process.env`:
+Credentials stay on the host and are never forwarded into the sandbox.
 
 ```ts
-const harness = createPi({
+import { HarnessAgent } from '@ai-sdk/harness/agent';
+import { pi } from '@ai-sdk/harness-pi';
+import { createWorld } from '@workflow/world-local'; // For local development.
+
+const agent = new HarnessAgent({
+  id: 'coding-assistant',
+  harness: pi,
+  world: createWorld(),
   auth: {
-    MISTRAL_API_KEY: await resolveMistralToken(),
-    MISTRAL_BASE_URL: 'https://api.mistral.ai',
+    mode: 'ai-gateway',
+    env: {
+      AI_GATEWAY_API_KEY: process.env.AI_GATEWAY_API_KEY,
+    },
   },
+  getSandboxSession,
 });
 ```
-
-The supplied record replaces the host environment for authentication
-discovery. Pi parses provider API keys and base URLs from that record.
-
-With `custom`, standard providers use environment variables such as
-`OPENAI_API_KEY`, `OPENAI_BASE_URL`, `ANTHROPIC_API_KEY`, and
-`ANTHROPIC_BASE_URL`. Other providers use a `<PREFIX>_API_KEY` and matching
-`<PREFIX>_BASE_URL` pair.
 
 ## Sandbox
 
-Pi needs a `HarnessV1SandboxProvider`, but it does not require exposed ports.
-You can use a network sandbox adapter like `@ai-sdk/sandbox-vercel`, or a
-local emulation like `@ai-sdk/sandbox-just-bash`:
+Pi runs on the host and needs a sandbox session for filesystem and shell
+operations, without any exposed ports:
 
 ```ts
-const sandbox = createVercelSandbox({
-  runtime: 'node24',
-});
+async function getSandboxSession({ sandboxId }: { sandboxId: string }) {
+  try {
+    return await resumeVercelNetworkSandboxSession({ sandboxId });
+  } catch {
+    return createVercelNetworkSandboxSession({
+      sandboxId,
+      runtime: 'node24',
+      template: await agent.getSandboxTemplate(),
+    });
+  }
+}
 ```
-
-## Built-in Tools
-
-The adapter exposes these common Pi built-ins through `agent.tools`:
-
-- `read`
-- `write`
-- `edit`
-- `bash`
-- `grep`
-- `glob`
-- `ls`
-
-Additional Pi built-ins may also appear in `agent.tools` when they do not fit a
-common tool shape.
-
-Pi supports built-in tool approval requests when `permissionMode` is
-`allow-reads` or `allow-edits`.
 
 ## Known Limitations
 
-Pi does not support structured output. Supplying `output` to `HarnessAgent`
-causes the turn to throw `HarnessCapabilityUnsupportedError`.
+- Pi does not support structured output. Supplying `output` to `HarnessAgent`
+  throws `HarnessCapabilityUnsupportedError`.
+- Pi does not support user messages with text parts after image parts; all text
+  must appear before the first image.
 
 ## Related
 

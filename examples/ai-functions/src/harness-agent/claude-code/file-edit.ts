@@ -1,24 +1,28 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
-import { createClaudeCode } from './_create';
+import { createClaudeCode } from '@ai-sdk/harness-claude-code';
+import {
+  createVercelNetworkSandboxSession,
+  resumeVercelNetworkSandboxSession,
+} from '@ai-sdk/sandbox-vercel';
+import { getHarnessAgentAuth } from '../_auth';
 import { printFullStream } from '../../lib/print-full-stream';
 import { run } from '../../lib/run';
-import { createVercelSandbox } from '@ai-sdk/sandbox-vercel';
-
-const claudeCode = createClaudeCode();
 
 run(async () => {
-  const sandbox = createVercelSandbox({
-    runtime: 'node24',
-    ports: [4000],
-    timeout: 10 * 60 * 1000,
-  });
   const agent = new HarnessAgent({
-    harness: claudeCode,
-    sandbox,
+    auth: getHarnessAgentAuth(),
+    harness: createClaudeCode(),
+    getSandboxSession: ({ sandboxId }) =>
+      resumeVercelNetworkSandboxSession({ sandboxId }),
   });
 
-  const session = await agent.createSession();
+  const sandboxSession = await createVercelNetworkSandboxSession({
+    runtime: 'node24',
+    timeout: 10 * 60 * 1000,
+    template: await agent.getSandboxTemplate(),
+  });
   try {
+    const session = await agent.createSession({ sandboxSession });
     console.log('--- turn 1: create ---');
     const first = await agent.stream({
       session,
@@ -40,6 +44,6 @@ run(async () => {
     });
     await printFullStream({ result: third });
   } finally {
-    await session.destroy();
+    await sandboxSession.destroy();
   }
 });

@@ -11,10 +11,8 @@ import { run } from '../../lib/run';
 const messages: ModelMessage[] = [];
 
 run(async () => {
-  let toolResponseAvailable = false;
-
   const result = streamText({
-    model: vertexAnthropic('claude-3-5-sonnet-v2@20241022'),
+    model: vertexAnthropic('claude-sonnet-5'),
     maxOutputTokens: 512,
     tools: {
       weather: weatherTool,
@@ -76,6 +74,5 @@ run(async () => {
     messages.push({ role: 'tool', content: toolResponses });
   }
 
-  toolResponseAvailable = toolCalls.length > 0;
   console.log('Messages:', messages[0].content);
 });

@@ -1,19 +1,16 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
-import { createFx } from './_create';
-import { createVercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { createFx } from '@ai-sdk/harness-fx';
+import {
+  createVercelNetworkSandboxSession,
+  resumeVercelNetworkSandboxSession,
+} from '@ai-sdk/sandbox-vercel';
 import { tool } from 'ai';
-import { z } from 'zod';
+import { z } from 'zod/v4';
+import { getHarnessAgentAuth } from '../_auth';
 import { printFullStream } from '../../lib/print-full-stream';
 import { run } from '../../lib/run';
 
-const fx = createFx();
-
 run(async () => {
-  const sandbox = createVercelSandbox({
-    runtime: 'node24',
-    ports: [4000],
-    timeout: 10 * 60 * 1000,
-  });
   const weather = tool({
     description: 'Get the current temperature for a city.',
     inputSchema: z.object({ city: z.string() }),
@@ -28,13 +25,20 @@ run(async () => {
   });
 
   const agent = new HarnessAgent({
-    harness: fx,
-    sandbox,
+    auth: getHarnessAgentAuth(),
+    harness: createFx(),
+    getSandboxSession: ({ sandboxId }) =>
+      resumeVercelNetworkSandboxSession({ sandboxId }),
     tools: { weather },
   });
 
-  const session = await agent.createSession();
+  const sandboxSession = await createVercelNetworkSandboxSession({
+    runtime: 'node24',
+    timeout: 10 * 60 * 1000,
+    template: await agent.getSandboxTemplate(),
+  });
   try {
+    const session = await agent.createSession({ sandboxSession });
     const result = await agent.stream({
       session,
       prompt:
@@ -58,6 +62,6 @@ run(async () => {
 
     console.log('steps:', (await result.steps).length);
   } finally {
-    await session.destroy();
+    await sandboxSession.destroy();
   }
 });

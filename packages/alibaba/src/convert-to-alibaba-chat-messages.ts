@@ -11,7 +11,7 @@ import {
 import type { AlibabaChatPrompt } from './alibaba-chat-prompt';
 import type { CacheControlValidator } from './get-cache-control';
 
-function formatImageUrl({ part }: { part: LanguageModelV4FilePart }): string {
+function formatFileUrl({ part }: { part: LanguageModelV4FilePart }): string {
   if (part.data.type === 'url') {
     return part.data.url.toString();
   }
@@ -25,16 +25,43 @@ function formatImageUrl({ part }: { part: LanguageModelV4FilePart }): string {
   });
 }
 
+function getAlibabaAudioFormat(mediaType: string): string {
+  switch (mediaType) {
+    case 'audio/mp3':
+    case 'audio/mpeg':
+      return 'mp3';
+    case 'audio/vnd.wave':
+    case 'audio/wave':
+    case 'audio/x-wav':
+      return 'wav';
+    default:
+      return mediaType.slice('audio/'.length);
+  }
+}
+
 export function convertToAlibabaChatMessages({
   prompt,
   cacheControlValidator,
+  preserveThinking = false,
 }: {
   prompt: LanguageModelV4Prompt;
   cacheControlValidator?: CacheControlValidator;
+  preserveThinking?: boolean;
 }): AlibabaChatPrompt {
   const messages: AlibabaChatPrompt = [];
 
+  // TODO use findLastIndex once we use ES2023
+  let lastUserMessageIndex = -1;
+  for (let i = prompt.length - 1; i >= 0; i--) {
+    if (prompt[i].role === 'user') {
+      lastUserMessageIndex = i;
+      break;
+    }
+  }
+
+  let index = -1;
   for (const { role, content, ...message } of prompt) {
+    index++;
     const messageCacheControl = cacheControlValidator?.getCacheControl(
       message.providerOptions,
     );
@@ -92,21 +119,58 @@ export function convertToAlibabaChatMessages({
                   }
                   case 'url':
                   case 'data': {
-                    if (getTopLevelMediaType(part.mediaType) === 'image') {
+                    const topLevelMediaType = getTopLevelMediaType(
+                      part.mediaType,
+                    );
+
+                    if (topLevelMediaType === 'image') {
                       return {
                         type: 'image_url',
                         image_url: {
-                          url: formatImageUrl({ part }),
+                          url: formatFileUrl({ part }),
                         },
                         ...(partCacheControl
                           ? { cache_control: partCacheControl }
                           : {}),
                       };
-                    } else {
-                      throw new UnsupportedFunctionalityError({
-                        functionality: 'Only image file parts are supported',
-                      });
                     }
+
+                    if (topLevelMediaType === 'audio') {
+                      return {
+                        type: 'input_audio',
+                        input_audio: {
+                          // Model Studio expects inline audio as a data URL
+                          // with an empty media type; `format` carries it.
+                          data:
+                            part.data.type === 'url'
+                              ? part.data.url.toString()
+                              : `data:;base64,${convertToBase64(part.data.data)}`,
+                          format: getAlibabaAudioFormat(
+                            resolveFullMediaType({ part }),
+                          ),
+                        },
+                        ...(partCacheControl
+                          ? { cache_control: partCacheControl }
+                          : {}),
+                      };
+                    }
+
+                    if (topLevelMediaType === 'video') {
+                      return {
+                        type: 'video_url',
+                        video_url: {
+                          url: formatFileUrl({ part }),
+                        },
+                        ...(partCacheControl
+                          ? { cache_control: partCacheControl }
+                          : {}),
+                      };
+                    }
+
+                    throw new UnsupportedFunctionalityError({
+                      functionality:
+                        'Only image, audio, and video file parts are supported',
+                    });
                   }
                 }
               }
@@ -118,6 +182,7 @@ export function convertToAlibabaChatMessages({
 
       case 'assistant': {
         let text = '';
+        let reasoningContent = '';
         const toolCalls: Array<{
           id: string;
           type: 'function';
@@ -142,21 +207,38 @@ export function convertToAlibabaChatMessages({
               break;
             }
             case 'reasoning': {
-              // Alibaba ignores historical reasoning in multi-turn conversations.
+              // Reasoning from the current round (after the last user
+              // message) always accompanies tool calls. Earlier rounds are
+              // replayed only when preserved thinking is enabled.
+              if (preserveThinking || index > lastUserMessageIndex) {
+                reasoningContent += part.text;
+              }
               break;
             }
           }
         }
 
-        if (text.length === 0 && toolCalls.length === 0) {
+        if (
+          text.length === 0 &&
+          toolCalls.length === 0 &&
+          reasoningContent.length === 0
+        ) {
           break;
         }
 
         messages.push({
           role: 'assistant',
-          content: messageCacheControl
-            ? [{ type: 'text', text, cache_control: messageCacheControl }]
-            : text || null,
+          content:
+            text.length === 0 &&
+            toolCalls.length === 0 &&
+            reasoningContent.length > 0
+              ? null
+              : messageCacheControl
+                ? [{ type: 'text', text, cache_control: messageCacheControl }]
+                : text || null,
+          ...(reasoningContent.length > 0
+            ? { reasoning_content: reasoningContent }
+            : {}),
           tool_calls: toolCalls.length > 0 ? toolCalls : undefined,
         });
 

@@ -1,7 +1,6 @@
 import type {
   LanguageModelV4CallOptions,
   LanguageModelV4Prompt,
-  LanguageModelV4StreamPart,
   LanguageModelV4ToolResultPart,
   SharedV4ProviderOptions,
 } from '@ai-sdk/provider';
@@ -18,7 +17,9 @@ import {
 } from '@ai-sdk/provider-utils';
 import {
   Output,
-  experimental_filterActiveTools as filterActiveTools,
+  NoOutputGeneratedError,
+  type GenerateTextResult,
+  filterActiveTools,
   type FinishReason,
   type LanguageModelResponseMetadata,
   type LanguageModelUsage,
@@ -28,38 +29,85 @@ import {
   type GenerateTextOnStepEndCallback,
   type ActiveTools,
   type ToolCallRepairFunction,
+  type ToolInputRefinement,
   type ToolChoice,
+  type ToolOrder,
   type ToolSet,
   type InferUITools,
   type UIMessage,
-  type LanguageModel,
-  type Prompt,
   type TelemetryOptions as CoreTelemetryOptions,
   type Instructions,
   type Experimental_SandboxSession as SandboxSession,
+  InvalidArgumentError,
   InvalidToolApprovalSignatureError,
+  type TypedToolCall,
+  type ToolApprovalConfiguration,
+  type ToolApprovalRequestOutput,
+  type ToolApprovalResponseOutput,
 } from 'ai';
 import {
   createRestrictedTelemetryDispatcher,
+  DefaultGenerateTextResult,
+  addLanguageModelUsage,
+  createNullLanguageModelUsage,
   collectToolApprovals,
   convertToLanguageModelPrompt,
   mergeAbortSignals,
   mergeCallbacks,
+  mapWithConcurrency,
+  prepareToolCallConcurrency,
+  resolveToolApproval,
   signToolApproval,
   standardizePrompt,
   validateApprovedToolApprovals,
   verifyToolApprovalSignature,
 } from 'ai/internal';
+import { getWorkflowMetadata } from 'workflow';
+import { createToolCallbackMessages } from './tool-callback-messages.js';
+import { createStreamOutbox } from './stream-outbox.js';
+import { addToolResultsToConversation } from './add-tool-results-to-conversation.js';
 import { createLanguageModelToolResultOutput } from './create-language-model-tool-result-output.js';
+import type { ParsedToolCall } from './model-call.js';
 import type {
   ModelCallStreamPart,
   ModelStopCondition,
+  ProviderExecutedToolResult,
 } from './do-stream-step.js';
 import { resolveToolContext } from './resolve-tool-context.js';
-import { streamTextIterator } from './stream-text-iterator.js';
+import { toModelResponseMessages } from './to-model-response-messages.js';
+import { withServerToolFields } from './with-server-tool-fields.js';
+import { logDefaultStepLimitWarning } from './log-default-step-limit-warning.js';
+import { modelCallIterator } from './model-call-iterator.js';
+import {
+  getWorkflowAgentModelInfo,
+  type WorkflowAgentModel,
+} from './workflow-agent-model.js';
+import { shouldDispatchModelCallTelemetryInStep } from './model-call-telemetry.js';
+import {
+  resolveTimeoutSettings,
+  type WorkflowAgentTimeoutConfiguration,
+} from './workflow-agent-timeout.js';
+import {
+  createWorkflowAgentTelemetryRecorder,
+  reportWorkflowAgentTelemetry,
+} from './workflow-agent-telemetry.js';
+import {
+  resolveWorkflowStreamResult,
+  type WorkflowExecutionData,
+  type WorkflowExecutionResult,
+  type WorkflowExecutionOutcome,
+} from './workflow-execution-result.js';
+
+// Bound client-supplied approval replay before collecting or scheduling calls.
+const MAX_TOOL_APPROVAL_RESPONSES = 1_000;
+const DEFAULT_APPROVAL_CONCURRENCY = 16;
 
 // Re-export for consumers
 export type { CompatibleLanguageModel } from './types.js';
+export type {
+  WorkflowAgentModel,
+  WorkflowAgentModelFactory,
+} from './workflow-agent-model.js';
 
 /**
  * Callback function to be called after each step completes.
@@ -86,9 +134,7 @@ export type WorkflowAgentOnStepFinishCallback<
  * Infer the type of the tools of a workflow agent.
  */
 export type InferWorkflowAgentTools<WORKFLOW_AGENT> =
-  WORKFLOW_AGENT extends WorkflowAgent<infer TOOLS, any, any, any>
-    ? TOOLS
-    : never;
+  WORKFLOW_AGENT extends WorkflowAgent<infer TOOLS, any> ? TOOLS : never;
 
 /**
  * Infer the UI message type of a workflow agent.
@@ -154,14 +200,6 @@ export type TelemetryOptions<
   TRuntimeContext extends Context = Context,
   TTools extends ToolSet = ToolSet,
 > = CoreTelemetryOptions<TRuntimeContext, TTools>;
-
-/**
- * A transformation that is applied to the stream.
- */
-export type StreamTextTransform<TTools extends ToolSet> = (options: {
-  tools: TTools;
-  stopStream: () => void;
-}) => TransformStream<LanguageModelV4StreamPart, LanguageModelV4StreamPart>;
 
 /**
  * Function to repair a tool call that failed to parse.
@@ -280,15 +318,21 @@ export interface PrepareStepInfo<
   TRuntimeContext extends Context = Context,
 > {
   /**
-   * The current model configuration (string or function).
-   * The function should return a LanguageModelV4 instance.
+   * The current model: a model id, a model instance, or a step function that
+   * creates the model inside the model step.
    */
-  model: LanguageModel;
+  model: WorkflowAgentModel;
 
   /**
    * The initial instructions passed to the stream.
    */
   initialInstructions: Instructions | undefined;
+
+  /**
+   * The instructions sent to the model for the current step. This is the
+   * initial instructions until `prepareStep` returns an override.
+   */
+  instructions: Instructions | undefined;
 
   /**
    * The initial messages passed to the stream.
@@ -343,10 +387,18 @@ export interface PrepareStepResult<
   /**
    * Override the model for this step.
    */
-  model?: LanguageModel;
+  model?: WorkflowAgentModel;
+
+  /**
+   * Override the instructions for this step. The override carries forward to
+   * later steps.
+   */
+  instructions?: Instructions;
 
   /**
    * Override the system message for this step.
+   *
+   * @deprecated Use `instructions` instead.
    */
   system?: string;
 
@@ -366,6 +418,11 @@ export interface PrepareStepResult<
    * Limits the tools that are available for the model to call.
    */
   activeTools?: ActiveTools<NoInfer<TTools>>;
+
+  /**
+   * Override the order in which tools are sent to the provider for this step.
+   */
+  toolOrder?: ToolOrder<NoInfer<TTools>>;
 
   /**
    * Updated runtime context for the current and subsequent steps.
@@ -406,14 +463,16 @@ export interface PrepareCallOptions<
   TTools extends ToolSet = ToolSet,
   TRuntimeContext extends Context = Context,
 > extends Partial<GenerationSettings> {
-  model: LanguageModel;
+  model: WorkflowAgentModel;
   tools: TTools;
   instructions?: Instructions;
   toolChoice?: ToolChoice<TTools>;
+  toolCallConcurrency?: number;
   stopWhen?:
     | StopCondition<NoInfer<TTools>, TRuntimeContext>
     | Array<StopCondition<NoInfer<TTools>, TRuntimeContext>>;
   activeTools?: ActiveTools<NoInfer<TTools>>;
+  toolOrder?: ToolOrder<NoInfer<TTools>>;
   experimental_download?: DownloadFunction;
   telemetry?: TelemetryOptions<TRuntimeContext, TTools>;
   /**
@@ -470,9 +529,14 @@ export type WorkflowAgentOptions<
      * The model provider to use for the agent.
      *
      * This should be a string compatible with the Vercel AI Gateway (e.g., 'anthropic/claude-opus'),
-     * or a LanguageModelV4 instance from a provider.
+     * a LanguageModelV4 instance from a provider, or a step function (marked
+     * with `'use step'`) that creates the model inside each model step.
+     *
+     * The model is passed to the durable model step, so a model instance has
+     * to be serializable by the workflow runtime. Use a step function for
+     * models that are not, such as models returned by `wrapLanguageModel()`.
      */
-    model: LanguageModel;
+    model: WorkflowAgentModel;
 
     /**
      * A set of tools available to the agent.
@@ -497,6 +561,32 @@ export type WorkflowAgentOptions<
      * The tool choice strategy. Default: 'auto'.
      */
     toolChoice?: ToolChoice<TTools>;
+
+    /**
+     * Maximum number of local tool calls that may execute concurrently within a step.
+     * Set to `1` to execute calls sequentially in model order, including approved
+     * calls. By default, new local calls execute concurrently, while approvals
+     * resumed from message history execute at most 16 calls at a time.
+     */
+    toolCallConcurrency?: number;
+
+    /**
+     * Whether tools receive the conversation as `messages` in their execution
+     * options. The messages are all messages sent to the model for the step
+     * that called the tool, without the system prompt. The shared array is
+     * shallow-frozen. Copy it before changing the order or adding messages.
+     *
+     * When a tool's `execute` function is a workflow step (`'use step'`), its
+     * arguments are stored as the step input, so the conversation is stored
+     * again for every tool call. Set this to `false` when your tools do not
+     * read `messages`: they then receive an empty array.
+     *
+     * Per-call `includeMessagesInToolExecution` values passed to `stream()` or
+     * `generate()` override this default.
+     *
+     * @default true
+     */
+    includeMessagesInToolExecution?: boolean;
 
     /**
      * Optional telemetry configuration.
@@ -537,6 +627,17 @@ export type WorkflowAgentOptions<
     activeTools?: ActiveTools<NoInfer<TTools>>;
 
     /**
+     * Default order in which tools are sent to the provider.
+     *
+     * The list can be partial. Tools not listed in `toolOrder` are sent after
+     * the listed tools, sorted alphabetically.
+     *
+     * Per-call `toolOrder` values passed to `generate()` or `stream()` override
+     * this default.
+     */
+    toolOrder?: ToolOrder<NoInfer<TTools>>;
+
+    /**
      * Default output specification for structured outputs.
      * Use `Output.object({ schema })` for structured output or `Output.text()` for text output.
      *
@@ -561,7 +662,24 @@ export type WorkflowAgentOptions<
     experimental_repairToolCall?: ToolCallRepairFunction<TTools>;
 
     /**
+     * Default mapping of tool names to functions that refine parsed tool inputs.
+     *
+     * The refined input must have the same type shape as the tool input. Refined
+     * inputs are used for tool execution, outputs, callbacks, and telemetry.
+     *
+     * The functions run in the workflow context after the model step returns.
+     * Two values keep the unrefined input: the `tool-call` chunk that `stream()`
+     * writes to `writable` for a tool without its own runtime validator, and the
+     * input of provider-executed tool calls.
+     *
+     * Per-stream `experimental_refineToolInput` values passed to `stream()`
+     * override this default.
+     */
+    experimental_refineToolInput?: ToolInputRefinement<NoInfer<TTools>>;
+
+    /**
      * Default custom download function to use for URLs.
+     * Mark the function with `'use step'` when used in a workflow.
      *
      * Per-stream `experimental_download` values passed to `stream()` override this default.
      */
@@ -574,6 +692,17 @@ export type WorkflowAgentOptions<
      * Per-stream `experimental_sandbox` values passed to `stream()` override this default.
      */
     experimental_sandbox?: SandboxSession;
+
+    /**
+     * Default approval configuration for tool calls. This configuration takes
+     * precedence over tool-defined approval settings.
+     *
+     * The functions in the configuration run in workflow context, outside of
+     * the durable model steps, and are never passed across a step boundary.
+     *
+     * Per-stream `toolApproval` values passed to `stream()` override this default.
+     */
+    toolApproval?: ToolApprovalConfiguration<NoInfer<TTools>, TRuntimeContext>;
 
     /**
      * Workflow-safe reference to the environment variable containing the
@@ -659,6 +788,22 @@ export type WorkflowAgentOptions<
      * Callback called after a tool execution completes.
      */
     onToolExecutionEnd?: WorkflowAgentOnToolExecutionEndCallback<TTools>;
+
+    /**
+     * Callback that is called when an error occurs. Aborts are not reported.
+     *
+     * If `onError` is also passed to `generate()` or `stream()`, both
+     * callbacks are called.
+     */
+    onError?: WorkflowAgentOnErrorCallback;
+
+    /**
+     * Callback that is called when the operation is aborted.
+     *
+     * If `onAbort` is also passed to `generate()` or `stream()`, both
+     * callbacks are called.
+     */
+    onAbort?: WorkflowAgentOnAbortCallback<TTools>;
 
     /**
      * Prepare the parameters for the stream call.
@@ -770,7 +915,7 @@ export type WorkflowAgentOnStartCallback<
   TRuntimeContext extends Context = Context,
 > = (event: {
   /** The model being used */
-  readonly model: LanguageModel;
+  readonly model: WorkflowAgentModel;
   /** The messages being sent */
   readonly messages: ModelMessage[];
   /** Shared runtime context for this agent loop */
@@ -789,7 +934,7 @@ export type WorkflowAgentOnStepStartCallback<
   /** The current step number (0-based) */
   readonly stepNumber: number;
   /** The model being used for this step */
-  readonly model: LanguageModel;
+  readonly model: WorkflowAgentModel;
   /** The messages being sent for this step */
   readonly messages: ModelMessage[];
   /** Results from all previously finished steps */
@@ -918,7 +1063,7 @@ export type WorkflowAgentOnToolExecutionEndCallback<
 /**
  * Options for the {@link WorkflowAgent.stream} method.
  */
-export type WorkflowAgentStreamOptions<
+export type WorkflowAgentCallOptions<
   TTools extends ToolSet = ToolSet,
   TRuntimeContext extends Context = Context,
   OUTPUT = never,
@@ -957,7 +1102,7 @@ export type WorkflowAgentStreamOptions<
       }
   ) & {
     /**
-     * Instructions override for this stream call.
+     * Instructions override for this call.
      */
     instructions?: Instructions;
 
@@ -967,30 +1112,6 @@ export type WorkflowAgentStreamOptions<
      * @deprecated Use `instructions` instead.
      */
     system?: string;
-
-    /**
-     * A WritableStream that receives raw LanguageModelV4StreamPart chunks in real-time
-     * as the model generates them. This enables streaming to the client without
-     * coupling WorkflowAgent to UIMessageChunk format.
-     *
-     * Convert to UIMessageChunks at the response boundary using
-     * `createUIMessageChunkTransform()` from `@ai-sdk/workflow`.
-     *
-     * @example
-     * ```typescript
-     * // In the workflow:
-     * await agent.stream({
-     *   messages,
-     *   writable: getWritable<ModelCallStreamPart>(),
-     * });
-     *
-     * // In the route handler:
-     * return createUIMessageStreamResponse({
-     *   stream: run.readable.pipeThrough(createModelCallToUIChunkTransform()),
-     * });
-     * ```
-     */
-    writable?: WritableStream<ModelCallStreamPart<ToolSet>>;
 
     /**
      * Condition for stopping the generation when there are tool results in the last step.
@@ -1007,10 +1128,45 @@ export type WorkflowAgentStreamOptions<
     toolChoice?: ToolChoice<TTools>;
 
     /**
+     * Maximum number of local tool calls that may execute concurrently within a step.
+     * Set to `1` to execute calls sequentially in model order, including approved
+     * calls. By default, new local calls execute concurrently, while approvals
+     * resumed from message history execute at most 16 calls at a time.
+     */
+    toolCallConcurrency?: number;
+
+    /**
      * Limits the tools that are available for the model to call without
      * changing the tool call and result types in the result.
      */
     activeTools?: ActiveTools<NoInfer<TTools>>;
+
+    /**
+     * Order in which tools are sent to the provider for this call.
+     *
+     * The list can be partial. Tools not listed in `toolOrder` are sent after
+     * the listed tools, sorted alphabetically. Overrides the constructor-level
+     * `toolOrder` if provided.
+     */
+    toolOrder?: ToolOrder<NoInfer<TTools>>;
+
+    /**
+     * Whether tools receive the conversation as `messages` in their execution
+     * options. The messages are all messages sent to the model for the step
+     * that called the tool, without the system prompt. The shared array is
+     * shallow-frozen. Copy it before changing the order or adding messages.
+     *
+     * When a tool's `execute` function is a workflow step (`'use step'`), its
+     * arguments are stored as the step input, so the conversation is stored
+     * again for every tool call. Set this to `false` when your tools do not
+     * read `messages`: they then receive an empty array.
+     *
+     * Overrides the constructor-level `includeMessagesInToolExecution` if
+     * provided.
+     *
+     * @default true
+     */
+    includeMessagesInToolExecution?: boolean;
 
     /**
      * Optional telemetry configuration.
@@ -1068,14 +1224,6 @@ export type WorkflowAgentStreamOptions<
     output?: OutputSpecification<OUTPUT, PARTIAL_OUTPUT>;
 
     /**
-     * Whether to include raw chunks from the provider in the stream.
-     * When enabled, you will receive raw chunks with type 'raw' that contain the unprocessed data from the provider.
-     * This allows access to cutting-edge provider features not yet wrapped by the AI SDK.
-     * Defaults to false.
-     */
-    includeRawChunks?: boolean;
-
-    /**
      * A function that attempts to repair a tool call that failed to parse.
      */
     repairToolCall?: ToolCallRepairFunction<TTools>;
@@ -1088,17 +1236,19 @@ export type WorkflowAgentStreamOptions<
     experimental_repairToolCall?: ToolCallRepairFunction<TTools>;
 
     /**
-     * Optional stream transformations.
-     * They are applied in the order they are provided.
-     * The stream transformations must maintain the stream structure for streamText to work correctly.
+     * Mapping of tool names to functions that refine parsed tool inputs.
+     *
+     * The refined input must have the same type shape as the tool input. Refined
+     * inputs are used for tool execution, outputs, callbacks, and telemetry.
+     *
+     * Overrides the constructor-level `experimental_refineToolInput` if provided.
      */
-    experimental_transform?:
-      | StreamTextTransform<TTools>
-      | Array<StreamTextTransform<TTools>>;
+    experimental_refineToolInput?: ToolInputRefinement<NoInfer<TTools>>;
 
     /**
      * Custom download function to use for URLs.
      * By default, files are downloaded if the model does not support the URL for the given media type.
+     * Mark the function with `'use step'` when used in a workflow.
      */
     experimental_download?: DownloadFunction;
 
@@ -1107,6 +1257,17 @@ export type WorkflowAgentStreamOptions<
      * `experimental_sandbox`. Overrides the constructor-level value if provided.
      */
     experimental_sandbox?: SandboxSession;
+
+    /**
+     * Approval configuration for tool calls. This configuration takes
+     * precedence over tool-defined approval settings.
+     *
+     * The functions in the configuration run in workflow context, outside of
+     * the durable model steps, and are never passed across a step boundary.
+     *
+     * Overrides the constructor-level value if provided.
+     */
+    toolApproval?: ToolApprovalConfiguration<NoInfer<TTools>, TRuntimeContext>;
 
     /**
      * Workflow-safe reference to the environment variable containing the
@@ -1218,24 +1379,110 @@ export type WorkflowAgentStreamOptions<
     prepareStep?: PrepareStepCallback<TTools, TRuntimeContext>;
 
     /**
-     * Timeout in milliseconds for the stream operation.
-     * When specified, creates an AbortSignal that will abort the operation after the given time.
-     * If both `timeout` and `abortSignal` are provided, whichever triggers first will abort.
+     * Timeout for the model calls of this operation.
+     *
+     * A number, or `totalMs`, is one deadline in milliseconds for the whole
+     * run. `stepMs` limits each model call. In `stream()`, `firstChunkMs`
+     * limits the wait for the first output chunk of each model call and
+     * `chunkMs` limits the wait between two output chunks.
+     *
+     * A timeout aborts the operation with a `TimeoutError`. If both `timeout`
+     * and `abortSignal` are provided, whichever triggers first aborts.
      */
-    timeout?: number;
-
-    /**
-     * Whether to send a 'finish' chunk to the writable stream when streaming completes.
-     * @default true
-     */
-    sendFinish?: boolean;
-
-    /**
-     * Whether to prevent the writable stream from being closed after streaming completes.
-     * @default false
-     */
-    preventClose?: boolean;
+    timeout?: WorkflowAgentTimeoutConfiguration;
   };
+
+/** Streaming options add transport controls to the shared call options. */
+export type WorkflowAgentStreamOptions<
+  TTools extends ToolSet = ToolSet,
+  TRuntimeContext extends Context = Context,
+  OUTPUT = never,
+  PARTIAL_OUTPUT = never,
+> = WorkflowAgentCallOptions<
+  TTools,
+  TRuntimeContext,
+  OUTPUT,
+  PARTIAL_OUTPUT
+> & {
+  /**
+   * A WritableStream that receives raw LanguageModelV4StreamPart chunks in real-time
+   * as the model generates them. This enables streaming to the client without
+   * coupling WorkflowAgent to UIMessageChunk format.
+   *
+   * Convert to UIMessageChunks at the response boundary using
+   * `createUIMessageChunkTransform()` from `@ai-sdk/workflow`.
+   *
+   * @example
+   * ```typescript
+   * // In the workflow:
+   * await agent.stream({
+   *   messages,
+   *   writable: getWritable<ModelCallStreamPart>(),
+   * });
+   *
+   * // In the route handler:
+   * return createUIMessageStreamResponse({
+   *   stream: run.readable.pipeThrough(createModelCallToUIChunkTransform()),
+   * });
+   * ```
+   */
+  writable?: WritableStream<ModelCallStreamPart>;
+
+  /**
+   * Whether to include raw chunks from the provider in the stream.
+   * When enabled, you will receive raw chunks with type 'raw' that contain the unprocessed data from the provider.
+   * This allows access to cutting-edge provider features not yet wrapped by the AI SDK.
+   * Defaults to false.
+   */
+  includeRawChunks?: boolean;
+
+  /**
+   * Whether to send a 'finish' chunk to the writable stream when streaming completes.
+   * @default true
+   */
+  sendFinish?: boolean;
+
+  /**
+   * Whether to prevent the writable stream from being closed after streaming completes.
+   * @default false
+   */
+  preventClose?: boolean;
+};
+
+export type WorkflowAgentGenerateOptions<
+  TTools extends ToolSet = ToolSet,
+  TRuntimeContext extends Context = Context,
+  OUTPUT = string,
+  PARTIAL_OUTPUT = never,
+> = WorkflowAgentCallOptions<
+  TTools,
+  TRuntimeContext,
+  OUTPUT,
+  PARTIAL_OUTPUT
+> & {
+  /** Request/response bodies and request messages are omitted by default. */
+  include?: {
+    requestBody?: boolean;
+    responseBody?: boolean;
+    requestMessages?: boolean;
+  };
+};
+
+/** Core result semantics, available inside the workflow that runs generation. */
+export type WorkflowAgentGenerateResult<
+  TTools extends ToolSet = ToolSet,
+  TRuntimeContext extends Context = Context,
+  OUTPUT = string,
+> = Omit<
+  GenerateTextResult<TTools, TRuntimeContext, Output.Output>,
+  'output'
+> & { readonly output: OUTPUT };
+
+type DefaultGenerateOutput<OUTPUT> = [
+  DefaultWorkflowAgentOutput<OUTPUT>,
+] extends [never]
+  ? string
+  : OUTPUT;
 
 /**
  * A tool call made by the model. Matches the AI SDK's tool call shape.
@@ -1276,47 +1523,72 @@ type WorkflowToolExecutionResult = {
 function addToolResultsToStep(
   step: StepResult<ToolSet, any> | undefined,
   executedResults: WorkflowToolExecutionResult[],
+  mode: 'generate' | 'stream' = 'stream',
 ) {
   if (step == null || executedResults.length === 0) {
     return;
   }
 
-  const toolOutputs = executedResults.map(result => {
+  const existingProviderResultIds = new Set(
+    step.content.flatMap(part =>
+      (part.type === 'tool-result' || part.type === 'tool-error') &&
+      part.providerExecuted
+        ? [part.toolCallId]
+        : [],
+    ),
+  );
+
+  const toolOutputs = executedResults.flatMap(result => {
     const toolCall = step.toolCalls.find(
       toolCall => toolCall.toolCallId === result.modelResult.toolCallId,
     );
+
+    if (existingProviderResultIds.has(result.modelResult.toolCallId)) {
+      return [];
+    }
 
     const common = {
       toolCallId: result.modelResult.toolCallId,
       toolName: result.modelResult.toolName,
       input: toolCall?.input,
+      ...(mode === 'generate'
+        ? {
+            dynamic: toolCall?.dynamic === true,
+            ...(toolCall?.toolMetadata != null
+              ? { toolMetadata: toolCall.toolMetadata }
+              : {}),
+          }
+        : {}),
       ...(toolCall?.dynamic === true ? { dynamic: true as const } : {}),
       ...(toolCall?.providerExecuted === true
         ? { providerExecuted: true }
         : {}),
     };
 
-    return result.isError
-      ? {
-          type: 'tool-error' as const,
-          ...common,
-          error: result.rawOutput,
-        }
-      : {
-          type: 'tool-result' as const,
-          ...common,
-          output: result.rawOutput,
-        };
+    return [
+      result.isError
+        ? {
+            type: 'tool-error' as const,
+            ...common,
+            error: result.rawOutput,
+          }
+        : {
+            type: 'tool-result' as const,
+            ...common,
+            output: result.rawOutput,
+          },
+    ];
   });
 
   step.content.push(...(toolOutputs as StepResult<ToolSet, any>['content']));
 
+  // Core's generate step derives its tool lists from content getters.
+  if (mode === 'generate') return;
+
   const toolResults = toolOutputs.filter(
     result => result.type === 'tool-result',
   );
-  step.toolResults.push(
-    ...(toolResults as StepResult<ToolSet, any>['toolResults']),
-  );
+  step.toolResults.push(...toolResults);
   step.staticToolResults.push(
     ...(toolResults.filter(result => result.dynamic !== true) as StepResult<
       ToolSet,
@@ -1439,7 +1711,7 @@ export class WorkflowAgent<
    */
   public readonly id: string | undefined;
 
-  private model: LanguageModel;
+  private model: WorkflowAgentModel;
   /**
    * The tool set configured for this agent.
    */
@@ -1447,6 +1719,8 @@ export class WorkflowAgent<
   private instructions?: Instructions;
   private generationSettings: GenerationSettings;
   private toolChoice?: ToolChoice<TBaseTools>;
+  private toolCallConcurrency?: number;
+  private includeMessagesInToolExecution?: boolean;
   private telemetry?: TelemetryOptions<TRuntimeContext, TBaseTools>;
   private runtimeContext?: TRuntimeContext;
   private toolsContext?: InferToolSetContext<TBaseTools>;
@@ -1454,10 +1728,13 @@ export class WorkflowAgent<
     | StopCondition<TBaseTools, TRuntimeContext>
     | Array<StopCondition<TBaseTools, TRuntimeContext>>;
   private activeTools?: ActiveTools<TBaseTools>;
+  private toolOrder?: ToolOrder<TBaseTools>;
   private output?: OutputSpecification<OUTPUT, PARTIAL_OUTPUT>;
   private repairToolCall?: ToolCallRepairFunction<TBaseTools>;
+  private refineToolInput?: ToolInputRefinement<TBaseTools>;
   private experimentalDownload?: DownloadFunction;
   private experimentalSandbox?: SandboxSession;
+  private toolApproval?: ToolApprovalConfiguration<TBaseTools, TRuntimeContext>;
   private experimentalToolApprovalSecret?: WorkflowToolApprovalSecret;
   private prepareStep?: PrepareStepCallback<TBaseTools, TRuntimeContext>;
   private allowSystemInMessages: boolean;
@@ -1479,6 +1756,8 @@ export class WorkflowAgent<
   >;
   private constructorOnToolExecutionStart?: WorkflowAgentOnToolExecutionStartCallback<TBaseTools>;
   private constructorOnToolExecutionEnd?: WorkflowAgentOnToolExecutionEndCallback<TBaseTools>;
+  private constructorOnError?: WorkflowAgentOnErrorCallback;
+  private constructorOnAbort?: WorkflowAgentOnAbortCallback<TBaseTools>;
   private prepareCall?: PrepareCallCallback<TBaseTools, TRuntimeContext>;
 
   constructor(
@@ -1495,16 +1774,22 @@ export class WorkflowAgent<
     // `instructions` takes precedence over deprecated `system`
     this.instructions = options.instructions ?? options.system;
     this.toolChoice = options.toolChoice;
+    this.toolCallConcurrency = options.toolCallConcurrency;
+    this.includeMessagesInToolExecution =
+      options.includeMessagesInToolExecution;
     this.telemetry = options.telemetry;
     this.runtimeContext = options.runtimeContext;
     this.toolsContext = options.toolsContext;
     this.stopWhen = options.stopWhen;
     this.activeTools = options.activeTools;
+    this.toolOrder = options.toolOrder;
     this.output = options.output;
     this.repairToolCall =
       options.repairToolCall ?? options.experimental_repairToolCall;
+    this.refineToolInput = options.experimental_refineToolInput;
     this.experimentalDownload = options.experimental_download;
     this.experimentalSandbox = options.experimental_sandbox;
+    this.toolApproval = options.toolApproval;
     this.experimentalToolApprovalSecret =
       options.experimental_toolApprovalSecret;
     this.prepareStep = options.prepareStep;
@@ -1516,6 +1801,8 @@ export class WorkflowAgent<
       options.onStepStart ?? options.experimental_onStepStart;
     this.constructorOnToolExecutionStart = options.onToolExecutionStart;
     this.constructorOnToolExecutionEnd = options.onToolExecutionEnd;
+    this.constructorOnError = options.onError;
+    this.constructorOnAbort = options.onAbort;
     this.prepareCall = options.prepareCall;
     this.allowSystemInMessages = options.allowSystemInMessages ?? false;
 
@@ -1537,8 +1824,54 @@ export class WorkflowAgent<
     };
   }
 
-  generate() {
-    throw new Error('Not implemented');
+  async generate<
+    TTools extends TBaseTools = TBaseTools,
+    TOutput = DefaultGenerateOutput<OUTPUT>,
+    TPartialOutput = DefaultWorkflowAgentOutput<PARTIAL_OUTPUT>,
+  >(
+    options: WorkflowAgentGenerateOptions<
+      TTools,
+      TRuntimeContext,
+      TOutput,
+      TPartialOutput
+    >,
+  ): Promise<WorkflowAgentGenerateResult<TTools, TRuntimeContext, TOutput>> {
+    const {
+      data,
+      outcome,
+      abortReason,
+      initialResponseMessages = [],
+    } = await this.execute(options, 'generate');
+    if (outcome.status === 'failed') throw outcome.error;
+    if (outcome.status === 'aborted') {
+      if (outcome.rejection != null) throw outcome.rejection.value;
+      if (abortReason != null) throw abortReason.value;
+      options.abortSignal?.throwIfAborted();
+      throw new DOMException('Generation aborted.', 'AbortError');
+    }
+    const lastStep = data.steps.at(-1);
+    if (lastStep == null) throw new NoOutputGeneratedError();
+    let output: TOutput | undefined;
+    if (
+      lastStep.finishReason === 'stop' ||
+      (lastStep.finishReason !== 'tool-calls' && lastStep.text.length > 0)
+    ) {
+      const specification = options.output ?? this.output ?? Output.text();
+      output = (await specification.parseCompleteOutput(
+        { text: lastStep.text },
+        {
+          response: lastStep.response,
+          usage: lastStep.usage,
+          finishReason: lastStep.finishReason,
+        },
+      )) as TOutput;
+    }
+    return new DefaultGenerateTextResult({
+      initialResponseMessages,
+      steps: data.steps,
+      totalUsage: data.totalUsage,
+      output,
+    }) as WorkflowAgentGenerateResult<TTools, TRuntimeContext, TOutput>;
   }
 
   async stream<
@@ -1553,10 +1886,26 @@ export class WorkflowAgent<
       TPartialOutput
     >,
   ): Promise<WorkflowAgentStreamResult<TTools, TOutput>> {
+    return resolveWorkflowStreamResult(await this.execute(options));
+  }
+
+  private async prepareInvocation<
+    TTools extends TBaseTools = TBaseTools,
+    TOutput = DefaultWorkflowAgentOutput<OUTPUT>,
+    TPartialOutput = DefaultWorkflowAgentOutput<PARTIAL_OUTPUT>,
+  >(
+    options: WorkflowAgentStreamOptions<
+      TTools,
+      TRuntimeContext,
+      TOutput,
+      TPartialOutput
+    > & { include?: WorkflowAgentGenerateOptions['include'] },
+    mode: 'generate' | 'stream' = 'stream',
+  ) {
     const { onFinish, onEnd = onFinish } = options;
 
     // Call prepareCall to transform parameters before the agent loop
-    let effectiveModel: LanguageModel = this.model;
+    let effectiveModel: WorkflowAgentModel = this.model;
     let effectiveInstructions =
       options.instructions ?? options.system ?? this.instructions;
     let effectivePrompt: string | Array<ModelMessage> | undefined =
@@ -1567,14 +1916,22 @@ export class WorkflowAgent<
       this.runtimeContext ??
       {}) as TRuntimeContext;
     let effectiveToolsContext: Record<string, Context | undefined> =
-      (options.toolsContext ?? this.toolsContext ?? {}) as unknown as Record<
-        string,
-        Context | undefined
-      >;
+      options.toolsContext ?? this.toolsContext ?? {};
     let effectiveToolChoiceFromPrepare = options.toolChoice ?? this.toolChoice;
-    let effectiveStopWhenFromPrepare = options.stopWhen ?? this.stopWhen;
+    let effectiveToolCallConcurrency =
+      options.toolCallConcurrency ?? this.toolCallConcurrency;
+    const defaultStepLimit = { stepCount: 20, stopped: false };
+    const usesDefaultStepLimit =
+      mode === 'generate' && (options.stopWhen ?? this.stopWhen) == null;
+    let effectiveStopWhenFromPrepare =
+      options.stopWhen ??
+      this.stopWhen ??
+      (usesDefaultStepLimit
+        ? createDefaultStepLimitStopCondition(defaultStepLimit)
+        : undefined);
     let effectiveActiveToolsFromPrepare =
       options.activeTools ?? this.activeTools;
+    let effectiveToolOrderFromPrepare = options.toolOrder ?? this.toolOrder;
     let effectiveDownloadFromPrepare =
       options.experimental_download ?? this.experimentalDownload;
     const effectiveToolApprovalSecret =
@@ -1596,8 +1953,10 @@ export class WorkflowAgent<
         tools: this.tools,
         instructions: effectiveInstructions,
         toolChoice: effectiveToolChoiceFromPrepare as ToolChoice<TBaseTools>,
+        toolCallConcurrency: effectiveToolCallConcurrency,
         stopWhen: effectiveStopWhenFromPrepare,
         activeTools: effectiveActiveToolsFromPrepare,
+        toolOrder: effectiveToolOrderFromPrepare,
         experimental_download: effectiveDownloadFromPrepare,
         telemetry: effectiveTelemetryFromPrepare,
         runtimeContext: effectiveRuntimeContext,
@@ -1610,23 +1969,27 @@ export class WorkflowAgent<
       if (prepared.instructions !== undefined)
         effectiveInstructions = prepared.instructions;
       if (prepared.messages !== undefined) {
-        effectiveMessages = prepared.messages as Array<ModelMessage>;
+        effectiveMessages = prepared.messages;
         effectivePrompt = undefined; // messages from prepareCall take precedence
       }
       if (prepared.runtimeContext !== undefined)
         effectiveRuntimeContext = prepared.runtimeContext;
       if (prepared.toolsContext !== undefined)
-        effectiveToolsContext = prepared.toolsContext as Record<
-          string,
-          Context | undefined
-        >;
+        effectiveToolsContext = prepared.toolsContext;
       if (prepared.toolChoice !== undefined)
-        effectiveToolChoiceFromPrepare =
-          prepared.toolChoice as ToolChoice<TBaseTools>;
+        effectiveToolChoiceFromPrepare = prepared.toolChoice;
+      if (prepared.toolCallConcurrency !== undefined)
+        effectiveToolCallConcurrency = prepared.toolCallConcurrency;
+      // A stop condition from prepareCall replaces the default one, which then
+      // never runs and never records the limit. If prepareCall returns the
+      // default condition it received, the warning still applies, as in
+      // ToolLoopAgent.
       if (prepared.stopWhen !== undefined)
         effectiveStopWhenFromPrepare = prepared.stopWhen;
       if (prepared.activeTools !== undefined)
         effectiveActiveToolsFromPrepare = prepared.activeTools;
+      if (prepared.toolOrder !== undefined)
+        effectiveToolOrderFromPrepare = prepared.toolOrder;
       if (prepared.experimental_download !== undefined)
         effectiveDownloadFromPrepare = prepared.experimental_download;
       if (prepared.telemetry !== undefined)
@@ -1660,13 +2023,29 @@ export class WorkflowAgent<
         effectiveGenerationSettings.providerOptions = prepared.providerOptions;
     }
 
+    const toolCallConcurrency = prepareToolCallConcurrency(
+      options.toolCallConcurrency ?? effectiveToolCallConcurrency,
+    );
     const effectiveTelemetry = effectiveTelemetryFromPrepare;
+    // In a durable run, globally registered integrations are only visible in
+    // steps. Record the run's telemetry and report it when the run ends so the
+    // whole run is reported by one process (see workflow-agent-telemetry.ts).
+    const telemetryRecorder =
+      isInWorkflow() &&
+      shouldDispatchModelCallTelemetryInStep(effectiveTelemetry)
+        ? createWorkflowAgentTelemetryRecorder()
+        : undefined;
     const telemetryDispatcher = createRestrictedTelemetryDispatcher<
       any,
       any,
       any
     >({
-      telemetry: effectiveTelemetry as any,
+      telemetry: (telemetryRecorder == null
+        ? effectiveTelemetry
+        : {
+            ...effectiveTelemetry,
+            integrations: telemetryRecorder.integration,
+          }) as any,
       includeRuntimeContext: effectiveTelemetry?.includeRuntimeContext,
       includeToolsContext: effectiveTelemetry?.includeToolsContext,
     }) as any;
@@ -1677,27 +2056,164 @@ export class WorkflowAgent<
       ...(effectivePrompt != null
         ? { prompt: effectivePrompt }
         : { messages: effectiveMessages! }),
-    } as Prompt);
-    const download = effectiveDownloadFromPrepare;
+    });
+    const workflowDownload: DownloadFunction = async requests =>
+      requests.map(() => null);
     const sandbox = options.experimental_sandbox ?? this.experimentalSandbox;
+    const toolApproval = options.toolApproval ?? this.toolApproval;
+    // Model steps enforce the absolute deadline below. Avoid creating a native
+    // timeout signal in the workflow VM, where timer APIs are unavailable.
+    const {
+      totalTimeoutMs,
+      stepTimeoutMs,
+      firstChunkTimeoutMs,
+      chunkTimeoutMs,
+    } = resolveTimeoutSettings(options.timeout);
+    const abortSignalTimeout = isInWorkflow() ? undefined : totalTimeoutMs;
     const effectiveAbortSignal = mergeAbortSignals(
       options.abortSignal ?? effectiveGenerationSettings.abortSignal,
-      options.timeout,
+      abortSignalTimeout,
     );
     const timeoutAt =
-      options.timeout == null ? undefined : Date.now() + options.timeout;
-    const mergedOnToolExecutionStart = mergeCallbacks(
-      this.constructorOnToolExecutionStart as
-        | WorkflowAgentOnToolExecutionStartCallback<TTools>
-        | undefined,
-      options.onToolExecutionStart,
+      totalTimeoutMs == null ? undefined : Date.now() + totalTimeoutMs;
+    const mergedOnToolExecutionStart =
+      this.constructorOnToolExecutionStart != null ||
+      options.onToolExecutionStart != null
+        ? mergeCallbacks(
+            this.constructorOnToolExecutionStart as
+              | WorkflowAgentOnToolExecutionStartCallback<TTools>
+              | undefined,
+            options.onToolExecutionStart,
+          )
+        : undefined;
+    const mergedOnToolExecutionEnd =
+      this.constructorOnToolExecutionEnd != null ||
+      options.onToolExecutionEnd != null
+        ? mergeCallbacks(
+            this.constructorOnToolExecutionEnd as
+              | WorkflowAgentOnToolExecutionEndCallback<TTools>
+              | undefined,
+            options.onToolExecutionEnd,
+          )
+        : undefined;
+
+    return {
+      onEnd,
+      effectiveModel,
+      effectiveInstructions,
+      effectiveGenerationSettings,
+      effectiveRuntimeContext,
+      effectiveToolsContext,
+      effectiveToolChoiceFromPrepare,
+      toolCallConcurrency,
+      effectiveStopWhenFromPrepare,
+      defaultStepLimit: usesDefaultStepLimit ? defaultStepLimit : undefined,
+      effectiveActiveToolsFromPrepare,
+      effectiveToolOrderFromPrepare,
+      effectiveToolApprovalSecret,
+      effectiveTelemetry,
+      telemetryDispatcher,
+      telemetryRecorder,
+      prompt,
+      download: effectiveDownloadFromPrepare,
+      workflowDownload,
+      sandbox,
+      toolApproval,
+      effectiveAbortSignal,
+      timeoutAt,
+      stepTimeoutMs,
+      firstChunkTimeoutMs,
+      chunkTimeoutMs,
+      mergedOnToolExecutionStart,
+      mergedOnToolExecutionEnd,
+    };
+  }
+
+  private async execute<
+    TTools extends TBaseTools = TBaseTools,
+    TOutput = DefaultWorkflowAgentOutput<OUTPUT>,
+    TPartialOutput = DefaultWorkflowAgentOutput<PARTIAL_OUTPUT>,
+  >(
+    options: WorkflowAgentStreamOptions<
+      TTools,
+      TRuntimeContext,
+      TOutput,
+      TPartialOutput
+    > & { include?: WorkflowAgentGenerateOptions['include'] },
+    mode: 'generate' | 'stream' = 'stream',
+  ): Promise<WorkflowExecutionResult<TTools, TOutput>> {
+    const telemetryReport: WorkflowAgentTelemetryReport = {};
+    try {
+      return await this.executeInvocation<TTools, TOutput, TPartialOutput>(
+        options,
+        mode,
+        telemetryReport,
+      );
+    } finally {
+      await reportRecordedTelemetry(telemetryReport);
+    }
+  }
+
+  private async executeInvocation<
+    TTools extends TBaseTools = TBaseTools,
+    TOutput = DefaultWorkflowAgentOutput<OUTPUT>,
+    TPartialOutput = DefaultWorkflowAgentOutput<PARTIAL_OUTPUT>,
+  >(
+    options: WorkflowAgentStreamOptions<
+      TTools,
+      TRuntimeContext,
+      TOutput,
+      TPartialOutput
+    > & { include?: WorkflowAgentGenerateOptions['include'] },
+    mode: 'generate' | 'stream',
+    telemetryReport: WorkflowAgentTelemetryReport,
+  ): Promise<WorkflowExecutionResult<TTools, TOutput>> {
+    // Parts for the stream that no step has written yet (see StreamOutbox).
+    const streamOutbox = createStreamOutbox(
+      mode === 'stream' ? options.writable : undefined,
     );
-    const mergedOnToolExecutionEnd = mergeCallbacks(
-      this.constructorOnToolExecutionEnd as
-        | WorkflowAgentOnToolExecutionEndCallback<TTools>
-        | undefined,
-      options.onToolExecutionEnd,
-    );
+    const {
+      onEnd,
+      effectiveModel,
+      effectiveInstructions,
+      effectiveGenerationSettings,
+      effectiveRuntimeContext,
+      effectiveToolsContext,
+      effectiveToolChoiceFromPrepare,
+      toolCallConcurrency,
+      effectiveStopWhenFromPrepare,
+      defaultStepLimit,
+      effectiveActiveToolsFromPrepare,
+      effectiveToolOrderFromPrepare,
+      effectiveToolApprovalSecret,
+      effectiveTelemetry,
+      telemetryDispatcher,
+      telemetryRecorder,
+      prompt,
+      download,
+      workflowDownload,
+      sandbox,
+      toolApproval,
+      effectiveAbortSignal,
+      timeoutAt,
+      stepTimeoutMs,
+      firstChunkTimeoutMs,
+      chunkTimeoutMs,
+      mergedOnToolExecutionStart,
+      mergedOnToolExecutionEnd,
+    } = await this.prepareInvocation(options, mode);
+    telemetryReport.recorder = telemetryRecorder;
+    telemetryReport.telemetry = effectiveTelemetry;
+    const includeMessagesInToolExecution =
+      options.includeMessagesInToolExecution ??
+      this.includeMessagesInToolExecution ??
+      true;
+    const initialResponseMessages: WorkflowAgentGenerateResult<TTools>['responseMessages'] =
+      [];
+    const abortReason = () =>
+      effectiveAbortSignal?.reason === undefined
+        ? undefined
+        : { value: effectiveAbortSignal.reason };
 
     // Process tool approval responses before starting the agent loop.
     // This mirrors how stream-text.ts handles tool-approval-response parts:
@@ -1707,6 +2223,22 @@ export class WorkflowAgent<
     // hardened generateText/streamText implementation. The collected approvals
     // are mapped to the flat shape used below; the original (nested) approval
     // is carried on `collected` for re-validation.
+    const lastMessage = prompt.messages.at(-1);
+    if (lastMessage?.role === 'tool') {
+      let approvalCount = 0;
+      for (const part of lastMessage.content) {
+        if (
+          part.type === 'tool-approval-response' &&
+          ++approvalCount > MAX_TOOL_APPROVAL_RESPONSES
+        ) {
+          throw new InvalidArgumentError({
+            parameter: 'messages',
+            value: approvalCount,
+            message: `At most ${MAX_TOOL_APPROVAL_RESPONSES} tool approval responses are allowed per call.`,
+          });
+        }
+      }
+    }
     const collectedApprovals = collectToolApprovals<ToolSet>({
       messages: prompt.messages,
     });
@@ -1727,6 +2259,7 @@ export class WorkflowAgent<
         input: collected.toolCall.input,
         reason: collected.approvalResponse.reason,
         providerExecuted: collected.toolCall.providerExecuted === true,
+        existingToolResult: collected.existingToolResult,
       }),
     );
 
@@ -1756,120 +2289,195 @@ export class WorkflowAgent<
         output: unknown;
       }> = [];
 
-      // Execute approved tools
-      for (const approval of approvedToolApprovals) {
-        // Provider-executed approvals are forwarded to the provider via the
-        // preserved approval response below, not executed locally.
-        if (approval.providerExecuted) {
-          continue;
-        }
-        const tool = (this.tools as ToolSet)[approval.toolName];
-        if (tool && typeof tool.execute === 'function') {
-          if (!tool.needsApproval) {
-            const reason = `Tool "${approval.toolName}" does not require approval`;
-            toolResultContent.push({
-              type: 'tool-result' as const,
-              toolCallId: approval.toolCallId,
-              toolName: approval.toolName,
-              output: await createLanguageModelToolResultOutput({
+      const getApprovalMessages = createToolCallbackMessages(
+        prompt.messages as unknown as LanguageModelV4Prompt,
+      );
+      // Replay is client-controlled, so bound concurrency even when new model
+      // calls have no configured limit.
+      // Execute approved calls in model order.
+      const approvedResults = await mapWithConcurrency({
+        items: approvedToolApprovals.filter(
+          approval => !approval.providerExecuted,
+        ),
+        concurrency: toolCallConcurrency ?? DEFAULT_APPROVAL_CONCURRENCY,
+        execute: async approval => {
+          // Let in-flight calls settle and reach the normal pre-model abort
+          // handler instead of throwing from the concurrency worker. Each
+          // skipped call still needs a result to keep the history valid.
+          if (effectiveAbortSignal?.aborted) {
+            return {
+              modelResult: {
+                type: 'tool-result' as const,
+                toolCallId: approval.toolCallId,
+                toolName: approval.toolName,
+                output: {
+                  type: 'error-text' as const,
+                  value: 'Tool execution cancelled.',
+                },
+              },
+            };
+          }
+          const tool = Object.prototype.hasOwnProperty.call(
+            this.tools,
+            approval.toolName,
+          )
+            ? (this.tools as ToolSet)[approval.toolName]
+            : undefined;
+          if (tool && typeof tool.execute === 'function') {
+            // Approval responses replayed from client-supplied history are only
+            // accepted for calls that still require approval. The configured
+            // approval policy takes precedence over `needsApproval`, so a tool
+            // without `needsApproval` can still require approval.
+            const callRequiresApproval =
+              (tool.needsApproval != null && tool.needsApproval !== false) ||
+              (
+                await resolveToolApproval<ToolSet, TRuntimeContext>({
+                  tools: this.tools,
+                  toolApproval: toolApproval as
+                    | ToolApprovalConfiguration<ToolSet, TRuntimeContext>
+                    | undefined,
+                  // The fields that identify a protected tool come from the
+                  // server-side definition, which the history cannot alter.
+                  toolCall: withServerToolFields(
+                    {
+                      type: 'tool-call',
+                      toolCallId: approval.toolCallId,
+                      toolName: approval.toolName,
+                      input: approval.input,
+                    },
+                    tool,
+                  ),
+                  messages: prompt.messages,
+                  toolsContext: effectiveToolsContext,
+                  runtimeContext: effectiveRuntimeContext,
+                })
+              ).type !== 'not-applicable';
+
+            if (!callRequiresApproval) {
+              const reason = `Tool "${approval.toolName}" does not require approval`;
+              return {
+                modelResult: {
+                  type: 'tool-result' as const,
+                  toolCallId: approval.toolCallId,
+                  toolName: approval.toolName,
+                  output: await createLanguageModelToolResultOutput({
+                    toolCallId: approval.toolCallId,
+                    toolName: approval.toolName,
+                    input: approval.input,
+                    output: reason,
+                    tool,
+                    errorMode: 'text',
+                    supportedUrls: {},
+                    download: workflowDownload,
+                  }),
+                },
+              };
+            }
+
+            // Re-validate through the shared core implementation: input schema,
+            // approval signature (when configured), and approval policy.
+            // Convert invalid input, denial, or signature errors to a tool error
+            // result so the agent loop can continue gracefully.
+            let revalidationReason: string | undefined;
+            try {
+              await validateWorkflowToolApprovalSignature({
+                secret: effectiveToolApprovalSecret,
+                approvalId: approval.collected.approvalRequest.approvalId,
                 toolCallId: approval.toolCallId,
                 toolName: approval.toolName,
                 input: approval.input,
-                output: reason,
-                tool,
-                errorMode: 'text',
-                supportedUrls: {},
-                download,
-              }),
-            });
-            continue;
-          }
-
-          // Re-validate through the shared core implementation: input schema,
-          // approval signature (when configured), and approval policy.
-          // Convert invalid input, denial, or signature errors to a tool error
-          // result so the agent loop can continue gracefully.
-          let revalidationReason: string | undefined;
-          try {
-            await validateWorkflowToolApprovalSignature({
-              secret: effectiveToolApprovalSecret,
-              approvalId: approval.collected.approvalRequest.approvalId,
-              toolCallId: approval.toolCallId,
-              toolName: approval.toolName,
-              input: approval.input,
-              signature: approval.collected.approvalRequest.signature,
-            });
-
-            const { deniedToolApprovals: policyDenied, invalidToolApprovals } =
-              await validateApprovedToolApprovals({
-                approvedToolApprovals: [approval.collected],
-                tools: this.tools as ToolSet,
-                toolApproval: undefined,
-                messages: prompt.messages,
-                toolsContext:
-                  effectiveToolsContext as InferToolSetContext<ToolSet>,
-                runtimeContext: effectiveRuntimeContext,
+                signature: approval.collected.approvalRequest.signature,
               });
 
-            if (invalidToolApprovals.length > 0) {
-              revalidationReason = getErrorMessage(
-                invalidToolApprovals[0].error,
-              );
-            } else if (policyDenied.length > 0) {
-              revalidationReason =
-                policyDenied[0].approvalResponse.reason ??
-                'Tool approval denied';
-            }
-          } catch (error) {
-            revalidationReason = getErrorMessage(error);
-          }
+              const {
+                deniedToolApprovals: policyDenied,
+                invalidToolApprovals,
+              } = await validateApprovedToolApprovals({
+                approvedToolApprovals: [approval.collected],
+                tools: this.tools,
+                toolApproval: toolApproval as
+                  | ToolApprovalConfiguration<ToolSet, TRuntimeContext>
+                  | undefined,
+                messages: prompt.messages,
+                toolsContext: effectiveToolsContext,
+                runtimeContext: effectiveRuntimeContext,
+                // The approved input is the refined input, so revalidation
+                // has to refine the schema input again before comparing.
+                refineToolInput:
+                  options.experimental_refineToolInput ?? this.refineToolInput,
+              });
 
-          if (revalidationReason != null) {
-            toolResultContent.push({
-              type: 'tool-result' as const,
-              toolCallId: approval.toolCallId,
-              toolName: approval.toolName,
-              output: await createLanguageModelToolResultOutput({
+              if (invalidToolApprovals.length > 0) {
+                revalidationReason = getErrorMessage(
+                  invalidToolApprovals[0].error,
+                );
+              } else if (policyDenied.length > 0) {
+                revalidationReason =
+                  policyDenied[0].approvalResponse.reason ??
+                  'Tool approval denied';
+              }
+            } catch (error) {
+              revalidationReason = getErrorMessage(error);
+            }
+
+            if (revalidationReason != null) {
+              return {
+                modelResult: {
+                  type: 'tool-result' as const,
+                  toolCallId: approval.toolCallId,
+                  toolName: approval.toolName,
+                  output: await createLanguageModelToolResultOutput({
+                    toolCallId: approval.toolCallId,
+                    toolName: approval.toolName,
+                    input: approval.input,
+                    output: revalidationReason,
+                    tool,
+                    errorMode: 'text',
+                    supportedUrls: {},
+                    download: workflowDownload,
+                  }),
+                },
+              };
+            }
+
+            const result = await executeToolWithCallbacks(
+              {
                 toolCallId: approval.toolCallId,
                 toolName: approval.toolName,
                 input: approval.input,
-                output: revalidationReason,
-                tool,
-                errorMode: 'text',
-                supportedUrls: {},
-                download,
-              }),
-            });
-            continue;
+              },
+              this.tools,
+              getApprovalMessages,
+              effectiveToolsContext,
+              0,
+              sandbox,
+            );
+            return {
+              modelResult: result.modelResult,
+              rawResult: {
+                toolCallId: approval.toolCallId,
+                toolName: approval.toolName,
+                input: approval.input,
+                output: result.rawOutput,
+              },
+            };
           }
-
-          const result = await executeToolWithCallbacks(
-            {
-              toolCallId: approval.toolCallId,
-              toolName: approval.toolName,
-              input: approval.input,
-            },
-            this.tools as ToolSet,
-            prompt.messages as unknown as LanguageModelV4Prompt,
-            effectiveToolsContext,
-            0,
-            sandbox,
-          );
-          toolResultContent.push(result.modelResult);
-          approvedRawResults.push({
-            toolCallId: approval.toolCallId,
-            toolName: approval.toolName,
-            input: approval.input,
-            output: result.rawOutput,
-          });
-        }
+        },
+      });
+      for (const result of approvedResults) {
+        if (result == null) continue;
+        toolResultContent.push(result.modelResult);
+        if (result.rawResult != null) approvedRawResults.push(result.rawResult);
       }
 
       // Create denial results for denied tools
       for (const denial of deniedToolApprovals) {
         // Provider-executed denials are forwarded to the provider via the
         // preserved approval response below, not turned into a local result.
-        if (denial.providerExecuted) {
+        if (
+          denial.providerExecuted ||
+          denial.existingToolResult !== undefined
+        ) {
           continue;
         }
         toolResultContent.push({
@@ -1890,7 +2498,7 @@ export class WorkflowAgent<
       const cleanedMessages: ModelMessage[] = [];
       for (const msg of prompt.messages) {
         if (msg.role === 'assistant' && Array.isArray(msg.content)) {
-          const filtered = (msg.content as any[]).filter(
+          const filtered = msg.content.filter(
             (p: any) =>
               p.type !== 'tool-approval-request' ||
               providerExecutedApprovalIds.has(p.approvalId),
@@ -1899,7 +2507,7 @@ export class WorkflowAgent<
             cleanedMessages.push({ ...msg, content: filtered });
           }
         } else if (msg.role === 'tool') {
-          const filtered = (msg.content as any[]).flatMap((p: any) => {
+          const filtered = msg.content.flatMap((p: any) => {
             if (p.type !== 'tool-approval-response') {
               return [p];
             }
@@ -1918,12 +2526,19 @@ export class WorkflowAgent<
         }
       }
 
+      if (mode === 'generate' && toolResultContent.length > 0) {
+        initialResponseMessages.push({
+          role: 'tool',
+          content: toolResultContent,
+        } as unknown as WorkflowAgentGenerateResult<TTools>['responseMessages'][number]);
+      }
+
       // Add tool results as a new tool message
       if (toolResultContent.length > 0) {
         cleanedMessages.push({
           role: 'tool',
           content: toolResultContent,
-        } as ModelMessage);
+        });
       }
 
       prompt.messages = cleanedMessages;
@@ -1931,14 +2546,18 @@ export class WorkflowAgent<
       // Write tool results and step boundaries to the stream so the UI
       // can transition approved/denied tool parts to the correct state
       // and properly separate them from the subsequent model step.
-      if (options.writable && toolResultContent.length > 0) {
-        const deniedResults = toolResultContent
-          .filter(r => r.output.type === 'execution-denied')
-          .map(r => ({ toolCallId: r.toolCallId }));
-        await writeApprovalToolResults(
-          options.writable,
-          approvedRawResults,
-          deniedResults,
+      const deniedResults = deniedToolApprovals
+        .filter(denial => !denial.providerExecuted)
+        .map(denial => ({ toolCallId: denial.toolCallId }));
+      if (toolResultContent.length > 0 || deniedResults.length > 0) {
+        // Written by the first model step, before its own output.
+        streamOutbox.push(
+          ...toolResultParts(
+            approvedRawResults.map(result => ({ ...result, isError: false })),
+          ),
+          ...toolOutputDeniedParts(deniedResults),
+          { type: 'finish-step' },
+          { type: 'start-step' },
         );
       }
     }
@@ -1946,7 +2565,7 @@ export class WorkflowAgent<
     const modelPrompt = await convertToLanguageModelPrompt({
       prompt,
       supportedUrls: {},
-      download,
+      download: workflowDownload,
     });
 
     // Merge generation settings: constructor defaults < prepareCall < stream options
@@ -2016,6 +2635,18 @@ export class WorkflowAgent<
         | undefined,
       options.onStepStart ?? options.experimental_onStepStart,
     );
+    // Like the other callbacks, errors thrown by `onError` and `onAbort` are
+    // ignored so that they cannot replace the error or result of the run.
+    const mergedOnError = mergeCallbacks(
+      this.constructorOnError,
+      options.onError,
+    );
+    const mergedOnAbort = mergeCallbacks(
+      this.constructorOnAbort as
+        | WorkflowAgentOnAbortCallback<TTools>
+        | undefined,
+      options.onAbort,
+    );
     // Determine effective tool choice
     const effectiveToolChoice = effectiveToolChoiceFromPrepare;
 
@@ -2028,7 +2659,7 @@ export class WorkflowAgent<
             activeTools: effectiveActiveTools,
           }) ?? this.tools)
         : this.tools;
-    const effectiveModelInfo = getModelInfo(effectiveModel);
+    const effectiveModelInfo = getWorkflowAgentModelInfo(effectiveModel);
 
     // Initialize context
     let runtimeContext: TRuntimeContext = effectiveRuntimeContext;
@@ -2082,7 +2713,7 @@ export class WorkflowAgent<
     async function executeToolWithCallbacks(
       toolCall: { toolCallId: string; toolName: string; input: unknown },
       tools: ToolSet,
-      messages: LanguageModelV4Prompt,
+      getMessages: () => ModelMessage[],
       perToolContexts: Record<string, Context | undefined>,
       currentStepNumber: number = 0,
       stepSandbox?: SandboxSession,
@@ -2102,20 +2733,23 @@ export class WorkflowAgent<
             toolsContext: perToolContexts,
           })
         : undefined;
-      const modelMessages = getToolCallbackMessages(messages);
 
       if (mergedOnToolExecutionStart) {
         await mergedOnToolExecutionStart({
           toolCall: toolCallEvent,
           stepNumber: currentStepNumber,
-          messages: modelMessages,
+          messages: getMessages(),
           toolContext: resolvedContext,
         } as WorkflowAgentToolExecutionStartEvent<TTools>);
       }
+      // Restricted telemetry has no-op wrappers even without integrations.
+      // The getter is evaluated only when a real integration consumes the event.
       await telemetryDispatcher.onToolExecutionStart?.({
         toolCall: toolCallEvent,
         stepNumber: currentStepNumber,
-        messages: modelMessages,
+        get messages() {
+          return getMessages();
+        },
         toolContext: resolvedContext as
           | InferToolSetContext<TTools>[keyof InferToolSetContext<TTools>]
           | undefined,
@@ -2128,10 +2762,12 @@ export class WorkflowAgent<
           executeTool(
             toolCall,
             tools,
-            messages,
+            // The arguments of a tool that is a workflow step are stored as
+            // the step input, so the conversation is only passed when wanted.
+            includeMessagesInToolExecution ? getMessages() : [],
             resolvedContext,
             effectiveAbortSignal,
-            download,
+            workflowDownload,
             stepSandbox,
           );
         result =
@@ -2149,7 +2785,7 @@ export class WorkflowAgent<
             toolCall: toolCallEvent,
             stepNumber: currentStepNumber,
             durationMs,
-            messages: modelMessages,
+            messages: getMessages(),
             toolContext: resolvedContext,
             success: false,
             error: err,
@@ -2159,7 +2795,9 @@ export class WorkflowAgent<
           toolCall: toolCallEvent,
           stepNumber: currentStepNumber,
           durationMs,
-          messages: modelMessages,
+          get messages() {
+            return getMessages();
+          },
           toolContext: resolvedContext as
             | InferToolSetContext<TTools>[keyof InferToolSetContext<TTools>]
             | undefined,
@@ -2176,7 +2814,7 @@ export class WorkflowAgent<
             toolCall: toolCallEvent,
             stepNumber: currentStepNumber,
             durationMs,
-            messages: modelMessages,
+            messages: getMessages(),
             toolContext: resolvedContext,
             success: false,
             error: result.rawOutput,
@@ -2186,7 +2824,7 @@ export class WorkflowAgent<
             toolCall: toolCallEvent,
             stepNumber: currentStepNumber,
             durationMs,
-            messages: modelMessages,
+            messages: getMessages(),
             toolContext: resolvedContext,
             success: true,
             output: result.rawOutput,
@@ -2198,7 +2836,9 @@ export class WorkflowAgent<
           toolCall: toolCallEvent,
           stepNumber: currentStepNumber,
           durationMs,
-          messages: modelMessages,
+          get messages() {
+            return getMessages();
+          },
           toolContext: resolvedContext as
             | InferToolSetContext<TTools>[keyof InferToolSetContext<TTools>]
             | undefined,
@@ -2210,7 +2850,9 @@ export class WorkflowAgent<
           toolCall: toolCallEvent,
           stepNumber: currentStepNumber,
           durationMs,
-          messages: modelMessages,
+          get messages() {
+            return getMessages();
+          },
           toolContext: resolvedContext as
             | InferToolSetContext<TTools>[keyof InferToolSetContext<TTools>]
             | undefined,
@@ -2224,7 +2866,7 @@ export class WorkflowAgent<
     const recordProviderExecutedToolTelemetry = async (
       toolCall: { toolCallId: string; toolName: string; input: unknown },
       result: WorkflowToolExecutionResult,
-      messages: LanguageModelV4Prompt,
+      getMessages: () => ModelMessage[],
       currentStepNumber: number,
     ) => {
       const toolCallEvent: ToolCall = {
@@ -2233,12 +2875,13 @@ export class WorkflowAgent<
         toolName: toolCall.toolName,
         input: toolCall.input,
       };
-      const modelMessages = getToolCallbackMessages(messages);
 
       await telemetryDispatcher.onToolExecutionStart?.({
         toolCall: toolCallEvent,
         stepNumber: currentStepNumber,
-        messages: modelMessages,
+        get messages() {
+          return getMessages();
+        },
         toolContext: undefined,
       });
 
@@ -2246,7 +2889,9 @@ export class WorkflowAgent<
         toolCall: toolCallEvent,
         stepNumber: currentStepNumber,
         durationMs: 0,
-        messages: modelMessages,
+        get messages() {
+          return getMessages();
+        },
         toolContext: undefined,
         ...(result.isError
           ? {
@@ -2262,24 +2907,29 @@ export class WorkflowAgent<
 
     // Check for abort before starting
     if (mergedGenerationSettings.abortSignal?.aborted) {
-      if (options.onAbort) {
-        await options.onAbort({ steps });
-      }
+      await mergedOnAbort({ steps });
       return {
-        messages: prompt.messages,
-        steps,
-        toolCalls: [],
-        toolResults: [],
-        finishReason: 'other',
-        totalUsage: aggregateUsage(steps),
-        output: undefined as TOutput,
+        outcome: { status: 'aborted' },
+        abortReason: abortReason(),
+        data: {
+          messages: prompt.messages,
+          steps,
+          toolCalls: [],
+          toolResults: [],
+          finishReason: 'other',
+          totalUsage: aggregateUsage(steps),
+          output: undefined as TOutput,
+        },
       };
     }
 
-    const iterator = streamTextIterator({
+    const iterator = modelCallIterator({
+      mode,
+      include: options.include,
       model: effectiveModel,
-      tools: effectiveTools as ToolSet,
+      tools: effectiveTools,
       writable: options.writable,
+      streamOutbox,
       prompt: modelPrompt,
       initialInstructions: effectiveInstructions,
       initialMessages: prompt.messages,
@@ -2294,15 +2944,25 @@ export class WorkflowAgent<
           | PrepareStepCallback<ToolSet, TRuntimeContext>
           | undefined)) as any,
       generationSettings: mergedGenerationSettings,
-      toolChoice: effectiveToolChoice as ToolChoice<ToolSet>,
+      toolChoice: effectiveToolChoice,
+      toolOrder: effectiveToolOrderFromPrepare,
       runtimeContext,
       toolsContext,
       telemetry: effectiveTelemetry,
+      telemetryRecorder: telemetryRecorder?.integration,
+      telemetryRun: telemetryRecorder,
       includeRawChunks: options.includeRawChunks ?? false,
       timeoutAt,
+      stepTimeoutMs,
+      // The output timeouts need a stream of model output.
+      firstChunkTimeoutMs: mode === 'stream' ? firstChunkTimeoutMs : undefined,
+      chunkTimeoutMs: mode === 'stream' ? chunkTimeoutMs : undefined,
       repairToolCall: (options.repairToolCall ??
         options.experimental_repairToolCall ??
         this.repairToolCall) as ToolCallRepairFunction<ToolSet> | undefined,
+      refineToolInput:
+        options.experimental_refineToolInput ?? this.refineToolInput,
+      download,
       responseFormat: await (options.output ?? this.output)?.responseFormat,
       experimental_sandbox: sandbox,
     });
@@ -2321,21 +2981,38 @@ export class WorkflowAgent<
         // Check for abort during iteration
         if (mergedGenerationSettings.abortSignal?.aborted) {
           wasAborted = true;
-          if (options.onAbort) {
-            await options.onAbort({ steps });
-          }
+          await mergedOnAbort({ steps });
           break;
         }
 
         const {
           toolCalls,
+          tools: stepTools = effectiveTools,
           messages: iterMessages,
           step,
           runtimeContext: yieldedRuntimeContext,
           toolsContext: yieldedToolsContext,
           experimental_sandbox: stepSandbox,
           providerExecutedToolResults,
+          providerExecutedToolResultPositions,
         } = result.value;
+        if (step != null) {
+          for (const call of toolCalls) {
+            if (call.invalid && !call.providerExecuted)
+              step.content.push({
+                type: 'tool-error',
+                toolCallId: call.toolCallId,
+                toolName: call.toolName,
+                input: call.input,
+                error: call.error,
+                dynamic: true,
+              });
+          }
+        }
+        const getStepToolMessages = createToolCallbackMessages(iterMessages);
+        const capturedProviderToolResults =
+          providerExecutedToolResults ??
+          new Map<string, ProviderExecutedToolResult>();
         const toolExecutionSandbox = stepSandbox ?? sandbox;
         // Capture current step number before pushing (0-based)
         const currentStepNumber = steps.length;
@@ -2349,8 +3026,10 @@ export class WorkflowAgent<
           toolsContext = yieldedToolsContext;
         }
 
-        // Only execute tools if there are tool calls
-        if (toolCalls.length > 0) {
+        // Process client tool calls and any provider results captured in this
+        // response. Deferred provider results may arrive without a matching
+        // tool call in the current step.
+        if (toolCalls.length > 0 || capturedProviderToolResults.size > 0) {
           const invalidToolCalls = toolCalls.filter(tc => tc.invalid === true);
           const validToolCalls = toolCalls.filter(tc => tc.invalid !== true);
 
@@ -2361,78 +3040,155 @@ export class WorkflowAgent<
           const providerToolCalls = validToolCalls.filter(
             tc => tc.providerExecuted,
           );
+          const providerToolCallsForResults = [
+            ...providerToolCalls,
+            ...[...capturedProviderToolResults.values()].flatMap(
+              providerResult =>
+                providerToolCalls.some(
+                  toolCall => toolCall.toolCallId === providerResult.toolCallId,
+                )
+                  ? []
+                  : [
+                      {
+                        type: 'tool-call' as const,
+                        toolCallId: providerResult.toolCallId,
+                        toolName: providerResult.toolName,
+                        input: toolCalls.find(
+                          toolCall =>
+                            toolCall.toolCallId === providerResult.toolCallId,
+                        )?.input,
+                        providerExecuted: true,
+                        dynamic: providerResult.dynamic,
+                      },
+                    ],
+            ),
+          ];
 
-          // Check which tools need approval (can be async)
-          const approvalNeeded = await Promise.all(
-            nonProviderToolCalls.map(async tc => {
-              const tool = (effectiveTools as ToolSet)[tc.toolName];
-              if (!tool) return false;
-              if (tool.needsApproval == null) return false;
-              if (typeof tool.needsApproval === 'boolean')
-                return tool.needsApproval;
-              const resolvedContext = await resolveToolContext({
-                toolName: tc.toolName,
-                tool,
-                toolsContext:
-                  toolsContext as unknown as InferToolSetContext<TTools>,
-              });
-              return tool.needsApproval(tc.input, {
-                toolCallId: tc.toolCallId,
-                messages: iterMessages as unknown as ModelMessage[],
-                context: resolvedContext,
-              });
-            }),
+          // Resolve which tool calls need approval. The configured approval
+          // policy takes precedence over each tool's `needsApproval` setting.
+          // Approval functions run here in workflow context, outside of the
+          // durable model steps. The policy must see the runtime context of the
+          // current step: `prepareStep` can tighten permissions for this step,
+          // and evaluating the invocation-start context would approve calls the
+          // current policy denies.
+          const approvalStatuses = await Promise.all(
+            nonProviderToolCalls.map(tc =>
+              resolveToolApproval<ToolSet, TRuntimeContext>({
+                tools: stepTools,
+                toolApproval: toolApproval as
+                  | ToolApprovalConfiguration<ToolSet, TRuntimeContext>
+                  | undefined,
+                toolCall: tc as unknown as TypedToolCall<ToolSet>,
+                // Approval functions receive the same messages as tool
+                // execution: the system prompt and the assistant response that
+                // contains the call are excluded, so calls from the current
+                // response that have not run cannot count as history.
+                messages: getStepToolMessages(),
+                toolsContext: toolsContext,
+                runtimeContext,
+              }),
+            ),
+          );
+          // Only calls that wait for a user decision pause the loop. Calls
+          // that the configuration approved run in this step, and calls that
+          // it denied get a denial result without running.
+          const approvalNeeded = approvalStatuses.map(
+            status => status.type === 'user-approval',
           );
 
           // Further split non-provider tool calls into:
           // - executable: has execute function and doesn't need approval
           // - paused: no execute function (client-side) OR needs approval
+          // - denied: refused by the approval configuration
           // Note: missing tools (!tool) are left to executeTool which will throw.
           const executableToolCalls = nonProviderToolCalls.filter((tc, i) => {
-            const tool = (effectiveTools as ToolSet)[tc.toolName];
+            const tool = stepTools[tc.toolName];
             return (
               (!tool || typeof tool.execute === 'function') &&
-              !approvalNeeded[i]
+              !approvalNeeded[i] &&
+              approvalStatuses[i].type !== 'denied'
             );
           });
           const pausedToolCalls = nonProviderToolCalls.filter((tc, i) => {
-            const tool = (effectiveTools as ToolSet)[tc.toolName];
+            const tool = stepTools[tc.toolName];
             return (
-              (tool && typeof tool.execute !== 'function') || approvalNeeded[i]
+              ((tool && typeof tool.execute !== 'function') ||
+                approvalNeeded[i]) &&
+              approvalStatuses[i].type !== 'denied'
             );
           });
+          const deniedToolResults: LanguageModelV4ToolResultPart[] =
+            nonProviderToolCalls.flatMap((tc, index) => {
+              const status = approvalStatuses[index];
+              return status.type === 'denied'
+                ? [
+                    {
+                      type: 'tool-result' as const,
+                      toolCallId: tc.toolCallId,
+                      toolName: tc.toolName,
+                      output: {
+                        type: 'execution-denied' as const,
+                        reason: status.reason,
+                      },
+                    },
+                  ]
+                : [];
+            });
+          // Approved and denied calls add an automatic approval request and
+          // response part to the step content, as in `generateText` and
+          // `streamText`.
+          const automaticApprovals = createAutomaticApprovalParts(
+            nonProviderToolCalls,
+            approvalStatuses,
+          );
 
           // If there are paused tool calls (client-side or needing approval),
           // stop the loop and return them.
           // This matches AI SDK behavior: tools without execute or needing
           // approval pause the agent loop.
-          if (pausedToolCalls.length > 0) {
+          const providerApprovalRequests =
+            step?.content
+              .filter(part => part.type === 'tool-approval-request')
+              .filter(part => part.toolCall.providerExecuted) ?? [];
+          if (
+            pausedToolCalls.length > 0 ||
+            providerApprovalRequests.length > 0
+          ) {
             // Execute any executable tools that were also called in this step
-            const executableResults = await Promise.all(
-              executableToolCalls.map(
-                (toolCall): Promise<WorkflowToolExecutionResult> =>
-                  executeToolWithCallbacks(
-                    toolCall,
-                    effectiveTools as ToolSet,
-                    iterMessages,
-                    toolsContext,
-                    currentStepNumber,
-                    toolExecutionSandbox,
-                  ),
-              ),
-            );
+            const executableResults = await mapWithConcurrency({
+              items: executableToolCalls,
+              concurrency: toolCallConcurrency,
+              abortSignal: effectiveAbortSignal,
+              execute: toolCall =>
+                executeToolWithCallbacks(
+                  toolCall,
+                  stepTools,
+                  getStepToolMessages,
+                  toolsContext,
+                  currentStepNumber,
+                  toolExecutionSandbox,
+                ),
+            });
 
             // Collect provider tool results
             const providerResultEntries = await Promise.all(
-              providerToolCalls.map(async toolCall => ({
-                toolCall,
-                result: await resolveProviderToolResult(
+              providerToolCallsForResults
+                .filter(
+                  call =>
+                    !providerApprovalRequests.some(
+                      request =>
+                        request.toolCall.toolCallId === call.toolCallId,
+                    ),
+                )
+                .map(async toolCall => ({
                   toolCall,
-                  providerExecutedToolResults,
-                  effectiveTools as ToolSet,
-                  download,
-                ),
-              })),
+                  result: await resolveProviderToolResult(
+                    toolCall,
+                    capturedProviderToolResults,
+                    stepTools,
+                    workflowDownload,
+                  ),
+                })),
             );
             await Promise.all(
               providerResultEntries.flatMap(({ toolCall, result }) =>
@@ -2442,7 +3198,7 @@ export class WorkflowAgent<
                       recordProviderExecutedToolTelemetry(
                         toolCall,
                         result,
-                        iterMessages,
+                        getStepToolMessages,
                         currentStepNumber,
                       ),
                     ],
@@ -2452,13 +3208,14 @@ export class WorkflowAgent<
               ({ result }) => (result == null ? [] : [result]),
             );
 
-            const continuationInvalidResults = invalidToolCalls.map(
-              createInvalidToolResult,
-            );
+            const continuationInvalidResults = invalidToolCalls
+              .filter(toolCall => !toolCall.providerExecuted)
+              .map(createInvalidToolResult);
             const resolvedResults: LanguageModelV4ToolResultPart[] = [
               ...executableResults.map(result => result.modelResult),
               ...providerResults.map(result => result.modelResult),
               ...continuationInvalidResults,
+              ...deniedToolResults,
             ];
             const executedResults = [...executableResults, ...providerResults];
 
@@ -2479,52 +3236,155 @@ export class WorkflowAgent<
               output: r.rawOutput,
             }));
 
-            addToolResultsToStep(step, executedResults);
+            addToolResultsToStep(step, executedResults, mode);
 
-            if (resolvedResults.length > 0) {
-              iterMessages.push({
-                role: 'tool',
-                content: resolvedResults,
-              });
-            }
+            // Approval data belongs to the execution, whether or not it has a
+            // writable. Only the environment-variable reference enters the
+            // durable signing step; the resolved secret stays inside it.
+            const approvalToolCalls = pausedToolCalls.filter(
+              tc => approvalNeeded[nonProviderToolCalls.indexOf(tc)],
+            );
+            const approvalRequests = await Promise.all(
+              approvalToolCalls.map(async tc => {
+                const { inputSchemaInput, ...toolCallWithoutInputSchemaInput } =
+                  tc;
+                const approvalId = `approval-${tc.toolCallId}`;
+                const signature =
+                  effectiveToolApprovalSecret == null
+                    ? undefined
+                    : await signWorkflowToolApproval({
+                        secret: effectiveToolApprovalSecret,
+                        approvalId,
+                        toolCallId: tc.toolCallId,
+                        toolName: tc.toolName,
+                        input: tc.input,
+                      });
+                return {
+                  type: 'tool-approval-request' as const,
+                  approvalId,
+                  ...(inputSchemaInput !== undefined
+                    ? { inputSchemaInput }
+                    : {}),
+                  toolCall: {
+                    ...toolCallWithoutInputSchemaInput,
+                    type: 'tool-call' as const,
+                  } as StepResult<ToolSet>['toolCalls'][number],
+                  ...(signature != null ? { signature } : {}),
+                };
+              }),
+            );
+            // Approval parts follow the order of the tool calls, like in
+            // `generateText` and `streamText`.
+            const toolCallOrder = new Map(
+              nonProviderToolCalls.map((toolCall, index) => [
+                toolCall.toolCallId,
+                index,
+              ]),
+            );
+            const orderedApprovalRequests: Array<
+              StepResult<ToolSet>['content'][number]
+            > = [
+              ...approvalRequests.map(
+                ({ inputSchemaInput: _inputSchemaInput, ...request }) =>
+                  request,
+              ),
+              ...automaticApprovals.requests,
+            ].sort(
+              (a, b) =>
+                (toolCallOrder.get(a.toolCall.toolCallId) ?? 0) -
+                (toolCallOrder.get(b.toolCall.toolCallId) ?? 0),
+            );
+            step?.content.push(
+              ...orderedApprovalRequests,
+              ...automaticApprovals.responses,
+            );
+            const approvalMessages = approvalRequests.map(
+              ({ toolCall, ...request }) => ({
+                ...request,
+                toolCallId: toolCall.toolCallId,
+              }),
+            );
+            // Automatic approvals are part of the step content, not a request
+            // to the user, so they are not written to the stream.
+            const automaticApprovalMessages = automaticApprovals.requests.map(
+              ({ toolCall, ...request }) => ({
+                ...request,
+                toolCallId: toolCall.toolCallId,
+              }),
+            );
 
-            const messages = iterMessages as unknown as ModelMessage[];
+            const responseMessages = addToolResultsToConversation({
+              messages: iterMessages,
+              toolResults: resolvedResults,
+              providerExecutedToolCallIds: new Set(
+                providerToolCallsForResults.map(
+                  toolCall => toolCall.toolCallId,
+                ),
+              ),
+              providerExecutedToolResultPositions,
+            });
+            const publicResponseMessages = addApprovalRequestsToMessages(
+              mode === 'generate'
+                ? toModelResponseMessages(responseMessages)
+                : responseMessages,
+              [
+                ...approvalMessages,
+                ...automaticApprovalMessages,
+                ...providerApprovalRequests.map(({ toolCall, ...request }) => ({
+                  ...request,
+                  toolCallId: toolCall.toolCallId,
+                })),
+              ],
+            );
+            step?.response.messages.push(
+              ...(publicResponseMessages as NonNullable<
+                typeof step
+              >['response']['messages']),
+            );
+
+            // Approval requests are public conversation data, not provider
+            // prompt parts. The next invocation consumes them before conversion.
+            const messages =
+              publicResponseMessages === responseMessages
+                ? iterMessages
+                : [
+                    ...iterMessages.slice(
+                      0,
+                      iterMessages.length - responseMessages.length,
+                    ),
+                    ...publicResponseMessages,
+                  ];
             const lastStep = steps[steps.length - 1];
             const totalUsage = aggregateUsage(steps);
             const finishReason = lastStep?.finishReason ?? 'other';
 
-            if (mergedOnEnd && !wasAborted) {
-              await mergedOnEnd({
-                steps,
-                messages,
-                text: lastStep?.text ?? '',
-                finishReason,
-                usage: totalUsage,
-                totalUsage,
-                runtimeContext,
-                toolsContext:
-                  toolsContext as unknown as InferToolSetContext<TTools>,
-                output: undefined as TOutput,
-              });
+            const data: WorkflowExecutionData<TTools, TOutput> = {
+              messages,
+              steps,
+              toolCalls: allToolCalls,
+              toolResults: allToolResults,
+              finishReason,
+              totalUsage,
+              output: undefined as TOutput,
+            };
+            if (step != null) {
+              if (mode === 'generate') {
+                await mergedOnStepEnd?.(
+                  step as StepResult<TTools, TRuntimeContext>,
+                );
+              }
+              await telemetryDispatcher.onStepEnd?.(
+                normalizeStepForTelemetry(step),
+              );
             }
-            if (!wasAborted && steps.length > 0) {
-              const telemetrySteps = steps.map(normalizeStepForTelemetry);
-              const lastTelemetryStep =
-                telemetrySteps[telemetrySteps.length - 1];
-              await telemetryDispatcher.onEnd?.({
-                ...lastTelemetryStep,
-                steps: telemetrySteps,
-                usage: totalUsage,
-                totalUsage,
-              });
-            }
+            await notifyEnd(data, wasAborted);
 
             // Emit tool-approval-request chunks for tools that need approval
             // so useChat can show the approval UI
-            if (options.writable) {
-              if (allToolResults.length > 0) {
-                await writeToolResults(
-                  options.writable,
+            // Written when the stream is closed below.
+            if (allToolResults.length > 0) {
+              streamOutbox.push(
+                ...toolResultParts(
                   executedResults.map(r => ({
                     toolCallId: r.modelResult.toolCallId,
                     toolName: r.modelResult.toolName,
@@ -2534,88 +3394,66 @@ export class WorkflowAgent<
                     output: r.rawOutput,
                     isError: r.isError,
                   })),
-                );
-              }
-
-              const approvalToolCalls = pausedToolCalls.filter((_, i) => {
-                const tcIndex = nonProviderToolCalls.indexOf(
-                  pausedToolCalls[i],
-                );
-                return approvalNeeded[tcIndex];
-              });
-              if (approvalToolCalls.length > 0) {
-                // The signing step receives only a non-secret environment
-                // variable reference. It resolves the secret inside the step,
-                // and only the resulting signature is persisted in the stream.
-                const approvalRequests = await Promise.all(
-                  approvalToolCalls.map(async tc => {
-                    const approvalId = `approval-${tc.toolCallId}`;
-                    const signature =
-                      effectiveToolApprovalSecret == null
-                        ? undefined
-                        : await signWorkflowToolApproval({
-                            secret: effectiveToolApprovalSecret,
-                            approvalId,
-                            toolCallId: tc.toolCallId,
-                            toolName: tc.toolName,
-                            input: tc.input,
-                          });
-
-                    return {
-                      approvalId,
-                      toolCallId: tc.toolCallId,
-                      ...(signature != null ? { signature } : {}),
-                    };
-                  }),
-                );
-                await writeApprovalRequests(options.writable, approvalRequests);
-              }
+                ),
+              );
             }
+            streamOutbox.push(
+              ...toolOutputDeniedParts(deniedToolResults),
+              ...approvalRequestParts(approvalMessages),
+            );
 
-            // Close the stream before returning for paused tools
-            if (options.writable) {
-              const sendFinish = options.sendFinish ?? true;
-              const preventClose = options.preventClose ?? false;
-              if (sendFinish || !preventClose) {
-                await closeStream(options.writable, preventClose, sendFinish);
-              }
-            }
-
+            await closeOutput();
             return {
-              messages,
-              steps,
-              toolCalls: allToolCalls,
-              toolResults: allToolResults,
-              finishReason,
-              totalUsage,
-              output: undefined as TOutput,
+              data,
+              outcome: { status: 'completed' },
+              initialResponseMessages,
             };
           }
 
-          // Execute client tools (all have execute functions at this point)
-          const clientToolResults = await Promise.all(
-            nonProviderToolCalls.map(
-              (toolCall): Promise<WorkflowToolExecutionResult> =>
-                executeToolWithCallbacks(
-                  toolCall,
-                  effectiveTools as ToolSet,
-                  iterMessages,
-                  toolsContext,
-                  currentStepNumber,
-                  toolExecutionSandbox,
-                ),
-            ),
-          );
+          // Execute client tools (all have execute functions at this point).
+          // The tool calls that the model step left to the workflow are
+          // written meanwhile, so that they show while the tools run.
+          const deferredToolCallsWritten =
+            executableToolCalls.length > 0 && streamOutbox.hasParts()
+              ? streamOutbox.flush()
+              : undefined;
+          let clientToolResults: Awaited<
+            ReturnType<typeof executeToolWithCallbacks>
+          >[];
+          try {
+            [clientToolResults] = await Promise.all([
+              mapWithConcurrency({
+                items: executableToolCalls,
+                concurrency: toolCallConcurrency,
+                abortSignal: effectiveAbortSignal,
+                execute: toolCall =>
+                  executeToolWithCallbacks(
+                    toolCall,
+                    stepTools,
+                    getStepToolMessages,
+                    toolsContext,
+                    currentStepNumber,
+                    toolExecutionSandbox,
+                  ),
+              }),
+              deferredToolCallsWritten,
+            ]);
+          } catch (error) {
+            // The write holds the stream until it settles, and what handles
+            // this error writes to the stream too.
+            await deferredToolCallsWritten?.catch(() => {});
+            throw error;
+          }
 
           // For provider-executed tools, use the results from the stream
           const providerToolResultEntries = await Promise.all(
-            providerToolCalls.map(async toolCall => ({
+            providerToolCallsForResults.map(async toolCall => ({
               toolCall,
               result: await resolveProviderToolResult(
                 toolCall,
-                providerExecutedToolResults,
-                effectiveTools as ToolSet,
-                download,
+                capturedProviderToolResults,
+                stepTools,
+                workflowDownload,
               ),
             })),
           );
@@ -2627,7 +3465,7 @@ export class WorkflowAgent<
                     recordProviderExecutedToolTelemetry(
                       toolCall,
                       result,
-                      iterMessages,
+                      getStepToolMessages,
                       currentStepNumber,
                     ),
                   ],
@@ -2636,9 +3474,9 @@ export class WorkflowAgent<
           const providerToolResults = providerToolResultEntries.flatMap(
             ({ result }) => (result == null ? [] : [result]),
           );
-          const continuationInvalidToolResults = invalidToolCalls.map(
-            createInvalidToolResult,
-          );
+          const continuationInvalidToolResults = invalidToolCalls
+            .filter(toolCall => !toolCall.providerExecuted)
+            .map(createInvalidToolResult);
 
           // Combine executable/provider results in the original order,
           // while preserving invalid tool calls as error results for the
@@ -2654,6 +3492,17 @@ export class WorkflowAgent<
             if (providerResult) return [providerResult];
             return [];
           });
+          const currentToolCallIds = new Set(
+            toolCalls.map(toolCall => toolCall.toolCallId),
+          );
+          executedToolResults.push(
+            ...providerToolResults.filter(
+              result => !currentToolCallIds.has(result.modelResult.toolCallId),
+            ),
+          );
+          const deniedToolResultByToolCallId = new Map(
+            deniedToolResults.map(result => [result.toolCallId, result]),
+          );
           const continuationToolResults = toolCalls.flatMap(tc => {
             const invalidResult = continuationInvalidToolResults.find(
               r => r.toolCallId === tc.toolCallId,
@@ -2663,15 +3512,28 @@ export class WorkflowAgent<
               r => r.modelResult.toolCallId === tc.toolCallId,
             );
             if (executedResult) return [executedResult.modelResult];
+            const deniedResult = deniedToolResultByToolCallId.get(
+              tc.toolCallId,
+            );
+            if (deniedResult) return [deniedResult];
             return [];
           });
+          continuationToolResults.push(
+            ...providerToolResults.flatMap(result =>
+              currentToolCallIds.has(result.modelResult.toolCallId)
+                ? []
+                : [result.modelResult],
+            ),
+          );
 
           // Write tool results and step boundaries to the stream so the UI can
           // transition tool parts to the appropriate output state and properly
           // separate multi-step model calls in the message history.
-          if (options.writable) {
-            await writeToolResults(
-              options.writable,
+          // The next model step writes these before its own output, or the
+          // end of the stream does when no model step follows.
+          streamOutbox.push(
+            ...toolOutputDeniedParts(deniedToolResults),
+            ...toolResultParts(
               executedToolResults.map(r => ({
                 toolCallId: r.modelResult.toolCallId,
                 toolName: r.modelResult.toolName,
@@ -2681,9 +3543,14 @@ export class WorkflowAgent<
                 output: r.rawOutput,
                 isError: r.isError,
               })),
-              true,
-            );
-          }
+            ),
+            // Step boundaries, so the UI message history properly separates
+            // the tool call step from the subsequent text step. This ensures
+            // convertToModelMessages creates separate assistant messages for
+            // tool calls and text responses.
+            { type: 'finish-step' },
+            { type: 'start-step' },
+          );
 
           // Track the tool calls and results for this step
           lastStepToolCalls = toolCalls.map(tc => ({
@@ -2702,7 +3569,12 @@ export class WorkflowAgent<
             output: r.rawOutput,
           }));
 
-          addToolResultsToStep(step, executedToolResults);
+          step?.content.push(
+            ...automaticApprovals.requests,
+            ...automaticApprovals.responses,
+          );
+
+          addToolResultsToStep(step, executedToolResults, mode);
 
           result = await iterator.next(continuationToolResults);
         } else {
@@ -2726,45 +3598,57 @@ export class WorkflowAgent<
         } else {
           finalMessages = result.value.messages;
           wasAborted = true;
-          if (options.onAbort) {
-            await options.onAbort({ steps });
-          }
+          await mergedOnAbort({ steps });
         }
       }
     } catch (error) {
       encounteredError = error;
       hasEncounteredError = true;
-      // Check if this is an abort error
-      if (isAbortError(error)) {
+      // In generate mode a failed model step is rethrown here, including the
+      // reason the call was aborted with. An abort reason is an ordinary error,
+      // so an aborted call signal also marks the run as aborted. Stream mode
+      // needs no signal check here, because its model steps report aborts as
+      // step data.
+      if (
+        isAbortError(error) ||
+        (mode === 'generate' && effectiveAbortSignal?.aborted)
+      ) {
         wasAborted = true;
-        if (options.onAbort) {
-          await options.onAbort({ steps });
-        }
-      } else if (options.onError) {
+        await mergedOnAbort({ steps });
+      } else {
         // Call onError for non-abort errors (including tool execution errors)
-        await options.onError({ error });
+        await mergedOnError({ error });
       }
       await telemetryDispatcher.onError?.(error);
       // Don't throw yet - we want to call onEnd first
     }
 
     if (hasTerminalError) {
-      if (options.onError) {
-        await options.onError({ error: terminalError });
-      }
+      await mergedOnError({ error: terminalError });
       await telemetryDispatcher.onError?.(terminalError);
     }
 
+    // The default stop condition records the limit in workflow context, where
+    // replay evaluates it again. Logging runs in a step so replay does not
+    // repeat the warning.
+    if (defaultStepLimit?.stopped && steps.length > 0) {
+      const defaultLimitStep = steps[steps.length - 1];
+      await logDefaultStepLimitWarning({
+        stepCount: defaultStepLimit.stepCount,
+        provider: defaultLimitStep.model.provider,
+        modelId: defaultLimitStep.model.modelId,
+      });
+    }
+
     // Use the final messages from the iterator, or fall back to standardized messages
-    const messages = (finalMessages ??
-      prompt.messages) as unknown as ModelMessage[];
+    const messages = finalMessages ?? prompt.messages;
 
     // Parse structured output if output is specified (stream-level overrides constructor default)
     const effectiveOutput = (options.output ?? this.output) as
       | OutputSpecification<TOutput, TPartialOutput>
       | undefined;
     let experimentalOutput: TOutput = undefined as TOutput;
-    if (effectiveOutput && steps.length > 0) {
+    if (mode === 'stream' && effectiveOutput && steps.length > 0) {
       const lastStep = steps[steps.length - 1];
       const text = lastStep.text;
       if (text) {
@@ -2792,73 +3676,111 @@ export class WorkflowAgent<
     const totalUsage = aggregateUsage(steps);
     const finishReason = lastStep?.finishReason ?? 'other';
 
-    // Call onEnd callback if provided (always call, even on errors, but not on abort)
-    if (mergedOnEnd && !wasAborted) {
-      await mergedOnEnd({
-        steps,
-        messages: messages as ModelMessage[],
-        text: lastStep?.text ?? '',
-        finishReason,
-        usage: totalUsage,
-        totalUsage,
-        runtimeContext,
-        toolsContext: toolsContext as unknown as InferToolSetContext<TTools>,
-        output: experimentalOutput,
-      });
-    }
-    if (!wasAborted && steps.length > 0) {
-      const telemetrySteps = steps.map(normalizeStepForTelemetry);
-      const lastTelemetryStep = telemetrySteps[telemetrySteps.length - 1];
-      await telemetryDispatcher.onEnd?.({
-        ...lastTelemetryStep,
-        steps: telemetrySteps,
-        usage: totalUsage,
-        totalUsage,
-      });
-    }
-
-    // Re-throw any error that occurred
-    if (hasEncounteredError) {
-      // Close the stream before throwing
-      if (options.writable) {
-        const sendFinish = options.sendFinish ?? true;
-        const preventClose = options.preventClose ?? false;
-        if (sendFinish || !preventClose) {
-          await closeStream(options.writable, preventClose, sendFinish);
-        }
-      }
-      throw encounteredError;
-    }
-
-    // Close the writable stream
-    if (options.writable) {
-      const sendFinish = options.sendFinish ?? true;
-      const preventClose = options.preventClose ?? false;
-      if (sendFinish || !preventClose) {
-        await closeStream(options.writable, preventClose, sendFinish);
-      }
-    }
-
-    return {
-      messages: messages as ModelMessage[],
+    const data: WorkflowExecutionData<TTools, TOutput> = {
+      messages,
       steps,
       toolCalls: lastStepToolCalls,
       toolResults: lastStepToolResults,
       finishReason,
       totalUsage,
       output: experimentalOutput,
-      ...(hasTerminalError ? { error: terminalError } : {}),
     };
+    if (mode === 'stream' || (!hasEncounteredError && !hasTerminalError))
+      await notifyEnd(data, wasAborted);
+    await closeOutput();
+
+    const outcome: WorkflowExecutionOutcome = hasEncounteredError
+      ? wasAborted
+        ? { status: 'aborted', rejection: { value: encounteredError } }
+        : { status: 'failed', source: 'execution', error: encounteredError }
+      : hasTerminalError
+        ? { status: 'failed', source: 'model-stream', error: terminalError }
+        : wasAborted
+          ? { status: 'aborted' }
+          : { status: 'completed' };
+    return {
+      data,
+      outcome,
+      initialResponseMessages,
+      ...(outcome.status === 'aborted' ? { abortReason: abortReason() } : {}),
+    };
+
+    async function notifyEnd(
+      data: WorkflowExecutionData<TTools, TOutput>,
+      aborted: boolean,
+    ) {
+      if (aborted) return;
+      if (mergedOnEnd) {
+        await mergedOnEnd({
+          steps: data.steps,
+          messages: data.messages,
+          text: data.steps.at(-1)?.text ?? '',
+          finishReason: data.finishReason,
+          usage: data.totalUsage,
+          totalUsage: data.totalUsage,
+          runtimeContext,
+          toolsContext: toolsContext as unknown as InferToolSetContext<TTools>,
+          output: data.output,
+        });
+      }
+      if (data.steps.length > 0) {
+        const telemetrySteps = data.steps.map(normalizeStepForTelemetry);
+        await telemetryDispatcher.onEnd?.({
+          ...telemetrySteps[telemetrySteps.length - 1],
+          steps: telemetrySteps,
+          usage: data.totalUsage,
+          totalUsage: data.totalUsage,
+        });
+      }
+    }
+
+    // One step writes everything that is still held, the finish chunk, and
+    // closes the stream.
+    async function closeOutput() {
+      if (options.sendFinish ?? true) {
+        streamOutbox.push({ type: 'finish' });
+      }
+      await streamOutbox.flush({ close: !(options.preventClose ?? false) });
+    }
   }
 }
 
-function getModelInfo(model: LanguageModel): {
-  provider: string;
-  modelId: string;
-} {
-  return typeof model === 'string'
-    ? { provider: model.split('/')[0] ?? 'gateway', modelId: model }
-    : { provider: model.provider, modelId: model.modelId };
+/**
+ * Telemetry recorded during a durable run, reported when the run ends.
+ */
+interface WorkflowAgentTelemetryReport {
+  recorder?: ReturnType<typeof createWorkflowAgentTelemetryRecorder>;
+  telemetry?: TelemetryOptions<any, any>;
+}
+
+async function reportRecordedTelemetry({
+  recorder,
+  telemetry,
+}: WorkflowAgentTelemetryReport): Promise<void> {
+  if (
+    recorder == null ||
+    recorder.events.length === 0 ||
+    recorder.contexts?.length === 0
+  )
+    return;
+
+  try {
+    await reportWorkflowAgentTelemetry({
+      telemetry: {
+        functionId: telemetry?.functionId,
+        recordInputs: telemetry?.recordInputs,
+        recordOutputs: telemetry?.recordOutputs,
+      },
+      events: recorder.events,
+      callId: recorder.callId,
+      contexts: recorder.contexts,
+      // A run that ended before its first model step has no contexts yet.
+      captureContexts:
+        recorder.contexts == null && recorder.hasModelStepStarted !== true,
+    });
+  } catch {
+    // Telemetry must never change the outcome of the run.
+  }
 }
 
 function normalizeStepForTelemetry<
@@ -2878,55 +3800,26 @@ function normalizeStepForTelemetry<
  * Aggregate token usage across all steps.
  */
 /**
- * Close the writable stream, optionally sending a finish chunk first.
- * This is a step function because writable.getWriter() and writable.close()
- * cannot be called in workflow context (sandbox limitation).
+ * The tool-approval-request chunks that useChat consumes to show the
+ * approval UI.
  */
-async function closeStream(
-  writable: WritableStream<any>,
-  preventClose?: boolean,
-  sendFinish?: boolean,
-) {
-  'use step';
-  if (sendFinish) {
-    const writer = writable.getWriter();
-    try {
-      await writer.write({ type: 'finish' });
-    } finally {
-      writer.releaseLock();
-    }
-  }
-  if (!preventClose) {
-    await writable.close();
-  }
-}
-
-/**
- * Write tool-approval-request chunks to the writable stream.
- * These are consumed by useChat to show the approval UI.
- */
-async function writeApprovalRequests(
-  writable: WritableStream<any>,
+function approvalRequestParts(
   approvalRequests: Array<{
     approvalId: string;
     toolCallId: string;
     signature?: string;
+    inputSchemaInput?: unknown;
   }>,
-) {
-  'use step';
-  const writer = writable.getWriter();
-  try {
-    for (const request of approvalRequests) {
-      await writer.write({
-        type: 'tool-approval-request',
-        approvalId: request.approvalId,
-        toolCallId: request.toolCallId,
-        ...(request.signature != null ? { signature: request.signature } : {}),
-      });
-    }
-  } finally {
-    writer.releaseLock();
-  }
+): Array<ModelCallStreamPart> {
+  return approvalRequests.map(request => ({
+    type: 'tool-approval-request',
+    approvalId: request.approvalId,
+    toolCallId: request.toolCallId,
+    ...(request.signature != null ? { signature: request.signature } : {}),
+    ...(request.inputSchemaInput !== undefined
+      ? { inputSchemaInput: request.inputSchemaInput }
+      : {}),
+  }));
 }
 
 async function signWorkflowToolApproval({
@@ -3039,8 +3932,10 @@ function getWorkflowToolApprovalSecret({
   return secret;
 }
 
-async function writeToolResults(
-  writable: WritableStream<any>,
+/**
+ * The stream parts that move tool parts in the UI to their output state.
+ */
+function toolResultParts(
   results: Array<{
     toolCallId: string;
     toolName: string;
@@ -3048,98 +3943,63 @@ async function writeToolResults(
     output: unknown;
     isError: boolean;
   }>,
-  writeStepBoundary = false,
-) {
-  'use step';
-  const writer = writable.getWriter();
-  try {
-    for (const r of results) {
-      await writer.write(
-        r.isError
-          ? {
-              type: 'tool-error',
-              toolCallId: r.toolCallId,
-              toolName: r.toolName,
-              input: r.input,
-              error: r.output,
-            }
-          : {
-              type: 'tool-result',
-              toolCallId: r.toolCallId,
-              toolName: r.toolName,
-              input: r.input,
-              output: r.output,
-            },
-      );
-    }
-    if (writeStepBoundary) {
-      // Emit step boundaries so the UI message history properly separates
-      // the tool call step from the subsequent text step. This ensures
-      // convertToModelMessages creates separate assistant messages for
-      // tool calls and text responses.
-      await writer.write({ type: 'finish-step' });
-      await writer.write({ type: 'start-step' });
-    }
-  } finally {
-    writer.releaseLock();
-  }
+): Array<ModelCallStreamPart> {
+  return results.map(
+    r =>
+      (r.isError
+        ? {
+            type: 'tool-error',
+            toolCallId: r.toolCallId,
+            toolName: r.toolName,
+            input: r.input,
+            error: r.output,
+          }
+        : {
+            type: 'tool-result',
+            toolCallId: r.toolCallId,
+            toolName: r.toolName,
+            input: r.input,
+            output: r.output,
+          }) as ModelCallStreamPart,
+  );
 }
 
-async function writeApprovalToolResults(
-  writable: WritableStream<any>,
-  approvedResults: Array<{
-    toolCallId: string;
-    toolName: string;
-    input: unknown;
-    output: unknown;
-  }>,
+/**
+ * The tool-output-denied chunks for tool calls that were denied.
+ */
+function toolOutputDeniedParts(
   deniedResults: Array<{ toolCallId: string }>,
-) {
-  'use step';
-  const writer = writable.getWriter();
+): Array<ModelCallStreamPart> {
+  return deniedResults.map(result => ({
+    type: 'tool-output-denied',
+    toolCallId: result.toolCallId,
+  }));
+}
+
+function isInWorkflow(): boolean {
   try {
-    for (const r of approvedResults) {
-      await writer.write({
-        type: 'tool-result',
-        toolCallId: r.toolCallId,
-        toolName: r.toolName,
-        input: r.input,
-        output: r.output,
-      });
-    }
-    for (const r of deniedResults) {
-      await writer.write({
-        type: 'tool-output-denied',
-        toolCallId: r.toolCallId,
-      });
-    }
-    await writer.write({ type: 'finish-step' });
-    await writer.write({ type: 'start-step' });
-  } finally {
-    writer.releaseLock();
+    getWorkflowMetadata();
+    return true;
+  } catch {
+    return false;
   }
 }
 
+/**
+ * Sums the usage of all steps the same way `generateText` and `streamText`
+ * do: token details are kept, and a count that no step reported stays
+ * `undefined` instead of becoming `0`.
+ */
 function aggregateUsage(steps: StepResult<any, any>[]): LanguageModelUsage {
-  let inputTokens = 0;
-  let outputTokens = 0;
-  for (const step of steps) {
-    inputTokens += step.usage?.inputTokens ?? 0;
-    outputTokens += step.usage?.outputTokens ?? 0;
-  }
-  return {
-    inputTokens,
-    outputTokens,
-    totalTokens: inputTokens + outputTokens,
-  } as LanguageModelUsage;
+  return steps.reduce(
+    (usage, step) => addLanguageModelUsage(usage, step.usage),
+    createNullLanguageModelUsage(),
+  );
 }
 
 async function resolveProviderToolResult(
   toolCall: { toolCallId: string; toolName: string; input: unknown },
-  providerExecutedToolResults?: Map<
-    string,
-    { toolCallId: string; toolName: string; result: unknown; isError?: boolean }
-  >,
+  providerExecutedToolResults?: Map<string, ProviderExecutedToolResult>,
   tools?: ToolSet,
   download?: DownloadFunction,
 ): Promise<WorkflowToolExecutionResult | undefined> {
@@ -3174,11 +4034,7 @@ async function resolveProviderToolResult(
   }
 
   const result = streamResult.result;
-  const errorMode = streamResult.isError
-    ? typeof result === 'string'
-      ? 'text'
-      : 'json'
-    : 'none';
+  const errorMode = streamResult.isError ? 'json' : 'none';
 
   return {
     modelResult: {
@@ -3195,10 +4051,62 @@ async function resolveProviderToolResult(
         supportedUrls: {},
         download,
       }),
+      ...(streamResult.providerMetadata != null
+        ? { providerOptions: streamResult.providerMetadata }
+        : {}),
     },
     rawOutput: result,
     isError: streamResult.isError === true,
   };
+}
+
+/**
+ * Creates the approval request and response parts for tool calls that the
+ * approval configuration approved or denied. These parts are added to the step
+ * content, like in `generateText` and `streamText`, and the loop continues
+ * without waiting for the user.
+ */
+function createAutomaticApprovalParts(
+  toolCalls: ParsedToolCall[],
+  statuses: Array<{ type: string; reason?: string }>,
+): {
+  requests: Array<ToolApprovalRequestOutput<ToolSet>>;
+  responses: Array<ToolApprovalResponseOutput<ToolSet>>;
+} {
+  const requests: Array<ToolApprovalRequestOutput<ToolSet>> = [];
+  const responses: Array<ToolApprovalResponseOutput<ToolSet>> = [];
+
+  for (const [index, toolCall] of toolCalls.entries()) {
+    const status = statuses[index];
+    if (status.type !== 'approved' && status.type !== 'denied') {
+      continue;
+    }
+
+    const { inputSchemaInput: _inputSchemaInput, ...toolCallWithoutInput } =
+      toolCall;
+    const approvalId = `approval-${toolCall.toolCallId}`;
+    const typedToolCall = {
+      ...toolCallWithoutInput,
+      type: 'tool-call' as const,
+    } as StepResult<ToolSet>['toolCalls'][number];
+
+    requests.push({
+      type: 'tool-approval-request',
+      approvalId,
+      toolCall: typedToolCall,
+      isAutomatic: true,
+    });
+    responses.push({
+      type: 'tool-approval-response',
+      approvalId,
+      toolCall: typedToolCall,
+      approved: status.type === 'approved',
+      reason: status.reason,
+      providerExecuted: toolCall.providerExecuted,
+    });
+  }
+
+  return { requests, responses };
 }
 
 function createInvalidToolResult(toolCall: {
@@ -3217,18 +4125,19 @@ function createInvalidToolResult(toolCall: {
   };
 }
 
-function getToolCallbackMessages(
-  messages: LanguageModelV4Prompt,
-): ModelMessage[] {
-  const withoutAssistantToolCall =
-    messages.at(-1)?.role === 'assistant' ? messages.slice(0, -1) : messages;
-  return withoutAssistantToolCall as unknown as ModelMessage[];
+function isAsyncIterable(value: unknown): value is AsyncIterable<unknown> {
+  return (
+    value != null &&
+    typeof (value as { [Symbol.asyncIterator]?: unknown })[
+      Symbol.asyncIterator
+    ] === 'function'
+  );
 }
 
 async function executeTool(
   toolCall: { toolCallId: string; toolName: string; input: unknown },
   tools: ToolSet,
-  messages: LanguageModelV4Prompt,
+  messages: ModelMessage[],
   context?: unknown,
   abortSignal?: AbortSignal,
   download?: DownloadFunction,
@@ -3253,7 +4162,7 @@ async function executeTool(
     // When the execute function is a workflow step (marked with 'use step'),
     // the step system captures `this` for serialization, causing failures.
     const { execute } = tool;
-    toolResult = await execute(parsedInput, {
+    const result = execute(parsedInput, {
       toolCallId: toolCall.toolCallId,
       // Pass the conversation messages to the tool so it has context about the conversation
       messages,
@@ -3263,6 +4172,16 @@ async function executeTool(
       context,
       experimental_sandbox: sandbox,
     });
+    // For an async generator, the last yielded value is the tool result.
+    // Like in `ToolLoopAgent`, the earlier values are preliminary results,
+    // which are not written to the stream here.
+    if (isAsyncIterable(result)) {
+      for await (const output of result) {
+        toolResult = output;
+      }
+    } else {
+      toolResult = await result;
+    }
   } catch (error) {
     // Convert tool errors to error-text results sent back to the model,
     // allowing the agent to recover rather than killing the entire stream.
@@ -3307,5 +4226,54 @@ async function executeTool(
     },
     rawOutput: toolResult,
     isError: false,
+  };
+}
+
+function addApprovalRequestsToMessages(
+  messages: ModelMessage[],
+  requests: Array<{
+    type: 'tool-approval-request';
+    approvalId: string;
+    toolCallId: string;
+    isAutomatic?: boolean;
+    signature?: string;
+    inputSchemaInput?: unknown;
+  }>,
+): ModelMessage[] {
+  if (requests.length === 0) return messages;
+  const result = [...messages];
+  for (let index = result.length - 1; index >= 0; index--) {
+    const message = result[index];
+    if (message.role === 'assistant') {
+      result[index] = {
+        ...message,
+        content: [
+          ...(typeof message.content === 'string'
+            ? [{ type: 'text' as const, text: message.content }]
+            : message.content),
+          ...requests,
+        ],
+      };
+      return result;
+    }
+  }
+  result.unshift({ role: 'assistant', content: requests });
+  return result;
+}
+
+/**
+ * Creates the default stop condition for `generate()`. It records that the
+ * limit stopped the loop so the warning is logged after the loop ends.
+ */
+function createDefaultStepLimitStopCondition(limit: {
+  stepCount: number;
+  stopped: boolean;
+}): ModelStopCondition {
+  return ({ steps }) => {
+    if (steps.length !== limit.stepCount) {
+      return false;
+    }
+    limit.stopped = true;
+    return true;
   };
 }

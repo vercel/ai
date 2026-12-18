@@ -8,10 +8,13 @@ import {
   type SharedV4Warning,
 } from '@ai-sdk/provider';
 import {
+  lazySchema,
+  zodSchema,
   combineHeaders,
   convertImageModelFileToDataUri,
   createJsonErrorResponseHandler,
   createJsonResponseHandler,
+  encodePathSegment,
   getFromApi,
   getTopLevelMediaType,
   parseProviderOptions,
@@ -33,6 +36,8 @@ const HANDLED_PROVIDER_OPTIONS = new Set([
   'returnLastFrame',
   'serviceTier',
   'draft',
+  'omniReferenceTaskType',
+  'outputFormat',
   'lastFrameImage',
   'referenceImages',
   'referenceVideos',
@@ -42,6 +47,8 @@ const HANDLED_PROVIDER_OPTIONS = new Set([
 ]);
 
 const RESOLUTION_MAP: Record<string, string> = {
+  '854x480': '480p',
+  '480x854': '480p',
   '864x496': '480p',
   '496x864': '480p',
   '752x560': '480p',
@@ -82,6 +89,12 @@ const RESOLUTION_MAP: Record<string, string> = {
   '1088x1920': '1080p',
   '2176x928': '1080p',
   '928x2176': '1080p',
+  '3840x2160': '4k',
+  '2160x3840': '4k',
+  '3326x2494': '4k',
+  '2494x3326': '4k',
+  '2880x2880': '4k',
+  '4398x1886': '4k',
 };
 
 interface ByteDanceVideoModelConfig extends ByteDanceConfig {
@@ -106,6 +119,9 @@ function resolveStartImage(
 const isVideoFile = (f: VideoModelV4File) =>
   f.mediaType != null && getTopLevelMediaType(f.mediaType) === 'video';
 
+const isAudioFile = (f: VideoModelV4File) =>
+  f.mediaType != null && getTopLevelMediaType(f.mediaType) === 'audio';
+
 function resolveReferenceContent(
   options: VideoModelV4CallOptions,
   byteDanceOptions: ByteDanceVideoModelOptions | undefined,
@@ -125,15 +141,27 @@ function resolveReferenceContent(
           feature: 'inputReferences',
           details:
             'ByteDance requires an explicit mediaType to route URL references as ' +
-            'video or image. Pass { data: url, mediaType: "video/mp4" } for video ' +
+            'video, audio or image. Pass { data: url, mediaType: "video/mp4" } for video ' +
             'references. The reference was treated as an image.',
         });
       }
 
       const url = convertImageModelFileToDataUri(reference);
-      return isVideoFile(reference)
-        ? { type: 'video_url', video_url: { url }, role: 'reference_video' }
-        : { type: 'image_url', image_url: { url }, role: 'reference_image' };
+      if (isVideoFile(reference)) {
+        return {
+          type: 'video_url',
+          video_url: { url },
+          role: 'reference_video',
+        };
+      }
+      if (isAudioFile(reference)) {
+        return {
+          type: 'audio_url',
+          audio_url: { url },
+          role: 'reference_audio',
+        };
+      }
+      return { type: 'image_url', image_url: { url }, role: 'reference_image' };
     });
   }
 
@@ -192,11 +220,11 @@ export class ByteDanceVideoModel implements VideoModelV4 {
   }> {
     const warnings: SharedV4Warning[] = [];
 
-    const byteDanceOptions = (await parseProviderOptions({
+    const byteDanceOptions = await parseProviderOptions({
       provider: 'bytedance',
       providerOptions: options.providerOptions,
       schema: byteDanceVideoModelOptionsSchema,
-    })) as ByteDanceVideoModelOptions | undefined;
+    });
 
     // Polling is orchestrated by the AI SDK core via doStart/doStatus, so the
     // legacy provider-level poll options no longer have any effect.
@@ -253,7 +281,11 @@ export class ByteDanceVideoModel implements VideoModelV4 {
       content.push({
         type: 'image_url',
         image_url: { url: convertImageModelFileToDataUri(startImage) },
-        ...(lastFrameImageUrl != null ? { role: 'first_frame' } : {}),
+        ...(lastFrameImageUrl != null
+          ? { role: 'first_frame' }
+          : referenceContent.length > 0
+            ? { role: 'reference_image' }
+            : {}),
       });
     }
 
@@ -297,7 +329,7 @@ export class ByteDanceVideoModel implements VideoModelV4 {
       body.duration = options.duration;
     }
 
-    if (options.seed) {
+    if (options.seed != null) {
       body.seed = options.seed;
     }
 
@@ -331,6 +363,12 @@ export class ByteDanceVideoModel implements VideoModelV4 {
       }
       if (byteDanceOptions.draft != null) {
         body.draft = byteDanceOptions.draft;
+      }
+      if (byteDanceOptions.omniReferenceTaskType != null) {
+        body.omni_reference_task_type = byteDanceOptions.omniReferenceTaskType;
+      }
+      if (byteDanceOptions.outputFormat != null) {
+        body.output_format = byteDanceOptions.outputFormat;
       }
       // Pass through any additional options not explicitly handled
       for (const [key, value] of Object.entries(byteDanceOptions)) {
@@ -397,7 +435,7 @@ export class ByteDanceVideoModel implements VideoModelV4 {
     const { taskId } = options.operation as { taskId: string };
 
     const { value: statusResponse, responseHeaders } = await getFromApi({
-      url: `${this.config.baseURL}/contents/generations/tasks/${taskId}`,
+      url: `${this.config.baseURL}/contents/generations/tasks/${encodePathSegment(taskId)}`,
       validateUrl: true,
       trustedOrigin: this.config.baseURL,
       headers: combineHeaders(
@@ -428,7 +466,10 @@ export class ByteDanceVideoModel implements VideoModelV4 {
           {
             type: 'url',
             url: videoUrl,
-            mediaType: 'video/mp4',
+            mediaType:
+              statusResponse.output_format === 'mov'
+                ? 'video/quicktime'
+                : 'video/mp4',
           },
         ],
         warnings: [],
@@ -485,43 +526,56 @@ export class ByteDanceVideoModel implements VideoModelV4 {
   }
 }
 
-const byteDanceTaskResponseSchema = z.object({
-  id: z.string().nullish(),
-});
+const byteDanceTaskResponseSchema = lazySchema(() =>
+  zodSchema(
+    z.object({
+      id: z.string().nullish(),
+    }),
+  ),
+);
 
-const byteDanceStatusResponseSchema = z.object({
-  id: z.string().nullish(),
-  model: z.string().nullish(),
-  status: z.string(),
-  content: z
-    .object({
-      video_url: z.string().nullish(),
-      last_frame_url: z.string().nullish(),
-    })
-    .nullish(),
-  usage: z
-    .object({
-      completion_tokens: z.number().nullish(),
-    })
-    .nullish(),
-  // Present on failed tasks (the HTTP response itself is still 200).
-  error: z
-    .object({
-      code: z.string().nullish(),
+const byteDanceStatusResponseSchema = lazySchema(() =>
+  zodSchema(
+    z.object({
+      id: z.string().nullish(),
+      model: z.string().nullish(),
+      status: z.string(),
+      output_format: z.string().nullish(),
+      content: z
+        .object({
+          video_url: z.string().nullish(),
+          last_frame_url: z.string().nullish(),
+        })
+        .nullish(),
+      usage: z
+        .object({
+          completion_tokens: z.number().nullish(),
+        })
+        .nullish(),
+      // Present on failed tasks (the HTTP response itself is still 200).
+      error: z
+        .object({
+          code: z.string().nullish(),
+          message: z.string().nullish(),
+        })
+        .nullish(),
+    }),
+  ),
+);
+
+const byteDanceErrorSchema = lazySchema(() =>
+  zodSchema(
+    z.object({
+      error: z
+        .object({
+          message: z.string(),
+          code: z.string().nullish(),
+        })
+        .nullish(),
       message: z.string().nullish(),
-    })
-    .nullish(),
-});
-
-const byteDanceErrorSchema = z.object({
-  error: z
-    .object({
-      message: z.string(),
-      code: z.string().nullish(),
-    })
-    .nullish(),
-  message: z.string().nullish(),
-});
+    }),
+  ),
+);
 
 const byteDanceFailedResponseHandler = createJsonErrorResponseHandler({
   errorSchema: byteDanceErrorSchema,

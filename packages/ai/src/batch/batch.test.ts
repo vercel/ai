@@ -6,9 +6,14 @@ import {
   type LanguageModelV4Usage,
 } from '@ai-sdk/provider';
 import { jsonSchema } from '@ai-sdk/provider-utils';
-import { convertArrayToReadableStream } from '@ai-sdk/provider-utils/test';
-import { describe, expect, it, vi } from 'vitest';
+import {
+  convertArrayToReadableStream,
+  convertReadableStreamToArray,
+} from '@ai-sdk/provider-utils/test';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod/v4';
 import { InvalidArgumentError } from '../error/invalid-argument-error';
+import { Output } from '../generate-text';
 import { MockProviderV4 } from '../test/mock-provider-v4';
 import {
   cancelBatch,
@@ -18,6 +23,11 @@ import {
   startBatch,
 } from './batch';
 import type { BatchReference } from './batch-types';
+
+type MockBatchModelIds = {
+  text: string;
+  image: string;
+};
 
 vi.mock('../version', () => ({ VERSION: '0.0.0-test' }));
 
@@ -52,12 +62,12 @@ function createMockBatchApi({
   doCancelBatch,
   doListBatches,
 }: {
-  doStartBatch?: BatchV4['doStartBatch'];
-  doGetBatchStatus?: BatchV4['doGetBatchStatus'];
-  doGetBatchResults?: BatchV4['doGetBatchResults'];
-  doCancelBatch?: BatchV4['doCancelBatch'];
-  doListBatches?: BatchV4['doListBatches'];
-} = {}): BatchV4 {
+  doStartBatch?: BatchV4<MockBatchModelIds>['doStartBatch'];
+  doGetBatchStatus?: BatchV4<MockBatchModelIds>['doGetBatchStatus'];
+  doGetBatchResults?: BatchV4<MockBatchModelIds>['doGetBatchResults'];
+  doCancelBatch?: BatchV4<MockBatchModelIds>['doCancelBatch'];
+  doListBatches?: BatchV4<MockBatchModelIds>['doListBatches'];
+} = {}): BatchV4<MockBatchModelIds> {
   return {
     specificationVersion: 'v4',
     provider: 'mock-provider',
@@ -179,8 +189,11 @@ describe('startBatch', () => {
         requests: [
           {
             id: 'request-1',
-            type: 'image',
-          } as never,
+            // @ts-expect-error intentionally testing an unknown future type
+            type: 'audio',
+            model: 'audio-model',
+            prompt: 'Hello',
+          },
         ],
       }),
     ).rejects.toMatchObject({
@@ -189,6 +202,47 @@ describe('startBatch', () => {
     });
 
     expect(doStartBatch).not.toHaveBeenCalled();
+  });
+
+  it('normalizes image requests before starting a batch', async () => {
+    const doStartBatch = vi.fn(createMockBatchApi().doStartBatch);
+    const batchApi = createMockBatchApi({ doStartBatch });
+
+    await startBatch({
+      provider: batchApi,
+      requests: [
+        {
+          id: 'request-1',
+          type: 'image',
+          model: 'image-model',
+          prompt: 'A red panda',
+          n: 2,
+          aspectRatio: '16:9',
+        },
+      ],
+    });
+
+    expect(doStartBatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        requests: [
+          {
+            id: 'request-1',
+            type: 'image',
+            modelId: 'image-model',
+            options: {
+              prompt: 'A red panda',
+              n: 2,
+              size: undefined,
+              aspectRatio: '16:9',
+              seed: undefined,
+              files: undefined,
+              mask: undefined,
+              providerOptions: {},
+            },
+          },
+        ],
+      }),
+    );
   });
 
   it('uses the global default provider when provider is omitted', async () => {
@@ -519,6 +573,81 @@ describe('startBatch', () => {
     });
   });
 
+  it('sends the response format of the output specification with every text request', async () => {
+    const calls: Array<Parameters<BatchV4['doStartBatch']>[0]> = [];
+    const batchApi = createMockBatchApi({
+      doStartBatch: async options => {
+        calls.push(options);
+        return { batchId: 'batch-123', status: 'pending', warnings: [] };
+      },
+    });
+
+    await startBatch({
+      provider: batchApi,
+      output: Output.object({ schema: z.object({ text: z.string() }) }),
+      requests: [
+        {
+          id: 'request-1',
+          type: 'text',
+          model: 'mock-model-id',
+          prompt: 'translate',
+        },
+        {
+          id: 'request-2',
+          type: 'text',
+          model: 'mock-model-id',
+          prompt: 'translate',
+        },
+        {
+          id: 'request-3',
+          type: 'image',
+          model: 'mock-image-model-id',
+          prompt: 'a cat',
+        },
+      ],
+    });
+
+    for (const request of calls[0].requests.slice(0, 2)) {
+      expect(request.options).toMatchObject({
+        responseFormat: {
+          type: 'json',
+          schema: {
+            type: 'object',
+            properties: { text: { type: 'string' } },
+          },
+        },
+      });
+    }
+    expect(calls[0].requests[2].options).not.toHaveProperty('responseFormat');
+  });
+
+  it('does not send a response format without an output specification', async () => {
+    const calls: Array<Parameters<BatchV4['doStartBatch']>[0]> = [];
+    const batchApi = createMockBatchApi({
+      doStartBatch: async options => {
+        calls.push(options);
+        return { batchId: 'batch-123', status: 'pending', warnings: [] };
+      },
+    });
+
+    await startBatch({
+      provider: batchApi,
+      requests: [
+        {
+          id: 'request-1',
+          type: 'text',
+          model: 'mock-model-id',
+          prompt: 'translate',
+        },
+      ],
+    });
+
+    expect(
+      (calls[0].requests[0].options as { responseFormat?: unknown })
+        .responseFormat,
+    ).toBeUndefined();
+  });
+
   it('rejects incompatible definitions for the same tool name', async () => {
     const batchApi = createMockBatchApi();
 
@@ -609,18 +738,6 @@ describe('getBatchStatus', () => {
       }),
     ).rejects.toBeInstanceOf(InvalidArgumentError);
   });
-
-  it('rejects a version 1 batch reference', async () => {
-    await expect(
-      getBatchStatus({
-        provider: createMockBatchApi(),
-        batch: {
-          ...batchReference,
-          version: 1,
-        } as unknown as BatchReference,
-      }),
-    ).rejects.toBeInstanceOf(InvalidArgumentError);
-  });
 });
 
 describe('getBatchResults', () => {
@@ -671,9 +788,10 @@ describe('getBatchResults', () => {
       items.push(item);
     }
 
-    expect(items.every(item => !('type' in item))).toBe(true);
+    expect(items.every(item => item.type === 'text')).toBe(true);
     expect(items).toMatchObject([
       {
+        type: 'text',
         content: [{ text: 'Paris', type: 'text' }],
         id: 'request-1',
         status: 'succeeded',
@@ -693,6 +811,7 @@ describe('getBatchResults', () => {
         providerMetadata: { mock: { result: true } },
       },
       {
+        type: 'text',
         id: 'request-2',
         status: 'failed',
         error: { message: 'request failed', code: 'bad_request' },
@@ -747,11 +866,13 @@ describe('getBatchResults', () => {
 
     expect(items).toEqual([
       {
+        type: 'text',
         content: [
           {
             dynamic: true,
             input: { city: 'Paris' },
             providerExecuted: true,
+            providerMetadata: undefined,
             toolCallId: 'call-1',
             toolName: 'weather',
             type: 'tool-call',
@@ -789,6 +910,106 @@ describe('getBatchResults', () => {
         },
       },
     ]);
+  });
+
+  it('normalizes successful image results', async () => {
+    const batchApi = createMockBatchApi({
+      doGetBatchResults: async () =>
+        convertArrayToReadableStream([
+          {
+            type: 'image',
+            id: 'image-1',
+            status: 'succeeded',
+            result: {
+              images: ['aGVsbG8='],
+              warnings: [],
+              response: {
+                timestamp: new Date('2026-09-09T12:00:00.000Z'),
+                modelId: 'image-model',
+                headers: { 'x-request-id': 'request-1' },
+              },
+              providerMetadata: {
+                mock: { images: [{ revisedPrompt: 'A vivid red panda' }] },
+              },
+              usage: { inputTokens: 2, outputTokens: 3, totalTokens: 5 },
+            },
+          },
+        ]),
+    });
+
+    const items = [];
+    for await (const item of getBatchResults({
+      provider: batchApi,
+      batch: batchReference,
+      maxRetries: 0,
+    })) {
+      items.push(item);
+    }
+
+    expect(items[0]).toMatchObject({
+      type: 'image',
+      id: 'image-1',
+      status: 'succeeded',
+      warnings: [],
+      response: {
+        timestamp: new Date('2026-09-09T12:00:00.000Z'),
+        modelId: 'image-model',
+      },
+      providerMetadata: {
+        mock: { images: [{ revisedPrompt: 'A vivid red panda' }] },
+      },
+      usage: { inputTokens: 2, outputTokens: 3, totalTokens: 5 },
+    });
+    const item = items[0];
+    if (item?.type !== 'image' || item.status !== 'succeeded') {
+      throw new Error('Expected a successful image result.');
+    }
+    expect(item.images[0].base64).toBe('aGVsbG8=');
+    expect(item.images[0].mediaType).toBe('image/png');
+    expect(item.images[0].providerMetadata).toEqual({
+      mock: { revisedPrompt: 'A vivid red panda' },
+    });
+  });
+
+  it('uses explicit mediaTypes on successful image batch results', async () => {
+    const svgBase64 = Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg"/>',
+    ).toString('base64');
+    const batchApi = createMockBatchApi({
+      doGetBatchResults: async () =>
+        convertArrayToReadableStream([
+          {
+            type: 'image',
+            id: 'image-svg',
+            status: 'succeeded',
+            result: {
+              images: [svgBase64],
+              mediaTypes: ['image/svg+xml'],
+              warnings: [],
+              response: {
+                timestamp: new Date('2026-09-09T12:00:00.000Z'),
+                modelId: 'image-model',
+                headers: {},
+              },
+            },
+          },
+        ]),
+    });
+
+    const items = [];
+    for await (const item of getBatchResults({
+      provider: batchApi,
+      batch: batchReference,
+      maxRetries: 0,
+    })) {
+      items.push(item);
+    }
+
+    const item = items[0];
+    if (item?.type !== 'image' || item.status !== 'succeeded') {
+      throw new Error('Expected a successful image result.');
+    }
+    expect(item.images[0].mediaType).toBe('image/svg+xml');
   });
 
   it('normalizes client tool calls with their definitions without executing them', async () => {
@@ -853,4 +1074,279 @@ describe('getBatchResults', () => {
       },
     ]);
   });
+
+  describe('output', () => {
+    const outputSchema = z.object({ text: z.string() });
+
+    function textItem(
+      id: string,
+      result: Partial<LanguageModelV4GenerateResult>,
+    ) {
+      return {
+        type: 'text' as const,
+        id,
+        status: 'succeeded' as const,
+        result: {
+          content: [{ type: 'text' as const, text: '' }],
+          finishReason: { unified: 'stop' as const, raw: 'stop' },
+          usage: testUsage,
+          warnings: [],
+          ...result,
+        },
+      };
+    }
+
+    async function collect(
+      items: Array<ReturnType<typeof textItem>>,
+      extra: { output?: ReturnType<typeof Output.object<{ text: string }>> },
+    ) {
+      const batchApi = createMockBatchApi({
+        doGetBatchResults: async () => convertArrayToReadableStream(items),
+      });
+      const results = [];
+      for await (const item of getBatchResults({
+        provider: batchApi,
+        batch: batchReference,
+        maxRetries: 0,
+        ...extra,
+      })) {
+        results.push(item);
+      }
+      return results;
+    }
+
+    it('parses and validates the text of successful items', async () => {
+      const results = await collect(
+        [
+          textItem('ok', {
+            content: [{ type: 'text', text: '{"text":"hello"}' }],
+          }),
+        ],
+        { output: Output.object({ schema: outputSchema }) },
+      );
+
+      expect(results).toMatchObject([
+        { id: 'ok', status: 'succeeded', text: '{"text":"hello"}' },
+      ]);
+      expect((results[0] as any).output).toEqual({ text: 'hello' });
+      expect((results[0] as any).outputError).toBeUndefined();
+    });
+
+    it('reports parse failures per item without dropping text and usage', async () => {
+      const results = await collect(
+        [
+          textItem('not-json', {
+            content: [{ type: 'text', text: 'oops' }],
+          }),
+          textItem('wrong-shape', {
+            content: [{ type: 'text', text: '{"text":1}' }],
+          }),
+          textItem('ok', {
+            content: [{ type: 'text', text: '{"text":"fine"}' }],
+          }),
+        ],
+        { output: Output.object({ schema: outputSchema }) },
+      );
+
+      expect(results).toMatchObject([
+        {
+          id: 'not-json',
+          status: 'succeeded',
+          text: 'oops',
+          usage: { inputTokens: 3 },
+          outputError: {
+            type: 'AI_NoObjectGeneratedError',
+            message: 'No object generated: could not parse the response.',
+          },
+        },
+        {
+          id: 'wrong-shape',
+          outputError: {
+            type: 'AI_NoObjectGeneratedError',
+            message: 'No object generated: response did not match schema.',
+          },
+        },
+        { id: 'ok', output: { text: 'fine' } },
+      ]);
+      expect((results[0] as any).output).toBeUndefined();
+    });
+
+    it('prefers structuredOutputText for JSON output', async () => {
+      const results = await collect(
+        [
+          textItem('structured', {
+            content: [{ type: 'text', text: 'draft {"text":"final"}' }],
+            structuredOutputText: '{"text":"final"}',
+          }),
+        ],
+        { output: Output.object({ schema: outputSchema }) },
+      );
+
+      expect((results[0] as any).output).toEqual({ text: 'final' });
+    });
+
+    it('reports an output error when the item did not finish with a response', async () => {
+      const results = await collect(
+        [
+          textItem('tool-call', {
+            content: [
+              {
+                type: 'tool-call',
+                toolCallId: 'call-1',
+                toolName: 'weather',
+                input: '{}',
+              },
+            ],
+            finishReason: { unified: 'tool-calls', raw: 'tool_use' },
+          }),
+        ],
+        { output: Output.object({ schema: outputSchema }) },
+      );
+
+      expect(results[0]).toMatchObject({
+        outputError: { type: 'AI_NoOutputGeneratedError' },
+      });
+    });
+
+    it('does not parse failed items or add fields without output', async () => {
+      const failed = {
+        type: 'text' as const,
+        id: 'failed',
+        status: 'failed' as const,
+        error: { message: 'boom' },
+      };
+      const batchApi = createMockBatchApi({
+        doGetBatchResults: async () =>
+          convertArrayToReadableStream([
+            failed,
+            textItem('plain', {
+              content: [{ type: 'text', text: '{"text":"x"}' }],
+            }),
+          ]),
+      });
+
+      const withOutput = [];
+      for await (const item of getBatchResults({
+        provider: batchApi,
+        batch: batchReference,
+        maxRetries: 0,
+        output: Output.object({ schema: outputSchema }),
+      })) {
+        withOutput.push(item);
+      }
+      expect(withOutput[0]).toEqual({
+        ...failed,
+        providerMetadata: undefined,
+      });
+      expect('outputError' in withOutput[0]).toBe(false);
+
+      const withoutOutput = [];
+      for await (const item of getBatchResults({
+        provider: batchApi,
+        batch: batchReference,
+        maxRetries: 0,
+      })) {
+        withoutOutput.push(item);
+      }
+      expect('output' in withoutOutput[1]).toBe(false);
+      expect('outputError' in withoutOutput[1]).toBe(false);
+    });
+  });
+});
+
+describe('batch generated file downloads', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function createFileBatchProvider(type: 'file' | 'reasoning-file' = 'file') {
+    return createMockBatchApi({
+      doGetBatchResults: async () =>
+        convertArrayToReadableStream([
+          {
+            type: 'text',
+            id: 'request',
+            status: 'succeeded',
+            result: {
+              content: [
+                {
+                  type,
+                  mediaType: 'text/plain',
+                  data: {
+                    type: 'url',
+                    url: new URL('https://example.com/batch.txt'),
+                  },
+                },
+              ],
+              finishReason: { unified: 'stop', raw: 'stop' },
+              usage: testUsage,
+              warnings: [],
+            },
+          },
+        ]),
+    });
+  }
+
+  it.each(['file', 'reasoning-file'] as const)(
+    'downloads %s content',
+    async type => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => new Response('Hello World')),
+      );
+      const results = await convertReadableStreamToArray(
+        getBatchResults({
+          provider: createFileBatchProvider(type),
+          batch: batchReference,
+        }),
+      );
+      const result = results[0];
+      expect(result).toMatchObject({ status: 'succeeded', type: 'text' });
+      if (result.type !== 'text' || result.status !== 'succeeded')
+        throw new Error('Expected a successful text result');
+      const part = result.content[0];
+      if (part.type !== 'file' && part.type !== 'reasoning-file')
+        throw new Error('Expected a file');
+      expect(part.type).toBe(type);
+      expect(part.file.base64).toBe('SGVsbG8gV29ybGQ=');
+      expect(part.file.uint8Array).toEqual(
+        new TextEncoder().encode('Hello World'),
+      );
+    },
+  );
+
+  it.each(['abort', 'timeout'] as const)(
+    'cancels in-flight downloads on %s',
+    async mode => {
+      const started = Promise.withResolvers<void>();
+      const abortController = new AbortController();
+      let signal: AbortSignal | null | undefined;
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (_input, init) => {
+          signal = init?.signal;
+          started.resolve();
+          return new Promise<Response>((_resolve, reject) => {
+            if (signal?.aborted) reject(signal.reason);
+            else
+              signal?.addEventListener('abort', () => reject(signal?.reason), {
+                once: true,
+              });
+          });
+        }),
+      );
+      const results = convertReadableStreamToArray(
+        getBatchResults({
+          provider: createFileBatchProvider(),
+          batch: batchReference,
+          abortSignal: abortController.signal,
+          timeout: mode === 'timeout' ? { totalMs: 100 } : undefined,
+        }),
+      );
+      const rejected = expect(results).rejects.toBeDefined();
+      await started.promise;
+      expect(signal).toBeDefined();
+      if (mode === 'abort') abortController.abort(new Error('cancelled'));
+      await rejected;
+      expect(signal?.aborted).toBe(true);
+    },
+  );
 });

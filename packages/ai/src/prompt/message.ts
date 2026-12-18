@@ -6,7 +6,7 @@ import type {
   UserModelMessage,
 } from '@ai-sdk/provider-utils';
 import { providerMetadataSchema } from '../types/provider-metadata';
-import { z, type ZodType } from '../util/zod';
+import { z, type ZodType } from '../util/classic-zod';
 import {
   customPartSchema,
   filePartSchema,
@@ -24,6 +24,7 @@ export const systemModelMessageSchema: ZodType<SystemModelMessage> = z.object({
   role: z.literal('system'),
   content: z.string(),
   providerOptions: providerMetadataSchema.optional(),
+  summary: z.boolean().optional(),
 });
 
 export const userModelMessageSchema: ZodType<UserModelMessage> = z.object({
@@ -33,6 +34,7 @@ export const userModelMessageSchema: ZodType<UserModelMessage> = z.object({
     z.array(z.union([textPartSchema, imagePartSchema, filePartSchema])),
   ]),
   providerOptions: providerMetadataSchema.optional(),
+  summary: z.boolean().optional(),
 });
 
 export const assistantModelMessageSchema: ZodType<AssistantModelMessage> =
@@ -54,12 +56,14 @@ export const assistantModelMessageSchema: ZodType<AssistantModelMessage> =
       ),
     ]),
     providerOptions: providerMetadataSchema.optional(),
+    summary: z.boolean().optional(),
   });
 
 export const toolModelMessageSchema: ZodType<ToolModelMessage> = z.object({
   role: z.literal('tool'),
   content: z.array(z.union([toolResultPartSchema, toolApprovalResponseSchema])),
   providerOptions: providerMetadataSchema.optional(),
+  summary: z.boolean().optional(),
 });
 
 export const modelMessageSchema: ZodType<ModelMessage> = z.union([

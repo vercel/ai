@@ -29,7 +29,7 @@ export async function POST(req: Request) {
      * The model to use for the chat
      */
     const model = new ChatOpenAI({
-      model: 'gpt-4o-mini',
+      model: 'gpt-4.1-mini',
       temperature: 0,
     });
 
@@ -42,7 +42,7 @@ export async function POST(req: Request) {
      * Stream the response from the model
      * Note: Type assertion needed due to LangChain type version mismatch
      */
-    const stream = await model.stream(langchainMessages as never);
+    const stream = await model.stream(langchainMessages);
 
     /**
      * Convert the LangChain stream to UI message stream

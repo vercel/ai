@@ -11,10 +11,8 @@ import { run } from '../../lib/run';
 const messages: ModelMessage[] = [];
 
 run(async () => {
-  let toolResponseAvailable = false;
-
   const result = streamText({
-    model: xai('grok-4.5'),
+    model: xai('grok-4.7'),
     maxOutputTokens: 512,
     tools: {
       weather: weatherTool,
@@ -76,6 +74,5 @@ run(async () => {
     messages.push({ role: 'tool', content: toolResponses });
   }
 
-  toolResponseAvailable = toolCalls.length > 0;
   console.log('Messages:', messages[0].content);
 });

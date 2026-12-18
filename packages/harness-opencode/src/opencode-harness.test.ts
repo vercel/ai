@@ -1,942 +1,751 @@
+import { posix } from 'node:path';
+import { mapReasoningToHarnessEffortV2 } from '@ai-sdk/harness/utils';
+import { describe, expect, test } from 'vitest';
+import { OPENCODE_AUTHENTICATION } from './opencode-auth';
 import {
-  HarnessCapabilityUnsupportedError,
-  type HarnessV1NetworkSandboxSession,
-} from '@ai-sdk/harness';
-import type * as HarnessUtils from '@ai-sdk/harness/utils';
-import type * as NodeFsPromises from 'node:fs/promises';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createOpenCode } from './opencode-harness';
+  normalizeOpenCodeBuiltinInput,
+  stripOpenCodeWorkspacePrefix,
+  toOpenCodePatchHeaderPath,
+} from './opencode-drive';
+import {
+  mapOpenCodePatchFilePaths,
+  OPENCODE_BUILTIN_TOOL_NAMES,
+  OPENCODE_BUILTIN_TOOLS,
+} from './opencode-builtin-tools';
+import { createOpenCode, openCode } from './opencode-harness';
+import { buildOpenCodeEffortMap } from './opencode-host';
+import {
+  formatOpenCodeMcpInstructions,
+  formatOpenCodeMcpToolName,
+} from './opencode-mcp';
+import { toOpenCodeModelId } from './opencode-model-runtime';
+import {
+  adaptRipgrepArgs,
+  adaptWorkspaceBuiltinTool,
+  buildSandboxCommandEnv,
+  formatSandboxCommand,
+  resolveSandboxWorkDirPath,
+} from './opencode-sandbox';
+import { toHarnessFinishReason, toHarnessUsage } from './opencode-usage';
 
-const webSocketMocks = vi.hoisted(() => {
-  type Listener = (...args: unknown[]) => void;
-  const calls: Array<{
-    url: string;
-    headers: Record<string, string> | undefined;
-  }> = [];
-
-  class FakeWebSocket {
-    private readonly listeners = new Map<string, Set<Listener>>();
-
-    constructor(url: string, options?: { headers?: Record<string, string> }) {
-      calls.push({ url, headers: options?.headers });
-      queueMicrotask(() => {
-        this.emit('open');
-        this.emit(
-          'message',
-          JSON.stringify({
-            type: 'bridge-hello',
-            ...(webSocketMocks.supportsUserMessageResponses
-              ? {
-                  capabilities: {
-                    experimental_userMessageResponses: true,
-                  },
-                }
-              : {}),
-          }),
-        );
-      });
-    }
-
-    on(type: string, listener: Listener): this {
-      const listeners = this.listeners.get(type) ?? new Set();
-      listeners.add(listener);
-      this.listeners.set(type, listeners);
-      return this;
-    }
-
-    once(type: string, listener: Listener): this {
-      const onceListener: Listener = (...args) => {
-        this.off(type, onceListener);
-        listener(...args);
-      };
-      const listeners = this.listeners.get(type) ?? new Set();
-      listeners.add(onceListener);
-      this.listeners.set(type, listeners);
-      return this;
-    }
-
-    off(type: string, listener: Listener): this {
-      this.listeners.get(type)?.delete(listener);
-      return this;
-    }
-
-    private emit(type: string, ...args: unknown[]): void {
-      for (const listener of [...(this.listeners.get(type) ?? [])]) {
-        listener(...args);
-      }
-    }
-  }
-
-  return {
-    calls,
-    supportsUserMessageResponses: true,
-    WebSocket: FakeWebSocket,
-  };
-});
-
-vi.mock('ws', () => ({ WebSocket: webSocketMocks.WebSocket }));
-
-const harnessUtilsMocks = vi.hoisted(() => {
-  type ChannelEvent = { type: string; [key: string]: unknown };
-  const channels: Array<{
-    sent: unknown[];
-    closed: boolean;
-    connect: () => Promise<unknown>;
-    emit(type: string, event: ChannelEvent): void;
-  }> = [];
-
-  class MockSandboxChannel {
-    sent: unknown[] = [];
-    closed = false;
-    private readonly listeners = new Map<
-      string,
-      Set<(event: ChannelEvent) => void>
-    >();
-
-    constructor({ connect }: { connect: () => Promise<unknown> }) {
-      this.connect = connect;
-      channels.push(this);
-    }
-
-    readonly connect: () => Promise<unknown>;
-
-    async open() {
-      if (harnessUtilsMocks.connectOnOpen) await this.connect();
-    }
-
-    send(message: unknown) {
-      this.sent.push(message);
-    }
-
-    on(type: string, listener: (event: ChannelEvent) => void) {
-      const listeners = this.listeners.get(type) ?? new Set();
-      listeners.add(listener);
-      this.listeners.set(type, listeners);
-      return () => listeners.delete(listener);
-    }
-
-    onReconnect() {
-      return () => {};
-    }
-
-    emit(type: string, event: ChannelEvent) {
-      for (const listener of this.listeners.get(type) ?? []) listener(event);
-    }
-
-    onClose() {}
-
-    beginClose() {}
-
-    isClosed() {
-      return this.closed;
-    }
-
-    async suspend() {
-      return 0;
-    }
-
-    close() {
-      this.closed = true;
-    }
-  }
-
-  return {
-    channels,
-    connectOnOpen: false,
-    markBridgeStarting: vi.fn(),
-    SandboxChannel: MockSandboxChannel,
-    waitForBridgeReady: vi.fn(async (): Promise<{ port: number }> => {
-      throw new Error('stop after spawn');
-    }),
-  };
-});
-
-vi.mock('@ai-sdk/harness/utils', async importOriginal => {
-  const actual = await importOriginal<typeof HarnessUtils>();
-  return {
-    ...actual,
-    markBridgeStarting: harnessUtilsMocks.markBridgeStarting,
-    SandboxChannel: harnessUtilsMocks.SandboxChannel,
-    waitForBridgeReady: harnessUtilsMocks.waitForBridgeReady,
-  };
-});
-
-vi.mock('node:fs/promises', async importOriginal => {
-  const actual = await importOriginal<typeof NodeFsPromises>();
-  return {
-    ...actual,
-    readFile: vi.fn(async (...args: Parameters<typeof actual.readFile>) => {
-      const [input] = args;
-      const filePath = typeof input === 'string' ? input : String(input);
-      if (filePath.endsWith('/bridge/index.mjs')) return '// mock bridge\n';
-      if (filePath.endsWith('/bridge/host-tool-mcp.mjs'))
-        return '// mock host-tool-mcp\n';
-      if (filePath.endsWith('/bridge/pnpm-lock.yaml'))
-        return 'lockfileVersion: "9.0"\n';
-      return actual.readFile(...args);
-    }),
-  };
-});
-
-function getBuiltinToolMetadata(tool: unknown): {
-  nativeName?: string;
-  commonName?: string;
-} {
-  return tool as { nativeName?: string; commonName?: string };
-}
-
-describe('createOpenCode adapter', () => {
-  beforeEach(() => {
-    harnessUtilsMocks.connectOnOpen = false;
-    webSocketMocks.supportsUserMessageResponses = true;
-    webSocketMocks.calls.length = 0;
-  });
-
-  it('declares the harness id and builtin tools', () => {
+describe('createOpenCode', () => {
+  test('declares HarnessV2 metadata, capabilities, and built-in tools', () => {
     const harness = createOpenCode();
+    expect(harness.specificationVersion).toBe('harness-v2');
     expect(harness.harnessId).toBe('opencode');
-    expect(harness.specificationVersion).toBe('harness-v1');
-    expect(harness.supportsBuiltinToolApprovals).toBe(true);
-    expect(harness.supportsBuiltinToolFiltering).toBeUndefined();
+    expect(harness.bootstrap).toBeUndefined();
+    expect(harness.authentication).toBe(OPENCODE_AUTHENTICATION);
+    expect(harness.capabilities).toEqual({
+      vision: true,
+      steering: true,
+      structuredOutput: false,
+      manualCompaction: false,
+      browserRuntime: false,
+      builtinToolFiltering: true,
+    });
     expect(Object.keys(harness.builtinTools)).toEqual([
-      'askUserQuestions',
-      'read',
-      'write',
-      'edit',
-      'bash',
-      'glob',
-      'grep',
-      'ls',
-      'webfetch',
-      'skill',
-      'todowrite',
-      'agent',
+      ...OPENCODE_BUILTIN_TOOL_NAMES,
     ]);
-    expect(getBuiltinToolMetadata(harness.builtinTools.read).nativeName).toBe(
-      'view',
-    );
-    expect(getBuiltinToolMetadata(harness.builtinTools.read).commonName).toBe(
-      'read',
-    );
+    expect(openCode.harnessId).toBe('opencode');
+    expect(OPENCODE_BUILTIN_TOOLS.shell.replay).toBe('never');
+    expect(OPENCODE_BUILTIN_TOOLS.read.replay).toBe('safe');
+    expect(OPENCODE_BUILTIN_TOOLS.skill.canonicalTool?.kind).toBe('skill');
+    expect(OPENCODE_BUILTIN_TOOLS.patch.canonicalTool?.kind).toBe('patchFiles');
     expect(
-      getBuiltinToolMetadata(harness.builtinTools.agent).nativeName,
+      OPENCODE_BUILTIN_TOOLS.patch.canonicalTool?.kind === 'patchFiles' &&
+        OPENCODE_BUILTIN_TOOLS.patch.canonicalTool.getFilePaths({
+          patchText: [
+            '*** Begin Patch',
+            '*** Add File: src/new.ts',
+            '*** Update File: src/app.ts',
+            '*** Move to: src/app-v2.ts',
+            '*** Delete File: .env',
+            '*** End Patch',
+          ].join('\n'),
+        }),
+    ).toEqual(['src/new.ts', 'src/app.ts', 'src/app-v2.ts', '.env']);
+    expect(
+      OPENCODE_BUILTIN_TOOLS.read.canonicalTool?.kind === 'readFile' &&
+        OPENCODE_BUILTIN_TOOLS.read.canonicalTool.getFilePath({
+          path: 'skill://my-skill/SKILL.md',
+        }),
     ).toBeUndefined();
+    expect(
+      OPENCODE_BUILTIN_TOOLS.shell.canonicalTool?.kind === 'shell' &&
+        OPENCODE_BUILTIN_TOOLS.shell.canonicalTool.getCwd?.({
+          command: 'ls',
+          workdir: '/tmp',
+        }),
+    ).toBe('/tmp');
+  });
+});
+
+describe('opencode patch header paths', () => {
+  const workspaceDir = '/workspace';
+  const workDir = '/home/user/project';
+
+  const mapPath = (filePath: string) =>
+    stripOpenCodeWorkspacePrefix({ value: filePath, workspaceDir });
+
+  const rewriteHeaderPath = (headerPath: string): string => {
+    const prefix = '*** Update File: ';
+    const mapped = mapOpenCodePatchFilePaths({
+      patchText: `${prefix}${headerPath}`,
+      mapPath,
+    });
+    return mapped.slice(prefix.length);
+  };
+
+  test('rewrites add, update, delete, and move-to header paths', () => {
+    const patchText = [
+      '*** Begin Patch',
+      '*** Add File: /workspace/protected/added.txt',
+      '+created',
+      '*** Update File: /workspace/protected/updated.txt',
+      '@@',
+      '-before',
+      '+after',
+      '*** Move to: /workspace/protected/moved.txt',
+      '*** Delete File: /workspace/protected/deleted.txt',
+      '*** End Patch',
+    ].join('\n');
+
+    const mapped = mapOpenCodePatchFilePaths({ patchText, mapPath });
+
+    expect(mapped.split('\n')).toEqual([
+      '*** Begin Patch',
+      '*** Add File: ./protected/added.txt',
+      '+created',
+      '*** Update File: ./protected/updated.txt',
+      '@@',
+      '-before',
+      '+after',
+      '*** Move to: ./protected/moved.txt',
+      '*** Delete File: ./protected/deleted.txt',
+      '*** End Patch',
+    ]);
+    expect(
+      OPENCODE_BUILTIN_TOOLS.patch.canonicalTool?.kind === 'patchFiles' &&
+        OPENCODE_BUILTIN_TOOLS.patch.canonicalTool.getFilePaths({
+          patchText: mapped,
+        }),
+    ).toEqual([
+      './protected/added.txt',
+      './protected/updated.txt',
+      './protected/moved.txt',
+      './protected/deleted.txt',
+    ]);
   });
 
-  it('throws HarnessCapabilityUnsupportedError when the network sandbox session exposes no ports', async () => {
-    const harness = createOpenCode();
-    const sandboxSession = {
-      id: 'test-sandbox',
-      defaultWorkingDirectory: '/vercel/sandbox',
-      restricted: () =>
-        ({
-          run: async () => ({
-            exitCode: 0,
-            stdout: '/home/vercel-sandbox',
-            stderr: '',
-          }),
-          readTextFile: async () => null,
-          writeTextFile: async () => {},
-        }) as never,
-      ports: [] as ReadonlyArray<number>,
-      async getPortEndpoint() {
-        return { url: '' };
+  test('rewrites headers of CRLF patches and indented headers', () => {
+    const patchText = [
+      '*** Begin Patch',
+      '*** Update File: /workspace/protected/windows.txt',
+      '@@',
+      '-before',
+      '+after',
+      '  *** Delete File: /workspace/protected/indented.txt',
+      '*** End Patch',
+    ].join('\r\n');
+
+    const mapped = mapOpenCodePatchFilePaths({ patchText, mapPath });
+
+    expect(mapped.split('\r\n')).toEqual([
+      '*** Begin Patch',
+      '*** Update File: ./protected/windows.txt',
+      '@@',
+      '-before',
+      '+after',
+      '  *** Delete File: ./protected/indented.txt',
+      '*** End Patch',
+    ]);
+    expect(
+      OPENCODE_BUILTIN_TOOLS.patch.canonicalTool?.kind === 'patchFiles' &&
+        OPENCODE_BUILTIN_TOOLS.patch.canonicalTool.getFilePaths({
+          patchText: mapped,
+        }),
+    ).toEqual(['./protected/windows.txt', './protected/indented.txt']);
+    expect(
+      OPENCODE_BUILTIN_TOOLS.patch.canonicalTool?.kind === 'patchFiles' &&
+        OPENCODE_BUILTIN_TOOLS.patch.canonicalTool.getFilePaths({ patchText }),
+    ).toEqual([
+      '/workspace/protected/windows.txt',
+      '/workspace/protected/indented.txt',
+    ]);
+  });
+
+  test('authorizes the file the sandbox writes for mapped header paths', () => {
+    const headerPaths = [
+      'protected/secret.txt',
+      '/workspace/protected/secret.txt',
+      '//workspace/protected/secret.txt',
+      '/workspace/protected/../protected/secret.txt',
+      '/workspace',
+      '/workspace/~/secret.txt',
+      '/workspace/~',
+      '/home/user/project/protected/secret.txt',
+    ];
+
+    expect(
+      headerPaths.map(headerPath => ({
+        headerPath,
+        authorizationPath: posix.resolve(
+          workDir,
+          rewriteHeaderPath(headerPath),
+        ),
+        executionPath: resolveSandboxWorkDirPath({
+          targetPath: headerPath,
+          workDir,
+          workspaceDir,
+        }),
+      })),
+    ).toEqual([
+      {
+        headerPath: 'protected/secret.txt',
+        authorizationPath: '/home/user/project/protected/secret.txt',
+        executionPath: '/home/user/project/protected/secret.txt',
       },
-      async getPortUrl() {
-        return '';
+      {
+        headerPath: '/workspace/protected/secret.txt',
+        authorizationPath: '/home/user/project/protected/secret.txt',
+        executionPath: '/home/user/project/protected/secret.txt',
       },
-      async stop() {},
-    } as unknown as HarnessV1NetworkSandboxSession;
-    await expect(
-      harness.doStart({
-        sessionId: 's1',
-        sandboxSession,
-        sessionWorkDir: '/vercel/sandbox/opencode-s1',
+      {
+        headerPath: '//workspace/protected/secret.txt',
+        authorizationPath: '/home/user/project/protected/secret.txt',
+        executionPath: '/home/user/project/protected/secret.txt',
+      },
+      {
+        headerPath: '/workspace/protected/../protected/secret.txt',
+        authorizationPath: '/home/user/project/protected/secret.txt',
+        executionPath: '/home/user/project/protected/secret.txt',
+      },
+      {
+        headerPath: '/workspace',
+        authorizationPath: '/home/user/project',
+        executionPath: '/home/user/project',
+      },
+      {
+        headerPath: '/workspace/~/secret.txt',
+        authorizationPath: '/home/user/project/~/secret.txt',
+        executionPath: '/home/user/project/~/secret.txt',
+      },
+      {
+        headerPath: '/workspace/~',
+        authorizationPath: '/home/user/project/~',
+        executionPath: '/home/user/project/~',
+      },
+      {
+        headerPath: '/home/user/project/protected/secret.txt',
+        authorizationPath: '/home/user/project/protected/secret.txt',
+        executionPath: '/home/user/project/protected/secret.txt',
+      },
+    ]);
+  });
+
+  test('round-trips every mapped header path to the file OpenCode addresses', () => {
+    const names: ReadonlyArray<{ name: string; lineEnding?: string }> = [
+      { name: 'settings.json' },
+      { name: ' /settings.json' },
+      { name: '\t/settings.json' },
+      { name: '\u00a0/settings.json' },
+      { name: ' ' },
+      { name: '~/settings.json' },
+      { name: '-/settings.json' },
+      { name: '#/settings.json' },
+      { name: 'dir: /settings.json' },
+      { name: '*** Add File: settings.json' },
+      { name: 'trailing /settings.json ' },
+      { name: 'settings.json\u000b' },
+      { name: '\u2028/settings.json' },
+      { name: 'dir/' },
+      { name: ' /' },
+      { name: ' /.' },
+      { name: 'protected/ /' },
+      { name: 'notes.md /' },
+      { name: 'notes.md\t/.' },
+      { name: '\u00a0/' },
+      { name: '\u2028/' },
+      { name: 'settings.json', lineEnding: '\r\n' },
+    ];
+    const prefix = '*** Update File: ';
+
+    const results = names.map(({ name, lineEnding = '\n' }) => {
+      const header = `${prefix}${workspaceDir}/${name}`;
+      // OpenCode's own parser trims the header line, then the path, and
+      // resolves the result against its virtual workspace directory.
+      const executionPath = resolveSandboxWorkDirPath({
+        targetPath: header.trim().slice(prefix.length).trim(),
+        workDir,
+        workspaceDir,
+      });
+      const mapped = mapOpenCodePatchFilePaths({
+        patchText: `${header}${lineEnding}`,
+        mapPath: value => toOpenCodePatchHeaderPath({ value, workspaceDir }),
+      });
+      const mappedPath = mapped
+        .slice(0, mapped.length - lineEnding.length)
+        .slice(prefix.length);
+      const reread =
+        OPENCODE_BUILTIN_TOOLS.patch.canonicalTool?.kind === 'patchFiles'
+          ? OPENCODE_BUILTIN_TOOLS.patch.canonicalTool.getFilePaths({
+              patchText: mapped,
+            })?.[0]
+          : undefined;
+      return {
+        name,
+        mappedPath,
+        reread,
+        // `normalizeToolFilePath` only expands `~` and `~/`, so an anchored
+        // relative path resolves against the work directory.
+        authorizationPath:
+          reread == null ? undefined : posix.resolve(workDir, reread),
+        executionPath,
+      };
+    });
+
+    for (const result of results) {
+      // `.` is the workspace root itself; everything else stays anchored, so
+      // the reader can never hand the engine an absolute or home-relative path.
+      expect(result.reread === '.' || result.reread?.startsWith('./')).toBe(
+        true,
+      );
+      // The reader must reproduce the mapped path exactly, so no character
+      // class can change meaning on the way back through the patch text.
+      expect(result.reread).toBe(result.mappedPath);
+      expect(result.authorizationPath).toBe(result.executionPath);
+    }
+  });
+
+  test('anchors a literal tilde directory to the work directory', () => {
+    expect(
+      stripOpenCodeWorkspacePrefix({
+        value: '/workspace/~',
+        workspaceDir,
       }),
-    ).rejects.toBeInstanceOf(HarnessCapabilityUnsupportedError);
+    ).toBe('./~');
+    expect(
+      stripOpenCodeWorkspacePrefix({
+        value: '/workspace/~/secret.txt',
+        workspaceDir,
+      }),
+    ).toBe('./~/secret.txt');
+
+    // A path the model wrote as relative keeps today's behavior: the approval
+    // engine expands it against the sandbox home directory while the sandbox
+    // resolves it against the work directory, and this fix does not change it.
+    expect(
+      stripOpenCodeWorkspacePrefix({
+        value: '~/secret.txt',
+        workspaceDir,
+      }),
+    ).toBe('~/secret.txt');
   });
 
-  it('reuses a caller-minted token and passes endpoint headers when attaching', async () => {
-    harnessUtilsMocks.connectOnOpen = true;
-    harnessUtilsMocks.waitForBridgeReady.mockResolvedValueOnce({ port: 4000 });
-    const spawnEnvs: Array<Record<string, string | undefined>> = [];
-    const mintBridgeToken = vi.fn(
-      (sandboxId: string) => `token-for-${sandboxId}`,
-    );
-    const emptyStream = () =>
-      new ReadableStream<Uint8Array>({
-        start(controller) {
-          controller.close();
-        },
-      });
-    const sandbox = {
-      async run({ command }: { command: string }) {
-        return command === 'printf "%s" "$HOME"'
-          ? { exitCode: 0, stdout: '/home/vercel-sandbox', stderr: '' }
-          : { exitCode: 0, stdout: '', stderr: '' };
-      },
-      async readTextFile() {
-        return null;
-      },
-      async spawn({ env }: { env: Record<string, string | undefined> }) {
-        spawnEnvs.push(env);
-        return {
-          stdout: emptyStream(),
-          stderr: emptyStream(),
-          async wait() {},
-          async kill() {},
-        };
-      },
-    };
-    const sandboxSession = {
-      id: 'test-sandbox',
-      defaultWorkingDirectory: '/workspace',
-      restricted: () => sandbox,
-      ports: [4000] as ReadonlyArray<number>,
-      async getPortEndpoint() {
-        return { url: 'ws://unused.example' };
-      },
-      async getPortUrl() {
-        return 'ws://sandbox.example';
-      },
-      async stop() {},
-    } as unknown as HarnessV1NetworkSandboxSession;
-    const portEndpoint = {
-      url: 'wss://sandbox.example/bridge?existing=value',
-      headers: { 'E2B-Traffic-Access-Token': 'traffic-token' },
-    };
-    const harness = createOpenCode({ mintBridgeToken, portEndpoint });
-    const session = await harness.doStart({
-      sessionId: 's1',
-      sandboxSession,
-      sessionWorkDir: '/workspace/project',
-    });
+  test('keeps header paths outside the work directory aligned between authorization and execution', () => {
+    const headerPaths = [
+      '/workspace2/protected/secret.txt',
+      '/workspace/../etc/passwd',
+      '../secret.txt',
+    ];
 
-    expect(mintBridgeToken).toHaveBeenCalledExactlyOnceWith('test-sandbox');
-    expect(spawnEnvs.at(0)?.BRIDGE_CHANNEL_TOKEN).toBe(
-      'token-for-test-sandbox',
-    );
-
-    const resumeFrom = await session.doDetach();
-    expect(resumeFrom.data).toMatchObject({
-      bridge: { token: 'token-for-test-sandbox' },
-    });
-
-    const attachedSession = await harness.doStart({
-      sessionId: 's1',
-      sandboxSession,
-      sessionWorkDir: '/workspace/project',
-      resumeFrom,
-    });
-    expect(mintBridgeToken).toHaveBeenCalledTimes(1);
-    expect(webSocketMocks.calls).toEqual([
+    expect(
+      headerPaths.map(headerPath => ({
+        headerPath,
+        authorizationPath: posix.resolve(
+          workDir,
+          rewriteHeaderPath(headerPath),
+        ),
+        executionPath: resolveSandboxWorkDirPath({
+          targetPath: headerPath,
+          workDir,
+          workspaceDir,
+        }),
+      })),
+    ).toEqual([
       {
-        url: 'wss://sandbox.example/bridge?existing=value&agent_bridge_token=token-for-test-sandbox',
-        headers: portEndpoint.headers,
+        headerPath: '/workspace2/protected/secret.txt',
+        authorizationPath: '/workspace2/protected/secret.txt',
+        executionPath: '/workspace2/protected/secret.txt',
       },
       {
-        url: 'wss://sandbox.example/bridge?existing=value&agent_bridge_token=token-for-test-sandbox',
-        headers: portEndpoint.headers,
+        headerPath: '/workspace/../etc/passwd',
+        authorizationPath: '/etc/passwd',
+        executionPath: '/etc/passwd',
+      },
+      {
+        headerPath: '../secret.txt',
+        authorizationPath: '/home/user/secret.txt',
+        executionPath: '/home/user/secret.txt',
       },
     ]);
-    await attachedSession.doDetach();
   });
 
-  it('brokers credentials when the sandbox supports additive request transformations', async () => {
-    harnessUtilsMocks.waitForBridgeReady.mockResolvedValueOnce({ port: 4000 });
-    const spawnEnvs: Array<Record<string, string | undefined>> = [];
-    const forwardedCredentials: Array<{
-      credential: string;
-      environmentVariableName: string;
-    }> = [];
-    const addRequestTransformations = vi.fn(async () => {});
-    const emptyStream = () =>
-      new ReadableStream<Uint8Array>({
-        start(controller) {
-          controller.close();
-        },
-      });
-    const sandbox = {
-      async run({ command }: { command: string }) {
-        return command === 'printf "%s" "$HOME"'
-          ? { exitCode: 0, stdout: '/home/vercel-sandbox', stderr: '' }
-          : { exitCode: 0, stdout: '', stderr: '' };
-      },
-      async readTextFile() {
-        return null;
-      },
-      async spawn({ env }: { env: Record<string, string | undefined> }) {
-        spawnEnvs.push(env);
-        return {
-          stdout: emptyStream(),
-          stderr: emptyStream(),
-          async wait() {},
-          async kill() {},
-        };
-      },
-    };
-    const sandboxSession = {
-      id: 'test-sandbox',
-      defaultWorkingDirectory: '/workspace',
-      restricted: () => sandbox,
-      ports: [4000] as ReadonlyArray<number>,
-      addRequestTransformations,
-      async getPortEndpoint() {
-        return { url: 'ws://sandbox.example' };
-      },
-      async getPortUrl() {
-        return 'ws://sandbox.example';
-      },
-      async stop() {},
-    } as unknown as HarnessV1NetworkSandboxSession;
-    const harness = createOpenCode({
-      provider: 'openai',
-      auth: {
-        OPENAI_API_KEY: 'openai-secret',
-        OPENAI_BASE_URL: 'https://openai.example/v1',
-      },
-      credentialForwarding: async options => {
-        forwardedCredentials.push(options);
-        return `ephemeral-${options.environmentVariableName}`;
-      },
-    });
+  test('keeps mapped header paths on the same file when workDir is the virtual directory', () => {
+    const headerPaths = [
+      '/home/user/project/protected/secret.txt',
+      '/home/user/project/~/secret.txt',
+      '/home/user/project/~',
+      'protected/secret.txt',
+    ];
 
-    const session = await harness.doStart({
-      sessionId: 's1',
-      sandboxSession,
-      sessionWorkDir: '/workspace/project',
-    });
-
-    expect(addRequestTransformations).toHaveBeenCalledWith([
+    expect(
+      headerPaths.map(headerPath => ({
+        headerPath,
+        authorizationPath: posix.resolve(
+          workDir,
+          rewriteHeaderPath(headerPath),
+        ),
+        executionPath: resolveSandboxWorkDirPath({
+          targetPath: headerPath,
+          workDir,
+          workspaceDir: workDir,
+        }),
+      })),
+    ).toEqual([
       {
-        match: {
-          host: 'openai.example',
-          path: { startsWith: '/v1' },
-          headers: [
-            {
-              key: { exact: 'Authorization' },
-              value: { exact: 'Bearer ephemeral-OPENAI_API_KEY' },
-            },
-          ],
-        },
-        transform: {
-          headers: { Authorization: 'Bearer openai-secret' },
-        },
+        headerPath: '/home/user/project/protected/secret.txt',
+        authorizationPath: '/home/user/project/protected/secret.txt',
+        executionPath: '/home/user/project/protected/secret.txt',
+      },
+      {
+        headerPath: '/home/user/project/~/secret.txt',
+        authorizationPath: '/home/user/project/~/secret.txt',
+        executionPath: '/home/user/project/~/secret.txt',
+      },
+      {
+        headerPath: '/home/user/project/~',
+        authorizationPath: '/home/user/project/~',
+        executionPath: '/home/user/project/~',
+      },
+      {
+        headerPath: 'protected/secret.txt',
+        authorizationPath: '/home/user/project/protected/secret.txt',
+        executionPath: '/home/user/project/protected/secret.txt',
       },
     ]);
-    expect(forwardedCredentials).toEqual([
-      {
-        credential: expect.stringMatching(/^aisdkhc_[A-Za-z0-9_-]{43}$/),
-        environmentVariableName: 'OPENAI_API_KEY',
-      },
-    ]);
-    expect(spawnEnvs.at(0)?.OPENAI_API_KEY).toBe('ephemeral-OPENAI_API_KEY');
-    expect(JSON.stringify(spawnEnvs.at(0))).not.toContain('openai-secret');
-
-    await session.doDetach();
   });
+});
 
-  it('customizes real credentials when request transformations are unavailable', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    harnessUtilsMocks.waitForBridgeReady.mockResolvedValueOnce({ port: 4000 });
-    const spawnEnvs: Array<Record<string, string | undefined>> = [];
-    const forwardedCredentials: Array<{
-      credential: string;
-      environmentVariableName: string;
-    }> = [];
-    const emptyStream = () =>
-      new ReadableStream<Uint8Array>({
-        start(controller) {
-          controller.close();
-        },
-      });
-    const sandbox = {
-      async run({ command }: { command: string }) {
-        return command === 'printf "%s" "$HOME"'
-          ? { exitCode: 0, stdout: '/home/vercel-sandbox', stderr: '' }
-          : { exitCode: 0, stdout: '', stderr: '' };
-      },
-      async readTextFile() {
-        return null;
-      },
-      async spawn({ env }: { env: Record<string, string | undefined> }) {
-        spawnEnvs.push(env);
-        return {
-          stdout: emptyStream(),
-          stderr: emptyStream(),
-          async wait() {},
-          async kill() {},
-        };
-      },
-    };
-    const sandboxSession = {
-      id: 'test-sandbox',
-      defaultWorkingDirectory: '/workspace',
-      restricted: () => sandbox,
-      ports: [4000] as ReadonlyArray<number>,
-      async getPortEndpoint() {
-        return { url: 'ws://sandbox.example' };
-      },
-      async getPortUrl() {
-        return 'ws://sandbox.example';
-      },
-      async stop() {},
-    } as unknown as HarnessV1NetworkSandboxSession;
-    const harness = createOpenCode({
-      provider: 'openai',
-      auth: { OPENAI_API_KEY: 'openai-secret' },
-      credentialForwarding: options => {
-        forwardedCredentials.push(options);
-        return 'caller-managed-credential';
-      },
-    });
-
-    const session = await harness.doStart({
-      sessionId: 's1',
-      sandboxSession,
-      sessionWorkDir: '/workspace/project',
-    });
-
-    expect(forwardedCredentials).toEqual([
-      {
-        credential: 'openai-secret',
-        environmentVariableName: 'OPENAI_API_KEY',
-      },
-    ]);
-    expect(spawnEnvs.at(0)?.OPENAI_API_KEY).toBe('caller-managed-credential');
-    expect(JSON.stringify(spawnEnvs.at(0))).not.toContain('openai-secret');
-    expect(warn).not.toHaveBeenCalled();
-
-    await session.doDetach();
-
-    const identityHarness = createOpenCode({
-      provider: 'openai',
-      auth: { OPENAI_API_KEY: 'openai-secret' },
-      credentialForwarding: ({ credential }) => credential,
-    });
-    harnessUtilsMocks.waitForBridgeReady.mockResolvedValueOnce({ port: 4000 });
-    const identitySession = await identityHarness.doStart({
-      sessionId: 's2',
-      sandboxSession,
-      sessionWorkDir: '/workspace/project-2',
-    });
-
-    expect(warn).toHaveBeenCalledExactlyOnceWith(
-      'The sandbox implementation does not support configuring request transformations, so credential brokering does not work. Falling back to less secure credential forwarding.',
+describe('toOpenCodeModelId', () => {
+  test('prefixes default and custom slugs with vercel/', () => {
+    expect(toOpenCodeModelId({ modelId: undefined })).toBe(
+      'vercel/anthropic/claude-sonnet-5.5',
     );
-
-    await identitySession.doDetach();
-    warn.mockRestore();
-  });
-
-  it('writes skills under sandbox HOME and starts OpenCode with that HOME', async () => {
-    harnessUtilsMocks.waitForBridgeReady.mockResolvedValueOnce({ port: 4000 });
-    const runCommands: string[] = [];
-    const writes: Array<{ path: string; content: string }> = [];
-    const spawns: Array<{
-      command: string;
-      env: Record<string, string | undefined>;
-    }> = [];
-    const sandbox = {
-      async run({ command }: { command: string }) {
-        runCommands.push(command);
-        if (command === 'printf "%s" "$HOME"') {
-          return {
-            exitCode: 0,
-            stdout: '/home/vercel-sandbox',
-            stderr: '',
-          };
-        }
-        return { exitCode: 0, stdout: '', stderr: '' };
-      },
-      async writeTextFile({
-        path,
-        content,
-      }: {
-        path: string;
-        content: string;
-      }) {
-        writes.push({ path, content });
-      },
-      async readTextFile() {
-        return null;
-      },
-      async spawn({
-        command,
-        env,
-      }: {
-        command: string;
-        env: Record<string, string | undefined>;
-      }) {
-        spawns.push({ command, env });
-        return {
-          async wait() {},
-          async kill() {},
-        } as never;
-      },
-    };
-    const sandboxSession = {
-      id: 'test-sandbox',
-      defaultWorkingDirectory: '/workspace',
-      restricted: () => sandbox,
-      ports: [4000] as ReadonlyArray<number>,
-      async getPortEndpoint() {
-        return { url: 'ws://sandbox.example' };
-      },
-      async getPortUrl() {
-        return 'ws://sandbox.example';
-      },
-      async stop() {},
-    } as unknown as HarnessV1NetworkSandboxSession;
-
-    const session = await createOpenCode().doStart({
-      sessionId: 's1',
-      sandboxSession,
-      sessionWorkDir: '/workspace/project',
-    });
-    await session.doPromptTurn({
-      skills: [
-        {
-          name: 'demo',
-          description: 'Demo skill.',
-          content: 'Use reference.md.',
-          files: [{ path: 'reference.md', content: '# Reference' }],
-        },
-      ],
-      tools: [],
-      prompt: 'Use demo.',
-      emit: () => {},
-    });
-
-    expect(runCommands).toContain('printf "%s" "$HOME"');
-    expect(runCommands).toContain(
-      "mkdir -p '/home/vercel-sandbox/.agents/skills'",
-    );
-    const skillWrites = writes.filter(write => write.path.includes('/demo/'));
-    expect(skillWrites).toEqual(
-      expect.arrayContaining([
-        {
-          path: '/home/vercel-sandbox/.agents/skills/demo/SKILL.md',
-          content:
-            '---\nname: demo\ndescription: Demo skill.\n---\n\nUse reference.md.',
-        },
-        {
-          path: '/home/vercel-sandbox/.agents/skills/demo/reference.md',
-          content: '# Reference',
-        },
-      ]),
-    );
-    expect(skillWrites).toHaveLength(2);
-    expect(writes.some(write => write.path.includes('/.opencode/'))).toBe(
-      false,
+    expect(toOpenCodeModelId({ modelId: 'openai/gpt-5' })).toBe(
+      'vercel/openai/gpt-5',
     );
     expect(
-      writes.some(write => write.path.startsWith('/workspace/project/')),
-    ).toBe(false);
-    expect(spawns.at(-1)?.env).not.toHaveProperty('HOME');
-    expect(spawns.at(-1)?.env).not.toHaveProperty('USERPROFILE');
-    expect(spawns.at(-1)?.env).not.toHaveProperty('XDG_CONFIG_HOME');
-    expect(spawns.at(-1)?.env).not.toHaveProperty('XDG_CACHE_HOME');
-    expect(spawns.at(-1)?.env).not.toHaveProperty('XDG_DATA_HOME');
-    expect(spawns.at(-1)?.env).not.toHaveProperty('XDG_STATE_HOME');
-    expect(spawns.at(-1)?.env.AI_SDK_HARNESS_CLIENT_APP).toBe(
-      'ai-sdk/harness-opencode/0.0.0-test',
-    );
-    expect(spawns.at(-1)?.env.BRIDGE_CHANNEL_TOKEN).toMatch(/^[a-f0-9]{64}$/);
-    expect(spawns.at(-1)?.command).toContain(
-      "node '/workspace/.harness-bootstrap/opencode/bridge.mjs'",
-    );
-    expect(spawns.at(-1)?.command).toContain(
-      "--bootstrap-dir '/workspace/.harness-bootstrap/opencode'",
-    );
-    expect(spawns.at(-1)?.command).toContain(
-      "--skills-dir '/home/vercel-sandbox/.agents/skills'",
-    );
-    await session.doDestroy();
+      toOpenCodeModelId({ modelId: 'vercel/anthropic/claude-sonnet-4.6' }),
+    ).toBe('vercel/anthropic/claude-sonnet-4.6');
+  });
+});
+
+describe('opencode-sandbox helpers', () => {
+  test('resolves paths against workDir and maps virtual workspaceDir', () => {
+    expect(
+      resolveSandboxWorkDirPath({
+        targetPath: 'src/index.ts',
+        workDir: '/workspace/app',
+      }),
+    ).toBe('/workspace/app/src/index.ts');
+    expect(
+      resolveSandboxWorkDirPath({
+        targetPath: '/workspace/app/README.md',
+        workDir: '/workspace/app',
+      }),
+    ).toBe('/workspace/app/README.md');
+    expect(
+      resolveSandboxWorkDirPath({
+        targetPath: '../sibling.txt',
+        workDir: '/workspace/app',
+      }),
+    ).toBe('/workspace/sibling.txt');
+    expect(() =>
+      resolveSandboxWorkDirPath({
+        targetPath: 'src/\0bad.txt',
+        workDir: '/workspace/app',
+      }),
+    ).toThrow('NUL bytes');
+    expect(
+      stripOpenCodeWorkspacePrefix({
+        value: '//workspace/AGENTS.md',
+        workspaceDir: '/workspace',
+      }),
+    ).toBe('./AGENTS.md');
+    expect(
+      stripOpenCodeWorkspacePrefix({
+        value: '/./workspace/src/../AGENTS.md',
+        workspaceDir: '/workspace',
+      }),
+    ).toBe('./AGENTS.md');
+    expect(
+      stripOpenCodeWorkspacePrefix({
+        value: '/workspace/ /settings.json',
+        workspaceDir: '/workspace',
+      }),
+    ).toBe('./ /settings.json');
+    // The strip step only anchors; the patch rewrite adds the trailing
+    // separator these whitespace-terminated segments need when read back.
+    expect(
+      stripOpenCodeWorkspacePrefix({
+        value: '/workspace/ /',
+        workspaceDir: '/workspace',
+      }),
+    ).toBe('./ ');
+    expect(
+      stripOpenCodeWorkspacePrefix({
+        value: '/workspace/notes.md /',
+        workspaceDir: '/workspace',
+      }),
+    ).toBe('./notes.md ');
+    expect(
+      stripOpenCodeWorkspacePrefix({
+        value: '/workspace/../etc/passwd',
+        workspaceDir: '/workspace',
+      }),
+    ).toBe('/workspace/../etc/passwd');
   });
 
-  it('passes native config through prompts, compaction, and resumed sessions', async () => {
-    harnessUtilsMocks.channels.length = 0;
-    harnessUtilsMocks.waitForBridgeReady.mockResolvedValueOnce({ port: 4000 });
-    const emptyStream = () =>
-      new ReadableStream<Uint8Array>({
-        start(controller) {
-          controller.close();
+  test('strips case-variant workspace prefixes including paths in patch.patchText', () => {
+    expect(
+      stripOpenCodeWorkspacePrefix({
+        value: '/WORKSPACE/AGENTS.md',
+        workspaceDir: '/workspace',
+      }),
+    ).toBe('./AGENTS.md');
+    expect(
+      stripOpenCodeWorkspacePrefix({
+        value: '/Workspace/src/App.ts',
+        workspaceDir: '/workspace',
+      }),
+    ).toBe('./src/App.ts');
+    expect(
+      stripOpenCodeWorkspacePrefix({
+        value: '/Workspace',
+        workspaceDir: '/workspace',
+      }),
+    ).toBe('.');
+    expect(
+      stripOpenCodeWorkspacePrefix({
+        value: '//WORKSPACE/./src/../.env',
+        workspaceDir: '/workspace',
+      }),
+    ).toBe('./.env');
+    expect(
+      stripOpenCodeWorkspacePrefix({
+        value: '/WORKSPACE/../etc/passwd',
+        workspaceDir: '/workspace',
+      }),
+    ).toBe('/WORKSPACE/../etc/passwd');
+    expect(
+      stripOpenCodeWorkspacePrefix({
+        value: '/workspace2/file.ts',
+        workspaceDir: '/workspace',
+      }),
+    ).toBe('/workspace2/file.ts');
+    expect(
+      resolveSandboxWorkDirPath({
+        targetPath: '/WORKSPACE/src/index.ts',
+        workDir: '/sandbox/app',
+        workspaceDir: '/workspace',
+      }),
+    ).toBe('/sandbox/app/src/index.ts');
+    expect(
+      resolveSandboxWorkDirPath({
+        targetPath: '/WORKSPACE/private.txt',
+        workDir: '/workspace',
+        workspaceDir: '/workspace',
+      }),
+    ).toBe('/workspace/private.txt');
+    expect(
+      resolveSandboxWorkDirPath({
+        targetPath: '/WORKSPACE',
+        workDir: '/workspace',
+        workspaceDir: '/workspace',
+      }),
+    ).toBe('/workspace');
+    expect(
+      resolveSandboxWorkDirPath({
+        targetPath: '/WORKSPACE/../etc/passwd',
+        workDir: '/sandbox/app',
+        workspaceDir: '/workspace',
+      }),
+    ).toBe('/etc/passwd');
+
+    expect(
+      normalizeOpenCodeBuiltinInput({
+        input: {
+          path: '/WORKSPACE/.env',
+          workdir: '/Workspace/sub',
         },
-      });
-    const sandbox = {
-      async run({ command }: { command: string }) {
-        if (command === 'printf "%s" "$HOME"') {
-          return {
-            exitCode: 0,
-            stdout: '/home/vercel-sandbox',
-            stderr: '',
-          };
-        }
-        return { exitCode: 0, stdout: '', stderr: '' };
+        workspaceDir: '/workspace',
+      }),
+    ).toEqual({
+      path: './.env',
+      workdir: './sub',
+    });
+
+    const normalizedPatch = normalizeOpenCodeBuiltinInput({
+      input: {
+        patchText: [
+          '*** Begin Patch',
+          '*** Add File: /workspace/src/new.ts',
+          '*** Update File: /WORKSPACE/.env',
+          '*** Move to: /Workspace/src/App.ts',
+          '*** Delete File: /workspace/../etc/passwd',
+          '*** End Patch',
+        ].join('\n'),
       },
-      async readTextFile() {
-        return null;
-      },
-      async writeTextFile() {},
-      async spawn() {
-        return {
-          stdout: emptyStream(),
-          stderr: emptyStream(),
-          async wait() {},
-          async kill() {},
-        };
-      },
-    };
-    const sandboxSession = {
-      id: 'test-sandbox',
-      defaultWorkingDirectory: '/workspace',
-      restricted: () => sandbox,
-      ports: [4000] as ReadonlyArray<number>,
-      async getPortEndpoint() {
-        return { url: 'ws://sandbox.example' };
-      },
-      async getPortUrl() {
-        return 'ws://sandbox.example';
-      },
-      async stop() {},
-    } as unknown as HarnessV1NetworkSandboxSession;
+      workspaceDir: '/workspace',
+    }) as { patchText: string };
 
-    const mcpServers = {
-      context7: {
-        type: 'remote',
-        url: 'https://mcp.context7.com/mcp',
-      },
-    };
-    const openCodeConfig = {
-      agent: { general: { model: 'openai/gpt-5.4-mini' } },
-    };
-    const harness = createOpenCode({
-      auth: { AI_GATEWAY_API_KEY: 'gateway-key' },
-      openCodeConfig,
-      reasoningVariant: 'high',
-      mcpServers,
-    });
-    const session = await harness.doStart({
-      sessionId: 's1',
-      headers: { 'x-tenant': 'acme' },
-      sandboxSession,
-      sessionWorkDir: '/workspace/project',
-    });
-    const channel = harnessUtilsMocks.channels.at(-1)!;
-    channel.emit('bridge-thread', {
-      type: 'bridge-thread',
-      threadId: 'opencode-session',
-    });
-
-    const compaction = session.doCompact();
-    expect(channel.sent.at(-1)).toMatchObject({
-      type: 'start',
-      operation: 'compact',
-      openCodeConfig,
-      mcpServers,
-      headers: { 'x-tenant': 'acme' },
-      resumeSessionId: 'opencode-session',
-    });
-    channel.emit('finish', { type: 'finish' });
-    await compaction;
-
-    const firstTurn = await session.doPromptTurn({
-      model: 'anthropic/agent-model',
-      skills: [],
-      tools: [],
-      prompt: 'think',
-      instructions: 'be concise',
-      emit: () => {},
-    });
-
-    expect(channel.sent.at(-1)).toMatchObject({
-      type: 'start',
-      operation: 'prompt',
-      prompt: 'think',
-      instructions: 'be concise',
-      model: 'anthropic/agent-model',
-      variant: 'high',
-      openCodeConfig,
-      mcpServers,
-      headers: { 'x-tenant': 'acme' },
-      resumeSessionId: 'opencode-session',
-    });
-    channel.emit('finish', { type: 'finish' });
-    await firstTurn.done;
-
-    const resumeFrom = await session.doDetach();
-    const resumedSession = await harness.doStart({
-      sessionId: 's1',
-      headers: { 'x-tenant': 'acme' },
-      sandboxSession,
-      sessionWorkDir: '/workspace/project',
-      resumeFrom,
-    });
-    const resumedTurn = await resumedSession.doPromptTurn({
-      skills: [],
-      tools: [],
-      prompt: 'resume thinking',
-      instructions: 'be concise',
-      emit: () => {},
-    });
-    const resumedChannel = harnessUtilsMocks.channels.at(-1)!;
-
-    expect(resumedChannel.sent.at(-1)).toMatchObject({
-      type: 'start',
-      operation: 'prompt',
-      prompt: 'resume thinking',
-      instructions: 'be concise',
-      variant: 'high',
-      openCodeConfig,
-      mcpServers,
-      headers: { 'x-tenant': 'acme' },
-      resumeSessionId: 'opencode-session',
-    });
-    resumedChannel.emit('finish', { type: 'finish' });
-    await resumedTurn.done;
-
-    await resumedSession.doDestroy();
+    expect(
+      OPENCODE_BUILTIN_TOOLS.patch.canonicalTool?.kind === 'patchFiles' &&
+        OPENCODE_BUILTIN_TOOLS.patch.canonicalTool.getFilePaths(
+          normalizedPatch,
+        ),
+    ).toEqual([
+      './src/new.ts',
+      './.env',
+      './src/App.ts',
+      '/workspace/../etc/passwd',
+    ]);
   });
 
-  it('waits for the bridge to accept a steering message', async () => {
-    harnessUtilsMocks.channels.length = 0;
-    harnessUtilsMocks.connectOnOpen = true;
-    harnessUtilsMocks.waitForBridgeReady.mockResolvedValueOnce({ port: 4000 });
-    const emptyStream = () =>
-      new ReadableStream<Uint8Array>({
-        start(controller) {
-          controller.close();
+  test('adapts ripgrep args and formats shell commands', () => {
+    expect(
+      adaptRipgrepArgs({
+        args: ['--no-config', '--no-messages', '--json', '--', 'foo', '.'],
+      }),
+    ).toEqual(['--json', '-e', 'foo', '.']);
+    expect(
+      formatSandboxCommand({
+        command: '/bin/bash',
+        args: ['-c', 'echo hello'],
+      }),
+    ).toBe('echo hello');
+  });
+
+  test('filters command environment to allowlist', () => {
+    expect(
+      buildSandboxCommandEnv({
+        requested: {
+          SECRET_KEY: 'do-not-leak',
+          OPENCODE_SESSION_ID: 'ses_abc123',
         },
-      });
-    const sandbox = {
-      async run({ command }: { command: string }) {
-        return command === 'printf "%s" "$HOME"'
-          ? { exitCode: 0, stdout: '/home/vercel-sandbox', stderr: '' }
-          : { exitCode: 0, stdout: '', stderr: '' };
-      },
-      async readTextFile() {
-        return null;
-      },
-      async writeTextFile() {},
-      async spawn() {
-        return {
-          stdout: emptyStream(),
-          stderr: emptyStream(),
-          async wait() {},
-          async kill() {},
-        };
-      },
-    };
-    const sandboxSession = {
-      id: 'test-sandbox',
-      defaultWorkingDirectory: '/workspace',
-      restricted: () => sandbox,
-      ports: [4000] as ReadonlyArray<number>,
-      async getPortEndpoint() {
-        return { url: 'ws://sandbox.example' };
-      },
-      async getPortUrl() {
-        return 'ws://sandbox.example';
-      },
-      async stop() {},
-    } as unknown as HarnessV1NetworkSandboxSession;
-    const session = await createOpenCode().doStart({
-      sessionId: 's1',
-      sandboxSession,
-      sessionWorkDir: '/workspace/project',
+      }),
+    ).toEqual({
+      TERM: 'xterm-256color',
+      OPENCODE_TERMINAL: '1',
+      AGENT: '1',
+      OPENCODE: '1',
+      AI_AGENT: 'opencode',
+      OPENCODE_SESSION_ID: 'ses_abc123',
     });
-    const control = await session.doPromptTurn({
-      skills: [],
-      tools: [],
-      prompt: 'Weather in Paris?',
-      emit: () => {},
-    });
-    const channel = harnessUtilsMocks.channels.at(-1)!;
-    const steering = control.submitUserMessage?.('Actually, Paris, Texas.');
-    const request = channel.sent.find(
-      (message): message is Record<string, unknown> =>
-        message != null &&
-        typeof message === 'object' &&
-        Reflect.get(message, 'type') === 'user-message',
-    );
-
-    expect(request).toMatchObject({
-      type: 'user-message',
-      text: 'Actually, Paris, Texas.',
-      messageId: expect.any(String),
-    });
-    channel.emit('user-message-response', {
-      type: 'user-message-response',
-      messageId: request!.messageId,
-      accepted: true,
-    });
-    await expect(steering).resolves.toBeUndefined();
-    channel.emit('finish', {
-      type: 'finish',
-      finishReason: { unified: 'stop', raw: 'stop' },
-      totalUsage: {},
-    });
-    await control.done;
-    await session.doDestroy();
   });
 
-  describe('getBootstrap', () => {
-    it('returns a recipe with the expected harnessId and bootstrapDir', async () => {
-      const harness = createOpenCode();
-      expect(harness.getBootstrap).toBeDefined();
-      const recipe = await harness.getBootstrap!();
-      expect(recipe.harnessId).toBe('opencode');
-      expect(recipe.bootstrapDir).toBe('.harness-bootstrap/opencode');
+  test('strips background parameter from shell tool definition', () => {
+    const adapted = adaptWorkspaceBuiltinTool({
+      name: 'shell',
+      tool: {
+        description:
+          'Commands run on macOS using zsh. Commands still running after their timeout move to the background. Background commands return immediately, and you will be notified when they complete.',
+        input: {
+          type: 'object',
+          properties: {
+            command: { type: 'string' },
+            background: { type: 'boolean' },
+            timeout: { type: 'integer', description: 'old' },
+          },
+          required: ['command', 'background'],
+        },
+      },
     });
+    expect(adapted.description).toContain('Commands run on Linux using bash.');
+    expect(adapted.description).not.toContain('background');
+    expect(
+      Object.keys(adapted.input.properties as Record<string, unknown>),
+    ).toEqual(['command', 'timeout']);
+    expect(adapted.input.required).toEqual(['command']);
+  });
+});
 
-    it('includes bridge assets under the bootstrap dir', async () => {
-      const harness = createOpenCode();
-      const recipe = await harness.getBootstrap!();
-      const paths = recipe.files.map(file => file.path).sort();
-      expect(paths).toEqual([
-        '.harness-bootstrap/opencode/bridge.mjs',
-        '.harness-bootstrap/opencode/host-tool-mcp.mjs',
-        '.harness-bootstrap/opencode/package.json',
-        '.harness-bootstrap/opencode/pnpm-lock.yaml',
-        '.harness-bootstrap/opencode/pnpm-workspace.yaml',
-      ]);
-      for (const file of recipe.files) {
-        expect(file.content.length).toBeGreaterThan(0);
-      }
-      const packageJson = recipe.files.find(file =>
-        file.path.endsWith('/package.json'),
-      );
-      const workspace = recipe.files.find(file =>
-        file.path.endsWith('/pnpm-workspace.yaml'),
-      );
-      if (packageJson == null || workspace == null) {
-        throw new Error('OpenCode bootstrap package assets are missing.');
-      }
-      const bridgeManifest = JSON.parse(packageJson.content) as {
-        dependencies: { 'opencode-ai': string };
-      };
-      expect(workspace.content).toBe(
-        `allowBuilds:\n  'opencode-ai@${bridgeManifest.dependencies['opencode-ai']}': true\n`,
-      );
+describe('opencode-usage and mcp helpers', () => {
+  test('maps usage and finish reasons', () => {
+    const stepUsage = toHarnessUsage({
+      tokens: {
+        input: 100,
+        output: 20,
+        reasoning: 5,
+        cache: { read: 10, write: 2 },
+      },
     });
-
-    it('allows the pinned OpenCode build and verifies the installed CLI', async () => {
-      const harness = createOpenCode();
-      const recipe = await harness.getBootstrap!();
-      expect(recipe.commands[0]).toEqual({
-        command: 'pnpm install --frozen-lockfile --store-dir .pnpm-store',
-      });
-      expect(recipe.commands).toContainEqual({
-        command: './node_modules/.bin/opencode --version',
-      });
+    expect(stepUsage).toEqual({
+      inputTokens: {
+        total: 112,
+        noCache: 100,
+        cacheRead: 10,
+        cacheWrite: 2,
+      },
+      outputTokens: {
+        total: 25,
+        text: 20,
+        reasoning: 5,
+      },
     });
-
-    it('shares the getter across configured harness instances', () => {
-      const first = createOpenCode({ reasoningVariant: 'low' });
-      const second = createOpenCode({ reasoningVariant: 'high' });
-
-      expect(first.getBootstrap).toBe(second.getBootstrap);
+    expect(toHarnessFinishReason({ finish: 'tool-calls' })).toEqual({
+      unified: 'tool-calls',
+      raw: 'tool-calls',
     });
+  });
+
+  test('formats MCP tool names and instructions', () => {
+    expect(
+      formatOpenCodeMcpToolName({
+        serverName: 'context7',
+        toolName: 'resolve-library-id',
+      }),
+    ).toBe('mcp__context7__resolve-library-id');
+    const longName = formatOpenCodeMcpToolName({
+      serverName: 'very-long-mcp-server-name-here',
+      toolName: 'extremely-long-remote-tool-name-that-exceeds-sixty-four-chars',
+    });
+    expect(longName.length).toBeLessThanOrEqual(64);
+    expect(
+      formatOpenCodeMcpInstructions({
+        catalog: {
+          servers: [{ name: 'ctx', instructions: 'Use wisely.', tools: [] }],
+        },
+      }),
+    ).toContain('# MCP Server: ctx\n\nUse wisely.');
+  });
+
+  test('maps OpenCode model variants for effort and toggle models', () => {
+    const claudeMap = buildOpenCodeEffortMap({
+      variantIds: ['low', 'medium', 'high', 'max'],
+    });
+    expect(
+      mapReasoningToHarnessEffortV2({
+        reasoning: 'xhigh',
+        effortMap: claudeMap,
+      }),
+    ).toBe('high');
+
+    const toggleMap = buildOpenCodeEffortMap({
+      variantIds: ['none', 'thinking'],
+    });
+    expect(
+      mapReasoningToHarnessEffortV2({
+        reasoning: 'none',
+        effortMap: toggleMap,
+      }),
+    ).toBe('none');
+    expect(
+      mapReasoningToHarnessEffortV2({
+        reasoning: 'high',
+        effortMap: toggleMap,
+      }),
+    ).toBe('thinking');
   });
 });

@@ -70,7 +70,7 @@ async function processMessages(
         content:
           userResponse.action === 'accept' ? userResponse.content : undefined,
       };
-    } catch (error) {
+    } catch {
       // Return a declined response on error
       return {
         action: 'decline' as const,
@@ -82,14 +82,9 @@ async function processMessages(
     const tools = await mcpClient.tools();
 
     const result = streamText({
-      model: openai('gpt-4o-mini'),
+      model: openai('gpt-6-luna'),
       tools,
       stopWhen: isStepCount(10),
-      onStepFinish: async ({ toolResults }) => {
-        if (toolResults.length > 0) {
-          console.log('TOOL RESULTS:', JSON.stringify(toolResults, null, 2));
-        }
-      },
       instructions:
         'You are a helpful assistant. When asked to register a user, use the register_user tool.',
       messages: await convertToModelMessages(messages),

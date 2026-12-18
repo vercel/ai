@@ -12,6 +12,7 @@ function getChangedFiles(value) {
 
 function isCodeFile(path) {
   if (!path.startsWith('packages/')) return false;
+  if (/^packages\/[^/]+\/(scripts|examples|docs)\//.test(path)) return false;
   if (TEST_FILE_PATTERNS.test(path)) return false;
   if (path.endsWith('.md')) return false;
   return CODE_EXTENSIONS.test(path);
@@ -168,13 +169,14 @@ export async function verifyChangesets(
     );
 
     if (invalidVersionBumps.length > 0) {
-      throw Object.assign(
-        new Error(
-          `Invalid .changeset file - invalid version bump (only "patch" is allowed, see https://ai-sdk.dev/docs/migration-guides/versioning). To bypass, add one of the following labels: ${BYPASS_LABELS.join(', ')}`,
-        ),
+      const errorMessage = isPreRelease
+        ? `Invalid .changeset file - invalid version bump (only ${allowedBumps.map(bump => `"${bump}"`).join(', ')} are allowed)`
+        : `Invalid .changeset file - invalid version bump (only "patch" is allowed, see https://ai-sdk.dev/docs/migration-guides/versioning). To bypass, add one of the following labels: ${BYPASS_LABELS.join(', ')}`;
 
-        { path, frontmatter: changeset.frontmatter },
-      );
+      throw Object.assign(new Error(errorMessage), {
+        path,
+        frontmatter: changeset.frontmatter,
+      });
     }
   }
 

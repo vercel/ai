@@ -12,8 +12,12 @@ Creates a lightweight Model Context Protocol (MCP) client that connects to an MC
 - **Prompts**: Methods to list available prompts and retrieve prompt messages
 - **Completions**: Methods to request autocompletion suggestions for prompt arguments and resource template variables
 - **Elicitation**: Support for handling server requests for additional input during tool execution
+- **Notifications & Cancellation**: Subscribe to incoming JSON-RPC notifications with `client.onNotification()`, open `subscriptions/listen` change streams with `client.subscribe()`, track per-request progress with `options.onProgress`, and cancel in-flight requests via `AbortSignal` or timeouts (with optional `resetTimeoutOnProgress`)
+- **Experimental events**: Discover events and manage webhook subscriptions with `client.experimental_events`
 
-It currently does not support accepting notifications from an MCP server, and custom configuration of the client.
+For experimental webhook delivery, see the [MCP Events guide](/docs/ai-sdk-core/mcp-events),
+[event methods reference](/docs/reference/ai-sdk-core/mcp-events), and
+[webhook handler reference](/docs/reference/ai-sdk-core/mcp-events#webhook-handler).
 
 ## Import
 
@@ -36,6 +40,41 @@ It currently does not support accepting notifications from an MCP server, and cu
         {
           type: 'MCPClientConfig',
           parameters: [
+            {
+              name: 'experimental_events',
+              type: 'Experimental_MCPEventsConfig',
+              isOptional: true,
+              description:
+                'Experimental event subscriptions. Configure either a private durable store for direct webhooks or a managed adapter. See [MCP Events](/docs/reference/ai-sdk-core/mcp-events#managed-subscriptions).',
+              properties: [
+                {
+                  type: 'Experimental_MCPEventsConfig',
+                  parameters: [
+                    {
+                      name: 'store',
+                      type: 'Experimental_MCPEventStore',
+                      isOptional: true,
+                      description:
+                        'Required in direct mode. Persists subscription identities, callback URLs, signing secrets, cursors, and expirations. Shared with the webhook receiver. Cannot be combined with adapter.',
+                    },
+                    {
+                      name: 'adapter',
+                      type: 'Experimental_MCPEventAdapter',
+                      isOptional: true,
+                      description:
+                        "Required in managed mode. Creates bound subscription operations once before transport startup, receiving transport metadata: { type, url } for HTTP/SSE or { type: 'custom' } for custom transports. Cannot be combined with store or validateArguments. No local event store or refresh loop is required.",
+                    },
+                    {
+                      name: 'validateArguments',
+                      type: '({ definition, arguments }) => void | PromiseLike<void>',
+                      isOptional: true,
+                      description:
+                        'Optional application validation for event filters. Throw to reject a subscription before persisting its secret or sending events/subscribe.',
+                    },
+                  ],
+                },
+              ],
+            },
             {
               name: 'transport',
               type: 'MCPTransportConfig | MCPTransport',
@@ -107,7 +146,7 @@ It currently does not support accepting notifications from an MCP server, and cu
                       type: 'OAuthClientProvider',
                       isOptional: true,
                       description:
-                        'Optional OAuth provider for authorization to access protected remote MCP servers. Implement `validateAuthorizationServerURL` on the provider to allowlist discovered OAuth authorization server URLs before metadata is fetched.',
+                        'Optional OAuth provider for authorization to access protected remote MCP servers. Implement `validateAuthorizationServerURL` on the provider to allowlist discovered OAuth authorization server URLs before metadata is fetched. On server runtimes, including Node.js, an authorization server on a different origin than the MCP server also requires the `fetch` option.',
                     },
                     {
                       name: 'redirect',
@@ -156,11 +195,18 @@ It currently does not support accepting notifications from an MCP server, and cu
                       type: 'FetchFunction',
                       isOptional: true,
                       description:
-                        'Optional custom fetch implementation to use for HTTP requests. Useful for runtimes that need a request-local fetch.',
+                        'Optional custom fetch implementation for the built-in HTTP/SSE transport and its OAuth requests, e.g. a `guarded-fetch` transport for user-configured server URLs (see [Securing remote server URLs](/docs/ai-sdk-core/mcp-tools#securing-remote-server-urls)). On server runtimes, including Node.js, OAuth with an authorization server on a different origin than the MCP server requires a fetch with connect-time DNS validation here. Also useful for runtimes that need a request-local fetch.',
                     },
                   ],
                 },
               ],
+            },
+            {
+              name: 'protocolVersionDiscovery',
+              type: 'boolean',
+              isOptional: true,
+              description:
+                'Whether transports that support protocol discovery probe with server/discover before legacy initialization. Defaults to true. Set to false for a known legacy server to start with initialize. Recognized modern protocol errors do not trigger automatic legacy fallback.',
             },
             {
               name: 'initializationOptions',
@@ -229,6 +275,12 @@ Returns a Promise that resolves to an `MCPClient` with the following properties 
 <PropertiesTable
   content={[
     {
+      name: 'experimental_events',
+      type: 'Experimental_MCPEvents | Experimental_ManagedMCPEvents',
+      description:
+        'Event catalog discovery and mode-specific subscription methods. Managed mode adds getSubscription and listSubscriptions; direct mode has refresh. See the [MCP Events reference](/docs/reference/ai-sdk-core/mcp-events).',
+    },
+    {
       name: 'initializeResult',
       type: 'InitializeResult',
       description:
@@ -252,7 +304,8 @@ Returns a Promise that resolves to an `MCPClient` with the following properties 
       type: `async (options?: {
         schemas?: TOOL_SCHEMAS
       }) => Promise<McpToolSet<TOOL_SCHEMAS>>`,
-      description: 'Gets the tools available from the MCP server.',
+      description:
+        'Gets the tools available from the MCP server. Follows tool-list pagination automatically for up to 100 pages and rejects a repeated pagination cursor. For larger catalogs, paginate manually with `listTools({ params: { cursor } })` and `toolsFromDefinitions()`.',
       properties: [
         {
           type: 'options',
@@ -368,11 +421,24 @@ Returns a Promise that resolves to an `MCPClient` with the following properties 
                 'Tool definitions, typically returned by `listTools`.',
             },
             {
-              name: 'schemas',
-              type: 'TOOL_SCHEMAS',
+              name: 'options',
+              type: '{ schemas?: TOOL_SCHEMAS }',
               isOptional: true,
-              description:
-                'Optional schema definitions for compile-time type checking and typed outputs.',
+              description: 'Options for converting the tool definitions.',
+              properties: [
+                {
+                  type: 'options',
+                  parameters: [
+                    {
+                      name: 'schemas',
+                      type: 'TOOL_SCHEMAS',
+                      isOptional: true,
+                      description:
+                        'Optional schema definitions for compile-time type checking and typed outputs.',
+                    },
+                  ],
+                },
+              ],
             },
           ],
         },
@@ -436,6 +502,7 @@ Returns a Promise that resolves to an `MCPClient` with the following properties 
     {
       name: 'listResourceTemplates',
       type: `async (options?: {
+        params?: PaginatedRequest['params'];
         options?: RequestOptions;
       }) => Promise<ListResourceTemplatesResult>`,
       description:
@@ -444,6 +511,12 @@ Returns a Promise that resolves to an `MCPClient` with the following properties 
         {
           type: 'options',
           parameters: [
+            {
+              name: 'params',
+              type: "PaginatedRequest['params']",
+              isOptional: true,
+              description: 'Optional pagination parameters including cursor.',
+            },
             {
               name: 'options',
               type: 'RequestOptions',
@@ -497,13 +570,12 @@ Returns a Promise that resolves to an `MCPClient` with the following properties 
       ],
     },
     {
-      name: 'experimental_listPrompts',
+      name: 'listPrompts',
       type: `async (options?: {
         params?: PaginatedRequest['params'];
         options?: RequestOptions;
       }) => Promise<ListPromptsResult>`,
-      description:
-        'Lists available prompts from the MCP server. This method is experimental and may change in the future.',
+      description: 'Lists available prompts from the MCP server.',
       properties: [
         {
           type: 'options',
@@ -526,14 +598,13 @@ Returns a Promise that resolves to an `MCPClient` with the following properties 
       ],
     },
     {
-      name: 'experimental_getPrompt',
+      name: 'getPrompt',
       type: `async (args: {
         name: string;
         arguments?: Record<string, unknown>;
         options?: RequestOptions;
       }) => Promise<GetPromptResult>`,
-      description:
-        'Retrieves a prompt by name, optionally passing arguments. This method is experimental and may change in the future.',
+      description: 'Retrieves a prompt by name, optionally passing arguments.',
       properties: [
         {
           type: 'args',
@@ -589,6 +660,89 @@ Returns a Promise that resolves to an `MCPClient` with the following properties 
       ],
     },
     {
+      name: 'onNotification',
+      type: '(handler: (notification: JSONRPCNotification) => void | Promise<void>) => () => void',
+      description:
+        'Registers a handler for incoming JSON-RPC notifications from the MCP server and returns an unsubscribe function. Errors thrown or rejected by handlers are forwarded to `onUncaughtError`.',
+      properties: [
+        {
+          type: 'parameters',
+          parameters: [
+            {
+              name: 'handler',
+              type: '(notification: JSONRPCNotification) => void | Promise<void>',
+              description:
+                'Callback invoked for each incoming server notification.',
+            },
+          ],
+        },
+      ],
+    },
+    {
+      name: 'subscribe',
+      type: `async (args: {
+        notifications: SubscriptionFilter;
+        onNotification: (notification: MCPSubscriptionNotification) => void | Promise<void>;
+        options?: RequestOptions;
+      }) => Promise<MCPSubscription>`,
+      description:
+        'Opens a `subscriptions/listen` subscription (MCP `2026-07-28`) and resolves with an `MCPSubscription` handle once the server sends `notifications/subscriptions/acknowledged`.',
+      properties: [
+        {
+          type: 'args',
+          parameters: [
+            {
+              name: 'notifications',
+              type: 'SubscriptionFilter',
+              description:
+                'Requested change notifications (`toolsListChanged`, `promptsListChanged`, `resourcesListChanged`, `resourceSubscriptions`).',
+            },
+            {
+              name: 'onNotification',
+              type: '(notification: MCPSubscriptionNotification) => void | Promise<void>',
+              description:
+                'Callback invoked for change notifications correlated to this subscription by `_meta["io.modelcontextprotocol/subscriptionId"]`.',
+            },
+            {
+              name: 'options',
+              type: 'RequestOptions',
+              isOptional: true,
+              description:
+                'Optional `signal` (cancels before or closes after acknowledgment) and `timeout`/`maxTotalTimeout` (bounds waiting for initial acknowledgment only).',
+            },
+          ],
+        },
+        {
+          type: 'MCPSubscription',
+          parameters: [
+            {
+              name: 'id',
+              type: 'number',
+              description: 'The JSON-RPC request ID / subscription ID.',
+            },
+            {
+              name: 'notifications',
+              type: 'SubscriptionFilter',
+              description:
+                'The subset of requested notifications honored by the server.',
+            },
+            {
+              name: 'closed',
+              type: 'Promise<MCPSubscriptionCloseResult>',
+              description:
+                'Resolves when the subscription ends with `{ graceful: true }` on server result closure or `{ graceful: false, reason?, error? }` on cancellation, client close, or disconnect.',
+            },
+            {
+              name: 'close',
+              type: '() => Promise<void>',
+              description:
+                'Idempotently closes the subscription, aborting the HTTP SSE stream or sending `notifications/cancelled` on stdio.',
+            },
+          ],
+        },
+      ],
+    },
+    {
       name: 'close',
       type: '() => Promise<void>',
       description:
@@ -602,13 +756,13 @@ Returns a Promise that resolves to an `MCPClient` with the following properties 
 ```typescript
 import { createMCPClient } from '@ai-sdk/mcp';
 import { generateText } from 'ai';
-import { Experimental_StdioMCPTransport } from '@ai-sdk/mcp/mcp-stdio';
+import { StdioMCPTransport } from '@ai-sdk/mcp/mcp-stdio';
 
 let client;
 
 try {
   client = await createMCPClient({
-    transport: new Experimental_StdioMCPTransport({
+    transport: new StdioMCPTransport({
       command: 'node server.js',
     }),
   });
@@ -632,6 +786,16 @@ try {
 }
 ```
 
+## Request Cancellation & Progress
+
+Requests accept `RequestOptions` (`signal`, `timeout`, `maxTotalTimeout`, `onProgress`, and `resetTimeoutOnProgress`):
+
+- Passing `onProgress` attaches a unique `_meta.progressToken` to the request and routes matching `notifications/progress` updates to the callback until the request settles.
+- Setting `resetTimeoutOnProgress: true` resets `timeout` whenever a matching progress notification arrives, while `maxTotalTimeout` continues to enforce a hard upper bound on total request duration.
+- On **Streamable HTTP**, aborting or timing out cancels the HTTP request and closes any open SSE response stream.
+- On **stdio** and **legacy SSE**, the client sends a best-effort `notifications/cancelled` notification with the request ID and cancellation reason.
+- Any late response arriving for a cancelled request ID is silently ignored instead of raising a protocol error.
+
 ## Error Handling
 
 The client throws `MCPClientError` for:
@@ -640,6 +804,47 @@ The client throws `MCPClientError` for:
 - Protocol version mismatches
 - Missing server capabilities
 - Connection failures
+
+Import `MCPClientError` from `@ai-sdk/mcp` and use its `isInstance` method to
+safely narrow unknown errors:
+
+```typescript
+import { createMCPClient, MCPClientError } from '@ai-sdk/mcp';
+
+try {
+  await createMCPClient({
+    transport: {
+      type: 'http',
+      url: 'https://your-server.com/mcp',
+    },
+  });
+} catch (error) {
+  if (MCPClientError.isInstance(error)) {
+    if (error.statusCode === 401 || error.statusCode === 403) {
+      // Authentication or authorization must be fixed before retrying.
+      throw error;
+    }
+
+    // Inspect error.code and error.statusCode according to your application's policy.
+  }
+
+  throw error;
+}
+```
+
+The error exposes the optional `code`, `statusCode`, `url`, and `responseBody`
+properties. `code` is the JSON-RPC application error code. `statusCode`, `url`,
+and `responseBody` contain HTTP transport context when it is available. They
+are `undefined` for failures without an HTTP response, such as network errors,
+timeouts, aborted requests, and stdio transport failures.
+
+`MCPClientError` also represents configuration and protocol errors, so its
+type or a missing `statusCode` alone does not indicate a retryable failure.
+OAuth failures can instead throw the separately exported `UnauthorizedError`
+or `MCPClientOAuthError`.
+
+Avoid logging `url` or `responseBody` without redacting sensitive endpoint,
+query parameter, or server response data.
 
 For tool execution, errors are propagated as `CallToolError` errors.
 

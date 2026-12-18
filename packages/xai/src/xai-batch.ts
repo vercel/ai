@@ -11,17 +11,24 @@ import {
   type Experimental_BatchV4StartResult as BatchV4StartResult,
   type Experimental_BatchV4Status as BatchV4Status,
   type Experimental_TextBatchV4Request as TextBatchV4Request,
+  type Experimental_ImageBatchV4Request as ImageBatchV4Request,
+  type Experimental_ImageBatchV4ItemResult as ImageBatchV4ItemResult,
   type Experimental_TextBatchV4ItemResult as TextBatchV4ItemResult,
   type Experimental_BatchV4StartOptions as BatchV4StartOptions,
   type LanguageModelV4Content,
   type LanguageModelV4GenerateResult,
   type SharedV4ProviderMetadata,
   type SharedV4Warning,
+  type ImageModelV4Result,
 } from '@ai-sdk/provider';
 import {
+  resolve,
   combineHeaders,
+  convertImageModelFileToDataUri,
+  convertBase64ToUint8Array,
   convertAsyncIteratorToReadableStream,
   createJsonResponseHandler,
+  createBinaryResponseHandler,
   createNullLanguageModelUsage,
   getFromApi,
   lazySchema,
@@ -33,14 +40,9 @@ import {
   zodSchema,
   type InferSchema,
 } from '@ai-sdk/provider-utils';
-import { z } from 'zod/v4';
-import { convertXaiChatUsage } from './convert-xai-chat-usage';
+import { z, type ZodInfer } from './zod';
 import { getResponseMetadata } from './get-response-metadata';
 import { mapXaiFinishReason } from './map-xai-finish-reason';
-import {
-  xaiChatResponseSchema,
-  type XaiChatResponse,
-} from './xai-chat-language-model';
 import { xaiFailedResponseHandler } from './xai-error';
 import { xaiFilesResponseSchema } from './files/xai-files-api';
 import {
@@ -49,6 +51,8 @@ import {
   type XaiResponsesConfig,
 } from './responses/xai-responses-language-model';
 import type { XaiResponsesModelId } from './responses/xai-responses-language-model-options';
+import type { XaiImageModelId } from './xai-image-settings';
+import { xaiImageModelOptions } from './xai-image-model-options';
 
 const xaiBatchEndpoint = '/v1/responses';
 const xaiBatchName = 'ai-sdk-text-batch';
@@ -72,35 +76,49 @@ const xaiBatchProviderOptionsSchema = lazySchema(() =>
   ),
 );
 
-type XaiBatchModelIds = { readonly text: XaiResponsesModelId };
+type XaiBatchModelIds = {
+  readonly text: XaiResponsesModelId;
+  readonly image: XaiImageModelId;
+};
 type XaiBatchRequest = TextBatchV4Request<XaiResponsesModelId>;
+type XaiImageBatchRequest = ImageBatchV4Request<XaiImageModelId>;
+
+function assertSupportedBatchRequests(
+  requests: BatchV4StartOptions<XaiBatchModelIds>['requests'],
+) {
+  for (const request of requests) {
+    const requestType = request.type;
+    if (requestType !== 'text' && requestType !== 'image') {
+      throw new UnsupportedFunctionalityError({
+        functionality: `batch request type: ${requestType}`,
+        message: `The xAI Batch API does not support batch requests with type "${requestType}".`,
+      });
+    }
+  }
+}
 
 type XaiBatchPreparedRequest = {
+  endpoint: string;
   body: unknown;
   warnings: SharedV4Warning[];
 };
 
+const xaiBatchImageResponseSchema = () =>
+  z.object({
+    data: z.array(
+      z.object({
+        url: z.string().nullish(),
+        b64_json: z.string().nullish(),
+        revised_prompt: z.string().nullish(),
+        respect_moderation: z.boolean().nullish(),
+      }),
+    ),
+    usage: z.object({ cost_in_usd_ticks: z.number().nullish() }).nullish(),
+  });
+
 type XaiBatchResponseConversion =
   | { success: true; result: LanguageModelV4GenerateResult }
   | { success: false; error: BatchV4Error };
-
-function assertTextBatchRequests(
-  requests: BatchV4StartOptions['requests'],
-): asserts requests is ReadonlyArray<XaiBatchRequest> {
-  for (const request of requests) {
-    switch (request.type) {
-      case 'text':
-        break;
-      default: {
-        const _exhaustiveCheck: never = request.type;
-        throw new UnsupportedFunctionalityError({
-          functionality: `batch request type: ${_exhaustiveCheck}`,
-          message: `The xAI Batch API does not support batch requests with type "${_exhaustiveCheck}".`,
-        });
-      }
-    }
-  }
-}
 
 const xaiBatchResponseZodSchema = () =>
   z.object({
@@ -127,32 +145,91 @@ const xaiBatchResponseSchema = lazySchema(() =>
 
 type XaiBatchResponse = InferSchema<typeof xaiBatchResponseSchema>;
 
-const xaiBatchErrorSchema = z.object({
-  code: z.union([z.string(), z.number()]).nullish(),
-  message: z.string().nullish(),
-});
+const xaiBatchErrorSchema = () =>
+  z.object({
+    code: z.union([z.string(), z.number()]).nullish(),
+    message: z.string().nullish(),
+  });
 
-const xaiBatchResultSchema = z.object({
-  batch_request_id: z.string(),
-  batch_result: z
-    .object({
-      response: z
-        .object({
-          chat_get_completion: z.unknown().nullish(),
-        })
-        .nullish(),
-      error: xaiBatchErrorSchema.nullish(),
-    })
-    .nullish(),
-  error_message: z.string().nullish(),
-});
+const xaiBatchResultSchema = () =>
+  z.object({
+    batch_request_id: z.string(),
+    batch_result: z
+      .object({
+        response: z
+          .object({
+            chat_get_completion: z.unknown().nullish(),
+            image_generation: z.unknown().nullish(),
+          })
+          .nullish(),
+        error: xaiBatchErrorSchema().nullish(),
+      })
+      .nullish(),
+    error_message: z.string().nullish(),
+  });
 
-type XaiBatchResult = z.infer<typeof xaiBatchResultSchema>;
+type XaiBatchResult = ZodInfer<ReturnType<typeof xaiBatchResultSchema>>;
+
+// xAI returns text batch results in Chat Completions API shape even when the
+// request was submitted to the Responses API endpoint.
+const xaiBatchTextResponseSchema = () =>
+  z.object({
+    id: z.string().nullish(),
+    created: z.number().nullish(),
+    model: z.string().nullish(),
+    choices: z
+      .array(
+        z.object({
+          message: z.object({
+            role: z.enum(['assistant', 'tool']),
+            content: z.string().nullish(),
+            reasoning_content: z.string().nullish(),
+            tool_calls: z
+              .array(
+                z.object({
+                  id: z.string(),
+                  type: z.literal('function'),
+                  function: z.object({
+                    name: z.string(),
+                    arguments: z.string(),
+                  }),
+                }),
+              )
+              .nullish(),
+          }),
+          index: z.number(),
+          finish_reason: z.string().nullish(),
+        }),
+      )
+      .nullish(),
+    usage: z
+      .object({
+        prompt_tokens: z.number(),
+        completion_tokens: z.number(),
+        total_tokens: z.number(),
+        cost_in_usd_ticks: z.number().nullish(),
+        prompt_tokens_details: z
+          .object({ cached_tokens: z.number().nullish() })
+          .nullish(),
+        completion_tokens_details: z
+          .object({ reasoning_tokens: z.number().nullish() })
+          .nullish(),
+      })
+      .nullish(),
+    citations: z.array(z.string().url()).nullish(),
+    service_tier: z.string().nullish(),
+    code: z.string().nullish(),
+    error: z.string().nullish(),
+  });
+
+type XaiBatchTextResponse = ZodInfer<
+  ReturnType<typeof xaiBatchTextResponseSchema>
+>;
 
 const xaiBatchResultsPageSchema = lazySchema(() =>
   zodSchema(
     z.object({
-      results: z.array(xaiBatchResultSchema),
+      results: z.array(xaiBatchResultSchema()),
       pagination_token: z.string().nullish(),
     }),
   ),
@@ -184,7 +261,7 @@ export class XaiBatch implements BatchV4<XaiBatchModelIds> {
   async doStartBatch(
     options: BatchV4StartOptions<XaiBatchModelIds>,
   ): Promise<BatchV4StartResult> {
-    assertTextBatchRequests(options.requests);
+    assertSupportedBatchRequests(options.requests);
     const fileParts: string[] = [];
     const warnings: BatchV4StartResult['warnings'] =
       options.webhookUrl == null
@@ -213,7 +290,7 @@ export class XaiBatch implements BatchV4<XaiBatchModelIds> {
         JSON.stringify({
           custom_id: request.id,
           method: 'POST',
-          url: xaiBatchEndpoint,
+          url: preparedRequest.endpoint,
           body: preparedRequest.body,
         }),
         '\n',
@@ -238,14 +315,12 @@ export class XaiBatch implements BatchV4<XaiBatchModelIds> {
     }
     formData.append('file', file, filename);
 
-    const headers = combineHeaders(
-      this.options.config.headers?.(),
-      options.headers,
-    );
-
     const { value: uploadedFile } = await postFormDataToApi({
       url: this.getUrl('/files'),
-      headers,
+      headers: combineHeaders(
+        await resolve(this.options.config.headers),
+        options.headers,
+      ),
       formData,
       failedResponseHandler: xaiFailedResponseHandler,
       successfulResponseHandler: createJsonResponseHandler(
@@ -257,7 +332,10 @@ export class XaiBatch implements BatchV4<XaiBatchModelIds> {
 
     const { value: batch } = await postJsonToApi({
       url: this.getUrl('/batches'),
-      headers,
+      headers: combineHeaders(
+        await resolve(this.options.config.headers),
+        options.headers,
+      ),
       body: {
         name: xaiBatchName,
         input_file_id: uploadedFile.id,
@@ -302,7 +380,10 @@ export class XaiBatch implements BatchV4<XaiBatchModelIds> {
       url: this.getUrl(
         `/batches/${encodeURIComponent(options.batchId)}:cancel`,
       ),
-      headers: combineHeaders(this.options.config.headers?.(), options.headers),
+      headers: combineHeaders(
+        await resolve(this.options.config.headers),
+        options.headers,
+      ),
       body: {},
       failedResponseHandler: xaiFailedResponseHandler,
       successfulResponseHandler: createJsonResponseHandler(
@@ -326,7 +407,10 @@ export class XaiBatch implements BatchV4<XaiBatchModelIds> {
 
     const { value: page } = await getFromApi({
       url: url.toString(),
-      headers: combineHeaders(this.options.config.headers?.(), options.headers),
+      headers: combineHeaders(
+        await resolve(this.options.config.headers),
+        options.headers,
+      ),
       failedResponseHandler: xaiFailedResponseHandler,
       successfulResponseHandler: createJsonResponseHandler(
         xaiBatchListResponseSchema,
@@ -368,7 +452,10 @@ export class XaiBatch implements BatchV4<XaiBatchModelIds> {
   ): Promise<XaiBatchResponse> {
     const { value: batch } = await getFromApi({
       url: this.getUrl(`/batches/${encodeURIComponent(options.batchId)}`),
-      headers: combineHeaders(this.options.config.headers?.(), options.headers),
+      headers: combineHeaders(
+        await resolve(this.options.config.headers),
+        options.headers,
+      ),
       failedResponseHandler: xaiFailedResponseHandler,
       successfulResponseHandler: createJsonResponseHandler(
         xaiBatchResponseSchema,
@@ -399,7 +486,7 @@ export class XaiBatch implements BatchV4<XaiBatchModelIds> {
           `/batches/${encodeURIComponent(options.batchId)}/results?${query}`,
         ),
         headers: combineHeaders(
-          this.options.config.headers?.(),
+          await resolve(this.options.config.headers),
           options.headers,
         ),
         failedResponseHandler: xaiFailedResponseHandler,
@@ -412,7 +499,7 @@ export class XaiBatch implements BatchV4<XaiBatchModelIds> {
       });
 
       for (const result of page.results) {
-        yield await this.convertBatchResult(result);
+        yield await this.convertBatchResult(result, options.abortSignal);
       }
 
       paginationToken = page.pagination_token ?? undefined;
@@ -421,7 +508,8 @@ export class XaiBatch implements BatchV4<XaiBatchModelIds> {
 
   private async convertBatchResult(
     result: XaiBatchResult,
-  ): Promise<TextBatchV4ItemResult> {
+    abortSignal: AbortSignal | undefined,
+  ): Promise<TextBatchV4ItemResult | ImageBatchV4ItemResult> {
     const error = result.batch_result?.error;
     if (
       (result.error_message?.length ?? 0) > 0 ||
@@ -437,19 +525,17 @@ export class XaiBatch implements BatchV4<XaiBatchModelIds> {
       };
     }
 
-    // xAI returns text batch results in chat completion format, including for
-    // requests submitted to the Responses API endpoint.
     const response = result.batch_result?.response;
     if (response?.chat_get_completion != null) {
       const validation = await safeValidateTypes({
         value: response.chat_get_completion,
-        schema: xaiChatResponseSchema,
+        schema: zodSchema(xaiBatchTextResponseSchema()),
       });
       if (!validation.success) {
         return invalidXaiBatchResult(result.batch_request_id);
       }
 
-      const conversion = convertXaiChatBatchResponse(validation.value);
+      const conversion = convertXaiBatchTextResponse(validation.value);
       return conversion.success
         ? {
             type: 'text',
@@ -465,18 +551,162 @@ export class XaiBatch implements BatchV4<XaiBatchModelIds> {
           };
     }
 
+    if (response?.image_generation != null) {
+      const validation = await safeValidateTypes({
+        value: response.image_generation,
+        schema: zodSchema(xaiBatchImageResponseSchema()),
+      });
+      if (!validation.success) {
+        return invalidXaiImageBatchResult(result.batch_request_id);
+      }
+      if (
+        validation.value.data.some(image => image.respect_moderation === false)
+      ) {
+        return {
+          type: 'image',
+          id: result.batch_request_id,
+          status: 'failed',
+          error: {
+            message:
+              'Image generation was blocked due to a content policy violation.',
+          },
+        };
+      }
+      const imageResult = await this.convertImageBatchResponse(
+        validation.value,
+        abortSignal,
+      );
+      return {
+        type: 'image',
+        id: result.batch_request_id,
+        status: 'succeeded',
+        result: imageResult,
+      };
+    }
+
     return invalidXaiBatchResult(result.batch_request_id);
   }
 
   private async prepareRequest(
-    request: XaiBatchRequest,
+    request: XaiBatchRequest | XaiImageBatchRequest,
   ): Promise<XaiBatchPreparedRequest> {
-    const { args: body, warnings } =
-      await XaiResponsesLanguageModel.prepareRequest({
-        modelId: request.modelId,
-        options: request.options,
+    if (request.type === 'text') {
+      const { args: body, warnings } =
+        await XaiResponsesLanguageModel.prepareRequest({
+          modelId: request.modelId,
+          options: request.options,
+        });
+      return { endpoint: xaiBatchEndpoint, body, warnings };
+    }
+
+    const { prompt, n, size, aspectRatio, seed, files, mask, providerOptions } =
+      request.options;
+    const warnings: SharedV4Warning[] = [];
+    if (size != null) {
+      warnings.push({
+        type: 'unsupported',
+        feature: 'size',
+        details:
+          'This model does not support the `size` option. Use `aspectRatio` instead.',
       });
-    return { body, warnings };
+    }
+    if (seed != null) warnings.push({ type: 'unsupported', feature: 'seed' });
+    if (mask != null) warnings.push({ type: 'unsupported', feature: 'mask' });
+
+    const xaiOptions = await parseProviderOptions({
+      provider: 'xai',
+      providerOptions,
+      schema: xaiImageModelOptions,
+    });
+    if (xaiOptions?.responseFormat === 'url') {
+      warnings.push({
+        type: 'unsupported',
+        feature: 'providerOptions.xai.responseFormat',
+        details: 'Batch image requests always use `b64_json`.',
+      });
+    }
+    if (xaiOptions?.storageOptions != null) {
+      warnings.push({
+        type: 'unsupported',
+        feature: 'providerOptions.xai.storageOptions',
+      });
+    }
+    const imageUrls = (files ?? []).map(convertImageModelFileToDataUri);
+    const body: Record<string, unknown> = {
+      model: request.modelId,
+      prompt,
+      n,
+      response_format: 'b64_json',
+    };
+    if (aspectRatio != null) body.aspect_ratio = aspectRatio;
+    if (xaiOptions?.output_format != null)
+      body.output_format = xaiOptions.output_format;
+    if (xaiOptions?.sync_mode != null) body.sync_mode = xaiOptions.sync_mode;
+    if (xaiOptions?.aspect_ratio != null && aspectRatio == null)
+      body.aspect_ratio = xaiOptions.aspect_ratio;
+    if (xaiOptions?.resolution != null) body.resolution = xaiOptions.resolution;
+    if (xaiOptions?.quality != null) body.quality = xaiOptions.quality;
+    if (xaiOptions?.user != null) body.user = xaiOptions.user;
+    if (imageUrls.length === 1) {
+      body.image = { url: imageUrls[0], type: 'image_url' };
+    } else if (imageUrls.length > 1) {
+      body.images = imageUrls.map(url => ({ url, type: 'image_url' }));
+    }
+
+    return {
+      endpoint: files?.length ? '/v1/images/edits' : '/v1/images/generations',
+      body,
+      warnings,
+    };
+  }
+
+  private async convertImageBatchResponse(
+    response: ZodInfer<ReturnType<typeof xaiBatchImageResponseSchema>>,
+    abortSignal: AbortSignal | undefined,
+  ): Promise<ImageModelV4Result> {
+    const hasAllBase64 = response.data.every(image => image.b64_json != null);
+    const images = hasAllBase64
+      ? response.data.map(image => image.b64_json!)
+      : await Promise.all(
+          response.data.map(async image => {
+            if (image.b64_json != null) {
+              return convertBase64ToUint8Array(image.b64_json);
+            }
+            if (image.url == null) {
+              throw new InvalidArgumentError({
+                argument: 'batchResult',
+                message: 'xAI returned an image without data or a URL.',
+              });
+            }
+            const { value } = await getFromApi({
+              url: image.url,
+              validateUrl: true,
+              trustedOrigin: this.options.config.baseURL,
+              abortSignal,
+              failedResponseHandler: xaiFailedResponseHandler,
+              successfulResponseHandler: createBinaryResponseHandler(),
+              fetch: this.options.config.fetch,
+            });
+            return value;
+          }),
+        );
+    return {
+      images,
+      warnings: [],
+      response: { timestamp: new Date(), modelId: '', headers: undefined },
+      providerMetadata: {
+        xai: {
+          images: response.data.map(item =>
+            item.revised_prompt != null
+              ? { revisedPrompt: item.revised_prompt }
+              : {},
+          ),
+          ...(response.usage?.cost_in_usd_ticks != null
+            ? { costInUsdTicks: response.usage.cost_in_usd_ticks }
+            : {}),
+        },
+      },
+    };
   }
 
   private getUrl(path: string) {
@@ -572,8 +802,20 @@ function invalidXaiBatchResult(id: string): TextBatchV4ItemResult {
   };
 }
 
-function convertXaiChatBatchResponse(
-  response: XaiChatResponse,
+function invalidXaiImageBatchResult(id: string): ImageBatchV4ItemResult {
+  return {
+    type: 'image',
+    id,
+    status: 'failed',
+    error: {
+      message: 'xAI returned an invalid image batch result.',
+      code: 'invalid_response',
+    },
+  };
+}
+
+function convertXaiBatchTextResponse(
+  response: XaiBatchTextResponse,
 ): XaiBatchResponseConversion {
   if (response.error != null) {
     return {
@@ -663,7 +905,7 @@ function convertXaiChatBatchResponse(
         raw: lastAssistantChoice?.finish_reason ?? undefined,
       },
       usage: response.usage
-        ? convertXaiChatUsage(response.usage)
+        ? convertXaiBatchTextUsage(response.usage)
         : createNullLanguageModelUsage(),
       response: getResponseMetadata(response),
       warnings: [],
@@ -681,5 +923,33 @@ function convertXaiChatBatchResponse(
         } satisfies SharedV4ProviderMetadata,
       }),
     },
+  };
+}
+
+function convertXaiBatchTextUsage(
+  usage: NonNullable<XaiBatchTextResponse['usage']>,
+) {
+  const cacheReadTokens = usage.prompt_tokens_details?.cached_tokens ?? 0;
+  const reasoningTokens =
+    usage.completion_tokens_details?.reasoning_tokens ?? 0;
+  const promptTokensIncludesCached = cacheReadTokens <= usage.prompt_tokens;
+
+  return {
+    inputTokens: {
+      total: promptTokensIncludesCached
+        ? usage.prompt_tokens
+        : usage.prompt_tokens + cacheReadTokens,
+      noCache: promptTokensIncludesCached
+        ? usage.prompt_tokens - cacheReadTokens
+        : usage.prompt_tokens,
+      cacheRead: cacheReadTokens,
+      cacheWrite: undefined,
+    },
+    outputTokens: {
+      total: usage.completion_tokens + reasoningTokens,
+      text: usage.completion_tokens,
+      reasoning: reasoningTokens,
+    },
+    raw: usage,
   };
 }

@@ -1,21 +1,28 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
-import { createVercelSandbox } from '@ai-sdk/sandbox-vercel';
-import { createFx } from './_create';
+import { createFx } from '@ai-sdk/harness-fx';
+import {
+  createVercelNetworkSandboxSession,
+  resumeVercelNetworkSandboxSession,
+} from '@ai-sdk/sandbox-vercel';
+import { getHarnessAgentAuth } from '../_auth';
 import { run } from '../../lib/run';
 
 run(async () => {
   const agent = new HarnessAgent({
+    auth: getHarnessAgentAuth(),
     harness: createFx(),
     model: 'anthropic/claude-haiku-4-5',
-    sandbox: createVercelSandbox({
-      runtime: 'node24',
-      ports: [4000],
-      timeout: 10 * 60 * 1000,
-    }),
+    getSandboxSession: ({ sandboxId }) =>
+      resumeVercelNetworkSandboxSession({ sandboxId }),
   });
 
-  const session = await agent.createSession();
+  const sandboxSession = await createVercelNetworkSandboxSession({
+    runtime: 'node24',
+    timeout: 10 * 60 * 1000,
+    template: await agent.getSandboxTemplate(),
+  });
   try {
+    const session = await agent.createSession({ sandboxSession });
     const result = await agent.generate({
       session,
       prompt:
@@ -23,6 +30,6 @@ run(async () => {
     });
     console.log(result.text);
   } finally {
-    await session.destroy();
+    await sandboxSession.destroy();
   }
 });

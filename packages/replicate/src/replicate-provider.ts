@@ -1,9 +1,13 @@
 import {
   NoSuchModelError,
   type Experimental_VideoModelV4,
+  type ExtensibleProviderOptions,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
+  resolveWith,
+  type Resolvable,
   loadApiKey,
   validateBaseURL,
   withoutTrailingSlash,
@@ -11,8 +15,10 @@ import {
   type FetchFunction,
 } from '@ai-sdk/provider-utils';
 import { ReplicateImageModel } from './replicate-image-model';
+import type { ReplicateImageModelOptions } from './replicate-image-model-options';
 import type { ReplicateImageModelId } from './replicate-image-settings';
 import { ReplicateVideoModel } from './replicate-video-model';
+import type { ReplicateVideoModelOptions } from './replicate-video-model-options';
 import type { ReplicateVideoModelId } from './replicate-video-settings';
 import { VERSION } from './version';
 
@@ -21,7 +27,7 @@ export interface ReplicateProviderSettings {
    * API token that is being send using the `Authorization` header.
    * It defaults to the `REPLICATE_API_TOKEN` environment variable.
    */
-  apiToken?: string;
+  apiToken?: Resolvable<string>;
 
   /**
    * Use a different URL prefix for API calls, e.g. to use proxy servers.
@@ -41,16 +47,25 @@ export interface ReplicateProviderSettings {
   fetch?: FetchFunction;
 }
 
+type ReplicateTypedModel<MODEL, OPTIONS> = WithProviderOptions<
+  MODEL,
+  { replicate?: ExtensibleProviderOptions<OPTIONS> }
+>;
+
 export interface ReplicateProvider extends ProviderV4 {
   /**
    * Creates a Replicate image generation model.
    */
-  image(modelId: ReplicateImageModelId): ReplicateImageModel;
+  image(
+    modelId: ReplicateImageModelId,
+  ): ReplicateTypedModel<ReplicateImageModel, ReplicateImageModelOptions>;
 
   /**
    * Creates a Replicate image generation model.
    */
-  imageModel(modelId: ReplicateImageModelId): ReplicateImageModel;
+  imageModel(
+    modelId: ReplicateImageModelId,
+  ): ReplicateTypedModel<ReplicateImageModel, ReplicateImageModelOptions>;
 
   /**
    * @deprecated Use `embeddingModel` instead.
@@ -60,12 +75,16 @@ export interface ReplicateProvider extends ProviderV4 {
   /**
    * Creates a Replicate video generation model.
    */
-  video(modelId: ReplicateVideoModelId): Experimental_VideoModelV4;
+  video(
+    modelId: ReplicateVideoModelId,
+  ): ReplicateTypedModel<Experimental_VideoModelV4, ReplicateVideoModelOptions>;
 
   /**
    * Creates a Replicate video generation model.
    */
-  videoModel(modelId: ReplicateVideoModelId): Experimental_VideoModelV4;
+  videoModel(
+    modelId: ReplicateVideoModelId,
+  ): ReplicateTypedModel<Experimental_VideoModelV4, ReplicateVideoModelOptions>;
 }
 
 /**
@@ -79,23 +98,25 @@ export function createReplicate(
     'https://api.replicate.com/v1';
 
   const getHeaders = () =>
-    withUserAgentSuffix(
-      {
-        Authorization: `Bearer ${loadApiKey({
-          apiKey: options.apiToken,
-          environmentVariableName: 'REPLICATE_API_TOKEN',
-          description: 'Replicate',
-        })}`,
-        ...options.headers,
-      },
-      `ai-sdk/replicate/${VERSION}`,
+    resolveWith(options.apiToken, apiKey =>
+      withUserAgentSuffix(
+        {
+          Authorization: `Bearer ${loadApiKey({
+            apiKey,
+            environmentVariableName: 'REPLICATE_API_TOKEN',
+            description: 'Replicate',
+          })}`,
+          ...options.headers,
+        },
+        `ai-sdk-replicate/${VERSION}`,
+      ),
     );
 
   const createImageModel = (modelId: ReplicateImageModelId) =>
     new ReplicateImageModel(modelId, {
       provider: 'replicate',
       baseURL,
-      headers: getHeaders(),
+      headers: getHeaders,
       fetch: options.fetch,
     });
 

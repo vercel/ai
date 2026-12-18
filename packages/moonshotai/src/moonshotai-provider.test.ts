@@ -41,7 +41,7 @@ describe('MoonshotAIProvider', () => {
   describe('createMoonshotAI', () => {
     it('should create a MoonshotAIProvider instance with default options', () => {
       const provider = createMoonshotAI();
-      const model = provider('model-id');
+      provider('model-id');
 
       const constructorCall = MoonshotAIChatLanguageModelMock.mock.calls[0];
       const config = constructorCall[1];
@@ -61,7 +61,7 @@ describe('MoonshotAIProvider', () => {
         headers: { 'Custom-Header': 'value' },
       };
       const provider = createMoonshotAI(options);
-      const model = provider('model-id');
+      provider('model-id');
 
       const constructorCall = MoonshotAIChatLanguageModelMock.mock.calls[0];
       const config = constructorCall[1];
@@ -130,8 +130,8 @@ describe('getMoonshotAILanguageModelCapabilities', () => {
     ['moonshot-v1-8k-vision-preview', true],
     ['moonshot-v1-32k-vision-preview', true],
     ['moonshot-v1-128k-vision-preview', true],
-    ['moonshot-v1-custom', false],
-    ['custom-model-id', false],
+    ['moonshot-v1-custom', true],
+    ['custom-model-id', true],
   ])(
     'supportsStructuredOutputs for %s is %s',
     (modelId, expectedSupportsStructuredOutputs) => {

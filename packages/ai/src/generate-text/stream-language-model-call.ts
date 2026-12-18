@@ -1,12 +1,16 @@
 import {
+  getRequestOrigin,
+  sanitizeRequestMetadata,
+} from '../telemetry/get-request-origin';
+import {
   getErrorMessage,
-  type LanguageModelV4Content,
   type LanguageModelV4Prompt,
   type LanguageModelV4StreamPart,
   type LanguageModelV4ToolChoice,
   type SharedV4Headers,
 } from '@ai-sdk/provider';
 import {
+  asArray,
   createIdGenerator,
   type Arrayable,
   type Experimental_SandboxSession as SandboxSession,
@@ -44,15 +48,19 @@ import { notify } from '../util/notify';
 import { now as originalNow } from '../util/now';
 import { ToolChoiceViolationError } from '../error';
 import { calculateTokensPerSecond } from './calculate-tokens-per-second';
-import type { ContentPart } from './content-part';
 import { DefaultGeneratedFileWithType } from './generated-file';
 import type { OutputChunkTimingStats } from './step-result';
+import {
+  createRawLanguageModelContentAccumulator,
+  createStreamContentAccumulator,
+} from './stream-content-accumulator';
 import type {
   OnLanguageModelCallEndCallback,
   OnLanguageModelCallStartCallback,
 } from './language-model-events';
 import type { Output } from './output';
 import { parseToolCall } from './parse-tool-call';
+import { resolveGeneratedFileData } from './resolve-generated-file-data';
 import type {
   TextStreamFilePart,
   TextStreamPart,
@@ -93,6 +101,7 @@ export type LanguageModelStreamPart<TOOLS extends ToolSet = ToolSet> =
           | 'tool-output-denied'
           | 'start-step'
           | 'finish-step'
+          | 'steering-message'
           | 'start'
           | 'abort';
       }
@@ -183,7 +192,7 @@ export type LanguageModelStreamPart<TOOLS extends ToolSet = ToolSet> =
  * If set and supported by the model, calls will generate deterministic results.
  * @param reasoning - Reasoning configuration for the model call.
  *
- * @param download - A function that downloads URLs as part of prompt conversion.
+ * @param download - A function that downloads URLs as part of prompt conversion and generated file URLs.
  * @param abortSignal - An optional abort signal that can be used to cancel the call.
  * @param headers - Additional HTTP headers to be sent with the request.
  * @param includeRawChunks - Whether to include raw provider stream chunks in the model stream.
@@ -271,11 +280,14 @@ export async function streamLanguageModelCall<
   // a Prompt or a standardized Prompt.
   onStart?: (args: {
     promptMessages: LanguageModelV4Prompt;
+    promptWarnings: Array<CallWarning>;
   }) => Promise<void> | void;
 } & Prompt &
   LanguageModelCallOptions): Promise<{
   stream: AsyncIterableStream<LanguageModelStreamPart<TOOLS>>;
   request?: {
+    /** Sanitized HTTP origin, when the provider reports an endpoint. */
+    url?: string;
     /**
      * Request HTTP body that was sent to the provider API.
      */
@@ -299,6 +311,7 @@ export async function streamLanguageModelCall<
     allowSystemInMessages,
   } as Prompt);
 
+  const promptWarnings: Array<CallWarning> = [];
   const promptMessages = await convertToLanguageModelPrompt({
     prompt: {
       instructions: standardizedPrompt.instructions,
@@ -306,7 +319,9 @@ export async function streamLanguageModelCall<
     },
     supportedUrls: await resolvedModel.supportedUrls,
     download,
+    abortSignal,
     provider: resolvedModel.provider.split('.')[0],
+    warnings: promptWarnings,
   });
 
   const stepTools = await prepareTools({
@@ -321,7 +336,7 @@ export async function streamLanguageModelCall<
   });
 
   await notify({
-    event: { promptMessages },
+    event: { promptMessages, promptWarnings },
     callbacks: onStart,
   });
 
@@ -351,8 +366,8 @@ export async function streamLanguageModelCall<
     request,
   } = await executeLanguageModelCallInTelemetryContext({
     ...languageModelCallStartEvent,
-    execute: async () =>
-      await resolvedModel.doStream({
+    execute: async () => {
+      const result = await resolvedModel.doStream({
         ...callSettings,
         tools: stepTools,
         toolChoice: stepToolChoice,
@@ -362,7 +377,14 @@ export async function streamLanguageModelCall<
         abortSignal,
         headers,
         includeRawChunks,
-      }),
+      });
+      return {
+        ...result,
+        ...(result.request && {
+          request: sanitizeRequestMetadata(result.request),
+        }),
+      };
+    },
   });
 
   const standardizedStream = languageModelStream.pipeThrough(
@@ -372,6 +394,8 @@ export async function streamLanguageModelCall<
       messages: standardizedPrompt.messages,
       repairToolCall,
       refineToolInput,
+      download,
+      abortSignal,
       callId: effectiveCallId,
       provider: resolvedModel.provider,
       modelId: resolvedModel.modelId,
@@ -379,7 +403,9 @@ export async function streamLanguageModelCall<
       generateId,
       now,
       callStartTimestampMs,
+      request,
       onLanguageModelCallEnd,
+      promptWarnings,
     }),
   );
 
@@ -399,6 +425,8 @@ function createLanguageModelV4StreamPartToLanguageModelStreamPartTransform<
   messages,
   repairToolCall,
   refineToolInput,
+  download,
+  abortSignal,
   callId,
   provider,
   modelId,
@@ -406,13 +434,17 @@ function createLanguageModelV4StreamPartToLanguageModelStreamPartTransform<
   generateId,
   now,
   callStartTimestampMs,
+  request,
   onLanguageModelCallEnd,
+  promptWarnings,
 }: {
   tools: TOOLS | undefined;
   instructions: Instructions | undefined;
   messages: ModelMessage[];
   repairToolCall: ToolCallRepairFunction<TOOLS> | undefined;
   refineToolInput: ToolInputRefinement<TOOLS> | undefined;
+  download: DownloadFunction | undefined;
+  abortSignal: AbortSignal | undefined;
   callId: string;
   provider: string;
   modelId: string;
@@ -420,28 +452,53 @@ function createLanguageModelV4StreamPartToLanguageModelStreamPartTransform<
   generateId: IdGenerator;
   now: () => number;
   callStartTimestampMs: number;
+  request?: { url?: string };
   onLanguageModelCallEnd?: Arrayable<OnLanguageModelCallEndCallback<TOOLS>>;
+  promptWarnings: Array<CallWarning>;
 }) {
   // keep track of parsed tool calls so provider-emitted approval requests can reference them
   // keep track of tool inputs for provider-side tool results
   const toolCallsByToolCallId = new Map<string, TypedToolCall<TOOLS>>();
-  const modelCallContent: Array<ContentPart<TOOLS>> = [];
-  const rawModelCallContent: Array<LanguageModelV4Content> = [];
-  const textPartIndexes = new Map<string, number>();
-  const reasoningPartIndexes = new Map<string, number>();
-  const rawTextPartIndexes = new Map<string, number>();
-  const rawReasoningPartIndexes = new Map<string, number>();
+  const onLanguageModelCallEndCallbacks = asArray(
+    onLanguageModelCallEnd,
+  ).filter(callback => callback != null);
+  const modelCallContentAccumulator = createStreamContentAccumulator<TOOLS>({
+    collectContent: onLanguageModelCallEndCallbacks.length > 0,
+    includePreliminaryToolResults: true,
+  });
+  const rawModelCallContentAccumulator =
+    createRawLanguageModelContentAccumulator({
+      collectContent: toolChoice.type !== 'auto',
+    });
   let responseId = generateId();
   let responseModelId = modelId;
   let timeToFirstOutputMs: number | undefined;
   let previousOutputChunkTimestampMs: number | undefined;
   const timeBetweenOutputChunksMs: number[] = [];
 
+  // Tool choice none rejects tool calls when the model call finishes.
+  // Withhold tool parts so that consumers (e.g. client-side tools) cannot
+  // act on them before the rejection, and skip user callbacks that would
+  // repair or refine them.
+  const withholdToolParts = toolChoice.type === 'none';
+
+  let hasStarted = false;
+
   return new TransformStream<
     LanguageModelV4StreamPart,
     LanguageModelStreamPart<TOOLS>
   >({
     async transform(chunk, controller) {
+      if (!hasStarted && chunk.type !== 'stream-start') {
+        hasStarted = true;
+        if (promptWarnings.length > 0) {
+          controller.enqueue({
+            type: 'model-call-start',
+            warnings: promptWarnings,
+          });
+        }
+      }
+
       if (isOutputChunk(chunk)) {
         const outputChunkTimestampMs = now();
 
@@ -456,6 +513,17 @@ function createLanguageModelV4StreamPartToLanguageModelStreamPartTransform<
         previousOutputChunkTimestampMs = outputChunkTimestampMs;
       }
 
+      if (
+        withholdToolParts &&
+        (chunk.type === 'tool-input-start' ||
+          chunk.type === 'tool-input-delta' ||
+          chunk.type === 'tool-input-end')
+      ) {
+        return;
+      }
+
+      rawModelCallContentAccumulator.addPart(chunk);
+
       switch (chunk.type) {
         case 'error':
           controller.enqueue({
@@ -465,123 +533,57 @@ function createLanguageModelV4StreamPartToLanguageModelStreamPartTransform<
           break;
 
         case 'text-start':
-          upsertTextContentPart({
-            content: modelCallContent,
-            rawContent: rawModelCallContent,
-            partIndexes: textPartIndexes,
-            rawPartIndexes: rawTextPartIndexes,
-            id: chunk.id,
-            type: 'text',
-            providerMetadata: chunk.providerMetadata,
-          });
+        case 'text-end':
+        case 'reasoning-start':
+        case 'reasoning-end':
+          modelCallContentAccumulator.addPart(chunk);
           controller.enqueue(chunk);
           break;
 
-        case 'text-delta':
-          upsertTextContentPart({
-            content: modelCallContent,
-            rawContent: rawModelCallContent,
-            partIndexes: textPartIndexes,
-            rawPartIndexes: rawTextPartIndexes,
-            id: chunk.id,
-            type: 'text',
-            textDelta: chunk.delta,
-            providerMetadata: chunk.providerMetadata,
-          });
-          controller.enqueue({
+        case 'text-delta': {
+          const textDeltaPart = {
             type: 'text-delta',
             id: chunk.id,
             text: chunk.delta,
             providerMetadata: chunk.providerMetadata,
-          });
+          } as const;
+          modelCallContentAccumulator.addPart(textDeltaPart);
+          controller.enqueue(textDeltaPart);
           break;
+        }
 
-        case 'text-end':
-          upsertTextContentPart({
-            content: modelCallContent,
-            rawContent: rawModelCallContent,
-            partIndexes: textPartIndexes,
-            rawPartIndexes: rawTextPartIndexes,
-            id: chunk.id,
-            type: 'text',
-            providerMetadata: chunk.providerMetadata,
-          });
-          textPartIndexes.delete(chunk.id);
-          rawTextPartIndexes.delete(chunk.id);
-          controller.enqueue(chunk);
-          break;
-
-        case 'reasoning-start':
-          upsertTextContentPart({
-            content: modelCallContent,
-            rawContent: rawModelCallContent,
-            partIndexes: reasoningPartIndexes,
-            rawPartIndexes: rawReasoningPartIndexes,
-            id: chunk.id,
-            type: 'reasoning',
-            providerMetadata: chunk.providerMetadata,
-          });
-          controller.enqueue(chunk);
-          break;
-
-        case 'reasoning-delta':
-          upsertTextContentPart({
-            content: modelCallContent,
-            rawContent: rawModelCallContent,
-            partIndexes: reasoningPartIndexes,
-            rawPartIndexes: rawReasoningPartIndexes,
-            id: chunk.id,
-            type: 'reasoning',
-            textDelta: chunk.delta,
-            providerMetadata: chunk.providerMetadata,
-          });
-          controller.enqueue({
+        case 'reasoning-delta': {
+          const reasoningDeltaPart = {
             type: 'reasoning-delta',
             id: chunk.id,
             text: chunk.delta,
             providerMetadata: chunk.providerMetadata,
-          });
+          } as const;
+          modelCallContentAccumulator.addPart(reasoningDeltaPart);
+          controller.enqueue(reasoningDeltaPart);
           break;
-
-        case 'reasoning-end':
-          upsertTextContentPart({
-            content: modelCallContent,
-            rawContent: rawModelCallContent,
-            partIndexes: reasoningPartIndexes,
-            rawPartIndexes: rawReasoningPartIndexes,
-            id: chunk.id,
-            type: 'reasoning',
-            providerMetadata: chunk.providerMetadata,
-          });
-          reasoningPartIndexes.delete(chunk.id);
-          rawReasoningPartIndexes.delete(chunk.id);
-          controller.enqueue(chunk);
-          break;
+        }
 
         case 'file':
         case 'reasoning-file': {
           const file = new DefaultGeneratedFileWithType({
-            data:
-              chunk.data.type === 'data'
-                ? chunk.data.data
-                : chunk.data.url.toString(),
+            data: await resolveGeneratedFileData({
+              data: chunk.data,
+              download,
+              abortSignal,
+            }),
             mediaType: chunk.mediaType,
           });
 
-          modelCallContent.push({
-            type: chunk.type,
-            file,
-            ...(chunk.providerMetadata != null
-              ? { providerMetadata: chunk.providerMetadata }
-              : {}),
-          });
-          rawModelCallContent.push(chunk);
-
-          controller.enqueue({
+          const filePart = {
             type: chunk.type,
             file,
             providerMetadata: chunk.providerMetadata,
-          });
+          } as const;
+
+          modelCallContentAccumulator.addPart(filePart);
+
+          controller.enqueue(filePart);
           break;
         }
 
@@ -619,57 +621,70 @@ function createLanguageModelV4StreamPartToLanguageModelStreamPartTransform<
                 : undefined,
           };
 
-          await notify({
-            event: {
-              callId,
-              provider,
-              modelId: responseModelId,
-              finishReason: chunk.finishReason.unified,
-              usage,
-              content: modelCallContent,
-              responseId,
-              ...(chunk.providerMetadata != null
-                ? { providerMetadata: chunk.providerMetadata }
-                : {}),
-              performance,
-            },
-            callbacks: onLanguageModelCallEnd,
-          });
+          if (onLanguageModelCallEndCallbacks.length > 0) {
+            await notify({
+              event: {
+                callId,
+                provider,
+                modelId: responseModelId,
+                finishReason: chunk.finishReason.unified,
+                usage,
+                content: modelCallContentAccumulator.content,
+                responseId,
+                ...(request?.url != null
+                  ? { request: { url: getRequestOrigin(request.url) } }
+                  : {}),
+                ...(chunk.providerMetadata != null
+                  ? { providerMetadata: chunk.providerMetadata }
+                  : {}),
+                performance,
+              },
+              callbacks: onLanguageModelCallEndCallbacks,
+            });
+          }
+
+          const enforcedToolChoice =
+            toolChoice.type === 'auto' ? undefined : toolChoice;
+
+          const toolChoiceViolationError =
+            enforcedToolChoice != null &&
+            (enforcedToolChoice.type === 'none'
+              ? toolCallsByToolCallId.size > 0
+              : chunk.finishReason.unified !== 'interrupted' &&
+                ![...toolCallsByToolCallId.values()].some(
+                  toolCall =>
+                    enforcedToolChoice.type === 'required' ||
+                    toolCall.toolName === enforcedToolChoice.toolName,
+                ))
+              ? new ToolChoiceViolationError({
+                  toolChoice: enforcedToolChoice,
+                  finishReason: chunk.finishReason.unified,
+                  provider,
+                  modelId,
+                  content: rawModelCallContentAccumulator.content,
+                })
+              : undefined;
 
           // Preserve the completed model call's usage, metadata, and
           // performance even when response validation below surfaces a
-          // semantic error.
+          // semantic error. Prevent invalid tool calls from being executed
+          // when the model-call-end event reaches the tool executor.
           controller.enqueue({
             type: 'model-call-end',
-            finishReason: chunk.finishReason.unified,
+            finishReason:
+              toolChoiceViolationError == null
+                ? chunk.finishReason.unified
+                : 'error',
             rawFinishReason: chunk.finishReason.raw,
             usage,
             providerMetadata: chunk.providerMetadata,
             performance,
           });
 
-          const enforcedToolChoice =
-            toolChoice.type === 'required' || toolChoice.type === 'tool'
-              ? toolChoice
-              : undefined;
-
-          if (
-            enforcedToolChoice != null &&
-            ![...toolCallsByToolCallId.values()].some(
-              toolCall =>
-                enforcedToolChoice.type === 'required' ||
-                toolCall.toolName === enforcedToolChoice.toolName,
-            )
-          ) {
+          if (toolChoiceViolationError != null) {
             controller.enqueue({
               type: 'error',
-              error: new ToolChoiceViolationError({
-                toolChoice: enforcedToolChoice,
-                finishReason: chunk.finishReason.unified,
-                provider,
-                modelId,
-                content: rawModelCallContent,
-              }),
+              error: toolChoiceViolationError,
             });
             break;
           }
@@ -677,21 +692,25 @@ function createLanguageModelV4StreamPartToLanguageModelStreamPartTransform<
         }
 
         case 'tool-call': {
-          rawModelCallContent.push(chunk);
-
           try {
             const toolCall = await parseToolCall({
               toolCall: chunk,
               tools,
-              repairToolCall,
-              refineToolInput,
+              repairToolCall: withholdToolParts ? undefined : repairToolCall,
+              refineToolInput: withholdToolParts ? undefined : refineToolInput,
               instructions,
               messages,
+              abortSignal,
             });
 
             toolCallsByToolCallId.set(toolCall.toolCallId, toolCall);
+            modelCallContentAccumulator.addPart(toolCall);
+
+            if (withholdToolParts) {
+              break;
+            }
+
             controller.enqueue(toolCall);
-            modelCallContent.push(toolCall);
 
             if (toolCall.invalid) {
               if (!toolCall.providerExecuted) {
@@ -700,7 +719,7 @@ function createLanguageModelV4StreamPartToLanguageModelStreamPartTransform<
                   toolCallId: toolCall.toolCallId,
                   toolName: toolCall.toolName,
                   input: toolCall.input,
-                  error: getErrorMessage(toolCall.error!),
+                  error: getErrorMessage(toolCall.error),
                   dynamic: true,
                   title: toolCall.title,
                   ...(toolCall.toolMetadata != null
@@ -718,7 +737,9 @@ function createLanguageModelV4StreamPartToLanguageModelStreamPartTransform<
         }
 
         case 'tool-approval-request': {
-          rawModelCallContent.push(chunk);
+          if (withholdToolParts) {
+            break;
+          }
 
           const toolCall = toolCallsByToolCallId.get(chunk.toolCallId);
 
@@ -740,14 +761,12 @@ function createLanguageModelV4StreamPartToLanguageModelStreamPartTransform<
           } as const;
 
           controller.enqueue(toolApprovalRequest);
-          modelCallContent.push(toolApprovalRequest);
+          modelCallContentAccumulator.addPart(toolApprovalRequest);
           break;
         }
 
         case 'tool-result': {
-          rawModelCallContent.push(chunk);
-
-          const toolName = chunk.toolName as keyof TOOLS & string;
+          const toolName = chunk.toolName;
           const toolCall = toolCallsByToolCallId.get(chunk.toolCallId);
 
           const toolResultPart = chunk.isError
@@ -774,6 +793,9 @@ function createLanguageModelV4StreamPartToLanguageModelStreamPartTransform<
                 output: chunk.result,
                 providerExecuted: true,
                 dynamic: chunk.dynamic,
+                ...(chunk.preliminary != null
+                  ? { preliminary: chunk.preliminary }
+                  : {}),
                 ...(chunk.providerMetadata != null
                   ? { providerMetadata: chunk.providerMetadata }
                   : {}),
@@ -782,8 +804,8 @@ function createLanguageModelV4StreamPartToLanguageModelStreamPartTransform<
                   : {}),
               } as TypedToolResult<TOOLS>);
 
-          controller.enqueue(toolResultPart);
-          modelCallContent.push(toolResultPart);
+          if (!withholdToolParts) controller.enqueue(toolResultPart);
+          modelCallContentAccumulator.addPart(toolResultPart);
 
           break;
         }
@@ -803,8 +825,9 @@ function createLanguageModelV4StreamPartToLanguageModelStreamPartTransform<
         case 'stream-start': {
           controller.enqueue({
             type: 'model-call-start',
-            warnings: chunk.warnings,
+            warnings: [...promptWarnings, ...chunk.warnings],
           });
+          hasStarted = true;
           break;
         }
 
@@ -823,8 +846,7 @@ function createLanguageModelV4StreamPartToLanguageModelStreamPartTransform<
 
         default:
           if (chunk.type === 'custom' || chunk.type === 'source') {
-            modelCallContent.push(chunk);
-            rawModelCallContent.push(chunk);
+            modelCallContentAccumulator.addPart(chunk);
           }
 
           controller.enqueue(chunk);
@@ -871,70 +893,4 @@ function calculateNearestRankPercentile(
   percentile: number,
 ): number {
   return sortedValues[Math.ceil(percentile * sortedValues.length) - 1];
-}
-
-/**
- * Appends a text or reasoning content part into the content array and updates the part indexes.
- */
-function upsertTextContentPart<TOOLS extends ToolSet>({
-  content,
-  rawContent,
-  partIndexes,
-  rawPartIndexes,
-  id,
-  type,
-  textDelta,
-  providerMetadata,
-}: {
-  content: Array<ContentPart<TOOLS>>;
-  rawContent: Array<LanguageModelV4Content>;
-  partIndexes: Map<string, number>;
-  rawPartIndexes: Map<string, number>;
-  id: string;
-  type: 'text' | 'reasoning';
-  textDelta?: string;
-  providerMetadata?: ProviderMetadata;
-}) {
-  let partIndex = partIndexes.get(id);
-
-  if (partIndex == null) {
-    partIndex =
-      content.push({
-        type,
-        text: '',
-        ...(providerMetadata != null ? { providerMetadata } : {}),
-      }) - 1;
-    partIndexes.set(id, partIndex);
-  }
-
-  let rawPartIndex = rawPartIndexes.get(id);
-
-  if (rawPartIndex == null) {
-    rawPartIndex =
-      rawContent.push({
-        type,
-        text: '',
-        ...(providerMetadata != null ? { providerMetadata } : {}),
-      }) - 1;
-    rawPartIndexes.set(id, rawPartIndex);
-  }
-
-  const part = content[partIndex] as {
-    text: string;
-    providerMetadata?: ProviderMetadata;
-  };
-  const rawPart = rawContent[rawPartIndex] as {
-    text: string;
-    providerMetadata?: ProviderMetadata;
-  };
-
-  if (textDelta != null) {
-    part.text += textDelta;
-    rawPart.text += textDelta;
-  }
-
-  if (providerMetadata != null) {
-    part.providerMetadata = providerMetadata;
-    rawPart.providerMetadata = providerMetadata;
-  }
 }

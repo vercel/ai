@@ -1,10 +1,15 @@
-import { anthropicTools } from '@ai-sdk/anthropic/internal';
+import {
+  anthropicTools,
+  type AnthropicLanguageModelOptions,
+} from '@ai-sdk/anthropic/internal';
 import type {
   EmbeddingModelV4,
+  ExtensibleProviderOptions,
   ImageModelV4,
   LanguageModelV4,
   ProviderV4,
   RerankingModelV4,
+  WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   generateId,
@@ -12,23 +17,34 @@ import {
   loadSetting,
   withUserAgentSuffix,
   type FetchFunction,
+  type Resolvable,
 } from '@ai-sdk/provider-utils';
 import { AmazonBedrockChatLanguageModel } from './amazon-bedrock-chat-language-model';
-import type { AmazonBedrockChatModelId } from './amazon-bedrock-chat-language-model-options';
+import type {
+  AmazonBedrockChatModelId,
+  AmazonBedrockChatModelSettings,
+  AmazonBedrockLanguageModelChatOptions,
+} from './amazon-bedrock-chat-language-model-options';
 import { AmazonBedrockEmbeddingModel } from './amazon-bedrock-embedding-model';
 import type {
   AmazonBedrockEmbeddingModelId,
+  AmazonBedrockEmbeddingModelOptions,
   AmazonBedrockEmbeddingModelSettings,
 } from './amazon-bedrock-embedding-model-options';
 import { AmazonBedrockImageModel } from './amazon-bedrock-image-model';
+import type { AmazonBedrockImageModelOptions } from './amazon-bedrock-image-model-options';
 import type { AmazonBedrockImageModelId } from './amazon-bedrock-image-settings';
+import type { AmazonBedrockEmbeddingModelProviderOptions } from './amazon-bedrock-provider-options';
 import {
   createApiKeyFetchFunction,
   createSigV4FetchFunction,
   type AmazonBedrockCredentials,
 } from './amazon-bedrock-sigv4-fetch';
 import { AmazonBedrockRerankingModel } from './reranking/amazon-bedrock-reranking-model';
-import type { AmazonBedrockRerankingModelId } from './reranking/amazon-bedrock-reranking-model-options';
+import type {
+  AmazonBedrockRerankingModelId,
+  AmazonBedrockRerankingModelOptions,
+} from './reranking/amazon-bedrock-reranking-model-options';
 import { resolveAmazonBedrockBaseURL } from './resolve-amazon-bedrock-base-url';
 import { VERSION } from './version';
 
@@ -41,6 +57,7 @@ export interface AmazonBedrockProviderSettings {
 
   /**
    * API key for authenticating requests using Bearer token authentication.
+   * A callback is resolved before each request and must return a non-empty key.
    * When provided, this will be used instead of AWS SigV4 authentication.
    * Defaults to the value of the `AWS_BEARER_TOKEN_BEDROCK` environment variable.
    *
@@ -62,7 +79,7 @@ export interface AmazonBedrockProviderSettings {
    * If neither `apiKey` nor `AWS_BEARER_TOKEN_BEDROCK` environment variable is set,
    * the provider will fall back to AWS SigV4 authentication using AWS credentials.
    */
-  apiKey?: string;
+  apiKey?: Resolvable<string>;
 
   /**
    * The AWS access key ID to use for the Bedrock provider. Defaults to the value of the
@@ -114,62 +131,108 @@ export interface AmazonBedrockProviderSettings {
   generateId?: () => string;
 }
 
+type BedrockTypedLanguageModel = WithProviderOptions<
+  LanguageModelV4,
+  {
+    amazonBedrock?: ExtensibleProviderOptions<AmazonBedrockLanguageModelChatOptions>;
+    bedrock?: ExtensibleProviderOptions<AmazonBedrockLanguageModelChatOptions>;
+    anthropic?: ExtensibleProviderOptions<AnthropicLanguageModelOptions>;
+  }
+>;
+
+type BedrockTypedEmbeddingModel<MODEL_ID extends string = string> =
+  WithProviderOptions<
+    EmbeddingModelV4,
+    {
+      amazonBedrock?: AmazonBedrockEmbeddingModelProviderOptions<
+        AmazonBedrockEmbeddingModelOptions,
+        MODEL_ID
+      >;
+      bedrock?: AmazonBedrockEmbeddingModelProviderOptions<
+        AmazonBedrockEmbeddingModelOptions,
+        MODEL_ID
+      >;
+    }
+  >;
+
+type BedrockTypedModel<MODEL, OPTIONS> = WithProviderOptions<
+  MODEL,
+  {
+    amazonBedrock?: ExtensibleProviderOptions<OPTIONS>;
+    bedrock?: ExtensibleProviderOptions<OPTIONS>;
+  }
+>;
+
 export interface AmazonBedrockProvider extends ProviderV4 {
-  (modelId: AmazonBedrockChatModelId): LanguageModelV4;
+  (
+    modelId: AmazonBedrockChatModelId,
+    settings?: AmazonBedrockChatModelSettings,
+  ): BedrockTypedLanguageModel;
 
-  languageModel(modelId: AmazonBedrockChatModelId): LanguageModelV4;
-
-  /**
-   * Creates a model for text embeddings.
-   */
-  embedding(
-    modelId: AmazonBedrockEmbeddingModelId,
-    settings?: AmazonBedrockEmbeddingModelSettings,
-  ): EmbeddingModelV4;
+  languageModel(
+    modelId: AmazonBedrockChatModelId,
+    settings?: AmazonBedrockChatModelSettings,
+  ): BedrockTypedLanguageModel;
 
   /**
    * Creates a model for text embeddings.
    */
-  embeddingModel(
-    modelId: AmazonBedrockEmbeddingModelId,
+  embedding<MODEL_ID extends AmazonBedrockEmbeddingModelId>(
+    modelId: MODEL_ID,
     settings?: AmazonBedrockEmbeddingModelSettings,
-  ): EmbeddingModelV4;
+  ): BedrockTypedEmbeddingModel<MODEL_ID>;
+
+  /**
+   * Creates a model for text embeddings.
+   */
+  embeddingModel<MODEL_ID extends AmazonBedrockEmbeddingModelId>(
+    modelId: MODEL_ID,
+    settings?: AmazonBedrockEmbeddingModelSettings,
+  ): BedrockTypedEmbeddingModel<MODEL_ID>;
 
   /**
    * @deprecated Use `embedding` instead.
    */
-  textEmbedding(
-    modelId: AmazonBedrockEmbeddingModelId,
+  textEmbedding<MODEL_ID extends AmazonBedrockEmbeddingModelId>(
+    modelId: MODEL_ID,
     settings?: AmazonBedrockEmbeddingModelSettings,
-  ): EmbeddingModelV4;
+  ): BedrockTypedEmbeddingModel<MODEL_ID>;
 
   /**
    * @deprecated Use `embeddingModel` instead.
    */
-  textEmbeddingModel(
-    modelId: AmazonBedrockEmbeddingModelId,
+  textEmbeddingModel<MODEL_ID extends AmazonBedrockEmbeddingModelId>(
+    modelId: MODEL_ID,
     settings?: AmazonBedrockEmbeddingModelSettings,
-  ): EmbeddingModelV4;
+  ): BedrockTypedEmbeddingModel<MODEL_ID>;
 
   /**
    * Creates a model for image generation.
    */
-  image(modelId: AmazonBedrockImageModelId): ImageModelV4;
+  image(
+    modelId: AmazonBedrockImageModelId,
+  ): BedrockTypedModel<ImageModelV4, AmazonBedrockImageModelOptions>;
 
   /**
    * Creates a model for image generation.
    */
-  imageModel(modelId: AmazonBedrockImageModelId): ImageModelV4;
+  imageModel(
+    modelId: AmazonBedrockImageModelId,
+  ): BedrockTypedModel<ImageModelV4, AmazonBedrockImageModelOptions>;
 
   /**
    * Creates a model for reranking documents.
    */
-  reranking(modelId: AmazonBedrockRerankingModelId): RerankingModelV4;
+  reranking(
+    modelId: AmazonBedrockRerankingModelId,
+  ): BedrockTypedModel<RerankingModelV4, AmazonBedrockRerankingModelOptions>;
 
   /**
    * Creates a model for reranking documents.
    */
-  rerankingModel(modelId: AmazonBedrockRerankingModelId): RerankingModelV4;
+  rerankingModel(
+    modelId: AmazonBedrockRerankingModelId,
+  ): BedrockTypedModel<RerankingModelV4, AmazonBedrockRerankingModelOptions>;
 
   /**
    * Anthropic-specific tools that can be used with Anthropic models on Bedrock.
@@ -184,15 +247,18 @@ export function createAmazonBedrock(
   options: AmazonBedrockProviderSettings = {},
 ): AmazonBedrockProvider {
   // Check for API key authentication first
-  const rawApiKey = loadOptionalSetting({
-    settingValue: options.apiKey,
-    environmentVariableName: 'AWS_BEARER_TOKEN_BEDROCK',
-  });
+  const rawApiKey =
+    typeof options.apiKey === 'string' || options.apiKey == null
+      ? loadOptionalSetting({
+          settingValue: options.apiKey,
+          environmentVariableName: 'AWS_BEARER_TOKEN_BEDROCK',
+        })
+      : options.apiKey;
 
   // FIX 1: Validate API key to ensure proper fallback to SigV4
   // Only use API key if it's a non-empty, non-whitespace string
   const apiKey =
-    rawApiKey && rawApiKey.trim().length > 0 ? rawApiKey.trim() : undefined;
+    typeof rawApiKey === 'string' ? rawApiKey.trim() || undefined : rawApiKey;
 
   // Use API key authentication if available, otherwise fall back to SigV4
   const fetchFunction = apiKey
@@ -282,7 +348,7 @@ export function createAmazonBedrock(
 
   const getHeaders = () => {
     const baseHeaders = options.headers ?? {};
-    return withUserAgentSuffix(baseHeaders, `ai-sdk/amazon-bedrock/${VERSION}`);
+    return withUserAgentSuffix(baseHeaders, `ai-sdk-amazon-bedrock/${VERSION}`);
   };
 
   const getAmazonBedrockRuntimeBaseUrl = (): string =>
@@ -315,22 +381,29 @@ export function createAmazonBedrock(
         'AWS_ENDPOINT_URL_BEDROCK_AGENT_RUNTIME',
     });
 
-  const createChatModel = (modelId: AmazonBedrockChatModelId) =>
+  const createChatModel = (
+    modelId: AmazonBedrockChatModelId,
+    settings: AmazonBedrockChatModelSettings = {},
+  ) =>
     new AmazonBedrockChatLanguageModel(modelId, {
       baseUrl: getAmazonBedrockRuntimeBaseUrl,
       headers: getHeaders,
       fetch: fetchFunction,
       generateId,
+      modelFamily: settings.modelFamily,
     });
 
-  const provider = function (modelId: AmazonBedrockChatModelId) {
+  const provider = function (
+    modelId: AmazonBedrockChatModelId,
+    settings?: AmazonBedrockChatModelSettings,
+  ) {
     if (new.target) {
       throw new Error(
         'The Amazon Bedrock model function cannot be called with the new keyword.',
       );
     }
 
-    return createChatModel(modelId);
+    return createChatModel(modelId, settings);
   };
 
   const createEmbeddingModel = (

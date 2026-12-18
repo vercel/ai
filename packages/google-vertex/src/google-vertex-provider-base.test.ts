@@ -2,6 +2,7 @@ import type * as ProviderUtilsModule from '@ai-sdk/provider-utils';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createGoogleVertex } from './google-vertex-provider-base';
 import {
+  DecisionGoogleModel,
   GoogleInteractionsLanguageModel,
   GoogleLanguageModel,
   GoogleSpeechModel,
@@ -28,7 +29,6 @@ vi.mock('@ai-sdk/provider-utils', async importOriginal => {
         ) {
           return process.env.GOOGLE_VERTEX_API_KEY;
         }
-        return undefined;
       }),
     generateId: vi.fn().mockReturnValue('mock-id'),
     withoutTrailingSlash: vi.fn().mockImplementation(url => url),
@@ -41,6 +41,7 @@ vi.mock('@ai-sdk/provider-utils', async importOriginal => {
 });
 
 vi.mock('@ai-sdk/google/internal', () => ({
+  DecisionGoogleModel: vi.fn(),
   GoogleLanguageModel: vi.fn(),
   GoogleInteractionsLanguageModel: vi.fn(),
   GoogleSpeechModel: vi.fn(),
@@ -101,6 +102,26 @@ describe('google-vertex-provider-base', () => {
     );
   });
 
+  it('should configure the tool result download size limit', () => {
+    const provider = createGoogleVertex({
+      project: 'test-project',
+      location: 'test-location',
+      toolResultDownloads: { maxBytes: 20 * 1024 * 1024 },
+    });
+    provider('test-model-id');
+
+    expect(GoogleLanguageModel).toHaveBeenCalledWith(
+      'test-model-id',
+      expect.objectContaining({
+        downloadToolResultFiles: {
+          maxBytes: 20 * 1024 * 1024,
+          supportsGoogleCloudStorageUrls: true,
+          fetch: undefined,
+        },
+      }),
+    );
+  });
+
   it('should create an interactions model targeting the location-scoped interactions resource', () => {
     const provider = createGoogleVertex({
       project: 'test-project',
@@ -130,6 +151,54 @@ describe('google-vertex-provider-base', () => {
     });
 
     expect(() => provider.interactions('gemini-omni-flash-preview')).toThrow(
+      /do not support Express Mode API keys/,
+    );
+  });
+
+  it('should create a decision model targeting the location-scoped decisions resource', () => {
+    const provider = createGoogleVertex({
+      project: 'test-project',
+      location: 'global',
+    });
+    provider.decisionModel('gemini-decision-2');
+
+    expect(DecisionGoogleModel).toHaveBeenCalledWith(
+      'gemini-decision-2',
+      expect.objectContaining({
+        provider: 'google.vertex.decision',
+        // No `/publishers/google` suffix — the decision model appends
+        // `/decisions` to reach `.../locations/{location}/decisions`.
+        baseURL:
+          'https://aiplatform.googleapis.com/v1beta1/projects/test-project/locations/global',
+        headers: expect.any(Function),
+      }),
+    );
+  });
+
+  it('should use the multi-region host for decision models', () => {
+    const provider = createGoogleVertex({
+      project: 'test-project',
+      location: 'eu',
+    });
+    provider.decisionModel('gemini-decision-2');
+
+    expect(DecisionGoogleModel).toHaveBeenCalledWith(
+      'gemini-decision-2',
+      expect.objectContaining({
+        baseURL:
+          'https://aiplatform.eu.rep.googleapis.com/v1beta1/projects/test-project/locations/eu',
+      }),
+    );
+  });
+
+  it('should throw for decision models when an Express Mode API key is set', () => {
+    process.env.GOOGLE_VERTEX_API_KEY = 'test-api-key';
+    const provider = createGoogleVertex({
+      project: 'test-project',
+      location: 'global',
+    });
+
+    expect(() => provider.decisionModel('gemini-decision-2')).toThrow(
       /do not support Express Mode API keys/,
     );
   });
@@ -516,6 +585,11 @@ describe('google-vertex-provider-base', () => {
       .toMatchInlineSnapshot(`
         {
           "baseURL": "https://aiplatform.us.rep.googleapis.com/v1beta1/projects/test-project/locations/us/publishers/google",
+          "downloadToolResultFiles": {
+            "fetch": undefined,
+            "maxBytes": 7340032,
+            "supportsGoogleCloudStorageUrls": true,
+          },
           "fetch": undefined,
           "generateId": [MockFunction],
           "headers": [Function],
@@ -536,6 +610,11 @@ describe('google-vertex-provider-base', () => {
       .toMatchInlineSnapshot(`
         {
           "baseURL": "https://aiplatform.eu.rep.googleapis.com/v1beta1/projects/test-project/locations/eu/publishers/google",
+          "downloadToolResultFiles": {
+            "fetch": undefined,
+            "maxBytes": 7340032,
+            "supportsGoogleCloudStorageUrls": true,
+          },
           "fetch": undefined,
           "generateId": [MockFunction],
           "headers": [Function],

@@ -26,7 +26,7 @@ const { providerReference } = await uploadFile({
 });
 
 const { text } = await generateText({
-  model: openai.responses('gpt-4o-mini'),
+  model: openai.responses('gpt-6-luna'),
   messages: [
     {
       role: 'user',
@@ -134,6 +134,38 @@ provider-specific file identifiers:
 When you pass a `ProviderReference` as the `data` or `image` field of a message content
 part, the provider looks up its own file ID from the reference. If the reference doesn't
 contain an entry for the current provider, an error is thrown.
+
+### Reuse an Upload in a Chat Route
+
+In a Next.js app, call `uploadFile` in `app/api/upload/route.ts` and save the
+returned `providerReference` and media type with the user's file record. Return
+that record's ID to the client. In `app/api/chat/route.ts`, check that the user
+can access the record before loading the reference. Don't accept a provider file
+ID directly from the client.
+
+For example, to stream a summary of the PDF uploaded to Anthropic above, use
+[`streamText`](/docs/reference/ai-sdk-core/stream-text) with the stored reference:
+
+```ts
+import { anthropic } from '@ai-sdk/anthropic';
+import { streamText } from 'ai';
+
+const result = streamText({
+  model: anthropic('claude-sonnet-4-6'),
+  messages: [
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: 'Summarize this document.' },
+        { type: 'file', data: providerReference, mediaType: 'application/pdf' },
+      ],
+    },
+  ],
+});
+```
+
+Return `result.toTextStreamResponse()` from the chat route. Only the model's
+response streams here. You don't need to upload the PDF again.
 
 ## Multi-Provider Usage
 

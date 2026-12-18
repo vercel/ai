@@ -17,7 +17,7 @@ rendering, tool cards, reasoning sections, scrolling, and tool approval prompts.
 
 Install `@ai-sdk/tui` alongside `ai` and the provider package you use:
 
-<Snippet text={`pnpm add @ai-sdk/tui ai @ai-sdk/openai`} prompt={false} />
+<Snippet text={`pnpm add @ai-sdk/tui ai @ai-sdk/openai zod`} prompt={false} />
 
 ## Running an Agent
 
@@ -30,7 +30,7 @@ import { ToolLoopAgent, tool } from 'ai';
 import { z } from 'zod';
 
 const agent = new ToolLoopAgent({
-  model: openai('gpt-5'),
+  model: openai('gpt-6-astra'),
   instructions:
     'You are a helpful terminal assistant. Answer in markdown and use tools when they help.',
   tools: {
@@ -53,7 +53,8 @@ await runAgentTUI({
 });
 ```
 
-`runAgentTUI` runs until the user exits with `Esc` or `Ctrl+C`.
+Save the example as `agent.mts` and set `OPENAI_API_KEY` in your environment.
+Run `pnpm dlx tsx agent.mts` and ask about the weather in a city. Press `Esc` or `Ctrl+C` to exit.
 
 ## Connecting to a Remote Agent
 
@@ -82,17 +83,21 @@ Pass a sandbox session with the `sandbox` option when your agent tools need an
 execution environment:
 
 ```ts
-import { createJustBashSandbox } from '@ai-sdk/sandbox-just-bash';
+import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
 
-const sandboxSession = await createJustBashSandbox({
+const sandboxSession = await createJustBashNetworkSandboxSession({
   cwd: '/home/user',
-}).createSession();
-
-await runAgentTUI({
-  title: 'Sandbox Agent',
-  agent,
-  sandbox: sandboxSession.restricted(),
 });
+
+try {
+  await runAgentTUI({
+    title: 'Sandbox Agent',
+    agent,
+    sandbox: sandboxSession.restricted(),
+  });
+} finally {
+  await sandboxSession.destroy();
+}
 ```
 
 The terminal UI forwards the sandbox to every agent call as
@@ -140,7 +145,7 @@ tool call before the agent continues.
 
 ```ts
 const agent = new ToolLoopAgent({
-  model: openai('gpt-5'),
+  model: openai('gpt-6-astra'),
   tools: { weather },
   toolApproval: {
     weather: ({ location }) =>
@@ -152,6 +157,16 @@ const agent = new ToolLoopAgent({
 
 await runAgentTUI({ title: 'Weather Agent', agent });
 ```
+
+Tool calls are decided one at a time, in the order the agent requested them.
+While the terminal UI waits for a decision, the tool call that the decision
+applies to is marked with `approve? y/n` and shown with its input, regardless of
+the `tools` display mode. When the input does not fit on the screen, you can
+only approve after you have scrolled to the end of the input.
+
+Tool sections show tool input and output as they are, without markdown
+formatting. Invisible Unicode format characters, such as bidirectional controls
+and zero-width characters, are shown as escapes like `\u{202e}`.
 
 ## Compatibility
 

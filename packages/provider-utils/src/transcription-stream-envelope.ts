@@ -1,6 +1,6 @@
 import type {
-  Experimental_TranscriptionModelV4StreamPart as TranscriptionModelV4StreamPart,
   JSONObject,
+  TranscriptionModelV4StreamPart,
 } from '@ai-sdk/provider';
 import { isRecord } from './is-record';
 import { secureJsonParse } from './secure-json-parse';
@@ -271,6 +271,7 @@ export function parseTranscriptionStreamPart(
         part.segments.every(isSegment) &&
         isOptional(part.language, isString) &&
         isOptional(part.durationInSeconds, isNumber) &&
+        isOptional(part.usage, isRecord) &&
         isOptional(part.providerMetadata, isRecord)
         ? part
         : undefined;

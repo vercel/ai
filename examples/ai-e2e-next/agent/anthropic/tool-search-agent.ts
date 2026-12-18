@@ -10,7 +10,7 @@ import { z } from 'zod';
 const weatherTool = tool({
   description: 'Get the weather in a location',
   inputSchema: z.object({ city: z.string() }),
-  execute: async ({ city }) => ({
+  execute: async () => ({
     state: 'ready' as const,
     temperature: 72,
     weather: 'sunny',
@@ -38,7 +38,7 @@ const sendEmailTool = tool({
 });
 
 export const anthropicToolSearchAgent = new ToolLoopAgent({
-  model: anthropic('claude-sonnet-4-5'),
+  model: anthropic('claude-sonnet-5-5'),
   tools: {
     toolSearch: anthropic.tools.toolSearchBm25_20251119(),
     weather: weatherTool,

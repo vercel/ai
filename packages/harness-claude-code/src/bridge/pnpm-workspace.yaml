@@ -1,2 +1,0 @@
-allowBuilds:
-  '@anthropic-ai/claude-code@2.1.245': true

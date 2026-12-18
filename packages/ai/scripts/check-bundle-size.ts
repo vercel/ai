@@ -2,24 +2,76 @@ import { build } from 'esbuild';
 import { writeFileSync, statSync } from 'fs';
 import { join } from 'path';
 
-// Bundle size limits in bytes
-const LIMIT = 480 * 1024;
+// Both realtime transports add ~32 KiB to all exports; named probes guard tree shaking.
+// experimental_streamSpeech and the bundled gateway speech client add ~6 KiB.
+// Streaming image decoding also ships through the bundled Gateway image client.
+// Shared provider credential redaction adds ~1.6 KiB to telemetry-enabled exports.
+// Patched Zod adds ~36 KiB; public message schemas retain the classic API.
+// Internal schemas use Mini, preserving the existing named-export budgets.
+// The opt-in useChat message queue adds ~3 KiB.
+// Bounded validation of malformed UI messages adds ~1.5 KiB.
+// The experimental extract API adds ~5 KiB.
+// The bundled Gateway extraction client adds ~4 KiB.
+// Steering interrupts add ~3 KiB.
+// Extraction telemetry adds ~2.5 KiB.
+// The bundled Gateway Live model and continuous client-secret sessions add ~6 KiB.
+// Per-call warning callbacks and prompt warnings in step warnings add ~1 KiB.
+// The Gateway Tako Contents tool adds ~4 KiB.
+// tokenUsage adds ~1 KiB to all exports (0 KiB to generateText/tool).
+// Summary message compaction helpers add ~0.7 KiB to all exports (0 KiB to generateText/tool).
+// Exchange grouping and splitMessages add ~2.3 KiB to all exports (0 KiB to generateText/tool).
+// mapToolResults adds ~0.7 KiB to all exports (0 KiB to generateText/tool).
+// validateModelMessages adds ~8.5 KiB to all exports (0 KiB to generateText/tool).
+// Built dist/index.js probes guard pure-barrel chunk splitting (including 0 KiB Zod for zero-Zod exports).
+// Splitting runtime validation from JSON Schema conversion adds ~0.85 KiB
+// to all exports while removing ~38 KiB from DefaultChatTransport.
+const BROWSER_LIMIT = 696 * 1024;
+const TOOL_LIMIT = 8 * 1024;
+
+/*
+ * Stopgap limit bump to accommodate the remaining `@vercel/oidc` v6.0.4 bundle
+ * size overhead (~63 KiB in Node single-file bundles after dropping its bundled
+ * `zod` copy of ~92 KiB, ~10.5 KiB in browser bundles). Monitor upstream
+ * `@vercel/oidc` releases for further bundle size reductions and lower these
+ * limits again when possible.
+ */
+const NODE_LIMIT = 767 * 1024;
+const NODE_GENERATE_TEXT_LIMIT = 378 * 1024;
+const BROWSER_GENERATE_TEXT_LIMIT = 315 * 1024;
 
 interface BundleResult {
   size: number;
   path: string;
   condition: string;
+  limit: number;
+  zodBytes?: number;
+  maxZodBytes?: number;
 }
 
-async function bundleForNode(): Promise<BundleResult> {
-  const outfile = join(process.cwd(), 'dist-bundle-check', 'node.js');
-  const metafile = join(process.cwd(), 'dist-bundle-check', 'node-meta.json');
+async function bundleForNode(
+  entry?: 'generateText' | 'tool',
+): Promise<BundleResult> {
+  const label = entry == null ? 'node' : `node-${entry}`;
+  const outfile = join(process.cwd(), 'dist-bundle-check', `${label}.js`);
+  const metafile = join(
+    process.cwd(),
+    'dist-bundle-check',
+    `${label}-meta.json`,
+  );
 
   const result = await build({
-    entryPoints: [join(process.cwd(), 'src', 'index.ts')],
+    ...(entry == null
+      ? { entryPoints: [join(process.cwd(), 'src', 'index.ts')] }
+      : {
+          stdin: {
+            contents: `export { ${entry} } from './src/index';`,
+            resolveDir: process.cwd(),
+            loader: 'ts' as const,
+          },
+        }),
     bundle: true,
     platform: 'node',
-    target: 'es2020',
+    target: 'es2022',
     format: 'esm',
     outfile,
     metafile: true,
@@ -30,22 +82,43 @@ async function bundleForNode(): Promise<BundleResult> {
   writeFileSync(metafile, JSON.stringify(result.metafile, null, 2));
 
   const size = statSync(outfile).size;
-  return { size, path: outfile, condition: 'node' };
+  return {
+    size,
+    path: outfile,
+    condition: label,
+    limit:
+      entry === 'tool'
+        ? TOOL_LIMIT
+        : entry === 'generateText'
+          ? NODE_GENERATE_TEXT_LIMIT
+          : NODE_LIMIT,
+  };
 }
 
-async function bundleForBrowser(): Promise<BundleResult> {
-  const outfile = join(process.cwd(), 'dist-bundle-check', 'browser.js');
+async function bundleForBrowser(
+  entry?: 'generateText' | 'tool',
+): Promise<BundleResult> {
+  const label = entry == null ? 'browser' : `browser-${entry}`;
+  const outfile = join(process.cwd(), 'dist-bundle-check', `${label}.js`);
   const metafile = join(
     process.cwd(),
     'dist-bundle-check',
-    'browser-meta.json',
+    `${label}-meta.json`,
   );
 
   const result = await build({
-    entryPoints: [join(process.cwd(), 'src', 'index.ts')],
+    ...(entry == null
+      ? { entryPoints: [join(process.cwd(), 'src', 'index.ts')] }
+      : {
+          stdin: {
+            contents: `export { ${entry} } from './src/index';`,
+            resolveDir: process.cwd(),
+            loader: 'ts' as const,
+          },
+        }),
     bundle: true,
     platform: 'browser',
-    target: 'es2020',
+    target: 'es2022',
     format: 'esm',
     outfile,
     metafile: true,
@@ -57,7 +130,83 @@ async function bundleForBrowser(): Promise<BundleResult> {
   writeFileSync(metafile, JSON.stringify(result.metafile, null, 2));
 
   const size = statSync(outfile).size;
-  return { size, path: outfile, condition: 'browser' };
+  return {
+    size,
+    path: outfile,
+    condition: label,
+    limit:
+      entry === 'tool'
+        ? TOOL_LIMIT
+        : entry === 'generateText'
+          ? BROWSER_GENERATE_TEXT_LIMIT
+          : BROWSER_LIMIT,
+  };
+}
+
+async function bundleDistForBrowser(
+  entry:
+    | 'wrapLanguageModel'
+    | 'validateModelMessages'
+    | 'createUIMessageStreamResponse'
+    | 'DefaultChatTransport'
+    | 'tool'
+    | 'generateText'
+    | 'ui:isToolUIPart'
+    | 'ui:DefaultChatTransport'
+    | 'ui:*',
+  limit: number,
+  maxZodBytes?: number,
+): Promise<BundleResult> {
+  const label = `dist-browser-${entry.replace(/[:*]/g, m => (m === '*' ? 'all' : '-'))}`;
+  const outfile = join(process.cwd(), 'dist-bundle-check', `${label}.js`);
+  const metafile = join(
+    process.cwd(),
+    'dist-bundle-check',
+    `${label}-meta.json`,
+  );
+
+  const contents = entry.startsWith('ui:')
+    ? entry === 'ui:*'
+      ? `export * from './dist/ui/index.js';`
+      : `export { ${entry.slice(3)} } from './dist/ui/index.js';`
+    : `export { ${entry} } from './dist/index.js';`;
+
+  const result = await build({
+    stdin: {
+      contents,
+      resolveDir: process.cwd(),
+      loader: 'js' as const,
+    },
+    bundle: true,
+    platform: 'browser',
+    target: 'es2022',
+    format: 'esm',
+    outfile,
+    metafile: true,
+    minify: true,
+    treeShaking: true,
+    conditions: ['browser'],
+    external: ['arktype', 'effect', '@valibot/to-json-schema'],
+  });
+  writeFileSync(metafile, JSON.stringify(result.metafile, null, 2));
+
+  const output = Object.values(result.metafile.outputs)[0];
+  let zodBytes = 0;
+  for (const [file, info] of Object.entries(output.inputs)) {
+    if (file.replace(/\\/g, '/').includes('/zod/')) {
+      zodBytes += info.bytesInOutput;
+    }
+  }
+
+  const size = statSync(outfile).size;
+  return {
+    size,
+    path: outfile,
+    condition: label,
+    limit,
+    zodBytes,
+    maxZodBytes,
+  };
 }
 
 function formatSize(bytes: number): string {
@@ -65,12 +214,19 @@ function formatSize(bytes: number): string {
 }
 
 function checkSize(result: BundleResult, limit: number): boolean {
-  const passed = result.size <= limit;
+  const sizePassed = result.size <= limit;
+  const zodPassed =
+    result.maxZodBytes == null || (result.zodBytes ?? 0) <= result.maxZodBytes;
+  const passed = sizePassed && zodPassed;
   const status = passed ? '✅' : '❌';
   const percentage = ((result.size / limit) * 100).toFixed(1);
+  const zodNote =
+    result.maxZodBytes != null
+      ? ` [zod: ${formatSize(result.zodBytes ?? 0)} / ${formatSize(result.maxZodBytes)}]`
+      : '';
 
   console.log(
-    `${status} ${result.condition.padEnd(10)} ${formatSize(result.size).padEnd(12)} (${percentage}% of ${formatSize(limit)} limit)`,
+    `${status} ${result.condition.padEnd(44)} ${formatSize(result.size).padEnd(12)} (${percentage}% of ${formatSize(limit)} limit)${zodNote}`,
   );
 
   return passed;
@@ -80,14 +236,26 @@ async function main() {
   console.log('📦 Checking bundle sizes...\n');
 
   try {
-    const [nodeResult, browserResult] = await Promise.all([
+    const results = await Promise.all([
       bundleForNode(),
       bundleForBrowser(),
+      bundleForNode('generateText'),
+      bundleForBrowser('generateText'),
+      bundleForNode('tool'),
+      bundleForBrowser('tool'),
+      bundleDistForBrowser('wrapLanguageModel', 16 * 1024, 0),
+      bundleDistForBrowser('validateModelMessages', 16 * 1024, 0),
+      bundleDistForBrowser('createUIMessageStreamResponse', 8 * 1024, 0),
+      bundleDistForBrowser('DefaultChatTransport', 60 * 1024, 36 * 1024),
+      bundleDistForBrowser('ui:isToolUIPart', 4 * 1024, 0),
+      bundleDistForBrowser('ui:DefaultChatTransport', 60 * 1024, 36 * 1024),
+      bundleDistForBrowser('ui:*', 135 * 1024, 40 * 1024),
+      bundleDistForBrowser('tool', TOOL_LIMIT, 0),
+      bundleDistForBrowser('generateText', BROWSER_GENERATE_TEXT_LIMIT),
     ]);
 
     console.log('Bundle sizes:');
-    const nodePass = checkSize(nodeResult, LIMIT);
-    const browserPass = checkSize(browserResult, LIMIT);
+    const checks = results.map(result => checkSize(result, result.limit));
 
     console.log('\n---');
 
@@ -98,7 +266,7 @@ async function main() {
 
     console.log('\n---');
 
-    if (nodePass && browserPass) {
+    if (checks.every(Boolean)) {
       console.log('✅ All bundle size checks passed!');
       process.exit(0);
     } else {

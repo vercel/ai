@@ -44,7 +44,7 @@ it('should correctly prepare function tools', () => {
         {
           name: 'testFunction',
           description: 'A test function',
-          parameters: undefined,
+          parametersJsonSchema: { type: 'object', properties: {} },
         },
       ],
     },
@@ -323,7 +323,7 @@ it('should use newest tool support for an unknown future Gemini model', () => {
           {
             name: 'getWeather',
             description: 'Get the weather',
-            parameters: {
+            parametersJsonSchema: {
               type: 'object',
               properties: { location: { type: 'string' } },
             },
@@ -394,7 +394,7 @@ it('should handle tool choice "none"', () => {
         {
           name: 'testFunction',
           description: 'Test',
-          parameters: {},
+          parametersJsonSchema: {},
         },
       ],
     },
@@ -425,28 +425,34 @@ it('should handle tool choice "tool"', () => {
   });
 });
 
-it('should warn when mixing function and provider-defined tools', () => {
-  const result = prepareTools({
-    tools: [
-      {
-        type: 'function',
-        name: 'testFunction',
-        description: 'A test function',
-        inputSchema: { type: 'object', properties: {} },
-      },
-      {
-        type: 'provider',
-        id: 'google.google_search',
-        name: 'google_search',
-        args: {},
-      },
-    ],
-    modelId: 'gemini-2.5-flash',
-  });
+it.each([
+  'gemini-2.5-flash',
+  'gemini-3-pro-image-preview',
+  'gemini-3.1-flash-image-preview',
+])(
+  'should warn when mixing function and provider-defined tools for %s',
+  modelId => {
+    const result = prepareTools({
+      tools: [
+        {
+          type: 'function',
+          name: 'testFunction',
+          description: 'A test function',
+          inputSchema: { type: 'object', properties: {} },
+        },
+        {
+          type: 'provider',
+          id: 'google.google_search',
+          name: 'google_search',
+          args: {},
+        },
+      ],
+      modelId,
+    });
 
-  expect(result.tools).toEqual([{ googleSearch: {} }]);
+    expect(result.tools).toEqual([{ googleSearch: {} }]);
 
-  expect(result.toolWarnings).toMatchInlineSnapshot(`
+    expect(result.toolWarnings).toMatchInlineSnapshot(`
     [
       {
         "feature": "combination of function and provider-defined tools",
@@ -455,8 +461,9 @@ it('should warn when mixing function and provider-defined tools', () => {
     ]
   `);
 
-  expect(result.toolConfig).toBeUndefined();
-});
+    expect(result.toolConfig).toBeUndefined();
+  },
+);
 
 it('should handle tool choice with mixed tools (provider-defined tools only)', () => {
   const result = prepareTools({
@@ -518,7 +525,7 @@ it('should combine function and provider-defined tools on Gemini 3 models', () =
         {
           name: 'testFunction',
           description: 'A test function',
-          parameters: undefined,
+          parametersJsonSchema: { type: 'object', properties: {} },
         },
       ],
     },
@@ -569,7 +576,10 @@ it('should omit server-side tool invocation flag for Vertex Gemini 3', () => {
             {
               "description": "A test function",
               "name": "testFunction",
-              "parameters": undefined,
+              "parametersJsonSchema": {
+                "properties": {},
+                "type": "object",
+              },
             },
           ],
         },
@@ -617,12 +627,12 @@ it('should combine multiple provider tools with function tools on Gemini 3', () 
         {
           name: 'getWeather',
           description: 'Get weather',
-          parameters: undefined,
+          parametersJsonSchema: { type: 'object', properties: {} },
         },
         {
           name: 'bookVenue',
           description: 'Book a venue',
-          parameters: undefined,
+          parametersJsonSchema: { type: 'object', properties: {} },
         },
       ],
     },
@@ -690,7 +700,7 @@ it('should use ANY mode for combined tools with toolChoice required on Gemini 3'
   });
 });
 
-it('should use NONE mode for combined tools with toolChoice none on Gemini 3', () => {
+it('should omit provider tools with toolChoice none on Gemini 3', () => {
   const result = prepareTools({
     tools: [
       {
@@ -710,9 +720,19 @@ it('should use NONE mode for combined tools with toolChoice none on Gemini 3', (
     modelId: 'gemini-3-flash-preview',
   });
 
+  expect(result.tools).toEqual([
+    {
+      functionDeclarations: [
+        {
+          name: 'testFunction',
+          description: 'A test function',
+          parametersJsonSchema: { type: 'object', properties: {} },
+        },
+      ],
+    },
+  ]);
   expect(result.toolConfig).toEqual({
     functionCallingConfig: { mode: 'NONE' },
-    includeServerSideToolInvocations: true,
   });
 });
 
@@ -1063,4 +1083,31 @@ it('should use AUTO mode when no tools have strict: true', () => {
   expect(result.toolConfig).toEqual({
     functionCallingConfig: { mode: 'AUTO' },
   });
+});
+
+it.each([
+  'google.google_search',
+  'google.enterprise_web_search',
+  'google.url_context',
+  'google.code_execution',
+  'google.file_search',
+  'google.vertex_rag_store',
+  'google.google_maps',
+  'google.unknown',
+] as const)('should omit %s when toolChoice is none', id => {
+  for (const modelId of ['gemini-2.5-flash', 'gemini-3-flash-preview']) {
+    for (const isVertexProvider of [false, true]) {
+      const result = prepareTools({
+        tools: [{ type: 'provider', id, name: 'disabled', args: {} }],
+        toolChoice: { type: 'none' },
+        modelId,
+        isVertexProvider,
+      });
+      expect(result).toEqual({
+        tools: undefined,
+        toolConfig: undefined,
+        toolWarnings: [],
+      });
+    }
+  }
 });

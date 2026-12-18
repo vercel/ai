@@ -14,13 +14,13 @@ const workspaceRoot = path.join(process.cwd(), 'workspace');
 async function ensureWorkspaceExists() {
   try {
     await fs.mkdir(workspaceRoot, { recursive: true });
-  } catch (error) {}
+  } catch {}
 }
 
 ensureWorkspaceExists();
 
 export const openaiApplyPatchAgent = new ToolLoopAgent({
-  model: openai.responses('gpt-5.6'),
+  model: openai.responses('gpt-6-astra'),
   tools: {
     apply_patch: openai.tools.applyPatch({
       execute: createApplyPatchExecutor(workspaceRoot),

@@ -6,28 +6,37 @@ description: Use @ai-sdk/tui with HarnessAgent.
 # Harnesses with Terminal UI
 
 `@ai-sdk/tui` can render harness streams, tool calls, reasoning sections, and
-approval prompts in a terminal. Because `HarnessAgent` requires a session on
-every call, wrap it with a small `AgentTUIAgent` adapter that injects one
-session for the lifetime of the terminal UI.
+approval prompts in a terminal. Because `HarnessAgent` requires a session for
+`generate` and `stream` calls, wrap it with a small `AgentTUIAgent` adapter that
+injects one session for the lifetime of the terminal UI.
 
 ## Installation
 
-<InstallPackages packages="@ai-sdk/tui @ai-sdk/harness @ai-sdk/harness-codex @ai-sdk/sandbox-vercel" />
+<InstallPackages packages="@ai-sdk/tui @ai-sdk/harness @ai-sdk/harness-codex @ai-sdk/sandbox-vercel @workflow/world-local" />
 
 ## Example
 
 ```ts filename='tui.ts'
 import { HarnessAgent, type HarnessAgentSession } from '@ai-sdk/harness/agent';
 import { codex } from '@ai-sdk/harness-codex';
-import { createVercelSandbox } from '@ai-sdk/sandbox-vercel';
+import {
+  createVercelNetworkSandboxSession,
+  resumeVercelNetworkSandboxSession,
+} from '@ai-sdk/sandbox-vercel';
 import { runAgentTUI, type AgentTUIAgent } from '@ai-sdk/tui';
+import { createWorld } from '@workflow/world-local';
 
 const agent = new HarnessAgent({
+  id: 'codex-tui',
   harness: codex,
-  sandbox: createVercelSandbox({
-    runtime: 'node24',
-    ports: [4000],
-  }),
+  world: createWorld(),
+  getSandboxSession: async ({ sandboxId }) => {
+    try {
+      return await resumeVercelNetworkSandboxSession({ sandboxId });
+    } catch {
+      return createVercelNetworkSandboxSession({ sandboxId });
+    }
+  },
 });
 
 function createTUIAgent({
@@ -56,24 +65,24 @@ function createTUIAgent({
   } as AgentTUIAgent;
 }
 
-const session = await agent.createSession();
+const session = await agent.createSession({
+  sandboxId: 'codex-tui',
+});
 
-try {
-  await runAgentTUI({
-    title: 'Codex',
-    agent: createTUIAgent({ agent, session }),
-    tools: 'auto-collapsed',
-    reasoning: 'collapsed',
-  });
-} finally {
-  await session.destroy();
-}
+await runAgentTUI({
+  title: 'Codex',
+  agent: createTUIAgent({ agent, session }),
+  tools: 'auto-collapsed',
+  reasoning: 'collapsed',
+});
 ```
 
 The terminal UI runs until the user exits with `Esc` or `Ctrl+C`.
 
-Use one session per terminal run. For long-lived terminal tools, persist the
-state from `session.detach()` or `session.stop()` if you need to resume later.
+Because the session is backed by a durable `world`, you can save
+`{ sessionId: session.sessionId, sandboxId: session.sandboxId, runId: session.runId }`
+and pass those IDs to `agent.createSession(...)` to resume the same conversation
+in a later terminal run.
 
 ## Related
 

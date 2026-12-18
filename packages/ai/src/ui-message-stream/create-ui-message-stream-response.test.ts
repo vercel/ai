@@ -62,6 +62,60 @@ describe('createUIMessageStreamResponse', () => {
     `);
   });
 
+  it.each([false, true])(
+    'preserves UTF-8 frame boundaries and split surrogates (tee: %s)',
+    async tee => {
+      const chunks = ['日🌍', '\uD83D', '\uDE00', '\n'].map(delta => ({
+        type: 'text-delta' as const,
+        id: '1',
+        delta,
+      }));
+      const frames = [
+        ...chunks.map(chunk => `data: ${JSON.stringify(chunk)}\n\n`),
+        'data: [DONE]\n\n',
+      ];
+      let copy: Promise<string[]> | undefined;
+      const response = createUIMessageStreamResponse({
+        stream: convertArrayToReadableStream(chunks),
+        consumeSseStream: tee
+          ? ({ stream }) => {
+              copy = convertReadableStreamToArray(stream);
+            }
+          : undefined,
+      });
+
+      const bytes = await convertReadableStreamToArray(response.body!);
+      const decoder = new TextDecoder('utf-8', { fatal: true });
+      expect(bytes.map(chunk => decoder.decode(chunk))).toEqual(frames);
+      if (tee) expect(await copy).toEqual(frames);
+    },
+  );
+
+  it('should send opening and keep-alive comments for an idle stream', async () => {
+    const response = createUIMessageStreamResponse({
+      stream: new ReadableStream(),
+      keepAliveMs: 100,
+    });
+    const reader = response
+      .body!.pipeThrough(new TextDecoderStream())
+      .getReader();
+
+    await expect(reader.read()).resolves.toEqual({
+      done: false,
+      value: ': stream-open\n\n',
+    });
+
+    const keepAlive = reader.read();
+    await vi.advanceTimersByTimeAsync(100);
+
+    await expect(keepAlive).resolves.toEqual({
+      done: false,
+      value: ': keep-alive\n\n',
+    });
+
+    await reader.cancel();
+  });
+
   it('can respond with a stream created by toUIMessageStream', async () => {
     const response = createUIMessageStreamResponse({
       status: 200,

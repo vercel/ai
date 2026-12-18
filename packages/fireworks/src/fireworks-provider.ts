@@ -1,30 +1,44 @@
+import { getFireworksLanguageModelEntry } from './fireworks-model-catalog';
 import {
   OpenAICompatibleChatLanguageModel,
   OpenAICompatibleCompletionLanguageModel,
   OpenAICompatibleEmbeddingModel,
+  type OpenAICompatibleLanguageModelCompletionOptions,
   type ProviderErrorStructure,
 } from '@ai-sdk/openai-compatible';
 import type {
   EmbeddingModelV4,
+  ExtensibleProviderOptions,
   ImageModelV4,
   LanguageModelV4,
   ProviderV4,
+  WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
+  type Resolvable,
+  resolveWith,
   loadApiKey,
+  mapReasoningToProviderEffort,
   withoutTrailingSlash,
   withUserAgentSuffix,
   type FetchFunction,
 } from '@ai-sdk/provider-utils';
-import { z } from 'zod/v4';
-import type { FireworksChatModelId } from './fireworks-chat-options';
+import { z, type ZodInfer } from './zod';
+import type {
+  FireworksChatModelId,
+  FireworksLanguageModelOptions,
+} from './fireworks-chat-options';
 import type { FireworksCompletionModelId } from './fireworks-completion-options';
-import type { FireworksEmbeddingModelId } from './fireworks-embedding-options';
+import type {
+  FireworksEmbeddingModelId,
+  FireworksEmbeddingModelOptions,
+} from './fireworks-embedding-options';
 import { FireworksImageModel } from './fireworks-image-model';
+import type { FireworksImageModelOptions } from './fireworks-image-model-options';
 import type { FireworksImageModelId } from './fireworks-image-options';
 import { VERSION } from './version';
 
-export type FireworksErrorData = z.infer<typeof fireworksErrorSchema>;
+export type FireworksErrorData = ZodInfer<typeof fireworksErrorSchema>;
 
 const fireworksErrorSchema = z.object({
   error: z.union([
@@ -49,8 +63,9 @@ export interface FireworksProviderSettings {
   /**
    * Fireworks API key. Default value is taken from the `FIREWORKS_API_KEY`
    * environment variable.
+   * A function is called before each request and may return a promise.
    */
-  apiKey?: string;
+  apiKey?: Resolvable<string>;
   /**
    * Base URL for the API calls.
    */
@@ -66,46 +81,70 @@ export interface FireworksProviderSettings {
   fetch?: FetchFunction;
 }
 
+type FireworksTypedModel<MODEL, OPTIONS> = WithProviderOptions<
+  MODEL,
+  { fireworks?: ExtensibleProviderOptions<OPTIONS> }
+>;
+
 export interface FireworksProvider extends ProviderV4 {
   /**
    * Creates a model for text generation.
    */
-  (modelId: FireworksChatModelId): LanguageModelV4;
+  (
+    modelId: FireworksChatModelId,
+  ): FireworksTypedModel<LanguageModelV4, FireworksLanguageModelOptions>;
 
   /**
    * Creates a chat model for text generation.
    */
-  chatModel(modelId: FireworksChatModelId): LanguageModelV4;
+  chatModel(
+    modelId: FireworksChatModelId,
+  ): FireworksTypedModel<LanguageModelV4, FireworksLanguageModelOptions>;
 
   /**
    * Creates a completion model for text generation.
    */
-  completionModel(modelId: FireworksCompletionModelId): LanguageModelV4;
+  completionModel(
+    modelId: FireworksCompletionModelId,
+  ): FireworksTypedModel<
+    LanguageModelV4,
+    OpenAICompatibleLanguageModelCompletionOptions
+  >;
 
   /**
    * Creates a chat model for text generation.
    */
-  languageModel(modelId: FireworksChatModelId): LanguageModelV4;
+  languageModel(
+    modelId: FireworksChatModelId,
+  ): FireworksTypedModel<LanguageModelV4, FireworksLanguageModelOptions>;
 
   /**
    * Creates a text embedding model for text generation.
    */
-  embeddingModel(modelId: FireworksEmbeddingModelId): EmbeddingModelV4;
+  embeddingModel(
+    modelId: FireworksEmbeddingModelId,
+  ): FireworksTypedModel<EmbeddingModelV4, FireworksEmbeddingModelOptions>;
 
   /**
    * @deprecated Use `embeddingModel` instead.
    */
-  textEmbeddingModel(modelId: FireworksEmbeddingModelId): EmbeddingModelV4;
+  textEmbeddingModel(
+    modelId: FireworksEmbeddingModelId,
+  ): FireworksTypedModel<EmbeddingModelV4, FireworksEmbeddingModelOptions>;
 
   /**
    * Creates a model for image generation.
    */
-  image(modelId: FireworksImageModelId): ImageModelV4;
+  image(
+    modelId: FireworksImageModelId,
+  ): FireworksTypedModel<ImageModelV4, FireworksImageModelOptions>;
 
   /**
    * Creates a model for image generation.
    */
-  imageModel(modelId: FireworksImageModelId): ImageModelV4;
+  imageModel(
+    modelId: FireworksImageModelId,
+  ): FireworksTypedModel<ImageModelV4, FireworksImageModelOptions>;
 }
 
 const defaultBaseURL = 'https://api.fireworks.ai/inference/v1';
@@ -115,22 +154,24 @@ export function createFireworks(
 ): FireworksProvider {
   const baseURL = withoutTrailingSlash(options.baseURL ?? defaultBaseURL);
   const getHeaders = () =>
-    withUserAgentSuffix(
-      {
-        Authorization: `Bearer ${loadApiKey({
-          apiKey: options.apiKey,
-          environmentVariableName: 'FIREWORKS_API_KEY',
-          description: 'Fireworks API key',
-        })}`,
-        ...options.headers,
-      },
-      `ai-sdk/fireworks/${VERSION}`,
+    resolveWith(options.apiKey, apiKey =>
+      withUserAgentSuffix(
+        {
+          Authorization: `Bearer ${loadApiKey({
+            apiKey,
+            environmentVariableName: 'FIREWORKS_API_KEY',
+            description: 'Fireworks API key',
+          })}`,
+          ...options.headers,
+        },
+        `ai-sdk-fireworks/${VERSION}`,
+      ),
     );
 
   interface CommonModelConfig {
     provider: string;
     url: ({ path }: { path: string }) => string;
-    headers: () => Record<string, string>;
+    headers: Resolvable<Record<string, string>>;
     fetch?: FetchFunction;
   }
 
@@ -146,7 +187,17 @@ export function createFireworks(
       ...getCommonModelConfig('chat'),
       includeUsage: true,
       errorStructure: fireworksErrorStructure,
-      supportsStructuredOutputs: true,
+      supportsStructuredOutputs:
+        getFireworksLanguageModelEntry(modelId).capabilities.language
+          .structuredOutput.jsonSchema,
+      mapReasoning: ({ reasoning, warnings }) =>
+        mapReasoningToProviderEffort({
+          reasoning,
+          effortMap:
+            getFireworksLanguageModelEntry(modelId).requestConfig.language
+              .reasoningEffortMap,
+          warnings,
+        }),
       transformRequestBody: args => {
         const thinking = args.thinking as
           | { type?: string; budgetTokens?: number }
@@ -160,21 +211,11 @@ export function createFireworks(
           reasoningHistory: __,
           promptCacheKey: ___,
           serviceTier: ____,
-          reasoning_effort,
           ...rest
         } = args;
 
         return {
           ...rest,
-          ...(reasoning_effort != null && {
-            // Workaround since OpenAI spec allows for 5 reasoning levels, but Fireworks only supports 3 of them.
-            reasoning_effort:
-              reasoning_effort === 'minimal'
-                ? 'low'
-                : reasoning_effort === 'xhigh'
-                  ? 'high'
-                  : reasoning_effort,
-          }),
           ...(promptCacheKey !== undefined && {
             prompt_cache_key: promptCacheKey,
           }),

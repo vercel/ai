@@ -20,7 +20,7 @@ import { z } from 'zod';
 
 export const customTool = dynamicTool({
   description: 'Execute a custom user-defined function',
-  inputSchema: z.object({}),
+  inputSchema: z.object({ action: z.string(), parameters: z.unknown() }),
   // input is typed as 'unknown'
   execute: async input => {
     const { action, parameters } = input as any;
@@ -57,6 +57,20 @@ export const customTool = dynamicTool({
               type: 'string | ((options: { context: Context; experimental_sandbox?: Experimental_SandboxSession }) => string)',
               description:
                 'Information about the purpose of the tool including details on how and when it can be used by the model. Provide a string for a fixed description, or a function to derive the description from the tool-specific context and optional experimental sandbox before each model call.'
+            },
+            {
+              name: 'deferLoading',
+              isOptional: true,
+              type: 'boolean',
+              description:
+                "Keep this tool out of the model context until toolSearch discovers it. Supports direct calling or code mode with toolDiscovery: 'conversation'. Discovered tools become available on the next model step. Defaults to false.",
+            },
+            {
+              name: 'replay',
+              isOptional: true,
+              type: "'never' | 'safe'",
+              description:
+                "Whether a durable executor may run the tool again after an execution was interrupted without recording its outcome. 'never' runs the tool at most once per tool call and reports an interrupted execution as interrupted. 'safe' allows running it again, e.g. for read-only or idempotent tools. Only relevant for durable executors such as a HarnessAgent with a World. Defaults to 'never'.",
             },
             {
               name: 'title',
@@ -217,7 +231,7 @@ When used with useChat (`UIMessage` format), dynamic tools appear as `dynamic-to
     switch (part.type) {
       case 'dynamic-tool':
         return (
-          <div>
+          <div key={part.toolCallId}>
             <h4>Tool: {part.toolName}</h4>
             <pre>{JSON.stringify(part.input, null, 2)}</pre>
           </div>

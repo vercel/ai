@@ -1,27 +1,31 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
-import { createVercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { createCodex } from '@ai-sdk/harness-codex';
+import {
+  createVercelNetworkSandboxSessionFromNativeSandbox,
+  resumeVercelNetworkSandboxSession,
+} from '@ai-sdk/sandbox-vercel';
 import { Sandbox } from '@vercel/sandbox';
+import { getHarnessAgentAuth } from '../_auth';
 import { printFullStream } from '../../lib/print-full-stream';
 import { run } from '../../lib/run';
-import { createCodex } from './_create';
-
-const codex = createCodex();
 
 run(async () => {
   const sandbox = await Sandbox.create({
     runtime: 'node24',
-    ports: [4000],
     timeout: 10 * 60 * 1000,
   });
-  const sandboxProvider = createVercelSandbox({ sandbox });
-  const sandboxSession = await sandboxProvider.createSession();
+  const sandboxSession =
+    createVercelNetworkSandboxSessionFromNativeSandbox(sandbox);
 
   const agent = new HarnessAgent({
-    harness: codex,
+    auth: getHarnessAgentAuth(),
+    harness: createCodex(),
+    getSandboxSession: ({ sandboxId }) =>
+      resumeVercelNetworkSandboxSession({ sandboxId }),
   });
 
-  const session = await agent.createSession({ sandboxSession });
   try {
+    const session = await agent.createSession({ sandboxSession });
     const result = await agent.stream({
       session,
       prompt: 'In one sentence, what is the capital of France?',
@@ -32,7 +36,6 @@ run(async () => {
     console.log('finishReason:', await result.finishReason);
     console.log('usage:', await result.usage);
   } finally {
-    await session.destroy();
-    await sandbox.stop().catch(() => {});
+    await sandboxSession.destroy();
   }
 });

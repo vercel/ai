@@ -78,6 +78,98 @@ describe('experimental_generateVideo', () => {
     global.fetch = originalFetch;
   });
 
+  it('returns upload confirmations without downloading or synthesizing files', async () => {
+    const download = vi.fn();
+    const result = await experimental_generateVideo({
+      model: new MockVideoModelV4({
+        doGenerate: async () =>
+          createMockResponse({
+            videos: [{ type: 'uploaded', mediaType: 'video/mp4' }],
+            warnings: [{ type: 'other', message: 'upload warning' }],
+            providerMetadata: { testProvider: { requestId: 'uploaded-1' } },
+          }),
+      }),
+      prompt,
+      download,
+    });
+    expect(result.videos).toEqual([]);
+    expect(result.uploadedVideos).toBe(1);
+    expect(download).not.toHaveBeenCalled();
+    expect(result.providerMetadata).toEqual({
+      testProvider: { requestId: 'uploaded-1' },
+    });
+    expect(result.warnings).toContainEqual({
+      type: 'other',
+      message: 'upload warning',
+    });
+    expect(result.responses).toHaveLength(1);
+    expect(() => result.video).toThrow('Use uploadedVideos instead of video.');
+    expect(JSON.parse(JSON.stringify(result))).toMatchObject({
+      uploadedVideos: 1,
+      videos: [],
+    });
+    expect({ ...result }).toMatchObject({ uploadedVideos: 1, videos: [] });
+    expect(Object.assign({}, result)).not.toHaveProperty('video');
+    expect(structuredClone(result)).toMatchObject({
+      uploadedVideos: 1,
+      videos: [],
+    });
+  });
+
+  it('counts uploads alongside downloadable videos across calls', async () => {
+    let call = 0;
+    const result = await experimental_generateVideo({
+      model: new MockVideoModelV4({
+        maxVideosPerCall: 1,
+        doGenerate: async () =>
+          createMockResponse({
+            videos:
+              ++call === 1
+                ? [{ type: 'uploaded', mediaType: 'video/mp4' }]
+                : [{ type: 'base64', data: mp4Base64, mediaType: 'video/mp4' }],
+          }),
+      }),
+      prompt,
+      n: 2,
+    });
+    expect(result.uploadedVideos).toBe(1);
+    expect(result.videos).toHaveLength(1);
+    expect(result.video.base64).toBe(mp4Base64);
+    expect(Object.getOwnPropertyDescriptor(result, 'video')).toMatchObject({
+      enumerable: true,
+      value: result.video,
+    });
+    expect(JSON.parse(JSON.stringify(result))).toHaveProperty('video');
+
+    expect(result.responses).toHaveLength(2);
+  });
+
+  it('accepts uploaded outcomes through the asynchronous start/status flow', async () => {
+    const download = vi.fn();
+    const result = await experimental_generateVideo({
+      model: new MockVideoModelV4({
+        doGenerate: undefined,
+        doStart: async () => ({
+          operation: { requestId: 'uploaded-1' },
+          warnings: [],
+          response: { timestamp: testDate, modelId: 'test-model', headers: {} },
+        }),
+        doStatus: async () => ({
+          status: 'completed',
+          ...createMockResponse({
+            videos: [{ type: 'uploaded', mediaType: 'video/mp4' }],
+          }),
+        }),
+      }),
+      prompt,
+      download,
+      poll: { intervalMs: 0 },
+    });
+    expect(result.uploadedVideos).toBe(1);
+    expect(result.videos).toEqual([]);
+    expect(download).not.toHaveBeenCalled();
+  });
+
   it('should send args to doGenerate', async () => {
     const abortController = new AbortController();
     const abortSignal = abortController.signal;
@@ -612,6 +704,37 @@ describe('experimental_generateVideo', () => {
   });
 
   describe('provider metadata merging', () => {
+    it.each(['__proto__', 'constructor', 'toString'])(
+      'merges metadata for provider %s as an own property',
+      async providerName => {
+        let callCount = 0;
+        const result = await experimental_generateVideo({
+          model: new MockVideoModelV4({
+            maxVideosPerCall: 1,
+            doGenerate: async () =>
+              createMockResponse({
+                videos: [
+                  { type: 'base64', data: mp4Base64, mediaType: 'video/mp4' },
+                ],
+                providerMetadata: {
+                  [providerName]: { videos: [{ seed: ++callCount }] },
+                },
+              }),
+          }),
+          prompt,
+          n: 2,
+        });
+
+        expect(Object.getPrototypeOf(result.providerMetadata)).toBe(
+          Object.prototype,
+        );
+        expect(Object.hasOwn(result.providerMetadata, providerName)).toBe(true);
+        expect(Object.entries(result.providerMetadata)).toStrictEqual([
+          [providerName, { videos: [{ seed: 1 }, { seed: 2 }] }],
+        ]);
+      },
+    );
+
     it('should merge provider metadata from multiple calls', async () => {
       let callCount = 0;
 
@@ -1471,6 +1594,126 @@ describe('experimental_generateVideo', () => {
       ).rejects.toThrow('Video generation timed out after 50ms.');
     });
 
+    it('should abort an in-flight status request when polling times out', async () => {
+      vi.useFakeTimers();
+
+      try {
+        let statusSignal: AbortSignal | undefined;
+        let resolveStatusEntered!: () => void;
+        const statusEntered = new Promise<void>(resolve => {
+          resolveStatusEntered = resolve;
+        });
+
+        const result = experimental_generateVideo({
+          model: new MockVideoModelV4({
+            doGenerate: undefined,
+            doStart: async () => ({
+              operation: 'op-stalled-status',
+              warnings: [],
+              response: {
+                timestamp: new Date(),
+                modelId: 'test-model-id',
+                headers: {},
+              },
+            }),
+            doStatus: ({ abortSignal }) => {
+              statusSignal = abortSignal;
+              resolveStatusEntered();
+
+              return new Promise((_resolve, reject) => {
+                abortSignal?.addEventListener(
+                  'abort',
+                  () => reject(abortSignal.reason),
+                  { once: true },
+                );
+              });
+            },
+          }),
+          prompt,
+          maxRetries: 0,
+          poll: { intervalMs: 0, timeoutMs: 50 },
+        });
+        const resultAssertion = expect(result).rejects.toThrow(
+          'Video generation timed out after 50ms.',
+        );
+
+        await vi.advanceTimersByTimeAsync(0);
+        await statusEntered;
+        await vi.advanceTimersByTimeAsync(50);
+
+        await resultAssertion;
+        expect(statusSignal?.aborted).toBe(true);
+        expect(statusSignal?.reason).toHaveProperty(
+          'message',
+          'Video generation timed out after 50ms.',
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('should reject a completed status result returned after the polling timeout', async () => {
+      vi.useFakeTimers();
+
+      try {
+        let statusSignal: AbortSignal | undefined;
+        let resolveStatusEntered!: () => void;
+        const statusEntered = new Promise<void>(resolve => {
+          resolveStatusEntered = resolve;
+        });
+
+        const result = experimental_generateVideo({
+          model: new MockVideoModelV4({
+            doGenerate: undefined,
+            doStart: async () => ({
+              operation: 'op-late-completed-status',
+              warnings: [],
+              response: {
+                timestamp: new Date(),
+                modelId: 'test-model-id',
+                headers: {},
+              },
+            }),
+            doStatus: async ({ abortSignal }) => {
+              statusSignal = abortSignal;
+              resolveStatusEntered();
+              await new Promise(resolve => setTimeout(resolve, 300));
+
+              return {
+                status: 'completed' as const,
+                videos: [
+                  { type: 'base64', data: mp4Base64, mediaType: 'video/mp4' },
+                ],
+                warnings: [],
+                response: {
+                  timestamp: new Date(),
+                  modelId: 'test-model-id',
+                  headers: {},
+                },
+              };
+            },
+          }),
+          prompt,
+          maxRetries: 0,
+          poll: { intervalMs: 0, timeoutMs: 50 },
+        });
+        const resultAssertion = expect(result).rejects.toThrow(
+          'Video generation timed out after 50ms.',
+        );
+
+        await vi.advanceTimersByTimeAsync(0);
+        await statusEntered;
+        await vi.advanceTimersByTimeAsync(50);
+
+        await resultAssertion;
+        expect(statusSignal?.aborted).toBe(true);
+
+        await vi.advanceTimersByTimeAsync(250);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('should merge warnings from doStart and doStatus', async () => {
       const result = await experimental_generateVideo({
         model: new MockVideoModelV4({
@@ -2119,7 +2362,7 @@ describe('experimental_generateVideo', () => {
         model: new MockVideoModelV4({
           maxVideosPerCall: 1,
           doGenerate: undefined,
-          doStart: async options => {
+          doStart: async () => {
             startCallCount++;
             return {
               operation: `op-${startCallCount}`,
@@ -2238,7 +2481,12 @@ describe('experimental_generateVideo', () => {
       });
 
       expect(capturedStatusOptions.operation).toBe('op-1');
-      expect(capturedStatusOptions.abortSignal).toBe(abortController.signal);
+      expect(capturedStatusOptions.abortSignal).not.toBe(
+        abortController.signal,
+      );
+      expect(capturedStatusOptions.abortSignal.aborted).toBe(false);
+      abortController.abort();
+      expect(capturedStatusOptions.abortSignal.aborted).toBe(true);
       expect(capturedStatusOptions.headers).toStrictEqual({
         'x-custom': 'value',
         'user-agent': 'ai/0.0.0-test',

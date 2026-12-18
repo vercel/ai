@@ -6,6 +6,7 @@ import {
   type ImageModelV4ProviderMetadata,
   type ImageModelV4Result,
   type JSONObject,
+  type ModelProviderOptionsInput,
 } from '@ai-sdk/provider';
 import {
   convertBase64ToUint8Array,
@@ -25,6 +26,8 @@ import type { ImageModel } from '../types/image-model';
 import type { ImageModelResponseMetadata } from '../types/image-model-response-metadata';
 import { addImageModelUsage, type ImageModelUsage } from '../types/usage';
 import type { Warning } from '../types/warning';
+import { getOwn } from '../util/get-own';
+import { setOwn } from '../util/set-own';
 import { prepareRetries } from '../util/prepare-retries';
 import { RetryError } from '../util/retry-error';
 import { VERSION } from '../version';
@@ -82,7 +85,11 @@ export type GenerateImagePrompt =
  *
  * @returns A result object that contains the generated images.
  */
-export async function generateImage({
+export async function generateImage<
+  MODEL extends ImageModel = ImageModel,
+  const OPTIONS extends ModelProviderOptionsInput<MODEL, OPTIONS> =
+    ModelProviderOptionsInput<MODEL, never>,
+>({
   model: modelArg,
   prompt: promptArg,
   n = 1,
@@ -90,7 +97,7 @@ export async function generateImage({
   size,
   aspectRatio,
   seed,
-  providerOptions,
+  providerOptions: providerOptionsInput,
   maxRetries: maxRetriesArg,
   abortSignal,
   headers,
@@ -98,7 +105,7 @@ export async function generateImage({
   /**
    * The image model to use.
    */
-  model: ImageModel;
+  model: MODEL;
 
   /**
    * The prompt that should be used to generate the image.
@@ -144,7 +151,7 @@ export async function generateImage({
    * }
    * ```
    */
-  providerOptions?: ProviderOptions;
+  providerOptions?: OPTIONS;
 
   /**
    * Maximum number of retries per image model call, including retries after
@@ -166,6 +173,7 @@ export async function generateImage({
    */
   headers?: Record<string, string>;
 }): Promise<GenerateImageResult> {
+  const providerOptions = providerOptionsInput as ProviderOptions | undefined;
   const model = resolveImageModel(modelArg);
 
   const headersWithUserAgent = withUserAgentSuffix(
@@ -262,11 +270,7 @@ export async function generateImage({
       (image, index) =>
         new DefaultGeneratedFile({
           data: image,
-          mediaType:
-            detectMediaType({
-              data: image,
-              topLevelType: 'image',
-            }) ?? 'image/png',
+          mediaType: resolveImageMediaType(image, result.mediaTypes?.[index]),
           providerMetadata: getImageProviderMetadata(
             result.providerMetadata,
             index,
@@ -324,8 +328,11 @@ export async function generateImage({
               .images;
           }
         } else {
-          providerMetadata[providerName] ??= { images: [] };
-          providerMetadata[providerName].images.push(...metadata.images);
+          const currentEntry = getOwn(providerMetadata, providerName) ?? {
+            images: [],
+          };
+          currentEntry.images.push(...metadata.images);
+          setOwn(providerMetadata, providerName, currentEntry);
         }
       }
     }
@@ -379,9 +386,33 @@ class DefaultGenerateImageResult implements GenerateImageResult {
 }
 
 /**
+ * Resolves the media type for a generated image, preferring an explicit
+ * provider-reported media type over magic-byte detection.
+ */
+export function resolveImageMediaType(
+  image: string | Uint8Array,
+  explicitMediaType: string | undefined,
+): string {
+  if (
+    explicitMediaType != null &&
+    explicitMediaType.length > 0 &&
+    explicitMediaType !== 'application/octet-stream'
+  ) {
+    return explicitMediaType;
+  }
+
+  return (
+    detectMediaType({
+      data: image,
+      topLevelType: 'image',
+    }) ?? 'image/png'
+  );
+}
+
+/**
  * Extracts per-image metadata from the legacy `providerMetadata.<provider>.images` result shape.
  */
-function getImageProviderMetadata(
+export function getImageProviderMetadata(
   providerMetadata: ImageModelV4ProviderMetadata | undefined,
   imageIndex: number,
 ): Record<string, JSONObject> | undefined {
@@ -395,7 +426,7 @@ function getImageProviderMetadata(
     const value = metadata.images?.[imageIndex];
 
     if (isJSONObject(value) && !Array.isArray(value)) {
-      (imageMetadata ??= {})[providerName] = value;
+      setOwn((imageMetadata ??= {}), providerName, value);
     }
   }
 
@@ -442,7 +473,7 @@ function addDecimalStrings(
       )}`.replace(/\.?0+$/, '');
 }
 
-function normalizePrompt(
+export function normalizePrompt(
   prompt: GenerateImagePrompt,
 ): Pick<ImageModelV4CallOptions, 'prompt' | 'files' | 'mask'> {
   if (typeof prompt === 'string') {

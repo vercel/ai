@@ -12,12 +12,25 @@ import type { UIMessage } from './ui-messages';
 export class DefaultChatTransport<
   UI_MESSAGE extends UIMessage,
 > extends HttpChatTransport<UI_MESSAGE> {
-  constructor(options: HttpChatTransportInitOptions<UI_MESSAGE> = {}) {
+  readonly resumeStreamIsReplay: boolean;
+
+  constructor({
+    resumeStreamIsReplay = true,
+    ...options
+  }: HttpChatTransportInitOptions<UI_MESSAGE> & {
+    /**
+     * Whether resumed streams replay the response from the beginning.
+     * Defaults to true. Set to false for endpoints that only continue the
+     * interrupted response, even when they emit a start chunk.
+     */
+    resumeStreamIsReplay?: boolean;
+  } = {}) {
     super(options);
+    this.resumeStreamIsReplay = resumeStreamIsReplay;
   }
 
   protected processResponseStream(
-    stream: ReadableStream<Uint8Array<ArrayBufferLike>>,
+    stream: ReadableStream<Uint8Array>,
   ): ReadableStream<UIMessageChunk> {
     return parseJsonEventStream({
       stream,

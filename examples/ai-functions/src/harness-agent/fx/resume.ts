@@ -1,71 +1,88 @@
 /*
- * Cross-process resume smoke test for the fx harness.
+ * Cross-process resume smoke test for HarnessV2.
  *
  * Within a single Node process this example simulates the REST-server
- * flow: turn 1 runs, the session is stopped, the agent reference is dropped,
- * and a fresh `HarnessAgent` instance picks the conversation back up using
- * the persisted `HarnessAgentResumeSessionState`. If resume works the second turn
- * answers from the workdir state the fx ACP implementation preserved across the snapshot.
+ * flow: turn 1 runs against one non-durable `HarnessAgent`, its session
+ * checkpoint is exported, and a fresh `HarnessAgent` restores that
+ * checkpoint and lazily reattaches the sandbox via `getSandboxSession`.
  */
 import {
   HarnessAgent,
-  type HarnessAgentResumeSessionState,
+  type HarnessAgentNonDurableCheckpoint,
 } from '@ai-sdk/harness/agent';
-import { createFx } from './_create';
-import { createVercelSandbox } from '@ai-sdk/sandbox-vercel';
+import { createFx } from '@ai-sdk/harness-fx';
+import {
+  createVercelNetworkSandboxSession,
+  resumeVercelNetworkSandboxSession,
+} from '@ai-sdk/sandbox-vercel';
+import { getHarnessAgentAuth } from '../_auth';
 import { printFullStream } from '../../lib/print-full-stream';
 import { run } from '../../lib/run';
 
-const fx = createFx();
-
 run(async () => {
-  const sandbox = createVercelSandbox({
-    runtime: 'node24',
-    ports: [4000],
-    timeout: 10 * 60 * 1000,
-  });
+  const sandboxName = `harness-${crypto.randomUUID()}`;
+  let sandboxCreated = false;
+  try {
+    let checkpoint: HarnessAgentNonDurableCheckpoint;
+    {
+      const sandboxSession = await createVercelNetworkSandboxSession({
+        sandboxId: sandboxName,
+        runtime: 'node24',
+        timeout: 10 * 60 * 1000,
+      });
+      sandboxCreated = true;
+      const agent = new HarnessAgent({
+        auth: getHarnessAgentAuth(),
+        harness: createFx(),
+        getSandboxSession: ({ sandboxId }) =>
+          resumeVercelNetworkSandboxSession({ sandboxId }),
+      });
+      const session = await agent.createSession({ sandboxSession });
+      console.log('--- turn 1 ---');
+      const result = await agent.stream({
+        session,
+        prompt: 'My name is Felix. Remember it.',
+      });
+      await printFullStream({ result });
+      checkpoint = await agent.exportCheckpoint({ session, evict: true });
+      console.log(
+        '[exported] checkpoint size:',
+        JSON.stringify(checkpoint).length,
+      );
+    }
 
-  // Turn 1: introduce the name.
-  let sessionId: string;
-  let resumeState: HarnessAgentResumeSessionState;
-  {
-    const agent = new HarnessAgent({ harness: fx, sandbox });
-    const session = await agent.createSession();
-    sessionId = session.sessionId;
-    console.log('--- turn 1 ---');
-    const result = await agent.stream({
-      session,
-      prompt: 'My name is Felix. Remember it.',
-    });
-    await printFullStream({ result });
-    resumeState = await session.stop();
-    console.log('[stopped] resume state:', JSON.stringify(resumeState));
-  }
-
-  // Turn 2: brand-new agent instance, only the persisted state survives.
-  {
-    const agent = new HarnessAgent({ harness: fx, sandbox });
-    const session = await agent.createSession({
-      sessionId,
-      resumeFrom: resumeState,
-    });
-    console.log('--- turn 2 (resumed) ---');
-    const result = await agent.stream({
-      session,
-      prompt: 'What is my name? Answer in one word.',
-    });
-    let secondTurnText = '';
-    await printFullStream({
-      result,
-      onText: text => {
-        secondTurnText += text.text;
-      },
-    });
-    await session.destroy();
-    if (!secondTurnText.includes('Felix')) {
-      throw new Error('Second turn did not retain context from previous turn');
+    {
+      const agent = new HarnessAgent({
+        auth: getHarnessAgentAuth(),
+        harness: createFx(),
+        getSandboxSession: ({ sandboxId }) =>
+          resumeVercelNetworkSandboxSession({ sandboxId }),
+      });
+      const session = await agent.createSession({ resumeFrom: checkpoint });
+      console.log('--- turn 2 (resumed) ---');
+      const result = await agent.stream({
+        session,
+        prompt: 'What is my name? Answer in one word.',
+      });
+      let secondTurnText = '';
+      await printFullStream({
+        result,
+        onText: text => {
+          secondTurnText += text.text;
+        },
+      });
+      if (!secondTurnText.includes('Felix')) {
+        throw new Error(
+          'Second turn did not retain context from previous turn',
+        );
+      }
+    }
+  } finally {
+    if (sandboxCreated) {
+      const sandboxSession = await resumeVercelNetworkSandboxSession({
+        sandboxId: sandboxName,
+      });
+      await sandboxSession.destroy();
     }
   }
-
-  process.exit(0);
 });

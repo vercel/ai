@@ -1,6 +1,7 @@
 import { describe, expect, test, vi } from 'vitest';
 import type {
   HarnessV1ContinueTurnState,
+  HarnessV1NetworkSandboxSession,
   HarnessV1ResumeSessionState,
 } from '@ai-sdk/harness';
 import type { HarnessAgentSession } from '@ai-sdk/harness/agent';
@@ -17,6 +18,8 @@ import {
 import { runHarnessAgentSlice } from './run-harness-agent-slice';
 import { runHarnessAgentStep } from './run-harness-agent-step';
 import { runHarnessAgentTimeSlice } from './run-harness-agent-time-slice';
+
+const sandboxSession = {} as HarnessV1NetworkSandboxSession;
 
 function resumeState(tag: string): HarnessV1ResumeSessionState {
   return {
@@ -40,8 +43,9 @@ function fakeSession(
   options: {
     unfinishedTurn?: boolean;
     suspendState?: HarnessV1ContinueTurnState;
+    detachError?: Error;
   } = {},
-): HarnessAgentSession & {
+): Extract<HarnessAgentSession, { hasUnfinishedTurn: () => boolean }> & {
   suspendCalls: number;
   detachCalls: number;
   stopCalls: number;
@@ -62,6 +66,9 @@ function fakeSession(
     },
     async detach() {
       session.detachCalls++;
+      if (options.detachError != null) {
+        throw options.detachError;
+      }
       return resumeState('detached');
     },
     async stop() {
@@ -71,7 +78,10 @@ function fakeSession(
     async destroy() {
       session.destroyCalls++;
     },
-  } as unknown as HarnessAgentSession & {
+  } as unknown as Extract<
+    HarnessAgentSession,
+    { hasUnfinishedTurn: () => boolean }
+  > & {
     suspendCalls: number;
     detachCalls: number;
     stopCalls: number;
@@ -193,11 +203,15 @@ describe('runHarnessAgentTimeSlice', () => {
     expect(state.status).toBe('not_started');
     const next = await runHarnessAgentTimeSlice({
       agent,
+      sandboxSession,
       state,
       writable,
     });
 
-    expect(agent.createSession).toHaveBeenCalledWith({ sessionId: 'ses_1' });
+    expect(agent.createSession).toHaveBeenCalledWith({
+      sessionId: 'ses_1',
+      sandboxSession,
+    });
     expect(agent.stream).toHaveBeenCalledTimes(1);
     expect(next.status).toBe('finished');
     // A finished turn CLOSES the output stream — this is what lets the run's
@@ -234,6 +248,7 @@ describe('runHarnessAgentTimeSlice', () => {
     const { writable } = collectingWritable();
     const next = await runHarnessAgentTimeSlice({
       agent,
+      sandboxSession,
       state: createHarnessWorkflowState({ prompt: 'hi', sessionId: 'ses_1' }),
       destroyOnFinish: true,
       writable,
@@ -244,6 +259,133 @@ describe('runHarnessAgentTimeSlice', () => {
     expect(session.detachCalls).toBe(0);
     expect(session.stopCalls).toBe(0);
     expect(next.resumeFrom).toBeUndefined();
+  });
+
+  test('stream startup failures detach the session and return fresh resume state', async () => {
+    const session = fakeSession();
+    const agent: HarnessWorkflowAgent = {
+      createSession: vi.fn(async () => session),
+      stream: vi.fn(async () => {
+        throw new Error('configuration unavailable');
+      }),
+      continueStream: vi.fn(async () => {
+        throw new Error('continue should not be called on the first turn');
+      }),
+    };
+
+    const next = await runHarnessAgentTimeSlice({
+      agent,
+      sandboxSession,
+      state: createHarnessWorkflowState({
+        prompt: 'hi',
+        sessionId: 'ses_1',
+        resumeFrom: resumeState('stale'),
+      }),
+      writable: collectingWritable().writable,
+      destroyOnFinish: false,
+    });
+
+    expect(next).toMatchObject({
+      status: 'failed',
+      error: 'configuration unavailable',
+      resumeFrom: resumeState('detached'),
+    });
+    expect(session.detachCalls).toBe(1);
+    expect(session.destroyCalls).toBe(0);
+  });
+
+  test('provider errors detach the session and return fresh resume state', async () => {
+    const session = fakeSession();
+    const { result } = streamResult({
+      chunks: [{ type: 'error', errorText: 'provider unavailable' }],
+    });
+    const agent: HarnessWorkflowAgent = {
+      createSession: vi.fn(async () => session),
+      stream: vi.fn(async () => result),
+      continueStream: vi.fn(async () => result),
+    };
+
+    const next = await runHarnessAgentTimeSlice({
+      agent,
+      sandboxSession,
+      state: createHarnessWorkflowState({
+        prompt: 'hi',
+        sessionId: 'ses_1',
+        resumeFrom: resumeState('stale'),
+      }),
+      writable: collectingWritable().writable,
+      destroyOnFinish: false,
+    });
+
+    expect(next).toMatchObject({
+      status: 'failed',
+      error: 'harness turn emitted an error',
+      resumeFrom: resumeState('detached'),
+    });
+    expect(session.detachCalls).toBe(1);
+    expect(session.destroyCalls).toBe(0);
+  });
+
+  test('failed runs still destroy the session when destroyOnFinish is enabled', async () => {
+    const session = fakeSession();
+    const agent: HarnessWorkflowAgent = {
+      createSession: vi.fn(async () => session),
+      stream: vi.fn(async () => {
+        throw new Error('configuration unavailable');
+      }),
+      continueStream: vi.fn(async () => {
+        throw new Error('continue should not be called on the first turn');
+      }),
+    };
+
+    const next = await runHarnessAgentTimeSlice({
+      agent,
+      sandboxSession,
+      state: createHarnessWorkflowState({
+        prompt: 'hi',
+        sessionId: 'ses_1',
+        resumeFrom: resumeState('stale'),
+      }),
+      writable: collectingWritable().writable,
+      destroyOnFinish: true,
+    });
+
+    expect(next.status).toBe('failed');
+    expect(next.resumeFrom).toBeUndefined();
+    expect(session.detachCalls).toBe(0);
+    expect(session.destroyCalls).toBe(1);
+  });
+
+  test('failed runs surface detach failures instead of returning stale resume state', async () => {
+    const session = fakeSession({
+      detachError: new Error('could not save resume state'),
+    });
+    const agent: HarnessWorkflowAgent = {
+      createSession: vi.fn(async () => session),
+      stream: vi.fn(async () => {
+        throw new Error('configuration unavailable');
+      }),
+      continueStream: vi.fn(async () => {
+        throw new Error('continue should not be called on the first turn');
+      }),
+    };
+
+    await expect(
+      runHarnessAgentTimeSlice({
+        agent,
+        sandboxSession,
+        state: createHarnessWorkflowState({
+          prompt: 'hi',
+          sessionId: 'ses_1',
+          resumeFrom: resumeState('stale'),
+        }),
+        writable: collectingWritable().writable,
+        destroyOnFinish: false,
+      }),
+    ).rejects.toThrow('could not save resume state');
+
+    expect(session.detachCalls).toBe(1);
+    expect(session.destroyCalls).toBe(0);
   });
 
   test('tool approval pause suspends the turn and closes the response stream', async () => {
@@ -281,6 +423,7 @@ describe('runHarnessAgentTimeSlice', () => {
     const { writable, isClosed } = collectingWritable();
     const next = await runHarnessAgentTimeSlice({
       agent,
+      sandboxSession,
       state: createHarnessWorkflowState({ prompt: 'hi', sessionId: 'ses_1' }),
       writable,
     });
@@ -321,6 +464,7 @@ describe('runHarnessAgentTimeSlice', () => {
     // A subsequent user turn resumes the warm session and sends the new prompt.
     const next = await runHarnessAgentTimeSlice({
       agent,
+      sandboxSession,
       state: createHarnessWorkflowState({
         prompt: 'turn 2',
         sessionId: 'ses_1',
@@ -332,6 +476,7 @@ describe('runHarnessAgentTimeSlice', () => {
     expect(agent.createSession).toHaveBeenCalledWith({
       sessionId: 'ses_1',
       resumeFrom: resumeState('prior-run'),
+      sandboxSession,
     });
     expect(agent.stream).toHaveBeenCalledWith({ session, prompt: 'turn 2' });
     expect(next.status).toBe('finished');
@@ -361,6 +506,7 @@ describe('runHarnessAgentTimeSlice', () => {
     const { writable, isClosed } = collectingWritable();
     const next = await runHarnessAgentTimeSlice({
       agent,
+      sandboxSession,
       state: createHarnessWorkflowState({ prompt: 'hi', sessionId: 'ses_1' }),
       timeSliceSeconds: 0.05,
       writable,
@@ -416,6 +562,7 @@ describe('runHarnessAgentTimeSlice', () => {
       const { writable, isClosed } = collectingWritable();
       const runPromise = runHarnessAgentTimeSlice({
         agent,
+        sandboxSession,
         state: createHarnessWorkflowState({
           prompt: 'hi',
           sessionId: 'ses_1',
@@ -459,6 +606,7 @@ describe('runHarnessAgentTimeSlice', () => {
     const { writable, chunks } = collectingWritable();
     const next = await runHarnessAgentTimeSlice({
       agent,
+      sandboxSession,
       state: {
         sessionId: 'ses_1',
         prompt: 'hi',
@@ -472,6 +620,7 @@ describe('runHarnessAgentTimeSlice', () => {
     expect(agent.createSession).toHaveBeenCalledWith({
       sessionId: 'ses_1',
       continueFrom: continueState('cursor'),
+      sandboxSession,
     });
     expect(next.status).toBe('finished');
     // The opening `start` is dropped on a continued slice; one terminal finish.
@@ -510,6 +659,7 @@ describe('runHarnessAgentTimeSlice', () => {
 
     const readyForNextStep = await runHarnessAgentTimeSlice({
       agent: firstAgent,
+      sandboxSession,
       state: createHarnessWorkflowState({ prompt: 'hi', sessionId: 'ses_1' }),
       timeSliceSeconds: 0.05,
       writable: firstWritable.writable,
@@ -551,6 +701,7 @@ describe('runHarnessAgentTimeSlice', () => {
 
     const finished = await runHarnessAgentTimeSlice({
       agent: secondAgent,
+      sandboxSession,
       state: readyForNextStep,
       writable: secondWritable.writable,
     });
@@ -607,6 +758,7 @@ describe('runHarnessAgentTimeSlice', () => {
     const firstWritable = collectingWritable();
     const readyForNextStep = await runHarnessAgentTimeSlice({
       agent: firstAgent,
+      sandboxSession,
       state: createHarnessWorkflowState({ prompt: 'hi', sessionId: 'ses_1' }),
       timeSliceSeconds: 0.05,
       writable: firstWritable.writable,
@@ -636,6 +788,7 @@ describe('runHarnessAgentTimeSlice', () => {
 
     const finished = await runHarnessAgentTimeSlice({
       agent: secondAgent,
+      sandboxSession,
       state: readyForNextStep,
       writable: secondWritable.writable,
     });
@@ -693,6 +846,7 @@ describe('runHarnessAgentTimeSlice', () => {
 
     const firstWritable = collectingWritable();
     const readyForNextStep = await runHarnessAgentTimeSlice({
+      sandboxSession,
       agent: {
         createSession: vi.fn(async () => firstSession),
         stream: vi.fn(async () => firstResult),
@@ -753,6 +907,7 @@ describe('runHarnessAgentTimeSlice', () => {
     };
     const secondWritable = collectingWritable();
     const secondReadyForNextStep = await runHarnessAgentTimeSlice({
+      sandboxSession,
       agent: {
         createSession: vi.fn(async () => secondSession),
         stream: vi.fn(async () => {
@@ -835,6 +990,7 @@ describe('runHarnessAgentTimeSlice', () => {
     };
 
     const next = await runHarnessAgentTimeSlice({
+      sandboxSession,
       agent: {
         createSession: vi.fn(async () => session),
         stream: vi.fn(async () => {
@@ -894,6 +1050,7 @@ describe('runHarnessAgentTimeSlice', () => {
     const { writable } = collectingWritable();
     const next = await runHarnessAgentTimeSlice({
       agent,
+      sandboxSession,
       state: createHarnessWorkflowState({
         messages,
         sessionId: 'ses_1',
@@ -929,6 +1086,7 @@ describe('runHarnessAgentStep', () => {
     const { writable, chunks, isClosed } = collectingWritable();
     const next = await runHarnessAgentStep({
       agent,
+      sandboxSession,
       state: createHarnessWorkflowState({ prompt: 'hi', sessionId: 'ses_1' }),
       writable,
     });
@@ -968,6 +1126,7 @@ describe('runHarnessAgentStep', () => {
     const { writable, chunks, isClosed } = collectingWritable();
     const next = await runHarnessAgentStep({
       agent,
+      sandboxSession,
       state: {
         sessionId: 'ses_1',
         prompt: 'hi',
@@ -980,6 +1139,7 @@ describe('runHarnessAgentStep', () => {
     expect(agent.createSession).toHaveBeenCalledWith({
       sessionId: 'ses_1',
       continueFrom: continueState('cursor'),
+      sandboxSession,
     });
     expect(agent.continueStream).toHaveBeenCalledTimes(1);
     expect(next.status).toBe('finished');
@@ -1012,6 +1172,7 @@ describe('runHarnessAgentSlice', () => {
 
     const next = await runHarnessAgentSlice({
       agent,
+      sandboxSession,
       state: createHarnessWorkflowState({ prompt: 'hi', sessionId: 'ses_1' }),
       sliceTimeoutSeconds: 0.05,
       writable: collectingWritable().writable,
