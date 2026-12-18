@@ -1062,4 +1062,44 @@ console.log(text);`,
     websiteUrl: 'https://github-tools.com',
     npmUrl: 'https://www.npmjs.com/package/@github-tools/sdk',
   },
+  {
+    slug: 'wan-by-acedatacloud',
+    name: 'Wan by Ace Data Cloud',
+    description:
+      'Wan video generation tools with text and image inputs and original task lookup.',
+    packageName: '@acedatacloud/ai-sdk-wan',
+    tags: ['wan', 'video', 'mcp'],
+    apiKeyEnvName: 'ACEDATACLOUD_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add @acedatacloud/ai-sdk-wan ai zod',
+      npm: 'npm install @acedatacloud/ai-sdk-wan ai zod',
+      yarn: 'yarn add @acedatacloud/ai-sdk-wan ai zod',
+      bun: 'bun add @acedatacloud/ai-sdk-wan ai zod',
+    },
+    codeExample: `import { generateText, gateway, isStepCount } from 'ai';
+import { createWanTools } from '@acedatacloud/ai-sdk-wan';
+
+const taskId = process.env.ACE_TASK_ID;
+if (!taskId) throw new Error('Set ACE_TASK_ID to your existing task ID.');
+
+const connection = await createWanTools({ tools: ['wan_get_task'] });
+try {
+  const { text } = await generateText({
+    model: gateway('openai/gpt-5-mini'),
+    prompt: "Check the status of the existing task ID " + taskId,
+    tools: connection.tools,
+    stopWhen: isStepCount(2),
+    maxRetries: 0,
+  });
+  console.log(text);
+} finally {
+  await connection.close();
+}`,
+    docsUrl: 'https://acedatacloud.github.io/AISDK/wan.html',
+    apiKeyUrl:
+      'https://platform.acedata.cloud/console/applications?utm_source=vercel_ai_sdk&utm_medium=integration&utm_campaign=evergreen',
+    websiteUrl:
+      'https://platform.acedata.cloud?utm_source=vercel_ai_sdk&utm_medium=integration&utm_campaign=evergreen',
+    npmUrl: 'https://www.npmjs.com/package/@acedatacloud/ai-sdk-wan',
+  },
 ];
