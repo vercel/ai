@@ -14,7 +14,7 @@ function getRuntimeChunkName(moduleId: string): string | undefined {
   }
 
   const rel = match[1];
-  if (rel === 'index' || rel === 'global' || rel === 'ui/client') {
+  if (rel === 'index' || rel === 'global' || rel === 'ui/index') {
     return undefined;
   }
 

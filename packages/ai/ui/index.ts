@@ -1,4 +1,4 @@
-export * from '../src/ui/client';
+export * from '../src/ui';
 
 export { readUIMessageStream } from '../src/ui-message-stream/read-ui-message-stream';
 export {
