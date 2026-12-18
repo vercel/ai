@@ -978,15 +978,29 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
             case 'finish-step': {
               const { runningToolResults, lateToolCallIds } = chunk;
               if (runningToolResults || lateToolCallIds) {
-                const step = state.message.parts.findLast(
-                  part => part.type === 'step-start',
-                );
-                if (step?.type === 'step-start') {
-                  if (runningToolResults)
-                    step.runningToolResults = runningToolResults;
-                  if (lateToolCallIds) step.lateToolCallIds = lateToolCallIds;
-                  write();
+                // Merged streams can start another step before this one
+                // finishes. Keep each acknowledgement with its own call.
+                const parts = state.message.parts;
+                for (const result of runningToolResults ?? []) {
+                  const index = parts.findLastIndex(
+                    part =>
+                      isToolUIPart(part) &&
+                      part.toolCallId === result.toolCallId,
+                  );
+                  const step = parts.findLast(
+                    (part, i) => i < index && part.type === 'step-start',
+                  );
+                  if (step?.type === 'step-start')
+                    (step.runningToolResults ??= []).push(result);
                 }
+                if (lateToolCallIds) {
+                  const step = parts.findLast(
+                    part => part.type === 'step-start',
+                  );
+                  if (step?.type === 'step-start')
+                    (step.lateToolCallIds ??= []).push(...lateToolCallIds);
+                }
+                write();
               }
               // Active parts are closed by their explicit end chunks. A merged
               // stream's step can finish while another stream's part is active.

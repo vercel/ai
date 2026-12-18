@@ -79,6 +79,34 @@ describe('readUIMessageStream', () => {
     },
   );
 
+  it('keeps running results with their calls when merged steps overlap', async () => {
+    const running = {
+      type: 'tool-result',
+      toolName: 'build',
+      toolCallId: 'a',
+      output: { type: 'text', value: 'Building' },
+    } as const;
+    const messages = await convertAsyncIterableToArray(
+      readUIMessageStream({
+        stream: createUIMessageStream([
+          { type: 'start-step' },
+          {
+            type: 'tool-input-available',
+            toolName: 'build',
+            toolCallId: 'a',
+            input: {},
+          },
+          { type: 'start-step' },
+          { type: 'finish-step', runningToolResults: [running] },
+        ]),
+      }),
+    );
+    expect(messages.at(-1)?.parts[0]).toEqual({
+      type: 'step-start',
+      runningToolResults: [running],
+    });
+  });
+
   it.each([false, true])(
     'resumes raw text input after persistence (dynamic: %s)',
     async dynamic => {

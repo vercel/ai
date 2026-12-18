@@ -88,21 +88,19 @@ export async function convertToModelMessages<UI_MESSAGE extends UIMessage>(
     }));
   }
 
-  async function createModelOutput({
-    toolPart,
-    toolName,
-    output,
-    errorMode,
-  }: {
-    toolPart: ToolUIPart<InferUIMessageTools<UI_MESSAGE>> | DynamicToolUIPart;
-    toolName: string;
-    output: unknown;
-    errorMode: 'none' | 'text' | 'json';
-  }) {
+  type ToolPart =
+    | ToolUIPart<InferUIMessageTools<UI_MESSAGE>>
+    | DynamicToolUIPart;
+
+  async function createModelOutput(
+    toolPart: ToolPart,
+    toolName: string,
+    errorMode: 'text' | 'json',
+  ) {
     const tool = getOwn(options?.tools, toolName);
 
     if (
-      errorMode === 'none' &&
+      toolPart.state === 'output-available' &&
       tool == null &&
       isToolPartFromUnavailableTool(toolPart)
     ) {
@@ -115,9 +113,12 @@ export async function convertToModelMessages<UI_MESSAGE extends UIMessage>(
     return createToolModelOutput({
       toolCallId: toolPart.toolCallId,
       input: toolPart.input,
-      output,
+      output:
+        toolPart.state === 'output-error'
+          ? toolPart.errorText
+          : toolPart.output,
       tool,
-      errorMode,
+      errorMode: toolPart.state === 'output-error' ? errorMode : 'none',
     });
   }
 
@@ -180,9 +181,6 @@ export async function convertToModelMessages<UI_MESSAGE extends UIMessage>(
             | DataUIPart<InferUIMessageData<UI_MESSAGE>>
           > = [];
 
-          type ToolPart =
-            | ToolUIPart<InferUIMessageTools<UI_MESSAGE>>
-            | DynamicToolUIPart;
           const pending = new Map<string, ToolPart>();
           let step: StepStartUIPart | undefined;
 
@@ -302,16 +300,7 @@ export async function convertToModelMessages<UI_MESSAGE extends UIMessage>(
                       type: 'tool-result',
                       toolCallId: part.toolCallId,
                       toolName,
-                      output: await createModelOutput({
-                        toolPart: part,
-                        toolName,
-                        output:
-                          part.state === 'output-error'
-                            ? part.errorText
-                            : part.output,
-                        errorMode:
-                          part.state === 'output-error' ? 'json' : 'none',
-                      }),
+                      output: await createModelOutput(part, toolName, 'json'),
                       ...(resultProviderMetadata != null
                         ? { providerOptions: resultProviderMetadata }
                         : {}),
@@ -427,15 +416,17 @@ export async function convertToModelMessages<UI_MESSAGE extends UIMessage>(
                     : undefined;
                   if (running && running.toolName === toolName) {
                     acknowledgements?.delete(toolCallId);
-                    content.push(running);
-                    if (
+                    const completed =
                       toolPart.state === 'output-error' ||
                       (toolPart.state === 'output-available' &&
-                        !toolPart.preliminary)
-                    ) {
-                      pending.set(toolCallId, toolPart);
+                        !toolPart.preliminary);
+                    // An in-place update (e.g. addToolOutput) may be the last
+                    // event. With no later step, replay just the final result.
+                    if (!last || !completed) {
+                      content.push(running);
+                      if (completed) pending.set(toolCallId, toolPart);
+                      continue;
                     }
-                    continue;
                   }
 
                   switch (toolPart.state) {
@@ -460,16 +451,11 @@ export async function convertToModelMessages<UI_MESSAGE extends UIMessage>(
                         type: 'tool-result',
                         toolCallId,
                         toolName,
-                        output: await createModelOutput({
+                        output: await createModelOutput(
                           toolPart,
                           toolName,
-                          output:
-                            toolPart.state === 'output-error'
-                              ? toolPart.errorText
-                              : toolPart.output,
-                          errorMode:
-                            toolPart.state === 'output-error' ? 'text' : 'none',
-                        }),
+                          'text',
+                        ),
                         ...metadata,
                       });
                       break;

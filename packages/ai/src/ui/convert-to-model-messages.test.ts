@@ -417,6 +417,48 @@ describe('convertToModelMessages', () => {
       });
     });
 
+    it.each([
+      { state: 'output-available' as const, output: 'done' },
+      { state: 'output-error' as const, errorText: 'failed' },
+    ])(
+      'replays $state in place of a final-step acknowledgement',
+      async result => {
+        const messages = await convertToModelMessages([
+          {
+            role: 'assistant',
+            parts: [
+              {
+                type: 'step-start',
+                runningToolResults: [
+                  {
+                    type: 'tool-result',
+                    toolName: 'build',
+                    toolCallId: 'a',
+                    output: { type: 'text', value: 'running' },
+                  },
+                ],
+              },
+              { type: 'tool-build', toolCallId: 'a', input: {}, ...result },
+            ],
+          },
+        ]);
+        expect(messages[1]).toEqual({
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-result',
+              toolName: 'build',
+              toolCallId: 'a',
+              output:
+                result.state === 'output-error'
+                  ? { type: 'error-text', value: 'failed' }
+                  : { type: 'text', value: 'done' },
+            },
+          ],
+        });
+      },
+    );
+
     it('consumes a running acknowledgement only once for a repeated call ID', async () => {
       const running = {
         type: 'tool-result',
