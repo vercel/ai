@@ -9,6 +9,7 @@ import {
 } from '@ai-sdk/harness';
 import {
   createCredentialRequestTransformation,
+  createCredentialRequestTransformations,
   generateSandboxCredentialPlaceholder,
   isLinux,
   isMacOS,
@@ -786,37 +787,31 @@ export async function prepareCodexSandboxAuth(options: {
 
   const provider = getProvider({ authentication });
   const placeholder = await getCredentialPlaceholder({ log });
-  const transformation = createCredentialRequestTransformation({
-    matchUrl: provider.baseUrl,
-    matchHeaders: { Authorization: `Bearer ${placeholder}` },
-    transformHeaders: {
-      ...headers,
-      ...provider.headers,
-      Authorization: `Bearer ${provider.apiKey}`,
-    },
-  });
-  if (authentication.mode === 'ai-gateway') {
-    /*
-     * Gateway's API prefix also serves account data. Codex uses the HTTP
-     * Responses API and model catalog, including behind custom base paths.
-     */
-    const basePath = new URL(provider.baseUrl).pathname;
-    await sandboxSession.addRequestTransformations(
-      [
-        { method: 'POST', path: 'responses' },
-        { method: 'GET', path: 'models' },
-      ].map(({ method, path }) => ({
-        match: {
-          ...transformation.match,
-          method: [method],
-          path: { exact: `${basePath}/${path}` },
-        },
-        transform: transformation.transform,
-      })),
-    );
-  } else {
-    await sandboxSession.addRequestTransformations([transformation]);
-  }
+  const matchHeaders = { Authorization: `Bearer ${placeholder}` };
+  const transformHeaders = {
+    ...headers,
+    ...provider.headers,
+    Authorization: `Bearer ${provider.apiKey}`,
+  };
+  await sandboxSession.addRequestTransformations(
+    authentication.mode === 'ai-gateway'
+      ? createCredentialRequestTransformations({
+          matchUrl: provider.baseUrl,
+          matchHeaders,
+          transformHeaders,
+          routes: [
+            { method: ['POST'], path: '/responses' },
+            { method: ['GET'], path: '/models' },
+          ],
+        })
+      : [
+          createCredentialRequestTransformation({
+            matchUrl: provider.baseUrl,
+            matchHeaders,
+            transformHeaders,
+          }),
+        ],
+  );
   return {
     baseUrl: provider.baseUrl,
     environment: { [CODEX_API_KEY_ENV_VAR]: placeholder },
