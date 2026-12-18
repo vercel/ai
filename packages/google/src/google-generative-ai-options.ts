@@ -38,6 +38,7 @@ export type GoogleGenerativeAIModelId =
   | 'gemini-4-argon'
   | 'gemini-4-carbon'
   | 'gemini-4-hydrogen'
+  | 'gemini-helium'
   | 'gemini-4-neon'
   | 'gemini-nano-banana-2.1'
   | 'gemini-nano-banana-3'

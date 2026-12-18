@@ -355,6 +355,7 @@ Following the November 11, 2026 update, `xhigh` matches the previous `high`,
 new `high`. The `low` level is unchanged. Re-run prompts tuned before that
 update to check their reasoning quality.
 
+Gemini Helium (`gemini-helium`) supports `minimal`, `low`, `medium`, `high` (default), and `xhigh`.
 `gemini-4-neon` also supports `thinkingConfig: { thinkingLevel: 'xhigh' }`.
 
 #### Gemini 2.5 Models
@@ -1393,6 +1394,7 @@ The following Zod features are known to not work with Google Generative AI:
 | `gemini-4-argon`                      | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
 | `gemini-4-carbon`                     | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
 | `gemini-4-hydrogen`                   | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
+| `gemini-helium`                       | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
 | `gemini-4-neon`                       | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
 | `gemini-3.8-flash`                    | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
 | `gemini-3.7-flash`                    | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
@@ -2218,7 +2220,12 @@ The Interactions options are:
 - **resolution**: `'low' | 'medium' | 'high'`. Overrides the
   call-level `mediaResolution` for this file. Page images use approximately
   280, 560, or 1,120 tokens per page and default to `'medium'`.
-- **processing**: `'agentic'`, `'static'`, or a static configuration object.
+- **processing**: `'auto'`, `'agentic'`, `'static'`, or a static configuration object.
+  On Gemini Helium, set `processing: 'auto'` for short videos to use static processing
+  and long videos to use agentic processing. With `google(...)`, use `mediaProcessing: 'AUTO'`.
+  For PDFs, Helium defaults to rendered pages only. Use
+  `processing: { type: 'static', pageOptions: { contentLayers: ['page_image', 'page_text'] } }`
+  to include embedded text.
   Static selection objects require `type: 'static'`.
 - **processing.pageOptions**: `startPage`, `endPage`, and `contentLayers`
   (`'page_text'`, `'page_image'`, or both). Page numbers are 1-based and
