@@ -1722,3 +1722,55 @@ describe('experimental_queue', () => {
     await sent;
   });
 });
+
+describe('message updates', () => {
+  it('should give an updated message and its parts a new identity', async () => {
+    let controller!: ReadableStreamDefaultController<UIMessageChunk>;
+    const chat = new Chat({
+      transport: {
+        sendMessages: async () =>
+          new ReadableStream<UIMessageChunk>({
+            start(streamController) {
+              controller = streamController;
+            },
+          }),
+        reconnectToStream: async () => null,
+      },
+    });
+    const toolPart = () =>
+      chat.messages.at(-1)?.parts.find(part => part.type === 'dynamic-tool');
+
+    const sent = chat.sendMessage({ text: 'hi' });
+    await vi.waitFor(() => expect(controller).toBeDefined());
+
+    controller.enqueue({ type: 'start' });
+    controller.enqueue({
+      type: 'tool-input-available',
+      toolCallId: 'call-0',
+      toolName: 'test-tool',
+      input: {},
+      dynamic: true,
+    });
+    await vi.waitFor(() =>
+      expect(toolPart()?.state).toStrictEqual('input-available'),
+    );
+
+    const message = chat.messages.at(-1);
+    const part = toolPart();
+
+    controller.enqueue({
+      type: 'tool-output-available',
+      toolCallId: 'call-0',
+      output: 'done',
+      dynamic: true,
+    });
+    controller.close();
+    await sent;
+
+    // A signal compares by identity, so a component given the message or the part
+    // as an input only sees the update when it is a new object.
+    expect(toolPart()?.state).toStrictEqual('output-available');
+    expect(chat.messages.at(-1)).not.toBe(message);
+    expect(toolPart()).not.toBe(part);
+  });
+});
