@@ -1137,6 +1137,36 @@ describe('ByteDanceVideoModel', () => {
       ]);
     });
 
+    it('should add a reference audio from inputReferences with audio media type', async () => {
+      const model = createBasicModel({
+        modelId: 'dreamina-seedance-2-6-261215',
+      });
+
+      await model.doStart({
+        ...defaultOptions,
+        inputReferences: [
+          {
+            type: 'url',
+            url: 'https://example.com/a.mp3',
+            mediaType: 'audio/mpeg',
+          },
+        ],
+      });
+
+      const requestBody = await server.calls[0].requestBodyJson;
+      expect(requestBody.content).toStrictEqual([
+        {
+          type: 'text',
+          text: prompt,
+        },
+        {
+          type: 'audio_url',
+          audio_url: { url: 'https://example.com/a.mp3' },
+          role: 'reference_audio',
+        },
+      ]);
+    });
+
     it('should add a reference image from inputReferences with image media type', async () => {
       const model = createBasicModel({
         modelId: 'dreamina-seedance-2-0-260128',
@@ -1222,7 +1252,7 @@ describe('ByteDanceVideoModel', () => {
         feature: 'inputReferences',
         details:
           'ByteDance requires an explicit mediaType to route URL references as ' +
-          'video or image. Pass { data: url, mediaType: "video/mp4" } for video ' +
+          'video, audio or image. Pass { data: url, mediaType: "video/mp4" } for video ' +
           'references. The reference was treated as an image.',
       });
 
