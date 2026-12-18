@@ -171,6 +171,13 @@ const videoDetails: Partial<
       'I2V (first frame), I2V (first+last frame), multi-reference images (1-4). Duration: 2-12s. Resolution: 480p, 720p.',
   },
 };
+// BytePlus lists only Seedance 2.6 and the 2.5 series as supporting
+// `omni_reference_task_type` and `output_format`.
+const omniReferenceVideoModelIds: readonly string[] = [
+  'dreamina-seedance-2-6-261215',
+  'dreamina-seedance-2-5-260628',
+  'dreamina-seedance-2-5-flash-261115',
+];
 export function getByteDanceImageModelEntry(modelId: string) {
   const supportsFileInputs = ((): boolean | undefined => {
     return [
@@ -213,6 +220,9 @@ export function getByteDanceImageModelEntry(modelId: string) {
   return entry satisfies ModelEntry<{ image: {} }>;
 }
 export function getByteDanceVideoModelEntry(modelId: string) {
+  const omniReferenceSupport = videoModelIds.some(id => id === modelId)
+    ? omniReferenceVideoModelIds.includes(modelId)
+    : ('unknown' as const);
   return {
     capabilities: {
       video: {
@@ -243,12 +253,16 @@ export function getByteDanceVideoModelEntry(modelId: string) {
       },
     },
     providerOptions: {
-      video: Object.fromEntries(
-        Object.keys(byteDanceProviderOptions.video).map(key => [
-          key,
-          'unknown' as const,
-        ]),
-      ),
+      video: {
+        ...Object.fromEntries(
+          Object.keys(byteDanceProviderOptions.video).map(key => [
+            key,
+            'unknown' as const,
+          ]),
+        ),
+        omniReferenceTaskType: omniReferenceSupport,
+        outputFormat: omniReferenceSupport,
+      },
     },
   } satisfies ModelEntry;
 }

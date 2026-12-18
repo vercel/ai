@@ -12,11 +12,11 @@ export type ByteDanceVideoModelOptions = {
    * Guides how Seedance 2.5 and later interpret an omni reference task, and
    * validates its constraints when the task is created.
    */
-  omniReferenceTaskType?: 'auto' | 'reference' | 'edit' | 'extend' | null;
+  omniReferenceTaskType?: 'auto' | 'reference' | 'edit' | 'extend';
   /**
    * Container format of the generated video. Seedance 2.5 and later support `mov`.
    */
-  outputFormat?: 'mp4' | 'mov' | null;
+  outputFormat?: 'mp4' | 'mov';
   lastFrameImage?: string | null;
   referenceImages?: string[] | null;
   referenceVideos?: string[] | null;
@@ -43,8 +43,8 @@ export const byteDanceVideoModelOptionsSchema = lazySchema(() =>
       draft: z.boolean().nullish(),
       omniReferenceTaskType: z
         .enum(['auto', 'reference', 'edit', 'extend'])
-        .nullish(),
-      outputFormat: z.enum(['mp4', 'mov']).nullish(),
+        .optional(),
+      outputFormat: z.enum(['mp4', 'mov']).optional(),
       lastFrameImage: z.string().nullish(),
       referenceImages: z.array(z.string()).nullish(),
       referenceVideos: z.array(z.string()).nullish(),
