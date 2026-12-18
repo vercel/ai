@@ -233,6 +233,174 @@ exports[`MetaResponsesLanguageModel > doGenerate > returns web search calls, res
     "type": "tool-result",
   },
   {
+    "id": "id-0",
+    "providerMetadata": {
+      "meta": {
+        "openResponsesExtension": {
+          "id": "meta.web_search",
+          "itemId": "ws_call_0d247682-eaf7-4f3c-b74f-fc5b8b09c16f",
+        },
+      },
+    },
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://nodejs.org/en/blog/release/v26.0.0",
+  },
+  {
+    "id": "id-1",
+    "providerMetadata": {
+      "meta": {
+        "openResponsesExtension": {
+          "id": "meta.web_search",
+          "itemId": "ws_call_0d247682-eaf7-4f3c-b74f-fc5b8b09c16f",
+        },
+      },
+    },
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://nodejs.org/en/blog/release/v26.12.1",
+  },
+  {
+    "id": "id-2",
+    "providerMetadata": {
+      "meta": {
+        "openResponsesExtension": {
+          "id": "meta.web_search",
+          "itemId": "ws_call_0d247682-eaf7-4f3c-b74f-fc5b8b09c16f",
+        },
+      },
+    },
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://nodejs.org/en/blog/release/v26.8.1",
+  },
+  {
+    "id": "id-3",
+    "providerMetadata": {
+      "meta": {
+        "openResponsesExtension": {
+          "id": "meta.web_search",
+          "itemId": "ws_call_0d247682-eaf7-4f3c-b74f-fc5b8b09c16f",
+        },
+      },
+    },
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://nodejs.org/en/blog/release/v26.5.1",
+  },
+  {
+    "id": "id-4",
+    "providerMetadata": {
+      "meta": {
+        "openResponsesExtension": {
+          "id": "meta.web_search",
+          "itemId": "ws_call_0d247682-eaf7-4f3c-b74f-fc5b8b09c16f",
+        },
+      },
+    },
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://nodejs.org/en/blog/release/v25.8.0",
+  },
+  {
+    "id": "id-5",
+    "providerMetadata": {
+      "meta": {
+        "openResponsesExtension": {
+          "id": "meta.web_search",
+          "itemId": "ws_call_0d247682-eaf7-4f3c-b74f-fc5b8b09c16f",
+        },
+      },
+    },
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://nodejs.org/en/blog/release/v26.12.0",
+  },
+  {
+    "id": "id-6",
+    "providerMetadata": {
+      "meta": {
+        "openResponsesExtension": {
+          "id": "meta.web_search",
+          "itemId": "ws_call_0d247682-eaf7-4f3c-b74f-fc5b8b09c16f",
+        },
+      },
+    },
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://nodejs.org/en/blog/release/v25.3.0",
+  },
+  {
+    "id": "id-7",
+    "providerMetadata": {
+      "meta": {
+        "openResponsesExtension": {
+          "id": "meta.web_search",
+          "itemId": "ws_call_0d247682-eaf7-4f3c-b74f-fc5b8b09c16f",
+        },
+      },
+    },
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://nodejs.org/en/blog/release/v26.9.0",
+  },
+  {
+    "id": "id-8",
+    "providerMetadata": {
+      "meta": {
+        "openResponsesExtension": {
+          "id": "meta.web_search",
+          "itemId": "ws_call_0d247682-eaf7-4f3c-b74f-fc5b8b09c16f",
+        },
+      },
+    },
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://nodejs.org/en/blog/release/v26.5.0",
+  },
+  {
+    "id": "id-9",
+    "providerMetadata": {
+      "meta": {
+        "openResponsesExtension": {
+          "id": "meta.web_search",
+          "itemId": "ws_call_0d247682-eaf7-4f3c-b74f-fc5b8b09c16f",
+        },
+      },
+    },
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://nodejs.org/en/blog/release/v26.13.1",
+  },
+  {
+    "id": "id-10",
+    "providerMetadata": {
+      "meta": {
+        "openResponsesExtension": {
+          "id": "meta.web_search",
+          "itemId": "ws_call_0d247682-eaf7-4f3c-b74f-fc5b8b09c16f",
+        },
+      },
+    },
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://nodejs.org/en/blog/release/v26.8.0",
+  },
+  {
+    "id": "id-11",
+    "providerMetadata": {
+      "meta": {
+        "openResponsesExtension": {
+          "id": "meta.web_search",
+          "itemId": "ws_call_0d247682-eaf7-4f3c-b74f-fc5b8b09c16f",
+        },
+      },
+    },
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://nodejs.org/en/download/archive/v26.4.0",
+  },
+  {
     "providerMetadata": {
       "meta": {
         "itemId": "rs_6b19cb7a40fbf6a8d9504295:rs_a3d98a68-9d0b-44a4-8da7-5a6d19224dde",
@@ -465,6 +633,174 @@ exports[`MetaResponsesLanguageModel > doGenerate > returns web search calls, res
     "type": "tool-result",
   },
   {
+    "id": "id-12",
+    "providerMetadata": {
+      "meta": {
+        "openResponsesExtension": {
+          "id": "meta.web_search",
+          "itemId": "ws_call_a9f1f8a6-2ac9-4919-a98c-52b0059aaa32",
+        },
+      },
+    },
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://pandromeda.com/software/nodejs-24230-is-out-new-apis-alpine-tier-2-and-a-new-cve",
+  },
+  {
+    "id": "id-13",
+    "providerMetadata": {
+      "meta": {
+        "openResponsesExtension": {
+          "id": "meta.web_search",
+          "itemId": "ws_call_a9f1f8a6-2ac9-4919-a98c-52b0059aaa32",
+        },
+      },
+    },
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://thestacksentinel.com/nodejs/",
+  },
+  {
+    "id": "id-14",
+    "providerMetadata": {
+      "meta": {
+        "openResponsesExtension": {
+          "id": "meta.web_search",
+          "itemId": "ws_call_a9f1f8a6-2ac9-4919-a98c-52b0059aaa32",
+        },
+      },
+    },
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://devstrom.net/how-to-update-node-js-version/",
+  },
+  {
+    "id": "id-15",
+    "providerMetadata": {
+      "meta": {
+        "openResponsesExtension": {
+          "id": "meta.web_search",
+          "itemId": "ws_call_a9f1f8a6-2ac9-4919-a98c-52b0059aaa32",
+        },
+      },
+    },
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://stackchief.com:443/blog/Which%20Version%20of%20Node.js%20Should%20You%20Use%3F",
+  },
+  {
+    "id": "id-16",
+    "providerMetadata": {
+      "meta": {
+        "openResponsesExtension": {
+          "id": "meta.web_search",
+          "itemId": "ws_call_a9f1f8a6-2ac9-4919-a98c-52b0059aaa32",
+        },
+      },
+    },
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://thestacksentinel.com/nodejs/releases/",
+  },
+  {
+    "id": "id-17",
+    "providerMetadata": {
+      "meta": {
+        "openResponsesExtension": {
+          "id": "meta.web_search",
+          "itemId": "ws_call_a9f1f8a6-2ac9-4919-a98c-52b0059aaa32",
+        },
+      },
+    },
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://www.techprovidence.com/nodejs-26-14-0-lts-whats-new/",
+  },
+  {
+    "id": "id-18",
+    "providerMetadata": {
+      "meta": {
+        "openResponsesExtension": {
+          "id": "meta.web_search",
+          "itemId": "ws_call_a9f1f8a6-2ac9-4919-a98c-52b0059aaa32",
+        },
+      },
+    },
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://blog.thexaris-labs.com/api/pdf/node-26-lts-fetch-https-queued-requests-wrong-trace-context-2026?lang=en",
+  },
+  {
+    "id": "id-19",
+    "providerMetadata": {
+      "meta": {
+        "openResponsesExtension": {
+          "id": "meta.web_search",
+          "itemId": "ws_call_a9f1f8a6-2ac9-4919-a98c-52b0059aaa32",
+        },
+      },
+    },
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://dev.to/devtalk94/nodejs-26-lts-upgrade-guide-from-node-22-and-24-491d",
+  },
+  {
+    "id": "id-20",
+    "providerMetadata": {
+      "meta": {
+        "openResponsesExtension": {
+          "id": "meta.web_search",
+          "itemId": "ws_call_a9f1f8a6-2ac9-4919-a98c-52b0059aaa32",
+        },
+      },
+    },
+    "sourceType": "url",
+    "type": "source",
+    "url": "http://dev.to/indirectb/nodejs-26-lts-flag-free-temporal-security-patches-and-what-breaks-4bai",
+  },
+  {
+    "id": "id-21",
+    "providerMetadata": {
+      "meta": {
+        "openResponsesExtension": {
+          "id": "meta.web_search",
+          "itemId": "ws_call_a9f1f8a6-2ac9-4919-a98c-52b0059aaa32",
+        },
+      },
+    },
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://endoflife.date/nodejs",
+  },
+  {
+    "id": "id-22",
+    "providerMetadata": {
+      "meta": {
+        "openResponsesExtension": {
+          "id": "meta.web_search",
+          "itemId": "ws_call_a9f1f8a6-2ac9-4919-a98c-52b0059aaa32",
+        },
+      },
+    },
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://www.codelz.com/node-release-schedule-every-release-lts/",
+  },
+  {
+    "id": "id-23",
+    "providerMetadata": {
+      "meta": {
+        "openResponsesExtension": {
+          "id": "meta.web_search",
+          "itemId": "ws_call_a9f1f8a6-2ac9-4919-a98c-52b0059aaa32",
+        },
+      },
+    },
+    "sourceType": "url",
+    "type": "source",
+    "url": "https://www.masaischool.com/blog/nodejs-release-schedule-explained/",
+  },
+  {
     "kind": "open-responses.extension-replay",
     "providerMetadata": {
       "meta": {
@@ -585,6 +921,19 @@ exports[`MetaResponsesLanguageModel > doGenerate > returns web search calls, res
     "type": "reasoning",
   },
   {
+    "citations": [
+      {
+        "endIndex": 45,
+        "source": {
+          "id": "https://nodejs.org/en/about/releases",
+          "sourceType": "url",
+          "title": "Node.js — Node.js Releases",
+          "type": "source",
+          "url": "https://nodejs.org/en/about/releases",
+        },
+        "startIndex": 0,
+      },
+    ],
     "providerMetadata": {
       "meta": {
         "annotations": [
@@ -603,7 +952,7 @@ exports[`MetaResponsesLanguageModel > doGenerate > returns web search calls, res
     "type": "text",
   },
   {
-    "id": "id-0",
+    "id": "id-24",
     "sourceType": "url",
     "title": "Node.js — Node.js Releases",
     "type": "source",

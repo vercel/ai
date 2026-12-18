@@ -7,6 +7,7 @@ import type {
   LanguageModelV4StreamResult,
 } from '@ai-sdk/provider';
 import {
+  isRecord,
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
@@ -74,16 +75,44 @@ export class MetaResponsesLanguageModel implements LanguageModelV4 {
       userAgentSuffix: `ai-sdk-meta/${VERSION}`,
       experimental_extensions: [metaWebSearchExtension],
       transformRequestBody: (body, { providerOptions }) => {
-        const promptCacheRetention =
-          providerOptions?.meta?.promptCacheRetention;
+        const metaOptions = providerOptions?.meta;
+        const promptCacheRetention = metaOptions?.promptCacheRetention;
+        const instructions =
+          typeof metaOptions?.instructions === 'string'
+            ? metaOptions.instructions
+            : undefined;
+        const hasWebSearchTool =
+          Array.isArray(body.tools) &&
+          body.tools.some(tool => isRecord(tool) && tool.type === 'web_search');
 
-        if (promptCacheRetention == null) {
+        let nextInclude = Array.isArray(body.include)
+          ? [...body.include]
+          : undefined;
+        if (
+          hasWebSearchTool &&
+          !(nextInclude ?? []).includes('web_search_call.action.sources')
+        ) {
+          nextInclude = [
+            'web_search_call.action.sources',
+            ...(nextInclude ?? []),
+          ];
+        }
+
+        if (
+          promptCacheRetention == null &&
+          instructions == null &&
+          nextInclude === undefined
+        ) {
           return body;
         }
 
         return {
           ...body,
-          prompt_cache_retention: promptCacheRetention,
+          ...(instructions != null && { instructions }),
+          ...(promptCacheRetention != null && {
+            prompt_cache_retention: promptCacheRetention,
+          }),
+          ...(nextInclude != null && { include: nextInclude }),
         };
       },
     }).languageModel(modelId);

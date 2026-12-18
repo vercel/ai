@@ -106,10 +106,11 @@ describe('MetaResponsesLanguageModel', () => {
       expect(result.warnings).toEqual([]);
     });
 
-    it('sends promptCacheRetention via transformRequestBody', async () => {
+    it('sends promptCacheRetention and instructions via transformRequestBody', async () => {
       const { body, result } = await generateRequestBody({
         providerOptions: {
           meta: {
+            instructions: 'Reply concisely.',
             promptCacheKey: 'cache-key',
             promptCacheRetention: '24h',
           } satisfies MetaLanguageModelResponsesOptions,
@@ -117,6 +118,7 @@ describe('MetaResponsesLanguageModel', () => {
       });
 
       expect(body).toMatchObject({
+        instructions: 'Reply concisely.',
         prompt_cache_key: 'cache-key',
         prompt_cache_retention: '24h',
       });
@@ -299,7 +301,10 @@ describe('MetaResponsesLanguageModel', () => {
       expect(body.tools).toEqual([
         { type: 'web_search', search_context_size: 'low' },
       ]);
-      expect(body.include).toEqual(['reasoning.encrypted_content']);
+      expect(body.include).toEqual([
+        'web_search_call.action.sources',
+        'reasoning.encrypted_content',
+      ]);
     });
 
     it('replays web search results on the next turn', async () => {
@@ -614,6 +619,62 @@ describe('MetaResponsesLanguageModel', () => {
       expect(result.content).toMatchSnapshot();
       expect(result.content.map(part => part.type)).toEqual(
         expect.arrayContaining(['tool-call', 'tool-result', 'source']),
+      );
+      expect(result.content.filter(part => part.type === 'source').length).toBe(
+        25,
+      );
+      expect(
+        result.content.find(
+          part => part.type === 'text' && part.citations != null,
+        ),
+      ).toMatchObject({
+        citations: [
+          {
+            startIndex: 0,
+            endIndex: 45,
+            source: {
+              type: 'source',
+              sourceType: 'url',
+              url: 'https://nodejs.org/en/about/releases',
+            },
+          },
+        ],
+      });
+      expect(result.finishReason).toEqual({ unified: 'stop', raw: undefined });
+    });
+
+    it('preserves caller tool alias for meta.web_search', async () => {
+      prepareJsonFixtureResponse('meta-web-search-tool.1');
+
+      const result = await new MetaResponsesLanguageModel('muse-ember-1.1', {
+        provider: 'meta.responses',
+        baseURL: 'https://api.meta.ai/v1',
+        headers: { authorization: 'Bearer test-api-key' },
+        generateId: mockId(),
+      }).doGenerate({
+        prompt: TEST_PROMPT,
+        tools: [
+          {
+            type: 'provider',
+            id: 'meta.web_search',
+            name: 'search',
+            args: { searchContextSize: 'low' },
+          },
+        ],
+      });
+
+      expect(result.content).toContainEqual(
+        expect.objectContaining({
+          type: 'tool-call',
+          toolName: 'search',
+          providerExecuted: true,
+        }),
+      );
+      expect(result.content).toContainEqual(
+        expect.objectContaining({
+          type: 'tool-result',
+          toolName: 'search',
+        }),
       );
       expect(result.finishReason).toEqual({ unified: 'stop', raw: undefined });
     });
