@@ -255,7 +255,7 @@ describe('async tools', () => {
     expect(events).toEqual(['a:start', 'a:end', 'b:start', 'b:end', 'list']);
   });
 
-  it.each(['wait', 'end turn', 'tools disabled'])(
+  it.each(['wait', 'end turn', 'tools disabled', 'no active tools'])(
     'delivers a late result after %s',
     async mode => {
       const job = new DelayedPromise<string>();
@@ -281,6 +281,7 @@ describe('async tools', () => {
           if (stepNumber === 1) {
             job.resolve('success');
             if (mode === 'tools disabled') return { toolChoice: 'none' };
+            if (mode === 'no active tools') return { activeTools: [] };
           }
           return {};
         },
@@ -292,6 +293,12 @@ describe('async tools', () => {
           wait,
         },
       });
+      if (mode === 'no active tools') {
+        expect(model.doGenerateCalls[1]).toMatchObject({
+          tools: [{ name: 'wait' }, { name: 'build' }],
+          toolChoice: { type: 'none' },
+        });
+      }
       expect(model.doGenerateCalls[1].prompt.at(-1)).toMatchObject({
         role: 'tool',
         content: [{ toolCallId: 'build', output: { value: 'running' } }],

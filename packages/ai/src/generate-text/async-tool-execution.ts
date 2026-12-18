@@ -30,6 +30,8 @@ function findWaitTool(tools: ToolSet) {
 /** One queue per generation. Only results from previous steps can be delivered. */
 export class AsyncToolExecution<TOOLS extends ToolSet> {
   private pending = 0;
+  // Historical results require both the custom tool and wait declarations.
+  historyTools?: ToolSet;
   private protocol?: ProviderDefinedTool['asyncToolExecution'];
   private readonly ready: Array<NonNullable<Awaited<Execution<TOOLS>>>> = [];
   private readonly controller = new AbortController();
@@ -180,6 +182,8 @@ export class AsyncToolExecution<TOOLS extends ToolSet> {
         providerMetadata: call.providerMetadata,
       });
       if (result != null) {
+        this.historyTools ??= { [waitName]: wait };
+        this.historyTools[call.toolName] = tool;
         running.push({
           type: 'tool-result',
           toolCallId: call.toolCallId,

@@ -472,6 +472,7 @@ export async function convertToAnthropicPrompt({
       case 'user': {
         // combines all user and tool messages in this block into a single message:
         const anthropicContent: AnthropicUserMessage['content'] = [];
+        const runningResults = new Map<string, number>();
 
         for (const message of block.messages) {
           const { role, content } = message;
@@ -890,7 +891,14 @@ export async function convertToAnthropicPrompt({
                 )?.status;
                 const isError =
                   output.type === 'error-text' || output.type === 'error-json';
-                anthropicContent.push({
+                // An empty assistant turn is omitted from history. When that
+                // merges two results, replace the acknowledgement in place.
+                const index =
+                  runningResults.get(part.toolCallId) ??
+                  anthropicContent.length;
+                if (status === 'running')
+                  runningResults.set(part.toolCallId, index);
+                anthropicContent[index] = {
                   type: 'tool_result',
                   tool_use_id: part.toolCallId,
                   ...(toolsetName != null && { toolset_name: toolsetName }),
@@ -900,7 +908,7 @@ export async function convertToAnthropicPrompt({
                     ? { status: isError ? 'failed' : status }
                     : { is_error: isError || undefined }),
                   cache_control: cacheControl,
-                });
+                };
               }
 
               break;
