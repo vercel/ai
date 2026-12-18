@@ -1,3 +1,4 @@
+import { arrayUntilFirstInvalidElement } from '../util/array-until-first-invalid-element';
 import type { ProviderMetadata } from '../types/provider-metadata';
 import { z, type ZodType } from '../util/zod';
 
@@ -5,18 +6,18 @@ import { z, type ZodType } from '../util/zod';
 export function asyncToolStepFields(
   providerMetadataSchema: ZodType<ProviderMetadata>,
 ) {
+  const runningResult = z.object({
+    type: z.literal('tool-result'),
+    toolCallId: z.string(),
+    toolName: z.string(),
+    output: z.object({ type: z.literal('text'), value: z.string() }),
+    providerOptions: z.optional(providerMetadataSchema),
+  });
+  const id = z.string();
   return {
     runningToolResults: z.optional(
-      z.array(
-        z.object({
-          type: z.literal('tool-result'),
-          toolCallId: z.string(),
-          toolName: z.string(),
-          output: z.object({ type: z.literal('text'), value: z.string() }),
-          providerOptions: z.optional(providerMetadataSchema),
-        }),
-      ),
+      arrayUntilFirstInvalidElement(() => runningResult),
     ),
-    lateToolCallIds: z.optional(z.array(z.string())),
+    lateToolCallIds: z.optional(arrayUntilFirstInvalidElement(() => id)),
   };
 }

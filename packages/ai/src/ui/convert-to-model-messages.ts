@@ -348,12 +348,11 @@ export async function convertToModelMessages<UI_MESSAGE extends UIMessage>(
 
             // Replay late outputs alongside this step's results without repeating
             // the original assistant call or its approval.
-            const late = new Set<ToolPart>();
+            const currentToolCount = toolParts.length;
             for (const id of currentStep?.lateToolCallIds ?? []) {
               const part = pending.get(id);
               if (part != null) {
                 toolParts.push(part);
-                late.add(part);
                 pending.delete(id);
               }
             }
@@ -363,10 +362,10 @@ export async function convertToModelMessages<UI_MESSAGE extends UIMessage>(
               {
                 const content: Array<ToolResultPart | ToolApprovalResponse> =
                   [];
-                for (const toolPart of toolParts) {
+                for (const [index, toolPart] of toolParts.entries()) {
                   // add approval response for approved tool calls:
                   if (
-                    !late.has(toolPart) &&
+                    index < currentToolCount &&
                     toolPart.approval?.approved != null
                   ) {
                     content.push({

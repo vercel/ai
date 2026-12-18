@@ -364,12 +364,11 @@ export function toUIMessageChunk<
     }
 
     case 'finish-step': {
+      const { runningToolResults, lateToolCallIds } = part;
       return {
         type: 'finish-step',
-        ...(part.runningToolResults && {
-          runningToolResults: part.runningToolResults,
-        }),
-        ...(part.lateToolCallIds && { lateToolCallIds: part.lateToolCallIds }),
+        ...(runningToolResults && { runningToolResults }),
+        ...(lateToolCallIds && { lateToolCallIds }),
       };
     }
 

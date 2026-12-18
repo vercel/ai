@@ -37,6 +37,7 @@ function getRuntimeChunkName(moduleId: string): string | undefined {
     rel === 'util/mini-json-value-schemas' ||
     // Shared by the message chunk and UI validators. Importing ui-runtime
     // from the chunk schema would create a cycle through HttpChatTransport.
+    rel === 'util/array-until-first-invalid-element' ||
     rel === 'ui/async-tool-step' ||
     rel === 'types/citation'
   ) {

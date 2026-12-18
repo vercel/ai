@@ -976,15 +976,15 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
             }
 
             case 'finish-step': {
-              if (chunk.runningToolResults || chunk.lateToolCallIds) {
+              const { runningToolResults, lateToolCallIds } = chunk;
+              if (runningToolResults || lateToolCallIds) {
                 const step = state.message.parts.findLast(
                   part => part.type === 'step-start',
                 );
                 if (step?.type === 'step-start') {
-                  if (chunk.runningToolResults)
-                    step.runningToolResults = chunk.runningToolResults;
-                  if (chunk.lateToolCallIds)
-                    step.lateToolCallIds = chunk.lateToolCallIds;
+                  if (runningToolResults)
+                    step.runningToolResults = runningToolResults;
+                  if (lateToolCallIds) step.lateToolCallIds = lateToolCallIds;
                   write();
                 }
               }
