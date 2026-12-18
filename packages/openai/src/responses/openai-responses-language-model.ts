@@ -493,10 +493,10 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
       warnings.push({ type: 'unsupported', feature: 'stopSequences' });
     }
 
-    const providerOptionsName =
-      config.providerOptionsName ??
-      (config.provider.includes('azure') ? 'azure' : 'openai');
-    // The provider key (e.g. `azure`) and `openai` are alternatives: the first
+    const providerOptionsName = config.provider.includes('azure')
+      ? 'azure'
+      : 'openai';
+    // The provider key (`azure`) and `openai` are alternatives: the first
     // present one is used as a whole.
     const { options: openaiOptions } = await resolveProviderOptions({
       providerOptions,
@@ -827,12 +827,7 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
     }
 
     // store defaults to true in the OpenAI responses API, so check for false exactly:
-    if (
-      store === false &&
-      isReasoningModel &&
-      (config.supportsEncryptedReasoningWithPreviousResponseId !== false ||
-        openaiOptions?.previousResponseId == null)
-    ) {
+    if (store === false && isReasoningModel) {
       addInclude('reasoning.encrypted_content');
     }
 
