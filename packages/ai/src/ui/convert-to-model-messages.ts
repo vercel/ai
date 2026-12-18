@@ -362,12 +362,19 @@ export async function convertToModelMessages<UI_MESSAGE extends UIMessage>(
               {
                 const content: Array<ToolResultPart | ToolApprovalResponse> =
                   [];
+                const acknowledgements =
+                  currentStep?.runningToolResults &&
+                  new Map(
+                    currentStep.runningToolResults.map(result => [
+                      result.toolCallId,
+                      result,
+                    ]),
+                  );
                 for (const [index, toolPart] of toolParts.entries()) {
+                  const { toolCallId } = toolPart;
+                  const isCurrent = index < currentToolCount;
                   // add approval response for approved tool calls:
-                  if (
-                    index < currentToolCount &&
-                    toolPart.approval?.approved != null
-                  ) {
+                  if (isCurrent && toolPart.approval?.approved != null) {
                     content.push({
                       type: 'tool-approval-response' as const,
                       approvalId: toolPart.approval.id,
@@ -384,7 +391,7 @@ export async function convertToModelMessages<UI_MESSAGE extends UIMessage>(
                   ) {
                     content.push({
                       type: 'tool-result',
-                      toolCallId: toolPart.toolCallId,
+                      toolCallId,
                       toolName: getToolName(toolPart),
                       output: {
                         type: 'execution-denied' as const,
@@ -403,14 +410,15 @@ export async function convertToModelMessages<UI_MESSAGE extends UIMessage>(
                     continue;
                   }
 
-                  const running = currentStep?.runningToolResults?.find(
-                    result =>
-                      result.toolCallId === toolPart.toolCallId &&
-                      result.toolName === getToolName(toolPart),
-                  );
-                  if (running != null) {
+                  // Consume each acknowledgement once, even if persisted
+                  // tool parts repeat an ID. Never requeue a late output.
+                  const running = isCurrent
+                    ? acknowledgements?.get(toolCallId)
+                    : undefined;
+                  if (running && running.toolName === getToolName(toolPart)) {
+                    acknowledgements?.delete(toolCallId);
                     content.push(running);
-                    pending.set(toolPart.toolCallId, toolPart);
+                    pending.set(toolCallId, toolPart);
                     continue;
                   }
 
@@ -418,7 +426,7 @@ export async function convertToModelMessages<UI_MESSAGE extends UIMessage>(
                     case 'output-denied': {
                       content.push({
                         type: 'tool-result',
-                        toolCallId: toolPart.toolCallId,
+                        toolCallId,
                         toolName: getToolName(toolPart),
                         output: {
                           type: 'error-text' as const,
@@ -438,7 +446,7 @@ export async function convertToModelMessages<UI_MESSAGE extends UIMessage>(
                       const toolName = getToolName(toolPart);
                       content.push({
                         type: 'tool-result',
-                        toolCallId: toolPart.toolCallId,
+                        toolCallId,
                         toolName,
                         output: await createModelOutput({
                           toolPart,

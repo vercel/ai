@@ -376,6 +376,32 @@ describe('convertToModelMessages', () => {
   });
 
   describe('assistant message', () => {
+    it('consumes a running acknowledgement only once for a repeated call ID', async () => {
+      const running = {
+        type: 'tool-result',
+        toolCallId: 'a',
+        toolName: 'build',
+        output: { type: 'text', value: 'Building' },
+      } as const;
+      const call = {
+        type: 'tool-build',
+        toolCallId: 'a',
+        state: 'input-available',
+        input: {},
+      } as const;
+      const messages = await convertToModelMessages([
+        {
+          role: 'assistant',
+          parts: [
+            { type: 'step-start', runningToolResults: [running] },
+            call,
+            call,
+          ],
+        },
+      ]);
+      expect(messages[1]).toEqual({ role: 'tool', content: [running] });
+    });
+
     it('should convert custom assistant parts', async () => {
       const result = await convertToModelMessages([
         {
