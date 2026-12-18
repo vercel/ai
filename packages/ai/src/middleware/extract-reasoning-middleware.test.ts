@@ -121,6 +121,13 @@ describe('extractReasoningMiddleware', () => {
         reasoning: 'Checking the sum.',
         text: '4',
       },
+      {
+        name: 'custom delimiters starting with repeated characters',
+        options: { tagName: { opening: '[[think]]', closing: '[[/think]]' } },
+        input: '[[think]]plan[[/think]]answer',
+        reasoning: 'plan',
+        text: 'answer',
+      },
     ];
 
     describe.each(cases)('$name', ({ options, input, reasoning, text }) => {
