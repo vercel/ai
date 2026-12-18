@@ -2575,21 +2575,25 @@ class DefaultStreamTextResult<
           );
           currentStepModel = stepModel;
 
+          const active = prepareStepResult?.activeTools ?? activeTools;
           const stepActiveTools = filterActiveTools({
             tools,
-            activeTools: prepareStepResult?.activeTools ?? activeTools,
+            activeTools: active,
           });
-          const {
-            executionTools,
-            modelTools: stepModelTools,
-            toolCallerMessages,
-          } = prepareToolsForToolCallers({
-            tools: prepareToolSearch(stepActiveTools, {
-              toolsContext,
-              experimental_sandbox: stepSandbox,
-            }),
-            toolCallers: resolvedToolCallers,
-          });
+          const historyTools =
+            active?.length === 0 ? asyncTools.historyTools : undefined;
+          const choice = historyTools
+            ? 'none'
+            : (prepareStepResult?.toolChoice ?? toolChoice);
+          const { executionTools, modelTools, toolCallerMessages } =
+            prepareToolsForToolCallers({
+              tools: prepareToolSearch(stepActiveTools, {
+                toolsContext,
+                experimental_sandbox: stepSandbox,
+              }),
+              toolCallers: resolvedToolCallers,
+            });
+          const stepModelTools = historyTools ?? modelTools;
           const stepToolOrder = prepareStepResult?.toolOrder ?? toolOrder;
 
           const stepTools = await prepareTools({
@@ -2608,7 +2612,7 @@ class DefaultStreamTextResult<
           });
 
           const stepToolChoice = prepareToolChoice({
-            toolChoice: prepareStepResult?.toolChoice ?? toolChoice,
+            toolChoice: choice,
           });
           const stepExecutionTools =
             // Disable new calls without skipping collection of earlier results.
@@ -2756,7 +2760,7 @@ class DefaultStreamTextResult<
                   model: stepModel,
                   tools: stepModelTools as TOOLS,
                   toolOrder: stepToolOrder,
-                  toolChoice: prepareStepResult?.toolChoice ?? toolChoice,
+                  toolChoice: choice,
                   instructions: stepInstructions,
                   messages: stepMessages,
                   allowSystemInMessages,
@@ -2803,7 +2807,7 @@ class DefaultStreamTextResult<
                       instructions: stepInstructions,
                       messages: stepMessages,
                       tools,
-                      toolChoice: prepareStepResult?.toolChoice ?? toolChoice,
+                      toolChoice: choice,
                       activeTools:
                         prepareStepResult?.activeTools ?? activeTools,
                       toolOrder: stepToolOrder,
