@@ -149,27 +149,40 @@ describe('AnthropicLanguageModel', () => {
       ).toEqual([{ type: 'tool_result', tool_use_id: 'a', content: 'Done' }]);
     });
 
-    it('does not require wait when JSON mode removes the async tools', async () => {
-      prepareJsonFixtureResponse('anthropic-text');
-      await provider('claude-opus-4-8').doGenerate({
-        prompt: TEST_PROMPT,
-        tools: [
-          {
-            type: 'function',
-            name: 'build',
-            inputSchema: { type: 'object' },
-            providerOptions: { anthropic: { async: true } },
-          },
-          wait,
+    it.each([
+      { choice: { type: 'none' } as const, expected: [{ name: 'json' }] },
+      {
+        choice: { type: 'tool', toolName: 'build' } as const,
+        expected: [
+          { name: 'build' },
+          { type: 'wait_20261101' },
+          { name: 'json' },
         ],
-        toolChoice: { type: 'none' },
-        responseFormat: { type: 'json', schema: { type: 'object' } },
-        providerOptions: { anthropic: { structuredOutputMode: 'jsonTool' } },
-      });
-      expect((await server.calls[0].requestBodyJson).tools).toMatchObject([
-        { name: 'json' },
-      ]);
-    });
+      },
+    ])(
+      'keeps wait only when JSON mode retains async tools ($choice.type)',
+      async ({ choice, expected }) => {
+        prepareJsonFixtureResponse('anthropic-text');
+        await provider('claude-opus-4-8').doGenerate({
+          prompt: TEST_PROMPT,
+          tools: [
+            {
+              type: 'function',
+              name: 'build',
+              inputSchema: { type: 'object' },
+              providerOptions: { anthropic: { async: true } },
+            },
+            wait,
+          ],
+          toolChoice: choice,
+          responseFormat: { type: 'json', schema: { type: 'object' } },
+          providerOptions: { anthropic: { structuredOutputMode: 'jsonTool' } },
+        });
+        expect((await server.calls[0].requestBodyJson).tools).toMatchObject(
+          expected,
+        );
+      },
+    );
 
     it('requires the wait tool for a running call', async () => {
       await expect(

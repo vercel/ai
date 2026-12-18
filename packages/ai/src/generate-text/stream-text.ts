@@ -37,8 +37,6 @@ import { cloneModelMessages } from '../prompt/clone-model-message';
 import { createToolModelOutput } from '../prompt/create-tool-model-output';
 import type { LanguageModelCallOptions } from '../prompt/language-model-call-options';
 import { prepareLanguageModelCallOptions } from '../prompt/prepare-language-model-call-options';
-import { prepareToolChoice } from '../prompt/prepare-tool-choice';
-import { prepareTools } from '../prompt/prepare-tools';
 import type { Instructions, Prompt } from '../prompt/prompt';
 import {
   getChunkTimeoutMs,
@@ -106,15 +104,11 @@ import {
   type ExecuteToolsStreamPart,
 } from './execute-tools-from-stream';
 import { isOutputChunk } from './is-output-chunk';
-import { createToolSearchState } from '../tool-search/prepare-tool-search';
 import type { ToolApprovalResponseOutput } from './tool-approval-response-output';
 import { AsyncToolExecution } from './async-tool-execution';
 import { hasUnansweredToolCalls } from './execute-tools';
 import { executeToolCall } from './execute-tool-call';
-import {
-  filterActiveTools,
-  type ActiveToolSubset,
-} from './filter-active-tools';
+import { createStepToolPreparer } from './prepare-step-tools';
 import type {
   GenerateTextAbortEvent,
   GenerateTextEndEvent,
@@ -167,6 +161,7 @@ import {
   type StoppedBy,
 } from './stopped-by';
 import {
+  isLastStep,
   isStepCount,
   isStopConditionMet,
   type StopCondition,
@@ -191,8 +186,6 @@ import { toResponseMessages } from './to-response-messages';
 import type { ToolApprovalConfiguration } from './tool-approval-configuration';
 import {
   appendToolCallerMessages,
-  prepareToolsForToolCallers,
-  resolveToolCallerConfiguration,
   type Experimental_ToolCallers,
 } from './tool-caller-configuration';
 import type { TypedToolCall } from './tool-call';
@@ -1580,13 +1573,9 @@ class DefaultStreamTextResult<
     this.retention = retention;
     this.outputSpecification = output;
     this.tools = tools;
-    const resolvedToolCallers = resolveToolCallerConfiguration({
+    const prepareStepTools = createStepToolPreparer({
       tools,
       toolCallers: experimental_toolCallers,
-    });
-    const prepareToolSearch = createToolSearchState({
-      tools,
-      toolCallers: resolvedToolCallers,
     });
 
     const telemetryDispatcher = createRestrictedTelemetryDispatcher<
@@ -2575,48 +2564,22 @@ class DefaultStreamTextResult<
           );
           currentStepModel = stepModel;
 
-          const active = prepareStepResult?.activeTools ?? activeTools;
-          const stepActiveTools = filterActiveTools({
-            tools,
-            activeTools: active,
-          });
-          const historyTools =
-            active?.length === 0 ? asyncTools.historyTools : undefined;
-          const choice = historyTools
-            ? 'none'
-            : (prepareStepResult?.toolChoice ?? toolChoice);
-          const { executionTools, modelTools, toolCallerMessages } =
-            prepareToolsForToolCallers({
-              tools: prepareToolSearch(stepActiveTools, {
-                toolsContext,
-                experimental_sandbox: stepSandbox,
-              }),
-              toolCallers: resolvedToolCallers,
-            });
-          const stepModelTools = historyTools ?? modelTools;
           const stepToolOrder = prepareStepResult?.toolOrder ?? toolOrder;
-
-          const stepTools = await prepareTools({
-            tools: stepModelTools as ActiveToolSubset<
-              TOOLS,
-              ActiveTools<NoInfer<TOOLS>>
-            >,
-            toolOrder: stepToolOrder as ToolOrder<
-              ActiveToolSubset<TOOLS, ActiveTools<NoInfer<TOOLS>>>
-            >,
-            // active tools context is a subset of the tools context, so we can cast to the unknown type
-            toolsContext: toolsContext as unknown as InferToolSetContext<
-              ActiveToolSubset<TOOLS, ActiveTools<NoInfer<TOOLS>>>
-            >,
+          const {
+            stepTools,
+            stepModelTools,
+            stepExecutionTools,
+            choice,
+            stepToolChoice,
+            toolCallerMessages,
+          } = await prepareStepTools({
+            activeTools: prepareStepResult?.activeTools ?? activeTools,
+            historyTools: asyncTools.historyTools,
+            toolChoice: prepareStepResult?.toolChoice ?? toolChoice,
+            toolOrder: stepToolOrder,
+            toolsContext,
             experimental_sandbox: stepSandbox,
           });
-
-          const stepToolChoice = prepareToolChoice({
-            toolChoice: choice,
-          });
-          const stepExecutionTools =
-            // Disable new calls without skipping collection of earlier results.
-            stepToolChoice.type === 'none' ? {} : executionTools;
 
           // The messages array of a step is created for that step.
           // `prepareStep` can return the same array for several steps or
@@ -2759,7 +2722,6 @@ class DefaultStreamTextResult<
                 return streamLanguageModelCall({
                   model: stepModel,
                   tools: stepModelTools as TOOLS,
-                  toolOrder: stepToolOrder,
                   toolChoice: choice,
                   instructions: stepInstructions,
                   messages: stepMessages,
@@ -2775,8 +2737,6 @@ class DefaultStreamTextResult<
                   callId,
                   executeLanguageModelCallInTelemetryContext:
                     telemetryDispatcher.executeLanguageModelCall,
-                  toolsContext,
-                  experimental_sandbox: stepSandbox,
                   onLanguageModelCallStart: filterNullable(
                     onLanguageModelCallStart,
                     telemetryDispatcher.onLanguageModelCallStart,
@@ -2828,6 +2788,7 @@ class DefaultStreamTextResult<
                     openStep = { event: stepStartEvent };
                   },
                   _internal: {
+                    preparedTools: stepTools,
                     now,
                   },
                   ...stepCallSettings,
@@ -3205,6 +3166,7 @@ class DefaultStreamTextResult<
             RUNTIME_CONTEXT
           >({
             asyncTools,
+            lastStep: isLastStep(stopConditions, currentStep),
             onRunningToolResults: results => {
               runningToolResults = results;
             },

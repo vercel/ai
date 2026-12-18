@@ -52,6 +52,7 @@ export function executeToolsFromStream<
   stream,
   tools,
   asyncTools,
+  lastStep,
   onRunningToolResults,
   callId,
   messages,
@@ -72,6 +73,7 @@ export function executeToolsFromStream<
   stream: ReadableStream<ExecuteToolsInputStreamPart<TOOLS>>;
   tools: TOOLS | undefined;
   asyncTools?: AsyncToolExecution<TOOLS>;
+  lastStep?: boolean;
   onRunningToolResults?: (results: ToolResultPart[]) => void;
   callId: string;
   messages: ModelMessage[];
@@ -253,6 +255,7 @@ export function executeToolsFromStream<
             const { running } = await executeTools<TOOLS>({
               tools,
               asyncTools,
+              lastStep,
               toolCalls: toolCallsToExecute,
               allToolCalls,
               rawFinishReason: chunk.rawFinishReason,

@@ -114,12 +114,14 @@ export class AsyncToolExecution<TOOLS extends ToolSet> {
     allToolCalls,
     abortSignal,
     rawFinishReason,
+    lastStep,
   }: {
     tools: TOOLS;
     toolCalls: TypedToolCall<TOOLS>[];
     allToolCalls: TypedToolCall<TOOLS>[];
     abortSignal?: AbortSignal;
     rawFinishReason?: string;
+    lastStep?: boolean;
   }) {
     const running: ToolResultPart[] = [];
     const waitTool = findWaitTool(tools);
@@ -130,9 +132,10 @@ export class AsyncToolExecution<TOOLS extends ToolSet> {
     const startedAt = Date.now();
     const canSend = this.protocol.canSendResults(rawFinishReason);
 
-    // A new generation cannot resume this queue after a user approval or
-    // a client-side call. Finish outstanding work and run this step inline.
+    // The queue cannot outlive the run. At a step limit, approval or
+    // client-side call, collect earlier results and run new calls inline.
     const pausing =
+      lastStep ||
       !waitTool ||
       allToolCalls.some(
         call =>
