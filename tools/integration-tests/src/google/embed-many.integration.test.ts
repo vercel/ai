@@ -1,8 +1,7 @@
 import { createGoogle } from '@ai-sdk/google';
 import type { FetchFunction } from '@ai-sdk/provider-utils';
+import { embedMany, wrapEmbeddingModel } from 'ai';
 import { describe, expect, it, vi } from 'vitest';
-import { wrapEmbeddingModel } from '../middleware/wrap-embedding-model';
-import { embedMany } from './embed-many';
 
 type EmbeddingRequest = {
   content: { parts: Array<{ text: string }> };

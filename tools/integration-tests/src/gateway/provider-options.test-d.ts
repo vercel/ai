@@ -4,19 +4,20 @@ import {
   type GatewayProviderOptions,
 } from '@ai-sdk/gateway';
 import type { ProviderOptions } from '@ai-sdk/provider-utils';
-import { it } from 'vitest';
-import { ToolLoopAgent } from '../agent';
-import { experimental_decide } from '../decide';
-import { embed } from '../embed';
-import { generateImage } from '../generate-image';
-import { generateObject, streamObject } from '../generate-object';
-import { generateSpeech } from '../generate-speech';
 import {
+  ToolLoopAgent,
+  experimental_decide,
+  embed,
+  generateImage,
+  generateObject,
+  streamObject,
+  generateSpeech,
   experimental_streamTextLowMemory,
   generateText,
   streamText,
-} from '../generate-text';
-import { transcribe } from '../transcribe';
+  transcribe,
+} from 'ai';
+import { it } from 'vitest';
 
 const prompt = 'Hello';
 const model = gateway('openai/gpt-6-astra');

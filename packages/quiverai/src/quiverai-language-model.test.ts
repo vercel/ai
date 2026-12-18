@@ -5,6 +5,7 @@ import {
   type LanguageModelV4Prompt,
 } from '@ai-sdk/provider';
 import {
+  isProviderStreamError,
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
   type FetchFunction,
@@ -12,7 +13,6 @@ import {
 import { convertReadableStreamToArray } from '@ai-sdk/provider-utils/test';
 import { createTestServer } from '@ai-sdk/test-server/with-vitest';
 import { describe, expect, it } from 'vitest';
-import { streamText, StreamProviderError } from 'ai';
 import { createQuiverAI } from './quiverai-provider';
 import { QuiverAILanguageModel } from './quiverai-language-model';
 
@@ -231,25 +231,22 @@ describe('QuiverAI language model', () => {
         const model = roundTripModel(
           createQuiverAI({ apiKey: 'test-api-key' })('arrow-2'),
         );
-        const expectedError = {
-          message: 'Try again later.',
-          statusCode: 503,
-          isRetryable: true,
-        };
         if (method === 'doGenerate') {
-          await expect(model.doGenerate({ prompt })).rejects.toMatchObject(
-            expectedError,
-          );
-        } else {
-          const result = streamText({
-            model,
-            prompt: 'Create an icon.',
-            maxRetries: 0,
+          await expect(model.doGenerate({ prompt })).rejects.toMatchObject({
+            message: 'Try again later.',
+            statusCode: 503,
+            isRetryable: true,
           });
-          const parts = await convertReadableStreamToArray(result.fullStream);
+        } else {
+          const { stream } = await model.doStream({ prompt });
+          const parts = await convertReadableStreamToArray(stream);
           const error = parts.find(part => part.type === 'error')?.error;
-          expect(error).toBeInstanceOf(StreamProviderError);
-          expect(error).toMatchObject(expectedError);
+          expect(isProviderStreamError(error)).toBe(true);
+          expect(error).toMatchObject({
+            message: 'Try again later.',
+            code: 'service_unavailable',
+            statusCode: 503,
+          });
         }
       },
     );
@@ -515,44 +512,6 @@ describe('QuiverAI language model', () => {
       }),
     ).rejects.toBeInstanceOf(InvalidArgumentError);
   });
-
-  it.each(['response.failed', 'error'])(
-    'preserves retry metadata for streamed %s events',
-    async type => {
-      const error = {
-        code: 'service_unavailable',
-        message: 'Try again later.',
-        status_code: 503,
-      };
-      const event =
-        type === 'response.failed'
-          ? {
-              type,
-              sequence_number: 0,
-              response: {
-                ...createResponse({ output: [], status: 'failed' }),
-                error,
-              },
-            }
-          : { type, sequence_number: 0, error };
-      server.urls[URL].response = {
-        type: 'stream-chunks',
-        chunks: [`data: ${JSON.stringify(event)}\n\n`, 'data: [DONE]\n\n'],
-      };
-      const result = streamText({
-        model: createQuiverAI({ apiKey: 'test-api-key' })('arrow-2'),
-        prompt: 'Create an icon.',
-        maxRetries: 0,
-      });
-      const parts = await convertReadableStreamToArray(result.fullStream);
-      const failure = parts.find(part => part.type === 'error');
-      expect(failure?.error).toBeInstanceOf(StreamProviderError);
-      expect(failure?.error).toMatchObject({
-        statusCode: 503,
-        isRetryable: true,
-      });
-    },
-  );
 
   it.each(['doGenerate', 'doStream'] as const)(
     'validates native reasoning and maps unsupported top-level reasoning in %s',

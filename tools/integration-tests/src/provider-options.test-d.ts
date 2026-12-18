@@ -4,27 +4,28 @@ import {
   type OpenAILanguageModelChatOptions,
   type OpenAILanguageModelResponsesOptions,
 } from '@ai-sdk/openai';
-import { xai } from '@ai-sdk/xai';
 import type {
   InferModelProviderOptions,
   LanguageModelV4,
 } from '@ai-sdk/provider';
 import type { ProviderOptions } from '@ai-sdk/provider-utils';
-import { describe, expectTypeOf, it } from 'vitest';
-import { experimental_decide } from '../decide';
-import { embed, embedMany } from '../embed';
-import { experimental_extract } from '../extract';
-import { generateImage } from '../generate-image';
-import { generateSpeech } from '../generate-speech';
+import { xai } from '@ai-sdk/xai';
 import {
+  embed,
+  embedMany,
+  experimental_decide,
+  experimental_extract,
+  experimental_generateVideo,
   experimental_streamTextLowMemory,
+  generateImage,
+  generateSpeech,
   generateText,
+  type LanguageModel,
   streamText,
-} from '../generate-text';
-import { experimental_generateVideo } from '../generate-video';
-import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
-import { transcribe } from '../transcribe';
-import type { LanguageModel } from '../types';
+  transcribe,
+} from 'ai';
+import { MockLanguageModelV4 } from 'ai/test';
+import { describe, expectTypeOf, it } from 'vitest';
 
 type KnownKeys<T> = keyof {
   [K in keyof T as string extends K ? never : K]: T[K];

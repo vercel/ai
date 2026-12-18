@@ -1,11 +1,9 @@
 import { createOpenAI } from '@ai-sdk/openai';
 import { asSchema, tool, type ModelMessage } from '@ai-sdk/provider-utils';
 import { createTestServer } from '@ai-sdk/test-server/with-vitest';
+import { generateText, isStepCount, streamText } from 'ai';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod/v4';
-import { generateText } from './generate-text';
-import { streamText } from './stream-text';
-import { isStepCount } from './stop-condition';
 
 describe.each(['generate', 'stream'] as const)(
   'OpenAI additional tools through %sText',
