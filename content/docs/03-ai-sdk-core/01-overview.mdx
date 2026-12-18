@@ -1,31 +1,45 @@
 ---
 title: Overview
-description: An overview of AI SDK Core.
+description: Runtime-agnostic TypeScript APIs for text generation, streaming, structured data, tool calling, embeddings, media, testing, and telemetry.
 ---
 
 # AI SDK Core
 
-Large Language Models (LLMs) are advanced programs that can understand, create, and engage with human language on a large scale.
-They are trained on vast amounts of written material to recognize patterns in language and predict what might come next in a given piece of text.
-
-AI SDK Core **simplifies working with LLMs by offering a standardized way of integrating them into your app** - so you can focus on building great AI applications for your users, not waste time on technical details.
-
-For example, here’s how you can generate text with various models using the AI SDK:
+AI SDK Core (the `ai` package) provides runtime-agnostic TypeScript APIs for calling AI models in Node.js, Bun, Deno, Cloudflare Workers, serverless functions, and browsers. It replaces vendor-specific HTTP boilerplate with typed functions for generation, streaming, schema validation, tool loops, media modalities, testing, and observability.
 
 <PreviewSwitchProviders />
 
-## AI SDK Core Functions
+## Text, streaming, and structured data
 
-AI SDK Core has various functions designed for [text generation](./generating-text), [structured data generation](./generating-structured-data), and [tool usage](./tools-and-tool-calling).
-These functions take a standardized approach to setting up [prompts](/docs/foundations/prompts) and [settings](./settings), making it easier to work with different models.
+Use [`generateText`](/docs/ai-sdk-core/generating-text) for scripts, background workers, and non-interactive backend workflows, and [`streamText`](/docs/ai-sdk-core/generating-text) to consume tokens, reasoning, tool events, and partial objects as standard async iterables (`textStream`, `fullStream`, `partialOutputStream`) or HTTP responses.
 
-- [`generateText`](/docs/ai-sdk-core/generating-text): Generates text and [tool calls](./tools-and-tool-calling).
-  This function is ideal for non-interactive use cases such as automation tasks where you need to write text (e.g. drafting email or summarizing web pages) and for agents that use tools.
-- [`streamText`](/docs/ai-sdk-core/generating-text): Stream text and tool calls.
-  You can use the `streamText` function for interactive use cases such as [chat bots](/docs/ai-sdk-ui/chatbot) and [content streaming](/docs/ai-sdk-ui/completion).
+Pass `output: Output.object({ schema })` or `Output.array({ element })` to either function to validate [structured data](/docs/ai-sdk-core/generating-structured-data) against Zod, Valibot, or JSON Schema. Because structured output runs inside `generateText` and `streamText`, you can combine it with tool calling in the same request.
 
-Both `generateText` and `streamText` support [structured output](/docs/ai-sdk-core/generating-structured-data) via the `output` property (e.g. `Output.object()`, `Output.array()`), allowing you to generate typed, schema-validated data for information extraction, synthetic data generation, classification tasks, and [streaming generated UIs](/docs/ai-sdk-ui/object-generation).
+## Tools and agents
 
-## API Reference
+Define typed tools with [`tool()`](/docs/ai-sdk-core/tools-and-tool-calling) so the SDK validates model inputs against your schema and infers parameter and return types for `execute`. Run multi-step loops inline with `stopWhen`, or package prompts, tools, runtime context, approvals, and loop control into a reusable [`ToolLoopAgent`](/docs/agents/building-agents).
 
-Please check out the [AI SDK Core API Reference](/docs/reference/ai-sdk-core) for more details on each function.
+For external tool ecosystems and large tool catalogs, AI SDK Core also supports [MCP tools](/docs/ai-sdk-core/mcp-tools), on-demand [tool search](/docs/ai-sdk-core/tool-search), and sandboxed TypeScript orchestration with [code mode](/docs/ai-sdk-core/code-mode).
+
+## Retrieval and media modalities
+
+| Capability          | Functions                           | Guide                                                  |
+| ------------------- | ----------------------------------- | ------------------------------------------------------ |
+| Embeddings          | `embed`, `embedMany`                | [Embeddings](/docs/ai-sdk-core/embeddings)             |
+| Reranking           | `rerank`                            | [Reranking](/docs/ai-sdk-core/reranking)               |
+| Image generation    | `generateImage`                     | [Image Generation](/docs/ai-sdk-core/image-generation) |
+| Video generation    | `experimental_generateVideo`        | [Video Generation](/docs/ai-sdk-core/video-generation) |
+| Speech (TTS)        | `generateSpeech`                    | [Speech](/docs/ai-sdk-core/speech)                     |
+| Transcription (STT) | `transcribe`, `streamTranscription` | [Transcription](/docs/ai-sdk-core/transcription)       |
+| Speech translation  | Speech translation models           | [Translation](/docs/ai-sdk-core/translation)           |
+| Realtime audio      | Realtime sessions                   | [Realtime](/docs/ai-sdk-core/realtime)                 |
+
+## Production and testing
+
+AI SDK Core includes built-in tooling for running and testing models in production. Unit test AI code without network calls or `fetch` mocking using `MockLanguageModelV4` and `MockEmbeddingModelV4` from [`ai/test`](/docs/ai-sdk-core/testing). Wrap models with [middleware](/docs/ai-sdk-core/middleware) for caching, guardrails, and logging, and manage long conversations with [compaction](/docs/ai-sdk-core/compaction).
+
+For high-volume and binary workloads, use asynchronous [batch processing](/docs/ai-sdk-core/batch) and [file uploads](/docs/ai-sdk-core/file-uploads). Instrument requests with OpenTelemetry [telemetry](/docs/ai-sdk-core/telemetry) and [lifecycle callbacks](/docs/ai-sdk-core/lifecycle-callbacks), and inspect prompts, tool calls, token counts, and multi-step runs locally with [DevTools](/docs/ai-sdk-core/devtools).
+
+## API reference
+
+See the [AI SDK Core API Reference](/docs/reference/ai-sdk-core) for complete function signatures and types.
