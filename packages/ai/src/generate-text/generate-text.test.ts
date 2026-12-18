@@ -120,28 +120,34 @@ describe('async tools', () => {
     },
   });
 
-  it('propagates background context failures before waiting', async () => {
+  it('stops queued calls and propagates background failures before waiting', async () => {
+    const validate = vi.fn(() => false);
     await expect(
       generateText({
         model: new MockLanguageModelV4({
           doGenerate: [
-            { ...dummyResponseValues, content: [call('build')] },
+            {
+              ...dummyResponseValues,
+              content: [call('build', 'a'), call('build', 'b')],
+            },
             { ...dummyResponseValues, content: [call('wait')] },
           ],
         }),
         prompt: 'Build',
         stopWhen: isStepCount(2),
+        toolCallConcurrency: 1,
         toolsContext: { build: { label: '' } },
         tools: {
           wait,
           build: tool({
             inputSchema: z.object({}),
-            contextSchema: z.object({ label: z.string().min(1) }),
+            contextSchema: z.object({ label: z.string() }).refine(validate),
             execute: () => 'built',
           }),
         },
       }),
     ).rejects.toThrow('Type validation failed');
+    expect(validate).toHaveBeenCalledTimes(1);
   });
 
   it.each([false, true])(
@@ -261,7 +267,39 @@ describe('async tools', () => {
     },
   );
 
-  it.each(['wait', 'end turn'])(
+  it('streamText drains pending results when the next step disables tools', async () => {
+    const model = new MockLanguageModelV4({
+      doGenerate: [
+        { ...dummyResponseValues, content: [call('build')] },
+        {
+          ...dummyResponseValues,
+          content: [{ type: 'text', text: 'Working' }],
+        },
+        { ...dummyResponseValues, content: [{ type: 'text', text: 'Done' }] },
+      ],
+    });
+    const options = {
+      model: wrapLanguageModel({
+        model,
+        middleware: simulateStreamingMiddleware(),
+      }),
+      prompt: 'Build',
+      tools: {
+        wait,
+        build: tool({ inputSchema: z.object({}), execute: () => 'built' }),
+      },
+      stopWhen: isStepCount(3),
+      prepareStep: ({ stepNumber }: { stepNumber: number }) =>
+        stepNumber === 1 ? { toolChoice: 'none' as const } : {},
+    };
+    await streamText(options).consumeStream();
+    expect(model.doGenerateCalls[2].prompt.at(-1)).toMatchObject({
+      role: 'tool',
+      content: [{ toolCallId: 'build', output: { value: 'built' } }],
+    });
+  });
+
+  it.each(['wait', 'end turn', 'tools disabled'])(
     'delivers a late result after %s',
     async mode => {
       const job = new DelayedPromise<string>();
@@ -284,7 +322,10 @@ describe('async tools', () => {
         stopWhen: isStepCount(4),
         // The build cannot finish until the model gets a second step.
         prepareStep: ({ stepNumber }) => {
-          if (stepNumber === 1) job.resolve('success');
+          if (stepNumber === 1) {
+            job.resolve('success');
+            if (mode === 'tools disabled') return { toolChoice: 'none' };
+          }
           return {};
         },
         tools: {
