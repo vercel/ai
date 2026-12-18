@@ -7,7 +7,7 @@ import { IconRewind10Seconds } from '@vercel/geistdocs/assets/icons/icon-rewind-
 import { type RefObject, useCallback, useEffect, useState } from 'react';
 import { SPEECH_AUDIO_SRC } from '../media-assets';
 
-const SKIP_SECONDS = 2;
+const SKIP_SECONDS = 10;
 
 const formatTime = (t: number) => {
   const mins = Math.floor(t / 60);
