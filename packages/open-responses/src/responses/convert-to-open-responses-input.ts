@@ -574,7 +574,6 @@ async function encodeExtensionInputPart({
 
     if (
       items == null ||
-      items.length === 0 ||
       !items.every(
         item =>
           isOpenResponsesExtensionItem(item) && itemTypes.includes(item.type),

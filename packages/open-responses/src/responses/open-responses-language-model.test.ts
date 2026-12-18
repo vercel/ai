@@ -2311,7 +2311,7 @@ describe('OpenResponsesLanguageModel', () => {
       });
       expect(parts.at(-1)).toMatchObject({
         type: 'finish',
-        finishReason: { unified: 'tool-calls' },
+        finishReason: { unified: 'stop' },
       });
     });
 
@@ -2400,7 +2400,7 @@ describe('OpenResponsesLanguageModel', () => {
       });
       expect(parts.at(-1)).toMatchObject({
         type: 'finish',
-        finishReason: { unified: 'tool-calls' },
+        finishReason: { unified: 'stop' },
       });
     });
 

@@ -631,7 +631,9 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
 
           if (decoded != null) {
             content.push(...decoded);
-            hasToolCalls ||= decoded.some(part => part.type === 'tool-call');
+            hasToolCalls ||= decoded.some(
+              part => part.type === 'tool-call' && !part.providerExecuted,
+            );
           }
           break;
         }
@@ -837,8 +839,9 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
                   for (const part of decoded ?? []) {
                     controller.enqueue(part);
                     hasToolCalls ||=
-                      part.type === 'tool-call' ||
-                      part.type === 'tool-input-start';
+                      (part.type === 'tool-call' && !part.providerExecuted) ||
+                      (part.type === 'tool-input-start' &&
+                        !part.providerExecuted);
                   }
                 } catch (error) {
                   finishReason = { unified: 'error', raw: undefined };
@@ -1012,7 +1015,8 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
 
                 for (const part of decoded ?? []) {
                   controller.enqueue(part);
-                  hasToolCalls ||= part.type === 'tool-call';
+                  hasToolCalls ||=
+                    part.type === 'tool-call' && !part.providerExecuted;
                 }
               } catch (error) {
                 finishReason = { unified: 'error', raw: undefined };
