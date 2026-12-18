@@ -3,7 +3,11 @@ import type {
   LanguageModelV4CallOptions,
   LanguageModelV4Usage,
 } from '@ai-sdk/provider';
-import { experimental_toolCaller, tool } from '@ai-sdk/provider-utils';
+import {
+  experimental_toolCaller,
+  tool,
+  type ModelMessage,
+} from '@ai-sdk/provider-utils';
 import { convertArrayToReadableStream } from '@ai-sdk/provider-utils/test';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod/v4';
@@ -384,3 +388,126 @@ describe.each([
     expect(JSON.stringify(calls)).not.toContain('unrelated');
   });
 });
+
+describe.each(['generateText', 'streamText'] as const)(
+  '%s tool search across turns',
+  mode => {
+    it('keeps tools found in earlier turns loaded, so the tool list does not change between turns', async () => {
+      const executeWeather = vi.fn(() => 'sunny');
+      const calls: LanguageModelV4CallOptions[] = [];
+      const replies: Array<'search' | 'weather' | 'text'> = [
+        'search',
+        'weather',
+        'text',
+        'weather',
+        'text',
+      ];
+      const toolCall = (reply: 'search' | 'weather') =>
+        reply === 'search'
+          ? {
+              type: 'tool-call' as const,
+              toolCallId: `search-${calls.length}`,
+              toolName: 'search',
+              input: JSON.stringify({ query: 'weather' }),
+            }
+          : {
+              type: 'tool-call' as const,
+              toolCallId: `weather-${calls.length}`,
+              toolName: 'getWeather',
+              input: JSON.stringify({ city: 'Bangalore' }),
+            };
+      const model = new MockLanguageModelV4({
+        doGenerate: async options => {
+          calls.push(options);
+          const reply = replies.shift()!;
+          return {
+            content: [
+              reply === 'text'
+                ? { type: 'text' as const, text: 'sunny' }
+                : toolCall(reply),
+            ],
+            usage,
+            warnings: [],
+            finishReason: {
+              unified: reply === 'text' ? 'stop' : 'tool-calls',
+              raw: undefined,
+            },
+          };
+        },
+        doStream: async options => {
+          calls.push(options);
+          const reply = replies.shift()!;
+          return {
+            stream: convertArrayToReadableStream([
+              ...(reply === 'text'
+                ? [
+                    { type: 'text-start' as const, id: 'text' },
+                    { type: 'text-delta' as const, id: 'text', delta: 'sunny' },
+                    { type: 'text-end' as const, id: 'text' },
+                  ]
+                : [toolCall(reply)]),
+              {
+                type: 'finish' as const,
+                usage,
+                finishReason: {
+                  unified:
+                    reply === 'text'
+                      ? ('stop' as const)
+                      : ('tool-calls' as const),
+                  raw: undefined,
+                },
+              },
+            ]),
+          };
+        },
+      });
+      const tools = {
+        search: toolSearch(),
+        getWeather: tool({
+          deferLoading: true,
+          description: 'Weather forecast',
+          inputSchema: z.object({ city: z.string() }),
+          execute: executeWeather,
+        }),
+        unrelated: tool({
+          deferLoading: true,
+          description: 'Send email',
+          inputSchema: z.object({}),
+        }),
+      };
+      const run = async (messages: ModelMessage[]) => {
+        const settings = { model, tools, messages, stopWhen: isStepCount(3) };
+        const result =
+          mode === 'generateText'
+            ? await generateText(settings)
+            : streamText(settings);
+        return {
+          messages: await result.responseMessages,
+          steps: await result.steps,
+        };
+      };
+
+      const firstTurn = [
+        { role: 'user' as const, content: 'Find the weather.' },
+      ];
+      const first = await run(firstTurn);
+      const second = await run([
+        ...firstTurn,
+        ...first.messages,
+        { role: 'user' as const, content: 'And again?' },
+      ]);
+
+      expect(calls.map(call => call.tools?.map(tool => tool.name))).toEqual([
+        ['search'],
+        ['search', 'getWeather'],
+        ['search', 'getWeather'],
+        ['search', 'getWeather'],
+        ['search', 'getWeather'],
+      ]);
+      expect(calls[3].tools).toEqual(calls[2].tools);
+      expect(executeWeather).toHaveBeenCalledTimes(2);
+      expect(second.steps[0].toolResults[0].output).toBe('sunny');
+      expect(JSON.stringify(calls)).not.toContain('unrelated');
+    });
+  },
+);

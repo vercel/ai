@@ -1150,6 +1150,8 @@ async function generateTextInternal<
                     tools: prepareToolSearch(stepActiveTools, {
                       toolsContext,
                       experimental_sandbox: stepSandbox,
+                      messages:
+                        prepareStepResult?.messages ?? stepInputMessages,
                     }),
                     toolCallers: resolvedToolCallers,
                   });

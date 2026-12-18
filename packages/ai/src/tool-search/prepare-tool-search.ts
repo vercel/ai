@@ -1,5 +1,7 @@
 import {
   experimental_getToolCaller,
+  type ModelMessage,
+  type Tool,
   type ToolSet,
   type InferToolSetContext,
   type Experimental_SandboxSession as SandboxSession,
@@ -29,6 +31,7 @@ export function createToolSearchState({
   options?: {
     toolsContext?: InferToolSetContext<ToolSet>;
     experimental_sandbox?: SandboxSession;
+    messages?: ModelMessage[];
   },
 ) => ToolSet | undefined {
   const searchTools = Object.entries(tools ?? {}).filter(
@@ -63,9 +66,19 @@ export function createToolSearchState({
     }
   }
 
-  return (activeTools, { toolsContext = {}, experimental_sandbox } = {}) => {
+  return (
+    activeTools,
+    { toolsContext = {}, experimental_sandbox, messages = [] } = {},
+  ) => {
     if (activeTools == null) {
       return;
+    }
+
+    // Tools found or called earlier in the conversation stay loaded, so a new
+    // generation sends the same tool list as the last step of the previous one
+    // and keeps the provider's cached prompt prefix.
+    for (const name of findLoadedToolNames(messages, tools)) {
+      discovered.add(name);
     }
 
     // Snapshot eligibility before binding callers. Newly discovered tools are
@@ -151,6 +164,41 @@ export function createToolSearchState({
         }),
     );
   };
+}
+
+function findLoadedToolNames(
+  messages: ModelMessage[],
+  tools: ToolSet | undefined,
+): string[] {
+  const names: string[] = [];
+  for (const message of messages) {
+    if (typeof message.content === 'string') {
+      continue;
+    }
+    for (const part of message.content) {
+      if (part.type === 'tool-call') {
+        names.push(part.toolName);
+      } else if (
+        part.type === 'tool-result' &&
+        part.output.type === 'json' &&
+        isSearchTool(getOwn(tools, part.toolName))
+      ) {
+        const found = (part.output.value as { tools?: unknown })?.tools;
+        if (Array.isArray(found)) {
+          for (const tool of found) {
+            if (typeof tool?.name === 'string') {
+              names.push(tool.name);
+            }
+          }
+        }
+      }
+    }
+  }
+  return names.filter(name => getOwn(tools, name)?.deferLoading === true);
+}
+
+function isSearchTool(tool: Tool | undefined): boolean {
+  return tool != null && isToolSearch(tool);
 }
 
 function tokenize(text: string): string[] {
