@@ -154,7 +154,7 @@
         "test-results.json",
         "playwright-report/**"
       ],
-      "tags": ["ci", "ci:os:ubuntu", "ci:cpus:4"]
+      "tags": ["ci", "ci:cpus:4"]
     },
     "test:windows": {
       "dependsOn": ["^build", "build"]

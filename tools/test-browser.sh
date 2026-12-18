@@ -13,10 +13,11 @@ version=$(node --input-type=module -e '
 ')
 repo=$(git rev-parse --show-toplevel)
 
-# Turbo already built the packages (including the DevTools client). Mount them
-# alongside node_modules so the test servers and Chromium can share localhost.
+# Reuse Turbo's build outputs and node_modules. Both Playwright configs start
+# their servers with pnpm, so mount the pnpm executable running this script too.
 exec vercel-ci-docker-run --rm --init --ipc=host --user root \
   --volume "$repo:$repo" \
+  --volume "$npm_execpath:/usr/local/bin/pnpm:ro" \
   --workdir "$PWD" \
   --env CI \
   --env PORT \

@@ -13,7 +13,7 @@ export default defineConfig({
     baseURL,
   },
   webServer: {
-    command: `AI_SDK_DEVTOOLS_PORT=${port} ./node_modules/.bin/tsx src/viewer/server.ts`,
+    command: `AI_SDK_DEVTOOLS_PORT=${port} pnpm tsx src/viewer/server.ts`,
     url: baseURL,
     reuseExistingServer: false,
   },
