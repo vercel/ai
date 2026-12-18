@@ -74,6 +74,7 @@ const cases: Array<{
     name: 'video frames',
     mediaType: 'video/mp4',
     metadata: {
+      mediaProcessing: 'AUTO',
       videoMetadata: {
         startOffset: '10s',
         endOffset: '20s',

@@ -48,6 +48,7 @@ export type GoogleGenerativeAIModelId =
   | 'gemini-3.5-flash-lite'
   | 'gemini-3.6-flash'
   | 'gemini-3.7-flash'
+  | 'gemini-helium'
   | 'gemini-3.8-flash'
   | 'gemini-4-carbon'
   | 'gemini-nano-banana-2.1'
@@ -75,7 +76,7 @@ export const googleGenerativeAIProviderOptions = lazySchema(() =>
           includeThoughts: z.boolean().optional(),
           // https://ai.google.dev/gemini-api/docs/gemini-3?thinking=high#thinking_level
           thinkingLevel: z
-            .enum(['minimal', 'low', 'medium', 'high'])
+            .enum(['minimal', 'low', 'medium', 'high', 'xhigh'])
             .optional(),
         })
         .optional(),

@@ -104,6 +104,7 @@ export type GatewayModelId =
   | 'google/gemini-3.8-flash'
   | 'google/gemini-4-argon'
   | 'google/gemini-4-carbon'
+  | 'google/gemini-helium'
   | 'google/gemini-4-hydrogen'
   | 'google/gemini-4-neon'
   | 'google/gemini-4-neon-fast'

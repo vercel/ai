@@ -46,6 +46,7 @@ export const googleFilePartOptionsSchema = z.object({
       endOffset: z.string().optional(),
     })
     .optional(),
+  mediaProcessing: z.enum(['AUTO', 'AGENTIC', 'STATIC']).optional(),
   videoMetadata: googleVideoMetadataSchema.optional(),
 });
 
