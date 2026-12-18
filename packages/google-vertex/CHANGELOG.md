@@ -1,5 +1,14 @@
 # @ai-sdk/google-vertex
 
+## 4.0.247
+
+### Patch Changes
+
+- 3782c36: Add Gemini Helium with minimal through xhigh thinking levels and support automatic video processing in the Google APIs.
+- 6bf0f6c: Expose Gemini usage metadata, including token counts by modality, in Vertex image results.
+- Updated dependencies [3782c36]
+  - @ai-sdk/google@3.0.156
+
 ## 4.0.246
 
 ### Patch Changes

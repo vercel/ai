@@ -1,5 +1,13 @@
 # ai
 
+## 6.0.351
+
+### Patch Changes
+
+- Updated dependencies [3782c36]
+- Updated dependencies [b2e6b41]
+  - @ai-sdk/gateway@3.0.256
+
 ## 6.0.350
 
 ### Patch Changes

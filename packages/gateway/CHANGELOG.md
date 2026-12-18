@@ -1,5 +1,12 @@
 # @ai-sdk/gateway
 
+## 3.0.256
+
+### Patch Changes
+
+- 3782c36: Add Gemini Helium with minimal through xhigh thinking levels and support automatic video processing in the Google APIs.
+- b2e6b41: Backport: chore(provider/gateway): update gateway model settings files
+
 ## 3.0.255
 
 ### Patch Changes

@@ -1,5 +1,11 @@
 # @ai-sdk/angular
 
+## 2.0.352
+
+### Patch Changes
+
+- ai@6.0.351
+
 ## 2.0.351
 
 ### Patch Changes
