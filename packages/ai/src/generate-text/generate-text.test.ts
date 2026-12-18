@@ -90,6 +90,81 @@ const dummyResponseValues = {
   warnings: [],
 };
 
+describe('async tools', () => {
+  it.each(['wait', 'end turn'])(
+    'delivers a late result after %s',
+    async mode => {
+      const job = new DelayedPromise<string>();
+      const call = (toolName: string) => ({
+        type: 'tool-call' as const,
+        toolCallId: toolName,
+        toolName,
+        input: '{}',
+      });
+      const model = new MockLanguageModelV4({
+        doGenerate: [
+          { ...dummyResponseValues, content: [call('build')] },
+          {
+            ...dummyResponseValues,
+            content:
+              mode === 'wait'
+                ? [call('wait')]
+                : [{ type: 'text', text: 'Working' }],
+          },
+          { ...dummyResponseValues, content: [{ type: 'text', text: 'Done' }] },
+        ],
+      });
+      const result = await generateText({
+        model,
+        prompt: 'Build',
+        stopWhen: isStepCount(4),
+        // The build cannot finish until the model gets a second step.
+        prepareStep: ({ stepNumber }) => {
+          if (stepNumber === 1) job.resolve('success');
+          return {};
+        },
+        tools: {
+          build: tool({
+            inputSchema: z.object({}),
+            execute: () => job.promise,
+          }),
+          wait: tool({
+            type: 'provider',
+            id: 'test.wait',
+            args: {},
+            isProviderExecuted: false,
+            inputSchema: z.object({}),
+            asyncToolExecution: {
+              getRunningResult: () => ({
+                text: 'running',
+                providerOptions: {},
+              }),
+              getWaitTimeoutMs: () => undefined,
+              getWaitResult: ({ hasResults }) =>
+                hasResults ? 'ready' : 'waiting',
+              canSendResults: () => true,
+            },
+          }),
+        },
+      });
+      expect(model.doGenerateCalls[1].prompt.at(-1)).toMatchObject({
+        role: 'tool',
+        content: [{ toolCallId: 'build', output: { value: 'running' } }],
+      });
+      expect(model.doGenerateCalls[2].prompt.at(-1)).toMatchObject({
+        role: 'tool',
+        content: [
+          ...(mode === 'wait'
+            ? [{ toolCallId: 'wait', output: { value: 'ready' } }]
+            : []),
+          { toolCallId: 'build', output: { value: 'success' } },
+        ],
+      });
+      expect(result.text).toBe('Done');
+    },
+  );
+});
+
 describe('abort signal handling', () => {
   it('should reject when the abort signal fires during tool execution', async () => {
     const abortController = new AbortController();

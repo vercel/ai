@@ -1391,6 +1391,21 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
       });
     }
 
+    if (
+      !hasWaitTool &&
+      tools?.some(
+        tool =>
+          tool.type === 'function' &&
+          tool.providerOptions?.anthropic?.async === true,
+      )
+    ) {
+      throw new InvalidArgumentError({
+        argument: 'tools',
+        message:
+          'Async tools require anthropic.tools.wait_20261101() in tools.',
+      });
+    }
+
     // Forced-choice and JSON-tool fallbacks restrict the declared tools.
     // MCP connectors and inline definitions, including those replayed from
     // history, must not restore other tools before the provider executes the request.

@@ -18,6 +18,8 @@ import { webFetch_20250910ArgsSchema } from './tool/web-fetch-20250910';
 import { validateTypes } from '@ai-sdk/provider-utils';
 
 export interface AnthropicToolOptions {
+  /** Run this custom tool in the background when the wait tool is available. */
+  async?: boolean;
   deferLoading?: boolean;
   allowedCallers?: Array<
     'direct' | 'code_execution_20250825' | 'code_execution_20260120'

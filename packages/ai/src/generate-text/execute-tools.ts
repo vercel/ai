@@ -1,0 +1,93 @@
+import type { ToolSet } from '@ai-sdk/provider-utils';
+import { mergeAbortSignals } from '../util/merge-abort-signals';
+import type { AsyncToolExecution } from './async-tool-execution';
+import { executeToolCall } from './execute-tool-call';
+import type { TypedToolCall } from './tool-call';
+import { mapWithConcurrency } from './tool-call-concurrency';
+
+type ExecutionResult<TOOLS extends ToolSet> = NonNullable<
+  Awaited<ReturnType<typeof executeToolCall<TOOLS>>>
+>;
+
+// A late result can arrive alongside a new call. Counting results would
+// mistake it for an answer to that call and skip a pending approval.
+export function hasUnansweredToolCalls({
+  calls,
+  outputs,
+  running,
+  denied,
+}: {
+  calls: { toolCallId: string }[];
+  outputs: { toolCallId: string }[];
+  running: { toolCallId: string }[];
+  denied: { toolCall: { toolCallId: string } }[];
+}) {
+  if (calls.length === 0) return false;
+  const answered = new Set(outputs.map(output => output.toolCallId));
+  for (const result of running) answered.add(result.toolCallId);
+  for (const response of denied) answered.add(response.toolCall.toolCallId);
+  return calls.some(call => !answered.has(call.toolCallId));
+}
+
+/** Execute approved calls and collect results that are ready for this step. */
+export async function executeTools<TOOLS extends ToolSet>({
+  toolCalls,
+  allToolCalls = toolCalls,
+  tools,
+  asyncTools,
+  rawFinishReason,
+  toolCallConcurrency,
+  onResult,
+  ...options
+}: Omit<Parameters<typeof executeToolCall<TOOLS>>[0], 'toolCall' | 'tools'> & {
+  toolCalls: TypedToolCall<TOOLS>[];
+  allToolCalls?: TypedToolCall<TOOLS>[];
+  tools: TOOLS;
+  asyncTools?: AsyncToolExecution<TOOLS>;
+  rawFinishReason?: string;
+  toolCallConcurrency?: number;
+  onResult?: (result: ExecutionResult<TOOLS>) => void;
+}) {
+  const step = await asyncTools?.prepareStep({
+    tools,
+    toolCalls,
+    allToolCalls,
+    rawFinishReason,
+    abortSignal: options.abortSignal,
+  });
+  const running = step?.running ?? [];
+  const late = step?.late ?? [];
+  const results = await mapWithConcurrency({
+    items: toolCalls,
+    concurrency: toolCallConcurrency,
+    abortSignal: options.abortSignal,
+    execute: async toolCall => {
+      const args = { ...options, toolCall, tools: step?.tools ?? tools };
+      if (
+        asyncTools &&
+        running.some(part => part.toolCallId === toolCall.toolCallId)
+      ) {
+        asyncTools.start(
+          executeToolCall<TOOLS>({
+            ...args,
+            abortSignal: mergeAbortSignals(
+              options.abortSignal,
+              asyncTools.signal,
+            ),
+            // A background call outlives this step's stream controller.
+            onPreliminaryToolResult: undefined,
+          }),
+        );
+        return;
+      }
+      const result = await executeToolCall<TOOLS>(args);
+      if (result) onResult?.(result);
+      return result;
+    },
+  });
+  for (const result of late) onResult?.(result);
+  return {
+    running,
+    results: [...results.filter(result => result != null), ...late],
+  };
+}
