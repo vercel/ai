@@ -60,6 +60,23 @@ describe('createACPAgentIdentity', () => {
     expect(identity({ settings: { nonTextContentTypes: ['image'] } })).toBe(
       identity({ settings: { nonTextContentTypes: ['image', 'image'] } }),
     );
+    expect(
+      identity({
+        settings: {
+          clientCapabilities: { _meta: { parameterizedModelPicker: true } },
+          bridgeClientCapabilities: {
+            subagents: true,
+            _meta: { subagents: true },
+          },
+        },
+      }),
+    ).toBe(
+      identity({
+        settings: {
+          clientCapabilities: { _meta: { parameterizedModelPicker: true } },
+        },
+      }),
+    );
   });
 
   it('identifies every non-secret acquisition and launch input', () => {
@@ -207,6 +224,20 @@ describe('validateACPLifecycleCompatibility', () => {
         harnessId: 'portable-acp',
         lifecycleHarnessId: 'portable-acp',
         agentIdentity: 'agent',
+        authenticationProfile,
+        lifecycleData,
+        sandboxId: 'sandbox-1',
+      }),
+    ).not.toThrow();
+  });
+
+  it('accepts a legacy identity listed in compatibleAgentIdentities', () => {
+    expect(() =>
+      validateACPLifecycleCompatibility({
+        harnessId: 'portable-acp',
+        lifecycleHarnessId: 'portable-acp',
+        agentIdentity: 'current-agent',
+        compatibleAgentIdentities: ['agent'],
         authenticationProfile,
         lifecycleData,
         sandboxId: 'sandbox-1',

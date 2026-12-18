@@ -128,6 +128,12 @@ describe('ACP bridge environment', () => {
           parameterizedModelPicker: true,
         },
       },
+      bridgeClientCapabilities: {
+        subagents: true,
+        _meta: {
+          subagents: true,
+        },
+      },
     } as const;
 
     const env = createACPBridgeEnvironment(configuration);

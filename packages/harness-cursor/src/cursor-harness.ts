@@ -423,15 +423,21 @@ export function createCursor(
       path: 'model',
     },
     clientCapabilities: {
+      _meta: {
+        parameterizedModelPicker: true,
+      },
+    },
+    bridgeClientCapabilities: {
       /*
        * Cursor enables background subagent draining during `session/prompt`
        * when either top-level `subagents` or `_meta.subagents` is advertised.
        * Both are sent so Cursor enables the behavior regardless of whether a
        * release reads the top-level field or the ACP `_meta` extension map.
+       * Kept in `bridgeClientCapabilities` so saved pre-1.0.114 Cursor
+       * sessions keep a compatible `agentIdentity`.
        */
       subagents: true,
       _meta: {
-        parameterizedModelPicker: true,
         subagents: true,
       },
     },

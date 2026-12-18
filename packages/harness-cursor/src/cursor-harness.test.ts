@@ -137,9 +137,13 @@ describe('createCursor', () => {
       path: 'model',
     });
     expect(settings.clientCapabilities).toEqual({
-      subagents: true,
       _meta: {
         parameterizedModelPicker: true,
+      },
+    });
+    expect(settings.bridgeClientCapabilities).toEqual({
+      subagents: true,
+      _meta: {
         subagents: true,
       },
     });

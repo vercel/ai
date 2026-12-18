@@ -230,6 +230,13 @@ export type ACPV1Settings = {
   readonly env?: Readonly<Record<string, string>>;
   readonly authentication?: ACPAuthentication;
   readonly clientCapabilities?: Readonly<Record<string, ACPSerializableValue>>;
+  /**
+   * Additional client capabilities merged into the ACP `initialize` request
+   * without affecting `createACPAgentIdentity`.
+   */
+  readonly bridgeClientCapabilities?: Readonly<
+    Record<string, ACPSerializableValue>
+  >;
   readonly providerAuthentication?: ACPProviderAuthentication;
   /**
    * Maps the HarnessAgent model identifier to an ACP session operation.

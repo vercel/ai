@@ -1,7 +1,10 @@
 import { isRecord } from '@ai-sdk/harness/bridge';
 import type { ACPResolvedProviderAuthentication } from './acp-v1-bridge-environment';
 import type { ACPClientApp } from '../../acp-auth';
-import type { ACPAuthentication } from '../acp-v1-settings';
+import type {
+  ACPAuthentication,
+  ACPSerializableValue,
+} from '../acp-v1-settings';
 import {
   resolveACPProfileValue,
   type ACPGatewayValues,
@@ -33,12 +36,14 @@ export function createACPInitializeRequest({
   clientApp,
   authentication,
   clientCapabilities: configuredClientCapabilities,
+  bridgeClientCapabilities,
   supportsBooleanSessionConfigOptions = false,
 }: {
   protocolVersion: number;
   clientApp: ACPClientApp;
   authentication: ACPAuthentication | undefined;
   clientCapabilities?: Readonly<Record<string, unknown>>;
+  bridgeClientCapabilities?: Readonly<Record<string, unknown>>;
   supportsBooleanSessionConfigOptions?: boolean;
 }): {
   readonly protocolVersion: number;
@@ -52,6 +57,12 @@ export function createACPInitializeRequest({
     left: authentication?.clientCapabilities ?? {},
     right: configuredClientCapabilities ?? {},
   });
+  if (bridgeClientCapabilities != null) {
+    clientCapabilities = mergeRecords({
+      left: clientCapabilities,
+      right: bridgeClientCapabilities,
+    });
+  }
   if (supportsBooleanSessionConfigOptions) {
     clientCapabilities = mergeRecords({
       left: clientCapabilities,
@@ -125,7 +136,21 @@ export function assertACPAuthenticationMethod({
   }
 }
 
-function mergeRecords({
+export function mergeRecords({
+  left,
+  right,
+}: {
+  left: Readonly<Record<string, ACPSerializableValue>>;
+  right: Readonly<Record<string, ACPSerializableValue>>;
+}): Readonly<Record<string, ACPSerializableValue>>;
+export function mergeRecords({
+  left,
+  right,
+}: {
+  left: Readonly<Record<string, unknown>>;
+  right: Readonly<Record<string, unknown>>;
+}): Readonly<Record<string, unknown>>;
+export function mergeRecords({
   left,
   right,
 }: {

@@ -85,6 +85,9 @@ export type ACPBridgeConfiguration = {
   readonly providerEnvironment?: Readonly<Record<string, string>>;
   readonly sessionMeta?: Readonly<Record<string, ACPSerializableValue>>;
   readonly clientCapabilities?: Readonly<Record<string, ACPSerializableValue>>;
+  readonly bridgeClientCapabilities?: Readonly<
+    Record<string, ACPSerializableValue>
+  >;
   readonly askUserQuestionsRequestMethod?: string;
   readonly customExtensionMethods?: ReadonlyArray<string>;
   readonly hostToolMcpTransport?: ACPHostToolMCPTransport;
@@ -99,6 +102,7 @@ const bridgeConfigurationSchema: z.ZodType<ACPBridgeConfiguration> = z.object({
   providerEnvironment: z.record(z.string(), z.string()).optional(),
   sessionMeta: serializableRecordSchema.optional(),
   clientCapabilities: serializableRecordSchema.optional(),
+  bridgeClientCapabilities: serializableRecordSchema.optional(),
   askUserQuestionsRequestMethod: z.string().optional(),
   customExtensionMethods: z.array(z.string()).optional(),
   hostToolMcpTransport: hostToolMcpTransportSchema.optional(),
@@ -113,6 +117,7 @@ export function createACPBridgeEnvironment({
   providerEnvironment,
   sessionMeta,
   clientCapabilities,
+  bridgeClientCapabilities,
   askUserQuestionsRequestMethod,
   customExtensionMethods,
   hostToolMcpTransport,
@@ -127,6 +132,7 @@ export function createACPBridgeEnvironment({
       ...(providerEnvironment == null ? {} : { providerEnvironment }),
       ...(sessionMeta == null ? {} : { sessionMeta }),
       ...(clientCapabilities == null ? {} : { clientCapabilities }),
+      ...(bridgeClientCapabilities == null ? {} : { bridgeClientCapabilities }),
       ...(askUserQuestionsRequestMethod == null
         ? {}
         : { askUserQuestionsRequestMethod }),

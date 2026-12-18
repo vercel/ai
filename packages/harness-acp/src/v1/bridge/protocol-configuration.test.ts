@@ -147,6 +147,29 @@ describe('ACP protocol configuration', () => {
     });
   });
 
+  it('merges bridgeClientCapabilities recursively into initialize clientCapabilities', () => {
+    expect(
+      createACPInitializeRequest({
+        protocolVersion: 1,
+        clientApp,
+        authentication: undefined,
+        clientCapabilities: {
+          _meta: { parameterizedModelPicker: true },
+        },
+        bridgeClientCapabilities: {
+          subagents: true,
+          _meta: { subagents: true },
+        },
+      }).clientCapabilities,
+    ).toEqual({
+      subagents: true,
+      _meta: {
+        parameterizedModelPicker: true,
+        subagents: true,
+      },
+    });
+  });
+
   it('validates protocol versions and advertised authentication methods', () => {
     expect(() =>
       validateACPProtocolVersion({
