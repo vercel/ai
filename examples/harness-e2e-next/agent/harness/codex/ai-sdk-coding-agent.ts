@@ -3,11 +3,11 @@ import { codex } from '@ai-sdk/harness-codex';
 import { getOrCreateHarnessSandboxSession } from '@/util/harness-sandbox-session';
 import type { InferUITools, UIMessage } from 'ai';
 import {
-  aiSdkCodingSandboxBootstrapHash,
-  aiSdkCodingSandboxWorkDir,
-  bootstrapAiSdkCodingRepo,
-  refreshAiSdkCodingRepo,
-} from '../ai-sdk-coding-repo';
+  aiSdkSandboxBootstrapHash,
+  aiSdkSandboxWorkDir,
+  bootstrapAiSdkRepo,
+  refreshAiSdkRepo,
+} from '../ai-sdk-repo';
 
 // Default sandbox resources won't allow for a full parallel build of all packages.
 // Not worth bumping all demo sandboxes' resources for just this, we can easily
@@ -24,19 +24,19 @@ export const aiSdkCodingCodexHarnessAgent = new HarnessAgent({
     getOrCreateHarnessSandboxSession({
       harness: codex,
       sandboxConfig: {
-        workDir: aiSdkCodingSandboxWorkDir,
-        bootstrapHash: aiSdkCodingSandboxBootstrapHash,
-        onBootstrap: bootstrapAiSdkCodingRepo,
+        workDir: aiSdkSandboxWorkDir,
+        bootstrapHash: aiSdkSandboxBootstrapHash,
+        onBootstrap: bootstrapAiSdkRepo,
       },
       sandboxId,
       abortSignal,
     }),
   instructions,
   sandboxConfig: {
-    workDir: aiSdkCodingSandboxWorkDir,
-    bootstrapHash: aiSdkCodingSandboxBootstrapHash,
-    onBootstrap: bootstrapAiSdkCodingRepo,
-    onSession: refreshAiSdkCodingRepo,
+    workDir: aiSdkSandboxWorkDir,
+    bootstrapHash: aiSdkSandboxBootstrapHash,
+    onBootstrap: bootstrapAiSdkRepo,
+    onSession: refreshAiSdkRepo,
     trustPolicy: {
       workDirAgentInstructions: true,
       workDirAgentSkills: true,
