@@ -31,7 +31,7 @@ const config: PlaywrightTestConfig = {
   },
   webServer: {
     cwd: './tests/e2e/next-server',
-    command: 'pnpm run dev',
+    command: './node_modules/.bin/next dev',
     url: baseURL,
     timeout: 120 * 1000,
     reuseExistingServer: false,

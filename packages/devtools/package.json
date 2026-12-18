@@ -39,7 +39,7 @@
     "test:node24": "node ../../tools/with-node.mjs 24 pnpm test",
     "test:node26": "node ../../tools/with-node.mjs 26 pnpm test",
     "test:e2e": "pnpm build:client && playwright test",
-    "test:browser": "playwright install ${CI:+--with-deps} chromium && pnpm test:e2e",
+    "test:browser": "sh ../../tools/test-browser.sh",
     "test:unit": "vitest --config vitest.node.config.js --run",
     "test:watch": "vitest --config vitest.node.config.js",
     "prepublishOnly": "pnpm build"

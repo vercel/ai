@@ -148,6 +148,7 @@
     },
     "test:browser": {
       "dependsOn": ["^build", "build"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/tools/test-browser.sh"],
       "outputs": [
         "test-results/**",
         "test-results.json",
