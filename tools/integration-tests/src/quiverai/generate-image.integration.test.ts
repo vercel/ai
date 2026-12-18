@@ -1,10 +1,11 @@
 import { InvalidArgumentError } from '@ai-sdk/provider';
+import { createQuiverAI } from '@ai-sdk/quiverai';
 import { generateImage, wrapImageModel } from 'ai';
 import { describe, expect, it, vi } from 'vitest';
-import { editSvgResponseFixture } from './__fixtures__/quiverai-fixtures';
-import { createQuiverAI } from './quiverai-provider';
 
 const encoder = new TextEncoder();
+const editedSvg =
+  '<svg viewBox="0 0 10 10"><rect width="10" height="10" fill="blue"/></svg>';
 
 describe('QuiverAI generateImage integration', () => {
   it('rejects structurally malformed SVG input before networking', async () => {
@@ -70,9 +71,17 @@ describe('QuiverAI generateImage integration', () => {
     async ({ modelId, useMiddleware }) => {
       const fetch = vi.fn(
         async () =>
-          new Response(JSON.stringify(editSvgResponseFixture), {
-            headers: { 'Content-Type': 'application/json' },
-          }),
+          new Response(
+            JSON.stringify({
+              id: 'svg-edit-1',
+              created: 1_713_374_520,
+              data: [{ svg: editedSvg, mime_type: 'image/svg+xml' }],
+              usage: { total_tokens: 25, input_tokens: 14, output_tokens: 11 },
+            }),
+            {
+              headers: { 'Content-Type': 'application/json' },
+            },
+          ),
       );
       const provider = createQuiverAI({ apiKey: 'test-api-key', fetch });
       const model = provider.image(modelId);
@@ -110,9 +119,7 @@ describe('QuiverAI generateImage integration', () => {
       expect(fetch).toHaveBeenCalledTimes(2);
       for (const image of result.images) {
         expect(image.mediaType).toBe('image/svg+xml');
-        expect(new TextDecoder().decode(image.uint8Array)).toBe(
-          editSvgResponseFixture.data[0].svg,
-        );
+        expect(new TextDecoder().decode(image.uint8Array)).toBe(editedSvg);
       }
       expect(fetch).toHaveBeenNthCalledWith(
         1,

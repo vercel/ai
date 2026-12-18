@@ -2,8 +2,8 @@ import { createGateway } from '@ai-sdk/gateway';
 import { createGoogle } from '@ai-sdk/google';
 import { createOpenAI } from '@ai-sdk/openai';
 import { Experimental_DecisionUnsupportedQuestionTypeError } from '@ai-sdk/provider';
+import { experimental_decide as decide } from 'ai';
 import { afterEach, expect, it, vi } from 'vitest';
-import { decide } from './decide';
 
 afterEach(() => vi.unstubAllGlobals());
 
