@@ -708,56 +708,68 @@ describe('prepareCodexSandboxAuth', () => {
     `);
   });
 
-  test('routes AI Gateway through its OpenAI-compatible API', async () => {
-    const { provider, transformations } = await prepare({
-      authentication: {
-        mode: 'ai-gateway',
-        baseUrl: 'https://ai-gateway.vercel.sh',
-        oidcToken: 'oidc-token',
-      },
-    });
+  test.each([
+    {
+      baseUrl: 'https://ai-gateway.vercel.sh',
+      host: 'ai-gateway.vercel.sh',
+      path: '/v1',
+      credentials: { oidcToken: 'oidc-token' },
+      expectedToken: 'oidc-token',
+    },
+    {
+      baseUrl: 'https://proxy.test/gateway/',
+      host: 'proxy.test',
+      path: '/gateway/v1',
+      credentials: { apiKey: 'gateway-key' },
+      expectedToken: 'gateway-key',
+    },
+  ])(
+    'only brokers Codex model requests at $baseUrl',
+    async ({ baseUrl, host, path, credentials, expectedToken }) => {
+      const { provider, transformations } = await prepare({
+        authentication: { mode: 'ai-gateway', baseUrl, ...credentials },
+      });
 
-    expect({ provider, transformations }).toMatchInlineSnapshot(`
-      {
-        "provider": {
-          "baseUrl": "https://ai-gateway.vercel.sh/v1",
-          "environment": {
-            "CODEX_API_KEY": "aisdkhc_<random>",
-          },
-          "gateway": true,
+      expect(provider).toEqual({
+        baseUrl: `https://${host}${path}`,
+        environment: { CODEX_API_KEY: 'aisdkhc_<random>' },
+        gateway: true,
+      });
+      const headers = [
+        {
+          key: { exact: 'Authorization' },
+          value: { exact: 'Bearer <placeholder>' },
         },
-        "transformations": [
+      ];
+      const transform = {
+        headers: { Authorization: `Bearer ${expectedToken}` },
+      };
+      expect(transformations).toEqual([
+        [
           [
-            [
-              {
-                "match": {
-                  "headers": [
-                    {
-                      "key": {
-                        "exact": "Authorization",
-                      },
-                      "value": {
-                        "exact": "Bearer <placeholder>",
-                      },
-                    },
-                  ],
-                  "host": "ai-gateway.vercel.sh",
-                  "path": {
-                    "startsWith": "/v1",
-                  },
-                },
-                "transform": {
-                  "headers": {
-                    "Authorization": "Bearer oidc-token",
-                  },
-                },
+            {
+              match: {
+                host,
+                headers,
+                method: ['POST'],
+                path: { exact: `${path}/responses` },
               },
-            ],
+              transform,
+            },
+            {
+              match: {
+                host,
+                headers,
+                method: ['GET'],
+                path: { exact: `${path}/models` },
+              },
+              transform,
+            },
           ],
         ],
-      }
-    `);
-  });
+      ]);
+    },
+  );
 
   test('routes login auth through ChatGPT Codex backend and injects ChatGPT-Account-ID header', async () => {
     const { provider, transformations } = await prepare({
