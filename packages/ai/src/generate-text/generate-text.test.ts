@@ -90,6 +90,266 @@ const dummyResponseValues = {
   warnings: [],
 };
 
+describe('async tools', () => {
+  const call = (toolName: string, toolCallId = toolName) => ({
+    type: 'tool-call' as const,
+    toolName,
+    toolCallId,
+    input: '{}',
+  });
+  const wait = tool({
+    type: 'provider',
+    id: 'test.wait',
+    args: {},
+    isProviderExecuted: false,
+    inputSchema: z.object({}),
+    asyncToolExecution: {
+      getRunningResult: ({ toolName }) =>
+        toolName === 'build'
+          ? {
+              text: 'running',
+              providerOptions: {},
+            }
+          : undefined,
+      getWaitTimeoutMs: () => undefined,
+      getWaitResult: ({ hasResults }) => (hasResults ? 'ready' : 'waiting'),
+      canSendResults: () => true,
+    },
+  });
+
+  it('returns the actual tool output at the default step limit', async () => {
+    const result = await generateText({
+      model: new MockLanguageModelV4({
+        doGenerate: { ...dummyResponseValues, content: [call('build')] },
+      }),
+      prompt: 'Build',
+      tools: {
+        wait,
+        build: tool({ inputSchema: z.object({}), execute: () => 'built' }),
+      },
+    });
+    expect(result.toolResults).toMatchObject([
+      { toolName: 'build', output: 'built' },
+    ]);
+  });
+
+  it('stops queued calls and propagates background failures before waiting', async () => {
+    const validate = vi.fn(() => false);
+    await expect(
+      generateText({
+        model: new MockLanguageModelV4({
+          doGenerate: [
+            {
+              ...dummyResponseValues,
+              content: [call('build', 'a'), call('build', 'b')],
+            },
+            { ...dummyResponseValues, content: [call('wait')] },
+          ],
+        }),
+        prompt: 'Build',
+        stopWhen: isStepCount(2),
+        toolCallConcurrency: 1,
+        toolsContext: { build: { label: '' } },
+        tools: {
+          wait,
+          build: tool({
+            inputSchema: z.object({}),
+            contextSchema: z.object({ label: z.string() }).refine(validate),
+            execute: () => 'built',
+          }),
+        },
+      }),
+    ).rejects.toThrow('Type validation failed');
+    expect(validate).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([false, true])(
+    'returns the build result before pausing for approval (previous step: %s)',
+    async previous => {
+      const result = await generateText({
+        model: new MockLanguageModelV4({
+          doGenerate: previous
+            ? [
+                { ...dummyResponseValues, content: [call('build')] },
+                { ...dummyResponseValues, content: [call('deploy')] },
+              ]
+            : [
+                {
+                  ...dummyResponseValues,
+                  content: [call('build'), call('deploy')],
+                },
+              ],
+        }),
+        prompt: 'Build and deploy',
+        stopWhen: isStepCount(3),
+        tools: {
+          wait,
+          build: tool({ inputSchema: z.object({}), execute: () => 'built' }),
+          deploy: tool({
+            inputSchema: z.object({}),
+            needsApproval: true,
+            execute: () => 'deployed',
+          }),
+        },
+      });
+      expect(result.stoppedBy).toBe('approval');
+      expect(result.toolResults).toMatchObject([
+        { toolName: 'build', output: 'built' },
+      ]);
+    },
+  );
+
+  it('aborts foreground work queued behind an unresponsive background tool', async () => {
+    const controller = new AbortController();
+    const list = vi.fn(() => 'listed');
+    const model = new MockLanguageModelV4({
+      doGenerate: [
+        { ...dummyResponseValues, content: [call('build')] },
+        { ...dummyResponseValues, content: [call('list')] },
+      ],
+    });
+    const done = generateText({
+      model,
+      prompt: 'Build',
+      toolCallConcurrency: 1,
+      abortSignal: controller.signal,
+      stopWhen: isStepCount(2),
+      tools: {
+        wait,
+        build: tool({
+          inputSchema: z.object({}),
+          execute: () => new Promise<string>(() => {}),
+        }),
+        list: tool({ inputSchema: z.object({}), execute: list }),
+      },
+    });
+    await vi.waitFor(() => expect(model.doGenerateCalls).toHaveLength(2));
+    controller.abort();
+    await expect(done).rejects.toMatchObject({ name: 'AbortError' });
+    expect(list).not.toHaveBeenCalled();
+  });
+
+  it('keeps async calls and subsequent foreground work within toolCallConcurrency', async () => {
+    const events: string[] = [];
+    const release = new DelayedPromise<void>();
+    const model = new MockLanguageModelV4({
+      doGenerate: [
+        {
+          ...dummyResponseValues,
+          content: [call('build', 'a'), call('build', 'b')],
+        },
+        { ...dummyResponseValues, content: [call('list', 'c')] },
+      ],
+    });
+    const options = {
+      model,
+      prompt: 'Build',
+      toolCallConcurrency: 1,
+      stopWhen: isStepCount(2),
+      tools: {
+        wait,
+        build: tool({
+          inputSchema: z.object({}),
+          execute: async (_, { toolCallId }) => {
+            events.push(toolCallId + ':start');
+            await release.promise;
+            events.push(toolCallId + ':end');
+            return 'built';
+          },
+        }),
+        list: tool({
+          inputSchema: z.object({}),
+          execute: () => events.push('list'),
+        }),
+      },
+    };
+    const done = generateText(options);
+    // The model can take another step while the first build holds the slot.
+    await vi.waitFor(() => expect(model.doGenerateCalls).toHaveLength(2));
+    release.resolve();
+    const result = await done;
+    expect(result.toolResults.map(part => part.toolCallId)).toEqual([
+      'c',
+      'a',
+      'b',
+    ]);
+    expect(events).toEqual(['a:start', 'a:end', 'b:start', 'b:end', 'list']);
+  });
+
+  it.each([
+    'wait',
+    'end turn',
+    'tools disabled',
+    'no active tools',
+    'partial selection',
+  ])('delivers a late result after %s', async mode => {
+    const callsWait = mode === 'wait' || mode === 'partial selection';
+    const job = new DelayedPromise<string>();
+    const model = new MockLanguageModelV4({
+      doGenerate: [
+        { ...dummyResponseValues, content: [call('build')] },
+        {
+          ...dummyResponseValues,
+          content: callsWait
+            ? [call('wait')]
+            : [{ type: 'text', text: 'Working' }],
+        },
+        { ...dummyResponseValues, content: [{ type: 'text', text: 'Done' }] },
+      ],
+    });
+    const result = await generateText({
+      model,
+      prompt: 'Build',
+      stopWhen: isStepCount(4),
+      // The build cannot finish until the model gets a second step.
+      prepareStep: ({ stepNumber }) => {
+        if (stepNumber === 1) {
+          job.resolve('success');
+          if (mode === 'tools disabled') return { toolChoice: 'none' };
+          if (mode === 'no active tools') return { activeTools: [] };
+          if (mode === 'partial selection') return { activeTools: ['list'] };
+        }
+        return {};
+      },
+      tools: {
+        build: tool({
+          inputSchema: z.object({}),
+          execute: () => job.promise,
+        }),
+        list: tool({ inputSchema: z.object({}), execute: () => 'listed' }),
+        wait,
+      },
+    });
+    if (mode === 'partial selection') {
+      expect(model.doGenerateCalls[1].tools?.map(tool => tool.name)).toEqual([
+        'wait',
+        'build',
+        'list',
+      ]);
+    }
+    if (mode === 'no active tools') {
+      expect(model.doGenerateCalls[1]).toMatchObject({
+        tools: [{ name: 'wait' }, { name: 'build' }],
+        toolChoice: { type: 'none' },
+      });
+    }
+    expect(model.doGenerateCalls[1].prompt.at(-1)).toMatchObject({
+      role: 'tool',
+      content: [{ toolCallId: 'build', output: { value: 'running' } }],
+    });
+    expect(model.doGenerateCalls[2].prompt.at(-1)).toMatchObject({
+      role: 'tool',
+      content: [
+        ...(callsWait
+          ? [{ toolCallId: 'wait', output: { value: 'ready' } }]
+          : []),
+        { toolCallId: 'build', output: { value: 'success' } },
+      ],
+    });
+    expect(result.text).toBe('Done');
+  });
+});
+
 describe('abort signal handling', () => {
   it('should reject when the abort signal fires during tool execution', async () => {
     const abortController = new AbortController();
