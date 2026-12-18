@@ -478,6 +478,61 @@ describe('user messages', () => {
     ]);
   });
 
+  it('keeps both tool results before a text attachment in the merged Converse message', async () => {
+    const ids = ['tooluse_A', 'tooluse_B'];
+    const { messages } = await convertToAmazonBedrockChatMessages([
+      {
+        role: 'assistant',
+        content: ids.map(toolCallId => ({
+          type: 'tool-call' as const,
+          toolCallId,
+          toolName: 'lookup',
+          input: {},
+        })),
+      },
+      {
+        role: 'tool',
+        content: ids.map(toolCallId => ({
+          type: 'tool-result' as const,
+          toolCallId,
+          toolName: 'lookup',
+          output: { type: 'json' as const, value: { ok: true } },
+        })),
+      },
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: 'Add a quote step' },
+          {
+            type: 'file',
+            data: { type: 'text', text: 'Quote' },
+            mediaType: 'text/plain',
+            filename: 'template.html',
+          },
+        ],
+      },
+    ]);
+
+    expect(messages).toMatchObject([
+      { role: 'assistant' },
+      {
+        role: 'user',
+        content: [
+          { toolResult: { toolUseId: 'tooluse_A' } },
+          { toolResult: { toolUseId: 'tooluse_B' } },
+          { text: 'Add a quote step' },
+          {
+            document: {
+              format: 'txt',
+              name: 'template',
+              source: { bytes: 'UXVvdGU=' },
+            },
+          },
+        ],
+      },
+    ]);
+  });
+
   it('should sanitize filenames for text document data', async () => {
     const { messages } = await convertToAmazonBedrockChatMessages([
       {

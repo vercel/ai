@@ -1,5 +1,46 @@
 # @ai-sdk/gateway
 
+## 4.0.175
+
+### Patch Changes
+
+- Updated dependencies [d4d07c1]
+- Updated dependencies [38a108e]
+  - @ai-sdk/provider-utils@5.0.96
+
+## 4.0.174
+
+### Patch Changes
+
+- ec3590a: feat(gateway): add `speed` and `allowFallbackFromFast` to `GatewayProviderOptions` and expose the existing `'fast'` `serviceTier` alias for `'priority'` in the SDK types
+- 8918723: Add model IDs for Mistral 5 Flash and Nano.
+
+## 4.0.173
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - @ai-sdk/provider-utils@5.0.95
+
+## 4.0.172
+
+### Patch Changes
+
+- a4d3a8c: feat(provider/typesafe-ai,gateway): add Jev 1.16.0 to the TypeSafe AI and AI Gateway decision model catalogs
+- 799c600: fix(provider/anthropic,gateway): redact Anthropic MCP server authorization tokens in telemetry copies of request and batch bodies
+- e531299: Update `@vercel/oidc` to 6.0.3 so Gateway and Harness can refresh local project tokens through the Vercel CLI with a DPoP login.
+
+## 4.0.171
+
+### Patch Changes
+
+- 8721c4e: Add Arrow 2.5 and Arrow 2.5 Telos to QuiverAI and AI Gateway. Both models support language requests and the direct QuiverAI provider's SVG generation, vectorization, editing, and animation operations.
+
+  Report QuiverAI SVG images as `image/svg+xml` so `generateImage` no longer labels them as PNGs.
+
+- 5af1545: Keep the unused Gateway model catalog out of Turbopack client bundles that import `useChat`.
+
 ## 4.0.170
 
 ### Patch Changes

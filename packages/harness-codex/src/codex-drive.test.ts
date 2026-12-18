@@ -336,6 +336,7 @@ function createContext(options: {
   adapterEvents?: HarnessV2LogAdapterEvent[];
   authentication?: HarnessV2ResolvedAuthentication;
   trustPolicy?: Partial<HarnessV2TrustPolicy>;
+  allowUngatedBuiltinTools?: boolean;
   headers?: Record<string, string>;
 }) {
   const submissions = [...options.submissions];
@@ -461,6 +462,7 @@ function createContext(options: {
       workDirHarnessSettings: false,
       ...options.trustPolicy,
     },
+    allowUngatedBuiltinTools: options.allowUngatedBuiltinTools,
   };
 
   return {
@@ -527,6 +529,7 @@ const toolSettings: HarnessV2TurnSettings = {
  */
 function toolItem(options: {
   id: string;
+  namespace?: string;
   tool: string;
   args: Record<string, unknown>;
   status?: string;
@@ -534,6 +537,7 @@ function toolItem(options: {
   return {
     type: 'dynamicToolCall',
     id: options.id,
+    ...(options.namespace != null && { namespace: options.namespace }),
     tool: options.tool,
     arguments: options.args,
     status: options.status ?? 'inProgress',
@@ -550,27 +554,35 @@ async function callTool(options: {
   send: (message: Message) => void;
   response: (id: string) => Promise<Message>;
   id: string;
+  namespace?: string;
   tool: string;
   args: Record<string, unknown>;
 }): Promise<Message> {
-  const { threadId, turnId, send, response, id, tool, args } = options;
+  const { threadId, turnId, send, response, id, namespace, tool, args } =
+    options;
   const scope = { threadId, turnId };
   send({
     method: 'item/started',
-    params: { ...scope, item: toolItem({ id, tool, args }) },
+    params: { ...scope, item: toolItem({ id, namespace, tool, args }) },
   });
   const answered = response(`request-${id}`);
   send({
     id: `request-${id}`,
     method: 'item/tool/call',
-    params: { ...scope, callId: id, tool, arguments: args },
+    params: {
+      ...scope,
+      callId: id,
+      ...(namespace != null && { namespace }),
+      tool,
+      arguments: args,
+    },
   });
   const answer = await answered;
   send({
     method: 'item/completed',
     params: {
       ...scope,
-      item: toolItem({ id, tool, args, status: 'completed' }),
+      item: toolItem({ id, namespace, tool, args, status: 'completed' }),
     },
   });
   return answer;
@@ -1288,6 +1300,179 @@ describe('CodexDrive', () => {
       'mcp-secret',
     );
     expect(mcpClient.close).toHaveBeenCalled();
+  });
+
+  test('forwards deferLoading: true in dynamicTools namespaces for host tools and MCP servers and omits it when false or undefined', async () => {
+    const answers: Message[] = [];
+    const codex = createFakeCodex({
+      turns: [
+        ({ threadId, turnId, send, response }) => {
+          void (async () => {
+            send({
+              method: 'turn/started',
+              params: { threadId, turn: { id: turnId, status: 'inProgress' } },
+            });
+            answers.push(
+              await callTool({
+                threadId,
+                turnId,
+                send,
+                response,
+                id: 'call-host',
+                namespace: 'host_tools',
+                tool: 'deferred_host',
+                args: { query: 'kb' },
+              }),
+            );
+            answers.push(
+              await callTool({
+                threadId,
+                turnId,
+                send,
+                response,
+                id: 'call-mcp',
+                namespace: 'mcp_docs',
+                tool: 'search',
+                args: { query: 'defer' },
+              }),
+            );
+            textTurn('Done')({ threadId, turnId, send, response });
+          })();
+        },
+      ],
+    });
+    const { context, emitted } = createContext({
+      submissions: [
+        prompt({
+          id: 'p1',
+          text: 'Search deferred tools',
+          turnSettings: {
+            ...settings,
+            activeTools: [
+              {
+                name: 'eager_unset',
+                description: 'Eager host tool (unset)',
+                inputSchema: { type: 'object' },
+              },
+              {
+                name: 'eager_false',
+                description: 'Eager host tool (false)',
+                inputSchema: { type: 'object' },
+                deferLoading: false,
+              },
+              {
+                name: 'deferred_host',
+                description: 'Deferred host tool',
+                inputSchema: { type: 'object' },
+                deferLoading: true,
+              },
+            ],
+            mcpServers: {
+              docs: {
+                url: 'https://mcp.example.com/docs',
+                deferLoading: true,
+              },
+              status: {
+                url: 'https://mcp.example.com/status',
+                deferLoading: false,
+              },
+            },
+          },
+        }),
+      ],
+      codex,
+    });
+    context.executeHostTool.mockResolvedValue({
+      type: 'result',
+      value: { raw: { ok: true } },
+    });
+    context.executeMcpTool.mockImplementation(
+      async (call: {
+        execute: (options: { abortSignal: AbortSignal }) => Promise<unknown>;
+      }) => ({
+        type: 'result',
+        value: await call.execute({
+          abortSignal: new AbortController().signal,
+        }),
+      }),
+    );
+
+    await new CodexDrive({ context, sessionId: 'session-1' }).run();
+
+    const start = requests(codex).find(
+      request => request.method === 'thread/start',
+    );
+    expect(start?.params?.dynamicTools).toEqual([
+      {
+        type: 'function',
+        name: 'eager_unset',
+        description: 'Eager host tool (unset)',
+        inputSchema: { type: 'object' },
+      },
+      {
+        type: 'function',
+        name: 'eager_false',
+        description: 'Eager host tool (false)',
+        inputSchema: { type: 'object' },
+      },
+      {
+        type: 'namespace',
+        name: 'host_tools',
+        description: 'Deferred host tools.',
+        tools: [
+          {
+            type: 'function',
+            name: 'deferred_host',
+            description: 'Deferred host tool',
+            inputSchema: { type: 'object' },
+            deferLoading: true,
+          },
+        ],
+      },
+      {
+        type: 'namespace',
+        name: 'mcp_docs',
+        description: 'Search the docs before answering.',
+        tools: [
+          {
+            type: 'function',
+            name: 'search',
+            description: 'Searches the docs',
+            inputSchema: {
+              type: 'object',
+              properties: { query: { type: 'string' } },
+            },
+            deferLoading: true,
+          },
+        ],
+      },
+      {
+        type: 'function',
+        name: 'mcp_status__search',
+        description: 'Searches the docs',
+        inputSchema: {
+          type: 'object',
+          properties: { query: { type: 'string' } },
+        },
+      },
+    ]);
+    expect(context.executeHostTool.mock.calls[0]?.[0]).toMatchObject({
+      toolCallId: 'call-host',
+      toolName: 'deferred_host',
+      input: { query: 'kb' },
+    });
+    expect(context.executeMcpTool.mock.calls[0]?.[0]).toMatchObject({
+      toolCallId: 'call-mcp',
+      toolName: 'mcp__docs__search',
+      input: { query: 'defer' },
+    });
+    expect(
+      emitted
+        .filter(part => part.type === 'tool-call')
+        .map(part => part.toolName),
+    ).toEqual(['deferred_host', 'mcp__docs__search']);
+    expect(answers[0]?.result).toMatchObject({ success: true });
+    expect(answers[1]?.result).toMatchObject({ success: true });
   });
 
   test('denies a call of an MCP tool whose server a later turn does not have', async () => {
@@ -5626,5 +5811,1321 @@ describe('CodexDrive', () => {
         ],
       ]
     `);
+  });
+
+  test('rejects backgroundTerminals and subAgents unless allowUngatedBuiltinTools is true', async () => {
+    const codex = createFakeCodex({ turns: [] });
+    const harness = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Run work' })],
+      codex,
+      allowUngatedBuiltinTools: false,
+    });
+
+    await expect(
+      new CodexDrive({
+        context: harness.context,
+        sessionId: 'session-1',
+        backgroundTerminals: true,
+      }).run(),
+    ).rejects.toThrow(
+      "Harness 'codex' cannot enable `backgroundTerminals` unless `builtinToolApprovalPolicy` approves all built-in tools unconditionally.",
+    );
+
+    await expect(
+      new CodexDrive({
+        context: harness.context,
+        sessionId: 'session-1',
+        backgroundTerminals: true,
+        subAgents: true,
+      }).run(),
+    ).rejects.toThrow(
+      "Harness 'codex' cannot enable `backgroundTerminals` or `subAgents` unless `builtinToolApprovalPolicy` approves all built-in tools unconditionally.",
+    );
+  });
+
+  test('rejects backgroundTerminals and subAgents when activeBuiltinToolNames restricts tools', async () => {
+    const codex = createFakeCodex({ turns: [] });
+    const harness = createContext({
+      submissions: [
+        prompt({
+          id: 'p1',
+          text: 'Run work',
+          turnSettings: {
+            ...settings,
+            activeBuiltinToolNames: ['shell'],
+          },
+        }),
+      ],
+      codex,
+      allowUngatedBuiltinTools: true,
+    });
+
+    await expect(
+      new CodexDrive({
+        context: harness.context,
+        sessionId: 'session-1',
+        subAgents: true,
+      }).run(),
+    ).rejects.toThrow(
+      "Harness 'codex' cannot enable `subAgents` when built-in tool filtering restricts `activeBuiltinToolNames`.",
+    );
+  });
+
+  test('holds the turn for a background commandExecution, reports late tool-result, and prompts a follow-up turn', async () => {
+    const gate = {
+      type: 'approved' as const,
+      partial: vi.fn(async () => {}),
+      result: vi.fn(async () => {}),
+      error: vi.fn(async () => {}),
+    };
+    const codex = createFakeCodex({
+      turns: [
+        ({ send, response, threadId, turnId }) => {
+          void (async () => {
+            send({
+              method: 'turn/started',
+              params: { threadId, turn: started(turnId) },
+            });
+            send({
+              method: 'item/agentMessage/delta',
+              params: {
+                threadId,
+                turnId,
+                itemId: 'msg-1',
+                delta: 'Started suite in background.',
+              },
+            });
+            send({
+              method: 'item/completed',
+              params: {
+                threadId,
+                turnId,
+                item: {
+                  type: 'agentMessage',
+                  id: 'msg-1',
+                  text: 'Started suite in background.',
+                },
+              },
+            });
+            send({
+              method: 'item/started',
+              params: {
+                threadId,
+                turnId,
+                item: {
+                  type: 'commandExecution',
+                  id: 'cmd-bg-1',
+                  command: 'pnpm test',
+                  cwd: '/work',
+                  status: 'inProgress',
+                  processId: 'pty-1',
+                },
+              },
+            });
+            send({
+              id: 'req-bg-1',
+              method: 'item/commandExecution/requestApproval',
+              params: {
+                threadId,
+                turnId,
+                itemId: 'cmd-bg-1',
+                command: 'pnpm test',
+                cwd: '/work',
+              },
+            });
+            await response('req-bg-1');
+            send({
+              method: 'turn/completed',
+              params: {
+                threadId,
+                turn: { ...started(turnId), status: 'completed' },
+              },
+            });
+            await new Promise(resolve => setTimeout(resolve, 20));
+            send({
+              method: 'item/completed',
+              params: {
+                threadId,
+                turnId,
+                item: {
+                  type: 'commandExecution',
+                  id: 'cmd-bg-1',
+                  command: 'pnpm test',
+                  cwd: '/work',
+                  status: 'completed',
+                  processId: 'pty-1',
+                  exitCode: 0,
+                  aggregatedOutput: 'BG_DONE\n',
+                },
+              },
+            });
+          })();
+        },
+        ({ send, threadId, turnId }) => {
+          send({
+            method: 'turn/started',
+            params: { threadId, turn: started(turnId) },
+          });
+          send({
+            method: 'item/agentMessage/delta',
+            params: {
+              threadId,
+              turnId,
+              itemId: 'msg-2',
+              delta: 'Tests passed: BG_DONE',
+            },
+          });
+          send({
+            method: 'item/completed',
+            params: {
+              threadId,
+              turnId,
+              item: {
+                type: 'agentMessage',
+                id: 'msg-2',
+                text: 'Tests passed: BG_DONE',
+              },
+            },
+          });
+          send({
+            method: 'turn/completed',
+            params: {
+              threadId,
+              turn: { ...started(turnId), status: 'completed' },
+            },
+          });
+        },
+      ],
+    });
+    const harness = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Run tests in background' })],
+      codex,
+      allowUngatedBuiltinTools: true,
+    });
+    harness.context.gateBuiltinTool.mockResolvedValueOnce(gate);
+
+    await new CodexDrive({
+      context: harness.context,
+      sessionId: 'session-1',
+      backgroundTerminals: true,
+    }).run();
+
+    const turnStarts = codex.received.filter(
+      message => message.method === 'turn/start',
+    );
+    const injected = codex.received.filter(
+      message => message.method === 'thread/inject_items',
+    );
+    expect(gate.result).toHaveBeenCalledWith({
+      raw: { exitCode: 0, output: 'BG_DONE\n' },
+      isError: false,
+    });
+    expect(injected).toHaveLength(1);
+    const injectedItems = injected[0]?.params?.items as Array<
+      Record<string, unknown>
+    >;
+    expect(injectedItems).toHaveLength(2);
+    expect(injectedItems[0]?.type).toBe('function_call');
+    expect(injectedItems[0]?.name).toBe('background_work');
+    expect(injectedItems[1]?.type).toBe('function_call_output');
+    expect(injectedItems[1]?.call_id).toBe(injectedItems[0]?.call_id);
+    expect(String(injectedItems[1]?.output)).toContain('pnpm test');
+    expect(String(injectedItems[1]?.output)).toContain('"exitCode": 0');
+    expect(String(injectedItems[1]?.output)).toContain('BG_DONE');
+    expect(turnStarts).toHaveLength(2);
+    expect(JSON.stringify(turnStarts[1]?.params?.input)).not.toContain(
+      'BG_DONE',
+    );
+    expect(JSON.stringify(turnStarts[1]?.params?.input)).not.toContain(
+      'pnpm test',
+    );
+    expect(harness.context.finishStep).toHaveBeenCalledTimes(2);
+    expect(harness.context.finishTurn).toHaveBeenCalledTimes(1);
+    expect(
+      harness.emitted
+        .filter(part => part.type === 'text-delta')
+        .map(part => part.delta),
+    ).toEqual(['Started suite in background.', 'Tests passed: BG_DONE']);
+  });
+
+  test('holds the turn for spawned sub-agents until completion or failed sub-agent turn and coalesces completions', async () => {
+    const codex = createFakeCodex({
+      turns: [
+        ({ send, threadId, turnId }) => {
+          void (async () => {
+            send({
+              method: 'turn/started',
+              params: { threadId, turn: started(turnId) },
+            });
+            send({
+              method: 'item/started',
+              params: {
+                threadId,
+                turnId,
+                item: {
+                  type: 'collabAgentToolCall',
+                  id: 'collab-1',
+                  tool: 'spawnAgent',
+                  senderThreadId: threadId,
+                  receiverThreadIds: ['sub-thread-1', 'sub-thread-2'],
+                  status: 'inProgress',
+                },
+              },
+            });
+            send({
+              method: 'item/completed',
+              params: {
+                threadId,
+                turnId,
+                item: {
+                  type: 'collabAgentToolCall',
+                  id: 'collab-1',
+                  tool: 'spawnAgent',
+                  senderThreadId: threadId,
+                  receiverThreadIds: ['sub-thread-1', 'sub-thread-2'],
+                  status: 'completed',
+                },
+              },
+            });
+            send({
+              method: 'turn/completed',
+              params: {
+                threadId,
+                turn: { ...started(turnId), status: 'completed' },
+              },
+            });
+            await new Promise(resolve => setTimeout(resolve, 20));
+            send({
+              method: 'item/completed',
+              params: {
+                threadId,
+                turnId,
+                item: {
+                  type: 'subAgentActivity',
+                  id: 'sub-act-1',
+                  agentThreadId: 'sub-thread-1',
+                  agentPath: 'root/worker-1',
+                  kind: 'completed',
+                },
+              },
+            });
+            send({
+              method: 'turn/completed',
+              params: {
+                threadId: 'sub-thread-2',
+                turn: {
+                  id: 'sub-turn-2',
+                  status: 'failed',
+                  error: { message: 'worker crashed' },
+                },
+              },
+            });
+          })();
+        },
+        ({ send, threadId, turnId }) => {
+          send({
+            method: 'turn/started',
+            params: { threadId, turn: started(turnId) },
+          });
+          send({
+            method: 'item/agentMessage/delta',
+            params: {
+              threadId,
+              turnId,
+              itemId: 'msg-final',
+              delta: 'Sub-agents handled.',
+            },
+          });
+          send({
+            method: 'item/completed',
+            params: {
+              threadId,
+              turnId,
+              item: {
+                type: 'agentMessage',
+                id: 'msg-final',
+                text: 'Sub-agents handled.',
+              },
+            },
+          });
+          send({
+            method: 'turn/completed',
+            params: {
+              threadId,
+              turn: { ...started(turnId), status: 'completed' },
+            },
+          });
+        },
+      ],
+    });
+    const harness = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Spawn workers' })],
+      codex,
+      allowUngatedBuiltinTools: true,
+    });
+
+    await new CodexDrive({
+      context: harness.context,
+      sessionId: 'session-1',
+      subAgents: true,
+    }).run();
+
+    const turnStarts = codex.received.filter(
+      message => message.method === 'turn/start',
+    );
+    const injected = codex.received.filter(
+      message => message.method === 'thread/inject_items',
+    );
+    expect(injected).toHaveLength(1);
+    const injectedItems = injected[0]?.params?.items as Array<
+      Record<string, unknown>
+    >;
+    expect(String(injectedItems[1]?.output)).toContain('root/worker-1');
+    expect(String(injectedItems[1]?.output)).toContain('sub-thread-1');
+    expect(String(injectedItems[1]?.output)).toContain('sub-thread-2');
+    expect(String(injectedItems[1]?.output)).toContain('worker crashed');
+    expect(turnStarts).toHaveLength(2);
+    expect(JSON.stringify(turnStarts[1]?.params?.input)).not.toContain(
+      'worker crashed',
+    );
+    expect(harness.context.finishTurn).toHaveBeenCalledTimes(1);
+    expect(
+      harness.emitted
+        .filter(part => part.type === 'text-delta')
+        .map(part => part.delta),
+    ).toEqual(['Sub-agents handled.']);
+  });
+
+  test('cancels cleanly while idle waiting for background work', async () => {
+    const codex = createFakeCodex({
+      turns: [
+        ({ send, threadId, turnId }) => {
+          send({
+            method: 'turn/started',
+            params: { threadId, turn: started(turnId) },
+          });
+          send({
+            method: 'item/started',
+            params: {
+              threadId,
+              turnId,
+              item: {
+                type: 'collabAgentToolCall',
+                id: 'collab-cancel',
+                tool: 'spawnAgent',
+                senderThreadId: threadId,
+                receiverThreadIds: ['sub-cancel-1'],
+                status: 'inProgress',
+              },
+            },
+          });
+          send({
+            method: 'turn/completed',
+            params: {
+              threadId,
+              turn: { ...started(turnId), status: 'completed' },
+            },
+          });
+        },
+      ],
+    });
+    const harness = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Spawn worker' })],
+      codex,
+      allowUngatedBuiltinTools: true,
+    });
+
+    const runPromise = new CodexDrive({
+      context: harness.context,
+      sessionId: 'session-1',
+      subAgents: true,
+    }).run();
+
+    await new Promise(resolve => setTimeout(resolve, 25));
+    harness.submissions.push({
+      type: 'submission',
+      id: 'c1',
+      data: { type: 'cancel' },
+    });
+    harness.notify();
+
+    await runPromise;
+
+    expect(harness.context.finishTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        finishReason: { unified: 'cancelled', raw: undefined },
+      }),
+    );
+  });
+
+  test('finishes the turn when background idle wait times out', async () => {
+    const codex = createFakeCodex({
+      turns: [
+        ({ send, threadId, turnId }) => {
+          send({
+            method: 'turn/started',
+            params: { threadId, turn: started(turnId) },
+          });
+          send({
+            method: 'item/started',
+            params: {
+              threadId,
+              turnId,
+              item: {
+                type: 'collabAgentToolCall',
+                id: 'collab-timeout',
+                tool: 'spawnAgent',
+                senderThreadId: threadId,
+                receiverThreadIds: ['sub-timeout-1'],
+                status: 'inProgress',
+              },
+            },
+          });
+          send({
+            method: 'turn/completed',
+            params: {
+              threadId,
+              turn: { ...started(turnId), status: 'completed' },
+            },
+          });
+        },
+      ],
+    });
+    const harness = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Spawn worker' })],
+      codex,
+      allowUngatedBuiltinTools: true,
+    });
+
+    await new CodexDrive({
+      context: harness.context,
+      sessionId: 'session-1',
+      subAgents: true,
+      backgroundIdleTimeoutMs: 25,
+    }).run();
+
+    expect(harness.context.finishTurn).toHaveBeenCalledTimes(1);
+    expect(harness.context.finishTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        finishReason: { unified: 'stop', raw: 'completed' },
+      }),
+    );
+  });
+
+  test('completes a pending sub-agent when its own thread emits turn/completed with status completed', async () => {
+    const codex = createFakeCodex({
+      turns: [
+        ({ send, threadId, turnId }) => {
+          void (async () => {
+            send({
+              method: 'turn/started',
+              params: { threadId, turn: started(turnId) },
+            });
+            send({
+              method: 'item/completed',
+              params: {
+                threadId,
+                turnId,
+                item: {
+                  type: 'collabAgentToolCall',
+                  id: 'collab-complete-1',
+                  tool: 'spawnAgent',
+                  senderThreadId: threadId,
+                  receiverThreadIds: ['sub-thread-completed'],
+                  status: 'completed',
+                },
+              },
+            });
+            send({
+              method: 'turn/completed',
+              params: {
+                threadId,
+                turn: { ...started(turnId), status: 'completed' },
+              },
+            });
+            await new Promise(resolve => setTimeout(resolve, 20));
+            send({
+              method: 'turn/completed',
+              params: {
+                threadId: 'sub-thread-completed',
+                turn: {
+                  id: 'sub-turn-1',
+                  status: 'completed',
+                  error: null,
+                },
+              },
+            });
+          })();
+        },
+        ({ send, threadId, turnId }) => {
+          send({
+            method: 'turn/started',
+            params: { threadId, turn: started(turnId) },
+          });
+          send({
+            method: 'item/agentMessage/delta',
+            params: {
+              threadId,
+              turnId,
+              itemId: 'msg-sub-done',
+              delta: 'Sub-agent finished.',
+            },
+          });
+          send({
+            method: 'item/completed',
+            params: {
+              threadId,
+              turnId,
+              item: {
+                type: 'agentMessage',
+                id: 'msg-sub-done',
+                text: 'Sub-agent finished.',
+              },
+            },
+          });
+          send({
+            method: 'turn/completed',
+            params: {
+              threadId,
+              turn: { ...started(turnId), status: 'completed' },
+            },
+          });
+        },
+      ],
+    });
+    const harness = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Spawn worker' })],
+      codex,
+      allowUngatedBuiltinTools: true,
+    });
+
+    await new CodexDrive({
+      context: harness.context,
+      sessionId: 'session-1',
+      subAgents: true,
+    }).run();
+
+    const turnStarts = codex.received.filter(
+      message => message.method === 'turn/start',
+    );
+    const injected = codex.received.filter(
+      message => message.method === 'thread/inject_items',
+    );
+    expect(injected).toHaveLength(1);
+    const injectedItems = injected[0]?.params?.items as Array<
+      Record<string, unknown>
+    >;
+    expect(String(injectedItems[1]?.output)).toContain('sub-thread-completed');
+    expect(turnStarts).toHaveLength(2);
+    expect(JSON.stringify(turnStarts[1]?.params?.input)).not.toContain(
+      'sub-thread-completed',
+    );
+    expect(harness.context.finishTurn).toHaveBeenCalledTimes(1);
+    expect(
+      harness.emitted
+        .filter(part => part.type === 'text-delta')
+        .map(part => part.delta),
+    ).toEqual(['Sub-agent finished.']);
+  });
+
+  test('re-tracks a completed sub-agent when sendInput assigns it a follow-up task', async () => {
+    const codex = createFakeCodex({
+      turns: [
+        ({ send, threadId, turnId }) => {
+          void (async () => {
+            send({
+              method: 'turn/started',
+              params: { threadId, turn: started(turnId) },
+            });
+            send({
+              method: 'item/completed',
+              params: {
+                threadId,
+                turnId,
+                item: {
+                  type: 'collabAgentToolCall',
+                  id: 'collab-spawn',
+                  tool: 'spawnAgent',
+                  senderThreadId: threadId,
+                  receiverThreadIds: ['sub-reuse-1'],
+                  status: 'completed',
+                },
+              },
+            });
+            send({
+              method: 'turn/completed',
+              params: {
+                threadId,
+                turn: { ...started(turnId), status: 'completed' },
+              },
+            });
+            await new Promise(resolve => setTimeout(resolve, 15));
+            send({
+              method: 'turn/completed',
+              params: {
+                threadId: 'sub-reuse-1',
+                turn: { id: 'sub-turn-1', status: 'completed', error: null },
+              },
+            });
+          })();
+        },
+        ({ send, threadId, turnId }) => {
+          void (async () => {
+            send({
+              method: 'turn/started',
+              params: { threadId, turn: started(turnId) },
+            });
+            send({
+              method: 'item/completed',
+              params: {
+                threadId,
+                turnId,
+                item: {
+                  type: 'collabAgentToolCall',
+                  id: 'collab-send-input',
+                  tool: 'sendInput',
+                  senderThreadId: threadId,
+                  receiverThreadIds: ['sub-reuse-1'],
+                  status: 'completed',
+                },
+              },
+            });
+            send({
+              method: 'turn/completed',
+              params: {
+                threadId,
+                turn: { ...started(turnId), status: 'completed' },
+              },
+            });
+            await new Promise(resolve => setTimeout(resolve, 15));
+            send({
+              method: 'turn/completed',
+              params: {
+                threadId: 'sub-reuse-1',
+                turn: { id: 'sub-turn-2', status: 'completed', error: null },
+              },
+            });
+          })();
+        },
+        ({ send, threadId, turnId }) => {
+          send({
+            method: 'turn/started',
+            params: { threadId, turn: started(turnId) },
+          });
+          send({
+            method: 'item/agentMessage/delta',
+            params: {
+              threadId,
+              turnId,
+              itemId: 'msg-reuse-done',
+              delta: 'Second sub-agent task finished.',
+            },
+          });
+          send({
+            method: 'item/completed',
+            params: {
+              threadId,
+              turnId,
+              item: {
+                type: 'agentMessage',
+                id: 'msg-reuse-done',
+                text: 'Second sub-agent task finished.',
+              },
+            },
+          });
+          send({
+            method: 'turn/completed',
+            params: {
+              threadId,
+              turn: { ...started(turnId), status: 'completed' },
+            },
+          });
+        },
+      ],
+    });
+    const harness = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Run two tasks on sub-agent' })],
+      codex,
+      allowUngatedBuiltinTools: true,
+    });
+
+    await new CodexDrive({
+      context: harness.context,
+      sessionId: 'session-1',
+      subAgents: true,
+    }).run();
+
+    const turnStarts = codex.received.filter(
+      message => message.method === 'turn/start',
+    );
+    expect(turnStarts).toHaveLength(3);
+    expect(harness.context.finishTurn).toHaveBeenCalledTimes(1);
+    expect(
+      harness.emitted
+        .filter(part => part.type === 'text-delta')
+        .map(part => part.delta),
+    ).toEqual(['Second sub-agent task finished.']);
+  });
+
+  test('does not mark an idle steering message delivered when follow-up turn/start fails', async () => {
+    const codex = createFakeCodex({
+      turns: [
+        ({ send, threadId, turnId }) => {
+          send({
+            method: 'turn/started',
+            params: { threadId, turn: started(turnId) },
+          });
+          send({
+            method: 'item/completed',
+            params: {
+              threadId,
+              turnId,
+              item: {
+                type: 'collabAgentToolCall',
+                id: 'collab-steer',
+                tool: 'spawnAgent',
+                senderThreadId: threadId,
+                receiverThreadIds: ['sub-steer-1'],
+                status: 'completed',
+              },
+            },
+          });
+          send({
+            method: 'turn/completed',
+            params: {
+              threadId,
+              turn: { ...started(turnId), status: 'completed' },
+            },
+          });
+        },
+      ],
+    });
+    const origSpawn = codex.spawn;
+    codex.spawn = vi.fn(async opts => {
+      const proc = await origSpawn(opts);
+      let turnStartCount = 0;
+      const origWriter = proc.stdin.getWriter();
+      const decoder = new TextDecoder();
+      const stdin = new WritableStream<Uint8Array>({
+        async write(chunk) {
+          const text = decoder.decode(chunk, { stream: true });
+          if (text.includes('"method":"turn/start"')) {
+            turnStartCount += 1;
+            if (turnStartCount === 2) {
+              await proc.kill();
+              return;
+            }
+          }
+          await origWriter.write(chunk);
+        },
+      });
+      return { ...proc, stdin };
+    });
+    const harness = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Spawn worker' })],
+      codex,
+      allowUngatedBuiltinTools: true,
+    });
+
+    const runPromise = new CodexDrive({
+      context: harness.context,
+      sessionId: 'session-1',
+      subAgents: true,
+    }).run();
+
+    await new Promise(resolve => setTimeout(resolve, 25));
+    harness.submissions.push(steer({ id: 's1', text: 'Also check logs' }));
+    harness.notify();
+
+    await expect(runPromise).rejects.toThrow();
+
+    const steerEffects = harness.context.effect.mock.calls.filter(
+      ([arg]) => arg.name === 'codex.steer',
+    );
+    expect(steerEffects).toHaveLength(0);
+    expect(
+      harness.context.log
+        .getUndeliveredSubmissions()
+        .some(submission => submission.id === 's1'),
+    ).toBe(true);
+  });
+
+  test('evaluates stopWhen before continuing a host turn for background work', async () => {
+    const gate = {
+      type: 'approved' as const,
+      partial: vi.fn(async () => {}),
+      result: vi.fn(async () => {}),
+      error: vi.fn(async () => {}),
+    };
+    const codex = createFakeCodex({
+      turns: [
+        ({ send, response, threadId, turnId }) => {
+          void (async () => {
+            send({
+              method: 'turn/started',
+              params: { threadId, turn: started(turnId) },
+            });
+            send({
+              method: 'item/started',
+              params: {
+                threadId,
+                turnId,
+                item: {
+                  type: 'commandExecution',
+                  id: 'cmd-stop-1',
+                  command: 'pnpm test',
+                  cwd: '/work',
+                  status: 'inProgress',
+                  processId: 'pty-1',
+                },
+              },
+            });
+            send({
+              id: 'req-stop-1',
+              method: 'item/commandExecution/requestApproval',
+              params: {
+                threadId,
+                turnId,
+                itemId: 'cmd-stop-1',
+                command: 'pnpm test',
+                cwd: '/work',
+              },
+            });
+            await response('req-stop-1');
+            send({
+              method: 'thread/tokenUsage/updated',
+              params: { threadId, turnId, tokenUsage: { last: usage } },
+            });
+            send({
+              method: 'item/agentMessage/delta',
+              params: {
+                threadId,
+                turnId,
+                itemId: 'msg-stop-1',
+                delta: 'Running in background.',
+              },
+            });
+            send({
+              method: 'item/completed',
+              params: {
+                threadId,
+                turnId,
+                item: {
+                  type: 'agentMessage',
+                  id: 'msg-stop-1',
+                  text: 'Running in background.',
+                },
+              },
+            });
+            send({
+              method: 'turn/completed',
+              params: {
+                threadId,
+                turn: { ...started(turnId), status: 'completed' },
+              },
+            });
+            await new Promise(resolve => setTimeout(resolve, 20));
+            send({
+              method: 'item/completed',
+              params: {
+                threadId,
+                turnId,
+                item: {
+                  type: 'commandExecution',
+                  id: 'cmd-stop-1',
+                  command: 'pnpm test',
+                  cwd: '/work',
+                  status: 'completed',
+                  processId: 'pty-1',
+                  exitCode: 0,
+                  aggregatedOutput: 'LATE_DONE\n',
+                },
+              },
+            });
+          })();
+        },
+      ],
+    });
+    const yieldController = new AbortController();
+    const harness = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Run tests in background' })],
+      codex,
+      allowUngatedBuiltinTools: true,
+    });
+    harness.context.yieldAbortSignal = yieldController.signal;
+    harness.context.gateBuiltinTool.mockResolvedValueOnce(gate);
+
+    const stepFinishReasons: Array<{ unified: string; raw?: string }> = [];
+    harness.context.finishStep.mockImplementation(async step => {
+      stepFinishReasons.push(step.finishReason);
+      if (
+        stepFinishReasons.length === 2 &&
+        step.finishReason.unified === 'tool-calls'
+      ) {
+        yieldController.abort();
+      }
+    });
+
+    await new CodexDrive({
+      context: harness.context,
+      sessionId: 'session-1',
+      backgroundTerminals: true,
+    }).run();
+
+    const turnStarts = codex.received.filter(
+      message => message.method === 'turn/start',
+    );
+    expect(stepFinishReasons).toEqual([
+      { unified: 'tool-calls', raw: undefined },
+      { unified: 'tool-calls', raw: 'background-work' },
+    ]);
+    expect(turnStarts).toHaveLength(1);
+    expect(harness.context.finishTurn).not.toHaveBeenCalled();
+  });
+
+  test('settles and finishes as cancelled when cancel arrives while finishOpenStep is awaiting', async () => {
+    const codex = createFakeCodex({
+      turns: [
+        ({ send, threadId, turnId }) => {
+          send({
+            method: 'turn/started',
+            params: { threadId, turn: started(turnId) },
+          });
+          send({
+            method: 'item/agentMessage/delta',
+            params: {
+              threadId,
+              turnId,
+              itemId: 'msg-cancel-step',
+              delta: 'Almost done.',
+            },
+          });
+          send({
+            method: 'item/completed',
+            params: {
+              threadId,
+              turnId,
+              item: {
+                type: 'agentMessage',
+                id: 'msg-cancel-step',
+                text: 'Almost done.',
+              },
+            },
+          });
+          send({
+            method: 'turn/completed',
+            params: {
+              threadId,
+              turn: { ...started(turnId), status: 'completed' },
+            },
+          });
+        },
+      ],
+    });
+    const harness = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Say hello' })],
+      codex,
+    });
+    harness.context.finishStep.mockImplementationOnce(async () => {
+      harness.submissions.push({
+        type: 'submission',
+        id: 'c1',
+        data: { type: 'cancel' },
+      });
+      harness.notify();
+    });
+
+    await new CodexDrive({
+      context: harness.context,
+      sessionId: 'session-1',
+    }).run();
+
+    expect(harness.context.finishTurn).toHaveBeenCalledTimes(1);
+    expect(harness.context.finishTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        finishReason: { unified: 'cancelled', raw: undefined },
+      }),
+    );
+  });
+
+  test('forwards sub-agent activity and thread notifications as raw parts when subAgents is enabled', async () => {
+    const codex = createFakeCodex({
+      turns: [
+        ({ send, threadId, turnId }) => {
+          send({
+            method: 'turn/started',
+            params: { threadId, turn: started(turnId) },
+          });
+          send({
+            method: 'item/started',
+            params: {
+              threadId,
+              turnId,
+              item: {
+                type: 'collabAgentToolCall',
+                id: 'collab-1',
+                tool: 'spawnAgent',
+                senderThreadId: threadId,
+                receiverThreadIds: ['subagent-1'],
+                status: 'inProgress',
+              },
+            },
+          });
+          send({
+            method: 'item/started',
+            params: {
+              threadId,
+              turnId,
+              item: {
+                type: 'subAgentActivity',
+                id: 'act-1',
+                agentThreadId: 'subagent-1',
+                agentPath: '/root/helper',
+                kind: 'started',
+              },
+            },
+          });
+          send({
+            method: 'turn/started',
+            params: {
+              threadId: 'subagent-1',
+              turn: started('sub-turn-1'),
+            },
+          });
+          send({
+            method: 'item/completed',
+            params: {
+              threadId: 'subagent-1',
+              turnId: 'sub-turn-1',
+              item: {
+                type: 'commandExecution',
+                id: 'sub-cmd-1',
+                command: 'wc -l sample.txt',
+                cwd: '/work',
+                status: 'completed',
+                aggregatedOutput: '7\n',
+                exitCode: 0,
+              },
+            },
+          });
+          send({
+            method: 'item/agentMessage/delta',
+            params: {
+              threadId: 'subagent-1',
+              turnId: 'sub-turn-1',
+              itemId: 'sub-msg-1',
+              delta: 'subagent delta text',
+            },
+          });
+          send({
+            method: 'turn/completed',
+            params: {
+              threadId: 'subagent-1',
+              turn: { ...started('sub-turn-1'), status: 'completed' },
+            },
+          });
+          send({
+            method: 'item/completed',
+            params: {
+              threadId,
+              turnId,
+              item: {
+                type: 'subAgentActivity',
+                id: 'act-2',
+                agentThreadId: 'subagent-1',
+                agentPath: '/root/helper',
+                kind: 'completed',
+              },
+            },
+          });
+          send({
+            method: 'item/started',
+            params: {
+              threadId,
+              turnId,
+              item: {
+                type: 'collabAgentToolCall',
+                id: 'collab-2',
+                tool: 'wait',
+                senderThreadId: threadId,
+                receiverThreadIds: ['subagent-1'],
+                status: 'completed',
+              },
+            },
+          });
+          send({
+            method: 'item/agentMessage/delta',
+            params: {
+              threadId,
+              turnId,
+              itemId: 'msg-1',
+              delta: 'Main answer: 7 lines.',
+            },
+          });
+          send({
+            method: 'turn/completed',
+            params: {
+              threadId,
+              turn: { ...started(turnId), status: 'completed' },
+            },
+          });
+        },
+        ({ send, threadId, turnId }) => {
+          send({
+            method: 'turn/started',
+            params: { threadId, turn: started(turnId) },
+          });
+          send({
+            method: 'turn/completed',
+            params: {
+              threadId,
+              turn: { ...started(turnId), status: 'completed' },
+            },
+          });
+        },
+      ],
+    });
+    const harness = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Count lines using a subagent' })],
+      codex,
+      allowUngatedBuiltinTools: true,
+    });
+
+    await new CodexDrive({
+      context: harness.context,
+      sessionId: 'session-1',
+      subAgents: true,
+    }).run();
+
+    const rawParts = harness.emitted
+      .filter(part => part.type === 'raw')
+      .map(part => {
+        const value = part.rawValue as {
+          method: string;
+          params: Record<string, unknown>;
+        };
+        return {
+          method: value.method,
+          threadId: value.params.threadId,
+          itemType: (value.params.item as { type?: string } | undefined)?.type,
+        };
+      });
+
+    expect(rawParts).toEqual([
+      {
+        method: 'item/started',
+        threadId: 'thread-1',
+        itemType: 'collabAgentToolCall',
+      },
+      {
+        method: 'item/started',
+        threadId: 'thread-1',
+        itemType: 'subAgentActivity',
+      },
+      {
+        method: 'turn/started',
+        threadId: 'subagent-1',
+        itemType: undefined,
+      },
+      {
+        method: 'item/completed',
+        threadId: 'subagent-1',
+        itemType: 'commandExecution',
+      },
+      {
+        method: 'turn/completed',
+        threadId: 'subagent-1',
+        itemType: undefined,
+      },
+      {
+        method: 'item/completed',
+        threadId: 'thread-1',
+        itemType: 'subAgentActivity',
+      },
+      {
+        method: 'item/started',
+        threadId: 'thread-1',
+        itemType: 'collabAgentToolCall',
+      },
+    ]);
+    expect(
+      harness.emitted
+        .filter(part => part.type === 'text-delta')
+        .map(part => part.delta),
+    ).toEqual(['Main answer: 7 lines.']);
+  });
+
+  test('forwards sub-agent text and reasoning deltas as raw parts when forwardSubagentText is true', async () => {
+    const codex = createFakeCodex({
+      turns: [
+        ({ send, threadId, turnId }) => {
+          send({
+            method: 'turn/started',
+            params: { threadId, turn: started(turnId) },
+          });
+          send({
+            method: 'item/started',
+            params: {
+              threadId,
+              turnId,
+              item: {
+                type: 'subAgentActivity',
+                id: 'act-1',
+                agentThreadId: 'subagent-1',
+                agentPath: '/root/helper',
+                kind: 'started',
+              },
+            },
+          });
+          send({
+            method: 'item/agentMessage/delta',
+            params: {
+              threadId: 'subagent-1',
+              turnId: 'sub-turn-1',
+              itemId: 'sub-msg-1',
+              delta: 'hello from subagent',
+            },
+          });
+          send({
+            method: 'item/reasoning/summaryTextDelta',
+            params: {
+              threadId: 'subagent-1',
+              turnId: 'sub-turn-1',
+              itemId: 'sub-reason-1',
+              delta: 'thinking in subagent',
+            },
+          });
+          send({
+            method: 'turn/completed',
+            params: {
+              threadId,
+              turn: { ...started(turnId), status: 'completed' },
+            },
+          });
+        },
+      ],
+    });
+    const harness = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Run subagent' })],
+      codex,
+      allowUngatedBuiltinTools: true,
+    });
+
+    await new CodexDrive({
+      context: harness.context,
+      sessionId: 'session-1',
+      subAgents: true,
+      forwardSubagentText: true,
+    }).run();
+
+    const rawMethods = harness.emitted
+      .filter(part => part.type === 'raw')
+      .map(part => (part.rawValue as { method: string }).method);
+
+    expect(rawMethods).toEqual([
+      'item/started',
+      'item/agentMessage/delta',
+      'item/reasoning/summaryTextDelta',
+    ]);
   });
 });

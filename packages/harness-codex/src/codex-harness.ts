@@ -22,6 +22,28 @@ export type CodexHarnessSettings = {
    * When `true`, allows Codex to use live web search. Defaults to `false`.
    */
   readonly webSearch?: boolean;
+
+  /**
+   * When `true`, enables Codex's `unified_exec` background terminals and keeps
+   * a turn open until background terminals finish and Codex responds to their
+   * results. Requires an approve-all `builtinToolApprovalPolicy` and no
+   * built-in tool filtering. Defaults to `false`.
+   */
+  readonly backgroundTerminals?: boolean;
+
+  /**
+   * When `true`, enables Codex's `multi_agent` sub-agents and keeps a turn
+   * open until spawned sub-agents finish and Codex responds to their results.
+   * Requires an approve-all `builtinToolApprovalPolicy` and no built-in tool
+   * filtering. Defaults to `false`.
+   */
+  readonly subAgents?: boolean;
+
+  /**
+   * When `true` and `subAgents` is enabled, also forwards sub-agent text and
+   * reasoning delta notifications as `raw` stream parts. Defaults to `false`.
+   */
+  readonly forwardSubagentText?: boolean;
 };
 
 /**
@@ -48,6 +70,9 @@ export function createCodex(
       ? { ...settings.codexConfig }
       : undefined;
   const webSearch = settings?.webSearch;
+  const backgroundTerminals = settings?.backgroundTerminals;
+  const subAgents = settings?.subAgents;
+  const forwardSubagentText = settings?.forwardSubagentText;
   return {
     specificationVersion: 'harness-v2',
     harnessId: CODEX_HARNESS_ID,
@@ -68,6 +93,9 @@ export function createCodex(
         sessionId,
         codexConfig,
         webSearch,
+        backgroundTerminals,
+        subAgents,
+        forwardSubagentText,
       });
       await drive.run();
     },

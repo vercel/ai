@@ -7,6 +7,127 @@ import {
 } from './create-stream-writer';
 import type { SessionDriveOutcome } from './session-drives';
 
+const DEFAULT_MAX_REPLAY_BUFFER_BYTES = 1 * 1024 * 1024;
+const DEFAULT_MAX_REPLAY_BUFFER_RECORDS = 1_000;
+const replayTextEncoder = new TextEncoder();
+
+/**
+ * In-process pub/sub tap connecting a local drive's stream writer to a
+ * same-process `readResponseRecordStream()` consumer.
+ *
+ * Records emitted before the initial subscriber attaches are buffered up to
+ * bounded record and byte limits so none are missed. Once the first subscriber
+ * attaches and drains that buffer, or if the buffer is retired or exceeds its
+ * limits, the buffer is released so long-running drives do not retain every
+ * emitted record in memory; any late subscriber that arrives after the buffer
+ * was released returns `undefined` from `subscribe()` so it can fall back to
+ * the durable World stream.
+ */
+export type LocalDriveStreamTap = {
+  /**
+   * Publishes an accepted stream record synchronously to active subscribers
+   * (or buffers it until the initial subscriber attaches).
+   */
+  publish(options: {
+    record: HarnessAgentStreamPartRecord;
+    bytes?: number;
+  }): void;
+
+  /**
+   * Subscribes to records from this drive. Replays any buffered records in
+   * order and delivers subsequent records synchronously. Returns an
+   * unsubscribe function, or `undefined` if the tap has already released its
+   * initial buffer or completed without retaining replay history.
+   */
+  subscribe(options: {
+    listener: (record: HarnessAgentStreamPartRecord) => void;
+  }): (() => void) | undefined;
+
+  /**
+   * Drops the initial replay buffer without cancelling active subscribers or
+   * marking the tap complete. Subsequent `subscribe()` calls return
+   * `undefined` so readers fall back to the durable World stream.
+   */
+  discardReplayBuffer(): void;
+
+  /**
+   * Marks the tap complete once the drive settles, releasing buffered records
+   * and subscribers.
+   */
+  complete(): void;
+};
+
+/**
+ * Creates a `LocalDriveStreamTap` for one local drive execution.
+ */
+export function createLocalDriveStreamTap(options?: {
+  maxReplayBufferBytes?: number;
+  maxReplayBufferRecords?: number;
+}): LocalDriveStreamTap {
+  const maxReplayBufferBytes =
+    options?.maxReplayBufferBytes ?? DEFAULT_MAX_REPLAY_BUFFER_BYTES;
+  const maxReplayBufferRecords =
+    options?.maxReplayBufferRecords ?? DEFAULT_MAX_REPLAY_BUFFER_RECORDS;
+  const listeners = new Set<(record: HarnessAgentStreamPartRecord) => void>();
+  let replayBuffer: HarnessAgentStreamPartRecord[] | undefined = [];
+  let replayBufferBytes = 0;
+  let completed = false;
+
+  return {
+    publish({ record, bytes }) {
+      if (completed) return;
+      if (replayBuffer != null) {
+        const recordBytes =
+          bytes ?? replayTextEncoder.encode(JSON.stringify(record)).byteLength;
+        if (
+          replayBuffer.length + 1 > maxReplayBufferRecords ||
+          replayBufferBytes + recordBytes > maxReplayBufferBytes
+        ) {
+          replayBuffer = undefined;
+          replayBufferBytes = 0;
+        } else {
+          replayBuffer.push(record);
+          replayBufferBytes += recordBytes;
+        }
+      }
+      for (const listener of [...listeners]) {
+        listener(record);
+      }
+    },
+
+    subscribe({ listener }) {
+      if (completed) return;
+      if (replayBuffer == null) return;
+
+      const buffered = replayBuffer;
+      replayBuffer = undefined;
+      replayBufferBytes = 0;
+      listeners.add(listener);
+
+      for (const record of buffered) {
+        if (!listeners.has(listener)) break;
+        listener(record);
+      }
+
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+
+    discardReplayBuffer() {
+      replayBuffer = undefined;
+      replayBufferBytes = 0;
+    },
+
+    complete() {
+      completed = true;
+      replayBuffer = undefined;
+      replayBufferBytes = 0;
+      listeners.clear();
+    },
+  };
+}
+
 /**
  * Reads the records of one response from the session's World stream, which
  * holds every turn of the session, and returns them as a stream.
@@ -77,6 +198,21 @@ export function readResponseRecordStream(options: {
    * following the session until it settled.
    */
   driveEnd?: Promise<SessionDriveOutcome>;
+
+  /**
+   * Optional in-process stream tap for a local drive. When provided alongside
+   * `driveEnd`, records are delivered synchronously from the local drive
+   * without round-tripping through the World stream; if `driveEnd` resolves to
+   * `'skipped'` or the tap has already released its replay buffer, reading
+   * falls back transparently to the World stream.
+   */
+  localTap?: LocalDriveStreamTap;
+
+  /**
+   * Lazily resolves `startIndex` when falling back from `localTap` to the
+   * World stream. Defaults to `startIndex`.
+   */
+  resolveStartIndex?: () => Promise<number>;
 }): ReadableStream<HarnessAgentStreamPartRecord> {
   const {
     world,
@@ -87,6 +223,8 @@ export function readResponseRecordStream(options: {
     abortSignal,
     driveEnd,
     encryption,
+    localTap,
+    resolveStartIndex,
   } = options;
   const { runId } = session;
   const streamName = session.getStreamName();
@@ -94,6 +232,7 @@ export function readResponseRecordStream(options: {
     startTurnId == null ? undefined : `turn-start:${startTurnId}`;
 
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  let unsubscribeLocalTap: (() => void) | undefined;
   let ended = false;
   let onAbort = (): void => {};
 
@@ -110,6 +249,8 @@ export function readResponseRecordStream(options: {
   const release = (): void => {
     ended = true;
     abortSignal?.removeEventListener('abort', onAbort);
+    unsubscribeLocalTap?.();
+    unsubscribeLocalTap = undefined;
     void reader?.cancel().catch(() => {});
   };
 
@@ -208,6 +349,7 @@ export function readResponseRecordStream(options: {
 
       if (abortSignal != null) {
         if (abortSignal.aborted) {
+          localTap?.discardReplayBuffer();
           close();
           return;
         }
@@ -215,25 +357,19 @@ export function readResponseRecordStream(options: {
         abortSignal.addEventListener('abort', onAbort, { once: true });
       }
 
-      void driveEnd
-        ?.then(async outcome => {
-          if (outcome === 'skipped') {
-            following = true;
-            if (deliveredIdle) close();
-            return;
-          }
-          tailIndex = (await world.streams.getInfo(runId, streamName))
-            .tailIndex;
-          closeIfDrained();
-        })
-        .catch(fail);
-
-      void (async () => {
-        if (driveEnd == null) {
+      const startWorldStreamReader = async (
+        worldStartIndex: number,
+      ): Promise<void> => {
+        lastChunk = worldStartIndex - 1;
+        if (driveEnd == null || following) {
           historyTail = (await world.streams.getInfo(runId, streamName))
             .tailIndex;
         }
-        const stream = await world.streams.get(runId, streamName, startIndex);
+        const stream = await world.streams.get(
+          runId,
+          streamName,
+          worldStartIndex,
+        );
         reader = stream.getReader();
         if (isEnded()) {
           void reader.cancel().catch(() => {});
@@ -270,6 +406,64 @@ export function readResponseRecordStream(options: {
           throw new Error('HarnessAgentStream: truncated storage frame.');
         }
         close();
+      };
+
+      const subscribedTap =
+        localTap != null && driveEnd != null
+          ? localTap.subscribe({
+              listener: record => {
+                if (!isEnded()) deliver(record);
+              },
+            })
+          : undefined;
+
+      if (subscribedTap != null && driveEnd != null) {
+        unsubscribeLocalTap = subscribedTap;
+        void driveEnd
+          .then(async outcome => {
+            unsubscribeLocalTap?.();
+            unsubscribeLocalTap = undefined;
+            if (isEnded()) return;
+            if (outcome === 'ran') {
+              close();
+              return;
+            }
+            following = true;
+            if (deliveredIdle) {
+              close();
+              return;
+            }
+            const fallbackStartIndex =
+              resolveStartIndex != null
+                ? await resolveStartIndex()
+                : startIndex;
+            if (!isEnded()) {
+              await startWorldStreamReader(fallbackStartIndex);
+            }
+          })
+          .catch(fail);
+        return;
+      }
+
+      void driveEnd
+        ?.then(async outcome => {
+          if (outcome === 'skipped') {
+            following = true;
+            if (deliveredIdle) close();
+            return;
+          }
+          tailIndex = (await world.streams.getInfo(runId, streamName))
+            .tailIndex;
+          closeIfDrained();
+        })
+        .catch(fail);
+
+      void (async () => {
+        const effectiveStartIndex =
+          resolveStartIndex != null ? await resolveStartIndex() : startIndex;
+        if (!isEnded()) {
+          await startWorldStreamReader(effectiveStartIndex);
+        }
       })().catch(fail);
     },
 

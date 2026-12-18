@@ -17,8 +17,6 @@ import type * as Upstream from './gateway-upstream-options';
 type GatewayOptions = GatewayProviderOptions & {
   inferenceRegion?: string | Record<string, JSONValue>;
   safetyIdentifier?: string;
-  speed?: 'fast';
-  allowFallbackFromFast?: boolean;
   sessionAffinity?: boolean;
   sessionId?: string;
 };
@@ -29,10 +27,14 @@ type ServingProvider<Row> = Row extends {
   ? P
   : never;
 
+// `'fast'` is accepted wherever `'priority'` is: AI Gateway treats it as an
+// alias.
+type WithFastAlias<TIER> = 'priority' extends TIER ? TIER | 'fast' : TIER;
+
 type ServiceTier<Row> = Row extends { readonly tiers: infer Tiers }
   ? 'flex+priority' extends Tiers[keyof Tiers]
-    ? 'flex' | 'priority'
-    : Extract<Tiers[keyof Tiers], 'flex' | 'priority'>
+    ? 'flex' | 'priority' | 'fast'
+    : WithFastAlias<Extract<Tiers[keyof Tiers], 'flex' | 'priority'>>
   : never;
 
 // Mirrors `buildGatewayNamespaceOptions`: the `gateway` options the catalog

@@ -113,7 +113,7 @@ describe('gatewayModelCatalog', () => {
     }
 
     expect(Object.keys(gatewayModelCatalog).length).toBe(allIds.size);
-    expect(allIds.size).toBe(537);
+    expect(allIds.size).toBe(540);
     for (const id of Object.keys(gatewayModelCatalog)) {
       expect(allIds.has(id), `extra catalog entry ${id}`).toBe(true);
     }
@@ -404,6 +404,7 @@ describe('gatewayModelCatalog', () => {
 
       for (const id of [
         'typesafe-ai/jev',
+        'typesafe-ai/jev-1.16.0',
         'microsoft/decision-1.1',
         'modaic/mo',
         'nace-ai/drex-max-v1.2',

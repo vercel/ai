@@ -39,7 +39,75 @@ describe('createScopedSandboxSession', () => {
     const session = createMockSandboxSession();
     expect(() =>
       createScopedSandboxSession({ session, workDir: 'relative/dir' }),
-    ).toThrow('must be an absolute POSIX path');
+    ).toThrow('must be an absolute path');
+  });
+
+  test('accepts a Windows drive-rooted workDir and resolves relative paths against it', async () => {
+    const base = createMockSandboxSession();
+    const scoped = createScopedSandboxSession({
+      session: base,
+      workDir: 'D:\\Work\\session-1',
+    });
+    await scoped.stat({ path: 'notes.md' });
+    expect(base.stat).toHaveBeenCalledWith({
+      path: 'D:\\Work\\session-1\\notes.md',
+    });
+  });
+
+  test('resolves drive-prefixed paths relative to workDir on a POSIX sandbox', async () => {
+    const base = createMockSandboxSession();
+    const scoped = createScopedSandboxSession({
+      session: base,
+      workDir: '/workspace/session-1',
+    });
+    await scoped.stat({ path: 'C:/../sibling/file.txt' });
+    expect(base.stat).toHaveBeenCalledWith({
+      path: '/workspace/session-1/sibling/file.txt',
+    });
+  });
+
+  test('rejects unsafe and ambiguous Windows path syntax on Windows sandboxes without calling the underlying sandbox', () => {
+    const base = createMockSandboxSession();
+    const scoped = createScopedSandboxSession({
+      session: base,
+      workDir: 'D:\\Work\\session-1',
+    });
+    for (const path of [
+      'AGENTS.md::$DATA',
+      'D:\\Work\\session-1\\AGENTS.md:stream',
+      'AGENTS.md.',
+      'AGENTS.md ',
+      '/tmp/notes.md',
+      '\\tmp\\notes.md',
+      'D:notes.md',
+      '\\\\server\\share\\notes.md',
+    ]) {
+      expect(() => scoped.writeTextFile({ path, content: 'x' })).toThrow(
+        /unsupported Windows path syntax/,
+      );
+    }
+    expect(base.writeTextFile).not.toHaveBeenCalled();
+  });
+
+  test('rejects home-relative paths without calling the underlying sandbox', async () => {
+    const base = createMockSandboxSession();
+    const scoped = createScopedSandboxSession({
+      session: base,
+      workDir: '/workspace/session-1',
+    });
+    for (const path of [
+      '~',
+      '~/',
+      '~/../protected.txt',
+      '~\\..\\protected.txt',
+    ]) {
+      expect(() => scoped.stat({ path })).toThrow(/home-relative paths/);
+      expect(() => scoped.writeTextFile({ path, content: 'x' })).toThrow(
+        /home-relative paths/,
+      );
+    }
+    expect(base.stat).not.toHaveBeenCalled();
+    expect(base.writeTextFile).not.toHaveBeenCalled();
   });
 
   test('resolves relative paths against workDir and preserves absolute paths on all file methods', async () => {

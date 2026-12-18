@@ -1,5 +1,57 @@
 # @ai-sdk/harness-fx
 
+## 2.0.6
+
+### Patch Changes
+
+- e943512: fix(harness-fx): fix Windows keyring path hashing
+- Updated dependencies [d4d07c1]
+- Updated dependencies [13b0b61]
+- Updated dependencies [38a108e]
+- Updated dependencies [20df747]
+  - @ai-sdk/provider-utils@5.0.96
+  - @ai-sdk/harness@2.0.6
+  - @ai-sdk/mcp@2.0.119
+
+## 2.0.5
+
+### Patch Changes
+
+- Updated dependencies [4ed66cc]
+  - @ai-sdk/harness@2.0.5
+
+## 2.0.4
+
+### Patch Changes
+
+- Updated dependencies [af18c7a]
+  - @ai-sdk/harness@2.0.4
+
+## 2.0.3
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - @ai-sdk/harness@2.0.3
+  - @ai-sdk/mcp@2.0.118
+  - @ai-sdk/provider-utils@5.0.95
+
+## 2.0.2
+
+### Patch Changes
+
+- Updated dependencies [a31efcf]
+- Updated dependencies [35f1d45]
+- Updated dependencies [e531299]
+  - @ai-sdk/harness@2.0.2
+
+## 2.0.1
+
+### Patch Changes
+
+- @ai-sdk/harness@2.0.1
+
 ## 2.0.0
 
 ### Major Changes

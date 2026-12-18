@@ -500,6 +500,14 @@ export interface HarnessV2DriveContext {
   readonly trustPolicy: HarnessV2TrustPolicy;
 
   /**
+   * Whether the session's built-in tool approval policy approves all built-in
+   * tools unconditionally, allowing the adapter to enable runtime-native tools
+   * that cannot be gated through `gateBuiltinTool()`. Omitted or `false` means
+   * ungated built-in tools must not be enabled.
+   */
+  readonly allowUngatedBuiltinTools?: boolean;
+
+  /**
    * Normalized additional HTTP headers configured on `HarnessAgentSettings` to
    * send with every model request. Managed headers (`authorization`,
    * `x-api-key`, `user-agent`, `x-client-app`) are rejected by the engine.

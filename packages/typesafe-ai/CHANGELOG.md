@@ -1,5 +1,27 @@
 # @ai-sdk/typesafe-ai
 
+## 3.0.56
+
+### Patch Changes
+
+- Updated dependencies [d4d07c1]
+- Updated dependencies [38a108e]
+  - @ai-sdk/provider-utils@5.0.96
+
+## 3.0.55
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - @ai-sdk/provider-utils@5.0.95
+
+## 3.0.54
+
+### Patch Changes
+
+- a4d3a8c: feat(provider/typesafe-ai,gateway): add Jev 1.16.0 to the TypeSafe AI and AI Gateway decision model catalogs
+
 ## 3.0.53
 
 ### Patch Changes

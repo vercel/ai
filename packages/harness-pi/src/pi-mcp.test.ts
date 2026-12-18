@@ -31,9 +31,9 @@ describe('createPiMcpRuntime', () => {
       expect(names[1]).toMatch(/^mcp__remote__a_b_[a-f0-9]{8}$/);
       expect(names[2]).toHaveLength(64);
       expect(new Set(names).size).toBe(3);
-      expect(runtime.createTools({ catalog }).map(tool => tool.name)).toEqual(
-        names,
-      );
+      expect(
+        runtime.createTools({ catalog }).map(entry => entry.tool.name),
+      ).toEqual(names);
     } finally {
       await runtime.close();
       await server.close();
@@ -190,6 +190,42 @@ describe('createPiMcpRuntime', () => {
       await server.close();
     }
   });
+
+  test('records deferLoading on catalog servers and exposes it on created tools', async () => {
+    const server = await createTestMcpServer();
+    const abortSignal = new AbortController().signal;
+    const runtime = createPiMcpRuntime({
+      mcpServers: {
+        deferred: { url: server.url, deferLoading: true },
+        eager: { url: server.url },
+      },
+      abortSignal,
+    });
+    try {
+      const catalog = await runtime.discover({ abortSignal });
+      expect(
+        catalog.servers.map(item => [item.name, item.deferLoading]),
+      ).toEqual([
+        ['deferred', true],
+        ['eager', undefined],
+      ]);
+      expect(
+        runtime
+          .createTools({ catalog })
+          .map(entry => [
+            entry.tool.name,
+            entry.serverName,
+            entry.deferLoading,
+          ]),
+      ).toEqual([
+        ['mcp__deferred__lookup', 'deferred', true],
+        ['mcp__eager__lookup', 'eager', false],
+      ]);
+    } finally {
+      await runtime.close();
+      await server.close();
+    }
+  });
 });
 
 async function invoke(options: {
@@ -199,6 +235,10 @@ async function invoke(options: {
 }) {
   const { runtime, catalog, abortSignal: signal } = options;
   const tools = await runtime.createTools({ catalog });
-  const result = await tools[0].execute('call-1', { query: 'hello' }, signal);
+  const result = await tools[0].tool.execute(
+    'call-1',
+    { query: 'hello' },
+    signal,
+  );
   return toPiMcpToolValue({ result });
 }

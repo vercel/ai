@@ -2,7 +2,8 @@
 
 These tests install packed SDK packages in a temporary directory outside the
 monorepo and use Node's built-in test runner to execute a Next.js production
-server bundle and a browser-targeted esbuild bundle. They complement unit tests,
+server bundle, a webpack development bundle importing only `DefaultChatTransport`,
+and a browser-targeted esbuild bundle. They complement unit tests,
 the example builds, and the esbuild size checks by executing optimized consumer
 output. The suite does not use Playwright or install a browser.
 
@@ -15,7 +16,7 @@ pnpm test:bundlers -- 4.1.8
 
 The two lanes install Zod 3.25.76 and 4.1.8, the minimum supported versions of
 each major. Each lane exercises both `zod/v3` and `zod/v4`, including the v4
-implementation shipped inside Zod 3. The fixture pins Next.js, React, esbuild,
+implementation shipped inside Zod 3. The fixture pins Next.js, React, webpack, esbuild,
 and its type-checking dependencies; other transitive dependencies resolve at
 install time. No API keys or live model calls are needed.
 
@@ -27,10 +28,14 @@ source aliases, or access to the monorepo's `node_modules` through ancestor path
 `transpilePackages` forces webpack to process the published SDK output in the
 Next.js server bundle.
 
-A structural check guards the Gateway package layout used by Turbopack. It
-checks that the root contains only imports and exports, the runtime entries
-do not import the catalog, and the capability lookup remains exported. The
-suite does not build a Turbopack client application.
+A structural check guards the Gateway and `ai` package layouts used by
+Turbopack. For Gateway, it checks that the root contains only imports and
+exports, the runtime entries do not import the catalog, and the capability
+lookup remains exported. For `ai`, it checks that the root entry contains only
+named imports and exports with no runtime code and that zero-Zod exports
+(`wrapLanguageModel`, `validateModelMessages`, `createUIMessageStreamResponse`,
+and `tool`) bundle with 0 bytes of Zod. The suite does not build a Turbopack
+client application.
 
 The server test exercises JSON Schema conversion, valid and invalid input,
 lazy UI-message validation, and `generateText`/`streamText` through the real
@@ -39,7 +44,7 @@ using Next.js's custom server API on an automatically assigned port, then makes
 an HTTP request. It waits for the server's listening event without startup polling.
 Each `next build` also type-checks the fixture against the installed declarations.
 
-The second test builds the same schema checks with esbuild's browser target,
+The browser test builds the same schema checks with esbuild's browser target,
 minification, and tree shaking enabled, asserts that the output has no external
 imports, then executes it in Node. The schema operations do not need DOM APIs.
 This covers browser-targeted bundling and runtime schema initialization; it does

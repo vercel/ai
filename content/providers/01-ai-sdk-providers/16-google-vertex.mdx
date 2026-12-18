@@ -349,6 +349,11 @@ The following optional provider options are available for Google Vertex models:
   Optional. The name of the cached content used as context to serve the prediction.
   Format: projects/\{project\}/locations/\{location\}/cachedContents/\{cachedContent\}
 
+- **cacheControl** _\{ mode: 'OFF' \}_
+
+  Optional. Controls request-level context caching behavior.
+  Set `{ mode: 'OFF' }` to opt out of implicit cache writes on the request.
+
 - **structuredOutputs** _boolean_
 
   Optional. Enable structured output. Default is true.
@@ -1261,6 +1266,8 @@ const { image } = await generateImage({
   aspectRatio: '1:1',
 });
 ```
+
+When Vertex returns usage metadata, `providerMetadata.googleVertex.usageMetadata` includes the original token counts, including counts by modality when available. The aggregate `usage` totals are unchanged.
 
 Gemini image models also support image editing by providing input images:
 
@@ -2668,6 +2675,7 @@ The following option definitions are generated from the provider catalog.
 | language      | `responseModalities`          | Response modalities to generate.                      |
 | language      | `thinkingConfig`              | Thinking budget, level, and thought output.           |
 | language      | `cachedContent`               | Cached content to use as request context.             |
+| language      | `cacheControl`                | Request-level context caching control.                |
 | language      | `structuredOutputs`           | Whether to send the JSON response schema.             |
 | language      | `safetySettings`              | Safety settings for the request.                      |
 | language      | `threshold`                   | Default threshold for configurable safety categories. |
@@ -2683,6 +2691,7 @@ The following option definitions are generated from the provider catalog.
 | language      | `requestType`                 | Request routing type. Vertex AI only.                 |
 | image         | `thinkingConfig`              | Thinking budget, level, and thought output.           |
 | image         | `cachedContent`               | Cached content to use as request context.             |
+| image         | `cacheControl`                | Request-level context caching control.                |
 | image         | `structuredOutputs`           | Whether to send the JSON response schema.             |
 | image         | `safetySettings`              | Safety settings for the request.                      |
 | image         | `threshold`                   | Default threshold for configurable safety categories. |

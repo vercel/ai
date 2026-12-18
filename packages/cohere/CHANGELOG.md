@@ -1,5 +1,21 @@
 # @ai-sdk/cohere
 
+## 4.0.101
+
+### Patch Changes
+
+- Updated dependencies [d4d07c1]
+- Updated dependencies [38a108e]
+  - @ai-sdk/provider-utils@5.0.96
+
+## 4.0.100
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - @ai-sdk/provider-utils@5.0.95
+
 ## 4.0.99
 
 ### Patch Changes

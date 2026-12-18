@@ -167,7 +167,7 @@
       "tags": ["ci"]
     },
     "check-bundle-size": {
-      "dependsOn": ["^build"],
+      "dependsOn": ["^build", "build"],
       "outputs": ["dist-bundle-check/**"],
       "tags": ["ci"]
     },

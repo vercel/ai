@@ -1,5 +1,31 @@
 # @ai-sdk/quiverai
 
+## 2.0.100
+
+### Patch Changes
+
+- Updated dependencies [d4d07c1]
+- Updated dependencies [38a108e]
+  - @ai-sdk/provider-utils@5.0.96
+  - @ai-sdk/open-responses@2.0.103
+
+## 2.0.99
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - @ai-sdk/open-responses@2.0.102
+  - @ai-sdk/provider-utils@5.0.95
+
+## 2.0.98
+
+### Patch Changes
+
+- 8721c4e: Add Arrow 2.5 and Arrow 2.5 Telos to QuiverAI and AI Gateway. Both models support language requests and the direct QuiverAI provider's SVG generation, vectorization, editing, and animation operations.
+
+  Report QuiverAI SVG images as `image/svg+xml` so `generateImage` no longer labels them as PNGs.
+
 ## 2.0.97
 
 ### Patch Changes

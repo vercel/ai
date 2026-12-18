@@ -197,6 +197,11 @@ The following optional provider options are available for Google models:
   Optional. The name of the cached content used as context to serve the prediction.
   Format: cachedContents/\{cachedContent\}
 
+- **cacheControl** _\{ mode: 'OFF' \}_
+
+  Optional. Controls request-level context caching behavior.
+  Set `{ mode: 'OFF' }` to opt out of implicit cache writes on the request.
+
 - **structuredOutputs** _boolean_
 
   Optional. Enable structured output. Default is true.
@@ -1533,6 +1538,143 @@ contains no text. For payloads without this marker, response completion and
 interruption provide fallback boundaries. These fallback boundaries cannot
 unambiguously associate all delayed transcription fragments. Input item IDs use
 their own sequence and need not match the model's response IDs.
+
+### Video Input
+
+Gemini Live models accept camera or screen frames alongside audio. Send each
+frame with the `input-video-append` client event; the provider forwards it as
+realtime video input:
+
+```ts
+await realtime.sendEvent({
+  type: 'input-video-append',
+  frame: jpegBase64,
+  mediaType: 'image/jpeg',
+});
+```
+
+Send about one frame per second. Google drops frames sent faster than that.
+
+### Gemini Live Interactions API
+
+`gemini-live-1` and `gemini-live-duplex-1` run on the
+[Live Interactions API](https://aistudio.google.com/docs/live-api/live-interactions).
+Select it with the second argument of `.experimental_realtime()`:
+
+```ts
+import { google } from '@ai-sdk/google';
+
+// Turn-based conversation with barge-in (default)
+const live = google.experimental_realtime('gemini-live-1', {
+  api: 'interactions',
+});
+
+// Full-duplex conversation: overlapping audio, no turn boundaries
+const duplex = google.experimental_realtime('gemini-live-duplex-1', {
+  api: 'interactions',
+  conversation: 'continuous',
+});
+```
+
+Without `api: 'interactions'`, `.experimental_realtime()` returns the Gemini Live
+API model shown above.
+
+Live Interactions models support [server-owned connections](/docs/ai-sdk-core/realtime#server-owned-connections)
+over WebSocket: `getServerWebSocketConfig()` returns the
+`/v1beta/interactions/live` endpoint with your API key header. Use one model
+instance per connection, because the first `session-update` creates the
+interaction and later ones update it. `session-close` completes the interaction,
+and the server confirms with a `session-closed` event.
+
+[`experimental_connectRealtime`](/docs/reference/ai-sdk-core/connect-realtime)
+handles the socket for you:
+
+```ts
+import { google } from '@ai-sdk/google';
+import { experimental_connectRealtime as connectRealtime } from 'ai';
+import { WebSocket } from 'ws';
+
+const session = await connectRealtime({
+  model: google.experimental_realtime('gemini-live-duplex-1', {
+    api: 'interactions',
+    conversation: 'continuous',
+  }),
+  sessionConfig: { voice: 'Kore' },
+  webSocket: WebSocket,
+});
+
+await session.send({
+  type: 'input-video-append',
+  frame: jpegBase64,
+  mediaType: 'image/jpeg',
+});
+
+for await (const event of session.events) {
+  if (event.type === 'audio-chunk') playAudio(event.delta);
+}
+```
+
+Configure the session with the normalized session config and
+`providerOptions.google`:
+
+```ts
+import {
+  google,
+  type Experimental_GoogleInteractionsRealtimeModelOptions as GoogleInteractionsRealtimeModelOptions,
+} from '@ai-sdk/google';
+
+const sessionConfig = {
+  instructions: 'You are a concise voice assistant.',
+  voice: 'Kore',
+  providerOptions: {
+    google: {
+      language: 'en-US',
+      googleSearch: true,
+      thinkingConfig: { thinkingLevel: 'low' },
+    } satisfies GoogleInteractionsRealtimeModelOptions,
+  },
+};
+```
+
+The following provider options are available:
+
+- **language** _string_
+
+  Speech language sent with the voice, for example `en-US`.
+
+- **googleSearch** _boolean_
+
+  Adds the built-in Google Search tool to the session.
+
+- **thinkingConfig.thinkingLevel** _'minimal' | 'low' | 'medium' | 'high'_
+
+  Background reasoning depth. `gemini-live-1` defaults to `minimal`;
+  `gemini-live-duplex-1` defaults to `medium` and rejects `minimal`.
+
+The two conversation modes differ:
+
+| Capability                     | `turn-based` (`gemini-live-1`)            | `continuous` (`gemini-live-duplex-1`) |
+| ------------------------------ | ----------------------------------------- | ------------------------------------- |
+| Model audio events             | `audio-delta` / `audio-done` per response | `audio-chunk`                         |
+| Text input                     | Supported                                 | Not supported                         |
+| Manual turn detection          | `turnDetection: { type: 'disabled' }`     | Not supported                         |
+| Mid-session `session-update`   | `instructions` and `tools`                | Custom function `tools` only          |
+| Session time (`session-usage`) | Not reported                              | Cumulative seconds                    |
+
+With manual turn detection, `input-audio-clear` starts a user turn and
+`input-audio-commit` ends it. Turns are delimited by
+`interaction.status_update`: `in_progress` emits `response-created`, and
+`idle` (or another final status) emits `response-done`. Token usage reported in
+`usage_update` events is summed onto that turn's `response-done`. Continuous
+conversations report cumulative session seconds as `session-usage` events and
+on `session-closed`. Other provider events, such as
+`interaction.requires_reconnection` and `step.*`, are emitted as `custom`
+events with the original payload in `raw`.
+
+Over WebSocket, `gemini-live-duplex-1` needs a continuous audio stream: keep
+sending audio (silence when the user is quiet) until you close the session.
+WebRTC and browser client secrets for the Live Interactions API are not
+supported yet.
 
 ### Live Translation
 

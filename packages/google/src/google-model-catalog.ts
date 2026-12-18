@@ -22,6 +22,9 @@ export const googleProviderOptions = {
       description: 'Thinking budget, level, and thought output.',
     },
     cachedContent: { description: 'Cached content to use as request context.' },
+    cacheControl: {
+      description: 'Request-level context caching control.',
+    },
     structuredOutputs: {
       description: 'Whether to send the JSON response schema.',
     },

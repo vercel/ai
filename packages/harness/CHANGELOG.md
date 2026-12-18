@@ -1,5 +1,64 @@
 # @ai-sdk/harness
 
+## 2.0.6
+
+### Patch Changes
+
+- 13b0b61: fix(harness): support Windows paths
+- 20df747: feat(harness): support `deferLoading` on MCP servers config to ensure all its tools are not eagerly loaded where supported by the harness adapter
+- Updated dependencies [808ed47]
+- Updated dependencies [d4d07c1]
+- Updated dependencies [85e5691]
+- Updated dependencies [94e47c0]
+- Updated dependencies [74b142e]
+- Updated dependencies [81bdf5a]
+- Updated dependencies [38a108e]
+- Updated dependencies [298c5ff]
+  - ai@7.1.14
+  - @ai-sdk/provider-utils@5.0.96
+
+## 2.0.5
+
+### Patch Changes
+
+- 4ed66cc: feat(harness): allow opting in to readonly host access for direct provider authentication too, e.g. to read API keys from a host credential store
+- Updated dependencies [24f345b]
+  - ai@7.1.13
+
+## 2.0.4
+
+### Patch Changes
+
+- af18c7a: feat(harness): expose to harness adapters whether they are allowed to run ungated built-in tools
+- Updated dependencies [56dde4b]
+- Updated dependencies [56dde4b]
+  - ai@7.1.12
+
+## 2.0.3
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - ai@7.1.11
+  - @ai-sdk/provider-utils@5.0.95
+
+## 2.0.2
+
+### Patch Changes
+
+- a31efcf: fix(harness): bound local stream tap replay buffer
+- 35f1d45: fix(harness): reduce World RPCs and add in-process stream tap for local drives
+- e531299: Update `@vercel/oidc` to 6.0.3 so Gateway and Harness can refresh local project tokens through the Vercel CLI with a DPoP login.
+  - ai@7.1.10
+
+## 2.0.1
+
+### Patch Changes
+
+- Updated dependencies [105c6d3]
+  - ai@7.1.9
+
 ## 2.0.0
 
 ### Major Changes

@@ -1673,6 +1673,7 @@ and sent to Azure under their Azure model names:
 
 | Model ID             | Azure model          | Notes                                |
 | -------------------- | -------------------- | ------------------------------------ |
+| `mai-transcribe-2.5` | `MAI-Transcribe-2.5` | Supports every option below.         |
 | `mai-transcribe-2`   | `MAI-Transcribe-2`   | Supports every option below.         |
 | `mai-transcribe-1.5` | `MAI-Transcribe-1.5` | Supports `locales` and `phraseList`. |
 
@@ -1916,6 +1917,7 @@ The following provider options are available:
 | `whisper-1`                  | <Check />     | <Check /> | <Check />                                                     | <Check /> | <Check />                                          |
 | `gpt-4o-mini-transcribe`     | <Check />     | <Check /> | <Cross />                                                     | <Cross /> | <Cross />                                          |
 | `gpt-4o-transcribe`          | <Check />     | <Check /> | <Cross />                                                     | <Cross /> | <Cross />                                          |
+| `mai-transcribe-2.5`         | <Check />     | <Cross /> | <Check />                                                     | <Check /> | <Check />                                          |
 | `mai-transcribe-2`           | <Check />     | <Cross /> | <Check />                                                     | <Check /> | <Check />                                          |
 | `mai-transcribe-1.5`         | <Check />     | <Cross /> | <Check />                                                     | <Cross /> | <Check />                                          |
 | `mai-transcribe-2-streaming` | <Cross />     | <Check /> | Conditional: Requires an audio format with a known byte rate. | <Cross /> | Conditional: Reports the configured language hint. |

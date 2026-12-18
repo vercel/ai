@@ -1,5 +1,68 @@
 # ai
 
+## 7.1.14
+
+### Patch Changes
+
+- 808ed47: refactor(ai): deduplicate provider and tool metadata handling in `toUIMessageChunk`
+- d4d07c1: perf(ai): decouple runtime schema validation from JSON Schema converters and drop `zodSchema()` wrapper on internal UI Mini validators, reducing `DefaultChatTransport` / `WebSocketChatTransport` browser bundles by ~38 KiB
+- 85e5691: fix(ai): avoid re-entrant `pipeTo` abort during early `fullStream` cancellation on Node.js 26.15.1+
+- 94e47c0: fix(ai): prevent a circular import when loading `DefaultChatTransport` in webpack development builds and preserve asynchronous validation with classic Zod errors for UI messages and stream chunks
+- 74b142e: perf(ai): lazily initialize internal Zod Mini schemas, remove leaked Zod imports from `.d.ts`, and harden `uiMessageChunkSchema` with single-pass `normalizeJsonValue`
+- 81bdf5a: perf(ai): avoid redundant passthrough `TransformStream` in freshly owned `streamText` and `createAgentUIStream` projections
+- 38a108e: perf(ai): emit a pure re-export `dist/index.js` barrel with split runtime chunks so bundlers tree-shake unused Zod schemas without `@__PURE__` annotations, and lazily initialize `generateId`
+- 298c5ff: perf(ai): combine UI SSE serialization and UTF-8 encoding
+- Updated dependencies [d4d07c1]
+- Updated dependencies [38a108e]
+  - @ai-sdk/provider-utils@5.0.96
+  - @ai-sdk/gateway@4.0.175
+
+## 7.1.13
+
+### Patch Changes
+
+- 24f345b: Start realtime sessions with an empty configuration when `experimental_connectRealtime` is called without `sessionConfig`. If you send the startup event manually, pass `sessionConfig: false` to avoid sending it twice.
+
+## 7.1.12
+
+### Patch Changes
+
+- 56dde4b: feat(ai): add `experimental_connectRealtime` for server-owned realtime connections
+
+  Opens a server-side WebSocket connection to a realtime model, sends the startup event, and returns `send()`, `close()` and an async iterable of normalized server events.
+
+- 56dde4b: Report realtime connection failures and aborts through the event iterator, reject new sends during shutdown, include queued sends in the close timeout, and settle overlapping event reads.
+- Updated dependencies [ec3590a]
+- Updated dependencies [8918723]
+  - @ai-sdk/gateway@4.0.174
+
+## 7.1.11
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - @ai-sdk/gateway@4.0.173
+  - @ai-sdk/provider-utils@5.0.95
+
+## 7.1.10
+
+### Patch Changes
+
+- Updated dependencies [a4d3a8c]
+- Updated dependencies [799c600]
+- Updated dependencies [e531299]
+  - @ai-sdk/gateway@4.0.172
+
+## 7.1.9
+
+### Patch Changes
+
+- 105c6d3: fix(ai): preserve text citations in `streamText` `onLanguageModelCallEnd` content
+- Updated dependencies [8721c4e]
+- Updated dependencies [5af1545]
+  - @ai-sdk/gateway@4.0.171
+
 ## 7.1.8
 
 ### Patch Changes

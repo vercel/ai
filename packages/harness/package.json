@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/harness",
-  "version": "2.0.0",
+  "version": "2.0.6",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
@@ -72,7 +72,7 @@
     "@ai-sdk/provider": "workspace:*",
     "@ai-sdk/provider-utils": "workspace:*",
     "@babel/parser": "^7.29.0",
-    "@vercel/oidc": "3.2.0",
+    "@vercel/oidc": "6.0.4",
     "@workflow/core": "^5.1.0",
     "@workflow/utils": "^5.1.0",
     "@workflow/world": "^5.1.0",

@@ -1,5 +1,53 @@
 # @ai-sdk/tui
 
+## 1.0.205
+
+### Patch Changes
+
+- Updated dependencies [808ed47]
+- Updated dependencies [d4d07c1]
+- Updated dependencies [85e5691]
+- Updated dependencies [94e47c0]
+- Updated dependencies [74b142e]
+- Updated dependencies [81bdf5a]
+- Updated dependencies [38a108e]
+- Updated dependencies [298c5ff]
+  - ai@7.1.14
+
+## 1.0.204
+
+### Patch Changes
+
+- Updated dependencies [24f345b]
+  - ai@7.1.13
+
+## 1.0.203
+
+### Patch Changes
+
+- Updated dependencies [56dde4b]
+- Updated dependencies [56dde4b]
+  - ai@7.1.12
+
+## 1.0.202
+
+### Patch Changes
+
+- ai@7.1.11
+
+## 1.0.201
+
+### Patch Changes
+
+- ai@7.1.10
+
+## 1.0.200
+
+### Patch Changes
+
+- Updated dependencies [105c6d3]
+  - ai@7.1.9
+
 ## 1.0.199
 
 ### Patch Changes

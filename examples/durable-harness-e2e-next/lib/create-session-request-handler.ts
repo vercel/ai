@@ -1,12 +1,12 @@
-import { createSandboxSession } from '@/lib/sandbox';
 import type { StoredAgentSession } from '@/lib/stored-agent-session';
 import type { HarnessAgent } from '@ai-sdk/harness/agent';
 import type { HarnessV2 } from '@ai-sdk/harness';
 import type { ToolSet } from 'ai';
 
 /**
- * Creates the agent session of a chat, with a new sandbox, and returns what
- * the browser stores to continue it. The chat ID becomes the session ID.
+ * Creates the agent session of a chat with a stable sandbox ID (resolved
+ * lazily through `getSandboxSession` on first sandbox access), and returns
+ * what the browser stores to continue it. The chat ID becomes the session ID.
  */
 export function createSessionRequestHandler<
   THarness extends HarnessV2,
@@ -18,10 +18,9 @@ export function createSessionRequestHandler<
       return new Response('Missing chat id', { status: 400 });
     }
 
-    const template = await agent.getSandboxTemplate();
     const session = await agent.createSession({
       sessionId: body.chatId,
-      sandboxSession: await createSandboxSession({ template }),
+      sandboxId: `e2e-${crypto.randomUUID()}`,
     });
 
     return Response.json({

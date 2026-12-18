@@ -1,5 +1,33 @@
 # @ai-sdk/meta
 
+## 3.0.6
+
+### Patch Changes
+
+- 87af305: feat(meta): add Muse Realtime Voice (`muse-realtime-voice-1.0`) realtime model support
+- Updated dependencies [a32f3bd]
+- Updated dependencies [d4d07c1]
+- Updated dependencies [38a108e]
+  - @ai-sdk/openai@4.0.140
+  - @ai-sdk/provider-utils@5.0.96
+
+## 3.0.5
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - @ai-sdk/openai@4.0.139
+  - @ai-sdk/provider-utils@5.0.95
+
+## 3.0.4
+
+### Patch Changes
+
+- 78da9a2: feat(meta): add Muse Video 2 (`muse-video-2.0`) video generation model support
+- Updated dependencies [9d97319]
+  - @ai-sdk/openai@4.0.138
+
 ## 3.0.3
 
 ### Patch Changes

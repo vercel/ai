@@ -106,6 +106,11 @@ export function buildPiSystemPrompt(options: {
    * Hydrated and work-directory skills to list in the `<skills>` section.
    */
   skills?: readonly Skill[];
+
+  /**
+   * Whether Pi's built-in `tool_search` tool is exposed for this turn.
+   */
+  includeToolSearch?: boolean;
 }): string {
   const hostToolNames = new Set(
     (options.settings?.activeTools ?? []).map(spec => spec.name),
@@ -126,6 +131,11 @@ export function buildPiSystemPrompt(options: {
       return snippet ? `- ${name}: ${snippet}` : undefined;
     })
     .filter((line): line is string => line !== undefined);
+  if (options.includeToolSearch === true) {
+    toolLines.push(
+      '- tool_search: Search and load deferred tools so they become available to call',
+    );
+  }
   const toolsBody = `${toolLines.length > 0 ? toolLines.join('\n') : '(none)'}\n\nAdditional tools may be available.`;
 
   const seenRules = new Set<string>();

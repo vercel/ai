@@ -26,6 +26,10 @@ import {
 } from './match-file-path-glob';
 import { resolveSandboxCanonicalPaths } from './resolve-sandbox-canonical-paths';
 import {
+  isValidSandboxHomePath,
+  resolveSandboxToolFilePath,
+} from './sandbox-path';
+import {
   normalizeApprovalStatusValue,
   type ResolvedToolApprovalStatus,
 } from './tool-approval';
@@ -443,28 +447,11 @@ function expandUncollapsedToolFilePath(options: {
   readonly workDir: string;
   readonly homeDir?: string;
 }): string | undefined {
-  const { filePath, workDir, homeDir } = options;
-  if (
-    filePath.length === 0 ||
-    filePath.length > MAX_TOOL_FILE_PATH_LENGTH ||
-    filePath.includes('\0') ||
-    filePath.includes('\\')
-  ) {
-    return undefined;
-  }
-  if (filePath === '~') {
-    return homeDir;
-  }
-  if (filePath.startsWith('~/')) {
-    if (homeDir == null) return undefined;
-    const base = homeDir.endsWith('/') ? homeDir.slice(0, -1) : homeDir;
-    return `${base}/${filePath.slice(2)}`;
-  }
-  if (filePath.startsWith('/')) {
-    return filePath;
-  }
-  const base = workDir.endsWith('/') ? workDir.slice(0, -1) : workDir;
-  return `${base}/${filePath}`;
+  return resolveSandboxToolFilePath({
+    ...options,
+    maxLength: MAX_TOOL_FILE_PATH_LENGTH,
+    collapse: false,
+  });
 }
 
 /**
@@ -581,7 +568,12 @@ async function evaluateFilePathCategory(options: {
   );
   const needsHomeDir =
     hasHomeRule ||
-    filePaths.some(filePath => filePath === '~' || filePath.startsWith('~/'));
+    filePaths.some(
+      filePath =>
+        filePath === '~' ||
+        filePath.startsWith('~/') ||
+        filePath.startsWith('~\\'),
+    );
 
   const [workDir, rawHomeDir] = await Promise.all([
     getWorkDir(),
@@ -592,10 +584,7 @@ async function evaluateFilePathCategory(options: {
       : Promise.resolve(undefined),
   ]);
   const homeDir =
-    rawHomeDir != null &&
-    rawHomeDir.startsWith('/') &&
-    !rawHomeDir.includes('\0') &&
-    !rawHomeDir.includes('\\')
+    rawHomeDir != null && isValidSandboxHomePath(rawHomeDir)
       ? rawHomeDir
       : undefined;
 
@@ -1037,4 +1026,43 @@ export function resolveBuiltinToolApprovalPolicy(options: {
     });
   }
   return policy;
+}
+
+/**
+ * Whether `status` allows a built-in tool call to run without user approval
+ * or denial.
+ */
+function isUnconditionallyApprovedStatus(
+  status: ResolvedToolApprovalStatus,
+): boolean {
+  return status.type === 'not-applicable' || status.type === 'approved';
+}
+
+/**
+ * Returns `true` when `policy` unconditionally approves every built-in tool
+ * call (no default or override status or rule can require user approval or
+ * deny a call).
+ */
+export function allowsUngatedBuiltinTools(options: {
+  /**
+   * Normalized `builtinToolApprovalPolicy`.
+   */
+  policy: NormalizedBuiltinToolApprovalPolicy;
+}): boolean {
+  const { policy } = options;
+  if (!isUnconditionallyApprovedStatus(policy.status)) return false;
+
+  const overrides = [
+    policy.overrides.bashCommands,
+    policy.overrides.fileEdits,
+    policy.overrides.fileReads,
+  ];
+  for (const override of overrides) {
+    if (override == null) continue;
+    if (!isUnconditionallyApprovedStatus(override.status)) return false;
+    for (const rule of override.rules) {
+      if (!isUnconditionallyApprovedStatus(rule.status)) return false;
+    }
+  }
+  return true;
 }

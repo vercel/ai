@@ -18,22 +18,20 @@ export const builtinToolApprovalPolicy: BuiltinToolApprovalPolicy = {
         { path: '/**/.env*', status: 'denied' },
       ],
     },
+    /*
+     * Only auto-approve shell commands that cannot read or write arbitrary file
+     * contents. `fileReads` and `fileEdits` rules (such as `/**\/.env*`) only
+     * apply to dedicated file tools, so file-reading commands and unrestricted
+     * `git` flag prefixes (e.g. `git log -p`, `git log --output=...`) must
+     * remain under `user-approval`.
+     */
     bashCommands: {
       status: 'user-approval',
       rules: [
         { prefix: ['ls'], status: 'approved' },
-        { prefix: ['pwd'], status: 'approved' },
-        { prefix: ['cat'], status: 'approved' },
-        { prefix: ['head'], status: 'approved' },
-        { prefix: ['tail'], status: 'approved' },
-        { prefix: ['wc'], status: 'approved' },
-        { prefix: ['rg'], status: 'approved' },
-        { prefix: ['grep'], status: 'approved' },
+        { exact: ['pwd'], status: 'approved' },
         { prefix: ['which'], status: 'approved' },
-        {
-          prefix: ['git', ['status', 'diff', 'log', 'branch', 'show']],
-          status: 'approved',
-        },
+        { exact: ['git', 'status'], status: 'approved' },
       ],
     },
   },

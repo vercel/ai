@@ -1,5 +1,32 @@
 # @ai-sdk/openai
 
+## 4.0.140
+
+### Patch Changes
+
+- a32f3bd: Preserve reasoning effort for OpenAI reasoning models accessed through Amazon Bedrock.
+- Updated dependencies [d4d07c1]
+- Updated dependencies [38a108e]
+  - @ai-sdk/provider-utils@5.0.96
+
+## 4.0.139
+
+### Patch Changes
+
+- afb8e01: feat(realtime): add `input-video-append` client event for streaming video frames to realtime models
+
+  The Google realtime model sends frames as Gemini Live realtime video input. OpenAI and xAI realtime models drop video frames, and other realtime models reject them as unsupported.
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - @ai-sdk/provider-utils@5.0.95
+
+## 4.0.138
+
+### Patch Changes
+
+- 9d97319: feat(openai): support `outputFormat: 'svg'` for GPT Image 2.6 generation
+
 ## 4.0.137
 
 ### Patch Changes

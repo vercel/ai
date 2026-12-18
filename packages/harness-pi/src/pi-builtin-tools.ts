@@ -38,6 +38,11 @@ import {
   expandSandboxHome,
 } from './pi-sandbox-operations';
 import { toJSONObject } from './to-json-value';
+import {
+  PI_TOOL_SEARCH_TOOL_NAME,
+  type PiToolSearchInput,
+  type PiToolSearchOutput,
+} from './pi-tool-search';
 
 /**
  * Parameter schemas of Pi's built-in tools, keyed by tool name.
@@ -278,6 +283,47 @@ export const PI_BUILTIN_TOOLS = {
       kind: 'listDirectory',
       getDirPath: input => input.path ?? '',
     },
+  }),
+  [PI_TOOL_SEARCH_TOOL_NAME]: harnessV2BuiltinTool({
+    description:
+      'Search deferred tools by name, server, or description and load matching tools so they can be called on the next step.',
+    inputSchema: jsonSchema<PiToolSearchInput>({
+      type: 'object',
+      properties: {
+        query: {
+          type: 'string',
+          description: 'Search query or tool name keywords.',
+        },
+        limit: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 20,
+          description: 'Maximum number of matching tools to load (default: 8).',
+        },
+      },
+      required: ['query'],
+      additionalProperties: false,
+    }),
+    outputSchema: jsonSchema<PiToolSearchOutput>({
+      type: 'object',
+      properties: {
+        loaded: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              name: { type: 'string' },
+              description: { type: 'string' },
+            },
+            required: ['name', 'description'],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ['loaded'],
+      additionalProperties: false,
+    }),
+    replay: 'safe',
   }),
   askUserQuestions: HARNESS_V2_QUESTIONS_TOOL,
 };

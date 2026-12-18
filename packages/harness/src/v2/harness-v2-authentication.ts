@@ -31,6 +31,37 @@ export type HarnessV2LoginToken = {
 };
 
 /**
+ * Read-only local host user credential store (such as `$HOME` config files or
+ * a helper command), invoked only when the caller explicitly opts in via
+ * `readHostUserCredentials: true`.
+ */
+export type HarnessV2ReadonlyHostUserStore<TValue> = {
+  /**
+   * Reads a credential from the local OS user's credential store.
+   */
+  readonly read: (options: {
+    readonly env: Readonly<Record<string, string | undefined>>;
+  }) => PromiseLike<TValue | undefined> | TValue | undefined;
+};
+
+/**
+ * Local host user credential store for login tokens (such as `$HOME` files or
+ * OS keyring), with optional persistence for refreshed OAuth tokens. Invoked
+ * only when the caller explicitly opts in via `readHostUserCredentials: true`.
+ */
+export type HarnessV2LoginHostUserStore =
+  HarnessV2ReadonlyHostUserStore<HarnessV2LoginToken> & {
+    /**
+     * Persists a refreshed login token back to the local OS user's credential
+     * store.
+     */
+    readonly write?: (options: {
+      readonly token: HarnessV2LoginToken;
+      readonly env: Readonly<Record<string, string | undefined>>;
+    }) => PromiseLike<void>;
+  };
+
+/**
  * Declarative configuration for one direct API-key provider supported by a
  * `HarnessV2` adapter.
  */
@@ -46,6 +77,13 @@ export type HarnessV2DirectProviderAuthentication = {
    * organization ID) forwarded in `resolved.env` when set.
    */
   readonly extraEnvVars?: ReadonlyArray<string>;
+
+  /**
+   * Optional local host user credential store (such as a CLI config file or
+   * helper command), invoked only when no key is found in `apiKeyEnvVars`
+   * and the caller explicitly opts in via `readHostUserCredentials: true`.
+   */
+  readonly hostUserStore?: HarnessV2ReadonlyHostUserStore<string>;
 };
 
 /**
@@ -110,23 +148,7 @@ export type HarnessV2LoginProviderAuthentication = {
    * Optional local host user credential store (such as `$HOME` files or OS
    * keyring), invoked only when the caller explicitly opts in.
    */
-  readonly hostUserStore?: {
-    /**
-     * Reads a login token from the local OS user's credential store.
-     */
-    readonly read: (options: {
-      readonly env: Readonly<Record<string, string | undefined>>;
-    }) => PromiseLike<HarnessV2LoginToken | undefined>;
-
-    /**
-     * Persists a refreshed login token back to the local OS user's credential
-     * store.
-     */
-    readonly write?: (options: {
-      readonly token: HarnessV2LoginToken;
-      readonly env: Readonly<Record<string, string | undefined>>;
-    }) => PromiseLike<void>;
-  };
+  readonly hostUserStore?: HarnessV2LoginHostUserStore;
 };
 
 /**

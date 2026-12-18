@@ -3936,19 +3936,12 @@ class DefaultStreamTextResult<
   }
 
   get textStream(): AsyncIterableStream<string> {
-    return this.asIterableStream(toTextStream({ stream: this.stream }));
-  }
-
-  private asIterableStream<T>(
-    stream: ReadableStream<T>,
-  ): AsyncIterableStream<T> {
-    return this.retention.replay
-      ? createAsyncIterableStream(stream)
-      : asAsyncIterableStream(stream);
+    return asAsyncIterableStream(toTextStream({ stream: this.stream }));
   }
 
   get stream(): AsyncIterableStream<TextStreamPart<TOOLS>> {
-    return this.asIterableStream(
+    // Each reader owns a fresh projection, even when the source is replayable.
+    return asAsyncIterableStream(
       this.teeStream().pipeThrough(
         new TransformStream<
           EnrichedStreamPart<TOOLS, InferPartialOutput<OUTPUT>>,
@@ -4021,7 +4014,7 @@ class DefaultStreamTextResult<
           'partialOutputStream without an explicit output specification with experimental_streamTextLowMemory',
       });
     }
-    return this.asIterableStream(
+    return asAsyncIterableStream(
       this.teeStream().pipeThrough(
         new TransformStream<
           EnrichedStreamPart<TOOLS, InferPartialOutput<OUTPUT>>,
@@ -4048,7 +4041,11 @@ class DefaultStreamTextResult<
       });
     }
 
-    return this.asIterableStream(this.teeStream().pipeThrough(transform));
+    // Custom output specifications can supply their own readable stream.
+    const stream = this.teeStream().pipeThrough(transform);
+    return this.retention.replay
+      ? createAsyncIterableStream(stream)
+      : asAsyncIterableStream(stream);
   }
 
   private getOutputPromise(): Promise<InferCompleteOutput<OUTPUT>> {
@@ -4094,7 +4091,7 @@ class DefaultStreamTextResult<
   }: UIMessageStreamOptions<UI_MESSAGE> = {}): AsyncIterableStream<
     InferUIMessageChunk<UI_MESSAGE>
   > {
-    return createAsyncIterableStream(
+    return asAsyncIterableStream(
       toUIMessageStreamHelper({
         stream: this.stream,
         tools: this.tools,

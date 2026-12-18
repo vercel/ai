@@ -16,6 +16,7 @@ import {
   createStreamWriter,
   decodeStreamRecords,
   type HarnessAgentStreamPart,
+  type HarnessAgentStreamPartRecord,
 } from './create-stream-writer';
 
 const encryption = {
@@ -348,6 +349,33 @@ describe('createStreamWriter', () => {
     ).toThrow(TypeError);
     await writer.flush();
     expect(writeSpy).not.toHaveBeenCalled();
+  });
+
+  test('passes a cloned snapshot and encoded byte size to onEmit so later mutations do not alter live records', async () => {
+    const emitted: Array<{
+      record: HarnessAgentStreamPartRecord;
+      bytes: number;
+    }> = [];
+    const world = new InMemoryWorld();
+    const abortController = new AbortController();
+    const writer = createStreamWriter({
+      encryption,
+      world,
+      session,
+      abortSignal: abortController.signal,
+      onEmit: event => emitted.push(event),
+    });
+
+    const payload = { nested: ['original'] };
+    writer.unsafeEmit({ type: 'raw', rawValue: payload });
+    payload.nested.push('mutated');
+
+    expect(emitted).toHaveLength(1);
+    expect(emitted[0].record).toEqual({
+      part: { type: 'raw', rawValue: { nested: ['original'] } },
+    });
+    expect(emitted[0].bytes).toBeGreaterThan(0);
+    await writer.flush();
   });
 });
 

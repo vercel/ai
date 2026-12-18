@@ -116,14 +116,15 @@ pnpm tsx src/stream-text/openai/basic.ts    # Run a specific example
 
 ## Import Patterns
 
-| What                                          | Import From                                   |
-| --------------------------------------------- | --------------------------------------------- |
-| Core functions (`generateText`, `streamText`) | `ai`                                          |
-| Tool/schema utilities (`tool`, `jsonSchema`)  | `ai`                                          |
-| Provider implementations                      | `@ai-sdk/<provider>` (e.g., `@ai-sdk/openai`) |
-| Error classes                                 | `ai` (re-exports from `@ai-sdk/provider`)     |
-| Provider type interfaces (`LanguageModelV4`)  | `@ai-sdk/provider`                            |
-| Provider implementation utilities             | `@ai-sdk/provider-utils`                      |
+| What                                          | Import From                                                         |
+| --------------------------------------------- | ------------------------------------------------------------------- |
+| Core functions (`generateText`, `streamText`) | `ai`                                                                |
+| Client-side UI utilities, transports & types  | `ai/ui` (e.g., `DefaultChatTransport`, `UIMessage`, `isToolUIPart`) |
+| Tool/schema utilities (`tool`, `jsonSchema`)  | `ai`                                                                |
+| Provider implementations                      | `@ai-sdk/<provider>` (e.g., `@ai-sdk/openai`)                       |
+| Error classes                                 | `ai` (re-exports from `@ai-sdk/provider`)                           |
+| Provider type interfaces (`LanguageModelV4`)  | `@ai-sdk/provider`                                                  |
+| Provider implementation utilities             | `@ai-sdk/provider-utils`                                            |
 
 ## Coding Standards
 

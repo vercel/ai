@@ -1,4 +1,3 @@
-import { posix } from 'node:path';
 import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
 import type { HarnessV2NetworkSandboxSession } from '../../../v2/harness-v2-network-sandbox-session';
 import type { HarnessAgentSandboxConfig } from '../../harness-agent-settings';
@@ -6,6 +5,11 @@ import {
   createScopedSandboxSession,
   restrictSandboxSession,
 } from './create-scoped-sandbox-session';
+import {
+  dirnameSandboxPath,
+  joinSandboxPath,
+  normalizeSandboxRootPath,
+} from './sandbox-path';
 
 const BOOTSTRAP_COMMAND_MAX_OUTPUT_LENGTH = 8192;
 const BOOTSTRAP_LOCK_POLL_INTERVAL_MS = 50;
@@ -64,7 +68,7 @@ async function runSandboxOnBootstrapLocked(options: {
     return;
   }
 
-  const markerDir = posix.dirname(markerPath);
+  const markerDir = dirnameSandboxPath(markerPath);
   const lockPath = `${markerPath}.lock`;
   const markerDirResult = await session.run({
     command: 'mkdir -p "$MARKER_DIR"',
@@ -119,7 +123,7 @@ async function runSandboxOnBootstrapLocked(options: {
     const bootstrapWorkDir =
       workDir == null
         ? defaultWorkingDirectory
-        : posix.join(defaultWorkingDirectory, workDir);
+        : joinSandboxPath({ base: defaultWorkingDirectory, paths: [workDir] });
 
     const mkdirResult = await session.run({
       command: 'mkdir -p "$WORK_DIR"',
@@ -251,12 +255,10 @@ async function resolveOnBootstrapMarkerPath(options: {
     session: options.session,
     abortSignal: options.abortSignal,
   });
-  return posix.join(
-    homeDir,
-    '.ai-sdk-harness',
-    '.on-bootstrap',
-    `${filename}.ok`,
-  );
+  return joinSandboxPath({
+    base: homeDir,
+    paths: ['.ai-sdk-harness', '.on-bootstrap', `${filename}.ok`],
+  });
 }
 
 /**
@@ -283,13 +285,14 @@ export async function resolveSandboxHomeDir(options: {
       `Failed to resolve sandbox home directory (exit ${result.exitCode}): ${result.stderr || result.stdout}`,
     );
   }
-  const home = result.stdout.trim();
-  if (!posix.isAbsolute(home)) {
+  const rawHome = result.stdout.trim();
+  const home = normalizeSandboxRootPath(rawHome);
+  if (home == null) {
     throw new Error(
-      `Failed to resolve sandbox home directory: expected an absolute path, got ${JSON.stringify(home)}.`,
+      `Failed to resolve sandbox home directory: expected an absolute path, got ${JSON.stringify(rawHome)}.`,
     );
   }
-  return home === '/' ? '/' : home.replace(/\/+$/, '');
+  return home;
 }
 
 /**
@@ -320,11 +323,12 @@ async function resolveDefaultWorkingDirectory(options: {
       `Failed to resolve sandbox default working directory (exit ${result.exitCode}): ${result.stderr || result.stdout}`,
     );
   }
-  const cwd = result.stdout.trim();
-  if (!posix.isAbsolute(cwd)) {
+  const rawCwd = result.stdout.trim();
+  const cwd = normalizeSandboxRootPath(rawCwd);
+  if (cwd == null) {
     throw new Error(
-      `Failed to resolve sandbox default working directory: expected an absolute path, got ${JSON.stringify(cwd)}.`,
+      `Failed to resolve sandbox default working directory: expected an absolute path, got ${JSON.stringify(rawCwd)}.`,
     );
   }
-  return cwd === '/' ? '/' : cwd.replace(/\/+$/, '');
+  return cwd;
 }

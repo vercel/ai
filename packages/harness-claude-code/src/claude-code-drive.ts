@@ -74,8 +74,7 @@ import {
 } from './claude-code-mcp';
 import {
   ClaudeCodeInput,
-  createClaudeCodeUserMessage,
-  toClaudeCodeUserContent,
+  createClaudeCodeUserMessages,
 } from './claude-code-messages';
 import { createSandboxSpawn } from './claude-code-process';
 import { hydrateClaudeCodeSandboxSkills } from './claude-code-skills';
@@ -596,11 +595,9 @@ export class ClaudeCodeDrive {
     if (turn == null) return;
     await this.runTurn({
       turn,
-      initialMessage: createClaudeCodeUserMessage({
-        content: toClaudeCodeUserContent({
-          messages: submissions.map(submission => getMessage(submission)),
-        }),
-        uuid: randomUUID(),
+      initialMessages: createClaudeCodeUserMessages({
+        messages: submissions.map(submission => getMessage(submission)),
+        createUuid: randomUUID,
       }),
       resume: this.getLatestSessionId(),
     });
@@ -629,13 +626,9 @@ export class ClaudeCodeDrive {
     if (sessionId == null) {
       await this.runTurn({
         turn,
-        initialMessage: createClaudeCodeUserMessage({
-          content: toClaudeCodeUserContent({
-            messages: turn.submissions.map(submission =>
-              getMessage(submission),
-            ),
-          }),
-          uuid: randomUUID(),
+        initialMessages: createClaudeCodeUserMessages({
+          messages: turn.submissions.map(submission => getMessage(submission)),
+          createUuid: randomUUID,
         }),
         resume: this.getLatestSessionId(),
       });
@@ -766,9 +759,17 @@ export class ClaudeCodeDrive {
       }
       await this.runTurn({
         turn,
-        initialMessage: createClaudeCodeUserMessage({
-          content: CONTINUE_MESSAGE,
-          uuid: randomUUID(),
+        initialMessages: createClaudeCodeUserMessages({
+          messages: [
+            {
+              role: 'user',
+              content: CONTINUE_MESSAGE,
+              providerOptions: {
+                claudeCode: { isSynthetic: true, clientComposed: true },
+              },
+            },
+          ],
+          createUuid: randomUUID,
         }),
         resume: sessionId,
       });
@@ -788,11 +789,26 @@ export class ClaudeCodeDrive {
       }
       outcomes.push(describePendingToolOutcome({ pendingTool, output }));
     }
+    if (this.hasUnfinishedStepForPendingTools({ turnKey, pendingTools })) {
+      await this.finishStep({
+        turnKey,
+        finishReason: { unified: 'tool-calls', raw: undefined },
+        usage: createEmptyHarnessV2Usage(),
+      });
+    }
     await this.runTurn({
       turn,
-      initialMessage: createClaudeCodeUserMessage({
-        content: outcomes.join('\n\n'),
-        uuid: randomUUID(),
+      initialMessages: createClaudeCodeUserMessages({
+        messages: [
+          {
+            role: 'user',
+            content: outcomes.join('\n\n'),
+            providerOptions: {
+              claudeCode: { isSynthetic: true, clientComposed: true },
+            },
+          },
+        ],
+        createUuid: randomUUID,
       }),
       resume: sessionId,
       onStart: async () => {
@@ -813,7 +829,7 @@ export class ClaudeCodeDrive {
    */
   private async runTurn(options: {
     turn: HarnessV2LogTurn;
-    initialMessage?: SDKUserMessage;
+    initialMessages?: ReadonlyArray<SDKUserMessage>;
     resume?: string;
     deniedDeferredTool?: { toolUseId: string; reason: string };
 
@@ -873,8 +889,10 @@ export class ClaudeCodeDrive {
     }
 
     const input = new ClaudeCodeInput();
-    if (options.initialMessage != null) {
-      input.push(options.initialMessage);
+    if (options.initialMessages != null) {
+      for (const message of options.initialMessages) {
+        input.push(message);
+      }
     }
     this.input = input;
 
@@ -948,6 +966,7 @@ export class ClaudeCodeDrive {
               ],
         mcpServers: getMcpServers({
           tools: settings.activeTools,
+          mcpServers: settings.mcpServers,
           hostToolResults,
           mcp,
         }),
@@ -1620,6 +1639,35 @@ export class ClaudeCodeDrive {
   }
 
   /**
+   * Whether any pending host tool call of a turn has no subsequent finished
+   * step event in the log, meaning the drive crashed before finishing its step.
+   */
+  private hasUnfinishedStepForPendingTools(options: {
+    turnKey: string;
+    pendingTools: ReadonlyArray<PendingTool>;
+  }): boolean {
+    const pendingIds = new Set(
+      options.pendingTools.map(tool => tool.toolUseId),
+    );
+    const openIds = new Set<string>();
+    for (const event of this.context.log.getAdapterEvents()) {
+      const data = event.data as { turnKey?: unknown; toolUseId?: unknown };
+      if (data.turnKey !== options.turnKey) continue;
+      if (
+        (event.type === HOST_TOOL_EVENT_TYPE ||
+          event.type === PENDING_TOOL_EVENT_TYPE) &&
+        typeof data.toolUseId === 'string' &&
+        pendingIds.has(data.toolUseId)
+      ) {
+        openIds.add(data.toolUseId);
+      } else if (event.type === STEP_EVENT_TYPE) {
+        openIds.clear();
+      }
+    }
+    return openIds.size > 0;
+  }
+
+  /**
    * Returns the latest deferred built-in tool call of a turn that has not yet
    * been resumed, if any.
    */
@@ -1749,17 +1797,17 @@ export class ClaudeCodeDrive {
     });
     if (output.type !== 'result' || this.input !== input) return;
 
-    const uuid = randomUUID();
-    this.pushedSteers.set(uuid, false);
-    input.push(
-      createClaudeCodeUserMessage({
-        content: toClaudeCodeUserContent({
-          messages: steers.map(steer => getMessage(steer)),
-        }),
-        uuid,
-        steer: true,
-      }),
-    );
+    const messages = createClaudeCodeUserMessages({
+      messages: steers.map(steer => getMessage(steer)),
+      createUuid: randomUUID,
+      steer: true,
+    });
+    for (const message of messages) {
+      if (message.uuid != null) {
+        this.pushedSteers.set(message.uuid, false);
+      }
+      input.push(message);
+    }
   }
 
   /**
@@ -1962,10 +2010,11 @@ type TurnMcp = {
  */
 function getMcpServers(options: {
   tools: HarnessV2TurnSettings['activeTools'];
+  mcpServers?: HarnessV2TurnSettings['mcpServers'];
   hostToolResults: HostToolResults;
   mcp?: TurnMcp;
 }): NonNullable<Options['mcpServers']> {
-  const { tools, hostToolResults, mcp } = options;
+  const { tools, mcpServers, hostToolResults, mcp } = options;
   const servers: NonNullable<Options['mcpServers']> = Object.create(null);
   if (tools.length > 0) {
     servers[HOST_TOOL_SERVER_NAME] = createToolServer({
@@ -1977,7 +2026,10 @@ function getMcpServers(options: {
   for (const server of mcp?.catalog.servers ?? []) {
     servers[server.name] = createToolServer({
       name: server.name,
-      tools: getMcpToolSpecs(server),
+      tools: getMcpToolSpecs({
+        server,
+        deferLoading: mcpServers?.[server.name]?.deferLoading,
+      }),
       results: mcp!.results,
     });
   }

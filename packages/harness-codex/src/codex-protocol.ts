@@ -30,8 +30,25 @@ export const codexItemSchema = z.discriminatedUnion('type', [
     command: z.string(),
     cwd: z.string(),
     status: z.string(),
+    processId: z.string().nullish(),
     aggregatedOutput: z.string().nullish(),
     exitCode: z.number().nullish(),
+  }),
+  z.object({
+    type: z.literal('collabAgentToolCall'),
+    id: z.string(),
+    tool: z.string(),
+    senderThreadId: z.string(),
+    receiverThreadIds: z.array(z.string()),
+    status: z.string(),
+    prompt: z.string().nullish(),
+  }),
+  z.object({
+    type: z.literal('subAgentActivity'),
+    id: z.string(),
+    agentThreadId: z.string(),
+    agentPath: z.string(),
+    kind: z.string(),
   }),
   z.object({
     type: z.literal('fileChange'),
@@ -48,6 +65,7 @@ export const codexItemSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('dynamicToolCall'),
     id: z.string(),
+    namespace: z.string().nullish(),
     tool: z.string(),
     arguments: z.unknown(),
     status: z.string(),
@@ -104,6 +122,7 @@ export const codexTokenUsageNotificationSchema = turnScopeSchema.extend({
  */
 export const codexToolCallSchema = turnScopeSchema.extend({
   callId: z.string(),
+  namespace: z.string().nullish(),
   tool: z.string(),
   arguments: z.unknown(),
 });

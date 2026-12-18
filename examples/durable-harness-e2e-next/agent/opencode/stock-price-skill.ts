@@ -3,7 +3,7 @@ import { openCode } from '@ai-sdk/harness-opencode';
 import type { InferUITools, UIMessage } from 'ai';
 import { addNoteTool } from '@/lib/add-note-tool';
 import { badMarkerTool } from '@/lib/bad-marker-tool';
-import { getSandboxSession } from '@/lib/sandbox';
+import { createGetSandboxSession } from '@/lib/sandbox';
 import { stockPriceLookupSkill } from '@/lib/stock-price-skill';
 import { getWorld } from '@/lib/world';
 
@@ -11,7 +11,7 @@ export const agent = new HarnessAgent({
   id: 'opencode-stock-price-skill',
   harness: openCode,
   world: getWorld(),
-  getSandboxSession,
+  getSandboxSession: createGetSandboxSession({ harness: openCode }),
   tools: { badMarker: badMarkerTool, addNote: addNoteTool },
   skills: [stockPriceLookupSkill],
 });

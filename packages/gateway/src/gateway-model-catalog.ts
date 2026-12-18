@@ -1194,6 +1194,8 @@ export const gatewayModelDefinitions = {
     'mistral/ministral-14b': { providers: ['mistral'], reasoning: false },
     'mistral/ministral-3b': { providers: ['mistral'], reasoning: false },
     'mistral/ministral-8b': { providers: ['mistral'], reasoning: false },
+    'mistral/mistral-5-flash': { providers: ['mistral'], reasoning: true },
+    'mistral/mistral-5-nano': { providers: ['mistral'], reasoning: true },
     'mistral/mistral-large-3': { providers: ['mistral'], reasoning: false },
     'mistral/mistral-large-4': { providers: ['mistral'], reasoning: true },
     'mistral/mistral-medium-3.5': { providers: ['mistral'], reasoning: true },
@@ -2651,6 +2653,7 @@ export const gatewayModelDefinitions = {
     'typesafe-ai/jev': { providers: ['typesafe-ai'] },
     'typesafe-ai/jev-1.13.0': { providers: ['digitalocean', 'typesafe-ai'] },
     'typesafe-ai/jev-1.14.0': { providers: ['typesafe-ai'] },
+    'typesafe-ai/jev-1.16.0': { providers: ['typesafe-ai'] },
   },
   extraction: {
     'scaledown/extract-1': { providers: ['scaledown'] },

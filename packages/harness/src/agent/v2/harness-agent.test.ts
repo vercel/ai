@@ -250,6 +250,7 @@ describe('HarnessAgent', () => {
       remote: {
         url: 'https://mcp.example.com',
         headers: { authorization: 'secret' },
+        deferLoading: true,
       },
     };
     let received: unknown;
@@ -272,9 +273,26 @@ describe('HarnessAgent', () => {
         remote: {
           url: 'https://mcp.example.com',
           headers: { authorization: 'secret' },
+          deferLoading: true,
         },
       },
     });
+  });
+
+  test('rejects non-boolean deferLoading on MCP server configuration', () => {
+    expect(
+      () =>
+        new HarnessAgent({
+          harness,
+          getSandboxSession,
+          mcpServers: {
+            remote: {
+              url: 'https://mcp.example.com',
+              deferLoading: 'yes' as never,
+            },
+          },
+        }),
+    ).toThrow('`deferLoading` must be a boolean');
   });
 
   test.each([
@@ -2657,6 +2675,37 @@ describe('HarnessAgent turns', () => {
 
     expect(types.at(-1)).toBe('abort');
     expect(types).not.toContain('finish');
+    release.resolve();
+    await vi.waitFor(async () => {
+      const events = await readLogEvents({
+        world,
+        runId: session.runId,
+        types: ['finish-turn'],
+      });
+      expect(events).toHaveLength(1);
+    });
+  });
+
+  test('closes immediately without cancelling the background drive when abortSignal is already aborted before openStream', async () => {
+    const release = new DelayedPromise<void>();
+    const harness = createFakeHarness({
+      afterModel: () => release.promise,
+    });
+    const { world, agent, session } = await setup({ harness });
+    const abortController = new AbortController();
+    abortController.abort();
+
+    const result = await agent.stream({
+      prompt: 'hello',
+      session,
+      abortSignal: abortController.signal,
+    });
+    const types: string[] = [];
+    for await (const part of result.fullStream) {
+      types.push(part.type);
+    }
+
+    expect(types).toEqual(['start', 'abort']);
     release.resolve();
     await vi.waitFor(async () => {
       const events = await readLogEvents({
@@ -8566,5 +8615,39 @@ describe('non-durable checkpoints (exportCheckpoint / createSession({ resumeFrom
 
     await agent.generate({ session, prompt: 'turn 3' });
     expect(seenPromptCounts).toEqual([1, 2, 3]);
+  });
+
+  test('streams local drives via in-process tap without World stream reads or redundant events.list RPCs', async () => {
+    const world = new InMemoryWorld();
+    const agent = new HarnessAgent({
+      harness: createFakeHarness(),
+      world,
+      getSandboxSession,
+    });
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+
+    const listSpy = vi.spyOn(world.events, 'list');
+    const getInfoSpy = vi.spyOn(world.streams, 'getInfo');
+    const getStreamSpy = vi.spyOn(world.streams, 'get');
+    const writeStreamSpy = vi.spyOn(world.streams, 'write');
+
+    const result = await agent.stream({ session, prompt: 'hi there' });
+    expect(await result.text).toBe('echo: hi there');
+
+    const outputStreamName = session.getStreamName();
+    expect(
+      getInfoSpy.mock.calls.filter(([, name]) => name === outputStreamName),
+    ).toEqual([]);
+    expect(
+      getStreamSpy.mock.calls.filter(([, name]) => name === outputStreamName),
+    ).toEqual([]);
+    expect(
+      writeStreamSpy.mock.calls.filter(([, name]) => name === outputStreamName)
+        .length,
+    ).toBeGreaterThan(0);
+    expect(listSpy.mock.calls.length).toBeLessThanOrEqual(5);
+
+    const replayed = await agent.readStream({ session });
+    expect(await replayed.text).toBe('echo: hi there');
   });
 });

@@ -12,9 +12,13 @@ test('accepts remote HTTP servers without requiring a transport discriminator', 
   expectTypeOf<{
     url: string;
     headers: { authorization: string };
+    deferLoading?: boolean;
   }>().toExtend<HarnessV2McpServerConfig>();
   expectTypeOf<HarnessV2McpServerConfig['type']>().toEqualTypeOf<
     'http' | undefined
+  >();
+  expectTypeOf<HarnessV2McpServerConfig['deferLoading']>().toEqualTypeOf<
+    boolean | undefined
   >();
   expectTypeOf<HarnessV2TurnSettings['mcpServers']>().toEqualTypeOf<
     Readonly<Record<string, HarnessV2McpServerConfig>> | undefined

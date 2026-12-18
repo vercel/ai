@@ -1,20 +1,21 @@
-import type {
-  EmbeddingModelV4,
-  Experimental_BatchV4 as BatchV4,
-  Experimental_DecisionModelV4 as DecisionModelV4,
-  Experimental_ExtractionModelV4 as ExtractionModelV4,
-  Experimental_VideoModelV4,
-  ExtensibleProviderOptions,
-  FilesV4,
-  ImageModelV4,
-  LanguageModelV4,
-  ProviderV4,
-  Experimental_RealtimeFactoryV4 as RealtimeFactoryV4,
-  Experimental_RealtimeFactoryV4GetTokenOptions as RealtimeFactoryV4GetTokenOptions,
-  SpeechModelV4,
-  Experimental_SpeechTranslationModelV4 as SpeechTranslationModelV4,
-  TranscriptionModelV4,
-  WithProviderOptions,
+import {
+  InvalidArgumentError,
+  type EmbeddingModelV4,
+  type Experimental_BatchV4 as BatchV4,
+  type Experimental_DecisionModelV4 as DecisionModelV4,
+  type Experimental_ExtractionModelV4 as ExtractionModelV4,
+  type Experimental_VideoModelV4,
+  type ExtensibleProviderOptions,
+  type FilesV4,
+  type ImageModelV4,
+  type LanguageModelV4,
+  type ProviderV4,
+  type Experimental_RealtimeFactoryV4 as RealtimeFactoryV4,
+  type Experimental_RealtimeFactoryV4GetTokenOptions as RealtimeFactoryV4GetTokenOptions,
+  type SpeechModelV4,
+  type Experimental_SpeechTranslationModelV4 as SpeechTranslationModelV4,
+  type TranscriptionModelV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   resolveWith,
@@ -71,6 +72,11 @@ import type {
 } from './interactions/google-interactions-language-model-options';
 import type { GoogleInteractionsAgentName } from './interactions/google-interactions-agent';
 import { GoogleRealtimeModel } from './realtime/google-realtime-model';
+import type {
+  GoogleRealtimeModelId,
+  GoogleRealtimeOptions,
+} from './realtime/google-realtime-model-options';
+import { GoogleInteractionsRealtimeModel } from './realtime/interactions/google-interactions-realtime-model';
 import { GoogleTranscriptionModel } from './transcription/google-transcription-model';
 import type {
   GoogleTranscriptionModelId,
@@ -277,9 +283,25 @@ export interface GoogleProvider extends ProviderV4 {
     MODEL_ID extends string ? MODEL_ID : string
   >;
 
-  experimental_realtime: RealtimeFactoryV4;
+  experimental_realtime: GoogleRealtimeFactory;
 
   tools: typeof googleTools;
+}
+
+/**
+ * Realtime factory: returns a Gemini Live API (BidiGenerateContent) model by
+ * default, or a Gemini Live Interactions API model for
+ * `{ api: 'interactions' }`. `getToken` mints Live API client secrets.
+ */
+export interface GoogleRealtimeFactory extends RealtimeFactoryV4 {
+  (
+    modelId: GoogleRealtimeModelId,
+    options: GoogleRealtimeOptions & { api: 'interactions' },
+  ): GoogleInteractionsRealtimeModel;
+  (
+    modelId: GoogleRealtimeModelId,
+    options?: { api?: 'live' },
+  ): GoogleRealtimeModel;
 }
 
 export interface GoogleProviderSettings {
@@ -501,8 +523,43 @@ export function createGoogle(
       webSocket: options.webSocket,
     });
 
+  const createInteractionsRealtimeModel = (
+    modelId: string,
+    conversation: GoogleRealtimeOptions['conversation'],
+  ) =>
+    new GoogleInteractionsRealtimeModel(modelId, {
+      provider: `${providerName}.realtime`,
+      baseURL,
+      headers: getHeaders,
+      fetch: options.fetch,
+      conversation,
+    });
+
   const experimentalRealtimeFactory = Object.assign(
-    (modelId: string) => createRealtimeModel(modelId),
+    (modelId: string, realtimeOptions?: GoogleRealtimeOptions) => {
+      const api = realtimeOptions?.api ?? 'live';
+      if (api !== 'live' && api !== 'interactions') {
+        throw new InvalidArgumentError({
+          argument: 'api',
+          message: 'Google realtime api must be "live" or "interactions".',
+        });
+      }
+      const conversation = realtimeOptions?.conversation;
+      if (
+        conversation !== undefined &&
+        (api !== 'interactions' ||
+          (conversation !== 'continuous' && conversation !== 'turn-based'))
+      ) {
+        throw new InvalidArgumentError({
+          argument: 'conversation',
+          message:
+            'Google realtime conversation must be "continuous" or "turn-based" and requires api "interactions".',
+        });
+      }
+      return api === 'interactions'
+        ? createInteractionsRealtimeModel(modelId, conversation)
+        : createRealtimeModel(modelId);
+    },
     {
       getToken: async (tokenOptions: RealtimeFactoryV4GetTokenOptions) => {
         const model = createRealtimeModel(tokenOptions.model);
@@ -518,7 +575,7 @@ export function createGoogle(
         };
       },
     },
-  ) as RealtimeFactoryV4;
+  ) as GoogleRealtimeFactory;
 
   const createInteractionsModel = (
     modelIdOrAgent:
