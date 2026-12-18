@@ -15,10 +15,6 @@ export const openResponsesProviderOptions = {
       description:
         "Controls reasoning summary output from the model. Valid values: 'concise', 'detailed', 'auto'.",
     },
-    instructions: {
-      description:
-        'Additional instructions to guide the model for this request.',
-    },
     systemMessageMode: {
       description:
         "How system messages are sent: 'system', 'developer', or 'remove'. When omitted, system messages are joined into `instructions`.",

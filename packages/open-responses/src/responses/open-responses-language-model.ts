@@ -2,6 +2,7 @@ import {
   APICallError,
   type LanguageModelV4,
   type LanguageModelV4CallOptions,
+  type LanguageModelV4Citation,
   type LanguageModelV4Content,
   type LanguageModelV4FinishReason,
   type LanguageModelV4GenerateResult,
@@ -18,6 +19,7 @@ import {
   createJsonErrorResponseHandler,
   createJsonResponseHandler,
   createProviderStreamError,
+  generateId as defaultGenerateId,
   jsonSchema,
   mapReasoningToProviderEffort,
   parseProviderOptions,
@@ -87,17 +89,65 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
       });
     }
 
-    return serializeModelOptions({
+    if (typeof model.config.supportedUrls === 'function') {
+      throw new SerializationError({
+        message:
+          'Open Responses models with a supportedUrls callback cannot be serialized across workflow boundaries. Pass a static Record<string, RegExp[]> or recreate the provider inside the workflow step.',
+      });
+    }
+
+    const serialized = serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
     });
+
+    const serializedSupportedUrls =
+      model.config.supportedUrls != null
+        ? Object.fromEntries(
+            Object.entries(model.config.supportedUrls).map(
+              ([mediaType, patterns]) => [
+                mediaType,
+                patterns.map(pattern => ({
+                  source: pattern.source,
+                  flags: pattern.flags,
+                })),
+              ],
+            ),
+          )
+        : undefined;
+
+    return {
+      ...serialized,
+      ...(serializedSupportedUrls != null && {
+        supportedUrls: serializedSupportedUrls,
+      }),
+    };
   }
 
   static [WORKFLOW_DESERIALIZE](options: {
     modelId: string;
     config: OpenResponsesConfig;
+    supportedUrls?: Record<string, Array<{ source: string; flags: string }>>;
   }) {
-    return new OpenResponsesLanguageModel(options.modelId, options.config);
+    const supportedUrls =
+      options.supportedUrls != null
+        ? Object.fromEntries(
+            Object.entries(options.supportedUrls).map(
+              ([mediaType, patterns]) => [
+                mediaType,
+                patterns.map(
+                  pattern => new RegExp(pattern.source, pattern.flags),
+                ),
+              ],
+            ),
+          )
+        : options.config.supportedUrls;
+
+    return new OpenResponsesLanguageModel(options.modelId, {
+      ...options.config,
+      generateId: options.config.generateId ?? defaultGenerateId,
+      ...(supportedUrls != null && { supportedUrls }),
+    });
   }
 
   constructor(modelId: string, config: OpenResponsesConfig) {
@@ -142,6 +192,7 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
     body: Omit<OpenResponsesRequestBody, 'stream' | 'stream_options'>;
     streamOptions: StreamOptionsParam | undefined;
     logprobsRequested: boolean;
+    extensionToolNamesById: Map<string, string>;
     warnings: SharedV4Warning[];
   }> {
     const warnings: SharedV4Warning[] = [];
@@ -186,6 +237,7 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
 
     warnings.push(...inputWarnings);
 
+    const extensionToolNamesById = new Map<string, string>();
     const convertedTools: NonNullable<OpenResponsesRequestBody['tools']> = [];
     const encodedProviderToolsByName = new Map<
       string,
@@ -267,6 +319,7 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
           });
         } else if (extension != null) {
           convertedTools.push(asOpenResponsesExtensionRecord(encoded));
+          extensionToolNamesById.set(extension.id, tool.name);
           encodedProviderToolsByName.set(tool.name, {
             toolType: getOpenResponsesExtensionToolType(extension)!,
             encodeToolChoice: extension.encodeToolChoice,
@@ -401,7 +454,7 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
       body: {
         model: this.modelId,
         input,
-        instructions: openResponsesOptions?.instructions ?? instructions,
+        instructions,
         previous_response_id: openResponsesOptions?.previousResponseId,
         include:
           openResponsesOptions?.include != null &&
@@ -441,6 +494,7 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
       },
       streamOptions,
       logprobsRequested,
+      extensionToolNamesById,
       warnings,
     };
   }
@@ -451,6 +505,7 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
     const {
       body: rawBody,
       logprobsRequested,
+      extensionToolNamesById,
       warnings,
     } = await this.getArgs(options);
     const body =
@@ -563,9 +618,14 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
               logprobs.push(contentPart.logprobs);
             }
 
+            const generateId = this.config.generateId ?? defaultGenerateId;
+
             content.push({
               type: 'text',
               text: contentPart.text,
+              ...(annotations.length > 0 && {
+                citations: mapOpenResponsesCitations(annotations),
+              }),
               providerMetadata: {
                 [this.config.providerOptionsName]: {
                   itemId: part.id,
@@ -579,7 +639,7 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
               content.push({
                 type: 'source',
                 sourceType: 'url',
-                id: this.config.generateId(),
+                id: generateId(),
                 url: annotation.url,
                 title: annotation.title,
               });
@@ -627,6 +687,8 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
             item: part,
             mode: 'generate',
             providerOptionsName: this.config.providerOptionsName,
+            extensionToolNamesById,
+            generateId: this.config.generateId ?? defaultGenerateId,
           });
 
           if (decoded != null) {
@@ -701,6 +763,7 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
       body: rawBody,
       streamOptions,
       logprobsRequested,
+      extensionToolNamesById,
       warnings,
     } = await this.getArgs(options);
 
@@ -782,7 +845,7 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
     let responseId: string | undefined;
     let serviceTier: string | undefined;
     const logprobs: Array<Array<LogProb>> = [];
-    const streamedAnnotationItemIds = new Set<string>();
+    const streamedAnnotationsByItemId = new Map<string, Annotation[]>();
     // A clean end without the provider's completion signal is interrupted.
     let finishReason: LanguageModelV4FinishReason = {
       unified: 'interrupted',
@@ -797,7 +860,7 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
       { toolName?: string; toolCallId?: string; input?: string }
     >();
     const providerOptionsName = this.config.providerOptionsName;
-    const generateId = this.config.generateId;
+    const generateId = this.config.generateId ?? defaultGenerateId;
     const extensionRegistry = this.extensionRegistry;
     const extensionStreamState = new Map<string, unknown>();
     const getResponseErrorMetadata = this.config.getResponseErrorMetadata;
@@ -835,6 +898,8 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
                   const decoded = await extension.decodeEvent({
                     event: chunk,
                     state: extensionStreamState,
+                    toolName: extensionToolNamesById.get(extension.id),
+                    generateId,
                   });
                   for (const part of decoded ?? []) {
                     controller.enqueue(part);
@@ -1011,6 +1076,8 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
                   item: chunk.item,
                   mode: 'stream',
                   providerOptionsName,
+                  extensionToolNamesById,
+                  generateId,
                 });
 
                 for (const part of decoded ?? []) {
@@ -1090,7 +1157,10 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
               });
             } else if (chunk.type === 'response.output_text.annotation.added') {
               if (chunk.annotation.type === 'url_citation') {
-                streamedAnnotationItemIds.add(chunk.item_id);
+                const existing =
+                  streamedAnnotationsByItemId.get(chunk.item_id) ?? [];
+                existing.push(chunk.annotation);
+                streamedAnnotationsByItemId.set(chunk.item_id, existing);
                 controller.enqueue({
                   type: 'source',
                   sourceType: 'url',
@@ -1103,9 +1173,16 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
               chunk.type === 'response.output_item.done' &&
               chunk.item.type === 'message'
             ) {
-              const annotations = chunk.item.content.flatMap(
+              const doneAnnotations = chunk.item.content.flatMap(
                 getOutputTextAnnotations,
               );
+              const streamedAnnotations = streamedAnnotationsByItemId.get(
+                chunk.item.id,
+              );
+              const annotations =
+                doneAnnotations.length > 0
+                  ? doneAnnotations
+                  : (streamedAnnotations ?? []);
 
               if (logprobsRequested) {
                 for (const contentPart of chunk.item.content) {
@@ -1122,6 +1199,9 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
               controller.enqueue({
                 type: 'text-end',
                 id: chunk.item.id,
+                ...(annotations.length > 0 && {
+                  citations: mapOpenResponsesCitations(annotations),
+                }),
                 providerMetadata: {
                   [providerOptionsName]: {
                     itemId: chunk.item.id,
@@ -1133,7 +1213,7 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
                 },
               });
 
-              if (!streamedAnnotationItemIds.has(chunk.item.id)) {
+              if (streamedAnnotations == null) {
                 for (const annotation of annotations) {
                   controller.enqueue({
                     type: 'source',
@@ -1282,18 +1362,27 @@ async function decodeExtensionItem({
   item,
   mode,
   providerOptionsName,
+  extensionToolNamesById,
+  generateId,
 }: {
   extensionRegistry: OpenResponsesExtensionRegistry;
   item: OpenResponsesExtensionItem<string>;
   mode: 'generate' | 'stream';
   providerOptionsName: string;
+  extensionToolNamesById: Map<string, string>;
+  generateId: () => string;
 }): Promise<OpenResponsesExtensionContentPart[] | undefined> {
   const extension = extensionRegistry.byItemType.get(item.type);
   if (extension == null) {
     return undefined;
   }
 
-  const decoded = await extension.decodeItem({ item, mode });
+  const decoded = await extension.decodeItem({
+    item,
+    mode,
+    toolName: extensionToolNamesById.get(extension.id),
+    generateId,
+  });
   if (decoded == null) {
     return undefined;
   }
@@ -1364,6 +1453,22 @@ function addExtensionItemReferenceMetadata({
       },
     },
   };
+}
+
+function mapOpenResponsesCitations(
+  annotations: Annotation[],
+): LanguageModelV4Citation[] {
+  return annotations.map(annotation => ({
+    source: {
+      type: 'source',
+      sourceType: 'url',
+      id: annotation.url,
+      url: annotation.url,
+      title: annotation.title,
+    },
+    startIndex: annotation.start_index,
+    endIndex: annotation.end_index,
+  }));
 }
 
 function getOutputTextAnnotations(value: unknown): Annotation[] {

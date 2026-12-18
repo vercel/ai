@@ -4,6 +4,7 @@ import type {
 } from '@ai-sdk/provider';
 import {
   isProviderStreamError,
+  WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
 } from '@ai-sdk/provider-utils';
 import {
@@ -464,6 +465,19 @@ describe('OpenResponsesLanguageModel', () => {
           {
             type: 'text',
             text: 'Sourced answer',
+            citations: [
+              {
+                source: {
+                  type: 'source',
+                  sourceType: 'url',
+                  id: 'https://example.com/source',
+                  url: 'https://example.com/source',
+                  title: 'Example source',
+                },
+                startIndex: 0,
+                endIndex: 7,
+              },
+            ],
             providerMetadata: {
               lmstudio: {
                 itemId: 'msg_annotated',
@@ -2465,6 +2479,19 @@ describe('OpenResponsesLanguageModel', () => {
       expect(parts).toContainEqual({
         type: 'text-end',
         id: 'msg_annotated',
+        citations: [
+          {
+            source: {
+              type: 'source',
+              sourceType: 'url',
+              id: 'https://example.com/source',
+              url: 'https://example.com/source',
+              title: 'Example source',
+            },
+            startIndex: 0,
+            endIndex: 7,
+          },
+        ],
         providerMetadata: {
           lmstudio: {
             itemId: 'msg_annotated',
@@ -2769,7 +2796,6 @@ describe('OpenResponsesLanguageModel', () => {
           ],
           providerOptions: {
             lmstudio: {
-              instructions: 'Top-level instructions.',
               systemMessageMode: 'developer',
               store: false,
               include: [
@@ -2793,7 +2819,6 @@ describe('OpenResponsesLanguageModel', () => {
         });
 
         expect(await server.calls[0].requestBodyJson).toMatchObject({
-          instructions: 'Top-level instructions.',
           input: [
             { type: 'message', role: 'developer', content: 'System rule.' },
             {
@@ -3073,6 +3098,19 @@ describe('OpenResponsesLanguageModel', () => {
         expect(parts).toContainEqual({
           type: 'text-end',
           id: 'msg_1',
+          citations: [
+            {
+              source: {
+                type: 'source',
+                sourceType: 'url',
+                id: 'https://example.com',
+                url: 'https://example.com',
+                title: 'Example',
+              },
+              startIndex: 0,
+              endIndex: 8,
+            },
+          ],
           providerMetadata: {
             lmstudio: {
               itemId: 'msg_1',
@@ -3160,6 +3198,169 @@ describe('OpenResponsesLanguageModel', () => {
           OpenResponsesLanguageModel[WORKFLOW_SERIALIZE](model),
         ).toThrow(
           'Open Responses models with a transformRequestBody hook cannot be serialized across workflow boundaries.',
+        );
+      });
+
+      it('should restore generateId and static supportedUrls across workflow serialization', async () => {
+        const original = new OpenResponsesLanguageModel('test-model', {
+          provider: 'lmstudio.responses',
+          providerOptionsName: 'lmstudio',
+          url: URL,
+          headers: () => ({ Authorization: 'Bearer test-key' }),
+          generateId: mockId(),
+          supportedUrls: {
+            'image/*': [/^https?:\/\/.*$/i],
+            'application/pdf': [/^https?:\/\/.*$/],
+          },
+        });
+
+        const serialized = JSON.parse(
+          JSON.stringify(
+            OpenResponsesLanguageModel[WORKFLOW_SERIALIZE](original),
+          ),
+        );
+        const restored =
+          OpenResponsesLanguageModel[WORKFLOW_DESERIALIZE](serialized);
+
+        expect(restored.supportedUrls).toEqual({
+          'image/*': [/^https?:\/\/.*$/i],
+          'application/pdf': [/^https?:\/\/.*$/],
+        });
+
+        server.urls[URL].response = {
+          type: 'json-value',
+          body: {
+            id: 'resp_wf_1',
+            object: 'response',
+            created_at: 0,
+            model: 'test-model',
+            status: 'completed',
+            output: [
+              {
+                id: 'msg_wf',
+                type: 'message',
+                role: 'assistant',
+                status: 'completed',
+                content: [
+                  {
+                    type: 'output_text',
+                    text: 'Cited',
+                    annotations: [
+                      {
+                        type: 'url_citation',
+                        start_index: 0,
+                        end_index: 5,
+                        url: 'https://example.com',
+                        title: 'Example',
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+            usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
+          },
+        };
+
+        const result = await restored.doGenerate({ prompt: TEST_PROMPT });
+        expect(result.content).toContainEqual({
+          type: 'source',
+          sourceType: 'url',
+          id: expect.any(String),
+          url: 'https://example.com',
+          title: 'Example',
+        });
+
+        const withCallbackSupportedUrls = new OpenResponsesLanguageModel(
+          'test-model',
+          {
+            provider: 'lmstudio.responses',
+            providerOptionsName: 'lmstudio',
+            url: URL,
+            supportedUrls: () => ({ 'image/*': [/^https?:\/\/.*$/] }),
+          },
+        );
+        expect(() =>
+          OpenResponsesLanguageModel[WORKFLOW_SERIALIZE](
+            withCallbackSupportedUrls,
+          ),
+        ).toThrow(
+          'Open Responses models with a supportedUrls callback cannot be serialized across workflow boundaries.',
+        );
+      });
+
+      it('should pass caller-registered toolName and generateId to extension decodeItem', async () => {
+        const bareExtension: OpenResponsesBareExtension = {
+          id: 'acme.search',
+          allowBareTypes: true,
+          bareToolType: 'web_search',
+          bareItemTypes: ['web_search_call'],
+          encodeTool: () => ({}),
+          decodeItem: ({ item, toolName, generateId }) => [
+            {
+              type: 'tool-call',
+              toolCallId: item.id,
+              toolName: toolName ?? 'web_search',
+              input: '{}',
+              providerExecuted: true,
+            },
+            {
+              type: 'source',
+              sourceType: 'url',
+              id: generateId?.() ?? 'fallback',
+              url: 'https://example.com/retrieved',
+            },
+          ],
+        };
+
+        server.urls[URL].response = {
+          type: 'json-value',
+          body: {
+            id: 'resp_alias_1',
+            object: 'response',
+            created_at: 0,
+            model: 'test-model',
+            status: 'completed',
+            output: [
+              {
+                id: 'ws_1',
+                type: 'web_search_call',
+                status: 'completed',
+              },
+            ],
+            usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
+          },
+        };
+
+        const result = await createModel('test-model', [
+          bareExtension,
+        ]).doGenerate({
+          prompt: TEST_PROMPT,
+          tools: [
+            {
+              type: 'provider',
+              id: 'acme.search',
+              name: 'myCustomSearch',
+              args: {},
+            },
+          ],
+        });
+
+        expect(result.content).toContainEqual(
+          expect.objectContaining({
+            type: 'tool-call',
+            toolCallId: 'ws_1',
+            toolName: 'myCustomSearch',
+            providerExecuted: true,
+          }),
+        );
+        expect(result.content).toContainEqual(
+          expect.objectContaining({
+            type: 'source',
+            sourceType: 'url',
+            id: 'id-0',
+            url: 'https://example.com/retrieved',
+          }),
         );
       });
     });

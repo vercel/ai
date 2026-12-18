@@ -30,7 +30,7 @@ export type OpenResponsesConfig = {
     statusCode?: number;
     isRetryable?: boolean;
   };
-  generateId: () => string;
+  generateId?: () => string;
   extensionRegistry?: OpenResponsesExtensionRegistry;
   strictResponseInput?: boolean;
   customToolId?: `${string}.${string}`;

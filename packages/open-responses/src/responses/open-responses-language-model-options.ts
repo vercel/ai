@@ -21,11 +21,6 @@ export const openResponsesLanguageModelOptions = lazySchema(() =>
       reasoningSummary: z.enum(['concise', 'detailed', 'auto']).nullish(),
 
       /**
-       * Additional instructions to guide the model for this request.
-       */
-      instructions: z.string().nullish(),
-
-      /**
        * How system messages from the prompt are sent to the endpoint.
        * - `'system'`: sent as `role: 'system'` message items in `input`.
        * - `'developer'`: sent as `role: 'developer'` message items in `input`.
