@@ -1432,18 +1432,14 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
   }
 
   /**
-   * Resolves an AI Gateway model slug into a `LanguageModel` (or returns the
-   * raw slug when `globalThis.AI_SDK_DEFAULT_PROVIDER` is installed in tests).
+   * Resolve the model with the session's authentication. A raw slug would
+   * let the process-wide default provider override the session's Gateway.
    */
   private async resolveModel(options: {
     modelId: string;
   }): Promise<
     ToolLoopAgentSettings<never, ToolSet, Context, OutputInterface>['model']
   > {
-    if (globalThis.AI_SDK_DEFAULT_PROVIDER != null) {
-      return options.modelId;
-    }
-
     const authentication = await this.context.authentication();
     if (authentication.mode !== 'ai-gateway') {
       throw new Error(
