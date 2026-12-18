@@ -93,12 +93,15 @@ export type AnthropicMediaPartConverter = (
   | undefined
 >;
 
-// The computer use tools cannot be defined in a message (the API rejects
-// them), they must be declared in `tools` and added by reference.
-function isComputerTool(
+// Computer use and wait must be declared in `tools` and added by reference.
+function requiresToolReference(
   tool: LanguageModelV4FunctionTool | LanguageModelV4ProviderTool,
 ): boolean {
-  return tool.type === 'provider' && tool.id.startsWith('anthropic.computer_');
+  return (
+    tool.type === 'provider' &&
+    (tool.id.startsWith('anthropic.computer_') ||
+      tool.id === 'anthropic.wait_20261101')
+  );
 }
 
 /**
@@ -130,7 +133,7 @@ export async function getInlineToolsFromPrompt(
           | LanguageModelV4FunctionTool
           | LanguageModelV4ProviderTool;
 
-        if (!isComputerTool(tool)) {
+        if (!requiresToolReference(tool)) {
           inlineTools.push(tool);
         }
       }
@@ -299,7 +302,7 @@ export async function convertToAnthropicPrompt({
                 | LanguageModelV4FunctionTool
                 | LanguageModelV4ProviderTool;
 
-              if (isComputerTool(tool)) {
+              if (requiresToolReference(tool)) {
                 warnings.push({
                   type: 'other',
                   message:
