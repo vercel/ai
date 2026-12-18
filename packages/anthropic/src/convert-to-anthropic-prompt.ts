@@ -16,14 +16,17 @@ import {
   convertToBase64,
   getTopLevelMediaType,
   isNonNullable,
+  lazySchema,
   parseProviderOptions,
   resolveFullMediaType,
   resolveProviderReference,
   safeValidateTypes,
   secureJsonParse,
   validateTypes,
+  zodSchema,
   type ToolNameMapping,
 } from '@ai-sdk/provider-utils';
+import { z } from 'zod/v4';
 import {
   anthropicFallbackContentSchemaValidator,
   anthropicReasoningMetadataSchema,
@@ -52,7 +55,22 @@ import { codeExecution_20250825OutputSchema } from './tool/code-execution_202508
 import { codeExecution_20260120OutputSchema } from './tool/code-execution_20260120';
 import { toolSearchRegex_20251119OutputSchema as toolSearchOutputSchema } from './tool/tool-search-regex_20251119';
 import { webFetch_20250910OutputSchema } from './tool/web-fetch-20250910';
-import { webSearch_20250305OutputSchema } from './tool/web-search_20250305';
+
+const webSearchReplayOutputSchema = lazySchema(() =>
+  zodSchema(
+    z.array(
+      z.object({
+        url: z.string(),
+        // Older SDK versions omitted `title` when Anthropic returned null;
+        // accept missing `title` during prompt replay and normalize to null.
+        title: z.string().nullish(),
+        pageAge: z.string().nullable(),
+        encryptedContent: z.string(),
+        type: z.literal('web_search_result'),
+      }),
+    ),
+  ),
+);
 
 function convertBytesDataToString(data: Uint8Array | string): string {
   if (typeof data === 'string') {
@@ -1531,7 +1549,7 @@ export async function convertToAnthropicPrompt({
                   // so we use one here.
                   const webSearchOutput = await validateTypes({
                     value: output.value,
-                    schema: webSearch_20250305OutputSchema,
+                    schema: webSearchReplayOutputSchema,
                   });
 
                   anthropicContent.push({
@@ -1539,7 +1557,7 @@ export async function convertToAnthropicPrompt({
                     tool_use_id: part.toolCallId,
                     content: webSearchOutput.map(result => ({
                       url: result.url,
-                      title: result.title,
+                      title: result.title ?? null,
                       page_age: result.pageAge,
                       encrypted_content: result.encryptedContent,
                       type: result.type,
