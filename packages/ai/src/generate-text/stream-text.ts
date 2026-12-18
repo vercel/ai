@@ -3522,8 +3522,19 @@ class DefaultStreamTextResult<
 
                   const stepTimeMs = now() - stepStartTimestampMs;
 
+                  const lateToolCallIds = stepToolOutputs
+                    .filter(
+                      output =>
+                        !output.providerExecuted &&
+                        !stepToolCalls.some(
+                          call => call.toolCallId === output.toolCallId,
+                        ),
+                    )
+                    .map(output => output.toolCallId);
+
                   const finishStepPart: TextStreamPart<TOOLS> = {
                     type: 'finish-step',
+                    ...(lateToolCallIds.length > 0 && { lateToolCallIds }),
                     ...(runningToolResults.length > 0 && {
                       runningToolResults,
                     }),

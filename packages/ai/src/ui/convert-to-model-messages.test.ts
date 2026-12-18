@@ -376,6 +376,115 @@ describe('convertToModelMessages', () => {
   });
 
   describe('assistant message', () => {
+    it('recovers an interrupted result alongside a recorded late result after continuation', async () => {
+      const ids = ['a', 'c'];
+      const messages = await convertToModelMessages([
+        {
+          role: 'assistant',
+          parts: [
+            {
+              type: 'step-start',
+              runningToolResults: ids.map(toolCallId => ({
+                type: 'tool-result',
+                toolCallId,
+                toolName: 'build',
+                output: { type: 'text', value: 'running' },
+              })),
+            },
+            ...ids.map(
+              toolCallId =>
+                ({
+                  type: 'tool-build',
+                  toolCallId,
+                  state: 'output-available',
+                  input: {},
+                  output: 'done-' + toolCallId,
+                }) as const,
+            ),
+            { type: 'step-start' },
+            { type: 'text', text: 'Working' },
+            { type: 'step-start', lateToolCallIds: ['c'] },
+            { type: 'text', text: 'Resumed' },
+          ],
+        },
+      ]);
+      expect(messages.at(-1)).toMatchObject({
+        role: 'tool',
+        content: [
+          { toolCallId: 'c', output: { value: 'done-c' } },
+          { toolCallId: 'a', output: { value: 'done-a' } },
+        ],
+      });
+    });
+
+    it.each([
+      { state: 'output-available' as const, output: 'done' },
+      { state: 'output-error' as const, errorText: 'failed' },
+    ])(
+      'replays $state in place of a final-step acknowledgement',
+      async result => {
+        const messages = await convertToModelMessages([
+          {
+            role: 'assistant',
+            parts: [
+              {
+                type: 'step-start',
+                runningToolResults: [
+                  {
+                    type: 'tool-result',
+                    toolName: 'build',
+                    toolCallId: 'a',
+                    output: { type: 'text', value: 'running' },
+                  },
+                ],
+              },
+              { type: 'tool-build', toolCallId: 'a', input: {}, ...result },
+            ],
+          },
+        ]);
+        expect(messages[1]).toEqual({
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-result',
+              toolName: 'build',
+              toolCallId: 'a',
+              output:
+                result.state === 'output-error'
+                  ? { type: 'error-text', value: 'failed' }
+                  : { type: 'text', value: 'done' },
+            },
+          ],
+        });
+      },
+    );
+
+    it('consumes a running acknowledgement only once for a repeated call ID', async () => {
+      const running = {
+        type: 'tool-result',
+        toolCallId: 'a',
+        toolName: 'build',
+        output: { type: 'text', value: 'Building' },
+      } as const;
+      const call = {
+        type: 'tool-build',
+        toolCallId: 'a',
+        state: 'input-available',
+        input: {},
+      } as const;
+      const messages = await convertToModelMessages([
+        {
+          role: 'assistant',
+          parts: [
+            { type: 'step-start', runningToolResults: [running] },
+            call,
+            call,
+          ],
+        },
+      ]);
+      expect(messages[1]).toEqual({ role: 'tool', content: [running] });
+    });
+
     it('should convert custom assistant parts', async () => {
       const result = await convertToModelMessages([
         {
