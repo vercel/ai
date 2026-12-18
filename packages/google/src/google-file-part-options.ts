@@ -28,7 +28,7 @@ export const googleFilePartOptionsSchema = z.object({
    * dynamically navigate the video timeline on demand; `STATIC` samples frames
    * at a fixed rate.
    */
-  mediaProcessing: z.enum(['AGENTIC', 'STATIC']).optional(),
+  mediaProcessing: z.enum(['AUTO', 'AGENTIC', 'STATIC']).optional(),
   documentMetadata: z
     .object({
       /** Page numbers are 1-based and inclusive. */

@@ -1048,6 +1048,10 @@ export const gatewayModelDefinitions = {
         },
       },
     },
+    'google/gemini-helium': {
+      providers: ['google', 'vertex'],
+      reasoning: true,
+    },
     'google/gemini-4-neon': {
       providers: ['google', 'vertex'],
       reasoning: true,
