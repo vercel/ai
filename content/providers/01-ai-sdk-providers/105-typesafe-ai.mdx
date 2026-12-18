@@ -102,6 +102,10 @@ declared capabilities and provider options, grouped by endpoint.
 
 ## Decision
 
+Use [`experimental_decide`](/docs/ai-sdk-core/decisions) to classify a support
+ticket, score its severity, and check for a refund request in one call.
+Older examples use the deprecated alias `experimental_evaluate`.
+
 ```ts
 import { typeSafeAi } from '@ai-sdk/typesafe-ai';
 import { experimental_decide } from 'ai';
@@ -325,6 +329,47 @@ Score legends are available at
 `result.providerMetadata?.typesafe?.legend[questionId]`. Each legend maps
 zero-based level indices to their descriptions, preserving structured JSON
 objects and arrays. Missing or null legends are omitted from the metadata map.
+
+### Route a ticket by department
+
+Use the probability of the selected department from the [decision example](#decision)
+to decide whether to route the ticket automatically. Send uncertain or unclassified
+tickets to a person for review:
+
+```ts
+const { choice, probabilities } = result.answers.department;
+const queue =
+  choice !== 'other' && (probabilities?.[choice] ?? 0) >= 0.9
+    ? choice
+    : 'review';
+```
+
+Choose a threshold using tickets your team has already labeled. To test the
+routing logic without calling Jev, replace the model in the example with
+`Experimental_DecisionMockModelV4` from `ai/test`:
+
+```ts
+import { Experimental_DecisionMockModelV4 } from 'ai/test';
+
+const model = new Experimental_DecisionMockModelV4({
+  doDecide: async () => ({
+    answers: {
+      department: {
+        type: 'choice',
+        choice: 'billing',
+        probabilities: { billing: 0.85, technical: 0.1, other: 0.05 },
+      },
+      severity: { type: 'score', score: 1 },
+      requestsRefund: { type: 'boolean', probability: 0.95 },
+    },
+    warnings: [],
+  }),
+});
+```
+
+This ticket goes to `review` because the billing probability is `0.85`.
+Change the distribution to `{ billing: 0.95, technical: 0.05, other: 0 }`
+to check that the ticket goes to `billing`.
 
 ### Errors and retries
 
