@@ -2684,11 +2684,12 @@ const { text } = await generateText({
 Use the same tools with `streamText` or `ToolLoopAgent`. Allow multiple steps:
 `generateText` and `streamText` default to one step, and `ToolLoopAgent`
 defaults to 20. At an `isStepCount` limit, the SDK collects pending results and
-runs new calls inline. A custom stop condition can end the run with work still
-pending, which cancels that work.
+runs new calls inline. Use `isStepCount` or `isLoopFinished` to allow background
+execution. With other stop conditions, including `hasToolCall`, the SDK runs
+tools inline so the predicate can inspect the completed results.
 
-When another step is available, the SDK sends a short `running` acknowledgement and delivers
-the outcome under the original tool call ID in a later step. In `fullStream`,
+For background calls, the SDK sends a short `running` acknowledgement and
+delivers the outcome under the original tool call ID in a later step. In `fullStream`,
 look for `runningToolResults` on `finish-step` and the final `tool-result`
 or `tool-error` when the outcome arrives.
 
