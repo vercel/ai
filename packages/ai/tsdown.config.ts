@@ -14,7 +14,7 @@ function getRuntimeChunkName(moduleId: string): string | undefined {
   }
 
   const rel = match[1];
-  if (rel === 'index' || rel === 'global') {
+  if (rel === 'index' || rel === 'global' || rel === 'ui/index') {
     return undefined;
   }
 
@@ -61,6 +61,26 @@ function getRuntimeChunkName(moduleId: string): string | undefined {
     return 'realtime';
   }
   if (
+    rel === 'ui/ui-messages' ||
+    rel === 'ui/convert-file-list-to-file-ui-parts' ||
+    rel === 'ui/last-assistant-message-is-complete-with-tool-calls' ||
+    rel === 'ui/last-assistant-message-is-complete-with-approval-responses' ||
+    rel === 'ui-message-stream/ui-message-stream-headers'
+  ) {
+    return 'helpers';
+  }
+  if (
+    rel === 'ui/convert-to-model-messages' ||
+    rel === 'ui/direct-chat-transport' ||
+    rel === 'ui-message-stream/to-ui-message-chunk' ||
+    rel === 'ui-message-stream/to-ui-message-stream' ||
+    rel === 'model/resolve-model' ||
+    rel === 'util/retry-with-exponential-backoff' ||
+    rel === 'util/prepare-retries'
+  ) {
+    return 'core';
+  }
+  if (
     rel.startsWith('ui/') ||
     rel.startsWith('ui-message-stream/') ||
     rel.startsWith('text-stream/')
@@ -88,12 +108,13 @@ function getRuntimeChunkName(moduleId: string): string | undefined {
 
 export default defineConfig(
   mergeConfig(tsdownBaseConfig, {
-    // One graph keeps the public, internal, and test entrypoints on the same
-    // type declarations, so types from `ai` and `ai/internal` stay compatible.
+    // One graph keeps the public, internal, test, and ui entrypoints on the
+    // same type declarations, so types from `ai` and `ai/ui` stay compatible.
     entry: {
       index: 'src/index.ts',
       'internal/index': 'internal/index.ts',
       'test/index': 'test/index.ts',
+      'ui/index': 'ui/index.ts',
     },
     // Keep `dist/index.js` as a pure import/export barrel pointing to split
     // runtime chunks so bundlers (including Turbopack, Webpack, esbuild, and
