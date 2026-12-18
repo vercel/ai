@@ -14,14 +14,17 @@ const { atob } = globalThis;
  * @throws {InvalidArgumentError} If the data URL is malformed or cannot be decoded.
  */
 export function getTextFromDataUrl(dataUrl: string): string {
-  const [header, base64Content] = dataUrl.split(',');
+  const commaIndex = dataUrl.indexOf(',');
+  const header = commaIndex === -1 ? dataUrl : dataUrl.slice(0, commaIndex);
+  const content = commaIndex === -1 ? undefined : dataUrl.slice(commaIndex + 1);
   const mediaType = header.split(';')[0].split(':')[1];
   const charsetMatch = /(?:^|;)\s*charset\s*=\s*(?:"([^"]+)"|([^;\s]+))/i.exec(
     header,
   );
   const charset = charsetMatch?.[1] ?? charsetMatch?.[2];
+  const isBase64 = /;\s*base64\s*$/i.test(header);
 
-  if (mediaType == null || base64Content == null) {
+  if (mediaType == null || content == null) {
     throw new InvalidArgumentError({
       parameter: 'dataUrl',
       value: dataUrl,
@@ -30,7 +33,15 @@ export function getTextFromDataUrl(dataUrl: string): string {
   }
 
   try {
-    const byteString = atob(base64Content);
+    if (!isBase64) {
+      return charset == null
+        ? decodeURIComponent(content)
+        : new TextDecoder(charset, { fatal: true, ignoreBOM: true }).decode(
+            percentDecodedBytes(content),
+          );
+    }
+
+    const byteString = atob(content);
 
     if (charset == null) {
       return byteString;
@@ -46,4 +57,27 @@ export function getTextFromDataUrl(dataUrl: string): string {
       message: 'Error decoding data URL',
     });
   }
+}
+
+function percentDecodedBytes(content: string): Uint8Array {
+  const bytes = new TextEncoder().encode(content);
+  let writeIndex = 0;
+
+  for (let readIndex = 0; readIndex < bytes.length; readIndex++) {
+    if (bytes[readIndex] !== 0x25) {
+      bytes[writeIndex++] = bytes[readIndex];
+      continue;
+    }
+
+    const hex = String.fromCharCode(
+      ...bytes.subarray(readIndex + 1, readIndex + 3),
+    );
+    if (!/^[0-9a-f]{2}$/i.test(hex)) {
+      throw new URIError('Malformed percent escape');
+    }
+    bytes[writeIndex++] = Number.parseInt(hex, 16);
+    readIndex += 2;
+  }
+
+  return bytes.subarray(0, writeIndex);
 }
