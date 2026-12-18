@@ -25,7 +25,8 @@ import { join } from 'path';
 // Built dist/index.js probes guard pure-barrel chunk splitting (including 0 KiB Zod for zero-Zod exports).
 // Splitting runtime validation from JSON Schema conversion adds ~0.85 KiB
 // to all exports while removing ~38 KiB from DefaultChatTransport.
-const BROWSER_LIMIT = 696 * 1024;
+// Async client tool execution and replay add ~3 KiB to all exports.
+const BROWSER_LIMIT = 700 * 1024;
 const TOOL_LIMIT = 8 * 1024;
 
 /*
@@ -35,7 +36,7 @@ const TOOL_LIMIT = 8 * 1024;
  * `@vercel/oidc` releases for further bundle size reductions and lower these
  * limits again when possible.
  */
-const NODE_LIMIT = 767 * 1024;
+const NODE_LIMIT = 770 * 1024;
 const NODE_GENERATE_TEXT_LIMIT = 378 * 1024;
 const BROWSER_GENERATE_TEXT_LIMIT = 315 * 1024;
 

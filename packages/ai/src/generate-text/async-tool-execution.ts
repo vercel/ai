@@ -33,6 +33,8 @@ export class AsyncToolExecution<TOOLS extends ToolSet> {
   private readonly ready: Array<NonNullable<Awaited<Execution<TOOLS>>>> = [];
   private readonly controller = new AbortController();
   private wake?: () => void;
+  private active = 0;
+  private readonly waiting: Array<() => void> = [];
 
   constructor(private readonly steering?: SteeringRun) {}
 
@@ -43,6 +45,31 @@ export class AsyncToolExecution<TOOLS extends ToolSet> {
   stop() {
     this.controller.abort();
     this.wake?.();
+  }
+
+  // The per-step workers return after submitting a background call. Keep its
+  // slot until execution settles, including across subsequent model steps.
+  async runWithSlot(
+    limit: number,
+    execute: () => Execution<TOOLS>,
+    abortSignal?: AbortSignal,
+  ) {
+    if (this.active < limit) {
+      this.active++;
+    } else {
+      await new Promise<void>(resolve => this.waiting.push(resolve));
+    }
+
+    try {
+      this.signal.throwIfAborted();
+      abortSignal?.throwIfAborted();
+      return await execute();
+    } finally {
+      // Hand the slot directly to the oldest queued call.
+      const next = this.waiting.shift();
+      if (next) next();
+      else this.active--;
+    }
   }
 
   start(execution: Execution<TOOLS>) {
@@ -129,6 +156,7 @@ export class AsyncToolExecution<TOOLS extends ToolSet> {
       elapsedMs: Date.now() - startedAt,
     });
     return {
+      waitName,
       tools: { ...tools, [waitName]: { ...wait, execute: () => answer } },
       running,
       late,

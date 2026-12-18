@@ -64,14 +64,15 @@ export async function executeTools<TOOLS extends ToolSet>({
     concurrency: toolCallConcurrency,
     abortSignal: options.abortSignal,
     execute: async toolCall => {
-      const args = { ...options, toolCall, tools: step?.tools ?? tools };
-      if (
+      const background =
         asyncTools &&
-        running.some(part => part.toolCallId === toolCall.toolCallId)
-      ) {
-        asyncTools.start(
-          executeToolCall<TOOLS>({
-            ...args,
+        running.some(part => part.toolCallId === toolCall.toolCallId);
+      const execute = () =>
+        executeToolCall<TOOLS>({
+          ...options,
+          toolCall,
+          tools: step?.tools ?? tools,
+          ...(background && {
             abortSignal: mergeAbortSignals(
               options.abortSignal,
               asyncTools.signal,
@@ -79,10 +80,25 @@ export async function executeTools<TOOLS extends ToolSet>({
             // A background call outlives this step's stream controller.
             onPreliminaryToolResult: undefined,
           }),
-        );
+        });
+
+      // A synthetic wait answer doesn't execute user work and must not queue
+      // behind the very calls it is waiting for.
+      const execution =
+        asyncTools &&
+        toolCallConcurrency != null &&
+        toolCall.toolName !== step?.waitName
+          ? asyncTools.runWithSlot(
+              toolCallConcurrency,
+              execute,
+              options.abortSignal,
+            )
+          : execute();
+      if (background) {
+        asyncTools.start(execution);
         return;
       }
-      const result = await executeToolCall<TOOLS>(args).catch(error => {
+      const result = await execution.catch(error => {
         if (!onError) throw error;
         onError(error);
         return null;

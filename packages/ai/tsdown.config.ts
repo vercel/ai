@@ -35,6 +35,9 @@ function getRuntimeChunkName(moduleId: string): string | undefined {
     rel === 'util/zod' ||
     rel === 'util/zod-mini-factories' ||
     rel === 'util/mini-json-value-schemas' ||
+    // Shared by the message chunk and UI validators. Importing ui-runtime
+    // from the chunk schema would create a cycle through HttpChatTransport.
+    rel === 'ui/async-tool-step' ||
     rel === 'types/citation'
   ) {
     return 'zod-mini';
