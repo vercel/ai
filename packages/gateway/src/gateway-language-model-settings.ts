@@ -78,6 +78,7 @@ export type GatewayModelId =
   | 'deepseek/deepseek-v4.1-flash-1017-fast'
   | 'deepseek/deepseek-v4.1-flash-1017-ultrafast'
   | 'deepseek/deepseek-v4.1-flash-1214'
+  | 'deepseek/deepseek-v4.1-flash-1214-fast'
   | 'deepseek/deepseek-v4.1-flash-fast'
   | 'elorian/glimpse'
   | 'fireworks/ember-1'
