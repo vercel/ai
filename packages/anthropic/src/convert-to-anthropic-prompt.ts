@@ -43,6 +43,7 @@ import {
 } from './anthropic-api';
 import {
   anthropicFilePartProviderOptions,
+  anthropicToolResultProviderOptions,
   anthropicSystemMessageProviderOptions,
 } from './anthropic-language-model-options';
 import { CacheControlValidator } from './get-cache-control';
@@ -877,15 +878,24 @@ export async function convertToAnthropicPrompt({
                   toolsetNames,
                 });
 
+                const status = (
+                  await parseProviderOptions({
+                    provider: 'anthropic',
+                    providerOptions: part.providerOptions,
+                    schema: anthropicToolResultProviderOptions,
+                  })
+                )?.status;
+                const isError =
+                  output.type === 'error-text' || output.type === 'error-json';
                 anthropicContent.push({
                   type: 'tool_result',
                   tool_use_id: part.toolCallId,
                   ...(toolsetName != null && { toolset_name: toolsetName }),
                   content: contentValue,
-                  is_error:
-                    output.type === 'error-text' || output.type === 'error-json'
-                      ? true
-                      : undefined,
+                  // The API rejects status and is_error together, even is_error: false.
+                  ...(status != null
+                    ? { status: isError ? 'failed' : status }
+                    : { is_error: isError || undefined }),
                   cache_control: cacheControl,
                 });
               }

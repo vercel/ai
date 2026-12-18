@@ -23,6 +23,7 @@ import {
   getModelCapabilities,
 } from './anthropic-language-model';
 import type { AnthropicTextProviderMetadata } from './anthropic-provider-metadata';
+import { anthropicModelCapabilities } from './anthropic-model-catalog';
 import { createAnthropic } from './anthropic-provider';
 
 vi.mock('./version', () => ({
@@ -42,6 +43,81 @@ const model = provider('claude-3-haiku-20240307');
 describe('AnthropicLanguageModel', () => {
   const server = createTestServer({
     'https://api.anthropic.com/v1/messages': {},
+  });
+
+  describe('async tools', () => {
+    const wait = {
+      type: 'provider',
+      id: 'anthropic.wait_20261101',
+      name: 'wait',
+      args: { maxWaitSeconds: 30 },
+    } as const;
+    const prompt: LanguageModelV4Prompt = [
+      ...TEST_PROMPT,
+      {
+        role: 'assistant',
+        content: [
+          { type: 'tool-call', toolName: 'build', toolCallId: 'a', input: {} },
+        ],
+      },
+      {
+        role: 'tool',
+        content: [
+          {
+            type: 'tool-result',
+            toolName: 'build',
+            toolCallId: 'a',
+            output: { type: 'text', value: 'Building' },
+            providerOptions: { anthropic: { status: 'running' } },
+          },
+        ],
+      },
+    ];
+
+    it('sends the wait tool and running result without is_error', async () => {
+      prepareJsonFixtureResponse('anthropic-text');
+      await provider('claude-opus-4-8').doGenerate({
+        prompt,
+        tools: [
+          { type: 'function', name: 'build', inputSchema: { type: 'object' } },
+          wait,
+        ],
+      });
+      const body = await server.calls[0].requestBodyJson;
+      expect(body.tools[1]).toEqual({
+        type: 'wait_20261101',
+        name: 'wait',
+        max_wait_seconds: 30,
+      });
+      expect(body.messages[2].content).toEqual([
+        {
+          type: 'tool_result',
+          tool_use_id: 'a',
+          status: 'running',
+          content: 'Building',
+        },
+      ]);
+    });
+
+    it('requires the wait tool for a running call', async () => {
+      await expect(
+        provider('claude-opus-4-8').doGenerate({ prompt }),
+      ).rejects.toThrow('wait_20261101');
+    });
+
+    it('checks model support before sending a request', async () => {
+      expect(
+        anthropicModelCapabilities('claude-opus-4-8')?.endpoints.messages
+          .capabilities.tools.async,
+      ).toBe(true);
+      await expect(
+        provider('claude-opus-4-7').doGenerate({
+          prompt: TEST_PROMPT,
+          tools: [wait],
+        }),
+      ).rejects.toThrow('does not support async tools');
+      expect(server.calls).toHaveLength(0);
+    });
   });
 
   function prepareJsonFixtureResponse(filename: string) {
