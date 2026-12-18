@@ -77,9 +77,11 @@ function sanitizeToolName(toolName: string): string {
 }
 
 function sanitizeDocumentName(filename: string): string {
+  // Collapse whitespace after removing characters, so that removing one
+  // between two spaces (`a & b`) cannot leave a double space behind.
   return stripFileExtension(filename)
+    .replace(/[^a-zA-Z0-9\s()[\]-]/g, '')
     .replace(/\s+/g, ' ')
-    .replace(/[^a-zA-Z0-9 ()[\]-]/g, '')
     .trim()
     .slice(0, 200)
     .trim();
