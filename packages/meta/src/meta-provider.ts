@@ -124,19 +124,21 @@ export function createMeta(options: MetaProviderSettings = {}): MetaProvider {
         description: 'Meta Model API key',
       }),
     );
+  const getAuthHeaders = () =>
+    resolveWith(getApiKey(), apiKey => ({
+      Authorization: `Bearer ${apiKey}`,
+      ...options.headers,
+    }));
   const getHeaders = () =>
-    resolveWith(getApiKey(), apiKey =>
-      withUserAgentSuffix(
-        { Authorization: `Bearer ${apiKey}`, ...options.headers },
-        `ai-sdk-meta/${VERSION}`,
-      ),
+    resolveWith(getAuthHeaders(), headers =>
+      withUserAgentSuffix(headers, `ai-sdk-meta/${VERSION}`),
     );
 
   const createResponsesModel = (modelId: MetaResponsesModelId) =>
     new MetaResponsesLanguageModel(modelId, {
       provider: 'meta.responses',
       baseURL,
-      headers: getHeaders,
+      headers: getAuthHeaders,
       fetch: options.fetch,
       generateId,
     });

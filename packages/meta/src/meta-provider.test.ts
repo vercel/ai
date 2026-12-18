@@ -104,7 +104,7 @@ describe('createMeta', () => {
     expect(meta.specificationVersion).toBe('v4');
     expect(meta.tools.webSearch({ searchContextSize: 'low' })).toMatchObject({
       type: 'provider',
-      id: 'openai.web_search',
+      id: 'meta.web_search',
       args: { searchContextSize: 'low' },
     });
   });
