@@ -186,10 +186,10 @@ export async function convertToModelMessages<UI_MESSAGE extends UIMessage>(
           const pending = new Map<string, ToolPart>();
           let step: StepStartUIPart | undefined;
 
-          async function processBlock() {
+          async function processBlock(last = false) {
             const currentStep = step;
             step = undefined;
-            if (block.length === 0 && !currentStep?.lateToolCallIds?.length) {
+            if (block.length === 0 && pending.size === 0) {
               return;
             }
 
@@ -357,6 +357,12 @@ export async function convertToModelMessages<UI_MESSAGE extends UIMessage>(
               }
             }
 
+            // A disconnect can lose finish-step even if the message is later
+            // continued. Recover final outputs not covered by any recorded ID.
+            if (last) {
+              for (const part of pending.values()) toolParts.push(part);
+            }
+
             // tool message with tool results
             if (toolParts.length > 0) {
               {
@@ -371,15 +377,21 @@ export async function convertToModelMessages<UI_MESSAGE extends UIMessage>(
                     ]),
                   );
                 for (const [index, toolPart] of toolParts.entries()) {
-                  const { toolCallId } = toolPart;
+                  const { toolCallId, approval, callProviderMetadata } =
+                    toolPart;
+                  const toolName = getToolName(toolPart);
+                  const metadata =
+                    callProviderMetadata == null
+                      ? {}
+                      : { providerOptions: callProviderMetadata };
                   const isCurrent = index < currentToolCount;
                   // add approval response for approved tool calls:
-                  if (isCurrent && toolPart.approval?.approved != null) {
+                  if (isCurrent && approval?.approved != null) {
                     content.push({
                       type: 'tool-approval-response' as const,
-                      approvalId: toolPart.approval.id,
-                      approved: toolPart.approval.approved,
-                      reason: toolPart.approval.reason,
+                      approvalId: approval.id,
+                      approved: approval.approved,
+                      reason: approval.reason,
                       providerExecuted: toolPart.providerExecuted,
                     });
                   }
@@ -387,19 +399,17 @@ export async function convertToModelMessages<UI_MESSAGE extends UIMessage>(
                   // add synthetic execution-denied result for denied tool approvals
                   if (
                     toolPart.state === 'approval-responded' &&
-                    toolPart.approval?.approved === false
+                    approval?.approved === false
                   ) {
                     content.push({
                       type: 'tool-result',
                       toolCallId,
-                      toolName: getToolName(toolPart),
+                      toolName,
                       output: {
                         type: 'execution-denied' as const,
-                        reason: toolPart.approval.reason,
+                        reason: approval.reason,
                       },
-                      ...(toolPart.callProviderMetadata != null
-                        ? { providerOptions: toolPart.callProviderMetadata }
-                        : {}),
+                      ...metadata,
                     });
                   }
 
@@ -415,10 +425,16 @@ export async function convertToModelMessages<UI_MESSAGE extends UIMessage>(
                   const running = isCurrent
                     ? acknowledgements?.get(toolCallId)
                     : undefined;
-                  if (running && running.toolName === getToolName(toolPart)) {
+                  if (running && running.toolName === toolName) {
                     acknowledgements?.delete(toolCallId);
                     content.push(running);
-                    pending.set(toolCallId, toolPart);
+                    if (
+                      toolPart.state === 'output-error' ||
+                      (toolPart.state === 'output-available' &&
+                        !toolPart.preliminary)
+                    ) {
+                      pending.set(toolCallId, toolPart);
+                    }
                     continue;
                   }
 
@@ -427,23 +443,19 @@ export async function convertToModelMessages<UI_MESSAGE extends UIMessage>(
                       content.push({
                         type: 'tool-result',
                         toolCallId,
-                        toolName: getToolName(toolPart),
+                        toolName,
                         output: {
                           type: 'error-text' as const,
                           value:
-                            toolPart.approval?.reason ??
-                            'Tool call execution denied.',
+                            approval?.reason ?? 'Tool call execution denied.',
                         },
-                        ...(toolPart.callProviderMetadata != null
-                          ? { providerOptions: toolPart.callProviderMetadata }
-                          : {}),
+                        ...metadata,
                       });
                       break;
                     }
 
                     case 'output-error':
                     case 'output-available': {
-                      const toolName = getToolName(toolPart);
                       content.push({
                         type: 'tool-result',
                         toolCallId,
@@ -458,9 +470,7 @@ export async function convertToModelMessages<UI_MESSAGE extends UIMessage>(
                           errorMode:
                             toolPart.state === 'output-error' ? 'text' : 'none',
                         }),
-                        ...(toolPart.callProviderMetadata != null
-                          ? { providerOptions: toolPart.callProviderMetadata }
-                          : {}),
+                        ...metadata,
                       });
                       break;
                     }
@@ -504,21 +514,7 @@ export async function convertToModelMessages<UI_MESSAGE extends UIMessage>(
             }
           }
 
-          // A disconnect can persist the final output on the original tool
-          // part before finish-step records its delivery in the last step.
-          if (step && !step.lateToolCallIds && pending.size > 0) {
-            step = {
-              ...step,
-              lateToolCallIds: [...pending.values()]
-                .filter(
-                  part =>
-                    part.state === 'output-error' ||
-                    (part.state === 'output-available' && !part.preliminary),
-                )
-                .map(part => part.toolCallId),
-            };
-          }
-          await processBlock();
+          await processBlock(true);
 
           break;
         }

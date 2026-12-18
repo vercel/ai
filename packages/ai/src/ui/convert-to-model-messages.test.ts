@@ -376,6 +376,47 @@ describe('convertToModelMessages', () => {
   });
 
   describe('assistant message', () => {
+    it('recovers an interrupted result alongside a recorded late result after continuation', async () => {
+      const ids = ['a', 'c'];
+      const messages = await convertToModelMessages([
+        {
+          role: 'assistant',
+          parts: [
+            {
+              type: 'step-start',
+              runningToolResults: ids.map(toolCallId => ({
+                type: 'tool-result',
+                toolCallId,
+                toolName: 'build',
+                output: { type: 'text', value: 'running' },
+              })),
+            },
+            ...ids.map(
+              toolCallId =>
+                ({
+                  type: 'tool-build',
+                  toolCallId,
+                  state: 'output-available',
+                  input: {},
+                  output: 'done-' + toolCallId,
+                }) as const,
+            ),
+            { type: 'step-start' },
+            { type: 'text', text: 'Working' },
+            { type: 'step-start', lateToolCallIds: ['c'] },
+            { type: 'text', text: 'Resumed' },
+          ],
+        },
+      ]);
+      expect(messages.at(-1)).toMatchObject({
+        role: 'tool',
+        content: [
+          { toolCallId: 'c', output: { value: 'done-c' } },
+          { toolCallId: 'a', output: { value: 'done-a' } },
+        ],
+      });
+    });
+
     it('consumes a running acknowledgement only once for a repeated call ID', async () => {
       const running = {
         type: 'tool-result',
