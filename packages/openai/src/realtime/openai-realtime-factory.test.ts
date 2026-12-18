@@ -19,6 +19,8 @@ describe('OpenAI realtime factory', () => {
 
   it.each([
     ['gpt-live-1', undefined, OpenAIRealtimeModelLive],
+    ['gpt-live-1.1', undefined, OpenAIRealtimeModelLive],
+    ['gpt-live-1.1', { api: 'realtime' }, OpenAIRealtimeModel],
     ['gpt-live-1', {}, OpenAIRealtimeModelLive],
     ['gpt-live-1', { api: undefined }, OpenAIRealtimeModelLive],
     ['gpt-realtime', undefined, OpenAIRealtimeModel],
@@ -119,6 +121,7 @@ describe('OpenAI realtime factory', () => {
 describe('OpenAI realtime factory getToken', () => {
   it.each([
     { model: 'gpt-live-1' },
+    { model: 'gpt-live-1.1' },
     { model: 'not-yet-released', api: 'live' },
     { model: 'gpt-realtime', api: 'live' },
   ] as const)(

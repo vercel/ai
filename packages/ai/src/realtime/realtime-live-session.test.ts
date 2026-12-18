@@ -85,6 +85,44 @@ describe('client-delegated WebRTC sessions', () => {
     expect(channel().sent).toEqual([]);
   });
 
+  it.each([0, 4, 65534])(
+    'pre-negotiates event channel %i and sends its ID with the SDP',
+    async dataChannelId => {
+      const session = create({
+        api: { session: '/api/session', dataChannelId },
+      });
+      await session.connect();
+      await flushEvents();
+      expect(
+        FakePeerConnection.instances[0].createDataChannel,
+      ).toHaveBeenCalledWith('model-events', {
+        negotiated: true,
+        id: dataChannelId,
+      });
+      expect(browser.fetch).toHaveBeenCalledWith(
+        '/api/session',
+        expect.objectContaining({
+          body: JSON.stringify({ sdp: 'local-offer', dataChannelId }),
+        }),
+      );
+      expect(session.snapshot.status).toBe('connected');
+      expect(channel().sent).toEqual([]);
+    },
+  );
+
+  it.each([-1, 1.5, 65535])(
+    'rejects invalid channel ID %i before microphone access',
+    async dataChannelId => {
+      const session = create({
+        api: { session: '/api/session', dataChannelId },
+      });
+      await session.connect();
+      expect(session.snapshot.status).toBe('error');
+      expect(browser.getUserMedia).not.toHaveBeenCalled();
+      expect(browser.fetch).not.toHaveBeenCalled();
+    },
+  );
+
   it('rejects submissions before session-started and duplicate connects', async () => {
     FakePeerConnection.autoStart = false;
     const session = create();
@@ -327,14 +365,18 @@ describe('client-delegated WebRTC sessions', () => {
     const closed = session.close();
     channel().emit({
       type: 'session-closed',
-      usage: { seconds: 5 },
+      usage: { seconds: 5, activeSeconds: 3, pausedSeconds: 2 },
       reason: 'requested',
       raw: {},
     });
     channel().close();
     await closed;
     expect(session.snapshot.session?.finalization).toBe('confirmed');
-    expect(session.snapshot.session?.usage).toEqual({ seconds: 5 });
+    expect(session.snapshot.session?.usage).toEqual({
+      seconds: 5,
+      activeSeconds: 3,
+      pausedSeconds: 2,
+    });
   });
 
   it.each(['timeout', 'loss'] as const)(

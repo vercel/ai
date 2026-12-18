@@ -1,6 +1,7 @@
 import { z } from 'zod/v4';
+import type { OpenAIKnownLiveModelId } from '../openai-model-catalog';
 
-export type OpenAIRealtimeModelLiveId = 'gpt-live-1' | (string & {});
+export type OpenAIRealtimeModelLiveId = OpenAIKnownLiveModelId | (string & {});
 
 const serverEventSelectorSchema = z
   .strictObject({
@@ -15,6 +16,15 @@ const serverEventSelectorSchema = z
   );
 
 export const openaiRealtimeModelLiveOptionsSchema = z.strictObject({
+  /** WebRTC only. Wait for speech before starting inference. */
+  wakePolicy: z
+    .strictObject({
+      type: z.literal('speech'),
+      vadThreshold: z.number().min(0).max(1).optional(),
+    })
+    .optional(),
+  /** Return to standby after this many seconds without transcript activity. */
+  idleTimeoutSeconds: z.number().int().min(5).max(60).optional(),
   client: z
     .strictObject({
       dataChannel: z.strictObject({

@@ -136,6 +136,25 @@ describe('useRealtime with continuous models', () => {
     vi.unstubAllGlobals();
   });
 
+  it('uses the current pre-negotiated channel ID when connecting', async () => {
+    const model = liveModel();
+    const { result, rerender } = renderHook(
+      (dataChannelId: number) =>
+        experimental_useRealtime({
+          model,
+          api: { session: '/api/session', dataChannelId },
+        }),
+      { initialProps: 4 },
+    );
+    rerender(0);
+    await act(async () => {
+      await result.current.connect();
+    });
+    expect(
+      FakePeerConnection.instances[0].createDataChannel,
+    ).toHaveBeenCalledWith('model-events', { negotiated: true, id: 0 });
+  });
+
   it('retains a session through live updates and callback changes, exposing graceful close', async () => {
     const model = liveModel();
     const config = { instructions: 'Listen' };

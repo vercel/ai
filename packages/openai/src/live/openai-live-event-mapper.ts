@@ -10,7 +10,17 @@ const sessionSchema = z.object({ id: z.string().min(1) });
 const startedSessionSchema = sessionSchema.extend({
   delegation: z.object({ type: z.enum(['client', 'responses']) }).nullish(),
 });
-const usageSchema = z.object({ seconds: z.number().nonnegative() });
+const usageSchema = z
+  .object({
+    seconds: z.number().nonnegative(),
+    active_seconds: z.number().nonnegative().nullish(),
+    paused_seconds: z.number().nonnegative().nullish(),
+  })
+  .transform(({ seconds, active_seconds, paused_seconds }) => ({
+    seconds,
+    ...(active_seconds != null ? { activeSeconds: active_seconds } : {}),
+    ...(paused_seconds != null ? { pausedSeconds: paused_seconds } : {}),
+  }));
 const transcriptFields = {
   delta: z.string(),
   start_ms: z.number().nonnegative(),

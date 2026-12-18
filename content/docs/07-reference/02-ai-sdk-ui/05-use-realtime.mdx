@@ -125,6 +125,12 @@ For browser-direct Live audio, replace `api.websocket` with
 to that application endpoint and expects JSON `{ sdp, sessionId }` back. On the
 server, authenticate the application user and validate the offer and allowed settings.
 
+For providers that support pre-negotiated channels, set
+`api: { session: '/api/realtime-live', dataChannelId: 4 }`. The hook creates
+the event channel with `{ negotiated: true, id: 4 }` before generating the
+offer and includes `dataChannelId` in the JSON request. Forward that ID to
+`doCreateWebRTCSession`. Omit it on both sides for standard negotiation.
+
 Use a same-origin broker authenticated with your application's session cookie.
 The built-in setup request uses the browser's default same-origin credentials;
 `api.session` does not accept custom authorization headers, a custom fetch, or
@@ -137,18 +143,23 @@ Exchange SDP using the server-held provider key:
 
 ```ts
 const answer = await openai
-  .experimental_realtime('gpt-live-1')
+  .experimental_realtime('gpt-live-1.1')
   .doCreateWebRTCSession({
     sdp,
+    dataChannelId, // Optional ID from the validated request body.
     sessionConfig: {
       providerOptions: {
         openai: {
           delegation: { type: 'client' },
+          wakePolicy: { type: 'speech' },
+          idleTimeoutSeconds: 10,
           client: {
             dataChannel: {
               allowedClientEvents: ['session.close', 'session.thinking.append'],
               allowedServerEvents: [
                 { type: 'session.started' },
+                { type: 'session.paused' },
+                { type: 'session.resumed' },
                 { type: 'session.closed' },
                 { type: 'session.usage.updated' },
                 { type: 'session.delegation.created' },
@@ -170,6 +181,12 @@ Permissions are server-owned; override browser-supplied delegation and data-chan
 policy. Allow the lifecycle, caption, delegation, command acknowledgment, and error
 events needed by your UI. The runnable `/realtime-live` example in
 `examples/ai-e2e-next` adds protocol mute and all three context channels.
+
+This configuration waits for speech and returns to standby after ten seconds
+without transcript activity. Keep capture on so speech can resume inference.
+Read `session.paused` and `session.resumed` from the `rawType` of `custom` events.
+When available, `session.usage.activeSeconds` and `session.usage.pausedSeconds`
+give the provider's cumulative breakdown. See [Live session options](/providers/ai-sdk-providers/openai#live-session-options).
 
 WebRTC negotiates audio through SDP, so omit fixed audio formats and the PCM-only
 `maxPlaybackBufferSeconds`. Audio travels as media rather than JSON audio commands.
@@ -270,7 +287,7 @@ and completion of delegated work do not prove that the corresponding audio was h
     },
     {
       name: 'api',
-      type: '{ token: string } | { websocket: string; protocols?: string[] } | { session: string } | { provider: string }',
+      type: '{ token: string } | { websocket: string; protocols?: string[] } | { session: string; dataChannelId?: number } | { provider: string }',
       description:
         'Choose one supported connection mechanism: token setup, a WebSocket relay, a WebRTC SDP endpoint, or a provider-managed session endpoint. Conversation semantics and connection capabilities are independent.',
       properties: [
@@ -289,7 +306,14 @@ and completion of delegated work do not prove that the corresponding audio was h
               type: 'string',
               isOptional: true,
               description:
-                'Application WebRTC setup endpoint. Accepts JSON { sdp, sessionConfig } and returns JSON { sdp, sessionId }.',
+                'Application WebRTC setup endpoint. Accepts JSON { sdp, sessionConfig, dataChannelId? } and returns JSON { sdp, sessionId }.',
+            },
+            {
+              name: 'dataChannelId',
+              type: 'number',
+              isOptional: true,
+              description:
+                'WebRTC only. Pre-negotiate the event channel using an integer ID from 0 to 65534. The setup endpoint must forward the same ID to the provider.',
             },
             {
               name: 'provider',
