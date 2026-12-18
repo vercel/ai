@@ -67,6 +67,7 @@ export {
   hasToolCall,
   isLoopFinished,
   isStepCount,
+  isToolCallCount,
 
   /**
    * @deprecated Use `isStepCount` instead.
