@@ -1,22 +1,24 @@
 import type {
-  ResponsesProviderMetadata,
-  ResponsesReasoningProviderMetadata,
-  ResponsesSourceDocumentProviderMetadata,
-  ResponsesTextProviderMetadata,
-} from '@ai-sdk/openai/internal';
+  OpenResponsesProviderMetadata,
+  OpenResponsesReasoningProviderMetadata,
+  OpenResponsesTextProviderMetadata,
+} from '@ai-sdk/open-responses';
 
 export type MetaResponsesProviderMetadata = {
-  meta: ResponsesProviderMetadata;
+  meta: OpenResponsesProviderMetadata;
 };
 
 export type MetaResponsesReasoningProviderMetadata = {
-  meta: ResponsesReasoningProviderMetadata;
+  meta: OpenResponsesReasoningProviderMetadata;
 };
 
 export type MetaResponsesTextProviderMetadata = {
-  meta: ResponsesTextProviderMetadata;
+  meta: OpenResponsesTextProviderMetadata;
 };
 
+/**
+ * @deprecated Meta does not emit document source provider metadata.
+ */
 export type MetaResponsesSourceDocumentProviderMetadata = {
-  meta: ResponsesSourceDocumentProviderMetadata;
+  meta: Record<string, never>;
 };

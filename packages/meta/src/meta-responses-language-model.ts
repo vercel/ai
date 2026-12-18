@@ -1,4 +1,4 @@
-import { OpenAIResponsesLanguageModel } from '@ai-sdk/openai/internal';
+import { createOpenResponses } from '@ai-sdk/open-responses';
 import type {
   LanguageModelV4,
   LanguageModelV4CallOptions,
@@ -13,8 +13,11 @@ import {
   type FetchFunction,
   type Resolvable,
 } from '@ai-sdk/provider-utils';
+import { metaFailedResponseHandler } from './meta-error';
 import type { MetaResponsesModelId } from './meta-responses-language-model-options';
+import { metaWebSearchExtension } from './meta-web-search-extension';
 import { prepareMetaResponsesCallOptions } from './prepare-meta-responses-call-options';
+import { VERSION } from './version';
 
 export type MetaResponsesConfig = {
   provider: string;
@@ -24,11 +27,15 @@ export type MetaResponsesConfig = {
   generateId?: () => string;
 };
 
+const META_SUPPORTED_URLS: Record<string, RegExp[]> = {
+  'image/*': [/^https?:\/\/.*$/],
+  'application/pdf': [/^https?:\/\/.*$/],
+};
+
 /**
- * Meta's Responses API follows the OpenAI Responses API. This model adapts
- * the call options to where Meta differs and leaves the request and response
- * handling to the OpenAI Responses model, which reads and writes the `meta`
- * provider options and metadata.
+ * Meta's Responses API follows the Open Responses / OpenAI Responses protocol.
+ * This model adapts call options where Meta differs and delegates request and
+ * response handling to `@ai-sdk/open-responses`.
  */
 export class MetaResponsesLanguageModel implements LanguageModelV4 {
   readonly specificationVersion = 'v4';
@@ -36,7 +43,7 @@ export class MetaResponsesLanguageModel implements LanguageModelV4 {
   readonly modelId: MetaResponsesModelId;
 
   private readonly config: MetaResponsesConfig;
-  private readonly model: OpenAIResponsesLanguageModel;
+  private readonly model: LanguageModelV4;
 
   static [WORKFLOW_SERIALIZE](model: MetaResponsesLanguageModel) {
     return serializeModelOptions({
@@ -55,17 +62,31 @@ export class MetaResponsesLanguageModel implements LanguageModelV4 {
   constructor(modelId: MetaResponsesModelId, config: MetaResponsesConfig) {
     this.modelId = modelId;
     this.config = config;
-    this.model = new OpenAIResponsesLanguageModel(modelId, {
-      provider: config.provider,
-      providerOptionsName: 'meta',
-      // Meta rejects requests that ask for encrypted reasoning and continue
-      // from a previous response.
-      supportsEncryptedReasoningWithPreviousResponseId: false,
-      url: ({ path }) => `${config.baseURL}${path}`,
+    this.model = createOpenResponses({
+      name: 'meta',
+      url: `${config.baseURL}/responses`,
       headers: config.headers,
       fetch: config.fetch,
       generateId: config.generateId,
-    });
+      failedResponseHandler: metaFailedResponseHandler,
+      strictResponseInput: true,
+      supportedUrls: META_SUPPORTED_URLS,
+      userAgentSuffix: `ai-sdk-meta/${VERSION}`,
+      experimental_extensions: [metaWebSearchExtension],
+      transformRequestBody: (body, { providerOptions }) => {
+        const promptCacheRetention =
+          providerOptions?.meta?.promptCacheRetention;
+
+        if (promptCacheRetention == null) {
+          return body;
+        }
+
+        return {
+          ...body,
+          prompt_cache_retention: promptCacheRetention,
+        };
+      },
+    }).languageModel(modelId);
   }
 
   get provider(): string {

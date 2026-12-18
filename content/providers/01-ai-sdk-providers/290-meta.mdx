@@ -88,8 +88,8 @@ keeps reasoning across turns. They accept text, image, and PDF input, and
 support streaming, tool calls, and structured outputs. Images and PDFs can be
 passed as data or as URLs.
 
-Meta's Responses API follows the OpenAI Responses API. The provider is built on
-the Responses API model of `@ai-sdk/openai` and adapts the requests where Meta
+Meta's Responses API follows the Open Responses / OpenAI Responses protocol.
+The provider is built on `@ai-sdk/open-responses` and adapts requests where Meta
 differs, as described in the following sections.
 
 ### Reasoning
@@ -189,14 +189,6 @@ const second = await generateText({
 Requests with `previousResponseId` do not return encrypted reasoning, because
 Meta does not support the two together. This also applies when `store` is set to
 `false`, which continues from a stored response without storing the new one.
-
-<Note type="warning">
-  Do not combine `store: true` with response messages that you send back
-  yourself. The provider then refers to the earlier assistant text and reasoning
-  by their item IDs, and the Meta API does not resolve these references, so the
-  model does not see them. The provider warns in that case. Keep the `store`
-  default, or send only the new messages together with `previousResponseId`.
-</Note>
 
 ### Message Phase
 
@@ -315,8 +307,6 @@ const { text } = await generateText({
 
 ### Restrictions
 
-- **temperature** and **topP**: Omitted with an unsupported warning. Meta tunes
-  its models for the default values.
 - **Image and PDF URLs**: Meta downloads URLs itself and follows the
   `robots.txt` of their origin. Pass the file data when Meta cannot download a
   URL.
