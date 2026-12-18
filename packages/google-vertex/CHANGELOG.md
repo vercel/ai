@@ -1,5 +1,13 @@
 # @ai-sdk/google-vertex
 
+## 3.0.196
+
+### Patch Changes
+
+- 1787ea5: Add Gemini Helium with minimal through xhigh thinking levels and support automatic video processing in the Google APIs.
+- Updated dependencies [1787ea5]
+  - @ai-sdk/google@2.0.116
+
 ## 3.0.195
 
 ### Patch Changes
