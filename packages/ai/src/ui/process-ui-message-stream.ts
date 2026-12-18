@@ -874,87 +874,43 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
               break;
             }
 
-            case 'tool-output-available': {
-              const toolInvocation = getToolInvocation(chunk.toolCallId);
-
-              if (toolInvocation.type === 'dynamic-tool') {
-                updateDynamicToolPart(
-                  {
-                    toolCallId: chunk.toolCallId,
-                    toolName: toolInvocation.toolName,
-                    state: 'output-available',
-                    input: (toolInvocation as any).input,
-                    output: chunk.output,
-                    preliminary: chunk.preliminary,
-                    providerExecuted: chunk.providerExecuted,
-                    providerMetadata: chunk.providerMetadata,
-                    title: toolInvocation.title,
-                    toolMetadata:
-                      chunk.toolMetadata ?? toolInvocation.toolMetadata,
-                  },
-                  toolInvocation,
-                );
-              } else {
-                updateToolPart(
-                  {
-                    toolCallId: chunk.toolCallId,
-                    toolName: getStaticToolName(toolInvocation),
-                    state: 'output-available',
-                    input: (toolInvocation as any).input,
-                    output: chunk.output,
-                    providerExecuted: chunk.providerExecuted,
-                    preliminary: chunk.preliminary,
-                    providerMetadata: chunk.providerMetadata,
-                    title: toolInvocation.title,
-                    toolMetadata:
-                      chunk.toolMetadata ?? toolInvocation.toolMetadata,
-                  },
-                  toolInvocation as ToolUIPart<InferUIMessageTools<UI_MESSAGE>>,
-                );
-              }
-
-              write();
-              break;
-            }
-
+            case 'tool-output-available':
             case 'tool-output-error': {
-              const toolInvocation = getToolInvocation(chunk.toolCallId);
-
-              if (toolInvocation.type === 'dynamic-tool') {
+              // Late results update the original invocation, even across steps.
+              const invocation = getToolInvocation(chunk.toolCallId);
+              const result = {
+                toolCallId: chunk.toolCallId,
+                input: invocation.input,
+                providerExecuted: chunk.providerExecuted,
+                providerMetadata: chunk.providerMetadata,
+                title: invocation.title,
+                toolMetadata: chunk.toolMetadata ?? invocation.toolMetadata,
+                ...(chunk.type === 'tool-output-available'
+                  ? {
+                      state: 'output-available' as const,
+                      output: chunk.output,
+                      preliminary: chunk.preliminary,
+                    }
+                  : {
+                      state: 'output-error' as const,
+                      errorText: chunk.errorText,
+                      ...(invocation.type !== 'dynamic-tool' &&
+                      'rawInput' in invocation
+                        ? { rawInput: invocation.rawInput }
+                        : {}),
+                    }),
+              };
+              if (invocation.type === 'dynamic-tool') {
                 updateDynamicToolPart(
-                  {
-                    toolCallId: chunk.toolCallId,
-                    toolName: toolInvocation.toolName,
-                    state: 'output-error',
-                    input: (toolInvocation as any).input,
-                    errorText: chunk.errorText,
-                    providerExecuted: chunk.providerExecuted,
-                    providerMetadata: chunk.providerMetadata,
-                    title: toolInvocation.title,
-                    toolMetadata:
-                      chunk.toolMetadata ?? toolInvocation.toolMetadata,
-                  },
-                  toolInvocation,
+                  { ...result, toolName: invocation.toolName },
+                  invocation,
                 );
               } else {
                 updateToolPart(
-                  {
-                    toolCallId: chunk.toolCallId,
-                    toolName: getStaticToolName(toolInvocation),
-                    state: 'output-error',
-                    input: (toolInvocation as any).input,
-                    rawInput: (toolInvocation as any).rawInput,
-                    errorText: chunk.errorText,
-                    providerExecuted: chunk.providerExecuted,
-                    providerMetadata: chunk.providerMetadata,
-                    title: toolInvocation.title,
-                    toolMetadata:
-                      chunk.toolMetadata ?? toolInvocation.toolMetadata,
-                  },
-                  toolInvocation as ToolUIPart<InferUIMessageTools<UI_MESSAGE>>,
+                  { ...result, toolName: getStaticToolName(invocation) },
+                  invocation as ToolUIPart<InferUIMessageTools<UI_MESSAGE>>,
                 );
               }
-
               write();
               break;
             }
