@@ -52,6 +52,11 @@ export type DecisionModelV4Result = {
   usage?: {
     inputTokens?: number;
     outputTokens?: number;
+    inputTokenDetails?: {
+      noCache?: number;
+      cacheRead?: number;
+      cacheWrite?: number;
+    };
   };
   warnings: SharedV4Warning[];
   providerMetadata?: SharedV4ProviderMetadata;
