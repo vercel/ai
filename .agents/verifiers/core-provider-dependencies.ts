@@ -8,6 +8,7 @@ async function isProvider(name: string) {
   if (!name.startsWith('@ai-sdk/')) return false;
 
   const id = name.slice('@ai-sdk/'.length);
+  // @ai-sdk/azure exports its provider from azure-openai-provider.ts.
   const entry = id === 'azure' ? 'azure-openai' : id;
   return fileExists(`packages/${id}/src/${entry}-provider.ts`);
 }
