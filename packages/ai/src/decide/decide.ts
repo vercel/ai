@@ -180,6 +180,11 @@ export async function decide<
           answers: result.answers,
           rounding: result.rounding,
         });
+        await notify({
+          event: { ...modelCallEvent, ...result },
+          callbacks: [telemetryDispatcher.experimental_onDecisionModelCallEnd],
+        });
+
         const refusedQuestionIds = Object.keys(questions).filter(
           id => result.answers[id]?.type === 'refusal',
         );
@@ -188,12 +193,11 @@ export async function decide<
             questionIds: refusedQuestionIds,
             provider: model.provider,
             modelId: model.modelId,
+            usage: result.usage,
+            response: result.response,
+            providerMetadata: result.providerMetadata,
           });
         }
-        await notify({
-          event: { ...modelCallEvent, ...result },
-          callbacks: [telemetryDispatcher.experimental_onDecisionModelCallEnd],
-        });
 
         logWarnings({
           warnings: result.warnings,
