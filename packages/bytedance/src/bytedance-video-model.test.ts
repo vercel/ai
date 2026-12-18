@@ -387,6 +387,25 @@ describe('ByteDanceVideoModel', () => {
       });
     });
 
+    it.each([
+      ['3840x2160', '4k'],
+      ['2160x3840', '4k'],
+      ['3326x2494', '4k'],
+      ['2494x3326', '4k'],
+      ['2880x2880', '4k'],
+      ['4398x1886', '4k'],
+      ['854x480', '480p'],
+      ['480x854', '480p'],
+    ] as const)('should map %s resolution to %s', async (resolution, level) => {
+      const model = createBasicModel();
+
+      await model.doStart({ ...defaultOptions, resolution });
+
+      expect(await server.calls[0].requestBodyJson).toMatchObject({
+        resolution: level,
+      });
+    });
+
     it('should pass through unmapped resolution values', async () => {
       const model = createBasicModel();
 
@@ -746,6 +765,32 @@ describe('ByteDanceVideoModel', () => {
           },
         ],
         service_tier: 'flex',
+      });
+    });
+
+    it('should pass omniReferenceTaskType and outputFormat in snake_case', async () => {
+      const model = createBasicModel();
+
+      await model.doStart({
+        ...defaultOptions,
+        providerOptions: {
+          bytedance: {
+            omniReferenceTaskType: 'edit',
+            outputFormat: 'mov',
+          },
+        },
+      });
+
+      expect(await server.calls[0].requestBodyJson).toStrictEqual({
+        model: 'seedance-1-0-pro-250528',
+        content: [
+          {
+            type: 'text',
+            text: prompt,
+          },
+        ],
+        omni_reference_task_type: 'edit',
+        output_format: 'mov',
       });
     });
 
@@ -1839,6 +1884,36 @@ describe('ByteDanceVideoModel', () => {
         });
         expect(result.warnings).toStrictEqual([]);
       }
+    });
+
+    it('should report video/quicktime for mov output', async () => {
+      server.urls[
+        'https://ark.ap-southeast.bytepluses.com/api/v3/contents/generations/tasks/test-task-id-123'
+      ].response = {
+        type: 'json-value',
+        body: {
+          id: 'test-task-id-123',
+          status: 'succeeded',
+          output_format: 'mov',
+          content: {
+            video_url: 'https://bytedance.cdn/files/video-output.mov',
+          },
+        },
+      };
+
+      const model = createBasicModel();
+
+      const result = await model.doStatus({
+        operation: { taskId: 'test-task-id-123' },
+      });
+
+      expect(result.status === 'completed' && result.videos).toStrictEqual([
+        {
+          type: 'url',
+          url: 'https://bytedance.cdn/files/video-output.mov',
+          mediaType: 'video/quicktime',
+        },
+      ]);
     });
 
     it('should return pending when queued', async () => {

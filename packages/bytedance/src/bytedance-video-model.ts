@@ -36,6 +36,8 @@ const HANDLED_PROVIDER_OPTIONS = new Set([
   'returnLastFrame',
   'serviceTier',
   'draft',
+  'omniReferenceTaskType',
+  'outputFormat',
   'lastFrameImage',
   'referenceImages',
   'referenceVideos',
@@ -45,6 +47,8 @@ const HANDLED_PROVIDER_OPTIONS = new Set([
 ]);
 
 const RESOLUTION_MAP: Record<string, string> = {
+  '854x480': '480p',
+  '480x854': '480p',
   '864x496': '480p',
   '496x864': '480p',
   '752x560': '480p',
@@ -85,6 +89,12 @@ const RESOLUTION_MAP: Record<string, string> = {
   '1088x1920': '1080p',
   '2176x928': '1080p',
   '928x2176': '1080p',
+  '3840x2160': '4k',
+  '2160x3840': '4k',
+  '3326x2494': '4k',
+  '2494x3326': '4k',
+  '2880x2880': '4k',
+  '4398x1886': '4k',
 };
 
 interface ByteDanceVideoModelConfig extends ByteDanceConfig {
@@ -339,6 +349,12 @@ export class ByteDanceVideoModel implements VideoModelV4 {
       if (byteDanceOptions.draft != null) {
         body.draft = byteDanceOptions.draft;
       }
+      if (byteDanceOptions.omniReferenceTaskType != null) {
+        body.omni_reference_task_type = byteDanceOptions.omniReferenceTaskType;
+      }
+      if (byteDanceOptions.outputFormat != null) {
+        body.output_format = byteDanceOptions.outputFormat;
+      }
       // Pass through any additional options not explicitly handled
       for (const [key, value] of Object.entries(byteDanceOptions)) {
         if (!HANDLED_PROVIDER_OPTIONS.has(key)) {
@@ -435,7 +451,10 @@ export class ByteDanceVideoModel implements VideoModelV4 {
           {
             type: 'url',
             url: videoUrl,
-            mediaType: 'video/mp4',
+            mediaType:
+              statusResponse.output_format === 'mov'
+                ? 'video/quicktime'
+                : 'video/mp4',
           },
         ],
         warnings: [],
@@ -506,6 +525,7 @@ const byteDanceStatusResponseSchema = lazySchema(() =>
       id: z.string().nullish(),
       model: z.string().nullish(),
       status: z.string(),
+      output_format: z.string().nullish(),
       content: z
         .object({
           video_url: z.string().nullish(),

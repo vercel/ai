@@ -43,6 +43,14 @@ export const byteDanceProviderOptions = {
     returnLastFrame: { description: 'returnLastFrame' },
     serviceTier: { description: 'serviceTier' },
     draft: { description: 'draft' },
+    omniReferenceTaskType: {
+      description:
+        'Task type for an omni reference request (`auto`, `reference`, `edit`, or `extend`). Seedance 2.5 and later only.',
+    },
+    outputFormat: {
+      description:
+        'Container format of the generated video (`mp4` or `mov`). Seedance 2.5 and later only.',
+    },
     lastFrameImage: { description: 'lastFrameImage' },
     referenceImages: { description: 'referenceImages' },
     referenceVideos: { description: 'referenceVideos' },
@@ -63,6 +71,10 @@ const imageModelIds = [
   'seedream-4-0-250828',
 ] as const;
 const videoModelIds = [
+  'dreamina-seedance-2-6-261215',
+  'dreamina-seedance-2-5-260628',
+  'dreamina-seedance-2-5-flash-261115',
+  'dreamina-seedance-2-0-mini-260615',
   'dreamina-seedance-2-0-fast-260128',
   'dreamina-seedance-2-0-260128',
   'seedance-1-5-pro-251215',
@@ -103,8 +115,28 @@ const imageDetails: Partial<
 const videoDetails: Partial<
   Record<string, { name: string; description: string }>
 > = {
+  'dreamina-seedance-2-6-261215': {
+    name: 'Seedance 2.6',
+    description:
+      'T2V, I2V (first frame), I2V (first+last frame), reference images (up to 30), videos (up to 10), and audio (up to 10), video editing and extension, audio-video sync. Duration: 4-30s. Resolution: 720p, 1080p, 4k.',
+  },
+  'dreamina-seedance-2-5-260628': {
+    name: 'Seedance 2.5',
+    description:
+      'T2V, I2V (first frame), I2V (first+last frame), reference images (up to 30), videos (up to 10), and audio (up to 10), video editing and extension, audio-video sync, draft mode. Duration: 4-30s. Resolution: 480p, 720p, 1080p, 4k.',
+  },
+  'dreamina-seedance-2-5-flash-261115': {
+    name: 'Seedance 2.5 Flash',
+    description:
+      'T2V, I2V (first frame), I2V (first+last frame), reference images (up to 10), videos (up to 5), and audio (up to 5), video editing and extension, audio-video sync. Duration: 4-30s. Resolution: 480p, 720p.',
+  },
   'dreamina-seedance-2-0-260128': {
     name: 'Seedance 2.0',
+    description:
+      'T2V, I2V, reference videos (up to 3), reference audio (up to 3), audio-video sync. Duration: 4-15s. Resolution: 480p, 720p, 1080p, 4k.',
+  },
+  'dreamina-seedance-2-0-mini-260615': {
+    name: 'Seedance 2.0 Mini',
     description:
       'T2V, I2V, reference videos (up to 3), reference audio (up to 3), audio-video sync. Duration: 4-15s. Resolution: 480p, 720p.',
   },
@@ -197,7 +229,7 @@ export function getByteDanceVideoModelEntry(modelId: string) {
           referenceImage: {
             condition: 'Requires a model supporting reference images.',
           },
-          referenceVideo: { condition: 'Requires Seedance 2.0.' },
+          referenceVideo: { condition: 'Requires Seedance 2.0 or later.' },
         },
         generateAudio: {
           condition: 'Requires an audio-capable Seedance model.',
