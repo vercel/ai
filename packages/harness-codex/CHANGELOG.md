@@ -1,5 +1,11 @@
 # @ai-sdk/harness-codex
 
+## 2.0.9
+
+### Patch Changes
+
+- @ai-sdk/harness@2.0.9
+
 ## 2.0.8
 
 ### Patch Changes

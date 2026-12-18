@@ -1,5 +1,12 @@
 # @ai-sdk/policy
 
+## 2.0.16
+
+### Patch Changes
+
+- Updated dependencies [94bffe0]
+  - ai@7.1.16
+
 ## 2.0.15
 
 ### Patch Changes

@@ -1,5 +1,11 @@
 # ai
 
+## 7.1.16
+
+### Patch Changes
+
+- 94bffe0: fix(ai): derive `defaultSettingsMiddleware` settings type from `LanguageModelV4CallOptions` to support `reasoning`
+
 ## 7.1.15
 
 ### Patch Changes
