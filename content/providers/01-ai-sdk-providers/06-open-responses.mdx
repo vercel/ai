@@ -172,6 +172,17 @@ You can use the following optional settings to customize the Open Responses prov
 
   Overrides the default `ai-sdk-open-responses/<version>` user-agent suffix.
 
+- **supportedUrls** _Record&lt;string, RegExp[]&gt; | (() =&gt; Record&lt;string, RegExp[]&gt;)_
+
+  URL patterns by media type that the endpoint can fetch directly instead of
+  downloading client-side. Defaults to `{ 'image/*': [/^https?:\/\/.*$/] }`.
+
+- **transformRequestBody** _(args, { providerOptions, warnings }) =&gt; Record&lt;string, unknown&gt;_
+
+  Optional hook to transform the request body before sending it to the endpoint
+  (for example, to inject vendor-specific fields). Models configured with
+  `transformRequestBody` cannot be serialized across workflow boundaries.
+
 ### Endpoint Examples
 
 For a local LM Studio server that does not require authentication:
@@ -562,9 +573,25 @@ The following option definitions are generated from the provider catalog.
 
 {/* model-capabilities:open-responses-provider-options:start */}
 
-| Operation | Option             | Description                                                                                                                                |
-| --------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| language  | `reasoningEffort`  | Provider-native reasoning effort. The value is passed through to the endpoint and takes precedence over the top-level `reasoning` setting. |
-| language  | `reasoningSummary` | Controls reasoning summary output from the model. Valid values: 'concise', 'detailed', 'auto'.                                             |
+| Operation | Option               | Description                                                                                                                                |
+| --------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| language  | `reasoningEffort`    | Provider-native reasoning effort. The value is passed through to the endpoint and takes precedence over the top-level `reasoning` setting. |
+| language  | `reasoningSummary`   | Controls reasoning summary output from the model. Valid values: 'concise', 'detailed', 'auto'.                                             |
+| language  | `systemMessageMode`  | How system messages are sent: 'system', 'developer', or 'remove'. When omitted, system messages are joined into `instructions`.            |
+| language  | `store`              | Whether to store the response for later retrieval.                                                                                         |
+| language  | `include`            | Additional output to include, such as encrypted reasoning or output token logprobs.                                                        |
+| language  | `previousResponseId` | The ID of the response to use as the prior turn for this request.                                                                          |
+| language  | `metadata`           | Developer-defined metadata to store with the response.                                                                                     |
+| language  | `parallelToolCalls`  | Whether the model may call multiple tools in parallel.                                                                                     |
+| language  | `maxToolCalls`       | Maximum number of tool calls the model may make while generating the response.                                                             |
+| language  | `safetyIdentifier`   | Stable end-user identifier for abuse detection.                                                                                            |
+| language  | `promptCacheKey`     | Key used when reading from or writing to the prompt cache.                                                                                 |
+| language  | `truncation`         | How input is truncated when it exceeds the context window: 'auto' or 'disabled'.                                                           |
+| language  | `serviceTier`        | Service tier for the request: 'auto', 'default', 'flex', or 'priority'.                                                                    |
+| language  | `background`         | Whether to run the request in the background and return immediately.                                                                       |
+| language  | `topLogprobs`        | Number of most likely tokens to return at each position (0 to 20).                                                                         |
+| language  | `textVerbosity`      | Verbosity of generated text output: 'low', 'medium', or 'high'.                                                                            |
+| language  | `strictJsonSchema`   | Whether to use strict JSON schema validation for structured outputs and tools.                                                             |
+| language  | `streamOptions`      | Options that control streamed response behavior, such as `includeObfuscation`.                                                             |
 
 {/* model-capabilities:open-responses-provider-options:end */}

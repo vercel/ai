@@ -504,7 +504,6 @@ describe('convertToOpenResponsesInput', () => {
           id: 'rs_123',
           type: 'reasoning',
           summary: [{ type: 'summary_text', text: 'safe summary' }],
-          content: [{ type: 'reasoning_text', text: 'safe summary' }],
           encrypted_content: 'encrypted-state',
         },
       ]);
@@ -1534,5 +1533,224 @@ describe('custom tool results', () => {
           'unsupported tool content part type: file with data type: reference',
       },
     ]);
+  });
+
+  describe('systemMessageMode', () => {
+    it('should send system messages as developer items when systemMessageMode is developer', async () => {
+      const result = await convertToOpenResponsesInput({
+        systemMessageMode: 'developer',
+        prompt: [
+          { role: 'system', content: 'Be concise.' },
+          { role: 'user', content: [{ type: 'text', text: 'Hi' }] },
+        ],
+      });
+
+      expect(result.instructions).toBeUndefined();
+      expect(result.input).toEqual([
+        { type: 'message', role: 'developer', content: 'Be concise.' },
+        {
+          type: 'message',
+          role: 'user',
+          content: [{ type: 'input_text', text: 'Hi' }],
+        },
+      ]);
+      expect(result.warnings).toEqual([]);
+    });
+
+    it('should send system messages as system items when systemMessageMode is system', async () => {
+      const result = await convertToOpenResponsesInput({
+        systemMessageMode: 'system',
+        prompt: [
+          { role: 'system', content: 'Be concise.' },
+          { role: 'user', content: [{ type: 'text', text: 'Hi' }] },
+        ],
+      });
+
+      expect(result.instructions).toBeUndefined();
+      expect(result.input).toEqual([
+        { type: 'message', role: 'system', content: 'Be concise.' },
+        {
+          type: 'message',
+          role: 'user',
+          content: [{ type: 'input_text', text: 'Hi' }],
+        },
+      ]);
+      expect(result.warnings).toEqual([]);
+    });
+
+    it('should remove system messages with a warning when systemMessageMode is remove', async () => {
+      const result = await convertToOpenResponsesInput({
+        systemMessageMode: 'remove',
+        prompt: [
+          { role: 'system', content: 'Be concise.' },
+          { role: 'user', content: [{ type: 'text', text: 'Hi' }] },
+        ],
+      });
+
+      expect(result.instructions).toBeUndefined();
+      expect(result.input).toEqual([
+        {
+          type: 'message',
+          role: 'user',
+          content: [{ type: 'input_text', text: 'Hi' }],
+        },
+      ]);
+      expect(result.warnings).toEqual([
+        {
+          type: 'other',
+          message: 'system messages are removed for this model',
+        },
+      ]);
+    });
+  });
+
+  describe('assistant message phase', () => {
+    it('should preserve phase on assistant messages and split when phase changes', async () => {
+      const result = await convertToOpenResponsesInput({
+        providerOptionsName: 'test-provider',
+        prompt: [
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'text',
+                text: 'Checking...',
+                providerOptions: {
+                  'test-provider': { phase: 'commentary' },
+                },
+              },
+              {
+                type: 'text',
+                text: 'Done.',
+                providerOptions: {
+                  'test-provider': { phase: 'final_answer' },
+                },
+              },
+            ],
+          },
+        ],
+      });
+
+      expect(result.input).toEqual([
+        {
+          type: 'message',
+          role: 'assistant',
+          phase: 'commentary',
+          content: [{ type: 'output_text', text: 'Checking...' }],
+        },
+        {
+          type: 'message',
+          role: 'assistant',
+          phase: 'final_answer',
+          content: [{ type: 'output_text', text: 'Done.' }],
+        },
+      ]);
+    });
+
+    it('should preserve phase under strictResponseInput', async () => {
+      const result = await convertToOpenResponsesInput({
+        providerOptionsName: 'test-provider',
+        strictResponseInput: true,
+        prompt: [
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'text',
+                text: 'Checking...',
+                providerOptions: {
+                  'test-provider': { phase: 'commentary' },
+                },
+              },
+            ],
+          },
+        ],
+      });
+
+      expect(result.input).toEqual([
+        {
+          type: 'message',
+          role: 'assistant',
+          phase: 'commentary',
+          content: 'Checking...',
+        },
+      ]);
+    });
+  });
+
+  describe('encrypted reasoning replay', () => {
+    it('should replay encrypted reasoning with text as summary_text without reasoning_text content', async () => {
+      const result = await convertToOpenResponsesInput({
+        providerOptionsName: 'test-provider',
+        prompt: [
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'reasoning',
+                text: 'Step 1.',
+                providerOptions: {
+                  'test-provider': {
+                    itemId: 'rs_1',
+                  },
+                },
+              },
+              {
+                type: 'reasoning',
+                text: 'Step 2.',
+                providerOptions: {
+                  'test-provider': {
+                    itemId: 'rs_1',
+                    reasoningEncryptedContent: 'enc-payload',
+                  },
+                },
+              },
+            ],
+          },
+        ],
+      });
+
+      expect(result.input).toEqual([
+        {
+          type: 'reasoning',
+          id: 'rs_1',
+          summary: [{ type: 'summary_text', text: 'Step 2.' }],
+          content: [{ type: 'reasoning_text', text: 'Step 1.' }],
+          encrypted_content: 'enc-payload',
+        },
+      ]);
+    });
+
+    it('should replay single encrypted reasoning item with summary text and no content', async () => {
+      const result = await convertToOpenResponsesInput({
+        providerOptionsName: 'test-provider',
+        prompt: [
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'reasoning',
+                text: 'Summary text.',
+                providerOptions: {
+                  'test-provider': {
+                    itemId: 'rs_1',
+                    reasoningEncryptedContent: 'enc-payload',
+                  },
+                },
+              },
+            ],
+          },
+        ],
+      });
+
+      expect(result.input).toEqual([
+        {
+          type: 'reasoning',
+          id: 'rs_1',
+          summary: [{ type: 'summary_text', text: 'Summary text.' }],
+          encrypted_content: 'enc-payload',
+        },
+      ]);
+    });
   });
 });

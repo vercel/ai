@@ -2,6 +2,7 @@ import {
   APICallError,
   type LanguageModelV4,
   type LanguageModelV4CallOptions,
+  type LanguageModelV4Citation,
   type LanguageModelV4Content,
   type LanguageModelV4FinishReason,
   type LanguageModelV4GenerateResult,
@@ -18,6 +19,7 @@ import {
   createJsonErrorResponseHandler,
   createJsonResponseHandler,
   createProviderStreamError,
+  generateId as defaultGenerateId,
   jsonSchema,
   mapReasoningToProviderEffort,
   parseProviderOptions,
@@ -46,11 +48,13 @@ import { convertToOpenResponsesInput } from './convert-to-open-responses-input';
 import {
   openResponsesErrorSchema,
   type Annotation,
+  type LogProb,
   type OpenResponsesRequestBody,
   type OpenResponsesResponseBody,
   type OpenResponsesChunk,
   type ReasoningBody,
   type ResponseError,
+  type StreamOptionsParam,
   type ToolChoiceParam,
 } from './open-responses-api';
 import { mapOpenResponsesFinishReason } from './map-open-responses-finish-reason';
@@ -78,17 +82,72 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
       });
     }
 
-    return serializeModelOptions({
+    if (model.config.transformRequestBody != null) {
+      throw new SerializationError({
+        message:
+          'Open Responses models with a transformRequestBody hook cannot be serialized across workflow boundaries. Recreate the provider inside the workflow step.',
+      });
+    }
+
+    if (typeof model.config.supportedUrls === 'function') {
+      throw new SerializationError({
+        message:
+          'Open Responses models with a supportedUrls callback cannot be serialized across workflow boundaries. Pass a static Record<string, RegExp[]> or recreate the provider inside the workflow step.',
+      });
+    }
+
+    const serialized = serializeModelOptions({
       modelId: model.modelId,
       config: model.config,
     });
+
+    const serializedSupportedUrls =
+      model.config.supportedUrls != null
+        ? Object.fromEntries(
+            Object.entries(model.config.supportedUrls).map(
+              ([mediaType, patterns]) => [
+                mediaType,
+                patterns.map(pattern => ({
+                  source: pattern.source,
+                  flags: pattern.flags,
+                })),
+              ],
+            ),
+          )
+        : undefined;
+
+    return {
+      ...serialized,
+      ...(serializedSupportedUrls != null && {
+        supportedUrls: serializedSupportedUrls,
+      }),
+    };
   }
 
   static [WORKFLOW_DESERIALIZE](options: {
     modelId: string;
     config: OpenResponsesConfig;
+    supportedUrls?: Record<string, Array<{ source: string; flags: string }>>;
   }) {
-    return new OpenResponsesLanguageModel(options.modelId, options.config);
+    const supportedUrls =
+      options.supportedUrls != null
+        ? Object.fromEntries(
+            Object.entries(options.supportedUrls).map(
+              ([mediaType, patterns]) => [
+                mediaType,
+                patterns.map(
+                  pattern => new RegExp(pattern.source, pattern.flags),
+                ),
+              ],
+            ),
+          )
+        : options.config.supportedUrls;
+
+    return new OpenResponsesLanguageModel(options.modelId, {
+      ...options.config,
+      generateId: options.config.generateId ?? defaultGenerateId,
+      ...(supportedUrls != null && { supportedUrls }),
+    });
   }
 
   constructor(modelId: string, config: OpenResponsesConfig) {
@@ -98,9 +157,17 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
       config.extensionRegistry ?? createOpenResponsesExtensionRegistry();
   }
 
-  readonly supportedUrls: Record<string, RegExp[]> = {
-    'image/*': [/^https?:\/\/.*$/],
-  };
+  get supportedUrls(): Record<string, RegExp[]> {
+    const configured =
+      typeof this.config.supportedUrls === 'function'
+        ? this.config.supportedUrls()
+        : this.config.supportedUrls;
+    return (
+      configured ?? {
+        'image/*': [/^https?:\/\/.*$/],
+      }
+    );
+  }
 
   get provider(): string {
     return this.config.provider;
@@ -123,6 +190,9 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
     responseFormat,
   }: LanguageModelV4CallOptions): Promise<{
     body: Omit<OpenResponsesRequestBody, 'stream' | 'stream_options'>;
+    streamOptions: StreamOptionsParam | undefined;
+    logprobsRequested: boolean;
+    extensionToolNamesById: Map<string, string>;
     warnings: SharedV4Warning[];
   }> {
     const warnings: SharedV4Warning[] = [];
@@ -138,6 +208,12 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
     if (seed != null) {
       warnings.push({ type: 'unsupported', feature: 'seed' });
     }
+
+    const openResponsesOptions = await parseProviderOptions({
+      provider: this.config.providerOptionsName,
+      providerOptions,
+      schema: openResponsesLanguageModelOptions,
+    });
 
     const providerToolsByName = new Map(
       (tools ?? [])
@@ -156,10 +232,12 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
       providerToolsByName,
       strictResponseInput: this.config.strictResponseInput,
       customToolId: this.config.customToolId,
+      systemMessageMode: openResponsesOptions?.systemMessageMode,
     });
 
     warnings.push(...inputWarnings);
 
+    const extensionToolNamesById = new Map<string, string>();
     const convertedTools: NonNullable<OpenResponsesRequestBody['tools']> = [];
     const encodedProviderToolsByName = new Map<
       string,
@@ -241,6 +319,7 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
           });
         } else if (extension != null) {
           convertedTools.push(asOpenResponsesExtensionRecord(encoded));
+          extensionToolNamesById.set(extension.id, tool.name);
           encodedProviderToolsByName.set(tool.name, {
             toolType: getOpenResponsesExtensionToolType(extension)!,
             encodeToolChoice: extension.encodeToolChoice,
@@ -248,12 +327,13 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
           });
         }
       } else {
+        const strict = tool.strict ?? openResponsesOptions?.strictJsonSchema;
         convertedTools.push({
           type: 'function',
           name: tool.name,
           description: tool.description,
           parameters: tool.inputSchema,
-          ...(tool.strict != null ? { strict: tool.strict } : {}),
+          ...(strict != null ? { strict } : {}),
         });
       }
     }
@@ -318,7 +398,7 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
               name: responseFormat.name ?? 'response',
               description: responseFormat.description,
               schema: responseFormat.schema,
-              strict: true,
+              strict: openResponsesOptions?.strictJsonSchema ?? true,
             }
           : { type: 'json_object' as const }
         : undefined;
@@ -330,11 +410,15 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
       warnings.push({ type: 'unsupported', feature: 'responseFormat' });
     }
 
-    const openResponsesOptions = await parseProviderOptions({
-      provider: this.config.providerOptionsName,
-      providerOptions,
-      schema: openResponsesLanguageModelOptions,
-    });
+    const textParam =
+      textFormat != null || openResponsesOptions?.textVerbosity != null
+        ? {
+            ...(textFormat != null && { format: textFormat }),
+            ...(openResponsesOptions?.textVerbosity != null && {
+              verbosity: openResponsesOptions.textVerbosity,
+            }),
+          }
+        : undefined;
 
     const resolvedReasoningEffort = mapReasoningToProviderEffort({
       reasoning,
@@ -352,11 +436,41 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
       warnings,
     });
 
+    const streamOptions: StreamOptionsParam | undefined =
+      openResponsesOptions?.streamOptions?.includeObfuscation != null
+        ? {
+            include_obfuscation:
+              openResponsesOptions.streamOptions.includeObfuscation,
+          }
+        : undefined;
+
+    const logprobsRequested =
+      openResponsesOptions?.topLogprobs != null ||
+      openResponsesOptions?.include?.includes(
+        'message.output_text.logprobs',
+      ) === true;
+
     return {
       body: {
         model: this.modelId,
         input,
         instructions,
+        previous_response_id: openResponsesOptions?.previousResponseId,
+        include:
+          openResponsesOptions?.include != null &&
+          openResponsesOptions.include.length > 0
+            ? openResponsesOptions.include
+            : undefined,
+        store: openResponsesOptions?.store,
+        metadata: openResponsesOptions?.metadata,
+        parallel_tool_calls: openResponsesOptions?.parallelToolCalls,
+        max_tool_calls: openResponsesOptions?.maxToolCalls,
+        safety_identifier: openResponsesOptions?.safetyIdentifier,
+        prompt_cache_key: openResponsesOptions?.promptCacheKey,
+        truncation: openResponsesOptions?.truncation,
+        service_tier: openResponsesOptions?.serviceTier,
+        background: openResponsesOptions?.background,
+        top_logprobs: openResponsesOptions?.topLogprobs,
         max_output_tokens: maxOutputTokens,
         temperature,
         top_p: topP,
@@ -376,8 +490,11 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
             : undefined,
         tools: convertedTools.length ? convertedTools : undefined,
         tool_choice: convertedToolChoice,
-        ...(textFormat != null && { text: { format: textFormat } }),
+        ...(textParam != null && { text: textParam }),
       },
+      streamOptions,
+      logprobsRequested,
+      extensionToolNamesById,
       warnings,
     };
   }
@@ -385,7 +502,17 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
   async doGenerate(
     options: LanguageModelV4CallOptions,
   ): Promise<LanguageModelV4GenerateResult> {
-    const { body, warnings } = await this.getArgs(options);
+    const {
+      body: rawBody,
+      logprobsRequested,
+      extensionToolNamesById,
+      warnings,
+    } = await this.getArgs(options);
+    const body =
+      this.config.transformRequestBody?.(rawBody, {
+        providerOptions: options.providerOptions,
+        warnings,
+      }) ?? rawBody;
 
     const {
       responseHeaders,
@@ -442,6 +569,7 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
     }
 
     const content: Array<LanguageModelV4Content> = [];
+    const logprobs: Array<Array<LogProb>> = [];
     let hasToolCalls = false;
 
     for (const part of response.output) {
@@ -475,18 +603,47 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
 
         case 'message': {
           for (const contentPart of part.content) {
+            if (!('text' in contentPart)) {
+              continue;
+            }
+
             const annotations = getOutputTextAnnotations(contentPart);
+
+            if (
+              logprobsRequested &&
+              'logprobs' in contentPart &&
+              Array.isArray(contentPart.logprobs) &&
+              contentPart.logprobs.length > 0
+            ) {
+              logprobs.push(contentPart.logprobs);
+            }
+
+            const generateId = this.config.generateId ?? defaultGenerateId;
 
             content.push({
               type: 'text',
               text: contentPart.text,
+              ...(annotations.length > 0 && {
+                citations: mapOpenResponsesCitations(annotations),
+              }),
               providerMetadata: {
                 [this.config.providerOptionsName]: {
                   itemId: part.id,
+                  ...(part.phase != null && { phase: part.phase }),
                   ...(annotations.length > 0 && { annotations }),
                 },
               },
             });
+
+            for (const annotation of annotations) {
+              content.push({
+                type: 'source',
+                sourceType: 'url',
+                id: generateId(),
+                url: annotation.url,
+                title: annotation.title,
+              });
+            }
           }
 
           break;
@@ -530,11 +687,15 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
             item: part,
             mode: 'generate',
             providerOptionsName: this.config.providerOptionsName,
+            extensionToolNamesById,
+            generateId: this.config.generateId ?? defaultGenerateId,
           });
 
           if (decoded != null) {
             content.push(...decoded);
-            hasToolCalls ||= decoded.some(part => part.type === 'tool-call');
+            hasToolCalls ||= decoded.some(
+              part => part.type === 'tool-call' && !part.providerExecuted,
+            );
           }
           break;
         }
@@ -582,7 +743,15 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
         headers: responseHeaders,
         body: rawResponse,
       },
-      providerMetadata: undefined,
+      providerMetadata: {
+        [this.config.providerOptionsName]: {
+          responseId: response.id,
+          ...(response.service_tier != null && {
+            serviceTier: response.service_tier,
+          }),
+          ...(logprobs.length > 0 && { logprobs }),
+        },
+      },
       warnings,
     };
   }
@@ -590,7 +759,25 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
   async doStream(
     options: LanguageModelV4CallOptions,
   ): Promise<LanguageModelV4StreamResult> {
-    const { body, warnings } = await this.getArgs(options);
+    const {
+      body: rawBody,
+      streamOptions,
+      logprobsRequested,
+      extensionToolNamesById,
+      warnings,
+    } = await this.getArgs(options);
+
+    const streamBody: OpenResponsesRequestBody = {
+      ...rawBody,
+      stream: true,
+      ...(streamOptions != null && { stream_options: streamOptions }),
+    };
+
+    const body =
+      this.config.transformRequestBody?.(streamBody, {
+        providerOptions: options.providerOptions,
+        warnings,
+      }) ?? streamBody;
 
     const { responseHeaders, value: response } = await postJsonToApi({
       url: this.config.url,
@@ -598,10 +785,7 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
         await resolve(this.config.headers),
         options.headers,
       ),
-      body: {
-        ...body,
-        stream: true,
-      } satisfies OpenResponsesRequestBody,
+      body,
       failedResponseHandler:
         this.config.failedResponseHandler ?? defaultFailedResponseHandler,
       successfulResponseHandler: createEventSourceResponseHandler(z.any()),
@@ -658,6 +842,10 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
 
     let activeReasoningId: string | undefined;
     let hasToolCalls = false;
+    let responseId: string | undefined;
+    let serviceTier: string | undefined;
+    const logprobs: Array<Array<LogProb>> = [];
+    const streamedAnnotationsByItemId = new Map<string, Annotation[]>();
     // A clean end without the provider's completion signal is interrupted.
     let finishReason: LanguageModelV4FinishReason = {
       unified: 'interrupted',
@@ -672,6 +860,7 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
       { toolName?: string; toolCallId?: string; input?: string }
     >();
     const providerOptionsName = this.config.providerOptionsName;
+    const generateId = this.config.generateId ?? defaultGenerateId;
     const extensionRegistry = this.extensionRegistry;
     const extensionStreamState = new Map<string, unknown>();
     const getResponseErrorMetadata = this.config.getResponseErrorMetadata;
@@ -709,12 +898,15 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
                   const decoded = await extension.decodeEvent({
                     event: chunk,
                     state: extensionStreamState,
+                    toolName: extensionToolNamesById.get(extension.id),
+                    generateId,
                   });
                   for (const part of decoded ?? []) {
                     controller.enqueue(part);
                     hasToolCalls ||=
-                      part.type === 'tool-call' ||
-                      part.type === 'tool-input-start';
+                      (part.type === 'tool-call' && !part.providerExecuted) ||
+                      (part.type === 'tool-input-start' &&
+                        !part.providerExecuted);
                   }
                 } catch (error) {
                   finishReason = { unified: 'error', raw: undefined };
@@ -725,6 +917,8 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
             }
 
             if (chunk.type === 'response.created') {
+              responseId = chunk.response.id;
+              serviceTier = chunk.response.service_tier ?? serviceTier;
               controller.enqueue({
                 type: 'response-metadata',
                 id: chunk.response.id,
@@ -732,7 +926,6 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
                 modelId: chunk.response.model,
               });
             } else if (
-              // Tool call events (single-shot tool-call when complete)
               chunk.type === 'response.output_item.added' &&
               chunk.item.type === 'function_call'
             ) {
@@ -740,6 +933,11 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
                 toolName: chunk.item.name,
                 toolCallId: chunk.item.call_id,
                 arguments: chunk.item.arguments,
+              });
+              controller.enqueue({
+                type: 'tool-input-start',
+                id: chunk.item.call_id,
+                toolName: chunk.item.name,
               });
             } else if (
               chunk.type === 'response.function_call_arguments.delta'
@@ -751,11 +949,19 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
                 toolCallsByItemId.set(functionCallChunk.item_id, {
                   arguments: functionCallChunk.delta,
                 });
-                return;
+              } else {
+                toolCall.arguments =
+                  (toolCall.arguments ?? '') + functionCallChunk.delta;
               }
 
-              toolCall.arguments =
-                (toolCall.arguments ?? '') + functionCallChunk.delta;
+              controller.enqueue({
+                type: 'tool-input-delta',
+                id:
+                  toolCall?.toolCallId ??
+                  functionCallChunk.call_id ??
+                  functionCallChunk.item_id,
+                delta: functionCallChunk.delta,
+              });
             } else if (chunk.type === 'response.function_call_arguments.done') {
               const functionCallChunk = chunk;
               const toolCall = toolCallsByItemId.get(functionCallChunk.item_id);
@@ -780,6 +986,10 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
                   ? chunk.item.arguments
                   : (toolCall?.arguments ?? '');
 
+              controller.enqueue({
+                type: 'tool-input-end',
+                id: toolCallId,
+              });
               controller.enqueue({
                 type: 'tool-call',
                 toolCallId,
@@ -866,11 +1076,14 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
                   item: chunk.item,
                   mode: 'stream',
                   providerOptionsName,
+                  extensionToolNamesById,
+                  generateId,
                 });
 
                 for (const part of decoded ?? []) {
                   controller.enqueue(part);
-                  hasToolCalls ||= part.type === 'tool-call';
+                  hasToolCalls ||=
+                    part.type === 'tool-call' && !part.providerExecuted;
                 }
               } catch (error) {
                 finishReason = { unified: 'error', raw: undefined };
@@ -924,35 +1137,99 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
               chunk.type === 'response.output_item.added' &&
               chunk.item.type === 'message'
             ) {
-              controller.enqueue({ type: 'text-start', id: chunk.item.id });
+              controller.enqueue({
+                type: 'text-start',
+                id: chunk.item.id,
+                ...(chunk.item.phase != null && {
+                  providerMetadata: {
+                    [providerOptionsName]: {
+                      itemId: chunk.item.id,
+                      phase: chunk.item.phase,
+                    },
+                  },
+                }),
+              });
             } else if (chunk.type === 'response.output_text.delta') {
               controller.enqueue({
                 type: 'text-delta',
                 id: chunk.item_id,
                 delta: chunk.delta,
               });
+            } else if (chunk.type === 'response.output_text.annotation.added') {
+              if (chunk.annotation.type === 'url_citation') {
+                const existing =
+                  streamedAnnotationsByItemId.get(chunk.item_id) ?? [];
+                existing.push(chunk.annotation);
+                streamedAnnotationsByItemId.set(chunk.item_id, existing);
+                controller.enqueue({
+                  type: 'source',
+                  sourceType: 'url',
+                  id: generateId(),
+                  url: chunk.annotation.url,
+                  title: chunk.annotation.title,
+                });
+              }
             } else if (
               chunk.type === 'response.output_item.done' &&
               chunk.item.type === 'message'
             ) {
-              const annotations = chunk.item.content.flatMap(
+              const doneAnnotations = chunk.item.content.flatMap(
                 getOutputTextAnnotations,
               );
+              const streamedAnnotations = streamedAnnotationsByItemId.get(
+                chunk.item.id,
+              );
+              const annotations =
+                doneAnnotations.length > 0
+                  ? doneAnnotations
+                  : (streamedAnnotations ?? []);
+
+              if (logprobsRequested) {
+                for (const contentPart of chunk.item.content) {
+                  if (
+                    'logprobs' in contentPart &&
+                    Array.isArray(contentPart.logprobs) &&
+                    contentPart.logprobs.length > 0
+                  ) {
+                    logprobs.push(contentPart.logprobs);
+                  }
+                }
+              }
 
               controller.enqueue({
                 type: 'text-end',
                 id: chunk.item.id,
+                ...(annotations.length > 0 && {
+                  citations: mapOpenResponsesCitations(annotations),
+                }),
                 providerMetadata: {
                   [providerOptionsName]: {
                     itemId: chunk.item.id,
+                    ...(chunk.item.phase != null && {
+                      phase: chunk.item.phase,
+                    }),
                     ...(annotations.length > 0 && { annotations }),
                   },
                 },
               });
+
+              if (streamedAnnotations == null) {
+                for (const annotation of annotations) {
+                  controller.enqueue({
+                    type: 'source',
+                    sourceType: 'url',
+                    id: generateId(),
+                    url: annotation.url,
+                    title: annotation.title,
+                  });
+                }
+              }
             } else if (
               chunk.type === 'response.completed' ||
               chunk.type === 'response.incomplete'
             ) {
+              responseId = chunk.response.id ?? responseId;
+              serviceTier = chunk.response.service_tier ?? serviceTier;
               const reason = chunk.response.incomplete_details?.reason;
               finishReason = {
                 unified: mapOpenResponsesFinishReason({
@@ -963,6 +1240,8 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
               };
               updateUsage(chunk.response.usage);
             } else if (chunk.type === 'response.failed') {
+              responseId = chunk.response.id ?? responseId;
+              serviceTier = chunk.response.service_tier ?? serviceTier;
               finishReason = {
                 unified: 'error',
                 raw: chunk.response.error?.code ?? chunk.response.status,
@@ -1008,7 +1287,16 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
               type: 'finish',
               finishReason,
               usage,
-              providerMetadata: undefined,
+              providerMetadata:
+                responseId != null
+                  ? {
+                      [providerOptionsName]: {
+                        responseId,
+                        ...(serviceTier != null && { serviceTier }),
+                        ...(logprobs.length > 0 && { logprobs }),
+                      },
+                    }
+                  : undefined,
             });
           },
         }),
@@ -1074,18 +1362,27 @@ async function decodeExtensionItem({
   item,
   mode,
   providerOptionsName,
+  extensionToolNamesById,
+  generateId,
 }: {
   extensionRegistry: OpenResponsesExtensionRegistry;
   item: OpenResponsesExtensionItem<string>;
   mode: 'generate' | 'stream';
   providerOptionsName: string;
+  extensionToolNamesById: Map<string, string>;
+  generateId: () => string;
 }): Promise<OpenResponsesExtensionContentPart[] | undefined> {
   const extension = extensionRegistry.byItemType.get(item.type);
   if (extension == null) {
     return undefined;
   }
 
-  const decoded = await extension.decodeItem({ item, mode });
+  const decoded = await extension.decodeItem({
+    item,
+    mode,
+    toolName: extensionToolNamesById.get(extension.id),
+    generateId,
+  });
   if (decoded == null) {
     return undefined;
   }
@@ -1156,6 +1453,22 @@ function addExtensionItemReferenceMetadata({
       },
     },
   };
+}
+
+function mapOpenResponsesCitations(
+  annotations: Annotation[],
+): LanguageModelV4Citation[] {
+  return annotations.map(annotation => ({
+    source: {
+      type: 'source',
+      sourceType: 'url',
+      id: annotation.url,
+      url: annotation.url,
+      title: annotation.title,
+    },
+    startIndex: annotation.start_index,
+    endIndex: annotation.end_index,
+  }));
 }
 
 function getOutputTextAnnotations(value: unknown): Annotation[] {
