@@ -1337,6 +1337,10 @@ describe('AiSdkDrive integration', () => {
         expect(getStepToolNames(calls[0])).toContain('toolSearch');
         expect(getStepToolNames(calls[0])).not.toContain('weatherLookup');
         expect(getStepToolNames(calls[1])).toContain('weatherLookup');
+        expect(result.steps[0]?.toolCalls[0]).toMatchObject({
+          toolName: 'toolSearch',
+          providerExecuted: true,
+        });
       } finally {
         restore();
         await sandboxSession.destroy();

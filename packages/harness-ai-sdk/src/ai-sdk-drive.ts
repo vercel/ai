@@ -1484,12 +1484,16 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
       options;
     const tools: ToolSet = {};
 
+    const hostToolNames = new Set(settings.activeTools.map(tool => tool.name));
     const activeBuiltinSet =
       settings.activeBuiltinToolNames != null
         ? new Set(settings.activeBuiltinToolNames)
         : undefined;
 
     for (const [name, definition] of this.builtinToolDefinitions) {
+      if (hostToolNames.has(name)) {
+        continue;
+      }
       if (activeBuiltinSet != null && !activeBuiltinSet.has(name)) {
         continue;
       }
@@ -1516,8 +1520,8 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
     }
 
     if (
-      activeBuiltinSet == null ||
-      activeBuiltinSet.has(LOAD_SKILL_TOOL_NAME)
+      !hostToolNames.has(LOAD_SKILL_TOOL_NAME) &&
+      (activeBuiltinSet == null || activeBuiltinSet.has(LOAD_SKILL_TOOL_NAME))
     ) {
       tools[LOAD_SKILL_TOOL_NAME] = {
         type: 'function',
@@ -1848,6 +1852,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
       this.builtinToolNames.has(toolName) &&
       !hostToolNames.has(toolName) &&
       (toolName === LOAD_SKILL_TOOL_NAME ||
+        isAiSdkToolSearchTool(this.builtinToolDefinitions.get(toolName)) ||
         this.builtinToolDefinitions.get(toolName)?.execute != null);
     const isMcpTool = (toolName: string) =>
       mcpTools.has(toolName) && !hostToolNames.has(toolName);
