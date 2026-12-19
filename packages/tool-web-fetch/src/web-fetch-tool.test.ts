@@ -604,6 +604,35 @@ describe('createWebFetchTool', () => {
       }
     });
 
+    it('avoids quadratic work when a URL is followed by a long run of punctuation', async () => {
+      const webFetch = createWebFetchTool({
+        fetch: createFetch(() => new Response('ok')),
+        requireUrlInUserMessage: true,
+      });
+      const start = performance.now();
+
+      for (const punctuation of [')', '。', '。)']) {
+        const text = `https://example.com/docs${punctuation.repeat(40_000)}`;
+        const check = (url: string) =>
+          execute(
+            webFetch,
+            { url },
+            { messages: [{ role: 'user', content: text }] },
+          );
+
+        expect(await check('https://example.com/docs')).toMatchObject({
+          type: 'document',
+        });
+        expect(await check('https://example.com/other')).toMatchObject({
+          type: 'error',
+          errorCode: 'url_not_in_user_message',
+        });
+      }
+
+      // Parsing every possible end of the URL took more than 20 seconds.
+      expect(performance.now() - start).toBeLessThan(2_000);
+    });
+
     it('does not authorize a rejected URL through its own error result', async () => {
       const fetch = createFetch(() => new Response('ok'));
       const webFetch = createWebFetchTool({

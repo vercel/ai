@@ -31,6 +31,14 @@ function normalizeUrl(url: string): string | undefined {
 const CJK_PUNCTUATION =
   /[\u3000-\u303f\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65]/g;
 
+const TRAILING_PUNCTUATION = '.,;:!?)]}';
+
+/**
+ * Limits how many ends are tried for one match. Each one is parsed as a URL,
+ * so trying them all takes quadratic time on a long run of punctuation.
+ */
+const MAX_URL_ENDS = 20;
+
 /**
  * Finds http(s) URLs in text. Each match is also tried cut before every
  * ideographic or full-width punctuation mark, since the URL may end there, or
@@ -43,18 +51,30 @@ function extractUrls(text: string): string[] {
   const urls: string[] = [];
 
   for (const [match] of text.matchAll(/https?:\/\/[^\s<>"'`]+/gi)) {
-    const ends = [match.length];
-    for (const { index } of match.matchAll(CJK_PUNCTUATION)) {
-      ends.push(index);
+    let trimmedEnd = match.length;
+    while (TRAILING_PUNCTUATION.includes(match[trimmedEnd - 1])) {
+      trimmedEnd--;
+    }
+
+    const ends = new Set([match.length, trimmedEnd]);
+    const cuts = [...match.matchAll(CJK_PUNCTUATION)].map(({ index }) => index);
+
+    for (let end of [match.length, ...cuts]) {
+      if (ends.size >= MAX_URL_ENDS) {
+        break;
+      }
+
+      ends.add(end);
+      while (
+        ends.size < MAX_URL_ENDS &&
+        TRAILING_PUNCTUATION.includes(match[end - 1])
+      ) {
+        ends.add(--end);
+      }
     }
 
     for (const end of ends) {
-      const url = match.slice(0, end);
-      urls.push(url);
-
-      for (let i = url.length; i > 0 && '.,;:!?)]}'.includes(url[i - 1]); i--) {
-        urls.push(url.slice(0, i - 1));
-      }
+      urls.push(match.slice(0, end));
     }
   }
 
