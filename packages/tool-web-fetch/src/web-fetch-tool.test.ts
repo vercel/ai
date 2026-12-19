@@ -401,6 +401,29 @@ describe('createWebFetchTool', () => {
       expect(fetch).toHaveBeenCalledTimes(2);
     });
 
+    it('does not split a surrogate pair at the start of a continuation', async () => {
+      const isWellFormed = (v: string) =>
+        !/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(
+          v,
+        );
+      const fetch = createFetch(() => new Response('abc😀def'));
+      const webFetch = createWebFetchTool({ fetch, maxLength: 100 });
+
+      await execute(webFetch, { url: 'https://example.com/' });
+      const out = await execute(webFetch, {
+        url: 'https://example.com/',
+        offset: 4,
+      });
+
+      console.log(
+        'continuation:',
+        JSON.stringify(out.content),
+        'well formed:',
+        isWellFormed(out.content),
+      );
+      expect(isWellFormed(out.content)).toBe(true);
+    });
+
     it('does not split surrogate pairs', async () => {
       const fetch = createFetch(() => new Response('abc😀def'));
       const webFetch = createWebFetchTool({ fetch, maxLength: 4 });
