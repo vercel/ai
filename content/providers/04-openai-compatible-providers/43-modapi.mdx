@@ -1,0 +1,105 @@
+---
+title: ModAPI
+description: Use the ModAPI OpenAI compatible API with the AI SDK.
+---
+
+# ModAPI Provider
+
+[ModAPI](https://modapi.ai/) is an API gateway that provides access to models from multiple AI labs through an OpenAI-compatible API. You can use its Chat Completions endpoint with the AI SDK through the `@ai-sdk/openai-compatible` module.
+
+## Setup
+
+Install the OpenAI Compatible provider:
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+Create a ModAPI API key and set it as a server-side environment variable:
+
+```bash
+export MODAPI_API_KEY=your-api-key
+```
+
+See the [ModAPI integration guide](https://modapi.ai/docs/integrations/vercel-ai-sdk) for instructions on creating an API key.
+
+## Provider Instance
+
+Create a ModAPI provider instance with `createOpenAICompatible`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const modapi = createOpenAICompatible({
+  name: 'modapi',
+  apiKey: process.env.MODAPI_API_KEY,
+  baseURL: 'https://modapi.ai/v1',
+});
+```
+
+The `apiKey` setting sends your key as a Bearer token in the `Authorization` header.
+
+## Language Models
+
+Create a language model by passing a ModAPI model ID to the provider instance:
+
+```ts
+const model = modapi('gpt-6.2-sol');
+```
+
+### Generate Text
+
+Use `generateText` to generate text with the model:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const modapi = createOpenAICompatible({
+  name: 'modapi',
+  apiKey: process.env.MODAPI_API_KEY,
+  baseURL: 'https://modapi.ai/v1',
+});
+
+const { text } = await generateText({
+  model: modapi('gpt-6.2-sol'),
+  prompt: 'Explain what an API gateway does in one sentence.',
+});
+
+console.log(text);
+```
+
+### Stream Text
+
+Use `streamText` to stream text as it is generated:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { streamText } from 'ai';
+
+const modapi = createOpenAICompatible({
+  name: 'modapi',
+  apiKey: process.env.MODAPI_API_KEY,
+  baseURL: 'https://modapi.ai/v1',
+});
+
+const result = streamText({
+  model: modapi('gpt-6.2-sol'),
+  prompt: 'Count from 1 to 5, separated by spaces.',
+});
+
+for await (const textPart of result.textStream) {
+  process.stdout.write(textPart);
+}
+```
+
+## Supported Models and Capabilities
+
+This integration uses ModAPI's OpenAI-compatible Chat Completions endpoint for text generation and streaming. Support for tools, vision, and other model-specific features depends on the selected model.
+
+The model catalog changes over time. Use the authenticated [`GET /models`](https://modapi.ai/v1/models) endpoint to find current model IDs, capabilities, and pricing.
+
+## Resources
+
+- [ModAPI Vercel AI SDK integration guide](https://modapi.ai/docs/integrations/vercel-ai-sdk)
+- [ModAPI API documentation](https://modapi.ai/docs)
+- [ModAPI model catalog and pricing](https://modapi.ai/pricing)
+- [AI SDK OpenAI Compatible provider](/providers/openai-compatible-providers)
