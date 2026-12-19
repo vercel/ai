@@ -21,11 +21,8 @@ import {
   WORKFLOW_DESERIALIZE,
   type FetchFunction,
 } from '@ai-sdk/provider-utils';
-import { z } from 'zod/v4';
-import {
-  deepInfraImageModelOptionsSchema,
-  type DeepInfraImageModelOptions,
-} from './deepinfra-image-model-options';
+import { z } from './zod';
+import { deepInfraImageModelOptionsSchema } from './deepinfra-image-model-options';
 import type { DeepInfraImageModelId } from './deepinfra-image-settings';
 
 interface DeepInfraImageModelConfig {
@@ -94,11 +91,11 @@ export class DeepInfraImageModel implements ImageModelV4 {
   > {
     const warnings: Array<SharedV4Warning> = [];
     const currentDate = this.config._internal?.currentDate?.() ?? new Date();
-    const deepInfraOptions = (await parseProviderOptions({
+    const deepInfraOptions = await parseProviderOptions({
       provider: 'deepinfra',
       providerOptions,
       schema: deepInfraImageModelOptionsSchema,
-    })) as DeepInfraImageModelOptions | undefined;
+    });
 
     // Image editing mode - use OpenAI-compatible /images/edits endpoint
     if (files != null && files.length > 0) {

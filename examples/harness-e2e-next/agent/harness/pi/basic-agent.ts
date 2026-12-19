@@ -4,16 +4,22 @@ import {
   createTraceTreeReporter,
 } from '@ai-sdk/harness/agent';
 import { pi } from '@ai-sdk/harness-pi';
+import { getOrCreateHarnessSandboxSession } from '@/util/harness-sandbox-session';
 import { getUserNameTool } from '@/lib/tools/get-user-name-tool';
 import type { InferUITools, UIMessage } from 'ai';
 
 export const piHarnessAgent = new HarnessAgent({
   harness: pi,
+  getSandboxSession: ({ sandboxId, abortSignal }) =>
+    getOrCreateHarnessSandboxSession({
+      harness: pi,
+      sandboxId,
+      abortSignal,
+    }),
   tools: { getUserName: getUserNameTool },
   // Observability wired in code (dev/testing app) — see the claude-code basic
   // agent for the rationale. Trace tree + diagnostics print to the `pnpm dev`
   // terminal; the file reporter writes a per-agent `events.jsonl`.
-  debug: { enabled: true },
   telemetry: {
     integrations: [
       createTraceTreeReporter(),

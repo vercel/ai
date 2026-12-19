@@ -18,3 +18,5 @@ export type {
 export type { BlackForestLabsVideoModelId } from './black-forest-labs-video-settings';
 export type { BlackForestLabsVideoModelOptions } from './black-forest-labs-video-model-options';
 export { VERSION } from './version';
+
+export { blackForestLabsModelCapabilities } from './black-forest-labs-model-capabilities';

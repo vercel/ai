@@ -31,7 +31,7 @@ export default function Chat() {
     });
 
   // used to only render the role when it changes:
-  let lastRole: string | undefined = undefined;
+  let lastRole: string | undefined;
 
   return (
     <div className="flex flex-col py-24 mx-auto w-full max-w-md stretch">

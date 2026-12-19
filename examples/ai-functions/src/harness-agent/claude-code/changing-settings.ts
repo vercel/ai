@@ -1,10 +1,14 @@
-import { HarnessAgent, type HarnessAgentSession } from '@ai-sdk/harness/agent';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
+import { HarnessAgent } from '@ai-sdk/harness/agent';
+import { createClaudeCode } from '@ai-sdk/harness-claude-code';
+import {
+  createVercelNetworkSandboxSession,
+  resumeVercelNetworkSandboxSession,
+} from '@ai-sdk/sandbox-vercel';
 import { tool } from 'ai';
 import { z } from 'zod/v4';
+import { getHarnessAgentAuth } from '../_auth';
 import { printFullStream } from '../../lib/print-full-stream';
 import { run } from '../../lib/run';
-import { createClaudeCode } from './_create';
 
 const profiles = {
   frontend: {
@@ -48,18 +52,26 @@ const turns = [
   },
 ] as const;
 
-function createPolicyTool(profile: Profile) {
-  return tool({
-    description: 'Return the validation code for the active project policy.',
-    inputSchema: z.object({}),
-    execute: async () => ({ code: profiles[profile].policyCode }),
-  });
-}
-
 run(async () => {
+  const runtimeContext: { profile: Profile } = { profile: 'frontend' };
   const agent = new HarnessAgent({
+    auth: getHarnessAgentAuth(),
     harness: createClaudeCode(),
-    tools: { getPolicy: createPolicyTool('frontend') },
+    getSandboxSession: ({ sandboxId }) =>
+      resumeVercelNetworkSandboxSession({ sandboxId }),
+    tools: {
+      getPolicy: tool({
+        description:
+          'Return the validation code for the active project policy.',
+        contextSchema: z.object({ policyCode: z.string() }),
+        inputSchema: z.object({}),
+        execute: async (_input, { context }) => ({ code: context.policyCode }),
+      }),
+    },
+    toolsContext: {
+      getPolicy: { policyCode: profiles.frontend.policyCode },
+    },
+    runtimeContext,
     callOptionsSchema: z.object({
       profile: z.enum(['frontend', 'backend']),
       useCheaperModel: z.boolean(),
@@ -78,18 +90,19 @@ run(async () => {
             content: `The active skill validation code is ${profile.skillCode}. Include it in the answer.`,
           },
         ],
-        tools: { getPolicy: createPolicyTool(options.profile) },
+        toolsContext: {
+          getPolicy: { policyCode: profile.policyCode },
+        },
       };
     },
   });
 
   const sandboxSession = await createVercelNetworkSandboxSession({
     runtime: 'node24',
-    ports: [4000],
     timeout: 10 * 60 * 1000,
     template: await agent.getSandboxTemplate(),
   });
-  let session: HarnessAgentSession | undefined;
+  let session: Awaited<ReturnType<typeof agent.createSession>> | undefined;
   try {
     session = await agent.createSession({ sandboxSession });
     for (const turn of turns) {
@@ -128,7 +141,12 @@ run(async () => {
       }
     }
   } finally {
-    await session?.destroy();
+    if (
+      session != null &&
+      'destroy' in session &&
+      typeof session.destroy === 'function'
+    )
+      await session.destroy();
     await sandboxSession.destroy();
   }
 });

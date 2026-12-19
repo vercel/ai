@@ -4,7 +4,7 @@ import { run } from '../../lib/run';
 
 run(async () => {
   const result = await experimental_decide({
-    model: google.decisionModel('gemini-decision-1'),
+    model: google.decisionModel('gemini-decision-2'),
     state: {
       message:
         'I was charged twice. A refund is pending, so I can keep working.',

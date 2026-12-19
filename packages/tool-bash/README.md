@@ -12,9 +12,10 @@ npm i ai @ai-sdk/tool-bash @ai-sdk/sandbox-just-bash
 
 ```ts
 import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
-import { experimental_createBashTool as createBashTool } from '@ai-sdk/tool-bash';
+import { createBashTool } from '@ai-sdk/tool-bash';
 import { generateText, isStepCount } from 'ai';
 
+const bash = createBashTool();
 const session = await createJustBashNetworkSandboxSession();
 
 try {
@@ -23,11 +24,11 @@ try {
     path: 'notes.txt',
     content: 'Apples: 10\nPears: 20\n',
   });
-  const bash = await createBashTool({ sandbox });
 
   const result = await generateText({
     model, // Your configured model with function calling support.
     tools: { bash },
+    experimental_sandbox: sandbox,
     stopWhen: isStepCount(5),
     prompt: 'Read notes.txt and write a summary to summary.txt.',
   });

@@ -47,7 +47,9 @@ run(async () => {
 
     await result.output;
   } finally {
-    await session?.destroy();
+    if (session && 'destroy' in session) {
+      await session.destroy();
+    }
     await sandboxSession.destroy();
   }
 });

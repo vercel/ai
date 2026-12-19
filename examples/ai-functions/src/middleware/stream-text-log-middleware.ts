@@ -12,7 +12,5 @@ run(async () => {
     prompt: 'What cities are in the United States?',
   });
 
-  for await (const textPart of result.textStream) {
-    // consume the stream
-  }
+  await result.consumeStream();
 });

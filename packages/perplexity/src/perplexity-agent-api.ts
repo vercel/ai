@@ -4,7 +4,7 @@ import {
   type InferSchema,
 } from '@ai-sdk/provider-utils';
 import type { JSONSchema7 } from '@ai-sdk/provider';
-import { z } from 'zod/v4';
+import { z } from './zod';
 
 export type PerplexityAgentTool =
   | {
