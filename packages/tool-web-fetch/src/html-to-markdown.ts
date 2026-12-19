@@ -149,7 +149,14 @@ export async function htmlToMarkdown({
 
   let truncated = false;
   if (html.length > MAX_HTML_LENGTH) {
-    html = html.slice(0, MAX_HTML_LENGTH);
+    // The limit can land between the halves of a surrogate pair; cutting there
+    // would leave a lone half character in the converted content.
+    let end = MAX_HTML_LENGTH;
+    const lastCode = html.charCodeAt(end - 1);
+    if (lastCode >= 0xd800 && lastCode <= 0xdbff) {
+      end--;
+    }
+    html = html.slice(0, end);
     truncated = true;
   }
 
