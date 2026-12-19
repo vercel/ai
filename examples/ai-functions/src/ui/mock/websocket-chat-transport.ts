@@ -85,10 +85,9 @@ server.on('connection', (socket, request) => {
       return;
     }
 
-    const validated =
-      await safeValidateWebSocketChatTransportRequest<UIMessage>({
-        value: parsed.value,
-      });
+    const validated = await safeValidateWebSocketChatTransportRequest({
+      value: parsed.value,
+    });
     if (!validated.success) {
       socket.close(1008, 'Invalid frame');
       return;

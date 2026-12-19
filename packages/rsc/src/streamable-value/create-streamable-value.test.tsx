@@ -7,7 +7,7 @@ import {
 } from './streamable-value';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-async function getRawChunks(streamableValue: StreamableValue<any, any>) {
+async function getRawChunks(streamableValue: StreamableValue) {
   const chunks = [];
   let currentValue = streamableValue;
 

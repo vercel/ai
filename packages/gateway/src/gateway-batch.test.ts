@@ -102,8 +102,8 @@ describe('GatewayBatch', () => {
       await expect(
         createTestBatch().doStartBatch({
           requests: [
-            BATCH_PROMPT_REQUESTS[0]!,
-            { ...BATCH_PROMPT_REQUESTS[1]!, modelId: 'test-model-2' },
+            BATCH_PROMPT_REQUESTS[0],
+            { ...BATCH_PROMPT_REQUESTS[1], modelId: 'test-model-2' },
           ],
         }),
       ).rejects.toMatchObject({

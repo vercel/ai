@@ -2,6 +2,7 @@ import type {
   ActiveSessionMessage,
   ToolCallUpdate,
 } from '@agentclientprotocol/sdk';
+import { isRecord } from '@ai-sdk/harness/bridge';
 import type { ACPToolCall } from '../../acp-tool-call';
 import { canonicalFingerprint } from './canonical-json-fingerprint';
 import type {
@@ -298,7 +299,7 @@ export function createHostToolCorrelation({
         observedBeforeResolution?.status === 'failed' ||
         observedBeforeResolution?.rawInput === null
       ) {
-        return undefined;
+        return;
       }
       const [observedHostCall, permissionCall] = await Promise.all([
         hostToolCallResolver.getResolution({
@@ -318,7 +319,7 @@ export function createHostToolCorrelation({
             serverName: hostToolServerName,
           })
         ) {
-          return undefined;
+          return;
         }
         suppressToolCallUpdate({ toolCallId: toolCall.toolCallId });
         return observedHostCall;
@@ -352,7 +353,7 @@ export function createHostToolCorrelation({
           });
         }
       }
-      if (matches.length !== 1) return undefined;
+      if (matches.length !== 1) return;
       suppressToolCallUpdate({ toolCallId: toolCall.toolCallId });
       return matches[0];
     },
@@ -708,10 +709,6 @@ function getProperty({
     return undefined;
   }
   return Reflect.get(value, property);
-}
-
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
 }
 
 function isTerminalToolUpdate(

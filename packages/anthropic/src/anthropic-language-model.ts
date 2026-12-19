@@ -44,11 +44,9 @@ import {
   type Resolvable,
 } from '@ai-sdk/provider-utils';
 import { anthropicFailedResponseHandler } from './anthropic-error';
+import { withAnthropicRequestTelemetryRedaction } from './redact-anthropic-request-credentials';
 import { getAnthropicModelCapabilities } from './anthropic-model-catalog';
-import type {
-  AnthropicMessageMetadata,
-  AnthropicUsageIteration,
-} from './anthropic-message-metadata';
+import type { AnthropicMessageMetadata } from './anthropic-message-metadata';
 import { mapAnthropicCitation } from './map-anthropic-citation';
 import type { AnthropicTextProviderMetadata } from './anthropic-provider-metadata';
 import {
@@ -79,6 +77,7 @@ import {
 } from './convert-to-anthropic-prompt';
 import { CacheControlValidator } from './get-cache-control';
 import { mapAnthropicStopReason } from './map-anthropic-stop-reason';
+import { mapAnthropicUsageIteration } from './map-anthropic-usage-iteration';
 import { sanitizeJsonSchema } from './sanitize-json-schema';
 import { supportsNativeStructuredOutputSchema } from './supports-native-structured-output-schema';
 import { computerToolset_20260801Members } from './tool/computer-toolset_20260801';
@@ -759,6 +758,8 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
       toolNameMapping,
       toolsetNames,
       convertMediaPart: config.convertMediaPart,
+      keepMidConversationSystemMessages:
+        anthropicOptions?.midConversationSystemMessages ?? false,
       convertInlineTool: async tool => {
         const {
           tools: definitions,
@@ -1152,7 +1153,6 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
                     type: 'other',
                     message: `Unknown context management strategy: ${strategy}`,
                   });
-                  return undefined;
               }
             })
             .filter(edit => edit !== undefined),
@@ -1426,12 +1426,12 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
     const cacheWarnings = cacheControlValidator.getWarnings();
 
     return {
-      args: {
+      args: withAnthropicRequestTelemetryRedaction({
         ...baseArgs,
         tools: thread?.type === 'continue' ? undefined : anthropicTools,
         tool_choice: anthropicToolChoice,
         stream: stream === true ? true : undefined, // do not send when not streaming
-      },
+      }),
       warnings: [...warnings, ...toolWarnings, ...cacheWarnings],
       betas: new Set([
         ...(thread != null ? ['message-threads-2026-08-12'] : []),
@@ -1514,7 +1514,11 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
     args: Record<string, any>,
     betas: Set<string>,
   ): Record<string, any> {
-    return this.config.transformRequestBody?.(args, betas) ?? args;
+    return this.config.transformRequestBody != null
+      ? withAnthropicRequestTelemetryRedaction(
+          this.config.transformRequestBody(args, betas),
+        )
+      : args;
   }
 
   private extractCitationDocuments(prompt: LanguageModelV4Prompt): Array<{
@@ -1539,9 +1543,7 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
       }
 
       const anthropic = part.providerOptions?.anthropic;
-      const citationsConfig = anthropic?.citations as
-        | { enabled?: boolean }
-        | undefined;
+      const citationsConfig = anthropic?.citations;
       return citationsConfig?.enabled ?? false;
     };
 
@@ -2176,28 +2178,8 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
             ? { safeguardResults: response.safeguard_results }
             : {}),
 
-          iterations: response.usage.iterations
-            ? response.usage.iterations.map(
-                iter =>
-                  ({
-                    type: iter.type,
-                    ...(iter.model != null ? { model: iter.model } : {}),
-                    inputTokens: iter.input_tokens,
-                    outputTokens: iter.output_tokens,
-                    ...(iter.cache_creation_input_tokens
-                      ? {
-                          cacheCreationInputTokens:
-                            iter.cache_creation_input_tokens,
-                        }
-                      : {}),
-                    ...(iter.cache_read_input_tokens
-                      ? {
-                          cacheReadInputTokens: iter.cache_read_input_tokens,
-                        }
-                      : {}),
-                  }) satisfies AnthropicUsageIteration,
-              )
-            : null,
+          iterations:
+            response.usage.iterations?.map(mapAnthropicUsageIteration) ?? null,
           container: response.container
             ? {
                 expiresAt: response.container.expires_at,
@@ -2389,12 +2371,16 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
           controller.enqueue({ type: 'stream-start', warnings });
         },
 
-        transform(chunk, controller) {
+        transform: function transformChunk(
+          chunk,
+          controller,
+          emitRawChunks = true,
+        ) {
           if (hasInvalidMessageSequence) {
             return;
           }
 
-          if (options.includeRawChunks) {
+          if (options.includeRawChunks && emitRawChunks) {
             controller.enqueue({ type: 'raw', rawValue: chunk.rawValue });
           }
 
@@ -3382,8 +3368,7 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
                 },
               });
 
-              // Programmatic tool calling: process pre-populated content blocks
-              // (for deferred tool calls, content may be in message_start)
+              // Resumed responses may include deferred tool calls and server tool results.
               if (value.message.content != null) {
                 for (
                   let contentIndex = 0;
@@ -3425,6 +3410,21 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
                         },
                       }),
                     });
+                  } else {
+                    // Reuse the block handler without emitting a synthetic raw chunk.
+                    transformChunk(
+                      {
+                        success: true,
+                        value: {
+                          type: 'content_block_start',
+                          index: contentIndex,
+                          content_block: part,
+                        },
+                        rawValue: part,
+                      },
+                      controller,
+                      false,
+                    );
                   }
                 }
               }
@@ -3519,29 +3519,8 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
                   ? { inputTransformations }
                   : {}),
                 ...(safeguardResults != null ? { safeguardResults } : {}),
-                iterations: usage.iterations
-                  ? usage.iterations.map(
-                      iter =>
-                        ({
-                          type: iter.type,
-                          ...(iter.model != null ? { model: iter.model } : {}),
-                          inputTokens: iter.input_tokens,
-                          outputTokens: iter.output_tokens,
-                          ...(iter.cache_creation_input_tokens
-                            ? {
-                                cacheCreationInputTokens:
-                                  iter.cache_creation_input_tokens,
-                              }
-                            : {}),
-                          ...(iter.cache_read_input_tokens
-                            ? {
-                                cacheReadInputTokens:
-                                  iter.cache_read_input_tokens,
-                              }
-                            : {}),
-                        }) satisfies AnthropicUsageIteration,
-                    )
-                  : null,
+                iterations:
+                  usage.iterations?.map(mapAnthropicUsageIteration) ?? null,
                 container,
                 contextManagement,
               } satisfies AnthropicMessageMetadata;

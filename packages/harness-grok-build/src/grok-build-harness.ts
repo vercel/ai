@@ -21,7 +21,7 @@ import {
   type ACPHarnessSettings,
   type ACPResolveHostToolCall,
 } from '@ai-sdk/harness-acp';
-import { tool } from '@ai-sdk/provider-utils';
+import { isRecord, tool } from '@ai-sdk/provider-utils';
 import { parse, stringify } from '@iarna/toml';
 import { z } from 'zod/v4';
 import { VERSION } from './version';
@@ -86,6 +86,11 @@ export type GrokBuildHarnessSettings = {
    * milliseconds up to 2 seconds.
    */
   readonly reconnect?: SandboxChannelReconnectOptions;
+  /**
+   * WebSocket ping interval in milliseconds. Defaults to 20_000. Set to 0 to
+   * disable. Two unanswered pings terminate the socket and trigger reconnect.
+   */
+  readonly keepAliveMs?: number;
   /**
    * MCP server definitions keyed by server name. Each definition uses the
    * underlying runtime's native MCP server configuration format.
@@ -325,6 +330,7 @@ export function createGrokBuild(
     startupTimeoutMs: settings.startupTimeoutMs,
     hostDisconnectTimeoutMs: settings.hostDisconnectTimeoutMs,
     reconnect: settings.reconnect,
+    keepAliveMs: settings.keepAliveMs,
     mcpServers: settings.mcpServers,
     modelMapping: {
       type: 'session-model',
@@ -513,7 +519,7 @@ const resolveGrokBuildHostToolCall: ACPResolveHostToolCall = ({
   toolNames,
 }) => {
   const rawInput = toolCall.rawInput;
-  if (!isRecord(rawInput) || !isRecord(rawInput.tool_input)) return undefined;
+  if (!isRecord(rawInput) || !isRecord(rawInput.tool_input)) return;
   const toolName = toolNames.find(
     name => rawInput.tool_name === `${serverName}__${name}`,
   );
@@ -521,7 +527,3 @@ const resolveGrokBuildHostToolCall: ACPResolveHostToolCall = ({
     ? undefined
     : { toolName, input: rawInput.tool_input };
 };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
-}
