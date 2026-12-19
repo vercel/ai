@@ -327,6 +327,66 @@ The tools read `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` from the 
 
 See the [Upstash AgentKit provider documentation](/providers/community-providers/upstash-agentkit) for full setup and configuration. It also covers chat history, search tools for RAG, rate limiting, and tool caching.
 
+### Brain
+
+Wrap the model with `memory` from `brain-new`. Ada saves one line in a temporary local store. A new Brain client reads the store. The AI SDK’s `MockLanguageModelV4` returns a scripted citation. You need no model key or Brain API key.
+
+Use Node 22 or newer and Python 3.10 or newer with SQLite FTS5 on macOS or Linux.
+
+```bash
+pnpm add brain-new@0.4.27 ai@7.1.5
+```
+
+```js
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { generateText } from 'ai';
+import { MockLanguageModelV4 } from 'ai/test';
+import { Brain, memory, sources } from 'brain-new';
+
+const fact = 'My usual coffee is an iced oat latte.';
+const native = new MockLanguageModelV4({
+  doGenerate: async ({ prompt }) => {
+    const input = prompt.at(-1).content[0].text;
+    const text =
+      input.includes('⟨1⟩') && input.includes(fact)
+        ? 'Iced oat latte ⟨1⟩'
+        : 'OK';
+    return {
+      content: [{ type: 'text', text }],
+      finishReason: { unified: 'stop', raw: 'stop' },
+      usage: { inputTokens: { total: 0 }, outputTokens: { total: 0 } },
+      response: { headers: { 'content-type': 'application/json' } },
+      warnings: [],
+    };
+  },
+});
+
+const localPath = mkdtempSync(join(tmpdir(), 'brain-example-'));
+function modelFor(user) {
+  const brain = new Brain({ localPath });
+  return memory(native, { brain, user, save: 'await' });
+}
+
+try {
+  await generateText({ model: modelFor('ada'), prompt: fact });
+  const reply = await generateText({
+    model: modelFor('ada'),
+    prompt: 'What’s my usual coffee order?',
+  });
+  const [citation] = sources(reply);
+  console.log((await citation.open()).original.text);
+  // My usual coffee is an iced oat latte.
+} finally {
+  rmSync(localPath, { recursive: true, force: true });
+}
+```
+
+`save: 'await'` finishes the save before the reply returns. In your app, use a durable path and derive the user and project from the authorized session. With a real model, authorize disclosure to that provider for the signed-in user before wrapping it.
+
+[Streaming citations](https://brain.new/docs/ai-sdk-memory.html#open-a-citation-after-streamtext)
+
 ## Custom Tool
 
 Building your own memory tool from scratch is the most flexible approach. You control the storage format, the interface, and the retrieval logic. This requires the most upfront work but gives you full ownership of how memory works, with no provider lock-in and no external dependencies.
