@@ -23,12 +23,7 @@ function transformGoogleVertexMaasRequestBody(args: Record<string, any>) {
     : args;
 }
 
-export interface GoogleVertexMaasProvider extends OpenAICompatibleProvider<
-  GoogleVertexMaasModelId,
-  string,
-  string,
-  string
-> {}
+export interface GoogleVertexMaasProvider extends OpenAICompatibleProvider<GoogleVertexMaasModelId> {}
 
 export interface GoogleVertexMaasProviderSettings {
   /**

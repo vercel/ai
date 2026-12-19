@@ -1,5 +1,125 @@
 # @ai-sdk/svelte
 
+## 5.0.205
+
+### Patch Changes
+
+- Updated dependencies [824f1f5]
+- Updated dependencies [bb46f0c]
+  - ai@7.1.15
+
+## 5.0.204
+
+### Patch Changes
+
+- Updated dependencies [808ed47]
+- Updated dependencies [d4d07c1]
+- Updated dependencies [85e5691]
+- Updated dependencies [94e47c0]
+- Updated dependencies [74b142e]
+- Updated dependencies [81bdf5a]
+- Updated dependencies [38a108e]
+- Updated dependencies [298c5ff]
+  - ai@7.1.14
+  - @ai-sdk/provider-utils@5.0.96
+
+## 5.0.203
+
+### Patch Changes
+
+- Updated dependencies [24f345b]
+  - ai@7.1.13
+
+## 5.0.202
+
+### Patch Changes
+
+- Updated dependencies [56dde4b]
+- Updated dependencies [56dde4b]
+  - ai@7.1.12
+
+## 5.0.201
+
+### Patch Changes
+
+- ai@7.1.11
+- @ai-sdk/provider-utils@5.0.95
+
+## 5.0.200
+
+### Patch Changes
+
+- ai@7.1.10
+
+## 5.0.199
+
+### Patch Changes
+
+- Updated dependencies [105c6d3]
+  - ai@7.1.9
+
+## 5.0.198
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [8f17ea9]
+- Updated dependencies [96916f5]
+- Updated dependencies [ea7d695]
+- Updated dependencies [1a4307a]
+- Updated dependencies [759022f]
+- Updated dependencies [05fc2d1]
+  - @ai-sdk/provider-utils@5.0.94
+  - ai@7.1.8
+
+## 5.0.197
+
+### Patch Changes
+
+- ai@7.1.7
+
+## 5.0.196
+
+### Patch Changes
+
+- Updated dependencies [0aa9b3f]
+- Updated dependencies [f91a433]
+  - ai@7.1.6
+  - @ai-sdk/provider-utils@5.0.93
+
+## 5.0.195
+
+### Patch Changes
+
+- Updated dependencies [958a7bf]
+- Updated dependencies [9ac8756]
+- Updated dependencies [d18fcc9]
+- Updated dependencies [8f41d40]
+- Updated dependencies [2a7964a]
+  - ai@7.1.5
+  - @ai-sdk/provider-utils@5.0.92
+
+## 5.0.194
+
+### Patch Changes
+
+- Updated dependencies [c1966ec]
+- Updated dependencies [93b8ff6]
+  - ai@7.1.4
+  - @ai-sdk/provider-utils@5.0.91
+
+## 5.0.193
+
+### Patch Changes
+
+- Updated dependencies [8706855]
+- Updated dependencies [f4b9fb9]
+- Updated dependencies [654dd0d]
+- Updated dependencies [bbcb309]
+- Updated dependencies [c7e6ee8]
+  - ai@7.1.3
+  - @ai-sdk/provider-utils@5.0.90
+
 ## 5.0.192
 
 ### Patch Changes

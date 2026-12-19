@@ -1,5 +1,116 @@
 # @ai-sdk/amazon-bedrock
 
+## 5.0.168
+
+### Patch Changes
+
+- Updated dependencies [293c920]
+  - @ai-sdk/openai@4.0.141
+
+## 5.0.167
+
+### Patch Changes
+
+- Updated dependencies [a32f3bd]
+- Updated dependencies [d4d07c1]
+- Updated dependencies [38a108e]
+  - @ai-sdk/openai@4.0.140
+  - @ai-sdk/provider-utils@5.0.96
+  - @ai-sdk/anthropic@4.0.125
+
+## 5.0.166
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - @ai-sdk/openai@4.0.139
+  - @ai-sdk/anthropic@4.0.124
+  - @ai-sdk/provider-utils@5.0.95
+
+## 5.0.165
+
+### Patch Changes
+
+- Updated dependencies [9d97319]
+- Updated dependencies [799c600]
+  - @ai-sdk/openai@4.0.138
+  - @ai-sdk/anthropic@4.0.123
+
+## 5.0.164
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [ea7d695]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+  - @ai-sdk/anthropic@4.0.122
+  - @ai-sdk/openai@4.0.137
+
+## 5.0.163
+
+### Patch Changes
+
+- Updated dependencies [96cfeda]
+- Updated dependencies [8f41a51]
+  - @ai-sdk/openai@4.0.136
+
+## 5.0.162
+
+### Patch Changes
+
+- caf9e56: Add model-aware typed `providerOptions` across all model types for Tier 2 providers.
+- Updated dependencies [0aa9b3f]
+- Updated dependencies [7827ef1]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/anthropic@4.0.121
+  - @ai-sdk/openai@4.0.135
+  - @ai-sdk/provider-utils@5.0.93
+
+## 5.0.161
+
+### Patch Changes
+
+- Updated dependencies [958a7bf]
+- Updated dependencies [9ac8756]
+- Updated dependencies [d18fcc9]
+- Updated dependencies [ae3beec]
+- Updated dependencies [d3ac4a7]
+- Updated dependencies [6cba764]
+- Updated dependencies [d3ac4a7]
+- Updated dependencies [9019102]
+  - @ai-sdk/openai@4.0.134
+  - @ai-sdk/provider-utils@5.0.92
+  - @ai-sdk/anthropic@4.0.120
+
+## 5.0.160
+
+### Patch Changes
+
+- 6df3f0b: chore: remove unnecessary template expression
+
+## 5.0.159
+
+### Patch Changes
+
+- 93b8ff6: chore: remove unnecessary type arguments
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/provider-utils@5.0.91
+  - @ai-sdk/anthropic@4.0.119
+  - @ai-sdk/openai@4.0.133
+
+## 5.0.158
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+- Updated dependencies [8686d07]
+  - @ai-sdk/provider-utils@5.0.90
+  - @ai-sdk/anthropic@4.0.118
+  - @ai-sdk/openai@4.0.132
+
 ## 5.0.157
 
 ### Patch Changes

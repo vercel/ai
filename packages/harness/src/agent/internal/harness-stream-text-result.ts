@@ -1049,7 +1049,7 @@ function createOutputTransformStream<
   });
 }
 
-function createEmptyPerformance(): StepResult<ToolSet, Context>['performance'] {
+function createEmptyPerformance(): StepResult<ToolSet>['performance'] {
   return {
     effectiveOutputTokensPerSecond: 0,
     outputTokensPerSecond: undefined,

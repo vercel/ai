@@ -706,9 +706,7 @@ export function getStaticToolName<TOOLS extends UITools>(
  * This function will not restrict the name to the keys of the tool set.
  * If you need to restrict the name to the keys of the tool set, use `getStaticToolName` instead.
  */
-export function getToolName(
-  part: ToolUIPart<UITools> | DynamicToolUIPart,
-): string {
+export function getToolName(part: ToolUIPart | DynamicToolUIPart): string {
   return isDynamicToolUIPart(part) ? part.toolName : getStaticToolName(part);
 }
 

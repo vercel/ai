@@ -1,5 +1,162 @@
 # ai
 
+## 7.1.15
+
+### Patch Changes
+
+- 824f1f5: feat(ai): add `ai/ui` subpath export for client-side UI utilities and transports
+- bb46f0c: chore(ai): deprecate `getTextFromDataUrl` and clarify that it requires base64-encoded data URLs
+- Updated dependencies [111ac8a]
+- Updated dependencies [86e3054]
+- Updated dependencies [86fbde9]
+  - @ai-sdk/gateway@4.0.176
+
+## 7.1.14
+
+### Patch Changes
+
+- 808ed47: refactor(ai): deduplicate provider and tool metadata handling in `toUIMessageChunk`
+- d4d07c1: perf(ai): decouple runtime schema validation from JSON Schema converters and drop `zodSchema()` wrapper on internal UI Mini validators, reducing `DefaultChatTransport` / `WebSocketChatTransport` browser bundles by ~38 KiB
+- 85e5691: fix(ai): avoid re-entrant `pipeTo` abort during early `fullStream` cancellation on Node.js 26.15.1+
+- 94e47c0: fix(ai): prevent a circular import when loading `DefaultChatTransport` in webpack development builds and preserve asynchronous validation with classic Zod errors for UI messages and stream chunks
+- 74b142e: perf(ai): lazily initialize internal Zod Mini schemas, remove leaked Zod imports from `.d.ts`, and harden `uiMessageChunkSchema` with single-pass `normalizeJsonValue`
+- 81bdf5a: perf(ai): avoid redundant passthrough `TransformStream` in freshly owned `streamText` and `createAgentUIStream` projections
+- 38a108e: perf(ai): emit a pure re-export `dist/index.js` barrel with split runtime chunks so bundlers tree-shake unused Zod schemas without `@__PURE__` annotations, and lazily initialize `generateId`
+- 298c5ff: perf(ai): combine UI SSE serialization and UTF-8 encoding
+- Updated dependencies [d4d07c1]
+- Updated dependencies [38a108e]
+  - @ai-sdk/provider-utils@5.0.96
+  - @ai-sdk/gateway@4.0.175
+
+## 7.1.13
+
+### Patch Changes
+
+- 24f345b: Start realtime sessions with an empty configuration when `experimental_connectRealtime` is called without `sessionConfig`. If you send the startup event manually, pass `sessionConfig: false` to avoid sending it twice.
+
+## 7.1.12
+
+### Patch Changes
+
+- 56dde4b: feat(ai): add `experimental_connectRealtime` for server-owned realtime connections
+
+  Opens a server-side WebSocket connection to a realtime model, sends the startup event, and returns `send()`, `close()` and an async iterable of normalized server events.
+
+- 56dde4b: Report realtime connection failures and aborts through the event iterator, reject new sends during shutdown, include queued sends in the close timeout, and settle overlapping event reads.
+- Updated dependencies [ec3590a]
+- Updated dependencies [8918723]
+  - @ai-sdk/gateway@4.0.174
+
+## 7.1.11
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - @ai-sdk/gateway@4.0.173
+  - @ai-sdk/provider-utils@5.0.95
+
+## 7.1.10
+
+### Patch Changes
+
+- Updated dependencies [a4d3a8c]
+- Updated dependencies [799c600]
+- Updated dependencies [e531299]
+  - @ai-sdk/gateway@4.0.172
+
+## 7.1.9
+
+### Patch Changes
+
+- 105c6d3: fix(ai): preserve text citations in `streamText` `onLanguageModelCallEnd` content
+- Updated dependencies [8721c4e]
+- Updated dependencies [5af1545]
+  - @ai-sdk/gateway@4.0.171
+
+## 7.1.8
+
+### Patch Changes
+
+- 8f17ea9: Infer Gateway and upstream `providerOptions` from the selected Gateway model, including when you pass a language model ID directly as a string.
+- 96916f5: feat(ai): add lazy UTF-8 `text` getter to `GeneratedFile`
+- ea7d695: feat(provider,ai,gateway): add optional `mediaTypes` to `ImageModelV4Result`
+- 1a4307a: Fix quadratic memory usage in `streamText` with `Output.array()` by sharing array storage across replayed updates and copying each partial array only when read.
+- 05fc2d1: Infer the `providerOptions` type of `ToolLoopAgent` from its model, with the same autocomplete and type checking as `generateText` and `streamText`.
+- Updated dependencies [759022f]
+- Updated dependencies [8f17ea9]
+- Updated dependencies [ea7d695]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+  - @ai-sdk/gateway@4.0.170
+
+## 7.1.7
+
+### Patch Changes
+
+- Updated dependencies [0115278]
+  - @ai-sdk/gateway@4.0.169
+
+## 7.1.6
+
+### Patch Changes
+
+- 0aa9b3f: Add model-aware `providerOptions` typing helpers (`WithProviderOptions`, `InferModelProviderOptions`, `ModelProviderOptionsInput`, `NarrowProviderOptions`, `NarrowByOptionConditions`, `ResolveCatalogModelRow`) to `@ai-sdk/provider` and wire `ModelProviderOptionsInput` across all AI SDK model-calling functions.
+- f91a433: Respect `includeToolsContext` in `executeTool` telemetry wrappers so that `generateText` and `streamText` only share explicitly included tool context properties with integrations.
+- Updated dependencies [0aa9b3f]
+- Updated dependencies [3ae25a1]
+- Updated dependencies [400bedd]
+- Updated dependencies [4fd8bd6]
+- Updated dependencies [caf9e56]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/gateway@4.0.168
+  - @ai-sdk/provider-utils@5.0.93
+
+## 7.1.5
+
+### Patch Changes
+
+- 958a7bf: refactor: consolidate duplicate `isRecord` type guards
+- 9ac8756: refactor: avoid accumulating spreads in loops and reducers
+- d18fcc9: refactor: replace remaining local record guards with shared `isRecord`
+- 8f41d40: fix(ai): retry retryable provider stream errors that arrive before any output under `maxRetries`
+
+  Providers that hand the response stream over before the first output token can report a transient error in the stream, for example an OpenAI `server_is_overloaded` event that arrives after `response.in_progress`. `streamText` now retries such an error instead of surfacing an empty result, as long as the failed attempt produced no output, the error is retryable, and `maxRetries` has retries left. Request failures and pre-output stream errors share one `maxRetries` budget and the same backoff schedule, so one model call makes at most `maxRetries + 1` attempts. An explicit `streamRetries` or `onError` retry starts a new budget, as before.
+
+- 2a7964a: refactor(ai): validate WebSocket chat transport frames with Zod schemas
+- Updated dependencies [958a7bf]
+- Updated dependencies [9ac8756]
+- Updated dependencies [bf97671]
+- Updated dependencies [6cba764]
+- Updated dependencies [29f62c4]
+  - @ai-sdk/gateway@4.0.167
+  - @ai-sdk/provider-utils@5.0.92
+
+## 7.1.4
+
+### Patch Changes
+
+- c1966ec: fix(ai): ignore inherited prototype keys in `customProvider` model lookups
+- 93b8ff6: chore: remove unnecessary type arguments
+- Updated dependencies [eda9568]
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/gateway@4.0.166
+  - @ai-sdk/provider-utils@5.0.91
+
+## 7.1.3
+
+### Patch Changes
+
+- 8706855: feat(ai): add `mapToolResults` helper to truncate, redact, or offload tool result outputs in place without removing tool exchanges
+- f4b9fb9: feat(ai): add `groupMessageExchanges` and `splitMessages` to partition `ModelMessage[]` history along atomic tool-exchange and turn boundaries
+- 654dd0d: feat(ai): add `summary` field to `ModelMessage` and add summary message helpers (`markSummaryMessage`, `createSummaryMessage`, `isSummaryMessage`, `extractSummary`)
+- bbcb309: feat(ai): add `tokenUsage()` to aggregate actual per-request provider token consumption across steps and model calls
+- c7e6ee8: feat(ai): add `validateModelMessages` for structured validation of `ModelMessage[]` history rewrites, tool/approval pairing, and pending call preservation
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+  - @ai-sdk/gateway@4.0.165
+
 ## 7.1.2
 
 ### Patch Changes

@@ -40,7 +40,9 @@ run(async () => {
     process.exitCode = 1;
     throw error;
   } finally {
-    await session?.destroy();
+    if (session && 'destroy' in session) {
+      await session.destroy();
+    }
     await sandboxSession.destroy();
   }
 });

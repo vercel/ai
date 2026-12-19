@@ -91,6 +91,9 @@ type OpenBlockState =
       toolCallId: string;
       toolName: string;
       arguments: Record<string, unknown>;
+      signature?: string;
+      searchType?: string;
+      serverName?: string;
       callEmitted: boolean;
     }
   | {
@@ -101,6 +104,8 @@ type OpenBlockState =
       toolName: string;
       result: unknown;
       isError?: boolean;
+      signature?: string;
+      serverName?: string;
       resultEmitted: boolean;
     }
   | {
@@ -245,6 +250,8 @@ export function buildGoogleInteractionsStreamTransform({
                 id?: string;
                 call_id?: string;
                 name?: string;
+                server_name?: string;
+                search_type?: string;
                 arguments?: Record<string, unknown>;
                 signature?: string;
                 summary?: Array<{ type?: string; text?: string }>;
@@ -390,6 +397,15 @@ export function buildGoogleInteractionsStreamTransform({
               toolCallId,
               toolName,
               arguments: step?.arguments ?? {},
+              ...(step?.signature != null && step.signature.length > 0
+                ? { signature: step.signature }
+                : {}),
+              ...(step?.search_type != null && step.search_type.length > 0
+                ? { searchType: step.search_type }
+                : {}),
+              ...(step?.server_name != null && step.server_name.length > 0
+                ? { serverName: step.server_name }
+                : {}),
               callEmitted: false,
             };
             openBlocks.set(index, state);
@@ -413,6 +429,12 @@ export function buildGoogleInteractionsStreamTransform({
               toolName,
               result: step?.result ?? null,
               ...(step?.is_error != null ? { isError: step.is_error } : {}),
+              ...(step?.signature != null && step.signature.length > 0
+                ? { signature: step.signature }
+                : {}),
+              ...(step?.server_name != null && step.server_name.length > 0
+                ? { serverName: step.server_name }
+                : {}),
               resultEmitted: false,
             };
             openBlocks.set(index, state);
@@ -557,6 +579,8 @@ export function buildGoogleInteractionsStreamTransform({
                 mime_type?: string;
                 uri?: string;
                 name?: string;
+                server_name?: string;
+                search_type?: string;
               }
             | undefined;
 
@@ -674,6 +698,15 @@ export function buildGoogleInteractionsStreamTransform({
             ) {
               open.toolName = delta.name;
             }
+            if (delta.signature != null && delta.signature.length > 0) {
+              open.signature = delta.signature;
+            }
+            if (delta.search_type != null && delta.search_type.length > 0) {
+              open.searchType = delta.search_type;
+            }
+            if (delta.server_name != null && delta.server_name.length > 0) {
+              open.serverName = delta.server_name;
+            }
           } else if (
             open.kind === 'builtin_tool_result' &&
             delta?.type === open.blockType
@@ -688,6 +721,12 @@ export function buildGoogleInteractionsStreamTransform({
               open.blockType === 'mcp_server_tool_result'
             ) {
               open.toolName = delta.name;
+            }
+            if (delta.signature != null && delta.signature.length > 0) {
+              open.signature = delta.signature;
+            }
+            if (delta.server_name != null && delta.server_name.length > 0) {
+              open.serverName = delta.server_name;
             }
           }
           break;
@@ -768,23 +807,39 @@ export function buildGoogleInteractionsStreamTransform({
               providerMetadata: { google: open.google },
             });
           } else if (open.kind === 'builtin_tool_call' && !open.callEmitted) {
+            const google: Record<string, string> = {};
+            if (open.signature != null) google.signature = open.signature;
+            if (interactionId != null) google.interactionId = interactionId;
+            if (open.searchType != null) google.searchType = open.searchType;
+            if (open.serverName != null) google.serverName = open.serverName;
+            const providerMetadata =
+              Object.keys(google).length > 0 ? { google } : undefined;
             controller.enqueue({
               type: 'tool-call',
               toolCallId: open.toolCallId,
               toolName: open.toolName,
               input: JSON.stringify(open.arguments ?? {}),
               providerExecuted: true,
+              ...(providerMetadata ? { providerMetadata } : {}),
             });
             open.callEmitted = true;
           } else if (
             open.kind === 'builtin_tool_result' &&
             !open.resultEmitted
           ) {
+            const google: Record<string, string> = {};
+            if (open.signature != null) google.signature = open.signature;
+            if (interactionId != null) google.interactionId = interactionId;
+            if (open.serverName != null) google.serverName = open.serverName;
+            const providerMetadata =
+              Object.keys(google).length > 0 ? { google } : undefined;
             controller.enqueue({
               type: 'tool-result',
               toolCallId: open.callId,
               toolName: open.toolName,
               result: (open.result ?? null) as NonNullable<JSONValue>,
+              ...(open.isError === true ? { isError: true } : {}),
+              ...(providerMetadata ? { providerMetadata } : {}),
             });
             open.resultEmitted = true;
 

@@ -1,5 +1,55 @@
 # @ai-sdk/valibot
 
+## 3.0.96
+
+### Patch Changes
+
+- Updated dependencies [d4d07c1]
+- Updated dependencies [38a108e]
+  - @ai-sdk/provider-utils@5.0.96
+
+## 3.0.95
+
+### Patch Changes
+
+- @ai-sdk/provider-utils@5.0.95
+
+## 3.0.94
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+
+## 3.0.93
+
+### Patch Changes
+
+- @ai-sdk/provider-utils@5.0.93
+
+## 3.0.92
+
+### Patch Changes
+
+- Updated dependencies [9ac8756]
+  - @ai-sdk/provider-utils@5.0.92
+
+## 3.0.91
+
+### Patch Changes
+
+- 93b8ff6: chore: remove unnecessary type arguments
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/provider-utils@5.0.91
+
+## 3.0.90
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+
 ## 3.0.89
 
 ### Patch Changes

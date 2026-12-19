@@ -52,7 +52,6 @@ import type {
   InferTelemetryEvent,
   Telemetry,
   TelemetryOptions,
-  ToolSet,
 } from 'ai';
 import {
   formatInputMessages,
@@ -91,7 +90,7 @@ export type {
   OpenTelemetrySpanType,
 } from './supplemental-attributes';
 
-interface OtelStepStartEvent extends GenerateTextStepStartEvent<ToolSet> {
+interface OtelStepStartEvent extends GenerateTextStepStartEvent {
   readonly stepToolChoice?: unknown;
 }
 
@@ -155,7 +154,7 @@ function msToSeconds(durationMs: number | undefined): number | undefined {
 }
 
 function getGenAIClientPerformanceAttributes(
-  performance: LanguageModelCallEndEvent<ToolSet>['performance'],
+  performance: LanguageModelCallEndEvent['performance'],
 ): Attributes {
   return {
     'gen_ai.client.operation.duration': msToSeconds(performance.responseTimeMs),
@@ -1172,7 +1171,7 @@ export class OpenTelemetry implements Telemetry {
     );
   }
 
-  onLanguageModelCallEnd(event: LanguageModelCallEndEvent<ToolSet>): void {
+  onLanguageModelCallEnd(event: LanguageModelCallEndEvent): void {
     const state = this.getCallState(event.callId);
     if (state?.durableContext || !state?.inferenceSpan) return;
 
@@ -1447,7 +1446,7 @@ export class OpenTelemetry implements Telemetry {
     this.cleanupCallState(callId);
   }
 
-  onToolExecutionStart(event: ToolExecutionStartEvent<ToolSet>): void {
+  onToolExecutionStart(event: ToolExecutionStartEvent): void {
     const state = this.getCallState(event.callId);
     const parentContext = state?.stepContext ?? state?.rootContext;
     if (!state || !parentContext) return;
@@ -1488,7 +1487,7 @@ export class OpenTelemetry implements Telemetry {
     });
   }
 
-  onToolExecutionEnd(event: ToolExecutionEndEvent<ToolSet>): void {
+  onToolExecutionEnd(event: ToolExecutionEndEvent): void {
     const state = this.getCallState(event.callId);
     if (!state) return;
 
@@ -1525,7 +1524,7 @@ export class OpenTelemetry implements Telemetry {
     state.toolSpans.delete(event.toolCall.toolCallId);
   }
 
-  onStepEnd(event: GenerateTextStepEndEvent<ToolSet>): void {
+  onStepEnd(event: GenerateTextStepEndEvent): void {
     const state = this.getCallState(event.callId);
     if (!state?.stepSpan) return;
 
@@ -1558,11 +1557,11 @@ export class OpenTelemetry implements Telemetry {
   }
 
   /** @deprecated Use `onStepEnd` instead. */
-  onStepFinish(event: GenerateTextStepEndEvent<ToolSet>): void {
+  onStepFinish(event: GenerateTextStepEndEvent): void {
     this.onStepEnd(event);
   }
 
-  onStepError(event: GenerateTextStepErrorEvent<ToolSet>): void {
+  onStepError(event: GenerateTextStepErrorEvent): void {
     const state = this.getCallState(event.callId);
     if (!state?.stepSpan) return;
 
@@ -1586,7 +1585,7 @@ export class OpenTelemetry implements Telemetry {
 
   onEnd(
     event:
-      | GenerateTextEndEvent<ToolSet>
+      | GenerateTextEndEvent
       | GenerateObjectEndEvent<unknown>
       | EmbedEndEvent
       | RerankEndEvent
@@ -1627,7 +1626,7 @@ export class OpenTelemetry implements Telemetry {
       return;
     }
 
-    this.onGenerateEnd(event as GenerateTextEndEvent<ToolSet>);
+    this.onGenerateEnd(event as GenerateTextEndEvent);
   }
 
   experimental_onStreamTranscriptionEnd(
@@ -1714,7 +1713,7 @@ export class OpenTelemetry implements Telemetry {
     this.cleanupCallState(event.callId);
   }
 
-  private onGenerateEnd(event: GenerateTextEndEvent<ToolSet>): void {
+  private onGenerateEnd(event: GenerateTextEndEvent): void {
     const state = this.getCallState(event.callId);
     if (!state?.rootSpan) return;
 
@@ -2434,7 +2433,7 @@ export class OpenTelemetry implements Telemetry {
     state.extractionSpan = undefined;
   }
 
-  onAbort(event: GenerateTextAbortEvent<ToolSet>): void {
+  onAbort(event: GenerateTextAbortEvent): void {
     const state = this.getCallState(event.callId);
     if (state?.liveDurableContext) {
       this.endDurableModelCall(event.callId, {

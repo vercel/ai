@@ -55,11 +55,7 @@ const modelWithDefaults = wrapLanguageModel({
   model: gateway('anthropic/claude-sonnet-4.5'),
   middleware: defaultSettingsMiddleware({
     settings: {
-      providerOptions: {
-        openai: {
-          reasoningEffort: 'high',
-        },
-      },
+      reasoning: 'high',
     },
   }),
 });

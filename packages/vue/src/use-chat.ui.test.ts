@@ -175,6 +175,131 @@ describe('useChat', () => {
     });
   });
 
+  describe('caller-owned message arrays', () => {
+    function createImmediateResponseTransport(): ChatTransport<UIMessage> {
+      return {
+        sendMessages: async () =>
+          new ReadableStream<UIMessageChunk>({
+            start(controller) {
+              controller.enqueue({ type: 'text-start', id: '0' });
+              controller.enqueue({
+                type: 'text-delta',
+                id: '0',
+                delta: 'Hello',
+              });
+              controller.enqueue({ type: 'text-end', id: '0' });
+              controller.close();
+            },
+          }),
+        reconnectToStream: async () => null,
+      };
+    }
+
+    it('does not mutate the initial messages array and allows resetting to it', async () => {
+      const initialMessages: UIMessage[] = [];
+      const scope = effectScope();
+      const chat = scope.run(() =>
+        useChat({
+          generateId: mockId(),
+          messages: initialMessages,
+          transport: createImmediateResponseTransport(),
+        }),
+      )!;
+
+      await chat.sendMessage({ text: 'hi' });
+
+      expect(chat.messages.value).toHaveLength(2);
+      expect(initialMessages).toHaveLength(0);
+
+      chat.messages.value = initialMessages;
+      expect(chat.messages.value).toHaveLength(0);
+
+      scope.stop();
+    });
+
+    it('does not mutate an array assigned to messages.value', async () => {
+      const assignedMessages: UIMessage[] = [
+        { id: 'u-0', role: 'user', parts: [{ type: 'text', text: 'before' }] },
+      ];
+      const scope = effectScope();
+      const chat = scope.run(() =>
+        useChat({
+          generateId: mockId(),
+          transport: createImmediateResponseTransport(),
+        }),
+      )!;
+
+      chat.messages.value = assignedMessages;
+      await chat.sendMessage({ text: 'hi' });
+
+      expect(chat.messages.value).toHaveLength(3);
+      expect(assignedMessages).toHaveLength(1);
+
+      scope.stop();
+    });
+
+    it('does not mutate caller arrays on replaceMessage', async () => {
+      const initialMessage: UIMessage = {
+        id: 'a-0',
+        role: 'assistant',
+        parts: [
+          {
+            type: 'tool-weather',
+            toolCallId: 'tc-1',
+            state: 'input-available',
+            input: { city: 'NYC' },
+          },
+        ],
+      };
+      const initialMessages: UIMessage[] = [initialMessage];
+      const scope = effectScope();
+      const chat = scope.run(() =>
+        useChat({
+          generateId: mockId(),
+          messages: initialMessages,
+          transport: createImmediateResponseTransport(),
+        }),
+      )!;
+
+      await chat.addToolOutput({
+        tool: 'weather',
+        toolCallId: 'tc-1',
+        output: 'sunny',
+      });
+
+      expect(initialMessages).toHaveLength(1);
+      expect(initialMessages[0]).toBe(initialMessage);
+      expect(chat.messages.value[0]).not.toBe(initialMessage);
+
+      scope.stop();
+    });
+
+    it('does not mutate messages arrays previously passed to onFinish', async () => {
+      const onFinishSnapshots: UIMessage[][] = [];
+      const scope = effectScope();
+      const chat = scope.run(() =>
+        useChat({
+          generateId: mockId(),
+          transport: createImmediateResponseTransport(),
+          onFinish({ messages }) {
+            onFinishSnapshots.push(messages);
+          },
+        }),
+      )!;
+
+      await chat.sendMessage({ text: 'first' });
+      expect(onFinishSnapshots).toHaveLength(1);
+      expect(onFinishSnapshots[0]).toHaveLength(2);
+
+      await chat.sendMessage({ text: 'second' });
+      expect(onFinishSnapshots).toHaveLength(2);
+      expect(onFinishSnapshots[0]).toHaveLength(2);
+      expect(onFinishSnapshots[1]).toHaveLength(4);
+
+      scope.stop();
+    });
+  });
+
   describe('data protocol stream', () => {
     setupTestComponent(
       defineComponent({
@@ -462,7 +587,7 @@ describe('useChat', () => {
         const { unmount } = render(
           defineComponent({
             setup() {
-              chat = useChat<UIMessage>({
+              chat = useChat({
                 generateId: mockId(),
                 throttle,
                 transport,
@@ -508,6 +633,18 @@ describe('useChat', () => {
       const { controller, transport } = createControlledTransport();
       const renderCounts = new Map<string, number>();
       let chat!: ReturnType<typeof useChat>;
+      const initialMessages: UIMessage[] = [
+        {
+          id: 'history-1',
+          role: 'user',
+          parts: [{ type: 'text', text: 'first' }],
+        },
+        {
+          id: 'history-2',
+          role: 'assistant',
+          parts: [{ type: 'text', text: 'second' }],
+        },
+      ];
 
       const RenderCountingMessage = defineComponent({
         props: {
@@ -531,20 +668,9 @@ describe('useChat', () => {
       const { unmount } = render(
         defineComponent({
           setup() {
-            chat = useChat<UIMessage>({
+            chat = useChat({
               generateId: mockId(),
-              messages: [
-                {
-                  id: 'history-1',
-                  role: 'user',
-                  parts: [{ type: 'text', text: 'first' }],
-                },
-                {
-                  id: 'history-2',
-                  role: 'assistant',
-                  parts: [{ type: 'text', text: 'second' }],
-                },
-              ],
+              messages: initialMessages,
               throttle: 50,
               transport,
             });

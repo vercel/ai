@@ -7,7 +7,6 @@ import {
   type InferUITools,
   type Instructions,
   type ModelMessage,
-  type ToolSet,
   type UIMessage,
 } from 'ai';
 import type { ModelCallStreamPart } from './do-stream-step.js';
@@ -471,12 +470,9 @@ describe('WorkflowAgent types', () => {
   });
 
   it('uses broad callback fields for broad and dynamic tool sets', () => {
-    type BroadStartEvent = Parameters<
-      WorkflowAgentOnToolExecutionStartCallback<ToolSet>
-    >[0];
-    type BroadEndEvent = Parameters<
-      WorkflowAgentOnToolExecutionEndCallback<ToolSet>
-    >[0];
+    type BroadStartEvent =
+      Parameters<WorkflowAgentOnToolExecutionStartCallback>[0];
+    type BroadEndEvent = Parameters<WorkflowAgentOnToolExecutionEndCallback>[0];
     type BroadSuccessEvent = Extract<BroadEndEvent, { success: true }>;
 
     expectTypeOf<BroadStartEvent['toolCall']>().toEqualTypeOf<ToolCall>();

@@ -1,5 +1,65 @@
 # @ai-sdk/black-forest-labs
 
+## 2.0.100
+
+### Patch Changes
+
+- Updated dependencies [d4d07c1]
+- Updated dependencies [38a108e]
+  - @ai-sdk/provider-utils@5.0.96
+
+## 2.0.99
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - @ai-sdk/provider-utils@5.0.95
+
+## 2.0.98
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [ea7d695]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+
+## 2.0.97
+
+### Patch Changes
+
+- fcf320a: Add model-aware typed `providerOptions` across all model types for Tier 3 providers.
+- Updated dependencies [0aa9b3f]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/provider-utils@5.0.93
+
+## 2.0.96
+
+### Patch Changes
+
+- Updated dependencies [9ac8756]
+  - @ai-sdk/provider-utils@5.0.92
+
+## 2.0.95
+
+### Patch Changes
+
+- 0e57b46: feat(black-forest-labs): add FLUX 3.1 Video with fast and quality modes
+
+  `flux-3.1-video` now uses its own request format, which also becomes the default for unknown video model IDs; `flux-3-video` is unchanged. The new `mode` provider option (`'fast'` or `'quality'`) selects the endpoint's speed and quality trade-off, `resolution` accepts `qhd` and `uhd`, and `aspectRatio` accepts `9:21`. `image` or a `first_frame` is sent as `start_frame`, and `inputReferences` are sent as typed image, video, and audio `references`. Options the endpoint does not accept (`keyframes`, `draft`, `draftCache`, a `last_frame`, and `generateAudio: false`) are omitted with warnings.
+
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/provider-utils@5.0.91
+
+## 2.0.94
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+
 ## 2.0.93
 
 ### Patch Changes

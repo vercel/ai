@@ -1,5 +1,54 @@
 # @ai-sdk/provider-utils
 
+## 5.0.96
+
+### Patch Changes
+
+- d4d07c1: perf(ai): decouple runtime schema validation from JSON Schema converters and drop `zodSchema()` wrapper on internal UI Mini validators, reducing `DefaultChatTransport` / `WebSocketChatTransport` browser bundles by ~38 KiB
+- 38a108e: perf(ai): emit a pure re-export `dist/index.js` barrel with split runtime chunks so bundlers tree-shake unused Zod schemas without `@__PURE__` annotations, and lazily initialize `generateId`
+
+## 5.0.95
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+
+## 5.0.94
+
+### Patch Changes
+
+- 759022f: feat(provider): add `SerializableValue` type and helpers as a broader variant of `JSONValue`
+- 759022f: feat(provider-utils): allow a tool to express whether it is replay-safe/idempotent via new `replay` property
+- Updated dependencies [759022f]
+- Updated dependencies [ea7d695]
+  - @ai-sdk/provider@4.0.42
+
+## 5.0.93
+
+### Patch Changes
+
+- Updated dependencies [0aa9b3f]
+  - @ai-sdk/provider@4.0.41
+
+## 5.0.92
+
+### Patch Changes
+
+- 9ac8756: refactor: avoid accumulating spreads in loops and reducers
+
+## 5.0.91
+
+### Patch Changes
+
+- 93b8ff6: chore: remove unnecessary type arguments
+
+## 5.0.90
+
+### Patch Changes
+
+- 654dd0d: feat(ai): add `summary` field to `ModelMessage` and add summary message helpers (`markSummaryMessage`, `createSummaryMessage`, `isSummaryMessage`, `extractSummary`)
+
 ## 5.0.89
 
 ### Patch Changes

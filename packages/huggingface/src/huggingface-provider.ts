@@ -1,7 +1,9 @@
 import {
   NoSuchModelError,
+  type ExtensibleProviderOptions,
   type LanguageModelV4,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   resolveWith,
@@ -12,6 +14,7 @@ import {
   type FetchFunction,
 } from '@ai-sdk/provider-utils';
 import { HuggingFaceResponsesLanguageModel } from './responses/huggingface-responses-language-model';
+import type { HuggingFaceLanguageModelResponsesOptions } from './responses/huggingface-responses-language-model-options';
 import type { HuggingFaceResponsesModelId } from './responses/huggingface-responses-settings';
 
 export interface HuggingFaceProviderSettings {
@@ -36,21 +39,32 @@ export interface HuggingFaceProviderSettings {
   generateId?: () => string;
 }
 
+type HuggingFaceTypedLanguageModel = WithProviderOptions<
+  LanguageModelV4,
+  {
+    huggingface?: ExtensibleProviderOptions<HuggingFaceLanguageModelResponsesOptions>;
+  }
+>;
+
 export interface HuggingFaceProvider extends ProviderV4 {
   /**
    * Creates a Hugging Face responses model for text generation.
    */
-  (modelId: HuggingFaceResponsesModelId): LanguageModelV4;
+  (modelId: HuggingFaceResponsesModelId): HuggingFaceTypedLanguageModel;
 
   /**
    * Creates a Hugging Face responses model for text generation.
    */
-  languageModel(modelId: HuggingFaceResponsesModelId): LanguageModelV4;
+  languageModel(
+    modelId: HuggingFaceResponsesModelId,
+  ): HuggingFaceTypedLanguageModel;
 
   /**
    * Creates a Hugging Face responses model for text generation.
    */
-  responses(modelId: HuggingFaceResponsesModelId): LanguageModelV4;
+  responses(
+    modelId: HuggingFaceResponsesModelId,
+  ): HuggingFaceTypedLanguageModel;
 
   /**
    * @deprecated Use `embeddingModel` instead.

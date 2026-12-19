@@ -1,5 +1,11 @@
 # @ai-sdk/codemod
 
+## 4.0.6
+
+### Patch Changes
+
+- 93b8ff6: chore: remove unnecessary type arguments
+
 ## 4.0.5
 
 ### Patch Changes

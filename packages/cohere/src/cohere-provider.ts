@@ -5,6 +5,7 @@ import {
   type RerankingModelV4,
   type ProviderV4,
   type TranscriptionModelV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   resolveWith,
@@ -16,62 +17,144 @@ import {
   type FetchFunction,
 } from '@ai-sdk/provider-utils';
 import { CohereChatLanguageModel } from './cohere-chat-language-model';
-import type { CohereChatModelId } from './cohere-chat-language-model-options';
+import type {
+  CohereChatModelId,
+  CohereLanguageModelChatOptions,
+} from './cohere-chat-language-model-options';
 import { CohereEmbeddingModel } from './cohere-embedding-model';
-import type { CohereRerankingModelId } from './reranking/cohere-reranking-model-options';
+import type {
+  CohereRerankingModelId,
+  CohereRerankingModelOptions,
+} from './reranking/cohere-reranking-model-options';
 import { CohereRerankingModel } from './reranking/cohere-reranking-model';
-import type { CohereEmbeddingModelId } from './cohere-embedding-model-options';
+import type {
+  CohereEmbeddingModelId,
+  CohereEmbeddingModelOptions,
+} from './cohere-embedding-model-options';
+import type {
+  CohereEmbeddingModelProviderOptions,
+  CohereModelProviderOptions,
+  CohereRerankingModelProviderOptions,
+  CohereTranscriptionModelProviderOptions,
+} from './cohere-provider-options';
 import { CohereTranscriptionModel } from './transcription/cohere-transcription-model';
-import type { CohereTranscriptionModelId } from './transcription/cohere-transcription-model-options';
+import type {
+  CohereTranscriptionModelId,
+  CohereTranscriptionModelOptions,
+} from './transcription/cohere-transcription-model-options';
 import { VERSION } from './version';
 
+type CohereTypedLanguageModel<MODEL_ID extends string = string> =
+  WithProviderOptions<
+    LanguageModelV4,
+    {
+      cohere?: CohereModelProviderOptions<
+        CohereLanguageModelChatOptions,
+        MODEL_ID
+      >;
+    }
+  >;
+
+type CohereTypedEmbeddingModel<MODEL_ID extends string = string> =
+  WithProviderOptions<
+    EmbeddingModelV4,
+    {
+      cohere?: CohereEmbeddingModelProviderOptions<
+        CohereEmbeddingModelOptions,
+        MODEL_ID
+      >;
+    }
+  >;
+
+type CohereTypedRerankingModel<MODEL_ID extends string = string> =
+  WithProviderOptions<
+    RerankingModelV4,
+    {
+      cohere?: CohereRerankingModelProviderOptions<
+        CohereRerankingModelOptions,
+        MODEL_ID
+      >;
+    }
+  >;
+
+type CohereTypedTranscriptionModel<MODEL_ID extends string = string> =
+  WithProviderOptions<
+    TranscriptionModelV4,
+    {
+      cohere?: CohereTranscriptionModelProviderOptions<
+        CohereTranscriptionModelOptions,
+        MODEL_ID
+      >;
+    }
+  >;
+
 export interface CohereProvider extends ProviderV4 {
-  (modelId: CohereChatModelId): LanguageModelV4;
+  <MODEL_ID extends CohereChatModelId>(
+    modelId: MODEL_ID,
+  ): CohereTypedLanguageModel<MODEL_ID>;
 
   /**
    * Creates a model for text generation.
    */
-  languageModel(modelId: CohereChatModelId): LanguageModelV4;
+  languageModel<MODEL_ID extends CohereChatModelId>(
+    modelId: MODEL_ID,
+  ): CohereTypedLanguageModel<MODEL_ID>;
 
   /**
    * Creates a model for text embeddings.
    */
-  embedding(modelId: CohereEmbeddingModelId): EmbeddingModelV4;
+  embedding<MODEL_ID extends CohereEmbeddingModelId>(
+    modelId: MODEL_ID,
+  ): CohereTypedEmbeddingModel<MODEL_ID>;
 
   /**
    * Creates a model for text embeddings.
    */
-  embeddingModel(modelId: CohereEmbeddingModelId): EmbeddingModelV4;
+  embeddingModel<MODEL_ID extends CohereEmbeddingModelId>(
+    modelId: MODEL_ID,
+  ): CohereTypedEmbeddingModel<MODEL_ID>;
 
   /**
    * @deprecated Use `embedding` instead.
    */
-  textEmbedding(modelId: CohereEmbeddingModelId): EmbeddingModelV4;
+  textEmbedding<MODEL_ID extends CohereEmbeddingModelId>(
+    modelId: MODEL_ID,
+  ): CohereTypedEmbeddingModel<MODEL_ID>;
 
   /**
    * @deprecated Use `embeddingModel` instead.
    */
-  textEmbeddingModel(modelId: CohereEmbeddingModelId): EmbeddingModelV4;
+  textEmbeddingModel<MODEL_ID extends CohereEmbeddingModelId>(
+    modelId: MODEL_ID,
+  ): CohereTypedEmbeddingModel<MODEL_ID>;
 
   /**
    * Creates a model for reranking.
    */
-  reranking(modelId: CohereRerankingModelId): RerankingModelV4;
+  reranking<MODEL_ID extends CohereRerankingModelId>(
+    modelId: MODEL_ID,
+  ): CohereTypedRerankingModel<MODEL_ID>;
 
   /**
    * Creates a model for reranking.
    */
-  rerankingModel(modelId: CohereRerankingModelId): RerankingModelV4;
+  rerankingModel<MODEL_ID extends CohereRerankingModelId>(
+    modelId: MODEL_ID,
+  ): CohereTypedRerankingModel<MODEL_ID>;
 
   /**
    * Creates a model for transcription.
    */
-  transcription(modelId: CohereTranscriptionModelId): TranscriptionModelV4;
+  transcription<MODEL_ID extends CohereTranscriptionModelId>(
+    modelId: MODEL_ID,
+  ): CohereTypedTranscriptionModel<MODEL_ID>;
 
   /**
    * Creates a model for transcription.
    */
-  transcriptionModel(modelId: CohereTranscriptionModelId): TranscriptionModelV4;
+  transcriptionModel<MODEL_ID extends CohereTranscriptionModelId>(
+    modelId: MODEL_ID,
+  ): CohereTypedTranscriptionModel<MODEL_ID>;
 }
 
 export interface CohereProviderSettings {

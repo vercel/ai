@@ -6,12 +6,14 @@ import {
   experimental_streamLanguageModelCall as streamModelCall,
   gateway,
   NoOutputGeneratedError,
-  type LanguageModel,
-  type ToolSet,
 } from 'ai';
 import { isOutputChunk, logWarnings, prepareRetries } from 'ai/internal';
 import { createIdGenerator } from '@ai-sdk/provider-utils';
 import { languageModelPromptToModelMessages } from './language-model-prompt-to-model-messages.js';
+import {
+  resolveWorkflowAgentModel,
+  type WorkflowAgentModel,
+} from './workflow-agent-model.js';
 import {
   createModelCallTimeouts,
   readUntilAborted,
@@ -57,8 +59,8 @@ export type {
 
 export async function doStreamStep(
   conversationPrompt: LanguageModelV4Prompt,
-  modelInit: LanguageModel,
-  writable?: WritableStream<ModelCallStreamPart<ToolSet>>,
+  modelInit: WorkflowAgentModel,
+  writable?: WritableStream<ModelCallStreamPart>,
   serializedTools?: Record<string, SerializableToolDef>,
   options?: DoStreamStepOptions,
 ): Promise<DoStreamStepResult> {
@@ -93,7 +95,7 @@ const generateAttemptId = createIdGenerator({ size: 8 });
 
 /** Where one execution of a model step writes its stream parts. */
 interface ModelStepOutput {
-  writer: WritableStreamDefaultWriter<ModelCallStreamPart<ToolSet>>;
+  writer: WritableStreamDefaultWriter<ModelCallStreamPart>;
   /** Identifies this execution on every part it writes. */
   attemptId: string;
   /** Settles when the part that announces this execution was written. */
@@ -102,8 +104,8 @@ interface ModelStepOutput {
 
 async function streamModelStep(
   conversationPrompt: LanguageModelV4Prompt,
-  modelInit: LanguageModel,
-  writable: WritableStream<ModelCallStreamPart<ToolSet>> | undefined,
+  modelInit: WorkflowAgentModel,
+  writable: WritableStream<ModelCallStreamPart> | undefined,
   serializedTools: Record<string, SerializableToolDef> | undefined,
   options: DoStreamStepOptions | undefined,
   languageModelCallTelemetry: LanguageModelCallTelemetry | undefined,
@@ -157,7 +159,7 @@ async function streamModelStep(
 
 async function streamModelCallToOutput(
   conversationPrompt: LanguageModelV4Prompt,
-  modelInit: LanguageModel,
+  modelInit: WorkflowAgentModel,
   output: ModelStepOutput | undefined,
   serializedTools: Record<string, SerializableToolDef> | undefined,
   options: DoStreamStepOptions | undefined,
@@ -192,10 +194,11 @@ async function streamModelCallToOutput(
   const abortSignal = timeouts.abortSignal;
 
   // Resolve model inside step (must happen here for serialization boundary)
+  const resolvedModel = await resolveWorkflowAgentModel(modelInit);
   const model =
-    typeof modelInit === 'string'
-      ? gateway.languageModel(modelInit)
-      : modelInit;
+    typeof resolvedModel === 'string'
+      ? gateway.languageModel(resolvedModel)
+      : resolvedModel;
 
   // Reconstruct tools from serializable definitions with Ajv validation.
   // Tools are serialized before crossing the step boundary because zod schemas
