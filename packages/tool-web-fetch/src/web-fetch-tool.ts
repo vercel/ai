@@ -133,6 +133,7 @@ function sliceDocument({
   maxLength: number;
 }): WebFetchDocument {
   const totalLength = document.content.length;
+  let start = offset;
   let end = Math.min(offset + maxLength, totalLength);
 
   // JavaScript strings are UTF-16. Characters outside the Basic Multilingual
@@ -143,12 +144,28 @@ function sliceDocument({
     end--;
   }
 
+  // The offset is supplied by the caller, so it can land between the halves of a
+  // pair as well: step back one code unit so the chunk starts on a whole
+  // character instead of a lone low surrogate.
+  if (start > 0 && start < totalLength) {
+    const first = document.content.charCodeAt(start);
+    const previous = document.content.charCodeAt(start - 1);
+    if (
+      previous >= 0xd800 &&
+      previous <= 0xdbff &&
+      first >= 0xdc00 &&
+      first <= 0xdfff
+    ) {
+      start--;
+    }
+  }
+
   return {
     ...document,
-    content: offset < totalLength ? document.content.slice(offset, end) : '',
-    offset,
+    content: start < totalLength ? document.content.slice(start, end) : '',
+    offset: start,
     totalLength,
-    ...(offset < end && end < totalLength ? { nextOffset: end } : {}),
+    ...(start < end && end < totalLength ? { nextOffset: end } : {}),
   };
 }
 
