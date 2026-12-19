@@ -1,5 +1,6 @@
 import type { BlackForestLabsModelIds } from './black-forest-labs-model-catalog';
 
+// https://docs.bfl.ai/api-reference/utility/generate-a-video-with-flux-3-1
 // https://docs.bfl.ai/api-reference/utility/generate-a-video-with-flux-3
 export type BlackForestLabsVideoModelId =
   | BlackForestLabsModelIds['video']
@@ -21,6 +22,23 @@ export const blackForestLabsVideoAspectRatios = [
 ] as const;
 
 /**
+ * Aspect ratios the latest FLUX video API (FLUX 3.1 video) accepts.
+ */
+export const blackForestLabsLatestVideoAspectRatios = [
+  ...blackForestLabsVideoAspectRatios,
+  '9:21',
+] as const;
+
+/**
  * Output resolution tiers FLUX 3 video accepts.
  */
 export const blackForestLabsVideoResolutions = ['hd', 'fhd'] as const;
+
+/**
+ * Output resolution tiers the latest FLUX video API (FLUX 3.1 video) accepts.
+ */
+export const blackForestLabsLatestVideoResolutions = [
+  ...blackForestLabsVideoResolutions,
+  'qhd',
+  'uhd',
+] as const;

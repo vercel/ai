@@ -13,7 +13,6 @@ export const clineHarnessAgent = new HarnessAgent({
   // Observability wired in code (dev/testing app) — see the claude-code basic
   // agent for the rationale. Trace tree + diagnostics print to the `pnpm dev`
   // terminal; the file reporter writes a per-agent `events.jsonl`.
-  debug: { enabled: true },
   telemetry: {
     integrations: [
       createTraceTreeReporter(),

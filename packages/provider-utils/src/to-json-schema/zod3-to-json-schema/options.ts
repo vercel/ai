@@ -87,7 +87,7 @@ export const defaultOptions: Options = {
 export const getDefaultOptions = (
   options: Partial<Options> | string | undefined,
 ) =>
-  (typeof options === 'string'
+  typeof options === 'string'
     ? {
         ...defaultOptions,
         name: options,
@@ -95,4 +95,4 @@ export const getDefaultOptions = (
     : {
         ...defaultOptions,
         ...options,
-      }) as Options;
+      };

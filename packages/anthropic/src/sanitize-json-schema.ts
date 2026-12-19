@@ -39,7 +39,7 @@ const DESCRIPTION_CONSTRAINT_KEYS = [
  * only relaxes the schema sent to Anthropic's constrained decoder.
  */
 export function sanitizeJsonSchema(schema: JSONSchema7): JSONSchema7 {
-  return sanitizeSchema(schema) as JSONSchema7;
+  return sanitizeSchema(schema);
 }
 
 function sanitizeDefinition(
@@ -49,7 +49,7 @@ function sanitizeDefinition(
     return definition;
   }
 
-  return sanitizeSchema(definition as JSONSchema7);
+  return sanitizeSchema(definition);
 }
 
 function sanitizeSchema(schema: JSONSchema7): JSONSchema7 {
@@ -152,7 +152,7 @@ function sanitizeSchemaDefinitions(schema: JSONSchema7): Pick<
 > & {
   $defs?: Record<string, JSONSchema7Definition>;
 } {
-  const { $defs } = schema as { $defs?: Record<string, JSONSchema7Definition> };
+  const { $defs } = schema;
   const sanitizeAll = (definitions: Record<string, JSONSchema7Definition>) =>
     Object.fromEntries(
       Object.entries(definitions).map(([name, definition]) => [

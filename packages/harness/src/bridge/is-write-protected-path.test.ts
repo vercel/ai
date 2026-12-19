@@ -1,16 +1,23 @@
+import * as fsPromises from 'node:fs/promises';
 import {
   link,
   mkdir,
   mkdtemp,
   realpath,
   rm,
+  stat,
   symlink,
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isWriteProtectedPath } from './is-write-protected-path';
+
+vi.mock('node:fs/promises', async importOriginal => {
+  const actual = await importOriginal<typeof fsPromises>();
+  return { ...actual, stat: vi.fn(actual.stat) };
+});
 
 const WRITE_PROTECTION_TEST_ENTRIES = [
   '.agents/skills',
@@ -51,6 +58,26 @@ const WRITE_PROTECTION_TEST_CASES: ReadonlyArray<{
     name: 'a protected file',
     paths: ['config.json'],
     protected: true,
+  },
+  {
+    name: 'a case variant of a missing protected file',
+    paths: ['CONFIG.JSON'],
+    protected: true,
+  },
+  {
+    name: 'a child of a case-variant missing protected directory',
+    paths: ['.CLAUDE/settings.json'],
+    protected: true,
+  },
+  {
+    name: 'a case-variant parent of a missing protected directory',
+    paths: ['.AGENTS'],
+    protected: true,
+  },
+  {
+    name: 'a distinct ASCII sibling of a missing protected directory',
+    paths: ['.CLAUDE-OTHER/settings.json'],
+    protected: false,
   },
   {
     name: 'a parent of a protected directory',
@@ -195,6 +222,7 @@ describe('isWriteProtectedPath', () => {
   const directories: string[] = [];
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     await Promise.all(
       directories
         .splice(0)
@@ -203,7 +231,12 @@ describe('isWriteProtectedPath', () => {
   });
 
   async function createWorkDir(): Promise<string> {
-    const directory = await mkdtemp(path.join(tmpdir(), 'write-protection-'));
+    const directory = await mkdtemp(
+      path.join(
+        process.env.AI_SDK_WRITE_PROTECTION_TEST_DIR ?? tmpdir(),
+        'write-protection-',
+      ),
+    );
     directories.push(directory);
     return directory;
   }
@@ -263,6 +296,90 @@ describe('isWriteProtectedPath', () => {
         cwd,
         paths,
         writeProtectedPaths: WRITE_PROTECTION_TEST_ENTRIES,
+      }),
+    ).resolves.toBe(true);
+  });
+
+  it('compares existing case variants using filesystem identity', async ({
+    skip,
+  }) => {
+    const workDir = await createWorkDir();
+    await mkdir(path.join(workDir, '.github'));
+    await writeFile(path.join(workDir, '.github/mcp.json'), '{}');
+    const exact = await stat(path.join(workDir, '.github/mcp.json'));
+    const variant = await stat(path.join(workDir, '.GITHUB/MCP.JSON')).catch(
+      () => undefined,
+    );
+    if (
+      variant == null ||
+      exact.dev !== variant.dev ||
+      exact.ino !== variant.ino
+    ) {
+      // Run this suite with AI_SDK_WRITE_PROTECTION_TEST_DIR on a case-insensitive
+      // filesystem to exercise actual name equivalence, not a mock of fs APIs.
+      skip();
+      return;
+    }
+    for (const [paths, writeProtectedPaths] of [
+      [['.GITHUB/MCP.JSON'], ['.github/mcp.json']],
+      [['.GITHUB'], ['.github/mcp.json']],
+      [['.GITHUB/new.json'], ['.github']],
+      [['.GITHUB/NEW.JSON'], ['.github/new.json']],
+      [['ordinary.txt', '.GITHUB/MCP.JSON'], ['.github/mcp.json']],
+    ] as Array<[string[], string[]]>) {
+      await expect(
+        isWriteProtectedPath({ workDir, paths, writeProtectedPaths }),
+      ).resolves.toBe(true);
+    }
+    // A symlink out of a protected tree must still be collected when its
+    // canonical spelling uses a differently cased workspace name.
+    await mkdir(path.join(workDir, 'shared'));
+    await symlink('../shared', path.join(workDir, '.github/link'));
+    const paths = ['shared/new.json'];
+    const writeProtectedPaths = ['.GITHUB'];
+    await expect(
+      isWriteProtectedPath({ workDir, paths, writeProtectedPaths }),
+    ).resolves.toBe(true);
+  });
+
+  it('distinguishes existing case variants on a case-sensitive filesystem', async ({
+    skip,
+  }) => {
+    const workDir = await createWorkDir();
+    await mkdir(path.join(workDir, '.github'));
+    if (await stat(path.join(workDir, '.GITHUB')).catch(() => undefined)) {
+      skip();
+      return;
+    }
+    await mkdir(path.join(workDir, '.GITHUB'));
+    await writeFile(path.join(workDir, '.github/mcp.json'), '{}');
+    await writeFile(path.join(workDir, '.GITHUB/MCP.JSON'), '{}');
+    const paths = ['.GITHUB/MCP.JSON'];
+    const writeProtectedPaths = ['.github/mcp.json'];
+    await expect(
+      isWriteProtectedPath({ workDir, paths, writeProtectedPaths }),
+    ).resolves.toBe(false);
+  });
+
+  it('fails closed for ambiguous missing Unicode names', async () => {
+    const workDir = await createWorkDir();
+    const paths = ['cafe\u0301/settings.json'];
+    const writeProtectedPaths = ['caf\u00e9'];
+    await expect(
+      isWriteProtectedPath({ workDir, paths, writeProtectedPaths }),
+    ).resolves.toBe(true);
+  });
+
+  it('requires approval when filesystem identity inspection fails', async () => {
+    const workDir = await createWorkDir();
+    vi.mocked(fsPromises.stat).mockRejectedValueOnce(
+      Object.assign(new Error('Unable to inspect identity'), { code: 'EIO' }),
+    );
+    await expect(
+      isWriteProtectedPath({
+        workDir,
+        paths: ['ordinary.txt'],
+        writeProtectedPaths: ['config.json'],
       }),
     ).resolves.toBe(true);
   });

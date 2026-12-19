@@ -28,8 +28,22 @@ type LanguageModelV4ContentPart =
   | LanguageModelV4ToolResultPart
   | LanguageModelV4ToolApprovalResponsePart;
 
+/**
+ * Marker recorded on a text part that holds an Anthropic context-compaction
+ * summary. It carries only the discriminator, in the same shape the provider
+ * uses for its own part metadata, so trace consumers can tell the summary
+ * apart from an ordinary assistant text reply without reading its content.
+ */
+export type SemConvCompactionProviderMetadata = {
+  anthropic: { type: 'compaction' };
+};
+
 export type SemConvPart =
-  | { type: 'text'; content: string }
+  | {
+      type: 'text';
+      content: string;
+      providerMetadata?: SemConvCompactionProviderMetadata;
+    }
   | { type: 'reasoning'; content: string }
   | {
       type: 'tool_call';
@@ -123,6 +137,7 @@ export function mapOperationName(operationId: string): string {
     'ai.generateObject': 'invoke_agent',
     'ai.streamObject': 'invoke_agent',
     'ai.workflowAgent.stream': 'invoke_agent',
+    'ai.harness': 'invoke_agent',
     'ai.embed': 'embeddings',
     'ai.embedMany': 'embeddings',
     'ai.rerank': 'rerank',
@@ -153,12 +168,63 @@ export function formatSystemInstructions(
   return [{ type: 'text', content: system.content }];
 }
 
+/**
+ * Returns true when part provider metadata or provider options carry the
+ * Anthropic context-compaction discriminator. Read structurally so that
+ * `@ai-sdk/otel` does not depend on `@ai-sdk/anthropic`.
+ */
+function isAnthropicCompaction(
+  partMetadata: Record<string, unknown> | undefined,
+): boolean {
+  const anthropic = partMetadata?.anthropic;
+  return (
+    anthropic != null &&
+    typeof anthropic === 'object' &&
+    (anthropic as { type?: unknown }).type === 'compaction'
+  );
+}
+
+/**
+ * Formats a text part. `partMetadata` is the part's provider metadata
+ * (`providerMetadata` in responses) or provider options (`providerOptions` in
+ * prompts). Compaction summaries keep the text part shape and gain only the
+ * compaction marker; every other provider metadata (signatures, cache control,
+ * encrypted content) stays out of the recorded messages.
+ *
+ * Anthropic only sends compaction blocks in assistant messages: a marked user
+ * text part is sent to the model as ordinary text, so marking it in telemetry
+ * would invent a context-window boundary that never happened.
+ */
+function formatTextPart({
+  role,
+  text,
+  partMetadata,
+}: {
+  role: string;
+  text: string;
+  partMetadata: Record<string, unknown> | undefined;
+}): Extract<SemConvPart, { type: 'text' }> {
+  return {
+    type: 'text',
+    content: text,
+    ...(role === 'assistant' &&
+      isAnthropicCompaction(partMetadata) && {
+        providerMetadata: { anthropic: { type: 'compaction' as const } },
+      }),
+  };
+}
+
 function convertMessagePartToSemConv(
   part: LanguageModelV4ContentPart,
+  role: string,
 ): SemConvPart {
   switch (part.type) {
     case 'text':
-      return { type: 'text', content: part.text };
+      return formatTextPart({
+        role,
+        text: part.text,
+        partMetadata: part.providerOptions,
+      });
 
     case 'reasoning':
       return { type: 'reasoning', content: part.text };
@@ -203,6 +269,76 @@ function convertMessagePartToSemConv(
   }
 }
 
+function isBinaryData(value: unknown): value is Uint8Array | ArrayBuffer {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+
+  if (ArrayBuffer.isView(value)) {
+    return Object.prototype.toString.call(value) === '[object Uint8Array]';
+  }
+
+  return Object.prototype.toString.call(value) === '[object ArrayBuffer]';
+}
+
+function serializeBinaryData(value: unknown): unknown {
+  return isBinaryData(value) ? convertDataContentToBase64String(value) : value;
+}
+
+function serializeToolResultContentPart(part: unknown): unknown {
+  if (part == null || typeof part !== 'object' || !('type' in part)) {
+    return part;
+  }
+
+  const typedPart = part as {
+    type: string;
+    data?: unknown;
+  };
+
+  switch (typedPart.type) {
+    case 'file': {
+      const rawData = typedPart.data;
+      if (isBinaryData(rawData)) {
+        return {
+          ...typedPart,
+          data: convertDataContentToBase64String(rawData),
+        };
+      }
+      if (
+        rawData != null &&
+        typeof rawData === 'object' &&
+        'type' in rawData &&
+        rawData.type === 'data' &&
+        'data' in rawData
+      ) {
+        const fileData = rawData as { type: 'data'; data: unknown };
+        const serialized = serializeBinaryData(fileData.data);
+        if (serialized !== fileData.data) {
+          return {
+            ...typedPart,
+            data: {
+              ...fileData,
+              data: serialized,
+            },
+          };
+        }
+      }
+      return part;
+    }
+
+    case 'file-data':
+    case 'image-data': {
+      const serialized = serializeBinaryData(typedPart.data);
+      return serialized !== typedPart.data
+        ? { ...typedPart, data: serialized }
+        : part;
+    }
+
+    default:
+      return part;
+  }
+}
+
 function convertToolResultOutputToResponse(output: unknown): unknown {
   if (output == null || typeof output !== 'object' || !('type' in output)) {
     return output;
@@ -222,6 +358,13 @@ function convertToolResultOutputToResponse(output: unknown): unknown {
       return typedOutput.value;
     case 'execution-denied':
       return { denied: true, reason: typedOutput.reason };
+    case 'content':
+      return Array.isArray(typedOutput.value)
+        ? {
+            ...typedOutput,
+            value: typedOutput.value.map(serializeToolResultContentPart),
+          }
+        : output;
     default:
       return output;
   }
@@ -307,7 +450,9 @@ export function formatInputMessages(
       };
     }
 
-    const parts = message.content.map(convertMessagePartToSemConv);
+    const parts = message.content.map(part =>
+      convertMessagePartToSemConv(part, message.role),
+    );
     return { role: message.role, parts };
   });
 }
@@ -365,7 +510,11 @@ function convertModelMessageToSemConv(msg: ModelMessage): SemConvInputMessage {
     const parts: SemConvPart[] = msg.content.map(part => {
       switch (part.type) {
         case 'text':
-          return { type: 'text' as const, content: part.text };
+          return formatTextPart({
+            role: 'user',
+            text: part.text,
+            partMetadata: part.providerOptions,
+          });
         case 'image': {
           const data = part.image;
           if (data instanceof URL) {
@@ -421,7 +570,11 @@ function convertModelMessageToSemConv(msg: ModelMessage): SemConvInputMessage {
     const parts: SemConvPart[] = msg.content.map(part => {
       switch (part.type) {
         case 'text':
-          return { type: 'text' as const, content: part.text };
+          return formatTextPart({
+            role: 'assistant',
+            text: part.text,
+            partMetadata: part.providerOptions,
+          });
         case 'reasoning':
           return { type: 'reasoning' as const, content: part.text };
         case 'file':
@@ -517,7 +670,13 @@ export function formatOutputContent({
       case 'text':
         // skip empty text without provider metadata (same as response messages):
         if (part.text.length > 0 || part.providerMetadata != null) {
-          parts.push({ type: 'text', content: part.text });
+          parts.push(
+            formatTextPart({
+              role: 'assistant',
+              text: part.text,
+              partMetadata: part.providerMetadata,
+            }),
+          );
         }
         break;
 

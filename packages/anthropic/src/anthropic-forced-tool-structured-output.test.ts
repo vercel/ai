@@ -36,7 +36,7 @@ const CIRCULAR_SCHEMA: JSONSchema7 = {
       additionalProperties: false,
     },
   },
-} as JSONSchema7;
+};
 
 // Mirrors provider adapters (e.g. Bedrock, Vertex) that disable native
 // structured outputs by default.

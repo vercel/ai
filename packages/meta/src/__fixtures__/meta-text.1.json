@@ -1,0 +1,59 @@
+{
+  "top_logprobs": 0,
+  "temperature": 1,
+  "top_p": 1,
+  "safety_identifier": "ai-sdk-e2e-test",
+  "service_tier": "default",
+  "model": "muse-ember-1.1",
+  "reasoning": {
+    "summary": "detailed"
+  },
+  "background": false,
+  "tools": [],
+  "tool_choice": "auto",
+  "truncation": "disabled",
+  "id": "resp_6b19cade681651974c0b48e6",
+  "object": "response",
+  "status": "completed",
+  "created_at": 1796852445,
+  "completed_at": 1796852446,
+  "error": null,
+  "incomplete_details": null,
+  "output": [
+    {
+      "type": "reasoning",
+      "id": "rs_6b19cade681651974c0b48e6:rs_01a25cc071827040bcad53fa9014b4dd",
+      "encrypted_content": "Q-PaDgGfBWPv2yZ7zkVviv2zlGnDWbsiSb9nRzpB2SI-QGkWuykISSGTwad5rX8a2l_sLv5lW51GsYp7l0ZmdrquH7VfFoFNvJgUOdeFwhUoMGH95h6jxKrXDqvU034IVEE76jUB0v4U-9GLSKp3xZWOuo9Fa9OAYrgGJKIEVj2u8-S3gZzcZODmF0au4HBtxBhNvj0cL1yZGOjqDIRgP8zSw458S8T52hUB7o3jX3uXhbiPzbFEbP3BuvTWjeqKuoMyo-F9_z4O5LgF7Rz9sDoLDnNw7D0oXUmHt9DiRqstTgSriHVCdCNu6FhkjSwLN0OxeGohmWvnl8BKry8Ik0dZp3ruVIPEhlqFFxI8WG4N0NOxGIWZ2NITHxqZu_jS4gHKVqwxvlDQYY_K9_nxqrGbFkMJ2BVoG8kmc7TMhKq6tL3i65RI3O4yBNXo59NRRtBcs2a6XLAGrr4ythulziwlYmyusJcU_wVOp5kxzYd-jQk98CdiqxIC8vIr2VaJL3_QNxemU-RNaNAf9uqzCHJDmp4-WQ1zN4NfkKqRKZCFhAfh-1YsI9rTSXshP5hSUgMrI3bFgbCdtUjDR2NOI5WiwDzli-vyWLRZNs5YkgmXu80gnyi-9EnGU5dkhLlNFSni6_NqWhoHsN4zxSOcs6g4oj7U3j3ywmzkmvAihARxfu3Odmc2_cTZqovQiDwCcgJxCqCTQ3DOgSDJAjqzRVpPgU4kMThujVpaIC3BKMRX6Rbi9ldA-eYTPJ5-TE4A4e-hU9w_sDFi33ZtqLCAcGmt5QTItWSa-lU4dY67HVbDzRElqk0wyl3vHbvoXxUxJZYh0-A1sMY_3up4ZPqO74WUqC6bir6vBafGcF02NqFwDjwrDhk27PWklnbHcJXlOsHom0AgpBmifRSMTUbBeobyaSzRQz6CdwziAQVK4OtoCUKiSMxjf0OBruO_fK2c9UJfEDiALBkiXNtgYuzGAFSXEG130_7OSHKv4EKwKVCeq_Hz9HSS8yBi8Qc2tRBhHZURyHSaNazRaX86RxfqMiBGloDxcsgkhKR2fL4YJBvras7DUgdgWy4tTY11z4QWhYswHucdcx3Zm7gautPvJW6VRTeSE1SzzQvYzJYsMOWnlptcvngQfhk6posSZoho9-qdjZ-hV-MNViirTsrc2jHc7IrjSL9kGLxw9xtd2ZeDVJ3_IaM5HT37eIOvhGJ-Oj3LpAex7CFf5nXkqYl0oSz90Y_ALyZCj9hEDOW8dpFnN0dqPI0Rp0E7xxkftGZDB4ylkqqxwjuYXWUbS7ICi1b3I91ZBBV1j_T4FvN146_OygvRULPNQ_sbr7KnNrdlf9M0ZvGHipSpqLEW26lByroLjYM_MuqsZf8Z4PnBDwIePMwdT3G3N6ia74Uo4KibNU4yPNXldFs2aMLjeSTwmEAKLuhF6uGgb0Z3tpp85ILrG3EVsEEgamX-8-hRN-PGbfXuZxJCFLfHCw1BRov4T1zp0XfPPyO6q8W4u2TRWMc56uGemc0OeVZ_PZnk8kt4j7CvbpGf4mETdgo0XouYLie3tWpcGQhLJXBaGjU98mCJ0EwKrhv02oAbzHVleAzJbzX5QFpyho6GGCTXjYGAQi9fwGrwjwlWageTsSqN5R0KruIP2ZbWz70QD0WsCdFhxadU7UzWFXYX0YCM_MokiT33hZAD9LB8EX6ciJTeWf3BDiX0-dqVp1frhA6fX2WUqgSlKYJx14soCJbCyQ4qB7sgMPKuQu5V1SURdOnTncgIEkm7SnVomcp2R2oOqxkSgZbwQ5f5ypyicMGlGGYqJP_8rTtZou5vI2GJ0mpvE2jIFgsuOAcnrtEnR7KugYxqYe7Lq0tpyVFAUNC8e-AOQLT1emuaN9bar7DMde8r6GtT3xnFzVSQ2BNdXv8fp9JMd87Quu3bTwpRwn2f-7t3kN2yitufkaqK9U3DlTkk1PsBcikVnVoK1v8ZxinLw3jUGCpcvN8RdDFs6JguDBqNuO6Zog6FK4WhrnG7x-wZ9K3rTtvP63bLSIr6wvn1TifS1dRNjaJOHCm1QNDsqw7NO--aHpO2fzwSEvKcyZGOxqieAh__VgboV7pEbdqBZiTmhcY_I8MTgxcAyyEkwhpIoBrLIxIJfMC0VUxsAYEyY8Fdd5qSx5GRhg4o0e7F9wK0tDOK31XrhH28M7hdKyynIkKEmrSF-2D_8uoAlP00ZQeRao3ckZqNkIFMXO1e9J-a_oWsAZ_ZOI453mCA4dslM4uANxG_c_gao0CwdPhR1U3WONKHifWSvfJiWJgfSEOwWHdYAgcVC6TAeSSyxRbrxeZtWOyaH62HUvblJfc4NRZqUsN_wbgHMm90-LrrFelSMflcYnf0HMpM82QDuH23rmbBGZyiJ2MKAGBknQtpczz_rq_snPLtiHakmJ8d3Z70kj1reGpi5tuMd4P2U3j0pEszQD5mOQlpdLgvdqnuEvK6GF9Iliz3xq0OvJlpN-ckmqdXK4DwIvFpjIICSknYb38pI0Lwdzn59YSrw_7I26azdsPYF4a3osbfBntkJv4kSDnNtz1joNe1NcRa29_2KhCrVNXApJ8UrueZlpXiLxJDkwAZ3FnXoqCiPs_yao5pHktUlvhQnq94iDA_wueAVrM1b1x5Rv8MKjuwwBuOqLkkVIzwSsakd-HW_TcV0VpShjDVXDSPTGgD-2eSk89zQZHP5mSuZcUImJTEMoAiB7kO-GFr57-RcmfIl-s1Psg97TfIWAoiANp89wrsk37nbJlaFLlqgh4vWnsoiPE",
+      "summary": [],
+      "status": "completed"
+    },
+    {
+      "type": "message",
+      "id": "msg_01a25cc073737182bb79ce739ba48371",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "output_text",
+          "text": "The capital of France is Paris.",
+          "annotations": [],
+          "logprobs": []
+        }
+      ],
+      "status": "completed"
+    }
+  ],
+  "instructions": null,
+  "usage": {
+    "input_tokens": 20,
+    "input_tokens_details": {
+      "cached_tokens": 0
+    },
+    "output_tokens": 202,
+    "output_tokens_details": {
+      "reasoning_tokens": 186
+    },
+    "total_tokens": 222
+  },
+  "parallel_tool_calls": true,
+  "store": false
+}

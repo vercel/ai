@@ -1,7 +1,7 @@
 import type { ZodStringDef } from 'zod/v3';
 import type { Refs } from '../refs';
 
-let emojiRegex: RegExp | undefined = undefined;
+let emojiRegex: RegExp | undefined;
 
 /**
  * Generated from the regular expressions found here as of 2024-05-22:
@@ -293,13 +293,13 @@ function addFormat(
     }
 
     if (schema.format) {
-      schema.anyOf!.push({
+      schema.anyOf.push({
         format: schema.format,
       });
       delete schema.format;
     }
 
-    schema.anyOf!.push({
+    schema.anyOf.push({
       format: value,
       ...(message &&
         refs.errorMessages && { errorMessage: { format: message } }),
@@ -322,13 +322,13 @@ function addPattern(
     }
 
     if (schema.pattern) {
-      schema.allOf!.push({
+      schema.allOf.push({
         pattern: schema.pattern,
       });
       delete schema.pattern;
     }
 
-    schema.allOf!.push({
+    schema.allOf.push({
       pattern: stringifyRegExpWithFlags(regex, refs),
       ...(message &&
         refs.errorMessages && { errorMessage: { pattern: message } }),

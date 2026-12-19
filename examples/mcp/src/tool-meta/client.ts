@@ -25,7 +25,7 @@ async function main() {
     }
 
     const weatherWidget = await mcpClient.readResource({
-      uri: weatherTool!._meta!['openai/outputTemplate'] as string,
+      uri: weatherTool._meta!['openai/outputTemplate'] as string,
     });
     console.log('Weather widget:', JSON.stringify(weatherWidget, null, 2));
 
