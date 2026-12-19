@@ -1,0 +1,102 @@
+---
+title: AxForge
+description: Use the AxForge OpenAI compatible API with the AI SDK.
+---
+
+# AxForge Provider
+
+[AxForge](https://dev.axforge.ai/docs/connect/vercel-ai-sdk/) provides an OpenAI-compatible API for open models served from its own hardware in the EU (Stockholm, Sweden and Málaga, Spain). You can use its Chat Completions endpoint with the AI SDK through the `@ai-sdk/openai-compatible` module.
+
+## Setup
+
+Install the OpenAI Compatible provider:
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+Create an AxForge API key in the [AxForge console](https://console.axforge.ai/) and set it as a server-side environment variable:
+
+```bash
+export AXFORGE_API_KEY=your-api-key
+```
+
+## Provider Instance
+
+Create an AxForge provider instance with `createOpenAICompatible`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const axforge = createOpenAICompatible({
+  name: 'axforge',
+  apiKey: process.env.AXFORGE_API_KEY,
+  baseURL: 'https://api.axforge.ai/v1',
+});
+```
+
+The `apiKey` setting sends your key as a Bearer token in the `Authorization` header.
+
+## Language Models
+
+Create a language model by passing an AxForge model ID to the provider instance:
+
+```ts
+const model = axforge('qwen3.8-27b');
+```
+
+### Generate Text
+
+Use `generateText` to generate text with the model:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const axforge = createOpenAICompatible({
+  name: 'axforge',
+  apiKey: process.env.AXFORGE_API_KEY,
+  baseURL: 'https://api.axforge.ai/v1',
+});
+
+const { text } = await generateText({
+  model: axforge('qwen3.8-27b'),
+  prompt: 'Explain what an OpenAI-compatible API is in one sentence.',
+});
+
+console.log(text);
+```
+
+### Stream Text
+
+Use `streamText` to stream text as it is generated:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { streamText } from 'ai';
+
+const axforge = createOpenAICompatible({
+  name: 'axforge',
+  apiKey: process.env.AXFORGE_API_KEY,
+  baseURL: 'https://api.axforge.ai/v1',
+});
+
+const result = streamText({
+  model: axforge('qwen3.8-27b'),
+  prompt: 'Count from 1 to 5, separated by spaces.',
+});
+
+for await (const textPart of result.textStream) {
+  process.stdout.write(textPart);
+}
+```
+
+## Supported Models and Capabilities
+
+This integration uses AxForge's OpenAI-compatible Chat Completions endpoint for text generation and streaming. Support for tools, vision, and other model-specific features depends on the selected model.
+
+The model catalog changes over time. Use the public [`GET /public/models`](https://api.axforge.ai/v1/public/models) endpoint (no API key required) to find current model IDs, context sizes, maximum output, and supported inputs.
+
+## Resources
+
+- [Use AxForge with the Vercel AI SDK](https://dev.axforge.ai/docs/connect/vercel-ai-sdk/)
+- [AxForge console](https://console.axforge.ai/)
+- [AI SDK OpenAI Compatible provider](/providers/openai-compatible-providers)
