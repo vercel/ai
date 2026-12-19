@@ -28,6 +28,14 @@ Code mode is provided by the `@ai-sdk/code-mode` package.
 pnpm add ai @ai-sdk/code-mode zod
 ```
 
+Code mode starts a native `run` process for each invocation. The host must allow
+child processes and run Linux, macOS, or Windows on x64 or arm64. On Linux,
+install Bubblewrap at `/usr/bin/bwrap` with `--disable-userns` support and allow
+user and network namespaces.
+
+If you bundle your server, keep the `run` package external or include the matching
+executable from `run/dist/bin` with its execute permissions intact.
+
 ## Using Code Mode with `generateText`
 
 Define your tools in one tool set and use `experimental_toolCallers` to select
@@ -262,7 +270,7 @@ const codeMode = codeModeTool({
 
 The available limits are:
 
-- `timeoutMs`: total execution time, including time spent waiting on tools
+- `timeoutMs`: total execution time, including process startup and tool waits
 - `cpuTimeoutMs`: CPU time spent running sandboxed code, excluding tool waits
 - `memoryLimitBytes`: QuickJS memory
 - `maxStackSizeBytes`: QuickJS stack

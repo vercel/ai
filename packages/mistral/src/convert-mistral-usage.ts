@@ -49,6 +49,9 @@ export function convertMistralUsage(
     usage.prompt_token_details?.cached_tokens ??
     0;
 
+  const reasoningTokens =
+    usage.completion_tokens_details?.reasoning_tokens ?? undefined;
+
   return {
     inputTokens: {
       total: promptTokens,
@@ -58,8 +61,11 @@ export function convertMistralUsage(
     },
     outputTokens: {
       total: completionTokens,
-      text: completionTokens,
-      reasoning: undefined,
+      text:
+        reasoningTokens == null
+          ? completionTokens
+          : Math.max(0, completionTokens - reasoningTokens),
+      reasoning: reasoningTokens,
     },
     raw: usage,
   };

@@ -24,6 +24,7 @@ import type { GatewayConfig } from './gateway-config';
 import type { GatewayModelId } from './gateway-language-model-settings';
 import { asGatewayError } from './errors';
 import { parseAuthMethod } from './errors/parse-auth-method';
+import { withGatewayRequestTelemetryRedaction } from './redact-gateway-request-credentials';
 
 export type GatewayChatConfig = GatewayConfig & {
   provider: string;
@@ -61,7 +62,9 @@ export class GatewayLanguageModel implements LanguageModelV4 {
     const { abortSignal: _abortSignal, ...optionsWithoutSignal } = options;
 
     return {
-      args: this.maybeEncodeFileParts(optionsWithoutSignal),
+      args: withGatewayRequestTelemetryRedaction(
+        this.maybeEncodeFileParts(optionsWithoutSignal),
+      ),
       warnings: [],
     };
   }
@@ -238,7 +241,7 @@ function maybeBase64EncodeFileData<T extends { type: string }>(data: T): T {
   if (data.type === 'data') {
     const bytes = (data as { data?: unknown }).data;
     if (bytes instanceof Uint8Array) {
-      return { ...data, data: Buffer.from(bytes).toString('base64') } as T;
+      return { ...data, data: Buffer.from(bytes).toString('base64') };
     }
   }
   return data;

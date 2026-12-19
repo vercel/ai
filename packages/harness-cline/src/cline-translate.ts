@@ -1,5 +1,5 @@
 import type { HarnessV1StreamPart } from '@ai-sdk/harness';
-import type { AgentRuntimeEvent, AgentToolResult } from '@cline/agents';
+import type { AgentRuntimeEvent } from '@cline/agents';
 import {
   mapModelFinishReason,
   toToolResultValue,
@@ -260,7 +260,7 @@ export function translateClineEvent(
       );
       const output = hasHostOutput
         ? state.hostToolResults.get(event.toolCall.toolCallId)
-        : (resultPart?.output as AgentToolResult['output'] | unknown);
+        : resultPart?.output;
       state.hostToolResults.delete(event.toolCall.toolCallId);
       const dynamic = state.dynamicToolCallIds.delete(
         event.toolCall.toolCallId,

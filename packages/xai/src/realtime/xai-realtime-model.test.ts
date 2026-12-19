@@ -65,9 +65,7 @@ describe('XaiRealtimeModel', () => {
         json: async () => ({ value: 'secret', expires_at: 123 }),
       });
 
-      const result = await createModel(
-        mockFetch as unknown as typeof fetch,
-      ).doCreateClientSecret({});
+      const result = await createModel(mockFetch).doCreateClientSecret({});
 
       // xAI selects the voice model from the `model` query param; without it
       // the model choice is silently ignored.

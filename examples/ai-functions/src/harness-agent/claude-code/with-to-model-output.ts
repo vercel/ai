@@ -1,22 +1,28 @@
-import { HarnessAgent, type HarnessAgentSession } from '@ai-sdk/harness/agent';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
+import { HarnessAgent } from '@ai-sdk/harness/agent';
+import { createClaudeCode } from '@ai-sdk/harness-claude-code';
+import {
+  createVercelNetworkSandboxSession,
+  resumeVercelNetworkSandboxSession,
+} from '@ai-sdk/sandbox-vercel';
 import { tool } from 'ai';
-import { z } from 'zod';
+import { z } from 'zod/v4';
+import { getHarnessAgentAuth } from '../_auth';
 import {
   assertHarnessToolModelOutputResult,
   createHarnessToolModelOutputFixture,
   harnessToolModelOutputPrompt,
 } from '../../lib/harness-tool-model-output';
 import { run } from '../../lib/run';
-import { createClaudeCode } from './_create';
 
 run(async () => {
   const sandboxSession = await createVercelNetworkSandboxSession({
     runtime: 'node24',
-    ports: [4000],
     timeout: 10 * 60 * 1000,
     template: await new HarnessAgent({
+      auth: getHarnessAgentAuth(),
       harness: createClaudeCode(),
+      getSandboxSession: ({ sandboxId }) =>
+        resumeVercelNetworkSandboxSession({ sandboxId }),
     }).getSandboxTemplate(),
   });
 
@@ -50,32 +56,30 @@ run(async () => {
       });
 
       const agent = new HarnessAgent({
+        auth: getHarnessAgentAuth(),
         harness: createClaudeCode(),
+        getSandboxSession: ({ sandboxId }) =>
+          resumeVercelNetworkSandboxSession({ sandboxId }),
         tools: { inspectImage },
       });
 
-      let session: HarnessAgentSession | undefined;
-      try {
-        session = await agent.createSession({ sandboxSession });
-        const options = { session, prompt: harnessToolModelOutputPrompt };
-        const result =
-          mode === 'generate'
-            ? await agent.generate(options)
-            : await agent.stream(options);
+      const session = await agent.createSession({ sandboxSession });
+      const options = { session, prompt: harnessToolModelOutputPrompt };
+      const result =
+        mode === 'generate'
+          ? await agent.generate(options)
+          : await agent.stream(options);
 
-        const text = await result.text;
-        console.log(`[${mode}]`, text);
-        assertHarnessToolModelOutputResult({
-          fixture,
-          text,
-          toolResults: await result.toolResults,
-          responseMessages: await result.responseMessages,
-          executionCount,
-          conversionCount,
-        });
-      } finally {
-        await session?.destroy();
-      }
+      const text = await result.text;
+      console.log(`[${mode}]`, text);
+      assertHarnessToolModelOutputResult({
+        fixture,
+        text,
+        toolResults: await result.toolResults,
+        responseMessages: await result.responseMessages,
+        executionCount,
+        conversionCount,
+      });
     }
   } finally {
     await sandboxSession.destroy();

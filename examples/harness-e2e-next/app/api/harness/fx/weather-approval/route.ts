@@ -2,7 +2,7 @@ import { weatherApprovalFxHarnessAgent } from '@/agent/harness/fx/weather-approv
 import { getHarnessE2EErrorMessage } from '@/util/harness-ui-stream';
 import {
   detachAndPersist,
-  resumeOrCreateSession,
+  resumeOrCreateV2Session,
 } from '@/util/harness-resume-store';
 import {
   convertToModelMessages,
@@ -27,10 +27,9 @@ export async function POST(request: Request) {
   return createUIMessageStreamResponse({
     stream: createUIMessageStream({
       execute: async ({ writer }) => {
-        const { session } = await resumeOrCreateSession({
+        const { session } = await resumeOrCreateV2Session({
           agent: weatherApprovalFxHarnessAgent,
           chatId,
-          ports: [4000],
         });
         const result = await weatherApprovalFxHarnessAgent.stream({
           session,
@@ -41,7 +40,12 @@ export async function POST(request: Request) {
             stream: result.stream,
             onError: getHarnessE2EErrorMessage,
             originalMessages: body.messages,
-            onFinish: () => detachAndPersist({ chatId, session }),
+            onFinish: () =>
+              detachAndPersist({
+                agent: weatherApprovalFxHarnessAgent,
+                chatId,
+                session,
+              }),
           }),
         );
       },

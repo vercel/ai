@@ -403,7 +403,7 @@ export class DeepSeekResponsesLanguageModel implements LanguageModelV4 {
               return;
             }
 
-            const value = chunk.value as StreamChunk;
+            const value = chunk.value;
 
             switch (value.type) {
               case 'response.created': {

@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { env } from 'node:process';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import type { HarnessV1BridgeToolWire } from '@ai-sdk/harness';
+import { isRecord } from '@ai-sdk/harness/bridge';
 import {
   createHostToolMCPServer,
   type HostToolMCPInvocationResult,
@@ -190,8 +191,4 @@ function requireEnvironmentVariable({ name }: { name: string }): string {
     throw new Error(`Missing ${name}.`);
   }
   return value;
-}
-
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
 }

@@ -1,716 +1,244 @@
-import { ModelRegistry, ModelRuntime } from '@earendil-works/pi-coding-agent';
-import { rm } from 'node:fs/promises';
+import { parseJSON } from '@ai-sdk/provider-utils';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import path from 'node:path';
-import { randomUUID } from 'node:crypto';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { join } from 'node:path';
+import { afterEach, describe, expect, test } from 'vitest';
 import {
-  createPiModelRuntime,
-  registerPiProviders,
-  resolvePiEnv,
-  type PiAuthenticationMode,
-  type PiCredentialStore,
+  PI_AUTHENTICATION,
+  PI_AUTH_JSON_ENV,
+  PI_CODING_AGENT_DIR_ENV,
+  resolveDirectProviderBaseUrl,
+  resolvePiAuthFilePath,
 } from './pi-auth';
-import { resolvePiSubscriptionAgentDir } from './pi-subscription';
 
-const authPaths: string[] = [];
+describe('PI_AUTHENTICATION', () => {
+  const tempDirs: string[] = [];
 
-function clearAmbientProviderCredentials() {
-  for (const key of Object.keys(process.env)) {
-    if (
-      key.endsWith('_API_KEY') ||
-      key.endsWith('_BASE_URL') ||
-      key === 'ANTHROPIC_AUTH_TOKEN' ||
-      key === 'VERCEL_OIDC_TOKEN'
-    ) {
-      vi.stubEnv(key, undefined);
+  afterEach(async () => {
+    while (tempDirs.length > 0) {
+      const dir = tempDirs.pop()!;
+      await rm(dir, { recursive: true, force: true });
     }
+  });
+
+  async function createTempDir(): Promise<string> {
+    const dir = await mkdtemp(join(tmpdir(), 'pi-auth-test-'));
+    tempDirs.push(dir);
+    return dir;
   }
-}
 
-afterEach(async () => {
-  vi.unstubAllEnvs();
-  await Promise.all(
-    authPaths.splice(0).map(authPath => rm(authPath, { force: true })),
-  );
-});
-
-async function makeRegistries() {
-  const authPath = path.join(tmpdir(), `harness-pi-auth-${randomUUID()}.json`);
-  authPaths.push(authPath);
-  const modelRuntime = await ModelRuntime.create({
-    authPath,
-    modelsPath: null,
-    allowModelNetwork: false,
-  });
-  const modelRegistry = new ModelRegistry(modelRuntime);
-  const setRuntimeApiKey = vi.spyOn(modelRuntime, 'setRuntimeApiKey');
-  const registerProvider = vi.spyOn(modelRegistry, 'registerProvider');
-  return { modelRegistry, modelRuntime, setRuntimeApiKey, registerProvider };
-}
-
-async function registerProviders({
-  options,
-  resolvedEnv,
-  headers,
-}: {
-  options: PiAuthenticationMode | undefined;
-  resolvedEnv: Record<string, string>;
-  headers?: Readonly<Record<string, string>>;
-}) {
-  const registries = await makeRegistries();
-  await registerPiProviders({
-    options,
-    resolvedEnv,
-    registries,
-    headers,
-  });
-  return registries;
-}
-
-describe('resolvePiEnv', () => {
-  it('uses a supplied gateway authentication environment', () => {
-    expect(
-      resolvePiEnv({
-        options: {
-          AI_GATEWAY_API_KEY: 'gw-key',
-          AI_GATEWAY_BASE_URL: 'https://gw.example',
-        },
-        env: {},
-      }),
-    ).toEqual({
-      AI_GATEWAY_API_KEY: 'gw-key',
-      AI_GATEWAY_BASE_URL: 'https://gw.example',
-    });
-  });
-
-  it('resolves OIDC gateway auth from a supplied authentication environment', () => {
-    expect(
-      resolvePiEnv({
-        options: {
-          AI_GATEWAY_BASE_URL: 'https://gw.example',
-          VERCEL_OIDC_TOKEN: 'oidc-env',
-        },
-        env: {},
-      }),
-    ).toEqual({
-      AI_GATEWAY_API_KEY: 'oidc-env',
-      AI_GATEWAY_BASE_URL: 'https://gw.example',
-    });
-  });
-
-  it('returns only gateway values when auto-selecting from an authentication environment', () => {
-    expect(
-      resolvePiEnv({
-        options: {
-          AI_GATEWAY_API_KEY: 'gw',
-          OPENAI_API_KEY: 'oai',
-          ANTHROPIC_API_KEY: 'ant',
-        },
-        env: {},
-      }),
-    ).toEqual({
-      AI_GATEWAY_API_KEY: 'gw',
-      AI_GATEWAY_BASE_URL: 'https://ai-gateway.vercel.sh',
-    });
-  });
-
-  it('falls back to ambient AI_GATEWAY_API_KEY when no options', () => {
-    expect(
-      resolvePiEnv({
-        options: undefined,
-        env: {
-          AI_GATEWAY_API_KEY: 'ambient',
-          AI_GATEWAY_BASE_URL: 'https://amb',
-        },
-      }),
-    ).toEqual({
-      AI_GATEWAY_API_KEY: 'ambient',
-      AI_GATEWAY_BASE_URL: 'https://amb',
-    });
-  });
-
-  it('falls back to ambient VERCEL_OIDC_TOKEN', () => {
-    expect(
-      resolvePiEnv({
-        options: undefined,
-        env: { VERCEL_OIDC_TOKEN: 'oidc' },
-      }),
-    ).toEqual({
-      AI_GATEWAY_API_KEY: 'oidc',
-      AI_GATEWAY_BASE_URL: 'https://ai-gateway.vercel.sh',
-    });
-  });
-
-  it('returns {} when no auth is configured anywhere', () => {
-    expect(resolvePiEnv({ options: undefined, env: {} })).toEqual({});
-  });
-
-  it('uses a supplied authentication environment instead of ambient credentials', () => {
-    expect(
-      resolvePiEnv({
-        options: { OPENAI_API_KEY: 'programmatic-openai-key' },
-        env: { AI_GATEWAY_API_KEY: 'ambient-gateway-key' },
-      }),
-    ).toEqual({ OPENAI_API_KEY: 'programmatic-openai-key' });
-  });
-
-  it('rejects nested authentication objects before reading ambient credentials', () => {
-    expect(() =>
-      resolvePiEnv({
-        options: { gateway: { apiKey: 'legacy-key' } } as never,
-        env: { AI_GATEWAY_API_KEY: 'ambient-gateway-key' },
-      }),
-    ).toThrow(
-      'Invalid auth: expected an authentication mode or a flat record with string values.',
-    );
-  });
-
-  it('supports string authentication modes', () => {
-    expect(
-      resolvePiEnv({
-        options: 'ai-gateway',
-        env: { AI_GATEWAY_API_KEY: 'gw-mode' },
-      }),
-    ).toEqual({
-      AI_GATEWAY_API_KEY: 'gw-mode',
-      AI_GATEWAY_BASE_URL: 'https://ai-gateway.vercel.sh',
-    });
-
-    expect(
-      resolvePiEnv({
-        options: 'openai',
-        env: { OPENAI_API_KEY: 'sk-test' },
-      }),
-    ).toEqual({
-      OPENAI_API_KEY: 'sk-test',
-    });
-
-    expect(
-      resolvePiEnv({
-        options: 'anthropic',
-        env: { ANTHROPIC_API_KEY: 'sk-ant' },
-      }),
-    ).toEqual({
-      ANTHROPIC_API_KEY: 'sk-ant',
-    });
-
-    expect(
-      resolvePiEnv({
-        options: 'custom',
-        env: {
-          MISTRAL_API_KEY: 'mk',
-          MISTRAL_BASE_URL: 'https://api.mistral.example',
-        },
-      }),
-    ).toEqual({
-      MISTRAL_API_KEY: 'mk',
-      MISTRAL_BASE_URL: 'https://api.mistral.example',
-    });
-  });
-});
-
-describe('resolvePiSubscriptionAgentDir', () => {
-  it('keeps Pi native storage available alongside environment credentials', () => {
-    expect(
-      resolvePiSubscriptionAgentDir({
-        options: 'openai',
-        env: {},
-        homeDirectory: '/home/me',
-      }),
-    ).toBe('/home/me/.pi/agent');
-    expect(
-      resolvePiSubscriptionAgentDir({
-        options: 'openai',
-        env: { OPENAI_API_KEY: 'environment-key' },
-        homeDirectory: '/home/me',
-      }),
-    ).toBe('/home/me/.pi/agent');
-  });
-
-  it('never uses native storage for explicit or resolved Gateway auth', () => {
-    expect(
-      resolvePiSubscriptionAgentDir({
-        options: 'ai-gateway',
-        env: {},
-        homeDirectory: '/home/me',
-      }),
-    ).toBeUndefined();
-    expect(
-      resolvePiSubscriptionAgentDir({
-        options: undefined,
-        env: { AI_GATEWAY_API_KEY: 'gateway-key' },
-        homeDirectory: '/home/me',
-      }),
-    ).toBeUndefined();
-  });
-
-  it('never uses native storage for supplied auth', () => {
-    expect(
-      resolvePiSubscriptionAgentDir({
-        options: {},
-        env: {},
-        homeDirectory: '/home/me',
-      }),
-    ).toBeUndefined();
-  });
-
-  it('honors PI_CODING_AGENT_DIR', () => {
-    expect(
-      resolvePiSubscriptionAgentDir({
-        options: undefined,
-        env: { PI_CODING_AGENT_DIR: '/custom/pi' },
-        homeDirectory: '/home/me',
-      }),
-    ).toBe('/custom/pi');
-  });
-});
-
-describe('createPiModelRuntime', () => {
-  it('forwards application-owned credential storage to Pi', async () => {
-    const credentials = {
-      read: vi.fn(),
-      list: vi.fn(),
-      modify: vi.fn(),
-      delete: vi.fn(),
-    } as unknown as PiCredentialStore;
-    const create = vi
-      .spyOn(ModelRuntime, 'create')
-      .mockResolvedValueOnce({} as ModelRuntime);
-
-    try {
-      await createPiModelRuntime({
-        auth: 'auto',
-        credentials,
-        authPath: '/unused/auth.json',
-        modelsPath: '/app/models.json',
-      });
-
-      expect(create).toHaveBeenCalledWith({
-        credentials,
-        modelsPath: '/app/models.json',
-        allowModelNetwork: false,
-      });
-    } finally {
-      create.mockRestore();
-    }
-  });
-
-  it('does not use ambient credentials for an empty authentication environment override', async () => {
-    clearAmbientProviderCredentials();
-    vi.stubEnv('OPENAI_API_KEY', 'ambient-openai-key');
-    vi.stubEnv('AWS_PROFILE', 'ambient-aws-profile');
-    const authPath = path.join(
-      tmpdir(),
-      `harness-pi-auth-${randomUUID()}.json`,
-    );
-    authPaths.push(authPath);
-
-    const modelRuntime = await createPiModelRuntime({
-      auth: {},
-      authPath,
-      modelsPath: `${authPath}.models`,
-    });
-
-    await expect(modelRuntime.getAuth('openai')).resolves.toBeUndefined();
-    await expect(
-      modelRuntime.getAuth('amazon-bedrock'),
-    ).resolves.toBeUndefined();
-  });
-
-  it('uses credentials exclusively from an authentication environment override', async () => {
-    clearAmbientProviderCredentials();
-    vi.stubEnv('OPENAI_API_KEY', 'ambient-openai-key');
-    vi.stubEnv('AWS_PROFILE', 'ambient-aws-profile');
-    const authPath = path.join(
-      tmpdir(),
-      `harness-pi-auth-${randomUUID()}.json`,
-    );
-    authPaths.push(authPath);
-
-    const modelRuntime = await createPiModelRuntime({
-      auth: {
-        OPENAI_API_KEY: 'override-openai-key',
-        AWS_PROFILE: 'override-aws-profile',
-        CUSTOM_PROVIDER_SETTING: 'override-setting',
-      },
-      authPath,
-      modelsPath: `${authPath}.models`,
-    });
-
-    await expect(modelRuntime.getAuth('openai')).resolves.toMatchObject({
-      auth: { apiKey: 'override-openai-key' },
-      env: {
-        OPENAI_API_KEY: 'override-openai-key',
-        AWS_PROFILE: 'override-aws-profile',
-        CUSTOM_PROVIDER_SETTING: 'override-setting',
-      },
-      source: 'OPENAI_API_KEY',
-    });
-    await expect(modelRuntime.getAuth('amazon-bedrock')).resolves.toMatchObject(
-      {
-        auth: {},
-        env: {
-          OPENAI_API_KEY: 'override-openai-key',
-          AWS_PROFILE: 'override-aws-profile',
-          CUSTOM_PROVIDER_SETTING: 'override-setting',
-        },
-        source: 'AWS_PROFILE',
-      },
-    );
-  });
-
-  it('preserves ambient credential lookup for auto authentication', async () => {
-    clearAmbientProviderCredentials();
-    vi.stubEnv('OPENAI_API_KEY', 'ambient-openai-key');
-    const authPath = path.join(
-      tmpdir(),
-      `harness-pi-auth-${randomUUID()}.json`,
-    );
-    authPaths.push(authPath);
-
-    const modelRuntime = await createPiModelRuntime({
-      auth: 'auto',
-      authPath,
-      modelsPath: `${authPath}.models`,
-    });
-
-    await expect(modelRuntime.getAuth('openai')).resolves.toMatchObject({
-      auth: { apiKey: 'ambient-openai-key' },
-      source: 'OPENAI_API_KEY',
-    });
-  });
-});
-
-describe('registerPiProviders', () => {
-  it('does not register ambient providers for a supplied authentication environment', async () => {
-    clearAmbientProviderCredentials();
-    vi.stubEnv('AI_GATEWAY_API_KEY', 'ambient-gateway-key');
-    const options = {
-      OPENAI_API_KEY: 'programmatic-openai-key',
-    } satisfies PiAuthenticationMode;
-    const resolvedEnv = resolvePiEnv({ options, env: process.env });
-    const registries = await registerProviders({ options, resolvedEnv });
-
-    expect(registries.setRuntimeApiKey).toHaveBeenCalledTimes(1);
-    expect(registries.setRuntimeApiKey).toHaveBeenCalledWith(
-      'openai',
-      'programmatic-openai-key',
-    );
-  });
-
-  it('registers resolved gateway auth', async () => {
-    const options = {
-      AI_GATEWAY_API_KEY: 'gw-key',
-      AI_GATEWAY_BASE_URL: 'https://gw.example',
-    } satisfies PiAuthenticationMode;
-    const resolvedEnv = resolvePiEnv({ options, env: {} });
-    const registries = await registerProviders({
-      options,
-      resolvedEnv,
-      headers: {
-        'x-tenant': 'acme',
-        'User-Agent': 'caller-agent',
-      },
-    });
-
-    expect(registries.setRuntimeApiKey).toHaveBeenCalledWith(
-      'vercel-ai-gateway',
-      'gw-key',
-    );
-    expect(registries.registerProvider).toHaveBeenCalledWith(
-      'vercel-ai-gateway',
-      {
-        apiKey: 'gw-key',
-        baseUrl: 'https://gw.example',
-        authHeader: true,
-        headers: {
-          'x-tenant': 'acme',
-          'User-Agent': 'ai-sdk-harness-pi/0.0.0-test',
-          'x-client-app': 'ai-sdk-harness-pi/0.0.0-test',
-        },
-      },
-    );
-  });
-
-  it('registers all known custom providers', async () => {
-    const options = 'custom' satisfies PiAuthenticationMode;
-    const resolvedEnv = resolvePiEnv({
-      options,
-      env: {
-        AI_GATEWAY_API_KEY: 'gw',
-        OPENAI_API_KEY: 'oai',
-        ANTHROPIC_API_KEY: 'ant',
-        ANTHROPIC_AUTH_TOKEN: 'tok',
-      },
-    });
-    const registries = await registerProviders({ options, resolvedEnv });
-    const registeredProviders = registries.registerProvider.mock.calls
-      .map(call => call[0])
-      .sort();
-
-    expect(registeredProviders).toEqual([
+  test('declares direct providers with anthropic as default', () => {
+    expect(PI_AUTHENTICATION.direct?.defaultProvider).toBe('anthropic');
+    expect(Object.keys(PI_AUTHENTICATION.direct?.providers ?? {})).toEqual([
       'anthropic',
       'openai',
-      'vercel-ai-gateway',
+      'google',
+      'xai',
+      'groq',
+      'mistral',
+      'openrouter',
     ]);
-    const anthropicCall = registries.registerProvider.mock.calls.find(
-      call => call[0] === 'anthropic',
+    expect(PI_AUTHENTICATION.direct?.providers.anthropic).toEqual({
+      apiKeyEnvVars: ['ANTHROPIC_API_KEY'],
+      extraEnvVars: ['ANTHROPIC_BASE_URL'],
+    });
+    expect(PI_AUTHENTICATION.direct?.providers.openai).toEqual({
+      apiKeyEnvVars: ['OPENAI_API_KEY'],
+      extraEnvVars: ['OPENAI_BASE_URL'],
+    });
+  });
+
+  test('declares login providers and OAuth refresh configurations', () => {
+    const loginProviders = PI_AUTHENTICATION.login?.providers;
+    expect(Object.keys(loginProviders ?? {})).toEqual([
+      'anthropic',
+      'openai-codex',
+      'github-copilot',
+    ]);
+    expect(loginProviders?.anthropic?.envVars).toEqual([PI_AUTH_JSON_ENV]);
+    expect(loginProviders?.anthropic?.oauth).toEqual({
+      tokenUrl: 'https://platform.claude.com/v1/oauth/token',
+      clientId: '9d1c250a-e61b-44d9-88ed-5944d1962f5e',
+      requestFormat: 'json',
+    });
+    expect(loginProviders?.['openai-codex']?.oauth).toEqual({
+      tokenUrl: 'https://auth.openai.com/oauth/token',
+      clientId: 'app_EMoamEEZ73f0CkXaXp7hrann',
+      requestFormat: 'json',
+    });
+    expect(loginProviders?.['github-copilot']?.oauth).toBeUndefined();
+  });
+
+  test('decodes and encodes PI_AUTH_JSON oauth credentials', async () => {
+    const spec = PI_AUTHENTICATION.login!.providers.anthropic;
+    const raw = JSON.stringify({
+      anthropic: {
+        type: 'oauth',
+        access: 'access-123',
+        refresh: 'refresh-456',
+        expires: 1_900_000_000_000,
+        accountId: 'acct-1',
+      },
+    });
+
+    const decoded = spec.decodeEnv({ env: { [PI_AUTH_JSON_ENV]: raw } });
+    expect(decoded).toEqual({
+      accessToken: 'access-123',
+      refreshToken: 'refresh-456',
+      expiresAt: 1_900_000_000_000,
+      metadata: { accountId: 'acct-1' },
+    });
+
+    const encoded = spec.encodeEnv!({ token: decoded! });
+    const parsed = await parseJSON({ text: encoded[PI_AUTH_JSON_ENV] });
+    expect(parsed).toEqual({
+      anthropic: {
+        type: 'oauth',
+        access: 'access-123',
+        refresh: 'refresh-456',
+        expires: 1_900_000_000_000,
+        accountId: 'acct-1',
+      },
+    });
+  });
+
+  test('returns undefined when PI_AUTH_JSON is missing, invalid, or non-oauth', () => {
+    const spec = PI_AUTHENTICATION.login!.providers.anthropic;
+
+    expect(spec.decodeEnv({ env: {} })).toBeUndefined();
+    expect(
+      spec.decodeEnv({ env: { [PI_AUTH_JSON_ENV]: 'not-json' } }),
+    ).toBeUndefined();
+    expect(
+      spec.decodeEnv({
+        env: {
+          [PI_AUTH_JSON_ENV]: JSON.stringify({
+            anthropic: { type: 'api_key', key: 'sk-123' },
+          }),
+        },
+      }),
+    ).toBeUndefined();
+    expect(
+      spec.decodeEnv({
+        env: {
+          [PI_AUTH_JSON_ENV]: JSON.stringify({
+            'openai-codex': { type: 'oauth', access: 'other-token' },
+          }),
+        },
+      }),
+    ).toBeUndefined();
+  });
+
+  test('resolves auth.json path from PI_CODING_AGENT_DIR or HOME', () => {
+    expect(
+      resolvePiAuthFilePath({
+        env: { [PI_CODING_AGENT_DIR_ENV]: '/custom/pi-dir', HOME: '/home/u' },
+      }),
+    ).toBe('/custom/pi-dir/auth.json');
+
+    expect(
+      resolvePiAuthFilePath({
+        env: { HOME: '/home/u' },
+      }),
+    ).toBe('/home/u/.pi/agent/auth.json');
+  });
+
+  test('hostUserStore reads and atomically writes auth.json with 0600 permissions while preserving siblings', async () => {
+    const dir = await createTempDir();
+    const authPath = join(dir, 'auth.json');
+    const env = { [PI_CODING_AGENT_DIR_ENV]: dir };
+    const anthropicStore =
+      PI_AUTHENTICATION.login!.providers.anthropic.hostUserStore!;
+
+    expect(await anthropicStore.read({ env })).toBeUndefined();
+
+    await writeFile(
+      authPath,
+      JSON.stringify({
+        'openai-codex': {
+          type: 'oauth',
+          access: 'codex-access',
+          refresh: 'codex-refresh',
+          expires: 1_800_000_000_000,
+        },
+        anthropic: {
+          type: 'oauth',
+          access: 'old-access',
+          refresh: 'old-refresh',
+          expires: 1_700_000_000_000,
+          extraList: ['a', 'b'],
+        },
+      }),
+      'utf8',
     );
-    expect(anthropicCall?.[1].headers).toEqual({
-      authorization: 'Bearer tok',
-    });
-    const gatewayCall = registries.registerProvider.mock.calls.find(
-      call => call[0] === 'vercel-ai-gateway',
-    );
-    expect(gatewayCall?.[1].headers).toEqual({
-      'User-Agent': 'ai-sdk-harness-pi/0.0.0-test',
-      'x-client-app': 'ai-sdk-harness-pi/0.0.0-test',
-    });
-  });
 
-  it('registers arbitrary custom providers with API key and base URL', async () => {
-    const options = 'custom' satisfies PiAuthenticationMode;
-    const resolvedEnv = resolvePiEnv({
-      options,
-      env: {
-        MISTRAL_API_KEY: 'mk',
-        MISTRAL_BASE_URL: 'https://api.mistral.example',
+    expect(await anthropicStore.read({ env })).toEqual({
+      accessToken: 'old-access',
+      refreshToken: 'old-refresh',
+      expiresAt: 1_700_000_000_000,
+    });
+
+    await anthropicStore.write!({
+      env,
+      token: {
+        accessToken: 'new-access',
+        refreshToken: 'new-refresh',
+        expiresAt: 2_000_000_000_000,
+        metadata: { accountId: 'acct-9' },
       },
     });
-    const registries = await registerProviders({ options, resolvedEnv });
 
-    expect(registries.setRuntimeApiKey).toHaveBeenCalledWith('mistral', 'mk');
-    expect(registries.registerProvider).toHaveBeenCalledWith('mistral', {
-      apiKey: 'mk',
-      baseUrl: 'https://api.mistral.example',
-      authHeader: true,
-    });
-  });
+    const fileStats = await stat(authPath);
+    expect(fileStats.mode & 0o777).toBe(0o600);
 
-  it('does not register providers when no auth is configured', async () => {
-    clearAmbientProviderCredentials();
-
-    const registries = await registerProviders({
-      options: undefined,
-      resolvedEnv: {},
-    });
-
-    expect(registries.setRuntimeApiKey).not.toHaveBeenCalled();
-    expect(registries.registerProvider).not.toHaveBeenCalled();
-  });
-
-  it('registers only openai when openai mode is explicit', async () => {
-    vi.stubEnv('OPENAI_API_KEY', 'sk-oai');
-    vi.stubEnv('ANTHROPIC_API_KEY', 'sk-ant');
-    vi.stubEnv('AI_GATEWAY_API_KEY', 'gw');
-
-    const resolvedEnv = resolvePiEnv({
-      options: 'openai',
-      env: {
-        OPENAI_API_KEY: 'sk-oai',
-        ANTHROPIC_API_KEY: 'sk-ant',
-        AI_GATEWAY_API_KEY: 'gw',
+    const written = await parseJSON({ text: await readFile(authPath, 'utf8') });
+    expect(written).toEqual({
+      'openai-codex': {
+        type: 'oauth',
+        access: 'codex-access',
+        refresh: 'codex-refresh',
+        expires: 1_800_000_000_000,
+      },
+      anthropic: {
+        type: 'oauth',
+        access: 'new-access',
+        refresh: 'new-refresh',
+        expires: 2_000_000_000_000,
+        accountId: 'acct-9',
+        extraList: ['a', 'b'],
       },
     });
-    expect(resolvedEnv).toEqual({ OPENAI_API_KEY: 'sk-oai' });
 
-    const registries = await registerProviders({
-      options: 'openai',
-      resolvedEnv,
-      headers: { 'x-tenant': 'acme' },
-    });
-    const providers = registries.registerProvider.mock.calls.map(c => c[0]);
-
-    expect(providers).toEqual(['openai']);
-    expect(registries.setRuntimeApiKey).toHaveBeenCalledWith(
-      'openai',
-      'sk-oai',
-    );
-    expect(registries.registerProvider).toHaveBeenCalledWith('openai', {
-      apiKey: 'sk-oai',
-      baseUrl: 'https://api.openai.com/v1',
-      authHeader: true,
-      headers: { 'x-tenant': 'acme' },
+    expect(await anthropicStore.read({ env })).toEqual({
+      accessToken: 'new-access',
+      refreshToken: 'new-refresh',
+      expiresAt: 2_000_000_000_000,
+      metadata: { accountId: 'acct-9' },
     });
   });
 
-  it('registers only anthropic when anthropic mode is explicit', async () => {
-    vi.stubEnv('ANTHROPIC_API_KEY', 'sk-ant');
-    vi.stubEnv('ANTHROPIC_AUTH_TOKEN', 'tok');
-    vi.stubEnv('OPENAI_API_KEY', 'sk-oai');
+  test('resolves custom direct provider base URLs from env', () => {
+    expect(
+      resolveDirectProviderBaseUrl({
+        provider: 'anthropic',
+        env: { ANTHROPIC_BASE_URL: 'https://anthropic.proxy.example.com' },
+      }),
+    ).toBe('https://anthropic.proxy.example.com');
 
-    const resolvedEnv = resolvePiEnv({
-      options: 'anthropic',
-      env: {
-        ANTHROPIC_API_KEY: 'sk-ant',
-        ANTHROPIC_AUTH_TOKEN: 'tok',
-        OPENAI_API_KEY: 'sk-oai',
-      },
-    });
-    expect(resolvedEnv).toEqual({
-      ANTHROPIC_API_KEY: 'sk-ant',
-      ANTHROPIC_AUTH_TOKEN: 'tok',
-    });
+    expect(
+      resolveDirectProviderBaseUrl({
+        provider: 'google',
+        env: {
+          GOOGLE_GENERATIVE_AI_BASE_URL: 'https://gemini.proxy.example.com',
+        },
+      }),
+    ).toBe('https://gemini.proxy.example.com');
 
-    const registries = await registerProviders({
-      options: 'anthropic',
-      resolvedEnv,
-      headers: { 'x-tenant': 'acme' },
-    });
-    const providers = registries.registerProvider.mock.calls.map(c => c[0]);
-
-    expect(providers).toEqual(['anthropic']);
-    expect(registries.registerProvider).toHaveBeenCalledWith('anthropic', {
-      apiKey: 'sk-ant',
-      baseUrl: 'https://api.anthropic.com',
-      headers: {
-        'x-tenant': 'acme',
-        authorization: 'Bearer tok',
-      },
-    });
-  });
-
-  it('registers only gateway when ai-gateway mode is explicit', async () => {
-    vi.stubEnv('AI_GATEWAY_API_KEY', 'gw');
-    vi.stubEnv('OPENAI_API_KEY', 'sk-oai');
-    vi.stubEnv('ANTHROPIC_API_KEY', 'sk-ant');
-
-    const resolvedEnv = resolvePiEnv({
-      options: 'ai-gateway',
-      env: {
-        AI_GATEWAY_API_KEY: 'gw',
-        OPENAI_API_KEY: 'sk-oai',
-        ANTHROPIC_API_KEY: 'sk-ant',
-      },
-    });
-    expect(resolvedEnv).toEqual({
-      AI_GATEWAY_API_KEY: 'gw',
-      AI_GATEWAY_BASE_URL: 'https://ai-gateway.vercel.sh',
-    });
-
-    const registries = await registerProviders({
-      options: 'ai-gateway',
-      resolvedEnv,
-    });
-    const providers = registries.registerProvider.mock.calls.map(c => c[0]);
-
-    expect(providers).toEqual(['vercel-ai-gateway']);
-  });
-
-  it('registers nothing when ai-gateway mode has no gateway credentials', async () => {
-    vi.stubEnv('AI_GATEWAY_API_KEY', '');
-    vi.stubEnv('VERCEL_OIDC_TOKEN', '');
-    vi.stubEnv('OPENAI_API_KEY', 'sk-oai');
-
-    const resolvedEnv = resolvePiEnv({
-      options: 'ai-gateway',
-      env: { OPENAI_API_KEY: 'sk-oai' },
-    });
-    expect(resolvedEnv).toEqual({});
-
-    const registries = await registerProviders({
-      options: 'ai-gateway',
-      resolvedEnv,
-    });
-
-    expect(registries.setRuntimeApiKey).not.toHaveBeenCalled();
-    expect(registries.registerProvider).not.toHaveBeenCalled();
-  });
-
-  it('auto mode prefers the gateway over other provider credentials', async () => {
-    vi.stubEnv('AI_GATEWAY_API_KEY', 'gw');
-    vi.stubEnv('OPENAI_API_KEY', 'sk-oai');
-    vi.stubEnv('ANTHROPIC_API_KEY', 'sk-ant');
-
-    const resolvedEnv = resolvePiEnv({
-      options: 'auto',
-      env: {
-        AI_GATEWAY_API_KEY: 'gw',
-        OPENAI_API_KEY: 'sk-oai',
-        ANTHROPIC_API_KEY: 'sk-ant',
-      },
-    });
-    expect(resolvedEnv).toEqual({
-      AI_GATEWAY_API_KEY: 'gw',
-      AI_GATEWAY_BASE_URL: 'https://ai-gateway.vercel.sh',
-    });
-
-    const registries = await registerProviders({
-      options: 'auto',
-      resolvedEnv,
-    });
-    const providers = registries.registerProvider.mock.calls.map(c => c[0]);
-
-    expect(providers).toEqual(['vercel-ai-gateway']);
-  });
-
-  it('auto mode falls back to other providers when no gateway credentials exist', async () => {
-    vi.stubEnv('OPENAI_API_KEY', 'sk-oai');
-    vi.stubEnv('ANTHROPIC_API_KEY', 'sk-ant');
-    vi.stubEnv('MISTRAL_API_KEY', 'mk');
-    vi.stubEnv('MISTRAL_BASE_URL', 'https://api.mistral.example');
-    vi.stubEnv('AI_GATEWAY_API_KEY', '');
-    vi.stubEnv('VERCEL_OIDC_TOKEN', '');
-
-    const resolvedEnv = resolvePiEnv({
-      options: 'auto',
-      env: {
-        OPENAI_API_KEY: 'sk-oai',
-        ANTHROPIC_API_KEY: 'sk-ant',
-        MISTRAL_API_KEY: 'mk',
-        MISTRAL_BASE_URL: 'https://api.mistral.example',
-      },
-    });
-    expect(resolvedEnv).toEqual({
-      OPENAI_API_KEY: 'sk-oai',
-      ANTHROPIC_API_KEY: 'sk-ant',
-      MISTRAL_API_KEY: 'mk',
-      MISTRAL_BASE_URL: 'https://api.mistral.example',
-    });
-
-    const registries = await registerProviders({
-      options: 'auto',
-      resolvedEnv,
-    });
-    const providers = registries.registerProvider.mock.calls
-      .map(c => c[0])
-      .sort();
-
-    expect(providers).toEqual(['anthropic', 'mistral', 'openai']);
-  });
-
-  it('custom mode registers all provider env vars including gateway', async () => {
-    clearAmbientProviderCredentials();
-    vi.stubEnv('AI_GATEWAY_API_KEY', 'gw');
-    vi.stubEnv('OPENAI_API_KEY', 'sk-oai');
-    vi.stubEnv('MISTRAL_API_KEY', 'mk');
-    vi.stubEnv('MISTRAL_BASE_URL', 'https://api.mistral.example');
-
-    const resolvedEnv = resolvePiEnv({
-      options: 'custom',
-      env: {
-        AI_GATEWAY_API_KEY: 'gw',
-        OPENAI_API_KEY: 'sk-oai',
-        MISTRAL_API_KEY: 'mk',
-        MISTRAL_BASE_URL: 'https://api.mistral.example',
-      },
-    });
-    expect(resolvedEnv).toEqual({
-      AI_GATEWAY_API_KEY: 'gw',
-      OPENAI_API_KEY: 'sk-oai',
-      MISTRAL_API_KEY: 'mk',
-      MISTRAL_BASE_URL: 'https://api.mistral.example',
-    });
-
-    const registries = await registerProviders({
-      options: 'custom',
-      resolvedEnv,
-    });
-    const providers = registries.registerProvider.mock.calls
-      .map(c => c[0])
-      .sort();
-
-    expect(providers).toEqual(['mistral', 'openai', 'vercel-ai-gateway']);
+    expect(
+      resolveDirectProviderBaseUrl({
+        provider: 'openai',
+        env: {},
+      }),
+    ).toBeUndefined();
   });
 });

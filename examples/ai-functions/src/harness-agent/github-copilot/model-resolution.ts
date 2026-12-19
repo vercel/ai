@@ -32,7 +32,9 @@ run(async () => {
     }
     console.log('modelId:', streamStart.modelId);
   } finally {
-    await session?.destroy();
+    if (session && 'destroy' in session) {
+      await session.destroy();
+    }
     await sandboxSession.destroy();
   }
 });

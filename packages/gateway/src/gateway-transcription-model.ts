@@ -1,11 +1,10 @@
 import {
-  getErrorMessage,
-  type Experimental_TranscriptionModelV4StreamOptions as TranscriptionModelV4StreamOptions,
-  type Experimental_TranscriptionModelV4StreamPart as TranscriptionModelV4StreamPart,
-  type Experimental_TranscriptionModelV4StreamResult as TranscriptionModelV4StreamResult,
   type SharedV4ProviderMetadata,
-  type SharedV4Warning,
   type TranscriptionModelV4,
+  type TranscriptionModelV4StreamOptions,
+  type TranscriptionModelV4StreamPart,
+  type TranscriptionModelV4StreamResult,
+  getErrorMessage,
 } from '@ai-sdk/provider';
 import {
   lazySchema,
@@ -42,6 +41,7 @@ import {
   GATEWAY_TRANSCRIPTION_SUBPROTOCOL,
   getGatewayTranscriptionProtocols,
 } from './gateway-realtime-auth';
+import { withGatewayRequestTelemetryRedaction } from './redact-gateway-request-credentials';
 
 export class GatewayTranscriptionModel implements TranscriptionModelV4 {
   readonly specificationVersion = 'v4' as const;
@@ -87,14 +87,14 @@ export class GatewayTranscriptionModel implements TranscriptionModelV4 {
           this.getModelConfigHeaders(),
           await resolve(this.config.o11yHeaders),
         ),
-        body: {
+        body: withGatewayRequestTelemetryRedaction({
           audio:
             audio instanceof Uint8Array
               ? convertUint8ArrayToBase64(audio)
               : audio,
           mediaType,
           ...(providerOptions && { providerOptions }),
-        },
+        }),
         successfulResponseHandler: createJsonResponseHandler(
           gatewayTranscriptionResponseSchema,
         ),
@@ -106,9 +106,7 @@ export class GatewayTranscriptionModel implements TranscriptionModelV4 {
         fetch: this.config.fetch,
       });
 
-      const warnings = [
-        ...(responseBody.warnings ?? []),
-      ] as Array<SharedV4Warning>;
+      const warnings = [...(responseBody.warnings ?? [])];
       if (timestampGranularities?.length) {
         warnings.push({
           type: 'unsupported',
@@ -170,16 +168,17 @@ export class GatewayTranscriptionModel implements TranscriptionModelV4 {
 
     // First frame after the WebSocket opens, per the transcription-stream
     // envelope. Optional keys are omitted so the frame stays minimal.
-    const startFrame: Experimental_TranscriptionStreamStartFrame = {
-      type: TRANSCRIPTION_STREAM_START_FRAME_TYPE,
-      inputAudioFormat: options.inputAudioFormat,
-      ...(options.providerOptions != null && {
-        providerOptions: options.providerOptions,
-      }),
-      ...(options.includeRawChunks != null && {
-        includeRawChunks: options.includeRawChunks,
-      }),
-    };
+    const startFrame: Experimental_TranscriptionStreamStartFrame =
+      withGatewayRequestTelemetryRedaction({
+        type: TRANSCRIPTION_STREAM_START_FRAME_TYPE,
+        inputAudioFormat: options.inputAudioFormat,
+        ...(options.providerOptions != null && {
+          providerOptions: options.providerOptions,
+        }),
+        ...(options.includeRawChunks != null && {
+          includeRawChunks: options.includeRawChunks,
+        }),
+      });
 
     return {
       stream: createGatewayTranscriptionStream({

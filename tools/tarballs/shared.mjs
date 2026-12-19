@@ -60,7 +60,13 @@ export async function packages(root) {
   const result = [];
   for (const dir of await readdir(join(root, 'packages'))) {
     const path = join(root, 'packages', dir);
-    const manifest = await json(join(path, 'package.json'));
+    // Skip directories without a manifest, such as stale build output restored
+    // from the Vercel build cache for a package that this checkout lacks.
+    const manifest = await json(join(path, 'package.json')).catch(error => {
+      if (error?.code === 'ENOENT') return undefined;
+      throw error;
+    });
+    if (manifest === undefined) continue;
     if (manifest.private) continue;
     packagePath(manifest.name);
     result.push({ path, manifest });

@@ -6,9 +6,9 @@ description: Learn what AI SDK harnesses are and how they fit into the AI SDK.
 # AI SDK Harnesses
 
 The AI SDK harness abstraction lets you run established agent harnesses through a
-single AI SDK surface. A harness is a complete agent runtime, such as Claude
-Code, Codex, or Pi. It owns capabilities that are larger than a model call:
-workspace access, built-in coding tools, native session state, compaction,
+single, durable AI SDK surface. A harness is a complete agent runtime, such as
+Claude Code, Codex, or Pi. It owns capabilities that are larger than a model
+call: workspace access, built-in coding tools, native session state, compaction,
 permission flows, and runtime-specific configuration. Harness adapters can run
 the runtime in a sandbox, but their execution environments differ by adapter;
 review the adapter's runtime location and security guidance before use.
@@ -18,18 +18,18 @@ Providers expose models to AI SDK Core functions such as `generateText` and
 `streamText`. Harnesses expose agent runtimes to `HarnessAgent`.
 
 Using a harness does not mean giving up customization. `HarnessAgent` lets you
-provide your own instructions, skills, AI SDK tools, permission settings,
-sandbox setup hooks, and adapter-specific configuration while preserving the
+provide your own instructions, skills, AI SDK tools, remote MCP servers,
+approval policies, sandbox setup hooks, and telemetry while preserving the
 runtime behavior that makes each harness powerful.
 
 The two abstractions are decoupled, but they use compatible primitives where
 possible. Harness output is projected into AI SDK stream and response types, so
 surfaces that consume AI SDK model streams can also consume harness streams. For
-example, you can pass a `HarnessAgent` stream to `toUIMessageStream` and render
-it with `useChat`. The API is designed to feel familiar to AI SDK users, but
-harness runtimes have different concepts from lower-level language models.
-Configuration follows AI SDK patterns where they fit and diverges where the
-harness runtime has different behavior.
+example, you can call `result.toUIMessageStream()` on a `HarnessAgent` stream
+and render it with `useChat`. The API is designed to feel familiar to AI SDK
+users, but harness runtimes have different concepts from lower-level language
+models. Configuration follows AI SDK patterns where they fit and diverges where
+the harness runtime has different behavior.
 
 <Note>
   Harness packages are **experimental**. Expect breaking changes between
@@ -42,20 +42,24 @@ Use a harness when you want an existing agent runtime to drive the task:
 
 - Coding agents that can inspect and modify a sandboxed workspace.
 - Agent runtimes with their own built-in tools and permission model.
-- Multi-turn sessions where the runtime owns conversation history.
+- Durable, multi-turn sessions that survive serverless timeouts, process
+  restarts, and approval pauses.
 - Workflows that should preserve native harness behavior instead of re-creating
   it with a tool loop.
 
-Use providers and models when you want direct control over the model call, the
-tool loop, model settings, structured output, or a custom agent architecture.
+Use provider models when you want direct control over the model call, the
+tool loop, model settings, or a custom agent architecture.
 
 ## Core Concepts
 
-Harnesses have four primary pieces:
+Harnesses have five primary pieces:
 
 - `HarnessAgent`: the AI SDK agent implementation you use in application code.
 - Harness adapter: the package that connects to a runtime, such as
   `@ai-sdk/harness-claude-code`.
+- World: the storage and queue backend (such as `@workflow/world-vercel` or
+  `@workflow/world-local`) that makes sessions durable across requests and
+  background drives.
 - Sandbox provider: the isolated filesystem and process environment where the
   harness runs.
 - Session: the live conversation and workspace state for a harness run.
@@ -68,50 +72,105 @@ Harnesses have four primary pieces:
 That means you can consume familiar fields:
 
 - `result.text`
-- `result.stream`
+- `result.fullStream` / `result.textStream`
 - `result.steps`
-- `result.usage`
-- `result.responseMessages`
+- `result.usage` / `result.totalUsage`
+- `result.stoppedBy`
 
 Harness-specific events are translated into compatible stream parts. Text,
 reasoning, tool calls, tool results, usage, and finish reasons use the same AI
-SDK shapes where possible. Events without a first-class AI SDK part, such as
-workspace file changes and compaction, are surfaced as dynamic
-provider-executed tool parts.
+SDK shapes where possible.
 
-## Sessions Matter
+## Durable Mode
 
 Unlike a language model call, a harness session owns state. The session carries
 the harness runtime, sandbox, working directory, native conversation history,
 and pending approvals.
 
-Create a session before running turns:
+`HarnessAgent` is natively durable when configured with a `world`. You can pass it
+any implementation of the `World` interface from `@workflow/world`; see the
+[list of available world implementations](https://workflow-sdk.dev/worlds). The
+session log, tool effects, approvals, and stream history are persisted in that
+`world`, so any process can reconnect to the session using its serializable IDs
+(`sessionId`, `sandboxId`, and `runId`):
+
+<Note>
+  Session logs and rotated credentials are stored in your `world`. If you use a
+  World implementation that does not encrypt storage by default, ensure you
+  configure encryption on it so persisted session data is protected at rest.
+</Note>
 
 ```ts
-const session = await agent.createSession();
+import { HarnessAgent } from '@ai-sdk/harness/agent';
+import { claudeCode } from '@ai-sdk/harness-claude-code';
+import {
+  createVercelNetworkSandboxSession,
+  resumeVercelNetworkSandboxSession,
+} from '@ai-sdk/sandbox-vercel';
+import { createWorld } from '@workflow/world-local';
 
-try {
-  const result = await agent.generate({
-    session,
-    prompt: 'Inspect the repository and summarize the test setup.',
-  });
-
-  console.log(result.text);
-} finally {
-  await session.destroy();
+async function getSandboxSession({ sandboxId }: { sandboxId: string }) {
+  try {
+    return await resumeVercelNetworkSandboxSession({ sandboxId });
+  } catch {
+    return createVercelNetworkSandboxSession({ sandboxId });
+  }
 }
+
+export const agent = new HarnessAgent({
+  id: 'coding-assistant',
+  harness: claudeCode,
+  world: createWorld(),
+  getSandboxSession,
+});
 ```
 
-For server routes, use a stable `sessionId` and persist the resume state
-returned by `session.detach()` or `session.stop()`.
+### Non-Durable Mode
+
+If you omit `world`, `HarnessAgent` runs in non-durable mode and stores session
+state in memory for the lifetime of the process:
+
+```ts
+import { HarnessAgent } from '@ai-sdk/harness/agent';
+import { claudeCode } from '@ai-sdk/harness-claude-code';
+import {
+  createVercelNetworkSandboxSession,
+  resumeVercelNetworkSandboxSession,
+} from '@ai-sdk/sandbox-vercel';
+
+async function getSandboxSession({ sandboxId }: { sandboxId: string }) {
+  try {
+    return await resumeVercelNetworkSandboxSession({ sandboxId });
+  } catch {
+    return createVercelNetworkSandboxSession({ sandboxId });
+  }
+}
+
+export const agent = new HarnessAgent({
+  harness: claudeCode,
+  getSandboxSession,
+});
+```
+
+In non-durable mode, your application is responsible for exporting and persisting
+session state. `HarnessAgent` uses `InMemoryWorld` internally, which encrypts
+stored payloads and exported checkpoints when `WORKFLOW_ENCRYPTION_SECRET` is
+set to a 32-byte base64 secret (for example, generated with
+`openssl rand -base64 32`). Setting `WORKFLOW_ENCRYPTION_SECRET` is strongly
+recommended whenever you persist exported checkpoints, and the same secret must
+be shared across all processes that export and resume them. See
+[Running in Non-Durable Mode](/docs/ai-sdk-harnesses/harness-agent#running-in-non-durable-mode)
+for how to export and restore checkpoints when running without a `world`.
 
 ## Next Steps
 
 - [HarnessAgent](/docs/ai-sdk-harnesses/harness-agent) for the main API.
+- [Tools](/docs/ai-sdk-harnesses/tools) for built-in tools, host tools, client
+  tools, MCP servers, and approval policies.
 - [Skills](/docs/ai-sdk-harnesses/skills) for reusable instruction bundles.
-- [Harness adapters](/docs/ai-sdk-harnesses/harness-adapters) for the implemented
-  runtimes.
-- [Workflow utilities](/docs/ai-sdk-harnesses/workflow-utilities) for durable
-  long-running turns.
-- [UI](/docs/ai-sdk-harnesses/ui) for `useChat` routes.
+- [Harness adapters](/docs/ai-sdk-harnesses/harness-adapters) for the
+  implemented runtimes.
+- [UI](/docs/ai-sdk-harnesses/ui) for durable `useChat` routes.
 - [Terminal UI](/docs/ai-sdk-harnesses/terminal-ui) for `@ai-sdk/tui`.
+- [Migrating from V1 to V2](/docs/ai-sdk-harnesses/migrating-from-v1-to-v2) if
+  you are upgrading existing V1 harness code.
