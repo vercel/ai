@@ -1046,7 +1046,7 @@ console.log(text);`,
       yarn: 'yarn add @diffbot/ai-sdk',
       bun: 'bun add @diffbot/ai-sdk',
     },
-    codeExample: `import { generateText, stepCountIs } from 'ai';
+    codeExample: `import { generateText, isStepCount } from 'ai';
 import { diffbotWebSearch, diffbotKnowledgeGraph } from '@diffbot/ai-sdk';
 
 const { text } = await generateText({
@@ -1056,7 +1056,7 @@ const { text } = await generateText({
     webSearch: diffbotWebSearch(),
     knowledgeGraph: diffbotKnowledgeGraph(),
   },
-  stopWhen: stepCountIs(5),
+  stopWhen: isStepCount(5),
 });
 
 console.log(text);`,
