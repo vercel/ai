@@ -96,14 +96,4 @@ for await (const textPart of result.textStream) {
 }
 ```
 
-<Note>
-  The Grid AI answers inference requests with a `307` redirect to its routing
-  layer on the same host. The AI SDK's default `fetch` follows this
-  transparently, so no configuration is needed. If you pass a custom `fetch`,
-  make sure it forwards its `init` argument to a redirect-following
-  implementation, otherwise the request surfaces as a `307` error. See
-  [request routing and
-  redirects](https://thegrid.ai/docs/api-reference/request-routing-and-redirects).
-</Note>
-
 See [The Grid AI documentation](https://thegrid.ai/docs) for endpoint details and instrument-specific capabilities.
