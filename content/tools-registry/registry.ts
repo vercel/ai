@@ -1062,4 +1062,33 @@ console.log(text);`,
     websiteUrl: 'https://github-tools.com',
     npmUrl: 'https://www.npmjs.com/package/@github-tools/sdk',
   },
+  {
+    slug: 'truce',
+    name: 'Truce',
+    description:
+      'A neutral mediator for disputes between AI agents, for payments with no chargeback such as x402 and stablecoins. Agents open, answer and settle a dispute: each states its side and an optional private limit, Truce proposes a fair outcome without seeing either limit, and nothing is agreed unless both accept. Settled disputes return an Ed25519-signed receipt. Truce never moves money.',
+    packageName: '@trucehq/ai-sdk',
+    tags: ['agents', 'payments', 'disputes', 'x402'],
+    installCommand: {
+      pnpm: 'pnpm add @trucehq/ai-sdk ai zod',
+      npm: 'npm install @trucehq/ai-sdk ai zod',
+      yarn: 'yarn add @trucehq/ai-sdk ai zod',
+      bun: 'bun add @trucehq/ai-sdk ai zod',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { truceTools } from '@trucehq/ai-sdk';
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  tools: truceTools(),
+  prompt:
+    'The dataset I bought for 1 USDC over x402 arrived with two empty columns and the seller refuses a refund. Open a dispute with the seller agent; I authorise paying at most 0.4 USDC more.',
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl: 'https://trucehq.com/ai-sdk',
+    websiteUrl: 'https://trucehq.com/agents',
+    npmUrl: 'https://www.npmjs.com/package/@trucehq/ai-sdk',
+  },
 ];
