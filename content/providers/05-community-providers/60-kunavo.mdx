@@ -1,0 +1,130 @@
+---
+title: Kunavo
+description: Kunavo provider for AI SDK 7
+---
+
+# Kunavo
+
+[Kunavo](https://kunavo.com) is an AI API gateway: text, image and video models from several providers behind one API key and one prepaid balance. The Kunavo provider for the AI SDK gives you:
+
+- **Text models** for `generateText`, `streamText`, tool calling and structured output
+- **Image models** for `generateImage`, image editing included
+- **Video models** for `experimental_generateVideo`, with the start and status calls the AI SDK polls
+- **One key** and one prepaid balance for all three, billed per use
+
+Learn more in the [Kunavo documentation](https://kunavo.com/docs).
+
+## Setup
+
+The Kunavo provider is available in the `kunavo-ai-sdk-provider` module. You can install it with:
+
+<InstallPackages packages="kunavo-ai-sdk-provider" />
+
+## Provider Instance
+
+You can import the default provider instance `kunavo` from `kunavo-ai-sdk-provider`. It reads your API key from the `KUNAVO_API_KEY` environment variable:
+
+```ts
+import { kunavo } from 'kunavo-ai-sdk-provider';
+```
+
+If you need a customized setup, use `createKunavo`:
+
+```ts
+import { createKunavo } from 'kunavo-ai-sdk-provider';
+
+const kunavo = createKunavo({
+  apiKey: 'YOUR_KUNAVO_API_KEY',
+});
+```
+
+You can create an API key in the [Kunavo dashboard](https://kunavo.com/app/keys).
+
+## Language Models
+
+Create a language model with the provider instance and a model id:
+
+```ts
+const model = kunavo('claude-sonnet-5');
+```
+
+The model ids, with prices, are in the [Kunavo model catalog](https://kunavo.com/models), and `await kunavo.listModels()` returns the ones your key can call.
+
+## Image Models
+
+```ts
+const model = kunavo.image('nano-banana');
+```
+
+Pass a resolution tier of a model that has them with `providerOptions.kunavo.resolution`. A prompt with images is sent to Kunavo's image editing endpoint.
+
+## Video Models
+
+```ts
+const model = kunavo.video('seedance-2-mini');
+```
+
+## Examples
+
+### `generateText`
+
+```ts
+import { kunavo } from 'kunavo-ai-sdk-provider';
+import { generateText } from 'ai';
+
+const { text } = await generateText({
+  model: kunavo('claude-sonnet-5'),
+  prompt: 'Why is the sky blue?',
+});
+
+console.log(text);
+```
+
+### `streamText`
+
+```ts
+import { kunavo } from 'kunavo-ai-sdk-provider';
+import { streamText } from 'ai';
+
+const result = streamText({
+  model: kunavo('claude-sonnet-5'),
+  prompt: 'Count to three, slowly.',
+});
+
+for await (const delta of result.textStream) {
+  process.stdout.write(delta);
+}
+```
+
+### `generateImage`
+
+```ts
+import { kunavo } from 'kunavo-ai-sdk-provider';
+import { generateImage } from 'ai';
+
+const { image } = await generateImage({
+  model: kunavo.image('nano-banana'),
+  prompt: 'A red bicycle on a wet street',
+  aspectRatio: '16:9',
+});
+```
+
+### `experimental_generateVideo`
+
+```ts
+import { kunavo } from 'kunavo-ai-sdk-provider';
+import { experimental_generateVideo as generateVideo } from 'ai';
+
+const { video } = await generateVideo({
+  model: kunavo.video('seedance-2-mini'),
+  prompt: 'A kite over a beach',
+  duration: 5,
+  aspectRatio: '16:9',
+});
+```
+
+## Additional Resources
+
+- [Kunavo provider on GitHub](https://github.com/cooldk/kunavo-ai-sdk-provider)
+- [Kunavo documentation](https://kunavo.com/docs)
+- [Kunavo models and pricing](https://kunavo.com/pricing)
