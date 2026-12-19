@@ -445,13 +445,13 @@ export abstract class AbstractRealtimeSession {
       body: JSON.stringify({ sessionConfig }),
       signal: attempt.abort.signal,
     });
-    if (!current()) return undefined;
+    if (!current()) return;
     if (!response.ok)
       throw new Error(`Failed to fetch realtime setup: ${response.status}`);
     const payload: unknown = await response.json().catch(() => {
       throw new Error('Invalid realtime setup response');
     });
-    if (!current() || attempt.closing) return undefined;
+    if (!current() || attempt.closing) return;
     return validateRealtimeSetup(payload);
   }
 

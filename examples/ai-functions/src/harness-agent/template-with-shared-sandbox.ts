@@ -1,17 +1,16 @@
 import {
   HarnessAgent,
-  type HarnessAgentSession,
   createHarnessSandboxTemplate,
   type HarnessAgentAdapter,
   type HarnessAgentSandboxConfig,
 } from '@ai-sdk/harness/agent';
+import { createClaudeCode } from '@ai-sdk/harness-claude-code';
+import { createCodex } from '@ai-sdk/harness-codex';
+import { createOpenCode } from '@ai-sdk/harness-opencode';
+import { createPi } from '@ai-sdk/harness-pi';
 import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
-import { createClaudeCode } from './claude-code/_create';
 import { createCline } from './cline/_create';
-import { createCodex } from './codex/_create';
 import { createDeepAgents } from './deepagents/_create';
-import { createOpenCode } from './opencode/_create';
-import { createPi } from './pi/_create';
 import { run } from '../lib/run';
 
 const harnesses = [
@@ -58,16 +57,17 @@ run(async () => {
   try {
     for (const { name, harness } of harnesses) {
       const agent = new HarnessAgent({ harness, sandboxConfig });
-      let session: HarnessAgentSession | undefined;
+      const session = await agent.createSession({ sandboxSession });
       try {
-        session = await agent.createSession({ sandboxSession });
         const result = await agent.generate({
           session,
           prompt: `Use your sandbox's bash tool, not inference. Read and report the exact contents of PREPARED.md. Append exactly "${name}" plus a newline to VISITS.txt, then read and report the entire file.`,
         });
         console.log(`[${name}]`, result.text);
       } finally {
-        await session?.destroy();
+        if ('destroy' in session) {
+          await session.destroy();
+        }
       }
     }
   } finally {

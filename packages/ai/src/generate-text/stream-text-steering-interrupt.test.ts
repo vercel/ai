@@ -346,65 +346,131 @@ describe('streamText experimental_steering interrupt', () => {
   });
 
   it('should redo the step when the interrupt arrives while a stream retry waits for the provider', async () => {
-    const steering = createSteering();
-    let outcome: Promise<SteeringOutcome> | undefined;
-    const calls: LanguageModelV4CallOptions[] = [];
+    vi.useFakeTimers();
+    try {
+      const steering = createSteering();
+      let outcome: Promise<SteeringOutcome> | undefined;
+      const calls: LanguageModelV4CallOptions[] = [];
 
-    const model = new MockLanguageModelV4({
-      doStream: async options => {
-        calls.push(options);
-        if (calls.length === 1) {
-          return {
-            stream: convertArrayToReadableStream<LanguageModelV4StreamPart>([
-              { type: 'stream-start', warnings: [] },
-              {
-                type: 'error',
-                error: {
-                  message: 'overloaded',
-                  statusCode: 503,
-                  isRetryable: true,
+      const model = new MockLanguageModelV4({
+        doStream: async options => {
+          calls.push(options);
+          if (calls.length === 1) {
+            return {
+              stream: convertArrayToReadableStream<LanguageModelV4StreamPart>([
+                { type: 'stream-start', warnings: [] },
+                {
+                  type: 'error',
+                  error: {
+                    message: 'overloaded',
+                    statusCode: 503,
+                    isRetryable: true,
+                  },
                 },
-              },
-            ]),
-          };
-        }
-        if (calls.length === 2) {
-          const signal = options.abortSignal!;
-          outcome = steering.steer('Use Paris, Texas instead.', {
-            interrupt: true,
-          });
-          return new Promise((_, reject) => {
-            if (signal.aborted) {
-              reject(signal.reason);
-            }
-            signal.addEventListener('abort', () => reject(signal.reason), {
-              once: true,
+              ]),
+            };
+          }
+          if (calls.length === 2) {
+            const signal = options.abortSignal!;
+            outcome = steering.steer('Use Paris, Texas instead.', {
+              interrupt: true,
             });
-          });
-        }
-        return {
-          stream: convertArrayToReadableStream(
-            textStream('It is sunny in Paris, Texas.'),
-          ),
-        };
-      },
-    });
+            return new Promise((_, reject) => {
+              if (signal.aborted) {
+                reject(signal.reason);
+              }
+              signal.addEventListener('abort', () => reject(signal.reason), {
+                once: true,
+              });
+            });
+          }
+          return {
+            stream: convertArrayToReadableStream(
+              textStream('It is sunny in Paris, Texas.'),
+            ),
+          };
+        },
+      });
 
-    const result = streamText({
-      model,
-      prompt: 'What is the weather in Paris?',
-      streamRetries: 1,
-      experimental_steering: steering,
-      onError: () => {},
-    });
+      const result = streamText({
+        model,
+        prompt: 'What is the weather in Paris?',
+        streamRetries: 1,
+        experimental_steering: steering,
+        onError: () => {},
+      });
 
-    const parts = await collect(result.fullStream);
+      const collecting = collect(result.fullStream);
+      // the stream retry backs off for 2s before it calls the provider again:
+      await vi.advanceTimersByTimeAsync(2000);
+      const parts = await collecting;
 
-    expect(calls).toHaveLength(3);
-    expect(lastUserText(calls[2])).toBe('Use Paris, Texas instead.');
-    expect(parts.some(part => part.type === 'error')).toBe(false);
-    expect(await result.text).toBe('It is sunny in Paris, Texas.');
-    expect(await outcome).toMatchObject({ type: 'delivered', stepNumber: 0 });
+      expect(calls).toHaveLength(3);
+      expect(lastUserText(calls[2])).toBe('Use Paris, Texas instead.');
+      expect(parts.some(part => part.type === 'error')).toBe(false);
+      expect(await result.text).toBe('It is sunny in Paris, Texas.');
+      expect(await outcome).toMatchObject({ type: 'delivered', stepNumber: 0 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('should redo the step without waiting for the backoff when the interrupt arrives during a stream retry wait', async () => {
+    vi.useFakeTimers();
+    try {
+      const steering = createSteering();
+      const calls: LanguageModelV4CallOptions[] = [];
+
+      const model = new MockLanguageModelV4({
+        doStream: async options => {
+          calls.push(options);
+          return {
+            stream: convertArrayToReadableStream<LanguageModelV4StreamPart>(
+              calls.length === 1
+                ? [
+                    { type: 'stream-start', warnings: [] },
+                    {
+                      type: 'error',
+                      error: {
+                        message: 'overloaded',
+                        statusCode: 503,
+                        isRetryable: true,
+                      },
+                    },
+                  ]
+                : textStream('It is sunny in Paris, Texas.'),
+            ),
+          };
+        },
+      });
+
+      const result = streamText({
+        model,
+        prompt: 'What is the weather in Paris?',
+        streamRetries: 1,
+        experimental_steering: steering,
+        onError: () => {},
+      });
+
+      const collecting = collect(result.fullStream);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(calls).toHaveLength(1);
+
+      const outcome = steering.steer('Use Paris, Texas instead.', {
+        interrupt: true,
+      });
+      await vi.advanceTimersByTimeAsync(10);
+      expect(calls).toHaveLength(2);
+
+      const parts = await collecting;
+
+      expect(lastUserText(calls[1])).toBe('Use Paris, Texas instead.');
+      expect(parts.some(part => part.type === 'error')).toBe(false);
+      expect(await result.text).toBe('It is sunny in Paris, Texas.');
+      expect(await outcome).toMatchObject({ type: 'delivered', stepNumber: 0 });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('should keep steering messages that the step already delivered in the redo', async () => {

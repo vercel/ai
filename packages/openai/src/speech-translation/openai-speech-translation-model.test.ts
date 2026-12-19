@@ -522,14 +522,14 @@ describe('doStream', () => {
     expect(audioCancelled).toBe(true);
   });
 
-  it('should be created by the provider translation factory with realtime auth', async () => {
+  it('should be created by the provider speech translation factory with realtime auth', async () => {
     MockWebSocket.instances = [];
     const provider = createOpenAI({
       apiKey: 'test-api-key',
       webSocket: MockWebSocket,
     });
 
-    const model = provider.translation('gpt-realtime-translate');
+    const model = provider.speechTranslation('gpt-realtime-translate');
     expect(model.provider).toBe('openai.speech-translation');
     expect(model.modelId).toBe('gpt-realtime-translate');
 
@@ -545,6 +545,14 @@ describe('doStream', () => {
       'realtime',
       'openai-insecure-api-key.test-api-key',
     ]);
+  });
+
+  it('should still be created by the deprecated translation factory', () => {
+    const provider = createOpenAI({ apiKey: 'test-api-key' });
+
+    const model = provider.translation('gpt-realtime-translate');
+    expect(model.provider).toBe('openai.speech-translation');
+    expect(model.modelId).toBe('gpt-realtime-translate');
   });
 
   it('should reject unsupported input audio types', async () => {

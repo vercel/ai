@@ -2,7 +2,9 @@ import {
   NoSuchModelError,
   type Experimental_DecisionModelV4 as DecisionModelV4,
   type Experimental_ExtractionModelV4 as ExtractionModelV4,
+  type ExtensibleProviderOptions,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   loadApiKey,
@@ -17,14 +19,27 @@ import {
   type ScaleDownDecisionModelId,
 } from './scaledown-decision-model';
 import { ScaleDownExtractionModel } from './scaledown-extraction-model';
-import type { ScaleDownExtractionModelId } from './scaledown-extraction-model-options';
+import type {
+  ScaleDownExtractionModelId,
+  ScaleDownExtractionModelOptions,
+} from './scaledown-extraction-model-options';
 import { VERSION } from './version';
 
 export interface ScaleDownProvider extends ProviderV4 {
   /** Creates a model for ScaleDown's experimental Decisions API. */
-  decisionModel(modelId: ScaleDownDecisionModelId): DecisionModelV4;
+  decisionModel(
+    modelId: ScaleDownDecisionModelId,
+  ): WithProviderOptions<
+    DecisionModelV4,
+    { scaledown?: ExtensibleProviderOptions<{}> }
+  >;
   /** Creates a model for ScaleDown's experimental extraction API. */
-  extractionModel(modelId: ScaleDownExtractionModelId): ExtractionModelV4;
+  extractionModel(
+    modelId: ScaleDownExtractionModelId,
+  ): WithProviderOptions<
+    ExtractionModelV4,
+    { scaledown?: ExtensibleProviderOptions<ScaleDownExtractionModelOptions> }
+  >;
 }
 
 export interface ScaleDownProviderSettings {

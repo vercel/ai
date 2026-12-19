@@ -3378,6 +3378,7 @@ describe('safeValidateUIMessages', () => {
     expect(result.error.name).toBe('AI_TypeValidationError');
     expect(result.error.message).toContain('Type validation failed');
     expect(result.error.message).toContain('Messages array must not be empty');
+    expect(result.error.cause).toBeInstanceOf(z.ZodError);
   });
 
   it('should return failure result when message has empty parts array', async () => {

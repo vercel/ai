@@ -416,8 +416,7 @@ function SpanDetailPanel({
   childRuns: ChildRun[];
 }) {
   const output = parseJson(step.output) as ParsedOutput | null;
-  const contentParts: ContentPart[] =
-    (output?.content as ContentPart[] | undefined) ?? [];
+  const contentParts: ContentPart[] = output?.content ?? [];
 
   if (span.kind === 'tool-call' && span.toolCallId) {
     const toolCall = contentParts.find(

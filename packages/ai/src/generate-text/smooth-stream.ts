@@ -58,7 +58,7 @@ export function smoothStream<TOOLS extends ToolSet>({
     'segment' in chunking &&
     typeof chunking.segment === 'function'
   ) {
-    const segmenter = chunking as Intl.Segmenter;
+    const segmenter = chunking;
     detectChunk = (buffer: string) => {
       if (buffer.length === 0) return null;
       const iterator = segmenter.segment(buffer)[Symbol.iterator]();
@@ -117,8 +117,8 @@ export function smoothStream<TOOLS extends ToolSet>({
   return () => {
     let buffer = '';
     let id = '';
-    let type: 'text-delta' | 'reasoning-delta' | undefined = undefined;
-    let providerMetadata: SharedV4ProviderMetadata | undefined = undefined;
+    let type: 'text-delta' | 'reasoning-delta' | undefined;
+    let providerMetadata: SharedV4ProviderMetadata | undefined;
 
     function flushBuffer(
       controller: TransformStreamDefaultController<TextStreamPart<TOOLS>>,

@@ -40,7 +40,9 @@ run(async () => {
     console.log('text:', result.text);
     console.log('finishReason:', result.finishReason);
   } finally {
-    await session?.destroy();
+    if (session && 'destroy' in session) {
+      await session.destroy();
+    }
     await sandboxSession.destroy();
   }
 });

@@ -1,5 +1,5 @@
 import { AISDKError } from '@ai-sdk/provider';
-import { isProviderStreamError } from '@ai-sdk/provider-utils';
+import { isProviderStreamError, isRecord } from '@ai-sdk/provider-utils';
 import { StreamProviderError } from '../error/stream-provider-error';
 
 /**
@@ -15,17 +15,20 @@ export function normalizeStreamProviderError(error: unknown): unknown {
     return error;
   }
 
-  const outer = asRecord(error);
-  if (outer == null) {
+  if (!isRecord(error)) {
     return error;
   }
 
+  const outer = error;
   const providerStreamError = isProviderStreamError(error);
+  const response = isRecord(outer.response) ? outer.response : undefined;
   const details = providerStreamError
     ? outer
-    : (asRecord(asRecord(outer.response)?.error) ??
-      asRecord(outer.error) ??
-      outer);
+    : isRecord(response?.error)
+      ? response.error
+      : isRecord(outer.error)
+        ? outer.error
+        : outer;
 
   if (typeof details.message !== 'string') {
     return error;
@@ -88,12 +91,6 @@ function isRetryableStatusCode(statusCode: number | undefined): boolean {
       statusCode === 429 ||
       statusCode >= 500)
   );
-}
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === 'object' && value != null
-    ? (value as Record<string, unknown>)
-    : undefined;
 }
 
 // `instanceof` misses Error instances created in another JavaScript realm.

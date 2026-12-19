@@ -5,6 +5,11 @@ import {
   type Experimental_SandboxSession,
 } from '@ai-sdk/provider-utils';
 import type { HarnessV1Skill } from '../v1';
+import {
+  MAX_EXISTENCE_CHECK_OUTPUT_LENGTH,
+  MAX_DIAGNOSTIC_OUTPUT_LENGTH,
+} from './sandbox-output-limits';
+import { normalizeSkillNameKey } from './v2/merge-skills';
 import { shellQuote } from './shell-quote';
 
 const SKILLS_MANIFEST_FILENAME = '.ai-sdk-harness-skills.json';
@@ -259,17 +264,26 @@ function projectSkill({
     message: invalidSkillNameMessage,
   });
   const files = new Map<string, string>();
+  const seenFileKeys = new Set<string>([normalizeSkillNameKey('SKILL.md')]);
   files.set('SKILL.md', renderSkillFile({ skill, trailingNewline }));
   for (const file of skill.files ?? []) {
-    files.set(
-      normalizeSkillFilePath({
-        skillName: skill.name,
-        filePath: file.path,
-        mode: filePathMode,
-        message: invalidSkillFilePathMessage,
-      }),
-      file.content,
-    );
+    const normalizedFilePath = normalizeSkillFilePath({
+      skillName: skill.name,
+      filePath: file.path,
+      mode: filePathMode,
+      message: invalidSkillFilePathMessage,
+    });
+    const fileKey = normalizeSkillNameKey(normalizedFilePath);
+    if (seenFileKeys.has(fileKey)) {
+      throw new Error(
+        invalidSkillFilePathMessage({
+          skillName: skill.name,
+          filePath: file.path,
+        }),
+      );
+    }
+    seenFileKeys.add(fileKey);
+    files.set(normalizedFilePath, file.content);
   }
   const projectedFiles = Array.from(files, ([filePath, content]) => ({
     path: filePath,
@@ -379,6 +393,8 @@ async function assertSkillDirectoryAvailable({
   const skillDir = path.posix.join(rootDir, skillName);
   const result = await sandbox.run({
     command: `test ! -e ${shellQuote(skillDir)}`,
+    // Only the exit code matters, never the output.
+    maxOutputLength: MAX_EXISTENCE_CHECK_OUTPUT_LENGTH,
     abortSignal,
   });
   if (result.exitCode !== 0) {
@@ -446,7 +462,12 @@ async function runSandboxCommand({
   abortSignal?: AbortSignal;
   errorMessage: string;
 }): Promise<void> {
-  const result = await sandbox.run({ command, abortSignal });
+  const result = await sandbox.run({
+    command,
+    // The output is only used in the error message below.
+    maxOutputLength: MAX_DIAGNOSTIC_OUTPUT_LENGTH,
+    abortSignal,
+  });
   if (result.exitCode !== 0) {
     throw new Error(
       `${errorMessage} (exit ${result.exitCode})${result.stderr ? `: ${result.stderr}` : ''}`,
@@ -455,10 +476,13 @@ async function runSandboxCommand({
 }
 
 function assertUniqueSkillNames(skills: ReadonlyArray<ProjectedSkill>): void {
-  for (let index = 1; index < skills.length; index++) {
-    if (skills[index - 1]!.name === skills[index]!.name) {
-      throw new Error(`Duplicate skill name: ${skills[index]!.name}`);
+  const seen = new Set<string>();
+  for (const skill of skills) {
+    const key = normalizeSkillNameKey(skill.name);
+    if (seen.has(key)) {
+      throw new Error(`Duplicate skill name: ${skill.name}`);
     }
+    seen.add(key);
   }
 }
 
@@ -526,7 +550,8 @@ function renderSkillFile({
   skill: HarnessV1Skill;
   trailingNewline: boolean;
 }): string {
-  const content = `---\nname: ${skill.name}\ndescription: ${skill.description}\n---\n\n${skill.content}`;
+  // Keep descriptions as data: line breaks must not introduce frontmatter keys.
+  const content = `---\nname: ${skill.name}\ndescription: ${JSON.stringify(skill.description)}\n---\n\n${skill.content}`;
   return trailingNewline ? `${content}\n` : content;
 }
 
