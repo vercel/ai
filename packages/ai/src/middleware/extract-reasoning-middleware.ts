@@ -276,10 +276,9 @@ export function extractReasoningMiddleware({
 
                   if (activeExtraction.isReasoning) {
                     // Emit reasoning-start for empty reasoning blocks (no delta was published).
-                    // This handles both cases:
-                    // - startWithReasoning=false: <think></think> (afterSwitch=true)
-                    // - startWithReasoning=true: immediate </think> (afterSwitch=false)
-                    if (activeExtraction.isFirstReasoning) {
+                    // This handles first empty blocks (startWithReasoning false or true) as well
+                    // as subsequent empty blocks after an earlier non-empty reasoning block.
+                    if (activeExtraction.reasoningId == null) {
                       controller.enqueue({
                         type: 'reasoning-start',
                         id: getReasoningId(),
