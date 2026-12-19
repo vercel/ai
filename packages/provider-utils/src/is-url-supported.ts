@@ -60,6 +60,11 @@ function testRegExpFromStart(pattern: RegExp, value: string): boolean {
     return pattern.test(value);
   }
 
+  // lastIndex can be read-only even when the pattern is not frozen.
+  if (Object.getOwnPropertyDescriptor(pattern, 'lastIndex')?.writable === false) {
+    return new RegExp(pattern).test(value);
+  }
+
   // Global and sticky regexes retain match state in lastIndex.
   // Evaluate from the start without changing caller-owned state.
   const lastIndex = pattern.lastIndex;
