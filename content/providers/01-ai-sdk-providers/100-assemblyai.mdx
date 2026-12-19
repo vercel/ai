@@ -396,6 +396,24 @@ The following provider options are available:
   (works only on `universal-2`); use `keytermsPrompt` instead.
   Optional.
 
+### Transcribing audio from a URL
+
+For audio hosted at an HTTP(S) URL, pass a `URL` to let AssemblyAI fetch the audio directly:
+
+```ts
+import { transcribe } from 'ai';
+import { assemblyai } from '@ai-sdk/assemblyai';
+
+const result = await transcribe({
+  model: assemblyai.transcription('assemblyai-stt-3-7'),
+  audio: new URL('https://example.com/large-audio.mp3'),
+});
+```
+
+The SDK sends the URL as AssemblyAI's `audio_url` without downloading the audio or uploading it to `/v2/upload`.
+The URL must be accessible to AssemblyAI. If AssemblyAI cannot download it, the SDK falls back to its secure local download and upload. Request headers configure the AssemblyAI API request and are not sent to the audio host.
+If you supply a custom `download` function, the SDK downloads the audio with that function and uploads the resulting bytes instead.
+
 ### Speaker diarization and audio-intelligence results
 
 The AI SDK's `transcribe` result exposes `text`, `segments`, `language`, and

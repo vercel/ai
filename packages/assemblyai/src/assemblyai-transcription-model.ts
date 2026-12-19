@@ -1,5 +1,6 @@
 import { getAssemblyAITranscriptionModelEntry } from './assemblyai-model-catalog';
 import {
+  InvalidArgumentError,
   type SharedV4ProviderMetadata,
   type SharedV4Warning,
   type TranscriptionModelV4,
@@ -37,6 +38,20 @@ function isStreamingTranscriptionModelId(modelId: string): boolean {
   return getAssemblyAITranscriptionModelEntry(modelId).capabilities
     .transcription.streaming;
 }
+
+/**
+ * The call options shared by uploaded audio and audio AssemblyAI fetches itself.
+ */
+type AssemblyAITranscriptionCallOptions = Omit<
+  Parameters<TranscriptionModelV4['doGenerate']>[0],
+  'audio' | 'mediaType'
+>;
+
+/**
+ * AssemblyAI's error text when it could not fetch an `audio_url`, e.g.
+ * "Download error, got HTTP 404, Not Found, unable to download <url>. ..."
+ */
+const DOWNLOAD_ERROR_PREFIX = 'Download error';
 
 interface AssemblyAITranscriptionModelConfig extends AssemblyAIConfig {
   _internal?: {
@@ -77,7 +92,7 @@ export class AssemblyAITranscriptionModel implements TranscriptionModelV4 {
 
   private async getArgs({
     providerOptions,
-  }: Parameters<TranscriptionModelV4['doGenerate']>[0]) {
+  }: AssemblyAITranscriptionCallOptions) {
     const warnings: SharedV4Warning[] = [];
 
     // Parse provider options
@@ -275,7 +290,7 @@ export class AssemblyAITranscriptionModel implements TranscriptionModelV4 {
   }
 
   /**
-   * Polls the given transcript until we have a status other than `processing` or `queued`.
+   * Polls the given transcript until its status is `completed` or `error`.
    *
    * @see https://www.assemblyai.com/docs/getting-started/transcribe-an-audio-file#step-33
    */
@@ -330,18 +345,12 @@ export class AssemblyAITranscriptionModel implements TranscriptionModelV4 {
       const transcript =
         assemblyaiTranscriptionResponseSchema.parse(rawTranscript);
 
-      if (transcript.status === 'completed') {
+      if (transcript.status === 'completed' || transcript.status === 'error') {
         return {
           transcript,
           rawTranscript,
           responseHeaders: extractResponseHeaders(response),
         };
-      }
-
-      if (transcript.status === 'error') {
-        throw new Error(
-          `Transcription failed: ${transcript.error ?? 'Unknown error'}`,
-        );
       }
 
       await new Promise(resolve => setTimeout(resolve, pollingInterval));
@@ -351,13 +360,8 @@ export class AssemblyAITranscriptionModel implements TranscriptionModelV4 {
   async doGenerate(
     options: Parameters<TranscriptionModelV4['doGenerate']>[0],
   ): Promise<Awaited<ReturnType<TranscriptionModelV4['doGenerate']>>> {
-    if (isStreamingTranscriptionModelId(this.modelId)) {
-      throw new UnsupportedFunctionalityError({
-        functionality: `non-streaming transcription with ${this.modelId}`,
-      });
-    }
+    this.assertPreRecordedModel();
 
-    const currentDate = this.config._internal?.currentDate?.() ?? new Date();
     // The upload endpoint takes the raw file, so a base64 string is decoded.
     const audio =
       typeof options.audio === 'string'
@@ -385,6 +389,75 @@ export class AssemblyAITranscriptionModel implements TranscriptionModelV4 {
       fetch: this.config.fetch,
     });
 
+    const transcription = await this.transcribeAudioUrl(
+      uploadResponse.upload_url,
+      options,
+    );
+    if ('error' in transcription) {
+      throw new Error(`Transcription failed: ${transcription.error}`);
+    }
+    return transcription.result;
+  }
+
+  async doGenerateFromUrl(
+    options: Parameters<
+      NonNullable<TranscriptionModelV4['doGenerateFromUrl']>
+    >[0],
+  ): Promise<
+    Awaited<ReturnType<NonNullable<TranscriptionModelV4['doGenerateFromUrl']>>>
+  > {
+    this.assertPreRecordedModel();
+
+    const { audio } = options;
+    if (
+      !['https:', 'http:'].includes(audio.protocol) ||
+      audio.username !== '' ||
+      audio.password !== ''
+    ) {
+      throw new InvalidArgumentError({
+        argument: 'audio',
+        message:
+          'AssemblyAI URL transcription requires an HTTP(S) URL without userinfo.',
+      });
+    }
+    // Fetch does not send fragments to the audio host. Preserve that behavior
+    // without changing the caller's URL object.
+    const audioUrl = new URL(audio.href);
+    audioUrl.hash = '';
+
+    const transcription = await this.transcribeAudioUrl(audioUrl.href, options);
+    if ('error' in transcription) {
+      // AssemblyAI could not fetch the URL (not found, blocked, private
+      // network). Let core download it locally and call `doGenerate`.
+      if (transcription.error.startsWith(DOWNLOAD_ERROR_PREFIX)) {
+        return undefined;
+      }
+      throw new Error(`Transcription failed: ${transcription.error}`);
+    }
+    return transcription.result;
+  }
+
+  private assertPreRecordedModel() {
+    if (isStreamingTranscriptionModelId(this.modelId)) {
+      throw new UnsupportedFunctionalityError({
+        functionality: `non-streaming transcription with ${this.modelId}`,
+      });
+    }
+  }
+
+  /**
+   * Submits a transcript for audio AssemblyAI can fetch (an upload URL or the
+   * caller's own URL) and waits for it. A transcript that ends in `error`
+   * returns AssemblyAI's error text, so each caller decides how to report it.
+   */
+  private async transcribeAudioUrl(
+    audioUrl: string,
+    options: AssemblyAITranscriptionCallOptions,
+  ): Promise<
+    | { result: Awaited<ReturnType<TranscriptionModelV4['doGenerate']>> }
+    | { error: string }
+  > {
+    const currentDate = this.config._internal?.currentDate?.() ?? new Date();
     const { body, warnings } = await this.getArgs(options);
 
     const { value: submitResponse } = await postJsonToApi({
@@ -398,7 +471,7 @@ export class AssemblyAITranscriptionModel implements TranscriptionModelV4 {
       ),
       body: {
         ...body,
-        audio_url: uploadResponse.upload_url,
+        audio_url: audioUrl,
       },
       failedResponseHandler: assemblyaiFailedResponseHandler,
       successfulResponseHandler: createJsonResponseHandler(
@@ -414,6 +487,10 @@ export class AssemblyAITranscriptionModel implements TranscriptionModelV4 {
         options.headers,
         options.abortSignal,
       );
+
+    if (transcript.status === 'error') {
+      return { error: transcript.error ?? 'Unknown error' };
+    }
 
     // Surface diarization and audio-intelligence results that the AI SDK's
     // `segments` shape can't represent, keyed under `assemblyai`. Presence is
@@ -447,7 +524,7 @@ export class AssemblyAITranscriptionModel implements TranscriptionModelV4 {
 
     const lastWordEndMs = transcript.words?.at(-1)?.end;
 
-    return {
+    const result = {
       text: transcript.text ?? '',
       // AssemblyAI returns word timings in milliseconds; the AI SDK reports
       // segment timings in seconds.
@@ -474,6 +551,7 @@ export class AssemblyAITranscriptionModel implements TranscriptionModelV4 {
         body: rawTranscript, // Full raw response from final GET request
       },
     };
+    return { result };
   }
 
   async doStream(
