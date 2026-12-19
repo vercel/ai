@@ -1062,4 +1062,45 @@ console.log(text);`,
     websiteUrl: 'https://github-tools.com',
     npmUrl: 'https://www.npmjs.com/package/@github-tools/sdk',
   },
+  {
+    slug: 'vernot',
+    name: 'VERNOT',
+    description:
+      'Signs every tool call and tool result with the agent\'s ML-DSA-44 key (NIST FIPS 204) into a hash chained trail that anyone with the public key can verify offline. Wrap your existing tools in one line; tool names, schemas and behavior stay the same. No API key needed for signing.',
+    packageName: '@vernotprotocol/sdk',
+    tags: ['security', 'verification', 'audit'],
+    installCommand: {
+      pnpm: 'pnpm add @vernotprotocol/sdk',
+      npm: 'npm install @vernotprotocol/sdk',
+      yarn: 'yarn add @vernotprotocol/sdk',
+      bun: 'bun add @vernotprotocol/sdk',
+    },
+    codeExample: `import { generateText, stepCountIs, tool } from 'ai';
+import { openai } from '@ai-sdk/openai';
+import { z } from 'zod';
+import { Trail, loadOrCreateIdentity, vernotTools } from '@vernotprotocol/sdk';
+
+const me = await loadOrCreateIdentity();
+const trail = new Trail({ identity: me, peers: [] });
+
+const getRate = tool({
+  description: 'Freight rate quote between two cities',
+  inputSchema: z.object({ origin: z.string(), destination: z.string() }),
+  execute: async ({ origin, destination }) => ({ origin, destination, rateUsd: 1850 }),
+});
+
+const { text } = await generateText({
+  model: openai('gpt-5-mini'),
+  prompt: 'Quote Chicago to Dallas',
+  tools: vernotTools({ getRate }, trail),
+  stopWhen: stepCountIs(3),
+});
+
+await trail.output(text);
+await trail.flush();
+console.log(trail.records.length, 'signed records');`,
+    docsUrl: 'https://vernot.dev/vercel-ai-sdk.html',
+    websiteUrl: 'https://vernot.dev',
+    npmUrl: 'https://www.npmjs.com/package/@vernotprotocol/sdk',
+  },
 ];
