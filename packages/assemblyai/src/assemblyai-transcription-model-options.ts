@@ -90,6 +90,10 @@ export const assemblyaiTranscriptionModelOptionsSchema = lazySchema(() =>
        */
       languageCode: z.union([z.literal('en'), z.string()]).nullish(),
       /**
+       * Array of language codes for code switching. One value must be 'en'.
+       */
+      languageCodes: z.array(z.string()).nullish(),
+      /**
        * Confidence threshold for language detection.
        */
       languageConfidenceThreshold: z.number().nullish(),
