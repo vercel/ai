@@ -262,6 +262,43 @@ describe('readResponseRecordStream', () => {
     }
   });
 
+  test.each(['cancel', 'abort'])(
+    'clears pending backoff on %s',
+    async action => {
+      vi.useFakeTimers();
+      try {
+        const world = new InMemoryWorld();
+        const controller = new AbortController();
+        const get = vi.spyOn(world.streams, 'get');
+        if (action === 'cancel') {
+          get.mockResolvedValueOnce(
+            new ReadableStream({
+              start(c) {
+                c.close();
+              },
+            }),
+          );
+        } else {
+          get.mockRejectedValueOnce(new Error('temporary outage'));
+        }
+        const stream = readResponseRecordStream({
+          world,
+          session,
+          encryption,
+          startIndex: 0,
+          abortSignal: controller.signal,
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(vi.getTimerCount()).toBe(1);
+        if (action === 'cancel') await stream.cancel();
+        else controller.abort();
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
   test('rejects a truncated frame at the end of a stored stream', async () => {
     const world = new InMemoryWorld();
     await world.streams.write(runId, session.getStreamName(), 'incomplete');

@@ -1,3 +1,4 @@
+import { delay } from '@ai-sdk/provider-utils';
 import type { World } from '@workflow/world';
 import type { HarnessAgentSession } from '../harness-agent-session';
 import type { HarnessAgentStorageEncryption } from './create-storage-encryption';
@@ -233,6 +234,7 @@ export function readResponseRecordStream(options: {
 
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   let unsubscribeLocalTap: (() => void) | undefined;
+  const backoff = new AbortController();
   let ended = false;
   let onAbort = (): void => {};
 
@@ -248,6 +250,7 @@ export function readResponseRecordStream(options: {
    */
   const release = (): void => {
     ended = true;
+    backoff.abort();
     abortSignal?.removeEventListener('abort', onAbort);
     unsubscribeLocalTap?.();
     unsubscribeLocalTap = undefined;
@@ -368,9 +371,7 @@ export function readResponseRecordStream(options: {
               return await request();
             } catch (error) {
               if (isEnded() || attempt >= 3) throw error;
-              await new Promise(resolve =>
-                setTimeout(resolve, 100 * 2 ** attempt),
-              );
+              await delay(100 * 2 ** attempt, { abortSignal: backoff.signal });
               if (isEnded()) throw error;
             }
           }
@@ -457,7 +458,7 @@ export function readResponseRecordStream(options: {
             );
           }
           // A remote connection can expire while the World stream is open.
-          await new Promise(resolve => setTimeout(resolve, retryDelay));
+          await delay(retryDelay, { abortSignal: backoff.signal });
           retryDelay = Math.min(2000, retryDelay * 2);
         }
         close();
