@@ -499,8 +499,8 @@ include `readOnlyHint: true` or `idempotentHint: true`. Other tools are retried
 only when the error shows that the request never reached the server, such as a
 refused connection with a top-level `code` of `ECONNREFUSED`,
 `ConnectionRefused`, or `FailedToOpenSocket`. Some transports, including Node.js
-fetch, can put the code on `error.cause` instead. In that case the client cannot
-confirm that the request was never sent and skips the retry.
+fetch, can put the code on `error.cause` instead. A nested code alone does
+not trigger retries, even for read-only or idempotent tools.
 
 Annotations are read from the definitions used by `tools()` and
 `toolsFromDefinitions()`. Direct `callTool()` calls have no tool definition, so

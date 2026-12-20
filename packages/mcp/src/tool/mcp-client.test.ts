@@ -325,6 +325,7 @@ class FailsFirstToolCallTransport implements MCPTransport {
       | 'unlisted-http'
       | 'network'
       | 'connection-refused'
+      | 'nested-connection-refused'
       | 'invalid-params'
       | 'auth'
       | 'tool-result-error',
@@ -399,6 +400,12 @@ class FailsFirstToolCallTransport implements MCPTransport {
         if (this.failure === 'network') {
           throw Object.assign(new Error('connection reset'), {
             code: 'ECONNRESET',
+          });
+        }
+
+        if (this.failure === 'nested-connection-refused') {
+          throw new TypeError('fetch failed', {
+            cause: { code: 'ECONNREFUSED' },
           });
         }
 
@@ -1767,7 +1774,9 @@ describe('MCPClient', () => {
   });
 
   it('should not retry tool calls by default', async () => {
-    const transport = new FailsFirstToolCallTransport('transient-http');
+    const transport = new FailsFirstToolCallTransport('transient-http', {
+      readOnlyHint: true,
+    });
     client = await createMCPClient({
       transport,
     });
@@ -1871,6 +1880,23 @@ describe('MCPClient', () => {
     },
   );
 
+  it('should not retry a read-only tool based on a nested error code alone', async () => {
+    const transport = new FailsFirstToolCallTransport(
+      'nested-connection-refused',
+      { readOnlyHint: true },
+    );
+    client = await createMCPClient({ transport, maxRetries: 1 });
+    const tools = await client.tools();
+
+    await expect(
+      tools['retry-tool'].execute(
+        { value: 'test' },
+        { messages: [], toolCallId: '1', context: {} },
+      ),
+    ).rejects.toThrow('fetch failed');
+    expect(transport.toolCallAttempts).toBe(1);
+  });
+
   it('should retry a tool call without annotations when the connection was refused', async () => {
     vi.useFakeTimers();
     const transport = new FailsFirstToolCallTransport('connection-refused');
@@ -1931,7 +1957,9 @@ describe('MCPClient', () => {
   });
 
   it('should not retry HTTP status codes outside the default retry list', async () => {
-    const transport = new FailsFirstToolCallTransport('unlisted-http');
+    const transport = new FailsFirstToolCallTransport('unlisted-http', {
+      readOnlyHint: true,
+    });
     client = await createMCPClient({
       transport,
       maxRetries: 2,
@@ -1949,7 +1977,9 @@ describe('MCPClient', () => {
   });
 
   it('should not retry invalid argument JSON-RPC errors', async () => {
-    const transport = new FailsFirstToolCallTransport('invalid-params');
+    const transport = new FailsFirstToolCallTransport('invalid-params', {
+      readOnlyHint: true,
+    });
     client = await createMCPClient({
       transport,
       maxRetries: 2,
@@ -1967,7 +1997,9 @@ describe('MCPClient', () => {
   });
 
   it('should not retry auth failures', async () => {
-    const transport = new FailsFirstToolCallTransport('auth');
+    const transport = new FailsFirstToolCallTransport('auth', {
+      readOnlyHint: true,
+    });
     client = await createMCPClient({
       transport,
       maxRetries: 2,
@@ -1985,7 +2017,9 @@ describe('MCPClient', () => {
   });
 
   it('should not retry successful MCP tool results with isError', async () => {
-    const transport = new FailsFirstToolCallTransport('tool-result-error');
+    const transport = new FailsFirstToolCallTransport('tool-result-error', {
+      readOnlyHint: true,
+    });
     client = await createMCPClient({
       transport,
       maxRetries: 2,
