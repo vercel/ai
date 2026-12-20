@@ -15,6 +15,17 @@ export function wrapGatewayError(error: unknown): unknown {
   const isInvalidApiKey = error.credentialStatus === 'invalid_api_key';
   const isProductionEnv = process?.env.NODE_ENV === 'production';
 
+  // Errors from older Gateway versions may not report credential status.
+  if (!isInvalidApiKey && error.credentialStatus !== 'missing_credentials') {
+    const message = `Unauthenticated request to AI Gateway. Learn more: ${moreInfoURL}`;
+    return isProductionEnv
+      ? new AISDKError({ name: 'GatewayError', message, cause: error })
+      : Object.assign(new Error(message), {
+          name: 'GatewayAuthenticationError',
+          cause: error,
+        });
+  }
+
   if (isProductionEnv) {
     return new AISDKError({
       name: 'GatewayError',

@@ -29,6 +29,21 @@ describe('wrapGatewayError', () => {
     expect(wrapGatewayError(error)).toBe(error);
   });
 
+  it.each(['development', 'production'])(
+    'keeps an unknown credential status neutral in %s',
+    env => {
+      vi.stubEnv('NODE_ENV', env);
+      const original = new GatewayAuthenticationError();
+      const wrapped = wrapGatewayError(original) as Error;
+      expect(wrapped.message).toContain(
+        'Unauthenticated request to AI Gateway',
+      );
+      expect(wrapped.message).not.toContain('not found');
+      expect(wrapped.message).not.toContain('rejected');
+      expect(wrapped.cause).toBe(original);
+    },
+  );
+
   describe('in development', () => {
     it('links straight to key creation when credentials are missing', () => {
       vi.stubEnv('NODE_ENV', 'development');
