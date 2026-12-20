@@ -10,7 +10,7 @@ description: Learn how to use Membase long-term memory with the AI SDK.
 Features include:
 
 - Three memory tools: `membase_search`, `membase_save`, and `membase_profile`
-- Works with `generateText`, `streamText`, and `ToolLoopAgent`, on AI SDK 6 and 7
+- Works with `generateText`, `streamText`, and `ToolLoopAgent` on AI SDK 7
 - Every search result names the Memory it came from, so the model can cite it
 - Saving happens only when the user asks; there is no delete tool
 - Hosted, or on your machine with the local engine
@@ -47,7 +47,7 @@ const { text } = await generateText({
   model: openai('gpt-6-astra'),
   tools: membaseTools({ apiKey: process.env.MEMBASE_API_KEY }),
   stopWhen: isStepCount(5),
-  system: 'You are a helpful assistant with long-term memory.',
+  instructions: 'You are a helpful assistant with long-term memory.',
   prompt: 'What do you remember about my current projects?',
 });
 ```
@@ -98,7 +98,7 @@ export async function POST(req: Request) {
     model: openai('gpt-6-astra'),
     tools: membaseTools({ apiKey }),
     stopWhen: isStepCount(5),
-    system: 'You are a helpful assistant with long-term memory.',
+    instructions: 'You are a helpful assistant with long-term memory.',
     messages: await convertToModelMessages(messages),
   });
 
