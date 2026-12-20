@@ -556,6 +556,40 @@ describe('tool discovery from message history', () => {
     ).toEqual(['search', 'getWeather']);
   });
 
+  it('ignores search matches returned by a code tool', () => {
+    expect(
+      loaded([
+        {
+          role: 'assistant',
+          content: [
+            {
+              type: 'tool-call',
+              toolName: 'code',
+              toolCallId: 'c',
+              input: {
+                code: "return await tools.search({ query: 'weather' })",
+              },
+            },
+          ],
+        },
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-result',
+              toolName: 'code',
+              toolCallId: 'c',
+              output: {
+                type: 'json',
+                value: { tools: [{ name: 'getWeather' }] },
+              },
+            },
+          ],
+        },
+      ]),
+    ).toEqual(['search']);
+  });
+
   const call: ModelMessage = {
     role: 'assistant',
     content: [

@@ -74,9 +74,7 @@ export function createToolSearchState({
       return;
     }
 
-    // Tools found or successfully called earlier in the conversation stay loaded, so a new
-    // generation sends the same tool list as the last step of the previous one
-    // and keeps the provider's cached prompt prefix.
+    // Restore deferred tools from direct search results and successful direct calls.
     for (const name of findLoadedToolNames(messages, tools)) {
       discovered.add(name);
     }

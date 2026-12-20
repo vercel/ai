@@ -76,11 +76,15 @@ step, it receives the updated capability catalog and can call
 
 In both modes, search loads up to five matches by default, respects `activeTools`
 and caller routing, and keeps discovered tools available for the rest of the
-generation. When you pass previous messages to `generateText` or
-`streamText`, the next turn also loads tools listed in earlier search results
-and tools with a successful call and matching result in those messages.
+generation.
 MCP client tools work too: add `deferLoading: true` to the tools returned by
 `client.tools()`.
+
+When you pass previous messages to `generateText` or `streamText`, the next
+turn restores deferred tools listed in direct search results or used in
+successful direct calls with matching results. In the code mode example,
+the history records only the `code` call and its result. The model needs to
+search again on the next turn to discover `weather`.
 
 Set `maxResults` to change the number of matching tools loaded per search:
 
