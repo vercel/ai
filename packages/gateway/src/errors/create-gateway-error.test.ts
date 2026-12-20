@@ -28,7 +28,7 @@ describe('Valid error responses', () => {
     });
 
     expect(error).toBeInstanceOf(GatewayAuthenticationError);
-    expect(error.message).toContain('No authentication provided');
+    expect(error.message).toContain('Authentication failed');
     expect(error.statusCode).toBe(401);
     expect(error.type).toBe('authentication_error');
   });
@@ -329,7 +329,7 @@ describe('Error response edge cases', () => {
       defaultMessage: 'Custom default message',
     });
 
-    expect(error.message).toContain('No authentication provided'); // Uses contextual message
+    expect(error.message).toContain('Authentication failed');
   });
 
   it('should use defaultMessage when response message is null', async () => {
@@ -573,7 +573,7 @@ describe('Complex scenarios', () => {
     });
 
     expect(error).toBeInstanceOf(GatewayAuthenticationError);
-    expect(error.message).toContain('No authentication provided');
+    expect(error.message).toContain('Authentication failed');
   });
 
   it('should preserve error properties correctly', async () => {
@@ -745,7 +745,7 @@ describe('authentication_error with authMethod context', () => {
     expect(error.statusCode).toBe(401);
   });
 
-  it('should create contextual error without authMethod context', async () => {
+  it('leaves credential status unknown without authMethod context', async () => {
     const error = await createGatewayErrorFromResponse({
       response: {
         error: {
@@ -757,7 +757,10 @@ describe('authentication_error with authMethod context', () => {
     });
 
     expect(error).toBeInstanceOf(GatewayAuthenticationError);
-    expect(error.message).toContain('No authentication provided');
+    expect(error.message).toContain('Authentication failed');
+    expect(
+      (error as GatewayAuthenticationError).credentialStatus,
+    ).toBeUndefined();
     expect(error.statusCode).toBe(401);
   });
 });

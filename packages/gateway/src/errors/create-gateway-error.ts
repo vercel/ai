@@ -82,6 +82,14 @@ export async function createGatewayErrorFromResponse({
 
   switch (errorType) {
     case 'authentication_error':
+      if (authMethod == null) {
+        return new GatewayAuthenticationError({
+          statusCode,
+          cause,
+          generationId,
+        });
+      }
+
       return GatewayAuthenticationError.createContextualError({
         apiKeyProvided: authMethod === 'api-key',
         oidcTokenProvided: authMethod === 'oidc',

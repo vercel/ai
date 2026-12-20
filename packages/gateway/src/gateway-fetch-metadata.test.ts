@@ -324,7 +324,8 @@ describe('GatewayFetchMetadata', () => {
       } catch (error) {
         expect(GatewayAuthenticationError.isInstance(error)).toBe(true);
         const authError = error as GatewayAuthenticationError;
-        expect(authError.message).toContain('No authentication provided');
+        expect(authError.message).toContain('Authentication failed');
+        expect(authError.credentialStatus).toBeUndefined();
         expect(authError.type).toBe('authentication_error');
         expect(authError.statusCode).toBe(401);
       }
@@ -350,7 +351,8 @@ describe('GatewayFetchMetadata', () => {
       } catch (error) {
         expect(GatewayAuthenticationError.isInstance(error)).toBe(true);
         const authError = error as GatewayAuthenticationError;
-        expect(authError.message).toContain('No authentication provided');
+        expect(authError.message).toContain('Authentication failed');
+        expect(authError.credentialStatus).toBeUndefined();
         expect(authError.type).toBe('authentication_error');
         expect(authError.statusCode).toBe(403);
       }
@@ -805,7 +807,8 @@ describe('GatewayFetchMetadata', () => {
       } catch (error) {
         expect(GatewayAuthenticationError.isInstance(error)).toBe(true);
         const authError = error as GatewayAuthenticationError;
-        expect(authError.message).toContain('No authentication provided');
+        expect(authError.message).toContain('Authentication failed');
+        expect(authError.credentialStatus).toBeUndefined();
         expect(authError.type).toBe('authentication_error');
         expect(authError.statusCode).toBe(403);
       }
