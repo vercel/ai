@@ -2362,6 +2362,69 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
 
     const generateId = this.generateId;
 
+    function finishToolCall(
+      contentBlock: Extract<
+        (typeof contentBlocks)[number],
+        { type: 'tool-call' }
+      >,
+      controller: TransformStreamDefaultController<LanguageModelV4StreamPart>,
+    ) {
+      controller.enqueue({
+        type: 'tool-input-end',
+        id: contentBlock.toolCallId,
+      });
+
+      // For code_execution, inject 'programmatic-tool-call' type
+      // when input has { code } format (programmatic tool calling)
+      let finalInput = contentBlock.input === '' ? '{}' : contentBlock.input;
+      if (contentBlock.providerToolName === 'code_execution') {
+        try {
+          const parsed = secureJsonParse(finalInput);
+          if (
+            parsed != null &&
+            typeof parsed === 'object' &&
+            'code' in parsed &&
+            !('type' in parsed)
+          ) {
+            finalInput = JSON.stringify({
+              type: 'programmatic-tool-call',
+              ...parsed,
+            });
+          }
+        } catch {
+          // ignore parse errors, use original input
+        }
+      }
+
+      controller.enqueue({
+        type: 'tool-call',
+        toolCallId: contentBlock.toolCallId,
+        toolName: contentBlock.toolName,
+        input: finalInput,
+        providerExecuted: contentBlock.providerExecuted,
+        // Specific 'web_fetch' or 'web_search' tools may need code execution, which the Anthropic API
+        // implicitly allows. In this scenario, we need to allow 'code_execution' tool calls even if the
+        // tool was not explicitly provided. We therefore bypass the general validation by marking the
+        // tool as dynamic.
+        ...(markCodeExecutionDynamic &&
+        contentBlock.providerToolName === 'code_execution'
+          ? { dynamic: true }
+          : {}),
+        ...((contentBlock.caller || contentBlock.toolset) && {
+          providerMetadata: {
+            anthropic: {
+              ...(contentBlock.toolset && {
+                toolsetName: contentBlock.toolset.name,
+              }),
+              ...(contentBlock.caller && {
+                caller: contentBlock.caller,
+              }),
+            },
+          },
+        }),
+      });
+    }
+
     const transformedStream = response.pipeThrough(
       new TransformStream<
         ParseResult<InferSchema<typeof anthropicChunkSchema>>,
@@ -3072,61 +3135,7 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
                         });
                       }
 
-                      controller.enqueue({
-                        type: 'tool-input-end',
-                        id: contentBlock.toolCallId,
-                      });
-
-                      // For code_execution, inject 'programmatic-tool-call' type
-                      // when input has { code } format (programmatic tool calling)
-                      let finalInput =
-                        contentBlock.input === '' ? '{}' : contentBlock.input;
-                      if (contentBlock.providerToolName === 'code_execution') {
-                        try {
-                          const parsed = secureJsonParse(finalInput);
-                          if (
-                            parsed != null &&
-                            typeof parsed === 'object' &&
-                            'code' in parsed &&
-                            !('type' in parsed)
-                          ) {
-                            finalInput = JSON.stringify({
-                              type: 'programmatic-tool-call',
-                              ...parsed,
-                            });
-                          }
-                        } catch {
-                          // ignore parse errors, use original input
-                        }
-                      }
-
-                      controller.enqueue({
-                        type: 'tool-call',
-                        toolCallId: contentBlock.toolCallId,
-                        toolName: contentBlock.toolName,
-                        input: finalInput,
-                        providerExecuted: contentBlock.providerExecuted,
-                        // Specific 'web_fetch' or 'web_search' tools may need code execution, which the Anthropic API
-                        // implicitly allows. In this scenario, we need to allow 'code_execution' tool calls even if the
-                        // tool was not explicitly provided. We therefore bypass the general validation by marking the
-                        // tool as dynamic.
-                        ...(markCodeExecutionDynamic &&
-                        contentBlock.providerToolName === 'code_execution'
-                          ? { dynamic: true }
-                          : {}),
-                        ...((contentBlock.caller || contentBlock.toolset) && {
-                          providerMetadata: {
-                            anthropic: {
-                              ...(contentBlock.toolset && {
-                                toolsetName: contentBlock.toolset.name,
-                              }),
-                              ...(contentBlock.caller && {
-                                caller: contentBlock.caller,
-                              }),
-                            },
-                          },
-                        }),
-                      });
+                      finishToolCall(contentBlock, controller);
                     }
                     break;
                 }
@@ -3433,6 +3442,21 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
             }
 
             case 'message_delta': {
+              // At the output limit Anthropic can omit content_block_stop.
+              // Preserve partial client inputs for validation and reporting.
+              if (value.delta.stop_reason === 'max_tokens') {
+                for (const [index, block] of Object.entries(contentBlocks)) {
+                  if (
+                    block.type === 'tool-call' &&
+                    !block.providerExecuted &&
+                    block.toolset == null
+                  ) {
+                    finishToolCall(block, controller);
+                    delete contentBlocks[Number(index)];
+                  }
+                }
+              }
+
               if (
                 value.usage.input_tokens != null &&
                 usage.input_tokens !== value.usage.input_tokens
