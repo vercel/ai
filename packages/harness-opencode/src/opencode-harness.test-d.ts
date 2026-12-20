@@ -1,21 +1,25 @@
-import type { SandboxChannelReconnectOptions } from '@ai-sdk/harness/utils';
+import type { HarnessV2 } from '@ai-sdk/harness';
 import { describe, expectTypeOf, test } from 'vitest';
-import { createOpenCode, type OpenCodeHarnessSettings } from './index';
+import {
+  createOpenCode,
+  openCode,
+  type OpenCodeHarnessSettings,
+} from './index';
 
-describe('OpenCodeHarnessSettings', () => {
-  test('accepts sandbox bridge reconnect settings', () => {
+describe('createOpenCode types', () => {
+  test('createOpenCode returns a HarnessV2 adapter', () => {
+    expectTypeOf(createOpenCode()).toExtend<HarnessV2>();
+    expectTypeOf(openCode).toExtend<HarnessV2>();
+  });
+
+  test('createOpenCode accepts OpenCodeHarnessSettings', () => {
     const settings: OpenCodeHarnessSettings = {
-      reconnect: {
-        maxElapsedMs: 120_000,
-        initialDelayMs: 100,
-        maxDelayMs: 5_000,
-      },
+      openCodeConfig: { logLevel: 'WARN' },
+      provider: 'anthropic',
     };
+    expectTypeOf(createOpenCode(settings)).toExtend<HarnessV2>();
 
-    createOpenCode(settings);
-
-    expectTypeOf(settings.reconnect).toEqualTypeOf<
-      SandboxChannelReconnectOptions | undefined
-    >();
+    // @ts-expect-error - provider must be a string
+    createOpenCode({ provider: 123 });
   });
 });

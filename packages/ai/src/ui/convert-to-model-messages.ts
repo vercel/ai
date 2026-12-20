@@ -5,6 +5,7 @@ import {
   type CustomPart,
   type FilePart,
   type ModelMessage,
+  type ProviderOptions,
   type TextPart,
   type ToolApprovalResponse,
   type ToolResultPart,
@@ -126,12 +127,12 @@ export async function convertToModelMessages<UI_MESSAGE extends UIMessage>(
           (part): part is TextUIPart => part.type === 'text',
         );
 
-        const providerMetadata = textParts.reduce((acc, part) => {
+        const providerMetadata: ProviderOptions = {};
+        for (const part of textParts) {
           if (part.providerMetadata != null) {
-            return { ...acc, ...part.providerMetadata };
+            Object.assign(providerMetadata, part.providerMetadata);
           }
-          return acc;
-        }, {});
+        }
 
         modelMessages.push({
           role: 'system',
@@ -148,34 +149,8 @@ export async function convertToModelMessages<UI_MESSAGE extends UIMessage>(
           role: 'user',
           content: message.parts
             .map((part): TextPart | FilePart | undefined => {
-              // Process text parts
-              if (isTextUIPart(part)) {
-                return {
-                  type: 'text' as const,
-                  text: part.text,
-                  ...(part.providerMetadata != null
-                    ? { providerOptions: part.providerMetadata }
-                    : {}),
-                };
-              }
-
-              // Process file parts
-              if (isFileUIPart(part)) {
-                return {
-                  type: 'file' as const,
-                  mediaType: part.mediaType,
-                  filename: part.filename,
-                  data:
-                    part.providerReference != null
-                      ? {
-                          type: 'reference' as const,
-                          reference: part.providerReference,
-                        }
-                      : { type: 'url' as const, url: new URL(part.url) },
-                  ...(part.providerMetadata != null
-                    ? { providerOptions: part.providerMetadata }
-                    : {}),
-                };
+              if (isTextUIPart(part) || isFileUIPart(part)) {
+                return convertUserContentUIPart(part);
               }
 
               // Process data parts with converter if provided
@@ -335,9 +310,7 @@ export async function convertToModelMessages<UI_MESSAGE extends UIMessage>(
                   }
                 }
               } else if (isDataUIPart(part)) {
-                const dataPart = options?.convertDataPart?.(
-                  part as DataUIPart<InferUIMessageData<UI_MESSAGE>>,
-                );
+                const dataPart = options?.convertDataPart?.(part);
 
                 if (dataPart != null) {
                   content.push(dataPart);
@@ -481,6 +454,13 @@ export async function convertToModelMessages<UI_MESSAGE extends UIMessage>(
               block.push(part as (typeof block)[number]);
             } else if (part.type === 'step-start') {
               await processBlock();
+            } else if (part.type === 'steering-message') {
+              // steering messages were added to the run between two steps:
+              await processBlock();
+              modelMessages.push({
+                role: 'user',
+                content: part.parts.map(convertUserContentUIPart),
+              });
             }
           }
 
@@ -503,4 +483,31 @@ export async function convertToModelMessages<UI_MESSAGE extends UIMessage>(
   }
 
   return modelMessages;
+}
+
+function convertUserContentUIPart(
+  part: TextUIPart | FileUIPart,
+): TextPart | FilePart {
+  if (part.type === 'text') {
+    return {
+      type: 'text',
+      text: part.text,
+      ...(part.providerMetadata != null
+        ? { providerOptions: part.providerMetadata }
+        : {}),
+    };
+  }
+
+  return {
+    type: 'file',
+    mediaType: part.mediaType,
+    filename: part.filename,
+    data:
+      part.providerReference != null
+        ? { type: 'reference', reference: part.providerReference }
+        : { type: 'url', url: new URL(part.url) },
+    ...(part.providerMetadata != null
+      ? { providerOptions: part.providerMetadata }
+      : {}),
+  };
 }

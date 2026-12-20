@@ -1,5 +1,394 @@
 # @ai-sdk/devtools
 
+## 1.0.109
+
+### Patch Changes
+
+- Updated dependencies [824f1f5]
+- Updated dependencies [bb46f0c]
+  - ai@7.1.15
+
+## 1.0.108
+
+### Patch Changes
+
+- Updated dependencies [808ed47]
+- Updated dependencies [d4d07c1]
+- Updated dependencies [85e5691]
+- Updated dependencies [94e47c0]
+- Updated dependencies [74b142e]
+- Updated dependencies [81bdf5a]
+- Updated dependencies [38a108e]
+- Updated dependencies [298c5ff]
+  - ai@7.1.14
+  - @ai-sdk/provider-utils@5.0.96
+
+## 1.0.107
+
+### Patch Changes
+
+- Updated dependencies [24f345b]
+  - ai@7.1.13
+
+## 1.0.106
+
+### Patch Changes
+
+- Updated dependencies [56dde4b]
+- Updated dependencies [56dde4b]
+  - ai@7.1.12
+
+## 1.0.105
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - ai@7.1.11
+  - @ai-sdk/provider-utils@5.0.95
+
+## 1.0.104
+
+### Patch Changes
+
+- ai@7.1.10
+
+## 1.0.103
+
+### Patch Changes
+
+- Updated dependencies [105c6d3]
+  - ai@7.1.9
+
+## 1.0.102
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [8f17ea9]
+- Updated dependencies [96916f5]
+- Updated dependencies [ea7d695]
+- Updated dependencies [1a4307a]
+- Updated dependencies [759022f]
+- Updated dependencies [05fc2d1]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+  - ai@7.1.8
+
+## 1.0.101
+
+### Patch Changes
+
+- ai@7.1.7
+
+## 1.0.100
+
+### Patch Changes
+
+- Updated dependencies [0aa9b3f]
+- Updated dependencies [f91a433]
+  - ai@7.1.6
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/provider-utils@5.0.93
+
+## 1.0.99
+
+### Patch Changes
+
+- 958a7bf: refactor: consolidate duplicate `isRecord` type guards
+- Updated dependencies [958a7bf]
+- Updated dependencies [9ac8756]
+- Updated dependencies [d18fcc9]
+- Updated dependencies [8f41d40]
+- Updated dependencies [2a7964a]
+  - ai@7.1.5
+  - @ai-sdk/provider-utils@5.0.92
+
+## 1.0.98
+
+### Patch Changes
+
+- 93b8ff6: chore: remove unnecessary type arguments
+- Updated dependencies [c1966ec]
+- Updated dependencies [93b8ff6]
+  - ai@7.1.4
+
+## 1.0.97
+
+### Patch Changes
+
+- Updated dependencies [8706855]
+- Updated dependencies [f4b9fb9]
+- Updated dependencies [654dd0d]
+- Updated dependencies [bbcb309]
+- Updated dependencies [c7e6ee8]
+  - ai@7.1.3
+
+## 1.0.96
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [f6c4ee4]
+- Updated dependencies [4c55494]
+  - ai@7.1.2
+
+## 1.0.95
+
+### Patch Changes
+
+- Updated dependencies [b039b9a]
+  - ai@7.1.1
+
+## 1.0.94
+
+### Patch Changes
+
+- Updated dependencies [0a479ef]
+- Updated dependencies [38fc845]
+  - ai@7.1.0
+
+## 1.0.93
+
+### Patch Changes
+
+- ai@7.0.189
+
+## 1.0.92
+
+### Patch Changes
+
+- ai@7.0.188
+
+## 1.0.91
+
+### Patch Changes
+
+- Updated dependencies [db4d3bd]
+- Updated dependencies [8246e9a]
+- Updated dependencies [f958ef0]
+- Updated dependencies [317a048]
+- Updated dependencies [a13a1da]
+  - ai@7.0.187
+  - @ai-sdk/provider@4.0.40
+
+## 1.0.90
+
+### Patch Changes
+
+- ai@7.0.186
+
+## 1.0.89
+
+### Patch Changes
+
+- ai@7.0.185
+
+## 1.0.88
+
+### Patch Changes
+
+- ai@7.0.184
+
+## 1.0.87
+
+### Patch Changes
+
+- ai@7.0.183
+
+## 1.0.86
+
+### Patch Changes
+
+- Updated dependencies [ac22e59]
+  - ai@7.0.182
+
+## 1.0.85
+
+### Patch Changes
+
+- d644053: fix(devtools): update @hono/node-server dependency from 1.19.15 to 2.1.6 to address GHSA-rmxm-3fg6-px4f
+  - ai@7.0.181
+
+## 1.0.84
+
+### Patch Changes
+
+- Updated dependencies [d834c5b]
+- Updated dependencies [7760e33]
+- Updated dependencies [28d17e6]
+- Updated dependencies [797dc02]
+  - ai@7.0.181
+
+## 1.0.83
+
+### Patch Changes
+
+- ai@7.0.180
+
+## 1.0.82
+
+### Patch Changes
+
+- Updated dependencies [7e55599]
+  - ai@7.0.179
+
+## 1.0.81
+
+### Patch Changes
+
+- 239b95b: Restrict the DevTools storage directory and database to owner-only permissions, including existing storage, before writing potentially sensitive prompts and responses.
+
+  Reject symlinked, hard-linked, unowned, or unsafe shared storage before changing permissions or writing, and verify the opened database before updating it through the same file handle.
+
+- Updated dependencies [0b8cbfa]
+- Updated dependencies [6815153]
+- Updated dependencies [15bfd6b]
+- Updated dependencies [15bfd6b]
+- Updated dependencies [2613bb4]
+- Updated dependencies [63593a7]
+  - ai@7.0.178
+
+## 1.0.80
+
+### Patch Changes
+
+- Updated dependencies [e403988]
+- Updated dependencies [b792b56]
+  - ai@7.0.177
+
+## 1.0.79
+
+### Patch Changes
+
+- ai@7.0.176
+
+## 1.0.78
+
+### Patch Changes
+
+- ai@7.0.175
+
+## 1.0.77
+
+### Patch Changes
+
+- Updated dependencies [3bea041]
+- Updated dependencies [30d35eb]
+- Updated dependencies [fab7478]
+- Updated dependencies [10ff0b1]
+- Updated dependencies [718824c]
+- Updated dependencies [d99098a]
+  - ai@7.0.174
+  - @ai-sdk/provider@4.0.39
+
+## 1.0.76
+
+### Patch Changes
+
+- Updated dependencies [3c09e00]
+- Updated dependencies [f43ee39]
+- Updated dependencies [7ce7ffc]
+- Updated dependencies [f6809e3]
+- Updated dependencies [2559173]
+- Updated dependencies [f1de9cb]
+  - ai@7.0.173
+
+## 1.0.75
+
+### Patch Changes
+
+- Updated dependencies [79d2004]
+  - ai@7.0.172
+
+## 1.0.74
+
+### Patch Changes
+
+- Updated dependencies [11323f9]
+- Updated dependencies [2ebc78b]
+- Updated dependencies [cb4fa52]
+- Updated dependencies [ceeee29]
+- Updated dependencies [1a94af3]
+  - ai@7.0.171
+  - @ai-sdk/provider@4.0.38
+
+## 1.0.73
+
+### Patch Changes
+
+- Updated dependencies [91a67c2]
+- Updated dependencies [84b1cb0]
+  - ai@7.0.170
+
+## 1.0.72
+
+### Patch Changes
+
+- Updated dependencies [4311fa1]
+- Updated dependencies [d9dd2b7]
+  - ai@7.0.169
+
+## 1.0.71
+
+### Patch Changes
+
+- Updated dependencies [65aa669]
+- Updated dependencies [8585d7e]
+  - ai@7.0.168
+
+## 1.0.70
+
+### Patch Changes
+
+- Updated dependencies [9f37b45]
+- Updated dependencies [404ce3b]
+  - ai@7.0.167
+
+## 1.0.69
+
+### Patch Changes
+
+- ai@7.0.166
+
+## 1.0.68
+
+### Patch Changes
+
+- Updated dependencies [883fcde]
+- Updated dependencies [6d21e8e]
+- Updated dependencies [c70adf6]
+  - ai@7.0.165
+  - @ai-sdk/provider@4.0.37
+
+## 1.0.67
+
+### Patch Changes
+
+- ai@7.0.164
+
+## 1.0.66
+
+### Patch Changes
+
+- Updated dependencies [5d18351]
+- Updated dependencies [8da48db]
+- Updated dependencies [fd7e8a7]
+- Updated dependencies [36802d4]
+- Updated dependencies [933dae3]
+- Updated dependencies [e0143b0]
+- Updated dependencies [934100c]
+- Updated dependencies [c389374]
+- Updated dependencies [892af4d]
+- Updated dependencies [892af4d]
+- Updated dependencies [1a1da8d]
+- Updated dependencies [41465fd]
+- Updated dependencies [9754014]
+- Updated dependencies [4bb73b0]
+- Updated dependencies [2e44144]
+  - ai@7.0.163
+  - @ai-sdk/provider@4.0.36
+
 ## 1.0.65
 
 ### Patch Changes

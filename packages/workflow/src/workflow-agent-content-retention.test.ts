@@ -71,7 +71,7 @@ describe('WorkflowAgent.stream content retention', () => {
       onEnd,
     });
 
-    const step = result.steps[0]!;
+    const step = result.steps[0];
     expect(step.content).toEqual([
       source,
       expect.objectContaining({
@@ -173,7 +173,7 @@ describe('WorkflowAgent.stream content retention', () => {
       onStepEnd,
     });
 
-    const step = result.steps[0]!;
+    const step = result.steps[0];
     expect(step.content[0]).toEqual(customPart);
     expect(onStepEnd).toHaveBeenCalledWith(step);
 

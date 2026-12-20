@@ -1,3 +1,4 @@
+import { getFalVideoModelEntry } from './fal-model-catalog';
 import {
   AISDKError,
   APICallError,
@@ -44,7 +45,8 @@ export class FalVideoModel implements VideoModelV4 {
   }
 
   private get normalizedModelId(): string {
-    return this.modelId.replace(/^fal-ai\//, '').replace(/^fal\//, '');
+    return getFalVideoModelEntry(this.modelId).requestConfig.video
+      .normalizedModelId;
   }
 
   constructor(
@@ -147,11 +149,11 @@ export class FalVideoModel implements VideoModelV4 {
     body: Record<string, unknown>;
     falOptions: FalVideoModelOptions | undefined;
   }> {
-    const falOptions = (await parseProviderOptions({
+    const falOptions = await parseProviderOptions({
       provider: 'fal',
       providerOptions: options.providerOptions,
       schema: falVideoModelOptionsSchema,
-    })) as FalVideoModelOptions | undefined;
+    });
 
     const body: Record<string, unknown> = {};
 

@@ -1,5 +1,340 @@
 # @ai-sdk/google
 
+## 4.0.146
+
+### Patch Changes
+
+- 86e3054: Add Gemini Helium with minimal through xhigh thinking levels and support automatic video processing in the Google APIs.
+
+## 4.0.145
+
+### Patch Changes
+
+- ac1553b: feat(google): support request-level `cacheControl` provider option
+- Updated dependencies [d4d07c1]
+- Updated dependencies [38a108e]
+  - @ai-sdk/provider-utils@5.0.96
+
+## 4.0.144
+
+### Patch Changes
+
+- afb8e01: feat(google): add Gemini Live Interactions API realtime model for `gemini-live-1` and `gemini-live-duplex-1`
+
+  `google.experimental_realtime(modelId, { api: 'interactions' })` returns a server-side WebSocket realtime model for the Gemini Live Interactions API. It defaults to turn-based conversations (`gemini-live-1`); pass `conversation: 'continuous'` for full-duplex conversations (`gemini-live-duplex-1`). Without `api: 'interactions'`, the factory still returns the Gemini Live API model.
+
+- afb8e01: feat(realtime): add `input-video-append` client event for streaming video frames to realtime models
+
+  The Google realtime model sends frames as Gemini Live realtime video input. OpenAI and xAI realtime models drop video frames, and other realtime models reject them as unsupported.
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - @ai-sdk/provider-utils@5.0.95
+
+## 4.0.143
+
+### Patch Changes
+
+- 688b0f5: feat(google): support `mediaProcessing` (`'AGENTIC' | 'STATIC'`) on `GoogleFilePartOptions` for GenerateContent video parts
+
+## 4.0.142
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [ea7d695]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+
+## 4.0.141
+
+### Patch Changes
+
+- 7181458: feat(provider/google): add gemini-decision-2 decision model support
+- 2006f96: feat(provider/google-vertex): add decision model support for `gemini-decision-2`
+
+## 4.0.140
+
+### Patch Changes
+
+- 7ea020b: fix(provider/google): include the Decisions API error message in errors thrown by decision models
+- 084b1f1: feat(provider/google): add visual resolution options for decision models
+- 7827ef1: Add model-aware typed `providerOptions` across all model types for Tier 1 providers (OpenAI, Anthropic, Google, xAI).
+- Updated dependencies [0aa9b3f]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/provider-utils@5.0.93
+
+## 4.0.139
+
+### Patch Changes
+
+- 958a7bf: refactor: consolidate duplicate `isRecord` type guards
+- Updated dependencies [9ac8756]
+  - @ai-sdk/provider-utils@5.0.92
+
+## 4.0.138
+
+### Patch Changes
+
+- c04b754: fix(google): replay provider-executed built-in tool calls and results with signatures in Interactions API
+
+## 4.0.137
+
+### Patch Changes
+
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/provider-utils@5.0.91
+
+## 4.0.136
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+
+## 4.0.135
+
+### Patch Changes
+
+- a0e23c4: feat(google): add Gemini Nano Banana 3
+
+  - Add `gemini-nano-banana-3` to the Google model catalog for language, Interactions and image models, with its thinking levels (`minimal`, `medium`, `high`), so `reasoning: 'low'` maps to `minimal` instead of sending a level the model rejects.
+  - Interactions: `background` and `imageSize: '8K'` on `responseFormat` image entries, `imageTask` (`'upscale'`, `'svg_layering'`), and a `referenceType` file option (`'base_image'`, `'mask'`) for mask-constrained edits.
+  - GenerateContent: `imageConfig.background`, `imageConfig.task` and `imageConfig.imageSize: '8K'`, and an `imageMetadata.referenceType` file option.
+
+## 4.0.134
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [4c55494]
+  - @ai-sdk/provider-utils@5.0.89
+
+## 4.0.133
+
+### Patch Changes
+
+- d48a06c: Support mid-conversation system instructions and function tool updates in the Google Interactions API. Preserve system message placement with `system_input` steps and keep baseline instructions and tool definitions stable for prompt caching.
+- dd11904: fix(provider/google): add `HARM_CATEGORY_JAILBREAK` and `HARM_CATEGORY_IMAGE_*` categories to `safetySettings[].category`
+- 710c9e5: Declare discontinued models directly in their catalog entries instead of separate model ID lists or comments, retaining historical capabilities and model ID compatibility.
+
+## 4.0.132
+
+### Patch Changes
+
+- 36df944: fix(provider/google): allow `urlRetrievalStatus` to be omitted or null in `urlContextMetadata` responses
+- ad56690: Correct Google model capabilities and request settings using the Gemini API audit, including thinking levels, penalties, image-model tool restrictions, audio inputs, and provider option limits. Hide discontinued or unavailable model IDs from the documented catalog while retaining their IDs and audit notes.
+
+## 4.0.131
+
+### Patch Changes
+
+- 5741663: fix(google): handle trailing `{}` object terminators in streamed Vertex function call arguments
+- 52a423f: Export provider-specific model capability lookup functions with typed model IDs, endpoint-specific capabilities, and provider option descriptions and support, without API requests or configuration.
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+
+## 4.0.130
+
+### Patch Changes
+
+- 07a3cc2: fix(provider/google): use `toolResponse.id` directly for server-side tool results to preserve distinct IDs across parallel calls
+- 8246e9a: Promote `streamSpeechTranslation` (formerly `experimental_streamTranslate`), `StreamSpeechTranslationResult`, `SpeechTranslationStreamPart`, the OpenAI and Google speech translation model exports, and the `speechTranslation()` provider shortcut to stable. The experimental names and `translation()` remain as deprecated aliases.
+- f958ef0: Promote `streamTranscription` (formerly `experimental_streamTranscribe`) and the `TranscriptionModelV4Stream*` provider types to stable, with deprecated experimental aliases for backwards compatibility.
+- Updated dependencies [f958ef0]
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+
+## 4.0.129
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+
+## 4.0.128
+
+### Patch Changes
+
+- Updated dependencies [80d778a]
+  - @ai-sdk/provider-utils@5.0.85
+
+## 4.0.127
+
+### Patch Changes
+
+- Updated dependencies [aa7cb79]
+  - @ai-sdk/provider-utils@5.0.84
+
+## 4.0.126
+
+### Patch Changes
+
+- 1145cd5: refactor(google): declare language model capabilities per model ID in the model catalog
+- 6e2e4ff: fix(google): remove the file processing early access model IDs from the model ID suggestions
+
+  File slicing works with the regular Gemini 3 and Gemini 4 model IDs, such as `gemini-4-hydrogen`. Other model IDs can still be passed as strings.
+
+## 4.0.125
+
+### Patch Changes
+
+- afb4e69: Add Extended Multimodal File Inspection options for Gemini documents, spreadsheets, audio, and video, including per-file rendering resolution. Add the `gemini-4-argon-file-processing-eap` and `gemini-3.8-flash-file-processing-eap` model IDs for early-access evaluation.
+
+  Send Interactions tool results as top-level `function_result` inputs so file selections remain inside their tool result and are accepted by the EAP API.
+
+## 4.0.124
+
+### Patch Changes
+
+- 378af05: fix(google, google-vertex): finish live transcription streams without the 3-second grace period
+
+  `gemini-3.5-transcribe-live` ends each segment with `generationComplete` and never sends `turnComplete`, so live transcription streams always waited out the 3-second finish grace period and merged all segments into one `transcript-final` without separating whitespace. Segments now complete on `generationComplete`, and streams finish as soon as server voice activity detection shows that all sent audio has been transcribed.
+
+  Adds `providerOptions.google.streaming.automaticActivityDetection.disabled` (`googleVertex` on Vertex) for push-to-talk input: the audio stream is transcribed as a single turn without splitting at pauses, and the transcript is finalized as soon as the audio input closes.
+
+## 4.0.123
+
+### Patch Changes
+
+- 875de7b: feat(google): add the `gemini-4-neon` model ID with `xhigh` thinking support
+- 1f53cc2: Derive model ID types from the model catalog while preserving the IDs accepted by each model type and endpoint.
+- Updated dependencies [1d2c2ff]
+  - @ai-sdk/provider-utils@5.0.83
+
+## 4.0.122
+
+### Patch Changes
+
+- 3bea041: fix(google): reject structured output schemas in batch requests because inline Google batch requests ignore `responseJsonSchema`
+- b0fccbd: fix(provider/google): redact MCP server credentials in telemetry
+
+  Google Interactions MCP server headers can contain connector credentials, which
+  were recorded in tool telemetry. `google.tools.mcpServer` now provides a
+  redacted telemetry view of its header values, and Interactions request bodies do
+  the same for provider error reporting, while the actual request keeps the
+  credentials.
+
+- a4de3a2: fix(google): include `promptFeedback.blockReasonMessage` in provider metadata
+- Updated dependencies [10ff0b1]
+- Updated dependencies [e878ab3]
+- Updated dependencies [d99098a]
+  - @ai-sdk/provider@4.0.39
+  - @ai-sdk/provider-utils@5.0.82
+
+## 4.0.121
+
+### Patch Changes
+
+- f5fc6ba: Derive known model ID suggestions from each provider's model catalog declarations so catalog updates automatically update autocomplete, while preserving existing suggestions, endpoint-specific model lists, and support for custom model IDs.
+- 8e60cb4: Fix Google Interactions ignoring top-level `reasoning` in generation and streaming calls. Map reasoning to model-supported thinking levels, including Hydrogen's `xhigh`, preserve explicit `thinkingLevel` overrides and API defaults, and warn when reasoning is unsupported.
+
+## 4.0.120
+
+### Patch Changes
+
+- 6d50947: add experimental extraction models backed by structured language model output
+- Updated dependencies [6d50947]
+  - @ai-sdk/provider-utils@5.0.81
+
+## 4.0.119
+
+### Patch Changes
+
+- 2ebc78b: Forward the provider's configured fetch transport when downloading file inputs. Add a `fetch` option to `createDownload` so core downloads can also use `guarded-fetch` for opt-in DNS validation on Node.js. The function returned by `createDownload` can now also be passed as `experimental_download` to `generateText` and `streamText`, and `experimental_download` now also handles generated file URLs returned by the model, so one hook covers all core downloads. Document that the default URL checks do not resolve DNS and recommend the guarded transport or network egress controls for untrusted URLs.
+
+  Keep Azure image and Vertex tool-result downloads separate from provider authentication wrappers so file hosts never receive Azure bearer tokens or Vertex Express Mode API keys.
+
+  Pass the call's abort signal to custom download requests, including prompt assets and generated files, so `experimental_download: createDownload({ fetch })` preserves cancellation and timeouts.
+
+- 4e43721: Add the `gemini-4-hydrogen` model ID and support Hydrogen's `xhigh` thinking level in Google Generate Content and Interactions provider options. Map portable `reasoning: 'xhigh'` to `xhigh` only for Hydrogen models.
+- Updated dependencies [2ebc78b]
+- Updated dependencies [cb4fa52]
+  - @ai-sdk/provider-utils@5.0.80
+  - @ai-sdk/provider@4.0.38
+
+## 4.0.118
+
+### Patch Changes
+
+- f703361: use the native gemini decisions api for google decision models
+- 540509c: Emit File Search and RAG document sources when streaming. Deduplicate by document URI or File Search store and title so distinct documents with matching titles and filenames are preserved.
+
+## 4.0.117
+
+### Patch Changes
+
+- c160b74: Add support for the `gemini-4-carbon` model with the same capabilities as `gemini-4-argon`.
+- Updated dependencies [4311fa1]
+- Updated dependencies [4311fa1]
+  - @ai-sdk/provider-utils@5.0.79
+
+## 4.0.116
+
+### Patch Changes
+
+- 45337f0: Preserve the served service tier from the `x-gemini-service-tier` response header when usage metadata omits it, for generated and streamed responses.
+- 304dec5: Apply contiguous array-index validation to dotted numeric paths in streamed tool arguments, while preserving numeric object keys and valid contiguous array updates.
+- Updated dependencies [88b9575]
+  - @ai-sdk/provider-utils@5.0.78
+
+## 4.0.115
+
+### Patch Changes
+
+- Updated dependencies [9f37b45]
+  - @ai-sdk/provider-utils@5.0.77
+
+## 4.0.114
+
+### Patch Changes
+
+- 6400cf8: Add `resolveProviderOptions` to parse provider options that a model accepts under several `providerOptions` keys, either as aliases (`first`) or merged in order (`merge`), and use it for the existing multi-key lookups in the OpenAI, OpenAI-compatible, Anthropic, Google, and Amazon Bedrock models. Resolution behavior for these models is unchanged.
+- a210a29: Pass `providerOptions.google.labels` through to Google and Vertex AI Interactions requests, including streaming, so callers can attach request metadata such as `safety_identifier`.
+- 32dc1d2: Omit Google provider-defined tools, including File Search and Vertex RAG Store, when `toolChoice` is `none` so disabled tools cannot retrieve data or execute server-side. Preserve function declarations needed by conversation history while disabling function calling. This also applies when structured output uses a synthetic JSON response tool.
+- 26fc2a9: skip streamed tool-call array indexes that leave a gap so a small response can't build a huge sparse array
+- Updated dependencies [6400cf8]
+- Updated dependencies [f608c05]
+- Updated dependencies [cab9c1f]
+- Updated dependencies [c70adf6]
+  - @ai-sdk/provider-utils@5.0.76
+  - @ai-sdk/provider@4.0.37
+
+## 4.0.113
+
+### Patch Changes
+
+- 27a8a77: Refactor Google Vertex model ID logic into a model catalog that declares capabilities and provider options, and generate provider capability documentation from it. Export Google catalog metadata internally for Vertex to reuse. Request behavior is unchanged.
+
+## 4.0.112
+
+### Patch Changes
+
+- fd7e8a7: Preserve the order of text and complete function calls in streamed Google responses, including standalone thought signatures on empty text or reasoning parts.
+
+  Keep provider metadata on empty text parts when converting results to response messages so it can be passed back in subsequent requests.
+
+  Omit foreign-provider empty signature text when replaying history through Anthropic or Bedrock, preserving Bedrock’s existing native reasoning-history handling.
+
+- ef2dfb5: fix: pass through `seed: 0` instead of dropping it in image and video models. KlingAI now reports `seed: 0` as an unsupported setting like any other seed.
+- 892af4d: feat (provider/google): implement server-side realtime extensions
+
+  `GoogleRealtimeModel` supports the existing `getServerWebSocketConfig()` contract, returning the unconstrained Gemini Live endpoint with resolved credential headers. Each server connection can create its own event parser. Reported gross token totals include thinking and tool-use counts, with cached input portions and available modality counts normalized without guessing missing values. Usage in a completion frame is attached to `response-done`; other snapshots use `custom` events with `rawType: 'usageMetadata'` and typed `usage`, preserving lifecycle ordering without inferring response associations.
+
+- 3c6fb43: Forward explicit speech language codes to Gemini TTS for single- and multi-speaker requests, including the shared Vertex Gemini adapter. Omitted languages and `language: 'auto'` retain automatic detection without an unsupported-language warning.
+- Updated dependencies [36802d4]
+- Updated dependencies [e0143b0]
+- Updated dependencies [934100c]
+- Updated dependencies [892af4d]
+- Updated dependencies [89aff56]
+- Updated dependencies [41465fd]
+- Updated dependencies [9754014]
+- Updated dependencies [4bb73b0]
+- Updated dependencies [2e44144]
+  - @ai-sdk/provider@4.0.36
+  - @ai-sdk/provider-utils@5.0.75
+
 ## 4.0.111
 
 ### Patch Changes

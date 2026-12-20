@@ -304,3 +304,40 @@ it('preserves argument replay and serializes result graphs in conversation input
     },
   ]);
 });
+
+it('keeps content tool results as strings in conversation inputs', () => {
+  const value = [
+    { type: 'text' as const, text: 'Here is the file:' },
+    {
+      type: 'file' as const,
+      mediaType: 'application/pdf',
+      data: {
+        type: 'url' as const,
+        url: new URL('https://example.com/document.pdf'),
+      },
+    },
+  ];
+  const { inputs } = convertToMistralConversationInputs(
+    [
+      {
+        role: 'tool',
+        content: [
+          {
+            type: 'tool-result',
+            toolCallId: 'call-content',
+            toolName: 'read_file',
+            output: { type: 'content', value },
+          },
+        ],
+      },
+    ],
+    mapping,
+  );
+  expect(inputs).toEqual([
+    {
+      type: 'function.result',
+      tool_call_id: 'call-content',
+      result: JSON.stringify(value),
+    },
+  ]);
+});

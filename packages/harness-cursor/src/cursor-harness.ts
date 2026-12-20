@@ -12,7 +12,7 @@ import {
   type ACPAuthenticationMode,
   type ACPResolveHostToolCall,
 } from '@ai-sdk/harness-acp';
-import { tool } from '@ai-sdk/provider-utils';
+import { isRecord, tool } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
 import { VERSION } from './version';
 import { resolveCursorSubscriptionEnvironment } from './cursor-subscription';
@@ -48,6 +48,12 @@ export type CursorHarnessSettings = {
    */
   readonly startupTimeoutMs?: number;
   /**
+   * Abort a running turn when its host disconnects and does not reconnect
+   * within this many milliseconds, so the turn stops spending. A suspended
+   * turn is exempt. Unset keeps the turn running until it finishes.
+   */
+  readonly hostDisconnectTimeoutMs?: number;
+  /**
    * Configures reconnection attempts after an established bridge connection
    * drops. The reconnect window includes connection establishment and
    * backoff delays. Defaults to 30 seconds with exponential backoff from 50
@@ -55,13 +61,19 @@ export type CursorHarnessSettings = {
    */
   readonly reconnect?: SandboxChannelReconnectOptions;
   /**
+   * WebSocket ping interval in milliseconds. Defaults to 20_000. Set to 0 to
+   * disable. Two unanswered pings terminate the socket and trigger reconnect.
+   */
+  readonly keepAliveMs?: number;
+  /**
    * MCP server definitions keyed by server name. Each definition uses the
    * underlying runtime's native MCP server configuration format.
    */
   readonly mcpServers?: Record<string, unknown>;
+  // TODO: Remove in the next major version.
   /**
-   * Creates the authentication token used by the sandbox bridge. Defaults to
-   * a random 32-byte hexadecimal token.
+   * @deprecated Sandbox bridge authentication now uses adapter-generated
+   * Ed25519 keys. This setting is ignored and emits a warning.
    */
   readonly mintBridgeToken?: HarnessV1MintBridgeTokenCallback;
 };
@@ -377,7 +389,9 @@ export function createCursor(
     port: settings.port,
     portEndpoint: settings.portEndpoint,
     startupTimeoutMs: settings.startupTimeoutMs,
+    hostDisconnectTimeoutMs: settings.hostDisconnectTimeoutMs,
     reconnect: settings.reconnect,
+    keepAliveMs: settings.keepAliveMs,
     mcpServers: settings.mcpServers,
     resolveHostToolCall: resolveCursorHostToolCall,
     isMcpToolCall: toolCall => {
@@ -402,14 +416,26 @@ export function createCursor(
       command: 'curl https://cursor.com/install -fsS | bash',
     },
     executable: 'agent',
-    args: ['--disable-auto-update', 'acp'],
+    args: ['--disable-auto-update', '--disable-project-configs', 'acp'],
+    writeProtectedPaths: ['.cursor'],
     modelMapping: {
       type: 'session-config-option',
       path: 'model',
     },
     clientCapabilities: {
-      _meta: { parameterizedModelPicker: true },
+      /*
+       * Cursor enables background subagent draining during `session/prompt`
+       * when either top-level `subagents` or `_meta.subagents` is advertised.
+       * Both are sent so Cursor enables the behavior regardless of whether a
+       * release reads the top-level field or the ACP `_meta` extension map.
+       */
+      subagents: true,
+      _meta: {
+        parameterizedModelPicker: true,
+        subagents: true,
+      },
     },
+    customExtensionMethods: ['cursor/task'],
     credentialEnv: ['CURSOR_API_KEY'],
     credentialBrokering: ({ env, sandboxEnv, headers }) => {
       const transformations = [];
@@ -483,11 +509,7 @@ const resolveCursorHostToolCall: ACPResolveHostToolCall = ({
     !toolNames.includes(rawInput.toolName) ||
     !isRecord(rawInput.args)
   ) {
-    return undefined;
+    return;
   }
   return { toolName: rawInput.toolName, input: rawInput.args };
 };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
-}

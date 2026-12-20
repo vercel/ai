@@ -1,8 +1,8 @@
 import {
   InvalidArgumentError,
-  type Experimental_TranscriptionModelV4StreamOptions as TranscriptionModelV4StreamOptions,
   type SharedV4Warning,
   type TranscriptionModelV4,
+  type TranscriptionModelV4StreamOptions,
 } from '@ai-sdk/provider';
 import {
   type Resolvable,
@@ -27,7 +27,7 @@ import {
   type WebSocketConstructor,
   type WebSocketLike,
 } from '@ai-sdk/provider-utils';
-import { z } from 'zod/v4';
+import { z } from './zod';
 import { xaiFailedResponseHandler } from './xai-error';
 import { getXaiTranscriptionModelEntry } from './xai-model-catalog';
 import {
@@ -145,14 +145,35 @@ export class XaiTranscriptionModel implements TranscriptionModelV4 {
       fetch: this.config.fetch,
     });
 
+    if (options.timestampGranularities?.includes('segment')) {
+      warnings.push({
+        type: 'unsupported',
+        feature: 'timestampGranularities',
+        details:
+          'xAI transcription returns word timings and does not provide separate caption segments.',
+      });
+    }
+    const words = response.words?.map(word => ({
+      text: word.text,
+      startSecond: word.start,
+      endSecond: word.end,
+    }));
+    if (
+      options.timestampGranularities?.includes('word') &&
+      (words == null || words.length === 0) &&
+      response.text.trim() !== ''
+    ) {
+      warnings.push({
+        type: 'other',
+        message:
+          'The xAI transcription response omitted the requested word timings.',
+      });
+    }
+
     return {
       text: response.text,
-      segments:
-        response.words?.map(word => ({
-          text: word.text,
-          startSecond: word.start,
-          endSecond: word.end,
-        })) ?? [],
+      segments: words ?? [],
+      ...(words != null && words.length > 0 ? { words } : {}),
       language: response.language || undefined,
       durationInSeconds: response.duration ?? undefined,
       warnings,

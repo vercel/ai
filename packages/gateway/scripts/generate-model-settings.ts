@@ -3,12 +3,18 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
 import * as z4 from 'zod/v4';
+import {
+  gatewayModelDefinitions,
+  type GatewayModelRowSpec,
+  type GatewayModelType,
+} from '../src/gateway-model-catalog';
 
 const API_URL = 'https://ai-gateway.vercel.sh/v1/models';
-const OUTPUT_DIR = path.join(
+const OUTPUT_PATH = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
   '..',
   'src',
+  'gateway-model-catalog.ts',
 );
 
 const modelSchema = z4.object({
@@ -21,48 +27,6 @@ const modelsResponseSchema = z4.object({
 });
 
 type ModelsResponse = z4.infer<typeof modelsResponseSchema>;
-
-const MODALITY_CONFIG: Record<
-  string,
-  { outputFile: string; typeName: string }
-> = {
-  language: {
-    outputFile: 'gateway-language-model-settings.ts',
-    typeName: 'GatewayModelId',
-  },
-  embedding: {
-    outputFile: 'gateway-embedding-model-settings.ts',
-    typeName: 'GatewayEmbeddingModelId',
-  },
-  decision: {
-    outputFile: 'gateway-decision-model-settings.ts',
-    typeName: 'GatewayDecisionModelId',
-  },
-  image: {
-    outputFile: 'gateway-image-model-settings.ts',
-    typeName: 'GatewayImageModelId',
-  },
-  video: {
-    outputFile: 'gateway-video-model-settings.ts',
-    typeName: 'GatewayVideoModelId',
-  },
-  realtime: {
-    outputFile: 'gateway-realtime-model-settings.ts',
-    typeName: 'GatewayRealtimeModelId',
-  },
-  reranking: {
-    outputFile: 'gateway-reranking-model-settings.ts',
-    typeName: 'GatewayRerankingModelId',
-  },
-  speech: {
-    outputFile: 'gateway-speech-model-settings.ts',
-    typeName: 'GatewaySpeechModelId',
-  },
-  transcription: {
-    outputFile: 'gateway-transcription-model-settings.ts',
-    typeName: 'GatewayTranscriptionModelId',
-  },
-};
 
 async function fetchModels(): Promise<ModelsResponse> {
   console.log('Fetching models from', API_URL);
@@ -79,75 +43,114 @@ async function fetchModels(): Promise<ModelsResponse> {
   return modelsResponseSchema.parse(data);
 }
 
-function generateTypeFile(modelIds: string[], typeName: string): string {
-  const sortedIds = [...modelIds].sort();
+const BEGIN_DEFINITIONS_MARKER = '// BEGIN GENERATED GATEWAY MODEL DEFINITIONS';
+const END_DEFINITIONS_MARKER = '// END GENERATED GATEWAY MODEL DEFINITIONS';
 
-  if (sortedIds.length === 0) {
-    return `export type ${typeName} = string & {};\n`;
-  }
-
+function generateModelDefinitionsBlock(
+  definitionsByType: Record<
+    string,
+    Readonly<Record<string, GatewayModelRowSpec>>
+  >,
+): string {
   const lines = [
-    `export type ${typeName} =`,
-    ...sortedIds.map(id => `  | '${id}'`),
-    '  | (string & {});',
+    'export const gatewayModelDefinitions = {',
+    ...Object.entries(definitionsByType).flatMap(([type, models]) => [
+      `  ${type}: {`,
+      ...Object.keys(models)
+        .sort()
+        .map(id => `    ${JSON.stringify(id)}: ${JSON.stringify(models[id])},`),
+      '  },',
+    ]),
+    '} as const satisfies Record<GatewayModelType, Readonly<Record<string, GatewayModelRowSpec>>>;',
   ];
 
-  return lines.join('\n') + '\n';
+  return lines.join('\n');
 }
 
-function getModalityConfig(type: string): {
-  outputFile: string;
-  typeName: string;
-} {
-  if (MODALITY_CONFIG[type]) {
-    return MODALITY_CONFIG[type];
+function generateCatalogFile(
+  definitionsByType: Record<
+    string,
+    Readonly<Record<string, GatewayModelRowSpec>>
+  >,
+  existingContent?: string,
+): string {
+  const definitionsBlock = generateModelDefinitionsBlock(definitionsByType);
+
+  if (existingContent) {
+    const startIdx = existingContent.indexOf(BEGIN_DEFINITIONS_MARKER);
+    const endIdx = existingContent.indexOf(END_DEFINITIONS_MARKER);
+    if (startIdx !== -1 && endIdx !== -1 && endIdx > startIdx) {
+      return (
+        existingContent.slice(0, startIdx + BEGIN_DEFINITIONS_MARKER.length) +
+        '\n' +
+        definitionsBlock +
+        '\n' +
+        existingContent.slice(endIdx)
+      );
+    }
   }
-  const capitalized = type.charAt(0).toUpperCase() + type.slice(1);
-  return {
-    outputFile: `gateway-${type}-model-settings.ts`,
-    typeName: `Gateway${capitalized}ModelId`,
-  };
+
+  return [
+    BEGIN_DEFINITIONS_MARKER,
+    definitionsBlock,
+    END_DEFINITIONS_MARKER,
+    '',
+    '/** Known model IDs, derived from the catalog declarations. */',
+    'export type GatewayModelIds = {',
+    '  [Type in keyof typeof gatewayModelDefinitions]: keyof (typeof gatewayModelDefinitions)[Type];',
+    '};',
+    '',
+  ].join('\n');
 }
 
 async function main() {
   const response = await fetchModels();
-
   const modelsByType: Record<string, string[]> = {};
 
   for (const model of response.data) {
     // Gateway's catalog migrates evaluation models to decision one at a time.
     // so treat evaluation as decision for now.
     const type = model.type === 'evaluation' ? 'decision' : model.type;
+    if (!Object.hasOwn(gatewayModelDefinitions, type)) {
+      throw new Error(`Unsupported model type '${type}'.`);
+    }
     if (!modelsByType[type]) {
       modelsByType[type] = [];
     }
     modelsByType[type].push(model.id);
   }
 
-  const writtenPaths: string[] = [];
+  if (Object.keys(modelsByType).length > 0) {
+    const existingDefs = gatewayModelDefinitions as Readonly<
+      Record<GatewayModelType, Readonly<Record<string, GatewayModelRowSpec>>>
+    >;
+    const mergedByType: Record<
+      string,
+      Readonly<Record<string, GatewayModelRowSpec>>
+    > = { ...existingDefs };
 
-  for (const [type, modelIds] of Object.entries(modelsByType)) {
-    const config = getModalityConfig(type);
-    const outputPath = path.join(OUTPUT_DIR, config.outputFile);
-
-    if (!fs.existsSync(outputPath)) {
-      throw new Error(
-        `Output file does not exist for type '${type}': ${config.outputFile}`,
-      );
+    for (const [type, ids] of Object.entries(modelsByType)) {
+      const prevForType = existingDefs[type as GatewayModelType] ?? {};
+      const nextForType: Record<string, GatewayModelRowSpec> = {};
+      for (const id of ids) {
+        nextForType[id] = Object.hasOwn(prevForType, id)
+          ? prevForType[id]
+          : { providers: [] };
+      }
+      mergedByType[type] = nextForType;
     }
 
-    const content = generateTypeFile(modelIds, config.typeName);
-    fs.writeFileSync(outputPath, content, 'utf-8');
-    writtenPaths.push(outputPath);
-    console.log(
-      `Generated ${config.outputFile} with ${modelIds.length} models`,
-    );
-  }
+    let existingContent: string | undefined;
+    try {
+      existingContent = fs.readFileSync(OUTPUT_PATH, 'utf-8');
+    } catch {
+      existingContent = undefined;
+    }
 
-  // A union short enough to fit on one line is emitted multi-line here, so the
-  // repo formatter decides the final shape rather than this script guessing it.
-  if (writtenPaths.length > 0) {
-    execFileSync('oxfmt', writtenPaths, { stdio: 'inherit' });
+    // Preserve definitions for modalities omitted from the upstream response.
+    const content = generateCatalogFile(mergedByType, existingContent);
+    fs.writeFileSync(OUTPUT_PATH, content, 'utf-8');
+    execFileSync('oxfmt', [OUTPUT_PATH], { stdio: 'inherit' });
   }
 
   console.log('Model settings updated successfully');

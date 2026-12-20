@@ -10,6 +10,28 @@ import { webSearch_20260318OutputSchema } from './tool/web-search_20260318';
 import { anthropicChunkSchema, anthropicResponseSchema } from './anthropic-api';
 
 describe('prepareTools', () => {
+  it('does not add the strict-tool beta for providers that only support native final output', async () => {
+    const result = await prepareTools({
+      tools: [
+        {
+          type: 'function',
+          name: 'report',
+          inputSchema: { type: 'object', properties: {} },
+          strict: true,
+        },
+      ],
+      toolChoice: undefined,
+      supportsStructuredOutput: true,
+      supportsStrictTools: false,
+    });
+
+    expect(result.betas).toEqual(new Set());
+    expect(result.tools?.[0]).not.toHaveProperty('strict');
+    expect(result.toolWarnings).toEqual([
+      expect.objectContaining({ type: 'unsupported', feature: 'strict' }),
+    ]);
+  });
+
   it('should return undefined tools and tool_choice when tools are null', async () => {
     const result = await prepareTools({
       tools: undefined,
@@ -722,6 +744,58 @@ describe('prepareTools', () => {
           ],
         }
       `);
+    });
+
+    it('should forward allowedCallers on web search and web fetch tools', async () => {
+      for (const [id, name] of [
+        ['anthropic.web_search_20250305', 'web_search'],
+        ['anthropic.web_search_20260209', 'web_search'],
+        ['anthropic.web_search_20260318', 'web_search'],
+        ['anthropic.web_fetch_20250910', 'web_fetch'],
+        ['anthropic.web_fetch_20260209', 'web_fetch'],
+        ['anthropic.web_fetch_20260318', 'web_fetch'],
+      ] as const) {
+        const result = await prepareTools({
+          tools: [
+            {
+              type: 'provider',
+              id,
+              name,
+              args: { allowedCallers: ['direct'] },
+            },
+          ],
+          toolChoice: undefined,
+          supportsStructuredOutput: true,
+          supportsStrictTools: true,
+        });
+
+        expect(result.tools?.[0]).toHaveProperty('allowed_callers', ['direct']);
+      }
+    });
+
+    it('should omit allowed_callers on web tools when not specified', async () => {
+      const result = await prepareTools({
+        tools: [
+          {
+            type: 'provider',
+            id: 'anthropic.web_search_20260318',
+            name: 'web_search',
+            args: {},
+          },
+          {
+            type: 'provider',
+            id: 'anthropic.web_fetch_20260318',
+            name: 'web_fetch',
+            args: {},
+          },
+        ],
+        toolChoice: undefined,
+        supportsStructuredOutput: true,
+        supportsStrictTools: true,
+      });
+
+      expect(result.tools?.[0]).not.toHaveProperty('allowed_callers');
+      expect(result.tools?.[1]).not.toHaveProperty('allowed_callers');
     });
 
     it('should correctly prepare web_search_20260209', async () => {

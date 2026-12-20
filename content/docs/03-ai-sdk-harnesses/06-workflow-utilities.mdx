@@ -5,8 +5,18 @@ description: Run HarnessAgent turns as durable Workflow DevKit workflows.
 
 # Workflow Utilities
 
-`@ai-sdk/workflow-harness` provides helpers for running `HarnessAgent` turns
-inside a [workflow](https://vercel.com/docs/workflow).
+<Note type="warning">
+  **Deprecated (`HarnessV1` only):** `@ai-sdk/workflow-harness` is deprecated
+  and is incompatible with `HarnessV2` adapters (passing a `HarnessV2` agent
+  throws an error). `HarnessAgent` is now natively durable when configured with
+  a `world` (such as `@workflow/world-vercel` or `@workflow/world-local`). This
+  page is kept only for applications still using legacy `HarnessV1` adapters.
+  See [HarnessAgent](/docs/ai-sdk-harnesses/harness-agent) and [Migrating from
+  V1 to V2](/docs/ai-sdk-harnesses/migrating-from-v1-to-v2).
+</Note>
+
+`@ai-sdk/workflow-harness` provides helpers for running legacy `HarnessV1`
+`HarnessAgent` turns inside a [workflow](https://vercel.com/docs/workflow).
 
 The package provides a serializable state machine and runners for time-sliced
 and semantic agent step turns. You call the appropriate runner from your own
@@ -338,6 +348,11 @@ Workflow automatically persists the `HarnessWorkflowState` returned by each
 step, including `continueFrom`, for the duration of the current workflow run.
 To continue the native harness session across separate user-turn workflow runs,
 persist the opaque `resumeFrom` state by `sessionId`.
+
+For sandbox bridge adapters, `resumeFrom` and `continueFrom` contain the private
+key that authorizes reconnecting to the running bridge. Workflow stores this key
+with the step state, so treat your Workflow storage and any resume storage as
+sensitive.
 
 The storage implementation is the same for semantic agent steps and time
 slices. This example uses Workflow steps because filesystem access must stay out

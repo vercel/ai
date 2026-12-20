@@ -1,13 +1,13 @@
 import { lazySchema, zodSchema } from '@ai-sdk/provider-utils';
-import { z } from 'zod/v4';
+import { z, type ZodInfer } from './zod';
 
 const nonEmptyStringSchema = () => z.string().min(1);
 const resolutionSchema = () => z.enum(['480p', '720p', '1080p']);
 const modeSchema = () =>
   z.enum(['edit-video', 'extend-video', 'reference-to-video']);
 
-export type XaiVideoMode = z.infer<ReturnType<typeof modeSchema>>;
-type XaiVideoResolution = z.infer<ReturnType<typeof resolutionSchema>>;
+export type XaiVideoMode = ZodInfer<ReturnType<typeof modeSchema>>;
+type XaiVideoResolution = ZodInfer<ReturnType<typeof resolutionSchema>>;
 
 const keyframeSchema = () =>
   z.object({
@@ -29,12 +29,14 @@ const storageOptionsSchema = () =>
       .optional(),
   });
 
-export type XaiVideoKeyframe = z.infer<ReturnType<typeof keyframeSchema>>;
-export type XaiVideoStorageOptions = z.infer<
+export type XaiVideoKeyframe = ZodInfer<ReturnType<typeof keyframeSchema>>;
+export type XaiVideoStorageOptions = ZodInfer<
   ReturnType<typeof storageOptionsSchema>
 >;
 
 interface XaiVideoSharedOptions {
+  /** Deliver directly to caller-managed storage using an HTTPS signed PUT URL. */
+  output?: { uploadUrl: string };
   pollIntervalMs?: number | null;
   pollTimeoutMs?: number | null;
   resolution?: XaiVideoResolution | null;
@@ -139,6 +141,14 @@ export type XaiVideoModelOptions =
 
 // ── Runtime schemas ───────────────────────────────────────────────────
 const baseFields = () => ({
+  output: z
+    .object({
+      uploadUrl: z.url({ protocol: /^https$/ }).refine(value => {
+        const url = new URL(value);
+        return url.username === '' && url.password === '' && url.hash === '';
+      }),
+    })
+    .optional(),
   pollIntervalMs: z.number().positive().nullish(),
   pollTimeoutMs: z.number().positive().nullish(),
   resolution: resolutionSchema().nullish(),
@@ -160,7 +170,7 @@ const runtimeSchema = () =>
     ...baseFields(),
   });
 
-export type XaiParsedVideoModelOptions = z.infer<
+export type XaiParsedVideoModelOptions = ZodInfer<
   ReturnType<typeof runtimeSchema>
 >;
 

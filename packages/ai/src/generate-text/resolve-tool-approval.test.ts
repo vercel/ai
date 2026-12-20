@@ -201,7 +201,7 @@ describe('resolveToolApproval', () => {
       });
 
       expect(genericToolApproval).toHaveBeenCalled();
-      const [arg] = genericToolApproval.mock.calls[0]!;
+      const [arg] = genericToolApproval.mock.calls[0];
       expect(arg.messages).toBe(modelMessages);
       expect(arg.toolsContext).toBe(toolsContext);
       expect(arg.runtimeContext).toBe(runtimeContext);
@@ -254,7 +254,7 @@ describe('resolveToolApproval', () => {
         },
       );
       expect(singleToolApproval).toHaveBeenCalled();
-      const [, secondArg] = singleToolApproval.mock.calls[0]!;
+      const [, secondArg] = singleToolApproval.mock.calls[0];
       expect(secondArg.messages).toBe(modelMessages);
     });
 
@@ -292,7 +292,7 @@ describe('resolveToolApproval', () => {
       });
 
       expect(singleToolApproval).toHaveBeenCalled();
-      const [, secondArg] = singleToolApproval.mock.calls[0]!;
+      const [, secondArg] = singleToolApproval.mock.calls[0];
       expect(secondArg.toolContext).toEqual({
         apiKey: 'k',
         region: 'us-east-1',

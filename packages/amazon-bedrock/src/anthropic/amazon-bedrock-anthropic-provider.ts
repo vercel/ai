@@ -2,6 +2,7 @@ import {
   NoSuchModelError,
   type LanguageModelV4,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   loadOptionalSetting,
@@ -14,6 +15,8 @@ import {
 import {
   anthropicTools,
   AnthropicLanguageModel,
+  type AnthropicLanguageModelOptions,
+  type AnthropicModelProviderOptions,
 } from '@ai-sdk/anthropic/internal';
 import {
   createApiKeyFetchFunction,
@@ -57,16 +60,35 @@ const BEDROCK_TOOL_BETA_MAP: Record<string, string> = {
   tool_search_tool_bm25_20251119: 'tool-search-tool-2025-10-19',
 };
 
+type BedrockAnthropicTypedLanguageModel<MODEL_ID extends string = string> =
+  WithProviderOptions<
+    LanguageModelV4,
+    {
+      anthropic?: AnthropicModelProviderOptions<
+        AnthropicLanguageModelOptions,
+        MODEL_ID
+      >;
+    }
+  >;
+
 export interface AmazonBedrockAnthropicProvider extends ProviderV4 {
   /**
    * Creates a model for text generation.
    */
-  (modelId: AmazonBedrockAnthropicModelId): LanguageModelV4;
+  <MODEL_ID extends AmazonBedrockAnthropicModelId>(
+    modelId: MODEL_ID,
+  ): BedrockAnthropicTypedLanguageModel<MODEL_ID>;
+  (modelId: AmazonBedrockAnthropicModelId): BedrockAnthropicTypedLanguageModel;
 
   /**
    * Creates a model for text generation.
    */
-  languageModel(modelId: AmazonBedrockAnthropicModelId): LanguageModelV4;
+  languageModel<MODEL_ID extends AmazonBedrockAnthropicModelId>(
+    modelId: MODEL_ID,
+  ): BedrockAnthropicTypedLanguageModel<MODEL_ID>;
+  languageModel(
+    modelId: AmazonBedrockAnthropicModelId,
+  ): BedrockAnthropicTypedLanguageModel;
 
   /**
    * Anthropic-specific computer use tool.
@@ -279,7 +301,6 @@ export function createAmazonBedrockAnthropic(
           model: _model,
           stream: _stream,
           tool_choice,
-          thinking,
           tools,
           ...rest
         } = args;
@@ -291,21 +312,6 @@ export function createAmazonBedrockAnthropic(
                 ...(tool_choice.name != null ? { name: tool_choice.name } : {}),
               }
             : undefined;
-
-        // Bedrock names the thinking block binding field `mismatch_behavior`, while the
-        // Anthropic Messages API names it `prefix_mismatch_behavior`
-        // Some AWS regions (us-east-1) will automatically alias the field to `mismatch_behavior`,
-        // but others (eu-central-1) fail.
-        const transformedThinking =
-          thinking?.block_binding != null
-            ? {
-                ...thinking,
-                block_binding: {
-                  mismatch_behavior:
-                    thinking.block_binding.prefix_mismatch_behavior,
-                },
-              }
-            : thinking;
 
         const requiredBetas = new Set<string>(betas);
         const transformedTools = tools?.map(
@@ -357,7 +363,6 @@ export function createAmazonBedrockAnthropic(
 
         return {
           ...rest,
-          ...(thinking != null ? { thinking: transformedThinking } : {}),
           ...(transformedTools != null ? { tools: transformedTools } : {}),
           ...(transformedToolChoice != null
             ? { tool_choice: transformedToolChoice }

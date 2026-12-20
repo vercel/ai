@@ -301,7 +301,7 @@ export default function MultimodalPage() {
               <p className="font-medium text-[var(--foreground)]">
                 {imageFile?.name}
               </p>
-              <p>{(imageFile?.size ?? 0 / 1024).toFixed(1)} KB</p>
+              <p>{((imageFile?.size ?? 0) / 1024).toFixed(1)} KB</p>
             </div>
           </div>
         </div>

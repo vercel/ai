@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { getRuntimeEnvironmentUserAgent } from './get-runtime-environment-user-agent';
 
 // Stabilize provider utils version used inside UA string construction

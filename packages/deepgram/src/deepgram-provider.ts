@@ -1,8 +1,10 @@
 import {
   NoSuchModelError,
+  type ExtensibleProviderOptions,
   type TranscriptionModelV4,
   type SpeechModelV4,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   resolveWith,
@@ -10,30 +12,48 @@ import {
   loadApiKey,
   withUserAgentSuffix,
   type FetchFunction,
+  type WebSocketConstructor,
 } from '@ai-sdk/provider-utils';
 import { DeepgramTranscriptionModel } from './deepgram-transcription-model';
+import type { DeepgramTranscriptionModelOptions } from './deepgram-transcription-model-options';
 import type { DeepgramTranscriptionModelId } from './deepgram-transcription-options';
 import { DeepgramSpeechModel } from './deepgram-speech-model';
+import type { DeepgramSpeechModelOptions } from './deepgram-speech-model-options';
 import type { DeepgramSpeechModelId } from './deepgram-speech-options';
 import { VERSION } from './version';
+
+type DeepgramTypedModel<MODEL, OPTIONS> = WithProviderOptions<
+  MODEL,
+  { deepgram?: ExtensibleProviderOptions<OPTIONS> }
+>;
 
 export interface DeepgramProvider extends ProviderV4 {
   (
     modelId: DeepgramTranscriptionModelId,
     settings?: {},
   ): {
-    transcription: DeepgramTranscriptionModel;
+    transcription: DeepgramTypedModel<
+      DeepgramTranscriptionModel,
+      DeepgramTranscriptionModelOptions
+    >;
   };
 
   /**
    * Creates a model for transcription.
    */
-  transcription(modelId: DeepgramTranscriptionModelId): TranscriptionModelV4;
+  transcription(
+    modelId: DeepgramTranscriptionModelId,
+  ): DeepgramTypedModel<
+    TranscriptionModelV4,
+    DeepgramTranscriptionModelOptions
+  >;
 
   /**
    * Creates a model for speech generation.
    */
-  speech(modelId: DeepgramSpeechModelId): SpeechModelV4;
+  speech(
+    modelId: DeepgramSpeechModelId,
+  ): DeepgramTypedModel<SpeechModelV4, DeepgramSpeechModelOptions>;
 
   /**
    * @deprecated Use `embeddingModel` instead.
@@ -58,6 +78,9 @@ export interface DeepgramProviderSettings {
    * or to provide a custom fetch implementation for e.g. testing.
    */
   fetch?: FetchFunction;
+
+  /** Custom WebSocket implementation for streaming transcription and speech. */
+  webSocket?: WebSocketConstructor;
 }
 
 /**
@@ -87,6 +110,7 @@ export function createDeepgram(
       url: ({ path }) => `https://api.deepgram.com${path}`,
       headers: getHeaders,
       fetch: options.fetch,
+      webSocket: options.webSocket,
     });
 
   const createSpeechModel = (modelId: DeepgramSpeechModelId) =>
@@ -95,6 +119,7 @@ export function createDeepgram(
       url: ({ path }) => `https://api.deepgram.com${path}`,
       headers: getHeaders,
       fetch: options.fetch,
+      webSocket: options.webSocket,
     });
 
   const provider = function (modelId: DeepgramTranscriptionModelId) {
@@ -135,7 +160,7 @@ export function createDeepgram(
     });
   };
 
-  return provider as DeepgramProvider;
+  return provider;
 }
 
 /**

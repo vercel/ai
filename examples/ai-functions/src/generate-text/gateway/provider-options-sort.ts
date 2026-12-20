@@ -1,4 +1,3 @@
-import type { GatewayProviderOptions } from '@ai-sdk/gateway';
 import { generateText } from 'ai';
 import { run } from '../../lib/run';
 
@@ -9,7 +8,7 @@ run(async () => {
     providerOptions: {
       gateway: {
         sort: 'ttft',
-      } satisfies GatewayProviderOptions,
+      },
     },
   });
 

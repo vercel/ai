@@ -1,3 +1,4 @@
+import { getQuiverAILanguageModelEntry } from './quiverai-model-catalog';
 import {
   InvalidArgumentError,
   type LanguageModelV4,
@@ -68,13 +69,13 @@ export class QuiverAILanguageModel implements LanguageModelV4 {
   }
 
   async doGenerate(options: LanguageModelV4CallOptions) {
-    const prepared = prepareQuiverAICall(options);
+    const prepared = prepareQuiverAICall(this.modelId, options);
     const result = await this.model.doGenerate(prepared.options);
     return { ...result, warnings: [...prepared.warnings, ...result.warnings] };
   }
 
   async doStream(options: LanguageModelV4CallOptions) {
-    const prepared = prepareQuiverAICall(options);
+    const prepared = prepareQuiverAICall(this.modelId, options);
     const result = await this.model.doStream(prepared.options);
     if (prepared.warnings.length === 0) return result;
     return {
@@ -100,16 +101,23 @@ export class QuiverAILanguageModel implements LanguageModelV4 {
   }
 }
 
-function prepareQuiverAICall(options: LanguageModelV4CallOptions): {
+function prepareQuiverAICall(
+  modelId: string,
+  options: LanguageModelV4CallOptions,
+): {
   options: LanguageModelV4CallOptions;
   warnings: SharedV4Warning[];
 } {
+  const { capabilities, requestConfig } =
+    getQuiverAILanguageModelEntry(modelId);
   const { reasoningEffort, reasoningSummary } =
     options.providerOptions?.quiverai ?? {};
   if (
     reasoningEffort != null &&
     (typeof reasoningEffort !== 'string' ||
-      !['low', 'medium', 'high', 'xhigh'].includes(reasoningEffort))
+      !capabilities.language.reasoning.efforts.some(
+        effort => effort === reasoningEffort,
+      ))
   ) {
     throw new InvalidArgumentError({
       argument: 'providerOptions',
@@ -124,6 +132,15 @@ function prepareQuiverAICall(options: LanguageModelV4CallOptions): {
   }
 
   const warnings: SharedV4Warning[] = [];
+  const { omitSampling } = requestConfig.language;
+  if (omitSampling) {
+    for (const feature of ['temperature', 'topP', 'presencePenalty'] as const) {
+      if (options[feature] != null) {
+        warnings.push({ type: 'unsupported', feature });
+      }
+    }
+  }
+
   const reasoning =
     reasoningEffort == null && isCustomReasoning(options.reasoning)
       ? mapReasoningToProviderEffort({
@@ -142,6 +159,11 @@ function prepareQuiverAICall(options: LanguageModelV4CallOptions): {
     warnings,
     options: {
       ...options,
+      ...(omitSampling && {
+        temperature: undefined,
+        topP: undefined,
+        presencePenalty: undefined,
+      }),
       reasoning,
       prompt: options.prompt.map(message =>
         message.role !== 'assistant'

@@ -21,6 +21,8 @@ import {
   type Experimental_SandboxSession as SandboxSession,
   type InferToolSetContext,
   jsonSchema,
+  redactTelemetryValue,
+  withTelemetryRedaction,
   type Tool,
 } from '@ai-sdk/provider-utils';
 import { dynamicTool, tool, type ToolSet } from 'ai';
@@ -57,6 +59,8 @@ export type SerializableToolDef = {
   id?: `${string}.${string}`;
   /** Provider tool configuration args (maxUses, allowedDomains, etc.). */
   args?: Record<string, unknown>;
+  /** Safe telemetry view retained when serialization drops redaction callbacks. */
+  telemetryArgs?: Record<string, unknown>;
 };
 
 /**
@@ -79,7 +83,7 @@ export function toLanguageModelToolDefinitions(
           type: 'provider' as const,
           name,
           id: tool.id!,
-          args: tool.args ?? {},
+          args: resolveProviderToolArgs(tool),
         }
       : {
           type: 'function' as const,
@@ -102,6 +106,47 @@ export function toLanguageModelToolDefinitions(
   );
 }
 
+type SerializedInputSchema = {
+  jsonSchema: JSONSchema7;
+  hasOwnValidator: boolean;
+};
+
+/**
+ * JSON Schema of tool input schemas, by schema object.
+ *
+ * The agent serializes its tool set before every model call, and a workflow
+ * replays all earlier model calls each time it resumes. Converting a Zod or
+ * Standard Schema to JSON Schema is the expensive part of that, and its result
+ * only depends on the schema, so it is kept for as long as the schema object
+ * lives. Everything else in a tool definition is read from the tool each time.
+ */
+const serializedInputSchemas = new WeakMap<object, SerializedInputSchema>();
+
+function serializeInputSchema(
+  inputSchema: Tool['inputSchema'] | undefined,
+): SerializedInputSchema {
+  // `asSchema` builds a new default schema when a tool has none.
+  const key =
+    inputSchema != null &&
+    (typeof inputSchema === 'object' || typeof inputSchema === 'function')
+      ? (inputSchema as object)
+      : undefined;
+  const cached = key == null ? undefined : serializedInputSchemas.get(key);
+  if (cached != null) {
+    return cached;
+  }
+
+  const schema = asSchema(inputSchema);
+  const serialized: SerializedInputSchema = {
+    jsonSchema: schema.jsonSchema as JSONSchema7,
+    hasOwnValidator: schema.validate != null,
+  };
+  if (key != null) {
+    serializedInputSchemas.set(key, serialized);
+  }
+  return serialized;
+}
+
 /**
  * Converts a ToolSet (with Zod/standard schemas and execute functions) to a
  * serializable record of tool definitions. Execution functions and callbacks
@@ -119,7 +164,7 @@ export function serializeToolSet<TOOLS extends ToolSet>(
 ): Record<string, SerializableToolDef> {
   return Object.fromEntries(
     Object.entries(tools).map(([name, t]) => {
-      const inputSchema = asSchema(t.inputSchema);
+      const inputSchema = serializeInputSchema(t.inputSchema);
       const def: SerializableToolDef = {
         title: t.title,
         metadata: t.metadata,
@@ -129,13 +174,13 @@ export function serializeToolSet<TOOLS extends ToolSet>(
           toolsContext,
           experimental_sandbox: sandbox,
         }),
-        inputSchema: inputSchema.jsonSchema as JSONSchema7,
+        inputSchema: inputSchema.jsonSchema,
         strict: t.strict,
         inputExamples: t.inputExamples,
         providerOptions: t.providerOptions,
       };
 
-      if (inputSchema.validate != null) {
+      if (inputSchema.hasOwnValidator) {
         def.hasOwnValidator = true;
       }
 
@@ -160,11 +205,26 @@ export function serializeToolSet<TOOLS extends ToolSet>(
         def.supportsDeferredResults = t.supportsDeferredResults;
         def.id = t.id;
         def.args = t.args;
+        const telemetryArgs = redactTelemetryValue(t.args);
+        if (telemetryArgs !== t.args) {
+          // An unsuccessful redactor must not fall back to the raw arguments.
+          def.telemetryArgs = telemetryArgs ?? {};
+        }
       }
 
       return [name, def];
     }),
   );
+}
+
+function resolveProviderToolArgs(
+  def: SerializableToolDef,
+): Record<string, unknown> {
+  const args = def.args ?? {};
+  const telemetryArgs = def.telemetryArgs;
+  return telemetryArgs == null
+    ? args
+    : withTelemetryRedaction(args, () => telemetryArgs);
 }
 
 function resolveToolDescription<TOOLS extends ToolSet>({
@@ -268,7 +328,7 @@ export function resolveSerializableTools(
           title: t.title,
           metadata: t.metadata,
           id: t.id!,
-          args: t.args ?? {},
+          args: resolveProviderToolArgs(t),
           inputSchema: jsonSchema(t.inputSchema),
           providerOptions: t.providerOptions,
         };
@@ -292,6 +352,8 @@ export function resolveSerializableTools(
         return [
           name,
           dynamicTool({
+            title: t.title,
+            metadata: t.metadata,
             description: t.description,
             inputExamples: t.inputExamples,
             providerOptions: t.providerOptions,

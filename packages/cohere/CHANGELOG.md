@@ -1,5 +1,278 @@
 # @ai-sdk/cohere
 
+## 4.0.101
+
+### Patch Changes
+
+- Updated dependencies [d4d07c1]
+- Updated dependencies [38a108e]
+  - @ai-sdk/provider-utils@5.0.96
+
+## 4.0.100
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - @ai-sdk/provider-utils@5.0.95
+
+## 4.0.99
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [ea7d695]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+
+## 4.0.98
+
+### Patch Changes
+
+- caf9e56: Add model-aware typed `providerOptions` across all model types for Tier 2 providers.
+- Updated dependencies [0aa9b3f]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/provider-utils@5.0.93
+
+## 4.0.97
+
+### Patch Changes
+
+- Updated dependencies [9ac8756]
+  - @ai-sdk/provider-utils@5.0.92
+
+## 4.0.96
+
+### Patch Changes
+
+- 05b402f: feat(cohere): return billed units in provider metadata
+
+## 4.0.95
+
+### Patch Changes
+
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/provider-utils@5.0.91
+
+## 4.0.94
+
+### Patch Changes
+
+- 5c49190: feat(cohere): add safety mode, citation, strict tools, logprobs and priority options for chat models
+
+  Cohere chat models accept the new provider options `safetyMode`, `citationOptions`, `strictTools`, `logprobs` and `priority` through `providerOptions.cohere`. Log probabilities are returned in `providerMetadata.cohere.logprobs` for `generateText` and `streamText`. `cohereModelCapabilities()` reports which models accept each option.
+
+- 69f02a3: feat(cohere): support image and mixed inputs for embeddings
+
+  Cohere embedding models accept the new `content` provider option, which adds images to the values that are embedded. Embed v4.0 and newer models embed images, and text and images together. Embed v3.0 models embed single images with the new `image` input type. Image tokens are included in the reported usage.
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+
+## 4.0.93
+
+### Patch Changes
+
+- c9db506: feat(cohere): update chat model IDs
+
+  Added the chat model IDs `command-a-plus-05-2026`, `command-a-translate-08-2025`, `command-r7b-arabic-02-2025`, `command-r-plus-08-2024`, `north-mini-code-1.0`, `north-small-translate-1.0`, `c4ai-aya-expanse-32b`, `c4ai-aya-vision-32b`, `tiny-aya-global`, `tiny-aya-earth`, `tiny-aya-fire`, and `tiny-aya-water`.
+
+  Removed the model IDs that Cohere no longer serves: `command`, `command-light`, `command-light-nightly`, `command-r`, `command-r-03-2024`, `command-r-plus`, and `command-r-plus-04-2024`. They can still be passed as strings, but the Cohere API rejects them.
+
+  Corrected the declared capabilities of `command-a-vision-07-2025` (no tool calls) and `command-nightly` (object generation and tool calls).
+
+- e97aa54: feat(cohere): add Rerank 5 models and relevant spans
+
+  The `rerank-v5.0-pro` and `rerank-v5.0-fast` model IDs are now listed. The new `relevantSpans` provider option makes Rerank 5 models return the passages of each document that are most relevant to the query. The spans are available in `providerMetadata.cohere.relevantSpans`.
+
+- bb0ba6f: chore(cohere): remove retired embedding model IDs
+
+  Removed the model IDs `embed-english-v2.0`, `embed-english-light-v2.0`, and `embed-multilingual-v2.0`. Cohere removed these models on April 4, 2026 and its API rejects them.
+
+## 4.0.92
+
+### Patch Changes
+
+- 9fdc2f9: fix(cohere): report reasoning tokens in the usage
+
+  Cohere reports the reasoning tokens of a response in `usage.tokens.reasoning_tokens`, but they were not mapped. `usage.outputTokenDetails.reasoningTokens` was always `undefined` and `textTokens` included the reasoning tokens. Reasoning tokens are now reported, and excluded from the text tokens.
+
+- 6ea5863: feat(cohere): add transcription models
+
+  `cohere.transcription()` creates models for the Cohere audio transcriptions API, including Cohere Transcribe 2 (`cohere-transcribe-2.0` and `cohere-transcribe-2.0-nano`). Transcribe 2 models detect the language by default, report the audio duration, and return word-level timestamps for `timestampGranularities: ['word']`. The `language`, `temperature`, and `transcriptMode` provider options are available through `providerOptions.cohere`.
+
+- Updated dependencies [4c55494]
+  - @ai-sdk/provider-utils@5.0.89
+
+## 4.0.91
+
+### Patch Changes
+
+- 52a423f: Export provider-specific model capability lookup functions with typed model IDs, endpoint-specific capabilities, and provider option descriptions and support, without API requests or configuration.
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+
+## 4.0.90
+
+### Patch Changes
+
+- 23fea38: refactor(cohere): declare model capabilities per model ID
+- Updated dependencies [f958ef0]
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+
+## 4.0.89
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+
+## 4.0.88
+
+### Patch Changes
+
+- Updated dependencies [80d778a]
+  - @ai-sdk/provider-utils@5.0.85
+
+## 4.0.87
+
+### Patch Changes
+
+- Updated dependencies [aa7cb79]
+  - @ai-sdk/provider-utils@5.0.84
+
+## 4.0.86
+
+### Patch Changes
+
+- Updated dependencies [1d2c2ff]
+  - @ai-sdk/provider-utils@5.0.83
+
+## 4.0.85
+
+### Patch Changes
+
+- Updated dependencies [10ff0b1]
+- Updated dependencies [e878ab3]
+- Updated dependencies [d99098a]
+  - @ai-sdk/provider@4.0.39
+  - @ai-sdk/provider-utils@5.0.82
+
+## 4.0.84
+
+### Patch Changes
+
+- f5fc6ba: Derive known model ID suggestions from each provider's model catalog declarations so catalog updates automatically update autocomplete, while preserving existing suggestions, endpoint-specific model lists, and support for custom model IDs.
+
+## 4.0.83
+
+### Patch Changes
+
+- Updated dependencies [6d50947]
+  - @ai-sdk/provider-utils@5.0.81
+
+## 4.0.82
+
+### Patch Changes
+
+- Updated dependencies [2ebc78b]
+- Updated dependencies [cb4fa52]
+  - @ai-sdk/provider-utils@5.0.80
+  - @ai-sdk/provider@4.0.38
+
+## 4.0.81
+
+### Patch Changes
+
+- Updated dependencies [4311fa1]
+- Updated dependencies [4311fa1]
+  - @ai-sdk/provider-utils@5.0.79
+
+## 4.0.80
+
+### Patch Changes
+
+- Updated dependencies [88b9575]
+  - @ai-sdk/provider-utils@5.0.78
+
+## 4.0.79
+
+### Patch Changes
+
+- Updated dependencies [9f37b45]
+  - @ai-sdk/provider-utils@5.0.77
+
+## 4.0.78
+
+### Patch Changes
+
+- 84e83a0: fix(cohere): stop requiring `meta` in reranking responses, which failed validation on Zod >= 4.4 when a response omitted it
+- Updated dependencies [6400cf8]
+- Updated dependencies [f608c05]
+- Updated dependencies [cab9c1f]
+- Updated dependencies [c70adf6]
+  - @ai-sdk/provider-utils@5.0.76
+  - @ai-sdk/provider@4.0.37
+
+## 4.0.77
+
+### Patch Changes
+
+- 3aad18a: fix(cohere): tolerate partial citations and usage in non-streaming responses
+
+  Cohere citations and usage fields are optional in the API specification, but the
+  response schema required `start`, `end`, `text`, every source `document` with
+  `text` and `title`, and usage token counts. Responses with untitled documents
+  (documents passed without a filename), with tool-sourced citations, or without
+  token counts failed with an `AI_TypeValidationError` and discarded the whole
+  response.
+
+  These fields are now validated loosely: citation fields and source `type`/`id`
+  are nullish, `document` is a loose object with optional `id`/`text`/`title`, tool
+  sources are accepted, and `usage` plus its token counts are nullish. Document
+  citations without a title fall back to `"Document"`. Tool-only citations are
+  skipped because they have no document to point at; their data stays in the
+  response body.
+
+  `convertCohereUsage` no longer falls back to `billed_units`, which are a
+  different measure than `tokens` (e.g. 12 billed vs 507 input tokens in a single
+  response) and would go negative when cached tokens are subtracted. A response
+  without `tokens` now reports undefined token counts instead of unrelated
+  numbers. This usage conversion is shared with streaming.
+
+- 73400b2: fix(cohere): read the response id from v2 chat responses
+
+  The non-streaming response schema read `generation_id`, which Cohere's v2 chat
+  response does not return. As a result, `generateText().response.id` was a locally
+  generated fallback instead of the provider's id, while `streamText` returned the
+  id from the `message-start` event. `doGenerate` now reads `id` and keeps
+  `generation_id` (the v1 field) only for compatibility with proxies and mocks that
+  still return it.
+
+- 033a980: fix(cohere): emit `source` stream parts for citations
+
+  `streamText` did not produce sources for Cohere RAG responses because `citation-start` stream events were ignored, while `generateText` mapped `message.citations` to document sources. Streaming now maps each cited document to the same `source` part as the non-streaming path. Citations that only reference tool output are not emitted as sources, and `citation-start` events without citations are ignored.
+
+## 4.0.76
+
+### Patch Changes
+
+- 64ac130: Migrate Cohere chat, embedding and reranking models to a shared capability catalog, preserving request behavior and generating their capability tables from the catalog.
+- 27c4487: Normalize streamed null tool arguments to an empty object so tools without parameters can execute, matching non-streaming calls.
+- Updated dependencies [36802d4]
+- Updated dependencies [e0143b0]
+- Updated dependencies [934100c]
+- Updated dependencies [892af4d]
+- Updated dependencies [89aff56]
+- Updated dependencies [41465fd]
+- Updated dependencies [9754014]
+- Updated dependencies [4bb73b0]
+- Updated dependencies [2e44144]
+  - @ai-sdk/provider@4.0.36
+  - @ai-sdk/provider-utils@5.0.75
+
 ## 4.0.75
 
 ### Patch Changes

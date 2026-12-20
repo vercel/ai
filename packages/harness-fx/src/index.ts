@@ -1,8 +1,3 @@
-import { createFx } from './fx-harness';
-
-export const fx = createFx();
-
-export { createFx } from './fx-harness';
+export { createFx, fx } from './fx-harness';
 export type { FxHarnessSettings } from './fx-harness';
-export type { FxAuthenticationMode } from './fx-auth';
 export { VERSION } from './version';

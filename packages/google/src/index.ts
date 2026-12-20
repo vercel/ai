@@ -1,4 +1,24 @@
+import {
+  GoogleSpeechTranslationModel,
+  type GoogleSpeechTranslationModelConfig,
+} from './speech-translation/google-speech-translation-model';
+import type {
+  GoogleSpeechTranslationModelId,
+  GoogleSpeechTranslationModelOptions,
+} from './speech-translation/google-speech-translation-model-options';
+
 export type { GoogleErrorData } from './google-error';
+export type { GoogleFilePartOptions } from './google-file-part-options';
+export type { GoogleInteractionsFileOptions } from './interactions/google-interactions-file-options';
+export type {
+  GoogleInteractionsSystemMessageOptions,
+  GoogleInteractionsToolOptions,
+} from './interactions/google-interactions-system-message-options';
+export type {
+  GoogleDecisionFileOptions,
+  GoogleDecisionModelId,
+  GoogleDecisionModelOptions,
+} from './google-decision-model-options';
 export type {
   GoogleLanguageModelOptions,
   /** @deprecated Use `GoogleLanguageModelOptions` instead. */
@@ -61,29 +81,79 @@ export type { GoogleRealtimeModelConfig as Experimental_GoogleRealtimeModelConfi
 export type {
   GoogleRealtimeModelId as Experimental_GoogleRealtimeModelId,
   GoogleRealtimeModelOptions as Experimental_GoogleRealtimeModelOptions,
+  GoogleRealtimeOptions as Experimental_GoogleRealtimeOptions,
 } from './realtime/google-realtime-model-options';
+export type { GoogleRealtimeFactory as Experimental_GoogleRealtimeFactory } from './google-provider';
+export { GoogleInteractionsRealtimeModel as Experimental_GoogleInteractionsRealtimeModel } from './realtime/interactions/google-interactions-realtime-model';
+export type { GoogleInteractionsRealtimeModelConfig as Experimental_GoogleInteractionsRealtimeModelConfig } from './realtime/interactions/google-interactions-realtime-model';
+export type {
+  GoogleInteractionsRealtimeConversation as Experimental_GoogleInteractionsRealtimeConversation,
+  GoogleInteractionsRealtimeModelOptions as Experimental_GoogleInteractionsRealtimeModelOptions,
+} from './realtime/interactions/google-interactions-realtime-model-options';
 export { GoogleTranscriptionModel } from './transcription/google-transcription-model';
 export type {
   GoogleTranscriptionModelId,
   GoogleTranscriptionModelOptions,
 } from './transcription/google-transcription-model-options';
-export {
-  GoogleSpeechTranslationModel as Experimental_GoogleSpeechTranslationModel,
-  /** @deprecated Use `Experimental_GoogleSpeechTranslationModel` instead. */
-  GoogleSpeechTranslationModel as Experimental_GoogleTranslationModel,
-} from './speech-translation/google-speech-translation-model';
+export { GoogleSpeechTranslationModel } from './speech-translation/google-speech-translation-model';
+export type { GoogleSpeechTranslationModelConfig } from './speech-translation/google-speech-translation-model';
 export type {
-  GoogleSpeechTranslationModelConfig as Experimental_GoogleSpeechTranslationModelConfig,
-  /** @deprecated Use `Experimental_GoogleSpeechTranslationModelConfig` instead. */
-  GoogleSpeechTranslationModelConfig as Experimental_GoogleTranslationModelConfig,
-} from './speech-translation/google-speech-translation-model';
-export type {
-  GoogleSpeechTranslationModelId as Experimental_GoogleSpeechTranslationModelId,
-  /** @deprecated Use `Experimental_GoogleSpeechTranslationModelId` instead. */
-  GoogleSpeechTranslationModelId as Experimental_GoogleTranslationModelId,
-  GoogleSpeechTranslationModelOptions as Experimental_GoogleSpeechTranslationModelOptions,
-  /** @deprecated Use `Experimental_GoogleSpeechTranslationModelOptions` instead. */
-  GoogleSpeechTranslationModelOptions as Experimental_GoogleTranslationModelOptions,
+  GoogleSpeechTranslationModelId,
+  GoogleSpeechTranslationModelOptions,
 } from './speech-translation/google-speech-translation-model-options';
 
 export { VERSION } from './version';
+
+// deprecated exports
+
+/**
+ * @deprecated Use `GoogleSpeechTranslationModel` instead.
+ */
+const Experimental_GoogleSpeechTranslationModel = GoogleSpeechTranslationModel;
+type Experimental_GoogleSpeechTranslationModel = GoogleSpeechTranslationModel;
+export { Experimental_GoogleSpeechTranslationModel };
+
+/**
+ * @deprecated Use `GoogleSpeechTranslationModel` instead.
+ */
+const Experimental_GoogleTranslationModel = GoogleSpeechTranslationModel;
+type Experimental_GoogleTranslationModel = GoogleSpeechTranslationModel;
+export { Experimental_GoogleTranslationModel };
+
+/**
+ * @deprecated Use `GoogleSpeechTranslationModelConfig` instead.
+ */
+export type Experimental_GoogleSpeechTranslationModelConfig =
+  GoogleSpeechTranslationModelConfig;
+
+/**
+ * @deprecated Use `GoogleSpeechTranslationModelConfig` instead.
+ */
+export type Experimental_GoogleTranslationModelConfig =
+  GoogleSpeechTranslationModelConfig;
+
+/**
+ * @deprecated Use `GoogleSpeechTranslationModelId` instead.
+ */
+export type Experimental_GoogleSpeechTranslationModelId =
+  GoogleSpeechTranslationModelId;
+
+/**
+ * @deprecated Use `GoogleSpeechTranslationModelId` instead.
+ */
+export type Experimental_GoogleTranslationModelId =
+  GoogleSpeechTranslationModelId;
+
+/**
+ * @deprecated Use `GoogleSpeechTranslationModelOptions` instead.
+ */
+export type Experimental_GoogleSpeechTranslationModelOptions =
+  GoogleSpeechTranslationModelOptions;
+
+/**
+ * @deprecated Use `GoogleSpeechTranslationModelOptions` instead.
+ */
+export type Experimental_GoogleTranslationModelOptions =
+  GoogleSpeechTranslationModelOptions;
+
+export { googleModelCapabilities } from './google-model-capabilities-lookup';

@@ -1,0 +1,81 @@
+import { resolve } from 'node:path';
+import { expect, it } from 'vitest';
+import {
+  gatewayModelDefinitions,
+  getGatewayModelEntry,
+} from './gateway-model-catalog';
+
+const isEdgeRuntime =
+  (globalThis as { EdgeRuntime?: unknown }).EdgeRuntime !== undefined;
+
+// GatewayModelOptions mirrors the catalog rules in types. Resolve it for every
+// model and compare the result with the catalog.
+it.skipIf(isEdgeRuntime)(
+  'matches the namespaces and gateway options of every catalog model',
+  { timeout: 30_000 },
+  async () => {
+    const { default: ts } = await import('typescript');
+    const models = Object.entries(gatewayModelDefinitions).flatMap(
+      ([type, rows]) => Object.keys(rows).map(id => ({ type, id })),
+    );
+    const fileName = resolve(import.meta.dirname, 'resolved-model-options.ts');
+    const source = [
+      `import type { GatewayModelOptions } from './gateway-model-options';`,
+      `type Keys<T> = keyof { [K in keyof T as string extends K ? never : K]: 0 };`,
+      ...models.map(({ type, id }, index) => {
+        const options = `GatewayModelOptions<'${type}', '${id}'>`;
+        return `export type Model${index} = [Keys<${options}>, Keys<NonNullable<${options}['gateway']>>];`;
+      }),
+    ].join('\n');
+
+    const host = ts.createCompilerHost({});
+    const getSourceFile = host.getSourceFile.bind(host);
+    host.getSourceFile = (name, version, ...rest) =>
+      name === fileName
+        ? ts.createSourceFile(name, source, version, true)
+        : getSourceFile(name, version, ...rest);
+    const program = ts.createProgram({
+      rootNames: [fileName],
+      options: {
+        moduleResolution: ts.ModuleResolutionKind.Bundler,
+        skipLibCheck: true,
+        strict: true,
+        types: [],
+      },
+      host,
+    });
+    const checker = program.getTypeChecker();
+    const resolved = program
+      .getSourceFile(fileName)!
+      .statements.filter(ts.isTypeAliasDeclaration)
+      .slice(1)
+      .map(statement =>
+        checker
+          .getTypeArguments(checker.getTypeAtLocation(statement.name) as never)
+          .map(keys =>
+            (keys.isUnion() ? keys.types : [keys])
+              .map(key => (key.isStringLiteral() ? key.value : undefined))
+              .sort(),
+          ),
+      );
+
+    expect(
+      Object.fromEntries(models.map(({ id }, index) => [id, resolved[index]])),
+    ).toEqual(
+      Object.fromEntries(
+        models.map(({ id }) => {
+          const { providerOptions } = getGatewayModelEntry(id)!;
+          return [
+            id,
+            [
+              Object.keys(providerOptions).sort(),
+              Object.keys(providerOptions.gateway)
+                .filter(key => providerOptions.gateway[key] !== false)
+                .sort(),
+            ],
+          ];
+        }),
+      ),
+    );
+  },
+);

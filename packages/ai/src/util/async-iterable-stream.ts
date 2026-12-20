@@ -119,5 +119,5 @@ export function asAsyncIterableStream<T>(
     };
   };
 
-  return stream as AsyncIterableStream<T>;
+  return stream;
 }

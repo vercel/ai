@@ -1,6 +1,5 @@
 import { prepareHeaders } from '../util/prepare-headers';
-import { createSseStreamWithKeepAlive } from './create-sse-stream-with-keep-alive';
-import { JsonToSseTransformStream } from './json-to-sse-transform-stream';
+import { createUIMessageStreamResponseBody } from './create-ui-message-stream-response-body';
 import { UI_MESSAGE_STREAM_HEADERS } from './ui-message-stream-headers';
 import type { UIMessageChunk } from './ui-message-chunks';
 import type { UIMessageStreamResponseInit } from './ui-message-stream-response-init';
@@ -18,31 +17,13 @@ import type { UIMessageStreamResponseInit } from './ui-message-stream-response-i
  *
  * @returns A `Response` object with the UI message stream as the body.
  */
-export function createUIMessageStreamResponse({
-  status,
-  statusText,
-  headers,
-  stream,
-  keepAliveMs,
-  consumeSseStream,
-}: UIMessageStreamResponseInit & {
-  stream: ReadableStream<UIMessageChunk>;
-}): Response {
-  let sseStream = createSseStreamWithKeepAlive({
-    stream: stream.pipeThrough(new JsonToSseTransformStream()),
-    keepAliveMs,
-  });
-
-  // when the consumeSseStream is provided, we need to tee the stream
-  // and send the second part to the consumeSseStream function
-  // so that it can be consumed by the client independently
-  if (consumeSseStream) {
-    const [stream1, stream2] = sseStream.tee();
-    sseStream = stream1;
-    consumeSseStream({ stream: stream2 }); // no await (do not block the response)
-  }
-
-  return new Response(sseStream.pipeThrough(new TextEncoderStream()), {
+export function createUIMessageStreamResponse(
+  options: UIMessageStreamResponseInit & {
+    stream: ReadableStream<UIMessageChunk>;
+  },
+): Response {
+  const { status, statusText, headers } = options;
+  return new Response(createUIMessageStreamResponseBody(options), {
     status,
     statusText,
     headers: prepareHeaders(headers, UI_MESSAGE_STREAM_HEADERS),

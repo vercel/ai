@@ -62,18 +62,10 @@ type SandboxLookupParams = {
   token?: string;
 };
 
-type VercelSandboxAuthenticationSettings = SandboxLookupParams & {
-  sandbox?: Sandbox;
-};
-
 export function getSandboxLookupParams(
-  settings: VercelSandboxAuthenticationSettings,
+  settings: SandboxLookupParams,
 ): SandboxLookupParams {
-  if ('sandbox' in settings && settings.sandbox != null) {
-    return {};
-  }
-
-  const { fetch, projectId, teamId, token } = settings as SandboxLookupParams;
+  const { fetch, projectId, teamId, token } = settings;
   return {
     ...(fetch ? { fetch } : {}),
     ...(projectId ? { projectId } : {}),
@@ -83,13 +75,13 @@ export function getSandboxLookupParams(
 }
 
 const VERCEL_SANDBOX_AUTHENTICATION_MESSAGE =
-  'Vercel Sandbox authentication failed. Set VERCEL_OIDC_TOKEN, or pass token, teamId, and projectId to createVercelSandbox(), then verify that they can access Vercel Sandbox.';
+  'Vercel Sandbox authentication failed. Set VERCEL_OIDC_TOKEN, or pass token, teamId, and projectId to createVercelNetworkSandboxSession(), then verify that they can access Vercel Sandbox.';
 
 export async function withVercelSandboxAuthenticationError<T>({
   settings,
   operation,
 }: {
-  settings: VercelSandboxAuthenticationSettings;
+  settings: SandboxLookupParams;
   operation: () => Promise<T>;
 }): Promise<T> {
   try {
@@ -111,11 +103,8 @@ export async function withVercelSandboxAuthenticationError<T>({
   }
 }
 
-function hasConfiguredCredentials(
-  settings: VercelSandboxAuthenticationSettings,
-): boolean {
+function hasConfiguredCredentials(settings: SandboxLookupParams): boolean {
   if (process.env.VERCEL_OIDC_TOKEN) return true;
-  if ('sandbox' in settings && settings.sandbox != null) return true;
   const { token, teamId, projectId } = getSandboxLookupParams(settings);
   return Boolean(token && teamId && projectId);
 }
@@ -218,20 +207,13 @@ export async function ensureTemplateSnapshot({
   onCreate,
   lookupParams,
   abortSignal,
-  snapshotCache,
 }: {
   baseParams: BaseCreateSandboxParams;
   templateName: string;
   onCreate: (sandbox: Sandbox) => Promise<void>;
   lookupParams: SandboxLookupParams;
   abortSignal?: AbortSignal;
-  snapshotCache?: Map<string, string>;
 }): Promise<string> {
-  const cachedSnapshotId = snapshotCache?.get(templateName);
-  if (cachedSnapshotId != null) {
-    return cachedSnapshotId;
-  }
-
   const snapshotExpiration = baseParams.snapshotExpiration ?? 0;
   let createdSnapshotId: string | undefined;
   let onCreateStarted = false;
@@ -259,28 +241,25 @@ export async function ensureTemplateSnapshot({
     }
   }
 
-  const snapshotId =
+  return (
     createdSnapshotId ??
     (await pollForTemplateSnapshotWithTimeout({
       name: templateName,
       lookupParams,
       abortSignal,
       timeoutMs: TEMPLATE_SNAPSHOT_WAIT_TIMEOUT_MS,
-    }));
-  snapshotCache?.set(templateName, snapshotId);
-  return snapshotId;
+    }))
+  );
 }
 
 export function createLiveSandboxFromSnapshot({
   baseParams,
   snapshotId,
   liveName,
-  abortSignal,
 }: {
   baseParams: BaseCreateSandboxParams;
   snapshotId: string;
   liveName?: string;
-  abortSignal?: AbortSignal;
 }): Promise<Sandbox> {
   const {
     runtime: _runtime,
@@ -292,7 +271,6 @@ export function createLiveSandboxFromSnapshot({
     ...forkParams,
     source: { type: 'snapshot', snapshotId },
     ...(liveName != null ? { name: liveName } : {}),
-    ...(abortSignal ? { signal: abortSignal } : {}),
   });
 }
 
