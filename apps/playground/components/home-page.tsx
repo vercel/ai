@@ -9,6 +9,7 @@ import {
 } from '@/lib/models';
 import { readSession } from '@/lib/session';
 import { Playground } from './playground';
+import { PlaygroundPreview } from './playground-preview';
 import { SignInButton } from './sign-in-button';
 
 const SIGN_IN_ERRORS = new Map([
@@ -73,21 +74,31 @@ export async function HomePage({
 
   if (!session) {
     return (
-      <Notice title="AI SDK Playground">
-        <p>
-          Compare AI models side by side. Sign in with your Vercel account to
-          continue: requests use your own AI Gateway account and are billed to
-          the team that you choose.
-        </p>
-        {error && (
-          <p role="alert" className="text-sm text-red-700">
-            {SIGN_IN_ERRORS.get(error) ?? 'The sign-in failed. Try again.'}
+      <main className="relative grid min-h-dvh place-items-center bg-neutral-100 p-4">
+        <PlaygroundPreview />
+        <div className="relative w-full max-w-md space-y-4 rounded-2xl border border-neutral-200 bg-white p-6 shadow-xl sm:p-8">
+          <h1 className="text-2xl font-semibold tracking-tight">
+            AI SDK Playground
+          </h1>
+          <p className="text-pretty text-neutral-600">
+            Compare AI models side by side. Requests use your AI Gateway account
+            and are billed to the team you choose.
           </p>
-        )}
-        <SignInButton className={buttonClassName}>
-          Sign in with Vercel
-        </SignInButton>
-      </Notice>
+          {error && (
+            <p role="alert" className="text-sm text-red-700">
+              {SIGN_IN_ERRORS.get(error) ?? 'The sign-in failed. Try again.'}
+            </p>
+          )}
+          <SignInButton
+            className={`${buttonClassName} flex h-11 w-full items-center justify-center gap-2`}
+          >
+            <svg aria-hidden="true" width="16" height="14" viewBox="0 0 16 14">
+              <path fill="currentColor" d="M8 0 16 14H0Z" />
+            </svg>
+            Sign in with Vercel
+          </SignInButton>
+        </div>
+      </main>
     );
   }
 
