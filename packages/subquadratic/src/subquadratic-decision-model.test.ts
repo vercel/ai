@@ -131,6 +131,7 @@ it('maps answers and preserves confidence, legends, usage and response metadata'
   expect(result.warnings).toEqual([]);
   expect(result.providerMetadata).toEqual({
     subquadratic: {
+      usage: { input_tokens: 177, output_tokens: 0 },
       confidence: {
         department: fixture.answers.department.confidence,
         frustration: fixture.answers.frustration.confidence,
@@ -174,6 +175,18 @@ it('sends images as top-level plain base64 and joins the remaining state', async
     ],
   });
   expect(result.usage).toEqual({ inputTokens: 345, outputTokens: 0 });
+  expect(result.providerMetadata?.subquadratic?.usage).toEqual({
+    input_tokens: 345,
+    output_tokens: 0,
+    input_tokens_details: { multimodal_tokens: { image: 64 } },
+  });
+});
+
+it('omits usage from provider metadata when the response has none', async () => {
+  const { usage: _usage, ...withoutUsage } = fixture;
+  const result = await setup(withoutUsage).model.doDecide(options);
+  expect(result.usage).toBeUndefined();
+  expect(result.providerMetadata?.subquadratic).not.toHaveProperty('usage');
 });
 
 it.each<[string, DecisionModelV4State, unknown]>([

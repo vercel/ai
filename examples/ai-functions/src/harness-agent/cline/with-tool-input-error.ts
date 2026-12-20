@@ -89,7 +89,9 @@ run(async () => {
 
     console.log('All weather tool calls were rejected without execution.');
   } finally {
-    await session?.destroy();
+    if (session && 'destroy' in session) {
+      await session.destroy();
+    }
     await sandboxSession.destroy();
   }
 });

@@ -4628,3 +4628,202 @@ describe('OpenTelemetry integration with extract', () => {
     },
   );
 });
+
+describe('OpenTelemetry integration with Anthropic compaction', () => {
+  const usage = {
+    inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
+    outputTokens: { total: 5, text: 5, reasoning: 0 },
+  };
+
+  const compactionPart = {
+    type: 'text' as const,
+    text: 'Summary of the earlier conversation.',
+    providerMetadata: {
+      anthropic: {
+        type: 'compaction',
+        signature: 'compaction-signature',
+      },
+    },
+  };
+
+  const toolCallPart = {
+    type: 'tool-call' as const,
+    toolCallId: 'call-1',
+    toolName: 'lookup',
+    input: '{"id":7}',
+  };
+
+  const tools = {
+    lookup: tool({
+      inputSchema: z.object({ id: z.number() }),
+      execute: async () => 'found',
+    }),
+  };
+
+  // Mirrors what @ai-sdk/anthropic returns for a compaction block followed by
+  // a tool call, then an ordinary reply in the next step.
+  function createCompactionModel() {
+    let call = 0;
+    return new MockLanguageModelV4({
+      doGenerate: async () =>
+        call++ === 0
+          ? {
+              content: [compactionPart, toolCallPart],
+              finishReason: { unified: 'tool-calls', raw: 'tool_use' },
+              usage,
+              warnings: [],
+            }
+          : {
+              content: [{ type: 'text', text: 'Done.' }],
+              finishReason: { unified: 'stop', raw: 'end_turn' },
+              usage,
+              warnings: [],
+            },
+    });
+  }
+
+  const recordedCompactionPart = {
+    type: 'text',
+    content: 'Summary of the earlier conversation.',
+    providerMetadata: { anthropic: { type: 'compaction' } },
+  };
+
+  it('records the compaction marker in the output and the following input', async () => {
+    const { tracer, exporter } = createSdkTracer();
+
+    const result = await generateText({
+      model: createCompactionModel(),
+      prompt: 'Find 7',
+      tools,
+      stopWhen: isStepCount(2),
+      telemetry: { integrations: new OpenTelemetry({ tracer }) },
+    });
+
+    // The SDK response keeps the full provider options.
+    expect(result.steps[0].response.messages[0].content[0]).toEqual({
+      type: 'text',
+      text: 'Summary of the earlier conversation.',
+      providerOptions: {
+        anthropic: { type: 'compaction', signature: 'compaction-signature' },
+      },
+    });
+
+    const chatSpans = exporter
+      .getFinishedSpans()
+      .filter(span => span.attributes['gen_ai.operation.name'] === 'chat');
+    expect(chatSpans).toHaveLength(2);
+
+    expect(
+      JSON.parse(chatSpans[0].attributes['gen_ai.output.messages'] as string),
+    ).toEqual([
+      {
+        role: 'assistant',
+        parts: [
+          recordedCompactionPart,
+          {
+            type: 'tool_call',
+            id: 'call-1',
+            name: 'lookup',
+            arguments: { id: 7 },
+          },
+        ],
+        finish_reason: 'tool_call',
+      },
+    ]);
+
+    const secondStepInput = JSON.parse(
+      chatSpans[1].attributes['gen_ai.input.messages'] as string,
+    );
+    expect(secondStepInput).toEqual([
+      { role: 'user', parts: [{ type: 'text', content: 'Find 7' }] },
+      {
+        role: 'assistant',
+        parts: [
+          recordedCompactionPart,
+          {
+            type: 'tool_call',
+            id: 'call-1',
+            name: 'lookup',
+            arguments: { id: 7 },
+          },
+        ],
+      },
+      {
+        role: 'tool',
+        parts: [
+          { type: 'tool_call_response', id: 'call-1', response: 'found' },
+        ],
+      },
+    ]);
+  });
+
+  it('records the compaction marker for streamed text parts', async () => {
+    const { tracer, exporter } = createSdkTracer();
+
+    const result = streamText({
+      model: new MockLanguageModelV4({
+        doStream: {
+          stream: convertArrayToReadableStream([
+            {
+              type: 'text-start',
+              id: '0',
+              providerMetadata: { anthropic: { type: 'compaction' } },
+            },
+            {
+              type: 'text-delta',
+              id: '0',
+              delta: 'Summary of the earlier conversation.',
+            },
+            { type: 'text-end', id: '0' },
+            {
+              type: 'finish',
+              finishReason: { unified: 'stop', raw: 'end_turn' },
+              usage,
+            },
+          ]),
+        },
+      }),
+      prompt: 'Find 7',
+      telemetry: { integrations: new OpenTelemetry({ tracer }) },
+    });
+
+    await result.text;
+
+    const chatSpan = exporter
+      .getFinishedSpans()
+      .find(span => span.attributes['gen_ai.operation.name'] === 'chat');
+    expect(chatSpan).toBeDefined();
+    expect(
+      JSON.parse(chatSpan!.attributes['gen_ai.output.messages'] as string),
+    ).toEqual([
+      {
+        role: 'assistant',
+        parts: [recordedCompactionPart],
+        finish_reason: 'stop',
+      },
+    ]);
+  });
+
+  it('does not record messages when input and output recording are disabled', async () => {
+    const { tracer, exporter } = createSdkTracer();
+
+    await generateText({
+      model: createCompactionModel(),
+      prompt: 'Find 7',
+      tools,
+      stopWhen: isStepCount(2),
+      telemetry: {
+        integrations: new OpenTelemetry({ tracer }),
+        recordInputs: false,
+        recordOutputs: false,
+      },
+    });
+
+    const spans = exporter.getFinishedSpans();
+    expect(spans.length).toBeGreaterThan(0);
+    for (const span of spans) {
+      expect(span.attributes).not.toHaveProperty('gen_ai.input.messages');
+      expect(span.attributes).not.toHaveProperty('gen_ai.output.messages');
+    }
+  });
+});

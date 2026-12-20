@@ -1,7 +1,9 @@
 import {
   NoSuchModelError,
+  type ExtensibleProviderOptions,
   type ImageModelV4,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   resolveWith,
@@ -12,6 +14,7 @@ import {
   type FetchFunction,
 } from '@ai-sdk/provider-utils';
 import { LumaImageModel } from './luma-image-model';
+import type { LumaImageModelOptions } from './luma-image-model-options';
 import type { LumaImageModelId } from './luma-image-settings';
 import { VERSION } from './version';
 
@@ -36,16 +39,21 @@ export interface LumaProviderSettings {
   fetch?: FetchFunction;
 }
 
+type LumaTypedImageModel = WithProviderOptions<
+  ImageModelV4,
+  { luma?: ExtensibleProviderOptions<LumaImageModelOptions> }
+>;
+
 export interface LumaProvider extends ProviderV4 {
   /**
    * Creates a model for image generation.
    */
-  image(modelId: LumaImageModelId): ImageModelV4;
+  image(modelId: LumaImageModelId): LumaTypedImageModel;
 
   /**
    * Creates a model for image generation.
    */
-  imageModel(modelId: LumaImageModelId): ImageModelV4;
+  imageModel(modelId: LumaImageModelId): LumaTypedImageModel;
 
   /**
    * @deprecated Use `embeddingModel` instead.

@@ -159,19 +159,22 @@ processes the request — each provider will find its own skill ID.
 
 ## Using Skills in Inference Calls
 
-How you attach a skill to an inference call depends on the provider.
+How you attach a skill depends on the provider. Use the same `tools` and
+`providerOptions` with `generateText`, `streamText`, or a `ToolLoopAgent`.
 
 ### Anthropic
 
-Pass the `providerReference` inside the `container.skills` array in `providerOptions`:
+Pass the `providerReference` inside `container.skills` in `providerOptions`.
+To reuse the uploaded skill across agent calls, configure it once on the agent:
 
 ```ts
-await generateText({
+import { ToolLoopAgent } from 'ai';
+
+const agent = new ToolLoopAgent({
   model: anthropic('claude-sonnet-4-6'),
   tools: {
     code_execution: anthropic.tools.codeExecution_20260120(),
   },
-  prompt: '...',
   providerOptions: {
     anthropic: {
       container: {
@@ -180,7 +183,14 @@ await generateText({
     } satisfies AnthropicLanguageModelOptions,
   },
 });
+
+const { text } = await agent.generate({
+  prompt: 'Use the skill to review my draft.',
+});
 ```
+
+To stream the response, call `await agent.stream({ prompt })` instead and
+iterate over the result's `textStream`.
 
 ### OpenAI
 

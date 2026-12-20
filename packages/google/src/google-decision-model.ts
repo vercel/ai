@@ -13,15 +13,22 @@ import {
   createJsonResponseHandler,
   postJsonToApi,
   resolve,
+  resolveProviderOptions,
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
   type FetchFunction,
   type Resolvable,
 } from '@ai-sdk/provider-utils';
-import { googleDecisionResponseSchema } from './google-decision-api';
-import type { GoogleDecisionModelId } from './google-decision-model-options';
-import { googleFailedResponseHandler } from './google-error';
+import {
+  googleDecisionFailedResponseHandler,
+  googleDecisionResponseSchema,
+} from './google-decision-api';
+import {
+  googleDecisionFileOptionsSchema,
+  googleDecisionModelOptionsSchema,
+  type GoogleDecisionModelId,
+} from './google-decision-model-options';
 
 type DecisionGoogleModelConfig = {
   provider: string;
@@ -159,10 +166,33 @@ export class DecisionGoogleModel implements DecisionModelV4 {
       }),
     );
 
-    const input = state.map(part => {
-      if (part.type === 'text') return { type: 'text', text: part.text };
-      if (part.type === 'json')
-        return { type: 'text', text: JSON.stringify(part.value) };
+    // The Vertex provider accepts options under `googleVertex` and `vertex`,
+    // and falls back to `google` (e.g. via the AI Gateway). The first namespace
+    // that is present wins as a whole.
+    const providerOptionsNamespaces: readonly string[] =
+      this.config.provider.includes('vertex')
+        ? ['googleVertex', 'vertex', 'google']
+        : ['google'];
+
+    const { options: googleOptions, namespaces: matchedNamespaces } =
+      await resolveProviderOptions({
+        providerOptions,
+        namespaces: providerOptionsNamespaces,
+        resolution: 'first',
+        schema: googleDecisionModelOptionsSchema,
+      });
+    const optionsNamespace = matchedNamespaces[0];
+
+    const input: Array<Record<string, unknown>> = [];
+    for (const [index, part] of state.entries()) {
+      if (part.type === 'text') {
+        input.push({ type: 'text', text: part.text });
+        continue;
+      }
+      if (part.type === 'json') {
+        input.push({ type: 'text', text: JSON.stringify(part.value) });
+        continue;
+      }
 
       const type =
         part.mediaType === 'application/pdf'
@@ -178,9 +208,27 @@ export class DecisionGoogleModel implements DecisionModelV4 {
           functionality: `Google decision file input: ${part.data.type}`,
         });
       }
-      return {
+      const { options: fileOptions, namespaces: fileNamespaces } =
+        await resolveProviderOptions({
+          providerOptions: part.providerOptions,
+          namespaces: providerOptionsNamespaces,
+          resolution: 'first',
+          schema: googleDecisionFileOptionsSchema,
+        });
+      if (type === 'audio' && fileOptions?.resolution != null) {
+        throw new InvalidArgumentError({
+          argument: `state[${index}].providerOptions.${fileNamespaces[0]}.resolution`,
+          message: 'Google Decisions does not support resolution for audio.',
+        });
+      }
+      const resolution =
+        type === 'audio'
+          ? undefined
+          : (fileOptions?.resolution ?? googleOptions?.mediaResolution);
+      input.push({
         type,
         mime_type: part.mediaType,
+        ...(resolution == null ? {} : { resolution }),
         ...(part.data.type === 'url'
           ? { uri: part.data.url.toString() }
           : {
@@ -189,8 +237,8 @@ export class DecisionGoogleModel implements DecisionModelV4 {
                   ? part.data.data
                   : convertUint8ArrayToBase64(part.data.data),
             }),
-      };
-    });
+      });
+    }
 
     const {
       value: response,
@@ -200,7 +248,7 @@ export class DecisionGoogleModel implements DecisionModelV4 {
       url: `${this.config.baseURL}/decisions`,
       headers: combineHeaders(await resolve(this.config.headers), headers),
       body: { model: this.modelId, input, questions: requestQuestions },
-      failedResponseHandler: googleFailedResponseHandler,
+      failedResponseHandler: googleDecisionFailedResponseHandler,
       successfulResponseHandler: createJsonResponseHandler(
         googleDecisionResponseSchema,
       ),
@@ -285,10 +333,14 @@ export class DecisionGoogleModel implements DecisionModelV4 {
         ...(reasoning != null
           ? [{ type: 'unsupported' as const, feature: 'reasoning' }]
           : []),
-        ...Object.keys(providerOptions?.google ?? {}).map(option => ({
-          type: 'unsupported' as const,
-          feature: `providerOptions.google.${option}`,
-        })),
+        ...(optionsNamespace == null
+          ? []
+          : Object.keys(providerOptions?.[optionsNamespace] ?? {})
+              .filter(option => option !== 'mediaResolution')
+              .map(option => ({
+                type: 'unsupported' as const,
+                feature: `providerOptions.${optionsNamespace}.${option}`,
+              }))),
       ],
       providerMetadata: {
         google: {

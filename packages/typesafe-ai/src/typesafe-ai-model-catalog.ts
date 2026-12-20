@@ -30,6 +30,7 @@ export const typeSafeAiProviderOptions = {
 export const typeSafeAiDecisionModelIds = [
   'jev-1.13.0',
   'jev-1.14.0',
+  'jev-1.16.0',
   'jev-latest',
   'jev-preview',
 ] as const;
@@ -43,6 +44,7 @@ export const typeSafeAiSupportedQuestionTypes = [
 const modelDescriptions: Record<string, string> = {
   'jev-1.13.0': 'Jev 1.13 release.',
   'jev-1.14.0': 'Jev 1.14 release.',
+  'jev-1.16.0': 'Jev 1.16 long-term support (LTSafe) release.',
   'jev-latest': 'Alias for the latest stable release.',
   'jev-preview': 'Alias for the latest release, including previews.',
 };

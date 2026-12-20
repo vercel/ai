@@ -1,6 +1,6 @@
 import type { ToolApprovalStatus } from 'ai';
 import type { HarnessV1PermissionMode } from '../../v1';
-import type { HarnessAgentToolApprovalConfiguration } from '../harness-agent-settings';
+import type { HarnessAgentToolApprovalStatuses } from '../harness-agent-settings';
 
 export const DEFAULT_PERMISSION_MODE: HarnessV1PermissionMode =
   'allow-all' as const;
@@ -24,7 +24,7 @@ export type CustomToolApprovalDecision =
 
 export function resolveCustomToolApproval(input: {
   toolName: string;
-  toolApproval: HarnessAgentToolApprovalConfiguration | undefined;
+  toolApproval: HarnessAgentToolApprovalStatuses | undefined;
 }): CustomToolApprovalDecision {
   const status = normalizeToolApprovalStatus({
     status: input.toolApproval?.[input.toolName],
