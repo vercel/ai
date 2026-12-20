@@ -438,9 +438,9 @@ export class HttpMCPTransport implements MCPTransport {
           const initialBody = response.body;
           const requestId = 'method' in message ? message.id : undefined;
           let receivedResponse = false;
-          // On 2025-11-25, a response stream that ends or drops after an event
-          // ID continues on a GET with `Last-Event-ID`, after the server's
-          // `retry` delay. 2026-07-28 removed resumption.
+          // Before 2026-07-28, a response stream that ends or drops after an
+          // event ID continues on a GET with `Last-Event-ID`, after the
+          // server's `retry` delay. 2026-07-28 removed resumption.
           let lastEventId: string | undefined;
           let retryDelay: number | undefined;
           const canResume = () =>
@@ -627,6 +627,7 @@ export class HttpMCPTransport implements MCPTransport {
     signal: AbortSignal | undefined,
     triedAuth = false,
   ): Promise<ReadableStream<Uint8Array<ArrayBuffer>> | undefined> {
+    const sessionId = this.sessionId;
     let response: Response;
     try {
       response = await this.fetchFn(this.url.href, {
@@ -653,6 +654,17 @@ export class HttpMCPTransport implements MCPTransport {
     }
 
     await response.body?.cancel().catch(() => {});
+
+    if (response.status === 404 || response.status === 405) {
+      if (response.status === 404 && sessionId) {
+        this.expireSessionId(sessionId);
+      }
+      throw new MCPClientError({
+        message: `MCP HTTP Transport Error: GET SSE failed: ${response.status} ${response.statusText}`,
+        statusCode: response.status,
+        url: this.url.href,
+      });
+    }
 
     if (response.status === 401 && this.authProvider && !triedAuth) {
       const { resourceMetadataUrl, scope } =

@@ -2051,7 +2051,7 @@ describe('HttpMCPTransport', () => {
     it('should end the request after the resume attempts fail', async () => {
       const fetch = createFetch({
         post: () => sseResponse(['id: e1\ndata: \n\n']),
-        resume: () => new Response(null, { status: 404 }),
+        resume: () => new Response(null, { status: 503 }),
       });
 
       const { messages } = await sendRequest(fetch);
@@ -2063,43 +2063,6 @@ describe('HttpMCPTransport', () => {
         ]),
       );
       expect(resumeHeaders(fetch)).toHaveLength(2);
-    });
-
-    it('should end the request when resumes answer without an SSE stream', async () => {
-      const fetch = createFetch({
-        post: () => sseResponse(['id: e1\ndata: \n\n']),
-        resume: () =>
-          new Response('{}', {
-            headers: { 'content-type': 'application/json' },
-          }),
-      });
-
-      const { messages } = await sendRequest(fetch);
-
-      await vi.advanceTimersByTimeAsync(1000 + 1500);
-      await vi.waitFor(() =>
-        expect(messages).toMatchObject([
-          { id: 1, error: { message: expect.stringContaining('SSE stream') } },
-        ]),
-      );
-      expect(resumeHeaders(fetch)).toHaveLength(2);
-    });
-
-    it('should not resume after the transport is closed', async () => {
-      const fetch = createFetch({
-        post: () => sseResponse(['id: e1\nretry: 3000\ndata: \n\n']),
-        resume: () => sseResponse([responseEvent]),
-      });
-
-      const { messages, onError } = await sendRequest(fetch);
-
-      await vi.advanceTimersByTimeAsync(1000);
-      await transport.close();
-      await vi.advanceTimersByTimeAsync(5000);
-
-      expect(resumeHeaders(fetch)).toEqual([]);
-      expect(messages).toEqual([]);
-      expect(onError).not.toHaveBeenCalled();
     });
 
     it('should end the request when resumed streams keep dropping', async () => {
@@ -2117,6 +2080,71 @@ describe('HttpMCPTransport', () => {
         ]),
       );
       expect(resumeHeaders(fetch)).toHaveLength(2);
+    });
+
+    it('should count a resume response that is not SSE as failed', async () => {
+      const fetch = createFetch({
+        post: () => sseResponse(['id: e1\ndata: \n\n']),
+        resume: () => new Response('<html></html>', { status: 200 }),
+      });
+
+      const { messages } = await sendRequest(fetch);
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      await vi.waitFor(() =>
+        expect(messages).toMatchObject([
+          { id: 1, error: { message: expect.stringContaining('SSE stream') } },
+        ]),
+      );
+      expect(resumeHeaders(fetch)).toHaveLength(2);
+    });
+
+    it('should stop resuming and expire the session on 404', async () => {
+      const onSessionExpired = vi.fn();
+      const fetch = createFetch({
+        post: () => {
+          const response = sseResponse(['id: e1\ndata: \n\n']);
+          response.headers.set('mcp-session-id', 's1');
+          return response;
+        },
+        resume: () => new Response(null, { status: 404 }),
+      });
+      const messages: unknown[] = [];
+      const onError = vi.fn();
+      transport = createLegacyHttpTransport({ url, fetch, onSessionExpired });
+      transport.onmessage = message => messages.push(message);
+      transport.onerror = onError;
+      await transport.start();
+      await transport.send(request);
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      await vi.waitFor(() =>
+        expect(messages).toMatchObject([
+          { id: 1, error: { message: expect.stringContaining('SSE stream') } },
+        ]),
+      );
+      expect(resumeHeaders(fetch)).toHaveLength(1);
+      expect(onSessionExpired).toHaveBeenCalledWith('s1');
+      expect(onError).toHaveBeenCalledWith(
+        expect.objectContaining({ statusCode: 404 }),
+      );
+    });
+
+    it('should not resume after the transport is closed', async () => {
+      const fetch = createFetch({
+        post: () => sseResponse(['id: e1\nretry: 3000\ndata: \n\n']),
+        resume: () => sseResponse([responseEvent]),
+      });
+
+      const { messages, onError } = await sendRequest(fetch);
+
+      await vi.advanceTimersByTimeAsync(1000);
+      await transport.close();
+      await vi.advanceTimersByTimeAsync(5000);
+
+      expect(resumeHeaders(fetch)).toEqual([]);
+      expect(messages).toEqual([]);
+      expect(onError).not.toHaveBeenCalled();
     });
 
     it('should keep polling while resumed streams end without events', async () => {
