@@ -1,26 +1,31 @@
-import { HarnessAgent, type HarnessAgentSession } from '@ai-sdk/harness/agent';
-import { createFx } from './_create';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
+import { HarnessAgent } from '@ai-sdk/harness/agent';
+import { createFx } from '@ai-sdk/harness-fx';
+import {
+  createVercelNetworkSandboxSession,
+  resumeVercelNetworkSandboxSession,
+} from '@ai-sdk/sandbox-vercel';
+import { getHarnessAgentAuth } from '../_auth';
 import { printFullStream } from '../../lib/print-full-stream';
 import { run } from '../../lib/run';
 
-const fx = createFx();
-
 /*
  * Skills are domain-specific reference material the agent loads on demand
- * when it decides — based on the skill's name and description — that the
+ * when it decides - based on the skill's name and description - that the
  * current task is relevant. They are not system-prompt overrides and do not
  * auto-fire on every turn. The description has to advertise *when to use
  * this skill* so the agent can recognise the match.
  *
  * This example: a skill teaching the agent a fictional, project-specific
- * release-notes format. The prompt is a request to draft release notes —
- * the kind of task the description points at — so the agent pulls the skill
+ * release-notes format. The prompt is a request to draft release notes -
+ * the kind of task the description points at - so the agent pulls the skill
  * in and reads the attached format reference file.
  */
 run(async () => {
   const agent = new HarnessAgent({
-    harness: fx,
+    auth: getHarnessAgentAuth(),
+    harness: createFx(),
+    getSandboxSession: ({ sandboxId }) =>
+      resumeVercelNetworkSandboxSession({ sandboxId }),
     skills: [
       {
         name: 'release-notes-format',
@@ -60,9 +65,8 @@ End the document with the version tag on a line by itself, prefixed with \`v\`.`
     timeout: 10 * 60 * 1000,
     template: await agent.getSandboxTemplate(),
   });
-  let session: HarnessAgentSession | undefined;
   try {
-    session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandboxSession });
     const result = await agent.stream({
       session,
       prompt:
@@ -70,7 +74,6 @@ End the document with the version tag on a line by itself, prefixed with \`v\`.`
     });
     await printFullStream({ result });
   } finally {
-    await session?.destroy();
     await sandboxSession.destroy();
   }
 });

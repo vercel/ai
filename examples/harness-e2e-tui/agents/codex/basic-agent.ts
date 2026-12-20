@@ -4,14 +4,16 @@ import {
   createTraceTreeReporter,
 } from '@ai-sdk/harness/agent';
 import { codex } from '@ai-sdk/harness-codex';
+import { resumeVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
 import type { InferUITools, UIMessage } from 'ai';
 
 export const codexHarnessAgent = new HarnessAgent({
   harness: codex,
+  getSandboxSession: ({ sandboxId }) =>
+    resumeVercelNetworkSandboxSession({ sandboxId }),
   // Observability wired in code (dev/testing app) — see the claude-code basic
   // agent for the rationale. Trace tree + diagnostics print to the `pnpm dev`
   // terminal; the file reporter writes a per-agent `events.jsonl`.
-  debug: { enabled: true },
   telemetry: {
     integrations: [
       createTraceTreeReporter(),

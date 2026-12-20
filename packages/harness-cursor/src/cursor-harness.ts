@@ -12,7 +12,7 @@ import {
   type ACPAuthenticationMode,
   type ACPResolveHostToolCall,
 } from '@ai-sdk/harness-acp';
-import { tool } from '@ai-sdk/provider-utils';
+import { isRecord, tool } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
 import { VERSION } from './version';
 import { resolveCursorSubscriptionEnvironment } from './cursor-subscription';
@@ -513,7 +513,3 @@ const resolveCursorHostToolCall: ACPResolveHostToolCall = ({
   }
   return { toolName: rawInput.toolName, input: rawInput.args };
 };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
-}

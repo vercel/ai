@@ -9,6 +9,38 @@
   "overrides": [
     {
       "files": [
+        "packages/harness/src/agent/v2/**",
+        "packages/harness/src/v2/**",
+        "packages/harness-ai-sdk/**",
+        "packages/harness-claude-code/**",
+        "packages/harness-codex/**",
+        "packages/harness-fx/**",
+        "packages/harness-opencode/**",
+        "packages/harness-pi/**"
+      ],
+      "rules": {
+        "@typescript-eslint/no-explicit-any": "error",
+        "ai-sdk/require-docblock": "error",
+        "ai-sdk/require-explicit-abort-property-names": "error",
+        "ai-sdk/require-object-parameter": "error",
+        "ai-sdk/require-optional-properties": "error",
+        "ai-sdk/no-as-unknown-as": "error",
+        "ai-sdk/no-conditional-object-spread": "error",
+        "ai-sdk/no-prototype-polluting-objects": "error",
+        "ai-sdk/no-prototype-chain-property-checks": "error",
+        "ai-sdk/no-process-env-mutation": "error",
+        "ai-sdk/no-prototype-mutation": "error",
+        "ai-sdk/no-prototype-property-access": "error"
+      }
+    },
+    {
+      "files": ["examples/**", "**/*.test.ts", "**/*.test-d.ts"],
+      "rules": {
+        "ai-sdk/require-docblock": "off"
+      }
+    },
+    {
+      "files": [
         "packages/provider-utils/src/to-json-schema/zod3-to-json-schema/**"
       ],
       "rules": {
@@ -20,9 +52,19 @@
       "rules": {
         "react-hooks/rules-of-hooks": "off"
       }
+    },
+    {
+      "files": [
+        "packages/provider-utils/src/is-record.ts",
+        "packages/harness/src/bridge/is-record.ts"
+      ],
+      "rules": {
+        "ai-sdk/no-duplicate-is-record": "off"
+      }
     }
   ],
   "rules": {
+    "ai-sdk/no-duplicate-is-record": "error",
     "ai-sdk/require-validate-url": "error",
     "accessor-pairs": "off",
     "array-callback-return": "off",
@@ -187,7 +229,6 @@
     "unicorn/require-module-specifiers": "off",
     "unicorn/switch-case-braces": "off",
     "unicorn/text-encoding-identifier-case": "off",
-    "oxc/no-accumulating-spread": "off",
     "oxc/no-async-endpoint-handlers": "off",
     "oxc/no-barrel-file": "off",
     "typescript/adjacent-overload-signatures": "off",

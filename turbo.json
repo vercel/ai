@@ -44,11 +44,13 @@
         "GOOGLE_VERTEX_PROJECT",
         "GMI_CLOUD_APIKEY",
         "GROQ_API_KEY",
+        "INWORLD_API_KEY",
         "KLINGAI_ACCESS_KEY",
         "KLINGAI_API_KEY",
         "KLINGAI_SECRET_KEY",
         "LIQUID_API_KEY",
         "LUMA_API_KEY",
+        "META_API_KEY",
         "MISTRAL_API_KEY",
         "NEXT_RUNTIME",
         "NIM_API_KEY",
@@ -146,12 +148,13 @@
     },
     "test:browser": {
       "dependsOn": ["^build", "build"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/tools/test-browser.sh"],
       "outputs": [
         "test-results/**",
         "test-results.json",
         "playwright-report/**"
       ],
-      "tags": ["ci", "ci:os:ubuntu", "ci:cpus:4"]
+      "tags": ["ci", "ci:cpus:4"]
     },
     "test:windows": {
       "dependsOn": ["^build", "build"]
@@ -165,7 +168,7 @@
       "tags": ["ci"]
     },
     "check-bundle-size": {
-      "dependsOn": ["^build"],
+      "dependsOn": ["^build", "build"],
       "outputs": ["dist-bundle-check/**"],
       "tags": ["ci"]
     },

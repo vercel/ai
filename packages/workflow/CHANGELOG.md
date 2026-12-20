@@ -1,5 +1,116 @@
 # @ai-sdk/workflow
 
+## 2.0.137
+
+### Patch Changes
+
+- ba81b84: Limit `WorkflowAgent` approval replay to 1,000 responses per continuation and run up to 16 approved local calls concurrently by default. Cancelling replay skips queued calls and invokes `onAbort`. New model-generated calls keep their existing concurrency default.
+
+  Tools and callbacks now share a shallow-frozen conversation array per step. Mutating the shared array in place throws a `TypeError`. Copy it with `[...messages]` before modifying it.
+
+- Updated dependencies [824f1f5]
+- Updated dependencies [bb46f0c]
+  - ai@7.1.15
+
+## 2.0.136
+
+### Patch Changes
+
+- Updated dependencies [808ed47]
+- Updated dependencies [d4d07c1]
+- Updated dependencies [85e5691]
+- Updated dependencies [94e47c0]
+- Updated dependencies [74b142e]
+- Updated dependencies [81bdf5a]
+- Updated dependencies [38a108e]
+- Updated dependencies [298c5ff]
+  - ai@7.1.14
+  - @ai-sdk/provider-utils@5.0.96
+
+## 2.0.135
+
+### Patch Changes
+
+- Updated dependencies [24f345b]
+  - ai@7.1.13
+
+## 2.0.134
+
+### Patch Changes
+
+- Updated dependencies [56dde4b]
+- Updated dependencies [56dde4b]
+  - ai@7.1.12
+
+## 2.0.133
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - ai@7.1.11
+  - @ai-sdk/provider-utils@5.0.95
+
+## 2.0.132
+
+### Patch Changes
+
+- ai@7.1.10
+
+## 2.0.131
+
+### Patch Changes
+
+- d3bb360: fix(workflow): count SSE parser stream errors toward `maxConsecutiveErrors`
+- Updated dependencies [105c6d3]
+  - ai@7.1.9
+
+## 2.0.130
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [8f17ea9]
+- Updated dependencies [96916f5]
+- Updated dependencies [ea7d695]
+- Updated dependencies [1a4307a]
+- Updated dependencies [759022f]
+- Updated dependencies [05fc2d1]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+  - ai@7.1.8
+
+## 2.0.129
+
+### Patch Changes
+
+- 64516bc: feat(workflow): accept a step function that creates the model, so models wrapped with `wrapLanguageModel()` work with `WorkflowAgent`
+- 70df099: fix(workflow): `WorkflowChatTransport` no longer counts a reconnect that stayed open and received SSE keep-alive comments as an error while the run is silent
+  - ai@7.1.7
+
+## 2.0.128
+
+### Patch Changes
+
+- Updated dependencies [0aa9b3f]
+- Updated dependencies [f91a433]
+  - ai@7.1.6
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/provider-utils@5.0.93
+
+## 2.0.127
+
+### Patch Changes
+
+- d18fcc9: refactor: replace remaining local record guards with shared `isRecord`
+- Updated dependencies [958a7bf]
+- Updated dependencies [9ac8756]
+- Updated dependencies [d18fcc9]
+- Updated dependencies [8f41d40]
+- Updated dependencies [2a7964a]
+  - ai@7.1.5
+  - @ai-sdk/provider-utils@5.0.92
+
 ## 2.0.126
 
 ### Patch Changes

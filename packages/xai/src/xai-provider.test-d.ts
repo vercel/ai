@@ -11,7 +11,7 @@ it('types batch support on the provider', () => {
   expectTypeOf(xai.experimental_batch()).toEqualTypeOf<
     BatchV4<{ text: XaiResponsesModelId; image: XaiImageModelId }>
   >();
-  expectTypeOf(xai('grok-4.6')).toEqualTypeOf<LanguageModelV4>();
-  expectTypeOf(xai.languageModel('grok-4.6')).toEqualTypeOf<LanguageModelV4>();
-  expectTypeOf(xai.responses('grok-4.6')).toEqualTypeOf<LanguageModelV4>();
+  expectTypeOf(xai('grok-4.6')).toExtend<LanguageModelV4>();
+  expectTypeOf(xai.languageModel('grok-4.6')).toExtend<LanguageModelV4>();
+  expectTypeOf(xai.responses('grok-4.6')).toExtend<LanguageModelV4>();
 });

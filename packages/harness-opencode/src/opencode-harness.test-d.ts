@@ -1,32 +1,25 @@
-import type { SandboxChannelReconnectOptions } from '@ai-sdk/harness/utils';
+import type { HarnessV2 } from '@ai-sdk/harness';
 import { describe, expectTypeOf, test } from 'vitest';
-import { createOpenCode, type OpenCodeHarnessSettings } from './index';
+import {
+  createOpenCode,
+  openCode,
+  type OpenCodeHarnessSettings,
+} from './index';
 
-describe('OpenCodeHarnessSettings', () => {
-  test('accepts direct authentication', () => {
-    const settings: OpenCodeHarnessSettings = {
-      auth: 'direct',
-      provider: 'github-copilot',
-    };
-
-    createOpenCode(settings);
+describe('createOpenCode types', () => {
+  test('createOpenCode returns a HarnessV2 adapter', () => {
+    expectTypeOf(createOpenCode()).toExtend<HarnessV2>();
+    expectTypeOf(openCode).toExtend<HarnessV2>();
   });
 
-  test('accepts sandbox bridge connection settings', () => {
+  test('createOpenCode accepts OpenCodeHarnessSettings', () => {
     const settings: OpenCodeHarnessSettings = {
-      keepAliveMs: 100,
-      reconnect: {
-        maxElapsedMs: 120_000,
-        initialDelayMs: 100,
-        maxDelayMs: 5_000,
-      },
+      openCodeConfig: { logLevel: 'WARN' },
+      provider: 'anthropic',
     };
+    expectTypeOf(createOpenCode(settings)).toExtend<HarnessV2>();
 
-    createOpenCode(settings);
-
-    expectTypeOf(settings.keepAliveMs).toEqualTypeOf<number | undefined>();
-    expectTypeOf(settings.reconnect).toEqualTypeOf<
-      SandboxChannelReconnectOptions | undefined
-    >();
+    // @ts-expect-error - provider must be a string
+    createOpenCode({ provider: 123 });
   });
 });

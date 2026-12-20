@@ -29,7 +29,7 @@ run(async () => {
     messages.push({ role: 'user', content: userInput });
 
     const { steps, responseMessages } = await generateText({
-      model: anthropic('claude-sonnet-4-5-20250929'),
+      model: anthropic('claude-sonnet-5-5'),
       tools: { weatherTool },
       instructions: `You are a helpful, respectful and honest assistant.`,
       messages,

@@ -24,7 +24,7 @@ export const googleInteractionsFileOptionsSchema = z.object({
   referenceType: z.enum(['base_image', 'mask']).optional(),
   processing: z
     .union([
-      z.enum(['agentic', 'static']),
+      z.enum(['auto', 'agentic', 'static']),
       z.object({
         type: z.literal('static'),
         pageOptions: pageOptionsSchema.optional(),

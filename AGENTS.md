@@ -116,14 +116,15 @@ pnpm tsx src/stream-text/openai/basic.ts    # Run a specific example
 
 ## Import Patterns
 
-| What                                          | Import From                                   |
-| --------------------------------------------- | --------------------------------------------- |
-| Core functions (`generateText`, `streamText`) | `ai`                                          |
-| Tool/schema utilities (`tool`, `jsonSchema`)  | `ai`                                          |
-| Provider implementations                      | `@ai-sdk/<provider>` (e.g., `@ai-sdk/openai`) |
-| Error classes                                 | `ai` (re-exports from `@ai-sdk/provider`)     |
-| Provider type interfaces (`LanguageModelV4`)  | `@ai-sdk/provider`                            |
-| Provider implementation utilities             | `@ai-sdk/provider-utils`                      |
+| What                                          | Import From                                                         |
+| --------------------------------------------- | ------------------------------------------------------------------- |
+| Core functions (`generateText`, `streamText`) | `ai`                                                                |
+| Client-side UI utilities, transports & types  | `ai/ui` (e.g., `DefaultChatTransport`, `UIMessage`, `isToolUIPart`) |
+| Tool/schema utilities (`tool`, `jsonSchema`)  | `ai`                                                                |
+| Provider implementations                      | `@ai-sdk/<provider>` (e.g., `@ai-sdk/openai`)                       |
+| Error classes                                 | `ai` (re-exports from `@ai-sdk/provider`)                           |
+| Provider type interfaces (`LanguageModelV4`)  | `@ai-sdk/provider`                                                  |
+| Provider implementation utilities             | `@ai-sdk/provider-utils`                                            |
 
 ## Coding Standards
 
@@ -218,6 +219,12 @@ To propose or create a new ADR, use the ADR skill.
 
 For an overview of the project's key philosophies that guide decision making, see `contributing/project-philosophies.md`.
 
+## Glossary
+
+Developing and documenting AI SDK requires familiarity with several terms, some of which do not yet have industry-wide agreement on and are frequently used without clear meaning.
+
+AI SDK relies on terminology documented in `contributing/glossary.md`. When explaining concepts or considering naming new symbols, stick to the terminology established there.
+
 ## Architecture
 
 ### Provider Pattern
@@ -232,6 +239,12 @@ The SDK uses a layered provider architecture following the adapter pattern:
 For a focused conceptual walkthrough of AI functions, model specifications, and provider implementations, see `architecture/provider-abstraction.md`.
 
 ### Provider Development
+
+**Model capabilities**:
+
+- Declare model- and endpoint-specific support in the provider's [model catalog](architecture/model-capabilities.md).
+- Derive provider option suggestions, runtime support checks, and public capability lookups from the catalog entries instead of checking model IDs directly or maintaining separate model lists. Preserve the catalog's existing fallback for unlisted model IDs.
+- Test the exposed capability metadata and request behavior for supported and unsupported models, including rejection before an HTTP request when applicable.
 
 **Provider Options Schemas** (user-facing):
 

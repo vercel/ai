@@ -4,16 +4,22 @@ import {
   createTraceTreeReporter,
 } from '@ai-sdk/harness/agent';
 import { openCode } from '@ai-sdk/harness-opencode';
+import { getOrCreateHarnessSandboxSession } from '@/util/harness-sandbox-session';
 import { getUserNameTool } from '@/lib/tools/get-user-name-tool';
 import type { InferUITools, UIMessage } from 'ai';
 
 export const openCodeHarnessAgent = new HarnessAgent({
   harness: openCode,
+  getSandboxSession: ({ sandboxId, abortSignal }) =>
+    getOrCreateHarnessSandboxSession({
+      harness: openCode,
+      sandboxId,
+      abortSignal,
+    }),
   tools: { getUserName: getUserNameTool },
   // Observability wired in code (dev/testing app). Trace tree + diagnostics
   // print to the `pnpm dev` terminal; the file reporter writes a per-agent
   // `events.jsonl`.
-  debug: { enabled: true },
   telemetry: {
     integrations: [
       createTraceTreeReporter(),

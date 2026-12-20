@@ -19,7 +19,7 @@ import { convertToModelMessages } from '../ui/convert-to-model-messages';
 import type { InferUITools, UIMessage, UIDataTypes } from '../ui/ui-messages';
 import { validateUIMessagesForAgent } from '../ui/validate-ui-messages';
 import {
-  createAsyncIterableStream,
+  asAsyncIterableStream,
   type AsyncIterableStream,
 } from '../util/async-iterable-stream';
 import { InvalidArgumentError } from '../error/invalid-argument-error';
@@ -143,7 +143,7 @@ export async function createAgentUIStream<
   const originalMessages =
     uiMessageStreamOptions.originalMessages ?? validatedMessages;
 
-  return createAsyncIterableStream(
+  return asAsyncIterableStream(
     toUIMessageStream({
       ...uiMessageStreamOptions,
       originalMessages,
