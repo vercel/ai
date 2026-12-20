@@ -279,7 +279,9 @@ describe('GatewaySpendReport', () => {
         }),
       };
 
-      const report = createSpendReport();
+      const report = createSpendReport({
+        headers: () => ({ 'ai-gateway-auth-method': 'api-key' }),
+      });
 
       try {
         await report.getSpendReport({
@@ -291,6 +293,7 @@ describe('GatewaySpendReport', () => {
         expect(GatewayAuthenticationError.isInstance(error)).toBe(true);
         const authError = error as GatewayAuthenticationError;
         expect(authError.statusCode).toBe(401);
+        expect(authError.credentialStatus).toBe('invalid_api_key');
       }
     });
 

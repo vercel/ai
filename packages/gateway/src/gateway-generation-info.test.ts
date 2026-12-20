@@ -155,7 +155,9 @@ describe('GatewayGenerationInfoFetcher', () => {
         }),
       };
 
-      const fetcher = createFetcher();
+      const fetcher = createFetcher({
+        headers: () => ({ 'ai-gateway-auth-method': 'api-key' }),
+      });
 
       try {
         await fetcher.getGenerationInfo({
@@ -166,6 +168,7 @@ describe('GatewayGenerationInfoFetcher', () => {
         expect(GatewayAuthenticationError.isInstance(error)).toBe(true);
         const authError = error as GatewayAuthenticationError;
         expect(authError.statusCode).toBe(401);
+        expect(authError.credentialStatus).toBe('invalid_api_key');
       }
     });
 
