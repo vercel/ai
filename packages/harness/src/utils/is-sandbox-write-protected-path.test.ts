@@ -473,6 +473,30 @@ describe('isSandboxWriteProtectedPath', () => {
     ).resolves.toBe(true);
   });
 
+  it('passes a bounded output limit and treats a truncated scan as protected', async () => {
+    const workDir = '/work';
+    const run = vi.fn(
+      async (_options: { command: string; maxOutputLength?: number }) => ({
+        exitCode: 0,
+        stdout: 'W 1 L3dvcmsK\nP 1 1 L3dvcmsvLmNsYXVkZQo=\n',
+        // The scan output was cut off before its trailing `E` record.
+        stdoutLength: 32 * 1024 * 1024,
+        stderr: '',
+      }),
+    );
+    await expect(
+      isSandboxWriteProtectedPath({
+        sandbox: { run } as unknown as Experimental_SandboxSession,
+        workDir,
+        paths: [`${workDir}/TEST.md`],
+        writeProtectedPaths: ['.claude'],
+      }),
+    ).resolves.toBe(true);
+    const options = run.mock.calls[0][0];
+    expect(options.maxOutputLength).toBeGreaterThan(0);
+    expect(options.maxOutputLength).toBeLessThanOrEqual(4 * 1024 * 1024);
+  });
+
   it('rejects invalid protected path entries', async () => {
     const workDir = await createWorkDir();
     const { sandbox } = createLocalSandbox();

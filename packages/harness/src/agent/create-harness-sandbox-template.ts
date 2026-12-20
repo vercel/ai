@@ -33,7 +33,10 @@ export async function createHarnessSandboxTemplate(options: {
   ].sort((a, b) => a.harnessId.localeCompare(b.harnessId));
   const recipes = await Promise.all(
     harnesses.map(async harness => {
-      const recipe = await harness.getBootstrap?.({});
+      const recipe =
+        harness.specificationVersion === 'harness-v2'
+          ? harness.bootstrap
+          : await harness.getBootstrap?.({});
       return recipe == null
         ? undefined
         : {

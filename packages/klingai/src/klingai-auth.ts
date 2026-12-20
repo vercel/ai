@@ -25,21 +25,25 @@ function loadTrimmedSetting({
   return value === '' ? undefined : value;
 }
 
+const API_KEY_ONLY_ERROR_MESSAGE =
+  'KlingAI 4.0+ video and image models require an API key and do not support legacy accessKey/secretKey authentication. ' +
+  "Pass the 'apiKey' parameter or set the KLINGAI_API_KEY environment variable.";
+
 /**
  * Resolve the bearer token for KlingAI API requests.
  *
  * KlingAI supports two authentication schemes:
  * - A single API key that is sent directly as a bearer token (recommended).
  * - A legacy access key / secret key pair that is used to sign a short-lived
- *   JWT.
+ *   JWT (legacy v1–v3 video models only).
  *
  * Explicit options take precedence over environment variables, and the API key
  * takes precedence over the access key / secret key pair:
  *
  * 1. `apiKey` option
- * 2. `accessKey` + `secretKey` options
+ * 2. `accessKey` + `secretKey` options (skipped when `apiKeyOnly` is true)
  * 3. `KLINGAI_API_KEY` environment variable
- * 4. `KLINGAI_ACCESS_KEY` + `KLINGAI_SECRET_KEY` environment variables
+ * 4. `KLINGAI_ACCESS_KEY` + `KLINGAI_SECRET_KEY` environment variables (skipped when `apiKeyOnly` is true)
  *
  * @see https://kling.ai/document-api/guides/get-started/quick-start
  */
@@ -47,17 +51,19 @@ export async function resolveKlingAIAuthToken({
   apiKey,
   accessKey,
   secretKey,
+  apiKeyOnly = false,
 }: {
   apiKey?: string;
   accessKey?: string;
   secretKey?: string;
+  apiKeyOnly?: boolean;
 }): Promise<string> {
   const explicitApiKey = apiKey?.trim();
   if (explicitApiKey) {
     return explicitApiKey;
   }
 
-  if (accessKey != null && secretKey != null) {
+  if (!apiKeyOnly && accessKey != null && secretKey != null) {
     return generateKlingAIAuthToken({ accessKey, secretKey });
   }
 
@@ -67,6 +73,12 @@ export async function resolveKlingAIAuthToken({
   });
   if (environmentApiKey) {
     return environmentApiKey;
+  }
+
+  if (apiKeyOnly) {
+    throw new LoadAPIKeyError({
+      message: API_KEY_ONLY_ERROR_MESSAGE,
+    });
   }
 
   const hasLegacyCredentials =

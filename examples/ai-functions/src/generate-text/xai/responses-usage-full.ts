@@ -2,17 +2,7 @@ import { xai } from '@ai-sdk/xai';
 import { generateText } from 'ai';
 import { run } from '../../lib/run';
 
-const models = [
-  'grok-4.5',
-  'grok-4',
-  'grok-4-1-fast-reasoning',
-  'grok-4-1-fast-non-reasoning',
-  'grok-4-fast-reasoning',
-  'grok-4-fast-non-reasoning',
-  'grok-code-fast-1',
-  'grok-3',
-  'grok-3-mini',
-];
+const models = ['grok-4.5', 'grok-4', 'grok-3-mini'];
 
 run(async () => {
   for (const modelId of models) {

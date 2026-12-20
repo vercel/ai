@@ -349,6 +349,11 @@ The following optional provider options are available for Google Vertex models:
   Optional. The name of the cached content used as context to serve the prediction.
   Format: projects/\{project\}/locations/\{location\}/cachedContents/\{cachedContent\}
 
+- **cacheControl** _\{ mode: 'OFF' \}_
+
+  Optional. Controls request-level context caching behavior.
+  Set `{ mode: 'OFF' }` to opt out of implicit cache writes on the request.
+
 - **structuredOutputs** _boolean_
 
   Optional. Enable structured output. Default is true.
@@ -372,6 +377,11 @@ The following optional provider options are available for Google Vertex models:
     - `HARM_CATEGORY_HARASSMENT`
     - `HARM_CATEGORY_SEXUALLY_EXPLICIT`
     - `HARM_CATEGORY_CIVIC_INTEGRITY`
+    - `HARM_CATEGORY_IMAGE_HATE`
+    - `HARM_CATEGORY_IMAGE_DANGEROUS_CONTENT`
+    - `HARM_CATEGORY_IMAGE_HARASSMENT`
+    - `HARM_CATEGORY_IMAGE_SEXUALLY_EXPLICIT`
+    - `HARM_CATEGORY_JAILBREAK`
 
   - **threshold** _string_
 
@@ -381,6 +391,7 @@ The following optional provider options are available for Google Vertex models:
     - `BLOCK_MEDIUM_AND_ABOVE`
     - `BLOCK_ONLY_HIGH`
     - `BLOCK_NONE`
+    - `OFF`
 
 - **audioTimestamp** _boolean_
 
@@ -1085,6 +1096,7 @@ The following Zod features are known to not work with Google Vertex:
 | `gemini-4-argon`                 | <Check />   | <Check />         | <Check />  | <Check />      |
 | `gemini-4-carbon`                | <Check />   | <Check />         | <Check />  | <Check />      |
 | `gemini-4-hydrogen`              | <Check />   | <Check />         | <Check />  | <Check />      |
+| `gemini-helium`                  | <Check />   | <Check />         | <Check />  | <Check />      |
 | `gemini-4-neon`                  | <Check />   | <Check />         | <Check />  | <Check />      |
 | `gemini-3.8-flash`               | <Check />   | <Check />         | <Check />  | <Check />      |
 | `gemini-3.7-flash`               | <Check />   | <Check />         | <Check />  | <Check />      |
@@ -1255,6 +1267,8 @@ const { image } = await generateImage({
   aspectRatio: '1:1',
 });
 ```
+
+When Vertex returns usage metadata, `providerMetadata.googleVertex.usageMetadata` includes the original token counts, including counts by modality when available. The aggregate `usage` totals are unchanged.
 
 Gemini image models also support image editing by providing input images:
 
@@ -1649,6 +1663,47 @@ The following provider options are available:
 | `telephony` | Available                                                 | Explicit supported language codes, with alternative language detection support |
 
 {/* model-capabilities:google-vertex-transcription:end */}
+
+### Decision Models
+
+Create an experimental decision model with `googleVertex.decisionModel(modelId)`.
+It calls the Gemini Decisions API on Vertex AI for Choice, Score, and Boolean
+questions. For more on decisions with the AI SDK see [Decisions](/docs/ai-sdk-core/decisions).
+
+```ts
+import { createGoogleVertex } from '@ai-sdk/google-vertex';
+import { experimental_decide } from 'ai';
+
+const googleVertex = createGoogleVertex({ location: 'global' });
+
+const { answers } = await experimental_decide({
+  model: googleVertex.decisionModel('gemini-decision-2'),
+  state: 'I was charged twice.',
+  questions: {
+    requestsRefund: {
+      type: 'boolean',
+      instructions: 'Is the customer requesting money back?',
+    },
+    department: {
+      type: 'choice',
+      instructions: 'Which team should handle this?',
+      criteria: { billing: 'Charges and refunds', support: 'Other requests' },
+    },
+  },
+});
+```
+
+The Decisions API on Vertex AI is available in the `global`, `us`, and `eu`
+locations. Other locations return a `404 Method not found` error. Decision
+models require Google Cloud credentials and do not support Express Mode API keys.
+
+Questions, answers, limits, and the result's `providerMetadata.google` are the
+same as for the [Google provider's decision models](/providers/ai-sdk-providers/google#decision-models).
+The visual resolution options are supported as well: set `resolution` on a file
+part or `mediaResolution` on the call under `providerOptions.googleVertex`
+(`providerOptions.vertex` and `providerOptions.google` are also accepted).
+The option types are exported as `GoogleVertexDecisionFileOptions` and
+`GoogleVertexDecisionModelOptions`.
 
 ## Google Vertex Anthropic Provider Usage
 
@@ -2621,6 +2676,7 @@ The following option definitions are generated from the provider catalog.
 | language      | `responseModalities`          | Response modalities to generate.                      |
 | language      | `thinkingConfig`              | Thinking budget, level, and thought output.           |
 | language      | `cachedContent`               | Cached content to use as request context.             |
+| language      | `cacheControl`                | Request-level context caching control.                |
 | language      | `structuredOutputs`           | Whether to send the JSON response schema.             |
 | language      | `safetySettings`              | Safety settings for the request.                      |
 | language      | `threshold`                   | Default threshold for configurable safety categories. |
@@ -2636,6 +2692,7 @@ The following option definitions are generated from the provider catalog.
 | language      | `requestType`                 | Request routing type. Vertex AI only.                 |
 | image         | `thinkingConfig`              | Thinking budget, level, and thought output.           |
 | image         | `cachedContent`               | Cached content to use as request context.             |
+| image         | `cacheControl`                | Request-level context caching control.                |
 | image         | `structuredOutputs`           | Whether to send the JSON response schema.             |
 | image         | `safetySettings`              | Safety settings for the request.                      |
 | image         | `threshold`                   | Default threshold for configurable safety categories. |

@@ -51,7 +51,7 @@ console.log(transcript.segments);
 console.log(transcript.warnings);
 ```
 
-The OpenAI, Azure Speech, Vertex Gemini, and xAI adapters support this option.
+The OpenAI, Azure Speech, Vertex Gemini, xAI, and Cohere adapters support this option.
 Explicit provider settings take precedence over the shared request. These
 adapters warn when a requested granularity is unavailable or disabled by a
 provider setting. Other adapters can be updated independently; use their
@@ -403,6 +403,7 @@ try {
 | [Mistral](/providers/ai-sdk-providers/mistral#transcription-models)                 | `voxtral-mini-transcribe-3-0`  |
 | [Mistral](/providers/ai-sdk-providers/mistral#transcription-models)                 | `voxtral-small-transcribe-3-0` |
 | [Azure OpenAI](/providers/ai-sdk-providers/azure#transcription-models)              | `whisper-1`                    |
+| [Azure Speech](/providers/ai-sdk-providers/azure#mai-transcribe)                    | `mai-transcribe-2.5`           |
 | [Azure Speech](/providers/ai-sdk-providers/azure#mai-transcribe)                    | `mai-transcribe-2`             |
 | [Azure Speech](/providers/ai-sdk-providers/azure#mai-transcribe)                    | `mai-transcribe-1.5`           |
 | [Azure MAI](/providers/ai-sdk-providers/azure#mai-transcribe-2-streaming)           | `mai-transcribe-2-streaming`   |
@@ -430,5 +431,8 @@ try {
 | [Cartesia](/providers/ai-sdk-providers/cartesia#transcription-models)               | `ink-whisper`                  |
 | [Cartesia](/providers/ai-sdk-providers/cartesia#streaming-transcription-models)     | `ink-2`                        |
 | [Fish Audio](/providers/ai-sdk-providers/fish-audio#transcription-models)           | `transcribe-1`                 |
+| [Cohere](/providers/ai-sdk-providers/cohere#transcription-models)                   | `cohere-transcribe-2.0`        |
+| [Cohere](/providers/ai-sdk-providers/cohere#transcription-models)                   | `cohere-transcribe-2.0-nano`   |
+| [Inworld](/providers/ai-sdk-providers/inworld#transcription-models)                 | `inworld/inworld-stt-1`        |
 
 Above are a small subset of the transcription models supported by the AI SDK providers. For more, see the respective provider documentation.

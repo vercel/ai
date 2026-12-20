@@ -57,6 +57,8 @@ export type ToolLoopAgentSettings<
   TOOLS extends ToolSet = {},
   RUNTIME_CONTEXT extends Context = Context,
   OUTPUT extends Output = never,
+  MODEL extends LanguageModel = LanguageModel,
+  OPTIONS = ProviderOptions,
 > = LanguageModelCallOptions &
   Omit<RequestOptions<TOOLS>, 'abortSignal'> &
   ToolsContextParameter<TOOLS> & {
@@ -85,7 +87,7 @@ export type ToolLoopAgentSettings<
     /**
      * The language model to use.
      */
-    model: LanguageModel;
+    model: MODEL;
 
     /**
      * The tool choice strategy. Default: 'auto'.
@@ -331,7 +333,7 @@ export type ToolLoopAgentSettings<
      * to the provider from the AI SDK and enable provider-specific
      * functionality that can be fully encapsulated in the provider.
      */
-    providerOptions?: ProviderOptions;
+    providerOptions?: OPTIONS;
 
     /**
      * Custom download function to use for URLs.

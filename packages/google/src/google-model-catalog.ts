@@ -22,6 +22,9 @@ export const googleProviderOptions = {
       description: 'Thinking budget, level, and thought output.',
     },
     cachedContent: { description: 'Cached content to use as request context.' },
+    cacheControl: {
+      description: 'Request-level context caching control.',
+    },
     structuredOutputs: {
       description: 'Whether to send the JSON response schema.',
     },
@@ -51,6 +54,8 @@ export const googleProviderOptions = {
 } as const satisfies ProviderOptionDefinitions;
 
 type GoogleLanguageCapabilities = NonNullable<ModelCapabilities['language']> & {
+  /** The generateContent endpoint does not accept system_input steps. */
+  systemInput: false;
   inputs: NonNullable<ModelCapabilities['language']>['inputs'] & {
     /** Accepts public HTTPS URLs for file inputs. */
     externalFileUrls: boolean;
@@ -93,6 +98,7 @@ type GoogleLanguageRequestConfig = {
 export type GoogleLanguageModelEntry = ModelEntry<{
   language: GoogleLanguageRequestConfig;
 }> & {
+  discontinued?: boolean;
   capabilities: { language: GoogleLanguageCapabilities };
   providerOptions: {
     language: Record<GoogleLanguageProviderOption, ModelCapability>;
@@ -134,6 +140,7 @@ export type GoogleLanguageModelRow = {
    * are then reported as `'unknown'`.
    */
   documented: boolean;
+  discontinued?: boolean;
   image: ModelCapability;
   audio: ModelCapability;
   /** Accepts public HTTPS URLs for file inputs. */
@@ -197,6 +204,38 @@ const textAndImageOutput = {
  * language model row; to add one, add a row and fill in every column.
  */
 const modelDefinitions = {
+  // Google's model page lists Google Search grounding and thinking levels
+  // (minimal, medium, high), and no function calling, structured outputs, code
+  // execution, URL context or file search. Both APIs reject thinking level low.
+  'gemini-nano-banana-3': {
+    types: ['language', 'interactions', 'image'],
+    language: {
+      documented: true,
+      image: true,
+      audio: false,
+      externalFileUrls: true,
+      objectGeneration: false,
+      googleSearch: true,
+      urlContext: false,
+      functionTools: false,
+      providerTools: 'without-file-search',
+      codeExecution: false,
+      reasoning: true,
+      thinkingLevels: ['minimal', 'medium', 'high'],
+      thinkingFormat: 'level',
+      minThinkingBudget: undefined,
+      maxThinkingBudget: 24576,
+      sampling: 'unknown',
+      penalties: 'unknown',
+      systemInstruction: 'system',
+      providerOptions: {
+        responseModalities: {
+          condition:
+            'Supports IMAGE or TEXT and IMAGE together. TEXT-only output was not confirmed; AUDIO output is not supported.',
+        },
+      },
+    },
+  },
   'gemini-nano-banana-2.1': {
     types: ['language', 'interactions', 'image'],
     language: {
@@ -263,6 +302,7 @@ const modelDefinitions = {
   },
   'gemini-4-carbon': {
     types: ['language', 'interactions'],
+    interactions: { systemInput: true },
     language: {
       documented: true,
       image: true,
@@ -297,6 +337,7 @@ const modelDefinitions = {
   },
   'gemini-4-hydrogen': {
     types: ['language', 'interactions'],
+    interactions: { systemInput: true },
     language: {
       documented: true,
       image: true,
@@ -329,8 +370,44 @@ const modelDefinitions = {
       },
     },
   },
+  'gemini-helium': {
+    types: ['language', 'interactions'],
+    interactions: { systemInput: true },
+    language: {
+      documented: true,
+      image: true,
+      audio: true,
+      externalFileUrls: true,
+      objectGeneration: true,
+      googleSearch: true,
+      urlContext: true,
+      functionTools: [
+        'streaming',
+        'with-provider-tools',
+        'multimodal-responses',
+        'thought-signatures',
+        'with-response-schema',
+        'json-response-tool',
+      ],
+      providerTools: 'with-file-search',
+      codeExecution: true,
+      reasoning: true,
+      thinkingLevels: ['minimal', 'low', 'medium', 'high', 'xhigh'],
+      thinkingFormat: 'level',
+      minThinkingBudget: 0,
+      maxThinkingBudget: 24576,
+      sampling: true,
+      penalties: vertexOnly,
+      systemInstruction: 'system',
+      providerOptions: {
+        audioTimestamp: vertexOnly,
+        imageConfig: imageSizeOnly,
+      },
+    },
+  },
   'gemini-4-neon': {
     types: ['language', 'interactions'],
+    interactions: { systemInput: true },
     language: {
       documented: true,
       image: true,
@@ -643,12 +720,13 @@ const modelDefinitions = {
       },
     },
   },
-  // Discontinued: the 2026-12-02 Gemini API audit returned "no longer available".
   // Google recommends gemini-3.1-pro-preview. Retain the historical row for compatibility.
   'gemini-3-pro-preview': {
     types: ['language', 'interactions'],
     language: {
       documented: false,
+      // 2026-12-02 Gemini API audit: "no longer available".
+      discontinued: true,
       image: true,
       audio: 'unknown',
       externalFileUrls: true,
@@ -855,12 +933,13 @@ const modelDefinitions = {
       providerOptions: {},
     },
   },
-  // Discontinued: the 2026-12-02 Gemini API audit returned "no longer available".
   // Google recommends gemini-3.8-flash. Retain the historical row for compatibility.
   'gemini-2.0-flash': {
     types: ['language'],
     language: {
       documented: false,
+      // 2026-12-02 Gemini API audit: "no longer available".
+      discontinued: true,
       image: true,
       audio: 'unknown',
       externalFileUrls: false,
@@ -1624,13 +1703,31 @@ const modelDefinitions = {
   'gemini-decision-1': {
     types: ['decision'],
   },
+  'gemini-decision-2': {
+    types: ['decision'],
+  },
 } as const satisfies Record<string, GoogleModelDefinition>;
+
+export type GoogleModelDefinitions = typeof modelDefinitions;
 
 type GoogleModelDefinition = {
   types: readonly string[];
   /** Declared by every listed model ID whose `types` include `'language'`. */
   language?: GoogleLanguageModelRow;
+  /** Interactions-only features; system_input requires explicit support. */
+  interactions?: { systemInput: boolean };
 };
+
+/** Only the models documented to accept system_input enable this preview. */
+export function getGoogleInteractionsModelCapabilities(modelId: string): {
+  systemInput: boolean;
+} {
+  const definition: GoogleModelDefinition | undefined =
+    Object.prototype.hasOwnProperty.call(modelDefinitions, modelId)
+      ? modelDefinitions[modelId as keyof typeof modelDefinitions]
+      : undefined;
+  return { systemInput: definition?.interactions?.systemInput ?? false };
+}
 
 const googleLanguageModelRows = Object.entries<GoogleModelDefinition>(
   modelDefinitions,
@@ -1677,6 +1774,7 @@ function createGoogleLanguageModelEntry(
 ): GoogleLanguageModelEntry {
   const functionTools = row.functionTools === false ? [] : row.functionTools;
   const language: GoogleLanguageCapabilities = {
+    systemInput: false,
     inputs: {
       image: row.image,
       audio: row.audio,
@@ -1716,6 +1814,7 @@ function createGoogleLanguageModelEntry(
   };
 
   return {
+    ...(row.discontinued ? { discontinued: true } : {}),
     capabilities: { language },
     providerOptions: {
       language: declareProviderOptions(row.documented ? true : 'unknown', {

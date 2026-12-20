@@ -25,7 +25,7 @@ import type {
   HarnessV1StreamPart,
 } from '../../v1';
 import { runPrompt } from './run-prompt';
-import type { HarnessAgentToolApprovalConfiguration } from '../harness-agent-settings';
+import type { HarnessAgentToolApprovalStatuses } from '../harness-agent-settings';
 
 const WORK_DIR = '/vercel/sandbox/claude-code-abc123';
 const sandboxSession = {} as Experimental_SandboxSession;
@@ -223,10 +223,7 @@ const finishEvents: HarnessV1StreamPart[] = [
 ];
 
 const resumableFinishStep: HarnessV1StreamPart = {
-  ...(finishEvents[0]! as Extract<
-    HarnessV1StreamPart,
-    { type: 'finish-step' }
-  >),
+  ...(finishEvents[0] as Extract<HarnessV1StreamPart, { type: 'finish-step' }>),
   finishReason: { unified: 'tool-calls', raw: 'tool_use' },
 };
 
@@ -514,7 +511,7 @@ describe('runPrompt workDir stripping', () => {
       ]),
       prompt: 'go',
       instructions: undefined,
-      tools: { readFile } as ToolSet,
+      tools: { readFile },
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -818,12 +815,12 @@ describe('runPrompt telemetry lifecycle', () => {
       session: fakeSession([
         { type: 'stream-start' },
         { type: 'text-delta', id: 'text-1', delta: 'done' },
-        finishEvents[0]!,
+        finishEvents[0],
         { type: 'text-delta', id: 'text-2', delta: 'ignored' },
       ]),
       prompt: 'go',
       instructions: undefined,
-      tools: {} as ToolSet,
+      tools: {},
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -922,7 +919,7 @@ describe('runPrompt stop-condition telemetry', () => {
       ]),
       prompt: 'go',
       instructions: undefined,
-      tools: {} as ToolSet,
+      tools: {},
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -937,7 +934,7 @@ describe('runPrompt stop-condition telemetry', () => {
     await done;
 
     expect(endEvents).toHaveLength(1);
-    expect(endEvents[0]!.totalUsage.inputTokens).toBe(35);
+    expect(endEvents[0].totalUsage.inputTokens).toBe(35);
   });
 });
 
@@ -950,18 +947,18 @@ describe('runPrompt raw parts', () => {
         { type: 'text-start', id: 't1' },
         { type: 'text-delta', id: 't1', delta: 'one' },
         { type: 'text-end', id: 't1' },
-        finishEvents[0]!,
+        finishEvents[0],
         // Arrives between two steps; must not open a phantom step.
         { type: 'raw', rawValue: { marker: 'between-steps' } },
         { type: 'text-start', id: 't2' },
         { type: 'text-delta', id: 't2', delta: 'two' },
         { type: 'text-end', id: 't2' },
-        finishEvents[0]!,
-        finishEvents[1]!,
+        finishEvents[0],
+        finishEvents[1],
       ]),
       prompt: 'go',
       instructions: undefined,
-      tools: {} as ToolSet,
+      tools: {},
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -988,7 +985,7 @@ describe('runPrompt raw parts at a stop boundary', () => {
       harness,
       session: fakeSession([
         { type: 'stream-start' },
-        finishEvents[0]!,
+        finishEvents[0],
         // The next part is evaluated against the stop condition; sideband data
         // must neither trigger that check nor be swallowed by it.
         { type: 'raw', rawValue: { marker: 'usage-after-step' } },
@@ -996,7 +993,7 @@ describe('runPrompt raw parts at a stop boundary', () => {
       ]),
       prompt: 'go',
       instructions: undefined,
-      tools: {} as ToolSet,
+      tools: {},
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -1093,6 +1090,61 @@ describe('runPrompt step accounting', () => {
     expect(await isStepCount(2)({ steps })).toBe(true);
   });
 
+  test('records later steps after the runtime settles a host tool call before the host result arrives', async () => {
+    let finishExecution!: () => void;
+    const execution = new Promise<void>(resolve => {
+      finishExecution = resolve;
+    });
+    const weather = tool({
+      inputSchema: z.object({ city: z.string() }),
+      execute: async () => {
+        await execution;
+        return { temperature: 72 };
+      },
+    });
+    const { result, done } = runPrompt({
+      harness,
+      session: fakeSession([
+        {
+          type: 'tool-call',
+          toolCallId: 'c1',
+          toolName: 'weather',
+          input: JSON.stringify({ city: 'SF' }),
+        },
+        // The runtime settles the call itself while the host tool still runs.
+        {
+          type: 'tool-result',
+          toolCallId: 'c1',
+          toolName: 'weather',
+          result: 'Input validation error',
+          isError: true,
+        },
+        resumableFinishStep,
+        { type: 'text-delta', id: 't2', delta: 'second' },
+        resumableFinishStep,
+        { type: 'text-delta', id: 't3', delta: 'third' },
+        ...finishEvents,
+      ]),
+      prompt: 'go',
+      instructions: undefined,
+      tools: { weather },
+      toolSpecs: [],
+      sandboxSession,
+      sessionWorkDir: WORK_DIR,
+      runtimeContext: {} as never,
+      abortSignal: undefined,
+    });
+
+    for await (const part of result.fullStream) {
+      // Submit the host result only after the runtime's own result.
+      if (part.type === 'tool-error') finishExecution();
+    }
+    await done;
+
+    const steps = await result.steps;
+    expect(steps.map(step => step.text)).toEqual(['', 'second', 'third']);
+  });
+
   test('keeps tool calls and results in one predicate-compatible step', async () => {
     const weather = tool({
       description: 'Get weather',
@@ -1118,7 +1170,7 @@ describe('runPrompt step accounting', () => {
       ]),
       prompt: 'go',
       instructions: undefined,
-      tools: { weather } as ToolSet,
+      tools: { weather },
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -1131,12 +1183,12 @@ describe('runPrompt step accounting', () => {
 
     const steps = await result.steps;
     expect(steps).toHaveLength(1);
-    expect(steps[0]!.content.map(part => part.type)).toEqual([
+    expect(steps[0].content.map(part => part.type)).toEqual([
       'tool-call',
       'tool-result',
     ]);
-    expect(steps[0]!.toolCalls).toHaveLength(1);
-    expect(steps[0]!.toolResults).toHaveLength(1);
+    expect(steps[0].toolCalls).toHaveLength(1);
+    expect(steps[0].toolResults).toHaveLength(1);
     expect(await hasToolCall('weather')({ steps })).toBe(true);
   });
 
@@ -1310,7 +1362,7 @@ describe('runPrompt step accounting', () => {
       ]),
       prompt: 'go',
       instructions: undefined,
-      tools: { weather } as ToolSet,
+      tools: { weather },
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -1336,7 +1388,7 @@ describe('runPrompt step accounting', () => {
     );
 
     const steps = await result.steps;
-    expect(steps[0]!.content.map(part => part.type)).toEqual([
+    expect(steps[0].content.map(part => part.type)).toEqual([
       'tool-call',
       'tool-error',
     ]);
@@ -1377,7 +1429,7 @@ describe('runPrompt step accounting', () => {
       ]),
       prompt: 'go',
       instructions: undefined,
-      tools: { weather } as ToolSet,
+      tools: { weather },
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -1433,7 +1485,7 @@ describe('runPrompt step accounting', () => {
     toolName: string;
     tools: ToolSet;
     toolsContext?: Record<string, unknown>;
-    toolApproval?: HarnessAgentToolApprovalConfiguration;
+    toolApproval?: HarnessAgentToolApprovalStatuses;
     echoIsError?: (submission: SubmittedResult) => boolean;
     echoInsideSubmit?: boolean;
     onError?: (error: unknown) => string;
@@ -1485,7 +1537,7 @@ describe('runPrompt step accounting', () => {
       prompt: 'go',
       instructions: undefined,
       tools: options.tools,
-      toolsContext: options.toolsContext as never,
+      toolsContext: options.toolsContext,
       toolApproval: options.toolApproval,
       toolSpecs: [],
       sandboxSession,
@@ -1597,7 +1649,7 @@ describe('runPrompt step accounting', () => {
   test.each<{
     reason: string;
     tools: ToolSet;
-    toolApproval?: HarnessAgentToolApprovalConfiguration;
+    toolApproval?: HarnessAgentToolApprovalStatuses;
     echoIsError: boolean;
     echoInsideSubmit?: boolean;
     outcome: Record<string, unknown>;
@@ -1725,7 +1777,7 @@ describe('runPrompt step accounting', () => {
       ]),
       prompt: 'go',
       instructions: undefined,
-      tools: {} as ToolSet,
+      tools: {},
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -1767,7 +1819,7 @@ describe('runPrompt step accounting', () => {
       ]),
       prompt: 'go',
       instructions: undefined,
-      tools: { weather } as ToolSet,
+      tools: { weather },
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -1853,7 +1905,7 @@ describe('runPrompt step accounting', () => {
       harness,
       session: fakeSession([
         { type: 'text-delta', id: 't1', delta: 'unclosed' },
-        finishEvents[1]!,
+        finishEvents[1],
       ]),
       prompt: 'go',
       instructions: undefined,
@@ -1881,7 +1933,7 @@ describe('runPrompt step accounting', () => {
   test('allows an empty terminal turn without recording a step', async () => {
     const { result, done } = runPrompt({
       harness,
-      session: fakeSession([finishEvents[1]!]),
+      session: fakeSession([finishEvents[1]]),
       prompt: 'go',
       instructions: undefined,
       tools: {},
@@ -1991,7 +2043,7 @@ describe('runPrompt step accounting', () => {
       harness,
       session: fakeSession([
         { type: 'text-delta', id: 't1', delta: 'first' },
-        finishEvents[0]!,
+        finishEvents[0],
         {
           type: 'tool-call',
           toolCallId: 'c1',
@@ -2029,7 +2081,7 @@ describe('runPrompt step accounting', () => {
       harness,
       session: fakeSession([
         { type: 'text-delta', id: 't1', delta: 'first' },
-        finishEvents[0]!,
+        finishEvents[0],
         { type: 'text-start', id: 't2' },
         { type: 'text-delta', id: 't2', delta: 'second' },
         { type: 'text-end', id: 't2' },
@@ -2175,7 +2227,7 @@ describe('runPrompt tool model output', () => {
 
   test.each([
     {
-      output: { type: 'content', value: [unsupportedParts[0]!] },
+      output: { type: 'content', value: [unsupportedParts[0]] },
       normalized: undefined,
     },
     {
@@ -2255,7 +2307,7 @@ describe('runPrompt tool model output', () => {
   test('does not swallow fallback serialization errors', async () => {
     const output: ToolResultOutput = {
       type: 'content',
-      value: [unsupportedParts[0]!],
+      value: [unsupportedParts[0]],
     };
     output.value.push({
       type: 'custom',
@@ -2311,7 +2363,7 @@ describe('runPrompt tool model output', () => {
           execute: async () => ({ ok: true }),
           toModelOutput: () => ({
             type: 'content',
-            value: [unsupportedParts[0]!],
+            value: [unsupportedParts[0]],
           }),
         }),
       },
@@ -2389,7 +2441,7 @@ describe('runPrompt tool model output', () => {
         ),
         prompt: 'go',
         instructions: undefined,
-        tools: { visualize } as ToolSet,
+        tools: { visualize },
         toolSpecs: [],
         sandboxSession,
         sessionWorkDir: WORK_DIR,
@@ -2470,7 +2522,7 @@ async function runHostToolScript(options: {
   events: HarnessV1StreamPart[];
   tools: ToolSet;
   mode?: 'prompt' | 'continue';
-  toolApproval?: HarnessAgentToolApprovalConfiguration;
+  toolApproval?: HarnessAgentToolApprovalStatuses;
   pendingToolApprovals?: readonly HarnessV1PendingToolApproval[];
   toolApprovalContinuations?: readonly ToolApprovalResponse[];
 }): Promise<{
@@ -2672,7 +2724,7 @@ describe('runPrompt host tool input validation', () => {
       }),
     ]);
     expect(JSON.stringify(uiChunks)).not.toContain('host-secret');
-    expect(JSON.stringify((await result.steps)[0]!.content)).not.toContain(
+    expect(JSON.stringify((await result.steps)[0].content)).not.toContain(
       'host-secret',
     );
   });
@@ -2925,7 +2977,7 @@ describe('runPrompt host tool input validation', () => {
       }),
     ]);
     expect(parts.some(part => part.type === 'tool-result')).toBe(false);
-    expect((await result.steps)[0]!.content).toContainEqual(
+    expect((await result.steps)[0].content).toContainEqual(
       expect.objectContaining({ type: 'tool-error', toolCallId: 'c1' }),
     );
     expect(await result.toolResults).toEqual([]);
@@ -3041,7 +3093,7 @@ describe('runPrompt host tool input validation', () => {
         }),
       ]);
       expect(
-        (await result.steps)[0]!.content.filter(
+        (await result.steps)[0].content.filter(
           part => part.type === 'tool-error',
         ),
       ).toHaveLength(1);
@@ -3110,7 +3162,7 @@ describe('runPrompt host tool input validation', () => {
     expect(parts.filter(part => part.type === 'tool-error')).toEqual([
       expect.objectContaining({ toolCallId: 'c1' }),
     ]);
-    expect((await result.steps)[0]!.content).toContainEqual(
+    expect((await result.steps)[0].content).toContainEqual(
       expect.objectContaining({ type: 'tool-error', toolCallId: 'c1' }),
     );
   });
@@ -3143,7 +3195,7 @@ describe('runPrompt host tool input validation', () => {
     });
 
     expect(execute).toHaveBeenCalledOnce();
-    expect(execute.mock.calls[0]![0]).toEqual({
+    expect(execute.mock.calls[0][0]).toEqual({
       city: 'PARIS',
       unit: 'metric',
     });
@@ -3170,7 +3222,7 @@ describe('runPrompt host tool input validation', () => {
       tools: { empty },
     });
 
-    expect(execute.mock.calls[0]![0]).toEqual({});
+    expect(execute.mock.calls[0][0]).toEqual({});
     expect(submitted).toEqual([{ toolCallId: 'c1', output: {} }]);
   });
 
@@ -3205,7 +3257,7 @@ describe('runPrompt host tool input validation', () => {
     });
 
     expect(execute).toHaveBeenCalledOnce();
-    expect(execute.mock.calls[0]![0]).toEqual({ city: 'accepted' });
+    expect(execute.mock.calls[0][0]).toEqual({ city: 'accepted' });
     expect(submitted).toEqual([
       {
         toolCallId: 'c1',
@@ -3235,7 +3287,7 @@ describe('runPrompt host tool input validation', () => {
       tools: { readFile },
     });
 
-    expect(execute.mock.calls[0]![0]).toEqual({
+    expect(execute.mock.calls[0][0]).toEqual({
       path: `${WORK_DIR}/src/foo.ts`,
     });
     expect(parts).toContainEqual(
@@ -3269,7 +3321,7 @@ describe('runPrompt host tool input validation', () => {
     expect(execute).toHaveBeenCalledOnce();
     const call = parts.find(part => part.type === 'tool-call');
     expect(call?.type).toBe('tool-call');
-    let original = execute.mock.calls[0]![0] as unknown;
+    let original = execute.mock.calls[0][0];
     let displayed = call?.type === 'tool-call' ? call.input : undefined;
     for (let index = 0; index < depth; index++) {
       original = (original as { next: unknown }).next;
@@ -3305,7 +3357,7 @@ describe('runPrompt host tool input validation', () => {
     });
 
     expect(execute).toHaveBeenCalledOnce();
-    const executed = execute.mock.calls[0]![0] as {
+    const executed = execute.mock.calls[0][0] as {
       path: string;
       self: unknown;
     };
@@ -3409,8 +3461,8 @@ describe('runPrompt host tool input validation', () => {
       tools: { upper, lower, invalid },
     });
 
-    expect(upperExecute.mock.calls[0]![0]).toEqual({ city: 'PARIS' });
-    expect(lowerExecute.mock.calls[0]![0]).toEqual({ city: 'paris' });
+    expect(upperExecute.mock.calls[0][0]).toEqual({ city: 'PARIS' });
+    expect(lowerExecute.mock.calls[0][0]).toEqual({ city: 'paris' });
     expect(invalidExecute).not.toHaveBeenCalled();
     expect(submitted).toContainEqual({
       toolCallId: 'c3',
@@ -3658,7 +3710,7 @@ describe('runPrompt host tool generator results', () => {
       ),
       prompt: 'go',
       instructions: undefined,
-      tools: { first, second } as ToolSet,
+      tools: { first, second },
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -3737,7 +3789,7 @@ describe('runPrompt host tool generator results', () => {
       ),
       prompt: 'go',
       instructions: undefined,
-      tools: { fast, slow } as ToolSet,
+      tools: { fast, slow },
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -3800,7 +3852,7 @@ describe('runPrompt host tool generator results', () => {
       ),
       prompt: 'go',
       instructions: undefined,
-      tools: { weather } as ToolSet,
+      tools: { weather },
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -3843,8 +3895,8 @@ describe('runPrompt host tool generator results', () => {
     expect(approvalRequest.toolCall.input).toEqual({ city: 'SF' });
     const steps = await result.steps;
     expect(steps).toHaveLength(1);
-    expect(steps[0]!.finishReason).toBe('tool-calls');
-    expect(steps[0]!.content.map(part => part.type)).toEqual([
+    expect(steps[0].finishReason).toBe('tool-calls');
+    expect(steps[0].content.map(part => part.type)).toEqual([
       'tool-call',
       'tool-approval-request',
     ]);
@@ -3878,7 +3930,7 @@ describe('runPrompt host tool generator results', () => {
       ]),
       prompt: 'go',
       instructions: undefined,
-      tools: { weather } as ToolSet,
+      tools: { weather },
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -3901,7 +3953,7 @@ describe('runPrompt host tool generator results', () => {
         .filter(part => part.type === 'tool-approval-request')
         .map(part => part.toolCall.toolCallId),
     ).toEqual(['c1', 'c2']);
-    expect((await result.steps)[0]!.content.map(part => part.type)).toEqual([
+    expect((await result.steps)[0].content.map(part => part.type)).toEqual([
       'tool-call',
       'tool-approval-request',
       'tool-call',
@@ -3933,7 +3985,7 @@ describe('runPrompt host tool generator results', () => {
       ),
       prompt: 'go',
       instructions: undefined,
-      tools: { weather } as ToolSet,
+      tools: { weather },
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -3982,7 +4034,7 @@ describe('runPrompt host tool generator results', () => {
     );
     const steps = await result.steps;
     expect(steps).toHaveLength(1);
-    expect(steps[0]!.content.map(part => part.type)).toEqual([
+    expect(steps[0].content.map(part => part.type)).toEqual([
       'tool-call',
       'tool-approval-request',
       'tool-approval-response',
@@ -4054,7 +4106,7 @@ describe('runPrompt host tool generator results', () => {
       ),
       mode: 'continue',
       instructions: undefined,
-      tools: { weather } as ToolSet,
+      tools: { weather },
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -4244,7 +4296,7 @@ describe('runPrompt host tool generator results', () => {
       session: fakeSession([], input => submitted.push(input)),
       mode: 'continue',
       instructions: undefined,
-      tools: { weather } as ToolSet,
+      tools: { weather },
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -4329,7 +4381,7 @@ describe('runPrompt host tool generator results', () => {
       session,
       mode: 'continue',
       instructions: undefined,
-      tools: { weather } as ToolSet,
+      tools: { weather },
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -4405,7 +4457,7 @@ describe('runPrompt host tool generator results', () => {
       ),
       mode: 'continue',
       instructions: undefined,
-      tools: { weather } as ToolSet,
+      tools: { weather },
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -4488,7 +4540,7 @@ describe('runPrompt host tool generator results', () => {
       ),
       prompt: 'go',
       instructions: undefined,
-      tools: { weather } as ToolSet,
+      tools: { weather },
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -4540,7 +4592,7 @@ describe('runPrompt host tool generator results', () => {
       ),
       prompt: 'go',
       instructions: undefined,
-      tools: { echo } as ToolSet,
+      tools: { echo },
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -4596,7 +4648,7 @@ describe('runPrompt host tool generator results', () => {
       ]),
       prompt: 'go',
       instructions: undefined,
-      tools: { echo } as ToolSet,
+      tools: { echo },
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -4649,7 +4701,7 @@ describe('runPrompt host tool generator results', () => {
       ),
       prompt: 'go',
       instructions: undefined,
-      tools: { echo } as ToolSet,
+      tools: { echo },
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -4695,7 +4747,7 @@ describe('runPrompt host tool generator results', () => {
       ]),
       prompt: 'go',
       instructions: undefined,
-      tools: { find } as ToolSet,
+      tools: { find },
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -4727,7 +4779,7 @@ describe('runPrompt suspension lifecycle', () => {
         session: fakeSession(options.script),
         prompt: 'go',
         instructions: undefined,
-        tools: {} as ToolSet,
+        tools: {},
         toolSpecs: [],
         sandboxSession,
         sessionWorkDir: WORK_DIR,
@@ -4795,7 +4847,7 @@ describe('runPrompt suspension lifecycle', () => {
     await done;
 
     expect(parts.filter(part => part.type === 'error')).toHaveLength(0);
-    expect(parts[parts.length - 1]!.type).toBe('abort');
+    expect(parts[parts.length - 1].type).toBe('abort');
     await expect(result.finishReason).rejects.toBeDefined();
     expect(onTurnFinished).not.toHaveBeenCalled();
     expect(onTurnFailed).not.toHaveBeenCalled();
@@ -4817,7 +4869,7 @@ describe('runPrompt abort semantics', () => {
       ]),
       prompt: 'go',
       instructions: undefined,
-      tools: {} as ToolSet,
+      tools: {},
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -4865,7 +4917,7 @@ describe('runPrompt abort semantics', () => {
       session: fakeSession(script),
       prompt: 'go',
       instructions: undefined,
-      tools: {} as ToolSet,
+      tools: {},
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -4888,7 +4940,7 @@ describe('runPrompt abort semantics', () => {
     await done;
 
     expect(parts.filter(p => p.type === 'error')).toHaveLength(0);
-    const last = parts[parts.length - 1]!;
+    const last = parts[parts.length - 1];
     expect(last.type).toBe('abort');
     expect((last as { reason?: string }).reason).toContain('aborted');
     // Awaiting consumers still settle (rejected with the underlying error).
@@ -4901,7 +4953,7 @@ describe('runPrompt abort semantics', () => {
       session: fakeSession([{ type: 'error', error: 'boom' }]),
       prompt: 'go',
       instructions: undefined,
-      tools: {} as ToolSet,
+      tools: {},
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -4914,7 +4966,7 @@ describe('runPrompt abort semantics', () => {
     await done;
 
     expect(parts.filter(p => p.type === 'abort')).toHaveLength(0);
-    expect(parts[parts.length - 1]!.type).toBe('error');
+    expect(parts[parts.length - 1].type).toBe('error');
     await expect(result.finishReason).rejects.toBeDefined();
   });
 
@@ -5074,7 +5126,7 @@ describe('runPrompt host input pauses', () => {
       ]),
       prompt: 'go',
       instructions: undefined,
-      tools: { weather } as ToolSet,
+      tools: { weather },
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -5092,9 +5144,9 @@ describe('runPrompt host input pauses', () => {
     expect(parts.some(part => part.type === 'text-delta')).toBe(false);
     const steps = await result.steps;
     expect(steps).toHaveLength(1);
-    expect(steps[0]!.finishReason).toBe('tool-calls');
-    expect(steps[0]!.usage.inputTokens).toBe(7);
-    expect(steps[0]!.content.map(part => part.type)).toEqual([
+    expect(steps[0].finishReason).toBe('tool-calls');
+    expect(steps[0].usage.inputTokens).toBe(7);
+    expect(steps[0].content.map(part => part.type)).toEqual([
       'tool-call',
       'tool-approval-request',
       'tool-call',
@@ -5126,12 +5178,12 @@ describe('runPrompt host input pauses', () => {
             result: submission.output as { city: string },
           });
           emit(boundary(5));
-          emit(finishEvents[1]!);
+          emit(finishEvents[1]);
         },
       }),
       prompt: 'go',
       instructions: undefined,
-      tools: { weather } as ToolSet,
+      tools: { weather },
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -5144,8 +5196,8 @@ describe('runPrompt host input pauses', () => {
 
     const steps = await result.steps;
     expect(steps).toHaveLength(1);
-    expect(steps[0]!.usage.inputTokens).toBe(5);
-    expect(steps[0]!.content.map(part => part.type)).toEqual([
+    expect(steps[0].usage.inputTokens).toBe(5);
+    expect(steps[0].content.map(part => part.type)).toEqual([
       'tool-call',
       'tool-result',
     ]);
@@ -5191,7 +5243,7 @@ describe('runPrompt host input pauses', () => {
       }),
       prompt: 'go',
       instructions: undefined,
-      tools: { weather, local } as ToolSet,
+      tools: { weather, local },
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -5211,8 +5263,8 @@ describe('runPrompt host input pauses', () => {
     ).toEqual(['local-1']);
     const steps = await result.steps;
     expect(steps).toHaveLength(1);
-    expect(steps[0]!.usage.inputTokens).toBe(2);
-    expect(steps[0]!.content.map(part => part.type)).toEqual([
+    expect(steps[0].usage.inputTokens).toBe(2);
+    expect(steps[0].content.map(part => part.type)).toEqual([
       'tool-call',
       'tool-call',
       'tool-approval-request',
@@ -5444,7 +5496,7 @@ describe('runPrompt host input pauses', () => {
           toolCallId: 'host-1',
           providerOptions: { test: { source: 'original-call' } },
           completedResult: expect.objectContaining({
-            output: submitted[0]!.output,
+            output: submitted[0].output,
           }),
         }),
       ]);
@@ -5458,9 +5510,9 @@ describe('runPrompt host input pauses', () => {
       ).toEqual([expect.objectContaining({ toolCallId: 'host-1' })]);
       const steps = await paused.result.steps;
       expect(steps).toHaveLength(1);
-      expect(steps[0]!.usage.inputTokens).toBe(7);
-      expect(steps[0]!.finishReason).toBe('tool-calls');
-      expect(steps[0]!.content.map(part => part.type)).toEqual([
+      expect(steps[0].usage.inputTokens).toBe(7);
+      expect(steps[0].finishReason).toBe('tool-calls');
+      expect(steps[0].content.map(part => part.type)).toEqual([
         'tool-call',
         'tool-call',
         'tool-approval-request',
@@ -5528,14 +5580,14 @@ describe('runPrompt host input pauses', () => {
               type: 'tool-result',
               toolCallId: 'host-1',
               toolName: 'listProjectTickets',
-              result: submitted[0]!.output as string,
+              result: submitted[0].output as string,
               ...(fails ? { isError: true } : {}),
             },
             {
               type: 'tool-result',
               toolCallId: 'host-1',
               toolName: 'listProjectTickets',
-              result: submitted[0]!.output as string,
+              result: submitted[0].output as string,
               ...(fails ? { isError: true } : {}),
             },
             hostCall,
@@ -5581,7 +5633,7 @@ describe('runPrompt host input pauses', () => {
       expect(settledResults).toEqual(['host-1', 'host-1']);
       expect(submitted).toEqual([submitted[0], submitted[0], submitted[0]]);
       if (!fails) {
-        expect(pendingResults[0]!.completedResult!.toolResult!.output).toEqual({
+        expect(pendingResults[0].completedResult!.toolResult!.output).toEqual({
           type: 'json',
           value: { tickets: [{ id: 'AI-23503' }] },
         });
@@ -5618,7 +5670,7 @@ describe('runPrompt host input pauses', () => {
       ]),
       prompt: 'go',
       instructions: undefined,
-      tools: { weather } as ToolSet,
+      tools: { weather },
       toolSpecs: [],
       sandboxSession,
       sessionWorkDir: WORK_DIR,
@@ -5631,7 +5683,7 @@ describe('runPrompt host input pauses', () => {
 
     const steps = await result.steps;
     expect(steps).toHaveLength(1);
-    expect(steps[0]!.content.map(part => part.type)).toEqual(['tool-call']);
+    expect(steps[0].content.map(part => part.type)).toEqual(['tool-call']);
     expect(await result.finishReason).toBe('stop');
   });
 });

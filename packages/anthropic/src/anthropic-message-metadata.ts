@@ -42,6 +42,14 @@ export type AnthropicUsageIteration = {
   cacheCreationInputTokens?: number;
 
   /**
+   * Cache-creation input tokens split by TTL, when reported and nonzero.
+   */
+  cacheCreation?: {
+    ephemeral5mInputTokens?: number;
+    ephemeral1hInputTokens?: number;
+  };
+
+  /**
    * Number of cache-read input tokens consumed in this iteration.
    */
   cacheReadInputTokens?: number;
@@ -116,11 +124,8 @@ export interface AnthropicMessageMetadata {
   };
 
   /**
-   * Usage breakdown by iteration when compaction is triggered.
-   *
-   * When compaction occurs, this array contains usage for each sampling iteration.
-   * The first iteration is typically the compaction step, followed by the main
-   * message iteration.
+   * Usage breakdown by sampling iteration, when reported by Anthropic.
+   * Includes separate rows for compaction, advisor calls, and model fallbacks.
    */
   iterations: AnthropicUsageIteration[] | null;
 

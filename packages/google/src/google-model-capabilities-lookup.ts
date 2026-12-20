@@ -2,6 +2,7 @@ import type { ModelCapabilities } from '@ai-sdk/provider';
 import { getModelCapabilities } from '@ai-sdk/provider-utils';
 import {
   getGoogleLanguageModelEntry,
+  getGoogleInteractionsModelCapabilities,
   googleModelDefinitions,
   googleProviderOptions,
   type GoogleModelIds,
@@ -51,7 +52,12 @@ export function googleModelCapabilities(
     endpoints: {
       ...model?.endpoints,
       ...(types.includes('interactions')
-        ? { interactions: { operation: 'language' as const, capabilities: {} } }
+        ? {
+            interactions: {
+              operation: 'language' as const,
+              capabilities: getGoogleInteractionsModelCapabilities(modelId),
+            },
+          }
         : {}),
     },
   };

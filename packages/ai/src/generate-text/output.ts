@@ -1,6 +1,5 @@
 import {
   TypeValidationError,
-  type JSONSchema7,
   type JSONValue,
   type LanguageModelV4CallOptions,
 } from '@ai-sdk/provider';
@@ -18,6 +17,7 @@ import type { FinishReason } from '../types/language-model';
 import type { LanguageModelResponseMetadata } from '../types/language-model-response-metadata';
 import type { LanguageModelUsage } from '../types/usage';
 import {
+  getArrayOutputSnapshot,
   createArrayOutputStreamParser,
   arrayStreamParserFactories,
 } from '../util/array-output-stream';
@@ -297,9 +297,7 @@ export function array<ELEMENT>({
         definitions,
         $defs,
         ...itemSchema
-      } = jsonSchema as JSONSchema7 & {
-        $defs?: JSONSchema7['definitions'];
-      };
+      } = jsonSchema;
 
       return {
         type: 'json' as const,
@@ -451,26 +449,25 @@ export function array<ELEMENT>({
         EnrichedStreamPart<any, Array<ELEMENT>>,
         ELEMENT
       >({
-        transform({ partialOutput }, controller) {
-          if (partialOutput != null) {
-            // Only enqueue new elements that haven't been published yet
-            for (
-              ;
-              publishedElements < partialOutput.length;
-              publishedElements++
-            ) {
-              if (maxItems != null && publishedElements >= maxItems) {
-                controller.error(
-                  getArrayLengthValidationError({
-                    value: partialOutput,
-                    maxItems,
-                  }),
-                );
-                return;
-              }
+        transform(chunk, controller) {
+          const snapshot = getArrayOutputSnapshot(chunk);
+          const elements = snapshot?.elements ?? chunk.partialOutput;
+          if (elements == null) return;
 
-              controller.enqueue(partialOutput[publishedElements]);
+          // A replayed snapshot can share storage with later, longer prefixes.
+          const length = snapshot?.length ?? elements.length;
+          for (; publishedElements < length; publishedElements++) {
+            if (maxItems != null && publishedElements >= maxItems) {
+              controller.error(
+                getArrayLengthValidationError({
+                  value: snapshot?.partial ?? elements,
+                  maxItems,
+                }),
+              );
+              return;
             }
+
+            controller.enqueue(elements[publishedElements]);
           }
         },
       });
@@ -519,7 +516,7 @@ function getArrayLengthValidationError({
   minItems,
   maxItems,
 }: {
-  value: Array<unknown>;
+  value: readonly unknown[];
   minItems?: number;
   maxItems?: number;
 }): TypeValidationError | undefined {
@@ -661,7 +658,7 @@ export const choice = <CHOICE extends string>({
           } else {
             // repaired parse: only return if not ambiguous
             return potentialMatches.length === 1
-              ? { partial: potentialMatches[0] as CHOICE }
+              ? { partial: potentialMatches[0] }
               : undefined;
           }
         }

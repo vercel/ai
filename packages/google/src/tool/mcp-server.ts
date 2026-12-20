@@ -15,7 +15,7 @@ import { redactGoogleToolArgs } from '../redact-google-tool-credentials';
  * @see https://ai.google.dev/gemini-api/docs/interactions
  */
 export const mcpServer = createProviderExecutedToolFactory<
-  {},
+  Record<string, unknown>,
   {},
   {
     /** Name of the MCP server. */
@@ -30,6 +30,6 @@ export const mcpServer = createProviderExecutedToolFactory<
 >({
   id: 'google.mcp_server',
   redactArgs: args => redactGoogleToolArgs('google.mcp_server', args),
-  inputSchema: lazySchema(() => zodSchema(z.object({}))),
+  inputSchema: lazySchema(() => zodSchema(z.looseObject({}))),
   outputSchema: lazySchema(() => zodSchema(z.object({}))),
 });

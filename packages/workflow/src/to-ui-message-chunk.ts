@@ -1,226 +1,74 @@
-import type { ToolSet, UIMessageChunk } from 'ai';
+import {
+  toUIMessageChunk as coreToUIMessageChunk,
+  type ToUIMessageChunkOptions as CoreToUIMessageChunkOptions,
+  type UIMessageChunk,
+} from 'ai';
 import type { ModelCallStreamPart } from './do-stream-step.js';
+
+export type WorkflowToUIMessageChunkOptions = Pick<
+  CoreToUIMessageChunkOptions,
+  'sendReasoning' | 'sendSources' | 'onError' | 'redactToolErrors'
+>;
+
+export type CreateModelCallToUIChunkTransformOptions =
+  WorkflowToUIMessageChunkOptions & {
+    /**
+     * Number of transformed UIMessageChunks to omit from the output.
+     * Must be a non-negative safe integer.
+     */
+    uiStartIndex?: number;
+  };
 
 /**
  * Convert a single ModelCallStreamPart to a UIMessageChunk.
  * Returns undefined for parts that don't map to UI chunks.
  */
 export function toUIMessageChunk(
-  part: ModelCallStreamPart<ToolSet>,
+  part: ModelCallStreamPart,
+  options?: WorkflowToUIMessageChunkOptions,
 ): UIMessageChunk | undefined {
   switch (part.type) {
     case 'reset-step':
       return { type: 'reset-step' };
 
-    case 'text-start':
+    case 'start-step':
+      return { type: 'start-step' };
+
+    case 'finish-step':
+      return { type: 'finish-step' };
+
+    case 'tool-output-denied':
       return {
-        type: 'text-start',
-        id: part.id,
-        ...(part.providerMetadata != null
-          ? { providerMetadata: part.providerMetadata }
-          : {}),
+        type: 'tool-output-denied',
+        toolCallId: part.toolCallId,
       };
 
-    case 'text-delta':
-      return {
-        type: 'text-delta',
-        id: part.id,
-        delta: part.text,
-        ...(part.providerMetadata != null
-          ? { providerMetadata: part.providerMetadata }
-          : {}),
-      };
-
-    case 'text-end':
-      return {
-        type: 'text-end',
-        id: part.id,
-        ...(part.providerMetadata != null
-          ? { providerMetadata: part.providerMetadata }
-          : {}),
-      };
-
-    case 'reasoning-start':
-      return {
-        type: 'reasoning-start',
-        id: part.id,
-        ...(part.providerMetadata != null
-          ? { providerMetadata: part.providerMetadata }
-          : {}),
-      };
-
-    case 'reasoning-delta':
-      return {
-        type: 'reasoning-delta',
-        id: part.id,
-        delta: part.text,
-        ...(part.providerMetadata != null
-          ? { providerMetadata: part.providerMetadata }
-          : {}),
-      };
-
-    case 'reasoning-end':
-      return {
-        type: 'reasoning-end',
-        id: part.id,
-        ...(part.providerMetadata != null
-          ? { providerMetadata: part.providerMetadata }
-          : {}),
-      };
-
-    case 'file': {
-      const file = part.file;
-      // GeneratedFile.base64 always has data (lazy-converted from Uint8Array if needed)
-      return {
-        type: 'file',
-        mediaType: file.mediaType,
-        url: `data:${file.mediaType};base64,${file.base64}`,
-      };
-    }
-
-    case 'source': {
-      if (part.sourceType === 'url') {
+    case 'tool-approval-request':
+      if ('toolCallId' in part) {
         return {
-          type: 'source-url',
-          sourceId: part.id,
-          url: part.url,
-          title: part.title,
-          ...(part.providerMetadata != null
-            ? { providerMetadata: part.providerMetadata }
+          type: 'tool-approval-request',
+          approvalId: part.approvalId,
+          toolCallId: part.toolCallId,
+          ...(part.inputSchemaInput !== undefined
+            ? { inputSchemaInput: part.inputSchemaInput }
             : {}),
+          ...(part.signature != null ? { signature: part.signature } : {}),
         };
       }
-      if (part.sourceType === 'document') {
-        return {
-          type: 'source-document',
-          sourceId: part.id,
-          mediaType: part.mediaType,
-          title: part.title,
-          filename: part.filename,
-          ...(part.providerMetadata != null
-            ? { providerMetadata: part.providerMetadata }
-            : {}),
-        };
-      }
-      return undefined;
-    }
+      return coreToUIMessageChunk(part, options);
 
-    case 'tool-input-start':
-      return {
-        type: 'tool-input-start',
-        toolCallId: part.id,
-        toolName: part.toolName,
-        ...(part.providerExecuted != null
-          ? { providerExecuted: part.providerExecuted }
-          : {}),
-      };
-
-    case 'tool-input-delta':
-      return {
-        type: 'tool-input-delta',
-        toolCallId: part.id,
-        inputTextDelta: part.delta,
-      };
-
-    case 'tool-call': {
-      // parseToolCall adds invalid/error at runtime for failed parses
-      const toolCallPart = part as typeof part & {
-        invalid?: boolean;
-        error?: unknown;
-      };
-      if (toolCallPart.invalid) {
-        return {
-          type: 'tool-input-error',
-          toolCallId: toolCallPart.toolCallId,
-          toolName: toolCallPart.toolName,
-          input: toolCallPart.input,
-          errorText:
-            toolCallPart.error instanceof Error
-              ? toolCallPart.error.message
-              : String(toolCallPart.error ?? 'Invalid tool call'),
-        };
-      }
-      return {
-        type: 'tool-input-available',
-        toolCallId: part.toolCallId,
-        toolName: part.toolName,
-        input: part.input,
-        ...(part.providerExecuted != null
-          ? { providerExecuted: part.providerExecuted }
-          : {}),
-        ...(part.providerMetadata != null
-          ? { providerMetadata: part.providerMetadata }
-          : {}),
-      };
-    }
-
-    case 'tool-result':
-      return {
-        type: 'tool-output-available',
-        toolCallId: part.toolCallId,
-        output: part.output,
-      };
-
-    case 'tool-error':
-      return {
-        type: 'tool-output-error',
-        toolCallId: part.toolCallId,
-        errorText:
-          part.error instanceof Error ? part.error.message : String(part.error),
-      };
-
-    case 'error': {
-      const error = part.error;
-      return {
-        type: 'error',
-        errorText: error instanceof Error ? error.message : String(error),
-      };
-    }
-
-    // These don't produce UI chunks
-    case 'tool-input-end':
+    // Workflow-only and non-UI parts. `finish` is emitted by
+    // `createModelCallToUIChunkTransform`'s flush hook; the raw workflow
+    // `finish` part is only an end-of-run marker (and may carry commitAttemptId).
+    case 'commit-step':
+    case 'finish':
     case 'model-call-start':
     case 'model-call-response-metadata':
     case 'model-call-end':
-    case 'raw':
       return undefined;
 
-    case 'tool-approval-request':
-      return {
-        type: 'tool-approval-request',
-        approvalId: part.approvalId,
-        toolCallId:
-          'toolCallId' in part ? part.toolCallId : part.toolCall.toolCallId,
-        ...('inputSchemaInput' in part && part.inputSchemaInput !== undefined
-          ? { inputSchemaInput: part.inputSchemaInput }
-          : {}),
-        ...(part.signature != null ? { signature: part.signature } : {}),
-      };
-
-    default: {
-      // Pass through step boundaries and other chunks as-is. Step boundaries
-      // (finish-step/start-step) are not standard ModelCallStreamPart types
-      // but are written by the WorkflowAgent between tool execution and the
-      // next model step to ensure proper message splitting in
-      // convertToModelMessages.
-      const passthroughPart = part as any;
-      if (
-        passthroughPart.type === 'finish-step' ||
-        passthroughPart.type === 'start-step' ||
-        passthroughPart.type === 'tool-output-denied'
-      ) {
-        // Without the fields that relate the part to the step that wrote it:
-        // those exist on the raw stream only.
-        const {
-          attemptId: _attemptId,
-          commitAttemptId: _commitAttemptId,
-          writeId: _writeId,
-          ...uiChunk
-        } = passthroughPart;
-        return uiChunk as UIMessageChunk;
-      }
-      return undefined;
-    }
+    default:
+      return coreToUIMessageChunk(part, options);
   }
 }
 
@@ -251,13 +99,11 @@ export function toUIMessageChunk(
  */
 export function createModelCallToUIChunkTransform({
   uiStartIndex = 0,
-}: {
-  /**
-   * Number of transformed UIMessageChunks to omit from the output.
-   * Must be a non-negative safe integer.
-   */
-  uiStartIndex?: number;
-} = {}): TransformStream<ModelCallStreamPart<ToolSet>, UIMessageChunk> {
+  ...chunkOptions
+}: CreateModelCallToUIChunkTransformOptions = {}): TransformStream<
+  ModelCallStreamPart,
+  UIMessageChunk
+> {
   if (!Number.isSafeInteger(uiStartIndex) || uiStartIndex < 0) {
     throw new RangeError('uiStartIndex must be a non-negative safe integer');
   }
@@ -275,9 +121,9 @@ export function createModelCallToUIChunkTransform({
 
   const forward = (
     controller: TransformStreamDefaultController<UIMessageChunk>,
-    part: ModelCallStreamPart<ToolSet>,
+    part: ModelCallStreamPart,
   ) => {
-    const uiChunk = toUIMessageChunk(part);
+    const uiChunk = toUIMessageChunk(part, chunkOptions);
     if (uiChunk) {
       enqueue(controller, uiChunk);
     }
@@ -286,7 +132,7 @@ export function createModelCallToUIChunkTransform({
   // Parts of the executions of the model call in progress, by attempt id, in
   // announcement order. Kept until the workflow names the execution it
   // continued with, because that can be one that was withheld.
-  const attempts = new Map<string, Array<ModelCallStreamPart<ToolSet>>>();
+  const attempts = new Map<string, Array<ModelCallStreamPart>>();
   // The execution whose parts are being forwarded.
   let forwardedAttemptId: string | undefined;
   // Where the forwarded execution's withheld parts start in its retained
@@ -311,7 +157,7 @@ export function createModelCallToUIChunkTransform({
   // Ids of the parts already seen that the workflow asked a step to write.
   const seenWriteIds = new Set<string>();
 
-  return new TransformStream<ModelCallStreamPart<ToolSet>, UIMessageChunk>({
+  return new TransformStream<ModelCallStreamPart, UIMessageChunk>({
     start: controller => {
       enqueue(controller, { type: 'start' });
       enqueue(controller, { type: 'start-step' });

@@ -105,7 +105,7 @@ export function useObject<
   );
 
   isLoading.value ??= false;
-  data.value ||= initialValue as DeepPartial<RESULT> | undefined;
+  data.value ||= initialValue;
 
   const mutateObject = (value: DeepPartial<RESULT> | undefined) => {
     store[key] = value;

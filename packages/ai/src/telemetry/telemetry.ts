@@ -1,4 +1,3 @@
-import type { ToolSet } from '@ai-sdk/provider-utils';
 import type {
   EmbedEndEvent,
   EmbedStartEvent,
@@ -134,7 +133,7 @@ type OperationStartEvent =
   | TranscriptionStartEvent;
 
 type OperationEndEvent =
-  | GenerateTextEndEvent<ToolSet>
+  | GenerateTextEndEvent
   | GenerateObjectEndEvent<unknown>
   | EmbedEndEvent
   | RerankEndEvent
@@ -188,7 +187,7 @@ export interface TelemetryDispatcher {
   experimental_onStreamTranscriptionStart?: Callback<StreamTranscriptionStartEvent>;
   experimental_onStreamTranscriptionEnd?: Callback<StreamTranscriptionEndEvent>;
   onEnd?: Callback<OperationEndEvent>;
-  onAbort?: Callback<GenerateTextAbortEvent<ToolSet>>;
+  onAbort?: Callback<GenerateTextAbortEvent>;
   onError?: Callback<unknown>;
   executeLanguageModelCall?: Telemetry['executeLanguageModelCall'];
   executeTool?: Telemetry['executeTool'];
@@ -419,7 +418,7 @@ export interface Telemetry {
    * Called when a streaming text generation operation is aborted before it
    * completes.
    */
-  onAbort?: Callback<InferTelemetryEvent<GenerateTextAbortEvent<ToolSet>>>;
+  onAbort?: Callback<InferTelemetryEvent<GenerateTextAbortEvent>>;
 
   /**
    * Called when an unrecoverable error occurs during the generation lifecycle.

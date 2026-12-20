@@ -19,7 +19,6 @@ import {
   type ActiveTools,
   type Experimental_SandboxSession as SandboxSession,
   type Instructions,
-  type LanguageModel,
   type ModelMessage,
   type StepResult,
   type Telemetry,
@@ -40,6 +39,11 @@ import { buildModelStepResult } from './build-model-step-result.js';
 import { doGenerateStep } from './do-generate-step.js';
 import { doStreamStep } from './do-stream-step.js';
 import { shouldDispatchModelCallTelemetryInStep } from './model-call-telemetry.js';
+import {
+  assertModelCanCrossStepBoundary,
+  getWorkflowAgentModelInfo,
+  type WorkflowAgentModel,
+} from './workflow-agent-model.js';
 import type {
   ModelCallStreamPart,
   ModelCallOptions,
@@ -209,7 +213,7 @@ export async function* modelCallIterator({
   mode = 'stream',
   include,
   initialInstructions,
-  initialMessages = prompt as unknown as ModelMessage[],
+  initialMessages = prompt,
   tools = {},
   writable,
   streamOutbox = createStreamOutbox(writable),
@@ -245,13 +249,13 @@ export async function* modelCallIterator({
   initialInstructions?: Instructions;
   initialMessages?: Array<ModelMessage>;
   tools: ToolSet;
-  writable?: WritableStream<ModelCallStreamPart<ToolSet>>;
+  writable?: WritableStream<ModelCallStreamPart>;
   /**
    * Holds the parts that the workflow writes around the model calls. Created
    * for `writable` when the caller does not share one.
    */
   streamOutbox?: StreamOutbox;
-  model: LanguageModel;
+  model: WorkflowAgentModel;
   stopConditions?: ModelStopCondition[] | ModelStopCondition;
   onStepEnd?: WorkflowAgentOnStepEndCallback<any>;
   /** @deprecated Use `onStepEnd` instead. */
@@ -264,7 +268,7 @@ export async function* modelCallIterator({
   toolOrder?: ToolOrder<ToolSet>;
   runtimeContext?: Context;
   toolsContext?: Record<string, Context | undefined>;
-  telemetry?: TelemetryOptions<Context, ToolSet>;
+  telemetry?: TelemetryOptions;
   /**
    * Records telemetry events instead of dispatching them, so a durable run
    * can report them when it ends. Model-call events then use the timing
@@ -300,7 +304,7 @@ export async function* modelCallIterator({
   let conversationPrompt = [...prompt]; // Create a mutable copy
   let instructionMessageCount = countInstructionMessages(initialInstructions);
   let currentInstructions = initialInstructions;
-  let currentModel: LanguageModel = model;
+  let currentModel: WorkflowAgentModel = model;
   let currentGenerationSettings = generationSettings ?? {};
   let currentToolChoice = toolChoice;
   let currentToolOrder = toolOrder;
@@ -407,10 +411,7 @@ export async function* modelCallIterator({
         currentRuntimeContext = prepareResult.runtimeContext;
       }
       if (prepareResult?.toolsContext !== undefined) {
-        currentToolsContext = prepareResult.toolsContext as Record<
-          string,
-          Context | undefined
-        >;
+        currentToolsContext = prepareResult.toolsContext;
       }
       if (prepareResult?.activeTools !== undefined) {
         currentActiveTools = prepareResult.activeTools;
@@ -427,18 +428,23 @@ export async function* modelCallIterator({
       }
     }
 
+    assertModelCanCrossStepBoundary(
+      currentModel,
+      mode === 'generate' ? doGenerateStep : doStreamStep,
+    );
+
     if (onStepStart) {
       await onStepStart({
         stepNumber,
         model: currentModel,
-        messages: conversationPrompt as unknown as ModelMessage[],
+        messages: conversationPrompt,
         steps: [...steps],
         runtimeContext: currentRuntimeContext,
-        toolsContext: currentToolsContext as never,
+        toolsContext: currentToolsContext,
       });
     }
 
-    const stepStartModelInfo = getModelInfo(currentModel);
+    const stepStartModelInfo = getWorkflowAgentModelInfo(currentModel);
     await telemetryDispatcher.onStepStart?.({
       callId: 'workflow-agent',
       provider: stepStartModelInfo.provider,
@@ -463,7 +469,7 @@ export async function* modelCallIterator({
       });
       const effectiveTools =
         prepareToolSearch(stepActiveTools, {
-          toolsContext: currentToolsContext as never,
+          toolsContext: currentToolsContext,
           experimental_sandbox: stepSandbox,
         }) ?? {};
 
@@ -471,10 +477,10 @@ export async function* modelCallIterator({
       // contain functions that can't be serialized by the workflow runtime.
       // Tools are reconstructed with Ajv validation inside doStreamStep.
       const serializedTools = serializeToolSet(effectiveTools, {
-        toolsContext: currentToolsContext as never,
+        toolsContext: currentToolsContext,
         experimental_sandbox: stepSandbox,
       });
-      const modelCallInfo = getModelInfo(currentModel);
+      const modelCallInfo = getWorkflowAgentModelInfo(currentModel);
 
       const languageModelCallStartEvent = {
         callId: 'workflow-agent',
@@ -953,7 +959,7 @@ async function validateToolCallInputs({
           return withServerToolFields(toolCall, tool);
         }
         try {
-          const input = await refine(toolCall.input as never);
+          const input = await refine(toolCall.input);
           return withServerToolFields(
             {
               ...toolCall,
@@ -1082,10 +1088,10 @@ async function repairToolCallInStep({
 /** The stream parts of tool calls that the model step did not write. */
 function deferredToolCallParts(
   toolCalls: ParsedToolCall[],
-): Array<ModelCallStreamPart<ToolSet>> {
-  const parts: Array<ModelCallStreamPart<ToolSet>> = [];
+): Array<ModelCallStreamPart> {
+  const parts: Array<ModelCallStreamPart> = [];
   for (const toolCall of toolCalls) {
-    parts.push(toolCall as ModelCallStreamPart<ToolSet>);
+    parts.push(toolCall as ModelCallStreamPart);
     // Match streamModelCall, which follows an invalid call with a tool-error.
     if (toolCall.invalid && !toolCall.providerExecuted) {
       parts.push({
@@ -1095,7 +1101,7 @@ function deferredToolCallParts(
         input: toolCall.input,
         error: getErrorMessage(toolCall.error),
         dynamic: true,
-      } as ModelCallStreamPart<ToolSet>);
+      });
     }
   }
   return parts;
@@ -1189,15 +1195,6 @@ async function invokeToolInputLifecycleCallbacks({
   }
 }
 
-function getModelInfo(model: LanguageModel): {
-  provider: string;
-  modelId: string;
-} {
-  return typeof model === 'string'
-    ? { provider: model.split('/')[0] ?? 'gateway', modelId: model }
-    : { provider: model.provider, modelId: model.modelId };
-}
-
 function normalizeStepForTelemetry(step: StepResult<any, any>) {
   return {
     ...step,
@@ -1264,8 +1261,7 @@ function getAssistantMessageContent(
           mediaType: part.file.mediaType,
           ...(part.providerMetadata != null
             ? {
-                providerOptions:
-                  part.providerMetadata as SharedV4ProviderOptions,
+                providerOptions: part.providerMetadata,
               }
             : {}),
         });

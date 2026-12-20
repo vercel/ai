@@ -1,16 +1,20 @@
-import { HarnessAgent, type HarnessAgentSession } from '@ai-sdk/harness/agent';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
+import { HarnessAgent } from '@ai-sdk/harness/agent';
+import { createCodex } from '@ai-sdk/harness-codex';
+import {
+  createVercelNetworkSandboxSession,
+  resumeVercelNetworkSandboxSession,
+} from '@ai-sdk/sandbox-vercel';
 import { tool } from 'ai';
-import { z } from 'zod';
+import { z } from 'zod/v4';
+import { getHarnessAgentAuth } from '../_auth';
 import { printFullStream } from '../../lib/print-full-stream';
 import { run } from '../../lib/run';
-import { createCodex } from './_create';
 
 run(async () => {
   const weather = tool({
     description: 'Get the current temperature for a city.',
     inputSchema: z.object({ city: z.string() }),
-    execute: async ({ city }) => {
+    execute: async ({ city }: { city: string }) => {
       await new Promise(resolve => setTimeout(resolve, 1_000));
 
       const temperatures: Record<string, number> = {
@@ -23,22 +27,22 @@ run(async () => {
   });
 
   const agent = new HarnessAgent({
+    auth: getHarnessAgentAuth(),
     harness: createCodex(),
+    getSandboxSession: ({ sandboxId }) =>
+      resumeVercelNetworkSandboxSession({ sandboxId }),
     tools: { weather },
   });
 
   const sandboxSession = await createVercelNetworkSandboxSession({
     runtime: 'node24',
-    ports: [4000],
     timeout: 10 * 60 * 1000,
     template: await agent.getSandboxTemplate(),
   });
-  let session: HarnessAgentSession | undefined;
   let steered = false;
 
   try {
-    session = await agent.createSession({ sandboxSession });
-    const activeSession = session;
+    const session = await agent.createSession({ sandboxSession });
     const result = await agent.stream({
       session,
       prompt:
@@ -52,9 +56,9 @@ run(async () => {
 
         steered = true;
         console.log('\nSTEER: Actually, I meant Paris, Texas.');
-        await agent.experimental_steer({
-          session: activeSession,
-          text: 'Actually, I meant Paris, Texas.',
+        await agent.steer({
+          session,
+          prompt: 'Actually, I meant Paris, Texas.',
         });
       },
     });
@@ -63,7 +67,6 @@ run(async () => {
       throw new Error('Expected the weather tool call to trigger steering.');
     }
   } finally {
-    await session?.destroy();
     await sandboxSession.destroy();
   }
 });

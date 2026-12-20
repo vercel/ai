@@ -70,7 +70,7 @@ function extractErrorValue(value: unknown): { errorCode?: string } {
     if (typeof value === 'string') {
       return secureJsonParse(value);
     } else if (typeof value === 'object' && value !== null) {
-      return value as { errorCode?: string };
+      return value;
     }
   } catch {
     const extractedErrorCode = (value as Record<string, unknown>)?.errorCode;

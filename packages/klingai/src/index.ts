@@ -3,8 +3,11 @@ export type {
   KlingAIProvider,
   KlingAIProviderSettings,
 } from './klingai-provider';
+export type { KlingAIImageModelId } from './klingai-image-settings';
+export type { KlingAIImageModelOptions } from './klingai-image-model-options';
 export type { KlingAIVideoModelId } from './klingai-video-settings';
 export type {
+  KlingAIV4VideoContent,
   KlingAIVideoModelOptions,
   /** @deprecated Use `KlingAIVideoModelOptions` instead. */
   KlingAIVideoModelOptions as KlingAIVideoProviderOptions,
