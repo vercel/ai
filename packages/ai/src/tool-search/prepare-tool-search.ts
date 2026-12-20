@@ -74,7 +74,7 @@ export function createToolSearchState({
       return;
     }
 
-    // Tools found or called earlier in the conversation stay loaded, so a new
+    // Tools found or successfully called earlier in the conversation stay loaded, so a new
     // generation sends the same tool list as the last step of the previous one
     // and keeps the provider's cached prompt prefix.
     for (const name of findLoadedToolNames(messages, tools)) {
@@ -171,15 +171,28 @@ function findLoadedToolNames(
   tools: ToolSet | undefined,
 ): string[] {
   const names: string[] = [];
+  const calls = new Map<string, string>();
   for (const message of messages) {
     if (typeof message.content === 'string') {
       continue;
     }
     for (const part of message.content) {
       if (part.type === 'tool-call') {
+        calls.set(part.toolCallId, part.toolName);
+        continue;
+      }
+      if (part.type !== 'tool-result') {
+        continue;
+      }
+      if (
+        calls.get(part.toolCallId) === part.toolName &&
+        (part.output.type === 'text' ||
+          part.output.type === 'json' ||
+          part.output.type === 'content')
+      ) {
         names.push(part.toolName);
-      } else if (
-        part.type === 'tool-result' &&
+      }
+      if (
         part.output.type === 'json' &&
         isSearchTool(getOwn(tools, part.toolName))
       ) {

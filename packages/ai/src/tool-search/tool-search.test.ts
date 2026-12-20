@@ -16,6 +16,7 @@ import { generateText } from '../generate-text/generate-text';
 import { streamText } from '../generate-text/stream-text';
 import { isStepCount } from '../generate-text/stop-condition';
 import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
+import { createToolSearchState } from './prepare-tool-search';
 import { toolSearch } from './tool-search';
 
 const usage: LanguageModelV4Usage = {
@@ -511,3 +512,141 @@ describe.each(['generateText', 'streamText'] as const)(
     });
   },
 );
+
+describe('tool discovery from message history', () => {
+  const tools = {
+    search: toolSearch(),
+    getWeather: tool({ deferLoading: true, inputSchema: z.object({}) }),
+  };
+
+  function loaded(messages: ModelMessage[]) {
+    const prepare = createToolSearchState({ tools, toolCallers: undefined });
+    return Object.keys(prepare(tools, { messages })!);
+  }
+
+  it('restores a search match that was never called', () => {
+    expect(
+      loaded([
+        {
+          role: 'assistant',
+          content: [
+            {
+              type: 'tool-call',
+              toolName: 'search',
+              toolCallId: 's',
+              input: { query: 'weather' },
+            },
+          ],
+        },
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-result',
+              toolName: 'search',
+              toolCallId: 's',
+              output: {
+                type: 'json',
+                value: { tools: [{ name: 'getWeather' }] },
+              },
+            },
+          ],
+        },
+      ]),
+    ).toEqual(['search', 'getWeather']);
+  });
+
+  const call: ModelMessage = {
+    role: 'assistant',
+    content: [
+      { type: 'tool-call', toolName: 'getWeather', toolCallId: 'w', input: {} },
+    ],
+  };
+
+  it('restores a successful call without a search result', () => {
+    expect(
+      loaded([
+        call,
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-result',
+              toolName: 'getWeather',
+              toolCallId: 'w',
+              output: { type: 'text', value: 'sunny' },
+            },
+          ],
+        },
+      ]),
+    ).toEqual(['search', 'getWeather']);
+  });
+
+  it('ignores a denied call', () => {
+    expect(
+      loaded([
+        call,
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-result',
+              toolName: 'getWeather',
+              toolCallId: 'w',
+              output: { type: 'execution-denied' },
+            },
+          ],
+        },
+      ]),
+    ).toEqual(['search']);
+  });
+
+  it('does not match a result to another tool with the same call ID', () => {
+    expect(
+      loaded([
+        {
+          role: 'assistant',
+          content: [
+            {
+              type: 'tool-call',
+              toolName: 'search',
+              toolCallId: 'w',
+              input: { query: 'weather' },
+            },
+          ],
+        },
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-result',
+              toolName: 'getWeather',
+              toolCallId: 'w',
+              output: { type: 'text', value: 'sunny' },
+            },
+          ],
+        },
+      ]),
+    ).toEqual(['search']);
+  });
+
+  it('ignores incomplete and failed guesses', () => {
+    expect(loaded([call])).toEqual(['search']);
+    expect(
+      loaded([
+        call,
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-result',
+              toolName: 'getWeather',
+              toolCallId: 'w',
+              output: { type: 'error-text', value: 'not loaded' },
+            },
+          ],
+        },
+      ]),
+    ).toEqual(['search']);
+  });
+});
