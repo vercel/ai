@@ -37,16 +37,38 @@ export interface VerifyResponse {
   [k: string]: unknown;
 }
 
-const KNOWN_ACTIONS = new Set([
-  "remove_item", "replace_item", "change_variant", "reduce_quantity",
-  "reduce_total", "change_currency", "correct_traveler_name",
-  "change_airport", "change_travel_date", "change_departure_time",
-  "add_itinerary", "rebuild_itinerary", "change_cabin",
-  "change_fare_terms", "add_hotel_stay", "change_room",
-  "change_provider", "change_location", "change_date", "change_time",
-  "change_party_size", "correct_reservation_name", "reduce_deposit",
-  "change_cancellation_terms",
-]);
+export interface MandateInstructions {
+  user_id: string;
+  item_description: string;
+  category: string;
+  max_total_price: number;
+  currency: string;
+  max_quantity: number;
+  expires_at: string;
+  [key: string]: unknown;
+}
+
+export type SignedMandate = MandateInstructions & { id: string };
+
+function correctionAuthorized(
+  correction: NonNullable<VerifyResponse["corrections"]>[number],
+  mandate: SignedMandate,
+): boolean {
+  const { action, field, expected } = correction;
+  if (action === "change_currency" && field === "currency") {
+    return expected === mandate.currency;
+  }
+  if (action === "reduce_total" && field === "total_price") {
+    return typeof expected === "number" && Number.isFinite(expected)
+      && expected >= 0 && expected <= mandate.max_total_price;
+  }
+  if (action === "reduce_quantity" && typeof field === "string" && /^items\[\d+\]\.quantity$/.test(field)) {
+    return typeof expected === "number" && Number.isInteger(expected)
+      && expected >= 0 && expected <= mandate.max_quantity;
+  }
+  // Other repairs require a consumer with additional signed authorization.
+  return false;
+}
 
 async function post(path: string, apiKey: string, body: unknown) {
   const res = await fetch(BASE + path, {
@@ -60,9 +82,13 @@ async function post(path: string, apiKey: string, body: unknown) {
 
 export async function createMandate(
   apiKey: string,
-  instructions: Record<string, unknown>,
-): Promise<{ id: string }> {
-  return post("/mandates", apiKey, instructions);
+  instructions: MandateInstructions,
+): Promise<SignedMandate> {
+  const registered = await post("/mandates", apiKey, instructions);
+  if (typeof registered.id !== "string" || !registered.id) {
+    throw new Error("Mandate response did not include an ID");
+  }
+  return { ...instructions, id: registered.id };
 }
 
 export async function verifyCart(
@@ -72,11 +98,11 @@ export async function verifyCart(
     merchant: { name: string; domain: string };
     items: CartItem[];
     total_price: number;
-    currency?: string;
+    currency: string;
     previous_record_id?: string;
   },
 ): Promise<VerifyResponse> {
-  return post("/verify", apiKey, { currency: "USD", ...args });
+  return post("/verify", apiKey, { ...args, cart_changed: Boolean(args.previous_record_id) });
 }
 
 export type Route =
@@ -84,11 +110,11 @@ export type Route =
   | { decision: "fix"; corrections: NonNullable<VerifyResponse["corrections"]>; record_id?: string; max_attempts?: number }
   | { decision: "escalate"; reason: string; record_id?: string };
 
-export function routeVerdict(r: VerifyResponse): Route {
+export function routeVerdict(r: VerifyResponse, mandate: SignedMandate): Route {
   if (r.verdict === "MATCH") return { decision: "proceed", record_id: r.record_id };
   if (r.verdict === "BLOCK") {
     const c = r.corrections ?? [];
-    if (c.length > 0 && c.every((x) => x.action && KNOWN_ACTIONS.has(x.action))) {
+    if (c.length > 0 && c.every((x) => correctionAuthorized(x, mandate))) {
       return { decision: "fix", corrections: c, record_id: r.record_id, max_attempts: r.max_attempts };
     }
     return { decision: "escalate", reason: "BLOCK without usable corrections", record_id: r.record_id };

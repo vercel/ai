@@ -13,16 +13,27 @@ resubmit; REVIEW escalates to the buyer.
 - `check-cart-before-payment.ts` — a `tool()` the model can call,
   plus a runnable `generateText` demo
 
-## Run
+## Run offline or with an authorized live trial
 
 ```bash
 npm i ai @ai-sdk/openai zod tsx
-PROVECART_API_KEY=<your integrator key> npx tsx check-cart-before-payment.ts
+npx tsx --test provecart.test.ts
 ```
 
-Integrator keys are issued through the merchant portal at
-https://provecart.com/portal. ProveCart never holds or moves
-money; the check returns a verdict and a sealed evidence record.
+The tests use a mocked verification response and no network or model calls.
+For a live integration, follow the [free trial enrollment instructions](https://api.provecart.com/agents/onboard)
+and the [live verification quickstart](https://github.com/provecart/provecart/blob/main/docs/live-verification.md).
+The trial covers 25 completed rules-only checks with no automatic charges.
+Set `PROVECART_API_KEY` to your authorized trial or integrator key using an environment variable.
+The optional SDK demo also needs `OPENAI_API_KEY` and may incur model-provider charges.
+
+```bash
+npx tsx check-cart-before-payment.ts --model
+```
+
+ProveCart returns a verdict and a sealed evidence record. An unknown mandate,
+unverifiable correction, or unavailable verification must halt checkout.
+The example binds the tool to the customer's mandate and forwards the actual cart currency and previous record ID.
 
 Published by ProveCart, a verification service for agent commerce
 based in the Bay Area. Patent pending.
