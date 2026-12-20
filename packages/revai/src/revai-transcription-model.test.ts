@@ -114,6 +114,91 @@ describe('doGenerate', () => {
       });
     });
 
+    it('keeps polling settings out of the submitted job', async () => {
+      await model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+        providerOptions: { revai: { pollTimeoutMs: 120000 } },
+      });
+      expect(await server.calls[0].requestBodyMultipart).toMatchObject({
+        config: '{"transcriber":"machine"}',
+      });
+    });
+
+    it('preserves job options when overriding the timeout', async () => {
+      for (const revai of [
+        { language: 'fr' },
+        { language: 'fr', pollTimeoutMs: 120000 },
+      ]) {
+        await model.doGenerate({
+          audio: audioData,
+          mediaType: 'audio/wav',
+          providerOptions: { revai },
+        });
+      }
+      const first = await server.calls[0].requestBodyMultipart;
+      expect(first?.config).toContain('"language":"fr"');
+      expect(await server.calls[3].requestBodyMultipart).toMatchObject({
+        config: first?.config,
+      });
+    });
+
+    it('rejects an invalid polling timeout before submission', async () => {
+      await expect(
+        model.doGenerate({
+          audio: audioData,
+          mediaType: 'audio/wav',
+          providerOptions: { revai: { pollTimeoutMs: 0 } },
+        }),
+      ).rejects.toMatchObject({ name: 'AI_InvalidArgumentError' });
+      expect(server.calls).toHaveLength(0);
+    });
+
+    it.each([undefined, 120000])(
+      'polls according to a timeout of %s ms',
+      async pollTimeoutMs => {
+        vi.useFakeTimers();
+        try {
+          let polls = 0;
+          const model = createRevai({
+            apiKey: 'test-api-key',
+            fetch: async (url, init) => {
+              if (init?.method === 'POST') {
+                return Response.json({ id: 'job', status: 'in_progress' });
+              }
+              if (String(url).endsWith('/transcript')) {
+                return Response.json({ monologues: [] });
+              }
+              if (++polls === 1) {
+                vi.setSystemTime(Date.now() + 61000);
+                return Response.json({ id: 'job', status: 'in_progress' });
+              }
+              return Response.json({ id: 'job', status: 'transcribed' });
+            },
+          }).transcription('machine');
+          const result = model.doGenerate({
+            audio: audioData,
+            mediaType: 'audio/wav',
+            providerOptions:
+              pollTimeoutMs == null
+                ? undefined
+                : { revai: { pollTimeoutMs, language: 'fr' } },
+          });
+          const check =
+            pollTimeoutMs == null
+              ? expect(result).rejects.toMatchObject({
+                  name: 'TranscriptionJobPollingTimedOut',
+                })
+              : expect(result).resolves.toMatchObject({ text: '' });
+          await vi.advanceTimersByTimeAsync(1000);
+          await check;
+          expect(polls).toBe(pollTimeoutMs == null ? 1 : 2);
+        } finally {
+          vi.useRealTimers();
+        }
+      },
+    );
+
     it('should pass headers', async () => {
       const provider = createRevai({
         apiKey: 'test-api-key',
