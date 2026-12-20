@@ -1,5 +1,13 @@
 # @ai-sdk/perplexity
 
+## 5.0.53
+
+### Patch Changes
+
+- Updated dependencies [645ac88]
+- Updated dependencies [e281018]
+  - @ai-sdk/provider-utils@5.0.97
+
 ## 5.0.52
 
 ### Patch Changes

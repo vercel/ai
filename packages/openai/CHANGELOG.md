@@ -1,5 +1,14 @@
 # @ai-sdk/openai
 
+## 4.0.142
+
+### Patch Changes
+
+- 0901a65: Return `tool-calls` from Responses when a client-side tool search needs execution, including when streaming. Hosted searches retain their existing finish reason.
+- Updated dependencies [645ac88]
+- Updated dependencies [e281018]
+  - @ai-sdk/provider-utils@5.0.97
+
 ## 4.0.141
 
 ### Patch Changes

@@ -1,5 +1,14 @@
 # @ai-sdk/anthropic
 
+## 4.0.126
+
+### Patch Changes
+
+- 3a6896a: Finish the input stream for a client tool call cut short by `max_tokens` and include its accumulated input in the result. The finish reason remains `length`.
+- Updated dependencies [645ac88]
+- Updated dependencies [e281018]
+  - @ai-sdk/provider-utils@5.0.97
+
 ## 4.0.125
 
 ### Patch Changes

@@ -1,5 +1,22 @@
 # ai
 
+## 7.1.16
+
+### Patch Changes
+
+- ea8c63b: Reset the array element count on new steps and stream retries so `elementStream` delivers the first elements of the recovered attempt.
+- 94bffe0: fix(ai): derive `defaultSettingsMiddleware` settings type from `LanguageModelV4CallOptions` to support `reasoning`
+- ce6307f: Drain the pending tool queue when dispatching it so a repeated finish event cannot execute an already dispatched tool call again.
+- 0d9be52: fix(generateText, streamText): respect abortSignal during pre-step approved tool execution
+- 56d8d1e: Keep the longest partial delimiter when streaming reasoning so splitting a custom opening or closing tag after repeated characters preserves both text and reasoning.
+- 61a6a13: Preserve the optional `filename` of a streamed `file` chunk when building UI messages.
+- 9224ff8: Return empty embeddings and zero tokens without calling the provider when `embedMany` receives an empty input, including on models with no finite batch limit.
+- 4175d36: fix(ai): restore deferred tools from direct search results and successful direct tool calls in conversation history
+- Updated dependencies [645ac88]
+- Updated dependencies [e281018]
+  - @ai-sdk/provider-utils@5.0.97
+  - @ai-sdk/gateway@4.0.177
+
 ## 7.1.15
 
 ### Patch Changes
