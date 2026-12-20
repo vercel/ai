@@ -5,7 +5,7 @@ description: Real-time search and page-extraction tools for the AI SDK.
 
 # Scavio
 
-[Scavio](https://scavio.dev) is a search API built for AI agents. The [`@scavio/ai-sdk`](https://www.npmjs.com/package/@scavio/ai-sdk) package provides 13 AI SDK tools: real-time search across seven platforms, plus `scavioExtract`, which reads any URL.
+[Scavio](https://scavio.dev) is a real-time data API built for AI agents: 2,400+ endpoints on 337 platforms, from search engines and marketplaces to retailers, social networks and real-estate portals. The [`@scavio/ai-sdk`](https://www.npmjs.com/package/@scavio/ai-sdk) package gives the AI SDK all of them through three tools, plus named tools for the most common sources:
 
 - **Extract** any web page as Markdown, plain text or raw HTML (`scavioExtract`)
 - **Google** web search (`scavioSearch`)
@@ -16,15 +16,7 @@ description: Real-time search and page-extraction tools for the AI SDK.
 - **TikTok** video search (`scavioTiktokSearch`)
 - **Instagram** user search (`scavioInstagramSearch`)
 
-This package exposes a curated subset of the Scavio API, chosen for agent use. The
-full surface is 195 endpoints across 31 platforms, adding X, LinkedIn, TikTok Shop,
-eBay, Target, Home Depot, Zillow, Redfin, Booking, Airbnb, Tripadvisor, Yelp,
-Indeed, Glassdoor, the App Store, Google Play, SEC EDGAR, Companies House, G2,
-Capterra, Google Ads, Meta Ad Library, Threads, Kuaishou and the Google verticals
-(Maps, Shopping, News, Flights, Hotels, Trends, AI Mode). To reach all of them from
-an agent, use the [Scavio MCP server](https://scavio.dev/docs/mcp-server) at
-`mcp.scavio.dev`, or call the
-[`scavio` JavaScript SDK](https://scavio.dev/docs/js-sdk-quickstart) directly.
+- **Every endpoint** through `scavioAgentTools()`: `search_tools`, `get_tool_details` and `call_tool`, or every endpoint of named platforms as its own tool with `scavioPlatformTools()`
 
 Credits are not uniform: most calls cost 1, YouTube search costs 2 and transcript
 costs 5, and Instagram user search typically costs 2. `scavioExtract` is
@@ -90,9 +82,31 @@ const { text } = await generateText({
 console.log(text);
 ```
 
-### `generateText` with all tools
+### Every endpoint
 
-Use `scavioTools()` to pass every Scavio tool at once and let the model pick the right source:
+`scavioAgentTools()` returns three tools that reach every Scavio endpoint: the model searches for the right one, reads its inputs and calls it. Searching and reading details are free and make no request; calling a tool bills that endpoint's credits, stated in its description. An input the API refuses comes back with the tool's schema and is not charged. Needs `ai` 5 or later.
+
+```ts
+import { generateText, stepCountIs } from 'ai';
+import { openai } from '@ai-sdk/openai';
+import { scavioAgentTools, scavioPlatformTools } from '@scavio/ai-sdk';
+
+const { text } = await generateText({
+  model: openai('gpt-5-mini'),
+  tools: await scavioAgentTools(),
+  stopWhen: stepCountIs(6),
+  prompt: 'What is Costco charging for regular gas near 98052?',
+});
+
+// Or every endpoint of a few platforms as its own tool: scavio_costco_gas, scavio_walmart_reviews, ...
+const tools = await scavioPlatformTools(['costco', 'walmart']);
+```
+
+Keep platform lists short: each tool's definition is sent to the model on every step, which is what the three agent tools avoid.
+
+### `generateText` with all named tools
+
+Use `scavioTools()` to pass every named tool at once and let the model pick the right source:
 
 ```ts
 import { generateText, stepCountIs } from 'ai';
