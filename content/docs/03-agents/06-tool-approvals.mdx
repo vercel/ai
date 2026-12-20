@@ -361,7 +361,9 @@ In AI SDK 7.0, `step.response.messages` contains only the response messages prod
 
 ### Recommended Checkpoint Boundary
 
-If your application checkpoints message history to a database to survive unexpected process crashes, checkpoint `messages` inside `onStepStart`:
+An approved tool can finish just as the run is cancelled. The SDK can then stop before `prepareStep` or `onStepStart` runs. Record each completed result in `onToolExecutionEnd`, keyed by the conversation and `toolCallId`. If a cancellation or crash leaves an approval without a result, reconcile it with the external service before retrying.
+
+When the model step starts, also save the complete message history in `onStepStart`.
 
 ```typescript
 const result = await generateText({
