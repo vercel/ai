@@ -9,6 +9,7 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import type { Sandbox } from '@vercel/sandbox';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { VercelSandboxSession } from './vercel-sandbox-session';
@@ -80,20 +81,26 @@ function makeMockSandbox(overrides: Partial<Sandbox> = {}): {
   spies: {
     runCommand: ReturnType<typeof vi.fn>;
     writeFiles: ReturnType<typeof vi.fn>;
+    readFile: ReturnType<typeof vi.fn>;
     readFileToBuffer: ReturnType<typeof vi.fn>;
   };
 } {
   const runCommand = vi.fn();
   const writeFiles = vi.fn(async () => {});
+  const readFile = vi.fn();
   const readFileToBuffer = vi.fn();
   const sandbox = {
     name: 'sbx_test',
     runCommand,
     writeFiles,
+    readFile,
     readFileToBuffer,
     ...overrides,
   } as unknown as Sandbox;
-  return { sandbox, spies: { runCommand, writeFiles, readFileToBuffer } };
+  return {
+    sandbox,
+    spies: { runCommand, writeFiles, readFile, readFileToBuffer },
+  };
 }
 
 describe('VercelSandboxSession', () => {
@@ -107,6 +114,177 @@ describe('VercelSandboxSession', () => {
   });
 
   describe('run', () => {
+    it('drains capped output to completion without using native output buffers', async () => {
+      const { sandbox, spies } = makeMockSandbox();
+      let completed = false;
+      const handle = {
+        stdout: vi.fn(),
+        stderr: vi.fn(),
+        kill: vi.fn(),
+        wait: vi.fn(async () => ({ exitCode: 7 })),
+        logs: vi.fn(async function* () {
+          yield { stream: 'stdout', data: 'ab' };
+          yield { stream: 'stderr', data: 'error!' };
+          for (let index = 0; index < 512; index++) {
+            yield { stream: 'stdout', data: 'x'.repeat(64 * 1024) };
+          }
+          completed = true;
+        }),
+      };
+      spies.runCommand.mockResolvedValue(handle);
+
+      expect(
+        await new VercelSandboxSession(sandbox).run({
+          command: 'noisy command; save-results; exit 7',
+          workingDirectory: '/work',
+          env: { NAME: 'value' },
+          maxOutputLength: 4,
+        }),
+      ).toEqual({
+        exitCode: 7,
+        stdout: 'abxx',
+        stderr: 'erro',
+        stdoutLength: 2 + 32 * 1024 * 1024,
+        stderrLength: 6,
+      });
+      expect(completed).toBe(true);
+      expect(handle.stdout).not.toHaveBeenCalled();
+      expect(handle.stderr).not.toHaveBeenCalled();
+      expect(handle.kill).not.toHaveBeenCalled();
+      expect(spies.runCommand).toHaveBeenCalledExactlyOnceWith({
+        cmd: 'bash',
+        args: ['-c', 'noisy command; save-results; exit 7'],
+        detached: true,
+        cwd: '/work',
+        env: { NAME: 'value' },
+      });
+    });
+
+    it('preserves Unicode code units and empty output with a cap', async () => {
+      const { sandbox, spies } = makeMockSandbox();
+      spies.runCommand.mockResolvedValue(
+        makeMockCommand({
+          logs: [{ stream: 'stdout', data: 'a😀b\ud800' }],
+        }).handle,
+      );
+      expect(
+        await new VercelSandboxSession(sandbox).run({
+          command: 'unicode',
+          maxOutputLength: 2,
+        }),
+      ).toEqual({
+        exitCode: 0,
+        stdout: 'a\ud83d',
+        stderr: '',
+        stdoutLength: 5,
+        stderrLength: 0,
+      });
+    });
+
+    it('cancels bounded log reads when waiting fails', async () => {
+      const { sandbox, spies } = makeMockSandbox();
+      const reason = new Error('wait failed');
+      let logSignal: AbortSignal | undefined;
+      spies.runCommand.mockResolvedValue({
+        wait: async () => {
+          throw reason;
+        },
+        logs: async function* ({ signal }: { signal: AbortSignal }) {
+          logSignal = signal;
+          await new Promise<void>(resolve => {
+            signal.addEventListener('abort', () => resolve(), { once: true });
+          });
+          yield { stream: 'stdout', data: '' };
+        },
+      });
+      await expect(
+        new VercelSandboxSession(sandbox).run({
+          command: 'command',
+          maxOutputLength: 4,
+        }),
+      ).rejects.toBe(reason);
+      expect(logSignal?.aborted).toBe(true);
+    });
+
+    it('forwards cancellation to waiting and log streaming with a cap', async () => {
+      const { sandbox, spies } = makeMockSandbox();
+      const controller = new AbortController();
+      const { handle, spies: commandSpies } = makeMockCommand({});
+      spies.runCommand.mockResolvedValue(handle);
+      await new VercelSandboxSession(sandbox).run({
+        command: 'command',
+        maxOutputLength: 4,
+        abortSignal: controller.signal,
+      });
+      expect(commandSpies.wait).toHaveBeenCalledWith({
+        signal: expect.any(AbortSignal),
+      });
+      expect(spies.runCommand).toHaveBeenCalledWith(
+        expect.objectContaining({ signal: controller.signal }),
+      );
+      controller.abort();
+      expect(commandSpies.kill).not.toHaveBeenCalled();
+    });
+
+    it('cancels an in-flight capped command and both pending requests', async () => {
+      const { sandbox, spies } = makeMockSandbox();
+      const controller = new AbortController();
+      const reason = new Error('cancelled');
+      const kill = vi.fn(async () => {});
+      const wait = vi.fn(
+        ({ signal }: { signal: AbortSignal }) =>
+          new Promise<never>((_, reject) => {
+            signal.addEventListener('abort', () => reject(signal.reason), {
+              once: true,
+            });
+          }),
+      );
+      let logSignal: AbortSignal | undefined;
+      spies.runCommand.mockResolvedValue({
+        kill,
+        wait,
+        logs: async function* ({ signal }: { signal: AbortSignal }) {
+          logSignal = signal;
+          yield { stream: 'stdout', data: 'partial' };
+          await new Promise<never>((_, reject) => {
+            signal.addEventListener('abort', () => reject(signal.reason), {
+              once: true,
+            });
+          });
+        },
+      });
+      const result = new VercelSandboxSession(sandbox).run({
+        command: 'command',
+        maxOutputLength: 4,
+        abortSignal: controller.signal,
+      });
+      const rejected = expect(result).rejects.toBe(reason);
+      await vi.waitFor(() => expect(logSignal).toBeDefined());
+      controller.abort(reason);
+      await rejected;
+      expect(logSignal?.aborted).toBe(true);
+      expect(kill).toHaveBeenCalledExactlyOnceWith();
+    });
+
+    it('kills capped commands aborted during startup and preserves the reason', async () => {
+      const { sandbox, spies } = makeMockSandbox();
+      const controller = new AbortController();
+      const reason = new Error('cancelled during startup');
+      const { handle, spies: commandSpies } = makeMockCommand({});
+      spies.runCommand.mockImplementation(async () => {
+        controller.abort(reason);
+        return handle;
+      });
+      await expect(
+        new VercelSandboxSession(sandbox).run({
+          command: 'command',
+          maxOutputLength: 4,
+          abortSignal: controller.signal,
+        }),
+      ).rejects.toBe(reason);
+      expect(commandSpies.kill).toHaveBeenCalledExactlyOnceWith();
+    });
+
     it('wraps the command in bash -c and maps stdout/stderr/exitCode', async () => {
       const { sandbox, spies } = makeMockSandbox();
       const { handle } = makeMockCommand({
@@ -317,12 +495,43 @@ describe('VercelSandboxSession', () => {
       const [files] = spies.writeFiles.mock.calls[0];
       expect(files[0].content).toEqual(payload);
 
-      spies.readFileToBuffer.mockResolvedValueOnce(Buffer.from(payload));
+      spies.readFile.mockResolvedValueOnce(
+        Readable.from([Buffer.from(payload)]),
+      );
       const stream = await new VercelSandboxSession(sandbox).readFile({
         path: '/work/streamed.txt',
       });
       expect(stream).not.toBeNull();
       expect(await collect(stream!)).toBe('streamed');
+      expect(spies.readFileToBuffer).not.toHaveBeenCalled();
+    });
+
+    it('readFile destroys the underlying Node stream on cancel and maps ENOENT to null', async () => {
+      const { sandbox, spies } = makeMockSandbox();
+      const destroy = vi.fn();
+      const nodeStream = new Readable({
+        read() {},
+      });
+      nodeStream.destroy = destroy;
+      spies.readFile.mockResolvedValueOnce(nodeStream);
+
+      const stream = await new VercelSandboxSession(sandbox).readFile({
+        path: '/work/large.bin',
+      });
+      expect(stream).not.toBeNull();
+      const reader = stream!.getReader();
+      nodeStream.push(Buffer.from('first'));
+      const first = await reader.read();
+      expect(decoder.decode(first.value)).toBe('first');
+      await reader.cancel();
+      expect(destroy).toHaveBeenCalledTimes(1);
+
+      spies.readFile.mockRejectedValueOnce(
+        Object.assign(new Error('ENOENT: no such file'), { code: 'ENOENT' }),
+      );
+      expect(
+        await new VercelSandboxSession(sandbox).readFile({ path: '/missing' }),
+      ).toBeNull();
     });
   });
 
@@ -988,6 +1197,16 @@ function createLocalSandbox(
         exitCode: result.status ?? 1,
         stdout: async () => result.stdout,
         stderr: async () => result.stderr,
+        wait: async () => ({ exitCode: result.status ?? 1 }),
+        kill: async () => {},
+        logs: async function* () {
+          if (result.stdout) {
+            yield { stream: 'stdout' as const, data: result.stdout };
+          }
+          if (result.stderr) {
+            yield { stream: 'stderr' as const, data: result.stderr };
+          }
+        },
       };
     },
   } as unknown as Sandbox;

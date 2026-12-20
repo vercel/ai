@@ -3,7 +3,7 @@ import {
   zodSchema,
   type InferSchema,
 } from '@ai-sdk/provider-utils';
-import { z } from 'zod/v4';
+import { z } from '../zod';
 
 export type OpenAICompatibleCompletionModelId = string;
 

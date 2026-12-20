@@ -12,6 +12,12 @@ and response primitives.
 <IndexCards
   cards={[
     {
+      title: 'AI SDK',
+      description:
+        'Build your own durable harness from a ToolLoopAgent with the AI SDK harness adapter.',
+      href: '/providers/ai-sdk-harnesses/ai-sdk',
+    },
+    {
       title: 'Claude Code',
       description: 'Use Claude Code through the AI SDK harness abstraction.',
       href: '/providers/ai-sdk-harnesses/claude-code',
@@ -30,6 +36,11 @@ and response primitives.
       title: 'Cursor',
       description: 'Use Cursor through the AI SDK harness abstraction.',
       href: '/providers/ai-sdk-harnesses/cursor',
+    },
+    {
+      title: 'Deep Agents',
+      description: 'Use Deep Agents through the AI SDK harness abstraction.',
+      href: '/providers/ai-sdk-harnesses/deepagents',
     },
     {
       title: 'fx',
@@ -70,29 +81,41 @@ and response primitives.
 All harness adapters are used with `HarnessAgent`:
 
 ```ts
-import { HarnessAgent } from '@ai-sdk/harness/agent';
+import {
+  createHarnessSandboxTemplate,
+  HarnessAgent,
+} from '@ai-sdk/harness/agent';
 import { codex } from '@ai-sdk/harness-codex';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
+import {
+  createVercelNetworkSandboxSession,
+  resumeVercelNetworkSandboxSession,
+} from '@ai-sdk/sandbox-vercel';
+import { createWorld } from '@workflow/world-local'; // For local development.
 
 const agent = new HarnessAgent({
+  id: 'coding-assistant',
   harness: codex,
-  model: 'gpt-5.6-luna',
+  model: 'gpt-6-luna',
+  world: createWorld(),
+  getSandboxSession: async ({ sandboxId }) => {
+    try {
+      return await resumeVercelNetworkSandboxSession({ sandboxId });
+    } catch {
+      return createVercelNetworkSandboxSession({
+        sandboxId,
+        runtime: 'node24',
+        template: await createHarnessSandboxTemplate({ harnesses: [codex] }),
+      });
+    }
+  },
 });
 
-const sandboxSession = await createVercelNetworkSandboxSession({
-  runtime: 'node24',
-  ports: [4000],
-  template: await agent.getSandboxTemplate(),
+const session = await agent.createSession({ sandboxId: 'my-sandbox' });
+const result = await agent.generate({
+  session,
+  prompt: 'Inspect this project.',
 });
-const session = await agent.createSession({ sandboxSession });
-try {
-  console.log(
-    (await agent.generate({ session, prompt: 'Inspect this project.' })).text,
-  );
-} finally {
-  await session.destroy();
-  await sandboxSession.destroy();
-}
+console.log(result.text);
 ```
 
 Read the [Harnesses](/docs/ai-sdk-harnesses) documentation for sessions,

@@ -70,10 +70,10 @@ To see `WorkflowAgent` in action, check out [these examples](#examples).
     },
     {
       name: 'model',
-      type: 'LanguageModel',
+      type: 'WorkflowAgentModel',
       isRequired: true,
       description:
-        "The language model to use. A string compatible with the Vercel AI Gateway (e.g., 'anthropic/claude-sonnet-5.5') or a provider instance (e.g., `openai('gpt-6-astra')`).",
+        "The language model to use. A string compatible with the Vercel AI Gateway (e.g., 'anthropic/claude-sonnet-5.5'), a provider instance (e.g., `openai('gpt-6-astra')`), or a step function marked with `'use step'` that returns the model. The model is passed to the durable model step, so a model instance has to be serializable by the workflow runtime. Models returned by `wrapLanguageModel()` are not; create them in a step function instead, which runs in every model step. See [Model Resolution](/docs/agents/workflow-agent#model-resolution).",
     },
     {
       name: 'instructions',
@@ -108,7 +108,14 @@ To see `WorkflowAgent` in action, check out [these examples](#examples).
       type: 'number',
       isOptional: true,
       description:
-        'Maximum number of local tool calls executing concurrently within a step, including approved calls. Must be a positive integer. Set to 1 for sequential execution in model order. Defaults to unlimited concurrency. Can be changed by prepareCall; explicit generate/stream call options take precedence. Provider-executed tools are unaffected.',
+        'Maximum number of local tool calls executing concurrently within a step, including approved calls. Must be a positive integer. Set to 1 for sequential execution in model order. Defaults to unlimited concurrency for new calls and 16 for approvals resumed from history. Can be changed by prepareCall; explicit generate/stream call options take precedence. Provider-executed tools are unaffected. Continuations with more than 1,000 approval responses in the final tool message are rejected before tool or model execution, regardless of this setting.',
+    },
+    {
+      name: 'includeMessagesInToolExecution',
+      type: 'boolean',
+      isOptional: true,
+      description:
+        "Whether tools receive the conversation as `messages` in their execution options. Defaults to true. Copy the shallow-frozen array before changing it. When a tool's execute function is a workflow step, its arguments are stored as the step input, so the conversation is stored again for every tool call. Set to false when your tools do not read `messages`; they then receive an empty array. Per-call values override this default.",
     },
     {
       name: 'activeTools',
@@ -116,6 +123,13 @@ To see `WorkflowAgent` in action, check out [these examples](#examples).
       isOptional: true,
       description:
         'Default set of active tools. Limits which tools the model can call without changing tool call and result types. Per-stream values override this default.',
+    },
+    {
+      name: 'toolOrder',
+      type: 'ToolOrder<TTools>',
+      isOptional: true,
+      description:
+        'Controls the order in which tools are sent to the provider. The list can be partial. Tools not listed in `toolOrder` are sent after the listed tools, sorted alphabetically. Tool names are restricted to the string keys of the tool set.',
     },
     {
       name: 'output',
@@ -132,6 +146,13 @@ To see `WorkflowAgent` in action, check out [these examples](#examples).
         "Default function to repair tool calls that fail to parse. Mark the function with 'use step' when used in a workflow. Per-stream values override this default.",
     },
     {
+      name: 'experimental_refineToolInput',
+      type: 'ToolInputRefinement<TTools>',
+      isOptional: true,
+      description:
+        'Optional mapping of tool names to functions that refine parsed tool inputs. Each function receives the typed input for its tool and must return the same input type shape. The refined input is used for tool execution, output parts, lifecycle callbacks, and telemetry in both `generate()` and `stream()`. Per-stream values override this default.',
+    },
+    {
       name: 'experimental_download',
       type: 'DownloadFunction',
       isOptional: true,
@@ -144,6 +165,13 @@ To see `WorkflowAgent` in action, check out [these examples](#examples).
       isOptional: true,
       description:
         'Default sandbox session passed to tool descriptions and execution as `experimental_sandbox`, and exposed to `prepareStep`. Per-stream values override this default.',
+    },
+    {
+      name: 'toolApproval',
+      type: 'ToolApprovalConfiguration<TTools, TRuntimeContext>',
+      isOptional: true,
+      description:
+        "Default approval configuration for tool calls. Pass a `GenericToolApprovalFunction` to handle all tool calls in one callback with `toolCall`, `tools`, `toolsContext`, `messages`, and `runtimeContext`, or pass a per-tool object where each key can be a status (`'not-applicable'`, `'approved'`, `'denied'`, or `'user-approval'`), an object form such as `{ type: 'denied', reason: 'blocked by policy' }`, or a `SingleToolApprovalFunction` that receives the tool input and options `toolCallId`, `messages`, `toolContext`, and `runtimeContext`. This setting takes precedence over a tool's `needsApproval` default. The functions in the configuration run in workflow context, outside of the durable model steps, and are never passed across a step boundary. Per-stream values override this default.",
     },
     {
       name: 'experimental_toolApprovalSecret',
@@ -199,7 +227,7 @@ To see `WorkflowAgent` in action, check out [these examples](#examples).
           parameters: [
             {
               name: 'model',
-              type: 'LanguageModel',
+              type: 'WorkflowAgentModel',
               description: 'The model being used for the generation.',
             },
             {
@@ -240,7 +268,7 @@ To see `WorkflowAgent` in action, check out [these examples](#examples).
           parameters: [
             {
               name: 'model',
-              type: 'LanguageModel',
+              type: 'WorkflowAgentModel',
               description: 'The model being used for this step.',
             },
             {
@@ -620,13 +648,27 @@ In addition to the options in the table, `stream()` accepts the generation setti
       type: 'number',
       isOptional: true,
       description:
-        'Override the local tool call concurrency limit for this call. Must be a positive integer. Set to 1 for sequential execution in model order, including approved calls. Takes precedence over the constructor and prepareCall.',
+        'Override the local tool call concurrency limit for this call. Must be a positive integer. Set to 1 for sequential execution in model order, including approved calls. Takes precedence over the constructor and prepareCall. Without a configured limit, approvals resumed from history execute at most 16 at a time. Continuations with more than 1,000 approval responses are rejected regardless of this setting.',
+    },
+    {
+      name: 'includeMessagesInToolExecution',
+      type: 'boolean',
+      isOptional: true,
+      description:
+        'Whether tools receive the conversation as `messages` in their execution options for this call. Copy the shallow-frozen array before changing it. Set to false to pass an empty array instead. Overrides the constructor value.',
     },
     {
       name: 'activeTools',
       type: 'ActiveTools<TTools>',
       isOptional: true,
       description: 'Limits the subset of tools available for this call without changing tool call and result types.',
+    },
+    {
+      name: 'toolOrder',
+      type: 'ToolOrder<TTools>',
+      isOptional: true,
+      description:
+        'Controls the order in which tools are sent to the provider. The list can be partial. Tools not listed in `toolOrder` are sent after the listed tools, sorted alphabetically. Tool names are restricted to the string keys of the tool set.',
     },
     {
       name: 'output',
@@ -637,9 +679,9 @@ In addition to the options in the table, `stream()` accepts the generation setti
     },
     {
       name: 'timeout',
-      type: 'number',
+      type: 'WorkflowAgentTimeoutConfiguration',
       isOptional: true,
-      description: 'Model-call deadline in milliseconds. Inside a workflow, the absolute deadline is checked at dispatch and retry and remains in effect across suspension. It does not cancel a tool waiting on a Workflow hook; use run.cancel() to stop the suspended run.',
+      description: 'Timeout for model calls. A number, or `totalMs` in the object form, is one deadline in milliseconds for the whole run. Inside a workflow, the absolute deadline is checked at dispatch and retry and remains in effect across suspension. `stepMs` limits each model call. `firstChunkMs` limits the wait for the first output of each model call, and `chunkMs` limits the wait between two outputs. A timeout does not cancel a tool waiting on a Workflow hook; use run.cancel() to stop the suspended run.',
     },
     {
       name: 'sendFinish',
@@ -666,6 +708,13 @@ In addition to the options in the table, `stream()` accepts the generation setti
       description: "Callback to attempt automatic recovery when a tool call cannot be parsed. Mark the function with 'use step' when used in a workflow.",
     },
     {
+      name: 'experimental_refineToolInput',
+      type: 'ToolInputRefinement<TTools>',
+      isOptional: true,
+      description:
+        'Optional mapping of tool names to functions that refine parsed tool inputs. Each function receives the typed input for its tool and must return the same input type shape. The refined input is used for tool execution, output parts, lifecycle callbacks, and telemetry in both `generate()` and `stream()`. Overrides the constructor default.',
+    },
+    {
       name: 'experimental_download',
       type: 'DownloadFunction',
       isOptional: true,
@@ -678,6 +727,13 @@ In addition to the options in the table, `stream()` accepts the generation setti
       isOptional: true,
       description:
         'Sandbox session passed to tool descriptions and execution as `experimental_sandbox`, and exposed to `prepareStep`. Overrides the constructor default.',
+    },
+    {
+      name: 'toolApproval',
+      type: 'ToolApprovalConfiguration<TTools, TRuntimeContext>',
+      isOptional: true,
+      description:
+        "Approval configuration for tool calls. Pass a `GenericToolApprovalFunction` to handle all tool calls in one callback with `toolCall`, `tools`, `toolsContext`, `messages`, and `runtimeContext`, or pass a per-tool object where each key can be a status (`'not-applicable'`, `'approved'`, `'denied'`, or `'user-approval'`), an object form such as `{ type: 'denied', reason: 'blocked by policy' }`, or a `SingleToolApprovalFunction` that receives the tool input and options `toolCallId`, `messages`, `toolContext`, and `runtimeContext`. This setting takes precedence over a tool's `needsApproval` default. The functions in the configuration run in workflow context, outside of the durable model steps, and are never passed across a step boundary. Overrides the constructor default.",
     },
     {
       name: 'experimental_toolApprovalSecret',
@@ -868,6 +924,8 @@ for repair strategies.
 
 Creates a `TransformStream` that converts raw `ModelCallStreamPart` chunks (written by the agent to the `writable` stream) into `UIMessageChunk` objects suitable for client consumption.
 
+Custom `data-*` chunks written to the same stream with `getWritable()` are forwarded unchanged.
+
 ```ts
 import { createModelCallToUIChunkTransform } from '@ai-sdk/workflow';
 
@@ -890,15 +948,21 @@ UI message chunks are not one-to-one, so do not pass a UI chunk index to
 `getReadable`. Negative tail indexes require a durable stream that already
 stores `UIMessageChunk` objects.
 
-### `toUIMessageChunk()`
+Also accepts the per-part options from AI SDK Core's `toUIMessageChunk`:
+`sendReasoning` (default `true`), `sendSources` (default `false`), `onError`,
+and `redactToolErrors`.
 
-Converts a single `ModelCallStreamPart` to a `UIMessageChunk`. Returns `undefined` for parts that don't map to UI chunks.
+### `toUIMessageChunk(part, options?)`
+
+Converts a single `ModelCallStreamPart` to a `UIMessageChunk` using AI SDK Core's `toUIMessageChunk`. Returns `undefined` for parts that don't map to UI chunks.
 
 ```ts
 import { toUIMessageChunk } from '@ai-sdk/workflow';
 
-const uiChunk = toUIMessageChunk(modelCallPart);
+const uiChunk = toUIMessageChunk(modelCallPart, { sendSources: true });
 ```
+
+Accepts optional `sendReasoning`, `sendSources`, `onError`, and `redactToolErrors` options (matching AI SDK Core defaults).
 
 ## Types
 
@@ -911,6 +975,21 @@ type ActiveTools<TTools extends ToolSet> =
 ```
 
 Limits a workflow agent call to the listed tool names. `undefined` means no tool restriction is applied.
+
+### `WorkflowAgentTimeoutConfiguration`
+
+```ts
+type WorkflowAgentTimeoutConfiguration =
+  | number
+  | {
+      totalMs?: number;
+      stepMs?: number;
+      firstChunkMs?: number;
+      chunkMs?: number;
+    };
+```
+
+The `timeout` option of `generate()` and `stream()`. A number is the total deadline in milliseconds. `generate()` uses `totalMs` and `stepMs`. `stream()` uses all four values. See [Deadlines, cancellation, and replay](/docs/agents/workflow-agent#deadlines-cancellation-and-replay).
 
 ### `InferWorkflowAgentUIMessage`
 
@@ -1079,9 +1158,9 @@ console.log(result.output);
 
 ### Agent with Tool Approval
 
-For `WorkflowAgent`, tool approval is configured on the tool definition with
-`needsApproval`. For `generateText`, `streamText`, and `ToolLoopAgent`, use
-`toolApproval` instead.
+Tool approval is configured on the tool definition with `needsApproval` or on
+the agent with `toolApproval`. The `toolApproval` configuration takes precedence
+over `needsApproval`.
 
 ```ts
 import { WorkflowAgent } from '@ai-sdk/workflow';

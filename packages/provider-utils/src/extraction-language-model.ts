@@ -60,11 +60,8 @@ function round(value: unknown, decimals: number | undefined) {
     : value;
 }
 
-/** Maps empty strings and lists to null and rounds numbers to `decimals`. */
+/** Rounds numbers to `decimals`. */
 function answerValue(field: ExtractionModelV4Field, value: unknown) {
-  if (value === '' || (Array.isArray(value) && value.length === 0)) {
-    return null;
-  }
   if (field.type === 'list') {
     return field.items === 'number' && Array.isArray(value)
       ? value.map(item => round(item, field.decimals))
@@ -79,7 +76,7 @@ type Entry = readonly [string, ExtractionModelV4Field];
 
 function sum(values: (number | undefined)[]): number | undefined {
   return values.every(value => value != null)
-    ? values.reduce<number>((total, value) => total + value!, 0)
+    ? values.reduce<number>((total, value) => total + value, 0)
     : undefined;
 }
 

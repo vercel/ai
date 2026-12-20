@@ -13,7 +13,7 @@ import { WorkflowChatTransport } from './workflow-chat-transport.js';
  * `x-workflow-run-id` header the transport requires.
  */
 function fetchReturning(chunks: UIMessageChunk[]): typeof fetch {
-  return (async () => {
+  return async () => {
     const body = new ReadableStream<UIMessageChunk>({
       start(controller) {
         for (const chunk of chunks) {
@@ -32,7 +32,7 @@ function fetchReturning(chunks: UIMessageChunk[]): typeof fetch {
         'x-workflow-run-id': 'wrun_test',
       },
     });
-  }) as unknown as typeof fetch;
+  };
 }
 
 /**

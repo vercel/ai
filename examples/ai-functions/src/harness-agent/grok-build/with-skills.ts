@@ -71,7 +71,9 @@ End the document with the version tag on a line by itself, prefixed with \`v\`.`
     });
     await printFullStream({ result });
   } finally {
-    await session?.destroy();
+    if (session && 'destroy' in session) {
+      await session.destroy();
+    }
     await sandboxSession.destroy();
   }
 });

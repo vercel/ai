@@ -2,7 +2,7 @@ import ChatIdProvider from '@/components/chat-id-provider';
 import ACPHarnessChat from '@/components/acp-harness-chat';
 
 export const metadata = {
-  title: 'GitHub Copilot — AI SDK Checkout',
+  title: 'GitHub Copilot — AI SDK Coding',
 };
 
 const STORAGE_KEY = 'harness-github-copilot-ai-sdk-coding-chat-id';
@@ -12,7 +12,7 @@ export default function GitHubCopilotAiSdkCodingPage() {
     <ChatIdProvider storageKey={STORAGE_KEY}>
       <ACPHarnessChat
         apiRoute="/api/harness/github-copilot/ai-sdk-coding"
-        exampleLabel="AI SDK Checkout"
+        exampleLabel="AI SDK Coding"
         harnessLabel="GitHub Copilot"
       />
     </ChatIdProvider>

@@ -19,10 +19,7 @@ import {
 } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
 import type { ByteDanceConfig } from './bytedance-config';
-import {
-  byteDanceImageModelOptionsSchema,
-  type ByteDanceImageModelOptions,
-} from './bytedance-image-model-options';
+import { byteDanceImageModelOptionsSchema } from './bytedance-image-model-options';
 import type { ByteDanceImageModelId } from './bytedance-image-settings';
 
 const HANDLED_PROVIDER_OPTIONS = new Set([
@@ -112,11 +109,11 @@ export class ByteDanceImageModel implements ImageModelV4 {
 
     const currentDate = this.config._internal?.currentDate?.() ?? new Date();
 
-    const byteDanceOptions = (await parseProviderOptions({
+    const byteDanceOptions = await parseProviderOptions({
       provider: 'bytedance',
       providerOptions,
       schema: byteDanceImageModelOptionsSchema,
-    })) as ByteDanceImageModelOptions | undefined;
+    });
 
     const image =
       files != null && files.length > 0

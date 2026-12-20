@@ -20,6 +20,7 @@ import {
 } from './bridge-auth';
 
 export { HarnessBridgeCapabilityUnsupportedError } from './harness-bridge-capability-unsupported-error';
+export { isRecord } from './is-record';
 export { isWriteProtectedPath } from './is-write-protected-path';
 export {
   convertHarnessToolModelOutput,
@@ -737,14 +738,8 @@ export async function runBridge<TStart extends { type: 'start' }>(
           cb,
         );
       };
-    process.stdout.write = patch(
-      'stdout',
-      rawStdoutWrite,
-    ) as typeof process.stdout.write;
-    process.stderr.write = patch(
-      'stderr',
-      rawStderrWrite,
-    ) as typeof process.stderr.write;
+    process.stdout.write = patch('stdout', rawStdoutWrite);
+    process.stderr.write = patch('stderr', rawStderrWrite);
   };
 
   // ─── inbound routing ────────────────────────────────────────────────
@@ -873,7 +868,7 @@ export async function runBridge<TStart extends { type: 'start' }>(
         };
         currentUserMessages = userMessages;
         try {
-          await onStart(msg as TStart, turn);
+          await onStart(msg, turn);
         } catch (err) {
           emitError({ error: err, message: 'bridge turn failed' });
         } finally {

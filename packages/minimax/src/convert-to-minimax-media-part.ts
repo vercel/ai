@@ -17,7 +17,7 @@ import {
 export async function convertToMiniMaxMediaPart(part: LanguageModelV4FilePart) {
   const type = getTopLevelMediaType(part.mediaType);
   if (type !== 'image' && type !== 'video') {
-    return undefined;
+    return;
   }
   const mediaOptions =
     type === 'image'

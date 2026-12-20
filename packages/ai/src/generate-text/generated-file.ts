@@ -5,6 +5,8 @@ import {
 } from '@ai-sdk/provider-utils';
 import type { JSONObject } from '@ai-sdk/provider';
 
+const utf8Decoder = new TextDecoder();
+
 /**
  * A generated file.
  */
@@ -18,6 +20,16 @@ export interface GeneratedFile {
    * File as a Uint8Array.
    */
   readonly uint8Array: Uint8Array;
+
+  /**
+   * File decoded as a UTF-8 string. Useful for text-based files such as SVGs.
+   *
+   * Optional on the interface in AI SDK v7 for backwards compatibility with
+   * custom `GeneratedFile` implementations; always populated on
+   * `DefaultGeneratedFile` instances returned by the SDK.
+   */
+  // TODO AI SDK v8: make `text` required on `GeneratedFile`.
+  readonly text?: string;
 
   /**
    * The IANA media type of the file.
@@ -40,6 +52,7 @@ export type Experimental_GeneratedImage = GeneratedFile;
 export class DefaultGeneratedFile implements GeneratedFile {
   private base64Data: string | undefined;
   private uint8ArrayData: Uint8Array | undefined;
+  private textData: string | undefined;
 
   readonly mediaType: string;
   readonly providerMetadata?: Record<string, JSONObject>;
@@ -76,6 +89,14 @@ export class DefaultGeneratedFile implements GeneratedFile {
       this.uint8ArrayData = convertBase64ToUint8Array(this.base64Data!);
     }
     return this.uint8ArrayData;
+  }
+
+  // lazy conversion with caching to avoid unnecessary conversion overhead:
+  get text() {
+    if (this.textData == null) {
+      this.textData = utf8Decoder.decode(this.uint8Array);
+    }
+    return this.textData;
   }
 }
 

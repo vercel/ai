@@ -4,7 +4,6 @@ import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport, isDataUIPart } from 'ai';
 import { useState, useEffect, useRef } from 'react';
 import {
-  ElicitationDataTypes,
   type MCPElicitationUIMessage,
   type ElicitationAction,
 } from '@/app/api/chat/mcp-elicitation/types';
@@ -86,7 +85,6 @@ export default function MCPElicitationChat() {
 
     // Immediately close modal and clear state to prevent double-submission
     setShowModal(false);
-    const elicitationToRespond = currentElicitation;
     const dataToSend = action === 'accept' ? { ...formData } : undefined;
     setCurrentElicitation(null);
     setFormData({});
