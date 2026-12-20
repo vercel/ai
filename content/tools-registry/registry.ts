@@ -1033,36 +1033,6 @@ console.log(text);`,
     npmUrl: 'https://www.npmjs.com/package/@upstash/agentkit-ai-sdk',
   },
   {
-    slug: 'github-tools',
-    name: 'GitHub Tools',
-    description:
-      'A typed tool layer for GitHub AI agents with role-based presets, human-in-the-loop write approvals, and durable execution. Pass createGithubTools() as an AI SDK ToolSet to generateText or streamText, or use createGithubAgent() for a reusable ToolLoopAgent with built-in system prompts and approval policies.',
-    packageName: '@github-tools/sdk',
-    tags: ['github', 'code-review', 'approval', 'agents'],
-    apiKeyEnvName: 'GITHUB_TOKEN',
-    installCommand: {
-      pnpm: 'pnpm add @github-tools/sdk ai zod',
-      npm: 'npm install @github-tools/sdk ai zod',
-      yarn: 'yarn add @github-tools/sdk ai zod',
-      bun: 'bun add @github-tools/sdk ai zod',
-    },
-    codeExample: `import { generateText, isStepCount } from 'ai';
-import { createGithubTools } from '@github-tools/sdk';
-
-const { text } = await generateText({
-  model: 'anthropic/claude-opus-5.5',
-  tools: createGithubTools({ preset: 'repo-explorer' }),
-  stopWhen: isStepCount(10),
-  prompt: 'Summarize the last five merged pull requests on vercel/ai.',
-});
-
-console.log(text);`,
-    docsUrl: 'https://github-tools.com/integrations/ai-sdk',
-    apiKeyUrl: 'https://github.com/settings/personal-access-tokens/new',
-    websiteUrl: 'https://github-tools.com',
-    npmUrl: 'https://www.npmjs.com/package/@github-tools/sdk',
-  },
-  {
     slug: 'shapelessai',
     name: 'ShapelessAI',
     description:
@@ -1130,5 +1100,35 @@ console.log(text);`,
     apiKeyUrl: 'https://shapelessai.com/studio/api-keys',
     websiteUrl: 'https://shapelessai.com',
     npmUrl: 'https://www.npmjs.com/package/shapelessai-ai-sdk',
+  },
+  {
+    slug: 'github-tools',
+    name: 'GitHub Tools',
+    description:
+      'A typed tool layer for GitHub AI agents with role-based presets, human-in-the-loop write approvals, and durable execution. Pass createGithubTools() as an AI SDK ToolSet to generateText or streamText, or use createGithubAgent() for a reusable ToolLoopAgent with built-in system prompts and approval policies.',
+    packageName: '@github-tools/sdk',
+    tags: ['github', 'code-review', 'approval', 'agents'],
+    apiKeyEnvName: 'GITHUB_TOKEN',
+    installCommand: {
+      pnpm: 'pnpm add @github-tools/sdk ai zod',
+      npm: 'npm install @github-tools/sdk ai zod',
+      yarn: 'yarn add @github-tools/sdk ai zod',
+      bun: 'bun add @github-tools/sdk ai zod',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { createGithubTools } from '@github-tools/sdk';
+
+const { text } = await generateText({
+  model: 'anthropic/claude-opus-5.5',
+  tools: createGithubTools({ preset: 'repo-explorer' }),
+  stopWhen: isStepCount(10),
+  prompt: 'Summarize the last five merged pull requests on vercel/ai.',
+});
+
+console.log(text);`,
+    docsUrl: 'https://github-tools.com/integrations/ai-sdk',
+    apiKeyUrl: 'https://github.com/settings/personal-access-tokens/new',
+    websiteUrl: 'https://github-tools.com',
+    npmUrl: 'https://www.npmjs.com/package/@github-tools/sdk',
   },
 ];
