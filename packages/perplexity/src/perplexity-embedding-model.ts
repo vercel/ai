@@ -18,7 +18,7 @@ import {
   WORKFLOW_SERIALIZE,
   type FetchFunction,
 } from '@ai-sdk/provider-utils';
-import { z } from 'zod/v4';
+import { z } from './zod';
 import {
   perplexityEmbeddingModelOptions,
   type PerplexityEmbeddingModelId,

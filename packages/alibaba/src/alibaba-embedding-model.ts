@@ -17,7 +17,7 @@ import {
   WORKFLOW_SERIALIZE,
   WORKFLOW_DESERIALIZE,
 } from '@ai-sdk/provider-utils';
-import { z } from 'zod/v4';
+import { z } from './zod';
 import {
   alibabaEmbeddingModelOptions,
   type AlibabaEmbeddingModelId,

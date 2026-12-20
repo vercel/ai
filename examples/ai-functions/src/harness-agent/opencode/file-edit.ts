@@ -1,25 +1,28 @@
-import { HarnessAgent, type HarnessAgentSession } from '@ai-sdk/harness/agent';
-import { createOpenCode } from './_create';
+import { HarnessAgent } from '@ai-sdk/harness/agent';
+import { createOpenCode } from '@ai-sdk/harness-opencode';
+import {
+  createVercelNetworkSandboxSession,
+  resumeVercelNetworkSandboxSession,
+} from '@ai-sdk/sandbox-vercel';
+import { getHarnessAgentAuth } from '../_auth';
 import { printFullStream } from '../../lib/print-full-stream';
 import { run } from '../../lib/run';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
-
-const openCode = createOpenCode();
 
 run(async () => {
   const agent = new HarnessAgent({
-    harness: openCode,
+    auth: getHarnessAgentAuth(),
+    harness: createOpenCode(),
+    getSandboxSession: ({ sandboxId }) =>
+      resumeVercelNetworkSandboxSession({ sandboxId }),
   });
 
   const sandboxSession = await createVercelNetworkSandboxSession({
     runtime: 'node24',
-    ports: [4000],
     timeout: 10 * 60 * 1000,
     template: await agent.getSandboxTemplate(),
   });
-  let session: HarnessAgentSession | undefined;
   try {
-    session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandboxSession });
     console.log('--- turn 1: create ---');
     const first = await agent.stream({
       session,
@@ -27,21 +30,20 @@ run(async () => {
     });
     await printFullStream({ result: first });
 
-    console.log('\n--- turn 2: edit ---');
+    console.log('--- turn 2: edit ---');
     const second = await agent.stream({
       session,
       prompt: 'Edit `notes.md` to replace "hello" with "Hello" (capitalized).',
     });
     await printFullStream({ result: second });
 
-    console.log('\n--- turn 3: read ---');
+    console.log('--- turn 3: read ---');
     const third = await agent.stream({
       session,
       prompt: 'Read `notes.md` and print its contents in your reply.',
     });
     await printFullStream({ result: third });
   } finally {
-    await session?.destroy();
     await sandboxSession.destroy();
   }
 });

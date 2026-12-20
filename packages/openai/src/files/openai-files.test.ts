@@ -343,7 +343,7 @@ describe('OpenAI Files - uploadFile (pre-request rejection)', () => {
         data: { type: 'stream', stream },
         mediaType: 'application/jsonl',
         providerOptions: {
-          openai: { expiresAfter: 'not-a-number' as never },
+          openai: { expiresAfter: 'not-a-number' },
         },
       }),
     ).rejects.toThrow();

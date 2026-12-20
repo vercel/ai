@@ -1,5 +1,163 @@
 # @ai-sdk/tui
 
+## 1.0.206
+
+### Patch Changes
+
+- Updated dependencies [824f1f5]
+- Updated dependencies [bb46f0c]
+  - ai@7.1.15
+
+## 1.0.205
+
+### Patch Changes
+
+- Updated dependencies [808ed47]
+- Updated dependencies [d4d07c1]
+- Updated dependencies [85e5691]
+- Updated dependencies [94e47c0]
+- Updated dependencies [74b142e]
+- Updated dependencies [81bdf5a]
+- Updated dependencies [38a108e]
+- Updated dependencies [298c5ff]
+  - ai@7.1.14
+
+## 1.0.204
+
+### Patch Changes
+
+- Updated dependencies [24f345b]
+  - ai@7.1.13
+
+## 1.0.203
+
+### Patch Changes
+
+- Updated dependencies [56dde4b]
+- Updated dependencies [56dde4b]
+  - ai@7.1.12
+
+## 1.0.202
+
+### Patch Changes
+
+- ai@7.1.11
+
+## 1.0.201
+
+### Patch Changes
+
+- ai@7.1.10
+
+## 1.0.200
+
+### Patch Changes
+
+- Updated dependencies [105c6d3]
+  - ai@7.1.9
+
+## 1.0.199
+
+### Patch Changes
+
+- Updated dependencies [8f17ea9]
+- Updated dependencies [96916f5]
+- Updated dependencies [ea7d695]
+- Updated dependencies [1a4307a]
+- Updated dependencies [05fc2d1]
+  - ai@7.1.8
+
+## 1.0.198
+
+### Patch Changes
+
+- ai@7.1.7
+
+## 1.0.197
+
+### Patch Changes
+
+- Updated dependencies [0aa9b3f]
+- Updated dependencies [f91a433]
+  - ai@7.1.6
+
+## 1.0.196
+
+### Patch Changes
+
+- Updated dependencies [958a7bf]
+- Updated dependencies [9ac8756]
+- Updated dependencies [d18fcc9]
+- Updated dependencies [8f41d40]
+- Updated dependencies [2a7964a]
+  - ai@7.1.5
+
+## 1.0.195
+
+### Patch Changes
+
+- Updated dependencies [c1966ec]
+- Updated dependencies [93b8ff6]
+  - ai@7.1.4
+
+## 1.0.194
+
+### Patch Changes
+
+- Updated dependencies [8706855]
+- Updated dependencies [f4b9fb9]
+- Updated dependencies [654dd0d]
+- Updated dependencies [bbcb309]
+- Updated dependencies [c7e6ee8]
+  - ai@7.1.3
+
+## 1.0.193
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [f6c4ee4]
+- Updated dependencies [4c55494]
+  - ai@7.1.2
+
+## 1.0.192
+
+### Patch Changes
+
+- Updated dependencies [b039b9a]
+  - ai@7.1.1
+
+## 1.0.191
+
+### Patch Changes
+
+- Updated dependencies [0a479ef]
+- Updated dependencies [38fc845]
+  - ai@7.1.0
+
+## 1.0.190
+
+### Patch Changes
+
+- ai@7.0.189
+
+## 1.0.189
+
+### Patch Changes
+
+- ai@7.0.188
+
+## 1.0.188
+
+### Patch Changes
+
+- Updated dependencies [db4d3bd]
+- Updated dependencies [8246e9a]
+- Updated dependencies [f958ef0]
+- Updated dependencies [317a048]
+- Updated dependencies [a13a1da]
+  - ai@7.0.187
+
 ## 1.0.187
 
 ### Patch Changes

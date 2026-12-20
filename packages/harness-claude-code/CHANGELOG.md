@@ -1,5 +1,201 @@
 # @ai-sdk/harness-claude-code
 
+## 2.0.8
+
+### Patch Changes
+
+- 8dd6b7c: Quote skill descriptions when writing YAML frontmatter and disable Claude Code skill shell expansion so skills cannot bypass built-in tool approval policies.
+- Updated dependencies [8dd6b7c]
+  - @ai-sdk/harness@2.0.8
+
+## 2.0.7
+
+### Patch Changes
+
+- fd62755: fix(harness-claude-code): harden credential brokering to only match specific routes
+- Updated dependencies [fd62755]
+- Updated dependencies [86fbde9]
+  - @ai-sdk/harness@2.0.7
+
+## 2.0.6
+
+### Patch Changes
+
+- f64dc5e: feat(harness-claude-code): support lazy-loading MCP server tools when the MCP server is configured with `deferLoading`
+- Updated dependencies [d4d07c1]
+- Updated dependencies [13b0b61]
+- Updated dependencies [38a108e]
+- Updated dependencies [20df747]
+  - @ai-sdk/provider-utils@5.0.96
+  - @ai-sdk/harness@2.0.6
+  - @ai-sdk/mcp@2.0.119
+
+## 2.0.5
+
+### Patch Changes
+
+- 4ed66cc: fix(harness-claude-code): restore support for `apiKeyHelper` and fix ignoring `CLAUDE_CONFIG_DIR`
+- Updated dependencies [4ed66cc]
+  - @ai-sdk/harness@2.0.5
+
+## 2.0.4
+
+### Patch Changes
+
+- af9e86f: fix(harness-claude-code): finish interrupted step after recovering pending host tools
+- 8a7d2c5: fix(harness-claude-code): support marking messages as synthetic and client-composed, and mark the adapter's own synthetic messages as such
+- 9089f6f: fix(harness-claude-code): fix macOS Keychain credential lookup and write-back
+- Updated dependencies [af18c7a]
+  - @ai-sdk/harness@2.0.4
+
+## 2.0.3
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - @ai-sdk/harness@2.0.3
+  - @ai-sdk/mcp@2.0.118
+  - @ai-sdk/provider-utils@5.0.95
+
+## 2.0.2
+
+### Patch Changes
+
+- Updated dependencies [a31efcf]
+- Updated dependencies [35f1d45]
+- Updated dependencies [e531299]
+  - @ai-sdk/harness@2.0.2
+
+## 2.0.1
+
+### Patch Changes
+
+- @ai-sdk/harness@2.0.1
+
+## 2.0.0
+
+### Major Changes
+
+- 759022f: feat(harness): migrate adapter to new `HarnessV2` specification and support durable execution
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [ea7d695]
+- Updated dependencies [759022f]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+  - @ai-sdk/harness@2.0.0
+  - @ai-sdk/mcp@2.0.117
+
+## 1.0.215
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.211
+
+## 1.0.214
+
+### Patch Changes
+
+- 8e609bb: fix(harness-claude-code): a host tool call that the bridge's MCP server rejected was still executed by the host, so Claude's retry ran the tool a second time. The host is now only asked to execute calls the MCP server accepts. A host tool result that arrives after the runtime already settled the call no longer keeps later steps of the turn from ending.
+- Updated dependencies [0aa9b3f]
+- Updated dependencies [8e609bb]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/harness@1.0.210
+  - @ai-sdk/provider-utils@5.0.93
+
+## 1.0.213
+
+### Patch Changes
+
+- d18fcc9: refactor: replace remaining local record guards with shared `isRecord`
+- Updated dependencies [9ac8756]
+  - @ai-sdk/provider-utils@5.0.92
+  - @ai-sdk/harness@1.0.209
+
+## 1.0.212
+
+### Patch Changes
+
+- Updated dependencies [35d69c3]
+  - @ai-sdk/harness@1.0.208
+
+## 1.0.211
+
+### Patch Changes
+
+- Updated dependencies [8bb09aa]
+  - @ai-sdk/harness@1.0.207
+
+## 1.0.210
+
+### Patch Changes
+
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/harness@1.0.206
+  - @ai-sdk/provider-utils@5.0.91
+
+## 1.0.209
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+  - @ai-sdk/harness@1.0.205
+
+## 1.0.208
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [c3bb1e4]
+- Updated dependencies [4c55494]
+  - @ai-sdk/harness@1.0.204
+  - @ai-sdk/provider-utils@5.0.89
+
+## 1.0.207
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.203
+
+## 1.0.206
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.202
+
+## 1.0.205
+
+### Patch Changes
+
+- 5d700b3: chore(harness): update underlying SDKs and CLIs to their latest versions
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+  - @ai-sdk/harness@1.0.201
+
+## 1.0.204
+
+### Patch Changes
+
+- Updated dependencies [d085810]
+- Updated dependencies [6adfd2d]
+  - @ai-sdk/harness@1.0.200
+
+## 1.0.203
+
+### Patch Changes
+
+- 8c87146: chore(harness): move utility functions incorrectly included in `harness/v1` layer into appropriate `harness/utils` layer
+- Updated dependencies [f958ef0]
+- Updated dependencies [8c87146]
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+  - @ai-sdk/harness@1.0.199
+
 ## 1.0.202
 
 ### Patch Changes

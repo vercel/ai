@@ -30,7 +30,7 @@ export default function Page() {
       {isLoading ? (
         'Loading...'
       ) : (
-        <div data-testid="generation">generation</div>
+        <div data-testid="generation">{generation}</div>
       )}
     </div>
   );

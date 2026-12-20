@@ -2,6 +2,17 @@ import { expectTypeOf, it } from 'vitest';
 import type { JSONObject } from '@ai-sdk/provider';
 import {
   MCPClientError,
+  ProgressNotificationParamsSchema,
+  ProgressNotificationSchema,
+  PromptListChangedNotificationSchema,
+  ResourceListChangedNotificationSchema,
+  ResourceUpdatedNotificationParamsSchema,
+  ResourceUpdatedNotificationSchema,
+  SubscriptionFilterSchema,
+  SubscriptionsAcknowledgedNotificationParamsSchema,
+  SubscriptionsAcknowledgedNotificationSchema,
+  SubscriptionsListenResultSchema,
+  ToolListChangedNotificationSchema,
   createMCPClient,
   experimental_createMCPEventWebhook,
   type Experimental_MCPEvent,
@@ -18,6 +29,21 @@ import {
   type Experimental_ManagedSubscription,
   type MCPClient,
   type MCPClientConfig,
+  type MCPSubscription,
+  type MCPSubscriptionCloseResult,
+  type MCPSubscriptionNotification,
+  type ProgressNotification,
+  type ProgressNotificationParams,
+  type ProgressToken,
+  type PromptListChangedNotification,
+  type ResourceListChangedNotification,
+  type ResourceUpdatedNotification,
+  type ResourceUpdatedNotificationParams,
+  type SubscriptionFilter,
+  type SubscriptionsAcknowledgedNotification,
+  type SubscriptionsAcknowledgedNotificationParams,
+  type SubscriptionsListenResult,
+  type ToolListChangedNotification,
 } from './index';
 
 it('exposes events on the existing client and types webhook callbacks', async () => {
@@ -163,11 +189,9 @@ it('infers managed event operations and rejects mixing direct and managed APIs',
   const mixed = { transport, experimental_events: { adapter, store } };
   // @ts-expect-error Reject mixed configuration even through a variable.
   createMCPClient(mixed);
+  const validating = { adapter, validateArguments: () => {} };
   // @ts-expect-error Managed adapters own argument validation.
-  createMCPClient({
-    transport,
-    experimental_events: { adapter, validateArguments: () => {} },
-  });
+  createMCPClient({ transport, experimental_events: validating });
   // @ts-expect-error The unreleased configuration must use the experimental prefix.
   createMCPClient({ transport, events: { store } });
   const direct = await createMCPClient({
@@ -324,4 +348,94 @@ it('exports the configured adapter separately from its bound operations', () => 
   expectTypeOf<
     ReturnType<Experimental_MCPEventAdapter['createAdapter']>
   >().toEqualTypeOf<Experimental_MCPEventOperations>();
+});
+
+it('exports progress notification schemas, types, and request options', async () => {
+  const client = {} as MCPClient;
+  const parsed = ProgressNotificationSchema.parse({
+    method: 'notifications/progress',
+    params: { progressToken: 1, progress: 50, total: 100, message: 'halfway' },
+  });
+  expectTypeOf(parsed).toEqualTypeOf<ProgressNotification>();
+  expectTypeOf(parsed.params).toEqualTypeOf<ProgressNotificationParams>();
+  expectTypeOf(parsed.params.progressToken).toEqualTypeOf<ProgressToken>();
+  expectTypeOf(
+    ProgressNotificationParamsSchema.parse(parsed.params),
+  ).toEqualTypeOf<ProgressNotificationParams>();
+
+  await client.callTool({
+    name: 'example',
+    options: {
+      timeout: 1000,
+      maxTotalTimeout: 5000,
+      resetTimeoutOnProgress: true,
+      onProgress: progress => {
+        expectTypeOf(progress).toEqualTypeOf<ProgressNotificationParams>();
+      },
+    },
+  });
+});
+
+it('exports subscription schemas, types, and client.subscribe()', async () => {
+  const client = {} as MCPClient;
+  const filter = SubscriptionFilterSchema.parse({
+    toolsListChanged: true,
+    promptsListChanged: true,
+    resourcesListChanged: true,
+    resourceSubscriptions: ['file:///example.txt'],
+  });
+  expectTypeOf(filter).toEqualTypeOf<SubscriptionFilter>();
+
+  const ack = SubscriptionsAcknowledgedNotificationSchema.parse({
+    method: 'notifications/subscriptions/acknowledged',
+    params: { notifications: filter },
+  });
+  expectTypeOf(ack).toEqualTypeOf<SubscriptionsAcknowledgedNotification>();
+  expectTypeOf(
+    SubscriptionsAcknowledgedNotificationParamsSchema.parse(ack.params),
+  ).toEqualTypeOf<SubscriptionsAcknowledgedNotificationParams>();
+
+  expectTypeOf(
+    SubscriptionsListenResultSchema.parse({ resultType: 'complete' }),
+  ).toEqualTypeOf<SubscriptionsListenResult>();
+  expectTypeOf(
+    ToolListChangedNotificationSchema.parse({
+      method: 'notifications/tools/list_changed',
+    }),
+  ).toEqualTypeOf<ToolListChangedNotification>();
+  expectTypeOf(
+    PromptListChangedNotificationSchema.parse({
+      method: 'notifications/prompts/list_changed',
+    }),
+  ).toEqualTypeOf<PromptListChangedNotification>();
+  expectTypeOf(
+    ResourceListChangedNotificationSchema.parse({
+      method: 'notifications/resources/list_changed',
+    }),
+  ).toEqualTypeOf<ResourceListChangedNotification>();
+  const resourceUpdated = ResourceUpdatedNotificationSchema.parse({
+    method: 'notifications/resources/updated',
+    params: { uri: 'file:///example.txt' },
+  });
+  expectTypeOf(resourceUpdated).toEqualTypeOf<ResourceUpdatedNotification>();
+  expectTypeOf(
+    ResourceUpdatedNotificationParamsSchema.parse(resourceUpdated.params),
+  ).toEqualTypeOf<ResourceUpdatedNotificationParams>();
+
+  const subscription = await client.subscribe({
+    notifications: filter,
+    onNotification: notification => {
+      expectTypeOf(notification).toEqualTypeOf<MCPSubscriptionNotification>();
+      if (notification.method === 'notifications/resources/updated') {
+        expectTypeOf(notification.params.uri).toEqualTypeOf<string>();
+      }
+    },
+  });
+  expectTypeOf(subscription).toEqualTypeOf<MCPSubscription>();
+  expectTypeOf(subscription.id).toEqualTypeOf<number>();
+  expectTypeOf(subscription.notifications).toEqualTypeOf<SubscriptionFilter>();
+  expectTypeOf(subscription.closed).toEqualTypeOf<
+    Promise<MCPSubscriptionCloseResult>
+  >();
+  expectTypeOf(subscription.close).toEqualTypeOf<() => Promise<void>>();
 });

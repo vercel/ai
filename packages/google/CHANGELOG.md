@@ -1,5 +1,151 @@
 # @ai-sdk/google
 
+## 4.0.146
+
+### Patch Changes
+
+- 86e3054: Add Gemini Helium with minimal through xhigh thinking levels and support automatic video processing in the Google APIs.
+
+## 4.0.145
+
+### Patch Changes
+
+- ac1553b: feat(google): support request-level `cacheControl` provider option
+- Updated dependencies [d4d07c1]
+- Updated dependencies [38a108e]
+  - @ai-sdk/provider-utils@5.0.96
+
+## 4.0.144
+
+### Patch Changes
+
+- afb8e01: feat(google): add Gemini Live Interactions API realtime model for `gemini-live-1` and `gemini-live-duplex-1`
+
+  `google.experimental_realtime(modelId, { api: 'interactions' })` returns a server-side WebSocket realtime model for the Gemini Live Interactions API. It defaults to turn-based conversations (`gemini-live-1`); pass `conversation: 'continuous'` for full-duplex conversations (`gemini-live-duplex-1`). Without `api: 'interactions'`, the factory still returns the Gemini Live API model.
+
+- afb8e01: feat(realtime): add `input-video-append` client event for streaming video frames to realtime models
+
+  The Google realtime model sends frames as Gemini Live realtime video input. OpenAI and xAI realtime models drop video frames, and other realtime models reject them as unsupported.
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - @ai-sdk/provider-utils@5.0.95
+
+## 4.0.143
+
+### Patch Changes
+
+- 688b0f5: feat(google): support `mediaProcessing` (`'AGENTIC' | 'STATIC'`) on `GoogleFilePartOptions` for GenerateContent video parts
+
+## 4.0.142
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [ea7d695]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+
+## 4.0.141
+
+### Patch Changes
+
+- 7181458: feat(provider/google): add gemini-decision-2 decision model support
+- 2006f96: feat(provider/google-vertex): add decision model support for `gemini-decision-2`
+
+## 4.0.140
+
+### Patch Changes
+
+- 7ea020b: fix(provider/google): include the Decisions API error message in errors thrown by decision models
+- 084b1f1: feat(provider/google): add visual resolution options for decision models
+- 7827ef1: Add model-aware typed `providerOptions` across all model types for Tier 1 providers (OpenAI, Anthropic, Google, xAI).
+- Updated dependencies [0aa9b3f]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/provider-utils@5.0.93
+
+## 4.0.139
+
+### Patch Changes
+
+- 958a7bf: refactor: consolidate duplicate `isRecord` type guards
+- Updated dependencies [9ac8756]
+  - @ai-sdk/provider-utils@5.0.92
+
+## 4.0.138
+
+### Patch Changes
+
+- c04b754: fix(google): replay provider-executed built-in tool calls and results with signatures in Interactions API
+
+## 4.0.137
+
+### Patch Changes
+
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/provider-utils@5.0.91
+
+## 4.0.136
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+
+## 4.0.135
+
+### Patch Changes
+
+- a0e23c4: feat(google): add Gemini Nano Banana 3
+
+  - Add `gemini-nano-banana-3` to the Google model catalog for language, Interactions and image models, with its thinking levels (`minimal`, `medium`, `high`), so `reasoning: 'low'` maps to `minimal` instead of sending a level the model rejects.
+  - Interactions: `background` and `imageSize: '8K'` on `responseFormat` image entries, `imageTask` (`'upscale'`, `'svg_layering'`), and a `referenceType` file option (`'base_image'`, `'mask'`) for mask-constrained edits.
+  - GenerateContent: `imageConfig.background`, `imageConfig.task` and `imageConfig.imageSize: '8K'`, and an `imageMetadata.referenceType` file option.
+
+## 4.0.134
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [4c55494]
+  - @ai-sdk/provider-utils@5.0.89
+
+## 4.0.133
+
+### Patch Changes
+
+- d48a06c: Support mid-conversation system instructions and function tool updates in the Google Interactions API. Preserve system message placement with `system_input` steps and keep baseline instructions and tool definitions stable for prompt caching.
+- dd11904: fix(provider/google): add `HARM_CATEGORY_JAILBREAK` and `HARM_CATEGORY_IMAGE_*` categories to `safetySettings[].category`
+- 710c9e5: Declare discontinued models directly in their catalog entries instead of separate model ID lists or comments, retaining historical capabilities and model ID compatibility.
+
+## 4.0.132
+
+### Patch Changes
+
+- 36df944: fix(provider/google): allow `urlRetrievalStatus` to be omitted or null in `urlContextMetadata` responses
+- ad56690: Correct Google model capabilities and request settings using the Gemini API audit, including thinking levels, penalties, image-model tool restrictions, audio inputs, and provider option limits. Hide discontinued or unavailable model IDs from the documented catalog while retaining their IDs and audit notes.
+
+## 4.0.131
+
+### Patch Changes
+
+- 5741663: fix(google): handle trailing `{}` object terminators in streamed Vertex function call arguments
+- 52a423f: Export provider-specific model capability lookup functions with typed model IDs, endpoint-specific capabilities, and provider option descriptions and support, without API requests or configuration.
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+
+## 4.0.130
+
+### Patch Changes
+
+- 07a3cc2: fix(provider/google): use `toolResponse.id` directly for server-side tool results to preserve distinct IDs across parallel calls
+- 8246e9a: Promote `streamSpeechTranslation` (formerly `experimental_streamTranslate`), `StreamSpeechTranslationResult`, `SpeechTranslationStreamPart`, the OpenAI and Google speech translation model exports, and the `speechTranslation()` provider shortcut to stable. The experimental names and `translation()` remain as deprecated aliases.
+- f958ef0: Promote `streamTranscription` (formerly `experimental_streamTranscribe`) and the `TranscriptionModelV4Stream*` provider types to stable, with deprecated experimental aliases for backwards compatibility.
+- Updated dependencies [f958ef0]
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+
 ## 4.0.129
 
 ### Patch Changes

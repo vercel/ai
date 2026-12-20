@@ -844,7 +844,7 @@ describe('finishClineTranslation', () => {
           content: [toolCall('paris'), toolCall('tokyo')],
           createdAt: 0,
         },
-      } as AgentRuntimeEvent,
+      },
       state,
     );
 

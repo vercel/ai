@@ -250,7 +250,7 @@ function createHostFunctions({
       toolInput,
       toolName: String(toolName),
     });
-  return { __codeMode: group } as HostFunctions;
+  return { __codeMode: group };
 }
 
 async function invokeCodeModeTool({

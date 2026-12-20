@@ -43,15 +43,31 @@ describe('createArrayOutputStreamParser', () => {
     },
   );
 
+  it('shares storage while preserving the length of each published prefix', async () => {
+    const parser = createArrayOutputStreamParser(asSchema(z.number()), true);
+    const first = await parser('{"elements":[1,2');
+    const last = await parser(',3]}');
+    if (!first || first === 'fallback' || !last || last === 'fallback') {
+      throw new Error('Expected two snapshots');
+    }
+
+    expect(first.elements).toBe(last.elements);
+    expect(first.partial).toEqual([1]);
+    expect(last.partial).toEqual([1, 2, 3]);
+  });
+
   it('withholds the last element until a new element starts or the object closes', async () => {
     const parser = createArrayOutputStreamParser(asSchema(z.number()), true);
-    expect(await parser('{"elements":[1,')).toEqual({
+    expect(await parser('{"elements":[1,')).toMatchObject({
       partial: [],
       textDelta: '[',
     });
-    expect(await parser('2')).toEqual({ partial: [1], textDelta: '1' });
+    expect(await parser('2')).toMatchObject({ partial: [1], textDelta: '1' });
     expect(await parser(']')).toBeUndefined();
-    expect(await parser('}')).toEqual({ partial: [1, 2], textDelta: ',2]' });
+    expect(await parser('}')).toMatchObject({
+      partial: [1, 2],
+      textDelta: ',2]',
+    });
   });
 
   it.each([
@@ -71,7 +87,7 @@ describe('createArrayOutputStreamParser', () => {
       asSchema(z.number().transform(value => String(value))),
       true,
     );
-    expect(await parser('{"elements":[1,"invalid",2]}')).toEqual({
+    expect(await parser('{"elements":[1,"invalid",2]}')).toMatchObject({
       partial: ['1', '2'],
       textDelta: '["1","2"]',
     });

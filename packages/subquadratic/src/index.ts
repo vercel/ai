@@ -12,3 +12,5 @@ export type {
   SubquadraticProviderSettings,
 } from './subquadratic-provider';
 export { VERSION } from './version';
+
+export { subquadraticModelCapabilities } from './subquadratic-model-capabilities';

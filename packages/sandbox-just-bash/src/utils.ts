@@ -1,5 +1,14 @@
 import { defineCommand, type CommandContext, type Sandbox } from 'just-bash';
 
+/**
+ * Parameters forwarded to `just-bash`'s `Sandbox.create` when creating a
+ * sandbox from scratch. Aliased directly from the underlying SDK so the full
+ * surface is available without us re-declaring it.
+ */
+export type JustBashSandboxCreateParams = NonNullable<
+  Parameters<typeof Sandbox.create>[0]
+>;
+
 const preparations = new WeakMap<Sandbox, Promise<void>>();
 
 export async function ensureRealpath(sandbox: Sandbox): Promise<void> {

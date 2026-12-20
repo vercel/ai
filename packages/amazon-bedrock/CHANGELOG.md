@@ -1,5 +1,171 @@
 # @ai-sdk/amazon-bedrock
 
+## 5.0.168
+
+### Patch Changes
+
+- Updated dependencies [293c920]
+  - @ai-sdk/openai@4.0.141
+
+## 5.0.167
+
+### Patch Changes
+
+- Updated dependencies [a32f3bd]
+- Updated dependencies [d4d07c1]
+- Updated dependencies [38a108e]
+  - @ai-sdk/openai@4.0.140
+  - @ai-sdk/provider-utils@5.0.96
+  - @ai-sdk/anthropic@4.0.125
+
+## 5.0.166
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - @ai-sdk/openai@4.0.139
+  - @ai-sdk/anthropic@4.0.124
+  - @ai-sdk/provider-utils@5.0.95
+
+## 5.0.165
+
+### Patch Changes
+
+- Updated dependencies [9d97319]
+- Updated dependencies [799c600]
+  - @ai-sdk/openai@4.0.138
+  - @ai-sdk/anthropic@4.0.123
+
+## 5.0.164
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [ea7d695]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+  - @ai-sdk/anthropic@4.0.122
+  - @ai-sdk/openai@4.0.137
+
+## 5.0.163
+
+### Patch Changes
+
+- Updated dependencies [96cfeda]
+- Updated dependencies [8f41a51]
+  - @ai-sdk/openai@4.0.136
+
+## 5.0.162
+
+### Patch Changes
+
+- caf9e56: Add model-aware typed `providerOptions` across all model types for Tier 2 providers.
+- Updated dependencies [0aa9b3f]
+- Updated dependencies [7827ef1]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/anthropic@4.0.121
+  - @ai-sdk/openai@4.0.135
+  - @ai-sdk/provider-utils@5.0.93
+
+## 5.0.161
+
+### Patch Changes
+
+- Updated dependencies [958a7bf]
+- Updated dependencies [9ac8756]
+- Updated dependencies [d18fcc9]
+- Updated dependencies [ae3beec]
+- Updated dependencies [d3ac4a7]
+- Updated dependencies [6cba764]
+- Updated dependencies [d3ac4a7]
+- Updated dependencies [9019102]
+  - @ai-sdk/openai@4.0.134
+  - @ai-sdk/provider-utils@5.0.92
+  - @ai-sdk/anthropic@4.0.120
+
+## 5.0.160
+
+### Patch Changes
+
+- 6df3f0b: chore: remove unnecessary template expression
+
+## 5.0.159
+
+### Patch Changes
+
+- 93b8ff6: chore: remove unnecessary type arguments
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/provider-utils@5.0.91
+  - @ai-sdk/anthropic@4.0.119
+  - @ai-sdk/openai@4.0.133
+
+## 5.0.158
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+- Updated dependencies [8686d07]
+  - @ai-sdk/provider-utils@5.0.90
+  - @ai-sdk/anthropic@4.0.118
+  - @ai-sdk/openai@4.0.132
+
+## 5.0.157
+
+### Patch Changes
+
+- Updated dependencies [9415f5c]
+  - @ai-sdk/anthropic@4.0.117
+
+## 5.0.156
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [4c55494]
+  - @ai-sdk/anthropic@4.0.116
+  - @ai-sdk/openai@4.0.131
+  - @ai-sdk/provider-utils@5.0.89
+
+## 5.0.155
+
+### Patch Changes
+
+- Updated dependencies [710c9e5]
+- Updated dependencies [67f696f]
+  - @ai-sdk/openai@4.0.130
+  - @ai-sdk/anthropic@4.0.115
+
+## 5.0.154
+
+### Patch Changes
+
+- Updated dependencies [52a423f]
+  - @ai-sdk/anthropic@4.0.114
+  - @ai-sdk/openai@4.0.129
+  - @ai-sdk/provider-utils@5.0.88
+
+## 5.0.153
+
+### Patch Changes
+
+- f82fe83: feat(amazon-bedrock): add Amazon Ergo 1.0 (`us.amazon.ergo-1.0`, `global.amazon.ergo-1.0`) on the Converse API. The `reasoning` setting is sent as `reasoning.effort`, and the `temperature`, `topP`, and `stopSequences` settings that the model rejects are removed with a warning.
+- Updated dependencies [968673e]
+  - @ai-sdk/openai@4.0.128
+
+## 5.0.152
+
+### Patch Changes
+
+- Updated dependencies [13b242c]
+- Updated dependencies [8246e9a]
+- Updated dependencies [f958ef0]
+  - @ai-sdk/anthropic@4.0.113
+  - @ai-sdk/openai@4.0.127
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+
 ## 5.0.151
 
 ### Patch Changes

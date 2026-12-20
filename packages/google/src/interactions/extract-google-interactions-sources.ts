@@ -3,11 +3,8 @@ import type {
   GoogleInteractionsAnnotation,
   GoogleInteractionsBuiltinToolResultContent,
   GoogleInteractionsFileCitation,
-  GoogleInteractionsGoogleMapsResultContent,
-  GoogleInteractionsGoogleSearchResultContent,
   GoogleInteractionsPlaceCitation,
   GoogleInteractionsURLCitation,
-  GoogleInteractionsURLContextResultContent,
 } from './google-interactions-prompt';
 
 const KNOWN_DOC_EXTENSIONS: Record<string, string> = {
@@ -129,8 +126,7 @@ export function builtinToolResultToSources({
 
   switch (block.type) {
     case 'url_context_result': {
-      const result =
-        (block as GoogleInteractionsURLContextResultContent).result ?? [];
+      const result = block.result ?? [];
       for (const entry of result) {
         if (entry?.url == null || entry.url.length === 0) continue;
         if (entry.status != null && entry.status !== 'success') continue;
@@ -144,8 +140,7 @@ export function builtinToolResultToSources({
       break;
     }
     case 'google_search_result': {
-      const result =
-        (block as GoogleInteractionsGoogleSearchResultContent).result ?? [];
+      const result = block.result ?? [];
       for (const entry of result) {
         const url = entry?.url;
         if (url == null || url.length === 0) continue;
@@ -160,8 +155,7 @@ export function builtinToolResultToSources({
       break;
     }
     case 'google_maps_result': {
-      const result =
-        (block as GoogleInteractionsGoogleMapsResultContent).result ?? [];
+      const result = block.result ?? [];
       for (const entry of result) {
         for (const place of entry.places ?? []) {
           if (place.url == null || place.url.length === 0) continue;

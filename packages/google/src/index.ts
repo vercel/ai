@@ -11,6 +11,11 @@ export type { GoogleErrorData } from './google-error';
 export type { GoogleFilePartOptions } from './google-file-part-options';
 export type { GoogleInteractionsFileOptions } from './interactions/google-interactions-file-options';
 export type {
+  GoogleInteractionsSystemMessageOptions,
+  GoogleInteractionsToolOptions,
+} from './interactions/google-interactions-system-message-options';
+export type {
+  GoogleDecisionFileOptions,
   GoogleDecisionModelId,
   GoogleDecisionModelOptions,
 } from './google-decision-model-options';
@@ -76,7 +81,15 @@ export type { GoogleRealtimeModelConfig as Experimental_GoogleRealtimeModelConfi
 export type {
   GoogleRealtimeModelId as Experimental_GoogleRealtimeModelId,
   GoogleRealtimeModelOptions as Experimental_GoogleRealtimeModelOptions,
+  GoogleRealtimeOptions as Experimental_GoogleRealtimeOptions,
 } from './realtime/google-realtime-model-options';
+export type { GoogleRealtimeFactory as Experimental_GoogleRealtimeFactory } from './google-provider';
+export { GoogleInteractionsRealtimeModel as Experimental_GoogleInteractionsRealtimeModel } from './realtime/interactions/google-interactions-realtime-model';
+export type { GoogleInteractionsRealtimeModelConfig as Experimental_GoogleInteractionsRealtimeModelConfig } from './realtime/interactions/google-interactions-realtime-model';
+export type {
+  GoogleInteractionsRealtimeConversation as Experimental_GoogleInteractionsRealtimeConversation,
+  GoogleInteractionsRealtimeModelOptions as Experimental_GoogleInteractionsRealtimeModelOptions,
+} from './realtime/interactions/google-interactions-realtime-model-options';
 export { GoogleTranscriptionModel } from './transcription/google-transcription-model';
 export type {
   GoogleTranscriptionModelId,
@@ -142,3 +155,5 @@ export type Experimental_GoogleSpeechTranslationModelOptions =
  */
 export type Experimental_GoogleTranslationModelOptions =
   GoogleSpeechTranslationModelOptions;
+
+export { googleModelCapabilities } from './google-model-capabilities-lookup';

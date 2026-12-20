@@ -322,6 +322,9 @@ export async function prepareTools({
               max_uses: args.maxUses,
               allowed_domains: args.allowedDomains,
               blocked_domains: args.blockedDomains,
+              ...(args.allowedCallers !== undefined && {
+                allowed_callers: args.allowedCallers,
+              }),
               citations: args.citations,
               max_content_tokens: args.maxContentTokens,
               cache_control: undefined,
@@ -340,6 +343,9 @@ export async function prepareTools({
               max_uses: args.maxUses,
               allowed_domains: args.allowedDomains,
               blocked_domains: args.blockedDomains,
+              ...(args.allowedCallers !== undefined && {
+                allowed_callers: args.allowedCallers,
+              }),
               citations: args.citations,
               max_content_tokens: args.maxContentTokens,
               cache_control: undefined,
@@ -357,6 +363,9 @@ export async function prepareTools({
               max_uses: args.maxUses,
               allowed_domains: args.allowedDomains,
               blocked_domains: args.blockedDomains,
+              ...(args.allowedCallers !== undefined && {
+                allowed_callers: args.allowedCallers,
+              }),
               citations: args.citations,
               max_content_tokens: args.maxContentTokens,
               use_cache: args.useCache,
@@ -376,6 +385,9 @@ export async function prepareTools({
               max_uses: args.maxUses,
               allowed_domains: args.allowedDomains,
               blocked_domains: args.blockedDomains,
+              ...(args.allowedCallers !== undefined && {
+                allowed_callers: args.allowedCallers,
+              }),
               user_location: args.userLocation,
               cache_control: undefined,
             });
@@ -393,6 +405,9 @@ export async function prepareTools({
               max_uses: args.maxUses,
               allowed_domains: args.allowedDomains,
               blocked_domains: args.blockedDomains,
+              ...(args.allowedCallers !== undefined && {
+                allowed_callers: args.allowedCallers,
+              }),
               user_location: args.userLocation,
               cache_control: undefined,
             });
@@ -409,6 +424,9 @@ export async function prepareTools({
               max_uses: args.maxUses,
               allowed_domains: args.allowedDomains,
               blocked_domains: args.blockedDomains,
+              ...(args.allowedCallers !== undefined && {
+                allowed_callers: args.allowedCallers,
+              }),
               user_location: args.userLocation,
               response_inclusion: args.responseInclusion,
               cache_control: undefined,

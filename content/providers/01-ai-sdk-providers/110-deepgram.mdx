@@ -289,9 +289,54 @@ the batch-only `encoding`, `container`, `sampleRate`, and `bitRate` options
 are ignored with a warning. A stream speaks a single voice. `result.usage`
 reports Deepgram's billable character count. The connection is kept alive
 while the text input is idle and while the last audio is synthesized after the
-end of the text. Aura models do not support streaming speech.
+end of the text.
+
+Aura models stream over Deepgram's
+[`/v1/speak` WebSocket API](https://developers.deepgram.com/reference/text-to-speech/speak-streaming),
+with the same call:
+
+```ts
+const result = streamSpeech({
+  model: deepgram.speech('aura-2'),
+  voice: 'thalia',
+  text: textStream,
+  outputFormat: { type: 'audio/pcm', rate: 24000 },
+});
+```
+
+The model ID is composed from the family, `voice`, and `language` as for
+`generateSpeech` (`aura-2` with `voice: 'thalia'` is `aura-2-thalia-en`), and
+full voice IDs such as `aura-2-helena-en` or the Aura-1 `aura-asteria-en` pass
+through. Other model IDs throw before connecting. The Aura socket emits
+`audio/pcm` (16-bit little-endian at `8000`, `16000`, `24000`, `32000`, or
+`48000` Hz; default `24000`), `audio/pcmu`, or `audio/pcma` (`8000` or `16000`
+Hz; default `8000`). Text parts are sent as they arrive, and Deepgram starts
+speaking complete sentences before the text ends; the end of the text flushes
+the rest.
+
+`mipOptOut` and `tag` are sent on the connection URL; Deepgram's
+[tagging guide](https://developers.deepgram.com/docs/tts-tagging) covers the
+streaming API, and several tags are sent as repeated `tag` parameters. `speed`
+is sent too: Deepgram documents it for Aura-2 voices in English and Spanish,
+from `0.7` to `1.5`
+([voice controls](https://developers.deepgram.com/docs/tts-voice-controls)),
+and validates the value itself. `expressivity` is a Flux option and is ignored
+with a warning. Deepgram warnings during the stream are reported as non-fatal
+`error` parts, and an `Error` message from Deepgram fails the stream.
+
+Deepgram documents these
+[limits](https://developers.deepgram.com/docs/streaming-text-to-speech#limits)
+for the Aura socket: 2,000 characters per text payload, 2,400 characters per
+minute sent to the socket, 20 `Flush` messages per 60 seconds (the provider
+sends one per stream), and 60 minutes per connection. The provider sends text
+as it arrives and does not throttle it. Deepgram reports no character count on
+this socket, so `result.usage` is the number of characters (Unicode code
+points) of the text sent.
 
 ### Model Capabilities
+
+Use `deepgramModelCapabilities(modelId)` from `@ai-sdk/deepgram` to look up a model's
+declared capabilities and provider options, grouped by endpoint.
 
 | Family   | Voices (selected via the `voice` option)                                    |
 | -------- | --------------------------------------------------------------------------- |
@@ -372,7 +417,9 @@ The following provider options are available:
 
 - **detectEntities** _boolean_
 
-  Whether to detect entities in the transcription.
+  Whether to detect entities in the transcription. Sent as `detect_entities`
+  on pre-recorded and live (Nova) transcription; Flux has no entity detection
+  and ignores it with a warning.
   Optional.
 
 - **redact** _string | array of strings_
@@ -422,14 +469,21 @@ The following provider options are available:
   Whether to analyze sentiment in the transcription.
   Optional.
 
-- **keyterm** _string_
+- **keyterm** _string | array of strings_
 
-  Key term to improve recognition accuracy for.
+  Key terms to improve recognition accuracy for. Deepgram supports them on
+  Nova-3 and Flux only and rejects them on other models. Each entry of an
+  array is sent as its own `keyterm` parameter, and empty or whitespace-only
+  entries are skipped; a single string is one term, sent as given. Do not join
+  several terms into one string: Deepgram treats a comma-separated value as
+  one literal term. Sent on pre-recorded and live `/v1/listen` requests and on
+  Flux.
   Optional.
 
 - **replace** _string_
 
-  String to replace redacted content with.
+  Find and replace terms in the transcript, as `find:replacement`. See
+  [Find and replace](https://developers.deepgram.com/docs/find-and-replace).
   Optional.
 
 - **mipOptOut** _boolean_
@@ -438,6 +492,110 @@ The following provider options are available:
   `mip_opt_out` on pre-recorded, live (Nova) and Flux transcription; omitted
   when unset.
   Optional.
+
+- **redactUsage** _boolean_
+
+  Stores `[REDACTED]` in Deepgram's usage records in place of the
+  user-supplied text parameters, such as `keyterm`, `replace` and `search`.
+  It does not change the transcription or the response. Sent as
+  `redact_usage` on pre-recorded, live (Nova) and Flux transcription; omitted
+  when unset. See
+  [Redact usage](https://developers.deepgram.com/docs/redact-usage).
+  Optional.
+
+### Provider Metadata
+
+When you turn on `summarize`, `topics`, `intents`, `sentiment`,
+`detectEntities`, `diarize` or `utterances`, the result's
+`providerMetadata.deepgram` contains what Deepgram returned for each of them.
+A key is present only when Deepgram returned the matching feature, and
+`providerMetadata.deepgram` is absent when none was returned (the result's
+`providerMetadata` itself is always an object). The type is exported as
+`DeepgramTranscriptionProviderMetadata`.
+
+```ts
+import { transcribe } from 'ai';
+import {
+  deepgram,
+  type DeepgramTranscriptionModelOptions,
+  type DeepgramTranscriptionProviderMetadata,
+} from '@ai-sdk/deepgram';
+import { readFile } from 'fs/promises';
+
+const result = await transcribe({
+  model: deepgram.transcription('nova-3'),
+  audio: await readFile('audio.mp3'),
+  providerOptions: {
+    deepgram: {
+      summarize: 'v2',
+      topics: true,
+      diarize: true,
+    } satisfies DeepgramTranscriptionModelOptions,
+  },
+});
+
+const metadata = (
+  result.providerMetadata as DeepgramTranscriptionProviderMetadata | undefined
+)?.deepgram;
+
+// These hold recognized speech, so keep them out of logs.
+const summary = metadata?.summary?.short; // the summary text
+const topics = metadata?.topics?.segments; // topic segments, each with its text
+const speakerLabels = metadata?.speakerLabels; // one entry per diarized word
+
+console.log(metadata?.usage?.summary?.inputTokens); // token counts only
+```
+
+- **summary** _object_: `short` (the summary text) and `result` (Deepgram's
+  status, `success` or `failure`). Either may be missing.
+- **topics** _object_: `segments`, each with `text`, `startWord`, `endWord` and
+  `topics` (`topic`, `confidenceScore`).
+- **intents** _object_: `segments`, each with `text`, `startWord`, `endWord` and
+  `intents` (`intent`, `confidenceScore`).
+- **sentiments** _object_: `segments`, each with `text`, `startWord`, `endWord`,
+  `sentiment` and `sentimentScore`, and the `average` (`sentiment`,
+  `sentimentScore`).
+- **entities** _array_: each with `channelIndex`, `label`, `value`,
+  `confidence`, `startWord` and `endWord`, and `rawValue` (the entity as
+  spoken, before formatting) when Deepgram returns it. `startWord` and
+  `endWord` index the channel's words.
+- **speakerLabels** _array_: one entry per word that Deepgram assigned a
+  speaker to, with `channelIndex`, `text`, `startSecond`, `endSecond`,
+  `speaker` and `speakerConfidence`.
+- **utterances** _array_: each with `channelIndex`, `text`, `startSecond`,
+  `endSecond`, `speaker` and `confidence`.
+- **usage** _object_: the usage Deepgram reports for each audio intelligence
+  feature (`summary`, `topics`, `intents`, `sentiment`), each with
+  `modelUuid`, `inputTokens` and `outputTokens`. Token counts are passed
+  through as Deepgram reports them; a count that Deepgram does not report as a
+  non-negative integer is left out. The summary's key is `summary`, while its
+  option and warning feature name are `summarize`. Each count is reported on
+  its own, so check each count rather than whether the feature's key is
+  present.
+
+Each feature is read on its own: if Deepgram returns a feature in an
+unexpected shape, that key is left out and the transcription is still returned.
+In a list (entities, speaker labels, utterances, and the segments of topics,
+intents and sentiments) each item is read on its own: a malformed item is left
+out and the others are kept. An empty list stays empty; the key is left out
+when the list has items and none is well formed. Three results look the same
+for different causes:
+
+- `entities` is `[]` when one channel returned an empty list and another
+  returned only unreadable entities.
+- `speakerLabels` is never empty: it is absent both when no word carries a
+  speaker and when none of those words is readable.
+- `sentiments.segments` is `[]` both when Deepgram returned no segments and
+  when none was readable but the `average` was.
+
+A feature's `usage` entry is kept even when its output is missing.
+
+When Deepgram accepts a feature but does not run it (for example `topics` on
+audio in a language it does not support), it reports that in the response, and
+the result's `warnings` contains an `unsupported` warning whose `feature` is the
+option (for example `providerOptions.deepgram.topics`) and whose `details` is
+Deepgram's message, when it sends one. Other warnings Deepgram reports appear as `other`
+warnings.
 
 ### Model Capabilities
 
@@ -539,7 +697,8 @@ const deepgram = createDeepgram({
 ```
 
 Live transcription supports `language`, `smartFormat`, `punctuate`, `diarize`,
-`fillerWords`, `redact`, `replace`, `search`, `keyterm`, and `mipOptOut`.
+`fillerWords`, `detectEntities` (not on Base models), `redact`, `replace`,
+`search`, `keyterm` (Nova-3 and Flux only), `mipOptOut`, and `redactUsage`.
 Batch-only settings produce warnings. The optional
 `providerOptions.deepgram.streaming` object accepts:
 
@@ -558,8 +717,15 @@ you need each segment's channel index. Word timings appear in `result.segments`,
 `result.durationInSeconds`. Native usage (`{ seconds: duration }`) is forwarded
 to the `experimental_onStreamTranscriptionEnd` telemetry callback. The
 `providerMetadata.deepgram.speechFinal` flag indicates an utterance boundary.
-Enable `includeRawChunks` for complete provider events, including request IDs,
-speaker labels, and utterance-end events.
+On Nova live transcription, each final transcript part's
+`providerMetadata.deepgram` also carries `speakerLabels` for its words when
+`diarize` is on, and the `entities` Deepgram returns for that segment when
+`detectEntities` is `true`, in the shapes described in
+[Provider Metadata](#provider-metadata). The type of a Nova part's
+`providerMetadata` is exported as
+`DeepgramStreamingTranscriptionProviderMetadata`.
+Enable `includeRawChunks` for complete provider events, including request IDs
+and utterance-end events.
 
 ### Flux Streaming Transcription
 
@@ -604,8 +770,8 @@ Deepgram closes a Flux connection that receives no audio for 60 seconds. While
 the audio input is paused, for example by a muted microphone, the provider
 sends a single sample of silence every 30 seconds to keep the connection open.
 
-Flux supports the `keyterm`, `redact` (`numbers`, `aggressive_numbers`) and
-`mipOptOut` options and these `providerOptions.deepgram.streaming` options:
+Flux supports the `keyterm`, `redact` (`numbers`, `aggressive_numbers`),
+`mipOptOut` and `redactUsage` options and these `providerOptions.deepgram.streaming` options:
 
 - **eotThreshold** _number_: confidence required to end a turn, `0.5` to `1`
   (default `0.7`).
@@ -641,36 +807,37 @@ sent. Flux models cannot be used with `transcribe`.
 
 {/* model-capabilities:deepgram-provider-options:start */}
 
-| Operation     | Option           | Description                                                                                                                                                                             |
-| ------------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| speech        | `bitRate`        | Bitrate of the audio in bits per second. Can be a number or predefined enum value.                                                                                                      |
-| speech        | `container`      | Container format for the output audio (mp3, wav, etc.).                                                                                                                                 |
-| speech        | `encoding`       | Encoding type for the audio output (linear16, mulaw, alaw, etc.).                                                                                                                       |
-| speech        | `sampleRate`     | Sample rate for the output audio in Hz (8000, 16000, 24000, 44100, 48000).                                                                                                              |
-| speech        | `callback`       | URL to which Deepgram would deliver the audio asynchronously. Deepgram answers callback requests with a JSON acknowledgement instead of audio, so `generateSpeech` rejects this option. |
-| speech        | `callbackMethod` | HTTP method by which the callback request will be made (POST or PUT).                                                                                                                   |
-| speech        | `expressivity`   | Flux TTS only (beta): delivery register from -2 (calm) to 2 (animated).                                                                                                                 |
-| speech        | `mipOptOut`      | Opts out requests from the Deepgram Model Improvement Program.                                                                                                                          |
-| speech        | `tag`            | Label your requests for the purpose of identification during usage reporting.                                                                                                           |
-| transcription | `language`       | Language to use for transcription. If not specified, Deepgram defaults to English. Use `detectLanguage: true` to enable automatic language detection.                                   |
-| transcription | `detectLanguage` | Whether to enable automatic language detection. When true, Deepgram will detect the language of the audio.                                                                              |
-| transcription | `smartFormat`    | Whether to use smart formatting, which formats written-out numbers, dates, times, etc.                                                                                                  |
-| transcription | `punctuate`      | Whether to add punctuation to the transcript.                                                                                                                                           |
-| transcription | `paragraphs`     | Whether to format the transcript into paragraphs.                                                                                                                                       |
-| transcription | `summarize`      | Whether to generate a summary of the transcript. Use 'v2' for the latest version or false to disable.                                                                                   |
-| transcription | `topics`         | Whether to identify topics in the transcript.                                                                                                                                           |
-| transcription | `intents`        | Whether to identify intents in the transcript.                                                                                                                                          |
-| transcription | `sentiment`      | Whether to analyze sentiment in the transcript.                                                                                                                                         |
-| transcription | `detectEntities` | Whether to detect and tag named entities in the transcript.                                                                                                                             |
-| transcription | `redact`         | Specify terms or patterns to redact from the transcript. Can be a string or array of strings.                                                                                           |
-| transcription | `replace`        | String to replace redacted content with.                                                                                                                                                |
-| transcription | `search`         | Term or phrase to search for in the transcript.                                                                                                                                         |
-| transcription | `keyterm`        | Key term to identify in the transcript.                                                                                                                                                 |
-| transcription | `diarize`        | Whether to identify different speakers in the audio.                                                                                                                                    |
-| transcription | `utterances`     | Whether to segment the transcript into utterances.                                                                                                                                      |
-| transcription | `uttSplit`       | Minimum duration of silence (in seconds) to trigger a new utterance.                                                                                                                    |
-| transcription | `fillerWords`    | Whether to include filler words (um, uh, etc.) in the transcript.                                                                                                                       |
-| transcription | `mipOptOut`      | Opts out requests from the Deepgram Model Improvement Program.                                                                                                                          |
-| transcription | `streaming`      | Options for live transcription over the /v1/listen (Nova) and /v2/listen (Flux) WebSockets.                                                                                             |
+| Operation     | Option           | Description                                                                                                                                                                                  |
+| ------------- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| speech        | `bitRate`        | Bitrate of the audio in bits per second. Can be a number or predefined enum value.                                                                                                           |
+| speech        | `container`      | Container format for the output audio (mp3, wav, etc.).                                                                                                                                      |
+| speech        | `encoding`       | Encoding type for the audio output (linear16, mulaw, alaw, etc.).                                                                                                                            |
+| speech        | `sampleRate`     | Sample rate for the output audio in Hz (8000, 16000, 24000, 44100, 48000).                                                                                                                   |
+| speech        | `callback`       | URL to which Deepgram would deliver the audio asynchronously. Deepgram answers callback requests with a JSON acknowledgement instead of audio, so `generateSpeech` rejects this option.      |
+| speech        | `callbackMethod` | HTTP method by which the callback request will be made (POST or PUT).                                                                                                                        |
+| speech        | `expressivity`   | Flux TTS only (beta): delivery register from -2 (calm) to 2 (animated).                                                                                                                      |
+| speech        | `mipOptOut`      | Opts out requests from the Deepgram Model Improvement Program.                                                                                                                               |
+| speech        | `tag`            | Label your requests for the purpose of identification during usage reporting.                                                                                                                |
+| transcription | `language`       | Language to use for transcription. If not specified, Deepgram defaults to English. Use `detectLanguage: true` to enable automatic language detection.                                        |
+| transcription | `detectLanguage` | Whether to enable automatic language detection. When true, Deepgram will detect the language of the audio.                                                                                   |
+| transcription | `smartFormat`    | Whether to use smart formatting, which formats written-out numbers, dates, times, etc.                                                                                                       |
+| transcription | `punctuate`      | Whether to add punctuation to the transcript.                                                                                                                                                |
+| transcription | `paragraphs`     | Whether to format the transcript into paragraphs.                                                                                                                                            |
+| transcription | `summarize`      | Whether to generate a summary of the transcript. Use 'v2' for the latest version or false to disable.                                                                                        |
+| transcription | `topics`         | Whether to identify topics in the transcript.                                                                                                                                                |
+| transcription | `intents`        | Whether to identify intents in the transcript.                                                                                                                                               |
+| transcription | `sentiment`      | Whether to analyze sentiment in the transcript.                                                                                                                                              |
+| transcription | `detectEntities` | Whether to detect and tag named entities in the transcript.                                                                                                                                  |
+| transcription | `redact`         | Specify terms or patterns to redact from the transcript. Can be a string or array of strings.                                                                                                |
+| transcription | `replace`        | Find and replace terms in the transcript, as `find:replacement`.                                                                                                                             |
+| transcription | `search`         | Term or phrase to search for in the transcript.                                                                                                                                              |
+| transcription | `keyterm`        | Key terms to boost recognition of. Each list entry is sent as a separate `keyterm` parameter; a single string is one term.                                                                   |
+| transcription | `diarize`        | Whether to identify different speakers in the audio.                                                                                                                                         |
+| transcription | `utterances`     | Whether to segment the transcript into utterances.                                                                                                                                           |
+| transcription | `uttSplit`       | Minimum duration of silence (in seconds) to trigger a new utterance.                                                                                                                         |
+| transcription | `fillerWords`    | Whether to include filler words (um, uh, etc.) in the transcript.                                                                                                                            |
+| transcription | `mipOptOut`      | Opts out requests from the Deepgram Model Improvement Program.                                                                                                                               |
+| transcription | `redactUsage`    | Store `[REDACTED]` in Deepgram's usage records in place of the user-supplied text parameters (such as `keyterm`, `replace` and `search`). Does not change the transcription or the response. |
+| transcription | `streaming`      | Options for live transcription over the /v1/listen (Nova) and /v2/listen (Flux) WebSockets.                                                                                                  |
 
 {/* model-capabilities:deepgram-provider-options:end */}

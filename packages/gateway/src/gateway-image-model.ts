@@ -135,6 +135,11 @@ export class GatewayImageModel implements ImageModelV4 {
 
       return {
         images: toImageModelImages(responseBody.images),
+        ...(responseBody.mediaTypes != null && {
+          mediaTypes: responseBody.mediaTypes.map(
+            mediaType => mediaType ?? undefined,
+          ),
+        }),
         ...(responseBody.isRetryable != null && {
           isRetryable: responseBody.isRetryable,
         }),
@@ -244,6 +249,7 @@ const gatewayImageResponseSchema = lazySchema(() =>
       // response is read (`experimental_binaryFields`), see
       // `toImageModelImages`.
       images: z.array(z.union([z.string(), z.instanceof(Uint8Array)])),
+      mediaTypes: z.optional(z.array(z.nullish(z.string()))),
       isRetryable: z.optional(z.boolean()),
       warnings: z.optional(z.array(gatewayImageWarningSchema())),
       providerMetadata: z.optional(

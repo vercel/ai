@@ -11,7 +11,7 @@ import { convertReadableStreamToArray } from '@ai-sdk/provider-utils/test';
 import { AmazonBedrockChatLanguageModel } from './amazon-bedrock-chat-language-model';
 import { beforeEach, describe, expect, vi, it } from 'vitest';
 import { injectFetchHeaders } from './inject-fetch-headers';
-import { anthropicTools, prepareTools } from '@ai-sdk/anthropic/internal';
+import { prepareTools } from '@ai-sdk/anthropic/internal';
 import { z } from 'zod/v4';
 import fs from 'node:fs';
 
@@ -120,6 +120,23 @@ const customOpenaiSubstringGenerateUrl = `${baseUrl}/model/${encodeURIComponent(
   customOpenaiSubstringModelId,
 )}/converse`;
 
+const usErgoModelId = 'us.amazon.ergo-1.0';
+const usErgoGenerateUrl = `${baseUrl}/model/${encodeURIComponent(
+  usErgoModelId,
+)}/converse`;
+
+const globalErgoModelId = 'global.amazon.ergo-1.0';
+const globalErgoGenerateUrl = `${baseUrl}/model/${encodeURIComponent(
+  globalErgoModelId,
+)}/converse`;
+
+// not listed in the model catalog
+const ergoProfileArnModelId =
+  'arn:aws:bedrock:us-east-1:123456789012:inference-profile/global.amazon.ergo-1.0';
+const ergoProfileArnGenerateUrl = `${baseUrl}/model/${encodeURIComponent(
+  ergoProfileArnModelId,
+)}/converse`;
+
 const newerAnthropicModelId = 'anthropic.claude-sonnet-4-6-v1';
 const newerAnthropicGenerateUrl = `${baseUrl}/model/${encodeURIComponent(
   newerAnthropicModelId,
@@ -191,6 +208,9 @@ const server = createTestServer({
   [usOpenaiGenerateUrl]: {},
   [globalOpenaiGenerateUrl]: {},
   [customOpenaiSubstringGenerateUrl]: {},
+  [usErgoGenerateUrl]: {},
+  [globalErgoGenerateUrl]: {},
+  [ergoProfileArnGenerateUrl]: {},
   [newerAnthropicGenerateUrl]: {},
   [haiku45AnthropicGenerateUrl]: {},
   [nativeStructuredOutputAnthropicGenerateUrl]: {},
@@ -292,6 +312,13 @@ const openaiModel = new AmazonBedrockChatLanguageModel(openaiModelId, {
   generateId: () => 'test-id',
 });
 
+const ergoModel = new AmazonBedrockChatLanguageModel(globalErgoModelId, {
+  baseUrl: () => baseUrl,
+  headers: {},
+  fetch: fakeFetchWithAuth,
+  generateId: () => 'test-id',
+});
+
 const legacyAnthropic35Model = new AmazonBedrockChatLanguageModel(
   anthropicModelId,
   {
@@ -334,16 +361,6 @@ const haiku45AnthropicModel = new AmazonBedrockChatLanguageModel(
 
 const nativeStructuredOutputAnthropicModel = new AmazonBedrockChatLanguageModel(
   nativeStructuredOutputAnthropicModelId,
-  {
-    baseUrl: () => baseUrl,
-    headers: {},
-    fetch: fakeFetchWithAuth,
-    generateId: () => 'test-id',
-  },
-);
-
-const opusAnthropicModel = new AmazonBedrockChatLanguageModel(
-  opusAnthropicModelId,
   {
     baseUrl: () => baseUrl,
     headers: {},
@@ -6552,19 +6569,18 @@ describe('doGenerate', () => {
           type: 'unsupported',
           feature: 'temperature',
           details:
-            'temperature is not supported by this OpenAI model on the Converse API',
+            'temperature is not supported by this model on the Converse API',
         },
         {
           type: 'unsupported',
           feature: 'topP',
-          details:
-            'topP is not supported by this OpenAI model on the Converse API',
+          details: 'topP is not supported by this model on the Converse API',
         },
         {
           type: 'unsupported',
           feature: 'stopSequences',
           details:
-            'stopSequences is not supported by this OpenAI model on the Converse API',
+            'stopSequences is not supported by this model on the Converse API',
         },
       ]);
     },
@@ -6601,7 +6617,7 @@ describe('doGenerate', () => {
         type: 'unsupported',
         feature: 'temperature',
         details:
-          'temperature is not supported by this OpenAI model on the Converse API',
+          'temperature is not supported by this model on the Converse API',
       },
     ]);
   });
@@ -6635,10 +6651,112 @@ describe('doGenerate', () => {
         type: 'unsupported',
         feature: 'stopSequences',
         details:
-          'stopSequences is not supported by this OpenAI model on the Converse API',
+          'stopSequences is not supported by this model on the Converse API',
       },
     ]);
   });
+
+  it.each([
+    [usErgoModelId, usErgoGenerateUrl],
+    [globalErgoModelId, globalErgoGenerateUrl],
+    [ergoProfileArnModelId, ergoProfileArnGenerateUrl],
+  ])(
+    'maps maxReasoningEffort to nested reasoning.effort for Amazon Ergo model %s (generate)',
+    async (ergoModelId, ergoGenerateUrl) => {
+      server.urls[ergoGenerateUrl].response = {
+        type: 'json-value',
+        body: {
+          output: {
+            message: { content: [{ text: 'Hello' }], role: 'assistant' },
+          },
+          stopReason: 'end_turn',
+          usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+        },
+      };
+
+      const ergoProfileModel = new AmazonBedrockChatLanguageModel(ergoModelId, {
+        baseUrl: () => baseUrl,
+        headers: {},
+        fetch: fakeFetchWithAuth,
+        generateId: () => 'test-id',
+      });
+
+      await ergoProfileModel.doGenerate({
+        prompt: TEST_PROMPT,
+        providerOptions: {
+          amazonBedrock: {
+            reasoningConfig: {
+              maxReasoningEffort: 'xhigh',
+            },
+          },
+        },
+      });
+
+      const requestBody = await server.calls[0].requestBodyJson;
+      expect(requestBody.additionalModelRequestFields).toStrictEqual({
+        reasoning: { effort: 'xhigh' },
+      });
+    },
+  );
+
+  it.each([
+    [usErgoModelId, usErgoGenerateUrl],
+    [globalErgoModelId, globalErgoGenerateUrl],
+    [ergoProfileArnModelId, ergoProfileArnGenerateUrl],
+  ])(
+    'strips unsupported sampling settings for Amazon Ergo model %s',
+    async (ergoModelId, ergoGenerateUrl) => {
+      server.urls[ergoGenerateUrl].response = {
+        type: 'json-value',
+        body: {
+          output: {
+            message: { content: [{ text: 'Hello' }], role: 'assistant' },
+          },
+          stopReason: 'end_turn',
+          usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+        },
+      };
+
+      const ergoProfileModel = new AmazonBedrockChatLanguageModel(ergoModelId, {
+        baseUrl: () => baseUrl,
+        headers: {},
+        fetch: fakeFetchWithAuth,
+        generateId: () => 'test-id',
+      });
+
+      const result = await ergoProfileModel.doGenerate({
+        prompt: TEST_PROMPT,
+        temperature: 0.5,
+        topP: 0.5,
+        stopSequences: ['END'],
+        maxOutputTokens: 8192,
+      });
+
+      const requestBody = await server.calls[0].requestBodyJson;
+      expect(requestBody.inferenceConfig).toStrictEqual({
+        maxTokens: 8192,
+      });
+      expect(result.warnings).toStrictEqual([
+        {
+          type: 'unsupported',
+          feature: 'temperature',
+          details:
+            'temperature is not supported by this model on the Converse API',
+        },
+        {
+          type: 'unsupported',
+          feature: 'topP',
+          details: 'topP is not supported by this model on the Converse API',
+        },
+        {
+          type: 'unsupported',
+          feature: 'stopSequences',
+          details:
+            'stopSequences is not supported by this model on the Converse API',
+        },
+      ]);
+    },
+  );
 
   it('should pass maxReasoningEffort as output_config.effort for Anthropic models (generate)', async () => {
     prepareJsonFixtureResponse('amazon-bedrock-text');
@@ -7072,29 +7190,29 @@ describe('doGenerate', () => {
     },
   );
 
-  it.each([
+  it.each<{
+    providerOptionsName: string;
+    providerOptions: SharedV4ProviderOptions;
+  }>([
     {
       providerOptionsName: 'amazonBedrock',
       providerOptions: {
         amazonBedrock: { structuredOutputMode: 'jsonTool' },
-      } as SharedV4ProviderOptions,
+      },
     },
     {
       providerOptionsName: 'legacy bedrock',
       providerOptions: {
         bedrock: { structuredOutputMode: 'jsonTool' },
-      } as SharedV4ProviderOptions,
+      },
     },
     {
       providerOptionsName: 'anthropic',
       providerOptions: {
         anthropic: { structuredOutputMode: 'jsonTool' },
-      } as SharedV4ProviderOptions,
+      },
     },
-  ] satisfies Array<{
-    providerOptionsName: string;
-    providerOptions: SharedV4ProviderOptions;
-  }>)(
+  ])(
     'should force the json tool wire format with $providerOptionsName provider options',
     async ({ providerOptions }) => {
       server.urls[newerAnthropicGenerateUrl].response = {
@@ -9453,6 +9571,81 @@ describe('doGenerate', () => {
         details:
           'reasoning "none" is not directly supported by this model. mapped to effort "low".',
       });
+    });
+
+    it.each(['low', 'medium', 'high', 'xhigh', 'max'] as const)(
+      'should map reasoning "%s" directly to nested reasoning.effort for Amazon Ergo',
+      async reasoning => {
+        server.urls[globalErgoGenerateUrl].response = simpleResponse;
+
+        const result = await ergoModel.doGenerate({
+          prompt: TEST_PROMPT,
+          reasoning,
+        });
+
+        const requestBody = await server.calls[0].requestBodyJson;
+        expect(requestBody.additionalModelRequestFields).toStrictEqual({
+          reasoning: { effort: reasoning },
+        });
+        expect(result.warnings).toEqual([]);
+      },
+    );
+
+    // Amazon Ergo always reasons and rejects the 'none' and 'minimal' efforts.
+    it.each(['none', 'minimal'] as const)(
+      'should map reasoning "%s" to the lowest effort for Amazon Ergo',
+      async reasoning => {
+        server.urls[globalErgoGenerateUrl].response = simpleResponse;
+
+        const result = await ergoModel.doGenerate({
+          prompt: TEST_PROMPT,
+          reasoning,
+        });
+
+        const requestBody = await server.calls[0].requestBodyJson;
+        expect(requestBody.additionalModelRequestFields).toStrictEqual({
+          reasoning: { effort: 'low' },
+        });
+        expect(result.warnings).toEqual([
+          {
+            type: 'compatibility',
+            feature: 'reasoning',
+            details: `reasoning "${reasoning}" is not directly supported by this model. mapped to effort "low".`,
+          },
+        ]);
+      },
+    );
+
+    it('should keep a requested reasoning summary when mapping reasoning for Amazon Ergo', async () => {
+      server.urls[globalErgoGenerateUrl].response = simpleResponse;
+
+      const result = await ergoModel.doGenerate({
+        prompt: TEST_PROMPT,
+        reasoning: 'high',
+        providerOptions: {
+          amazonBedrock: {
+            additionalModelRequestFields: { reasoning: { summary: 'auto' } },
+          },
+        },
+      });
+
+      const requestBody = await server.calls[0].requestBodyJson;
+      expect(requestBody.additionalModelRequestFields).toStrictEqual({
+        reasoning: { summary: 'auto', effort: 'high' },
+      });
+      expect(result.warnings).toEqual([]);
+    });
+
+    it('should not send a reasoning effort for Amazon Ergo without a reasoning setting', async () => {
+      server.urls[globalErgoGenerateUrl].response = simpleResponse;
+
+      const result = await ergoModel.doGenerate({
+        prompt: TEST_PROMPT,
+      });
+
+      const requestBody = await server.calls[0].requestBodyJson;
+      expect(requestBody.additionalModelRequestFields).toBeUndefined();
+      expect(result.warnings).toEqual([]);
     });
   });
 });

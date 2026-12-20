@@ -1,5 +1,155 @@
 # @ai-sdk/azure
 
+## 4.0.149
+
+### Patch Changes
+
+- 293c920: fix(azure): read `imageDetail` on image parts under both `providerOptions.azure` and `providerOptions.openai` for Azure OpenAI models
+- Updated dependencies [293c920]
+  - @ai-sdk/openai@4.0.141
+
+## 4.0.148
+
+### Patch Changes
+
+- Updated dependencies [a32f3bd]
+- Updated dependencies [d4d07c1]
+- Updated dependencies [38a108e]
+  - @ai-sdk/openai@4.0.140
+  - @ai-sdk/provider-utils@5.0.96
+  - @ai-sdk/deepseek@3.0.102
+
+## 4.0.147
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - @ai-sdk/openai@4.0.139
+  - @ai-sdk/deepseek@3.0.101
+  - @ai-sdk/provider-utils@5.0.95
+
+## 4.0.146
+
+### Patch Changes
+
+- 16e035b: fix(azure): route mai-transcribe-2.5 to the Azure Speech API
+- Updated dependencies [9d97319]
+  - @ai-sdk/openai@4.0.138
+
+## 4.0.145
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [ea7d695]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+  - @ai-sdk/deepseek@3.0.100
+  - @ai-sdk/openai@4.0.137
+
+## 4.0.144
+
+### Patch Changes
+
+- 96cfeda: fix(azure): read `promptCacheBreakpoint` on messages and content parts under both `providerOptions.azure` and `providerOptions.openai` for Azure OpenAI models. Responses models ignored a breakpoint under `openai`, and chat models ignored one under `azure`, so the breakpoint was not sent.
+- Updated dependencies [96cfeda]
+- Updated dependencies [8f41a51]
+  - @ai-sdk/openai@4.0.136
+
+## 4.0.143
+
+### Patch Changes
+
+- caf9e56: Add model-aware typed `providerOptions` across all model types for Tier 2 providers.
+- Updated dependencies [0aa9b3f]
+- Updated dependencies [7827ef1]
+- Updated dependencies [caf9e56]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/openai@4.0.135
+  - @ai-sdk/deepseek@3.0.99
+  - @ai-sdk/provider-utils@5.0.93
+
+## 4.0.142
+
+### Patch Changes
+
+- Updated dependencies [958a7bf]
+- Updated dependencies [9ac8756]
+- Updated dependencies [d18fcc9]
+- Updated dependencies [ae3beec]
+- Updated dependencies [d3ac4a7]
+- Updated dependencies [6cba764]
+- Updated dependencies [d3ac4a7]
+- Updated dependencies [9019102]
+  - @ai-sdk/openai@4.0.134
+  - @ai-sdk/provider-utils@5.0.92
+  - @ai-sdk/deepseek@3.0.98
+
+## 4.0.141
+
+### Patch Changes
+
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/provider-utils@5.0.91
+  - @ai-sdk/deepseek@3.0.97
+  - @ai-sdk/openai@4.0.133
+
+## 4.0.140
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+  - @ai-sdk/deepseek@3.0.96
+  - @ai-sdk/openai@4.0.132
+
+## 4.0.139
+
+### Patch Changes
+
+- Updated dependencies [4c55494]
+  - @ai-sdk/deepseek@3.0.95
+  - @ai-sdk/openai@4.0.131
+  - @ai-sdk/provider-utils@5.0.89
+
+## 4.0.138
+
+### Patch Changes
+
+- Updated dependencies [710c9e5]
+  - @ai-sdk/openai@4.0.130
+
+## 4.0.137
+
+### Patch Changes
+
+- Updated dependencies [52a423f]
+  - @ai-sdk/deepseek@3.0.94
+  - @ai-sdk/openai@4.0.129
+  - @ai-sdk/provider-utils@5.0.88
+
+## 4.0.136
+
+### Patch Changes
+
+- Updated dependencies [968673e]
+  - @ai-sdk/openai@4.0.128
+
+## 4.0.135
+
+### Patch Changes
+
+- f958ef0: Promote `streamTranscription` (formerly `experimental_streamTranscribe`) and the `TranscriptionModelV4Stream*` provider types to stable, with deprecated experimental aliases for backwards compatibility.
+- Updated dependencies [c7c8c49]
+- Updated dependencies [8246e9a]
+- Updated dependencies [f958ef0]
+  - @ai-sdk/deepseek@3.0.93
+  - @ai-sdk/openai@4.0.127
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+
 ## 4.0.134
 
 ### Patch Changes

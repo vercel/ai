@@ -243,7 +243,7 @@ describe('doGenerate', () => {
       text: 'Hello from the AI SDK!',
     });
 
-    expect(customFetch.mock.calls[0]![0]).toBe(customUrl);
+    expect(customFetch.mock.calls[0][0]).toBe(customUrl);
   });
 
   it('should use a custom fetch implementation', async () => {
@@ -263,7 +263,7 @@ describe('doGenerate', () => {
     });
 
     expect(customFetch).toHaveBeenCalledOnce();
-    expect(customFetch.mock.calls[0]![0]).toBe(url);
+    expect(customFetch.mock.calls[0][0]).toBe(url);
   });
 
   it('should return base64 audio data', async () => {
