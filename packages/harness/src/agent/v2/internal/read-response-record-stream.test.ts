@@ -183,8 +183,8 @@ describe('readResponseRecordStream', () => {
     const get = vi.spyOn(world.streams, 'get').mockResolvedValueOnce(
       new ReadableStream({
         start(controller) {
-          controller.enqueue(data[0]!.data);
-          controller.enqueue(data[1]!.data.slice(0, -1));
+          controller.enqueue(data[0].data);
+          controller.enqueue(data[1].data.slice(0, -1));
           controller.close();
         },
       }),
