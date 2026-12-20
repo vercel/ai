@@ -11,10 +11,13 @@ import {
   createTraceTreeReporter,
 } from '@ai-sdk/harness/agent';
 import { pi } from '@ai-sdk/harness-pi';
+import { resumeVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
 import type { InferUITools, UIMessage } from 'ai';
 
 export const weatherPiHarnessAgent = new HarnessAgent({
   harness: pi,
+  getSandboxSession: ({ sandboxId }) =>
+    resumeVercelNetworkSandboxSession({ sandboxId }),
   instructions: weatherInstructions,
   skills: [weatherForecastSkill, weatherCodesSkill],
   tools: { get_weather: weatherTool },
@@ -27,7 +30,6 @@ export const weatherPiHarnessAgent = new HarnessAgent({
       });
     },
   },
-  debug: { enabled: true },
   telemetry: {
     integrations: [
       createTraceTreeReporter(),

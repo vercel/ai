@@ -125,7 +125,8 @@ export const gatewayProviderOptions = {
       description: 'Automatic prompt cache breakpoint placement (`auto`).',
     },
     serviceTier: {
-      description: 'Unified service tier (`flex` or `priority`).',
+      description:
+        'Unified service tier (`flex`, `priority`, or its alias `fast`).',
     },
     speed: {
       description: 'Request fast-mode routing (`fast`) when supported.',

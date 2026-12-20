@@ -1,5 +1,31 @@
 # @ai-sdk/cartesia
 
+## 3.0.91
+
+### Patch Changes
+
+- Updated dependencies [d4d07c1]
+- Updated dependencies [38a108e]
+  - @ai-sdk/provider-utils@5.0.96
+
+## 3.0.90
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - @ai-sdk/provider-utils@5.0.95
+
+## 3.0.89
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [ea7d695]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+
 ## 3.0.88
 
 ### Patch Changes

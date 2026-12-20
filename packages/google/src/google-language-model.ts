@@ -436,6 +436,9 @@ export class GoogleLanguageModel implements LanguageModelV4 {
         tools: googleTools,
         toolConfig,
         cachedContent: googleOptions?.cachedContent,
+        ...(googleOptions?.cacheControl != null && {
+          cacheControl: googleOptions.cacheControl,
+        }),
         labels: googleOptions?.labels,
         serviceTier: bodyServiceTier,
         ...(googleOptions?.continuationToken != null && {

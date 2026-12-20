@@ -11,6 +11,17 @@ import {
 import { gatewayModelCapabilities } from './index';
 
 describe('gatewayModelCapabilities', () => {
+  it('preserves the Gemini Helium aspect ratio restriction on Google', () => {
+    const model = gatewayModelCapabilities('google/gemini-helium');
+    expect(model?.endpoints.language?.providerOptions).toMatchObject({
+      google: {
+        imageConfig: {
+          condition: expect.stringContaining('does not support aspectRatio'),
+        },
+      },
+    });
+  });
+
   it('exposes each model through its operation with public capabilities and resolved options', () => {
     const internalFields = [
       'overrides',
@@ -113,7 +124,7 @@ describe('gatewayModelCatalog', () => {
     }
 
     expect(Object.keys(gatewayModelCatalog).length).toBe(allIds.size);
-    expect(allIds.size).toBe(535);
+    expect(allIds.size).toBe(541);
     for (const id of Object.keys(gatewayModelCatalog)) {
       expect(allIds.has(id), `extra catalog entry ${id}`).toBe(true);
     }
@@ -404,6 +415,7 @@ describe('gatewayModelCatalog', () => {
 
       for (const id of [
         'typesafe-ai/jev',
+        'typesafe-ai/jev-1.16.0',
         'microsoft/decision-1.1',
         'modaic/mo',
         'nace-ai/drex-max-v1.2',

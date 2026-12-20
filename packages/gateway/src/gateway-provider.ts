@@ -18,6 +18,7 @@ import { asGatewayError, GatewayAuthenticationError } from './errors';
 import {
   GATEWAY_AUTH_METHOD_HEADER,
   VERCEL_AI_GATEWAY_TEAM_HEADER,
+  VERCEL_OIDC_TOKEN_HEADER,
 } from './gateway-headers';
 import { parseAuthMethod } from './errors/parse-auth-method';
 import {
@@ -65,7 +66,11 @@ import {
 } from './gateway-realtime-model-settings';
 import type { GatewayVideoModelId } from './gateway-video-model-settings';
 import { gatewayTools } from './gateway-tools';
-import { getVercelOidcToken, getVercelRequestId } from './vercel-environment';
+import {
+  getVercelOidcToken,
+  getVercelRequestId,
+  getVercelRuntimeOidcToken,
+} from './vercel-environment';
 import type { GatewayModelId } from './gateway-language-model-settings';
 import {
   InvalidArgumentError,
@@ -464,6 +469,16 @@ export interface GatewayProviderSettings {
 }
 
 const AI_GATEWAY_PROTOCOL_VERSION = '0.0.1';
+const DEFAULT_GATEWAY_ORIGIN = 'https://ai-gateway.vercel.sh';
+const DEFAULT_GATEWAY_BASE_URL = `${DEFAULT_GATEWAY_ORIGIN}/v4/ai`;
+
+function isDefaultGatewayOrigin(baseURL: string): boolean {
+  try {
+    return new URL(baseURL).origin === DEFAULT_GATEWAY_ORIGIN;
+  } catch {
+    return false;
+  }
+}
 
 /** Response shape of `POST /v1/realtime/client-secrets`. `expiresAt` is epoch seconds. */
 const gatewayClientSecretResponseSchema = lazySchema(() =>
@@ -488,18 +503,25 @@ export function createGateway(
   let lastFetchTime = 0;
 
   const baseURL =
-    withoutTrailingSlash(options.baseURL) ??
-    'https://ai-gateway.vercel.sh/v4/ai';
+    withoutTrailingSlash(options.baseURL) ?? DEFAULT_GATEWAY_BASE_URL;
+  const attachVercelOidcHeader = isDefaultGatewayOrigin(baseURL);
 
   const createAuthHeaders = (auth: {
     token: string;
     authMethod: 'api-key' | 'oidc';
-  }) =>
-    withUserAgentSuffix(
+  }) => {
+    const oidcToken = attachVercelOidcHeader
+      ? auth.authMethod === 'oidc'
+        ? auth.token
+        : getVercelRuntimeOidcToken()
+      : undefined;
+
+    return withUserAgentSuffix(
       {
         Authorization: `Bearer ${auth.token}`,
         'ai-gateway-protocol-version': AI_GATEWAY_PROTOCOL_VERSION,
         [GATEWAY_AUTH_METHOD_HEADER]: auth.authMethod,
+        ...(oidcToken != null ? { [VERCEL_OIDC_TOKEN_HEADER]: oidcToken } : {}),
         ...(options.teamIdOrSlug != null
           ? { [VERCEL_AI_GATEWAY_TEAM_HEADER]: options.teamIdOrSlug }
           : {}),
@@ -507,6 +529,7 @@ export function createGateway(
       },
       `ai-sdk-gateway/${VERSION}`,
     );
+  };
 
   const getHeaders = async (
     onResolved?: (headers: Record<string, string | undefined>) => void,

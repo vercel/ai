@@ -1,5 +1,94 @@
 # @ai-sdk/harness-codex
 
+## 2.0.8
+
+### Patch Changes
+
+- Updated dependencies [8dd6b7c]
+  - @ai-sdk/harness@2.0.8
+
+## 2.0.7
+
+### Patch Changes
+
+- fd62755: chore(harness-codex): use new `createCredentialRequestTransformations()` function instead of custom logic
+- 4a02566: fix(harness-codex): limit AI Gateway credential brokering to Responses API requests and model discovery.
+- Updated dependencies [fd62755]
+- Updated dependencies [86fbde9]
+  - @ai-sdk/harness@2.0.7
+
+## 2.0.6
+
+### Patch Changes
+
+- e943512: fix(harness-codex): restore login / subscription auth support and fix Windows keyring path hashing
+- 701e77f: feat(harness-codex): support `deferLoading` on `tools` and `mcpServers`
+- facf5c3: fix(harness-codex): fix `backgroundTerminals` and `subAgents` support via new opt-in harness adapter settings, with full-turn lifecycle handling
+- de879ee: feat(harness-codex): forward subagent activity notifications as raw stream parts
+- Updated dependencies [d4d07c1]
+- Updated dependencies [13b0b61]
+- Updated dependencies [38a108e]
+- Updated dependencies [20df747]
+  - @ai-sdk/provider-utils@5.0.96
+  - @ai-sdk/harness@2.0.6
+  - @ai-sdk/mcp@2.0.119
+
+## 2.0.5
+
+### Patch Changes
+
+- Updated dependencies [4ed66cc]
+  - @ai-sdk/harness@2.0.5
+
+## 2.0.4
+
+### Patch Changes
+
+- Updated dependencies [af18c7a]
+  - @ai-sdk/harness@2.0.4
+
+## 2.0.3
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - @ai-sdk/harness@2.0.3
+  - @ai-sdk/mcp@2.0.118
+  - @ai-sdk/provider-utils@5.0.95
+
+## 2.0.2
+
+### Patch Changes
+
+- Updated dependencies [a31efcf]
+- Updated dependencies [35f1d45]
+- Updated dependencies [e531299]
+  - @ai-sdk/harness@2.0.2
+
+## 2.0.1
+
+### Patch Changes
+
+- @ai-sdk/harness@2.0.1
+
+## 2.0.0
+
+### Major Changes
+
+- 759022f: feat(harness): migrate adapter to new `HarnessV2` specification and support durable execution
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [ea7d695]
+- Updated dependencies [759022f]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+  - @ai-sdk/harness@2.0.0
+  - @ai-sdk/mcp@2.0.117
+
 ## 1.0.213
 
 ### Patch Changes

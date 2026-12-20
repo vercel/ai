@@ -2,7 +2,7 @@ import ChatIdProvider from '@/components/chat-id-provider';
 import ACPHarnessChat from '@/components/acp-harness-chat';
 
 export const metadata = {
-  title: 'fx — AI SDK Checkout',
+  title: 'fx — AI SDK Coding',
 };
 
 const STORAGE_KEY = 'harness-fx-ai-sdk-coding-chat-id';
@@ -12,7 +12,7 @@ export default function FxAiSdkCodingPage() {
     <ChatIdProvider storageKey={STORAGE_KEY}>
       <ACPHarnessChat
         apiRoute="/api/harness/fx/ai-sdk-coding"
-        exampleLabel="AI SDK Checkout"
+        exampleLabel="AI SDK Coding"
         harnessLabel="fx"
       />
     </ChatIdProvider>

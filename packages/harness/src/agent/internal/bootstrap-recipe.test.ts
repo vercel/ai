@@ -123,6 +123,7 @@ describe('applyBootstrapRecipe', () => {
   }): {
     session: SandboxSession;
     readTextFile: ReturnType<typeof vi.fn>;
+    stat: ReturnType<typeof vi.fn>;
     writeTextFile: ReturnType<typeof vi.fn>;
     run: ReturnType<typeof vi.fn>;
   } {
@@ -133,6 +134,12 @@ describe('applyBootstrapRecipe', () => {
     });
     const readTextFile = vi.fn(async (args: { path: string }) => {
       if (args.path === markerPath && opts?.markerExists) return '';
+      return null;
+    });
+    const stat = vi.fn(async (args: { path: string }) => {
+      if (args.path === markerPath && opts?.markerExists) {
+        return { type: 'file', size: 0 };
+      }
       return null;
     });
     const writeTextFile = vi.fn(async (_args: { path: string }) => {});
@@ -164,10 +171,11 @@ describe('applyBootstrapRecipe', () => {
     const session = {
       description: 'mock',
       readTextFile,
+      stat,
       writeTextFile,
       run,
     } as unknown as SandboxSession;
-    return { session, readTextFile, writeTextFile, run };
+    return { session, readTextFile, stat, writeTextFile, run };
   }
 
   it('skips when the marker file is present', async () => {

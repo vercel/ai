@@ -1,163 +1,52 @@
-import {
-  HarnessAgent,
-  type HarnessAgentAdapter,
-  type HarnessAgentSettings,
-} from '@ai-sdk/harness/agent';
-import type { HarnessV1QuestionsToolOutput } from '@ai-sdk/harness';
-import type { SandboxChannelReconnectOptions } from '@ai-sdk/harness/utils';
-import type { InferToolInput, InferToolOutput } from '@ai-sdk/provider-utils';
-import { assertType, describe, expectTypeOf, test } from 'vitest';
+import type { HarnessV2 } from '@ai-sdk/harness';
+import { describe, expectTypeOf, test } from 'vitest';
 import {
   claudeCode,
   createClaudeCode,
+  type ClaudeCodeAutoModeConfig,
   type ClaudeCodeHarnessSettings,
 } from './index';
 
-/*
- * Regression guard for the harness Zod compatibility contract: a concrete
- * `HarnessV1` adapter (with its real, schema-typed `builtinTools`) must stay
- * assignable to the type `HarnessAgent` expects for its `harness` setting,
- * independent of which supported Zod version the consumer has installed. The
- * adapter's tool input schemas are normalized to `FlexibleSchema` by `tool()`,
- * so no concrete Zod-version type should leak into this surface.
- */
-describe('claudeCode ↔ HarnessAgent harness setting', () => {
-  test('claudeCode satisfies the HarnessAgent adapter constraint', () => {
-    expectTypeOf(claudeCode).toExtend<HarnessAgentAdapter<any>>();
-    expectTypeOf(createClaudeCode()).toExtend<HarnessAgentAdapter<any>>();
+describe('createClaudeCode types', () => {
+  test('createClaudeCode returns a HarnessV2 adapter', () => {
+    expectTypeOf(createClaudeCode()).toExtend<HarnessV2>();
+    expectTypeOf(claudeCode).toExtend<HarnessV2>();
   });
 
-  test('claudeCode is assignable to the HarnessAgent `harness` setting', () => {
-    assertType<HarnessAgentSettings['harness']>(claudeCode);
-    assertType<HarnessAgentSettings['harness']>(createClaudeCode());
-  });
-
-  test('the constructor generic constraint accepts claudeCode', () => {
-    // Mirrors `HarnessAgent`'s `THarness extends HarnessAgentAdapter<any>`.
-    const acceptsHarness = <THarness extends HarnessAgentAdapter<any>>(
-      harness: THarness,
-    ): THarness => harness;
-
-    assertType<typeof claudeCode>(acceptsHarness(claudeCode));
-  });
-
-  test('new built-in tool inputs retain their schema types', () => {
-    assertType<InferToolInput<typeof claudeCode.builtinTools.ListAgents>>({
-      channel: 'reviewers',
-      q: 'available',
-    });
-    assertType<InferToolOutput<typeof claudeCode.builtinTools.ListAgents>>({
-      listing: 'reviewer',
-    });
-    assertType<InferToolInput<typeof claudeCode.builtinTools.CronCreate>>({
-      cron: '0 9 * * *',
-      prompt: 'Prepare the daily summary.',
-      recurring: true,
-    });
-    assertType<InferToolInput<typeof claudeCode.builtinTools.SendMessage>>({
-      to: 'reviewer',
-      message: {
-        type: 'plan_approval_response',
-        request_id: 'request-1',
-        approve: false,
-        feedback: 'Add a regression test.',
+  test('createClaudeCode accepts boolean or object autoMode', () => {
+    expectTypeOf<ClaudeCodeHarnessSettings['autoMode']>().toEqualTypeOf<
+      ClaudeCodeAutoModeConfig | undefined
+    >();
+    expectTypeOf(createClaudeCode({ autoMode: true })).toExtend<HarnessV2>();
+    createClaudeCode({ autoMode: false });
+    createClaudeCode({
+      autoMode: {
+        enabled: true,
+        additionalDirectories: ['/shared'],
       },
     });
-  });
-
-  test('ListAgents can be disabled without a type cast', () => {
-    new HarnessAgent({
-      harness: claudeCode,
-      inactiveTools: ['ListAgents'],
-    });
-  });
-
-  test('the question tool retains its output type', () => {
-    expectTypeOf<
-      InferToolOutput<typeof claudeCode.builtinTools.askUserQuestions>
-    >().toEqualTypeOf<HarnessV1QuestionsToolOutput>();
-  });
-
-  test('canonical and legacy MCP names remain available', () => {
-    assertType(claudeCode.builtinTools.ListMcpResources);
-    assertType(claudeCode.builtinTools.ListMcpResourcesTool);
-    assertType(claudeCode.builtinTools.ReadMcpResource);
-    assertType(claudeCode.builtinTools.ReadMcpResourceTool);
-  });
-
-  test('createClaudeCode accepts environment configuration', () => {
-    expectTypeOf(
-      createClaudeCode({
-        env: { DEPLOYMENT_ENV: 'staging' },
-      }),
-    ).toExtend<HarnessAgentAdapter<any>>();
-  });
-
-  test('createClaudeCode accepts an optional boolean autoMode', () => {
-    expectTypeOf<ClaudeCodeHarnessSettings['autoMode']>().toEqualTypeOf<
-      boolean | undefined
-    >();
-    assertType<HarnessAgentSettings['harness']>(
-      createClaudeCode({ autoMode: true }),
-    );
-    createClaudeCode({ autoMode: false });
-    // @ts-expect-error - autoMode must be a boolean, not a permission mode
+    // @ts-expect-error - autoMode must be a boolean or config object, not a permission mode string
     createClaudeCode({ autoMode: 'auto' });
   });
 
-  test('createClaudeCode accepts asynchronous credential forwarding', () => {
-    expectTypeOf(
-      createClaudeCode({
-        credentialForwarding: async ({ credential }) => credential,
-      }),
-    ).toExtend<HarnessAgentAdapter<any>>();
-  });
-
-  test('createClaudeCode accepts skill overrides', () => {
-    const skillOverrides = {
-      'enabled-skill': 'on',
-      'name-only-skill': 'name-only',
-      'user-invocable-skill': 'user-invocable-only',
-      'disabled-skill': 'off',
-    } as const;
-
-    expectTypeOf(createClaudeCode({ skillOverrides })).toExtend<
-      HarnessAgentAdapter<any>
-    >();
-    // @ts-expect-error - Claude Code only accepts its supported skill override modes
-    createClaudeCode({ skillOverrides: { init: 'disabled' } });
-    // @ts-expect-error - arbitrary Claude Code settings are not part of this API
-    createClaudeCode({ settings: { skillOverrides: { init: 'off' } } });
-  });
-
-  test('createClaudeCode accepts question timeout and dynamic section settings', () => {
+  test('createClaudeCode accepts restored settings and deprecated additionalDirectories', () => {
     const settings: ClaudeCodeHarnessSettings = {
-      questionTimeoutMs: 600_000,
+      autoMode: { enabled: true, additionalDirectories: ['/opt/data'] },
+      additionalDirectories: ['/legacy'],
+      skillOverrides: { init: 'off', review: 'name-only' },
+      maxBudgetUsd: 2.5,
       excludeDynamicSections: true,
+      agentProgressSummaries: true,
+      forwardSubagentText: true,
+      env: { DEPLOYMENT_ENV: 'staging' },
     };
-    createClaudeCode(settings);
-    expectTypeOf(settings.questionTimeoutMs).toEqualTypeOf<
-      number | undefined
-    >();
-    expectTypeOf(settings.excludeDynamicSections).toEqualTypeOf<
-      boolean | undefined
-    >();
-  });
+    expectTypeOf(createClaudeCode(settings)).toExtend<HarnessV2>();
 
-  test('createClaudeCode accepts sandbox bridge connection settings', () => {
-    const settings: ClaudeCodeHarnessSettings = {
-      turnStartTimeoutMs: 60_000,
-      keepAliveMs: 100,
-      reconnect: {
-        maxElapsedMs: 120_000,
-        initialDelayMs: 100,
-        maxDelayMs: 5_000,
-      },
-    };
-    createClaudeCode(settings);
-    expectTypeOf(settings.keepAliveMs).toEqualTypeOf<number | undefined>();
-    expectTypeOf(settings.reconnect).toEqualTypeOf<
-      SandboxChannelReconnectOptions | undefined
-    >();
+    // @ts-expect-error - invalid skillOverrides value
+    createClaudeCode({ skillOverrides: { init: 'disabled' } });
+    // @ts-expect-error - maxTurns is not supported in V2
+    createClaudeCode({ maxTurns: 10 });
+    // @ts-expect-error - toolHints is not supported in V2
+    createClaudeCode({ toolHints: { lookup: { readOnly: true } } });
   });
 });

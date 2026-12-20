@@ -1048,6 +1048,18 @@ export const gatewayModelDefinitions = {
         },
       },
     },
+    'google/gemini-helium': {
+      providers: ['google', 'vertex'],
+      reasoning: true,
+      overrides: {
+        google: {
+          imageConfig: {
+            condition:
+              'The Gemini API accepts imageSize, but does not support aspectRatio for this model. Image generation was not verified. 8K imageSize is rejected by Gateway.',
+          },
+        },
+      },
+    },
     'google/gemini-4-neon': {
       providers: ['google', 'vertex'],
       reasoning: true,
@@ -1194,6 +1206,8 @@ export const gatewayModelDefinitions = {
     'mistral/ministral-14b': { providers: ['mistral'], reasoning: false },
     'mistral/ministral-3b': { providers: ['mistral'], reasoning: false },
     'mistral/ministral-8b': { providers: ['mistral'], reasoning: false },
+    'mistral/mistral-5-flash': { providers: ['mistral'], reasoning: true },
+    'mistral/mistral-5-nano': { providers: ['mistral'], reasoning: true },
     'mistral/mistral-large-3': { providers: ['mistral'], reasoning: false },
     'mistral/mistral-large-4': { providers: ['mistral'], reasoning: true },
     'mistral/mistral-medium-3.5': { providers: ['mistral'], reasoning: true },
@@ -2301,6 +2315,8 @@ export const gatewayModelDefinitions = {
     'perplexity/sonar': { providers: ['perplexity'], reasoning: true },
     'quiverai/arrow-2': { providers: ['quiverai'], reasoning: true },
     'quiverai/arrow-2-telos': { providers: ['quiverai'], reasoning: true },
+    'quiverai/arrow-2.5': { providers: ['quiverai'], reasoning: true },
+    'quiverai/arrow-2.5-telos': { providers: ['quiverai'], reasoning: true },
     'recursive/flint-v1.1': { providers: ['recursive'], reasoning: true },
     'reflection/beam': {
       providers: ['baseten', 'nebius', 'reflection', 'togetherai'],
@@ -2649,6 +2665,7 @@ export const gatewayModelDefinitions = {
     'typesafe-ai/jev': { providers: ['typesafe-ai'] },
     'typesafe-ai/jev-1.13.0': { providers: ['digitalocean', 'typesafe-ai'] },
     'typesafe-ai/jev-1.14.0': { providers: ['typesafe-ai'] },
+    'typesafe-ai/jev-1.16.0': { providers: ['typesafe-ai'] },
   },
   extraction: {
     'scaledown/extract-1': { providers: ['scaledown'] },

@@ -1,5 +1,54 @@
 # @ai-sdk/amazon-bedrock
 
+## 5.0.168
+
+### Patch Changes
+
+- Updated dependencies [293c920]
+  - @ai-sdk/openai@4.0.141
+
+## 5.0.167
+
+### Patch Changes
+
+- Updated dependencies [a32f3bd]
+- Updated dependencies [d4d07c1]
+- Updated dependencies [38a108e]
+  - @ai-sdk/openai@4.0.140
+  - @ai-sdk/provider-utils@5.0.96
+  - @ai-sdk/anthropic@4.0.125
+
+## 5.0.166
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - @ai-sdk/openai@4.0.139
+  - @ai-sdk/anthropic@4.0.124
+  - @ai-sdk/provider-utils@5.0.95
+
+## 5.0.165
+
+### Patch Changes
+
+- Updated dependencies [9d97319]
+- Updated dependencies [799c600]
+  - @ai-sdk/openai@4.0.138
+  - @ai-sdk/anthropic@4.0.123
+
+## 5.0.164
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [ea7d695]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+  - @ai-sdk/anthropic@4.0.122
+  - @ai-sdk/openai@4.0.137
+
 ## 5.0.163
 
 ### Patch Changes

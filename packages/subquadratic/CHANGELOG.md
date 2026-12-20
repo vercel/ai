@@ -1,5 +1,40 @@
 # @ai-sdk/subquadratic
 
+## 3.0.12
+
+### Patch Changes
+
+- 36252ae: feat(subquadratic): expose decision usage, including image token counts, in `providerMetadata.subquadratic.usage`
+
+## 3.0.11
+
+### Patch Changes
+
+- Updated dependencies [d4d07c1]
+- Updated dependencies [38a108e]
+  - @ai-sdk/provider-utils@5.0.96
+  - @ai-sdk/openai-compatible@3.0.109
+
+## 3.0.10
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - @ai-sdk/openai-compatible@3.0.108
+  - @ai-sdk/provider-utils@5.0.95
+
+## 3.0.9
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [ea7d695]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+  - @ai-sdk/openai-compatible@3.0.107
+
 ## 3.0.8
 
 ### Patch Changes

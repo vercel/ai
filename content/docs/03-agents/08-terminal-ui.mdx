@@ -17,7 +17,7 @@ rendering, tool cards, reasoning sections, scrolling, and tool approval prompts.
 
 Install `@ai-sdk/tui` alongside `ai` and the provider package you use:
 
-<Snippet text={`pnpm add @ai-sdk/tui ai @ai-sdk/openai`} prompt={false} />
+<Snippet text={`pnpm add @ai-sdk/tui ai @ai-sdk/openai zod`} prompt={false} />
 
 ## Running an Agent
 
@@ -53,7 +53,8 @@ await runAgentTUI({
 });
 ```
 
-`runAgentTUI` runs until the user exits with `Esc` or `Ctrl+C`.
+Save the example as `agent.mts` and set `OPENAI_API_KEY` in your environment.
+Run `pnpm dlx tsx agent.mts` and ask about the weather in a city. Press `Esc` or `Ctrl+C` to exit.
 
 ## Connecting to a Remote Agent
 

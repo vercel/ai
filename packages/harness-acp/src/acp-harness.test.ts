@@ -334,6 +334,12 @@ function fakeSandbox({
   const restricted = {
     readTextFile: async ({ path }: { path: string }) =>
       files[path] ?? storedFiles.get(path) ?? null,
+    stat: async ({ path }: { path: string }) => {
+      const content = files[path] ?? storedFiles.get(path);
+      return content == null
+        ? null
+        : { type: 'file' as const, size: content.length };
+    },
     writeTextFile: async ({
       path,
       content,
@@ -2847,7 +2853,7 @@ describe('createACP', () => {
       content:
         '---\n' +
         'name: release-notes\n' +
-        'description: Prepare release notes.\n' +
+        'description: "Prepare release notes."\n' +
         '---\n\n' +
         'Use active voice.',
     });
@@ -2911,7 +2917,7 @@ describe('createACP', () => {
       content:
         '---\n' +
         'name: release-notes\n' +
-        'description: Prepare concise release notes.\n' +
+        'description: "Prepare concise release notes."\n' +
         '---\n\n' +
         'Use active voice.',
     });

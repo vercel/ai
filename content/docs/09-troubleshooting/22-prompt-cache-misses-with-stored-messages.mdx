@@ -40,13 +40,41 @@ Use a column or attribute type that stores the JSON text as it was written.
 In Postgres, use `json` or `text` instead of `jsonb`.
 In DynamoDB, store the serialized message as a string instead of a map.
 
-This is the preferred solution, because the model receives the same messages as before.
-If you need `jsonb`, for example to index or query the stored messages, use the second solution.
+This is the preferred solution because the model sees the tool calls and results in their original key order.
+
+You can still index and query messages in Postgres with `jsonb`.
+For example, if `messages.body` is a `json` column, create an [expression index](https://www.postgresql.org/docs/current/indexes-expressional.html) on `body::jsonb`:
+
+```sql
+CREATE INDEX messages_body_idx ON messages USING gin ((body::jsonb));
+
+SELECT body FROM messages WHERE body::jsonb @> '{"role":"tool"}';
+```
+
+Use the cast in the filter and read the original `body` column when you load the conversation.
+Casting an existing `jsonb` value back to `json` cannot recover the original key order.
 
 ### 2. Sort the keys before the request is sent
 
-If you cannot change how the messages are stored, sort the keys of tool call inputs and JSON tool results in a [language model middleware](/docs/ai-sdk-core/middleware).
-The request text is then the same for every key order that the stored messages have:
+If you cannot change how you store messages, you can sort keys in [language model middleware](/docs/ai-sdk-core/middleware).
+Apply it on every request, including the first time you send a tool call or result back to the model.
+
+<Note type="warning">
+  Sorting tool call inputs can change the answers you get. Models can copy the
+  order of earlier calls and [write a `result` before working through the
+  `steps`](https://github.com/vercel/ai/issues/25698#issuecomment-7360200729).
+  Even with `strict: true`, [an Anthropic user reported incorrect field
+  values](https://github.com/vercel/ai/issues/25698#issuecomment-7426888762)
+  when the key order in the history differed from the schema.
+</Note>
+
+Sorting inputs can also reduce cache hits between steps of the same turn.
+[OpenAI can cache a tool call as the model generates it](https://github.com/vercel/ai/issues/25698#issuecomment-7355683577).
+If you send the arguments back in a different order on the next step, OpenAI cannot reuse those cached tokens.
+
+The example below sorts both tool call inputs and JSON tool results.
+If you already preserve the order of tool call inputs, omit the `message.role === 'assistant'` block to sort only the results.
+Sorting results alone cannot prevent a cache miss if the input keys also change order.
 
 ```ts filename="sort-tool-json-keys-middleware.ts"
 import type { LanguageModelMiddleware } from 'ai';
@@ -122,16 +150,7 @@ const model = wrapLanguageModel({
 });
 ```
 
-<Note type="warning">
-  Sorting changes the key order that the model sees in its earlier tool calls,
-  and models can repeat that order when they write later tool calls. If the
-  input schema of a tool depends on key order, for example a `reasoning`
-  property that the model should write before the other properties, change the
-  storage type instead. See the [measurements in the GitHub
-  issue](https://github.com/vercel/ai/issues/25698#issuecomment-7360200729).
-</Note>
-
-Conversations that are in progress when you add the middleware miss the cache once, because their earlier requests were sent with the unsorted keys.
+If you add the middleware to a conversation in progress, the first request can miss the cache where the key order changes.
 
 ## Finding where the prompt changes
 

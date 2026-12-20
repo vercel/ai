@@ -92,3 +92,28 @@ it('selects the right endpoint for non-language models and aliases', () => {
   expectTypeOf<'order'>().not.toExtend<Options<typeof live>>();
   expectTypeOf<'voice'>().toExtend<Options<typeof live, 'openai'>>();
 });
+
+it("suggests 'fast' as a service tier wherever 'priority' is supported", () => {
+  // Values the model doesn't support stay assignable but carry a brand that
+  // ranks them lower in suggestions; keep only the plain (suggested) values.
+  type Suggested<T> = T extends unknown
+    ? keyof T extends keyof string
+      ? T
+      : never
+    : never;
+  type SuggestedServiceTier<Model> = Suggested<
+    NonNullable<
+      NonNullable<InferModelProviderOptions<Model>['gateway']>['serviceTier']
+    >
+  >;
+  const flexAndPriority = gateway('openai/gpt-6-astra');
+  const priorityOnly = gateway('openai/gpt-4.1');
+  const flexOnly = gateway('openai/gpt-5-nano');
+  expectTypeOf<SuggestedServiceTier<typeof flexAndPriority>>().toEqualTypeOf<
+    'flex' | 'priority' | 'fast'
+  >();
+  expectTypeOf<SuggestedServiceTier<typeof priorityOnly>>().toEqualTypeOf<
+    'priority' | 'fast'
+  >();
+  expectTypeOf<SuggestedServiceTier<typeof flexOnly>>().toEqualTypeOf<'flex'>();
+});

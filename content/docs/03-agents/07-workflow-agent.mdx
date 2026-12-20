@@ -372,6 +372,14 @@ Tools without `'use step'` still work but run as regular in-memory functions wit
 
 Every tool receives the conversation as `messages` in the second argument of its `execute` function. When `execute` is a workflow step, its arguments are stored as the step input, so the whole conversation is stored again for every tool call. With long conversations or large attachments, this is most of what a run stores.
 
+<Note>
+  Tools and callbacks share a shallow-frozen `messages` array for each step or
+  replay batch. In-place operations such as `messages.reverse()` throw a
+  `TypeError` on the shared array. If this happens inside `execute`, the agent
+  reports a tool error. Use `[...messages].reverse()` instead. The copy still
+  shares the individual message objects, so treat those as read-only too.
+</Note>
+
 If your tools do not read `messages`, set `includeMessagesInToolExecution` to `false`. Tools then receive an empty `messages` array:
 
 ```ts
@@ -1134,7 +1142,18 @@ const agent = new WorkflowAgent({
 
 The limit applies to both `generate()` and `stream()`, including approved tool
 calls resumed from message history. It must be a positive integer. By default,
-all local calls execute concurrently; provider-executed tools are unaffected.
-You can also return the setting from `prepareCall` or pass it to `generate()` or
-`stream()`. Explicit call options take precedence over `prepareCall`, which takes
-precedence over the constructor default.
+new local calls execute concurrently, while approved calls resumed from history
+execute at most 16 at a time. Provider-executed tools are unaffected by the
+concurrency setting. You can also return the setting from `prepareCall` or pass
+it to `generate()` or `stream()`. Explicit call options take precedence over
+`prepareCall`, which takes precedence over the constructor default.
+
+A continuation can contain at most 1,000 tool approval responses in its final
+tool message. This includes approved, denied, duplicate, and provider-executed
+responses. Both `generate()` and `stream()` reject larger batches with an
+`InvalidArgumentError` before evaluating approvals, executing tools, or calling
+the model. The limit also applies when `toolCallConcurrency` is set explicitly.
+
+If you abort during replay, queued tools do not run. After in-flight calls
+settle, `onAbort` runs once. `generate()` rejects with the abort reason and
+`stream()` returns the conversation with cancellation results for skipped calls.
