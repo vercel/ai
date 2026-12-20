@@ -253,7 +253,7 @@ export async function embedMany<
         const hasInputByteLimit =
           maxInputBytesPerCall != null && maxInputBytesPerCall !== Infinity;
 
-        if (!hasEmbeddingLimit && !hasInputByteLimit) {
+        if (values.length > 0 && !hasEmbeddingLimit && !hasInputByteLimit) {
           const { embeddings, usage, warnings, response, providerMetadata } =
             await retry(async () => {
               const embedCallId = generateCallId();
