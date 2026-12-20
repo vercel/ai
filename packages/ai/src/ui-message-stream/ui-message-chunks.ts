@@ -167,6 +167,7 @@ export const uiMessageChunkSchema = lazySchema(() => {
       }),
       z.looseObject({
         type: z.literal('file'),
+        filename: z.optional(z.string()),
         url: z.string(),
         mediaType: z.string(),
         providerMetadata: z.optional(providerMetadataSchema),
@@ -402,6 +403,7 @@ export type UIMessageChunk<
     }
   | {
       type: 'file';
+      filename?: string;
       url: string;
       mediaType: string;
       providerMetadata?: ProviderMetadata;
