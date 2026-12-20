@@ -30,7 +30,7 @@ export function wrapGatewayError(error: unknown): unknown {
     return new AISDKError({
       name: 'GatewayError',
       message: isInvalidApiKey
-        ? `AI Gateway rejected the API key in AI_GATEWAY_API_KEY. Create a new key: ${createApiKeyURL}`
+        ? `AI Gateway rejected the API key. Check the apiKey option or AI_GATEWAY_API_KEY. Create a new key: ${createApiKeyURL}`
         : `AI Gateway API key not found. Set AI_GATEWAY_API_KEY. Create a key: ${createApiKeyURL}`,
       cause: error,
     });
@@ -39,8 +39,8 @@ export function wrapGatewayError(error: unknown): unknown {
   const message = isInvalidApiKey
     ? `\u001b[1m\u001b[31mAI Gateway rejected your API key.\u001b[0m
 
-The key in \u001b[33mAI_GATEWAY_API_KEY\u001b[0m is invalid or has been revoked.
-Create a new key and update the variable:
+The key provided through the \u001b[33mapiKey\u001b[0m option or \u001b[33mAI_GATEWAY_API_KEY\u001b[0m is invalid or has been revoked.
+Create a new key and update your configuration:
 \u001b[34m${createApiKeyURL}\u001b[0m
 
 `

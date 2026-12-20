@@ -72,6 +72,8 @@ describe('wrapGatewayError', () => {
       const wrapped = wrapGatewayError(original) as Error;
 
       expect(wrapped.message).toContain('AI Gateway rejected your API key.');
+      expect(wrapped.message).toContain('apiKey');
+      expect(wrapped.message).toContain('AI_GATEWAY_API_KEY');
       expect(wrapped.message).toContain('invalid or has been revoked');
       expect(wrapped.message).toContain(createKeyLink);
       expect(wrapped.message).not.toContain('not found');
@@ -102,6 +104,8 @@ describe('wrapGatewayError', () => {
       ) as Error;
 
       expect(wrapped.message).toContain('AI Gateway rejected the API key');
+      expect(wrapped.message).toContain('apiKey');
+      expect(wrapped.message).toContain('AI_GATEWAY_API_KEY');
     });
   });
 });
