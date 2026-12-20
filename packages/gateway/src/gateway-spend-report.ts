@@ -9,6 +9,7 @@ import {
 } from '@ai-sdk/provider-utils';
 import { z } from './zod';
 import { asGatewayError } from './errors';
+import { parseAuthMethod } from './errors/parse-auth-method';
 import type { GatewayConfig } from './gateway-config';
 
 export interface GatewaySpendReportParams {
@@ -76,6 +77,7 @@ export class GatewaySpendReport {
   async getSpendReport(
     params: GatewaySpendReportParams,
   ): Promise<GatewaySpendReportResponse> {
+    let headers: Record<string, string | undefined> | undefined;
     try {
       const baseUrl = new URL(this.config.baseURL);
 
@@ -105,12 +107,13 @@ export class GatewaySpendReport {
         searchParams.set('tags', params.tags.join(','));
       }
 
+      headers = this.config.headers
+        ? await resolve(this.config.headers)
+        : undefined;
       const { value } = await getFromApi({
         url: `${baseUrl.origin}/v1/report?${searchParams.toString()}`,
         validateUrl: false,
-        headers: this.config.headers
-          ? await resolve(this.config.headers)
-          : undefined,
+        headers,
         successfulResponseHandler: createJsonResponseHandler(
           gatewaySpendReportResponseSchema,
         ),
@@ -123,7 +126,7 @@ export class GatewaySpendReport {
 
       return value;
     } catch (error) {
-      throw await asGatewayError(error);
+      throw await asGatewayError(error, await parseAuthMethod(headers ?? {}));
     }
   }
 }

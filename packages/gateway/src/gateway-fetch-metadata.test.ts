@@ -238,7 +238,7 @@ describe('GatewayFetchMetadata', () => {
       server.urls['https://api.example.com/*'].response = {
         type: 'json-value',
         body: {
-          models: knownTypes.map((type, i) => ({
+          models: knownTypes.map(type => ({
             id: `model-${type}`,
             name: `Model ${type}`,
             specification: {
@@ -330,6 +330,35 @@ describe('GatewayFetchMetadata', () => {
         expect(authError.statusCode).toBe(401);
       }
     });
+
+    it.each([
+      ['api-key', 'invalid_api_key'],
+      ['oidc', 'invalid_oidc_token'],
+    ])(
+      'identifies rejected %s credentials from the request headers',
+      async (method, expected) => {
+        const metadata = createBasicMetadataFetcher({
+          headers: () => ({ 'ai-gateway-auth-method': method }),
+          fetch: async () =>
+            Response.json(
+              {
+                error: {
+                  type: 'authentication_error',
+                  message: 'Unauthorized',
+                },
+              },
+              { status: 401 },
+            ),
+        });
+
+        await expect(metadata.getAvailableModels()).rejects.toMatchObject({
+          credentialStatus: expected,
+        });
+        await expect(metadata.getCredits()).rejects.toMatchObject({
+          credentialStatus: expected,
+        });
+      },
+    );
 
     it('should convert API call errors to Gateway errors', async () => {
       server.urls['https://api.example.com/*'].response = {

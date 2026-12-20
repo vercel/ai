@@ -9,6 +9,7 @@ import {
 } from '@ai-sdk/provider-utils';
 import { z } from './zod';
 import { asGatewayError } from './errors';
+import { parseAuthMethod } from './errors/parse-auth-method';
 import type { GatewayConfig } from './gateway-config';
 
 export interface GatewayGenerationInfoParams {
@@ -61,15 +62,17 @@ export class GatewayGenerationInfoFetcher {
   async getGenerationInfo(
     params: GatewayGenerationInfoParams,
   ): Promise<GatewayGenerationInfo> {
+    let headers: Record<string, string | undefined> | undefined;
     try {
       const baseUrl = new URL(this.config.baseURL);
 
+      headers = this.config.headers
+        ? await resolve(this.config.headers)
+        : undefined;
       const { value } = await getFromApi({
         url: `${baseUrl.origin}/v1/generation?id=${encodeURIComponent(params.id)}`,
         validateUrl: false,
-        headers: this.config.headers
-          ? await resolve(this.config.headers)
-          : undefined,
+        headers,
         successfulResponseHandler: createJsonResponseHandler(
           gatewayGenerationInfoResponseSchema,
         ),
@@ -82,7 +85,7 @@ export class GatewayGenerationInfoFetcher {
 
       return value;
     } catch (error) {
-      throw await asGatewayError(error);
+      throw await asGatewayError(error, await parseAuthMethod(headers ?? {}));
     }
   }
 }

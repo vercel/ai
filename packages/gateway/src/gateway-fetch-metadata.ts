@@ -9,6 +9,7 @@ import {
 } from '@ai-sdk/provider-utils';
 import { z } from './zod';
 import { asGatewayError } from './errors';
+import { parseAuthMethod } from './errors/parse-auth-method';
 import type { GatewayConfig } from './gateway-config';
 import { VERCEL_AI_GATEWAY_TEAM_HEADER } from './gateway-headers';
 import {
@@ -33,13 +34,15 @@ export class GatewayFetchMetadata {
   constructor(private readonly config: GatewayFetchMetadataConfig) {}
 
   async getAvailableModels(): Promise<GatewayFetchMetadataResponse> {
+    let headers: Record<string, string | undefined> | undefined;
     try {
+      headers = this.config.headers
+        ? await resolve(this.config.headers)
+        : undefined;
       const { value } = await getFromApi({
         url: `${this.config.baseURL}/config`,
         validateUrl: false,
-        headers: this.config.headers
-          ? await resolve(this.config.headers)
-          : undefined,
+        headers,
         successfulResponseHandler: createJsonResponseHandler(
           gatewayAvailableModelsResponseSchema,
         ),
@@ -52,14 +55,15 @@ export class GatewayFetchMetadata {
 
       return value;
     } catch (error) {
-      throw await asGatewayError(error);
+      throw await asGatewayError(error, await parseAuthMethod(headers ?? {}));
     }
   }
 
   async getCredits(): Promise<GatewayCreditsResponse> {
+    let headers: Record<string, string | undefined> | undefined;
     try {
       const baseUrl = new URL(this.config.baseURL);
-      const headers = this.config.headers
+      headers = this.config.headers
         ? await resolve(this.config.headers)
         : undefined;
 
@@ -92,7 +96,7 @@ export class GatewayFetchMetadata {
 
       return value;
     } catch (error) {
-      throw await asGatewayError(error);
+      throw await asGatewayError(error, await parseAuthMethod(headers ?? {}));
     }
   }
 }

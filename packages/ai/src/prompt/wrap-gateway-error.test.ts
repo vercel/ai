@@ -24,10 +24,17 @@ describe('wrapGatewayError', () => {
     expect(wrapGatewayError(error)).toBe(error);
   });
 
-  it('returns invalid OIDC token errors unchanged', () => {
-    const error = authError({ apiKeyProvided: false, oidcTokenProvided: true });
-    expect(wrapGatewayError(error)).toBe(error);
-  });
+  it.each(['development', 'production'])(
+    'returns invalid OIDC token errors unchanged in %s',
+    env => {
+      vi.stubEnv('NODE_ENV', env);
+      const error = authError({
+        apiKeyProvided: false,
+        oidcTokenProvided: true,
+      });
+      expect(wrapGatewayError(error)).toBe(error);
+    },
+  );
 
   it.each(['development', 'production'])(
     'keeps an unknown credential status neutral in %s',
