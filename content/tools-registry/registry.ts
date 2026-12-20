@@ -1062,4 +1062,36 @@ console.log(text);`,
     websiteUrl: 'https://github-tools.com',
     npmUrl: 'https://www.npmjs.com/package/@github-tools/sdk',
   },
+  {
+    slug: 'layerhop',
+    name: 'LayerHop',
+    description:
+      'Cross-chain and same-chain swap quotes across 70 chains (EVM and Solana) from several bridges and aggregators, with every fee itemised. Returns swap links or unsigned transactions for your own signer; it never holds keys or signs. No API key needed to start.',
+    packageName: '@layerhop/ai',
+    tags: ['crypto', 'swap', 'bridge', 'defi', 'solana'],
+    apiKeyEnvName: 'LAYERHOP_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add @layerhop/ai ai',
+      npm: 'npm install @layerhop/ai ai',
+      yarn: 'yarn add @layerhop/ai ai',
+      bun: 'bun add @layerhop/ai ai',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { createVercelTools, AGENT_INSTRUCTIONS } from '@layerhop/ai/vercel';
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  system: AGENT_INSTRUCTIONS,
+  tools: createVercelTools({ apiKey: process.env.LAYERHOP_API_KEY }),
+  stopWhen: isStepCount(5),
+  prompt:
+    'How much USDC on Arbitrum do I get for 25 USDC on Base? Give me a swap link.',
+});
+
+console.log(text);`,
+    docsUrl: 'https://docs.layerhop.com/guides/agent-frameworks',
+    apiKeyUrl: 'https://dashboard.layerhop.com',
+    websiteUrl: 'https://layerhop.com',
+    npmUrl: 'https://www.npmjs.com/package/@layerhop/ai',
+  },
 ];
