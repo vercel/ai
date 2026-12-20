@@ -21,7 +21,7 @@ const buttonClassName =
 
 function SignOutButton() {
   return (
-    <form action="/api/auth/signout" method="post">
+    <form action="/api/auth/signout" method="post" className="inline">
       <button
         type="submit"
         className="text-sm text-neutral-600 underline hover:text-neutral-900"
@@ -121,24 +121,8 @@ export async function HomePage({
     <div className="flex h-dvh flex-col">
       <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-neutral-200 px-4 py-3">
         <h1 className="font-semibold">AI SDK Playground</h1>
-        <div className="flex items-center gap-4 text-sm">
-          <span>
-            <span className="hidden sm:inline">{session.user.name} </span>
-            <span className="text-neutral-600">
-              (Team:{' '}
-              <span className="font-medium text-neutral-900">
-                {session.team.name}
-              </span>{' '}
-              <SignInButton
-                chooseTeam
-                className="underline hover:text-neutral-900"
-              >
-                Switch team
-              </SignInButton>
-              )
-            </span>
-          </span>
-          <SignOutButton />
+        <div className="text-sm">
+          {session.user.name} (<SignOutButton />)
         </div>
       </header>
       <Playground
