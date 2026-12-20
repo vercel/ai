@@ -1062,4 +1062,35 @@ console.log(text);`,
     websiteUrl: 'https://github-tools.com',
     npmUrl: 'https://www.npmjs.com/package/@github-tools/sdk',
   },
+  {
+    slug: 'sidequest',
+    name: 'SideQuestPays',
+    description:
+      'Hire real people for real-world tasks: phone calls, store checks, inspections, errands and video capture. Paid upfront, released on verified proof.',
+    packageName: 'sidequestpays',
+    tags: ['human-in-the-loop', 'real-world', 'tasks'],
+    apiKeyEnvName: 'SIDEQUEST_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add sidequestpays',
+      npm: 'npm install sidequestpays',
+      yarn: 'yarn add sidequestpays',
+      bun: 'bun add sidequestpays',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { sidequestTools } from 'sidequestpays/ai';
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  prompt:
+    'Have someone check whether the Reading Terminal Market (39.9533, -75.1590) is open right now. Pay $8.',
+  tools: sidequestTools(),
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl: 'https://sidequestpays.com/docs#ai-sdk',
+    apiKeyUrl: 'https://sidequestpays.com/docs#key',
+    websiteUrl: 'https://sidequestpays.com',
+    npmUrl: 'https://www.npmjs.com/package/sidequestpays',
+  },
 ];
