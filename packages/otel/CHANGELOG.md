@@ -1,5 +1,20 @@
 # @ai-sdk/otel
 
+## 1.0.207
+
+### Patch Changes
+
+- 00eb4aa: Declare `ai` as a peer dependency so applications can share one compatible copy. Install `ai` alongside `@ai-sdk/otel` using the version range declared by the package.
+- Updated dependencies [ea8c63b]
+- Updated dependencies [94bffe0]
+- Updated dependencies [ce6307f]
+- Updated dependencies [0d9be52]
+- Updated dependencies [56d8d1e]
+- Updated dependencies [61a6a13]
+- Updated dependencies [9224ff8]
+- Updated dependencies [4175d36]
+  - ai@7.1.16
+
 ## 1.0.206
 
 ### Patch Changes

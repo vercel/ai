@@ -1,5 +1,17 @@
 # @ai-sdk/google-vertex
 
+## 5.0.170
+
+### Patch Changes
+
+- Updated dependencies [645ac88]
+- Updated dependencies [e281018]
+- Updated dependencies [3a6896a]
+  - @ai-sdk/provider-utils@5.0.97
+  - @ai-sdk/anthropic@4.0.126
+  - @ai-sdk/google@4.0.147
+  - @ai-sdk/openai-compatible@3.0.110
+
 ## 5.0.169
 
 ### Patch Changes
