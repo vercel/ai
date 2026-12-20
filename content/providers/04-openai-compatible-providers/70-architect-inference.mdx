@@ -5,7 +5,7 @@ description: Use the Architect Inference OpenAI compatible API with the AI SDK.
 
 # Architect Inference Provider
 
-[Architect Inference](https://architect.co/inference/?utm_source=vercel-ai&utm_medium=registry) is an auction exchange for LLM inference. Providers post standing offers. For each request, the exchange ranks the eligible offers by estimated charge, fixes a price cap before the first token, and charges for the tokens used. You can use its Chat Completions endpoint with the AI SDK through the `@ai-sdk/openai-compatible` module.
+[Architect Inference](https://architect.co/inference/) is an auction exchange for LLM inference. Providers post standing offers. For each request, the exchange ranks the eligible offers by estimated charge, fixes a price cap before the first token, and charges for the tokens used. You can use its Chat Completions endpoint with the AI SDK through the `@ai-sdk/openai-compatible` module.
 
 ## Setup
 
@@ -19,7 +19,7 @@ Create an Architect Inference API key and set it as a server-side environment va
 export ARCHITECT_API_KEY=your-api-key
 ```
 
-The workspace needs a balance, and the key needs the `spend` scope. See the [Architect Inference AI SDK guide](https://liquidinference.ai/docs/connect-vercel-ai-sdk?utm_source=vercel-ai&utm_medium=registry) for details.
+The workspace needs a balance, and the key needs the `spend` scope. See the [Architect Inference AI SDK guide](https://liquidinference.ai/docs/connect-vercel-ai-sdk) for details.
 
 ## Provider Instance
 
@@ -131,6 +131,6 @@ The model list changes over time. The public [`GET /v1/models`](https://router.i
 
 ## Resources
 
-- [Architect Inference AI SDK guide](https://liquidinference.ai/docs/connect-vercel-ai-sdk?utm_source=vercel-ai&utm_medium=registry)
-- [Architect Inference documentation](https://liquidinference.ai/docs?utm_source=vercel-ai&utm_medium=registry)
+- [Architect Inference AI SDK guide](https://liquidinference.ai/docs/connect-vercel-ai-sdk)
+- [Architect Inference documentation](https://liquidinference.ai/docs)
 - [AI SDK OpenAI Compatible provider](/providers/openai-compatible-providers)
