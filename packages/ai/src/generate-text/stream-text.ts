@@ -129,6 +129,7 @@ import type {
 } from './language-model-events';
 import { text, type Output } from './output';
 import {
+  arrayRetryStarts,
   createArrayOutputChunk,
   createArrayStreamParser,
   type ArrayOutputSnapshot,
@@ -1686,6 +1687,7 @@ class DefaultStreamTextResult<
       });
     };
 
+    let nextChunkStartsRetry = false;
     const eventProcessor = new TransformStream<
       InternalEnrichedStreamPart<TOOLS, InferPartialOutput<OUTPUT>>,
       EnrichedStreamPart<TOOLS, InferPartialOutput<OUTPUT>>
@@ -1693,11 +1695,17 @@ class DefaultStreamTextResult<
       async transform(chunk, controller) {
         if (isStreamRetryBoundaryPart(chunk)) {
           const retryBoundary = chunk[streamRetryBoundarySymbol];
+          nextChunkStartsRetry = true;
           stepContentAccumulator.reset();
           recordedRequest = retryBoundary.request;
           recordedRequestMessages = retryBoundary.request.messages ?? [];
           recordedWarnings = retryBoundary.warnings;
           return;
+        }
+
+        if (nextChunkStartsRetry) {
+          arrayRetryStarts.add(chunk);
+          nextChunkStartsRetry = false;
         }
 
         const { part } = chunk;

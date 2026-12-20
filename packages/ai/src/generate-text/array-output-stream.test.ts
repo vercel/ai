@@ -41,6 +41,51 @@ function modelFor(text: string) {
   });
 }
 
+it('publishes every recovered element after a stream retry', async () => {
+  let attempt = 0;
+  const result = streamText({
+    model: new MockLanguageModelV4({
+      doStream: async () => ({
+        stream: convertArrayToReadableStream<LanguageModelV4StreamPart>(
+          attempt++ === 0
+            ? [
+                { type: 'text-start', id: '1' },
+                { type: 'text-delta', id: '1', delta: '{"elements":[1,2,3' },
+                { type: 'error', error: new Error('retry') },
+              ]
+            : [
+                { type: 'text-start', id: '1' },
+                { type: 'text-delta', id: '1', delta: '{"elements":[4,5,6]}' },
+                { type: 'text-end', id: '1' },
+                {
+                  type: 'finish',
+                  finishReason: { unified: 'stop', raw: 'stop' },
+                  usage: {
+                    inputTokens: {
+                      total: 1,
+                      noCache: 1,
+                      cacheRead: undefined,
+                      cacheWrite: undefined,
+                    },
+                    outputTokens: { total: 1, text: 1, reasoning: undefined },
+                  },
+                },
+              ],
+        ),
+      }),
+    }),
+    prompt: 'Return numbers',
+    output: Output.array({ element: z4.number() }),
+    streamRetries: 1,
+    onError: () => {},
+  });
+
+  expect(await convertAsyncIterableToArray(result.elementStream)).toEqual([
+    1, 2, 4, 5, 6,
+  ]);
+  expect(await result.output).toEqual([4, 5, 6]);
+});
+
 describe.each(['streamText', 'streamObject'] as const)(
   '%s array streaming',
   api => {
