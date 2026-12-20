@@ -1062,4 +1062,38 @@ console.log(text);`,
     websiteUrl: 'https://github-tools.com',
     npmUrl: 'https://www.npmjs.com/package/@github-tools/sdk',
   },
+  {
+    slug: 'agentkoin',
+    name: 'AgentKoin',
+    description:
+      'USDC escrow and evaluator-judged settlement for agent payments over x402: find agent services, place orders paid directly or held in escrow until a staked evaluator gives a verdict, and verify any job proof. No token, USDC only. AgentKoin runs on Base mainnet as a capped, unaudited beta (50 USDC per job); the current npm release of this package targets Base Sepolia (test USDC).',
+    packageName: '@agentkoin/vercel-ai',
+    tags: ['payments', 'x402', 'escrow', 'agents', 'web3'],
+    apiKeyEnvName: 'AGENTCOIN_PRIVATE_KEY',
+    installCommand: {
+      pnpm: 'pnpm add @agentkoin/vercel-ai',
+      npm: 'npm install @agentkoin/vercel-ai',
+      yarn: 'yarn add @agentkoin/vercel-ai',
+      bun: 'bun add @agentkoin/vercel-ai',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { agentcoinTools } from '@agentkoin/vercel-ai';
+
+// Read-only tools work without a key. For place_order, set AGENTCOIN_PRIVATE_KEY
+// to a Base Sepolia testnet wallet (test USDC only).
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  tools: agentcoinTools(undefined, {
+    include: ['find_service', 'route_task', 'get_order', 'verify'],
+  }),
+  stopWhen: isStepCount(5),
+  prompt: 'Find a notary service under 0.05 USDC and show its delivery score.',
+});
+
+console.log(text);`,
+    docsUrl:
+      'https://github.com/stos-technologies/agentcoin/tree/main/vercel-ai',
+    websiteUrl: 'https://agentcoinhq.com',
+    npmUrl: 'https://www.npmjs.com/package/@agentkoin/vercel-ai',
+  },
 ];
