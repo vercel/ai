@@ -163,6 +163,68 @@ describe('readResponseRecordStream', () => {
     expect(get).toHaveBeenCalledWith(runId, session.getStreamName(), 1);
   });
 
+  test('resumes an open World stream after a connection ends mid-frame', async () => {
+    const world = new InMemoryWorld();
+    await writeRecords({
+      world,
+      encryption,
+      records: [{ part: { type: 'start-turn' }, key: 'turn-start:turn' }],
+    });
+    await writeRecords({
+      world,
+      encryption,
+      records: [{ part: { type: 'session-idle' } }],
+    });
+    const { data } = await world.streams.getChunks(
+      runId,
+      session.getStreamName(),
+      { limit: 2 },
+    );
+    const get = vi.spyOn(world.streams, 'get').mockResolvedValueOnce(
+      new ReadableStream({
+        start(controller) {
+          controller.enqueue(data[0]!.data);
+          controller.enqueue(data[1]!.data.slice(0, -1));
+          controller.close();
+        },
+      }),
+    );
+    const records = await readAll(
+      readResponseRecordStream({
+        world,
+        session,
+        encryption,
+        startIndex: 0,
+        startTurnId: 'turn',
+      }),
+    );
+    expect(records.map(record => record.part.type)).toEqual([
+      'start-turn',
+      'session-idle',
+    ]);
+    expect(get).toHaveBeenNthCalledWith(2, runId, session.getStreamName(), 1);
+  });
+
+  test('reconnects after a World body read fails', async () => {
+    const world = new InMemoryWorld();
+    await writeRecords({
+      world,
+      encryption,
+      records: [{ part: { type: 'session-idle' } }],
+    });
+    vi.spyOn(world.streams, 'get').mockResolvedValueOnce(
+      new ReadableStream({
+        start(controller) {
+          controller.error(new Error('connection expired'));
+        },
+      }),
+    );
+    const records = await readAll(
+      readResponseRecordStream({ world, session, encryption, startIndex: 0 }),
+    );
+    expect(records.map(record => record.part.type)).toEqual(['session-idle']);
+  });
+
   test('rejects a truncated frame at the end of a stored stream', async () => {
     const world = new InMemoryWorld();
     await world.streams.write(runId, session.getStreamName(), 'incomplete');

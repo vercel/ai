@@ -365,45 +365,79 @@ export function readResponseRecordStream(options: {
           historyTail = (await world.streams.getInfo(runId, streamName))
             .tailIndex;
         }
-        const stream = await world.streams.get(
-          runId,
-          streamName,
-          worldStartIndex,
-        );
-        reader = stream.getReader();
-        if (isEnded()) {
-          void reader.cancel().catch(() => {});
-          return;
-        }
-        const decoder = new TextDecoder();
-        let buffer = '';
+        let retryDelay = 100;
         while (!isEnded()) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          for (
-            let index = buffer.indexOf('\n');
-            index !== -1 && !isEnded();
-            index = buffer.indexOf('\n')
-          ) {
-            const line = buffer.slice(0, index);
-            buffer = buffer.slice(index + 1);
-            if (line === '') {
+          const previousChunk = lastChunk;
+          const stream = await world.streams.get(
+            runId,
+            streamName,
+            lastChunk + 1,
+          );
+          reader = stream.getReader();
+          if (isEnded()) {
+            void reader.cancel().catch(() => {});
+            return;
+          }
+          let readError: unknown;
+          const decoder = new TextDecoder();
+          let buffer = '';
+          while (!isEnded()) {
+            let result: ReadableStreamReadResult<Uint8Array>;
+            try {
+              result = await reader.read();
+            } catch (error) {
+              readError = error;
+              break;
+            }
+            const { done, value } = result;
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            // Only deliver complete World chunks so a reconnect can replay
+            // an interrupted frame without duplicating any records.
+            for (
+              let index = buffer.indexOf('\n\n');
+              index !== -1 && !isEnded();
+              index = buffer.indexOf('\n\n')
+            ) {
+              const line = buffer.slice(0, index);
+              buffer = buffer.slice(index + 2);
+              for (const record of await decodeStreamRecords({
+                text: line,
+                encryption,
+              })) {
+                if (!isEnded()) deliver(record);
+              }
               lastChunk++;
+              retryDelay = 100;
               closeIfDrained();
               releaseHistory();
-              continue;
-            }
-            for (const record of await decodeStreamRecords({
-              text: line,
-              encryption,
-            })) {
-              if (!isEnded()) deliver(record);
             }
           }
-        }
-        if (!isEnded() && buffer.length > 0) {
-          throw new Error('HarnessAgentStream: truncated storage frame.');
+          reader.releaseLock();
+          if (isEnded()) return;
+          const info = await world.streams.getInfo(runId, streamName);
+          if (info.done && lastChunk >= info.tailIndex) {
+            if (buffer.length > 0)
+              throw new Error('HarnessAgentStream: truncated storage frame.');
+            break;
+          }
+          if (
+            lastChunk === previousChunk &&
+            (retryDelay >= 2000 ||
+              (info.done && buffer.length > 0 && retryDelay > 100))
+          ) {
+            throw (
+              readError ??
+              new Error(
+                buffer.length > 0
+                  ? 'HarnessAgentStream: truncated storage frame.'
+                  : 'HarnessAgentStream: World stream ended without progress.',
+              )
+            );
+          }
+          // A remote connection can expire while the World stream is open.
+          await new Promise(resolve => setTimeout(resolve, retryDelay));
+          retryDelay = Math.min(2000, retryDelay * 2);
         }
         close();
       };
