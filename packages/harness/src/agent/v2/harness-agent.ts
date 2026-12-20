@@ -2105,10 +2105,14 @@ export class HarnessAgent<
         }),
       },
     });
-    await this.world.events.create(runId, {
-      eventType: 'run_started',
-      specVersion: this.world.specVersion,
-    });
+    await this.world.events.create(
+      runId,
+      {
+        eventType: 'run_started',
+        specVersion: this.world.specVersion,
+      },
+      { inBand: false },
+    );
     return { runId, encryption };
   }
 
