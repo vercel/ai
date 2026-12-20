@@ -1,0 +1,107 @@
+---
+title: Mangaba Router
+description: Use the Mangaba Router OpenAI compatible API with the AI SDK.
+---
+
+# Mangaba Router Provider
+
+[Mangaba Router](https://mangabarouter.store) is an OpenAI-compatible AI API from Mangaba AI (Brazil), served from GPUs in a Brazilian datacenter. One API key gives access to Mangaba models for chat, code, reasoning, vision and embeddings, plus `mangaba-auto`, which picks the best available model for each request.
+
+## Setup
+
+The Mangaba Router provider is available via the `@ai-sdk/openai-compatible` module as it is compatible with the OpenAI API.
+You can install it with:
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+## Provider Instance
+
+To use Mangaba Router, create a custom provider instance with the `createOpenAICompatible` function from `@ai-sdk/openai-compatible`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const mangaba = createOpenAICompatible({
+  name: 'mangaba',
+  baseURL: 'https://mangabarouter.store/v1',
+  apiKey: process.env.MANGABA_API_KEY,
+  includeUsage: true,
+});
+```
+
+<Note>
+  You can create an API key at [mangabarouter.store](https://mangabarouter.store).
+  The free plan includes 1 million tokens per month.
+</Note>
+
+## Language Models
+
+You can create Mangaba Router models using a provider instance. For example, to use `mangaba-auto`:
+
+```ts
+const model = mangaba.chatModel('mangaba-auto');
+```
+
+Other models include `mangaba-titan` (general agent with tools and image input), `mangaba-coder` (code), `mangaba-raciocinio` (step-by-step reasoning), `mangaba-vl` (vision and documents), `mangaba-fast` (fast answers) and `mangaba-soberano` (processing kept in Brazil). See the [model catalog](https://mangabarouter.store/modelos) for the full list.
+
+### Example - Generate Text
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const mangaba = createOpenAICompatible({
+  name: 'mangaba',
+  baseURL: 'https://mangabarouter.store/v1',
+  apiKey: process.env.MANGABA_API_KEY,
+});
+
+const { text, usage, finishReason } = await generateText({
+  model: mangaba.chatModel('mangaba-auto'),
+  prompt: 'Tell me the history of the San Francisco Mission-style burrito.',
+});
+
+console.log(text);
+console.log('Token usage:', usage);
+console.log('Finish reason:', finishReason);
+```
+
+### Example - Stream Text
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { streamText } from 'ai';
+
+const mangaba = createOpenAICompatible({
+  name: 'mangaba',
+  baseURL: 'https://mangabarouter.store/v1',
+  apiKey: process.env.MANGABA_API_KEY,
+  includeUsage: true,
+});
+
+const result = streamText({
+  model: mangaba.chatModel('mangaba-titan'),
+  prompt: 'Tell me the history of the Mission-style burrito.',
+});
+
+for await (const textPart of result.textStream) {
+  process.stdout.write(textPart);
+}
+
+console.log();
+console.log('Token usage:', await result.usage);
+console.log('Finish reason:', await result.finishReason);
+```
+
+## Embedding Models
+
+You can create embedding models with the `embeddingModel` method:
+
+```ts
+import { embed } from 'ai';
+
+const { embedding } = await embed({
+  model: mangaba.embeddingModel('mangaba-embed'),
+  value: 'sunny day at the beach',
+});
+```
