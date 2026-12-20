@@ -1062,4 +1062,64 @@ console.log(text);`,
     websiteUrl: 'https://github-tools.com',
     npmUrl: 'https://www.npmjs.com/package/@github-tools/sdk',
   },
+  {
+    slug: 'tribunl',
+    name: 'Tribunl',
+    description:
+      'Independent complete or reject verdicts for AI agent work, as AI SDK tools plus a toolApproval gate that releases pay or submit tools only on a complete verdict.',
+    packageName: '@tribunl/ai-sdk',
+    tags: [
+      'verification',
+      'evaluation',
+      'guardrails',
+      'tool-approval',
+      'precedent',
+      'pay-on-complete',
+      'agent',
+    ],
+    apiKeyEnvName: 'TRIBUNL_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add @tribunl/ai-sdk ai zod',
+      npm: 'npm install @tribunl/ai-sdk ai zod',
+      yarn: 'yarn add @tribunl/ai-sdk ai zod',
+      bun: 'bun add @tribunl/ai-sdk ai zod',
+    },
+    codeExample: `import { generateText, isStepCount, tool } from 'ai';
+import { tribunlGate, tribunlTools } from '@tribunl/ai-sdk';
+import { z } from 'zod';
+
+const releasePayment = tool({
+  description: 'Release payment for delivered work.',
+  inputSchema: z.object({
+    brief: z.string(),
+    deliverable: z.string(),
+    jobValueUsd: z.number(),
+  }),
+  execute: async ({ jobValueUsd }) => {
+    // Your rail releases payment here. Tribunl never holds funds.
+    return { released: jobValueUsd };
+  },
+});
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  tools: {
+    ...tribunlTools({ apiKey: process.env.TRIBUNL_API_KEY }),
+    releasePayment,
+  },
+  toolApproval: tribunlGate({
+    apiKey: process.env.TRIBUNL_API_KEY,
+    gateTools: ['releasePayment'],
+    checklist: 'core',
+  }),
+  stopWhen: isStepCount(8),
+  prompt: 'Review the delivered memo, then release payment.',
+});
+
+console.log(text);`,
+    docsUrl: 'https://thetribunl.com/docs/#vercel-ai-sdk',
+    apiKeyUrl: 'https://thetribunl.com/account/',
+    websiteUrl: 'https://thetribunl.com',
+    npmUrl: 'https://www.npmjs.com/package/@tribunl/ai-sdk',
+  },
 ];
