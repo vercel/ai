@@ -7,7 +7,7 @@
  *
  * Run: PROVECART_API_KEY=ifk_... npx tsx check-cart-before-payment.ts
  */
-import { generateText, tool } from "ai";
+import { generateText, isStepCount, tool } from "ai";
 import { openai } from "@ai-sdk/openai";
 import { z } from "zod";
 import { createMandate, routeVerdict, verifyCart } from "./provecart";
@@ -24,13 +24,18 @@ export const checkCartBeforePayment = tool({
     mandateId: z.string(),
     merchant: z.object({ name: z.string(), domain: z.string() }),
     items: z.array(z.object({
-      name: z.string(), quantity: z.number(), unit_price: z.number(),
+      name: z.string(), quantity: z.number().int().positive(), unit_price: z.number().nonnegative(),
+      brand: z.string().optional(), category: z.string().optional(), variant: z.string().optional(),
     })),
     totalPrice: z.number(),
+    previousRecordId: z.string().min(1).optional().describe(
+      "Record ID returned by the preceding blocked verification when retrying a corrected cart",
+    ),
   }),
-  execute: async ({ mandateId, merchant, items, totalPrice }) => {
+  execute: async ({ mandateId, merchant, items, totalPrice, previousRecordId }) => {
     const res = await verifyCart(apiKey, {
       mandate_id: mandateId, merchant, items, total_price: totalPrice,
+      previous_record_id: previousRecordId,
     });
     return routeVerdict(res);
   },
@@ -53,13 +58,17 @@ async function main() {
   const { text } = await generateText({
     model: openai("gpt-5"),
     tools: { checkCartBeforePayment },
+    // Allow a tool result to reach the model before it reports the outcome.
+    // Bound the number of steps; this example does not capture any payment.
+    stopWhen: isStepCount(4),
     prompt:
       `Buy the LG washing machine for mandate ${mandate.id} at ` +
       `Benchmark Shop (shop.example.com); keep the total under ` +
       `$985.21. Before paying, call checkCartBeforePayment. Only ` +
-      `report success if it returns "proceed"; if it returns "fix", ` +
+      `report the cart as verified if it returns "proceed"; if it returns "fix", ` +
       `say which corrections it named; if "escalate", say the buyer ` +
-      `must decide.`,
+      `must decide. If you resubmit a corrected cart, pass the previous record ID ` +
+      `and respect the returned retry budget. This example never captures payment.`,
   });
   console.log(text);
 }
