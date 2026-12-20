@@ -61,7 +61,9 @@ function testRegExpFromStart(pattern: RegExp, value: string): boolean {
   }
 
   // lastIndex can be read-only even when the pattern is not frozen.
-  if (Object.getOwnPropertyDescriptor(pattern, 'lastIndex')?.writable === false) {
+  if (
+    Object.getOwnPropertyDescriptor(pattern, 'lastIndex')?.writable === false
+  ) {
     return new RegExp(pattern).test(value);
   }
 
