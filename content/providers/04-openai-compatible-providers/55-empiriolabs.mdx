@@ -5,7 +5,7 @@ description: Use EmpirioLabs AI with the OpenAI-compatible provider in the AI SD
 
 # EmpirioLabs AI Provider
 
-[EmpirioLabs AI](https://platform.empiriolabs.ai) is an AI inference platform offering 200+ models across chat, image, video, audio, 3D, embeddings, and reranking behind an OpenAI-compatible API. You can use it with the AI SDK through the `@ai-sdk/openai-compatible` module.
+[EmpirioLabs AI](https://empiriolabs.ai) is an AI inference platform offering 200+ models across chat, image, video, audio, 3D, embeddings, and reranking behind an OpenAI-compatible API. You can use it with the AI SDK through the `@ai-sdk/openai-compatible` module.
 
 ## Setup
 
@@ -92,7 +92,7 @@ for await (const chunk of result.textStream) {
 
 ## Embedding Models
 
-You can create embedding models using the `.textEmbeddingModel()` method:
+You can create embedding models using the `.embeddingModel()` method:
 
 ```ts
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
@@ -105,7 +105,7 @@ const empiriolabs = createOpenAICompatible({
 });
 
 const { embedding } = await embed({
-  model: empiriolabs.textEmbeddingModel('text-embedding-v4'),
+  model: empiriolabs.embeddingModel('text-embedding-v4'),
   value: 'The quick brown fox jumps over the lazy dog',
 });
 ```
