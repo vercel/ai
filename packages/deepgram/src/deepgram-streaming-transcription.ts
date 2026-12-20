@@ -1,10 +1,8 @@
-import { getDeepgramTranscriptionModelEntry } from './deepgram-model-catalog';
 import {
   InvalidArgumentError,
-  UnsupportedFunctionalityError,
-  type Experimental_TranscriptionModelV4StreamPart as TranscriptionModelV4StreamPart,
   type SharedV4Warning,
   type TranscriptionModelV4,
+  type TranscriptionModelV4StreamPart,
 } from '@ai-sdk/provider';
 import {
   connectToWebSocket,
@@ -12,8 +10,6 @@ import {
   lazySchema,
   safeParseJSON,
   parseProviderOptions,
-  removeUndefinedEntries,
-  resolve,
   toWebSocketUrl,
   validateTypes,
   waitForWebSocketBufferDrain,
@@ -23,7 +19,20 @@ import {
 } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
 import type { DeepgramConfig } from './deepgram-config';
-import { deepgramTranscriptionModelOptionsSchema } from './deepgram-transcription-model-options';
+import {
+  isDeepgramFluxTranscriptionModelId,
+  streamDeepgramFluxTranscription,
+} from './deepgram-flux-streaming-transcription';
+import {
+  deepgramTranscriptionModelOptionsSchema,
+  getDeepgramKeyterms,
+} from './deepgram-transcription-model-options';
+import {
+  type DeepgramStreamingTranscriptionProviderMetadata,
+  extractDeepgramStreamingResultMetadata,
+} from './deepgram-transcription-provider-metadata';
+import { sanitizeWarningText } from './deepgram-warning-text';
+import { resolveDeepgramWebSocketAuth } from './deepgram-websocket-auth';
 
 type StreamOptions = Parameters<
   NonNullable<TranscriptionModelV4['doStream']>
@@ -34,13 +43,8 @@ export async function streamDeepgramTranscription(
   config: DeepgramConfig & { _internal?: { currentDate?: () => Date } },
   options: StreamOptions,
 ): Promise<Awaited<ReturnType<NonNullable<TranscriptionModelV4['doStream']>>>> {
-  if (
-    !getDeepgramTranscriptionModelEntry(modelId).capabilities.transcription
-      .streaming
-  ) {
-    throw new UnsupportedFunctionalityError({
-      functionality: 'Deepgram Flux streaming transcription (/v2/listen)',
-    });
+  if (isDeepgramFluxTranscriptionModelId(modelId)) {
+    return streamDeepgramFluxTranscription(modelId, config, options);
   }
 
   const encodings = new Map([
@@ -80,10 +84,13 @@ export async function streamDeepgramTranscription(
     punctuate: 'punctuate',
     diarize: 'diarize',
     fillerWords: 'filler_words',
+    detectEntities: 'detect_entities',
     redact: 'redact',
     replace: 'replace',
     search: 'search',
     keyterm: 'keyterm',
+    mipOptOut: 'mip_opt_out',
+    redactUsage: 'redact_usage',
   } as const;
   for (const [key, value] of Object.entries(providerOptions ?? {})) {
     if (value == null || key === 'streaming') continue;
@@ -92,13 +99,19 @@ export async function streamDeepgramTranscription(
       if (value === false) continue;
       warnings.push({
         type: 'unsupported',
-        feature: `providerOptions.deepgram.${key}`,
+        feature: `providerOptions.deepgram.${sanitizeWarningText(key)}`,
         details:
           'This option is not supported for Deepgram streaming transcription.',
       });
       continue;
     }
-    for (const entry of Array.isArray(value) ? value : [value]) {
+    const sent =
+      key === 'keyterm' ? getDeepgramKeyterms(providerOptions?.keyterm) : value;
+    for (const entry of Array.isArray(sent)
+      ? sent
+      : sent == null
+        ? []
+        : [sent]) {
       url.searchParams.append(parameter, String(entry));
     }
   }
@@ -112,36 +125,24 @@ export async function streamDeepgramTranscription(
     utteranceEndMs: 'utterance_end_ms',
   } as const;
   for (const [key, value] of Object.entries(streaming ?? {})) {
-    if (value != null)
-      url.searchParams.set(
-        streamingMappings[key as keyof typeof streamingMappings],
-        String(value),
-      );
+    if (value == null) continue;
+    const parameter = streamingMappings[key as keyof typeof streamingMappings];
+    if (parameter == null) {
+      warnings.push({
+        type: 'unsupported',
+        feature: `providerOptions.deepgram.streaming.${sanitizeWarningText(key)}`,
+        details:
+          'This option is only supported by Deepgram Flux models (/v2/listen).',
+      });
+      continue;
+    }
+    url.searchParams.set(parameter, String(value));
   }
 
-  const headers: Record<string, string | undefined> = {};
-  for (const source of [await resolve(config.headers), options.headers]) {
-    for (const [name, value] of Object.entries(source ?? {})) {
-      headers[name.toLowerCase()] = value;
-    }
-  }
-  const authorization = new Headers(removeUndefinedEntries(headers)).get(
-    'authorization',
-  );
-  // The subprotocol authentication channel also works with native WebSockets,
-  // which cannot send custom HTTP headers. Never put credentials in the URL.
-  const credentials = authorization?.match(/^(Token|Bearer) (\S+)$/i);
-  if (authorization != null && credentials == null) {
-    throw new InvalidArgumentError({
-      argument: 'headers',
-      message:
-        'Deepgram streaming authorization must use the Token or Bearer scheme.',
-    });
-  }
-  const protocols =
-    credentials != null
-      ? [credentials[1].toLowerCase(), credentials[2]]
-      : undefined;
+  const { headers, protocols } = await resolveDeepgramWebSocketAuth({
+    config,
+    headers: options.headers,
+  });
   const timestamp = config._internal?.currentDate?.() ?? new Date();
   let finished = false;
   let cleanup: () => void = () => {};
@@ -314,8 +315,15 @@ export async function streamDeepgramTranscription(
               duration = Math.max(duration ?? 0, end);
               const providerMetadata = {
                 deepgram: { speechFinal: event.speech_final ?? false },
-              };
+              } satisfies DeepgramStreamingTranscriptionProviderMetadata;
               if (event.is_final === true) {
+                // Speaker labels and entities, parsed apart so that they never
+                // fail the stream.
+                const resultMetadata =
+                  await extractDeepgramStreamingResultMetadata(
+                    parsed.rawValue,
+                    event.channel_index?.[0] ?? 0,
+                  );
                 if (text.length > 0)
                   finalTexts.push({
                     text,
@@ -335,7 +343,12 @@ export async function streamDeepgramTranscription(
                   startSecond: start,
                   endSecond: end,
                   channelIndex: event.channel_index?.[0],
-                  providerMetadata,
+                  providerMetadata: {
+                    deepgram: {
+                      ...providerMetadata.deepgram,
+                      ...resultMetadata,
+                    },
+                  } satisfies DeepgramStreamingTranscriptionProviderMetadata,
                 });
               } else {
                 controller.enqueue({

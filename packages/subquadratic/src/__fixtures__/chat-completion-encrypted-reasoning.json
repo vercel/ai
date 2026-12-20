@@ -1,0 +1,30 @@
+{
+  "id": "chatcmpl-mx3r1721_w8j4im",
+  "object": "chat.completion",
+  "created": 1796072231,
+  "model": "subq-savant-1.4",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "391",
+        "reasoning": "rt1.0.RN3oOpfEPol/eanmrHHrP2CB7maQrmJRtNmoHo1Rw4d6p22CL+ZPVg=="
+      },
+      "finish_reason": "stop",
+      "logprobs": null
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 113,
+    "completion_tokens": 10,
+    "total_tokens": 123,
+    "prompt_tokens_details": {
+      "cached_tokens": 0
+    },
+    "completion_tokens_details": {
+      "reasoning_tokens": 7
+    }
+  },
+  "metadata": {}
+}

@@ -14,16 +14,15 @@ export type BrowserRealtimeAudioOptions = {
   onError?: (error: Error) => void;
 };
 
-type PlaybackQueueItem = {
-  samples: Float32Array;
-  itemId?: string;
-};
-
-type ActivePlayback = {
-  itemId?: string;
+/**
+ * One scheduled chunk of output audio. `itemOffset` is how many samples of the
+ * same item were scheduled before this chunk.
+ */
+type ScheduledPlayback = {
+  itemId: string | undefined;
   startTime: number;
-  endTime: number;
-  itemOffsetMs: number;
+  sampleCount: number;
+  itemOffset: number;
 };
 
 export class BrowserRealtimeAudio {
@@ -42,10 +41,13 @@ export class BrowserRealtimeAudio {
   private captureGeneration = 0;
 
   private playbackContext: AudioContext | null = null;
-  private playbackQueue: PlaybackQueueItem[] = [];
+  private playbackQueue: Array<{
+    samples: Float32Array;
+    itemId: string | undefined;
+  }> = [];
   private playbackTime = 0;
-  private activeSources = new Map<AudioBufferSourceNode, ActivePlayback>();
-  private itemPlaybackDurationsMs = new Map<string, number>();
+  private activeSources = new Map<AudioBufferSourceNode, ScheduledPlayback>();
+  private scheduledItem: { id: string; samples: number } | undefined;
   private isPlaying = false;
   private playbackPaused = false;
   private readonly maxPlaybackSeconds: number;
@@ -197,6 +199,35 @@ export class BrowserRealtimeAudio {
   stopPlayback(): void {
     this.playbackQueue = [];
 
+    if (this.scheduledItem != null) {
+      const now = this.playbackContext?.currentTime;
+      let unplayedSamples = 0;
+      for (const playback of this.activeSources.values()) {
+        if (playback.itemId !== this.scheduledItem.id) continue;
+        const renderedSamples =
+          now == null
+            ? 0
+            : Math.min(
+                playback.sampleCount,
+                Math.max(
+                  0,
+                  Math.floor(
+                    (now - playback.startTime) * this.playbackSampleRate,
+                  ),
+                ),
+              );
+        unplayedSamples += playback.sampleCount - renderedSamples;
+      }
+      const remainingSamples = Math.max(
+        0,
+        this.scheduledItem.samples - unplayedSamples,
+      );
+      this.scheduledItem =
+        remainingSamples > 0
+          ? { id: this.scheduledItem.id, samples: remainingSamples }
+          : undefined;
+    }
+
     for (const source of this.activeSources.keys()) {
       try {
         source.onended = null;
@@ -214,25 +245,42 @@ export class BrowserRealtimeAudio {
     this.setPlaying(false);
   }
 
-  getPlaybackPosition(): { itemId: string; offsetMs: number } | null {
-    const currentTime = this.playbackContext?.currentTime;
-    if (currentTime == null) return null;
+  /**
+   * The item the user is currently hearing and how far into that item
+   * playback is, in whole milliseconds. Queued items play back to back, so
+   * this is resolved from the scheduled chunk under the playback clock, not
+   * from the most recently received item.
+   */
+  getPlaybackPosition(): { itemId: string; audioEndMs: number } | undefined {
+    const ctx = this.playbackContext;
+    if (ctx == null) return undefined;
+    const now = ctx.currentTime;
 
+    // Chunks are scheduled back to back, in insertion order. Take the latest
+    // chunk that has started, or the first pending one if none has (an
+    // `ended` event can fire marginally before the next chunk's start time).
+    let current: ScheduledPlayback | undefined;
     for (const playback of this.activeSources.values()) {
-      if (
-        playback.itemId != null &&
-        currentTime >= playback.startTime &&
-        currentTime < playback.endTime
-      ) {
-        return {
-          itemId: playback.itemId,
-          offsetMs:
-            playback.itemOffsetMs + (currentTime - playback.startTime) * 1000,
-        };
-      }
+      if (current != null && playback.startTime > now) break;
+      current = playback;
     }
+    if (current?.itemId == null) return undefined;
 
-    return null;
+    const rate = this.playbackSampleRate;
+    const played = Math.min(
+      Math.max(now - current.startTime, 0),
+      current.sampleCount / rate,
+    );
+    const heardMs = Math.round((current.itemOffset / rate + played) * 1000);
+    // Never report more than the item's scheduled audio, rounded down:
+    // providers reject a truncation past the end of the item.
+    const scheduledMs = Math.floor(
+      ((current.itemOffset + current.sampleCount) * 1000) / rate,
+    );
+    return {
+      itemId: current.itemId,
+      audioEndMs: Math.min(heardMs, scheduledMs),
+    };
   }
 
   dispose(): void {
@@ -242,7 +290,7 @@ export class BrowserRealtimeAudio {
     void this.playbackContext?.close().catch(() => {});
     this.playbackContext = null;
     this.playbackTime = 0;
-    this.itemPlaybackDurationsMs.clear();
+    this.scheduledItem = undefined;
     this.playbackPaused = false;
   }
 
@@ -274,22 +322,23 @@ export class BrowserRealtimeAudio {
       source.start(startTime);
       this.playbackTime = startTime + buffer.duration;
 
-      const itemOffsetMs =
-        itemId == null ? 0 : (this.itemPlaybackDurationsMs.get(itemId) ?? 0);
+      const itemOffset =
+        itemId != null && this.scheduledItem?.id === itemId
+          ? this.scheduledItem.samples
+          : 0;
       if (itemId != null)
-        this.itemPlaybackDurationsMs.set(
-          itemId,
-          itemOffsetMs + buffer.duration * 1000,
-        );
+        this.scheduledItem = {
+          id: itemId,
+          samples: itemOffset + samples.length,
+        };
       this.activeSources.set(source, {
         itemId,
         startTime,
-        endTime: this.playbackTime,
-        itemOffsetMs,
+        sampleCount: samples.length,
+        itemOffset,
       });
-      this.setPlaying(ctx.state === 'running');
-      if (this.playbackContext !== ctx) return;
-
+      // Attach before publishing the playing state: a listener that stops
+      // playback must find this source fully set up so it is detached.
       source.onended = () => {
         source.disconnect();
         this.activeSources.delete(source);
@@ -297,6 +346,8 @@ export class BrowserRealtimeAudio {
           this.setPlaying(false);
         }
       };
+      this.setPlaying(ctx.state === 'running');
+      if (this.playbackContext !== ctx) return;
     }
   }
 }

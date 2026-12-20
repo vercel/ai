@@ -5,7 +5,7 @@ import { run } from '../../lib/run';
 
 run(async () => {
   const result = await generateText({
-    model: xai('grok-4-1-fast-reasoning'),
+    model: xai('grok-4.7'),
     tools: {
       getWeather: tool({
         description: 'Get weather by city and unit',

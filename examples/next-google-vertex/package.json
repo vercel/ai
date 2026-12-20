@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "ultracite check"
+    "lint": "ultracite check",
+    "lint:types": "cd ../.. && oxlint --type-aware examples/next-google-vertex"
   },
   "dependencies": {
     "@ai-sdk/google-vertex": "workspace:*",
@@ -22,6 +23,6 @@
     "@types/react-dom": "^18.3.7",
     "postcss": "^8.5.14",
     "tailwindcss": "^3.4.19",
-    "typescript": "6.0.3"
+    "typescript": "npm:@typescript/typescript6@6.0.2"
   }
 }

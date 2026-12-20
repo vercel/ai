@@ -2,4 +2,4 @@
 'ai': patch
 ---
 
-fix(ai): truncate the realtime audio item currently playing on interruption
+fix(ai): reconcile realtime scheduled item offset when stopPlayback cancels buffered audio

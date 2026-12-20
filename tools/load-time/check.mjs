@@ -5,12 +5,13 @@ import { fileURLToPath } from 'node:url';
 // Maximum median import time in milliseconds. Raise a limit only when the
 // increase is justified, and explain why in the pull request.
 const limits = {
-  // The unchanged main build can reach ~208 ms on slower Vercel CI runners.
-  ai: 230,
-  '@ai-sdk/openai': 145,
-  '@ai-sdk/openai-compatible': 135,
-  '@ai-sdk/anthropic': 145,
-  '@ai-sdk/google': 155,
+  // Include headroom for Vercel CI runner variance (~416 ms observed on `ai`,
+  // ~229–460 ms on provider packages) while still catching large regressions.
+  ai: 500,
+  '@ai-sdk/openai': 475,
+  '@ai-sdk/openai-compatible': 400,
+  '@ai-sdk/anthropic': 475,
+  '@ai-sdk/google': 475,
 };
 const iterations = 50;
 const directory = dirname(fileURLToPath(import.meta.url));

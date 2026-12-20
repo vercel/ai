@@ -669,7 +669,7 @@ describe('GatewayTranscriptionModel', () => {
 
       const binaryFrames = ws.send.mock.calls
         .map(call => call[0])
-        .filter(data => data instanceof Uint8Array) as Uint8Array[];
+        .filter((data): data is Uint8Array => data instanceof Uint8Array);
       expect(binaryFrames.map(frame => frame.length)).toEqual([
         64 * 1024,
         64 * 1024,
