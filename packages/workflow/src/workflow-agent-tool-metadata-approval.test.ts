@@ -97,7 +97,7 @@ type AgentRun = {
 
 async function runAgent(
   mode: Mode,
-  agent: WorkflowAgent<ToolSet>,
+  agent: WorkflowAgent,
   messages: ModelMessage[],
 ): Promise<AgentRun> {
   if (mode === 'generate') {

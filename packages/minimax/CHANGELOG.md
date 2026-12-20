@@ -1,5 +1,158 @@
 # @ai-sdk/minimax
 
+## 3.0.102
+
+### Patch Changes
+
+- Updated dependencies [d4d07c1]
+- Updated dependencies [38a108e]
+  - @ai-sdk/provider-utils@5.0.96
+  - @ai-sdk/anthropic@4.0.125
+
+## 3.0.101
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - @ai-sdk/anthropic@4.0.124
+  - @ai-sdk/provider-utils@5.0.95
+
+## 3.0.100
+
+### Patch Changes
+
+- Updated dependencies [799c600]
+  - @ai-sdk/anthropic@4.0.123
+
+## 3.0.99
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [ea7d695]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+  - @ai-sdk/anthropic@4.0.122
+
+## 3.0.98
+
+### Patch Changes
+
+- fcf320a: Add model-aware typed `providerOptions` across all model types for Tier 3 providers.
+- Updated dependencies [0aa9b3f]
+- Updated dependencies [7827ef1]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/anthropic@4.0.121
+  - @ai-sdk/provider-utils@5.0.93
+
+## 3.0.97
+
+### Patch Changes
+
+- Updated dependencies [9ac8756]
+  - @ai-sdk/provider-utils@5.0.92
+  - @ai-sdk/anthropic@4.0.120
+
+## 3.0.96
+
+### Patch Changes
+
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/provider-utils@5.0.91
+  - @ai-sdk/anthropic@4.0.119
+
+## 3.0.95
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+- Updated dependencies [8686d07]
+  - @ai-sdk/provider-utils@5.0.90
+  - @ai-sdk/anthropic@4.0.118
+
+## 3.0.94
+
+### Patch Changes
+
+- Updated dependencies [9415f5c]
+  - @ai-sdk/anthropic@4.0.117
+
+## 3.0.93
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [4c55494]
+  - @ai-sdk/anthropic@4.0.116
+  - @ai-sdk/provider-utils@5.0.89
+
+## 3.0.92
+
+### Patch Changes
+
+- Updated dependencies [67f696f]
+  - @ai-sdk/anthropic@4.0.115
+
+## 3.0.91
+
+### Patch Changes
+
+- 52a423f: Export provider-specific model capability lookup functions with typed model IDs, endpoint-specific capabilities, and provider option descriptions and support, without API requests or configuration.
+- Updated dependencies [52a423f]
+  - @ai-sdk/anthropic@4.0.114
+  - @ai-sdk/provider-utils@5.0.88
+
+## 3.0.90
+
+### Patch Changes
+
+- Updated dependencies [13b242c]
+- Updated dependencies [f958ef0]
+  - @ai-sdk/anthropic@4.0.113
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+
+## 3.0.89
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+  - @ai-sdk/anthropic@4.0.112
+
+## 3.0.88
+
+### Patch Changes
+
+- Updated dependencies [55d9909]
+  - @ai-sdk/anthropic@4.0.111
+
+## 3.0.87
+
+### Patch Changes
+
+- Updated dependencies [80d778a]
+  - @ai-sdk/provider-utils@5.0.85
+  - @ai-sdk/anthropic@4.0.110
+
+## 3.0.86
+
+### Patch Changes
+
+- 34d3512: refactor(minimax): declare model capabilities per model ID
+- Updated dependencies [aa7cb79]
+  - @ai-sdk/provider-utils@5.0.84
+  - @ai-sdk/anthropic@4.0.109
+
+## 3.0.85
+
+### Patch Changes
+
+- Updated dependencies [ad5f2ad]
+  - @ai-sdk/anthropic@4.0.108
+
 ## 3.0.84
 
 ### Patch Changes

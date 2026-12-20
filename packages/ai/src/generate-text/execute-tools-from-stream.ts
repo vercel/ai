@@ -236,7 +236,8 @@ export function executeToolsFromStream<
             }
 
             await mapWithConcurrency({
-              items: toolCallsToExecute,
+              // Consume the queue so another finish event cannot replay these calls.
+              items: toolCallsToExecute.splice(0),
               concurrency: toolCallConcurrency,
               abortSignal,
               execute: async toolCall => {

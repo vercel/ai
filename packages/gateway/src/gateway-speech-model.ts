@@ -5,7 +5,6 @@ import type {
   Experimental_SpeechModelV4StreamTextPart as SpeechModelV4StreamTextPart,
   Experimental_StreamingSpeechModelV4 as StreamingSpeechModelV4,
   SharedV4ProviderMetadata,
-  SharedV4Warning,
   SpeechModelV4,
 } from '@ai-sdk/provider';
 import {
@@ -116,7 +115,7 @@ export class GatewaySpeechModel
 
       return {
         audio: responseBody.audio,
-        warnings: (responseBody.warnings ?? []) as Array<SharedV4Warning>,
+        warnings: responseBody.warnings ?? [],
         ...(responseBody.usage != null && { usage: responseBody.usage }),
         providerMetadata:
           responseBody.providerMetadata as SharedV4ProviderMetadata,
