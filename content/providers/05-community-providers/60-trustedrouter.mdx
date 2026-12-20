@@ -1,0 +1,207 @@
+---
+title: TrustedRouter
+description: Learn how to use the TrustedRouter provider for the AI SDK.
+---
+
+# TrustedRouter
+
+[TrustedRouter](https://trustedrouter.com) is an OpenAI-compatible API that routes to 1,000+ models from many providers through one key. Prompt TLS terminates inside an attested gateway whose running source commit and image digest you can verify, and you can bound each request to providers that meet a privacy floor such as zero data retention.
+
+The TrustedRouter provider for the AI SDK gives you:
+
+- **One key for many model families**: OpenAI, Anthropic, Google, DeepSeek, Qwen, Kimi, GLM, Gemma and more, plus router aliases such as `trustedrouter/auto` and `trustedrouter/cheap`.
+- **Per-request routing controls**: pin a provider, turn fallbacks off, or require a privacy level through `providerOptions`.
+- **Cost visibility**: for text generation, the upstream provider that served the request and what it cost are returned on `providerMetadata`.
+
+## Setup
+
+The TrustedRouter provider is available in the [`@trustedrouter/ai-sdk-provider`](https://www.npmjs.com/package/@trustedrouter/ai-sdk-provider) package. You can install it with:
+
+<InstallPackages packages="@trustedrouter/ai-sdk-provider" />
+
+The package requires AI SDK 7 and Node.js 22 or later.
+
+Create an API key in the [TrustedRouter console](https://trustedrouter.com/console/api-keys) and set it in your environment:
+
+```bash
+TRUSTEDROUTER_API_KEY=...
+```
+
+## Provider Instance
+
+You can import the default provider instance `trustedrouter`, which reads `TRUSTEDROUTER_API_KEY`:
+
+```ts
+import { trustedrouter } from '@trustedrouter/ai-sdk-provider';
+```
+
+For a customized setup, use `createTrustedRouter`:
+
+```ts
+import { createTrustedRouter } from '@trustedrouter/ai-sdk-provider';
+
+const trustedrouter = createTrustedRouter({
+  apiKey: process.env.TRUSTEDROUTER_API_KEY,
+});
+```
+
+You can use the following optional settings to customize the provider instance:
+
+- **apiKey** _string_
+
+  API key sent as a bearer token. Defaults to the `TRUSTEDROUTER_API_KEY` environment variable.
+
+- **baseURL** _string_
+
+  Base URL for API calls. Defaults to `https://api.trustedrouter.com/v1`. Use a regional host, such as `https://api-europe-west4.quillrouter.com/v1` for the EU, if you need one.
+
+- **appName** _string_ and **appUrl** _string_
+
+  Sent as `X-Title` and `HTTP-Referer` for app attribution.
+
+- **supportsStructuredOutputs** _boolean_
+
+  Send JSON schemas for structured output (`response_format: json_schema`). Defaults to `true`. Set it to `false` for models that only accept JSON mode.
+
+- **headers** _Record&lt;string,string&gt;_
+
+  Custom headers to include in every request.
+
+- **fetch** _(input: RequestInfo | URL, init?: RequestInit) => Promise&lt;Response&gt;_
+
+  Custom [fetch](https://developer.mozilla.org/en-US/docs/Web/API/fetch) implementation, for example for testing.
+
+## Language Models
+
+Create a model by passing a TrustedRouter model ID to the provider instance:
+
+```ts
+const model = trustedrouter('deepseek/deepseek-v4-flash');
+```
+
+Model IDs use the `vendor/model` form. Router aliases pick a route for you: `trustedrouter/auto` uses broad provider fallback, `trustedrouter/cheap` uses a low-cost route pool, and `trustedrouter/zdr` tries zero-retention providers first. For a strict guarantee, set `provider.min_privacy` (see below). The full list is in the [model catalog](https://trustedrouter.com/models) and at [`/v1/models`](https://api.trustedrouter.com/v1/models).
+
+Language models support text generation, streaming, tool calls and structured output, subject to what the chosen model supports.
+
+### Routing Controls
+
+Options under `providerOptions.trustedrouter` are sent in the request body. Use the `provider` object to control routing:
+
+```ts
+import { trustedrouter } from '@trustedrouter/ai-sdk-provider';
+import { generateText } from 'ai';
+
+const { text } = await generateText({
+  model: trustedrouter('deepseek/deepseek-v4-pro'),
+  prompt: 'Summarize the attached contract in three bullet points.',
+  providerOptions: {
+    trustedrouter: {
+      provider: {
+        only: ['deepseek'],
+        allow_fallbacks: false,
+      },
+    },
+  },
+});
+```
+
+`provider.only` and `provider.allow_fallbacks: false` pin the request to one provider, and `provider.min_privacy` sets a privacy floor that fails closed when no route meets it. See [routing and privacy controls](https://trustedrouter.com/docs/simple-start) for every option.
+
+### Provider Metadata
+
+For language model calls, TrustedRouter reports which upstream served the request and what it cost. The provider returns these on `providerMetadata.trustedrouter`:
+
+```ts
+const result = await generateText({
+  model: trustedrouter('deepseek/deepseek-v4-flash'),
+  prompt: 'Write a haiku about routers.',
+});
+
+console.log(result.providerMetadata?.trustedrouter);
+// {
+//   provider: 'parasail',
+//   model: 'deepseek/deepseek-v4-flash',
+//   endpoint: 'deepseek/deepseek-v4-flash@parasail/prepaid',
+//   generationId: 'gen-...',
+//   fallbackAttempts: 0,
+//   cost: 0.000007, // USD
+// }
+```
+
+With `streamText`, read the same fields from `await result.providerMetadata` after the stream finishes. `generationId` is only included on non-streaming responses.
+
+## Embedding Models
+
+Create an embedding model with `trustedrouter.embeddingModel()`:
+
+```ts
+import { trustedrouter } from '@trustedrouter/ai-sdk-provider';
+import { embed } from 'ai';
+
+const { embedding } = await embed({
+  model: trustedrouter.embeddingModel('openai/text-embedding-3-small'),
+  value: 'sunny day at the beach',
+});
+```
+
+## Examples
+
+### `generateText`
+
+```ts
+import { trustedrouter } from '@trustedrouter/ai-sdk-provider';
+import { generateText } from 'ai';
+
+const { text } = await generateText({
+  model: trustedrouter('trustedrouter/auto'),
+  prompt: 'What is an attested gateway?',
+});
+
+console.log(text);
+```
+
+### `streamText`
+
+```ts
+import { trustedrouter } from '@trustedrouter/ai-sdk-provider';
+import { streamText } from 'ai';
+
+const result = streamText({
+  model: trustedrouter('deepseek/deepseek-v4-flash'),
+  prompt: 'Write a short story about a packet that wanted privacy.',
+});
+
+for await (const textPart of result.textStream) {
+  process.stdout.write(textPart);
+}
+```
+
+### Tool Calls
+
+```ts
+import { trustedrouter } from '@trustedrouter/ai-sdk-provider';
+import { generateText, stepCountIs, tool } from 'ai';
+import { z } from 'zod';
+
+const { text } = await generateText({
+  model: trustedrouter('deepseek/deepseek-v4-flash'),
+  prompt: 'What is the weather in Paris?',
+  tools: {
+    weather: tool({
+      description: 'Get the weather for a city',
+      inputSchema: z.object({ city: z.string() }),
+      execute: async ({ city }) => ({ city, tempC: 18 }),
+    }),
+  },
+  stopWhen: stepCountIs(3),
+});
+```
+
+## Additional Resources
+
+- [TrustedRouter documentation](https://trustedrouter.com/docs/simple-start)
+- [Model catalog](https://trustedrouter.com/models)
+- [Pricing](https://trustedrouter.com/pricing)
+- [Gateway attestation evidence](https://trust.trustedrouter.com/)
+- [Provider source code](https://github.com/Lore-Hex/trustedrouter-ai-sdk-provider)
+- [npm package](https://www.npmjs.com/package/@trustedrouter/ai-sdk-provider)
