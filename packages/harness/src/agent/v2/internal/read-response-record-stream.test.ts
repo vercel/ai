@@ -163,6 +163,74 @@ describe('readResponseRecordStream', () => {
     expect(get).toHaveBeenCalledWith(runId, session.getStreamName(), 1);
   });
 
+  test.each([
+    { mode: 'eof', cut: 'payload' },
+    { mode: 'error', cut: 'payload' },
+    { mode: 'eof', cut: 'delimiter' },
+    { mode: 'error', cut: 'delimiter' },
+  ] as const)(
+    'resumes after a World reader $mode disconnect in the $cut',
+    async ({ mode, cut }) => {
+      const world = new InMemoryWorld();
+      const records: HarnessAgentStreamPartRecord[] = [
+        { part: { type: 'start-turn' }, key: 'turn-start:turn' },
+        { part: { type: 'text-delta', id: 't', delta: 'hi' }, startId: 'a' },
+        { part: { type: 'session-idle' } },
+      ];
+      for (const record of records) {
+        await writeRecords({ world, records: [record] });
+      }
+      const { data } = await world.streams.getChunks(
+        runId,
+        session.getStreamName(),
+        { limit: 1000 },
+      );
+      const first = data[0].data;
+      const second = data[1].data;
+      // The delimiter is the blank line after the encrypted payload's newline.
+      const partial = second.slice(
+        0,
+        cut === 'payload' ? Math.floor(second.length / 2) : second.length - 1,
+      );
+      const prefix = [first, partial];
+      const get = vi.spyOn(world.streams, 'get').mockResolvedValueOnce(
+        new ReadableStream<Uint8Array>({
+          pull(controller) {
+            const bytes = prefix.shift();
+            if (bytes != null) {
+              controller.enqueue(bytes);
+            } else if (mode === 'eof') {
+              controller.close();
+            } else {
+              controller.error(new Error('World reader disconnected'));
+            }
+          },
+        }),
+      );
+
+      expect(
+        await readAll(
+          readResponseRecordStream({
+            world,
+            session,
+            encryption,
+            startTurnId: 'turn',
+            startIndex: 0,
+          }),
+        ),
+      ).toEqual(records);
+      expect(get).toHaveBeenCalledTimes(2);
+      if (cut === 'payload') {
+        expect(get).toHaveBeenNthCalledWith(
+          2,
+          runId,
+          session.getStreamName(),
+          1,
+        );
+      }
+    },
+  );
+
   test('rejects a truncated frame at the end of a stored stream', async () => {
     const world = new InMemoryWorld();
     await world.streams.write(runId, session.getStreamName(), 'incomplete');
