@@ -360,18 +360,33 @@ export function readResponseRecordStream(options: {
       const startWorldStreamReader = async (
         worldStartIndex: number,
       ): Promise<void> => {
+        const retryRequest = async <T>(
+          request: () => Promise<T>,
+        ): Promise<T> => {
+          for (let attempt = 0; ; attempt++) {
+            try {
+              return await request();
+            } catch (error) {
+              if (isEnded() || attempt >= 3) throw error;
+              await new Promise(resolve =>
+                setTimeout(resolve, 100 * 2 ** attempt),
+              );
+              if (isEnded()) throw error;
+            }
+          }
+        };
+        const getInfo = () =>
+          retryRequest(() => world.streams.getInfo(runId, streamName));
         lastChunk = worldStartIndex - 1;
         if (driveEnd == null || following) {
-          historyTail = (await world.streams.getInfo(runId, streamName))
-            .tailIndex;
+          historyTail = (await getInfo()).tailIndex;
         }
         let retryDelay = 100;
+        let consecutiveErrors = 0;
         while (!isEnded()) {
           const previousChunk = lastChunk;
-          const stream = await world.streams.get(
-            runId,
-            streamName,
-            lastChunk + 1,
+          const stream = await retryRequest(() =>
+            world.streams.get(runId, streamName, lastChunk + 1),
           );
           reader = stream.getReader();
           if (isEnded()) {
@@ -415,13 +430,19 @@ export function readResponseRecordStream(options: {
           }
           reader.releaseLock();
           if (isEnded()) return;
-          const info = await world.streams.getInfo(runId, streamName);
+          const info = await getInfo();
+          consecutiveErrors =
+            readError == null || lastChunk !== previousChunk
+              ? 0
+              : consecutiveErrors + 1;
           if (info.done && lastChunk >= info.tailIndex) {
             if (buffer.length > 0)
               throw new Error('HarnessAgentStream: truncated storage frame.');
             break;
           }
           if (
+            // Clean expiry on an open stream is normal during long idle turns.
+            (info.done || consecutiveErrors >= 6) &&
             lastChunk === previousChunk &&
             (retryDelay >= 2000 ||
               (info.done && buffer.length > 0 && retryDelay > 100))

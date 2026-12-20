@@ -225,6 +225,43 @@ describe('readResponseRecordStream', () => {
     expect(records.map(record => record.part.type)).toEqual(['session-idle']);
   });
 
+  test('follows an idle World across repeated expiries and transient reconnect failures', async () => {
+    vi.useFakeTimers();
+    try {
+      const world = new InMemoryWorld();
+      await writeRecords({
+        world,
+        encryption,
+        records: [{ part: { type: 'session-idle' } }],
+      });
+      const get = vi.spyOn(world.streams, 'get');
+      for (let i = 0; i < 7; i++) {
+        get.mockResolvedValueOnce(
+          new ReadableStream({
+            start(controller) {
+              controller.close();
+            },
+          }),
+        );
+      }
+      get.mockRejectedValueOnce(new Error('connection reset'));
+      vi.spyOn(world.streams, 'getInfo')
+        .mockResolvedValueOnce({ tailIndex: -1, done: false })
+        .mockRejectedValueOnce(new Error('temporary outage'));
+      const records = readAll(
+        readResponseRecordStream({ world, session, encryption, startIndex: 0 }),
+      );
+      const result = expect(records).resolves.toMatchObject([
+        { part: { type: 'session-idle' } },
+      ]);
+      await vi.runAllTimersAsync();
+      await result;
+      expect(get).toHaveBeenCalledTimes(9);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test('rejects a truncated frame at the end of a stored stream', async () => {
     const world = new InMemoryWorld();
     await world.streams.write(runId, session.getStreamName(), 'incomplete');
