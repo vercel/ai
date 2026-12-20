@@ -1031,6 +1031,42 @@ describe('safeValidateWebSocketChatTransportRequest', () => {
 
   it.each([
     {
+      name: 'valid abort frame',
+      value: {
+        type: 'abort',
+        requestId: 'request-1',
+      },
+    },
+    {
+      name: 'valid resume frame with sequence',
+      value: {
+        type: 'resume',
+        requestId: 'request-1',
+        id: 'chat-1',
+        lastSequence: 0,
+        headers: { authorization: 'Bearer token' },
+        body: { model: 'gpt-5' },
+        metadata: undefined,
+      },
+    },
+    {
+      name: 'valid resume frame without sequence',
+      value: {
+        type: 'resume',
+        requestId: 'request-1',
+        id: 'chat-1',
+        headers: {},
+        body: {},
+      },
+    },
+  ])('accepts $name', async ({ value }) => {
+    await expect(
+      safeValidateWebSocketChatTransportRequest({ value }),
+    ).resolves.toMatchObject({ success: true });
+  });
+
+  it.each([
+    {
       name: 'null resume sequence',
       value: {
         type: 'resume',
@@ -1040,6 +1076,54 @@ describe('safeValidateWebSocketChatTransportRequest', () => {
         headers: {},
         body: {},
         metadata: undefined,
+      },
+    },
+    {
+      name: 'negative resume sequence',
+      value: {
+        type: 'resume',
+        requestId: 'request-1',
+        id: 'chat-1',
+        lastSequence: -1,
+        headers: {},
+        body: {},
+      },
+    },
+    {
+      name: 'non-integer resume sequence',
+      value: {
+        type: 'resume',
+        requestId: 'request-1',
+        id: 'chat-1',
+        lastSequence: 1.5,
+        headers: {},
+        body: {},
+      },
+    },
+    {
+      name: 'non-string header value',
+      value: {
+        type: 'resume',
+        requestId: 'request-1',
+        id: 'chat-1',
+        headers: { count: 1 },
+        body: {},
+      },
+    },
+    {
+      name: 'array body',
+      value: {
+        type: 'resume',
+        requestId: 'request-1',
+        id: 'chat-1',
+        headers: {},
+        body: [],
+      },
+    },
+    {
+      name: 'missing abort requestId',
+      value: {
+        type: 'abort',
       },
     },
     {

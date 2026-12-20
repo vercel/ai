@@ -9,3 +9,5 @@ export type {
   ParallelDecisionProviderMetadata,
 } from './parallel-decision-model-options';
 export { VERSION } from './version';
+
+export { parallelModelCapabilities } from './parallel-model-capabilities';

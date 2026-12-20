@@ -14,9 +14,9 @@ import type {
 
 /** The non-string arm of {@link HarnessV1Prompt} — a single `UserModelMessage`. */
 type HarnessV1UserMessage = Exclude<HarnessV1Prompt, string>;
-type WorkflowSandboxSession = NonNullable<
-  NonNullable<Parameters<HarnessAgent['createSession']>[0]>['sandboxSession']
->;
+type WorkflowSandboxSession = Parameters<
+  HarnessAgent['createSession']
+>[0]['sandboxSession'];
 
 /** A UI-message-stream chunk. Kept structural so this package need not depend on `ai`. */
 export interface HarnessWorkflowChunk {
@@ -43,19 +43,24 @@ export interface HarnessWorkflowStreamResult<OUTPUT = unknown> {
  * The subset of `HarnessAgent` the runner drives. Declared structurally so
  * the engine is decoupled from the concrete agent generics and easy to mock.
  */
+type LegacyHarnessAgentSession = Extract<
+  HarnessAgentSession,
+  { hasUnfinishedTurn: () => boolean }
+>;
+
 export interface HarnessWorkflowAgent<OUTPUT = unknown> {
   /** Whether the agent exposes a parsed output for completed turns. */
   readonly hasOutput?: boolean;
-  createSession(options?: {
+  createSession(options: {
     sessionId?: string;
     resumeFrom?: HarnessV1ResumeSessionState;
     continueFrom?: HarnessV1ContinueTurnState;
-    sandboxSession?: WorkflowSandboxSession;
-  }): Promise<HarnessAgentSession>;
+    sandboxSession: WorkflowSandboxSession;
+  }): Promise<LegacyHarnessAgentSession>;
   stream(
     options:
       | {
-          session: HarnessAgentSession;
+          session: LegacyHarnessAgentSession;
           /**
            * The new user turn. A string or an array of user messages — the shape
            * `HarnessAgent.stream` accepts (it collapses an array to its last user
@@ -65,20 +70,20 @@ export interface HarnessWorkflowAgent<OUTPUT = unknown> {
           messages?: undefined;
         }
       | {
-          session: HarnessAgentSession;
+          session: LegacyHarnessAgentSession;
           prompt?: undefined;
           messages: HarnessWorkflowModelMessage[];
         },
   ): Promise<HarnessWorkflowStreamResult<OUTPUT>>;
   continueStream(options: {
-    session: HarnessAgentSession;
+    session: LegacyHarnessAgentSession;
   }): Promise<HarnessWorkflowStreamResult<OUTPUT>>;
 }
 
 export interface RunHarnessAgentOptions<OUTPUT = unknown> {
   readonly agent: HarnessWorkflowAgent<OUTPUT>;
   readonly state: HarnessWorkflowState;
-  readonly sandboxSession?: WorkflowSandboxSession;
+  readonly sandboxSession: WorkflowSandboxSession;
   readonly timeSliceSeconds?: number;
   /**
    * When the run finishes or fails, whether to destroy the harness session.
@@ -112,6 +117,15 @@ export async function runHarnessAgent<OUTPUT = unknown>(
 ): Promise<HarnessWorkflowState<OUTPUT>> {
   const { agent, state } = options;
   const destroyOnFinish = options.destroyOnFinish ?? false;
+
+  const harnessSpecVersion = (
+    agent as { settings?: { harness?: { specificationVersion?: string } } }
+  ).settings?.harness?.specificationVersion;
+  if (harnessSpecVersion === 'harness-v2') {
+    throw new Error(
+      '@ai-sdk/workflow-harness only supports HarnessV1 adapters and is incompatible with HarnessV2. HarnessV2 adapters are natively durable through HarnessAgent with a `world`.',
+    );
+  }
 
   const session =
     state.continueFrom != null
@@ -665,12 +679,14 @@ async function resolveWorkflowWritable(): Promise<
   return getWritable<HarnessWorkflowChunk>();
 }
 
-async function destroyQuietly(session: HarnessAgentSession): Promise<void> {
+async function destroyQuietly(
+  session: LegacyHarnessAgentSession,
+): Promise<void> {
   await session.destroy().catch(() => {});
 }
 
 async function endFailedSession(options: {
-  session: HarnessAgentSession;
+  session: LegacyHarnessAgentSession;
   destroyOnFinish: boolean;
   continueFrom?: HarnessV1ContinueTurnState;
 }): Promise<{

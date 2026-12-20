@@ -30,7 +30,7 @@ run(async () => {
     messages.push({ role: 'user', content: userInput });
 
     const result = streamText({
-      model: anthropic('claude-sonnet-4-5-20250929'),
+      model: anthropic('claude-sonnet-5-5'),
       messages,
       tools: {
         weather: tool({

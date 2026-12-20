@@ -642,7 +642,7 @@ describe('user messages', () => {
             },
           ],
         });
-        expect((result.messages[0]!.content as unknown[])[0]).toEqual({
+        expect((result.messages[0].content as unknown[])[0]).toEqual({
           type: 'image_url',
           image_url: {
             url: `data:image/png;base64,${pngBase64}`,
@@ -666,7 +666,7 @@ describe('user messages', () => {
             },
           ],
         });
-        expect((result.messages[0]!.content as unknown[])[0]).toEqual({
+        expect((result.messages[0].content as unknown[])[0]).toEqual({
           type: 'image_url',
           image_url: {
             url: `data:image/png;base64,${pngBase64}`,
@@ -693,7 +693,7 @@ describe('user messages', () => {
             },
           ],
         });
-        expect((result.messages[0]!.content as unknown[])[0]).toEqual({
+        expect((result.messages[0].content as unknown[])[0]).toEqual({
           type: 'image_url',
           image_url: {
             url: 'https://example.com/x.png',
@@ -741,7 +741,7 @@ describe('user messages', () => {
             },
           ],
         });
-        expect((result.messages[0]!.content as unknown[])[0]).toEqual({
+        expect((result.messages[0].content as unknown[])[0]).toEqual({
           type: 'image_url',
           image_url: {
             url: `data:image/png;base64,${pngBase64}`,
@@ -1386,5 +1386,247 @@ describe('message names', () => {
       ],
     });
     expect(result.messages).toEqual([{ role: 'user', content: 'Hello' }]);
+  });
+});
+
+describe('prompt cache breakpoint provider options keys', () => {
+  const promptCacheBreakpoint = { mode: 'explicit' } as const;
+
+  it('should read breakpoints under every given key', async () => {
+    const providerOptions = { azure: { promptCacheBreakpoint } };
+
+    const result = await convertToOpenAIChatMessages({
+      prompt: [
+        {
+          role: 'system',
+          content: 'You are a helpful assistant.',
+          providerOptions,
+        },
+        {
+          role: 'user',
+          content: [{ type: 'text', text: 'Hello', providerOptions }],
+        },
+        {
+          role: 'assistant',
+          content: [
+            { type: 'text', text: 'Cached assistant content', providerOptions },
+          ],
+        },
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-result',
+              toolCallId: 'cached-tool',
+              toolName: 'cached-tool',
+              output: { type: 'text', value: 'Cached tool content' },
+              providerOptions,
+            },
+          ],
+        },
+      ],
+      providerOptionsNames: ['openai', 'azure'],
+    });
+
+    expect(result.messages).toEqual([
+      {
+        role: 'system',
+        content: [
+          {
+            type: 'text',
+            text: 'You are a helpful assistant.',
+            prompt_cache_breakpoint: promptCacheBreakpoint,
+          },
+        ],
+      },
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'text',
+            text: 'Hello',
+            prompt_cache_breakpoint: promptCacheBreakpoint,
+          },
+        ],
+      },
+      {
+        role: 'assistant',
+        content: [
+          {
+            type: 'text',
+            text: 'Cached assistant content',
+            prompt_cache_breakpoint: promptCacheBreakpoint,
+          },
+        ],
+        tool_calls: undefined,
+      },
+      {
+        role: 'tool',
+        content: [
+          {
+            type: 'text',
+            text: 'Cached tool content',
+            prompt_cache_breakpoint: promptCacheBreakpoint,
+          },
+        ],
+        tool_call_id: 'cached-tool',
+      },
+    ]);
+  });
+
+  it('should prefer the later key when several keys set a breakpoint', async () => {
+    const openaiBreakpoint = { mode: 'explicit' } as const;
+    const azureBreakpoint = { mode: 'explicit' } as const;
+
+    const result = await convertToOpenAIChatMessages({
+      prompt: [
+        {
+          role: 'system',
+          content: 'You are a helpful assistant.',
+          providerOptions: {
+            azure: { promptCacheBreakpoint: azureBreakpoint },
+            openai: { promptCacheBreakpoint: openaiBreakpoint },
+          },
+        },
+      ],
+      providerOptionsNames: ['openai', 'azure'],
+    });
+
+    // The two breakpoints are equal, so compare by identity.
+    const content = result.messages[0].content as Array<{
+      prompt_cache_breakpoint?: unknown;
+    }>;
+    expect(content[0].prompt_cache_breakpoint).toBe(azureBreakpoint);
+  });
+
+  it('should read breakpoints under the openai key only by default', async () => {
+    const result = await convertToOpenAIChatMessages({
+      prompt: [
+        {
+          role: 'system',
+          content: 'You are a helpful assistant.',
+          providerOptions: { azure: { promptCacheBreakpoint } },
+        },
+      ],
+    });
+
+    expect(result.messages).toEqual([
+      { role: 'system', content: 'You are a helpful assistant.' },
+    ]);
+  });
+});
+
+describe('imageDetail providerOptions', () => {
+  it('should read imageDetail from configured providerOptionsNames', async () => {
+    const result = await convertToOpenAIChatMessages({
+      prompt: [
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'file',
+              mediaType: 'image/png',
+              data: {
+                type: 'url',
+                url: new URL('https://example.com/a.png'),
+              },
+              providerOptions: { azure: { imageDetail: 'low' } },
+            },
+          ],
+        },
+      ],
+      providerOptionsNames: ['openai', 'azure'],
+    });
+
+    expect(result.messages).toEqual([
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'image_url',
+            image_url: {
+              url: 'https://example.com/a.png',
+              detail: 'low',
+            },
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('should prefer the later key when several keys set imageDetail', async () => {
+    const result = await convertToOpenAIChatMessages({
+      prompt: [
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'file',
+              mediaType: 'image/png',
+              data: {
+                type: 'url',
+                url: new URL('https://example.com/a.png'),
+              },
+              providerOptions: {
+                openai: { imageDetail: 'high' },
+                azure: { imageDetail: 'low' },
+              },
+            },
+          ],
+        },
+      ],
+      providerOptionsNames: ['openai', 'azure'],
+    });
+
+    expect(result.messages).toEqual([
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'image_url',
+            image_url: {
+              url: 'https://example.com/a.png',
+              detail: 'low',
+            },
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('should read imageDetail under the openai key only by default', async () => {
+    const result = await convertToOpenAIChatMessages({
+      prompt: [
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'file',
+              mediaType: 'image/png',
+              data: {
+                type: 'url',
+                url: new URL('https://example.com/a.png'),
+              },
+              providerOptions: { azure: { imageDetail: 'low' } },
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(result.messages).toEqual([
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'image_url',
+            image_url: {
+              url: 'https://example.com/a.png',
+              detail: undefined,
+            },
+          },
+        ],
+      },
+    ]);
   });
 });

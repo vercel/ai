@@ -25,3 +25,5 @@ export type {
 export type { AlibabaVideoModelId } from './alibaba-video-settings';
 export type { AlibabaUsage } from './convert-alibaba-usage';
 export { VERSION } from './version';
+
+export { alibabaModelCapabilities } from './alibaba-model-capabilities';

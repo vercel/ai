@@ -1,5 +1,4 @@
 import { beforeEach, describe, it, expect } from 'vitest';
-import type { JSONSchema7 } from '@ai-sdk/provider';
 import {
   GoogleRealtimeEventMapper,
   buildGoogleSessionConfig,
@@ -1074,6 +1073,65 @@ describe('GoogleRealtimeEventMapper', () => {
       });
     });
 
+    it('serializes input-video-append as a realtimeInput video blob', () => {
+      const result = mapper.serializeClientEvent(
+        {
+          type: 'input-video-append',
+          frame: 'base64jpeg',
+          mediaType: 'image/jpeg',
+        },
+        'model',
+      );
+
+      expect(result).toEqual({
+        realtimeInput: {
+          video: {
+            data: 'base64jpeg',
+            mimeType: 'image/jpeg',
+          },
+        },
+      });
+    });
+
+    it('preserves the frame media type and omits eventId for input-video-append', () => {
+      const result = mapper.serializeClientEvent(
+        {
+          type: 'input-video-append',
+          frame: 'base64png',
+          mediaType: 'image/png',
+          eventId: 'frame-1',
+        },
+        'model',
+      );
+
+      expect(result).toEqual({
+        realtimeInput: {
+          video: {
+            data: 'base64png',
+            mimeType: 'image/png',
+          },
+        },
+      });
+    });
+
+    it('does not let input-video-append change the audio blob rate', () => {
+      mapper.serializeClientEvent(
+        { type: 'input-video-append', frame: 'f', mediaType: 'image/jpeg' },
+        'model',
+      );
+
+      expect(
+        mapper.serializeClientEvent(
+          { type: 'input-audio-append', audio: 'a' },
+          'model',
+        ),
+      ).toEqual({
+        realtimeInput: {
+          audio: { data: 'a', mimeType: 'audio/pcm;rate=16000' },
+        },
+      });
+    });
+
     it('serializes input-audio-commit as audioStreamEnd', () => {
       expect(
         mapper.serializeClientEvent({ type: 'input-audio-commit' }, 'model'),
@@ -1334,7 +1392,7 @@ describe('buildGoogleSessionConfig', () => {
               $defs: {
                 Locale: { type: 'string', enum: ['de', 'en'] },
               },
-            } as JSONSchema7,
+            },
           },
         ],
       },

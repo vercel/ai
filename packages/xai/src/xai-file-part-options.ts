@@ -3,7 +3,7 @@ import {
   zodSchema,
   type InferSchema,
 } from '@ai-sdk/provider-utils';
-import { z } from 'zod/v4';
+import { z } from './zod';
 
 // provider options for file parts (images) in user messages
 export const xaiFilePartProviderOptions = lazySchema(() =>

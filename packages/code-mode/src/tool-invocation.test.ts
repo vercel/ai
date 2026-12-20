@@ -6,7 +6,7 @@ import {
   experimental_codeModeTool as codeModeTool,
   experimental_createCodeModeTool as createCodeModeTool,
   experimental_runCodeMode as runCodeMode,
-} from '../dist/index.js';
+} from './index.js';
 import { deferred, emptyMessages } from './utils/test-helpers.js';
 
 describe('AI SDK tool bridge', () => {
@@ -142,7 +142,7 @@ describe('AI SDK tool bridge', () => {
 
   it('passes abort signals to nested tools', async () => {
     const controller = new AbortController();
-    const started = deferred<void>();
+    const started = deferred();
 
     const run = runCodeMode({
       js: 'return await tools.wait({});',

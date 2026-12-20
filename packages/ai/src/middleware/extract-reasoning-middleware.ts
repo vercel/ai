@@ -60,7 +60,7 @@ export function extractReasoningMiddleware({
       const match = matches[i];
       const beforeMatch = textWithoutReasoning.slice(0, match.index);
       const afterMatch = textWithoutReasoning.slice(
-        match.index! + match[0].length,
+        match.index + match[0].length,
       );
 
       textWithoutReasoning =
