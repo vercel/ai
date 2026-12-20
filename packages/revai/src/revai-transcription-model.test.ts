@@ -140,7 +140,7 @@ describe('doGenerate', () => {
         });
       }
       const first = await server.calls[0].requestBodyMultipart;
-      expect(first?.config).toBeDefined();
+      expect(first?.config).toContain('"language":"en"');
       expect(await server.calls[3].requestBodyMultipart).toMatchObject({
         config: first?.config,
       });
