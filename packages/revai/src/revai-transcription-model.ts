@@ -94,9 +94,10 @@ export class RevaiTranscriptionModel implements TranscriptionModelV4 {
     // A polling-only override must not enable API defaults from the schema.
     const requestOptions = providerOptions?.revai;
     const pollingOnly =
-      requestOptions != null &&
-      'pollTimeoutMs' in requestOptions &&
-      Object.keys(requestOptions).length === 1;
+      revaiOptions?.pollTimeoutMs != null &&
+      Object.entries(requestOptions ?? {}).every(
+        ([key, value]) => key === 'pollTimeoutMs' || value === undefined,
+      );
 
     if (revaiOptions && !pollingOnly) {
       const formDataConfig: RevaiTranscriptionAPITypes = {

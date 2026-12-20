@@ -114,14 +114,35 @@ describe('doGenerate', () => {
       });
     });
 
-    it('keeps polling settings out of the submitted job', async () => {
-      await model.doGenerate({
-        audio: audioData,
-        mediaType: 'audio/wav',
-        providerOptions: { revai: { pollTimeoutMs: 120000 } },
-      });
-      expect(await server.calls[0].requestBodyMultipart).toMatchObject({
-        config: '{"transcriber":"machine"}',
+    it.each([
+      { pollTimeoutMs: 120000 },
+      { pollTimeoutMs: 120000, metadata: undefined },
+    ])(
+      'keeps polling settings out of the submitted job with %o',
+      async revai => {
+        await model.doGenerate({
+          audio: audioData,
+          mediaType: 'audio/wav',
+          providerOptions: { revai },
+        });
+        expect(await server.calls[0].requestBodyMultipart).toMatchObject({
+          config: '{"transcriber":"machine"}',
+        });
+      },
+    );
+
+    it('treats an undefined timeout like an omitted option', async () => {
+      for (const revai of [{}, { pollTimeoutMs: undefined }]) {
+        await model.doGenerate({
+          audio: audioData,
+          mediaType: 'audio/wav',
+          providerOptions: { revai },
+        });
+      }
+      const first = await server.calls[0].requestBodyMultipart;
+      expect(first?.config).toBeDefined();
+      expect(await server.calls[3].requestBodyMultipart).toMatchObject({
+        config: first?.config,
       });
     });
 
