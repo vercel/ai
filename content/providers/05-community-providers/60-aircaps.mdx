@@ -1,0 +1,207 @@
+---
+title: AirCaps AI
+description: AirCaps AI provider for AI SDK 7
+---
+
+# AirCaps AI
+
+[AirCaps AI](https://aircaps.ai) provides an AI SDK provider for two speech-to-text models: A5S Async v1, which transcribes recorded audio with speaker labels and word timestamps, and AirCaps AI Live-1, which transcribes live audio in real time with end-of-turn detection. Both cover nine languages.
+
+The AirCaps AI provider is a good fit if you want:
+
+- **Speaker-attributed transcripts**: each segment and word can carry the speaker who said it
+- **Word timestamps**: word-level timings for captions, search, and highlighting
+- **Domain vocabulary**: key terms for names and product words that general models miss
+- **URL input**: AirCaps AI can fetch the audio from a URL itself
+- **Live transcription**: real-time partial and final transcripts, with the model deciding when each turn ends
+
+Learn more in the [AirCaps AI documentation](https://aircaps.ai/docs).
+
+## Setup
+
+The `@aircaps-ai/ai-sdk-provider` package supports AI SDK 7 and the Provider V4 specification.
+
+<Tabs items={['pnpm', 'npm', 'yarn', 'bun']}>
+  <Tab>
+    <Snippet text="pnpm add @aircaps-ai/ai-sdk-provider ai@^7" dark />
+  </Tab>
+  <Tab>
+    <Snippet text="npm install @aircaps-ai/ai-sdk-provider ai@^7" dark />
+  </Tab>
+  <Tab>
+    <Snippet text="yarn add @aircaps-ai/ai-sdk-provider ai@^7" dark />
+  </Tab>
+
+  <Tab>
+    <Snippet text="bun add @aircaps-ai/ai-sdk-provider ai@^7" dark />
+  </Tab>
+</Tabs>
+
+Create an API key in the [AirCaps AI console](https://console.aircaps.ai/api-keys) and set it as an environment variable:
+
+```bash
+export AIRCAPS_API_KEY="your_api_key_here"
+```
+
+## Provider Instance
+
+You can import the default provider instance `aircaps` from `@aircaps-ai/ai-sdk-provider`:
+
+```ts
+import { aircaps } from '@aircaps-ai/ai-sdk-provider';
+```
+
+If you need a customized setup, use `createAirCaps`:
+
+```ts
+import { createAirCaps } from '@aircaps-ai/ai-sdk-provider';
+
+const aircaps = createAirCaps({
+  apiKey: process.env.AIRCAPS_API_KEY,
+});
+```
+
+`createAirCaps` accepts these optional settings:
+
+- **apiKey** _string_
+
+  API key sent in the `Authorization` header. It defaults to the `AIRCAPS_API_KEY` environment variable.
+
+- **baseURL** _string_
+
+  Base URL for API calls. The default is `https://api.aircaps.com/v1`.
+
+- **webSocket** _WebSocket constructor_
+
+  WebSocket class for Live-1. Pass one that sends headers, such as the `ws` package's, to connect to the nearest Live-1 server.
+
+- **headers** _Record&lt;string,string&gt;_
+
+  Custom headers to include in the requests.
+
+- **fetch** _(input: RequestInfo, init?: RequestInit) => Promise&lt;Response&gt;_
+
+  Custom fetch implementation, for example to intercept requests in tests.
+
+## Transcription Models
+
+Create a transcription model with `aircaps.transcription()` and pass it to `transcribe`:
+
+```ts
+import { aircaps } from '@aircaps-ai/ai-sdk-provider';
+import { transcribe } from 'ai';
+import { readFile } from 'node:fs/promises';
+
+const result = await transcribe({
+  model: aircaps.transcription('a5s-async-v1'),
+  audio: await readFile('./meeting.mp3'),
+});
+
+console.log(result.text);
+console.log(result.segments);
+```
+
+`audio` can also be a `URL`. AirCaps AI then downloads the audio itself, and if it cannot, the AI SDK downloads the file and uploads it instead.
+
+### Speakers and Word Timestamps
+
+Pass `timestampGranularities: ['word']` for word timings and `diarize: true` for speakers. The speakers are in `providerMetadata.aircaps`:
+
+```ts
+import { aircaps } from '@aircaps-ai/ai-sdk-provider';
+import { transcribe } from 'ai';
+import { readFile } from 'node:fs/promises';
+
+const result = await transcribe({
+  model: aircaps.transcription('a5s-async-v1'),
+  audio: await readFile('./meeting.mp3'),
+  timestampGranularities: ['word'],
+  providerOptions: {
+    aircaps: { diarize: true, keyterms: ['AI SDK'] },
+  },
+});
+
+type SpeakerSegment = {
+  speakerLabel: string;
+  startSecond: number;
+  endSecond: number;
+  text: string;
+};
+const segments = (result.providerMetadata?.aircaps?.segments ??
+  []) as SpeakerSegment[];
+
+for (const segment of segments) {
+  console.log(segment.speakerLabel, segment.startSecond, segment.text);
+}
+```
+
+### Provider Options
+
+The following provider options are available in `providerOptions.aircaps`:
+
+- **language** _string_
+
+  Language of the audio: `en` (the default), `es`, `fr`, `de`, `pt`, `hi`, `ja`, `ko` or `zh`, with or without a region such as `en-GB`. There is no automatic language detection.
+
+- **diarize** _boolean_
+
+  Adds the speaker to every segment and word in `providerMetadata.aircaps`.
+
+- **keyterms** _string[]_
+
+  Words or phrases to recognize, such as names and product terms. English only.
+
+- **smartFormat** _boolean_
+
+  Writes numbers, money, percentages, dates and times in their written forms.
+
+- **largeMeeting** _boolean_
+
+  For recordings with many active speakers.
+
+- **accurateTimestamping** _boolean_
+
+  More accurate word timestamps, priced as an add-on.
+
+The request waits up to 120 seconds for the transcript. Longer jobs fail with a `timeout` error and are not billed.
+
+### Live Transcription
+
+AirCaps AI Live-1 transcribes live audio with `streamTranscription`. Send 16 kHz, mono, 16-bit little-endian PCM:
+
+```ts
+import { aircaps } from '@aircaps-ai/ai-sdk-provider';
+import { streamTranscription } from 'ai';
+
+declare const microphone: ReadableStream<Uint8Array>;
+
+const result = streamTranscription({
+  model: aircaps.transcription('aircaps-live-1'),
+  audio: microphone,
+  inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
+});
+
+for await (const part of result.fullStream) {
+  if (part.type === 'transcript-final') console.log(part.text);
+}
+```
+
+Live-1 ends each turn itself and sends that turn's final transcript. `providerMetadata.aircaps.endOfTurn` says whether the model ended the turn. Set `endOfTurn: false` in `providerOptions.aircaps` to get one final when the audio ends instead. The provider paces audio to real time, so audio read from a file streams at the speed it was recorded.
+
+By default the provider creates a short-lived client token with your API key and connects with the global `WebSocket`. To connect to the nearest Live-1 server, pass a WebSocket class that sends headers, such as the one from the `ws` package, as `createAirCaps({ webSocket: WebSocket })`.
+
+Live-1 accepts `language` (including `auto`), `keyterms`, `smartFormat`, `backgroundSuppression`, `endOfTurn`, `endOfTurnMode` (`min_latency`, `balanced` or `max_accuracy`), `endOfTurnThreshold`, `minTurnSilenceMs`, `maxTurnSilenceMs` and `vadThreshold` in `providerOptions.aircaps`. See the [Live-1 guide](https://aircaps.ai/docs/guides/live-1) for their ranges.
+
+### Model Capabilities
+
+| Model            | Transcription | Streaming | Duration  | Segments  | Language  |
+| ---------------- | ------------- | --------- | --------- | --------- | --------- |
+| `a5s-async-v1`   | <Check />     | <Cross /> | <Check /> | <Check /> | <Check /> |
+| `aircaps-live-1` | <Cross />     | <Check /> | <Check /> | <Cross /> | <Check /> |
+
+## Additional Resources
+
+- [AirCaps AI Provider Repository](https://github.com/aircaps/ai-sdk-provider)
+- [NPM Package](https://www.npmjs.com/package/@aircaps-ai/ai-sdk-provider)
+- [AirCaps AI Documentation](https://aircaps.ai/docs)
+- [AirCaps AI Pricing](https://aircaps.ai/pricing)
