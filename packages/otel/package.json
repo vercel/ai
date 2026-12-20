@@ -38,8 +38,10 @@
   },
   "dependencies": {
     "@ai-sdk/provider": "workspace:*",
-    "@opentelemetry/api": "1.9.1",
-    "ai": "workspace:*"
+    "@opentelemetry/api": "1.9.1"
+  },
+  "peerDependencies": {
+    "ai": "workspace:^"
   },
   "devDependencies": {
     "@ai-sdk/provider-utils": "workspace:*",
@@ -49,6 +51,7 @@
     "@typescript/native": "npm:typescript@7.0.2",
     "@vercel/ai-tsconfig": "workspace:*",
     "@vercel/ai-tsdown-config": "workspace:*",
+    "ai": "workspace:*",
     "tsdown": "^0.23.0",
     "typescript": "npm:@typescript/typescript6@6.0.2",
     "zod": "4.6.7"
