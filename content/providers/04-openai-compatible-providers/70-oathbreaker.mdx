@@ -5,7 +5,7 @@ description: Use the Oathbreaker OpenAI compatible API with the AI SDK.
 
 # Oathbreaker Provider
 
-[Oathbreaker](https://oathbreaker.ai) serves abliterated versions of open-weight models, including GLM-5.3, DeepSeek V4.1 Flash, Kimi K3.1 Pro and Qwen4-35B-A3B, through an OpenAI-compatible Chat Completions API. You can use it with the AI SDK through the `@ai-sdk/openai-compatible` module. 
+[Oathbreaker](https://oathbreaker.ai) serves abliterated versions of open-weight models, including GLM-5.3, DeepSeek V4.1 Flash, Kimi K3.1 Pro and Qwen4-35B-A3B, through an OpenAI-compatible Chat Completions API. You can use it with the AI SDK through the `@ai-sdk/openai-compatible` module.
 
 <Note type="warning">
   Abliterated models have had their refusal behavior weakened. Review outputs
@@ -137,7 +137,7 @@ Tool calling and multi-step tool use work with the standard AI SDK APIs. The pro
 
 ```ts
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
-import { generateText, stepCountIs, tool } from 'ai';
+import { generateText, isStepCount, tool } from 'ai';
 import { z } from 'zod';
 
 const oathbreaker = createOpenAICompatible({
@@ -157,7 +157,7 @@ const { text } = await generateText({
       execute: async ({ path }) => `contents of ${path}`,
     }),
   },
-  stopWhen: stepCountIs(5),
+  stopWhen: isStepCount(5),
   prompt: 'Read package.json and tell me which test runner the project uses.',
 });
 ```
