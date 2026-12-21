@@ -1,5 +1,15 @@
 # @ai-sdk/harness-grok-build
 
+## 1.0.162
+
+### Patch Changes
+
+- 35592d9: chore(harness): update underlying harness SDKs to their latest versions
+- Updated dependencies [7996f65]
+- Updated dependencies [35592d9]
+  - @ai-sdk/harness-acp@1.0.163
+  - @ai-sdk/harness@2.0.11
+
 ## 1.0.161
 
 ### Patch Changes

@@ -1,5 +1,14 @@
 # @ai-sdk/harness-ai-sdk
 
+## 1.0.11
+
+### Patch Changes
+
+- 7996f65: fix(harness): support `image-url` inputs in adapters where supported
+- Updated dependencies [7996f65]
+  - @ai-sdk/harness@2.0.11
+  - @ai-sdk/tool-bash@2.0.17
+
 ## 1.0.10
 
 ### Patch Changes
