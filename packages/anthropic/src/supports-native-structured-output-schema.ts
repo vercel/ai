@@ -28,6 +28,14 @@ const SUBSCHEMA_MAP_KEYWORDS = [
 
 type SchemaStats = { optionalProperties: number; hasOpenObject: boolean };
 
+// Strict tools also require closed objects, but can use a root reference.
+export function supportsStrictToolSchema(schema: JSONSchema7): boolean {
+  return (
+    !hasCircularSchemaReference(schema) &&
+    !getSchemaStats(schema, schema, new Map()).hasOpenObject
+  );
+}
+
 /**
  * Whether Anthropic's native structured outputs (`output_config.format`) can
  * represent a schema without rejecting it or losing data.

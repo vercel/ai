@@ -465,6 +465,8 @@ describe('doStream', () => {
   it.each([
     ['schema_enforcement_failed', 'error', 0],
     ['tool_use', 'tool-calls', 1],
+    ['stop_sequence', 'stop', 1],
+    ['end_turn', 'stop', 1],
     ['max_tokens', 'length', 1],
   ] as const)(
     'checks %s before releasing a strict Claude 5.6 tool call',

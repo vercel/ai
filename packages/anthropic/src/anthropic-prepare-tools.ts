@@ -1,6 +1,7 @@
 import {
   type LanguageModelV2CallOptions,
   type LanguageModelV2CallWarning,
+  type LanguageModelV2FunctionTool,
   UnsupportedFunctionalityError,
 } from '@ai-sdk/provider';
 import type {
@@ -9,6 +10,7 @@ import type {
 } from './anthropic-messages-api';
 import { CacheControlValidator } from './get-cache-control';
 import { sanitizeJsonSchema } from './sanitize-json-schema';
+import { supportsStrictToolSchema } from './supports-native-structured-output-schema';
 import { computerToolset_20260801ArgsSchema } from './tool/computer-toolset_20260801';
 import { textEditor_20250728ArgsSchema } from './tool/text-editor_20250728';
 import { webSearch_20250305ArgsSchema } from './tool/web-search_20250305';
@@ -18,6 +20,23 @@ import { validateTypes } from '@ai-sdk/provider-utils';
 export interface AnthropicToolOptions {
   eagerInputStreaming?: boolean;
   strict?: boolean;
+}
+
+export function prepareStrictToolSchema(
+  tool: LanguageModelV2FunctionTool,
+  warnings: LanguageModelV2CallWarning[],
+) {
+  if (!supportsStrictToolSchema(tool.inputSchema)) {
+    warnings.push({
+      type: 'unsupported-setting',
+      setting: `tools.${tool.name}.strict`,
+      details:
+        'The input schema contains an open object or a recursive reference. Using the original schema without strict mode.',
+    });
+    return undefined;
+  }
+
+  return sanitizeJsonSchema(tool.inputSchema);
 }
 
 export async function prepareTools({
@@ -74,17 +93,17 @@ export async function prepareTools({
         // eager_input_streaming is only supported on custom (function) tools
         const eagerInputStreaming = anthropicOptions?.eagerInputStreaming;
 
-        const strict =
+        const strictSchema =
           strictSchemaEnforcement &&
           (anthropicOptions?.strict ?? ('strict' in tool && tool.strict)) ===
-            true;
+            true
+            ? prepareStrictToolSchema(tool, toolWarnings)
+            : undefined;
         anthropicTools.push({
           name: tool.name,
           description: tool.description,
-          ...(strict && { strict: true }),
-          input_schema: strict
-            ? sanitizeJsonSchema(tool.inputSchema)
-            : tool.inputSchema,
+          ...(strictSchema != null && { strict: true }),
+          input_schema: strictSchema ?? tool.inputSchema,
           cache_control: cacheControl,
           ...(eagerInputStreaming ? { eager_input_streaming: true } : {}),
         });

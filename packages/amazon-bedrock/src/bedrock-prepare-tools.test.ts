@@ -4,6 +4,37 @@ import { prepareTools } from './bedrock-prepare-tools';
 const ANTHROPIC_MODEL = 'anthropic.claude-sonnet-4-5-20250929-v1:0';
 
 describe('prepareTools', () => {
+  it('preserves a referenced dictionary when strict mode is requested', async () => {
+    const inputSchema = {
+      type: 'object',
+      properties: { labels: { $ref: '#/definitions/Labels' } },
+      definitions: {
+        Labels: { type: 'object', additionalProperties: { type: 'string' } },
+      },
+      additionalProperties: false,
+    } as const;
+    const result = await prepareTools({
+      modelId: 'anthropic.claude-opus-5-6',
+      tools: [
+        {
+          type: 'function',
+          name: 'label',
+          providerOptions: { bedrock: { strict: true } },
+          inputSchema,
+        },
+      ],
+    });
+    expect(result.toolConfig.tools).toEqual([
+      { toolSpec: { name: 'label', inputSchema: { json: inputSchema } } },
+    ]);
+    expect(result.toolWarnings).toMatchObject([
+      {
+        type: 'unsupported-setting',
+        setting: 'tools.label.strict',
+      },
+    ]);
+  });
+
   it('should use Anthropic tool choice fields for a declared Anthropic application inference profile', async () => {
     const result = await prepareTools({
       tools: [

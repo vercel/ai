@@ -2425,7 +2425,11 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
               activeMessageId = undefined;
 
               // Core skips execution on length, but callers can recover completed calls.
-              if (finishReason === 'tool-calls' || finishReason === 'length') {
+              if (
+                finishReason === 'tool-calls' ||
+                finishReason === 'stop' ||
+                finishReason === 'length'
+              ) {
                 for (const call of pendingToolCalls) controller.enqueue(call);
               }
               pendingToolCalls.length = 0;

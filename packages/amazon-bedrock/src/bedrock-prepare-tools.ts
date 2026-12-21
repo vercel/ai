@@ -9,7 +9,7 @@ import {
   anthropicTools,
   getModelCapabilities,
   prepareTools as prepareAnthropicTools,
-  sanitizeJsonSchema,
+  prepareStrictToolSchema,
 } from '@ai-sdk/anthropic/internal';
 import { isAnthropicModel as detectAnthropicModel } from './bedrock-anthropic-model-support';
 import type {
@@ -179,23 +179,23 @@ export async function prepareTools({
 
   // Handle standard function tools for all models
   for (const tool of functionTools) {
-    const strict =
+    const strictSchema =
       isAnthropicModel &&
       strictSchemaEnforcement &&
       (tool.providerOptions?.bedrock?.strict ??
         tool.providerOptions?.anthropic?.strict ??
-        ('strict' in tool && tool.strict)) === true;
+        ('strict' in tool && tool.strict)) === true
+        ? prepareStrictToolSchema(tool, toolWarnings)
+        : undefined;
     bedrockTools.push({
       toolSpec: {
         name: tool.name,
         ...(tool.description?.trim() !== ''
           ? { description: tool.description }
           : {}),
-        ...(strict && { strict: true }),
+        ...(strictSchema != null && { strict: true }),
         inputSchema: {
-          json: (strict
-            ? sanitizeJsonSchema(tool.inputSchema)
-            : tool.inputSchema) as JSONObject,
+          json: (strictSchema ?? tool.inputSchema) as JSONObject,
         },
       },
     });

@@ -230,6 +230,9 @@ the tool in your prompt and verify that a tool call was made.
 
 To enable strict schema enforcement on Opus and Sonnet 5.6, set
 `providerOptions: { anthropic: { strict: true } }` on the function tool.
+If the input schema contains a dictionary, another open object, or a recursive
+reference, the provider warns and sends the original schema without strict
+mode for that tool. This preserves keys that the model needs to supply.
 
 On Opus and Sonnet 5.6, a strict tool or native structured output can fail
 with HTTP 200 and the stop reason `schema_enforcement_failed`. The SDK maps

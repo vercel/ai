@@ -199,6 +199,38 @@ describe('schema enforcement', () => {
   };
   const call = { type: 'tool_use', id: 'tool', name: 'lookup', input: {} };
 
+  it.each([
+    [
+      'dictionary',
+      { type: 'object', additionalProperties: { type: 'string' } },
+    ],
+    ['recursive', { $ref: '#' }],
+  ] as const)(
+    'preserves %s inputs and warns only for the affected strict tool',
+    async (_, labels) => {
+      const inputSchema = {
+        type: 'object',
+        properties: { labels },
+        additionalProperties: false,
+      } as const;
+      respond();
+      const result = await model.doGenerate({
+        prompt,
+        tools: [{ ...tool, name: 'label', inputSchema }, tool],
+      });
+      const body = await server.calls[0].requestBodyJson;
+      expect(body.tools[0].input_schema).toEqual(inputSchema);
+      expect(body.tools[0].strict).toBeUndefined();
+      expect(body.tools[1].strict).toBe(true);
+      expect(result.warnings).toMatchObject([
+        {
+          type: 'unsupported-setting',
+          setting: 'tools.label.strict',
+        },
+      ]);
+    },
+  );
+
   it('preserves and sanitizes definitions referenced by a strict tool', async () => {
     respond();
     await model.doGenerate({
@@ -278,6 +310,8 @@ describe('schema enforcement', () => {
   it.each([
     ['schema_enforcement_failed', 'error', 0],
     ['tool_use', 'tool-calls', 1],
+    ['stop_sequence', 'stop', 1],
+    ['end_turn', 'stop', 1],
     ['max_tokens', 'length', 1],
   ] as const)(
     'checks %s before releasing a strict tool call',
