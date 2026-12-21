@@ -34,6 +34,8 @@ const MCP_NAME_PARAM_METHODS = new Set([
   'events/stream',
 ]);
 
+const SESSION_TERMINATION_TIMEOUT_MS = 5_000;
+
 function isMessageEvent(event: string | undefined): boolean {
   return event === undefined || event === 'message';
 }
@@ -133,7 +135,7 @@ export class HttpMCPTransport implements MCPTransport {
       return;
     }
 
-    if (!this.inboundSseConnection) {
+    if (this.sessionId) {
       this.startInboundSse();
     }
   }
@@ -261,12 +263,27 @@ export class HttpMCPTransport implements MCPTransport {
         options?.signal?.throwIfAborted();
         const headers = await this.commonHeaders({ base: {} });
         options?.signal?.throwIfAborted();
-        await this.fetchFn(this.url.href, {
-          method: 'DELETE',
-          headers,
-          signal: options?.signal,
-          redirect: this.redirectMode,
-        }).catch(() => undefined);
+        const deadline =
+          options?.signal == null ? new AbortController() : undefined;
+        const timer =
+          deadline == null
+            ? undefined
+            : setTimeout(
+                () => deadline.abort(),
+                SESSION_TERMINATION_TIMEOUT_MS,
+              );
+        try {
+          await this.fetchFn(this.url.href, {
+            method: 'DELETE',
+            headers,
+            signal: options?.signal ?? deadline?.signal,
+            redirect: this.redirectMode,
+          }).catch(() => undefined);
+        } finally {
+          if (timer != null) {
+            clearTimeout(timer);
+          }
+        }
       }
     } catch {}
 
@@ -608,16 +625,25 @@ export class HttpMCPTransport implements MCPTransport {
     triedAuth: boolean = false,
     resumeToken?: string,
   ): void {
-    if (this.isModernProtocol()) {
+    if (this.isModernProtocol() || this.inboundSseConnection) {
       return;
     }
 
-    void this.openInboundSse(triedAuth, resumeToken).catch(error => {
-      if (error instanceof Error && error.name === 'AbortError') {
-        return;
-      }
-      this.onerror?.(error);
-    });
+    const pending = { close() {} };
+    this.inboundSseConnection = pending;
+
+    void this.openInboundSse(triedAuth, resumeToken)
+      .finally(() => {
+        if (this.inboundSseConnection === pending) {
+          this.inboundSseConnection = undefined;
+        }
+      })
+      .catch(error => {
+        if (error instanceof Error && error.name === 'AbortError') {
+          return;
+        }
+        this.onerror?.(error);
+      });
   }
 
   // Open optional inbound SSE stream; best-effort and resumable
@@ -728,7 +754,7 @@ export class HttpMCPTransport implements MCPTransport {
         }
       };
 
-      this.inboundSseConnection = {
+      const connection = {
         close: () => {
           void reader.cancel().catch(error => {
             if (error instanceof Error && error.name === 'AbortError') {
@@ -738,16 +764,23 @@ export class HttpMCPTransport implements MCPTransport {
           });
         },
       };
+      this.inboundSseConnection = connection;
       this.inboundReconnectAttempts = 0;
-      void processEvents().catch(error => {
-        if (error instanceof Error && error.name === 'AbortError') {
-          return;
-        }
-        this.onerror?.(error);
-        if (!this.abortController?.signal.aborted) {
-          this.scheduleInboundSseReconnection();
-        }
-      });
+      void processEvents()
+        .finally(() => {
+          if (this.inboundSseConnection === connection) {
+            this.inboundSseConnection = undefined;
+          }
+        })
+        .catch(error => {
+          if (error instanceof Error && error.name === 'AbortError') {
+            return;
+          }
+          this.onerror?.(error);
+          if (!this.abortController?.signal.aborted) {
+            this.scheduleInboundSseReconnection();
+          }
+        });
     } catch (error) {
       if (error instanceof Error && error.name === 'AbortError') {
         return;
