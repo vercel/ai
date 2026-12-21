@@ -3247,7 +3247,7 @@ describe('ClaudeCodeDrive', () => {
             },
           ],
         },
-      } as SDKMessage;
+      };
       yield result();
     });
 
