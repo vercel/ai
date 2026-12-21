@@ -518,6 +518,13 @@ describe('gatewayModelCatalog', () => {
         condition: expect.stringContaining('Forced to false'),
       });
       expect(live.providerOptions.openai.speechEagerness).toBe(true);
+      // Every advertised OpenAI Live option is one Gateway's validator accepts.
+      expect(
+        Object.entries(live.providerOptions.openai)
+          .filter(([, capability]) => capability !== false)
+          .map(([name]) => name)
+          .sort(),
+      ).toEqual(['delegation', 'input', 'speechEagerness', 'store', 'voice']);
 
       const live12 = gatewayModelCatalog['openai/gpt-live-1.2'];
       expect(live12.providers).toEqual(['openai']);

@@ -95,6 +95,7 @@ it('selects the right endpoint for non-language models and aliases', () => {
   expectTypeOf<'speechEagerness'>().toExtend<
     Options<typeof live12, 'openai'>
   >();
+  expectTypeOf<'client'>().not.toExtend<Options<typeof live12, 'openai'>>();
   expectTypeOf<'low' | 'medium' | 'high'>().toEqualTypeOf<
     NonNullable<
       NonNullable<

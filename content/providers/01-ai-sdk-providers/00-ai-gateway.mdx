@@ -774,8 +774,10 @@ Live sessions accept `instructions`, `voice`, `inputAudioFormat`,
 `delegation`, `input`, `speechEagerness`, `store` and `voice`).
 `speechEagerness` (`'low'`, `'medium'` or `'high'`) sets how readily the model
 starts a reply when the caller pauses; OpenAI defaults to `'medium'`. Audio is
-`audio/pcm` at 16000 or 24000 Hz, or `audio/pcma` or `audio/pcmu` at 8000 Hz,
-with the same format in both directions. Live uses client delegation:
+`audio/pcm` at 16000 or 24000 Hz, with the same format in both directions. The
+Gateway Live protocol also accepts `audio/pcma` and `audio/pcmu` at 8000 Hz for
+server clients that encode and decode G.711 themselves;
+`experimental_useRealtime` supports PCM16 only. Live uses client delegation:
 your application submits context with `context-append` instead of the
 turn-based tool loop, and `sendTextMessage()` and `addToolOutput()` are not
 available. Live model IDs must be fully qualified (`creator/model-name`).
