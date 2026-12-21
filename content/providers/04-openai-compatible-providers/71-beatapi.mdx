@@ -1,0 +1,106 @@
+---
+title: BeatAPI
+description: Use the BeatAPI OpenAI-compatible API with the AI SDK.
+---
+
+# BeatAPI Provider
+
+[BeatAPI](https://beatapi.io) is an API gateway that serves language models from OpenAI, Google, DeepSeek, Alibaba (Qwen), Moonshot (Kimi), Zhipu (GLM), and others through one OpenAI-compatible API, billed pay-as-you-go in USD. You can use its Chat Completions endpoint with the AI SDK through the `@ai-sdk/openai-compatible` module.
+
+## Setup
+
+Install the OpenAI Compatible provider:
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+Create an API key in the [BeatAPI dashboard](https://beatapi.io/dashboard/apikeys) and set it as a server-side environment variable:
+
+```bash
+export BEATAPI_API_KEY=your-api-key
+```
+
+See the [BeatAPI Text API documentation](https://beatapi.io/docs/text-api) for endpoint and model details.
+
+## Provider Instance
+
+Create a BeatAPI provider instance with `createOpenAICompatible`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const beatapi = createOpenAICompatible({
+  name: 'beatapi',
+  apiKey: process.env.BEATAPI_API_KEY,
+  baseURL: 'https://direct.beatapi.io/v1',
+});
+```
+
+The `apiKey` setting sends your key as a Bearer token in the `Authorization` header.
+
+## Language Models
+
+Create a language model by passing a BeatAPI model ID to the provider instance:
+
+```ts
+const model = beatapi('gpt-6.2-sol');
+```
+
+### Generate Text
+
+Use `generateText` to generate text with the model:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const beatapi = createOpenAICompatible({
+  name: 'beatapi',
+  apiKey: process.env.BEATAPI_API_KEY,
+  baseURL: 'https://direct.beatapi.io/v1',
+});
+
+const { text } = await generateText({
+  model: beatapi('gpt-6.2-sol'),
+  prompt: 'Explain what an API gateway does in one sentence.',
+});
+
+console.log(text);
+```
+
+### Stream Text
+
+Use `streamText` to stream text as it is generated:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { streamText } from 'ai';
+
+const beatapi = createOpenAICompatible({
+  name: 'beatapi',
+  apiKey: process.env.BEATAPI_API_KEY,
+  baseURL: 'https://direct.beatapi.io/v1',
+});
+
+const result = streamText({
+  model: beatapi('deepseek-v4.1-flash'),
+  prompt: 'Count from 1 to 5, separated by spaces.',
+});
+
+for await (const textPart of result.textStream) {
+  process.stdout.write(textPart);
+}
+```
+
+## Supported Models and Capabilities
+
+This integration uses BeatAPI's OpenAI-compatible Chat Completions endpoint for text generation and streaming. Support for tools, vision, structured outputs, and reasoning depends on the selected model.
+
+The model catalog changes over time. Use the `GET https://api.beatapi.io/v1/models` endpoint to list available model IDs, and see the [BeatAPI pricing page](https://beatapi.io/pricing) for current rates.
+
+## Resources
+
+- [BeatAPI Text API documentation](https://beatapi.io/docs/text-api)
+- [BeatAPI documentation](https://beatapi.io/docs)
+- [BeatAPI API keys](https://beatapi.io/dashboard/apikeys)
+- [BeatAPI pricing](https://beatapi.io/pricing)
+- [AI SDK OpenAI Compatible provider](/providers/openai-compatible-providers)
