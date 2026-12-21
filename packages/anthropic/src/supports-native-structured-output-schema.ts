@@ -40,8 +40,7 @@ type SchemaStats = { optionalProperties: number; hasOpenObject: boolean };
 export function supportsNativeStructuredOutputSchema(
   schema: JSONSchema7,
 ): boolean {
-  // The v5 sanitizer drops sibling definitions when the root is a $ref.
-  // Keep the complete schema in the JSON tool until that sanitizer is upgraded.
+  // Keep using the JSON tool fallback for root references.
   if (schema.$ref != null || hasCircularSchemaReference(schema)) {
     return false;
   }

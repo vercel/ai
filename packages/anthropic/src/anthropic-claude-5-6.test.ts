@@ -199,6 +199,33 @@ describe('schema enforcement', () => {
   };
   const call = { type: 'tool_use', id: 'tool', name: 'lookup', input: {} };
 
+  it('preserves and sanitizes definitions referenced by a strict tool', async () => {
+    respond();
+    await model.doGenerate({
+      prompt,
+      tools: [
+        {
+          ...tool,
+          inputSchema: {
+            $ref: '#/definitions/Lookup',
+            definitions: { Lookup: tool.inputSchema },
+          },
+        },
+      ],
+    });
+    const body = await server.calls[0].requestBodyJson;
+    expect(body.tools[0].input_schema).toEqual({
+      $ref: '#/definitions/Lookup',
+      definitions: {
+        Lookup: {
+          type: 'object',
+          properties: { item: { type: 'string' } },
+          additionalProperties: false,
+        },
+      },
+    });
+  });
+
   it('sanitizes strict tool schemas and discards failed text and calls', async () => {
     respond(
       [{ type: 'text', text: '{"item":' }, call],
@@ -251,6 +278,7 @@ describe('schema enforcement', () => {
   it.each([
     ['schema_enforcement_failed', 'error', 0],
     ['tool_use', 'tool-calls', 1],
+    ['max_tokens', 'length', 1],
   ] as const)(
     'checks %s before releasing a strict tool call',
     async (stopReason, unified, count) => {

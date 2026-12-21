@@ -235,6 +235,23 @@ describe.each(['us.anthropic.claude-opus-5-6', 'anthropic.claude-sonnet-5-6'])(
       });
     });
 
+    it('preserves local $defs referenced by a strict tool', async () => {
+      const inputSchema = { $ref: '#/$defs/Lookup', $defs: { Lookup: SCHEMA } };
+      const body = await generate(modelId, SCHEMA, false, {
+        tools: [
+          {
+            type: 'function',
+            name: 'lookup',
+            providerOptions: { bedrock: { strict: true } },
+            inputSchema,
+          },
+        ],
+      });
+      expect(body.toolConfig.tools[0].toolSpec.inputSchema.json).toEqual(
+        inputSchema,
+      );
+    });
+
     it('sanitizes strict schemas and uses auto choice for the named tool', async () => {
       const item = { type: 'string', nullable: false } as const;
       const body = await generate(modelId, SCHEMA, false, {
