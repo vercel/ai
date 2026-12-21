@@ -143,6 +143,41 @@ describe('PI_AUTHENTICATION', () => {
     ).toBe('/home/u/.pi/agent/auth.json');
   });
 
+  test.each([
+    ['~/.pi-work', join('/home/u', '.pi-work')],
+    ['~', '/home/u'],
+    ['relative/pi', 'relative/pi'],
+    ['~other/pi', '~other/pi'],
+    ['~\\pi', process.platform === 'win32' ? join('/home/u', 'pi') : '~\\pi'],
+  ])('resolves PI_CODING_AGENT_DIR=%s like Pi', (dir, expected) => {
+    expect(
+      resolvePiAuthFilePath({
+        env: { [PI_CODING_AGENT_DIR_ENV]: dir, HOME: '/home/u' },
+      }),
+    ).toBe(join(expected, 'auth.json'));
+  });
+
+  test('writes refreshed credentials under HOME without creating ./~', async () => {
+    const cwd = await createTempDir();
+    const home = await createTempDir();
+    const env = { HOME: home, [PI_CODING_AGENT_DIR_ENV]: '~/.pi-work' };
+    const store = PI_AUTHENTICATION.login!.providers.anthropic.hostUserStore!;
+    const previousDir = process.cwd();
+    try {
+      process.chdir(cwd);
+      await store.write!({ env, token: { accessToken: 'refreshed' } });
+    } finally {
+      process.chdir(previousDir);
+    }
+
+    await expect(stat(join(cwd, '~'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+    expect(
+      await readFile(join(home, '.pi-work', 'auth.json'), 'utf8'),
+    ).toContain('refreshed');
+  });
+
   test('hostUserStore reads and atomically writes auth.json with 0600 permissions while preserving siblings', async () => {
     const dir = await createTempDir();
     const authPath = join(dir, 'auth.json');
