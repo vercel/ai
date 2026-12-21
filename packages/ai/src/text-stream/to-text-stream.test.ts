@@ -50,4 +50,65 @@ describe('toTextStream', () => {
       ' Retried',
     ]);
   });
+
+  it('preserves fresh retry text when the retry reuses the same text part ID', async () => {
+    const stream = toTextStream({
+      stream: convertArrayToReadableStream([
+        { type: 'start' },
+        { type: 'start-step', request: {}, warnings: [] },
+        { type: 'text-start', id: '0' },
+        { type: 'text-delta', id: '0', text: 'Failed attempt' },
+        { type: 'reset-step' },
+        { type: 'text-start', id: '0' },
+        { type: 'text-delta', id: '0', text: 'OK' },
+        { type: 'text-end', id: '0' },
+      ] satisfies TextStreamPart<{}>[]),
+    });
+
+    await expect(convertReadableStreamToArray(stream)).resolves.toStrictEqual([
+      'Failed attempt',
+      'OK',
+    ]);
+  });
+
+  it('flushes buffered prefix when a reused-ID retry diverges after matching initial characters', async () => {
+    const stream = toTextStream({
+      stream: convertArrayToReadableStream([
+        { type: 'start' },
+        { type: 'start-step', request: {}, warnings: [] },
+        { type: 'text-start', id: '0' },
+        { type: 'text-delta', id: '0', text: 'Failed' },
+        { type: 'reset-step' },
+        { type: 'text-start', id: '0' },
+        { type: 'text-delta', id: '0', text: 'F' },
+        { type: 'text-delta', id: '0', text: 'ine' },
+        { type: 'text-end', id: '0' },
+      ] satisfies TextStreamPart<{}>[]),
+    });
+
+    await expect(convertReadableStreamToArray(stream)).resolves.toStrictEqual([
+      'Failed',
+      'Fine',
+    ]);
+  });
+
+  it('flushes buffered prefix on text-end when a reused-ID retry is a strict prefix of the failed text', async () => {
+    const stream = toTextStream({
+      stream: convertArrayToReadableStream([
+        { type: 'start' },
+        { type: 'start-step', request: {}, warnings: [] },
+        { type: 'text-start', id: '0' },
+        { type: 'text-delta', id: '0', text: 'Failed' },
+        { type: 'reset-step' },
+        { type: 'text-start', id: '0' },
+        { type: 'text-delta', id: '0', text: 'Fail' },
+        { type: 'text-end', id: '0' },
+      ] satisfies TextStreamPart<{}>[]),
+    });
+
+    await expect(convertReadableStreamToArray(stream)).resolves.toStrictEqual([
+      'Failed',
+      'Fail',
+    ]);
+  });
 });

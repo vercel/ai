@@ -9,39 +9,70 @@ export function toTextStream<TOOLS extends ToolSet = ToolSet>({
 }: {
   stream: ReadableStream<TextStreamPart<TOOLS>>;
 }): ReadableStream<string> {
-  const emittedLengths = new Map<string, number>();
-  const currentLengths = new Map<string, number>();
+  const emittedText = new Map<string, string>();
+  let replayTargets = new Map<string, string>();
+  const suppressedText = new Map<string, string>();
 
   return stream.pipeThrough(
     new TransformStream<TextStreamPart<TOOLS>, string>({
       transform(part, controller) {
         if (part.type === 'start-step' || part.type === 'finish-step') {
-          emittedLengths.clear();
-          currentLengths.clear();
+          emittedText.clear();
+          replayTargets.clear();
+          suppressedText.clear();
           return;
         }
 
         if (part.type === 'reset-step') {
-          currentLengths.clear();
+          replayTargets = new Map(emittedText);
+          emittedText.clear();
+          suppressedText.clear();
+          return;
+        }
+
+        if (part.type === 'text-end') {
+          const pending = suppressedText.get(part.id);
+          if (pending != null) {
+            replayTargets.delete(part.id);
+            suppressedText.delete(part.id);
+            emittedText.set(part.id, pending);
+            controller.enqueue(pending);
+          }
           return;
         }
 
         if (part.type === 'text-delta') {
-          const prevCurrent = currentLengths.get(part.id) ?? 0;
-          const nextCurrent = prevCurrent + part.text.length;
-          currentLengths.set(part.id, nextCurrent);
-
-          const emitted = emittedLengths.get(part.id) ?? 0;
-          if (nextCurrent <= emitted) {
+          const target = replayTargets.get(part.id);
+          if (target == null) {
+            emittedText.set(
+              part.id,
+              (emittedText.get(part.id) ?? '') + part.text,
+            );
+            controller.enqueue(part.text);
             return;
           }
 
-          const unsent =
-            prevCurrent < emitted
-              ? part.text.slice(emitted - prevCurrent)
-              : part.text;
-          emittedLengths.set(part.id, nextCurrent);
-          controller.enqueue(unsent);
+          const candidate = (suppressedText.get(part.id) ?? '') + part.text;
+          if (target.startsWith(candidate)) {
+            suppressedText.set(part.id, candidate);
+            if (candidate.length === target.length) {
+              replayTargets.delete(part.id);
+              suppressedText.delete(part.id);
+              emittedText.set(part.id, candidate);
+            }
+            return;
+          }
+
+          replayTargets.delete(part.id);
+          suppressedText.delete(part.id);
+
+          const output = candidate.startsWith(target)
+            ? candidate.slice(target.length)
+            : candidate;
+          emittedText.set(part.id, candidate);
+          if (output.length > 0) {
+            controller.enqueue(output);
+          }
         }
       },
     }),
