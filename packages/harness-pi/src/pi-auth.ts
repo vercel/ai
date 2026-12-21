@@ -41,18 +41,36 @@ function isNonEmptyString(value: unknown): value is string {
 }
 
 /**
+ * Expands a leading `~`, `~/...`, or (on `win32`) `~\...` in `value` against
+ * `home`. Matches Pi's `auth.json` directory resolution: a single `~` alone,
+ * or `~` followed by a path separator is expanded to the user's home
+ * directory. Named-user paths (`~other/...`) and relative paths are left
+ * unexpanded.
+ */
+function expandHomeDirectory(value: string, home: string): string {
+  if (value === '~') return home;
+  if (value.startsWith('~/')) {
+    return join(home, value.slice(2));
+  }
+  if (process.platform === 'win32' && value.startsWith('~\\')) {
+    return join(home, value.slice(2));
+  }
+  return value;
+}
+
+/**
  * Resolves the path to Pi's `auth.json` file on the host filesystem.
  */
 export function resolvePiAuthFilePath(options: {
   readonly env: Readonly<Record<string, string | undefined>>;
 }): string {
-  const customDir = options.env[PI_CODING_AGENT_DIR_ENV];
-  if (isNonEmptyString(customDir)) {
-    return join(customDir, 'auth.json');
-  }
   const home = isNonEmptyString(options.env.HOME)
     ? options.env.HOME
     : homedir();
+  const customDir = options.env[PI_CODING_AGENT_DIR_ENV];
+  if (isNonEmptyString(customDir)) {
+    return join(expandHomeDirectory(customDir, home), 'auth.json');
+  }
   return join(home, '.pi', 'agent', 'auth.json');
 }
 

@@ -143,6 +143,65 @@ describe('PI_AUTHENTICATION', () => {
     ).toBe('/home/u/.pi/agent/auth.json');
   });
 
+  test('expands a leading ~ in PI_CODING_AGENT_DIR against HOME', () => {
+    expect(
+      resolvePiAuthFilePath({
+        env: { [PI_CODING_AGENT_DIR_ENV]: '~', HOME: '/home/u' },
+      }),
+    ).toBe(join('/home/u', 'auth.json'));
+
+    expect(
+      resolvePiAuthFilePath({
+        env: { [PI_CODING_AGENT_DIR_ENV]: '~/.pi-work', HOME: '/home/u' },
+      }),
+    ).toBe(join('/home/u', '.pi-work', 'auth.json'));
+
+    if (process.platform === 'win32') {
+      expect(
+        resolvePiAuthFilePath({
+          env: {
+            [PI_CODING_AGENT_DIR_ENV]: '~\\.pi-work',
+            HOME: 'C:\\Users\\u',
+          },
+        }),
+      ).toBe(join('C:\\Users\\u', '.pi-work', 'auth.json'));
+    }
+
+    // relative paths and named-user paths are left unexpanded
+    expect(
+      resolvePiAuthFilePath({
+        env: { [PI_CODING_AGENT_DIR_ENV]: 'relative/dir', HOME: '/home/u' },
+      }),
+    ).toBe(join('relative/dir', 'auth.json'));
+
+    expect(
+      resolvePiAuthFilePath({
+        env: { [PI_CODING_AGENT_DIR_ENV]: '~other/dir', HOME: '/home/u' },
+      }),
+    ).toBe(join('~other/dir', 'auth.json'));
+  });
+
+  test('hostUserStore.write expands ~ in PI_CODING_AGENT_DIR and writes under HOME', async () => {
+    const home = await createTempDir();
+    const env = {
+      [PI_CODING_AGENT_DIR_ENV]: '~/pi-auth-expanded',
+      HOME: home,
+    };
+    const anthropicStore =
+      PI_AUTHENTICATION.login!.providers.anthropic.hostUserStore!;
+
+    await anthropicStore.write!({
+      env,
+      token: { accessToken: 'home-access' },
+    });
+
+    const authPath = join(home, 'pi-auth-expanded', 'auth.json');
+    const written = await parseJSON({ text: await readFile(authPath, 'utf8') });
+    expect(written).toEqual({
+      anthropic: { type: 'oauth', access: 'home-access' },
+    });
+  });
+
   test('hostUserStore reads and atomically writes auth.json with 0600 permissions while preserving siblings', async () => {
     const dir = await createTempDir();
     const authPath = join(dir, 'auth.json');
