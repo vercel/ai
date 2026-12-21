@@ -776,7 +776,9 @@ them for `scribe_v2_realtime`.
 - **entityRedaction** _string | string[]_
 
   Redact entities from each committed transcript. Accepts the same values as
-  `entityDetection`.
+  `entityDetection`. If entity detection fails, ElevenLabs sends an `error`
+  event and closes the connection, and the stream fails with that error, even
+  after the final committed transcript.
 
 - **entityRedactionMode** _enum_
 
@@ -814,8 +816,13 @@ The provider collects these events and returns them in
 - `editedTranscripts`: for each committed transcript, its `text` and
   `edited_text`. ElevenLabs sends no entry for a transcript it could not edit.
 
+Only `diarizedTranscripts` entries carry a `segment_index`. The entity,
+redacted, and edited entries have none, and an edit can be missing, so they do
+not line up by position with the `transcript-final` parts. Match them to a
+committed transcript by its `text`.
+
 ```ts
-const result = streamTranscribe({
+const result = streamTranscription({
   model: elevenLabs.transcription('scribe_v3_live'),
   audio,
   inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
@@ -832,7 +839,8 @@ for await (const part of result.fullStream) {
   }
 }
 
-const { diarizedTranscripts } = (await result.providerMetadata).elevenlabs;
+const diarizedTranscripts = (await result.providerMetadata).elevenlabs
+  ?.diarizedTranscripts;
 ```
 
 With `diarize`, each `transcript-partial` part also carries draft speaker
@@ -842,7 +850,9 @@ carries `providerMetadata.elevenlabs.segmentIndex`, which matches the
 as they arrive, set `includeRawChunks: true` and read the `raw` parts.
 
 After the audio input ends, the stream waits up to 5 seconds for the events
-that follow the final committed transcript before it finishes.
+that follow the final committed transcript before it finishes. With `diarize`,
+it waits the full 5 seconds, because ElevenLabs can send a `speakers_merged`
+event at any point in the session.
 
 ### Model Capabilities
 

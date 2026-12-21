@@ -625,9 +625,11 @@ function createElevenLabsRealtimeTranscriptionStream({
       const startFinishTimer = (deadline: number) => {
         const remainingMs = Math.max(deadline - Date.now(), 0);
         clearTimeout(finalCommitGracePeriod);
+        // ElevenLabs can send speakers_merged at any point of a diarized
+        // session, so a diarized stream waits out the deadline for late merges.
         finalCommitGracePeriod = setTimeout(
           finish,
-          hasPendingFollowUpEvents()
+          hasPendingFollowUpEvents() || followUpEvents.diarizedTranscripts
             ? remainingMs
             : Math.min(finalCommitGracePeriodMs, remainingMs),
         );
