@@ -129,6 +129,21 @@ type CollectedReasoningContent = {
 };
 
 /**
+ * Entry of the result's internal stream.
+ */
+type StreamEntry<TOOLS extends ToolSet> = {
+  /**
+   * Translated stream part.
+   */
+  part: TextStreamPart<TOOLS>;
+
+  /**
+   * Whether this part is a surviving part replayed after a `reset-step`.
+   */
+  replayed?: true;
+};
+
+/**
  * Translated part of the current step and the effect attempt that produced
  * it.
  */
@@ -200,9 +215,9 @@ export class HarnessStreamTextResult<
   private readonly callId: string;
   private modelId: string;
   private stepWarnings: CallWarning[] = [];
-  private baseStream: ReadableStream<TextStreamPart<TOOLS>>;
+  private baseStream: ReadableStream<StreamEntry<TOOLS>>;
   private readonly controller: ReadableStreamDefaultController<
-    TextStreamPart<TOOLS>
+    StreamEntry<TOOLS>
   >;
 
   private readonly _steps = new DelayedPromise<
@@ -346,8 +361,8 @@ export class HarnessStreamTextResult<
     this.maxAccumulatedTextChars =
       options.maxAccumulatedTextChars ?? DEFAULT_MAX_ACCUMULATED_TEXT_CHARS;
 
-    let controller!: ReadableStreamDefaultController<TextStreamPart<TOOLS>>;
-    this.baseStream = new ReadableStream<TextStreamPart<TOOLS>>({
+    let controller!: ReadableStreamDefaultController<StreamEntry<TOOLS>>;
+    this.baseStream = new ReadableStream<StreamEntry<TOOLS>>({
       start(streamController) {
         controller = streamController;
       },
@@ -368,8 +383,13 @@ export class HarnessStreamTextResult<
      * Translated part.
      */
     part: TextStreamPart<TOOLS>;
+
+    /**
+     * Whether this part is a surviving part replayed after a `reset-step`.
+     */
+    replayed?: true;
   }): void {
-    this.controller.enqueue(options.part);
+    this.controller.enqueue(options);
   }
 
   /**
@@ -649,7 +669,7 @@ export class HarnessStreamTextResult<
     this.resetStepContent();
     this.enqueue({ part: { type: 'reset-step' } });
     for (const { part } of surviving) {
-      this.enqueue({ part });
+      this.enqueue({ part, replayed: true });
       this.collectContent({ part });
     }
   }
@@ -1180,12 +1200,26 @@ export class HarnessStreamTextResult<
   }
 
   /**
-   * Splits off an independent copy of the translated parts.
+   * Splits off an independent copy of the internal stream entries.
    */
-  private teeStream(): ReadableStream<TextStreamPart<TOOLS>> {
+  private teeEntries(): ReadableStream<StreamEntry<TOOLS>> {
     const [stream, remainingStream] = this.baseStream.tee();
     this.baseStream = remainingStream;
     return stream;
+  }
+
+  /**
+   * Splits off an independent copy of the translated parts.
+   */
+  private teeStream(): ReadableStream<TextStreamPart<TOOLS>> {
+    return this.teeEntries().pipeThrough(
+      new TransformStream<StreamEntry<TOOLS>, TextStreamPart<TOOLS>>({
+        // oxlint-disable-next-line ai-sdk/require-object-parameter -- `TransformStream` transformer signature.
+        transform(entry, controller) {
+          controller.enqueue(entry.part);
+        },
+      }),
+    );
   }
 
   /**
@@ -1207,11 +1241,13 @@ export class HarnessStreamTextResult<
    */
   get textStream(): AsyncIterableStream<string> {
     return createAsyncIterableStream(
-      this.teeStream().pipeThrough(
-        new TransformStream<TextStreamPart<TOOLS>, string>({
+      this.teeEntries().pipeThrough(
+        new TransformStream<StreamEntry<TOOLS>, string>({
           // oxlint-disable-next-line ai-sdk/require-object-parameter -- `TransformStream` transformer signature.
-          transform(part, controller) {
-            if (part.type === 'text-delta') controller.enqueue(part.text);
+          transform(entry, controller) {
+            if (entry.replayed !== true && entry.part.type === 'text-delta') {
+              controller.enqueue(entry.part.text);
+            }
           },
         }),
       ),
@@ -1383,7 +1419,7 @@ function createOutputTransformStream<
   return new TransformStream({
     // oxlint-disable-next-line ai-sdk/require-object-parameter -- `TransformStream` transformer signature.
     async transform(chunk, controller) {
-      if (chunk.type === 'start-step') {
+      if (chunk.type === 'start-step' || chunk.type === 'reset-step') {
         resetStep();
         controller.enqueue({ part: chunk, partialOutput: undefined });
         return;

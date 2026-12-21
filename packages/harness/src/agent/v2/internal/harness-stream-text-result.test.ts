@@ -1,4 +1,4 @@
-import { NoOutputGeneratedError, toUIMessageStream } from 'ai';
+import { NoOutputGeneratedError, Output, toUIMessageStream } from 'ai';
 import { describe, expect, test, vi } from 'vitest';
 import { HarnessStreamTextResult } from './harness-stream-text-result';
 import { HarnessAfterFinishError, HarnessBeforeStartError } from './errors';
@@ -556,6 +556,54 @@ describe('HarnessStreamTextResult', () => {
         'custom',
         'finish',
       ]);
+    });
+
+    test('does not duplicate surviving text deltas in textStream on retraction', async () => {
+      const result = createRetractedResult();
+
+      const deltas: string[] = [];
+      for await (const delta of result.textStream) {
+        deltas.push(delta);
+      }
+
+      expect(deltas).toEqual(['Kept', 'Cut off', ' Retried']);
+    });
+
+    test('resets partialOutputStream parser state on reset-step without duplicating surviving text', async () => {
+      const abortController = new AbortController();
+      const result = new HarnessStreamTextResult({
+        records: new ReadableStream<HarnessAgentStreamPartRecord>({
+          start(controller) {
+            for (const record of [
+              ...keptRecords,
+              ...retractedRecords,
+              { part: { type: 'retract', startIds: ['crashed-attempt'] } },
+              { part: { type: 'text-start', id: 'retry' }, startId: 'retry' },
+              {
+                part: { type: 'text-delta', id: 'retry', delta: ' Retried' },
+                startId: 'retry',
+              },
+              { part: { type: 'text-end', id: 'retry' }, startId: 'retry' },
+              ...finishRecords,
+            ] satisfies HarnessAgentStreamPartRecord[]) {
+              controller.enqueue(record);
+            }
+            controller.close();
+          },
+        }),
+        abortSignal: abortController.signal,
+        tools: {},
+        output: Output.text(),
+        harnessId: 'fake',
+        callId: 'call',
+      });
+
+      const partials: string[] = [];
+      for await (const partial of result.partialOutputStream) {
+        partials.push(partial);
+      }
+
+      expect(partials).toEqual(['Kept', 'Kept']);
     });
 
     test('resets the step in standalone toUIMessageStream and excludes retracted parts from onEnd', async () => {
