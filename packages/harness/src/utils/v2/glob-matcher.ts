@@ -199,6 +199,18 @@ function compileSinglePattern(options: {
 }
 
 /**
+ * Returns the UTF-16 code-unit length (1 or 2) of the Unicode code point at
+ * `index` in `value`.
+ */
+function codePointLength(options: {
+  readonly value: string;
+  readonly index: number;
+}): number {
+  const codePoint = options.value.codePointAt(options.index);
+  return codePoint !== undefined && codePoint > 0xffff ? 2 : 1;
+}
+
+/**
  * Matches one path segment against one glob segment (`*` and `?`) while
  * charging every iteration against `budget`.
  */
@@ -222,9 +234,9 @@ function matchesGlobSegmentBounded(options: {
     }
     if (p < pattern.length) {
       if (backslashEscapes && pattern[p] === '\\' && p + 1 < pattern.length) {
-        if (pattern[p + 1] === candidate[c]) {
-          p += 2;
-          c += 1;
+        if (pattern.codePointAt(p + 1) === candidate.codePointAt(c)) {
+          p += 1 + codePointLength({ value: pattern, index: p + 1 });
+          c += codePointLength({ value: candidate, index: c });
           continue;
         }
       } else if (pattern[p] === '*') {
@@ -233,14 +245,18 @@ function matchesGlobSegmentBounded(options: {
         starP = p;
         starC = c;
         continue;
-      } else if (pattern[p] === '?' || pattern[p] === candidate[c]) {
+      } else if (pattern[p] === '?') {
         p += 1;
-        c += 1;
+        c += codePointLength({ value: candidate, index: c });
+        continue;
+      } else if (pattern.codePointAt(p) === candidate.codePointAt(c)) {
+        p += codePointLength({ value: pattern, index: p });
+        c += codePointLength({ value: candidate, index: c });
         continue;
       }
     }
     if (starP === -1) return false;
-    starC += 1;
+    starC += codePointLength({ value: candidate, index: starC });
     c = starC;
     p = starP;
   }

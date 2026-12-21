@@ -1,5 +1,24 @@
 # @ai-sdk/azure
 
+## 4.0.150
+
+### Patch Changes
+
+- Updated dependencies [0901a65]
+- Updated dependencies [645ac88]
+- Updated dependencies [e281018]
+  - @ai-sdk/openai@4.0.142
+  - @ai-sdk/provider-utils@5.0.97
+  - @ai-sdk/deepseek@3.0.103
+
+## 4.0.149
+
+### Patch Changes
+
+- 293c920: fix(azure): read `imageDetail` on image parts under both `providerOptions.azure` and `providerOptions.openai` for Azure OpenAI models
+- Updated dependencies [293c920]
+  - @ai-sdk/openai@4.0.141
+
 ## 4.0.148
 
 ### Patch Changes

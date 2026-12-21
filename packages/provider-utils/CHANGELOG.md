@@ -1,5 +1,12 @@
 # @ai-sdk/provider-utils
 
+## 5.0.97
+
+### Patch Changes
+
+- 645ac88: Fix `isUrlSupported` throwing on frozen global and sticky regular expressions.
+- e281018: Make trailing-dot hostname normalization linear time in `validateDownloadUrl`, MCP OAuth loopback detection, and web fetch domain filtering so hostnames with long runs of dots cannot block the event loop.
+
 ## 5.0.96
 
 ### Patch Changes

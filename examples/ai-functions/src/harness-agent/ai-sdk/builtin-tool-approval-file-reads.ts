@@ -14,7 +14,9 @@ import { run } from '../../lib/run';
 run(async () => {
   const agent = new HarnessAgent({
     auth: getHarnessAgentAuth(),
-    harness: createAiSdk({ tools: createAiSdkBuiltinTools() }),
+    harness: createAiSdk({
+      tools: createAiSdkBuiltinTools({ toolSearch: true }),
+    }),
     sandboxConfig: { workDir: '.' },
     builtinToolApprovalPolicy: {
       status: 'user-approval',

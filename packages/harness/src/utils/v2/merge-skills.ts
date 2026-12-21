@@ -1,11 +1,13 @@
 /**
  * Normalizes a skill name or relative skill file path into a case-folded,
- * NFKC-normalized comparison key so collisions are detected consistently on
- * case-insensitive and Unicode-normalizing filesystems.
+ * NFKC-normalized comparison key (stripping default-ignorable code points) so
+ * collisions are detected consistently on case-insensitive and
+ * Unicode-normalizing filesystems.
  */
 export function normalizeSkillNameKey(value: string): string {
   return value
-    .normalize('NFKC')
+    .normalize('NFKD')
+    .replace(/\p{Default_Ignorable_Code_Point}/gu, '')
     .toLowerCase()
     .toUpperCase()
     .toLowerCase()

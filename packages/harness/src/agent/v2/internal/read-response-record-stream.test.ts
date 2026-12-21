@@ -163,6 +163,142 @@ describe('readResponseRecordStream', () => {
     expect(get).toHaveBeenCalledWith(runId, session.getStreamName(), 1);
   });
 
+  test('resumes an open World stream after a connection ends mid-frame', async () => {
+    const world = new InMemoryWorld();
+    await writeRecords({
+      world,
+      encryption,
+      records: [{ part: { type: 'start-turn' }, key: 'turn-start:turn' }],
+    });
+    await writeRecords({
+      world,
+      encryption,
+      records: [{ part: { type: 'session-idle' } }],
+    });
+    const { data } = await world.streams.getChunks(
+      runId,
+      session.getStreamName(),
+      { limit: 2 },
+    );
+    const get = vi.spyOn(world.streams, 'get').mockResolvedValueOnce(
+      new ReadableStream({
+        start(controller) {
+          controller.enqueue(data[0].data);
+          controller.enqueue(data[1].data.slice(0, -1));
+          controller.close();
+        },
+      }),
+    );
+    const records = await readAll(
+      readResponseRecordStream({
+        world,
+        session,
+        encryption,
+        startIndex: 0,
+        startTurnId: 'turn',
+      }),
+    );
+    expect(records.map(record => record.part.type)).toEqual([
+      'start-turn',
+      'session-idle',
+    ]);
+    expect(get).toHaveBeenNthCalledWith(2, runId, session.getStreamName(), 1);
+  });
+
+  test('reconnects after a World body read fails', async () => {
+    const world = new InMemoryWorld();
+    await writeRecords({
+      world,
+      encryption,
+      records: [{ part: { type: 'session-idle' } }],
+    });
+    vi.spyOn(world.streams, 'get').mockResolvedValueOnce(
+      new ReadableStream({
+        start(controller) {
+          controller.error(new Error('connection expired'));
+        },
+      }),
+    );
+    const records = await readAll(
+      readResponseRecordStream({ world, session, encryption, startIndex: 0 }),
+    );
+    expect(records.map(record => record.part.type)).toEqual(['session-idle']);
+  });
+
+  test('follows an idle World across repeated expiries and transient reconnect failures', async () => {
+    vi.useFakeTimers();
+    try {
+      const world = new InMemoryWorld();
+      await writeRecords({
+        world,
+        encryption,
+        records: [{ part: { type: 'session-idle' } }],
+      });
+      const get = vi.spyOn(world.streams, 'get');
+      for (let i = 0; i < 7; i++) {
+        get.mockResolvedValueOnce(
+          new ReadableStream({
+            start(controller) {
+              controller.close();
+            },
+          }),
+        );
+      }
+      get.mockRejectedValueOnce(new Error('connection reset'));
+      vi.spyOn(world.streams, 'getInfo')
+        .mockResolvedValueOnce({ tailIndex: -1, done: false })
+        .mockRejectedValueOnce(new Error('temporary outage'));
+      const records = readAll(
+        readResponseRecordStream({ world, session, encryption, startIndex: 0 }),
+      );
+      const result = expect(records).resolves.toMatchObject([
+        { part: { type: 'session-idle' } },
+      ]);
+      await vi.runAllTimersAsync();
+      await result;
+      expect(get).toHaveBeenCalledTimes(9);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test.each(['cancel', 'abort'])(
+    'clears pending backoff on %s',
+    async action => {
+      vi.useFakeTimers();
+      try {
+        const world = new InMemoryWorld();
+        const controller = new AbortController();
+        const get = vi.spyOn(world.streams, 'get');
+        if (action === 'cancel') {
+          get.mockResolvedValueOnce(
+            new ReadableStream({
+              start(c) {
+                c.close();
+              },
+            }),
+          );
+        } else {
+          get.mockRejectedValueOnce(new Error('temporary outage'));
+        }
+        const stream = readResponseRecordStream({
+          world,
+          session,
+          encryption,
+          startIndex: 0,
+          abortSignal: controller.signal,
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(vi.getTimerCount()).toBe(1);
+        if (action === 'cancel') await stream.cancel();
+        else controller.abort();
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
   test('rejects a truncated frame at the end of a stored stream', async () => {
     const world = new InMemoryWorld();
     await world.streams.write(runId, session.getStreamName(), 'incomplete');

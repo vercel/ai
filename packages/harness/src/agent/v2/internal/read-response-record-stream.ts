@@ -1,3 +1,4 @@
+import { delay } from '@ai-sdk/provider-utils';
 import type { World } from '@workflow/world';
 import type { HarnessAgentSession } from '../harness-agent-session';
 import type { HarnessAgentStorageEncryption } from './create-storage-encryption';
@@ -233,6 +234,7 @@ export function readResponseRecordStream(options: {
 
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   let unsubscribeLocalTap: (() => void) | undefined;
+  const backoff = new AbortController();
   let ended = false;
   let onAbort = (): void => {};
 
@@ -248,6 +250,7 @@ export function readResponseRecordStream(options: {
    */
   const release = (): void => {
     ended = true;
+    backoff.abort();
     abortSignal?.removeEventListener('abort', onAbort);
     unsubscribeLocalTap?.();
     unsubscribeLocalTap = undefined;
@@ -360,50 +363,103 @@ export function readResponseRecordStream(options: {
       const startWorldStreamReader = async (
         worldStartIndex: number,
       ): Promise<void> => {
-        lastChunk = worldStartIndex - 1;
-        if (driveEnd == null || following) {
-          historyTail = (await world.streams.getInfo(runId, streamName))
-            .tailIndex;
-        }
-        const stream = await world.streams.get(
-          runId,
-          streamName,
-          worldStartIndex,
-        );
-        reader = stream.getReader();
-        if (isEnded()) {
-          void reader.cancel().catch(() => {});
-          return;
-        }
-        const decoder = new TextDecoder();
-        let buffer = '';
-        while (!isEnded()) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          for (
-            let index = buffer.indexOf('\n');
-            index !== -1 && !isEnded();
-            index = buffer.indexOf('\n')
-          ) {
-            const line = buffer.slice(0, index);
-            buffer = buffer.slice(index + 1);
-            if (line === '') {
-              lastChunk++;
-              closeIfDrained();
-              releaseHistory();
-              continue;
-            }
-            for (const record of await decodeStreamRecords({
-              text: line,
-              encryption,
-            })) {
-              if (!isEnded()) deliver(record);
+        const retryRequest = async <T>(
+          request: () => Promise<T>,
+        ): Promise<T> => {
+          for (let attempt = 0; ; attempt++) {
+            try {
+              return await request();
+            } catch (error) {
+              if (isEnded() || attempt >= 3) throw error;
+              await delay(100 * 2 ** attempt, { abortSignal: backoff.signal });
+              if (isEnded()) throw error;
             }
           }
+        };
+        const getInfo = () =>
+          retryRequest(() => world.streams.getInfo(runId, streamName));
+        lastChunk = worldStartIndex - 1;
+        if (driveEnd == null || following) {
+          historyTail = (await getInfo()).tailIndex;
         }
-        if (!isEnded() && buffer.length > 0) {
-          throw new Error('HarnessAgentStream: truncated storage frame.');
+        let retryDelay = 100;
+        let consecutiveErrors = 0;
+        while (!isEnded()) {
+          const previousChunk = lastChunk;
+          const stream = await retryRequest(() =>
+            world.streams.get(runId, streamName, lastChunk + 1),
+          );
+          reader = stream.getReader();
+          if (isEnded()) {
+            void reader.cancel().catch(() => {});
+            return;
+          }
+          let readError: unknown;
+          const decoder = new TextDecoder();
+          let buffer = '';
+          while (!isEnded()) {
+            let result: ReadableStreamReadResult<Uint8Array>;
+            try {
+              result = await reader.read();
+            } catch (error) {
+              readError = error;
+              break;
+            }
+            const { done, value } = result;
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            // Only deliver complete World chunks so a reconnect can replay
+            // an interrupted frame without duplicating any records.
+            for (
+              let index = buffer.indexOf('\n\n');
+              index !== -1 && !isEnded();
+              index = buffer.indexOf('\n\n')
+            ) {
+              const line = buffer.slice(0, index);
+              buffer = buffer.slice(index + 2);
+              for (const record of await decodeStreamRecords({
+                text: line,
+                encryption,
+              })) {
+                if (!isEnded()) deliver(record);
+              }
+              lastChunk++;
+              retryDelay = 100;
+              closeIfDrained();
+              releaseHistory();
+            }
+          }
+          reader.releaseLock();
+          if (isEnded()) return;
+          const info = await getInfo();
+          consecutiveErrors =
+            readError == null || lastChunk !== previousChunk
+              ? 0
+              : consecutiveErrors + 1;
+          if (info.done && lastChunk >= info.tailIndex) {
+            if (buffer.length > 0)
+              throw new Error('HarnessAgentStream: truncated storage frame.');
+            break;
+          }
+          if (
+            // Clean expiry on an open stream is normal during long idle turns.
+            (info.done || consecutiveErrors >= 6) &&
+            lastChunk === previousChunk &&
+            (retryDelay >= 2000 ||
+              (info.done && buffer.length > 0 && retryDelay > 100))
+          ) {
+            throw (
+              readError ??
+              new Error(
+                buffer.length > 0
+                  ? 'HarnessAgentStream: truncated storage frame.'
+                  : 'HarnessAgentStream: World stream ended without progress.',
+              )
+            );
+          }
+          // A remote connection can expire while the World stream is open.
+          await delay(retryDelay, { abortSignal: backoff.signal });
+          retryDelay = Math.min(2000, retryDelay * 2);
         }
         close();
       };

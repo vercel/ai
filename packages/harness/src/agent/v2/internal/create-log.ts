@@ -2354,6 +2354,7 @@ export function createLog({
       const sentExpectedSeqInBand = useInBand ? expectedSeqInBand : undefined;
       const createParams: Parameters<World['events']['create']>[2] = {
         eventCount: position,
+        inBand: false,
         resolveData: 'all',
       };
       if (sentExpectedSeqInBand != null) {

@@ -1981,6 +1981,182 @@ describe('convertToOpenAIResponsesInput', () => {
       ]);
     });
 
+    it('should fall back to openai.imageDetail when providerOptionsName is azure', async () => {
+      const result = await convertToOpenAIResponsesInput({
+        prompt: [
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'file',
+                mediaType: 'image/png',
+                data: {
+                  type: 'url',
+                  url: new URL('https://example.com/a.png'),
+                },
+                providerOptions: {
+                  openai: { imageDetail: 'low' },
+                  azure: { promptCacheBreakpoint: { mode: 'explicit' } },
+                },
+              },
+              {
+                type: 'file',
+                mediaType: 'image/png',
+                data: {
+                  type: 'reference',
+                  reference: { azure: 'assistant-img-1' },
+                },
+                providerOptions: {
+                  openai: { imageDetail: 'high' },
+                },
+              },
+            ],
+          },
+          {
+            role: 'tool',
+            content: [
+              {
+                type: 'tool-result',
+                toolCallId: 'call_1',
+                toolName: 'screenshot',
+                output: {
+                  type: 'content',
+                  value: [
+                    {
+                      type: 'file',
+                      mediaType: 'image/png',
+                      data: {
+                        type: 'url',
+                        url: new URL('https://example.com/tool.png'),
+                      },
+                      providerOptions: {
+                        openai: { imageDetail: 'low' },
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+        toolNameMapping: testToolNameMapping,
+        systemMessageMode: 'system',
+        providerOptionsName: 'azure',
+        store: true,
+      });
+
+      expect(result.input).toEqual([
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'input_image',
+              image_url: 'https://example.com/a.png',
+              detail: 'low',
+              prompt_cache_breakpoint: { mode: 'explicit' },
+            },
+            {
+              type: 'input_image',
+              file_id: 'assistant-img-1',
+              detail: 'high',
+            },
+          ],
+        },
+        {
+          type: 'function_call_output',
+          call_id: 'call_1',
+          output: [
+            {
+              type: 'input_image',
+              image_url: 'https://example.com/tool.png',
+              detail: 'low',
+            },
+          ],
+        },
+      ]);
+    });
+
+    it('should prefer azure.imageDetail over openai.imageDetail when providerOptionsName is azure', async () => {
+      const result = await convertToOpenAIResponsesInput({
+        prompt: [
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'file',
+                mediaType: 'image/png',
+                data: {
+                  type: 'url',
+                  url: new URL('https://example.com/a.png'),
+                },
+                providerOptions: {
+                  openai: { imageDetail: 'high' },
+                  azure: { imageDetail: 'low' },
+                },
+              },
+            ],
+          },
+        ],
+        toolNameMapping: testToolNameMapping,
+        systemMessageMode: 'system',
+        providerOptionsName: 'azure',
+        store: true,
+      });
+
+      expect(result.input).toEqual([
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'input_image',
+              image_url: 'https://example.com/a.png',
+              detail: 'low',
+            },
+          ],
+        },
+      ]);
+    });
+
+    it('should not fall back to openai.imageDetail for non-azure custom providerOptionsName', async () => {
+      const result = await convertToOpenAIResponsesInput({
+        prompt: [
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'file',
+                mediaType: 'image/png',
+                data: {
+                  type: 'url',
+                  url: new URL('https://example.com/a.png'),
+                },
+                providerOptions: {
+                  openai: { imageDetail: 'low' },
+                },
+              },
+            ],
+          },
+        ],
+        toolNameMapping: testToolNameMapping,
+        systemMessageMode: 'system',
+        providerOptionsName: 'meta',
+        store: true,
+      });
+
+      expect(result.input).toEqual([
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'input_image',
+              image_url: 'https://example.com/a.png',
+              detail: undefined,
+            },
+          ],
+        },
+      ]);
+    });
+
     it('should convert messages with PDF file parts', async () => {
       const base64Data = 'AQIDBAU='; // Base64 encoding of pdfData
 

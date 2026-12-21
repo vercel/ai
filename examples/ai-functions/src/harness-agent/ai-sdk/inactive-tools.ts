@@ -28,7 +28,9 @@ run(async () => {
   const inactiveTools = ['readFile', 'bash'] as const;
   const agent = new HarnessAgent({
     auth: getHarnessAgentAuth(),
-    harness: createAiSdk({ tools: createAiSdkBuiltinTools() }),
+    harness: createAiSdk({
+      tools: createAiSdkBuiltinTools({ toolSearch: true }),
+    }),
     getSandboxSession: ({ sandboxId }) =>
       resumeVercelNetworkSandboxSession({ sandboxId }),
     tools: { weather },
