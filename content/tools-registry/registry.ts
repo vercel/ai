@@ -1066,7 +1066,7 @@ console.log(text);`,
     slug: 'search-fragments',
     name: 'Search Fragments',
     description:
-      'The verdict engine for AI agents and the people who use them: a sourced answer, leads to follow, or not reachable. Built to decline rather than guess. For research, fact-checking and finding what you half remember, Search Fragments aggregates the search across sources into one verdict, so you know where you stand before you spend the effort. Free, no API key.',
+      'Cross-check answers and research all in one place. Ask a question or drop in a document. Search Fragments checks it against every AI and source, and tells you what’s supported, what’s worth chasing, and what can’t be found. Tools: scanDocument, verifyClaim, resolveFragment, gateProbe. Free, no API key.',
     packageName: '@searchfragments/ai-sdk',
     tags: ['research', 'citations', 'fact-checking', 'search', 'mcp'],
     installCommand: {
