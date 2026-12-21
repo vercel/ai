@@ -532,7 +532,7 @@ export const cursorACPHarness = createACP({
     command: 'curl https://cursor.com/install -fsS | bash',
   },
   executable: 'agent',
-  args: ['--disable-auto-update', 'acp'],
+  args: ['--disable-auto-update', '--trust', 'acp'],
   modelMapping: {
     type: 'session-config-option',
     path: 'model',
