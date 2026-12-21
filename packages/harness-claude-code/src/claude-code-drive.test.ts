@@ -20,6 +20,12 @@ vi.mock('@anthropic-ai/claude-agent-sdk', () => ({ query: queryMock }));
 const workDirFiles = vi.hoisted(() => ({
   readWorkDirInstructionsV2: vi.fn(async () => ({})),
   readWorkDirSkillsV2: vi.fn(async () => ({})),
+  writeSkills: vi.fn(async () => ({
+    changed: true,
+    written: [],
+    removed: [],
+    unchanged: [],
+  })),
 }));
 vi.mock('@ai-sdk/harness/utils', async importOriginal => ({
   ...(await importOriginal<object>()),
@@ -300,6 +306,7 @@ afterEach(() => {
   queryMock.mockReset();
   workDirFiles.readWorkDirInstructionsV2.mockClear();
   workDirFiles.readWorkDirSkillsV2.mockClear();
+  workDirFiles.writeSkills.mockClear();
   vi.unstubAllEnvs();
 });
 
@@ -424,13 +431,23 @@ describe('ClaudeCodeDrive', () => {
           "type": "preset",
         },
         "written": [
-          "/home/user/.ai-sdk-harness/agent-runs/session-1/claude-code-plugin/skills/.ai-sdk-harness-skills.json.tmp",
-          "/home/user/.ai-sdk-harness/agent-runs/session-1/claude-code-plugin/skills/secret-word/SKILL.md",
-          "/home/user/.ai-sdk-harness/agent-runs/session-1/claude-code-plugin/skills/.ai-sdk-harness-skills.json.tmp",
           "/home/user/.ai-sdk-harness/agent-runs/session-1/claude-code-plugin/.claude-plugin/plugin.json",
         ],
       }
     `);
+    expect(workDirFiles.writeSkills).toHaveBeenCalledWith(
+      expect.objectContaining({
+        homePath: '/home/user',
+        skillsDir:
+          '.ai-sdk-harness/agent-runs/session-1/claude-code-plugin/skills',
+        skills: [
+          expect.objectContaining({
+            name: 'secret-word',
+            content: 'The secret word is PELICAN-42.',
+          }),
+        ],
+      }),
+    );
   });
 
   test('recreates the skills plugin before each query, so nothing written into it in the sandbox loads', async () => {
@@ -586,7 +603,7 @@ describe('ClaudeCodeDrive', () => {
         { name: 'deploy', description: 'Duplicate.', content: 'Ignored.' },
       ],
     });
-    const { context, sandboxSession } = createContext({
+    const { context } = createContext({
       submissions: [
         prompt({
           id: 'p1',
@@ -618,15 +635,20 @@ describe('ClaudeCodeDrive', () => {
         includeReferenceFiles: true,
       }),
     );
-    const written = vi
-      .mocked(sandboxSession.writeTextFile)
-      .mock.calls.map(([call]) => call)
-      .filter(call => call.path.endsWith('SKILL.md'));
-    expect(written.map(call => call.path)).toEqual([
-      '/home/user/.ai-sdk-harness/agent-runs/session-1/claude-code-plugin/skills/deploy/SKILL.md',
-      '/home/user/.ai-sdk-harness/agent-runs/session-1/claude-code-plugin/skills/secret-word/SKILL.md',
-    ]);
-    expect(written[1].content).toContain('PELICAN-42');
+    expect(workDirFiles.writeSkills).toHaveBeenCalledWith(
+      expect.objectContaining({
+        homePath: '/home/user',
+        skillsDir:
+          '.ai-sdk-harness/agent-runs/session-1/claude-code-plugin/skills',
+        skills: [
+          expect.objectContaining({
+            name: 'secret-word',
+            content: expect.stringContaining('PELICAN-42'),
+          }),
+          expect.objectContaining({ name: 'deploy' }),
+        ],
+      }),
+    );
   });
 
   test('rejects a trust policy that trusts harness settings files', async () => {
