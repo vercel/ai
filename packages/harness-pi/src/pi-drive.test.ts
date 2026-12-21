@@ -68,6 +68,7 @@ async function setup(
       manualCompaction: false,
       browserRuntime: false,
       builtinToolFiltering: true,
+      providerOptions: false,
     },
     async drive({ sessionId, context }) {
       const driveContext = hooks.wrapContext?.(context) ?? context;
@@ -2252,6 +2253,7 @@ describe('PiDrive', () => {
             manualCompaction: false,
             browserRuntime: false,
             builtinToolFiltering: true,
+            providerOptions: false,
           },
           async drive({ sessionId, context }) {
             await new PiDrive({

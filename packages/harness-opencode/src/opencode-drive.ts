@@ -1053,6 +1053,7 @@ export class OpenCodeDrive {
         sessionId: this.sessionId,
         modelId: resolvedModelId,
         reasoning: settings.reasoning,
+        providerOptions: settings.providerOptions,
         openCodeConfig: this.openCodeConfig,
         provider: {
           id: modelRuntime.providerId,
