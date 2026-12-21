@@ -379,7 +379,7 @@ export async function createOpenCodeHost(options: {
     ConfigPluginSource,
     Database,
     Environment,
-    EnvironmentUnavailable,
+    EnvironmentHost,
     CoreFileSystem,
     FileSystemSearch,
     InstructionDiscovery,
@@ -450,7 +450,7 @@ export async function createOpenCodeHost(options: {
     );
 
   const overrides = [
-    CrossSpawnSpawner.node.replace(EnvironmentUnavailable.layer),
+    CrossSpawnSpawner.node.replace(EnvironmentHost.unavailableSpawnerLayer),
     Environment.node.replace(Layer.succeed(Environment.Service, sandboxEnv)),
     Global.node.replace(
       Layer.succeed(Global.Service, Global.Service.of(globalDirs)),
@@ -489,7 +489,10 @@ export async function createOpenCodeHost(options: {
     RipgrepBinary.node.replace(
       Layer.succeed(
         RipgrepBinary.Service,
-        RipgrepBinary.Service.of({ filepath: Effect.succeed('rg') }),
+        RipgrepBinary.Service.of({
+          filepath: Effect.succeed('rg'),
+          installed: Effect.succeed('rg'),
+        }),
       ),
     ),
     ShellSelect.node.replace(

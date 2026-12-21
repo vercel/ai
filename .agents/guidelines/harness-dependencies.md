@@ -3,6 +3,7 @@ fileMatcher:
   - 'packages/harness-*/package.json'
   - 'packages/harness-*/src/*-binary.ts'
   - 'packages/harness-*/src/**/package.json'
+  - 'examples/*harness*/package.json'
   - '!packages/harness-acp/**'
   - '!packages/harness-cline/**'
   - '!packages/harness-cursor/**'
@@ -41,3 +42,10 @@ Whenever a harness adapter declares multiple third-party packages and one packag
 - **Applies to**: Harness adapter directories under `packages/harness-*` (excluding legacy `HarnessV1` adapters).
 
 `HarnessV2` adapters run host-side without legacy `src/bridge/package.json` or `src/v1/bridge/package.json` manifests. Declare host-side SDKs in the adapter's `package.json` `dependencies` and any sandbox-installed CLI package in `devDependencies` paired with a typed `HarnessV2Bootstrap` recipe in `src/`.
+
+## HVD-4: Keep harness example SDK versions aligned with harness adapters
+
+- **Severity**: blocker
+- **Applies to**: `examples/*harness*/package.json` and `packages/harness-*/package.json` (excluding legacy `HarnessV1` adapters).
+
+Whenever a harness example manifest under `examples/*harness*/package.json` declares a third-party SDK dependency that is also declared by a `HarnessV2` adapter package, declare it at the exact same version specifier as the adapter package. Mismatched versions between adapters and examples cause duplicate installs and inconsistent behavior when testing adapters end-to-end.

@@ -29,7 +29,7 @@ import type { JSONSchema7 } from '@ai-sdk/provider';
 /**
  * Version of libfx whose fx release the definitions in this file mirror.
  */
-export const FX_BUILTIN_TOOL_SPECS_LIBFX_VERSION = '0.0.16';
+export const FX_BUILTIN_TOOL_SPECS_LIBFX_VERSION = '0.0.20';
 
 /**
  * Name of one of fx's kernel tools.
@@ -263,31 +263,25 @@ export type FxBuiltinToolSpec = {
  * and `grep_files` specs (SEARCH_ROOT) in
  * https://github.com/vercel-labs/fx/blob/v0.0.16/src/builtins/tools.zig
  */
-const FILE_PATH_DESCRIPTION =
-  'File path relative to the workspace root, or an external path using an absolute path, ~/..., or a relative workspace escape such as ../...; external access is subject to permission policy.';
-const SEARCH_ROOT_DESCRIPTION =
-  'Optional search root relative to the workspace root, or an external path using an absolute path, ~/..., or a relative workspace escape such as ../...; external access is subject to permission policy. Omit this field to use the current directory; never send an empty string. Narrow it when possible.';
+const FILE_PATH_DESCRIPTION = 'Relative to the workspace, or absolute.';
 
 /*
  * Mirrors `read_file_description` and the `read_file` spec:
- * https://github.com/vercel-labs/fx/blob/v0.0.16/src/builtins/tools.zig#L43
- * https://github.com/vercel-labs/fx/blob/v0.0.16/src/builtins/tools.zig#L223
+ * https://github.com/vercel-labs/fx/blob/v0.0.20/src/builtins/tools.zig
  */
 const READ_FILE_SPEC: FxBuiltinToolSpec = {
   description:
-    'Read one file with bounded line-numbered output and optional start_line/line_count range. UTF-8 text returns as numbered lines; image files (PNG, JPEG, GIF, WebP up to 3.9MB) attach to the result so you can see them. Paths may be workspace-relative or external using an absolute path, ~/..., or a relative workspace escape such as ../...; external access is subject to permission policy. When to use: inspect an exact known path before editing or explaining code, or view an image file. When NOT to use: list directories, search many files, read non-image binary data, or bypass dedicated search tools.',
+    'Read a text file as numbered lines, or view an image file (PNG, JPEG, GIF, WebP). For part of a large file, pass start_line and line_count.',
   inputSchema: {
     type: 'object',
     properties: {
       path: { type: 'string', description: FILE_PATH_DESCRIPTION },
       start_line: {
         type: 'integer',
-        description: 'Optional 1-based first line to return. Defaults to 1.',
+        description: '1-based first line.',
       },
       line_count: {
         type: 'integer',
-        description:
-          'Optional positive number of lines to return. Defaults to the normal read cap and is bounded.',
       },
     },
     required: ['path'],
@@ -296,29 +290,25 @@ const READ_FILE_SPEC: FxBuiltinToolSpec = {
 
 /*
  * Mirrors `glob_files_description` and the `glob_files` spec:
- * https://github.com/vercel-labs/fx/blob/v0.0.16/src/builtins/tools.zig#L39
- * https://github.com/vercel-labs/fx/blob/v0.0.16/src/builtins/tools.zig#L158
+ * https://github.com/vercel-labs/fx/blob/v0.0.20/src/builtins/tools.zig
  */
 const GLOB_FILES_SPEC: FxBuiltinToolSpec = {
   description:
-    'Find file paths matching a glob pattern, with mode=count for exact path counts without listing entries. Paths may be workspace-relative or external using an absolute path, ~/..., or a relative workspace escape such as ../...; external access is subject to permission policy. When to use: locate files by name, extension, or directory pattern; narrow path or pattern if candidate caps appear. When NOT to use: search file contents, read files, run find, or count non-file concepts.',
+    'Find files whose paths match a glob pattern. mode=count returns only the number of matches.',
   inputSchema: {
     type: 'object',
     properties: {
       pattern: {
         type: 'string',
-        description: 'Glob pattern to match, such as src/**/*.zig or *.md.',
+        description: 'Such as **/*.py or docs/*.md.',
       },
       path: {
         type: 'string',
-        minLength: 1,
-        description: SEARCH_ROOT_DESCRIPTION,
+        description: 'Directory to search. Defaults to the workspace.',
       },
       mode: {
         type: 'string',
         enum: ['matches', 'count'],
-        description:
-          'Use matches to return sample paths, or count to return an exact matching path count without listing entries.',
       },
     },
     required: ['pattern'],
@@ -327,53 +317,45 @@ const GLOB_FILES_SPEC: FxBuiltinToolSpec = {
 
 /*
  * Mirrors `grep_files_description` and the `grep_files` spec:
- * https://github.com/vercel-labs/fx/blob/v0.0.16/src/builtins/tools.zig#L41
- * https://github.com/vercel-labs/fx/blob/v0.0.16/src/builtins/tools.zig#L188
+ * https://github.com/vercel-labs/fx/blob/v0.0.20/src/builtins/tools.zig
  */
 const GREP_FILES_SPEC: FxBuiltinToolSpec = {
-  description:
-    'Search text files for a literal substring, optionally narrowed by path/include, with output modes for matching lines, files-with-matches, or counts plus head_limit/offset pagination and bounded context_lines for matches mode. Paths may be workspace-relative or external using an absolute path, ~/..., or a relative workspace escape such as ../...; external access is subject to permission policy. Use include as the type/path filter, such as *.zig. When to use: find exact symbols, strings, TODOs, or usage sites. When NOT to use: regex is not supported; avoid unknown-concept exploration, filename lookup, known-path reads, and shell grep; do not repeat the same or equivalent search after a caller search only finds a definition.',
+  description: 'Search file contents for literal text (not a regex).',
   inputSchema: {
     type: 'object',
     properties: {
       pattern: {
         type: 'string',
-        description: 'Literal plain-text pattern to search for.',
+        description: 'Literal text to find.',
       },
       path: {
         type: 'string',
-        minLength: 1,
-        description: SEARCH_ROOT_DESCRIPTION,
+        description: 'File or directory to search. Defaults to the workspace.',
       },
       include: {
         type: 'string',
-        description:
-          'Optional glob pattern applied to candidate file paths before reading files, such as *.zig or src/**/*.ts.',
+        description: 'Only search files matching this glob, such as *.py.',
       },
       case_insensitive: {
         type: 'boolean',
-        description: 'Search case-insensitively when true.',
       },
       mode: {
         type: 'string',
         enum: ['matches', 'files_with_matches', 'count'],
         description:
-          'Use matches for line matches, files_with_matches for unique matching paths, or count for exact matching-line and matching-file counts.',
-      },
-      head_limit: {
-        type: 'integer',
-        description:
-          'Optional positive maximum results to return for matches or files_with_matches. Defaults to the normal output cap.',
-      },
-      offset: {
-        type: 'integer',
-        description:
-          'Optional zero-based result offset for matches or files_with_matches pagination. Defaults to 0.',
+          'matches lists lines (default), files_with_matches lists paths, count gives totals.',
       },
       context_lines: {
         type: 'integer',
-        description:
-          'Optional non-negative number of lines before and after each emitted match in matches mode. Bounded by the tool.',
+        description: 'Lines to show before and after each match.',
+      },
+      head_limit: {
+        type: 'integer',
+        description: 'Maximum results.',
+      },
+      offset: {
+        type: 'integer',
+        description: 'Results to skip, for paging.',
       },
     },
     required: ['pattern'],
@@ -382,23 +364,20 @@ const GREP_FILES_SPEC: FxBuiltinToolSpec = {
 
 /*
  * Mirrors `edit_file_description` and the `edit_file` spec:
- * https://github.com/vercel-labs/fx/blob/v0.0.16/src/builtins/tools.zig#L47
- * https://github.com/vercel-labs/fx/blob/v0.0.16/src/builtins/tools.zig#L283
+ * https://github.com/vercel-labs/fx/blob/v0.0.20/src/builtins/tools.zig
  */
 const EDIT_FILE_SPEC: FxBuiltinToolSpec = {
   description:
-    'Edit an existing file by replacing one exact old_string occurrence with new_string. Paths may be workspace-relative or external using an absolute path, ~/..., or a relative workspace escape such as ../...; external access is subject to permission policy. When to use: make a focused patch after reading the file. When NOT to use: broad rewrites, ambiguous repeated text, generated formatting, missing files, or cross-file refactors.',
+    'Replace old_string with new_string in an existing file. old_string must match the file exactly, including whitespace, and appear exactly once. One reply has a limited number of output tokens: make at most a few edits in each reply, and split a large change across several replies.',
   inputSchema: {
     type: 'object',
     properties: {
       path: { type: 'string', description: FILE_PATH_DESCRIPTION },
       old_string: {
         type: 'string',
-        description: 'Exact text to find in the file. Must match exactly once.',
       },
       new_string: {
         type: 'string',
-        description: 'Text to replace old_string with.',
       },
     },
     required: ['path', 'old_string', 'new_string'],
@@ -407,19 +386,17 @@ const EDIT_FILE_SPEC: FxBuiltinToolSpec = {
 
 /*
  * Mirrors `write_file_description` and the `write_file` spec:
- * https://github.com/vercel-labs/fx/blob/v0.0.16/src/builtins/tools.zig#L45
- * https://github.com/vercel-labs/fx/blob/v0.0.16/src/builtins/tools.zig#L253
+ * https://github.com/vercel-labs/fx/blob/v0.0.20/src/builtins/tools.zig
  */
 const WRITE_FILE_SPEC: FxBuiltinToolSpec = {
   description:
-    'Create or overwrite a file using complete contents. Paths may be workspace-relative or external using an absolute path, ~/..., or a relative workspace escape such as ../...; external access is subject to permission policy. When to use: add a new file or intentionally replace an entire generated/small file. When NOT to use: targeted edits to existing files, partial replacements, deleting files, or unapproved external paths.',
+    'Create a file, or overwrite one, with the complete content given. One reply has a limited number of output tokens: write a large file in parts, the first with write_file and the rest with edit_file in later replies.',
   inputSchema: {
     type: 'object',
     properties: {
       path: { type: 'string', description: FILE_PATH_DESCRIPTION },
       content: {
         type: 'string',
-        description: 'Complete file contents to write.',
       },
     },
     required: ['path', 'content'],
@@ -427,64 +404,25 @@ const WRITE_FILE_SPEC: FxBuiltinToolSpec = {
 };
 
 /*
- * The shell tool's description, from `shell_description` at
- * https://github.com/vercel-labs/fx/blob/v0.0.16/src/builtins/tools.zig#L66
- * with the Linux variant of `detach_command` (L56). The original reads:
- *
- *   Run every command with shell.run. Fast commands complete in one call;
- *   commands still running after yield_time_ms return one owned session_id
- *   and remain available across turns. Use shell.interact with that exact
- *   session_id: omit chars to observe, or provide chars to send exact input
- *   and then observe. Use shell.stop only when termination is requested.
- *   output_delta is always terminal-safe; unsafe bytes are escaped while
- *   full_output_handle retains exact output, so do not run a separate
- *   command merely to test output safety or shell usability. Owned sessions
- *   end when fx exits; & and nohup jobs end with their command. To keep a
- *   service running, use `setsid <cmd> >log 2>&1 &` and check it is ready in
- *   that call. Each call starts a new shell with the user's startup files:
- *   aliases, functions, and PATH work, but cd, export, and alias changes do
- *   not carry over. In zsh, quote glob patterns meant for another program
- *   (for example '--include=*.zig') because unmatched globs are errors.
- *
- * Parts of it describe fx's own process manager and shell setup, which this
- * adapter does not have: commands run in the session's sandbox instead. The
- * description below keeps every sentence that stays accurate verbatim, and
- * the comments in it explain each part that differs and why.
+ * The shell tool's description, from `shell_process_description` at
+ * https://github.com/vercel-labs/fx/blob/v0.0.20/src/builtins/tools.zig
+ * with the Linux variant of `detach_command`. Parts of it describe fx's own
+ * process manager and shell setup, which this adapter does not have: commands
+ * run in the session's sandbox instead. The description below keeps every
+ * sentence that stays accurate verbatim.
  */
 const FX_SHELL_DESCRIPTION = [
-  'Run every command with shell.run.',
-  /*
-   * Replaces "Fast commands complete in one call; ..." through "... Use
-   * shell.stop only when termination is requested." This adapter has no
-   * process manager that keeps a command running after its call: every run
-   * call waits until the command exits or its timeout elapses, and interact
-   * and stop find no session to act on.
-   */
-  'Every command completes in its run call: it runs until it exits or its timeout_ms elapses, so there is no owned session_id to use with shell.interact or shell.stop.',
-  'output_delta is always terminal-safe; unsafe bytes are escaped while full_output_handle retains exact output, so do not run a separate command merely to test output safety or shell usability.',
-  /*
-   * Removes "Owned sessions end when fx exits; & and nohup jobs end with
-   * their command. To keep a service running, use `setsid ...` and check it
-   * is ready in that call." Whether a background process outlives its call
-   * depends on the sandbox provider, not on this adapter, so neither promise
-   * can be made here.
-   */
-  /*
-   * Replaces "Each call starts a new shell with the user's startup files:
-   * aliases, functions, and PATH work, but ...". Sandbox sessions run each
-   * command in a non-login, non-interactive shell (`bash -c`), which reads
-   * no startup files, and the profile field cannot change that.
-   */
-  "Each call starts a new shell without the user's startup files; cd, export, and alias changes do not carry over.",
-  "In zsh, quote glob patterns meant for another program (for example '--include=*.zig') because unmatched globs are errors.",
+  'Run a shell command.',
+  "Each call starts a new shell without the user's startup files, so cd and export do not carry over.",
+  'Every command completes in its run call: it runs until it exits or its timeout_ms elapses, so there is no owned session_id to use with action=interact or action=stop.',
+  'In zsh, quote globs meant for another program.',
+  'To list, find, or read files, use glob_files, grep_files, and read_file, not ls, find, grep, or cat.',
 ].join(' ');
 
 /*
  * Mirrors the `shell` spec with fx's process-only schema, which drops the tty
  * fields (`shell_process_only`, built from `shell_process_properties`):
- * https://github.com/vercel-labs/fx/blob/v0.0.16/src/builtins/tools.zig#L84
- * https://github.com/vercel-labs/fx/blob/v0.0.16/src/builtins/tools.zig#L100
- * https://github.com/vercel-labs/fx/blob/v0.0.16/src/builtins/tools.zig#L427
+ * https://github.com/vercel-labs/fx/blob/v0.0.20/src/builtins/tools.zig
  */
 const SHELL_SPEC: FxBuiltinToolSpec = {
   description: FX_SHELL_DESCRIPTION,
@@ -494,46 +432,37 @@ const SHELL_SPEC: FxBuiltinToolSpec = {
       action: {
         type: 'string',
         enum: ['run', 'interact', 'stop'],
-        description:
-          'run starts a command; interact checks on session_id; stop ends session_id. The shell command itself goes in command. Send only the fields marked for the chosen action.',
       },
       command: {
         type: 'string',
-        maxLength: 65536,
-        description: 'run: shell command to execute exactly once.',
+        description: 'For run.',
       },
       cwd: {
         type: 'string',
-        description: 'run: working directory; defaults to the workspace.',
+        description: 'For run. Defaults to the workspace.',
       },
       profile: {
         type: 'string',
         enum: ['clean', 'user'],
-        description:
-          'run: defaults to user; clean skips user startup files. Mutually exclusive with shell.',
+        description: "For run: clean skips the user's startup files.",
       },
       yield_time_ms: {
         type: 'integer',
-        minimum: 0,
-        maximum: 300000,
         description:
-          'run: initial observation window of 0-30000 ms, defaults to 30000; use 0 to return the owned running handle immediately. interact: wait before yielding output, defaults to 5000. Empty observations wait 5000-300000 ms; shorter values are raised to 5000. If the process remains running, interact with the same session_id again; never rerun it.',
+          'For run and interact: how long to wait for output before returning. run waits up to 300000 (default 30000), interact up to 300000 (default 5000). For a command you expect to run longer than 30000 ms, set yield_time_ms to a little more than its expected time.',
       },
       timeout_ms: {
         type: 'integer',
-        minimum: 1,
         description:
-          'run: set only when the user explicitly requests a finite deadline. Omit for commands intended to remain running, receive input, continue across turns, or be stopped later.',
+          'For run: kill the command after this long. Only when asked for a deadline.',
       },
       session_id: {
         type: 'string',
-        description:
-          'interact and stop: owned execution handle returned by run.',
+        description: 'For interact and stop.',
       },
       force: {
         type: 'boolean',
-        description:
-          'stop: use immediate force termination when true. Defaults to false.',
+        description: 'For stop: kill immediately.',
       },
     },
     additionalProperties: false,
