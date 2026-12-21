@@ -25,7 +25,28 @@ export type StopCondition<
  * @param stepCount - The number of steps to allow before stopping.
  */
 export function isStepCount(stepCount: number): StopCondition<any, any> {
-  return ({ steps }) => steps.length === stepCount;
+  return withStepLimit(stepCount, ({ steps }) => steps.length === stepCount);
+}
+
+// Only the built-in count conditions have a predictable last step. Never
+// invoke a user's predicate before the step and its callbacks have completed.
+const stepLimits = new WeakMap<StopCondition<any, any>, number>();
+
+export function withStepLimit(
+  count: number,
+  condition: StopCondition<any, any>,
+) {
+  stepLimits.set(condition, count);
+  return condition;
+}
+
+export function isLastStep(
+  conditions: StopCondition<any, any>[],
+  stepNumber: number,
+) {
+  return conditions.some(
+    condition => stepLimits.get(condition) === stepNumber + 1,
+  );
 }
 
 /**

@@ -45,7 +45,10 @@ import {
 } from '@ai-sdk/provider-utils';
 import { anthropicFailedResponseHandler } from './anthropic-error';
 import { withAnthropicRequestTelemetryRedaction } from './redact-anthropic-request-credentials';
-import { getAnthropicModelCapabilities } from './anthropic-model-catalog';
+import {
+  getAnthropicLanguageModelEntry,
+  getAnthropicModelCapabilities,
+} from './anthropic-model-catalog';
 import type { AnthropicMessageMetadata } from './anthropic-message-metadata';
 import { mapAnthropicCitation } from './map-anthropic-citation';
 import type { AnthropicTextProviderMetadata } from './anthropic-provider-metadata';
@@ -718,6 +721,7 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
       // tools go last and an inline tool cannot take over their mapping:
       tools: [...inlineTools, ...(tools ?? [])],
       providerToolNames: {
+        'anthropic.wait_20261101': 'wait',
         'anthropic.code_execution_20250522': 'code_execution',
         'anthropic.code_execution_20250825': 'code_execution',
         'anthropic.code_execution_20260120': 'code_execution',
@@ -1327,7 +1331,9 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
                 tool =>
                   toolChoice?.type !== 'none' &&
                   (toolChoice?.type !== 'tool' ||
-                    tool.name === toolChoice.toolName),
+                    tool.name === toolChoice.toolName ||
+                    (tool.type === 'provider' &&
+                      tool.id === 'anthropic.wait_20261101')),
               ),
               jsonResponseTool,
             ],
@@ -1355,6 +1361,56 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
               rejectsForcedToolUse || thinkingType === 'enabled',
           },
     );
+
+    const hasWaitTool = anthropicTools?.some(
+      tool => 'type' in tool && tool.type === 'wait_20261101',
+    );
+    if (
+      hasWaitTool &&
+      getAnthropicLanguageModelEntry(modelId).capabilities.language.tools
+        .async === false
+    ) {
+      throw new UnsupportedFunctionalityError({
+        functionality: 'async tools',
+        message: `Model ${modelId} does not support async tools.`,
+      });
+    }
+    if (
+      !hasWaitTool &&
+      thread?.type !== 'continue' &&
+      messagesPrompt.messages.some(
+        message =>
+          message.role === 'user' &&
+          message.content.some(
+            part => part.type === 'tool_result' && part.status === 'running',
+          ),
+      )
+    ) {
+      throw new InvalidArgumentError({
+        argument: 'tools',
+        message:
+          'Running tool results require anthropic.tools.wait_20261101() in tools.',
+      });
+    }
+
+    if (
+      !hasWaitTool &&
+      tools?.some(
+        tool =>
+          tool.type === 'function' &&
+          tool.providerOptions?.anthropic?.async === true &&
+          anthropicTools?.some(
+            prepared =>
+              'input_schema' in prepared && prepared.name === tool.name,
+          ),
+      )
+    ) {
+      throw new InvalidArgumentError({
+        argument: 'tools',
+        message:
+          'Async tools require anthropic.tools.wait_20261101() in tools.',
+      });
+    }
 
     // Forced-choice and JSON-tool fallbacks restrict the declared tools.
     // MCP connectors and inline definitions, including those replayed from

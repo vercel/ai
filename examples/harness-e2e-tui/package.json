@@ -17,7 +17,7 @@
     "@ai-sdk/sandbox-vercel": "workspace:*",
     "@ai-sdk/tui": "workspace:*",
     "@earendil-works/pi-coding-agent": "^1.7.0",
-    "@vercel/sandbox": "^3.0.0",
+    "@vercel/sandbox": "^5.0.0",
     "ai": "workspace:*",
     "dotenv": "16.4.5",
     "zod": "4.6.7"

@@ -17,7 +17,6 @@ import { run } from '../../lib/run';
 
 run(async () => {
   const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
     timeout: 10 * 60 * 1000,
     template: await new HarnessAgent({
       auth: getHarnessAgentAuth(),

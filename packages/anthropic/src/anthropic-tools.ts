@@ -1,3 +1,4 @@
+import { wait_20261101 } from './tool/wait_20261101';
 import { advisor_20260301 } from './tool/advisor_20260301';
 import { bash_20241022 } from './tool/bash_20241022';
 import { bash_20250124 } from './tool/bash_20250124';
@@ -23,6 +24,9 @@ import { webSearch_20260209 } from './tool/web-search_20260209';
 import { webSearch_20250305 } from './tool/web-search_20250305';
 
 export const anthropicTools = {
+  /** Lets Claude wait for results of running client tools. */
+  wait_20261101,
+
   /**
    * Pairs a faster executor model with a higher-intelligence advisor model
    * that provides strategic guidance mid-generation.
