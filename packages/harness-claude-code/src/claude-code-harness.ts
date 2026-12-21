@@ -175,6 +175,7 @@ export function createClaudeCode(
       manualCompaction: false,
       browserRuntime: false,
       builtinToolFiltering: true,
+      providerOptions: false,
     },
     bootstrap: CLAUDE_CODE_BOOTSTRAP,
     async drive({ sessionId, context }) {

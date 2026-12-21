@@ -1,5 +1,44 @@
 # @ai-sdk/harness
 
+## 2.0.10
+
+### Patch Changes
+
+- 03e8ce9: feat(harness): batch skill file writes into sandbox
+- 0bf00e9: fix(harness): resolve an async tool input schema before sending it
+- e6fb597: fix(harness): harden non-ASCII filesystem comparisons in the v2 layer
+- e933b34: fix(harness): stop requiring approval for writes to non-ASCII names that cannot match a protected path
+- 724e42c: feat(harness): support passing `providerOptions` to `HarnessAgent` to control AI SDK provider-specific behavior where supported by the underlying harness
+- Updated dependencies [14e5a14]
+- Updated dependencies [1e1b321]
+- Updated dependencies [dd0b991]
+- Updated dependencies [3297dfe]
+- Updated dependencies [fdcbe05]
+- Updated dependencies [9bd9af3]
+- Updated dependencies [18f20c1]
+- Updated dependencies [07cec96]
+  - ai@7.1.17
+  - @ai-sdk/provider-utils@5.0.98
+
+## 2.0.9
+
+### Patch Changes
+
+- 714111f: Declare session starts and unfenced log writes as out of band so single-orchestrator Worlds accept them.
+- b3496db: Resume interrupted World response streams after the last complete chunk so long-running turns continue without duplicate records.
+- Updated dependencies [ea8c63b]
+- Updated dependencies [94bffe0]
+- Updated dependencies [ce6307f]
+- Updated dependencies [0d9be52]
+- Updated dependencies [645ac88]
+- Updated dependencies [56d8d1e]
+- Updated dependencies [61a6a13]
+- Updated dependencies [e281018]
+- Updated dependencies [9224ff8]
+- Updated dependencies [4175d36]
+  - ai@7.1.16
+  - @ai-sdk/provider-utils@5.0.97
+
 ## 2.0.8
 
 ### Patch Changes

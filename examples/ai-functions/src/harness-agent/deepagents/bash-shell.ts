@@ -9,7 +9,6 @@ const deepAgents = createDeepAgents();
 run(async () => {
   const agent = new HarnessAgent({ harness: deepAgents });
   const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
     ports: [4000],
     timeout: 10 * 60 * 1000,
     template: await agent.getSandboxTemplate(),

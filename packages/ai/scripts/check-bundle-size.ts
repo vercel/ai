@@ -25,7 +25,10 @@ import { join } from 'path';
 // Built dist/index.js probes guard pure-barrel chunk splitting (including 0 KiB Zod for zero-Zod exports).
 // Splitting runtime validation from JSON Schema conversion adds ~0.85 KiB
 // to all exports while removing ~38 KiB from DefaultChatTransport.
-const BROWSER_LIMIT = 696 * 1024;
+// Frozen global/sticky URL pattern handling in provider-utils pushed browser to ~696.01 KiB;
+// bumped to the next 5 KiB step.
+// Async client tool execution adds ~4 KiB to all exports.
+const BROWSER_LIMIT = 705 * 1024;
 const TOOL_LIMIT = 8 * 1024;
 
 /*
@@ -35,8 +38,10 @@ const TOOL_LIMIT = 8 * 1024;
  * `@vercel/oidc` releases for further bundle size reductions and lower these
  * limits again when possible.
  */
-const NODE_LIMIT = 767 * 1024;
-const NODE_GENERATE_TEXT_LIMIT = 378 * 1024;
+const NODE_LIMIT = 770 * 1024;
+// Async execution retains concurrency slots across steps and handles cancellation.
+// Gateway Live model and catalog entries pushed node generateText to ~380.13 KiB.
+const NODE_GENERATE_TEXT_LIMIT = 385 * 1024;
 const BROWSER_GENERATE_TEXT_LIMIT = 315 * 1024;
 
 interface BundleResult {

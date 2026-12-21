@@ -47,13 +47,20 @@ export function resolvePiAuthFilePath(options: {
   readonly env: Readonly<Record<string, string | undefined>>;
 }): string {
   const customDir = options.env[PI_CODING_AGENT_DIR_ENV];
-  if (isNonEmptyString(customDir)) {
-    return join(customDir, 'auth.json');
-  }
   const home = isNonEmptyString(options.env.HOME)
     ? options.env.HOME
     : homedir();
-  return join(home, '.pi', 'agent', 'auth.json');
+  if (!isNonEmptyString(customDir)) {
+    return join(home, '.pi', 'agent', 'auth.json');
+  }
+  if (
+    customDir === '~' ||
+    customDir.startsWith('~/') ||
+    (process.platform === 'win32' && customDir.startsWith('~\\'))
+  ) {
+    return join(home, customDir.slice(2), 'auth.json');
+  }
+  return join(customDir, 'auth.json');
 }
 
 /**

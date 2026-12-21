@@ -1235,6 +1235,8 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
 
           if (isHosted) {
             hostedToolSearchCallIds.push(toolCallId);
+          } else {
+            hasFunctionCall = true;
           }
 
           content.push({
@@ -2707,6 +2709,7 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
                   if (isHosted) {
                     hostedToolSearchCallIds.push(toolCallId);
                   } else {
+                    hasFunctionCall = true;
                     controller.enqueue({
                       type: 'tool-input-start',
                       id: toolCallId,

@@ -1033,6 +1033,106 @@ console.log(text);`,
     npmUrl: 'https://www.npmjs.com/package/@upstash/agentkit-ai-sdk',
   },
   {
+    slug: 'socialscrape',
+    name: 'SocialScrape',
+    description:
+      'Social media data for agents: profiles, posts, comments, search and video transcripts across 29 platforms, in one JSON shape with one API key. Includes a tool that runs any other endpoint by id.',
+    packageName: '@socialscrape/ai-sdk',
+    tags: ['social-media', 'transcripts', 'search', 'data', 'web-data'],
+    apiKeyEnvName: 'SOCIALSCRAPE_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add @socialscrape/ai-sdk',
+      npm: 'npm install @socialscrape/ai-sdk',
+      yarn: 'yarn add @socialscrape/ai-sdk',
+      bun: 'bun add @socialscrape/ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { socialscrapeTools } from '@socialscrape/ai-sdk';
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  prompt:
+    'What did NASA post on YouTube this week, and what are people saying in the comments?',
+  tools: socialscrapeTools(),
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl: 'https://socialscrape.dev/docs/ai-sdk',
+    apiKeyUrl: 'https://socialscrape.dev/app',
+    websiteUrl: 'https://socialscrape.dev',
+    npmUrl: 'https://www.npmjs.com/package/@socialscrape/ai-sdk',
+  },
+  {
+    slug: 'shapelessai',
+    name: 'ShapelessAI',
+    description:
+      "ShapelessAI lets your agent post to social media: list the accounts a user connected (X, LinkedIn, Instagram, TikTok, YouTube, Threads, Bluesky, Facebook and more), schedule a post into the next free queue slot, at a set time or right away, and read back each post's status and live URL. Posting asks for approval by default.",
+    packageName: 'shapelessai-ai-sdk',
+    tags: ['social-media', 'scheduling', 'publishing'],
+    apiKeyEnvName: 'SHAPELESSAI_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add shapelessai-ai-sdk',
+      npm: 'npm install shapelessai-ai-sdk',
+      yarn: 'yarn add shapelessai-ai-sdk',
+      bun: 'bun add shapelessai-ai-sdk',
+    },
+    codeExample: `import {
+  generateText,
+  isStepCount,
+  type ModelMessage,
+  type ToolApprovalResponse,
+} from 'ai';
+import { shapelessaiTools } from 'shapelessai-ai-sdk';
+
+const tools = shapelessaiTools();
+const messages: ModelMessage[] = [
+  {
+    role: 'user',
+    content:
+      'Schedule "We just shipped dark mode" to my LinkedIn in the next free slot.',
+  },
+];
+
+// createPost needs approval, so the first call ends with an approval request.
+const first = await generateText({
+  model: 'openai/gpt-5-mini',
+  tools,
+  toolApproval: { createPost: 'user-approval' },
+  stopWhen: isStepCount(5),
+  messages,
+});
+messages.push(...first.responseMessages);
+
+const approvals: ToolApprovalResponse[] = [];
+for (const part of first.content) {
+  if (part.type === 'tool-approval-request' && !part.isAutomatic) {
+    console.log('Post to approve:', part.toolCall.input);
+    approvals.push({
+      type: 'tool-approval-response',
+      approvalId: part.approvalId,
+      approved: true, // ask your user here
+    });
+  }
+}
+messages.push({ role: 'tool', content: approvals });
+
+// The second call runs createPost and reports the scheduled post.
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  tools,
+  toolApproval: { createPost: 'user-approval' },
+  stopWhen: isStepCount(5),
+  messages,
+});
+
+console.log(text);`,
+    docsUrl: 'https://shapelessai.com/docs/ai-sdk',
+    apiKeyUrl: 'https://shapelessai.com/studio/api-keys',
+    websiteUrl: 'https://shapelessai.com',
+    npmUrl: 'https://www.npmjs.com/package/shapelessai-ai-sdk',
+  },
+  {
     slug: 'github-tools',
     name: 'GitHub Tools',
     description:
@@ -1063,34 +1163,43 @@ console.log(text);`,
     npmUrl: 'https://www.npmjs.com/package/@github-tools/sdk',
   },
   {
-    slug: 'socialscrape',
-    name: 'SocialScrape',
+    slug: 'clawfetch',
+    name: 'ClawFetch',
     description:
-      'Social media data for agents: profiles, posts, comments, search and video transcripts across 29 platforms, in one JSON shape with one API key. Includes a tool that runs any other endpoint by id.',
-    packageName: '@socialscrape/ai-sdk',
-    tags: ['social-media', 'transcripts', 'search', 'data', 'web-data'],
-    apiKeyEnvName: 'SOCIALSCRAPE_API_KEY',
+      'Pay-per-call web intelligence for agents: fetch pages as readable text, render JavaScript sites, pull structured JSON from 17 site extractors (GitHub, npm, PyPI, Hacker News, YouTube, SEC EDGAR and more), parse documents, enrich companies and run multi-source research. No API key or account; each call is paid with an x402 USDC micropayment on Base.',
+    packageName: '@clawfetch/ai-sdk',
+    tags: [
+      'web-fetch',
+      'scraping',
+      'extraction',
+      'research',
+      'x402',
+      'payments',
+    ],
+    apiKeyEnvName: 'CLAWFETCH_PRIVATE_KEY',
     installCommand: {
-      pnpm: 'pnpm add @socialscrape/ai-sdk',
-      npm: 'npm install @socialscrape/ai-sdk',
-      yarn: 'yarn add @socialscrape/ai-sdk',
-      bun: 'bun add @socialscrape/ai-sdk',
+      pnpm: 'pnpm add @clawfetch/ai-sdk',
+      npm: 'npm install @clawfetch/ai-sdk',
+      yarn: 'yarn add @clawfetch/ai-sdk',
+      bun: 'bun add @clawfetch/ai-sdk',
     },
     codeExample: `import { generateText, isStepCount } from 'ai';
-import { socialscrapeTools } from '@socialscrape/ai-sdk';
+import { clawfetchTools } from '@clawfetch/ai-sdk';
+
+// Set CLAWFETCH_PRIVATE_KEY on the server for a funded Base wallet.
+const { fetchUrl, extractData, researchTopic } = clawfetchTools();
 
 const { text } = await generateText({
-  model: 'openai/gpt-5-mini',
-  prompt:
-    'What did NASA post on YouTube this week, and what are people saying in the comments?',
-  tools: socialscrapeTools(),
+  model: 'anthropic/claude-sonnet-5.5',
+  prompt: 'What changed in the latest release of vercel/ai on GitHub?',
+  tools: { fetchUrl, extractData, researchTopic },
   stopWhen: isStepCount(5),
 });
 
 console.log(text);`,
-    docsUrl: 'https://socialscrape.dev/docs/ai-sdk',
-    apiKeyUrl: 'https://socialscrape.dev/app',
-    websiteUrl: 'https://socialscrape.dev',
-    npmUrl: 'https://www.npmjs.com/package/@socialscrape/ai-sdk',
+    docsUrl:
+      'https://github.com/clawfetch/integrations/tree/main/typescript/ai-sdk#readme',
+    websiteUrl: 'https://clawfetch.ai',
+    npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
 ];

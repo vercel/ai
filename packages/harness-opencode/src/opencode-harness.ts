@@ -47,6 +47,7 @@ export function createOpenCode(
       manualCompaction: false,
       browserRuntime: false,
       builtinToolFiltering: true,
+      providerOptions: true,
     },
     authentication: OPENCODE_AUTHENTICATION,
     async drive({ sessionId, context }) {

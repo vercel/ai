@@ -24,6 +24,7 @@ describe('createAiSdk', () => {
       manualCompaction: false,
       browserRuntime: true,
       builtinToolFiltering: true,
+      providerOptions: true,
     });
     expect(Object.keys(aiSdk.builtinTools)).toEqual(['loadSkill']);
     expect(aiSdk.builtinTools.loadSkill.type).toBe('harness-builtin');

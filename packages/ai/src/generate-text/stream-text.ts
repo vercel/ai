@@ -19,9 +19,9 @@ import {
   type InferToolSetContext,
   type ModelMessage,
   type ProviderOptions,
-  type ToolApprovalResponse,
   type ToolContent,
   type ToolSet,
+  type ToolResultPart,
   type UserModelMessage,
 } from '@ai-sdk/provider-utils';
 import type { ServerResponse } from 'node:http';
@@ -37,8 +37,6 @@ import { cloneModelMessages } from '../prompt/clone-model-message';
 import { createToolModelOutput } from '../prompt/create-tool-model-output';
 import type { LanguageModelCallOptions } from '../prompt/language-model-call-options';
 import { prepareLanguageModelCallOptions } from '../prompt/prepare-language-model-call-options';
-import { prepareToolChoice } from '../prompt/prepare-tool-choice';
-import { prepareTools } from '../prompt/prepare-tools';
 import type { Instructions, Prompt } from '../prompt/prompt';
 import {
   getChunkTimeoutMs,
@@ -106,12 +104,11 @@ import {
   type ExecuteToolsStreamPart,
 } from './execute-tools-from-stream';
 import { isOutputChunk } from './is-output-chunk';
-import { createToolSearchState } from '../tool-search/prepare-tool-search';
+import type { ToolApprovalResponseOutput } from './tool-approval-response-output';
+import { AsyncToolExecution } from './async-tool-execution';
+import { updatePendingDeferredToolCalls } from './execute-tools';
 import { executeToolCall } from './execute-tool-call';
-import {
-  filterActiveTools,
-  type ActiveToolSubset,
-} from './filter-active-tools';
+import { createStepToolPreparer } from './prepare-step-tools';
 import type {
   GenerateTextAbortEvent,
   GenerateTextEndEvent,
@@ -129,6 +126,7 @@ import type {
 } from './language-model-events';
 import { text, type Output } from './output';
 import {
+  arrayRetryStarts,
   createArrayOutputChunk,
   createArrayStreamParser,
   type ArrayOutputSnapshot,
@@ -152,20 +150,11 @@ import {
   type StepResult,
   type StepResultPerformance,
 } from './step-result';
+import { startSteeringRun, type Steering, type SteeringRun } from './steering';
+import { decideNextStep, type StoppedBy } from './stopped-by';
 import {
-  startSteeringRun,
-  type Steering,
-  type SteeringNotDeliveredReason,
-  type SteeringRun,
-} from './steering';
-import {
-  getModelStoppedBy,
-  getPendingToolCallStoppedBy,
-  type StoppedBy,
-} from './stopped-by';
-import {
+  mayStopAfterStep,
   isStepCount,
-  isStopConditionMet,
   type StopCondition,
 } from './stop-condition';
 import { createStreamContentAccumulator } from './stream-content-accumulator';
@@ -188,8 +177,6 @@ import { toResponseMessages } from './to-response-messages';
 import type { ToolApprovalConfiguration } from './tool-approval-configuration';
 import {
   appendToolCallerMessages,
-  prepareToolsForToolCallers,
-  resolveToolCallerConfiguration,
   type Experimental_ToolCallers,
 } from './tool-caller-configuration';
 import type { TypedToolCall } from './tool-call';
@@ -1415,6 +1402,8 @@ class DefaultStreamTextResult<
 
   private readonly retention: StreamTextRetention;
   private streamClaimed = false;
+  private isStreamSettled = false;
+  private internalConsumeStreamPromise: Promise<void> | undefined;
 
   constructor({
     retention,
@@ -1577,13 +1566,9 @@ class DefaultStreamTextResult<
     this.retention = retention;
     this.outputSpecification = output;
     this.tools = tools;
-    const resolvedToolCallers = resolveToolCallerConfiguration({
+    const prepareStepTools = createStepToolPreparer({
       tools,
       toolCallers: experimental_toolCallers,
-    });
-    const prepareToolSearch = createToolSearchState({
-      tools,
-      toolCallers: resolvedToolCallers,
     });
 
     const telemetryDispatcher = createRestrictedTelemetryDispatcher<
@@ -1595,6 +1580,16 @@ class DefaultStreamTextResult<
       includeRuntimeContext: telemetry?.includeRuntimeContext,
       includeToolsContext: telemetry?.includeToolsContext,
     });
+
+    const telemetryIntegrations =
+      telemetry?.isEnabled === false
+        ? []
+        : telemetry?.integrations != null
+          ? asArray(telemetry.integrations)
+          : getGlobalTelemetryIntegrations();
+    const hasTelemetryOnEnd = telemetryIntegrations.some(
+      integration => typeof integration?.onEnd === 'function',
+    );
 
     // promise to ensure that the step has been fully processed by the event processor
     // before a new step is started. This is required because the continuation condition
@@ -1657,6 +1652,7 @@ class DefaultStreamTextResult<
     // Track provider-executed tool calls that support deferred results
     // (e.g., code_execution in programmatic tool calling scenarios).
     // These tools may not return their results in the same turn as their call.
+    const asyncTools = new AsyncToolExecution<TOOLS>(steeringRun);
     const pendingDeferredToolCalls = new Map<string, { toolName: string }>();
 
     let recordedNoOutputError: NoOutputGeneratedError | undefined;
@@ -1686,6 +1682,7 @@ class DefaultStreamTextResult<
       });
     };
 
+    let nextChunkStartsRetry = false;
     const eventProcessor = new TransformStream<
       InternalEnrichedStreamPart<TOOLS, InferPartialOutput<OUTPUT>>,
       EnrichedStreamPart<TOOLS, InferPartialOutput<OUTPUT>>
@@ -1693,11 +1690,17 @@ class DefaultStreamTextResult<
       async transform(chunk, controller) {
         if (isStreamRetryBoundaryPart(chunk)) {
           const retryBoundary = chunk[streamRetryBoundarySymbol];
+          nextChunkStartsRetry = true;
           stepContentAccumulator.reset();
           recordedRequest = retryBoundary.request;
           recordedRequestMessages = retryBoundary.request.messages ?? [];
           recordedWarnings = retryBoundary.warnings;
           return;
+        }
+
+        if (nextChunkStartsRetry) {
+          arrayRetryStarts.add(chunk);
+          nextChunkStartsRetry = false;
         }
 
         const { part } = chunk;
@@ -1706,7 +1709,7 @@ class DefaultStreamTextResult<
         const callbacksHandledForStreamRetry =
           part.type === 'error' && errorsHandledForStreamRetry.has(part.error);
 
-        if (!callbacksHandledForStreamRetry) {
+        if (!callbacksHandledForStreamRetry && onChunk != null) {
           await notify({
             event: { chunk: part },
             callbacks: onChunk,
@@ -1759,6 +1762,7 @@ class DefaultStreamTextResult<
           const recordedContent = stepContentAccumulator.content;
           const stepResponseMessages = await toResponseMessages({
             content: recordedContent,
+            runningToolResults: part.runningToolResults,
             tools,
           });
 
@@ -1826,6 +1830,7 @@ class DefaultStreamTextResult<
       },
 
       async flush(controller) {
+        asyncTools.stop();
         // steering messages that are still waiting cannot be delivered anymore:
         steeringRun?.end(
           recordedSteps.length === 0 || recordedNoOutputError != null
@@ -1858,6 +1863,7 @@ class DefaultStreamTextResult<
             }
 
             self.rejectResultPromises(error);
+            self.isStreamSettled = true;
 
             return; // no steps recorded (e.g. in error scenario)
           }
@@ -1875,8 +1881,13 @@ class DefaultStreamTextResult<
 
           // aggregate results:
           self._steps.resolve(retention.replay ? recordedSteps : []);
+          self.isStreamSettled = true;
 
           if (isAborted) {
+            return;
+          }
+
+          if (onEnd == null && !hasTelemetryOnEnd) {
             return;
           }
 
@@ -1954,16 +1965,24 @@ class DefaultStreamTextResult<
             finalStep,
           };
 
-          await Promise.all([
-            notify({
-              event: onEndEvent,
-              callbacks: onEndWithOutput,
-            }),
-            notify({
-              event: onEndEvent,
-              callbacks: telemetryDispatcher.onEnd,
-            }),
-          ]);
+          const onEndNotifications: Array<Promise<void>> = [];
+          if (onEndWithOutput != null) {
+            onEndNotifications.push(
+              notify({
+                event: onEndEvent,
+                callbacks: onEndWithOutput,
+              }),
+            );
+          }
+          if (hasTelemetryOnEnd) {
+            onEndNotifications.push(
+              notify({
+                event: onEndEvent,
+                callbacks: telemetryDispatcher.onEnd,
+              }),
+            );
+          }
+          await Promise.all(onEndNotifications);
         } catch (error) {
           controller.error(error);
         } finally {
@@ -2056,15 +2075,19 @@ class DefaultStreamTextResult<
             await abort();
           } else {
             steeringRun?.end('error');
+            asyncTools.stop();
             // an erroring stream skips the event processor flush:
             await notifyStepError(wrapGatewayError(error));
             await telemetryDispatcher.onError?.({ callId, error });
+            self.rejectResultPromises(error);
+            self.isStreamSettled = true;
             controller.error(error);
           }
         }
       },
 
       cancel(reason) {
+        asyncTools.stop();
         removeAbortListener();
         steeringRun?.end('aborted');
         return reader.cancel(reason);
@@ -2197,6 +2220,17 @@ class DefaultStreamTextResult<
 
       // initial tool execution step stream
       if (deniedToolApprovals.length > 0 || approvedToolApprovals.length > 0) {
+        const abortPreStepToolExecution = () => {
+          steeringRun?.end('aborted');
+          self.rejectResultPromises(abortSignal?.reason);
+          self.closeStream();
+        };
+
+        if (abortSignal?.aborted) {
+          abortPreStepToolExecution();
+          return;
+        }
+
         const {
           approvedToolApprovals: localApprovedToolApprovals,
           deniedToolApprovals: revalidationDeniedToolApprovals,
@@ -2212,7 +2246,13 @@ class DefaultStreamTextResult<
           runtimeContext,
           toolApprovalSecret: experimental_toolApprovalSecret,
           refineToolInput,
+          abortSignal,
         });
+
+        if (abortSignal?.aborted) {
+          abortPreStepToolExecution();
+          return;
+        }
 
         const localDeniedToolApprovals = [
           ...deniedToolApprovals.filter(
@@ -2374,6 +2414,11 @@ class DefaultStreamTextResult<
           }
         } finally {
           toolExecutionStepStreamController?.close();
+        }
+
+        if (abortSignal?.aborted) {
+          abortPreStepToolExecution();
+          return;
         }
       }
 
@@ -2567,43 +2612,24 @@ class DefaultStreamTextResult<
           );
           currentStepModel = stepModel;
 
-          const stepActiveTools = filterActiveTools({
-            tools,
-            activeTools: prepareStepResult?.activeTools ?? activeTools,
-          });
-          const {
-            executionTools,
-            modelTools: stepModelTools,
-            toolCallerMessages,
-          } = prepareToolsForToolCallers({
-            tools: prepareToolSearch(stepActiveTools, {
-              toolsContext,
-              experimental_sandbox: stepSandbox,
-            }),
-            toolCallers: resolvedToolCallers,
-          });
+          const stepActiveTools = prepareStepResult?.activeTools ?? activeTools;
           const stepToolOrder = prepareStepResult?.toolOrder ?? toolOrder;
-
-          const stepTools = await prepareTools({
-            tools: stepModelTools as ActiveToolSubset<
-              TOOLS,
-              ActiveTools<NoInfer<TOOLS>>
-            >,
-            toolOrder: stepToolOrder as ToolOrder<
-              ActiveToolSubset<TOOLS, ActiveTools<NoInfer<TOOLS>>>
-            >,
-            // active tools context is a subset of the tools context, so we can cast to the unknown type
-            toolsContext: toolsContext as unknown as InferToolSetContext<
-              ActiveToolSubset<TOOLS, ActiveTools<NoInfer<TOOLS>>>
-            >,
+          const {
+            tools: stepTools,
+            modelTools: stepModelTools,
+            executionTools: stepExecutionTools,
+            choice,
+            stepToolChoice,
+            toolCallerMessages,
+          } = await prepareStepTools({
+            activeTools: stepActiveTools,
+            historyTools: asyncTools.historyTools,
+            messages: prepareStepResult?.messages ?? stepInputMessages,
+            toolChoice: prepareStepResult?.toolChoice ?? toolChoice,
+            toolOrder: stepToolOrder,
+            toolsContext,
             experimental_sandbox: stepSandbox,
           });
-
-          const stepToolChoice = prepareToolChoice({
-            toolChoice: prepareStepResult?.toolChoice ?? toolChoice,
-          });
-          const stepExecutionTools =
-            stepToolChoice.type === 'none' ? undefined : executionTools;
 
           // The messages array of a step is created for that step.
           // `prepareStep` can return the same array for several steps or
@@ -2746,8 +2772,7 @@ class DefaultStreamTextResult<
                 return streamLanguageModelCall({
                   model: stepModel,
                   tools: stepModelTools as TOOLS,
-                  toolOrder: stepToolOrder,
-                  toolChoice: prepareStepResult?.toolChoice ?? toolChoice,
+                  toolChoice: choice,
                   instructions: stepInstructions,
                   messages: stepMessages,
                   allowSystemInMessages,
@@ -2762,8 +2787,6 @@ class DefaultStreamTextResult<
                   callId,
                   executeLanguageModelCallInTelemetryContext:
                     telemetryDispatcher.executeLanguageModelCall,
-                  toolsContext,
-                  experimental_sandbox: stepSandbox,
                   onLanguageModelCallStart: filterNullable(
                     onLanguageModelCallStart,
                     telemetryDispatcher.onLanguageModelCallStart,
@@ -2794,9 +2817,8 @@ class DefaultStreamTextResult<
                       instructions: stepInstructions,
                       messages: stepMessages,
                       tools,
-                      toolChoice: prepareStepResult?.toolChoice ?? toolChoice,
-                      activeTools:
-                        prepareStepResult?.activeTools ?? activeTools,
+                      toolChoice: choice,
+                      activeTools: stepActiveTools,
                       toolOrder: stepToolOrder,
                       steps: [...recordedSteps],
                       providerOptions: stepProviderOptions,
@@ -2815,6 +2837,7 @@ class DefaultStreamTextResult<
                     openStep = { event: stepStartEvent };
                   },
                   _internal: {
+                    preparedTools: stepTools,
                     now,
                   },
                   ...stepCallSettings,
@@ -3096,10 +3119,12 @@ class DefaultStreamTextResult<
                   continue;
                 }
 
-                await notify({
-                  event: { chunk: value },
-                  callbacks: onChunk,
-                });
+                if (onChunk != null) {
+                  await notify({
+                    event: { chunk: value },
+                    callbacks: onChunk,
+                  });
+                }
                 let onErrorResult: unknown;
                 try {
                   onErrorResult = await onError({ error });
@@ -3186,7 +3211,16 @@ class DefaultStreamTextResult<
                     telemetryDispatcher.runInTracingChannelSpan!(options),
                   );
 
-          const streamWithToolResults = executeToolsFromStream({
+          let runningToolResults: ToolResultPart[] = [];
+          const streamWithToolResults = executeToolsFromStream<
+            TOOLS,
+            RUNTIME_CONTEXT
+          >({
+            asyncTools,
+            lastStep: mayStopAfterStep(stopConditions, currentStep),
+            onRunningToolResults: results => {
+              runningToolResults = results;
+            },
             stream: streamAfterToolCallbackInvocation,
             tools: stepExecutionTools as TOOLS,
             callId,
@@ -3229,7 +3263,8 @@ class DefaultStreamTextResult<
 
           const stepToolCalls: TypedToolCall<TOOLS>[] = [];
           const stepToolOutputs: ToolOutput<TOOLS>[] = [];
-          const stepToolApprovalResponses: ToolApprovalResponse[] = [];
+          const stepToolApprovalResponses: ToolApprovalResponseOutput<TOOLS>[] =
+            [];
           let warnings: SharedV4Warning[] | undefined;
 
           let stepFinishReason: FinishReason = 'other';
@@ -3538,8 +3573,22 @@ class DefaultStreamTextResult<
 
                   const stepTimeMs = now() - stepStartTimestampMs;
 
+                  const lateToolCallIds = stepToolOutputs
+                    .filter(
+                      output =>
+                        !output.providerExecuted &&
+                        !stepToolCalls.some(
+                          call => call.toolCallId === output.toolCallId,
+                        ),
+                    )
+                    .map(output => output.toolCallId);
+
                   const finishStepPart: TextStreamPart<TOOLS> = {
                     type: 'finish-step',
+                    ...(lateToolCallIds.length > 0 && { lateToolCallIds }),
+                    ...(runningToolResults.length > 0 && {
+                      runningToolResults,
+                    }),
                     finishReason: stepFinishReason,
                     rawFinishReason: stepRawFinishReason,
                     usage: stepUsage,
@@ -3575,113 +3624,28 @@ class DefaultStreamTextResult<
                         toolApprovalResponse.approved === false,
                     );
 
-                  // Track provider-executed tool calls that support deferred results.
-                  // In programmatic tool calling, a server tool (e.g., code_execution) may
-                  // trigger a client tool, and the server tool's result is deferred until
-                  // the client tool's result is sent back.
-                  for (const toolCall of stepToolCalls) {
-                    if (toolCall.providerExecuted !== true) continue;
-                    const tool = getOwn(stepExecutionTools, toolCall.toolName);
-                    if (
-                      tool?.type === 'provider' &&
-                      tool.supportsDeferredResults
-                    ) {
-                      // Check if this tool call already has a result in the current step
-                      const hasResultInStep = stepToolOutputs.some(
-                        output =>
-                          (output.type === 'tool-result' ||
-                            output.type === 'tool-error') &&
-                          output.toolCallId === toolCall.toolCallId,
-                      );
-                      if (!hasResultInStep) {
-                        pendingDeferredToolCalls.set(toolCall.toolCallId, {
-                          toolName: toolCall.toolName,
-                        });
-                      }
-                    }
-                  }
-
-                  // Mark deferred tool calls as resolved when we receive their results
-                  for (const output of stepToolOutputs) {
-                    if (
-                      output.type === 'tool-result' ||
-                      output.type === 'tool-error'
-                    ) {
-                      pendingDeferredToolCalls.delete(output.toolCallId);
-                    }
-                  }
+                  updatePendingDeferredToolCalls(
+                    pendingDeferredToolCalls,
+                    stepToolCalls,
+                    stepExecutionTools,
+                    stepToolOutputs,
+                  );
 
                   // Clear this step's timeouts before the next step is started.
                   cleanupStepTimeouts();
 
-                  // why waiting steering messages are not delivered when
-                  // the stream ends:
-                  let steeringEndReason: SteeringNotDeliveredReason =
-                    'finished';
-                  let stoppedBy: StoppedBy = 'model';
+                  const stop = await decideNextStep(
+                    recordedSteps,
+                    clientToolCalls,
+                    clientToolOutputs,
+                    runningToolResults,
+                    deniedToolApprovalResponses,
+                    pendingDeferredToolCalls,
+                    steeringRun,
+                    stopConditions,
+                  );
 
-                  const shouldStartNextStep = async () => {
-                    if (stepFinishReason === 'interrupted') {
-                      return false;
-                    }
-
-                    // Continue only after all client tool calls have been executed or denied:
-                    if (
-                      clientToolCalls.length !==
-                      clientToolOutputs.length +
-                        deniedToolApprovalResponses.length
-                    ) {
-                      steeringEndReason = 'waiting-for-tool-results';
-                      stoppedBy = getPendingToolCallStoppedBy(
-                        recordedSteps[recordedSteps.length - 1],
-                      );
-                      return false;
-                    }
-
-                    // Continue if there are client results, pending deferred
-                    // provider results, or steering messages:
-                    if (
-                      clientToolCalls.length === 0 &&
-                      pendingDeferredToolCalls.size === 0
-                    ) {
-                      // queued messages wait for a task that was not cut off:
-                      const isTruncated =
-                        stepFinishReason === 'length' ||
-                        stepFinishReason === 'content-filter';
-
-                      if (
-                        !steeringRun?.hasPendingMessages() &&
-                        (isTruncated || !steeringRun?.promoteQueuedMessage())
-                      ) {
-                        stoppedBy = getModelStoppedBy(
-                          recordedSteps[recordedSteps.length - 1],
-                        );
-                        return false;
-                      }
-
-                      // steering messages do not continue a failed step:
-                      if (stepFinishReason === 'error') {
-                        steeringEndReason = 'error';
-                        return false;
-                      }
-                    }
-
-                    // continue until a stop condition is met:
-                    if (
-                      await isStopConditionMet({
-                        stopConditions,
-                        steps: recordedSteps,
-                      })
-                    ) {
-                      steeringEndReason = 'stop-condition';
-                      stoppedBy = 'stop-condition';
-                      return false;
-                    }
-
-                    return true;
-                  };
-
-                  if (await shouldStartNextStep()) {
+                  if (stop == null) {
                     await startFollowingStream(() =>
                       streamStep({
                         currentStep: currentStep + 1,
@@ -3689,6 +3653,7 @@ class DefaultStreamTextResult<
                       }),
                     );
                   } else {
+                    const [stoppedBy, steeringEndReason] = stop;
                     steeringRun?.end(steeringEndReason);
 
                     enqueueStepPart(controller, {
@@ -3746,11 +3711,7 @@ class DefaultStreamTextResult<
   }
 
   get steps() {
-    // when any of the promises are accessed, the stream is consumed
-    // so it resolves without needing to consume the stream separately
-    if (this.retention.replay) this.consumeStream();
-
-    return this._steps.promise;
+    return this.getResultPromise(this._steps);
   }
 
   get finalStep() {
@@ -3846,35 +3807,19 @@ class DefaultStreamTextResult<
   }
 
   get totalUsage() {
-    // when any of the promises are accessed, the stream is consumed
-    // so it resolves without needing to consume the stream separately
-    if (this.retention.replay) this.consumeStream();
-
-    return this._totalUsage.promise;
+    return this.getResultPromise(this._totalUsage);
   }
 
   get finishReason() {
-    // when any of the promises are accessed, the stream is consumed
-    // so it resolves without needing to consume the stream separately
-    if (this.retention.replay) this.consumeStream();
-
-    return this._finishReason.promise;
+    return this.getResultPromise(this._finishReason);
   }
 
   get rawFinishReason() {
-    // when any of the promises are accessed, the stream is consumed
-    // so it resolves without needing to consume the stream separately
-    if (this.retention.replay) this.consumeStream();
-
-    return this._rawFinishReason.promise;
+    return this.getResultPromise(this._rawFinishReason);
   }
 
   get stoppedBy() {
-    // when any of the promises are accessed, the stream is consumed
-    // so it resolves without needing to consume the stream separately
-    if (this.retention.replay) this.consumeStream();
-
-    return this._stoppedBy.promise;
+    return this.getResultPromise(this._stoppedBy);
   }
 
   /**
@@ -3960,45 +3905,57 @@ class DefaultStreamTextResult<
   }
 
   private rejectResultPromises(error: unknown) {
-    this.rejectResultPromise({ delayedPromise: this._finishReason, error });
-    this.rejectResultPromise({ delayedPromise: this._rawFinishReason, error });
-    this.rejectResultPromise({ delayedPromise: this._stoppedBy, error });
-    this.rejectResultPromise({ delayedPromise: this._totalUsage, error });
-    this.rejectResultPromise({ delayedPromise: this._steps, error });
-    this.rejectResultPromise({
-      delayedPromise: this._initialResponseMessages,
-      error,
-    });
-  }
-
-  private rejectResultPromise<T>({
-    delayedPromise,
-    error,
-  }: {
-    delayedPromise: DelayedPromise<T>;
-    error: unknown;
-  }) {
-    if (delayedPromise.isPending()) {
-      delayedPromise.reject(error);
-      markPromiseAsHandled(delayedPromise.promise);
+    const delayedPromises: Array<DelayedPromise<unknown>> = [
+      this._finishReason,
+      this._rawFinishReason,
+      this._stoppedBy,
+      this._totalUsage,
+      this._steps,
+      this._initialResponseMessages,
+    ];
+    for (const delayedPromise of delayedPromises) {
+      if (delayedPromise.isPending()) {
+        delayedPromise.reject(error);
+        markPromiseAsHandled(delayedPromise.promise);
+      }
     }
   }
 
-  async consumeStream(options?: ConsumeStreamOptions): Promise<void> {
+  private getResultPromise<T>(delayedPromise: DelayedPromise<T>): Promise<T> {
+    // when any of the promises are accessed, the stream is consumed
+    // so it resolves without needing to consume the stream separately
+    if (
+      this.retention.replay &&
+      !(this.isStreamSettled && !delayedPromise.isPending())
+    ) {
+      this.internalConsumeStreamPromise ??= this.consumeBaseStream();
+    }
+
+    return delayedPromise.promise;
+  }
+
+  private async consumeBaseStream(
+    options?: ConsumeStreamOptions,
+  ): Promise<void> {
     // A second consumer must not reject the first consumer's result promises.
-    const stream = this.stream;
+    const stream = this.teeStream();
+    const handleError = (error: unknown) => {
+      this.rejectResultPromises(error);
+      this.isStreamSettled = true;
+      options?.onError?.(error);
+    };
     try {
       await consumeStream({
         stream,
-        onError: error => {
-          this.rejectResultPromises(error);
-          options?.onError?.(error);
-        },
+        onError: handleError,
       });
     } catch (error) {
-      this.rejectResultPromises(error);
-      options?.onError?.(error);
+      handleError(error);
     }
+  }
+
+  consumeStream(options?: ConsumeStreamOptions): Promise<void> {
+    return this.consumeBaseStream(options);
   }
 
   get experimental_partialOutputStream(): AsyncIterableStream<

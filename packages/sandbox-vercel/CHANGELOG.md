@@ -1,5 +1,31 @@
 # @ai-sdk/sandbox-vercel
 
+## 1.0.222
+
+### Patch Changes
+
+- 84cd5a4: feat(sandbox-vercel): support `@vercel/sandbox` SDK across versions 4 and 5 as well
+- Updated dependencies [03e8ce9]
+- Updated dependencies [0bf00e9]
+- Updated dependencies [e6fb597]
+- Updated dependencies [9bd9af3]
+- Updated dependencies [e933b34]
+- Updated dependencies [724e42c]
+- Updated dependencies [07cec96]
+  - @ai-sdk/harness@2.0.10
+  - @ai-sdk/provider-utils@5.0.98
+
+## 1.0.221
+
+### Patch Changes
+
+- Updated dependencies [645ac88]
+- Updated dependencies [714111f]
+- Updated dependencies [b3496db]
+- Updated dependencies [e281018]
+  - @ai-sdk/provider-utils@5.0.97
+  - @ai-sdk/harness@2.0.9
+
 ## 1.0.220
 
 ### Patch Changes

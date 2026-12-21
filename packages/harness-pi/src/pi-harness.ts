@@ -57,6 +57,7 @@ export function createPi(
       manualCompaction: false,
       browserRuntime: false,
       builtinToolFiltering: true,
+      providerOptions: false,
     },
     authentication: PI_AUTHENTICATION,
     async drive({ sessionId, context }) {

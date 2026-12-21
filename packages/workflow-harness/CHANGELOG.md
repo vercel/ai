@@ -1,5 +1,25 @@
 # @ai-sdk/workflow-harness
 
+## 1.0.222
+
+### Patch Changes
+
+- 379a107: feat(workflow-harness): add `abortSignal` option to `runHarnessAgentStep`
+- Updated dependencies [03e8ce9]
+- Updated dependencies [0bf00e9]
+- Updated dependencies [e6fb597]
+- Updated dependencies [e933b34]
+- Updated dependencies [724e42c]
+  - @ai-sdk/harness@2.0.10
+
+## 1.0.221
+
+### Patch Changes
+
+- Updated dependencies [714111f]
+- Updated dependencies [b3496db]
+  - @ai-sdk/harness@2.0.9
+
 ## 1.0.220
 
 ### Patch Changes
