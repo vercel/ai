@@ -10,7 +10,6 @@ import type {
   AgentInput,
   ArtifactInput,
   BashInput,
-  ClaudeDesignInput,
   CronCreateInput,
   CronDeleteInput,
   CronListInput,
@@ -37,7 +36,6 @@ import type {
   RemoteTriggerInput,
   ReportFindingsInput,
   ScheduleWakeupInput,
-  SendFeedbackInput,
   ShowOnboardingRolePickerInput,
   TaskCreateInput,
   TaskGetInput,
@@ -313,7 +311,7 @@ export const CLAUDE_CODE_BUILTIN_TOOLS = {
     replay: 'never',
   }),
   askUserQuestions: HARNESS_V2_QUESTIONS_TOOL,
-  ClaudeDesign: declareBuiltinTool<ClaudeDesignInput>({
+  ClaudeDesign: declareBuiltinTool<UntypedInput>({
     description: 'Works with claude.ai Design projects.',
     replay: 'never',
   }),
@@ -434,7 +432,7 @@ export const CLAUDE_CODE_BUILTIN_TOOLS = {
     description: 'Schedules or stops the next iteration of a dynamic loop.',
     replay: 'never',
   }),
-  SendFeedback: declareBuiltinTool<SendFeedbackInput>({
+  SendFeedback: declareBuiltinTool<UntypedInput>({
     description: 'Sends feedback about Claude Code.',
     replay: 'never',
   }),
@@ -448,6 +446,10 @@ export const CLAUDE_CODE_BUILTIN_TOOLS = {
   }),
   SendUserMessage: declareBuiltinTool<UntypedInput>({
     description: 'Sends a message to the user.',
+    replay: 'never',
+  }),
+  SetGoal: declareBuiltinTool<UntypedInput>({
+    description: 'Sets a completion condition for the session.',
     replay: 'never',
   }),
   ShareOnboardingGuide: declareBuiltinTool<UntypedInput>({

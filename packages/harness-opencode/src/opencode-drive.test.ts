@@ -1571,12 +1571,16 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
 
   test('truncates long shell output without saving it on the host', async () => {
     const output = await runShellToolCall({ command: 'seq 1 3000' });
-    expect(output.split('\n').slice(-2)).toMatchInlineSnapshot(`
-      [
-        "2000",
-        "[showing lines 1-2000 of 3000; the rest is not shown]",
-      ]
-    `);
+    const lines = output.split('\n');
+    expect([lines[999], lines[1001], lines[1003], lines.at(-1)])
+      .toMatchInlineSnapshot(`
+        [
+          "1000",
+          "[lines 1001-2000 of 3000 cut (5 KB); the rest is not shown]",
+          "2001",
+          "3000",
+        ]
+      `);
   });
 
   test('executes built-in grep and glob tools inside the sandbox', async () => {
