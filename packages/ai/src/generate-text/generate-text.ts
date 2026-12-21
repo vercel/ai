@@ -18,13 +18,13 @@ import {
   type InferToolSetContext,
   type ProviderOptions,
   type ToolSet,
+  type ToolResultPart,
   type UserModelMessage,
 } from '@ai-sdk/provider-utils';
 import { ToolChoiceViolationError } from '../error';
 import { createLogWarnings } from '../logger/create-log-warnings';
 import type { LogWarningsFunction } from '../logger/log-warnings';
 import { resolveLanguageModel } from '../model/resolve-model';
-import type { ModelMessage } from '../prompt';
 import { cloneModelMessages } from '../prompt/clone-model-message';
 import { convertToLanguageModelPrompt } from '../prompt/convert-to-language-model-prompt';
 import { createToolModelOutput } from '../prompt/create-tool-model-output';
@@ -39,11 +39,9 @@ import {
   getStepTimeoutMs,
   getTotalTimeoutMs,
   type RequestOptions,
-  type TimeoutConfiguration,
 } from '../prompt/request-options';
 import { standardizePrompt } from '../prompt/standardize-prompt';
 import { wrapGatewayError } from '../prompt/wrap-gateway-error';
-import type { Telemetry, TelemetryDispatcher } from '../telemetry/telemetry';
 import type { TelemetryOptions } from '../telemetry/telemetry-options';
 import type {
   LanguageModel,
@@ -51,6 +49,7 @@ import type {
   ToolChoice,
   Warning,
 } from '../types';
+import type { LanguageModelProviderOptionsInput } from '../types/language-model-provider-options';
 import {
   addLanguageModelUsage,
   asLanguageModelUsage,
@@ -70,7 +69,8 @@ import { calculateTokensPerSecond } from './calculate-tokens-per-second';
 import { collectToolApprovals } from './collect-tool-approvals';
 import { convertLanguageModelContent } from './convert-language-model-content';
 import { createToolSearchState } from '../tool-search/prepare-tool-search';
-import { executeToolCall } from './execute-tool-call';
+import { AsyncToolExecution } from './async-tool-execution';
+import { executeTools, hasUnansweredToolCalls } from './execute-tools';
 import {
   filterActiveTools,
   type ActiveToolSubset,
@@ -115,6 +115,7 @@ import {
   type StoppedBy,
 } from './stopped-by';
 import {
+  isLastStep,
   isStepCount,
   isStopConditionMet,
   type StopCondition,
@@ -143,10 +144,7 @@ import type { ToolOutput } from './tool-output';
 import type { ToolsContextParameter } from './tools-context-parameter';
 import { maybeSignApproval } from './tool-approval-signature';
 import { validateApprovedToolApprovals } from './validate-tool-approvals';
-import {
-  mapWithConcurrency,
-  prepareToolCallConcurrency,
-} from './tool-call-concurrency';
+import { prepareToolCallConcurrency } from './tool-call-concurrency';
 
 const originalGenerateId = createIdGenerator({
   prefix: 'aitxt',
@@ -258,13 +256,16 @@ export async function generateText<
   TOOLS extends ToolSet,
   RUNTIME_CONTEXT extends Context = Context,
   OUTPUT extends Output = Output<string, string>,
+  MODEL extends LanguageModel = LanguageModel,
+  const OPTIONS extends LanguageModelProviderOptionsInput<MODEL, OPTIONS> =
+    LanguageModelProviderOptionsInput<MODEL, never>,
 >(
-  options: GenerateTextOptions<TOOLS, RUNTIME_CONTEXT, OUTPUT>,
+  options: GenerateTextOptions<TOOLS, RUNTIME_CONTEXT, OUTPUT, MODEL, OPTIONS>,
 ): Promise<GenerateTextResult<TOOLS, RUNTIME_CONTEXT, OUTPUT>> {
   const steeringRun = startSteeringRun(options.experimental_steering);
 
   try {
-    return await generateTextInternal<TOOLS, RUNTIME_CONTEXT, OUTPUT>(
+    return await generateTextInternal<TOOLS, RUNTIME_CONTEXT, OUTPUT, MODEL>(
       options,
       steeringRun,
     );
@@ -279,12 +280,18 @@ type GenerateTextOptions<
   TOOLS extends ToolSet,
   RUNTIME_CONTEXT extends Context,
   OUTPUT extends Output,
-> = Parameters<typeof generateTextInternal<TOOLS, RUNTIME_CONTEXT, OUTPUT>>[0];
+  MODEL extends LanguageModel = LanguageModel,
+  OPTIONS = ProviderOptions,
+> = Parameters<
+  typeof generateTextInternal<TOOLS, RUNTIME_CONTEXT, OUTPUT, MODEL, OPTIONS>
+>[0];
 
 async function generateTextInternal<
   TOOLS extends ToolSet,
   RUNTIME_CONTEXT extends Context = Context,
   OUTPUT extends Output = Output<string, string>,
+  MODEL extends LanguageModel = LanguageModel,
+  OPTIONS = unknown,
 >(
   {
     model: modelArg,
@@ -307,7 +314,7 @@ async function generateTextInternal<
     experimental_toolApprovalSecret,
     experimental_telemetry,
     telemetry = experimental_telemetry,
-    providerOptions,
+    providerOptions: providerOptionsInput,
     activeTools,
     toolOrder,
     toolCallConcurrency,
@@ -351,7 +358,7 @@ async function generateTextInternal<
       /**
        * The language model to use.
        */
-      model: LanguageModel;
+      model: MODEL;
 
       /**
        * The tool choice strategy. Default: 'auto'.
@@ -386,7 +393,7 @@ async function generateTextInternal<
        * to the provider from the AI SDK and enable provider-specific
        * functionality that can be fully encapsulated in the provider.
        */
-      providerOptions?: ProviderOptions;
+      providerOptions?: OPTIONS;
 
       /**
        * The sandbox environment that is passed through to tool execution.
@@ -670,6 +677,8 @@ async function generateTextInternal<
     },
   steeringRun: SteeringRun | undefined,
 ): Promise<GenerateTextResult<TOOLS, RUNTIME_CONTEXT, OUTPUT>> {
+  const providerOptions = providerOptionsInput as ProviderOptions | undefined;
+
   // assign default values to include:
   include = {
     requestBody: include?.requestBody ?? false,
@@ -821,6 +830,7 @@ async function generateTextInternal<
         >
       | undefined;
 
+    const asyncTools = new AsyncToolExecution<TOOLS>(steeringRun);
     try {
       const initialMessages = initialPrompt.messages;
       const initialResponseMessages: Array<ResponseMessage> = [];
@@ -829,6 +839,14 @@ async function generateTextInternal<
         approvedToolApprovals,
         deniedToolApprovals: collectedDeniedToolApprovals,
       } = collectToolApprovals<TOOLS>({ messages: initialMessages });
+
+      const hasPreStepApprovals =
+        collectedDeniedToolApprovals.length > 0 ||
+        approvedToolApprovals.length > 0;
+
+      if (hasPreStepApprovals) {
+        mergedAbortSignal?.throwIfAborted();
+      }
 
       const {
         approvedToolApprovals: localApprovedToolApprovals,
@@ -845,7 +863,12 @@ async function generateTextInternal<
         runtimeContext,
         toolApprovalSecret: experimental_toolApprovalSecret,
         refineToolInput,
+        abortSignal: mergedAbortSignal,
       });
+
+      if (hasPreStepApprovals) {
+        mergedAbortSignal?.throwIfAborted();
+      }
 
       const deniedToolApprovals = [
         ...collectedDeniedToolApprovals,
@@ -860,7 +883,7 @@ async function generateTextInternal<
         localApprovedToolApprovals.length > 0 ||
         invalidToolApprovals.length > 0
       ) {
-        const toolResults = await executeTools({
+        const { results: toolResults } = await executeTools<TOOLS>({
           toolCalls: localApprovedToolApprovals.map(
             toolApproval => toolApproval.toolCall,
           ),
@@ -957,6 +980,8 @@ async function generateTextInternal<
           role: 'tool',
           content: toolContent,
         });
+
+        mergedAbortSignal?.throwIfAborted();
       }
 
       const callSettings = prepareLanguageModelCallOptions(settings);
@@ -965,6 +990,7 @@ async function generateTextInternal<
         response: { id: string; timestamp: Date; modelId: string };
       };
       let clientToolCalls: Array<TypedToolCall<TOOLS>> = [];
+      let runningToolResults: ToolResultPart[] = [];
       let clientToolOutputs: Array<ToolOutput<TOOLS>> = [];
       let toolApprovalResponses: Array<ToolApprovalResponseOutput<TOOLS>> = [];
       let deniedToolApprovalResponses: Array<
@@ -994,8 +1020,12 @@ async function generateTextInternal<
 
         // Continue only after all client tool calls have been executed or denied:
         if (
-          clientToolOutputs.length + deniedToolApprovalResponses.length !==
-          clientToolCalls.length
+          hasUnansweredToolCalls({
+            calls: clientToolCalls,
+            outputs: clientToolOutputs,
+            running: runningToolResults,
+            denied: deniedToolApprovalResponses,
+          })
         ) {
           steeringEndReason = 'waiting-for-tool-results';
           stoppedBy = getPendingToolCallStoppedBy(steps[steps.length - 1]);
@@ -1006,6 +1036,7 @@ async function generateTextInternal<
         // results, or steering messages:
         if (
           clientToolCalls.length === 0 &&
+          clientToolOutputs.length === 0 &&
           pendingDeferredToolCalls.size === 0
         ) {
           // queued messages wait for a task that was not cut off:
@@ -1053,7 +1084,7 @@ async function generateTextInternal<
 
         let steeringMessages = steeringRun?.takeMessages() ?? [];
         if (steeringMessages.length > 0) {
-          messagesForNextStep = [...messagesForNextStep, ...steeringMessages];
+          messagesForNextStep.push(...steeringMessages);
         }
         // A step that a steering interrupt cancelled is made again as the same
         // step. It keeps the steering messages that it already delivered, and
@@ -1082,17 +1113,14 @@ async function generateTextInternal<
                     ...steeringMessages,
                     ...interruptMessages,
                   ];
-                  messagesForNextStep = [
-                    ...messagesForNextStep,
-                    ...interruptMessages,
-                  ];
+                  messagesForNextStep.push(...interruptMessages);
                 },
                 attempt: async () => {
                   const accumulatedResponseMessages = [
                     ...initialResponseMessages,
                     ...steps.flatMap(step => step.response.messages),
                   ];
-                  const stepInputMessages = messagesForNextStep;
+                  const stepInputMessages = messagesForNextStep.slice();
 
                   const prepareStepResult = await prepareStep?.({
                     model,
@@ -1129,10 +1157,14 @@ async function generateTextInternal<
                   toolsContext =
                     prepareStepResult?.toolsContext ?? toolsContext;
 
+                  const active = prepareStepResult?.activeTools ?? activeTools;
                   const stepActiveTools = filterActiveTools({
                     tools,
-                    activeTools: prepareStepResult?.activeTools ?? activeTools,
+                    activeTools: active,
+                    historyTools: asyncTools.historyTools,
                   });
+                  // Keep declarations needed for history without enabling new calls.
+                  const historyTools = active && asyncTools.historyTools;
                   const {
                     executionTools,
                     modelTools: stepModelTools,
@@ -1141,6 +1173,8 @@ async function generateTextInternal<
                     tools: prepareToolSearch(stepActiveTools, {
                       toolsContext,
                       experimental_sandbox: stepSandbox,
+                      messages:
+                        prepareStepResult?.messages ?? stepInputMessages,
                     }),
                     toolCallers: resolvedToolCallers,
                   });
@@ -1148,7 +1182,9 @@ async function generateTextInternal<
                     prepareStepResult?.toolOrder ?? toolOrder;
 
                   const stepTools = await prepareTools({
-                    tools: stepModelTools as ActiveToolSubset<
+                    tools: (historyTools
+                      ? { ...historyTools, ...stepModelTools }
+                      : stepModelTools) as ActiveToolSubset<
                       TOOLS,
                       ActiveTools<NoInfer<TOOLS>>
                     >,
@@ -1164,10 +1200,14 @@ async function generateTextInternal<
                   });
 
                   const stepToolChoice = prepareToolChoice({
-                    toolChoice: prepareStepResult?.toolChoice ?? toolChoice,
+                    toolChoice:
+                      historyTools && active.length === 0
+                        ? 'none'
+                        : (prepareStepResult?.toolChoice ?? toolChoice),
                   });
                   const stepExecutionTools =
-                    stepToolChoice.type === 'none' ? undefined : executionTools;
+                    // Disable new calls without skipping collection of earlier results.
+                    stepToolChoice.type === 'none' ? {} : executionTools;
 
                   // The messages array of a step is created for that step.
                   // `prepareStep` can return the same array for several steps
@@ -1275,9 +1315,7 @@ async function generateTextInternal<
                     event: languageModelCallStartEvent,
                     callbacks: [
                       resolvedOnLanguageModelCallStart,
-                      telemetryDispatcher.onLanguageModelCallStart as
-                        | undefined
-                        | OnLanguageModelCallStartCallback,
+                      telemetryDispatcher.onLanguageModelCallStart,
                     ],
                   });
 
@@ -1627,6 +1665,7 @@ async function generateTextInternal<
                       !toolCall.providerExecuted,
                   );
 
+                  runningToolResults = [];
                   clientToolOutputs = [];
 
                   for (const toolCall of invalidToolCalls) {
@@ -1635,7 +1674,7 @@ async function generateTextInternal<
                       toolCallId: toolCall.toolCallId,
                       toolName: toolCall.toolName,
                       input: toolCall.input,
-                      error: getErrorMessage(toolCall.error!),
+                      error: getErrorMessage(toolCall.error),
                       dynamic: true,
                     });
                   }
@@ -1659,7 +1698,11 @@ async function generateTextInternal<
                       currentModelResponse.finishReason.unified,
                     )
                   ) {
-                    const toolExecutionResults = await executeTools({
+                    const execution = await executeTools<TOOLS>({
+                      asyncTools,
+                      lastStep: isLastStep(stopConditions, stepNumber),
+                      allToolCalls: stepToolCalls,
+                      rawFinishReason: currentModelResponse.finishReason.raw,
                       toolCalls: clientToolCalls.filter(
                         toolCall =>
                           !toolCall.invalid &&
@@ -1694,7 +1737,8 @@ async function generateTextInternal<
                       toolCallConcurrency: resolvedToolCallConcurrency,
                     });
 
-                    for (const result of toolExecutionResults) {
+                    runningToolResults = execution.running;
+                    for (const result of execution.results) {
                       toolExecutionMs[result.output.toolCallId] =
                         result.toolExecutionMs;
                       clientToolOutputs.push(result.output);
@@ -1770,6 +1814,7 @@ async function generateTextInternal<
 
                   const stepResponseMessages = await toResponseMessages({
                     content: stepContent,
+                    runningToolResults,
                     tools,
                   });
 
@@ -1972,6 +2017,8 @@ async function generateTextInternal<
       }
       await telemetryDispatcher.onError?.({ callId, error });
       throw wrappedError;
+    } finally {
+      asyncTools.stop();
     }
   };
 
@@ -1980,68 +2027,6 @@ async function generateTextInternal<
     event: generateTextStartEvent,
     execute: executeGenerateText,
   });
-}
-
-async function executeTools<TOOLS extends ToolSet>({
-  toolCalls,
-  tools,
-  callId,
-  messages,
-  abortSignal,
-  timeout,
-  experimental_sandbox: sandbox,
-  toolsContext,
-  onToolExecutionStart,
-  onToolExecutionEnd,
-  executeToolInTelemetryContext,
-  runInTracingChannelSpan,
-  toolCallConcurrency,
-}: {
-  toolCalls: Array<TypedToolCall<TOOLS>>;
-  tools: TOOLS;
-  callId: string;
-  messages: ModelMessage[];
-  abortSignal: AbortSignal | undefined;
-  timeout?: TimeoutConfiguration<TOOLS>;
-  experimental_sandbox?: SandboxSession;
-  toolsContext: InferToolSetContext<TOOLS>;
-  onToolExecutionStart?: OnToolExecutionStartCallback<TOOLS>;
-  onToolExecutionEnd?: OnToolExecutionEndCallback<TOOLS>;
-  executeToolInTelemetryContext?: Telemetry['executeTool'];
-  runInTracingChannelSpan?: NonNullable<
-    TelemetryDispatcher['runInTracingChannelSpan']
-  >;
-  toolCallConcurrency: number | undefined;
-}): Promise<
-  Array<{
-    output: ToolOutput<TOOLS>;
-    toolExecutionMs: number;
-  }>
-> {
-  const toolResults = await mapWithConcurrency({
-    items: toolCalls,
-    concurrency: toolCallConcurrency,
-    abortSignal,
-    execute: async toolCall =>
-      await executeToolCall({
-        toolCall,
-        tools,
-        callId,
-        messages,
-        abortSignal,
-        timeout,
-        experimental_sandbox: sandbox,
-        toolsContext,
-        onToolExecutionStart,
-        onToolExecutionEnd,
-        executeToolInTelemetryContext,
-        runInTracingChannelSpan,
-      }),
-  });
-
-  return toolResults.filter(
-    (result): result is NonNullable<typeof result> => result != null,
-  );
 }
 
 /**

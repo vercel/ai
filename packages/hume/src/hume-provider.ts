@@ -1,8 +1,10 @@
 import { humeSpeechModelIds } from './hume-model-catalog';
 import {
   NoSuchModelError,
+  type ExtensibleProviderOptions,
   type SpeechModelV4,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   resolveWith,
@@ -12,17 +14,23 @@ import {
   type FetchFunction,
 } from '@ai-sdk/provider-utils';
 import { HumeSpeechModel } from './hume-speech-model';
+import type { HumeSpeechModelOptions } from './hume-speech-model-options';
 import { VERSION } from './version';
+
+type HumeTypedModel<MODEL> = WithProviderOptions<
+  MODEL,
+  { hume?: ExtensibleProviderOptions<HumeSpeechModelOptions> }
+>;
 
 export interface HumeProvider extends ProviderV4 {
   (settings?: {}): {
-    speech: HumeSpeechModel;
+    speech: HumeTypedModel<HumeSpeechModel>;
   };
 
   /**
    * Creates a model for speech synthesis.
    */
-  speech(): SpeechModelV4;
+  speech(): HumeTypedModel<SpeechModelV4>;
 }
 
 export interface HumeProviderSettings {
@@ -105,7 +113,7 @@ export function createHume(options: HumeProviderSettings = {}): HumeProvider {
     });
   };
 
-  return provider as HumeProvider;
+  return provider;
 }
 
 /**

@@ -23,20 +23,34 @@ function harness(harnessId: string, command?: string): HarnessV1 {
 
 function sandbox() {
   const files = new Map<string, string>();
-  const run = vi.fn(async ({ command }: { command: string }) => ({
-    exitCode: 0,
-    stdout:
-      command === 'printf "%s" "$HOME"'
-        ? '/home/agent'
-        : command === 'pwd'
-          ? '/work\n'
-          : '',
-    stderr: '',
-  }));
+  const run = vi.fn(
+    async (args: { command: string; env?: Record<string, string> }) => {
+      if (args.command === 'test -e "$SANDBOX_PATH"') {
+        return {
+          exitCode: files.has(args.env?.SANDBOX_PATH ?? '') ? 0 : 1,
+          stdout: '',
+          stderr: '',
+        };
+      }
+      return {
+        exitCode: 0,
+        stdout:
+          args.command === 'printf "%s" "$HOME"'
+            ? '/home/agent'
+            : args.command === 'pwd'
+              ? '/work\n'
+              : '',
+        stderr: '',
+      };
+    },
+  );
   const session = {
     run,
     readTextFile: vi.fn(
       async ({ path }: { path: string }) => files.get(path) ?? null,
+    ),
+    stat: vi.fn(async ({ path }: { path: string }) =>
+      files.has(path) ? { type: 'file', size: files.get(path)!.length } : null,
     ),
     writeTextFile: vi.fn(
       async ({ path, content }: { path: string; content: string }) => {

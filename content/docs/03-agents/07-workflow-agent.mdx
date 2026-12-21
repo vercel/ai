@@ -9,6 +9,12 @@ The `WorkflowAgent` from `@ai-sdk/workflow` is designed for building **durable, 
 
 ## Why Durable Agents?
 
+See [Durability](/docs/agents/durability) for an overview of durable execution,
+recovery guarantees, and available agent integrations.
+
+To make an existing `ToolLoopAgent` durable on Azure Durable Task Scheduler
+instead, see [Azure Durable Task](/providers/adapters/azure-durable-task).
+
 A standard `ToolLoopAgent` runs entirely in memory — if the process crashes, all progress is lost. For production agents that make multiple tool calls, this creates problems:
 
 - **Statefulness** — Long-running agent loops need to persist state across process boundaries
@@ -72,7 +78,7 @@ const agent = new WorkflowAgent({
 
 ### Model Resolution
 
-The `model` parameter accepts two forms:
+The `model` parameter accepts three forms:
 
 ```ts
 // String — AI Gateway model ID
@@ -81,7 +87,48 @@ new WorkflowAgent({ model: 'anthropic/claude-sonnet-5.5' });
 // Provider instance
 import { openai } from '@ai-sdk/openai';
 new WorkflowAgent({ model: openai('gpt-6-astra') });
+
+// Step function that creates the model inside the model step
+new WorkflowAgent({ model: createModel });
 ```
+
+Each model call runs in a durable step, and `WorkflowAgent` passes the model to
+that step. A model instance therefore has to be serializable by the workflow
+runtime. Provider instances from AI SDK providers are, but models returned by
+[`wrapLanguageModel()`](/docs/ai-sdk-core/middleware) are not, because their
+methods close over the middleware and the wrapped model. `WorkflowAgent` throws
+an error before the model call when it receives such a model.
+
+To use middleware, pass a step function that creates the model. The function is
+marked with `'use step'`, so the workflow passes a reference to it into the
+model step, and the model step calls it to create the model:
+
+```ts
+import { openai } from '@ai-sdk/openai';
+import { wrapLanguageModel } from 'ai';
+import { WorkflowAgent } from '@ai-sdk/workflow';
+import { loggingMiddleware } from './logging-middleware';
+
+async function createModel() {
+  'use step';
+  return wrapLanguageModel({
+    model: openai('gpt-6-astra'),
+    middleware: loggingMiddleware,
+  });
+}
+
+export async function agentWorkflow(prompt: string) {
+  'use workflow';
+  const agent = new WorkflowAgent({ model: createModel });
+  return agent.generate({ prompt });
+}
+```
+
+The function runs in every model step. The workflow callbacks, such as
+`prepareStep` and `onStepStart`, receive the function as `model`, and the step
+results report the provider and model id of the model that it created. A step
+function that is declared inside the workflow function can use the workflow's
+variables, which are passed to the step with the function reference.
 
 ## Using the Agent in a Workflow
 
@@ -192,6 +239,42 @@ Every execution writes a `reset-step` event before its output and tags its strea
 The transform forwards `reset-step`, so clients remove the partial parts of the earlier execution, and it forwards the parts of one execution only: the latest one, or the one named by the `commitAttemptId` that `WorkflowAgent` writes on its next stream part once the model step has returned.
 Tool results, step boundaries and the `finish` chunk are written by the next step that runs, usually the following model step, and carry a `writeId`. A step that writes them can run more than once, and the transform forwards each `writeId` once.
 If you read the raw `ModelCallStreamPart` stream without the transform, apply the same rules.
+
+### Custom Data Parts
+
+To send app-specific [data parts](/docs/ai-sdk-ui/streaming-data) alongside the
+model output, write `data-*` chunks to the same workflow stream with
+`getWritable()` from any step, inside a tool or outside one.
+`createModelCallToUIChunkTransform()` forwards `data-*` chunks unchanged, so
+they reach `useChat` live and are replayed when `WorkflowChatTransport`
+reconnects:
+
+```ts
+import type { UIMessageChunk } from 'ai';
+import { getWritable } from 'workflow';
+
+async function reportProgress(percent: number) {
+  'use step';
+
+  const writer = getWritable<UIMessageChunk>().getWriter();
+  try {
+    await writer.write({
+      type: 'data-progress',
+      id: 'progress',
+      data: { percent },
+    });
+  } finally {
+    writer.releaseLock();
+  }
+}
+```
+
+Data parts are not part of the model loop, so they do not appear in
+`result.steps` or `result.messages`. If you need them in your stored chat
+history, persist them from the workflow (for example, return them from the
+step that writes them and save them with the turn's messages), or persist the
+assembled `UIMessage` on the client. Set `transient: true` on data parts that
+should not be added to `message.parts`.
 
 ## Resumable Streaming with WorkflowChatTransport
 
@@ -324,6 +407,14 @@ Tools without `'use step'` still work but run as regular in-memory functions wit
 ### Conversation Messages in Tool Steps
 
 Every tool receives the conversation as `messages` in the second argument of its `execute` function. When `execute` is a workflow step, its arguments are stored as the step input, so the whole conversation is stored again for every tool call. With long conversations or large attachments, this is most of what a run stores.
+
+<Note>
+  Tools and callbacks share a shallow-frozen `messages` array for each step or
+  replay batch. In-place operations such as `messages.reverse()` throw a
+  `TypeError` on the shared array. If this happens inside `execute`, the agent
+  reports a tool error. Use `[...messages].reverse()` instead. The copy still
+  shares the individual message objects, so treat those as read-only too.
+</Note>
 
 If your tools do not read `messages`, set `includeMessagesInToolExecution` to `false`. Tools then receive an empty `messages` array:
 
@@ -1087,7 +1178,18 @@ const agent = new WorkflowAgent({
 
 The limit applies to both `generate()` and `stream()`, including approved tool
 calls resumed from message history. It must be a positive integer. By default,
-all local calls execute concurrently; provider-executed tools are unaffected.
-You can also return the setting from `prepareCall` or pass it to `generate()` or
-`stream()`. Explicit call options take precedence over `prepareCall`, which takes
-precedence over the constructor default.
+new local calls execute concurrently, while approved calls resumed from history
+execute at most 16 at a time. Provider-executed tools are unaffected by the
+concurrency setting. You can also return the setting from `prepareCall` or pass
+it to `generate()` or `stream()`. Explicit call options take precedence over
+`prepareCall`, which takes precedence over the constructor default.
+
+A continuation can contain at most 1,000 tool approval responses in its final
+tool message. This includes approved, denied, duplicate, and provider-executed
+responses. Both `generate()` and `stream()` reject larger batches with an
+`InvalidArgumentError` before evaluating approvals, executing tools, or calling
+the model. The limit also applies when `toolCallConcurrency` is set explicitly.
+
+If you abort during replay, queued tools do not run. After in-flight calls
+settle, `onAbort` runs once. `generate()` rejects with the abort reason and
+`stream()` returns the conversation with cancellation results for skipped calls.

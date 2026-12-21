@@ -34,6 +34,6 @@ it.each([
     true,
   ],
 ])('preserves Bedrock capabilities for %s', (modelId, native, strict) => {
-  expect(supportsNativeStructuredOutput(modelId as string)).toBe(native);
-  expect(supportsStrictTools(modelId as string)).toBe(strict);
+  expect(supportsNativeStructuredOutput(modelId)).toBe(native);
+  expect(supportsStrictTools(modelId)).toBe(strict);
 });

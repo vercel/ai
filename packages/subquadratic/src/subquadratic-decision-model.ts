@@ -226,6 +226,7 @@ export class DecisionSubquadraticModel implements DecisionModelV4 {
       ],
       providerMetadata: {
         subquadratic: {
+          ...(response.usage == null ? {} : { usage: response.usage }),
           confidence: Object.fromEntries(
             answers.flatMap(([id, answer]) =>
               answer.type !== 'noul' && answer.confidence != null
@@ -345,6 +346,11 @@ const subquadraticDecisionResponseSchema = lazySchema(() =>
         .object({
           input_tokens: z.number().nullish(),
           output_tokens: z.number().nullish(),
+          input_tokens_details: z
+            .object({
+              multimodal_tokens: z.record(z.string(), z.number()).nullish(),
+            })
+            .nullish(),
         })
         .nullish(),
     }),

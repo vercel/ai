@@ -371,7 +371,7 @@ export async function agentOnStartE2e() {
     experimental_onStart: async () => {
       callSources.push('constructor');
     },
-  } as any);
+  });
   await agent.stream({
     messages: [{ role: 'user', content: 'test' }],
     writable: getWritable(),
@@ -394,7 +394,7 @@ export async function agentOnStepStartE2e() {
     experimental_onStepStart: async () => {
       callSources.push('constructor');
     },
-  } as any);
+  });
   await agent.stream({
     messages: [{ role: 'user', content: 'test' }],
     writable: getWritable(),
@@ -431,7 +431,7 @@ export async function agentonToolExecutionStartE2e() {
     onToolExecutionStart: async () => {
       calls.push('constructor');
     },
-  } as any);
+  });
   await agent.stream({
     messages: [{ role: 'user', content: 'test' }],
     writable: getWritable(),
@@ -469,7 +469,7 @@ export async function agentonToolExecutionEndE2e() {
     onToolExecutionEnd: async () => {
       calls.push('constructor');
     },
-  } as any);
+  });
   await agent.stream({
     messages: [{ role: 'user', content: 'test' }],
     writable: getWritable(),
@@ -497,7 +497,7 @@ export async function agentPrepareCallE2e() {
       ...rest,
       providerOptions: { test: { value: options?.value } },
     }),
-  } as any);
+  });
   const result = await agent.stream({
     messages: [{ role: 'user', content: 'test' }],
     writable: getWritable(),

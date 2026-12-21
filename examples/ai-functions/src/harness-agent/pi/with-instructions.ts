@@ -1,15 +1,20 @@
-import { HarnessAgent, type HarnessAgentSession } from '@ai-sdk/harness/agent';
-import { createPi } from './_create';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
+import { HarnessAgent } from '@ai-sdk/harness/agent';
+import { createPi } from '@ai-sdk/harness-pi';
+import {
+  createVercelNetworkSandboxSession,
+  resumeVercelNetworkSandboxSession,
+} from '@ai-sdk/sandbox-vercel';
+import { getHarnessAgentAuth } from '../_auth';
 import { run } from '../../lib/run';
-
-const pi = createPi();
 
 run(async () => {
   const agent = new HarnessAgent({
-    harness: pi,
+    auth: getHarnessAgentAuth(),
+    harness: createPi(),
     instructions:
       'Answer every question in German, even when the user requests another language.',
+    getSandboxSession: ({ sandboxId }) =>
+      resumeVercelNetworkSandboxSession({ sandboxId }),
   });
 
   const sandboxSession = await createVercelNetworkSandboxSession({
@@ -17,9 +22,8 @@ run(async () => {
     timeout: 10 * 60 * 1000,
     template: await agent.getSandboxTemplate(),
   });
-  let session: HarnessAgentSession | undefined;
   try {
-    session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandboxSession });
     const first = await agent.generate({
       session,
       prompt: 'In one sentence, what is the capital of France?',
@@ -38,7 +42,6 @@ run(async () => {
       throw new Error('Reply is not in German, violating the system prompt');
     }
   } finally {
-    await session?.destroy();
     await sandboxSession.destroy();
   }
 });

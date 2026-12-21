@@ -54,6 +54,11 @@ The following settings are optional:
 - **headers** _Record&lt;string, string&gt;_: Additional request headers.
 - **fetch** _typeof fetch_: A custom fetch implementation.
 
+## Model Capabilities
+
+Use `subquadraticModelCapabilities(modelId)` from `@ai-sdk/subquadratic` to look up a model's
+declared capabilities and provider options, grouped by endpoint.
+
 ## Language Models
 
 Create a SubQ Savant model with the provider instance, or with
@@ -260,12 +265,16 @@ JSON. Other combinations of text and JSON parts are joined with newlines.
 
 SubQ's confidence values and Score legends are available in
 `providerMetadata.subquadratic`, keyed by question ID. Confidence is distinct
-from the selected option's probability.
+from the selected option's probability. `providerMetadata.subquadratic.usage`
+holds SubQ's raw usage object. When the state includes images, its
+`input_tokens_details.multimodal_tokens.image` is the number of image tokens
+included in `input_tokens`.
 
 ```ts
 const metadata = result.providerMetadata?.subquadratic;
 console.log(metadata?.confidence); // Choice and Score confidence by question ID
 console.log(metadata?.legend); // Score index-to-description maps by question ID
+console.log(metadata?.usage); // Raw SubQ usage, including image token counts
 console.log(result.usage.inputTokens);
 ```
 

@@ -1,5 +1,148 @@
 # @ai-sdk/gateway
 
+## 4.0.177
+
+### Patch Changes
+
+- Updated dependencies [645ac88]
+- Updated dependencies [e281018]
+  - @ai-sdk/provider-utils@5.0.97
+
+## 4.0.176
+
+### Patch Changes
+
+- 111ac8a: Send `x-vercel-oidc-token` on requests to `https://ai-gateway.vercel.sh` when using OIDC auth or when a Vercel runtime OIDC token is available.
+- 86e3054: Add Gemini Helium with minimal through xhigh thinking levels and support automatic video processing in the Google APIs.
+- 86fbde9: Update `@vercel/oidc` to 6.0.4 to drop its bundled `zod` copy and reduce Node bundle size by ~90 KiB.
+
+## 4.0.175
+
+### Patch Changes
+
+- Updated dependencies [d4d07c1]
+- Updated dependencies [38a108e]
+  - @ai-sdk/provider-utils@5.0.96
+
+## 4.0.174
+
+### Patch Changes
+
+- ec3590a: feat(gateway): add `speed` and `allowFallbackFromFast` to `GatewayProviderOptions` and expose the existing `'fast'` `serviceTier` alias for `'priority'` in the SDK types
+- 8918723: Add model IDs for Mistral 5 Flash and Nano.
+
+## 4.0.173
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - @ai-sdk/provider-utils@5.0.95
+
+## 4.0.172
+
+### Patch Changes
+
+- a4d3a8c: feat(provider/typesafe-ai,gateway): add Jev 1.16.0 to the TypeSafe AI and AI Gateway decision model catalogs
+- 799c600: fix(provider/anthropic,gateway): redact Anthropic MCP server authorization tokens in telemetry copies of request and batch bodies
+- e531299: Update `@vercel/oidc` to 6.0.3 so Gateway and Harness can refresh local project tokens through the Vercel CLI with a DPoP login.
+
+## 4.0.171
+
+### Patch Changes
+
+- 8721c4e: Add Arrow 2.5 and Arrow 2.5 Telos to QuiverAI and AI Gateway. Both models support language requests and the direct QuiverAI provider's SVG generation, vectorization, editing, and animation operations.
+
+  Report QuiverAI SVG images as `image/svg+xml` so `generateImage` no longer labels them as PNGs.
+
+- 5af1545: Keep the unused Gateway model catalog out of Turbopack client bundles that import `useChat`.
+
+## 4.0.170
+
+### Patch Changes
+
+- 8f17ea9: Infer Gateway and upstream `providerOptions` from the selected Gateway model, including when you pass a language model ID directly as a string.
+- ea7d695: feat(provider,ai,gateway): add optional `mediaTypes` to `ImageModelV4Result`
+- Updated dependencies [759022f]
+- Updated dependencies [ea7d695]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+
+## 4.0.169
+
+### Patch Changes
+
+- 0115278: feat(gateway): add the `sessionId` and `sessionAffinity` options to `GatewayProviderOptions`
+
+## 4.0.168
+
+### Patch Changes
+
+- 3ae25a1: feat(provider/gateway): export `gatewayModelCapabilities` to look up a model's capabilities, serving providers, and supported provider options. The lookup returns only public catalog fields and options. Callers can modify the returned capabilities and provider options without affecting later lookups.
+- 400bedd: feat(provider/gateway): populate per-model providerOptions in gateway model catalog
+- 4fd8bd6: chore(provider/gateway): update gateway model settings files
+- caf9e56: Add model-aware typed `providerOptions` across all model types for Tier 2 providers.
+- Updated dependencies [0aa9b3f]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/provider-utils@5.0.93
+
+## 4.0.167
+
+### Patch Changes
+
+- 958a7bf: refactor: consolidate duplicate `isRecord` type guards
+- bf97671: refactor(gateway): validate Live provider options with Zod schemas
+- 6cba764: Add the GPT-6.3 Astra model ID to OpenAI and AI Gateway.
+- 29f62c4: chore(provider/gateway): update gateway model settings files
+- Updated dependencies [9ac8756]
+  - @ai-sdk/provider-utils@5.0.92
+
+## 4.0.166
+
+### Patch Changes
+
+- eda9568: chore(provider/gateway): update gateway model settings files
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/provider-utils@5.0.91
+
+## 4.0.165
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+
+## 4.0.164
+
+### Patch Changes
+
+- d6fd347: chore(provider/gateway): update gateway model settings files
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [4c55494]
+  - @ai-sdk/provider-utils@5.0.89
+
+## 4.0.163
+
+### Patch Changes
+
+- 64f28b9: chore(provider/gateway): update gateway model settings files
+- 31eea5b: chore(provider/gateway): update gateway model settings files
+
+## 4.0.162
+
+### Patch Changes
+
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+
+## 4.0.161
+
+### Patch Changes
+
+- 8fa7bee: chore(provider/gateway): update gateway model settings files
+- 42a41f2: feat(provider/gateway): add Tako Contents tool
+
 ## 4.0.160
 
 ### Patch Changes

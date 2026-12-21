@@ -1,0 +1,38 @@
+{
+  "id": "0bc96960-0640-45e0-af3c-fbbd1f47de5a",
+  "inputs": [
+    {
+      "content": [
+        {
+          "type": "image_url",
+          "image": {
+            "width": 512,
+            "height": 512,
+            "format": "image/png",
+            "bit_depth": 32
+          }
+        }
+      ]
+    }
+  ],
+  "embeddings": {
+    "float": [
+      [
+        0.017044067,
+        -0.026504517,
+        0.017959595,
+        -0.04385376,
+        -0.028686523
+      ]
+    ]
+  },
+  "meta": {
+    "api_version": {
+      "version": "2"
+    },
+    "billed_units": {
+      "images": 1
+    }
+  },
+  "response_type": "embeddings_by_type"
+}

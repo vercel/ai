@@ -5,6 +5,7 @@ import type {
 } from './speech-translation/openai-speech-translation-model-options';
 
 export { createOpenAI, openai } from './openai-provider';
+export { openaiModelCapabilities } from './openai-model-catalog';
 export type { OpenAIProvider, OpenAIProviderSettings } from './openai-provider';
 export type {
   OpenAIRealtimeFactory as Experimental_OpenAIRealtimeFactory,
@@ -20,6 +21,8 @@ export { OpenAIRealtimeModel as Experimental_OpenAIRealtimeModel } from './realt
 export type { OpenAIRealtimeModelConfig as Experimental_OpenAIRealtimeModelConfig } from './realtime/openai-realtime-model';
 export type {
   OpenAILanguageModelResponsesOptions,
+  OpenAIResponsesAudioFormat,
+  OpenAIResponsesFilePartOptions,
   OpenAIResponsesSystemMessageOptions,
   OpenAIResponsesToolResultOptions,
   /** @deprecated Use `OpenAILanguageModelResponsesOptions` instead. */
@@ -51,6 +54,11 @@ export type {
   OpenAIComputerAction,
   OpenAIComputerSafetyCheck,
 } from './tool/computer';
+export type {
+  OpenAIVideoReadArgs,
+  OpenAIVideoReadInput,
+  OpenAIVideoReadOutput,
+} from './tool/video-read';
 export type {
   OpenaiResponsesCompactionProviderMetadata,
   OpenaiResponsesProviderMetadata,

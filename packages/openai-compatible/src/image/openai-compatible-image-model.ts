@@ -33,7 +33,7 @@ import {
   WORKFLOW_DESERIALIZE,
   type FetchFunction,
 } from '@ai-sdk/provider-utils';
-import { z } from 'zod/v4';
+import { z } from '../zod';
 import {
   defaultOpenAICompatibleErrorStructure,
   type ProviderErrorStructure,

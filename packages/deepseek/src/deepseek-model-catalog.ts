@@ -143,6 +143,8 @@ const languageModelDefinitions = {
   },
 } as const satisfies Record<string, DeepSeekLanguageModelRow>;
 
+export type DeepSeekLanguageModelDefinitions = typeof languageModelDefinitions;
+
 /** Maps a matrix row to its entry. Nothing here inspects the model ID. */
 function createLanguageModelEntry(
   row: DeepSeekLanguageModelRow,
@@ -282,3 +284,5 @@ export type DeepSeekModelIds = {
   chat: DeepSeekEndpointModelId<'chat'>;
   responses: DeepSeekEndpointModelId<'responses'>;
 };
+
+export { languageModelDefinitions as deepseekModelDefinitions };

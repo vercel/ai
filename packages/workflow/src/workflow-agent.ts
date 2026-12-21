@@ -35,11 +35,10 @@ import {
   type ToolSet,
   type InferUITools,
   type UIMessage,
-  type LanguageModel,
-  type Prompt,
   type TelemetryOptions as CoreTelemetryOptions,
   type Instructions,
   type Experimental_SandboxSession as SandboxSession,
+  InvalidArgumentError,
   InvalidToolApprovalSignatureError,
   type TypedToolCall,
   type ToolApprovalConfiguration,
@@ -64,6 +63,7 @@ import {
   verifyToolApprovalSignature,
 } from 'ai/internal';
 import { getWorkflowMetadata } from 'workflow';
+import { createToolCallbackMessages } from './tool-callback-messages.js';
 import { createStreamOutbox } from './stream-outbox.js';
 import { addToolResultsToConversation } from './add-tool-results-to-conversation.js';
 import { createLanguageModelToolResultOutput } from './create-language-model-tool-result-output.js';
@@ -78,6 +78,10 @@ import { toModelResponseMessages } from './to-model-response-messages.js';
 import { withServerToolFields } from './with-server-tool-fields.js';
 import { logDefaultStepLimitWarning } from './log-default-step-limit-warning.js';
 import { modelCallIterator } from './model-call-iterator.js';
+import {
+  getWorkflowAgentModelInfo,
+  type WorkflowAgentModel,
+} from './workflow-agent-model.js';
 import { shouldDispatchModelCallTelemetryInStep } from './model-call-telemetry.js';
 import {
   resolveTimeoutSettings,
@@ -94,8 +98,16 @@ import {
   type WorkflowExecutionOutcome,
 } from './workflow-execution-result.js';
 
+// Bound client-supplied approval replay before collecting or scheduling calls.
+const MAX_TOOL_APPROVAL_RESPONSES = 1_000;
+const DEFAULT_APPROVAL_CONCURRENCY = 16;
+
 // Re-export for consumers
 export type { CompatibleLanguageModel } from './types.js';
+export type {
+  WorkflowAgentModel,
+  WorkflowAgentModelFactory,
+} from './workflow-agent-model.js';
 
 /**
  * Callback function to be called after each step completes.
@@ -122,9 +134,7 @@ export type WorkflowAgentOnStepFinishCallback<
  * Infer the type of the tools of a workflow agent.
  */
 export type InferWorkflowAgentTools<WORKFLOW_AGENT> =
-  WORKFLOW_AGENT extends WorkflowAgent<infer TOOLS, any, any, any>
-    ? TOOLS
-    : never;
+  WORKFLOW_AGENT extends WorkflowAgent<infer TOOLS, any> ? TOOLS : never;
 
 /**
  * Infer the UI message type of a workflow agent.
@@ -308,10 +318,10 @@ export interface PrepareStepInfo<
   TRuntimeContext extends Context = Context,
 > {
   /**
-   * The current model configuration (string or function).
-   * The function should return a LanguageModelV4 instance.
+   * The current model: a model id, a model instance, or a step function that
+   * creates the model inside the model step.
    */
-  model: LanguageModel;
+  model: WorkflowAgentModel;
 
   /**
    * The initial instructions passed to the stream.
@@ -377,7 +387,7 @@ export interface PrepareStepResult<
   /**
    * Override the model for this step.
    */
-  model?: LanguageModel;
+  model?: WorkflowAgentModel;
 
   /**
    * Override the instructions for this step. The override carries forward to
@@ -453,7 +463,7 @@ export interface PrepareCallOptions<
   TTools extends ToolSet = ToolSet,
   TRuntimeContext extends Context = Context,
 > extends Partial<GenerationSettings> {
-  model: LanguageModel;
+  model: WorkflowAgentModel;
   tools: TTools;
   instructions?: Instructions;
   toolChoice?: ToolChoice<TTools>;
@@ -519,9 +529,14 @@ export type WorkflowAgentOptions<
      * The model provider to use for the agent.
      *
      * This should be a string compatible with the Vercel AI Gateway (e.g., 'anthropic/claude-opus'),
-     * or a LanguageModelV4 instance from a provider.
+     * a LanguageModelV4 instance from a provider, or a step function (marked
+     * with `'use step'`) that creates the model inside each model step.
+     *
+     * The model is passed to the durable model step, so a model instance has
+     * to be serializable by the workflow runtime. Use a step function for
+     * models that are not, such as models returned by `wrapLanguageModel()`.
      */
-    model: LanguageModel;
+    model: WorkflowAgentModel;
 
     /**
      * A set of tools available to the agent.
@@ -550,14 +565,16 @@ export type WorkflowAgentOptions<
     /**
      * Maximum number of local tool calls that may execute concurrently within a step.
      * Set to `1` to execute calls sequentially in model order, including approved
-     * calls. By default, all local tool calls execute concurrently.
+     * calls. By default, new local calls execute concurrently, while approvals
+     * resumed from message history execute at most 16 calls at a time.
      */
     toolCallConcurrency?: number;
 
     /**
      * Whether tools receive the conversation as `messages` in their execution
      * options. The messages are all messages sent to the model for the step
-     * that called the tool, without the system prompt.
+     * that called the tool, without the system prompt. The shared array is
+     * shallow-frozen. Copy it before changing the order or adding messages.
      *
      * When a tool's `execute` function is a workflow step (`'use step'`), its
      * arguments are stored as the step input, so the conversation is stored
@@ -898,7 +915,7 @@ export type WorkflowAgentOnStartCallback<
   TRuntimeContext extends Context = Context,
 > = (event: {
   /** The model being used */
-  readonly model: LanguageModel;
+  readonly model: WorkflowAgentModel;
   /** The messages being sent */
   readonly messages: ModelMessage[];
   /** Shared runtime context for this agent loop */
@@ -917,7 +934,7 @@ export type WorkflowAgentOnStepStartCallback<
   /** The current step number (0-based) */
   readonly stepNumber: number;
   /** The model being used for this step */
-  readonly model: LanguageModel;
+  readonly model: WorkflowAgentModel;
   /** The messages being sent for this step */
   readonly messages: ModelMessage[];
   /** Results from all previously finished steps */
@@ -1113,7 +1130,8 @@ export type WorkflowAgentCallOptions<
     /**
      * Maximum number of local tool calls that may execute concurrently within a step.
      * Set to `1` to execute calls sequentially in model order, including approved
-     * calls. By default, all local tool calls execute concurrently.
+     * calls. By default, new local calls execute concurrently, while approvals
+     * resumed from message history execute at most 16 calls at a time.
      */
     toolCallConcurrency?: number;
 
@@ -1135,7 +1153,8 @@ export type WorkflowAgentCallOptions<
     /**
      * Whether tools receive the conversation as `messages` in their execution
      * options. The messages are all messages sent to the model for the step
-     * that called the tool, without the system prompt.
+     * that called the tool, without the system prompt. The shared array is
+     * shallow-frozen. Copy it before changing the order or adding messages.
      *
      * When a tool's `execute` function is a workflow step (`'use step'`), its
      * arguments are stored as the step input, so the conversation is stored
@@ -1407,7 +1426,7 @@ export type WorkflowAgentStreamOptions<
    * });
    * ```
    */
-  writable?: WritableStream<ModelCallStreamPart<ToolSet>>;
+  writable?: WritableStream<ModelCallStreamPart>;
 
   /**
    * Whether to include raw chunks from the provider in the stream.
@@ -1569,9 +1588,7 @@ function addToolResultsToStep(
   const toolResults = toolOutputs.filter(
     result => result.type === 'tool-result',
   );
-  step.toolResults.push(
-    ...(toolResults as StepResult<ToolSet, any>['toolResults']),
-  );
+  step.toolResults.push(...toolResults);
   step.staticToolResults.push(
     ...(toolResults.filter(result => result.dynamic !== true) as StepResult<
       ToolSet,
@@ -1694,7 +1711,7 @@ export class WorkflowAgent<
    */
   public readonly id: string | undefined;
 
-  private model: LanguageModel;
+  private model: WorkflowAgentModel;
   /**
    * The tool set configured for this agent.
    */
@@ -1851,7 +1868,7 @@ export class WorkflowAgent<
     }
     return new DefaultGenerateTextResult({
       initialResponseMessages,
-      steps: data.steps as StepResult<TTools, TRuntimeContext>[],
+      steps: data.steps,
       totalUsage: data.totalUsage,
       output,
     }) as WorkflowAgentGenerateResult<TTools, TRuntimeContext, TOutput>;
@@ -1888,7 +1905,7 @@ export class WorkflowAgent<
     const { onFinish, onEnd = onFinish } = options;
 
     // Call prepareCall to transform parameters before the agent loop
-    let effectiveModel: LanguageModel = this.model;
+    let effectiveModel: WorkflowAgentModel = this.model;
     let effectiveInstructions =
       options.instructions ?? options.system ?? this.instructions;
     let effectivePrompt: string | Array<ModelMessage> | undefined =
@@ -1899,10 +1916,7 @@ export class WorkflowAgent<
       this.runtimeContext ??
       {}) as TRuntimeContext;
     let effectiveToolsContext: Record<string, Context | undefined> =
-      (options.toolsContext ?? this.toolsContext ?? {}) as unknown as Record<
-        string,
-        Context | undefined
-      >;
+      options.toolsContext ?? this.toolsContext ?? {};
     let effectiveToolChoiceFromPrepare = options.toolChoice ?? this.toolChoice;
     let effectiveToolCallConcurrency =
       options.toolCallConcurrency ?? this.toolCallConcurrency;
@@ -1955,19 +1969,15 @@ export class WorkflowAgent<
       if (prepared.instructions !== undefined)
         effectiveInstructions = prepared.instructions;
       if (prepared.messages !== undefined) {
-        effectiveMessages = prepared.messages as Array<ModelMessage>;
+        effectiveMessages = prepared.messages;
         effectivePrompt = undefined; // messages from prepareCall take precedence
       }
       if (prepared.runtimeContext !== undefined)
         effectiveRuntimeContext = prepared.runtimeContext;
       if (prepared.toolsContext !== undefined)
-        effectiveToolsContext = prepared.toolsContext as Record<
-          string,
-          Context | undefined
-        >;
+        effectiveToolsContext = prepared.toolsContext;
       if (prepared.toolChoice !== undefined)
-        effectiveToolChoiceFromPrepare =
-          prepared.toolChoice as ToolChoice<TBaseTools>;
+        effectiveToolChoiceFromPrepare = prepared.toolChoice;
       if (prepared.toolCallConcurrency !== undefined)
         effectiveToolCallConcurrency = prepared.toolCallConcurrency;
       // A stop condition from prepareCall replaces the default one, which then
@@ -2046,7 +2056,7 @@ export class WorkflowAgent<
       ...(effectivePrompt != null
         ? { prompt: effectivePrompt }
         : { messages: effectiveMessages! }),
-    } as Prompt);
+    });
     const workflowDownload: DownloadFunction = async requests =>
       requests.map(() => null);
     const sandbox = options.experimental_sandbox ?? this.experimentalSandbox;
@@ -2066,18 +2076,26 @@ export class WorkflowAgent<
     );
     const timeoutAt =
       totalTimeoutMs == null ? undefined : Date.now() + totalTimeoutMs;
-    const mergedOnToolExecutionStart = mergeCallbacks(
-      this.constructorOnToolExecutionStart as
-        | WorkflowAgentOnToolExecutionStartCallback<TTools>
-        | undefined,
-      options.onToolExecutionStart,
-    );
-    const mergedOnToolExecutionEnd = mergeCallbacks(
-      this.constructorOnToolExecutionEnd as
-        | WorkflowAgentOnToolExecutionEndCallback<TTools>
-        | undefined,
-      options.onToolExecutionEnd,
-    );
+    const mergedOnToolExecutionStart =
+      this.constructorOnToolExecutionStart != null ||
+      options.onToolExecutionStart != null
+        ? mergeCallbacks(
+            this.constructorOnToolExecutionStart as
+              | WorkflowAgentOnToolExecutionStartCallback<TTools>
+              | undefined,
+            options.onToolExecutionStart,
+          )
+        : undefined;
+    const mergedOnToolExecutionEnd =
+      this.constructorOnToolExecutionEnd != null ||
+      options.onToolExecutionEnd != null
+        ? mergeCallbacks(
+            this.constructorOnToolExecutionEnd as
+              | WorkflowAgentOnToolExecutionEndCallback<TTools>
+              | undefined,
+            options.onToolExecutionEnd,
+          )
+        : undefined;
 
     return {
       onEnd,
@@ -2205,6 +2223,22 @@ export class WorkflowAgent<
     // hardened generateText/streamText implementation. The collected approvals
     // are mapped to the flat shape used below; the original (nested) approval
     // is carried on `collected` for re-validation.
+    const lastMessage = prompt.messages.at(-1);
+    if (lastMessage?.role === 'tool') {
+      let approvalCount = 0;
+      for (const part of lastMessage.content) {
+        if (
+          part.type === 'tool-approval-response' &&
+          ++approvalCount > MAX_TOOL_APPROVAL_RESPONSES
+        ) {
+          throw new InvalidArgumentError({
+            parameter: 'messages',
+            value: approvalCount,
+            message: `At most ${MAX_TOOL_APPROVAL_RESPONSES} tool approval responses are allowed per call.`,
+          });
+        }
+      }
+    }
     const collectedApprovals = collectToolApprovals<ToolSet>({
       messages: prompt.messages,
     });
@@ -2236,14 +2270,29 @@ export class WorkflowAgent<
     // receives the approval on the next call. The discriminator is sourced
     // from the original `tool-call` part (matching how core's stream-text.ts
     // decides), not from the response part which may be missing the flag.
-    const providerExecutedApprovalIds = new Set<string>(
-      [
-        ...collectedApprovals.approvedToolApprovals,
-        ...collectedApprovals.deniedToolApprovals,
-      ]
-        .filter(collected => collected.toolCall.providerExecuted === true)
-        .map(collected => collected.approvalResponse.approvalId),
-    );
+    const providerExecutedApprovalIds = new Set<string>();
+    for (const { toolCall, approvalResponse } of [
+      ...collectedApprovals.approvedToolApprovals,
+      ...collectedApprovals.deniedToolApprovals,
+    ]) {
+      // Routing and the approval policy must agree on the execution flag
+      // before any call from the batch can run.
+      const providerExecuted: unknown = toolCall.providerExecuted;
+      if (
+        providerExecuted !== undefined &&
+        typeof providerExecuted !== 'boolean'
+      ) {
+        throw new InvalidArgumentError({
+          parameter: 'messages',
+          value: typeof providerExecuted,
+          message:
+            'Tool call "providerExecuted" must be a boolean when provided.',
+        });
+      }
+      if (providerExecuted === true) {
+        providerExecutedApprovalIds.add(approvalResponse.approvalId);
+      }
+    }
 
     if (approvedToolApprovals.length > 0 || deniedToolApprovals.length > 0) {
       const _toolResultMessages: ModelMessage[] = [];
@@ -2255,16 +2304,36 @@ export class WorkflowAgent<
         output: unknown;
       }> = [];
 
-      // Execute approved calls in model order with the same limit as new calls.
+      const getApprovalMessages = createToolCallbackMessages(
+        prompt.messages as unknown as LanguageModelV4Prompt,
+      );
+      // Replay is client-controlled, so bound concurrency even when new model
+      // calls have no configured limit.
+      // Execute approved calls in model order.
       const approvedResults = await mapWithConcurrency({
         items: approvedToolApprovals.filter(
           approval => !approval.providerExecuted,
         ),
-        concurrency: toolCallConcurrency,
-        abortSignal: effectiveAbortSignal,
+        concurrency: toolCallConcurrency ?? DEFAULT_APPROVAL_CONCURRENCY,
         execute: async approval => {
+          // Let in-flight calls settle and reach the normal pre-model abort
+          // handler instead of throwing from the concurrency worker. Each
+          // skipped call still needs a result to keep the history valid.
+          if (effectiveAbortSignal?.aborted) {
+            return {
+              modelResult: {
+                type: 'tool-result' as const,
+                toolCallId: approval.toolCallId,
+                toolName: approval.toolName,
+                output: {
+                  type: 'error-text' as const,
+                  value: 'Tool execution cancelled.',
+                },
+              },
+            };
+          }
           const tool = Object.prototype.hasOwnProperty.call(
-            this.tools as ToolSet,
+            this.tools,
             approval.toolName,
           )
             ? (this.tools as ToolSet)[approval.toolName]
@@ -2278,7 +2347,7 @@ export class WorkflowAgent<
               (tool.needsApproval != null && tool.needsApproval !== false) ||
               (
                 await resolveToolApproval<ToolSet, TRuntimeContext>({
-                  tools: this.tools as ToolSet,
+                  tools: this.tools,
                   toolApproval: toolApproval as
                     | ToolApprovalConfiguration<ToolSet, TRuntimeContext>
                     | undefined,
@@ -2292,10 +2361,9 @@ export class WorkflowAgent<
                       input: approval.input,
                     },
                     tool,
-                  ) as TypedToolCall<ToolSet>,
+                  ),
                   messages: prompt.messages,
-                  toolsContext:
-                    effectiveToolsContext as InferToolSetContext<ToolSet>,
+                  toolsContext: effectiveToolsContext,
                   runtimeContext: effectiveRuntimeContext,
                 })
               ).type !== 'not-applicable';
@@ -2341,20 +2409,17 @@ export class WorkflowAgent<
                 invalidToolApprovals,
               } = await validateApprovedToolApprovals({
                 approvedToolApprovals: [approval.collected],
-                tools: this.tools as ToolSet,
+                tools: this.tools,
                 toolApproval: toolApproval as
                   | ToolApprovalConfiguration<ToolSet, TRuntimeContext>
                   | undefined,
                 messages: prompt.messages,
-                toolsContext:
-                  effectiveToolsContext as InferToolSetContext<ToolSet>,
+                toolsContext: effectiveToolsContext,
                 runtimeContext: effectiveRuntimeContext,
                 // The approved input is the refined input, so revalidation
                 // has to refine the schema input again before comparing.
-                refineToolInput: (options.experimental_refineToolInput ??
-                  this.refineToolInput) as
-                  | ToolInputRefinement<ToolSet>
-                  | undefined,
+                refineToolInput:
+                  options.experimental_refineToolInput ?? this.refineToolInput,
               });
 
               if (invalidToolApprovals.length > 0) {
@@ -2396,8 +2461,8 @@ export class WorkflowAgent<
                 toolName: approval.toolName,
                 input: approval.input,
               },
-              this.tools as ToolSet,
-              prompt.messages as unknown as LanguageModelV4Prompt,
+              this.tools,
+              getApprovalMessages,
               effectiveToolsContext,
               0,
               sandbox,
@@ -2448,7 +2513,7 @@ export class WorkflowAgent<
       const cleanedMessages: ModelMessage[] = [];
       for (const msg of prompt.messages) {
         if (msg.role === 'assistant' && Array.isArray(msg.content)) {
-          const filtered = (msg.content as any[]).filter(
+          const filtered = msg.content.filter(
             (p: any) =>
               p.type !== 'tool-approval-request' ||
               providerExecutedApprovalIds.has(p.approvalId),
@@ -2457,7 +2522,7 @@ export class WorkflowAgent<
             cleanedMessages.push({ ...msg, content: filtered });
           }
         } else if (msg.role === 'tool') {
-          const filtered = (msg.content as any[]).flatMap((p: any) => {
+          const filtered = msg.content.flatMap((p: any) => {
             if (p.type !== 'tool-approval-response') {
               return [p];
             }
@@ -2488,7 +2553,7 @@ export class WorkflowAgent<
         cleanedMessages.push({
           role: 'tool',
           content: toolResultContent,
-        } as ModelMessage);
+        });
       }
 
       prompt.messages = cleanedMessages;
@@ -2609,7 +2674,7 @@ export class WorkflowAgent<
             activeTools: effectiveActiveTools,
           }) ?? this.tools)
         : this.tools;
-    const effectiveModelInfo = getModelInfo(effectiveModel);
+    const effectiveModelInfo = getWorkflowAgentModelInfo(effectiveModel);
 
     // Initialize context
     let runtimeContext: TRuntimeContext = effectiveRuntimeContext;
@@ -2663,7 +2728,7 @@ export class WorkflowAgent<
     async function executeToolWithCallbacks(
       toolCall: { toolCallId: string; toolName: string; input: unknown },
       tools: ToolSet,
-      messages: LanguageModelV4Prompt,
+      getMessages: () => ModelMessage[],
       perToolContexts: Record<string, Context | undefined>,
       currentStepNumber: number = 0,
       stepSandbox?: SandboxSession,
@@ -2683,20 +2748,23 @@ export class WorkflowAgent<
             toolsContext: perToolContexts,
           })
         : undefined;
-      const modelMessages = getToolCallbackMessages(messages);
 
       if (mergedOnToolExecutionStart) {
         await mergedOnToolExecutionStart({
           toolCall: toolCallEvent,
           stepNumber: currentStepNumber,
-          messages: modelMessages,
+          messages: getMessages(),
           toolContext: resolvedContext,
         } as WorkflowAgentToolExecutionStartEvent<TTools>);
       }
+      // Restricted telemetry has no-op wrappers even without integrations.
+      // The getter is evaluated only when a real integration consumes the event.
       await telemetryDispatcher.onToolExecutionStart?.({
         toolCall: toolCallEvent,
         stepNumber: currentStepNumber,
-        messages: modelMessages,
+        get messages() {
+          return getMessages();
+        },
         toolContext: resolvedContext as
           | InferToolSetContext<TTools>[keyof InferToolSetContext<TTools>]
           | undefined,
@@ -2711,7 +2779,7 @@ export class WorkflowAgent<
             tools,
             // The arguments of a tool that is a workflow step are stored as
             // the step input, so the conversation is only passed when wanted.
-            includeMessagesInToolExecution ? modelMessages : [],
+            includeMessagesInToolExecution ? getMessages() : [],
             resolvedContext,
             effectiveAbortSignal,
             workflowDownload,
@@ -2732,7 +2800,7 @@ export class WorkflowAgent<
             toolCall: toolCallEvent,
             stepNumber: currentStepNumber,
             durationMs,
-            messages: modelMessages,
+            messages: getMessages(),
             toolContext: resolvedContext,
             success: false,
             error: err,
@@ -2742,7 +2810,9 @@ export class WorkflowAgent<
           toolCall: toolCallEvent,
           stepNumber: currentStepNumber,
           durationMs,
-          messages: modelMessages,
+          get messages() {
+            return getMessages();
+          },
           toolContext: resolvedContext as
             | InferToolSetContext<TTools>[keyof InferToolSetContext<TTools>]
             | undefined,
@@ -2759,7 +2829,7 @@ export class WorkflowAgent<
             toolCall: toolCallEvent,
             stepNumber: currentStepNumber,
             durationMs,
-            messages: modelMessages,
+            messages: getMessages(),
             toolContext: resolvedContext,
             success: false,
             error: result.rawOutput,
@@ -2769,7 +2839,7 @@ export class WorkflowAgent<
             toolCall: toolCallEvent,
             stepNumber: currentStepNumber,
             durationMs,
-            messages: modelMessages,
+            messages: getMessages(),
             toolContext: resolvedContext,
             success: true,
             output: result.rawOutput,
@@ -2781,7 +2851,9 @@ export class WorkflowAgent<
           toolCall: toolCallEvent,
           stepNumber: currentStepNumber,
           durationMs,
-          messages: modelMessages,
+          get messages() {
+            return getMessages();
+          },
           toolContext: resolvedContext as
             | InferToolSetContext<TTools>[keyof InferToolSetContext<TTools>]
             | undefined,
@@ -2793,7 +2865,9 @@ export class WorkflowAgent<
           toolCall: toolCallEvent,
           stepNumber: currentStepNumber,
           durationMs,
-          messages: modelMessages,
+          get messages() {
+            return getMessages();
+          },
           toolContext: resolvedContext as
             | InferToolSetContext<TTools>[keyof InferToolSetContext<TTools>]
             | undefined,
@@ -2807,7 +2881,7 @@ export class WorkflowAgent<
     const recordProviderExecutedToolTelemetry = async (
       toolCall: { toolCallId: string; toolName: string; input: unknown },
       result: WorkflowToolExecutionResult,
-      messages: LanguageModelV4Prompt,
+      getMessages: () => ModelMessage[],
       currentStepNumber: number,
     ) => {
       const toolCallEvent: ToolCall = {
@@ -2816,12 +2890,13 @@ export class WorkflowAgent<
         toolName: toolCall.toolName,
         input: toolCall.input,
       };
-      const modelMessages = getToolCallbackMessages(messages);
 
       await telemetryDispatcher.onToolExecutionStart?.({
         toolCall: toolCallEvent,
         stepNumber: currentStepNumber,
-        messages: modelMessages,
+        get messages() {
+          return getMessages();
+        },
         toolContext: undefined,
       });
 
@@ -2829,7 +2904,9 @@ export class WorkflowAgent<
         toolCall: toolCallEvent,
         stepNumber: currentStepNumber,
         durationMs: 0,
-        messages: modelMessages,
+        get messages() {
+          return getMessages();
+        },
         toolContext: undefined,
         ...(result.isError
           ? {
@@ -2865,7 +2942,7 @@ export class WorkflowAgent<
       mode,
       include: options.include,
       model: effectiveModel,
-      tools: effectiveTools as ToolSet,
+      tools: effectiveTools,
       writable: options.writable,
       streamOutbox,
       prompt: modelPrompt,
@@ -2882,8 +2959,8 @@ export class WorkflowAgent<
           | PrepareStepCallback<ToolSet, TRuntimeContext>
           | undefined)) as any,
       generationSettings: mergedGenerationSettings,
-      toolChoice: effectiveToolChoice as ToolChoice<ToolSet>,
-      toolOrder: effectiveToolOrderFromPrepare as ToolOrder<ToolSet>,
+      toolChoice: effectiveToolChoice,
+      toolOrder: effectiveToolOrderFromPrepare,
       runtimeContext,
       toolsContext,
       telemetry: effectiveTelemetry,
@@ -2898,8 +2975,8 @@ export class WorkflowAgent<
       repairToolCall: (options.repairToolCall ??
         options.experimental_repairToolCall ??
         this.repairToolCall) as ToolCallRepairFunction<ToolSet> | undefined,
-      refineToolInput: (options.experimental_refineToolInput ??
-        this.refineToolInput) as ToolInputRefinement<ToolSet> | undefined,
+      refineToolInput:
+        options.experimental_refineToolInput ?? this.refineToolInput,
       download,
       responseFormat: await (options.output ?? this.output)?.responseFormat,
       experimental_sandbox: sandbox,
@@ -2925,7 +3002,7 @@ export class WorkflowAgent<
 
         const {
           toolCalls,
-          tools: stepTools = effectiveTools as ToolSet,
+          tools: stepTools = effectiveTools,
           messages: iterMessages,
           step,
           runtimeContext: yieldedRuntimeContext,
@@ -2947,6 +3024,7 @@ export class WorkflowAgent<
               });
           }
         }
+        const getStepToolMessages = createToolCallbackMessages(iterMessages);
         const capturedProviderToolResults =
           providerExecutedToolResults ??
           new Map<string, ProviderExecutedToolResult>();
@@ -3020,9 +3098,8 @@ export class WorkflowAgent<
                 // execution: the system prompt and the assistant response that
                 // contains the call are excluded, so calls from the current
                 // response that have not run cannot count as history.
-                messages: getToolCallbackMessages(iterMessages),
-                toolsContext:
-                  toolsContext as unknown as InferToolSetContext<ToolSet>,
+                messages: getStepToolMessages(),
+                toolsContext: toolsContext,
                 runtimeContext,
               }),
             ),
@@ -3101,7 +3178,7 @@ export class WorkflowAgent<
                 executeToolWithCallbacks(
                   toolCall,
                   stepTools,
-                  iterMessages,
+                  getStepToolMessages,
                   toolsContext,
                   currentStepNumber,
                   toolExecutionSandbox,
@@ -3136,7 +3213,7 @@ export class WorkflowAgent<
                       recordProviderExecutedToolTelemetry(
                         toolCall,
                         result,
-                        iterMessages,
+                        getStepToolMessages,
                         currentStepNumber,
                       ),
                     ],
@@ -3264,7 +3341,7 @@ export class WorkflowAgent<
             const publicResponseMessages = addApprovalRequestsToMessages(
               mode === 'generate'
                 ? toModelResponseMessages(responseMessages)
-                : (responseMessages as unknown as ModelMessage[]),
+                : responseMessages,
               [
                 ...approvalMessages,
                 ...automaticApprovalMessages,
@@ -3282,7 +3359,7 @@ export class WorkflowAgent<
 
             // Approval requests are public conversation data, not provider
             // prompt parts. The next invocation consumes them before conversion.
-            const messages = (
+            const messages =
               publicResponseMessages === responseMessages
                 ? iterMessages
                 : [
@@ -3291,8 +3368,7 @@ export class WorkflowAgent<
                       iterMessages.length - responseMessages.length,
                     ),
                     ...publicResponseMessages,
-                  ]
-            ) as ModelMessage[];
+                  ];
             const lastStep = steps[steps.length - 1];
             const totalUsage = aggregateUsage(steps);
             const finishReason = lastStep?.finishReason ?? 'other';
@@ -3369,7 +3445,7 @@ export class WorkflowAgent<
                   executeToolWithCallbacks(
                     toolCall,
                     stepTools,
-                    iterMessages,
+                    getStepToolMessages,
                     toolsContext,
                     currentStepNumber,
                     toolExecutionSandbox,
@@ -3404,7 +3480,7 @@ export class WorkflowAgent<
                     recordProviderExecutedToolTelemetry(
                       toolCall,
                       result,
-                      iterMessages,
+                      getStepToolMessages,
                       currentStepNumber,
                     ),
                   ],
@@ -3580,8 +3656,7 @@ export class WorkflowAgent<
     }
 
     // Use the final messages from the iterator, or fall back to standardized messages
-    const messages = (finalMessages ??
-      prompt.messages) as unknown as ModelMessage[];
+    const messages = finalMessages ?? prompt.messages;
 
     // Parse structured output if output is specified (stream-level overrides constructor default)
     const effectiveOutput = (options.output ?? this.output) as
@@ -3685,15 +3760,6 @@ export class WorkflowAgent<
   }
 }
 
-function getModelInfo(model: LanguageModel): {
-  provider: string;
-  modelId: string;
-} {
-  return typeof model === 'string'
-    ? { provider: model.split('/')[0] ?? 'gateway', modelId: model }
-    : { provider: model.provider, modelId: model.modelId };
-}
-
 /**
  * Telemetry recorded during a durable run, reported when the run ends.
  */
@@ -3759,7 +3825,7 @@ function approvalRequestParts(
     signature?: string;
     inputSchemaInput?: unknown;
   }>,
-): Array<ModelCallStreamPart<ToolSet>> {
+): Array<ModelCallStreamPart> {
   return approvalRequests.map(request => ({
     type: 'tool-approval-request',
     approvalId: request.approvalId,
@@ -3892,7 +3958,7 @@ function toolResultParts(
     output: unknown;
     isError: boolean;
   }>,
-): Array<ModelCallStreamPart<ToolSet>> {
+): Array<ModelCallStreamPart> {
   return results.map(
     r =>
       (r.isError
@@ -3909,7 +3975,7 @@ function toolResultParts(
             toolName: r.toolName,
             input: r.input,
             output: r.output,
-          }) as ModelCallStreamPart<ToolSet>,
+          }) as ModelCallStreamPart,
   );
 }
 
@@ -3918,7 +3984,7 @@ function toolResultParts(
  */
 function toolOutputDeniedParts(
   deniedResults: Array<{ toolCallId: string }>,
-): Array<ModelCallStreamPart<ToolSet>> {
+): Array<ModelCallStreamPart> {
   return deniedResults.map(result => ({
     type: 'tool-output-denied',
     toolCallId: result.toolCallId,
@@ -4072,21 +4138,6 @@ function createInvalidToolResult(toolCall: {
       value: getErrorMessage(toolCall.error),
     },
   };
-}
-
-/**
- * Returns the conversation that tools and tool callbacks receive. Like in
- * `generateText` and `streamText`, it contains neither the system prompt nor
- * the assistant message with the tool call that is being executed.
- */
-function getToolCallbackMessages(
-  messages: LanguageModelV4Prompt,
-): ModelMessage[] {
-  const withoutAssistantToolCall =
-    messages.at(-1)?.role === 'assistant' ? messages.slice(0, -1) : messages;
-  return withoutAssistantToolCall.filter(
-    message => message.role !== 'system',
-  ) as unknown as ModelMessage[];
 }
 
 function isAsyncIterable(value: unknown): value is AsyncIterable<unknown> {

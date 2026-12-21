@@ -30,7 +30,7 @@ async function steps(runId: string) {
     .map(step => ({
       // `step//./src/do-stream-step//doStreamStep` -> `doStreamStep`
       name: step.stepName.split('/').at(-1)!,
-      args: (step.input as unknown as { args: any[] }).args,
+      args: (step.input as { args: any[] }).args,
     }));
 }
 

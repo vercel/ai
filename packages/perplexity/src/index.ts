@@ -17,3 +17,5 @@ export type {
   PerplexityDecisionModelId,
   PerplexityDecisionModelOptions,
 } from './perplexity-decision-model-options';
+
+export { perplexityModelCapabilities } from './perplexity-model-capabilities';

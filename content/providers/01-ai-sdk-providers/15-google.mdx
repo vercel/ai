@@ -197,6 +197,11 @@ The following optional provider options are available for Google models:
   Optional. The name of the cached content used as context to serve the prediction.
   Format: cachedContents/\{cachedContent\}
 
+- **cacheControl** _\{ mode: 'OFF' \}_
+
+  Optional. Controls request-level context caching behavior.
+  Set `{ mode: 'OFF' }` to opt out of implicit cache writes on the request.
+
 - **structuredOutputs** _boolean_
 
   Optional. Enable structured output. Default is true.
@@ -219,6 +224,11 @@ The following optional provider options are available for Google models:
     - `HARM_CATEGORY_HARASSMENT`
     - `HARM_CATEGORY_SEXUALLY_EXPLICIT`
     - `HARM_CATEGORY_CIVIC_INTEGRITY`
+    - `HARM_CATEGORY_JAILBREAK`
+    - `HARM_CATEGORY_IMAGE_HATE` (Vertex AI only)
+    - `HARM_CATEGORY_IMAGE_DANGEROUS_CONTENT` (Vertex AI only)
+    - `HARM_CATEGORY_IMAGE_HARASSMENT` (Vertex AI only)
+    - `HARM_CATEGORY_IMAGE_SEXUALLY_EXPLICIT` (Vertex AI only)
 
   - **threshold** _string_
 
@@ -239,7 +249,7 @@ The following optional provider options are available for Google models:
   - **thinkingLevel** _'minimal' | 'low' | 'medium' | 'high' | 'xhigh'_
 
     Optional. Controls the thinking depth for Gemini 3 and later models. Gemini 3.1 Pro supports 'low', 'medium', and 'high', Gemini 3 Pro supports 'low' and 'high', while Gemini 3 Flash supports all four levels: 'minimal', 'low', 'medium', and 'high'.
-    Gemini 4 Hydrogen and Gemini 4 Neon support 'low', 'medium', 'high', and 'xhigh'. The 'xhigh' level is only supported by Hydrogen and Neon.
+    Gemini 4 Hydrogen and Gemini 4 Neon support 'low', 'medium', 'high', and 'xhigh'. Gemini Helium (`gemini-helium`) also supports 'minimal' and defaults to 'high'.
 
   - **thinkingBudget** _number_
 
@@ -607,6 +617,39 @@ const result = await generateText({
 });
 ```
 
+For agentic video understanding with `google(...)`, set `mediaProcessing: 'AGENTIC'` on the video file part using `GoogleFilePartOptions` (use `'STATIC'` for fixed-rate sampling). Instead of sampling the entire video up front, supported Gemini models dynamically navigate the timeline and inspect the frames, transcripts, or audio needed for the prompt:
+
+```ts
+import { google, type GoogleFilePartOptions } from '@ai-sdk/google';
+import { generateText } from 'ai';
+import fs from 'node:fs';
+
+const result = await generateText({
+  model: google('gemini-3.8-flash'),
+  messages: [
+    {
+      role: 'user',
+      content: [
+        {
+          type: 'file',
+          data: fs.readFileSync('./data/video.mp4'),
+          mediaType: 'video/mp4',
+          providerOptions: {
+            google: {
+              mediaProcessing: 'AGENTIC',
+            } satisfies GoogleFilePartOptions,
+          },
+        },
+        {
+          type: 'text',
+          text: 'Identify the three most important moments in this video.',
+        },
+      ],
+    },
+  ],
+});
+```
+
 <Note>
   The AI SDK will automatically download URLs if you pass them as data, except
   for `https://generativelanguage.googleapis.com/v1beta/files/` and YouTube
@@ -931,11 +974,11 @@ const urlContextMetadata = metadata?.urlContextMetadata;
 
 The URL context metadata includes detailed information about how the model used the URL context to generate the response. Here are the available fields:
 
-- **`urlMetadata`** (`{ retrievedUrl: string; urlRetrievalStatus: string; }[] | null`)
+- **`urlMetadata`** (`{ retrievedUrl: string; urlRetrievalStatus?: string | null; }[] | null`)
   - Array of URL context metadata
   - Each object includes:
     - **`retrievedUrl`**: The URL of the context
-    - **`urlRetrievalStatus`**: The status of the URL retrieval
+    - **`urlRetrievalStatus`**: Optional status of the URL retrieval
 
 Example response:
 
@@ -1192,6 +1235,79 @@ for (const file of result.files) {
   Models](#gemini-image-models) for details.
 </Note>
 
+#### Image options
+
+On models that support them (such as `gemini-nano-banana-3`), `imageConfig` also accepts:
+
+- **background**: `'AUTO' | 'TRANSPARENT' | 'OPAQUE'`. `TRANSPARENT` returns an RGBA PNG; it requires PNG output.
+- **task**: `'UPSCALE' | 'SVG_LAYERING'`. `UPSCALE` enlarges the input images to `imageSize` without changing their content (send images only, no text prompt). `SVG_LAYERING` returns a layered SVG (`image/svg+xml`) and a flattened PNG preview.
+- **imageSize**: `'8K'`, in addition to the sizes above.
+
+```ts
+import { google, type GoogleLanguageModelOptions } from '@ai-sdk/google';
+import { generateText } from 'ai';
+
+const result = await generateText({
+  model: google('gemini-nano-banana-3'),
+  prompt: 'A brass steampunk compass game icon with crisp silhouette edges.',
+  providerOptions: {
+    google: {
+      responseModalities: ['TEXT', 'IMAGE'],
+      imageConfig: { background: 'TRANSPARENT', imageSize: '2K' },
+    } satisfies GoogleLanguageModelOptions,
+  },
+});
+```
+
+To limit an edit to a mask, send the image to edit and a binary PNG mask of the same size as file parts, and mark them with `imageMetadata`. Only the white pixels of the mask change.
+
+```ts
+import {
+  google,
+  type GoogleFilePartOptions,
+  type GoogleLanguageModelOptions,
+} from '@ai-sdk/google';
+import { generateText } from 'ai';
+import { readFileSync } from 'node:fs';
+
+const result = await generateText({
+  model: google('gemini-nano-banana-3'),
+  messages: [
+    {
+      role: 'user',
+      content: [
+        {
+          type: 'file',
+          data: readFileSync('lounge.png'),
+          mediaType: 'image/png',
+          providerOptions: {
+            google: {
+              imageMetadata: { referenceType: 'BASE_IMAGE' },
+            } satisfies GoogleFilePartOptions,
+          },
+        },
+        {
+          type: 'file',
+          data: readFileSync('lounge-mask.png'),
+          mediaType: 'image/png',
+          providerOptions: {
+            google: {
+              imageMetadata: { referenceType: 'MASK' },
+            } satisfies GoogleFilePartOptions,
+          },
+        },
+        { type: 'text', text: 'Add a pink flamingo floating in the pool.' },
+      ],
+    },
+  ],
+  providerOptions: {
+    google: {
+      responseModalities: ['TEXT', 'IMAGE'],
+    } satisfies GoogleLanguageModelOptions,
+  },
+});
+```
+
 ### Safety Ratings
 
 The safety ratings provide insight into the safety of the model's response.
@@ -1289,31 +1405,35 @@ will still validate the response against the schema in `Output.object`.
 
 ### Model Capabilities
 
+Use `googleModelCapabilities(modelId)` from `@ai-sdk/google` to look up a model's
+declared capabilities and provider options, grouped by endpoint.
+
+Capability details not declared in the catalog are omitted.
+
 {/* model-capabilities:google-language:start */}
 
-| Model                                 | Image Input | Object Generation | Tool Usage | Tool Streaming | Google Search | URL Context |
-| ------------------------------------- | ----------- | ----------------- | ---------- | -------------- | ------------- | ----------- |
-| `gemini-nano-banana-2.1`              | <Check />   | <Cross />         | <Cross />  | <Cross />      | <Check />     | <Cross />   |
-| `gemini-4-argon`                      | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
-| `gemini-4-carbon`                     | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
-| `gemini-4-hydrogen`                   | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
-| `gemini-4-neon`                       | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
-| `gemini-3.8-flash`                    | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
-| `gemini-3.7-flash`                    | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
-| `gemini-3.6-flash`                    | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
-| `gemini-3.5-flash`                    | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
-| `gemini-3.5-flash-lite`               | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
-| `gemini-3.1-pro-preview`              | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
-| `gemini-3.1-flash-image-preview`      | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
-| `gemini-3.1-flash-lite-preview`       | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
-| `gemini-3-pro-preview`                | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
-| `gemini-3-pro-image-preview`          | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
-| `gemini-3-flash-preview`              | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
-| `gemini-2.5-pro`                      | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
-| `gemini-2.5-flash`                    | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
-| `gemini-2.5-flash-lite`               | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
-| `gemini-2.5-flash-lite-preview-06-17` | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
-| `gemini-2.0-flash`                    | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
+| Model                            | Image Input | Object Generation | Tool Usage | Tool Streaming | Google Search | URL Context |
+| -------------------------------- | ----------- | ----------------- | ---------- | -------------- | ------------- | ----------- |
+| `gemini-nano-banana-3`           | <Check />   | <Cross />         | <Cross />  | <Cross />      | <Check />     | <Cross />   |
+| `gemini-nano-banana-2.1`         | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Cross />   |
+| `gemini-4-argon`                 | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
+| `gemini-4-carbon`                | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
+| `gemini-4-hydrogen`              | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
+| `gemini-helium`                  | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
+| `gemini-4-neon`                  | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
+| `gemini-3.8-flash`               | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
+| `gemini-3.7-flash`               | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
+| `gemini-3.6-flash`               | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
+| `gemini-3.5-flash`               | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
+| `gemini-3.5-flash-lite`          | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
+| `gemini-3.1-pro-preview`         | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
+| `gemini-3.1-flash-image-preview` | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Cross />   |
+| `gemini-3.1-flash-lite-preview`  | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
+| `gemini-3-pro-image-preview`     | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Cross />   |
+| `gemini-3-flash-preview`         | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
+| `gemini-2.5-pro`                 | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
+| `gemini-2.5-flash`               | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
+| `gemini-2.5-flash-lite`          | <Check />   | <Check />         | <Check />  | <Check />      | <Check />     | <Check />   |
 
 {/* model-capabilities:google-language:end */}
 
@@ -1419,6 +1539,143 @@ contains no text. For payloads without this marker, response completion and
 interruption provide fallback boundaries. These fallback boundaries cannot
 unambiguously associate all delayed transcription fragments. Input item IDs use
 their own sequence and need not match the model's response IDs.
+
+### Video Input
+
+Gemini Live models accept camera or screen frames alongside audio. Send each
+frame with the `input-video-append` client event; the provider forwards it as
+realtime video input:
+
+```ts
+await realtime.sendEvent({
+  type: 'input-video-append',
+  frame: jpegBase64,
+  mediaType: 'image/jpeg',
+});
+```
+
+Send about one frame per second. Google drops frames sent faster than that.
+
+### Gemini Live Interactions API
+
+`gemini-live-1` and `gemini-live-duplex-1` run on the
+[Live Interactions API](https://aistudio.google.com/docs/live-api/live-interactions).
+Select it with the second argument of `.experimental_realtime()`:
+
+```ts
+import { google } from '@ai-sdk/google';
+
+// Turn-based conversation with barge-in (default)
+const live = google.experimental_realtime('gemini-live-1', {
+  api: 'interactions',
+});
+
+// Full-duplex conversation: overlapping audio, no turn boundaries
+const duplex = google.experimental_realtime('gemini-live-duplex-1', {
+  api: 'interactions',
+  conversation: 'continuous',
+});
+```
+
+Without `api: 'interactions'`, `.experimental_realtime()` returns the Gemini Live
+API model shown above.
+
+Live Interactions models support [server-owned connections](/docs/ai-sdk-core/realtime#server-owned-connections)
+over WebSocket: `getServerWebSocketConfig()` returns the
+`/v1beta/interactions/live` endpoint with your API key header. Use one model
+instance per connection, because the first `session-update` creates the
+interaction and later ones update it. `session-close` completes the interaction,
+and the server confirms with a `session-closed` event.
+
+[`experimental_connectRealtime`](/docs/reference/ai-sdk-core/connect-realtime)
+handles the socket for you:
+
+```ts
+import { google } from '@ai-sdk/google';
+import { experimental_connectRealtime as connectRealtime } from 'ai';
+import { WebSocket } from 'ws';
+
+const session = await connectRealtime({
+  model: google.experimental_realtime('gemini-live-duplex-1', {
+    api: 'interactions',
+    conversation: 'continuous',
+  }),
+  sessionConfig: { voice: 'Kore' },
+  webSocket: WebSocket,
+});
+
+await session.send({
+  type: 'input-video-append',
+  frame: jpegBase64,
+  mediaType: 'image/jpeg',
+});
+
+for await (const event of session.events) {
+  if (event.type === 'audio-chunk') playAudio(event.delta);
+}
+```
+
+Configure the session with the normalized session config and
+`providerOptions.google`:
+
+```ts
+import {
+  google,
+  type Experimental_GoogleInteractionsRealtimeModelOptions as GoogleInteractionsRealtimeModelOptions,
+} from '@ai-sdk/google';
+
+const sessionConfig = {
+  instructions: 'You are a concise voice assistant.',
+  voice: 'Kore',
+  providerOptions: {
+    google: {
+      language: 'en-US',
+      googleSearch: true,
+      thinkingConfig: { thinkingLevel: 'low' },
+    } satisfies GoogleInteractionsRealtimeModelOptions,
+  },
+};
+```
+
+The following provider options are available:
+
+- **language** _string_
+
+  Speech language sent with the voice, for example `en-US`.
+
+- **googleSearch** _boolean_
+
+  Adds the built-in Google Search tool to the session.
+
+- **thinkingConfig.thinkingLevel** _'minimal' | 'low' | 'medium' | 'high'_
+
+  Background reasoning depth. `gemini-live-1` defaults to `minimal`;
+  `gemini-live-duplex-1` defaults to `medium` and rejects `minimal`.
+
+The two conversation modes differ:
+
+| Capability                     | `turn-based` (`gemini-live-1`)            | `continuous` (`gemini-live-duplex-1`) |
+| ------------------------------ | ----------------------------------------- | ------------------------------------- |
+| Model audio events             | `audio-delta` / `audio-done` per response | `audio-chunk`                         |
+| Text input                     | Supported                                 | Not supported                         |
+| Manual turn detection          | `turnDetection: { type: 'disabled' }`     | Not supported                         |
+| Mid-session `session-update`   | `instructions` and `tools`                | Custom function `tools` only          |
+| Session time (`session-usage`) | Not reported                              | Cumulative seconds                    |
+
+With manual turn detection, `input-audio-clear` starts a user turn and
+`input-audio-commit` ends it. Turns are delimited by
+`interaction.status_update`: `in_progress` emits `response-created`, and
+`idle` (or another final status) emits `response-done`. Token usage reported in
+`usage_update` events is summed onto that turn's `response-done`. Continuous
+conversations report cumulative session seconds as `session-usage` events and
+on `session-closed`. Other provider events, such as
+`interaction.requires_reconnection` and `step.*`, are emitted as `custom`
+events with the original payload in `raw`.
+
+Over WebSocket, `gemini-live-duplex-1` needs a continuous audio stream: keep
+sending audio (silence when the user is quiet) until you close the session.
+WebRTC and browser client secrets for the Live Interactions API are not
+supported yet.
 
 ### Live Translation
 
@@ -1602,7 +1859,7 @@ const { text } = await generateText({
 ```
 
 The provider maps `reasoning` to `generation_config.thinking_level` using the
-model's supported levels. `xhigh` is supported only by Gemini 4 Hydrogen and Gemini 4 Neon.
+model's supported levels. `xhigh` is supported by Gemini Helium, Gemini 4 Hydrogen, and Gemini 4 Neon.
 Unsupported levels fall back to a supported level with a compatibility warning;
 `none` maps to the lowest supported level. Models without thinking-level
 support and agent calls emit a warning and omit the setting. Omitting `reasoning`
@@ -1868,6 +2125,48 @@ const turn2 = await generateText({
 });
 ```
 
+### Mid-conversation system instructions
+
+The [Interactions API](https://ai.google.dev/gemini-api/docs/mid-conversation-instructions)
+supports adding instructions without changing the cached prefix on
+`gemini-4-carbon`, `gemini-4-neon`, and `gemini-4-hydrogen` model interactions.
+Place a trusted system message directly before a user message:
+
+```ts
+import { google } from '@ai-sdk/google';
+import { generateText } from 'ai';
+
+const result = await generateText({
+  model: google.interactions('gemini-4-hydrogen'),
+  instructions: 'Answer briefly.',
+  allowSystemInMessages: true,
+  messages: [
+    { role: 'user', content: 'Say hello.' },
+    { role: 'assistant', content: 'Hello!' },
+    { role: 'system', content: 'From now on, answer only in Spanish.' },
+    { role: 'user', content: 'Say hello again.' },
+  ],
+});
+```
+
+Later system messages become `system_input` steps; baseline `instructions` stay
+separate. With `previousInteractionId` and only the new turn, mark the system
+message with `providerOptions: { google: { systemInput: true } }`. These message
+options are typed as `GoogleInteractionsSystemMessageOptions`.
+
+To update function tools, set `addedTools: ['escalate']` and
+`removedTools: ['refund']` in the same message's Google provider options. Keep
+all referenced functions registered and active in the SDK. Set
+`providerOptions.google.omitFromRequestTools: true` on newly introduced tools
+(typed with `GoogleInteractionsToolOptions`) and keep the original top-level
+tools list unchanged on later requests. Use automatic tool choice; Google's
+`tool_choice` only controls the original tools, and `toolChoice: 'none'` rejects
+updates.
+
+Updates require text or tool changes and a following non-empty user message;
+consecutive updates are combined. This preview is limited to `v1beta` model
+interactions and supports only function tool updates.
+
 ### File slicing
 
 Gemini can load only the part of a file that a prompt needs. File slicing
@@ -1941,7 +2240,12 @@ The Interactions options are:
 - **resolution**: `'low' | 'medium' | 'high'`. Overrides the
   call-level `mediaResolution` for this file. Page images use approximately
   280, 560, or 1,120 tokens per page and default to `'medium'`.
-- **processing**: `'agentic'`, `'static'`, or a static configuration object.
+- **processing**: `'auto'`, `'agentic'`, `'static'`, or a static configuration object.
+  On Gemini Helium, set `processing: 'auto'` for short videos to use static processing
+  and long videos to use agentic processing. With `google(...)`, use `mediaProcessing: 'AUTO'`.
+  For PDFs, Helium defaults to rendered pages only. Use
+  `processing: { type: 'static', pageOptions: { contentLayers: ['page_image', 'page_text'] } }`
+  to include embedded text.
   Static selection objects require `type: 'static'`.
 - **processing.pageOptions**: `startPage`, `endPage`, and `contentLayers`
   (`'page_text'`, `'page_image'`, or both). Page numbers are 1-based and
@@ -2015,7 +2319,8 @@ metadata objects and uppercase content-layer names:
 Set `mediaResolution: { level: 'MEDIA_RESOLUTION_HIGH' }` on the same file
 options object to control document, spreadsheet, or video rendering. File
 parts accept `MEDIA_RESOLUTION_LOW`, `MEDIA_RESOLUTION_MEDIUM`, and
-`MEDIA_RESOLUTION_HIGH`; documents do not support ultra-high resolution.
+`MEDIA_RESOLUTION_HIGH`; documents do not support ultra-high resolution. For
+video parts, you can also set `mediaProcessing` to `'AGENTIC'` or `'STATIC'`.
 
 ```ts
 import { type GoogleFilePartOptions } from '@ai-sdk/google';
@@ -2103,6 +2408,12 @@ loads the transcripts, frames, or audio needed for the prompt.
 Set `processing: 'agentic'` in the Google provider options of an individual
 video file part. You can validate the per-file options with
 `GoogleInteractionsVideoOptions`:
+
+<Note>
+  `processing: 'agentic'` applies to `google.interactions(...)` only. When using
+  `google(...)` (the GenerateContent API, including through AI Gateway), set
+  `mediaProcessing: 'AGENTIC'` with `GoogleFilePartOptions` instead.
+</Note>
 
 ```ts
 import { google, type GoogleInteractionsVideoOptions } from '@ai-sdk/google';
@@ -2391,6 +2702,124 @@ const turn2 = await generateText({
       previousInteractionId: interactionId,
     } satisfies GoogleLanguageModelInteractionsOptions,
   },
+});
+```
+
+#### Transparent backgrounds
+
+On models that support it (such as `gemini-nano-banana-3`), set `background`
+on the image entry: `'transparent'` returns an RGBA PNG, `'opaque'` forces an
+opaque background, and `'auto'` (the default) lets the model decide from the
+prompt and input images. A transparent background requires PNG output, so
+leave `mimeType` unset or set it to `'image/png'`. The image entry also accepts
+`imageSize: '8K'` on those models.
+
+```ts
+import {
+  google,
+  type GoogleLanguageModelInteractionsOptions,
+} from '@ai-sdk/google';
+import { generateText } from 'ai';
+
+const result = await generateText({
+  model: google.interactions('gemini-nano-banana-3'),
+  prompt: 'A brass steampunk compass game icon with crisp silhouette edges.',
+  providerOptions: {
+    google: {
+      responseFormat: [
+        { type: 'image', background: 'transparent', imageSize: '2K' },
+      ],
+    } satisfies GoogleLanguageModelInteractionsOptions,
+  },
+});
+```
+
+#### Upscaling and layered SVG
+
+`imageTask` selects an image task, sent as
+`generation_config.image_config.task`:
+
+- **upscale**: enlarges each input image to the image entry's `imageSize`
+  (`'2K'`, `'4K'`, or `'8K'`) without changing its content, one output image
+  per input image. Send images only, with no text prompt, and no `aspectRatio`.
+- **svg_layering**: returns a self-contained layered SVG (`image/svg+xml`)
+  followed by a flattened PNG preview, both in `result.files`. It is
+  single-turn only and does not support tools.
+
+```ts
+import {
+  google,
+  type GoogleLanguageModelInteractionsOptions,
+} from '@ai-sdk/google';
+import { generateText } from 'ai';
+import { readFileSync } from 'node:fs';
+
+const result = await generateText({
+  model: google.interactions('gemini-nano-banana-3'),
+  messages: [
+    {
+      role: 'user',
+      content: [
+        {
+          type: 'file',
+          data: readFileSync('cat.png'),
+          mediaType: 'image/png',
+        },
+      ],
+    },
+  ],
+  providerOptions: {
+    google: {
+      imageTask: 'upscale',
+      responseFormat: [{ type: 'image', imageSize: '4K' }],
+    } satisfies GoogleLanguageModelInteractionsOptions,
+  },
+});
+```
+
+#### Mask-constrained edits
+
+Send the image to edit and a binary PNG mask of the same size as file parts,
+and mark them with `referenceType` in `GoogleInteractionsFileOptions`:
+`'base_image'` for the image to edit and `'mask'` for the mask. Only the white
+pixels of the mask change. `referenceType` applies to image parts only; on any
+other part it is ignored with a warning.
+
+```ts
+import { google, type GoogleInteractionsFileOptions } from '@ai-sdk/google';
+import { generateText } from 'ai';
+import { readFileSync } from 'node:fs';
+
+const result = await generateText({
+  model: google.interactions('gemini-nano-banana-3'),
+  messages: [
+    {
+      role: 'user',
+      content: [
+        {
+          type: 'file',
+          data: readFileSync('lounge.png'),
+          mediaType: 'image/png',
+          providerOptions: {
+            google: {
+              referenceType: 'base_image',
+            } satisfies GoogleInteractionsFileOptions,
+          },
+        },
+        {
+          type: 'file',
+          data: readFileSync('lounge-mask.png'),
+          mediaType: 'image/png',
+          providerOptions: {
+            google: {
+              referenceType: 'mask',
+            } satisfies GoogleInteractionsFileOptions,
+          },
+        },
+        { type: 'text', text: 'Add a pink flamingo floating in the pool.' },
+      ],
+    },
+  ],
 });
 ```
 
@@ -2779,6 +3208,7 @@ console.log(result.providerMetadata?.google?.groundingMetadata);
 | `gemini-3-pro-image-preview`     | <Check />        | <Check />     | 1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, 21:9                     |
 | `gemini-3.1-flash-image-preview` | <Check />        | <Check />     | 1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, 21:9                     |
 | `gemini-nano-banana-2.1`         | <Check />        | <Check />     | 1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, 21:9, 1:8, 8:1, 1:4, 4:1 |
+| `gemini-nano-banana-3`           | <Check />        | <Check />     | 1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, 21:9, 1:8, 8:1, 1:4, 4:1 |
 
 <Note>
   `gemini-3-pro-image-preview` supports additional features including up to 14
@@ -3052,14 +3482,15 @@ single `transcript-final` part for the whole stream.
 
 Create an experimental decision model with `google.decisionModel(modelId)`.
 It calls the Gemini Decisions API directly for Choice, Score, and Boolean questions.
-The endpoint requires `v1beta` and is not available on Vertex AI.
+The endpoint requires `v1beta`. To call the Decisions API on Vertex AI, use the
+[Google Vertex provider](/providers/ai-sdk-providers/google-vertex#decision-models).
 
 ```ts
 import { google } from '@ai-sdk/google';
 import { experimental_decide } from 'ai';
 
 const { answers } = await experimental_decide({
-  model: google.decisionModel('gemini-decision-1'),
+  model: google.decisionModel('gemini-decision-2'),
   state: 'I was charged twice.',
   questions: {
     requestsRefund: {
@@ -3082,9 +3513,24 @@ const { answers } = await experimental_decide({
 Choice and Score answers include native probability distributions. Scores are
 probability-weighted positions on the zero-based ordered rubric. Boolean questions
 map to Google's `noul` type, and answers expose its calibrated P(true) as
-`probability`. During EAP, that probability is between `0.01` and `0.99`.
+`probability`. `gemini-decision-1` keeps that probability between `0.01` and
+`0.99`; `gemini-decision-2` uses the full range from `0` to `1`.
 Apply thresholds in application code, for example
 `answers.requestsRefund.probability >= 0.5`.
+
+The following decision models are available:
+
+| Model               | Boolean probability | Score confidence                               |
+| ------------------- | ------------------- | ---------------------------------------------- |
+| `gemini-decision-2` | `0` to `1`          | How tightly the distribution clusters on score |
+| `gemini-decision-1` | `0.01` to `0.99`    | Probability of the most likely level           |
+
+Both models accept up to 1,000 questions and 262,144 input tokens per call.
+Switching from `gemini-decision-1` to `gemini-decision-2` changes thresholded
+logic: do not assume probabilities stay within `0.01` and `0.99`, and re-tune
+thresholds against labeled examples before switching models. To get the
+probability of the most likely Score level on `gemini-decision-2`, read the
+answer's `probabilities` instead of the confidence.
 
 Confidence values are available at `result.providerMetadata.google.confidence`,
 keyed by question ID. Score legends are at `result.providerMetadata.google.legend`.
@@ -3100,6 +3546,66 @@ require 2–255 non-empty level descriptions. Question IDs must contain 1–64 A
 letters, digits, underscores, or hyphens. Choice option IDs must contain 1–128
 characters without leading or trailing whitespace. Google sorts Choice IDs
 alphabetically and breaks exact probability ties in that order.
+
+### Visual resolution
+
+Set the resolution Gemini uses to read an image, PDF, or video with
+`providerOptions.google.resolution` on the file part. Lower resolutions use
+fewer input tokens. `providerOptions.google.mediaResolution` on the call sets a
+default for every image, PDF, and video that has no `resolution` of its own.
+
+```ts
+import {
+  google,
+  type GoogleDecisionFileOptions,
+  type GoogleDecisionModelOptions,
+} from '@ai-sdk/google';
+import { experimental_decide } from 'ai';
+import { readFileSync } from 'node:fs';
+
+const { answers } = await experimental_decide({
+  model: google.decisionModel('gemini-decision-1'),
+  state: [
+    {
+      type: 'file',
+      mediaType: 'image/png',
+      data: readFileSync('./receipt.png'),
+      providerOptions: {
+        google: {
+          resolution: 'ultra_high',
+        } satisfies GoogleDecisionFileOptions,
+      },
+    },
+    {
+      type: 'file',
+      mediaType: 'application/pdf',
+      data: readFileSync('./contract.pdf'),
+    },
+  ],
+  questions: {
+    signed: { type: 'boolean', instructions: 'Is the contract signed?' },
+  },
+  providerOptions: {
+    google: {
+      mediaResolution: 'low',
+    } satisfies GoogleDecisionModelOptions,
+  },
+});
+```
+
+- **resolution** _'low' | 'medium' | 'high' | 'ultra_high'_
+
+  Per-file option. Takes precedence over `mediaResolution`. `ultra_high` is
+  supported for images only; Google rejects it for PDFs and video. Audio has no
+  resolution, and setting `resolution` on an audio file throws an
+  `InvalidArgumentError`.
+
+- **mediaResolution** _'low' | 'medium' | 'high' | 'ultra_high'_
+
+  Call-level default for images, PDFs, and video. Audio is not affected.
+  The Decisions API has no call-level setting, so the provider sends this value
+  on each visual file. Avoid `ultra_high` as the default when the state
+  contains PDFs or video.
 
 The factory respects `createGoogle` settings, including API keys, base URLs,
 headers, and custom fetch implementations. Generation options such as
