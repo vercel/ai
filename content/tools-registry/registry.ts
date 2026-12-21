@@ -90,30 +90,31 @@ console.log(text);`,
     slug: 'parallel',
     name: 'Parallel',
     description:
-      'Parallel gives AI agents best-in-class tools to search and extract context from the web. Web results returned by Parallel are compressed for optimal token efficiency at inference time.',
+      'Search the web for ranked excerpts, then fetch relevant passages from selected URLs.',
     packageName: '@parallel-web/ai-sdk-tools',
     tags: ['search', 'web', 'extraction'],
     apiKeyEnvName: 'PARALLEL_API_KEY',
     installCommand: {
-      pnpm: 'pnpm add @parallel-web/ai-sdk-tools',
-      npm: 'npm install @parallel-web/ai-sdk-tools',
-      yarn: 'yarn add @parallel-web/ai-sdk-tools',
-      bun: 'bun add @parallel-web/ai-sdk-tools',
+      pnpm: 'pnpm add @parallel-web/ai-sdk-tools@1.1.0-rc.2',
+      npm: 'npm install @parallel-web/ai-sdk-tools@1.1.0-rc.2',
+      yarn: 'yarn add @parallel-web/ai-sdk-tools@1.1.0-rc.2',
+      bun: 'bun add @parallel-web/ai-sdk-tools@1.1.0-rc.2',
     },
     codeExample: `import { generateText, isStepCount } from 'ai';
 import { searchTool, extractTool } from '@parallel-web/ai-sdk-tools';
 
 const { text } = await generateText({
-  model: 'google/gemini-3.1-pro-preview',
-  prompt: 'When was Vercel Ship AI?',
+  model: 'openai/gpt-5-mini',
+  prompt: 'Find the Python proposal for inline script metadata. Read the proposal and cite its block delimiters.',
   tools: {
     webSearch: searchTool,
-    webExtract: extractTool,
+    webFetch: extractTool,
   },
   stopWhen: isStepCount(3),
 });
 
 console.log(text);`,
+    docsUrl: 'https://docs.parallel.ai/integrations/vercel#vercel-ai-sdk',
     apiKeyUrl: 'https://platform.parallel.ai',
     websiteUrl: 'https://parallel.ai',
     npmUrl: 'https://www.npmjs.com/package/@parallel-web/ai-sdk-tools',
