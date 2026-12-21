@@ -1,6 +1,11 @@
 ---
 title: Anthropic
 description: Learn how to use Anthropic with AI Gateway and the direct provider.
+keywords:
+  - claude
+  - claude sonnet
+  - claude opus
+  - claude haiku
 ---
 
 # Anthropic Provider
@@ -434,6 +439,15 @@ The following optional provider options are available for Anthropic models:
   Optional. Defaults to `false`. Emit typed `ping` parts during streaming without
   enabling raw chunks. See [Streaming heartbeats](#streaming-heartbeats).
 
+- `midConversationSystemMessages` _boolean_
+
+  Optional. Defaults to `false`. Keeps a system message that follows user or
+  assistant messages in `messages` even when no system message comes before
+  it. By default the first system message becomes the top-level `system`
+  prompt wherever it appears. Enable this only for models that support
+  mid-conversation system messages. See
+  [Mid-Conversation System Controls](#mid-conversation-system-controls).
+
 - `disableParallelToolUse` _boolean_
 
   Optional. Disables the use of parallel tool calls. Defaults to `false`.
@@ -582,11 +596,31 @@ When the JSON tool cannot be forced (for example with manual thinking) and the
 model answers in text without calling it, the text of its final answer is
 returned. Text before a tool call is still dropped.
 
+### Sampling
+
+`claude-opus-4-7`, `claude-opus-4-8`, and Claude 5 models do not support
+configurable `temperature`, `topP`, or `topK`. The SDK omits these settings
+with a warning. A fixed temperature of `1` may be accepted with adaptive
+thinking, but does not provide a configurable sampling control.
+
+Claude 4.5 and 4.6 models accept sampling settings when thinking is disabled.
+The SDK omits sampling settings when thinking is enabled.
+
 ### Effort
 
 Anthropic introduced an `effort` option with `claude-opus-4-5` that affects thinking, text responses, and function calls. Effort defaults to `high` and you can set it to `medium` or `low` to save tokens and to lower time-to-last-token latency (TTLT). `claude-opus-4-7`, `claude-opus-4-8`, `claude-opus-5`, `claude-opus-5-5`, `claude-fable-5`, `claude-fable-5-1`, `claude-fable-5-2`, `claude-sonnet-5`, `claude-sonnet-5-5`, and `claude-haiku-5-5` additionally support `xhigh` for maximum reasoning effort.
 
+`claude-opus-4-5` accepts `low`, `medium`, and `high`. `claude-opus-4-6`
+and `claude-sonnet-4-6` also accept `max`, but reject `xhigh`.
+`claude-haiku-4-5` and `claude-sonnet-4-5` do not support the effort option.
+
 On `claude-opus-5` and `claude-haiku-5-5`, thinking can only be disabled at effort levels up to and including `high`. When you combine `thinking: { type: 'disabled' }` with `effort: 'xhigh'` or `effort: 'max'`, the AI SDK lowers the effort to `high` and emits a warning instead of sending a request that the API would reject.
+
+`claude-opus-4-7`, `claude-opus-4-8`, `claude-opus-5`, and `claude-sonnet-5`
+support adaptive thinking but reject
+thinking token budgets. The AI SDK converts
+`thinking: { type: 'enabled', budgetTokens }` to `{ type: 'adaptive' }` and
+emits a warning. Use `effort` to control how much these models think.
 
 `claude-haiku-5-5` is the first Haiku model with effort levels and supports all
 five of them. It uses adaptive thinking and does not support thinking token
@@ -641,7 +675,7 @@ console.log(usage); // token usage
 
 ### Fast Mode
 
-Anthropic supports a [`speed` option](https://code.claude.com/docs/en/fast-mode) for `claude-opus-4-6` that enables faster inference with approximately 2.5x faster output token speeds.
+Anthropic supports a [`speed` option](https://code.claude.com/docs/en/fast-mode) for `claude-opus-4-6`, `claude-opus-4-8`, `claude-opus-5`, `claude-opus-5-5`, and `claude-fable-5-2` that enables faster inference.
 
 ```ts highlight="8-10"
 import { anthropic, AnthropicLanguageModelOptions } from '@ai-sdk/anthropic';
@@ -665,6 +699,9 @@ The `speed` option accepts `'fast'` or `'standard'` (default behavior).
 `claude-opus-4-7` supports a `taskBudget` option that informs the model of the total token budget available for an agentic turn. The model uses this information to prioritize work, plan ahead, and wind down gracefully as the budget is consumed.
 
 Task budgets are advisory — they do not enforce a hard token limit. The model will attempt to stay within budget, but actual usage may vary.
+
+`claude-opus-4-5`, `claude-opus-4-6`, `claude-sonnet-4-6`,
+`claude-haiku-4-5`, and `claude-sonnet-4-5` reject task budgets.
 
 ```ts highlight="8-13"
 import { anthropic, AnthropicLanguageModelOptions } from '@ai-sdk/anthropic';
@@ -720,6 +757,9 @@ const { text } = await generateText({
 ```
 
 The `inferenceGeo` option accepts `'us'` (US-only infrastructure) or `'global'` (default, any available geography).
+
+`claude-opus-4-5`, `claude-haiku-4-5`, and `claude-sonnet-4-5` do not
+support this option.
 
 ### Safety Classifiers and Fallbacks
 
@@ -1044,6 +1084,16 @@ the changed content, and the next step fails. Editing or removing earlier
 messages between turns, or changing the system prompt or tools between turns,
 has the same effect.
 
+UI message streams can change this content as well. When tool errors are
+redacted (`redactToolErrors`, which defaults to `true` when you pass `onError`),
+`toUIMessageStream` sends the replacement text to the client for a failed tool
+call, while the model received the full error text during the multi-step call.
+When you convert those UI messages back with `convertToModelMessages`, the tool
+result differs from the one the model received, and the thinking blocks after it
+become invalid. By default, the client receives the same text as the model. See
+[Tool error text and message history](/docs/ai-sdk-ui/chatbot-tool-usage#tool-error-text-and-message-history)
+for the available options.
+
 If your application changes this content, set
 `blockBinding.prefixMismatchBehavior` to `drop_block` (see below). The API then
 drops the invalid thinking blocks instead of rejecting the request. The model
@@ -1125,6 +1175,11 @@ on how to integrate reasoning into your chatbot.
 ### Context Management
 
 Anthropic's Context Management feature allows you to automatically manage conversation context by clearing tool uses or thinking content when certain conditions are met. This helps optimize token usage and manage long conversations more efficiently.
+
+`claude-opus-4-5`, `claude-haiku-4-5`, and `claude-sonnet-4-5` accept
+tool-use clearing configuration, but reject compaction edits and the
+`compaction` provider option. The model capabilities table lists compaction
+support separately.
 
 You can configure context management using the `contextManagement` provider option:
 
@@ -1531,6 +1586,8 @@ The minimum cacheable prompt length is:
 Shorter prompts cannot be cached, even if marked with `cacheControl`. Any requests to cache fewer than this number of tokens will be processed without caching.
 
 For more on prompt caching with Anthropic, see [Anthropic's Cache Control documentation](https://docs.anthropic.com/en/docs/build-with-claude/prompt-caching).
+
+If the number of cached tokens drops after you load the conversation history from a database, see [Prompt Cache Misses With Stored Messages](/docs/troubleshooting/prompt-cache-misses-with-stored-messages).
 
 <Note type="warning">
   Because the `UIMessage` type (used by AI SDK UI hooks like `useChat`) does not
@@ -1984,6 +2041,15 @@ For multi-turn conversations, pass the full assistant content, including advisor
 
 Advisor sub-inferences do not stream. When using `streamText`, the executor stream pauses while the advisor runs, then the advisor result arrives as a single tool result before executor output resumes.
 
+#### Usage
+
+Advisor tokens are separate from the executor's token totals. To see them, read
+the rows with type `advisor_message` in
+`providerMetadata.anthropic.iterations` on a completed generation or stream
+step. Each row includes the advisor model and its token counts. When Anthropic
+reports a nonzero split of cache writes by TTL, the row's `cacheCreation` contains
+`ephemeral5mInputTokens` and `ephemeral1hInputTokens`.
+
 ### Tool Search
 
 Anthropic provides provider-defined tool search tools that enable Claude to work with hundreds or thousands of tools by dynamically discovering and loading them on-demand. Instead of loading all tool definitions into the context window upfront, Claude searches your tool catalog and loads only the tools it needs.
@@ -2159,6 +2225,24 @@ follow Anthropic's [content placement rules](https://platform.claude.com/docs/en
 
 Turn-scoped messages with `clearAt` support text only. Put effort updates in a
 separate message, as in the example above.
+
+The first system message of a prompt becomes the top-level `system` field even
+when it follows other messages. To keep such a message in place, for example a
+reminder appended to a conversation that has no initial instructions, set
+`providerOptions.anthropic.midConversationSystemMessages: true` on the request.
+
+`claude-opus-4-5`, `claude-opus-4-6`, `claude-opus-4-7`,
+`claude-sonnet-4-6`, `claude-haiku-4-5`, and `claude-sonnet-4-5` reject
+system messages inside the message history.
+
+Use the same value on every request of a conversation. Changing it moves the
+message between the top-level `system` field and `messages`, so the next request
+misses the prompt cache, and thinking blocks from earlier turns can fail
+Anthropic's [prefix check](https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks).
+
+A `cacheControl` provider option on a mid-conversation system message marks
+its text block. When the message has no text and only carries `toolChanges`,
+it marks the last tool change instead.
 
 <Note>
   `clearAt` applies only to mid-conversation system messages. On initial system
@@ -2763,28 +2847,43 @@ and the `mediaType` should be set to `'application/pdf'`.
 
 ### Model Capabilities
 
+Use `anthropicModelCapabilities(modelId)` to look up a model's capabilities and
+provider options for the Messages API. Model IDs have autocomplete, and the lookup
+requires no API call. It returns `undefined` for unknown model IDs.
+
+```ts
+import { anthropicModelCapabilities } from '@ai-sdk/anthropic';
+
+const model = anthropicModelCapabilities('claude-sonnet-5-5');
+console.log(model?.endpoints.messages);
+```
+
+<Note>
+  `claude-opus-4-0`, `claude-opus-4-1`, and `claude-sonnet-4-0` are hidden from
+  this catalog because requests returned 404s. Their historical capability
+  declarations could not be revalidated and may be outdated. Their internal
+  request settings are retained for compatibility.
+</Note>
+
 {/* model-capabilities:anthropic-language:start */}
 
-| Model               | Image Input | Object Generation | Tool Usage | Computer Use | Web Search | Tool Search | Compaction |
-| ------------------- | ----------- | ----------------- | ---------- | ------------ | ---------- | ----------- | ---------- |
-| `claude-opus-5-5`   | <Check />   | <Check />         | <Check />  | <Check />    | <Check />  | <Check />   | <Check />  |
-| `claude-opus-5`     | <Check />   | <Check />         | <Check />  | <Check />    | <Check />  | <Check />   | <Check />  |
-| `claude-sonnet-5-5` | <Check />   | <Check />         | <Check />  | <Check />    | <Check />  | <Check />   | <Check />  |
-| `claude-sonnet-5`   | <Check />   | <Check />         | <Check />  | <Check />    | <Check />  | <Check />   | <Check />  |
-| `claude-haiku-5-5`  | <Check />   | <Check />         | <Check />  | <Check />    | <Check />  | <Check />   | <Check />  |
-| `claude-fable-5-2`  | <Check />   | <Check />         | <Check />  | <Check />    | <Check />  | <Check />   | <Check />  |
-| `claude-fable-5-1`  | <Check />   | <Check />         | <Check />  | <Check />    | <Check />  | <Check />   | <Check />  |
-| `claude-fable-5`    | <Check />   | <Check />         | <Check />  | <Check />    | <Check />  | <Check />   | <Check />  |
-| `claude-opus-4-8`   | <Check />   | <Check />         | <Check />  | <Check />    | <Check />  | <Check />   | <Check />  |
-| `claude-opus-4-7`   | <Check />   | <Check />         | <Check />  | <Check />    | <Check />  | <Check />   | <Check />  |
-| `claude-opus-4-6`   | <Check />   | <Check />         | <Check />  | <Check />    | <Check />  | <Check />   | <Check />  |
-| `claude-sonnet-4-6` | <Check />   | <Check />         | <Check />  | <Check />    | <Check />  | <Check />   | <Check />  |
-| `claude-opus-4-5`   | <Check />   | <Check />         | <Check />  | <Check />    | <Check />  | <Check />   | <Cross />  |
-| `claude-haiku-4-5`  | <Check />   | <Check />         | <Check />  | <Check />    | <Check />  | <Check />   | <Cross />  |
-| `claude-sonnet-4-5` | <Check />   | <Check />         | <Check />  | <Check />    | <Check />  | <Check />   | <Cross />  |
-| `claude-opus-4-1`   | <Check />   | <Check />         | <Check />  | <Check />    | <Check />  | <Cross />   | <Cross />  |
-| `claude-opus-4-0`   | <Check />   | <Check />         | <Check />  | <Check />    | <Check />  | <Cross />   | <Cross />  |
-| `claude-sonnet-4-0` | <Check />   | <Check />         | <Check />  | <Check />    | <Check />  | <Cross />   | <Cross />  |
+| Model               | Image Input | Object Generation | Tool Usage | Computer Use                                                          | Web Search | Tool Search | Compaction |
+| ------------------- | ----------- | ----------------- | ---------- | --------------------------------------------------------------------- | ---------- | ----------- | ---------- |
+| `claude-opus-5-5`   | <Check />   | <Check />         | <Check />  | Conditional: Requires computer_toolset_20260801.                      | <Check />  | <Check />   | <Check />  |
+| `claude-opus-5`     | <Check />   | <Check />         | <Check />  | Conditional: Requires computer_20251124 or computer_toolset_20260801. | <Check />  | <Check />   | <Check />  |
+| `claude-sonnet-5-5` | <Check />   | <Check />         | <Check />  | Conditional: Requires computer_toolset_20260801.                      | <Check />  | <Check />   | <Check />  |
+| `claude-sonnet-5`   | <Check />   | <Check />         | <Check />  | Conditional: Requires computer_20251124 or computer_toolset_20260801. | <Check />  | <Check />   | <Check />  |
+| `claude-haiku-5-5`  | <Check />   | <Check />         | <Check />  | Conditional: Requires computer_toolset_20260801.                      | <Check />  | <Check />   | <Check />  |
+| `claude-fable-5-2`  | <Check />   | <Check />         | <Check />  | Conditional: Requires computer_toolset_20260801.                      | <Check />  | <Check />   | <Check />  |
+| `claude-fable-5-1`  | <Check />   | <Check />         | <Check />  | Conditional: Requires computer_20251124 or computer_toolset_20260801. | <Check />  | <Check />   | <Check />  |
+| `claude-fable-5`    | <Check />   | <Check />         | <Check />  | Conditional: Requires computer_20251124 or computer_toolset_20260801. | <Check />  | <Check />   | <Check />  |
+| `claude-opus-4-8`   | <Check />   | <Check />         | <Check />  | Conditional: Requires computer_20251124 or computer_toolset_20260801. | <Check />  | <Check />   | <Check />  |
+| `claude-opus-4-7`   | <Check />   | <Check />         | <Check />  | Conditional: Requires computer_20251124.                              | <Check />  | <Check />   | <Check />  |
+| `claude-opus-4-6`   | <Check />   | <Check />         | <Check />  | Conditional: Requires computer_20251124.                              | <Check />  | <Check />   | <Check />  |
+| `claude-sonnet-4-6` | <Check />   | <Check />         | <Check />  | Conditional: Requires computer_20251124.                              | <Check />  | <Check />   | <Check />  |
+| `claude-opus-4-5`   | <Check />   | <Check />         | <Check />  | Conditional: Requires computer_20250124 or computer_20251124.         | <Check />  | <Check />   | <Cross />  |
+| `claude-haiku-4-5`  | <Check />   | <Check />         | <Check />  | Conditional: Requires computer_20250124.                              | <Check />  | <Check />   | <Cross />  |
+| `claude-sonnet-4-5` | <Check />   | <Check />         | <Check />  | Conditional: Requires computer_20250124.                              | <Check />  | <Check />   | <Cross />  |
 
 {/* model-capabilities:anthropic-language:end */}
 
@@ -2843,3 +2942,38 @@ Decision models can also be accessed through `customProvider` aliases or
 use Gateway by default, or an explicitly configured default provider with an
 `decisionModel` method. See
 [model aliases and registries](/docs/ai-sdk-core/decisions#model-aliases-and-registries).
+
+## Extraction Models
+
+Create an experimental extraction model with `anthropic.extractionModel(modelId)`.
+It wraps an Anthropic language model and uses the Messages API's structured
+output to extract typed fields in one call.
+
+```ts
+import { anthropic } from '@ai-sdk/anthropic';
+import { experimental_extract } from 'ai';
+
+const { answers } = await experimental_extract({
+  model: anthropic.extractionModel('claude-sonnet-5-5'),
+  referenceDate: '2026-11-11',
+  state: 'Invoice INV-2041. Total due $1,250.00 by March 3.',
+  fields: {
+    invoiceNumber: { type: 'text', instructions: 'The invoice number' },
+    total: { type: 'number', instructions: 'Total due', decimals: 2 },
+    dueDate: { type: 'date', instructions: 'Payment due date' },
+  },
+});
+```
+
+The adapter supports every field type and returns `null` when the state has no
+value for a field. It does not return `pNull`, `confidence`, `guess`, or
+`source`, since a prompted model cannot give calibrated estimates or exact
+offsets. Image and PDF files are passed to the language model, which must
+support them. The adapter requests `reasoning: 'none'` by default and forwards
+`providerOptions.anthropic`. See [Extractions](/docs/ai-sdk-core/extractions).
+
+Anthropic's structured output allows at most 16 nullable properties per schema,
+so field maps with more than 16 fields are sent as parallel calls of up to 16
+fields each, and the answers are merged into one result. Usage is summed across
+the calls, and response and provider metadata come from the first call. If any
+call fails, the extraction fails and the other calls are cancelled.

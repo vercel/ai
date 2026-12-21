@@ -7,7 +7,6 @@ import type {
 import type {
   createJustBashNetworkSandboxSessionFromNativeSandbox,
   createJustBashSandboxSessionFromNativeSandbox,
-  JustBashNativeSandboxSession,
   JustBashNetworkSandboxSessionCreateOptions,
   JustBashNetworkSandboxSessionResumeOptions,
 } from './just-bash-sandbox';
@@ -61,9 +60,6 @@ expectTypeOf<{
   abortSignal: AbortSignal;
   sandboxId: string;
 }>().toExtend<Options>();
-expectTypeOf<{
-  sandbox: JustBashNativeSandboxSession;
-}>().not.toExtend<Options>();
 
 expectTypeOf<{
   sandboxId: string;

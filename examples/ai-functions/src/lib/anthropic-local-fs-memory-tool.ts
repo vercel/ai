@@ -84,7 +84,7 @@ export const anthropicLocalFsMemoryTool = ({
             let startNum = 1;
 
             if (action.view_range && action.view_range.length === 2) {
-              const startLine = Math.max(1, action.view_range[0]!) - 1;
+              const startLine = Math.max(1, action.view_range[0]) - 1;
               const endLine =
                 action.view_range[1] === -1
                   ? lines.length

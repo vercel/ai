@@ -73,7 +73,9 @@ run(async () => {
           conversionCount,
         });
       } finally {
-        await session?.destroy();
+        if (session && 'destroy' in session) {
+          await session.destroy();
+        }
       }
     }
   } finally {

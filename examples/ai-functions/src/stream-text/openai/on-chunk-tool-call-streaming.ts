@@ -19,7 +19,5 @@ run(async () => {
     prompt: 'What is the weather in San Francisco?',
   });
 
-  // consume stream:
-  for await (const textPart of result.textStream) {
-  }
+  await result.consumeStream();
 });

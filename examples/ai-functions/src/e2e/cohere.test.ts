@@ -12,11 +12,10 @@ createFeatureTestSuite({
   name: 'Cohere',
   models: {
     languageModels: [
+      createChatModel('command-a-plus-05-2026'),
       createChatModel('command-a-03-2025'),
-      createChatModel('command-r-plus'),
-      createChatModel('command-r'),
-      createChatModel('command'),
-      createChatModel('command-light'),
+      createChatModel('command-r-plus-08-2024'),
+      createChatModel('command-r-08-2024'),
     ],
   },
   timeout: 30000,

@@ -6,7 +6,7 @@ import { documents } from './documents';
 
 run(async () => {
   const result = await rerank({
-    model: cohere.reranking('rerank-v4.0-pro'),
+    model: cohere.reranking('rerank-v5.0-pro'),
     documents,
     query: 'Which pricing did we get from Oracle?',
     topN: 2,

@@ -126,7 +126,6 @@ function createSandboxSession(): HarnessV1NetworkSandboxSession {
     defaultWorkingDirectory: '/work',
     ports: [],
     getPortEndpoint: async () => ({ url: 'ws://example.test/' }),
-    getPortUrl: async () => 'ws://example.test/',
     run,
     stop: vi.fn(async () => {}),
     destroy: vi.fn(async () => {}),
@@ -216,7 +215,10 @@ function fakeSession(options: {
     async destroy() {
       session.destroyCalls++;
     },
-  } as unknown as HarnessAgentSession & {
+  } as unknown as Extract<
+    HarnessAgentSession,
+    { hasUnfinishedTurn: () => boolean }
+  > & {
     destroyCalls: number;
     detachCalls: number;
   };
@@ -308,6 +310,7 @@ describe('runHarnessAgentStep output', () => {
 
     const state = await runHarnessAgentStep({
       agent,
+      sandboxSession: createSandboxSession(),
       state: createHarnessWorkflowState({
         prompt: 'Hello.',
         sessionId: 'session-1',
@@ -405,6 +408,7 @@ describe('runHarnessAgentStep output', () => {
     await expect(
       runHarnessAgentStep({
         agent,
+        sandboxSession: createSandboxSession(),
         state: {
           ...createHarnessWorkflowState({
             prompt: 'Finish this turn.',
@@ -440,6 +444,7 @@ describe('runHarnessAgentStep output', () => {
 
     const state = await runHarnessAgentStep({
       agent,
+      sandboxSession: createSandboxSession(),
       state: createHarnessWorkflowState({
         prompt: 'Score this.',
         sessionId: 'session-1',
@@ -480,6 +485,7 @@ describe('runHarnessAgentStep output', () => {
 
     const state = await runHarnessAgentStep({
       agent,
+      sandboxSession: createSandboxSession(),
       state: createHarnessWorkflowState({
         prompt: 'Score this.',
         sessionId: 'session-1',
@@ -507,6 +513,7 @@ describe('runHarnessAgentStep output', () => {
 
     const state = await runHarnessAgentStep({
       agent,
+      sandboxSession: createSandboxSession(),
       state: createHarnessWorkflowState({
         prompt: 'Score this.',
         sessionId: 'session-1',
@@ -541,6 +548,7 @@ describe('runHarnessAgentStep output', () => {
 
     const state = await runHarnessAgentStep({
       agent,
+      sandboxSession: createSandboxSession(),
       state: createHarnessWorkflowState({
         prompt: 'Score this.',
         sessionId: 'session-1',
@@ -553,5 +561,35 @@ describe('runHarnessAgentStep output', () => {
     expect(state.resumeFrom).toBeUndefined();
     expect(session.detachCalls).toBe(0);
     expect(session.destroyCalls).toBe(1);
+  });
+
+  test('throws up front when given a HarnessV2 agent', async () => {
+    const v2Agent = {
+      settings: {
+        harness: {
+          specificationVersion: 'harness-v2',
+          harnessId: 'mock-v2',
+        },
+      },
+      createSession: vi.fn(),
+      stream: vi.fn(),
+      continueStream: vi.fn(),
+    } as unknown as Parameters<typeof runHarnessAgentStep>[0]['agent'];
+
+    await expect(
+      runHarnessAgentStep({
+        agent: v2Agent,
+        sandboxSession: createSandboxSession(),
+        state: createHarnessWorkflowState({
+          prompt: 'Hello',
+          sessionId: 'session-1',
+        }),
+        writable: collectingWritable().writable,
+      }),
+    ).rejects.toThrow(
+      '@ai-sdk/workflow-harness only supports HarnessV1 adapters and is incompatible with HarnessV2.',
+    );
+
+    expect(v2Agent.createSession).not.toHaveBeenCalled();
   });
 });

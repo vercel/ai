@@ -1,17 +1,20 @@
-import type {
-  LanguageModelV4,
-  LanguageModelV4CallOptions,
-  LanguageModelV4FinishReason,
-  LanguageModelV4GenerateResult,
-  LanguageModelV4StreamResult,
-  SharedV4ProviderMetadata,
-  SharedV4Warning,
+import {
+  UnsupportedFunctionalityError,
+  type LanguageModelV4,
+  type LanguageModelV4CallOptions,
+  type LanguageModelV4FinishReason,
+  type LanguageModelV4GenerateResult,
+  type LanguageModelV4StreamResult,
+  type SharedV4ProviderMetadata,
+  type SharedV4Warning,
 } from '@ai-sdk/provider';
 import {
   combineHeaders,
   createEventSourceResponseHandler,
   createJsonResponseHandler,
   generateId as defaultGenerateId,
+  isCustomReasoning,
+  mapReasoningToProviderEffort,
   parseProviderOptions,
   postJsonToApi,
   resolve,
@@ -22,6 +25,12 @@ import {
   type Resolvable,
 } from '@ai-sdk/provider-utils';
 import { googleFailedResponseHandler } from '../google-error';
+import {
+  getGoogleInteractionsModelCapabilities,
+  getGoogleLanguageModelEntry,
+} from '../google-model-catalog';
+import { withGoogleInteractionsRequestRedaction } from '../redact-google-tool-credentials';
+import { googleFilesUrlPattern } from '../google-supported-file-url';
 import { buildGoogleInteractionsStreamTransform } from './build-google-interactions-stream-transform';
 import {
   convertGoogleInteractionsUsage,
@@ -44,6 +53,7 @@ import type {
   GoogleInteractionsNetworkConfig,
   GoogleInteractionsRequestBody,
   GoogleInteractionsResponseFormatEntry,
+  GoogleInteractionsThinkingLevel,
   GoogleInteractionsTool,
   GoogleInteractionsToolChoice,
 } from './google-interactions-prompt';
@@ -131,6 +141,7 @@ export class GoogleInteractionsLanguageModel implements LanguageModelV4 {
       return this.config.supportedUrls();
     }
     return {
+      '*': [googleFilesUrlPattern],
       'image/*': [/^https?:\/\/.+/],
       'application/pdf': [/^https?:\/\/.+/],
       'audio/*': [/^https?:\/\/.+/],
@@ -236,6 +247,7 @@ export class GoogleInteractionsLanguageModel implements LanguageModelV4 {
               mime_type: entry.mimeType ?? undefined,
               aspect_ratio: entry.aspectRatio ?? undefined,
               image_size: entry.imageSize ?? undefined,
+              background: entry.background ?? undefined,
             }),
           );
         } else if (entry.type === 'audio') {
@@ -269,7 +281,22 @@ export class GoogleInteractionsLanguageModel implements LanguageModelV4 {
       previousInteractionId: googleOptions?.previousInteractionId ?? undefined,
       store: googleOptions?.store ?? undefined,
       mediaResolution: googleOptions?.mediaResolution ?? undefined,
+      tools: options.toolChoice?.type === 'none' ? undefined : options.tools,
     });
+
+    if (input.some(step => step.type === 'system_input')) {
+      if (isAgent) {
+        throw new UnsupportedFunctionalityError({
+          functionality:
+            'google.interactions system_input for agent interactions',
+        });
+      }
+      if (!getGoogleInteractionsModelCapabilities(this.modelId).systemInput) {
+        throw new UnsupportedFunctionalityError({
+          functionality: `google.interactions system_input for model "${this.modelId}"`,
+        });
+      }
+    }
 
     warnings.push(...convWarnings);
 
@@ -313,12 +340,14 @@ export class GoogleInteractionsLanguageModel implements LanguageModelV4 {
       }
       if (options.maxOutputTokens != null)
         droppedFields.push('maxOutputTokens');
+      if (isCustomReasoning(options.reasoning)) droppedFields.push('reasoning');
       if (googleOptions?.thinkingLevel != null)
         droppedFields.push('thinkingLevel');
       if (googleOptions?.thinkingSummaries != null) {
         droppedFields.push('thinkingSummaries');
       }
       if (googleOptions?.imageConfig != null) droppedFields.push('imageConfig');
+      if (googleOptions?.imageTask != null) droppedFields.push('imageTask');
       if (droppedFields.length > 0) {
         warnings.push({
           type: 'other',
@@ -337,9 +366,26 @@ export class GoogleInteractionsLanguageModel implements LanguageModelV4 {
             ? options.stopSequences
             : undefined,
         max_output_tokens: options.maxOutputTokens ?? undefined,
-        thinking_level: googleOptions?.thinkingLevel ?? undefined,
+        thinking_level: mapReasoningToProviderEffort<
+          GoogleInteractionsThinkingLevel,
+          GoogleInteractionsThinkingLevel
+        >({
+          reasoning: options.reasoning,
+          providerOptionsEffort: googleOptions?.thinkingLevel,
+          effortMap: Object.fromEntries(
+            (
+              getGoogleLanguageModelEntry(this.modelId).capabilities.language
+                .reasoning.efforts ?? []
+            ).map(level => [level, level]),
+          ),
+          warnings,
+        }),
         thinking_summaries: googleOptions?.thinkingSummaries ?? undefined,
         tool_choice: toolChoiceForBody,
+        image_config:
+          googleOptions?.imageTask != null
+            ? { task: googleOptions.imageTask }
+            : undefined,
       });
 
       /*
@@ -454,9 +500,7 @@ export class GoogleInteractionsLanguageModel implements LanguageModelV4 {
         responseFormatEntries.length > 0 ? responseFormatEntries : undefined,
       response_modalities:
         googleOptions?.responseModalities != null
-          ? (googleOptions.responseModalities as Array<
-              'text' | 'image' | 'audio' | 'video' | 'document'
-            >)
+          ? googleOptions.responseModalities
           : undefined,
       previous_interaction_id:
         googleOptions?.previousInteractionId ?? undefined,
@@ -472,7 +516,7 @@ export class GoogleInteractionsLanguageModel implements LanguageModelV4 {
     });
 
     return {
-      args,
+      args: withGoogleInteractionsRequestRedaction(args),
       warnings,
       isAgent,
       isBackground: googleOptions?.background === true,
@@ -640,7 +684,10 @@ export class GoogleInteractionsLanguageModel implements LanguageModelV4 {
       });
     }
 
-    const body = { ...args, stream: true };
+    const body = withGoogleInteractionsRequestRedaction({
+      ...args,
+      stream: true,
+    });
 
     const { responseHeaders, value: response } = await postJsonToApi({
       url,

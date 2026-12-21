@@ -1,4 +1,10 @@
 import {
+  getElevenLabsSpeechModelEntry,
+  elevenLabsTextToSpeechOnlyOptions as textToSpeechOnlyOptions,
+  elevenLabsMusicOnlyOptions as musicOnlyOptions,
+  elevenLabsSoundEffectsOnlyOptions as soundEffectsOnlyOptions,
+} from './elevenlabs-model-catalog';
+import {
   InvalidArgumentError,
   UnsupportedFunctionalityError,
   type Experimental_SpeechModelV4StreamOptions as SpeechModelV4StreamOptions,
@@ -43,10 +49,7 @@ import {
   type ElevenLabsStreamProtocol,
 } from './elevenlabs-speech-stream';
 import type { ElevenLabsSpeechAPITypes } from './elevenlabs-speech-api-types';
-import type {
-  ElevenLabsSpeechModelId,
-  ElevenLabsSpeechVoiceId,
-} from './elevenlabs-speech-options';
+import type { ElevenLabsSpeechModelId } from './elevenlabs-speech-options';
 
 interface ElevenLabsSpeechModelConfig extends ElevenLabsConfig {
   _internal?: {
@@ -59,42 +62,17 @@ const defaultOutputFormat = 'mp3_44100_128';
 
 // The TTS WebSockets do not serve the v3/v4 families; Text-to-Dialogue does.
 function isDialogueModelId(modelId: string): boolean {
-  return modelId.startsWith('eleven_v3') || modelId.startsWith('eleven_v4');
+  return getElevenLabsSpeechModelEntry(modelId).requestConfig.speech.dialogue;
 }
 
 function isMusicModelId(modelId: string): boolean {
-  return modelId.startsWith('music_');
+  return getElevenLabsSpeechModelEntry(modelId).requestConfig.speech.music;
 }
 
 function isSoundEffectsModelId(modelId: string): boolean {
-  return modelId.startsWith('eleven_text_to_sound');
+  return getElevenLabsSpeechModelEntry(modelId).requestConfig.speech
+    .soundEffects;
 }
-
-// Options that only the text-to-speech and dialogue endpoints read.
-const textToSpeechOnlyOptions = [
-  'applyLanguageTextNormalization',
-  'applyTextNormalization',
-  'dialogue',
-  'inputs',
-  'languageCode',
-  'nextRequestIds',
-  'nextText',
-  'previousRequestIds',
-  'previousText',
-  'pronunciationDictionaryLocators',
-  'streaming',
-  'voiceSettings',
-] as const;
-const musicOnlyOptions = [
-  'compositionPlan',
-  'forceInstrumental',
-  'musicLengthMs',
-] as const;
-const soundEffectsOnlyOptions = [
-  'durationSeconds',
-  'loop',
-  'promptInfluence',
-] as const;
 
 export class ElevenLabsSpeechModel
   implements SpeechModelV4, StreamingSpeechModelV4
@@ -160,7 +138,11 @@ export class ElevenLabsSpeechModel
         });
       }
     }
-    if (elevenLabsOptions?.inputs != null || this.modelId === 'eleven_v4') {
+    if (
+      elevenLabsOptions?.inputs != null ||
+      getElevenLabsSpeechModelEntry(this.modelId).requestConfig.speech
+        .defaultDialogue
+    ) {
       return this.getDialogueArgs(
         options,
         elevenLabsOptions ?? {},
@@ -274,7 +256,7 @@ export class ElevenLabsSpeechModel
     }
 
     return {
-      path: `/v1/text-to-speech/${encodeURIComponent(voice as ElevenLabsSpeechVoiceId)}`,
+      path: `/v1/text-to-speech/${encodeURIComponent(voice)}`,
       withTimestamps: elevenLabsOptions?.withTimestamps === true,
       requestBody,
       queryParams,
@@ -673,7 +655,8 @@ export class ElevenLabsSpeechModel
     }
     if (
       dialogue != null &&
-      this.modelId === 'eleven_v3_conversational' &&
+      getElevenLabsSpeechModelEntry(this.modelId).requestConfig.speech
+        .singleVoiceDialogue &&
       dialogue.voices.length !== 1
     ) {
       throw new InvalidArgumentError({
@@ -739,7 +722,8 @@ export class ElevenLabsSpeechModel
         voices: dialogue.voices,
         defaultVoice: options.voice ?? dialogue.voices[0],
         // The v3 family accepts a single message per session.
-        incremental: this.modelId.startsWith('eleven_v4'),
+        incremental: getElevenLabsSpeechModelEntry(this.modelId).requestConfig
+          .speech.incrementalDialogue,
       });
     } else {
       protocol = createSingleContextProtocol({
