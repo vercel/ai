@@ -1,4 +1,10 @@
-import type { JSONSchema7 } from '@ai-sdk/provider';
+import type { JSONSchema7, SharedV4ProviderOptions } from '@ai-sdk/provider';
+
+/**
+ * Additional AI SDK provider-specific options forwarded to underlying model
+ * requests for a HarnessV2 turn. Mirrors AI SDK's `ProviderOptions`.
+ */
+export type HarnessV2ProviderOptions = SharedV4ProviderOptions;
 
 /**
  * Reasoning effort level for a HarnessV2 turn. Mirrors AI SDK's top-level
@@ -159,6 +165,12 @@ export type HarnessV2TurnSettings = {
    * Optional reasoning effort level requested for this turn.
    */
   readonly reasoning?: HarnessV2Reasoning;
+
+  /**
+   * Optional AI SDK provider-specific options forwarded to underlying model
+   * requests for this turn.
+   */
+  readonly providerOptions?: HarnessV2ProviderOptions;
 
   /**
    * Skills available to the harness while processing this turn.

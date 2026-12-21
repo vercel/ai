@@ -37,4 +37,10 @@ export type HarnessV2Capabilities = {
    * denying disabled built-in tool calls.
    */
   readonly builtinToolFiltering: boolean;
+
+  /**
+   * Whether the harness supports forwarding AI SDK `providerOptions` to
+   * underlying model requests.
+   */
+  readonly providerOptions: boolean;
 };

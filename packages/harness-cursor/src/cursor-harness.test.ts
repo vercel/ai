@@ -40,6 +40,7 @@ describe('createCursor', () => {
         "args": [
           "--disable-auto-update",
           "--disable-project-configs",
+          "--trust",
           "acp",
         ],
         "authentication": undefined,

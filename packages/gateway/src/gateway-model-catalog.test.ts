@@ -124,7 +124,7 @@ describe('gatewayModelCatalog', () => {
     }
 
     expect(Object.keys(gatewayModelCatalog).length).toBe(allIds.size);
-    expect(allIds.size).toBe(542);
+    expect(allIds.size).toBe(544);
     for (const id of Object.keys(gatewayModelCatalog)) {
       expect(allIds.has(id), `extra catalog entry ${id}`).toBe(true);
     }
@@ -236,7 +236,9 @@ describe('gatewayModelCatalog', () => {
       for (const id of [
         'anthropic/claude-fable-5',
         'anthropic/claude-opus-5',
+        'anthropic/claude-opus-5.6',
         'anthropic/claude-sonnet-5.5',
+        'anthropic/claude-sonnet-5.6',
         'anthropic/claude-haiku-5.5',
       ] satisfies GatewayCatalogModelId[]) {
         expect(

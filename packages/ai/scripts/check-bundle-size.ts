@@ -28,7 +28,7 @@ import { join } from 'path';
 // Frozen global/sticky URL pattern handling in provider-utils pushed browser to ~696.01 KiB;
 // bumped to the next 5 KiB step.
 // Async client tool execution adds ~4 KiB to all exports.
-const BROWSER_LIMIT = 701 * 1024;
+const BROWSER_LIMIT = 705 * 1024;
 const TOOL_LIMIT = 8 * 1024;
 
 /*
