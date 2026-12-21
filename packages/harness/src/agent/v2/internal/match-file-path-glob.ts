@@ -191,18 +191,16 @@ export function matchPosixGlob(options: {
   /**
    * When `true`, matches using Unicode NFKD/NFKC, default-ignorable stripping,
    * and case folding so filesystem variants cannot bypass restrictive rules.
-   * When `false`, normalizes canonically equivalent NFC/NFD sequences while
-   * keeping case and compatibility forms exact.
+   * When `false`, compares paths verbatim so permissive rules never
+   * over-approve distinct entries on byte-sensitive filesystems.
    */
   caseInsensitive?: boolean;
 }): boolean {
   const { path, pattern, caseInsensitive = false } = options;
-  const candidate = caseInsensitive
-    ? foldPathForGlobMatch(path)
-    : path.normalize('NFC');
+  const candidate = caseInsensitive ? foldPathForGlobMatch(path) : path;
   const effectivePattern = caseInsensitive
     ? foldGlobPatternForMatch(pattern)
-    : pattern.normalize('NFC');
+    : pattern;
 
   if (effectivePattern === '/') {
     return candidate === '/';

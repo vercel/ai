@@ -211,7 +211,7 @@ describe('expandPolicyGlobPattern & matchPosixGlob', () => {
         path: '/workspace/cafe\u0301/file.txt',
         pattern: '/workspace/caf\u00e9/**',
       }),
-    ).toBe(true);
+    ).toBe(false);
     expect(
       matchPosixGlob({
         path: '/workspace/CAFE\u0301/file.txt',

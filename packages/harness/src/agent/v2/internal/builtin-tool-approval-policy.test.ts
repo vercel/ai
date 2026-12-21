@@ -412,7 +412,10 @@ describe('resolveBuiltinToolApprovalPolicy', () => {
           overrides: {
             fileEdits: {
               status: 'user-approval',
-              rules: [{ path: '$WORKDIR/caf\u00e9/**', status: 'approved' }],
+              rules: [
+                { path: '$WORKDIR/caf\u00e9/**', status: 'approved' },
+                { path: '$WORKDIR/caf\u00e9/secret/**', status: 'denied' },
+              ],
             },
           },
         },
@@ -427,7 +430,18 @@ describe('resolveBuiltinToolApprovalPolicy', () => {
           getWorkDir,
           getHomeDir,
         }),
-      ).toEqual({ type: 'approved' });
+      ).toEqual({ type: 'user-approval' });
+      expect(
+        await evaluateBuiltinToolApprovalPolicy({
+          policy: nfcRulePolicy,
+          canonicalTool: {
+            kind: 'editFile',
+            filePath: 'cafe\u0301/secret/notes.md',
+          },
+          getWorkDir,
+          getHomeDir,
+        }),
+      ).toEqual({ type: 'denied' });
       expect(
         await evaluateBuiltinToolApprovalPolicy({
           policy: nfcRulePolicy,
