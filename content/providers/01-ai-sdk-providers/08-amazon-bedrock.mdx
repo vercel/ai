@@ -238,9 +238,12 @@ available, but its invocation is not guaranteed by that fallback.
 Opus and Sonnet 5.6 use adaptive thinking and native structured output in
 `"auto"` mode for supported schemas. Set
 `providerOptions: { bedrock: { strict: true } }` on a function tool to
-enforce its schema. If the schema contains a dictionary or another open object,
-a recursive reference, or more than 10 optional properties in total, the provider
-warns and sends the original schema without strict mode for that tool.
+enforce its schema. If a strict tool's input schema contains an open object
+(including a dictionary), a recursive reference, or more than 10 optional
+properties in total, the provider throws `UnsupportedFunctionalityError`
+before sending the request. The error identifies the tool and the unsupported
+part of its schema.
+
 If enforcement fails, the provider reports
 `finishReason: 'error'` and withholds completed tool calls.
 

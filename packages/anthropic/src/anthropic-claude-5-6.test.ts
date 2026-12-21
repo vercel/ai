@@ -199,69 +199,70 @@ describe('schema enforcement', () => {
   };
   const call = { type: 'tool_use', id: 'tool', name: 'lookup', input: {} };
 
-  it.each([10, 11, 25])(
-    'checks the strict tool limit with %i optional properties',
-    async count => {
-      const inputSchema = {
-        type: 'object',
-        properties: Object.fromEntries(
-          Array.from({ length: count }, (_, i) => [`field${i}`, item]),
-        ),
-        additionalProperties: false,
-      } as const;
-      respond();
-      const result = await model.doGenerate({
-        prompt,
-        tools: [{ ...tool, inputSchema }],
-      });
-      const [prepared] = (await server.calls[0].requestBodyJson).tools;
-      if (count === 10) {
-        expect(prepared.strict).toBe(true);
-        expect(result.warnings).toEqual([]);
-      } else {
-        expect(prepared.strict).toBeUndefined();
-        expect(prepared.input_schema).toEqual(inputSchema);
-        expect(result.warnings).toMatchObject([
-          {
-            setting: 'tools.lookup.strict',
-            details: expect.stringContaining('optional properties'),
-          },
-        ]);
-      }
+  const optionalSchema = (count: number) => ({
+    type: 'object' as const,
+    properties: Object.fromEntries(
+      Array.from({ length: count }, (_, i) => [`field${i}`, item]),
+    ),
+    additionalProperties: false,
+  });
+  const dictionarySchema: LanguageModelV2FunctionTool['inputSchema'] = {
+    type: 'object',
+    properties: {
+      action: { type: 'string', enum: ['read', 'write'] },
+      labels: { type: 'object', additionalProperties: { type: 'string' } },
     },
-  );
+    required: ['action'],
+    additionalProperties: false,
+  };
 
-  it.each([
-    [
-      'dictionary',
-      { type: 'object', additionalProperties: { type: 'string' } },
-    ],
-    ['recursive', { $ref: '#' }],
-  ] as const)(
-    'preserves %s inputs and warns only for the affected strict tool',
-    async (_, labels) => {
-      const inputSchema = {
-        type: 'object',
-        properties: { labels },
-        additionalProperties: false,
-      } as const;
-      respond();
-      const result = await model.doGenerate({
-        prompt,
-        tools: [{ ...tool, name: 'label', inputSchema }, tool],
-      });
-      const body = await server.calls[0].requestBodyJson;
-      expect(body.tools[0].input_schema).toEqual(inputSchema);
-      expect(body.tools[0].strict).toBeUndefined();
-      expect(body.tools[1].strict).toBe(true);
-      expect(result.warnings).toMatchObject([
+  it('keeps strict mode at the limit and preserves non-strict dictionaries', async () => {
+    respond();
+    const result = await model.doGenerate({
+      prompt,
+      tools: [
+        { ...tool, inputSchema: optionalSchema(10) },
         {
-          type: 'unsupported-setting',
-          setting: 'tools.label.strict',
+          ...tool,
+          name: 'label',
+          providerOptions: { anthropic: { strict: false } },
+          inputSchema: dictionarySchema,
         },
-      ]);
-    },
-  );
+      ],
+    });
+    const { tools } = await server.calls[0].requestBodyJson;
+    expect(tools[0].strict).toBe(true);
+    expect(tools[1].strict).toBeUndefined();
+    expect(tools[1].input_schema).toEqual(dictionarySchema);
+    expect(result.warnings).toEqual([]);
+  });
+
+  describe.each(['doGenerate', 'doStream'] as const)('%s', method => {
+    it.each([
+      ['open object', dictionarySchema],
+      [
+        'recursive reference',
+        { type: 'object', properties: { child: { $ref: '#' } } },
+      ],
+      ['11 optional properties', optionalSchema(11)],
+      ['25 optional properties', optionalSchema(25)],
+    ] as const)(
+      'rejects a strict schema with %s before sending a request',
+      async (reason, inputSchema) => {
+        await expect(
+          model[method]({
+            prompt,
+            tools: [tool, { ...tool, name: 'label', inputSchema }],
+          }),
+        ).rejects.toMatchObject({
+          name: 'AI_UnsupportedFunctionalityError',
+          functionality: 'tools.label.strict',
+          message: expect.stringContaining(reason),
+        });
+        expect(server.calls).toHaveLength(0);
+      },
+    );
+  });
 
   it('preserves and sanitizes definitions referenced by a strict tool', async () => {
     respond();

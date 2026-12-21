@@ -179,23 +179,23 @@ export async function prepareTools({
 
   // Handle standard function tools for all models
   for (const tool of functionTools) {
-    const strictSchema =
+    const strict =
       isAnthropicModel &&
       strictSchemaEnforcement &&
       (tool.providerOptions?.bedrock?.strict ??
         tool.providerOptions?.anthropic?.strict ??
-        ('strict' in tool && tool.strict)) === true
-        ? prepareStrictToolSchema(tool, toolWarnings)
-        : undefined;
+        ('strict' in tool && tool.strict)) === true;
     bedrockTools.push({
       toolSpec: {
         name: tool.name,
         ...(tool.description?.trim() !== ''
           ? { description: tool.description }
           : {}),
-        ...(strictSchema != null && { strict: true }),
+        ...(strict && { strict: true }),
         inputSchema: {
-          json: (strictSchema ?? tool.inputSchema) as JSONObject,
+          json: (strict
+            ? prepareStrictToolSchema(tool)
+            : tool.inputSchema) as JSONObject,
         },
       },
     });

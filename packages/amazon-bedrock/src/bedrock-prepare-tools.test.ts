@@ -20,57 +20,68 @@ describe('prepareTools', () => {
         },
       },
     } as const;
-    const result = await prepareTools({
-      modelId: 'anthropic.claude-opus-5-6',
-      tools: [
-        {
-          type: 'function',
-          name: 'lookup',
-          providerOptions: { bedrock: { strict: true } },
-          inputSchema,
-        },
-      ],
+    await expect(
+      prepareTools({
+        modelId: 'anthropic.claude-opus-5-6',
+        tools: [
+          {
+            type: 'function',
+            name: 'lookup',
+            providerOptions: { bedrock: { strict: true } },
+            inputSchema,
+          },
+        ],
+      }),
+    ).rejects.toMatchObject({
+      name: 'AI_UnsupportedFunctionalityError',
+      functionality: 'tools.lookup.strict',
+      message: expect.stringContaining('25 optional properties'),
     });
-    expect(result.toolConfig.tools).toEqual([
-      { toolSpec: { name: 'lookup', inputSchema: { json: inputSchema } } },
-    ]);
-    expect(result.toolWarnings).toMatchObject([
-      {
-        setting: 'tools.lookup.strict',
-        details: expect.stringContaining('optional properties'),
-      },
-    ]);
   });
 
-  it('preserves a referenced dictionary when strict mode is requested', async () => {
-    const inputSchema = {
-      type: 'object',
-      properties: { labels: { $ref: '#/definitions/Labels' } },
-      definitions: {
-        Labels: { type: 'object', additionalProperties: { type: 'string' } },
-      },
-      additionalProperties: false,
-    } as const;
+  const dictionarySchema = {
+    type: 'object',
+    properties: { labels: { $ref: '#/definitions/Labels' } },
+    definitions: {
+      Labels: { type: 'object', additionalProperties: { type: 'string' } },
+    },
+    additionalProperties: false,
+  } as const;
+
+  it.each(['bedrock', 'anthropic'])(
+    'rejects a referenced dictionary with %s strict mode',
+    async provider => {
+      await expect(
+        prepareTools({
+          modelId: 'us.anthropic.claude-sonnet-5-6',
+          tools: [
+            {
+              type: 'function',
+              name: 'label',
+              providerOptions: { [provider]: { strict: true } },
+              inputSchema: dictionarySchema,
+            },
+          ],
+        }),
+      ).rejects.toMatchObject({
+        name: 'AI_UnsupportedFunctionalityError',
+        functionality: 'tools.label.strict',
+        message: expect.stringContaining('open object'),
+      });
+    },
+  );
+
+  it('preserves a referenced dictionary when strict mode is omitted', async () => {
     const result = await prepareTools({
       modelId: 'anthropic.claude-opus-5-6',
       tools: [
-        {
-          type: 'function',
-          name: 'label',
-          providerOptions: { bedrock: { strict: true } },
-          inputSchema,
-        },
+        { type: 'function', name: 'label', inputSchema: dictionarySchema },
       ],
     });
     expect(result.toolConfig.tools).toEqual([
-      { toolSpec: { name: 'label', inputSchema: { json: inputSchema } } },
+      { toolSpec: { name: 'label', inputSchema: { json: dictionarySchema } } },
     ]);
-    expect(result.toolWarnings).toMatchObject([
-      {
-        type: 'unsupported-setting',
-        setting: 'tools.label.strict',
-      },
-    ]);
+    expect(result.toolWarnings).toEqual([]);
   });
 
   it('should use Anthropic tool choice fields for a declared Anthropic application inference profile', async () => {

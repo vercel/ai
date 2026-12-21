@@ -41,12 +41,10 @@ export function supportsNativeStructuredOutputSchema(
   schema: JSONSchema7,
 ): boolean {
   // Only strict tools can use a root reference.
-  return schema.$ref == null && getStrictSchemaFallbackReason(schema) == null;
+  return schema.$ref == null && getStrictSchemaError(schema) == null;
 }
 
-export function getStrictSchemaFallbackReason(
-  schema: JSONSchema7,
-): string | undefined {
+export function getStrictSchemaError(schema: JSONSchema7): string | undefined {
   if (hasCircularSchemaReference(schema)) {
     return 'The schema contains a recursive reference.';
   }
