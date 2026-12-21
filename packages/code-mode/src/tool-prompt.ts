@@ -233,10 +233,11 @@ function schemaToTypeInner(schema: JsonSchema, context: SchemaContext): string {
 
   const ref = firstString(schema.$ref);
   if (ref !== undefined) {
-    const resolved = resolveRef(ref, context.root, context.seenRefs);
+    const seenRefs = new Set(context.seenRefs);
+    const resolved = resolveRef(ref, context.root, seenRefs);
     return resolved === undefined
       ? 'unknown'
-      : schemaToTypeInner(resolved, nextContext(context));
+      : schemaToTypeInner(resolved, nextContext({ ...context, seenRefs }));
   }
 
   const constValue = schema.const;
@@ -249,21 +250,21 @@ function schemaToTypeInner(schema: JsonSchema, context: SchemaContext): string {
     return union(enumValues.map(literalType));
   }
 
-  const oneOf = schemaArray(schema.oneOf);
+  const oneOf = typedSchemaArray(schema.oneOf);
   if (oneOf !== undefined) {
     return union(
       oneOf.map(part => schemaToTypeInner(part, nextContext(context))),
     );
   }
 
-  const anyOf = schemaArray(schema.anyOf);
+  const anyOf = typedSchemaArray(schema.anyOf);
   if (anyOf !== undefined) {
     return union(
       anyOf.map(part => schemaToTypeInner(part, nextContext(context))),
     );
   }
 
-  const allOf = schemaArray(schema.allOf);
+  const allOf = typedSchemaArray(schema.allOf);
   if (allOf !== undefined) {
     return allOf
       .map(part => schemaToTypeInner(part, nextContext(context)))
@@ -396,10 +397,11 @@ function sampleFromSchemaInner(
 
   const ref = firstString(schema.$ref);
   if (ref !== undefined) {
-    const resolved = resolveRef(ref, context.root, context.seenRefs);
+    const seenRefs = new Set(context.seenRefs);
+    const resolved = resolveRef(ref, context.root, seenRefs);
     return resolved === undefined
       ? null
-      : sampleFromSchemaInner(resolved, nextContext(context));
+      : sampleFromSchemaInner(resolved, nextContext({ ...context, seenRefs }));
   }
 
   if (schema.const !== undefined) {
@@ -411,12 +413,12 @@ function sampleFromSchemaInner(
     return enumValues[0] ?? null;
   }
 
-  const oneOf = schemaArray(schema.oneOf);
+  const oneOf = typedSchemaArray(schema.oneOf);
   if (oneOf !== undefined) {
     return sampleFromSchemaInner(oneOf[0] ?? {}, nextContext(context));
   }
 
-  const anyOf = schemaArray(schema.anyOf);
+  const anyOf = typedSchemaArray(schema.anyOf);
   if (anyOf !== undefined) {
     return sampleFromSchemaInner(anyOf[0] ?? {}, nextContext(context));
   }
@@ -609,6 +611,27 @@ function schemaArray(value: unknown): JsonSchema[] | undefined {
     return undefined;
   }
   return values;
+}
+
+const TYPE_KEYWORDS = [
+  '$ref',
+  'additionalProperties',
+  'allOf',
+  'anyOf',
+  'const',
+  'enum',
+  'items',
+  'oneOf',
+  'properties',
+  'type',
+];
+
+// Branches such as `{ required: ['id'] }` only constrain the surrounding schema.
+function typedSchemaArray(value: unknown): JsonSchema[] | undefined {
+  const schemas = schemaArray(value);
+  return schemas?.some(schema => TYPE_KEYWORDS.some(key => key in schema))
+    ? schemas
+    : undefined;
 }
 
 function asArray(value: unknown): unknown[] | undefined {

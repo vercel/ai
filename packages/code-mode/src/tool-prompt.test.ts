@@ -182,6 +182,87 @@ return { accepted: result.accepted };
     expect(wordCount(codeMode.description)).toBeLessThanOrEqual(100);
   });
 
+  it('renders a $ref every time it is used', () => {
+    const codeMode = createCodeModeTool({
+      ship: tool({
+        inputSchema: jsonSchema({
+          type: 'object',
+          required: ['from', 'to'],
+          properties: {
+            from: { $ref: '#/$defs/Address' },
+            to: { $ref: '#/$defs/Address' },
+          },
+          $defs: {
+            Address: {
+              type: 'object',
+              required: ['city'],
+              properties: { city: { type: 'string' } },
+            },
+          },
+        }),
+        execute: async () => ({}),
+      }),
+    });
+
+    expect(codeMode.description).toContain(
+      'ship: (input: { from: { city: string; }; to: { city: string; }; }) => Promise<unknown>;',
+    );
+    expect(codeMode.description).toContain(
+      'tools.ship({"from":{"city":"string"},"to":{"city":"string"}})',
+    );
+  });
+
+  it('stops at a recursive $ref', () => {
+    const codeMode = createCodeModeTool({
+      save: tool({
+        inputSchema: jsonSchema({
+          $ref: '#/$defs/Node',
+          $defs: {
+            Node: {
+              type: 'object',
+              required: ['id'],
+              properties: {
+                id: { type: 'string' },
+                children: { type: 'array', items: { $ref: '#/$defs/Node' } },
+              },
+            },
+          },
+        }),
+        execute: async () => ({}),
+      }),
+    });
+
+    expect(codeMode.description).toContain(
+      'save: (input: { id: string; children?: unknown[]; }) => Promise<unknown>;',
+    );
+  });
+
+  it.each(['oneOf', 'anyOf', 'allOf'])(
+    'keeps object properties next to a constraint-only %s',
+    keyword => {
+      const codeMode = createCodeModeTool({
+        refund: tool({
+          inputSchema: jsonSchema({
+            type: 'object',
+            properties: {
+              orderId: { type: 'string' },
+              paymentId: { type: 'string' },
+            },
+            [keyword]: [{ required: ['orderId'] }, { required: ['paymentId'] }],
+          }),
+          execute: async () => ({}),
+        }),
+      });
+
+      expect(codeMode.description).toContain(
+        'refund: (input: { orderId?: string; paymentId?: string; }) => Promise<unknown>;',
+      );
+      expect(codeMode.description).toContain(
+        'tools.refund({"orderId":"string","paymentId":"string"})',
+      );
+    },
+  );
+
   it('is explicit when no host tools are available', () => {
     const codeMode = createCodeModeTool({});
 
