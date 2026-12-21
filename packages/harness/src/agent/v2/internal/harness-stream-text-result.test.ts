@@ -618,7 +618,7 @@ describe('HarnessStreamTextResult', () => {
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
-        chunks.push(value as { type: string; delta?: string });
+        chunks.push(value);
       }
 
       expect(

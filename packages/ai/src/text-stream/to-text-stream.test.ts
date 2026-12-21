@@ -23,4 +23,31 @@ describe('toTextStream', () => {
       ', world!',
     ]);
   });
+
+  it('skips replayed surviving text deltas after reset-step', async () => {
+    const stream = toTextStream({
+      stream: convertArrayToReadableStream([
+        { type: 'start' },
+        { type: 'start-step', request: {}, warnings: [] },
+        { type: 'text-start', id: 'kept' },
+        { type: 'text-delta', id: 'kept', text: 'Kept' },
+        { type: 'text-end', id: 'kept' },
+        { type: 'text-start', id: 'cut' },
+        { type: 'text-delta', id: 'cut', text: 'Cut off' },
+        { type: 'reset-step' },
+        { type: 'text-start', id: 'kept' },
+        { type: 'text-delta', id: 'kept', text: 'Kept' },
+        { type: 'text-end', id: 'kept' },
+        { type: 'text-start', id: 'retry' },
+        { type: 'text-delta', id: 'retry', text: ' Retried' },
+        { type: 'text-end', id: 'retry' },
+      ] satisfies TextStreamPart<{}>[]),
+    });
+
+    await expect(convertReadableStreamToArray(stream)).resolves.toStrictEqual([
+      'Kept',
+      'Cut off',
+      ' Retried',
+    ]);
+  });
 });
