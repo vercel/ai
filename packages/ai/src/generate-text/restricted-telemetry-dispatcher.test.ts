@@ -459,6 +459,24 @@ describe('createRestrictedTelemetryDispatcher', () => {
 
     expect(executeTool).toHaveBeenCalledOnce();
   });
+
+  it('leaves onEnd undefined when no integration defines onEnd', () => {
+    const telemetryDispatcher = createRestrictedTelemetryDispatcher({
+      telemetry: { integrations: { onStart: vi.fn() } },
+      includeRuntimeContext,
+    });
+
+    expect(telemetryDispatcher.onEnd).toBeUndefined();
+  });
+
+  it('leaves onEnd undefined when telemetry is disabled', () => {
+    const telemetryDispatcher = createRestrictedTelemetryDispatcher({
+      telemetry: { isEnabled: false, integrations: { onEnd: vi.fn() } },
+      includeRuntimeContext,
+    });
+
+    expect(telemetryDispatcher.onEnd).toBeUndefined();
+  });
 });
 
 describe.each(['generateText', 'streamText'])(

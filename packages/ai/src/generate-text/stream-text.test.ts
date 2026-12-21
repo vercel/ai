@@ -57,6 +57,7 @@ import {
   ToolChoiceViolationError,
 } from '../error';
 import * as logWarningsModule from '../logger/log-warnings';
+import * as notifyModule from '../util/notify';
 import { RetryError } from '../util/retry-error';
 import type { Instructions, LanguageModelCallOptions } from '../prompt';
 import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
@@ -13603,6 +13604,159 @@ describe('streamText', () => {
   });
 
   describe('options.onEnd', () => {
+    it('should skip completion event construction when neither onEnd nor telemetry onEnd is registered', async () => {
+      const notifySpy = vi.spyOn(notifyModule, 'notify');
+      const onStart = vi.fn();
+
+      try {
+        const result = streamText({
+          model: createTestModel({
+            stream: convertArrayToReadableStream([
+              { type: 'text-start', id: '1' },
+              { type: 'text-delta', id: '1', delta: 'Hello' },
+              { type: 'text-end', id: '1' },
+              {
+                type: 'finish',
+                finishReason: { unified: 'stop', raw: 'stop' },
+                usage: testUsage,
+              },
+            ]),
+          }),
+          prompt: 'test-input',
+          telemetry: { integrations: { onStart } },
+        });
+
+        await result.consumeStream();
+
+        expect(onStart).toHaveBeenCalledOnce();
+        expect(await result.text).toBe('Hello');
+        expect(await result.finishReason).toBe('stop');
+        expect((await result.usage).outputTokens).toBe(
+          testUsage.outputTokens.total,
+        );
+        expect(await result.steps).toHaveLength(1);
+
+        const endNotifyCalls = notifySpy.mock.calls.filter(
+          ([options]) =>
+            typeof options.event === 'object' &&
+            options.event != null &&
+            'finalStep' in options.event,
+        );
+        expect(endNotifyCalls).toHaveLength(0);
+      } finally {
+        notifySpy.mockRestore();
+      }
+    });
+
+    it('should skip completion event construction when telemetry is disabled', async () => {
+      const notifySpy = vi.spyOn(notifyModule, 'notify');
+      const telemetryOnEnd = vi.fn();
+
+      try {
+        const result = streamText({
+          model: createTestModel({
+            stream: convertArrayToReadableStream([
+              { type: 'text-start', id: '1' },
+              { type: 'text-delta', id: '1', delta: 'Hello' },
+              { type: 'text-end', id: '1' },
+              {
+                type: 'finish',
+                finishReason: { unified: 'stop', raw: 'stop' },
+                usage: testUsage,
+              },
+            ]),
+          }),
+          prompt: 'test-input',
+          telemetry: {
+            isEnabled: false,
+            integrations: { onEnd: telemetryOnEnd },
+          },
+        });
+
+        await result.consumeStream();
+
+        expect(telemetryOnEnd).not.toHaveBeenCalled();
+        expect(await result.text).toBe('Hello');
+
+        const endNotifyCalls = notifySpy.mock.calls.filter(
+          ([options]) =>
+            typeof options.event === 'object' &&
+            options.event != null &&
+            'finalStep' in options.event,
+        );
+        expect(endNotifyCalls).toHaveLength(0);
+      } finally {
+        notifySpy.mockRestore();
+      }
+    });
+
+    it('should still construct and deliver completion event to telemetry onEnd when user onEnd is omitted', async () => {
+      const telemetryOnEnd = vi.fn();
+
+      const result = streamText({
+        model: createTestModel({
+          stream: convertArrayToReadableStream([
+            { type: 'text-start', id: '1' },
+            { type: 'text-delta', id: '1', delta: 'Hello' },
+            { type: 'text-end', id: '1' },
+            {
+              type: 'finish',
+              finishReason: { unified: 'stop', raw: 'stop' },
+              usage: testUsage,
+            },
+          ]),
+        }),
+        prompt: 'test-input',
+        telemetry: { integrations: { onEnd: telemetryOnEnd } },
+      });
+
+      await result.consumeStream();
+
+      expect(telemetryOnEnd).toHaveBeenCalledOnce();
+      expect(telemetryOnEnd).toHaveBeenCalledWith(
+        expect.objectContaining({
+          text: 'Hello',
+          finishReason: 'stop',
+        }),
+      );
+    });
+
+    it('should still construct and deliver completion event to global telemetry onEnd when user onEnd is omitted', async () => {
+      const previous = globalThis.AI_SDK_TELEMETRY_INTEGRATIONS;
+      const telemetryOnEnd = vi.fn();
+      globalThis.AI_SDK_TELEMETRY_INTEGRATIONS = [{ onEnd: telemetryOnEnd }];
+
+      try {
+        const result = streamText({
+          model: createTestModel({
+            stream: convertArrayToReadableStream([
+              { type: 'text-start', id: '1' },
+              { type: 'text-delta', id: '1', delta: 'Hello' },
+              { type: 'text-end', id: '1' },
+              {
+                type: 'finish',
+                finishReason: { unified: 'stop', raw: 'stop' },
+                usage: testUsage,
+              },
+            ]),
+          }),
+          prompt: 'test-input',
+        });
+
+        await result.consumeStream();
+
+        expect(telemetryOnEnd).toHaveBeenCalledOnce();
+        expect(telemetryOnEnd).toHaveBeenCalledWith(
+          expect.objectContaining({
+            text: 'Hello',
+            finishReason: 'stop',
+          }),
+        );
+      } finally {
+        globalThis.AI_SDK_TELEMETRY_INTEGRATIONS = previous;
+      }
+    });
+
     it('should send correct information', async () => {
       let result!: Parameters<GenerateTextOnEndCallback<any, any>>[0];
 

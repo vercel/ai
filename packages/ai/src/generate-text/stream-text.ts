@@ -1888,6 +1888,10 @@ class DefaultStreamTextResult<
             return;
           }
 
+          if (onEnd == null && telemetryDispatcher.onEnd == null) {
+            return;
+          }
+
           // call onEnd callback:
           const finalStep = recordedSteps[recordedSteps.length - 1];
           const content = recordedSteps.flatMap(step => step.content);
@@ -1962,16 +1966,24 @@ class DefaultStreamTextResult<
             finalStep,
           };
 
-          await Promise.all([
-            notify({
-              event: onEndEvent,
-              callbacks: onEndWithOutput,
-            }),
-            notify({
-              event: onEndEvent,
-              callbacks: telemetryDispatcher.onEnd,
-            }),
-          ]);
+          const onEndNotifications: Array<Promise<void>> = [];
+          if (onEndWithOutput != null) {
+            onEndNotifications.push(
+              notify({
+                event: onEndEvent,
+                callbacks: onEndWithOutput,
+              }),
+            );
+          }
+          if (telemetryDispatcher.onEnd != null) {
+            onEndNotifications.push(
+              notify({
+                event: onEndEvent,
+                callbacks: telemetryDispatcher.onEnd,
+              }),
+            );
+          }
+          await Promise.all(onEndNotifications);
         } catch (error) {
           controller.error(error);
         } finally {
