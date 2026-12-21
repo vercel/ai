@@ -49,7 +49,7 @@ function supportsStrictPattern(pattern: string): boolean {
 type StrictToolContext = {
   changed: Set<string>;
   openObjects: [JSONSchema7, JSONSchema7][];
-  allOfBranches: Set<unknown>;
+  sharedObjectSchemas: Set<unknown>;
 };
 
 export function prepareStrictToolSchema(
@@ -59,23 +59,30 @@ export function prepareStrictToolSchema(
   const context: StrictToolContext = {
     changed: new Set(),
     openObjects: [],
-    allOfBranches: new Set(),
+    sharedObjectSchemas: new Set(),
   };
-  const { changed, openObjects, allOfBranches } = context;
+  const { changed, openObjects, sharedObjectSchemas } = context;
   const schema = sanitizeSchema(tool.inputSchema, context);
 
-  // Closing individual allOf branches would forbid keys from sibling branches.
-  // Resolve references before closing objects so definition order doesn't matter.
-  for (const branch of allOfBranches) {
-    if (isPlainObject(branch) && typeof branch.$ref === 'string') {
-      allOfBranches.add(resolveSchemaPointer(tool.inputSchema, branch.$ref));
+  // Composed schemas describe the same object. Closing a branch in isolation
+  // would forbid keys declared by its parent or siblings. Follow only branches
+  // and references, since properties and array items describe separate values.
+  for (const node of sharedObjectSchemas) {
+    if (!isPlainObject(node)) continue;
+    if (typeof node.$ref === 'string') {
+      sharedObjectSchemas.add(
+        resolveSchemaPointer(tool.inputSchema, node.$ref),
+      );
+    }
+    for (const branches of [node.allOf, node.anyOf, node.oneOf]) {
+      if (!Array.isArray(branches)) continue;
+      for (const branch of branches) sharedObjectSchemas.add(branch);
     }
   }
   let closesMap = false;
   for (const [source, target] of openObjects) {
     if (
-      allOfBranches.has(source) ||
-      source.allOf ||
+      sharedObjectSchemas.has(source) ||
       source.anyOf ||
       source.oneOf ||
       source.$ref
@@ -181,9 +188,6 @@ function sanitizeSchema(
 
   if (schema.allOf != null) {
     result.allOf = schema.allOf.map(sanitizeDefinition);
-    if (strictTool) {
-      for (const branch of schema.allOf) strictTool.allOfBranches.add(branch);
-    }
   }
 
   Object.assign(result, sanitizeSchemaDefinitions(schema, sanitizeDefinition));
@@ -230,6 +234,14 @@ function sanitizeSchema(
   }
 
   if (strictTool) {
+    if (
+      schema.allOf ||
+      ((schema.anyOf || schema.oneOf || schema.$ref) &&
+        (schema.required?.length ||
+          Object.keys(schema.properties ?? {}).length))
+    ) {
+      strictTool.sharedObjectSchemas.add(schema);
+    }
     preserveStrictToolConstraints(schema, result);
     for (const key of Object.keys(schema)) {
       if (!Object.prototype.hasOwnProperty.call(result, key)) {

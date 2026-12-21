@@ -116,6 +116,46 @@ describe('Claude 5.6 strict tools', () => {
     expect(prepare(input)).toEqual({ schema: input, warnings: [] });
   });
 
+  it.each(['anyOf', 'oneOf'])(
+    'allows required parent keys in %s branches',
+    keyword => {
+      const parent: JSONSchema7 = {
+        type: 'object',
+        properties: { mode: { type: 'string' } },
+        required: ['mode'],
+        definitions: {
+          second: {
+            type: 'object',
+            properties: { b: { type: 'string' } },
+            required: ['b'],
+          },
+        },
+      };
+      const branches = [
+        {
+          type: 'object',
+          properties: { a: { type: 'string' } },
+          required: ['a'],
+        },
+        { $ref: '#/definitions/second' },
+      ];
+      expect(prepare({ ...parent, [keyword]: branches }).schema).toEqual({
+        ...parent,
+        anyOf: branches,
+      });
+    },
+  );
+
+  it('still closes independent object alternatives', () => {
+    const branch: JSONSchema7 = {
+      type: 'object',
+      properties: { a: { type: 'string' } },
+    };
+    expect(prepare({ anyOf: [branch, { type: 'null' }] }).schema).toEqual({
+      anyOf: [{ ...branch, additionalProperties: false }, { type: 'null' }],
+    });
+  });
+
   it.each(['(?=abc)', '(?<code>abc)', '(a)\\1', '\\bword', '\\p{L}'])(
     'moves unsupported pattern %s into the description',
     pattern => {
