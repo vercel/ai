@@ -608,6 +608,16 @@ For fields that can be missing, allow `null` in the schema, for example with
 `z.string().nullable()`. Use standard JSON Schema keywords in raw schemas.
 Opus 5.6 rejects extensions such as the OpenAPI `nullable` keyword.
 
+For native structured outputs (`output_config.format`) and strict tools on Opus
+and Sonnet 5.6, the provider sanitizes JSON Schema keywords that Anthropic does
+not fully support (such as `minimum`, `maximum`, `minLength`, `maxLength`,
+`pattern`, `minItems`, `maxItems`, `not`, and unsupported `format` values) by
+moving them into field `description`s before sending the schema to the API. The
+AI SDK still validates responses and tool calls locally against your full
+original schema when using a validating schema (such as Zod or Standard Schema).
+If you use [`jsonSchema()`](/docs/reference/ai-sdk-core/json-schema), pass a
+`validate` function to enforce those constraints locally.
+
 ### Sampling
 
 `claude-opus-4-7`, `claude-opus-4-8`, and Claude 5 models do not support

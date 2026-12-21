@@ -9,7 +9,7 @@ As covered under Foundations, [tools](/docs/foundations/tools) are objects that 
 Function tools and dynamic tools contain several core elements:
 
 - **`description`**: An optional description of the tool that can influence when the tool is picked. It can be a string or a function that derives the description from the tool's context and experimental sandbox.
-- **`inputSchema`**: A [Zod schema](/docs/foundations/tools#schemas) or a [JSON schema](/docs/reference/ai-sdk-core/json-schema) that defines the input parameters. The schema is consumed by the LLM, and also used to validate the LLM tool calls.
+- **`inputSchema`**: A [Zod schema](/docs/foundations/tools#schemas) or a [JSON schema](/docs/reference/ai-sdk-core/json-schema) that defines the input parameters. The schema is consumed by the LLM, and also used to validate the LLM tool calls (for raw `jsonSchema()`, pass a `validate` function to enable local validation).
 - **`execute`**: An optional async function that is called with the inputs from the tool call. It produces a value of type `RESULT` (generic type). It is optional because you might want to forward tool calls to the client or to a queue instead of executing them in the same process.
 - **`strict`**: _(optional, boolean)_ Enables strict tool calling when supported by the provider
 
@@ -105,9 +105,10 @@ const result = await generateText({
 
 ## Strict Mode
 
-When enabled, language model providers that support strict tool calling will only generate tool calls that are valid according to your defined `inputSchema`.
+When enabled, language model providers that support strict tool calling constrain generated tool calls to the provider-supported subset of your `inputSchema`.
 This increases the reliability of tool calling.
-However, not all schemas may be supported in strict mode, and what is supported depends on the specific provider.
+However, not all schemas or JSON Schema keywords are supported in strict mode, and what is supported depends on the specific provider.
+Some providers sanitize or drop unsupported constraints (such as numeric bounds, `pattern`, or `propertyNames`) before sending the schema to the model and rely on local schema validation to enforce the full original schema.
 
 By default, strict mode is disabled. You can enable it per-tool by setting `strict: true`:
 
@@ -126,7 +127,11 @@ tool({
 
 <Note>
   Not all providers or models support strict mode. For those that do not, this
-  option is ignored.
+  option is ignored. Do not rely on `strict: true` alone as a security boundary
+  or substitute for local validation: use a validating schema (such as Zod or
+  Standard Schema) or pass `validate` to
+  [`jsonSchema()`](/docs/reference/ai-sdk-core/json-schema) when enforcing
+  constraints before `execute` runs.
 </Note>
 
 ## Input Examples
