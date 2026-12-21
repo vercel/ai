@@ -98,7 +98,66 @@ describe('Claude 5 structured outputs through Converse', () => {
     },
   );
 
+  it.each(['us.anthropic.claude-opus-5-6', 'anthropic.claude-sonnet-5-6'])(
+    'uses adaptive thinking and prefix recovery on %s',
+    async modelId => {
+      const body = await generate(modelId, SCHEMA, false, {
+        responseFormat: undefined,
+        providerOptions: {
+          bedrock: {
+            reasoningConfig: { type: 'enabled', budgetTokens: 2048 },
+            anthropicBeta: ['other-beta'],
+          },
+        },
+      });
+      expect(body.additionalModelRequestFields).toEqual({
+        thinking: {
+          type: 'adaptive',
+          block_binding: { prefix_mismatch_behavior: 'drop_block' },
+        },
+        anthropic_beta: ['other-beta', 'thinking-binding-controls-2026-08-01'],
+      });
+    },
+  );
+
+  it.each(['anthropic.claude-opus-5-6', 'us.anthropic.claude-sonnet-5-6'])(
+    'uses auto choice and preserves the named strict tool constraints on %s',
+    async modelId => {
+      const inputSchema: JSONSchema7 = {
+        ...SCHEMA,
+        properties: {
+          answer: { type: 'string', pattern: '^[A-Z]+$', maxLength: 12 },
+          quantity: { type: 'integer', minimum: 1, maximum: 10 },
+        },
+      };
+      const body = await generate(modelId, SCHEMA, false, {
+        toolChoice: { type: 'tool', toolName: 'lookup' },
+        tools: [
+          { type: 'function', name: 'unused', inputSchema: SCHEMA },
+          {
+            type: 'function',
+            name: 'lookup',
+            strict: true,
+            inputSchema,
+          },
+        ],
+      });
+      expect(body.toolConfig.toolChoice).toEqual({ auto: {} });
+      expect(body.toolConfig.tools).toEqual([
+        {
+          toolSpec: {
+            name: 'lookup',
+            strict: true,
+            inputSchema: { json: inputSchema },
+          },
+        },
+      ]);
+    },
+  );
+
   it.each([
+    'anthropic.claude-opus-5-6',
+    'us.anthropic.claude-sonnet-5-6',
     'anthropic.claude-opus-5',
     'anthropic.claude-opus-5-5',
     'anthropic.claude-sonnet-5',

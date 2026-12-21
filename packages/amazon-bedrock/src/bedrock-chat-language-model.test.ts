@@ -830,6 +830,71 @@ describe('doStream', () => {
     mockOptions = { ...mockOptions, ...options };
   }
 
+  it.each([
+    ['schema_enforcement_failed', 'error', 0],
+    ['tool_use', 'tool-calls', 1],
+  ] as const)(
+    'checks %s before releasing a strict Claude 5.6 tool call',
+    async (stopReason, unified, count) => {
+      setupMockEventStreamHandler({ validateSchema: true });
+      const events = [
+        { messageStart: { role: 'assistant' } },
+        {
+          contentBlockStart: {
+            contentBlockIndex: 0,
+            start: { toolUse: { toolUseId: 'call', name: 'lookup' } },
+          },
+        },
+        {
+          contentBlockDelta: {
+            contentBlockIndex: 0,
+            delta: { toolUse: { input: '{}' } },
+          },
+        },
+        { contentBlockStop: { contentBlockIndex: 0 } },
+        { messageStop: { stopReason } },
+        {
+          metadata: {
+            usage: { inputTokens: 1, outputTokens: 2, totalTokens: 3 },
+          },
+        },
+      ];
+      const model = new BedrockChatLanguageModel(
+        'us.anthropic.claude-sonnet-5-6',
+        {
+          headers: {},
+          baseUrl: () => baseUrl,
+          generateId: () => 'test-id',
+          fetch: async () =>
+            new Response(events.map(event => JSON.stringify(event)).join('\n')),
+        },
+      );
+      const { stream } = await model.doStream({
+        prompt: TEST_PROMPT,
+        tools: [
+          {
+            type: 'function',
+            name: 'lookup',
+            strict: true,
+            inputSchema: {
+              type: 'object',
+              properties: {},
+              additionalProperties: false,
+            },
+          },
+        ],
+      });
+      const parts = await convertReadableStreamToArray(stream);
+      expect(parts.filter(part => part.type === 'tool-call')).toHaveLength(
+        count,
+      );
+      expect(parts.at(-1)).toMatchObject({
+        type: 'finish',
+        finishReason: { unified, raw: stopReason },
+      });
+    },
+  );
+
   describe('text', () => {
     beforeEach(() => {
       setupMockEventStreamHandler();
