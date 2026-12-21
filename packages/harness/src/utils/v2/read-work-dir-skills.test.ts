@@ -560,6 +560,14 @@ describe('readWorkDirSkills', () => {
           '',
           'Skipped.',
         ].join('\n'),
+        '/workspace/project/.agents/skills/blank-name/SKILL.md': [
+          '---',
+          'name: ""',
+          'description: Blank name falls back to folder name.',
+          '---',
+          '',
+          'Blank name body.',
+        ].join('\n'),
       },
     });
 
@@ -570,6 +578,11 @@ describe('readWorkDirSkills', () => {
 
     expect(skills).toEqual({
       '.agents/skills': [
+        {
+          name: 'blank-name',
+          description: 'Blank name falls back to folder name.',
+          content: 'Blank name body.',
+        },
         {
           name: 'caf\u00e9',
           description: 'NFC frontmatter in NFD directory.',

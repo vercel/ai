@@ -390,7 +390,7 @@ function parseSkillMarkdown(options: {
   }
 
   return {
-    name: declaredName ?? normalizedFolderName,
+    name: normalizedFolderName,
     description,
     content: body,
   };
