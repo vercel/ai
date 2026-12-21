@@ -2510,7 +2510,7 @@ describe('assistant messages', () => {
     expect(warnings).toEqual([]);
   });
 
-  it('should preserve fallback boundaries between reasoning blocks', async () => {
+  it('should keep only reasoning after the final fallback', async () => {
     const result = await convertToAnthropicPrompt({
       prompt: [
         {
@@ -2554,11 +2554,6 @@ describe('assistant messages', () => {
         role: 'assistant',
         content: [
           {
-            type: 'thinking',
-            thinking: 'Primary model thinking',
-            signature: 'primary-signature',
-          },
-          {
             type: 'fallback',
             from: { model: 'claude-opus-5-5' },
             to: { model: 'claude-opus-4-8' },
@@ -2572,6 +2567,72 @@ describe('assistant messages', () => {
       },
     ]);
     expect(result.betas).toContain('server-side-fallback-2026-06-01');
+  });
+
+  it('should match server tool results across the final fallback', async () => {
+    const fallback = (from: string, to: string) => ({
+      type: 'custom' as const,
+      kind: 'anthropic.fallback' as const,
+      providerOptions: {
+        anthropic: {
+          type: 'fallback',
+          from: { model: from },
+          to: { model: to },
+        },
+      },
+    });
+    const search = (toolCallId: string) => ({
+      type: 'tool-call' as const,
+      toolName: 'web_search',
+      providerExecuted: true,
+      toolCallId,
+      input: { query: 'weather' },
+    });
+
+    const result = await convertToAnthropicPrompt({
+      prompt: [
+        {
+          role: 'assistant',
+          content: [
+            { type: 'text', text: 'Searching' },
+            search('abandoned'),
+            fallback('a', 'b'),
+            {
+              type: 'reasoning',
+              text: '',
+              providerOptions: { anthropic: { redactedData: 'data' } },
+            },
+            {
+              type: 'tool-call',
+              toolName: 'lookup',
+              toolCallId: 'client',
+              input: {},
+            },
+            search('completed'),
+            fallback('b', 'c'),
+            {
+              type: 'tool-result',
+              toolName: 'web_search',
+              toolCallId: 'completed',
+              output: { type: 'json', value: [] },
+            },
+            search('pending'),
+          ],
+        },
+      ],
+      sendReasoning: true,
+      warnings: [],
+      toolNameMapping: defaultToolNameMapping,
+    });
+
+    expect(result.prompt.messages[0].content).toMatchObject([
+      { type: 'text', text: 'Searching' },
+      { type: 'fallback', to: { model: 'b' } },
+      { type: 'server_tool_use', id: 'completed' },
+      { type: 'fallback', to: { model: 'c' } },
+      { type: 'web_search_tool_result', tool_use_id: 'completed' },
+      { type: 'server_tool_use', id: 'pending' },
+    ]);
   });
 
   it('should warn and omit fallback boundaries with invalid metadata', async () => {
