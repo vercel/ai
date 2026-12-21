@@ -1,5 +1,23 @@
 # ai
 
+## 7.1.17
+
+### Patch Changes
+
+- 14e5a14: perf(ai): avoid redundant stream consumption across result getters
+- 1e1b321: refactor(ai): deduplicate tool approval, step continuation, and deferred tool tracking helpers to reduce bundle size
+- dd0b991: perf(ai): skip unnecessary onChunk notifications
+- 3297dfe: perf(ai): skip unused stream completion event construction
+- fdcbe05: Honor `toolCallConcurrency` across async and foreground tools, preserve late results in UI message history, and fix `DefaultChatTransport` initialization in webpack development bundles.
+- 9bd9af3: Let generateText run opted-in client tools across steps, answer wait calls, and deliver results when ready. Enable this with Anthropic's wait tool and providerOptions.anthropic.async.
+- 18f20c1: Support async client tools in streamText and ToolLoopAgent. Stream the actual tool output when it arrives and include running acknowledgements on finish-step.
+- Updated dependencies [8e9ea21]
+- Updated dependencies [5d67eaa]
+- Updated dependencies [9bd9af3]
+- Updated dependencies [07cec96]
+  - @ai-sdk/gateway@4.0.178
+  - @ai-sdk/provider-utils@5.0.98
+
 ## 7.1.16
 
 ### Patch Changes
