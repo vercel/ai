@@ -3424,6 +3424,7 @@ describe('ClaudeCodeDrive', () => {
         uuid: '00000000-0000-0000-0000-000000000005',
         session_id: 'session-1',
       };
+      yield* textResponse('Started the background build.');
       yield result();
       yieldController.abort();
       yield sessionMessage('session-1');
@@ -3436,6 +3437,16 @@ describe('ClaudeCodeDrive', () => {
     }).run();
 
     expect(context.finishTurn).not.toHaveBeenCalled();
+    expect(context.finishStep).toHaveBeenCalledTimes(1);
+    expect(context.finishStep).toHaveBeenCalledWith(
+      expect.objectContaining({
+        finishReason: { unified: 'stop', raw: 'end_turn' },
+        usage: expect.objectContaining({
+          inputTokens: expect.objectContaining({ total: 3 }),
+          outputTokens: expect.objectContaining({ total: 5 }),
+        }),
+      }),
+    );
 
     const rawKilledParts = emitted.filter(
       part =>

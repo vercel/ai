@@ -1380,6 +1380,7 @@ export class ClaudeCodeDrive {
         if ((message.queued_turn_count ?? 0) > 0) continue;
 
         if (this.backgroundTasks && this.liveBackgroundTasks.length > 0) {
+          await finishOpenStep();
           continue;
         }
 
