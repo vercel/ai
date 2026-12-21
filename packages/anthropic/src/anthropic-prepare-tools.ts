@@ -18,6 +18,8 @@ import { webFetch_20250910ArgsSchema } from './tool/web-fetch-20250910';
 import { validateTypes } from '@ai-sdk/provider-utils';
 
 export interface AnthropicToolOptions {
+  /** Run this custom tool in the background when the wait tool is available. */
+  async?: boolean;
   deferLoading?: boolean;
   allowedCallers?: Array<
     'direct' | 'code_execution_20250825' | 'code_execution_20260120'
@@ -568,18 +570,25 @@ export async function prepareTools({
       };
     case 'tool':
       if (rejectsForcedToolUse) {
+        // The wait tool is part of the async protocol, even when the model
+        // cannot be forced to call the selected function.
+        const selected = declaredTools?.filter(
+          tool =>
+            ('name' in tool && tool.name === toolChoice.toolName) ||
+            ('type' in tool && tool.type === 'wait_20261101'),
+        );
         toolWarnings.push({
           type: 'unsupported',
           feature: 'toolChoice',
           details:
             `toolChoice 'tool' is not supported with this model or thinking configuration. ` +
-            `Only the '${toolChoice.toolName}' tool is sent with 'auto' tool choice. ` +
+            (selected && selected.length > 1
+              ? `The '${toolChoice.toolName}' and wait tools are sent with 'auto' tool choice. `
+              : `Only the '${toolChoice.toolName}' tool is sent with 'auto' tool choice. `) +
             `Instruct the model to use the tool in the prompt and verify that a tool call was made.`,
         });
         return {
-          tools: declaredTools?.filter(
-            tool => 'name' in tool && tool.name === toolChoice.toolName,
-          ),
+          tools: selected,
           toolChoice: {
             type: 'auto',
             disable_parallel_tool_use: disableParallelToolUse,

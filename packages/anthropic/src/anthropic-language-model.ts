@@ -1331,7 +1331,9 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
                 tool =>
                   toolChoice?.type !== 'none' &&
                   (toolChoice?.type !== 'tool' ||
-                    tool.name === toolChoice.toolName),
+                    tool.name === toolChoice.toolName ||
+                    (tool.type === 'provider' &&
+                      tool.id === 'anthropic.wait_20261101')),
               ),
               jsonResponseTool,
             ],
@@ -1388,6 +1390,25 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
         argument: 'tools',
         message:
           'Running tool results require anthropic.tools.wait_20261101() in tools.',
+      });
+    }
+
+    if (
+      !hasWaitTool &&
+      tools?.some(
+        tool =>
+          tool.type === 'function' &&
+          tool.providerOptions?.anthropic?.async === true &&
+          anthropicTools?.some(
+            prepared =>
+              'input_schema' in prepared && prepared.name === tool.name,
+          ),
+      )
+    ) {
+      throw new InvalidArgumentError({
+        argument: 'tools',
+        message:
+          'Async tools require anthropic.tools.wait_20261101() in tools.',
       });
     }
 
