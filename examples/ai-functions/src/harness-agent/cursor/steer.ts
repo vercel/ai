@@ -63,7 +63,9 @@ run(async () => {
       throw new Error('Expected the weather tool call to trigger steering.');
     }
   } finally {
-    await session?.destroy();
+    if (session && 'destroy' in session) {
+      await session.destroy();
+    }
     await sandboxSession.destroy();
   }
 });

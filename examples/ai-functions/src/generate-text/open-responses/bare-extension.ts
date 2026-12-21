@@ -21,7 +21,7 @@ const webSearchExtension: Experimental_OpenResponsesBareExtension = {
       typeof item.name !== 'string' ||
       typeof item.query !== 'string'
     ) {
-      return undefined;
+      return;
     }
 
     return [

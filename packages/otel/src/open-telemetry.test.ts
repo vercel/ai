@@ -29,10 +29,13 @@ import {
 } from '@opentelemetry/sdk-metrics';
 import { z } from 'zod/v4';
 import {
+  DownloadError,
   embed,
   embedMany,
+  experimental_createSteering,
   experimental_decide,
   experimental_evaluate,
+  experimental_extract,
   generateObject,
   generateText,
   isStepCount,
@@ -44,6 +47,7 @@ import {
 } from 'ai';
 import {
   Experimental_DecisionMockModelV4,
+  Experimental_ExtractionMockModelV4,
   MockEmbeddingModelV4,
   MockLanguageModelV4,
 } from 'ai/test';
@@ -1754,7 +1758,7 @@ describe('OpenTelemetry', () => {
             ...telemetryFields(),
             recordInputs,
             recordOutputs,
-          } as Parameters<NonNullable<Telemetry['onStart']>>[0]);
+          });
           integration.onEnd!({
             callId,
             operationId: 'ai.generateSpeech',
@@ -1776,7 +1780,7 @@ describe('OpenTelemetry', () => {
             ...telemetryFields(),
             recordInputs,
             recordOutputs,
-          } as Parameters<NonNullable<Telemetry['onEnd']>>[0]);
+          });
 
           expect(tracer.startSpan).toHaveBeenCalledTimes(1);
           expect(tracer.startSpan).toHaveBeenCalledWith(
@@ -1842,7 +1846,7 @@ describe('OpenTelemetry', () => {
             ...telemetryFields(),
             recordInputs,
             recordOutputs,
-          } as Parameters<NonNullable<Telemetry['onStart']>>[0]);
+          });
           integration.onEnd!({
             callId,
             operationId: 'ai.transcribe',
@@ -1863,7 +1867,7 @@ describe('OpenTelemetry', () => {
             ...telemetryFields(),
             recordInputs,
             recordOutputs,
-          } as Parameters<NonNullable<Telemetry['onEnd']>>[0]);
+          });
 
           expect(tracer.startSpan).toHaveBeenCalledTimes(1);
           expect(tracer.startSpan).toHaveBeenCalledWith(
@@ -2494,7 +2498,7 @@ describe('OpenTelemetry', () => {
       integration.onStepError!({
         ...makeStepStartEvent(),
         error: new Error('step failed'),
-      } as any);
+      });
 
       expect(
         tracer.spans.map(s => ({
@@ -2944,6 +2948,105 @@ describe('OpenTelemetry', () => {
         }
       `);
     });
+
+    it('serializes Uint8Array file data in content tool results as base64 in gen_ai.input.messages', async () => {
+      const sdkTrace = createSdkTracer();
+      integration = new OpenTelemetry({ tracer: sdkTrace.tracer });
+      const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0xff, 0xff]);
+      const base64 = Buffer.from(bytes).toString('base64');
+
+      const usage = {
+        inputTokens: {
+          total: 2,
+          noCache: 2,
+          cacheRead: undefined,
+          cacheWrite: undefined,
+        },
+        outputTokens: {
+          total: 1,
+          text: 1,
+          reasoning: undefined,
+        },
+      };
+
+      await generateText({
+        model: new MockLanguageModelV4({
+          provider: 'openai.chat',
+          modelId: 'gpt-4',
+          doGenerate: [
+            {
+              content: [
+                {
+                  type: 'tool-call',
+                  toolCallId: 'call-img',
+                  toolName: 'viewImage',
+                  input: '{}',
+                },
+              ],
+              finishReason: { raw: undefined, unified: 'tool-calls' },
+              usage,
+              warnings: [],
+            },
+            {
+              content: [{ type: 'text', text: 'Done.' }],
+              finishReason: { raw: undefined, unified: 'stop' },
+              usage,
+              warnings: [],
+            },
+          ],
+        }),
+        prompt: 'Inspect the image.',
+        tools: {
+          viewImage: tool({
+            inputSchema: z.object({}),
+            execute: async () => ({ ok: true }),
+            toModelOutput: () => ({
+              type: 'content',
+              value: [
+                {
+                  type: 'file',
+                  mediaType: 'image/png',
+                  data: { type: 'data', data: bytes },
+                },
+              ],
+            }),
+          }),
+        },
+        stopWhen: isStepCount(2),
+        telemetry: {
+          integrations: integration,
+        },
+      });
+
+      const [, secondChatSpan] = sdkTrace.exporter
+        .getFinishedSpans()
+        .filter(span => span.name === 'chat gpt-4');
+
+      const rawInputMessages = secondChatSpan.attributes[
+        'gen_ai.input.messages'
+      ] as string;
+      expect(rawInputMessages).toContain(base64);
+      expect(rawInputMessages).not.toContain('"0":137');
+
+      const parsed = parseJsonAttributes(
+        secondChatSpan.attributes,
+        'gen_ai.input.messages',
+      )['gen_ai.input.messages'] as Array<{
+        role: string;
+        parts: Array<{ response?: unknown }>;
+      }>;
+      const toolMessage = parsed.find(message => message.role === 'tool');
+      expect(toolMessage?.parts[0]?.response).toEqual({
+        type: 'content',
+        value: [
+          {
+            type: 'file',
+            mediaType: 'image/png',
+            data: { type: 'data', data: base64 },
+          },
+        ],
+      });
+    });
   });
 
   describe('embed integration', () => {
@@ -3294,6 +3397,97 @@ describe('OpenTelemetry', () => {
         ],
       );
     });
+  });
+
+  describe('steering interrupt', () => {
+    it.each(['generateText', 'streamText'] as const)(
+      'ends the span of the model call that an interrupt cancels in %s',
+      async mode => {
+        const steering = experimental_createSteering();
+        const usage = {
+          inputTokens: {
+            total: 2,
+            noCache: 2,
+            cacheRead: 0,
+            cacheWrite: 0,
+          },
+          outputTokens: { total: 1, text: 1, reasoning: 0 },
+        };
+        const interruptAndWaitForAbort = (signal: AbortSignal | undefined) => {
+          void steering.steer('Use Paris, Texas instead.', {
+            interrupt: true,
+          });
+          return new Promise<never>((_, reject) => {
+            if (signal?.aborted) {
+              reject(signal.reason);
+            }
+            signal?.addEventListener('abort', () => reject(signal.reason), {
+              once: true,
+            });
+          });
+        };
+        const model: MockLanguageModelV4 = new MockLanguageModelV4({
+          doGenerate: async ({ abortSignal }) =>
+            model.doGenerateCalls.length === 1
+              ? interruptAndWaitForAbort(abortSignal)
+              : {
+                  content: [{ type: 'text', text: 'It is sunny.' }],
+                  finishReason: { unified: 'stop', raw: 'stop' },
+                  usage,
+                  warnings: [],
+                },
+          doStream: async ({ abortSignal }) =>
+            model.doStreamCalls.length === 1
+              ? interruptAndWaitForAbort(abortSignal)
+              : {
+                  stream: convertArrayToReadableStream([
+                    { type: 'stream-start', warnings: [] },
+                    { type: 'text-start', id: '1' },
+                    { type: 'text-delta', id: '1', delta: 'It is sunny.' },
+                    { type: 'text-end', id: '1' },
+                    {
+                      type: 'finish',
+                      finishReason: { unified: 'stop', raw: 'stop' },
+                      usage,
+                    },
+                  ]),
+                },
+        });
+        const options = {
+          model,
+          prompt: 'What is the weather in Paris?',
+          experimental_steering: steering,
+          telemetry: { integrations: integration },
+        };
+
+        if (mode === 'generateText') {
+          await generateText(options);
+        } else {
+          await streamText(options).consumeStream();
+        }
+
+        expect(
+          tracer.spans.map(span => ({
+            name: span.name,
+            ended: span.ended,
+            status: span.status,
+          })),
+        ).toEqual([
+          {
+            name: 'invoke_agent mock-model-id',
+            ended: true,
+            status: undefined,
+          },
+          { name: 'step 1', ended: true, status: undefined },
+          {
+            name: 'chat mock-model-id',
+            ended: true,
+            status: { code: SpanStatusCode.ERROR },
+          },
+          { name: 'chat mock-model-id', ended: true, status: undefined },
+        ]);
+      },
+    );
   });
 
   describe('stream errors', () => {
@@ -4200,6 +4394,436 @@ describe('OpenTelemetry integration with decide', () => {
         message: 'decision failed',
       });
       expect(span.exceptions).toHaveLength(1);
+    }
+  });
+});
+
+describe('OpenTelemetry integration with extract', () => {
+  const fields = {
+    invoiceNumber: { type: 'text', instructions: 'Invoice number' },
+  } as const;
+  const createModel = () =>
+    new Experimental_ExtractionMockModelV4({
+      doExtract: async () => ({
+        answers: { invoiceNumber: { type: 'text', value: 'INV-2041' } },
+        usage: { inputTokens: 12, outputTokens: 2 },
+        warnings: [],
+        response: { id: 'test-response-id', modelId: 'mock-model-resolved' },
+      }),
+    });
+
+  it('creates extraction spans', async () => {
+    const tracer = createMockTracer();
+
+    await experimental_extract({
+      model: createModel(),
+      state: 'Invoice INV-2041',
+      fields,
+      referenceDate: '2026-11-18',
+      telemetry: {
+        integrations: new OpenTelemetry({
+          tracer,
+          experimental_extraction: true,
+        }),
+      },
+    });
+
+    expect(tracer.spans).toHaveLength(2);
+    expect(tracer.spans.map(span => serializeSpan(span, tracer)))
+      .toMatchInlineSnapshot(`
+      [
+        {
+          "ended": true,
+          "initAttributes": {
+            "ai.extraction.fields": "{"invoiceNumber":{"type":"text","instructions":"Invoice number"}}",
+            "ai.extraction.referenceDate": "2026-11-18",
+            "ai.extraction.state": ""Invoice INV-2041"",
+            "gen_ai.operation.name": "extract",
+            "gen_ai.provider.name": "mock-provider",
+            "gen_ai.request.model": "mock-model-id",
+          },
+          "name": "extract mock-model-id",
+          "runtimeAttributes": {
+            "ai.extraction.answers": "{"invoiceNumber":{"type":"text","value":"INV-2041"}}",
+          },
+        },
+        {
+          "ended": true,
+          "initAttributes": {
+            "ai.extraction.fields": "{"invoiceNumber":{"type":"text","instructions":"Invoice number"}}",
+            "ai.extraction.referenceDate": "2026-11-18",
+            "ai.extraction.state": "[{"type":"text","text":"Invoice INV-2041"}]",
+            "gen_ai.operation.name": "extract",
+            "gen_ai.provider.name": "mock-provider",
+            "gen_ai.request.model": "mock-model-id",
+          },
+          "name": "extract mock-model-id",
+          "runtimeAttributes": {
+            "ai.extraction.answers": "{"invoiceNumber":{"type":"text","value":"INV-2041"}}",
+            "gen_ai.response.id": "test-response-id",
+            "gen_ai.response.model": "mock-model-resolved",
+            "gen_ai.usage.input_tokens": 12,
+            "gen_ai.usage.output_tokens": 2,
+          },
+        },
+      ]
+    `);
+  });
+
+  it('omits extraction content unless experimental_extraction is enabled', async () => {
+    const tracer = createMockTracer();
+
+    await experimental_extract({
+      model: createModel(),
+      state: 'Invoice INV-2041',
+      fields,
+      referenceDate: '2026-11-18',
+      telemetry: { integrations: new OpenTelemetry({ tracer }) },
+    });
+
+    expect(tracer.spans).toHaveLength(2);
+    for (const span of tracer.spans) {
+      const { initAttributes, runtimeAttributes } = serializeSpan(span, tracer);
+      expect(
+        Object.keys({ ...initAttributes, ...runtimeAttributes }).filter(key =>
+          key.startsWith('ai.extraction.'),
+        ),
+      ).toEqual([]);
+    }
+  });
+
+  it('hides extraction inputs when recordInputs is false', async () => {
+    const tracer = createMockTracer();
+
+    await experimental_extract({
+      model: createModel(),
+      state: 'Invoice INV-2041',
+      fields,
+      referenceDate: '2026-11-18',
+      telemetry: {
+        recordInputs: false,
+        integrations: new OpenTelemetry({
+          tracer,
+          experimental_extraction: true,
+        }),
+      },
+    });
+
+    expect(tracer.spans).toHaveLength(2);
+    for (const span of tracer.spans) {
+      const { initAttributes, runtimeAttributes } = serializeSpan(span, tracer);
+      expect(initAttributes['ai.extraction.state']).toBeUndefined();
+      expect(initAttributes['ai.extraction.fields']).toBeUndefined();
+      expect(initAttributes['ai.extraction.referenceDate']).toBeUndefined();
+      expect(runtimeAttributes['ai.extraction.answers']).toBe(
+        '{"invoiceNumber":{"type":"text","value":"INV-2041"}}',
+      );
+    }
+  });
+
+  it('keeps file urls and provider metadata out of extraction spans', async () => {
+    const tracer = createMockTracer();
+    const url = 'https://files.example.com/invoice.pdf?X-Amz-Signature=secret';
+    const download = async () => [
+      { data: new Uint8Array([1, 2, 3]), mediaType: 'application/pdf' },
+    ];
+    const model = new Experimental_ExtractionMockModelV4({
+      doExtract: async () => ({
+        answers: { invoiceNumber: { type: 'text', value: 'INV-2041' } },
+        warnings: [],
+        providerMetadata: { scaledown: { ocrText: 'secret document text' } },
+      }),
+    });
+
+    await experimental_extract({
+      model,
+      state: [
+        { type: 'file', mediaType: 'application/pdf', data: new URL(url) },
+      ],
+      fields,
+      experimental_download: download,
+      telemetry: {
+        integrations: new OpenTelemetry({
+          tracer,
+          experimental_extraction: true,
+          providerMetadata: true,
+        }),
+      },
+    });
+
+    expect(tracer.spans).toHaveLength(2);
+    const spans = tracer.spans.map(span => serializeSpan(span, tracer));
+    expect(JSON.stringify(spans)).not.toContain('secret');
+    expect(spans[0].initAttributes['ai.extraction.state']).toBe(
+      '[{"type":"file","mediaType":"application/pdf","data":"[redacted]"}]',
+    );
+  });
+
+  it('keeps the url of a failed download out of extraction spans', async () => {
+    const tracer = createMockTracer();
+    const url = 'https://files.example.com/invoice.pdf?X-Amz-Signature=secret';
+
+    const error = await experimental_extract({
+      model: new Experimental_ExtractionMockModelV4(),
+      state: [
+        { type: 'file', mediaType: 'application/pdf', data: new URL(url) },
+      ],
+      fields,
+      experimental_download: async () => {
+        throw new DownloadError({
+          url,
+          message: `Download of ${url} exceeded maximum size of 10 bytes.`,
+        });
+      },
+      telemetry: { integrations: new OpenTelemetry({ tracer }) },
+    }).catch(error => error);
+
+    expect(error.url).toBe(url);
+    expect(tracer.spans).toHaveLength(1);
+    const [span] = tracer.spans;
+    expect(span.ended).toBe(true);
+    expect(span.status?.code).toBe(SpanStatusCode.ERROR);
+    expect(JSON.stringify(span.exceptions)).not.toContain('secret');
+    expect(JSON.stringify(span.status)).not.toContain('secret');
+  });
+
+  it.each([
+    {
+      name: 'the model call fails',
+      doExtract: async () => {
+        throw new Error('extraction failed');
+      },
+      message: 'extraction failed',
+    },
+    {
+      name: 'a field is refused',
+      doExtract: async () => ({
+        answers: { invoiceNumber: { type: 'refusal' as const } },
+        warnings: [],
+      }),
+      message:
+        'Extraction model "mock-model-id" from provider "mock-provider" refused field "invoiceNumber".',
+    },
+  ])(
+    'ends both spans with error status when $name',
+    async ({ doExtract, message }) => {
+      const tracer = createMockTracer();
+
+      await expect(
+        experimental_extract({
+          model: new Experimental_ExtractionMockModelV4({ doExtract }),
+          state: 'Invoice INV-2041',
+          fields,
+          maxRetries: 0,
+          telemetry: { integrations: new OpenTelemetry({ tracer }) },
+        }),
+      ).rejects.toThrow(message);
+
+      expect(tracer.spans).toHaveLength(2);
+      for (const span of tracer.spans) {
+        expect(span.ended).toBe(true);
+        expect(span.status).toEqual({ code: SpanStatusCode.ERROR, message });
+        expect(span.exceptions).toHaveLength(1);
+      }
+    },
+  );
+});
+
+describe('OpenTelemetry integration with Anthropic compaction', () => {
+  const usage = {
+    inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
+    outputTokens: { total: 5, text: 5, reasoning: 0 },
+  };
+
+  const compactionPart = {
+    type: 'text' as const,
+    text: 'Summary of the earlier conversation.',
+    providerMetadata: {
+      anthropic: {
+        type: 'compaction',
+        signature: 'compaction-signature',
+      },
+    },
+  };
+
+  const toolCallPart = {
+    type: 'tool-call' as const,
+    toolCallId: 'call-1',
+    toolName: 'lookup',
+    input: '{"id":7}',
+  };
+
+  const tools = {
+    lookup: tool({
+      inputSchema: z.object({ id: z.number() }),
+      execute: async () => 'found',
+    }),
+  };
+
+  // Mirrors what @ai-sdk/anthropic returns for a compaction block followed by
+  // a tool call, then an ordinary reply in the next step.
+  function createCompactionModel() {
+    let call = 0;
+    return new MockLanguageModelV4({
+      doGenerate: async () =>
+        call++ === 0
+          ? {
+              content: [compactionPart, toolCallPart],
+              finishReason: { unified: 'tool-calls', raw: 'tool_use' },
+              usage,
+              warnings: [],
+            }
+          : {
+              content: [{ type: 'text', text: 'Done.' }],
+              finishReason: { unified: 'stop', raw: 'end_turn' },
+              usage,
+              warnings: [],
+            },
+    });
+  }
+
+  const recordedCompactionPart = {
+    type: 'text',
+    content: 'Summary of the earlier conversation.',
+    providerMetadata: { anthropic: { type: 'compaction' } },
+  };
+
+  it('records the compaction marker in the output and the following input', async () => {
+    const { tracer, exporter } = createSdkTracer();
+
+    const result = await generateText({
+      model: createCompactionModel(),
+      prompt: 'Find 7',
+      tools,
+      stopWhen: isStepCount(2),
+      telemetry: { integrations: new OpenTelemetry({ tracer }) },
+    });
+
+    // The SDK response keeps the full provider options.
+    expect(result.steps[0].response.messages[0].content[0]).toEqual({
+      type: 'text',
+      text: 'Summary of the earlier conversation.',
+      providerOptions: {
+        anthropic: { type: 'compaction', signature: 'compaction-signature' },
+      },
+    });
+
+    const chatSpans = exporter
+      .getFinishedSpans()
+      .filter(span => span.attributes['gen_ai.operation.name'] === 'chat');
+    expect(chatSpans).toHaveLength(2);
+
+    expect(
+      JSON.parse(chatSpans[0].attributes['gen_ai.output.messages'] as string),
+    ).toEqual([
+      {
+        role: 'assistant',
+        parts: [
+          recordedCompactionPart,
+          {
+            type: 'tool_call',
+            id: 'call-1',
+            name: 'lookup',
+            arguments: { id: 7 },
+          },
+        ],
+        finish_reason: 'tool_call',
+      },
+    ]);
+
+    const secondStepInput = JSON.parse(
+      chatSpans[1].attributes['gen_ai.input.messages'] as string,
+    );
+    expect(secondStepInput).toEqual([
+      { role: 'user', parts: [{ type: 'text', content: 'Find 7' }] },
+      {
+        role: 'assistant',
+        parts: [
+          recordedCompactionPart,
+          {
+            type: 'tool_call',
+            id: 'call-1',
+            name: 'lookup',
+            arguments: { id: 7 },
+          },
+        ],
+      },
+      {
+        role: 'tool',
+        parts: [
+          { type: 'tool_call_response', id: 'call-1', response: 'found' },
+        ],
+      },
+    ]);
+  });
+
+  it('records the compaction marker for streamed text parts', async () => {
+    const { tracer, exporter } = createSdkTracer();
+
+    const result = streamText({
+      model: new MockLanguageModelV4({
+        doStream: {
+          stream: convertArrayToReadableStream([
+            {
+              type: 'text-start',
+              id: '0',
+              providerMetadata: { anthropic: { type: 'compaction' } },
+            },
+            {
+              type: 'text-delta',
+              id: '0',
+              delta: 'Summary of the earlier conversation.',
+            },
+            { type: 'text-end', id: '0' },
+            {
+              type: 'finish',
+              finishReason: { unified: 'stop', raw: 'end_turn' },
+              usage,
+            },
+          ]),
+        },
+      }),
+      prompt: 'Find 7',
+      telemetry: { integrations: new OpenTelemetry({ tracer }) },
+    });
+
+    await result.text;
+
+    const chatSpan = exporter
+      .getFinishedSpans()
+      .find(span => span.attributes['gen_ai.operation.name'] === 'chat');
+    expect(chatSpan).toBeDefined();
+    expect(
+      JSON.parse(chatSpan!.attributes['gen_ai.output.messages'] as string),
+    ).toEqual([
+      {
+        role: 'assistant',
+        parts: [recordedCompactionPart],
+        finish_reason: 'stop',
+      },
+    ]);
+  });
+
+  it('does not record messages when input and output recording are disabled', async () => {
+    const { tracer, exporter } = createSdkTracer();
+
+    await generateText({
+      model: createCompactionModel(),
+      prompt: 'Find 7',
+      tools,
+      stopWhen: isStepCount(2),
+      telemetry: {
+        integrations: new OpenTelemetry({ tracer }),
+        recordInputs: false,
+        recordOutputs: false,
+      },
+    });
+
+    const spans = exporter.getFinishedSpans();
+    expect(spans.length).toBeGreaterThan(0);
+    for (const span of spans) {
+      expect(span.attributes).not.toHaveProperty('gen_ai.input.messages');
+      expect(span.attributes).not.toHaveProperty('gen_ai.output.messages');
     }
   });
 });

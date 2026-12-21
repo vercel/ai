@@ -16,7 +16,7 @@ run(async () => {
       mcp: openai.tools.mcp({
         serverLabel: 'vercel',
         serverUrl,
-        authorization: `${accessToken}`,
+        authorization: accessToken,
         serverDescription: 'A project management tool / API for AI agents',
       }),
     },

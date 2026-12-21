@@ -1,31 +1,30 @@
 import { tool, type UIToolInvocation } from 'ai';
 import { z } from 'zod';
 
-function randomWeather() {
-  const weatherOptions = ['sunny', 'cloudy', 'rainy', 'windy'];
-  return weatherOptions[Math.floor(Math.random() * weatherOptions.length)];
-}
+/**
+ * Temperatures in degrees Celsius that the demo weather tool reports, with
+ * a default for any other city.
+ */
+const TEMPERATURES: Record<string, number> = {
+  Paris: 12,
+  Tokyo: 18,
+  Reykjavik: 3,
+  'San Francisco': 16,
+  Austin: 28,
+};
 
 /**
- * Host-executed weather tool forwarded to the underlying runtime as a
- * `HarnessAgentToolSpec`. The runtime calls `get_weather`, the agent runs this
- * `execute` on the host, and streams the result back. The generator yields a
- * preliminary `loading` state before the resolved reading so the UI can show
- * progress while the lookup is in flight.
+ * Demo tool that reports the current temperature for a city. It has no side
+ * effects, so it is a simple subject for tool approvals.
  */
 export const weatherTool = tool({
-  description: 'Get the current weather for a city.',
-  inputSchema: z.object({ city: z.string() }),
-  async *execute() {
-    yield { state: 'loading' as const };
-
-    await new Promise(resolve => setTimeout(resolve, 300));
-
-    yield {
-      state: 'ready' as const,
-      temperature: 72,
-      weather: randomWeather(),
-    };
+  description: 'Gets the current temperature for a city.',
+  inputSchema: z.object({
+    city: z.string().describe('Name of the city.'),
+  }),
+  outputSchema: z.object({ city: z.string(), celsius: z.number() }),
+  async execute({ city }) {
+    return { city, celsius: TEMPERATURES[city] ?? 20 };
   },
 });
 

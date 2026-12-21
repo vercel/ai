@@ -68,7 +68,9 @@ run(async () => {
     await assertNoWorkspaceSkillFiles();
     console.log('workspace skill files: none');
   } finally {
-    await session?.destroy();
+    if (session && 'destroy' in session) {
+      await session.destroy();
+    }
     await sandboxSession.destroy();
   }
 });

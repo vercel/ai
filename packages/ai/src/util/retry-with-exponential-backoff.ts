@@ -7,25 +7,33 @@ import {
 } from '@ai-sdk/provider-utils';
 import { RetryError } from './retry-error';
 
-function getRetryDelayInMs({
+export const DEFAULT_INITIAL_RETRY_DELAY_IN_MS = 2000;
+export const DEFAULT_RETRY_BACKOFF_FACTOR = 2;
+
+export function getRetryDelayInMs({
   error,
+  responseHeaders,
   exponentialBackoffDelay,
 }: {
-  error: APICallError | GatewayError;
+  error: unknown;
+  responseHeaders?: Record<string, string>;
   exponentialBackoffDelay: number;
 }): number {
   const headers = APICallError.isInstance(error)
-    ? error.responseHeaders
-    : APICallError.isInstance(error.cause)
-      ? (error.cause as APICallError).responseHeaders
-      : undefined;
+    ? (error.responseHeaders ?? responseHeaders)
+    : GatewayError.isInstance(error) && APICallError.isInstance(error.cause)
+      ? (error.cause.responseHeaders ?? responseHeaders)
+      : responseHeaders;
 
   if (!headers) return exponentialBackoffDelay;
 
+  const normalizedHeaders = Object.fromEntries(
+    Object.entries(headers).map(([key, value]) => [key.toLowerCase(), value]),
+  );
   let ms: number | undefined;
 
   // retry-ms is more precise than retry-after and used by e.g. OpenAI
-  const retryAfterMs = headers['retry-after-ms'];
+  const retryAfterMs = normalizedHeaders['retry-after-ms'];
   if (retryAfterMs) {
     const timeoutMs = parseFloat(retryAfterMs);
     if (!Number.isNaN(timeoutMs)) {
@@ -34,7 +42,7 @@ function getRetryDelayInMs({
   }
 
   // About the Retry-After header: https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Retry-After
-  const retryAfter = headers['retry-after'];
+  const retryAfter = normalizedHeaders['retry-after'];
   if (retryAfter && ms === undefined) {
     const timeoutSeconds = parseFloat(retryAfter);
     if (!Number.isNaN(timeoutSeconds)) {
@@ -58,14 +66,27 @@ function getRetryDelayInMs({
 }
 
 /**
+ * Whether a failed model call is retryable. Used for failures while starting a
+ * model call and for retryable errors in a response stream that produced no
+ * output yet, so both retry kinds share the same definition.
+ */
+export function isRetryableError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    ((APICallError.isInstance(error) && error.isRetryable === true) ||
+      (GatewayError.isInstance(error) && error.isRetryable === true))
+  );
+}
+
+/**
  * The `retryWithExponentialBackoffRespectingRetryHeaders` strategy retries a failed API call with an exponential backoff,
  * while respecting rate limit headers (retry-after-ms and retry-after) if they are provided and reasonable (0-60 seconds).
  * You can configure the maximum number of retries, the initial delay, and the backoff factor.
  */
 export const retryWithExponentialBackoffRespectingRetryHeaders = ({
   maxRetries = 2,
-  initialDelayInMs = 2000,
-  backoffFactor = 2,
+  initialDelayInMs = DEFAULT_INITIAL_RETRY_DELAY_IN_MS,
+  backoffFactor = DEFAULT_RETRY_BACKOFF_FACTOR,
   abortSignal,
   additionalRetryableError,
 }: {
@@ -81,14 +102,12 @@ export const retryWithExponentialBackoffRespectingRetryHeaders = ({
     backoffFactor,
     abortSignal,
     shouldRetry: async error =>
-      (error instanceof Error &&
-        ((APICallError.isInstance(error) && error.isRetryable === true) ||
-          (GatewayError.isInstance(error) && error.isRetryable === true))) ||
+      isRetryableError(error) ||
       (additionalRetryableError != null &&
         (await additionalRetryableError(error))),
     getDelayInMs: ({ error, exponentialBackoffDelay }) =>
       getRetryDelayInMs({
-        error: error as APICallError | GatewayError,
+        error,
         exponentialBackoffDelay,
       }),
     createRetryError: ({ message, reason, errors }) =>

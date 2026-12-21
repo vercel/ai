@@ -7,6 +7,10 @@ import type { RevaiTranscriptionModelOptions } from './revai-transcription-model
 
 export const revaiProviderOptions = {
   transcription: {
+    pollTimeoutMs: {
+      description:
+        'Time in milliseconds to poll a transcription job after submission.',
+    },
     metadata: {
       description:
         'Optional metadata string to associate with the transcription job.',
@@ -82,8 +86,10 @@ export const revaiProviderOptions = {
   >,
 } as const satisfies ProviderOptionDefinitions;
 
+const legacyTranscriptionModelIds = ['machine'] as const;
+
 export const revaiTranscriptionModelIds = [
-  'machine',
+  ...legacyTranscriptionModelIds,
   'low_cost',
   'fusion',
 ] as const;
@@ -135,5 +141,6 @@ export const revaiModelCatalog = Object.fromEntries(
 
 /** Known model IDs, derived from the declarations used to build the catalog. */
 export type RevaiModelIds = {
+  legacyTranscription: (typeof legacyTranscriptionModelIds)[number];
   transcription: (typeof revaiTranscriptionModelIds)[number];
 };

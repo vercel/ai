@@ -15,3 +15,5 @@ export type {
 export type { ElevenLabsSpeechModelOptions } from './elevenlabs-speech-model-options';
 export type { ElevenLabsTranscriptionModelOptions } from './elevenlabs-transcription-model-options';
 export { VERSION } from './version';
+
+export { elevenLabsModelCapabilities } from './elevenlabs-model-capabilities';

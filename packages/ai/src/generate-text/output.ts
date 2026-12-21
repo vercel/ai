@@ -1,6 +1,5 @@
 import {
   TypeValidationError,
-  type JSONSchema7,
   type JSONValue,
   type LanguageModelV4CallOptions,
 } from '@ai-sdk/provider';
@@ -18,6 +17,8 @@ import type { FinishReason } from '../types/language-model';
 import type { LanguageModelResponseMetadata } from '../types/language-model-response-metadata';
 import type { LanguageModelUsage } from '../types/usage';
 import {
+  arrayRetryStarts,
+  getArrayOutputSnapshot,
   createArrayOutputStreamParser,
   arrayStreamParserFactories,
 } from '../util/array-output-stream';
@@ -81,9 +82,7 @@ export const text = (): Output<string, string, never> => ({
     return { partial: text };
   },
 
-  createElementStreamTransform() {
-    return undefined;
-  },
+  createElementStreamTransform() {},
 });
 
 // pass through explicit `any` types for backward compat
@@ -200,7 +199,7 @@ export function object<OBJECT>({
       switch (result.state) {
         case 'failed-parse':
         case 'undefined-input': {
-          return undefined;
+          return;
         }
 
         case 'repaired-parse':
@@ -213,9 +212,7 @@ export function object<OBJECT>({
       }
     },
 
-    createElementStreamTransform() {
-      return undefined;
-    },
+    createElementStreamTransform() {},
   };
 }
 
@@ -301,9 +298,7 @@ export function array<ELEMENT>({
         definitions,
         $defs,
         ...itemSchema
-      } = jsonSchema as JSONSchema7 & {
-        $defs?: JSONSchema7['definitions'];
-      };
+      } = jsonSchema;
 
       return {
         type: 'json' as const,
@@ -409,7 +404,7 @@ export function array<ELEMENT>({
       switch (result.state) {
         case 'failed-parse':
         case 'undefined-input': {
-          return undefined;
+          return;
         }
 
         case 'repaired-parse':
@@ -423,7 +418,7 @@ export function array<ELEMENT>({
             !('elements' in outerValue) ||
             !Array.isArray(outerValue.elements)
           ) {
-            return undefined;
+            return;
           }
 
           const rawElements =
@@ -455,26 +450,29 @@ export function array<ELEMENT>({
         EnrichedStreamPart<any, Array<ELEMENT>>,
         ELEMENT
       >({
-        transform({ partialOutput }, controller) {
-          if (partialOutput != null) {
-            // Only enqueue new elements that haven't been published yet
-            for (
-              ;
-              publishedElements < partialOutput.length;
-              publishedElements++
-            ) {
-              if (maxItems != null && publishedElements >= maxItems) {
-                controller.error(
-                  getArrayLengthValidationError({
-                    value: partialOutput,
-                    maxItems,
-                  }),
-                );
-                return;
-              }
+        transform(chunk, controller) {
+          if (chunk.part.type === 'start-step' || arrayRetryStarts.has(chunk)) {
+            publishedElements = 0;
+          }
 
-              controller.enqueue(partialOutput[publishedElements]);
+          const snapshot = getArrayOutputSnapshot(chunk);
+          const elements = snapshot?.elements ?? chunk.partialOutput;
+          if (elements == null) return;
+
+          // A replayed snapshot can share storage with later, longer prefixes.
+          const length = snapshot?.length ?? elements.length;
+          for (; publishedElements < length; publishedElements++) {
+            if (maxItems != null && publishedElements >= maxItems) {
+              controller.error(
+                getArrayLengthValidationError({
+                  value: snapshot?.partial ?? elements,
+                  maxItems,
+                }),
+              );
+              return;
             }
+
+            controller.enqueue(elements[publishedElements]);
           }
         },
       });
@@ -523,7 +521,7 @@ function getArrayLengthValidationError({
   minItems,
   maxItems,
 }: {
-  value: Array<unknown>;
+  value: readonly unknown[];
   minItems?: number;
   maxItems?: number;
 }): TypeValidationError | undefined {
@@ -636,7 +634,7 @@ export const choice = <CHOICE extends string>({
       switch (result.state) {
         case 'failed-parse':
         case 'undefined-input': {
-          return undefined;
+          return;
         }
 
         case 'repaired-parse':
@@ -649,7 +647,7 @@ export const choice = <CHOICE extends string>({
             !('result' in outerValue) ||
             typeof outerValue.result !== 'string'
           ) {
-            return undefined;
+            return;
           }
 
           // list of potential matches.
@@ -665,16 +663,14 @@ export const choice = <CHOICE extends string>({
           } else {
             // repaired parse: only return if not ambiguous
             return potentialMatches.length === 1
-              ? { partial: potentialMatches[0] as CHOICE }
+              ? { partial: potentialMatches[0] }
               : undefined;
           }
         }
       }
     },
 
-    createElementStreamTransform() {
-      return undefined;
-    },
+    createElementStreamTransform() {},
   };
 };
 
@@ -739,7 +735,7 @@ export const json = ({
       switch (result.state) {
         case 'failed-parse':
         case 'undefined-input': {
-          return undefined;
+          return;
         }
 
         case 'repaired-parse':
@@ -751,8 +747,6 @@ export const json = ({
       }
     },
 
-    createElementStreamTransform() {
-      return undefined;
-    },
+    createElementStreamTransform() {},
   };
 };

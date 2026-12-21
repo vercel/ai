@@ -31,7 +31,6 @@ export const weatherApprovalGrokBuildHarnessAgent = new HarnessAgent({
       });
     },
   },
-  debug: { enabled: true },
   telemetry: {
     integrations: [
       createTraceTreeReporter(),

@@ -1,0 +1,151 @@
+# ai-sdk-playground
+
+## 0.0.12
+
+### Patch Changes
+
+- 5346838: Show a blurred, static example of a model comparison behind the playground sign-in card.
+- 37164b6: Show the selected team and the Switch Team button alongside the AI Gateway credit balance in the playground.
+- Updated dependencies [ea8c63b]
+- Updated dependencies [94bffe0]
+- Updated dependencies [ce6307f]
+- Updated dependencies [0d9be52]
+- Updated dependencies [56d8d1e]
+- Updated dependencies [61a6a13]
+- Updated dependencies [9224ff8]
+- Updated dependencies [4175d36]
+  - ai@7.1.16
+  - @ai-sdk/react@4.0.212
+  - @ai-sdk/gateway@4.0.177
+
+## 0.0.11
+
+### Patch Changes
+
+- Updated dependencies [824f1f5]
+- Updated dependencies [bb46f0c]
+- Updated dependencies [111ac8a]
+- Updated dependencies [86e3054]
+- Updated dependencies [86fbde9]
+  - ai@7.1.15
+  - @ai-sdk/gateway@4.0.176
+  - @ai-sdk/react@4.0.211
+
+## 0.0.10
+
+### Patch Changes
+
+- Updated dependencies [808ed47]
+- Updated dependencies [d4d07c1]
+- Updated dependencies [85e5691]
+- Updated dependencies [94e47c0]
+- Updated dependencies [74b142e]
+- Updated dependencies [81bdf5a]
+- Updated dependencies [38a108e]
+- Updated dependencies [298c5ff]
+  - ai@7.1.14
+  - @ai-sdk/react@4.0.210
+  - @ai-sdk/gateway@4.0.175
+
+## 0.0.9
+
+### Patch Changes
+
+- Updated dependencies [24f345b]
+  - ai@7.1.13
+  - @ai-sdk/react@4.0.209
+
+## 0.0.8
+
+### Patch Changes
+
+- Updated dependencies [ec3590a]
+- Updated dependencies [8918723]
+- Updated dependencies [56dde4b]
+- Updated dependencies [56dde4b]
+  - @ai-sdk/gateway@4.0.174
+  - ai@7.1.12
+  - @ai-sdk/react@4.0.208
+
+## 0.0.7
+
+### Patch Changes
+
+- ai@7.1.11
+- @ai-sdk/gateway@4.0.173
+- @ai-sdk/react@4.0.207
+
+## 0.0.6
+
+### Patch Changes
+
+- Updated dependencies [a4d3a8c]
+- Updated dependencies [799c600]
+- Updated dependencies [e531299]
+  - @ai-sdk/gateway@4.0.172
+  - ai@7.1.10
+  - @ai-sdk/react@4.0.206
+
+## 0.0.5
+
+### Patch Changes
+
+- Updated dependencies [8721c4e]
+- Updated dependencies [105c6d3]
+- Updated dependencies [5af1545]
+  - @ai-sdk/gateway@4.0.171
+  - ai@7.1.9
+  - @ai-sdk/react@4.0.205
+
+## 0.0.4
+
+### Patch Changes
+
+- Updated dependencies [8f17ea9]
+- Updated dependencies [96916f5]
+- Updated dependencies [ea7d695]
+- Updated dependencies [1a4307a]
+- Updated dependencies [05fc2d1]
+  - @ai-sdk/gateway@4.0.170
+  - ai@7.1.8
+  - @ai-sdk/react@4.0.204
+
+## 0.0.3
+
+### Patch Changes
+
+- Updated dependencies [0115278]
+  - @ai-sdk/gateway@4.0.169
+  - ai@7.1.7
+  - @ai-sdk/react@4.0.203
+
+## 0.0.2
+
+### Patch Changes
+
+- Updated dependencies [0aa9b3f]
+- Updated dependencies [3ae25a1]
+- Updated dependencies [400bedd]
+- Updated dependencies [cb446fc]
+- Updated dependencies [4fd8bd6]
+- Updated dependencies [f91a433]
+- Updated dependencies [caf9e56]
+  - ai@7.1.6
+  - @ai-sdk/gateway@4.0.168
+  - @ai-sdk/react@4.0.202
+
+## 0.0.1
+
+### Patch Changes
+
+- Updated dependencies [958a7bf]
+- Updated dependencies [9ac8756]
+- Updated dependencies [bf97671]
+- Updated dependencies [d18fcc9]
+- Updated dependencies [6cba764]
+- Updated dependencies [29f62c4]
+- Updated dependencies [8f41d40]
+- Updated dependencies [2a7964a]
+  - ai@7.1.5
+  - @ai-sdk/gateway@4.0.167
+  - @ai-sdk/react@4.0.201

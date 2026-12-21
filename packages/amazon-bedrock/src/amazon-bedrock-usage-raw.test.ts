@@ -46,9 +46,7 @@ function createEventFrame(eventType: string, body: unknown): Uint8Array {
   });
 }
 
-function createStream(
-  chunks: Uint8Array[],
-): ReadableStream<Uint8Array<ArrayBufferLike>> {
+function createStream(chunks: Uint8Array[]): ReadableStream<Uint8Array> {
   return new ReadableStream({
     start(controller) {
       for (const chunk of chunks) {

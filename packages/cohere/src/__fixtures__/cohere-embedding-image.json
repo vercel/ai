@@ -1,0 +1,59 @@
+{
+  "id": "b4e4ea33-1f91-4562-a85d-00963038d243",
+  "inputs": [
+    {
+      "content": [
+        {
+          "type": "text",
+          "text": "sunny day at the beach"
+        },
+        {
+          "type": "image_url",
+          "image": {
+            "width": 504,
+            "height": 504,
+            "format": "image/png",
+            "bit_depth": 32
+          }
+        }
+      ]
+    },
+    {
+      "content": [
+        {
+          "type": "text",
+          "text": "rainy day in the city"
+        }
+      ]
+    }
+  ],
+  "embeddings": {
+    "float": [
+      [
+        0.035390813,
+        -0.019964049,
+        0.0314585,
+        -0.02056902,
+        0.009188
+      ],
+      [
+        -0.005739296,
+        -0.07535945,
+        -0.00973185,
+        0.0038054027,
+        0.0023861746
+      ]
+    ]
+  },
+  "meta": {
+    "api_version": {
+      "version": "2"
+    },
+    "billed_units": {
+      "input_tokens": 12,
+      "image_tokens": 326,
+      "text_tokens": 12
+    }
+  },
+  "response_type": "embeddings_by_type"
+}

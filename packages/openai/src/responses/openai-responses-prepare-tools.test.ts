@@ -3002,7 +3002,7 @@ describe('prepareResponsesTools', () => {
           const result = await prepareResponsesTools({
             tools: [tool as any],
             toolChoice: undefined,
-            allowedTools: { toolNames: [allowedName as string] },
+            allowedTools: { toolNames: [allowedName] },
           });
 
           expect(result.toolChoice).toEqual({
@@ -3147,7 +3147,7 @@ describe('prepareResponsesTools', () => {
             tools: [functionTool, problemTool as any],
             toolChoice: undefined,
             allowedTools: {
-              toolNames: ['get_weather', allowedName as string],
+              toolNames: ['get_weather', allowedName],
             },
           });
 
