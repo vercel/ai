@@ -195,13 +195,20 @@ describe('schema enforcement', () => {
       properties: {
         item: { type: 'string', pattern: '^[A-Z]+$', maxLength: 12 },
         quantity: { type: 'integer', minimum: 1, maximum: 10 },
+        tags: {
+          type: 'array',
+          items: { type: 'string' },
+          minItems: 1,
+          maxItems: 3,
+          description: 'Tags',
+        },
       },
       additionalProperties: false,
     },
   };
   const call = { type: 'tool_use', id: 'tool', name: 'lookup', input: {} };
 
-  it('preserves strict tool constraints and discards failed text and calls', async () => {
+  it('keeps supported strict constraints and discards failed text and calls', async () => {
     respond(
       [{ type: 'text', text: '{"item":' }, call],
       'schema_enforcement_failed',
@@ -213,7 +220,22 @@ describe('schema enforcement', () => {
     });
     const body = await server.calls[0].requestBodyJson;
     expect(body.tools[0].strict).toBe(true);
-    expect(body.tools[0].input_schema).toEqual(tool.inputSchema);
+    expect(body.tools[0].input_schema.properties).toEqual({
+      item: { type: 'string', pattern: '^[A-Z]+$', maxLength: 12 },
+      quantity: { type: 'integer', description: 'minimum: 1; maximum: 10.' },
+      tags: {
+        type: 'array',
+        items: { type: 'string' },
+        minItems: 1,
+        description: 'Tags\nmax items: 3.',
+      },
+    });
+    expect(result.warnings).toContainEqual({
+      type: 'compatibility',
+      feature: 'tools.lookup.inputSchema',
+      details: expect.stringMatching(/minimum.*maximum.*validat/i),
+    });
+    expect(tool.inputSchema.properties?.quantity).toHaveProperty('minimum', 1);
     expect(body.tool_choice).toEqual({ type: 'auto' });
     expect(result.content).toEqual([]);
     expect(result.finishReason).toEqual({
@@ -221,6 +243,22 @@ describe('schema enforcement', () => {
       raw: 'schema_enforcement_failed',
     });
   });
+
+  it.each([
+    ['claude-sonnet-5-5', true],
+    ['claude-sonnet-5-6', false],
+  ] as const)(
+    'leaves %s tools with strict=%s unchanged',
+    async (modelId, strict) => {
+      respond();
+      await provider(modelId).doGenerate({
+        prompt,
+        tools: [{ ...tool, strict }],
+      });
+      const { tools } = await server.calls[0].requestBodyJson;
+      expect(tools[0].input_schema).toEqual(tool.inputSchema);
+    },
+  );
 
   it.each([
     ['schema_enforcement_failed', 'error', 0],
@@ -235,6 +273,12 @@ describe('schema enforcement', () => {
       );
       const { stream } = await model.doStream({ prompt, tools: [tool] });
       const parts = await convertReadableStreamToArray(stream);
+      expect(parts[0]).toMatchObject({
+        type: 'stream-start',
+        warnings: [
+          { type: 'compatibility', feature: 'tools.lookup.inputSchema' },
+        ],
+      });
       expect(parts.filter(part => part.type === 'tool-call')).toHaveLength(
         count,
       );

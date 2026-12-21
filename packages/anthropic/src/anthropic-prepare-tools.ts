@@ -8,6 +8,7 @@ import type {
   AnthropicToolChoice,
 } from './anthropic-messages-api';
 import { CacheControlValidator } from './get-cache-control';
+import { prepareStrictToolSchema } from './sanitize-json-schema';
 import { advisor_20260301ArgsSchema } from './tool/advisor_20260301';
 import { computerToolset_20260801ArgsSchema } from './tool/computer-toolset_20260801';
 import { textEditor_20250728ArgsSchema } from './tool/text-editor_20250728';
@@ -33,6 +34,7 @@ export async function prepareTools({
   cacheControlValidator,
   supportsStructuredOutput,
   supportsStrictTools,
+  strictSchemaEnforcement,
   defaultEagerInputStreaming = false,
   rejectsForcedToolUse = false,
 }: {
@@ -57,6 +59,7 @@ export async function prepareTools({
    * Whether the model supports strict mode on tool definitions.
    */
   supportsStrictTools: boolean;
+  strictSchemaEnforcement?: boolean;
 
   /**
    * Default for `eager_input_streaming` on function tools that do not set
@@ -119,7 +122,10 @@ export async function prepareTools({
         anthropicTools.push({
           name: tool.name,
           description: tool.description,
-          input_schema: tool.inputSchema,
+          input_schema:
+            strictSchemaEnforcement && supportsStrictTools && tool.strict
+              ? prepareStrictToolSchema(tool, toolWarnings)
+              : tool.inputSchema,
           cache_control: cacheControl,
           ...(eagerInputStreaming ? { eager_input_streaming: true } : {}),
           ...(supportsStrictTools === true && tool.strict != null

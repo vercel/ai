@@ -242,10 +242,15 @@ When the JSON tool cannot be forced (for example with manual thinking) and the
 model answers in text without calling it, the text of its final answer is
 returned. Text before a tool call is still dropped.
 
-For strict tools, the Anthropic and Bedrock Converse providers send your input
-schema unchanged. The API can reject unsupported constraints. If you use
-`jsonSchema()`, supply a `validate` function to check inputs locally before
-the tool runs.
+For strict tools on Opus and Sonnet 5.6, Anthropic and Bedrock Converse adapt
+the schema sent to Claude and warn when it changes. They move unsupported
+constraints into descriptions, convert `oneOf` to `anyOf`, and remove unsupported
+keywords such as `nullable` and `if`/`then`. To enforce the original schema before
+the tool runs, use Zod or provide a `validate` function to `jsonSchema()`.
+
+Strict mode closes objects with `additionalProperties: false`. A string map or
+free-form object without named properties can only produce `{}`. Use named
+properties or disable strict mode for tools that need arbitrary keys.
 
 On Opus and Sonnet 5.6, a strict tool or native structured output can fail
 with HTTP 200 and `rawFinishReason: 'schema_enforcement_failed'`. The SDK maps
