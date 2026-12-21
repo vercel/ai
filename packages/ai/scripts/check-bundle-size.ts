@@ -40,7 +40,8 @@ const TOOL_LIMIT = 8 * 1024;
  */
 const NODE_LIMIT = 770 * 1024;
 // Async execution retains concurrency slots across steps and handles cancellation.
-const NODE_GENERATE_TEXT_LIMIT = 380 * 1024;
+// Gateway Live model and catalog entries pushed node generateText to ~380.13 KiB.
+const NODE_GENERATE_TEXT_LIMIT = 385 * 1024;
 const BROWSER_GENERATE_TEXT_LIMIT = 315 * 1024;
 
 interface BundleResult {

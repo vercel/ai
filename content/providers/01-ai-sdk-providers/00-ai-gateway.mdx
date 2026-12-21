@@ -715,7 +715,7 @@ the short-lived setup response from `getToken()`.
 
 ### Live Models
 
-Live models such as `openai/gpt-live-1.1` hold one continuous conversation: a
+Live models such as `openai/gpt-live-1.2` hold one continuous conversation: a
 `session-start` event opens the session, PCM16 audio streams in both directions,
 and `session-close` ends it with final usage. `gateway.experimental_realtime()`
 returns a Live model for known Live model IDs. It connects to the Gateway Live
@@ -726,7 +726,7 @@ realtime route.
 ```ts
 import { gateway } from '@ai-sdk/gateway';
 
-const live = gateway.experimental_realtime('openai/gpt-live-1.1');
+const live = gateway.experimental_realtime('openai/gpt-live-1.2');
 const newerLive = gateway.experimental_realtime('openai/gpt-live-2', {
   api: 'live',
 });
@@ -740,7 +740,7 @@ import { gateway } from '@ai-sdk/gateway';
 
 export async function POST() {
   const token = await gateway.experimental_realtime.getToken({
-    model: 'openai/gpt-live-1.1',
+    model: 'openai/gpt-live-1.2',
   });
 
   return Response.json(token);
@@ -753,13 +753,16 @@ export async function POST() {
 import { gateway } from '@ai-sdk/gateway';
 import { experimental_useRealtime } from '@ai-sdk/react';
 
-const model = gateway.experimental_realtime('openai/gpt-live-1.1');
+const model = gateway.experimental_realtime('openai/gpt-live-1.2');
 
 export default function LivePage() {
   const live = experimental_useRealtime({
     model,
     api: { token: '/api/live/setup' },
-    sessionConfig: { instructions: 'Keep replies brief.' },
+    sessionConfig: {
+      instructions: 'Keep replies brief.',
+      providerOptions: { openai: { speechEagerness: 'high' } },
+    },
   });
 
   // live.connect(), live.close(), live.session?.usage, ...
@@ -768,8 +771,13 @@ export default function LivePage() {
 
 Live sessions accept `instructions`, `voice`, `inputAudioFormat`,
 `outputAudioFormat` and `providerOptions` (`gateway`, and `openai` with
-`delegation`, `input`, `store` and `voice`). Audio is `audio/pcm` at 16000 or
-24000 Hz, with the same format in both directions. Live uses client delegation:
+`delegation`, `input`, `speechEagerness`, `store` and `voice`).
+`speechEagerness` (`'low'`, `'medium'` or `'high'`) sets how readily the model
+starts a reply when the caller pauses; OpenAI defaults to `'medium'`. Audio is
+`audio/pcm` at 16000 or 24000 Hz, with the same format in both directions. The
+Gateway Live protocol also accepts `audio/pcma` and `audio/pcmu` at 8000 Hz for
+server clients that encode and decode G.711 themselves;
+`experimental_useRealtime` supports PCM16 only. Live uses client delegation:
 your application submits context with `context-append` instead of the
 turn-based tool loop, and `sendTextMessage()` and `addToolOutput()` are not
 available. Live model IDs must be fully qualified (`creator/model-name`).

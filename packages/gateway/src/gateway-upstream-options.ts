@@ -1243,6 +1243,7 @@ export type OpenAIRealtimeModelLiveOptions = {
         content: [{ type: 'text' | 'output_text'; text: string }];
       }
   )[];
+  speechEagerness?: 'low' | 'medium' | 'high';
   store?: boolean;
   voice?: { id: string };
 };

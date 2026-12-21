@@ -230,7 +230,13 @@ type UpstreamRoutes<Row> = {
   realtime: {
     google: { google: Upstream.GoogleRealtimeModelOptions };
     openai: Row extends { openaiLive: true }
-      ? { openai: Upstream.OpenAIRealtimeModelLiveOptions }
+      ? {
+          // Gateway Live is WebSocket-only; matches its closed OpenAI option list.
+          openai: Pick<
+            Upstream.OpenAIRealtimeModelLiveOptions,
+            'delegation' | 'input' | 'speechEagerness' | 'store' | 'voice'
+          >;
+        }
       : unknown;
   };
   reranking: {

@@ -91,6 +91,18 @@ it('selects the right endpoint for non-language models and aliases', () => {
   >();
   expectTypeOf<'order'>().not.toExtend<Options<typeof live>>();
   expectTypeOf<'voice'>().toExtend<Options<typeof live, 'openai'>>();
+  const live12 = gateway.experimental_realtime('openai/gpt-live-1.2');
+  expectTypeOf<'speechEagerness'>().toExtend<
+    Options<typeof live12, 'openai'>
+  >();
+  expectTypeOf<'client'>().not.toExtend<Options<typeof live12, 'openai'>>();
+  expectTypeOf<'low' | 'medium' | 'high'>().toEqualTypeOf<
+    NonNullable<
+      NonNullable<
+        InferModelProviderOptions<typeof live12>['openai']
+      >['speechEagerness']
+    >
+  >();
 });
 
 it("suggests 'fast' as a service tier wherever 'priority' is supported", () => {

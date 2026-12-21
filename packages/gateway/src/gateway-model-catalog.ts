@@ -2998,6 +2998,7 @@ export const gatewayModelDefinitions = {
     },
     'openai/gpt-live-1': { providers: ['openai'], openaiLive: true },
     'openai/gpt-live-1.1': { providers: ['openai'], openaiLive: true },
+    'openai/gpt-live-1.2': { providers: ['openai'], openaiLive: true },
     'openai/gpt-realtime-1.5': { providers: ['openai'] },
     'openai/gpt-realtime-2': { providers: ['openai'] },
     'openai/gpt-realtime-2.1': { providers: ['openai'] },
