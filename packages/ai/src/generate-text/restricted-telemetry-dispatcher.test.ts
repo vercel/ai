@@ -460,22 +460,38 @@ describe('createRestrictedTelemetryDispatcher', () => {
     expect(executeTool).toHaveBeenCalledOnce();
   });
 
-  it('leaves onEnd undefined when no integration defines onEnd', () => {
+  it('skips restricting steps in onEnd when no integration defines onEnd', async () => {
     const telemetryDispatcher = createRestrictedTelemetryDispatcher({
       telemetry: { integrations: { onStart: vi.fn() } },
       includeRuntimeContext,
     });
+    const stepsGetter = vi.fn(() => []);
 
-    expect(telemetryDispatcher.onEnd).toBeUndefined();
+    await telemetryDispatcher.onEnd({
+      get steps() {
+        return stepsGetter();
+      },
+    } as any);
+
+    expect(stepsGetter).not.toHaveBeenCalled();
   });
 
-  it('leaves onEnd undefined when telemetry is disabled', () => {
+  it('skips restricting steps in onEnd when telemetry is disabled', async () => {
+    const onEnd = vi.fn();
     const telemetryDispatcher = createRestrictedTelemetryDispatcher({
-      telemetry: { isEnabled: false, integrations: { onEnd: vi.fn() } },
+      telemetry: { isEnabled: false, integrations: { onEnd } },
       includeRuntimeContext,
     });
+    const stepsGetter = vi.fn(() => []);
 
-    expect(telemetryDispatcher.onEnd).toBeUndefined();
+    await telemetryDispatcher.onEnd({
+      get steps() {
+        return stepsGetter();
+      },
+    } as any);
+
+    expect(stepsGetter).not.toHaveBeenCalled();
+    expect(onEnd).not.toHaveBeenCalled();
   });
 });
 

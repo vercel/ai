@@ -54,7 +54,7 @@ export type RestrictedTelemetryDispatcher<
   /** @deprecated Use `onStepEnd` instead. */
   onStepFinish: GenerateTextOnStepFinishCallback<TOOLS, RUNTIME_CONTEXT>;
   onStepError: GenerateTextOnStepErrorCallback<TOOLS, RUNTIME_CONTEXT, OUTPUT>;
-  onEnd?: GenerateTextOnEndCallback<TOOLS, RUNTIME_CONTEXT>;
+  onEnd: GenerateTextOnEndCallback<TOOLS, RUNTIME_CONTEXT>;
   onAbort?: GenerateTextOnAbortCallback<TOOLS, RUNTIME_CONTEXT>;
   onToolExecutionStart?: OnToolExecutionStartCallback<TOOLS>;
   onToolExecutionEnd?: OnToolExecutionEndCallback<TOOLS>;
@@ -178,31 +178,32 @@ export function createRestrictedTelemetryDispatcher<
       ),
     onStepError: event =>
       telemetryDispatcher.onStepError?.(restrictStepStartEvent(event)),
-    onEnd:
-      telemetryDispatcher.onEnd == null
-        ? undefined
-        : event => {
-            const restrictedSteps = event.steps.map(step =>
-              restrictStepResult({
-                step,
-                includeRuntimeContext,
-                includeToolsContext,
-              }),
-            );
-            return telemetryDispatcher.onEnd?.({
-              ...event,
-              runtimeContext: filterIncludedContext({
-                context: event.runtimeContext,
-                includeContext: includeRuntimeContext,
-              }),
-              steps: restrictedSteps,
-              finalStep: restrictedSteps.at(-1)!,
-              toolsContext: filterToolsContext({
-                toolsContext: event.toolsContext,
-                includeToolsContext,
-              }),
-            });
-          },
+    onEnd: event => {
+      if (telemetryDispatcher.onEnd == null) {
+        return;
+      }
+
+      const restrictedSteps = event.steps.map(step =>
+        restrictStepResult({
+          step,
+          includeRuntimeContext,
+          includeToolsContext,
+        }),
+      );
+      return telemetryDispatcher.onEnd({
+        ...event,
+        runtimeContext: filterIncludedContext({
+          context: event.runtimeContext,
+          includeContext: includeRuntimeContext,
+        }),
+        steps: restrictedSteps,
+        finalStep: restrictedSteps.at(-1)!,
+        toolsContext: filterToolsContext({
+          toolsContext: event.toolsContext,
+          includeToolsContext,
+        }),
+      });
+    },
     onAbort: event =>
       telemetryDispatcher.onAbort?.({
         ...event,

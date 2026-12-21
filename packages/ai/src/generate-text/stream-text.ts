@@ -1597,6 +1597,16 @@ class DefaultStreamTextResult<
       includeToolsContext: telemetry?.includeToolsContext,
     });
 
+    const telemetryIntegrations =
+      telemetry?.isEnabled === false
+        ? []
+        : telemetry?.integrations != null
+          ? asArray(telemetry.integrations)
+          : getGlobalTelemetryIntegrations();
+    const hasTelemetryOnEnd = telemetryIntegrations.some(
+      integration => typeof integration?.onEnd === 'function',
+    );
+
     // promise to ensure that the step has been fully processed by the event processor
     // before a new step is started. This is required because the continuation condition
     // needs the updated steps to determine if another step is needed.
@@ -1888,7 +1898,7 @@ class DefaultStreamTextResult<
             return;
           }
 
-          if (onEnd == null && telemetryDispatcher.onEnd == null) {
+          if (onEnd == null && !hasTelemetryOnEnd) {
             return;
           }
 
@@ -1975,7 +1985,7 @@ class DefaultStreamTextResult<
               }),
             );
           }
-          if (telemetryDispatcher.onEnd != null) {
+          if (hasTelemetryOnEnd) {
             onEndNotifications.push(
               notify({
                 event: onEndEvent,
