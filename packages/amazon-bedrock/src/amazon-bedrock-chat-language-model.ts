@@ -3,6 +3,7 @@ import type {
   JSONObject,
   LanguageModelV4,
   LanguageModelV4CallOptions,
+  LanguageModelV4Citation,
   LanguageModelV4Content,
   LanguageModelV4FinishReason,
   LanguageModelV4FunctionTool,
@@ -73,6 +74,10 @@ import {
 } from './convert-amazon-bedrock-usage';
 import { convertToAmazonBedrockChatMessages } from './convert-to-amazon-bedrock-chat-messages';
 import { mapAmazonBedrockFinishReason } from './map-amazon-bedrock-finish-reason';
+import {
+  extractAmazonBedrockCitationDocuments,
+  mapAmazonBedrockDocumentCitation,
+} from './map-amazon-bedrock-citation';
 import { isMistralModel, normalizeToolCallId } from './normalize-tool-call-id';
 import type { AmazonBedrockReasoningMetadata } from './amazon-bedrock-reasoning-metadata';
 
@@ -816,9 +821,23 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
     const jsonObjectTextExtractor = usesJsonInstruction
       ? new JsonObjectTextExtractor()
       : undefined;
+    const citationDocuments = extractAmazonBedrockCitationDocuments(
+      options.prompt,
+    );
 
     // map response content to content array
     for (const part of response.output.message.content) {
+      const mappedCitations = (part.citationsContent?.citations ?? []).flatMap(
+        citation => {
+          const mapped = mapAmazonBedrockDocumentCitation({
+            citation,
+            documents: citationDocuments,
+            generateId: this.config.generateId,
+          });
+          return mapped == null ? [] : [mapped];
+        },
+      );
+
       // text
       const textParts =
         part.text != null
@@ -827,11 +846,20 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
               content.text == null ? [] : [content.text],
             ) ?? []);
 
+      let attachedCitations = false;
       for (const text of textParts) {
         content.push({
           type: 'text',
           text: jsonObjectTextExtractor?.process(text) ?? text,
+          ...(!attachedCitations && mappedCitations.length > 0
+            ? { citations: mappedCitations.map(item => item.citation) }
+            : {}),
         });
+        attachedCitations = true;
+      }
+
+      for (const mapped of mappedCitations) {
+        content.push(mapped.source);
       }
 
       // reasoning
@@ -1013,6 +1041,10 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
       ? new JsonObjectTextExtractor()
       : undefined;
 
+    const citationDocuments = extractAmazonBedrockCitationDocuments(
+      options.prompt,
+    );
+    const generateId = this.config.generateId;
     const contentBlocks: Record<
       number,
       | {
@@ -1022,7 +1054,7 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
           jsonText: string;
           isJsonResponseTool?: boolean;
         }
-      | { type: 'text' }
+      | { type: 'text'; citations: Array<LanguageModelV4Citation> }
       | { type: 'reasoning'; redactedContent?: string }
     > = {};
 
@@ -1175,7 +1207,7 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
               !value.contentBlockStart?.start?.toolUse
             ) {
               const blockIndex = value.contentBlockStart.contentBlockIndex;
-              contentBlocks[blockIndex] = { type: 'text' };
+              contentBlocks[blockIndex] = { type: 'text', citations: [] };
               controller.enqueue({
                 type: 'text-start',
                 id: String(blockIndex),
@@ -1190,7 +1222,7 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
               const blockIndex = value.contentBlockDelta.contentBlockIndex || 0;
 
               if (contentBlocks[blockIndex] == null) {
-                contentBlocks[blockIndex] = { type: 'text' };
+                contentBlocks[blockIndex] = { type: 'text', citations: [] };
 
                 controller.enqueue({
                   type: 'text-start',
@@ -1238,6 +1270,9 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
                   controller.enqueue({
                     type: 'text-end',
                     id: String(blockIndex),
+                    ...(contentBlock.citations.length > 0
+                      ? { citations: contentBlock.citations }
+                      : {}),
                   });
                 } else if (contentBlock.type === 'tool-call') {
                   if (contentBlock.isJsonResponseTool) {
@@ -1274,6 +1309,37 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
                 }
 
                 delete contentBlocks[blockIndex];
+              }
+            }
+
+            if (
+              value.contentBlockDelta?.delta &&
+              'citation' in value.contentBlockDelta.delta &&
+              value.contentBlockDelta.delta.citation
+            ) {
+              const blockIndex = value.contentBlockDelta.contentBlockIndex ?? 0;
+              const mapped = mapAmazonBedrockDocumentCitation({
+                citation: value.contentBlockDelta.delta.citation,
+                documents: citationDocuments,
+                generateId,
+              });
+
+              if (mapped != null) {
+                const contentBlock = contentBlocks[blockIndex];
+                if (contentBlock == null) {
+                  contentBlocks[blockIndex] = {
+                    type: 'text',
+                    citations: [mapped.citation],
+                  };
+                  controller.enqueue({
+                    type: 'text-start',
+                    id: String(blockIndex),
+                  });
+                } else if (contentBlock.type === 'text') {
+                  contentBlock.citations.push(mapped.citation);
+                }
+
+                controller.enqueue(mapped.source);
               }
             }
 
@@ -1587,6 +1653,7 @@ const AmazonBedrockResponseSchema = lazySchema(() =>
                       }),
                     )
                     .nullish(),
+                  citations: z.array(z.unknown()).nullish(),
                 })
                 .nullish(),
               toolUse: AmazonBedrockToolUseSchema.nullish(),
@@ -1642,7 +1709,7 @@ const AmazonBedrockStreamSchema = z.object({
         .union([
           z.object({ text: z.string() }),
           z.object({
-            citation: z.record(z.string(), z.unknown()),
+            citation: z.unknown(),
           }),
           z.object({ toolUse: z.object({ input: z.string() }) }),
           z.object({

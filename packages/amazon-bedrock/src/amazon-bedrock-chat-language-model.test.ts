@@ -43,6 +43,51 @@ const TEST_PROMPT: LanguageModelV4Prompt = [
   { role: 'user', content: [{ type: 'text', text: 'Hello' }] },
 ];
 
+const CITATION_PROMPT: LanguageModelV4Prompt = [
+  {
+    role: 'user',
+    content: [
+      {
+        type: 'file',
+        mediaType: 'text/plain',
+        filename: 'policy.txt',
+        data: {
+          type: 'text',
+          text: 'Refunds are available within 30 days of purchase.',
+        },
+        providerOptions: {
+          bedrock: { citations: { enabled: true } },
+        },
+      },
+      {
+        type: 'file',
+        mediaType: 'image/png',
+        data: { type: 'data', data: 'AAECAw==' },
+      },
+      {
+        type: 'file',
+        mediaType: 'application/pdf',
+        filename: 'report.pdf',
+        data: { type: 'data', data: 'AAECAw==' },
+        providerOptions: {
+          bedrock: { citations: { enabled: true } },
+        },
+      },
+      {
+        type: 'text',
+        text: 'How long do I have to request a refund? Cite the document.',
+      },
+    ],
+  },
+];
+
+function documentCitationMetadata(metadata: Record<string, string | number>) {
+  return {
+    amazonBedrock: metadata,
+    bedrock: metadata,
+  };
+}
+
 const mockTrace = {
   guardrail: {
     inputAssessment: {
@@ -1083,6 +1128,146 @@ describe('doStream', () => {
     const parts = await convertReadableStreamToArray(stream);
 
     expect(parts.filter(part => part.type === 'error')).toEqual([]);
+  });
+
+  it('should map converse citation deltas to document source parts', async () => {
+    setupMockEventStreamHandler({ validateSchema: true });
+    const citedText = 'Refunds are available within 30 days of purchase.';
+    const metadata = {
+      citedText,
+      documentIndex: 0,
+      startCharIndex: 0,
+      endCharIndex: 51,
+    };
+    server.urls[streamUrl].response = {
+      type: 'stream-chunks',
+      chunks: [
+        JSON.stringify({
+          contentBlockDelta: {
+            contentBlockIndex: 0,
+            delta: {
+              citation: {
+                title: 'policy',
+                sourceContent: [{ text: citedText }],
+                location: {
+                  documentChar: { documentIndex: 0, start: 0, end: 51 },
+                },
+              },
+            },
+          },
+        }) + '\n',
+        JSON.stringify({
+          contentBlockDelta: {
+            contentBlockIndex: 0,
+            delta: { text: 'You have 30 days' },
+          },
+        }) + '\n',
+        JSON.stringify({
+          contentBlockDelta: {
+            contentBlockIndex: 0,
+            delta: { text: ' to request a refund.' },
+          },
+        }) + '\n',
+        JSON.stringify({
+          contentBlockStop: { contentBlockIndex: 0 },
+        }) + '\n',
+        JSON.stringify({
+          messageStop: { stopReason: 'end_turn' },
+        }) + '\n',
+      ],
+    };
+
+    const { stream } = await model.doStream({
+      prompt: CITATION_PROMPT,
+      includeRawChunks: false,
+    });
+
+    const parts = await convertReadableStreamToArray(stream);
+
+    expect(parts.filter(part => part.type === 'error')).toEqual([]);
+    expect(parts.filter(part => part.type === 'source')).toEqual([
+      {
+        type: 'source',
+        sourceType: 'document',
+        id: 'test-id',
+        mediaType: 'text/plain',
+        title: 'policy',
+        filename: 'policy.txt',
+        providerMetadata: documentCitationMetadata(metadata),
+      },
+    ]);
+    expect(parts.find(part => part.type === 'text-end')).toEqual({
+      type: 'text-end',
+      id: '0',
+      citations: [
+        {
+          citedText,
+          source: {
+            type: 'source',
+            sourceType: 'document',
+            id: '0',
+            mediaType: 'text/plain',
+            title: 'policy',
+            filename: 'policy.txt',
+            providerMetadata: documentCitationMetadata(metadata),
+          },
+        },
+      ],
+    });
+    expect(
+      parts.flatMap(part => (part.type === 'text-delta' ? [part.delta] : [])),
+    ).toEqual(['You have 30 days', ' to request a refund.']);
+  });
+
+  it('should ignore malformed and partial citation deltas', async () => {
+    setupMockEventStreamHandler({ validateSchema: true });
+    server.urls[streamUrl].response = {
+      type: 'stream-chunks',
+      chunks: [
+        JSON.stringify({
+          contentBlockDelta: {
+            contentBlockIndex: 0,
+            delta: { citation: 'not-an-object' },
+          },
+        }) + '\n',
+        JSON.stringify({
+          contentBlockDelta: {
+            contentBlockIndex: 0,
+            delta: { citation: { title: 5, location: 'bad' } },
+          },
+        }) + '\n',
+        JSON.stringify({
+          contentBlockDelta: {
+            contentBlockIndex: 0,
+            delta: { citation: { title: 'partial' } },
+          },
+        }) + '\n',
+        JSON.stringify({
+          contentBlockDelta: {
+            contentBlockIndex: 0,
+            delta: { text: 'Still here' },
+          },
+        }) + '\n',
+        JSON.stringify({
+          contentBlockStop: { contentBlockIndex: 0 },
+        }) + '\n',
+        JSON.stringify({
+          messageStop: { stopReason: 'end_turn' },
+        }) + '\n',
+      ],
+    };
+
+    const { stream } = await model.doStream({
+      prompt: TEST_PROMPT,
+      includeRawChunks: false,
+    });
+    const parts = await convertReadableStreamToArray(stream);
+
+    expect(parts.filter(part => part.type === 'error')).toEqual([]);
+    expect(parts.filter(part => part.type === 'source')).toEqual([]);
+    expect(
+      parts.flatMap(part => (part.type === 'text-delta' ? [part.delta] : [])),
+    ).toEqual(['Still here']);
   });
 
   describe('reasoning', () => {
@@ -4458,6 +4643,287 @@ describe('doGenerate', () => {
       expect(result.content).toEqual([
         { type: 'text', text: 'Canonical response' },
       ]);
+    });
+
+    it('should map converse document citations to source parts', async () => {
+      const citedText = 'Refunds are available within 30 days of purchase.';
+      server.urls[generateUrl].response = {
+        type: 'json-value',
+        body: {
+          output: {
+            message: {
+              role: 'assistant',
+              content: [
+                {
+                  citationsContent: {
+                    content: [
+                      { text: 'You have 30 days to request a refund.' },
+                    ],
+                    citations: [
+                      {
+                        title: 'policy',
+                        sourceContent: [{ text: citedText }],
+                        location: {
+                          documentChar: {
+                            documentIndex: 0,
+                            start: 0,
+                            end: 51,
+                          },
+                        },
+                      },
+                      {
+                        title: 'report',
+                        sourceContent: [{ text: 'Revenue increased by 25%.' }],
+                        location: {
+                          documentPage: {
+                            documentIndex: 1,
+                            start: 5,
+                            end: 6,
+                          },
+                        },
+                      },
+                      {
+                        title: 'policy',
+                        sourceContent: [{ text: 'within 30 days' }],
+                        location: {
+                          documentChunk: {
+                            documentIndex: 0,
+                            start: 2,
+                            end: 3,
+                          },
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+          stopReason: 'end_turn',
+          usage: { inputTokens: 20, outputTokens: 12, totalTokens: 32 },
+        },
+      };
+
+      const result = await model.doGenerate({
+        prompt: CITATION_PROMPT,
+      });
+
+      const charMetadata = {
+        citedText,
+        documentIndex: 0,
+        startCharIndex: 0,
+        endCharIndex: 51,
+      };
+      const pageMetadata = {
+        citedText: 'Revenue increased by 25%.',
+        documentIndex: 1,
+        startPageNumber: 5,
+        endPageNumber: 6,
+      };
+      const chunkMetadata = {
+        citedText: 'within 30 days',
+        documentIndex: 0,
+        startChunkIndex: 2,
+        endChunkIndex: 3,
+      };
+
+      expect(result.content).toEqual([
+        {
+          type: 'text',
+          text: 'You have 30 days to request a refund.',
+          citations: [
+            {
+              citedText,
+              source: {
+                type: 'source',
+                sourceType: 'document',
+                id: '0',
+                mediaType: 'text/plain',
+                title: 'policy',
+                filename: 'policy.txt',
+                providerMetadata: documentCitationMetadata(charMetadata),
+              },
+            },
+            {
+              citedText: 'Revenue increased by 25%.',
+              source: {
+                type: 'source',
+                sourceType: 'document',
+                id: '1',
+                mediaType: 'application/pdf',
+                title: 'report',
+                filename: 'report.pdf',
+                providerMetadata: documentCitationMetadata(pageMetadata),
+              },
+            },
+            {
+              citedText: 'within 30 days',
+              source: {
+                type: 'source',
+                sourceType: 'document',
+                id: '0',
+                mediaType: 'text/plain',
+                title: 'policy',
+                filename: 'policy.txt',
+                providerMetadata: documentCitationMetadata(chunkMetadata),
+              },
+            },
+          ],
+        },
+        {
+          type: 'source',
+          sourceType: 'document',
+          id: 'test-id',
+          mediaType: 'text/plain',
+          title: 'policy',
+          filename: 'policy.txt',
+          providerMetadata: documentCitationMetadata(charMetadata),
+        },
+        {
+          type: 'source',
+          sourceType: 'document',
+          id: 'test-id',
+          mediaType: 'application/pdf',
+          title: 'report',
+          filename: 'report.pdf',
+          providerMetadata: documentCitationMetadata(pageMetadata),
+        },
+        {
+          type: 'source',
+          sourceType: 'document',
+          id: 'test-id',
+          mediaType: 'text/plain',
+          title: 'policy',
+          filename: 'policy.txt',
+          providerMetadata: documentCitationMetadata(chunkMetadata),
+        },
+      ]);
+    });
+
+    it('should map converse citations when the prompt has no document', async () => {
+      server.urls[generateUrl].response = {
+        type: 'json-value',
+        body: {
+          output: {
+            message: {
+              role: 'assistant',
+              content: [
+                {
+                  citationsContent: {
+                    content: [{ text: 'Cited answer' }],
+                    citations: [
+                      {
+                        title: 'document',
+                        sourceContent: [{ text: 'Source content' }],
+                        location: {
+                          documentPage: {
+                            documentIndex: 0,
+                            start: 1,
+                            end: 2,
+                          },
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+          stopReason: 'end_turn',
+          usage: { inputTokens: 1, outputTokens: 2, totalTokens: 3 },
+        },
+      };
+
+      const result = await model.doGenerate({
+        prompt: TEST_PROMPT,
+      });
+
+      const metadata = {
+        citedText: 'Source content',
+        documentIndex: 0,
+        startPageNumber: 1,
+        endPageNumber: 2,
+      };
+
+      expect(result.content).toEqual([
+        {
+          type: 'text',
+          text: 'Cited answer',
+          citations: [
+            {
+              citedText: 'Source content',
+              source: {
+                type: 'source',
+                sourceType: 'document',
+                id: '0',
+                mediaType: 'text/plain',
+                title: 'document',
+                providerMetadata: documentCitationMetadata(metadata),
+              },
+            },
+          ],
+        },
+        {
+          type: 'source',
+          sourceType: 'document',
+          id: 'test-id',
+          mediaType: 'text/plain',
+          title: 'document',
+          providerMetadata: documentCitationMetadata(metadata),
+        },
+      ]);
+    });
+
+    it('should keep text when a citation entry is malformed', async () => {
+      server.urls[generateUrl].response = {
+        type: 'json-value',
+        body: {
+          output: {
+            message: {
+              role: 'assistant',
+              content: [
+                {
+                  citationsContent: {
+                    content: [{ text: 'Cited answer' }],
+                    citations: [
+                      'not-an-object',
+                      { title: 5, location: 'bad' },
+                      {
+                        title: 'document',
+                        sourceContent: [{ text: 'Source content' }],
+                        location: {
+                          documentPage: {
+                            documentIndex: 0,
+                            start: 1,
+                            end: 2,
+                          },
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+          stopReason: 'end_turn',
+          usage: { inputTokens: 1, outputTokens: 2, totalTokens: 3 },
+        },
+      };
+
+      const result = await model.doGenerate({
+        prompt: TEST_PROMPT,
+      });
+
+      expect(result.content.map(part => part.type)).toEqual(['text', 'source']);
+      expect(result.content[0]).toMatchObject({
+        type: 'text',
+        text: 'Cited answer',
+      });
+      expect(result.content[1]).toMatchObject({
+        type: 'source',
+        sourceType: 'document',
+        title: 'document',
+      });
     });
 
     it('should extract usage', async () => {
