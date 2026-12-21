@@ -1,5 +1,11 @@
 # @ai-sdk/anthropic
 
+## 3.0.149
+
+### Patch Changes
+
+- a07b1e8: Add Claude Opus 5.6 and Sonnet 5.6 with adaptive thinking and automatic recovery from thinking prefix mismatches. Support streaming titles and estimated thinking tokens. Preserve strict tool input constraints on Anthropic and Bedrock Converse and prevent failed schema enforcement from returning executable tool calls.
+
 ## 3.0.148
 
 ### Patch Changes

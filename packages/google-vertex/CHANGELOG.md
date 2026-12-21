@@ -1,5 +1,13 @@
 # @ai-sdk/google-vertex
 
+## 4.0.248
+
+### Patch Changes
+
+- a07b1e8: Add Claude Opus 5.6 and Sonnet 5.6 with adaptive thinking and automatic recovery from thinking prefix mismatches. Support streaming titles and estimated thinking tokens. Preserve strict tool input constraints on Anthropic and Bedrock Converse and prevent failed schema enforcement from returning executable tool calls.
+- Updated dependencies [a07b1e8]
+  - @ai-sdk/anthropic@3.0.149
+
 ## 4.0.247
 
 ### Patch Changes
