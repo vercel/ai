@@ -1,5 +1,5 @@
-import { NoOutputGeneratedError } from 'ai';
-import { describe, expect, test } from 'vitest';
+import { NoOutputGeneratedError, toUIMessageStream } from 'ai';
+import { describe, expect, test, vi } from 'vitest';
 import { HarnessStreamTextResult } from './harness-stream-text-result';
 import { HarnessAfterFinishError, HarnessBeforeStartError } from './errors';
 import type {
@@ -533,7 +533,7 @@ describe('HarnessStreamTextResult', () => {
       ]);
     });
 
-    test('keeps already delivered parts in fullStream without adding the reset', async () => {
+    test('emits reset-step and surviving parts in fullStream', async () => {
       const result = createRetractedResult();
 
       expect(await readPartTypes(result.fullStream)).toEqual([
@@ -545,12 +545,84 @@ describe('HarnessStreamTextResult', () => {
         'text-end',
         'text-start',
         'text-delta',
+        'reset-step',
+        'text-start',
+        'text-delta',
+        'text-end',
         'text-start',
         'text-delta',
         'text-end',
         'finish-step',
         'custom',
         'finish',
+      ]);
+    });
+
+    test('resets the step in standalone toUIMessageStream and excludes retracted parts from onEnd', async () => {
+      const result = createRetractedResult();
+      const onEnd = vi.fn();
+
+      const chunks: Array<{ type: string; delta?: string }> = [];
+      const reader = toUIMessageStream({
+        stream: result.stream,
+        onEnd,
+      }).getReader();
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value as { type: string; delta?: string });
+      }
+
+      expect(
+        chunks.map(chunk =>
+          chunk.delta == null ? chunk.type : `${chunk.type}:${chunk.delta}`,
+        ),
+      ).toEqual([
+        'start',
+        'custom',
+        'start-step',
+        'text-start',
+        'text-delta:Kept',
+        'text-end',
+        'text-start',
+        'text-delta:Cut off',
+        'reset-step',
+        'text-start',
+        'text-delta:Kept',
+        'text-end',
+        'text-start',
+        'text-delta: Retried',
+        'text-end',
+        'finish-step',
+        'custom',
+        'finish',
+      ]);
+
+      expect(onEnd).toHaveBeenCalledTimes(1);
+      expect(onEnd.mock.calls[0][0].responseMessage.parts).toEqual([
+        {
+          type: 'custom',
+          kind: 'harness.start-turn',
+          providerMetadata: undefined,
+        },
+        { type: 'step-start' },
+        {
+          type: 'text',
+          text: 'Kept',
+          state: 'done',
+          providerMetadata: undefined,
+        },
+        {
+          type: 'text',
+          text: ' Retried',
+          state: 'done',
+          providerMetadata: undefined,
+        },
+        {
+          type: 'custom',
+          kind: 'harness.finish-turn',
+          providerMetadata: undefined,
+        },
       ]);
     });
 
