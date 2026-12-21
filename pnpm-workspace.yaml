@@ -5,6 +5,26 @@ packages:
   - 'examples/*'
   - 'packages/rsc/tests/e2e/next-server'
 
+virtualStoreType: global
+addMissingPeerTypes: true
+
+packageExtensions:
+  '@testing-library/jest-dom':
+    peerDependencies:
+      vitest: '*'
+    peerDependenciesMeta:
+      vitest:
+        optional: true
+  resumable-stream:
+    peerDependencies:
+      redis: '*'
+      ioredis: '*'
+    peerDependenciesMeta:
+      redis:
+        optional: true
+      ioredis:
+        optional: true
+
 overrides:
   shell-quote: 1.11.0
   'piscina@4': 4.9.4

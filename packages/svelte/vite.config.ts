@@ -9,7 +9,7 @@ export default defineConfig({
     projects: [
       {
         extends: './vite.config.ts',
-        plugins: [svelteTesting()],
+        plugins: [svelteTesting({ autoCleanup: false })],
 
         test: {
           name: 'client',
