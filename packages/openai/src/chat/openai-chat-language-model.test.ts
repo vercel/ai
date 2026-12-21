@@ -2250,11 +2250,17 @@ describe('doGenerate', () => {
       expect(await server.calls[0].requestBodyJson).toStrictEqual({
         model: 'o4-mini',
         messages: [{ role: 'user', content: 'Hello' }],
-        reasoning_effort: 'none',
+        // o4-mini does not accept none, so the lowest supported effort is sent.
+        reasoning_effort: 'low',
       });
 
       expect(result.warnings).toMatchInlineSnapshot(`
         [
+          {
+            "details": "reasoning "none" is not directly supported by this model. mapped to effort "low".",
+            "feature": "reasoning",
+            "type": "compatibility",
+          },
           {
             "details": "temperature is not supported for reasoning models",
             "feature": "temperature",
@@ -2673,6 +2679,77 @@ describe('doGenerate', () => {
       },
     ]);
   });
+
+  it('should omit prompt cache breakpoints for models without support', async () => {
+    prepareJsonFixtureResponse('openai-text');
+
+    const result = await provider.chat('gpt-5.5').doGenerate({
+      prompt: [
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'text',
+              text: 'Hello',
+              providerOptions: {
+                openai: { promptCacheBreakpoint: { mode: 'explicit' } },
+              },
+            },
+          ],
+        },
+      ],
+    });
+
+    expect((await server.calls[0].requestBodyJson).messages).toStrictEqual([
+      { role: 'user', content: 'Hello' },
+    ]);
+    expect(result.warnings).toStrictEqual([
+      {
+        type: 'unsupported',
+        feature: 'promptCacheBreakpoint',
+        details:
+          'This model does not support prompt cache breakpoints, so they were not sent.',
+      },
+    ]);
+  });
+
+  it.each(['gpt-5.6', 'custom-model'])(
+    'should send prompt cache breakpoints for %s',
+    async modelId => {
+      prepareJsonFixtureResponse('openai-text');
+
+      const result = await provider.chat(modelId).doGenerate({
+        prompt: [
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'text',
+                text: 'Hello',
+                providerOptions: {
+                  openai: { promptCacheBreakpoint: { mode: 'explicit' } },
+                },
+              },
+            ],
+          },
+        ],
+      });
+
+      expect((await server.calls[0].requestBodyJson).messages).toStrictEqual([
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'text',
+              text: 'Hello',
+              prompt_cache_breakpoint: { mode: 'explicit' },
+            },
+          ],
+        },
+      ]);
+      expect(result.warnings).toStrictEqual([]);
+    },
+  );
 
   it('should send safetyIdentifier extension value', async () => {
     prepareJsonFixtureResponse('openai-text');

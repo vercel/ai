@@ -1,11 +1,12 @@
+import { getElevenLabsTranscriptionModelEntry } from './elevenlabs-model-catalog';
 import {
   APICallError,
   InvalidArgumentError,
-  UnsupportedFunctionalityError,
-  type Experimental_TranscriptionModelV4StreamOptions as TranscriptionModelV4StreamOptions,
   type JSONObject,
   type SharedV4Warning,
   type TranscriptionModelV4,
+  type TranscriptionModelV4StreamOptions,
+  UnsupportedFunctionalityError,
 } from '@ai-sdk/provider';
 import {
   resolve,
@@ -101,13 +102,9 @@ const finalCommitGracePeriodMs = 250;
 // sent, so the wait for the final commit's events is bounded.
 const followUpEventTimeoutMs = 5000;
 
-const elevenLabsRealtimeTranscriptionModelIds = new Set([
-  'scribe_v2_realtime',
-  'scribe_v3_live',
-]);
-
 function isRealtimeTranscriptionModelId(modelId: string): boolean {
-  return elevenLabsRealtimeTranscriptionModelIds.has(modelId);
+  return getElevenLabsTranscriptionModelEntry(modelId).capabilities
+    .transcription.streaming;
 }
 
 interface ElevenLabsTranscriptionModelConfig extends ElevenLabsConfig {
@@ -650,9 +647,11 @@ function createElevenLabsRealtimeTranscriptionStream({
       const startFinishTimer = (deadline: number) => {
         const remainingMs = Math.max(deadline - Date.now(), 0);
         clearTimeout(finalCommitGracePeriod);
+        // ElevenLabs can send speakers_merged at any point of a diarized
+        // session, so a diarized stream waits out the deadline for late merges.
         finalCommitGracePeriod = setTimeout(
           finish,
-          hasPendingFollowUpEvents()
+          hasPendingFollowUpEvents() || followUpEvents.diarizedTranscripts
             ? remainingMs
             : Math.min(finalCommitGracePeriodMs, remainingMs),
         );

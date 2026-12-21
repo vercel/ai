@@ -38,7 +38,7 @@ describe('streamObject', () => {
 
     expectTypeOf<typeof result.object>().toEqualTypeOf<
       Promise<'a' | 'b' | 'c'>
-    >;
+    >();
 
     for await (const text of result.partialObjectStream) {
       expectTypeOf(text).toEqualTypeOf<string>();

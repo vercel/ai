@@ -1,4 +1,8 @@
 import {
+  getQuiverAIImageModelEntry,
+  quiveraiRequestDefaults,
+} from './quiverai-model-catalog';
+import {
   InvalidArgumentError,
   type ImageModelV4,
   type ImageModelV4CallOptions,
@@ -48,14 +52,11 @@ interface QuiverAIImageModelConfig {
 
 export class QuiverAIImageModel implements ImageModelV4 {
   readonly specificationVersion = 'v4';
-  readonly maxImagesPerCall = 16;
+  readonly maxImagesPerCall = quiveraiRequestDefaults.image.maxImagesPerCall;
 
   get supportsFileInputs(): boolean | undefined {
-    return this.modelId === 'arrow-1' ||
-      this.modelId === 'arrow-1.1' ||
-      this.modelId === 'arrow-1.1-max' ||
-      this.modelId === 'arrow-2' ||
-      this.modelId === 'arrow-2-telos'
+    return getQuiverAIImageModelEntry(this.modelId).capabilities.image
+      .fileInput === true
       ? true
       : undefined;
   }
@@ -145,6 +146,7 @@ export class QuiverAIImageModel implements ImageModelV4 {
 
     return {
       images,
+      mediaTypes: response.data.map(image => image.mime_type),
       warnings,
       providerMetadata: {
         quiverai: {
@@ -195,7 +197,8 @@ function getOperationPath(operation: QuiverAIOperation) {
 function getGenerateReferenceLimit(modelId: string) {
   // Only apply the lower limit to documented Arrow 1.x models. The API
   // enforces model-specific limits within its 16-reference request limit.
-  return ['arrow-1', 'arrow-1.0', 'arrow-1.1'].includes(modelId) ? 4 : 16;
+  return getQuiverAIImageModelEntry(modelId).requestConfig.image
+    .generateReferenceLimit;
 }
 
 function toQuiverAIImageReference(image: ImageModelV4File) {
@@ -301,14 +304,28 @@ function buildRequestBody({
   operation: QuiverAIOperation;
   options: QuiverAIImageModelOptions;
 }) {
+  const { providerOptions, requestConfig } =
+    getQuiverAIImageModelEntry(modelId);
+  for (const option of ['temperature', 'topP', 'presencePenalty'] as const) {
+    if (
+      options[option] !== undefined &&
+      providerOptions.image[option] === false
+    ) {
+      throw new InvalidArgumentError({
+        argument: `providerOptions.quiverai.${option}`,
+        message: `QuiverAI model "${modelId}" does not support ${option}.`,
+      });
+    }
+  }
+  const { maxOutputTokens } = requestConfig.image;
   if (
-    (modelId === 'arrow-2' || modelId === 'arrow-2-telos') &&
     options.maxOutputTokens != null &&
-    options.maxOutputTokens > 65536
+    maxOutputTokens != null &&
+    options.maxOutputTokens > maxOutputTokens
   ) {
     throw new InvalidArgumentError({
       argument: 'maxOutputTokens',
-      message: `QuiverAI model "${modelId}" supports at most 65536 output tokens.`,
+      message: `QuiverAI model "${modelId}" supports at most ${maxOutputTokens} output tokens.`,
     });
   }
 
@@ -424,11 +441,11 @@ function buildAnimationRequestBody({
   mask: ImageModelV4File | undefined;
   options: QuiverAIImageModelOptions;
 }) {
-  if (modelId !== 'arrow-2' && modelId !== 'arrow-2-telos') {
+  if (!getQuiverAIImageModelEntry(modelId).capabilities.image.animation) {
     throw new InvalidArgumentError({
       argument: 'modelId',
       message:
-        'QuiverAI animate is supported by the "arrow-2" and "arrow-2-telos" models.',
+        'QuiverAI animate requires an Arrow 2 or 2.5 model, including Telos variants.',
     });
   }
 
@@ -500,7 +517,6 @@ function buildAnimationRequestBody({
   };
 }
 
-const editModelIds = new Set(['arrow-2', 'arrow-2-telos']);
 const MAX_EDIT_SVG_BYTES = 200_000;
 
 function buildEditRequestBody({
@@ -518,11 +534,11 @@ function buildEditRequestBody({
   mask: ImageModelV4File | undefined;
   options: QuiverAIImageModelOptions;
 }) {
-  if (!editModelIds.has(modelId)) {
+  if (!getQuiverAIImageModelEntry(modelId).requestConfig.image.editModel) {
     throw new InvalidArgumentError({
       argument: 'modelId',
       message:
-        'QuiverAI SVG editing is supported by the "arrow-2" and "arrow-2-telos" models.',
+        'QuiverAI SVG editing requires an Arrow 2 or 2.5 model, including Telos variants.',
     });
   }
 
@@ -895,7 +911,7 @@ function isXmlNameCharacter(character: string | undefined) {
 
 function readXmlName(value: string, position: number) {
   if (!isXmlNameStart(value[position])) {
-    return undefined;
+    return;
   }
 
   const start = position;

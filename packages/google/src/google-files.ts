@@ -49,11 +49,11 @@ export class GoogleFiles implements FilesV4 {
   async uploadFile(
     options: FilesV4UploadFileCallOptions,
   ): Promise<FilesV4UploadFileResult> {
-    const googleOptions = (await parseProviderOptions({
+    const googleOptions = await parseProviderOptions({
       provider: 'google',
       providerOptions: options.providerOptions,
       schema: googleFilesUploadOptionsSchema,
-    })) as GoogleFilesUploadOptions | undefined;
+    });
 
     const getHeaders = async () =>
       combineHeaders(await resolve(this.config.headers), options.headers);

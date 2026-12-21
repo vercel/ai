@@ -1,0 +1,119 @@
+{
+  "transcription": {
+    "transcript": "Hello from the AISDK. This is a transcription test.",
+    "isFinal": true,
+    "wordTimestamps": [
+      {
+        "word": "Hello",
+        "confidence": 0,
+        "startTimeMs": 0,
+        "endTimeMs": 330
+      },
+      {
+        "word": "from",
+        "confidence": 0,
+        "startTimeMs": 330,
+        "endTimeMs": 530
+      },
+      {
+        "word": "the",
+        "confidence": 0,
+        "startTimeMs": 530,
+        "endTimeMs": 630
+      },
+      {
+        "word": "AISDK",
+        "confidence": 0,
+        "startTimeMs": 630,
+        "endTimeMs": 1370
+      },
+      {
+        "word": "This",
+        "confidence": 0,
+        "startTimeMs": 1820,
+        "endTimeMs": 2060
+      },
+      {
+        "word": "is",
+        "confidence": 0,
+        "startTimeMs": 2060,
+        "endTimeMs": 2180
+      },
+      {
+        "word": "a",
+        "confidence": 0,
+        "startTimeMs": 2180,
+        "endTimeMs": 2220
+      },
+      {
+        "word": "transcription",
+        "confidence": 0,
+        "startTimeMs": 2220,
+        "endTimeMs": 2950
+      },
+      {
+        "word": "test",
+        "confidence": 0,
+        "startTimeMs": 2950,
+        "endTimeMs": 3430
+      }
+    ],
+    "voiceProfile": {
+      "age": [
+        {
+          "label": "adult",
+          "confidence": 0.5190286
+        },
+        {
+          "label": "young",
+          "confidence": 0.47969764
+        }
+      ],
+      "gender": [
+        {
+          "label": "female",
+          "confidence": 0.9909739
+        },
+        {
+          "label": "male",
+          "confidence": 0.007220011
+        }
+      ],
+      "emotion": [
+        {
+          "label": "neutral",
+          "confidence": 0.8626471
+        },
+        {
+          "label": "happy",
+          "confidence": 0.113918774
+        }
+      ],
+      "vocalStyle": [
+        {
+          "label": "normal",
+          "confidence": 0.8846341
+        },
+        {
+          "label": "monotone",
+          "confidence": 0.10475731
+        }
+      ],
+      "accent": [
+        {
+          "label": "en-US",
+          "confidence": 0.4793787
+        },
+        {
+          "label": "mul",
+          "confidence": 0.13128367
+        }
+      ]
+    },
+    "silenceDurationMs": 0
+  },
+  "usage": {
+    "transcribedAudioMs": 3447,
+    "modelId": "inworld/inworld-stt-1"
+  }
+}

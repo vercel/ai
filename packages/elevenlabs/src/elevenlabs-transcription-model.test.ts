@@ -846,117 +846,143 @@ describe('doStream', () => {
   });
 
   it('returns diarized transcripts with merged speakers in provider metadata', async () => {
-    const result = await createElevenLabs({
-      apiKey: 'test-api-key',
-      webSocket: MockWebSocket,
-    }).transcription('scribe_v3_live').doStream!({
-      audio: convertArrayToReadableStream([new Uint8Array([1])]),
-      inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
-      providerOptions: {
-        elevenlabs: { streaming: { diarize: true } },
-      },
-    });
-
-    const partsPromise = convertReadableStreamToArray(result.stream);
-    const ws = MockWebSocket.instances[0];
-    ws.open();
-    ws.message({ message_type: 'session_started', session_id: 'session-1' });
-    await flush();
-    const draftWords = [
-      { text: 'Hello', start: null, end: null, type: 'word', speaker_id: null },
-    ];
-    ws.message({
-      message_type: 'partial_transcript',
-      text: 'Hello',
-      words: draftWords,
-    });
-    ws.message({
-      message_type: 'committed_transcript',
-      text: 'Hello there.',
-      segment_index: 0,
-    });
-    ws.message({
-      message_type: 'diarized_transcript',
-      segment_index: 0,
-      text: 'Hello there.',
-      words: [
-        { text: 'Hello', start: 0, end: 0.4, type: 'word', speaker_id: null },
-        {
-          text: 'there.',
-          start: 0.5,
-          end: 0.9,
-          type: 'word',
-          speaker_id: 'speaker_1',
+    vi.useFakeTimers();
+    try {
+      const result = await createElevenLabs({
+        apiKey: 'test-api-key',
+        webSocket: MockWebSocket,
+      }).transcription('scribe_v3_live').doStream!({
+        audio: convertArrayToReadableStream([new Uint8Array([1])]),
+        inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
+        providerOptions: {
+          elevenlabs: { streaming: { diarize: true } },
         },
-      ],
-    });
-    // The final commit has no text; ElevenLabs still sends its diarized event.
-    ws.message({
-      message_type: 'committed_transcript',
-      text: '',
-      segment_index: 1,
-    });
-    ws.message({
-      message_type: 'diarized_transcript',
-      segment_index: 1,
-      text: '',
-      words: [],
-    });
-    ws.message({
-      message_type: 'speakers_merged',
-      from_speaker_id: 'speaker_1',
-      to_speaker_id: 'speaker_0',
-    });
+      });
 
-    await expect(partsPromise).resolves.toEqual([
-      { type: 'stream-start', warnings: [] },
-      {
-        type: 'transcript-partial',
-        id: 'session-1:0',
+      let finished = false;
+      const partsPromise = convertReadableStreamToArray(result.stream).then(
+        parts => {
+          finished = true;
+          return parts;
+        },
+      );
+      const ws = MockWebSocket.instances[0];
+      ws.open();
+      ws.message({ message_type: 'session_started', session_id: 'session-1' });
+      await vi.advanceTimersByTimeAsync(0);
+      const draftWords = [
+        {
+          text: 'Hello',
+          start: null,
+          end: null,
+          type: 'word',
+          speaker_id: null,
+        },
+      ];
+      ws.message({
+        message_type: 'partial_transcript',
         text: 'Hello',
-        providerMetadata: { elevenlabs: { words: draftWords } },
-      },
-      {
-        type: 'transcript-final',
-        id: 'session-1:0',
+        words: draftWords,
+      });
+      ws.message({
+        message_type: 'committed_transcript',
         text: 'Hello there.',
-        providerMetadata: { elevenlabs: { segmentIndex: 0 } },
-      },
-      {
-        type: 'finish',
+        segment_index: 0,
+      });
+      ws.message({
+        message_type: 'diarized_transcript',
+        segment_index: 0,
         text: 'Hello there.',
-        segments: [],
-        language: undefined,
-        durationInSeconds: undefined,
-        providerMetadata: {
-          elevenlabs: {
-            sessionId: 'session-1',
-            diarizedTranscripts: [
-              {
-                segment_index: 0,
-                text: 'Hello there.',
-                words: [
-                  {
-                    text: 'Hello',
-                    start: 0,
-                    end: 0.4,
-                    type: 'word',
-                    speaker_id: null,
-                  },
-                  {
-                    text: 'there.',
-                    start: 0.5,
-                    end: 0.9,
-                    type: 'word',
-                    speaker_id: 'speaker_0',
-                  },
-                ],
-              },
-            ],
+        words: [
+          { text: 'Hello', start: 0, end: 0.4, type: 'word', speaker_id: null },
+          {
+            text: 'there.',
+            start: 0.5,
+            end: 0.9,
+            type: 'word',
+            speaker_id: 'speaker_1',
+          },
+        ],
+      });
+      // The final commit has no text; ElevenLabs still sends its diarized event.
+      ws.message({
+        message_type: 'committed_transcript',
+        text: '',
+        segment_index: 1,
+      });
+      ws.message({
+        message_type: 'diarized_transcript',
+        segment_index: 1,
+        text: '',
+        words: [],
+      });
+
+      // Every diarized transcript has arrived, but a merge can still follow.
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(finished).toBe(false);
+      ws.message({
+        message_type: 'speakers_merged',
+        from_speaker_id: 'speaker_1',
+        to_speaker_id: 'speaker_0',
+      });
+
+      await vi.advanceTimersByTimeAsync(999);
+      expect(finished).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(finished).toBe(true);
+
+      await expect(partsPromise).resolves.toEqual([
+        { type: 'stream-start', warnings: [] },
+        {
+          type: 'transcript-partial',
+          id: 'session-1:0',
+          text: 'Hello',
+          providerMetadata: { elevenlabs: { words: draftWords } },
+        },
+        {
+          type: 'transcript-final',
+          id: 'session-1:0',
+          text: 'Hello there.',
+          providerMetadata: { elevenlabs: { segmentIndex: 0 } },
+        },
+        {
+          type: 'finish',
+          text: 'Hello there.',
+          segments: [],
+          language: undefined,
+          durationInSeconds: undefined,
+          providerMetadata: {
+            elevenlabs: {
+              sessionId: 'session-1',
+              diarizedTranscripts: [
+                {
+                  segment_index: 0,
+                  text: 'Hello there.',
+                  words: [
+                    {
+                      text: 'Hello',
+                      start: 0,
+                      end: 0.4,
+                      type: 'word',
+                      speaker_id: null,
+                    },
+                    {
+                      text: 'there.',
+                      start: 0.5,
+                      end: 0.9,
+                      type: 'word',
+                      speaker_id: 'speaker_0',
+                    },
+                  ],
+                },
+              ],
+            },
           },
         },
-      },
-    ]);
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('waits for entity and redaction events that follow the final commit', async () => {
@@ -1943,6 +1969,32 @@ describe('doStream', () => {
       text: 'My phone number is 415',
       providerMetadata: { elevenlabs: { turnProbability: 0.08 } },
     });
+  });
+
+  it('errors the stream when entity redaction fails after the final commit', async () => {
+    const result = await createElevenLabs({
+      apiKey: 'test-api-key',
+      webSocket: MockWebSocket,
+    }).transcription('scribe_v3_live').doStream!({
+      audio: convertArrayToReadableStream([new Uint8Array([1])]),
+      inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
+      providerOptions: {
+        elevenlabs: { streaming: { entityRedaction: 'pii' } },
+      },
+    });
+
+    const partsPromise = convertReadableStreamToArray(result.stream);
+    const ws = MockWebSocket.instances[0];
+    ws.open();
+    ws.message({ message_type: 'session_started', session_id: 'session-1' });
+    await flush();
+    ws.message({ message_type: 'committed_transcript', text: 'Hello' });
+    const assertion = expect(partsPromise).rejects.toThrow(
+      'Entity detection failed',
+    );
+    ws.message({ message_type: 'error', error: 'Entity detection failed' });
+    await assertion;
+    expect(ws.close).toHaveBeenCalled();
   });
 
   it('errors the stream when the provider rejects the session configuration', async () => {
