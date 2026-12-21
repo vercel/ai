@@ -75,4 +75,19 @@ describe('createGlobMatcher', () => {
     expect(matcher.match({ path: 'ab' })).toBe(false);
     expect(elapsedMs).toBeLessThan(200);
   });
+
+  test('treats non-BMP Unicode code points as single characters for ? and * matching', () => {
+    const singleChar = createGlobMatcher({ pattern: 'file-?.txt' });
+    expect(singleChar.match({ path: 'file-\u{1f680}.txt' })).toBe(true);
+    expect(singleChar.match({ path: 'file-\u{20000}.txt' })).toBe(true);
+    expect(singleChar.match({ path: 'file-\u{1f680}\u{1f680}.txt' })).toBe(false);
+
+    const doubleChar = createGlobMatcher({ pattern: 'file-??.txt' });
+    expect(doubleChar.match({ path: 'file-\u{1f680}.txt' })).toBe(false);
+    expect(doubleChar.match({ path: 'file-\u{1f680}a.txt' })).toBe(true);
+
+    const starPrefix = createGlobMatcher({ pattern: '*a' });
+    expect(starPrefix.match({ path: '\u{1f680}a' })).toBe(true);
+    expect(starPrefix.match({ path: '\u{1f680}b' })).toBe(false);
+  });
 });

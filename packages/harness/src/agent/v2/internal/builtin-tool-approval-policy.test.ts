@@ -371,8 +371,10 @@ describe('resolveBuiltinToolApprovalPolicy', () => {
         'agents.md',
         'Agents.MD',
         'AGENT\u017f.md',
+        'AGE\u200cNTS.md',
         '.AGENTS/skills/x/SKILL.md',
         '.agent\u017f/skills/x/SKILL.md',
+        '.ag\u200cents/skills/x/SKILL.md',
       ]) {
         expect(
           await evaluateBuiltinToolApprovalPolicy({
@@ -389,17 +391,76 @@ describe('resolveBuiltinToolApprovalPolicy', () => {
           policy: allowEditsPolicy,
           canonicalTool: {
             kind: 'editFile',
-            filePath: 'docs/\u65e5\u672c\u8a9e.md',
+            filePath: 'AGENTS.md',
           },
           getWorkDir,
           getHomeDir,
         }),
-      ).toEqual({ type: 'approved' });
+      ).toEqual({ type: 'user-approval' });
     } finally {
       warnSpy.mockRestore();
     }
 
-    const denyAndAllowPolicy = validateBuiltinToolApprovalPolicy({
+    const nfcRulePolicy = validateBuiltinToolApprovalPolicy({
+      policy: {
+        status: 'user-approval',
+        overrides: {
+          fileEdits: {
+            status: 'user-approval',
+            rules: [
+              { path: '$WORKDIR/caf\u00e9/**', status: 'approved' },
+              { path: '$WORKDIR/caf\u00e9/secret/**', status: 'denied' },
+            ],
+          },
+        },
+      },
+    });
+
+    expect(
+      await evaluateBuiltinToolApprovalPolicy({
+        policy: allowEditsPolicy,
+        canonicalTool: {
+          kind: 'editFile',
+          filePath: 'AGENTS.md',
+        },
+        getWorkDir,
+        getHomeDir,
+      }),
+    ).toEqual({ type: 'user-approval' });
+    expect(
+      await evaluateBuiltinToolApprovalPolicy({
+        policy: nfcRulePolicy,
+        canonicalTool: {
+          kind: 'editFile',
+          filePath: 'cafe\u0301/notes.md',
+        },
+        getWorkDir,
+        getHomeDir,
+      }),
+    ).toEqual({ type: 'user-approval' });
+    expect(
+      await evaluateBuiltinToolApprovalPolicy({
+        policy: nfcRulePolicy,
+        canonicalTool: {
+          kind: 'editFile',
+          filePath: 'cafe\u0301/secret/notes.md',
+        },
+        getWorkDir,
+        getHomeDir,
+      }),
+    ).toEqual({ type: 'denied' });
+    expect(
+      await evaluateBuiltinToolApprovalPolicy({
+        policy: nfcRulePolicy,
+        canonicalTool: {
+          kind: 'editFile',
+          filePath: 'CAF\u00c9/notes.md',
+        },
+        getWorkDir,
+        getHomeDir,
+      }),
+    ).toEqual({ type: 'user-approval' });
+  });
       policy: {
         status: 'user-approval',
         overrides: {

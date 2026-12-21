@@ -115,16 +115,75 @@ export function expandPolicyGlobPattern(options: {
 }
 
 /**
- * Normalizes a POSIX path or literal glob fragment for case-insensitive
- * matching across case-insensitive and Unicode-normalizing filesystems.
+ * Folds a path segment or literal glob fragment across canonical and
+ * compatibility equivalence, default-ignorable code points (ignored by HFS+),
+ * and Unicode case folding.
  */
-function normalizeFoldedText(value: string): string {
+function foldName(value: string): string {
   return value
-    .normalize('NFKC')
+    .normalize('NFKD')
+    .replace(/\p{Default_Ignorable_Code_Point}/gu, '')
     .toLowerCase()
     .toUpperCase()
     .toLowerCase()
     .normalize('NFKC');
+}
+
+/**
+ * Folds each segment of a candidate POSIX path without letting compatibility
+ * decomposition introduce new `/` segment separators.
+ */
+function foldPathForGlobMatch(path: string): string {
+  return path
+    .split('/')
+    .map(segment => foldName(segment).replaceAll('/', '\0'))
+    .join('/');
+}
+
+/**
+ * Folds literal runs inside a single glob pattern segment while preserving
+ * unescaped `*` and `?` wildcards and re-escaping any metacharacters or `/`
+ * characters produced by NFKC folding.
+ */
+function foldGlobSegment(segment: string): string {
+  let out = '';
+  let literal = '';
+
+  const flushLiteral = (): void => {
+    if (literal.length === 0) return;
+    out += escapeGlobLiteral(foldName(literal)).replaceAll('/', '\0');
+    literal = '';
+  };
+
+  for (let i = 0; i < segment.length; i += 1) {
+    const ch = segment[i];
+    if (ch === '\\' && i + 1 < segment.length) {
+      literal += segment[i + 1];
+      i += 1;
+      continue;
+    }
+    if (ch === '*' || ch === '?') {
+      flushLiteral();
+      out += ch;
+      continue;
+    }
+    literal += ch;
+  }
+
+  flushLiteral();
+  return out;
+}
+
+/**
+ * Folds an expanded POSIX glob pattern segment-by-segment for case-insensitive
+ * matching without letting NFKC turn literal characters into glob syntax or
+ * path separators.
+ */
+function foldGlobPatternForMatch(pattern: string): string {
+  return pattern
+    .split('/')
+    .map(segment => (segment === '**' ? segment : foldGlobSegment(segment)))
+    .join('/');
 }
 
 /**
@@ -143,15 +202,17 @@ export function matchPosixGlob(options: {
   pattern: string;
 
   /**
-   * When `true`, matches using Unicode NFKC + case folding so case variants
-   * cannot bypass restrictive rules on case-insensitive filesystems.
+   * When `true`, matches using Unicode NFKD/NFKC, default-ignorable stripping,
+   * and case folding so filesystem variants cannot bypass restrictive rules.
+   * When `false`, compares paths verbatim so permissive rules never
+   * over-approve distinct entries on byte-sensitive filesystems.
    */
   caseInsensitive?: boolean;
 }): boolean {
   const { path, pattern, caseInsensitive = false } = options;
-  const candidate = caseInsensitive ? normalizeFoldedText(path) : path;
+  const candidate = caseInsensitive ? foldPathForGlobMatch(path) : path;
   const effectivePattern = caseInsensitive
-    ? normalizeFoldedText(pattern)
+    ? foldGlobPatternForMatch(pattern)
     : pattern;
 
   if (effectivePattern === '/') {

@@ -384,7 +384,9 @@ function parseSkillMarkdown(options: {
     return undefined;
   }
   const declaredName = metadata.name?.trim();
-  if (declaredName && declaredName !== options.folderName) {
+  if (
+    declaredName && declaredName.normalize('NFC') !== options.folderName.normalize('NFC')
+  ) {
     return undefined;
   }
 
