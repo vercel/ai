@@ -2752,6 +2752,8 @@ const realtimeModelEntry = {
 
 const realtimeModelEntries = {
   'gpt-live-1': liveModelEntry,
+  'gpt-live-1.1': liveModelEntry,
+  'gpt-live-1.2': liveModelEntry,
   'gpt-realtime': realtimeModelEntry,
 } as const;
 

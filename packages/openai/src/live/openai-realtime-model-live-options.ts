@@ -1,6 +1,10 @@
 import { z } from 'zod/v4';
 
-export type OpenAIRealtimeModelLiveId = 'gpt-live-1' | (string & {});
+export type OpenAIRealtimeModelLiveId =
+  | 'gpt-live-1'
+  | 'gpt-live-1.1'
+  | 'gpt-live-1.2'
+  | (string & {});
 
 const serverEventSelectorSchema = z
   .strictObject({
@@ -55,6 +59,8 @@ export const openaiRealtimeModelLiveOptionsSchema = z.strictObject({
     )
     .max(128)
     .optional(),
+  /** How readily the model starts a reply during a pause. OpenAI defaults to `medium`. */
+  speechEagerness: z.enum(['low', 'medium', 'high']).optional(),
   store: z.boolean().optional(),
   voice: z.strictObject({ id: z.string().min(1) }).optional(),
 });

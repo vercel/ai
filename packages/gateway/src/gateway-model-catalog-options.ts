@@ -1756,6 +1756,7 @@ function buildRealtimeOptionsForProvider(
         client: true,
         delegation: true,
         input: true,
+        speechEagerness: true,
         store: GATEWAY_CONDITIONS.storeForcedFalse,
         voice: true,
       },
