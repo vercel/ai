@@ -17,13 +17,12 @@ import {
 } from './async-tool-execution';
 import { executeTools } from './execute-tools';
 import { isToolExecutionAllowedFinishReason } from './is-tool-execution-allowed-finish-reason';
-import { resolveToolApproval } from './resolve-tool-approval';
+import { evaluateToolApproval } from './resolve-tool-approval';
 import type { LanguageModelStreamPart } from './stream-language-model-call';
 import {
   isStreamRetryAttemptBoundaryPart,
   type StreamRetryAttemptBoundaryPart,
 } from './stream-retry-attempt-boundary';
-import { maybeSignApproval } from './tool-approval-signature';
 import type { ToolApprovalConfiguration } from './tool-approval-configuration';
 import type { TypedToolCall } from './tool-call';
 import type {
@@ -141,73 +140,29 @@ export function executeToolsFromStream<
               !chunk.providerExecuted &&
               (tool.execute != null ||
                 getAsyncToolExecutionProtocol(tool) != null);
-            const toolApprovalStatus = await resolveToolApproval({
-              tools,
-              toolCall: chunk,
-              toolApproval,
-              messages,
-              toolsContext,
-              runtimeContext,
-            });
+            const approval = await evaluateToolApproval(
+              {
+                tools,
+                toolCall: chunk,
+                toolApproval,
+                messages,
+                toolsContext,
+                runtimeContext,
+              },
+              generateId,
+              toolApprovalSecret,
+            );
 
-            // Tools that don't require approval ('not-applicable') must not
-            // consume an approval id, so that id generation stays stable for
-            // callers that rely on deterministic id sequences. They execute
-            // directly (when not provider-executed).
-            if (toolApprovalStatus.type === 'not-applicable') {
-              if (canExecute) {
-                toolCallsToExecute.push(chunk);
-              }
+            if (approval.type !== 'not-applicable') {
+              controller.enqueue(approval.request);
 
-              return;
-            }
-
-            const approvalId = generateId();
-
-            // A signature lets a later request execute this tool call by
-            // replaying the approval from client-supplied history, so a denied
-            // tool call must not get one.
-            const signature =
-              toolApprovalStatus.type === 'denied'
-                ? undefined
-                : await maybeSignApproval({
-                    secret: toolApprovalSecret,
-                    approvalId,
-                    toolCallId: chunk.toolCallId,
-                    toolName: chunk.toolName,
-                    input: chunk.input,
-                  });
-
-            switch (toolApprovalStatus.type) {
-              case 'user-approval': {
-                controller.enqueue({
-                  type: 'tool-approval-request',
-                  approvalId,
-                  toolCall: chunk,
-                  ...(toolApprovalStatus.reason != null
-                    ? { reason: toolApprovalStatus.reason }
-                    : {}),
-                  ...(signature != null ? { signature } : {}),
-                });
-
+              if (approval.type === 'user-approval') {
                 return; // don't execute tool
               }
 
-              case 'denied': {
-                controller.enqueue({
-                  type: 'tool-approval-request',
-                  approvalId,
-                  toolCall: chunk,
-                  isAutomatic: true,
-                });
-                controller.enqueue({
-                  type: 'tool-approval-response',
-                  approvalId,
-                  approved: false,
-                  toolCall: chunk,
-                  reason: toolApprovalStatus.reason,
-                  providerExecuted: chunk.providerExecuted,
-                });
+              controller.enqueue(approval.response);
+
+              if (approval.type === 'denied') {
                 controller.enqueue({
                   type: 'tool-output-denied',
                   toolCallId: chunk.toolCallId,
@@ -216,30 +171,10 @@ export function executeToolsFromStream<
 
                 return; // don't execute tool
               }
-
-              case 'approved': {
-                controller.enqueue({
-                  type: 'tool-approval-request',
-                  approvalId,
-                  toolCall: chunk,
-                  isAutomatic: true,
-                  ...(signature != null ? { signature } : {}),
-                });
-                controller.enqueue({
-                  type: 'tool-approval-response',
-                  approvalId,
-                  approved: true,
-                  toolCall: chunk,
-                  reason: toolApprovalStatus.reason,
-                  providerExecuted: chunk.providerExecuted,
-                });
-
-                break; // continue with tool execution
-              }
             }
 
-            // approved tool calls continue to execution (when not
-            // provider-executed):
+            // approved and not-applicable tool calls continue to execution
+            // (when not provider-executed):
             if (canExecute) {
               toolCallsToExecute.push(chunk);
             }

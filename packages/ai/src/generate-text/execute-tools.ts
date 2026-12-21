@@ -1,4 +1,5 @@
 import type { ToolSet } from '@ai-sdk/provider-utils';
+import { getOwn } from '../util/get-own';
 import { mergeAbortSignals } from '../util/merge-abort-signals';
 import type { AsyncToolExecution } from './async-tool-execution';
 import { executeToolCall } from './execute-tool-call';
@@ -28,6 +29,45 @@ export function hasUnansweredToolCalls({
   );
   for (const response of denied) answered.add(response.toolCall.toolCallId);
   return calls.some(call => !answered.has(call.toolCallId));
+}
+
+// Track provider-executed tool calls that support deferred results
+// (e.g. code_execution in programmatic tool calling) and resolve them once
+// their result arrives.
+export function updatePendingDeferredToolCalls<TOOLS extends ToolSet>(
+  pendingDeferredToolCalls: Map<string, { toolName: string }>,
+  toolCalls: TypedToolCall<TOOLS>[],
+  tools: ToolSet | undefined,
+  parts: ReadonlyArray<{ type: string; toolCallId?: string }>,
+) {
+  const isResultPart = (part: {
+    type: string;
+    toolCallId?: string;
+  }): part is { type: 'tool-result' | 'tool-error'; toolCallId: string } =>
+    (part.type === 'tool-result' || part.type === 'tool-error') &&
+    part.toolCallId != null;
+
+  for (const toolCall of toolCalls) {
+    if (!toolCall.providerExecuted) continue;
+    const tool = getOwn(tools, toolCall.toolName);
+    if (
+      tool?.type === 'provider' &&
+      tool.supportsDeferredResults &&
+      !parts.some(
+        part => isResultPart(part) && part.toolCallId === toolCall.toolCallId,
+      )
+    ) {
+      pendingDeferredToolCalls.set(toolCall.toolCallId, {
+        toolName: toolCall.toolName,
+      });
+    }
+  }
+
+  for (const part of parts) {
+    if (isResultPart(part)) {
+      pendingDeferredToolCalls.delete(part.toolCallId);
+    }
+  }
 }
 
 /** Execute approved calls and collect results that are ready for this step. */
