@@ -1,6 +1,8 @@
 import { posix } from 'node:path';
 import {
+  isJSONObject,
   isSerializableValue,
+  type JSONObject,
   type JSONSchema7,
   type JSONValue,
   type SerializableValue,
@@ -179,6 +181,7 @@ import type { HarnessV2NetworkSandboxSession } from '../../v2/harness-v2-network
 import type { HarnessV2TrustPolicy } from '../../v2/harness-v2-trust-policy';
 import type { HarnessV2Usage } from '../../v2/harness-v2-stream-part';
 import type {
+  HarnessV2ProviderOptions,
   HarnessV2Reasoning,
   HarnessV2ResponseFormat,
   HarnessV2Skill,
@@ -476,6 +479,12 @@ export class HarnessAgent<
   private readonly reasoning: HarnessV2Reasoning | undefined;
 
   /**
+   * Optional AI SDK provider-specific options forwarded to the harness in each
+   * prompt's turn settings.
+   */
+  private readonly providerOptions: HarnessV2ProviderOptions | undefined;
+
+  /**
    * Optional system-level instructions forwarded to the harness in each
    * prompt's turn settings.
    */
@@ -748,6 +757,10 @@ export class HarnessAgent<
         : undefined;
     this.model = validateModel({ model: settings.model });
     this.reasoning = validateReasoning({ reasoning: settings.reasoning });
+    this.providerOptions = validateAndCloneProviderOptions({
+      providerOptions: settings.providerOptions,
+      harness: this.harness,
+    });
     this.instructions = normalizeInstructions({
       instructions: settings.instructions,
     });
@@ -2364,6 +2377,7 @@ export class HarnessAgent<
     message: UserModelMessage;
     model?: string;
     reasoning?: HarnessV2Reasoning;
+    providerOptions?: HarnessV2ProviderOptions;
     instructions?: string;
     skills: ReadonlyArray<HarnessV2Skill>;
     mcpServers?: HarnessV2TurnSettings['mcpServers'];
@@ -2391,6 +2405,7 @@ export class HarnessAgent<
         message,
         model: this.model,
         reasoning: this.reasoning,
+        providerOptions: this.providerOptions,
         instructions: this.instructions,
         skills: this.skills,
         mcpServers: this.mcpServers,
@@ -2404,6 +2419,7 @@ export class HarnessAgent<
     const baseCallArgs: {
       model?: string;
       reasoning?: HarnessV2Reasoning;
+      providerOptions?: HarnessV2ProviderOptions;
       skills: ReadonlyArray<HarnessV2Skill>;
       instructions?: string;
       mcpServers?: HarnessV2TurnSettings['mcpServers'];
@@ -2418,6 +2434,10 @@ export class HarnessAgent<
     } = {
       model: this.model,
       reasoning: this.reasoning,
+      providerOptions:
+        this.providerOptions !== undefined
+          ? structuredClone(this.providerOptions)
+          : undefined,
       skills: this.skills,
       instructions: this.instructions,
       mcpServers: this.mcpServers,
@@ -2476,6 +2496,10 @@ export class HarnessAgent<
     const reasoning = validateReasoning({
       reasoning: preparedCallArgs.reasoning,
     });
+    const providerOptions = validateAndCloneProviderOptions({
+      providerOptions: preparedCallArgs.providerOptions,
+      harness: this.harness,
+    });
     const instructions = normalizeInstructions({
       instructions: preparedCallArgs.instructions,
     });
@@ -2503,6 +2527,7 @@ export class HarnessAgent<
       message,
       model,
       reasoning,
+      providerOptions,
       instructions,
       skills,
       mcpServers,
@@ -2552,6 +2577,7 @@ export class HarnessAgent<
     prepared: {
       model?: string;
       reasoning?: HarnessV2Reasoning;
+      providerOptions?: HarnessV2ProviderOptions;
       instructions?: string;
       skills: ReadonlyArray<HarnessV2Skill>;
       mcpServers?: HarnessV2TurnSettings['mcpServers'];
@@ -2570,6 +2596,7 @@ export class HarnessAgent<
           skills: this.skills,
           model: this.model,
           reasoning: this.reasoning,
+          providerOptions: this.providerOptions,
           instructions: this.instructions,
           mcpServers: this.mcpServers,
           output: this.output,
@@ -2589,6 +2616,7 @@ export class HarnessAgent<
         skills: options.prepared.skills,
         model: options.prepared.model,
         reasoning: options.prepared.reasoning,
+        providerOptions: options.prepared.providerOptions,
         instructions: options.prepared.instructions,
         mcpServers: options.prepared.mcpServers,
         output: this.output,
@@ -3930,6 +3958,11 @@ async function createTurnSettings(options: {
   reasoning?: HarnessV2Reasoning;
 
   /**
+   * Optional AI SDK provider-specific options for the turn.
+   */
+  providerOptions?: HarnessV2ProviderOptions;
+
+  /**
    * Optional system-level instructions for the turn.
    */
   instructions?: string;
@@ -3979,6 +4012,9 @@ async function createTurnSettings(options: {
     }),
     ...(options.model !== undefined && { model: options.model }),
     ...(options.reasoning !== undefined && { reasoning: options.reasoning }),
+    ...(options.providerOptions !== undefined && {
+      providerOptions: options.providerOptions,
+    }),
     ...(options.instructions !== undefined && {
       instructions: options.instructions,
     }),
@@ -4377,6 +4413,42 @@ function validateReasoning(options: {
     );
   }
   return reasoning;
+}
+
+/**
+ * Validates, checks capability support for, and deep-clones `providerOptions`.
+ */
+function validateAndCloneProviderOptions(options: {
+  providerOptions?: unknown;
+  harness: HarnessV2;
+}): HarnessV2ProviderOptions | undefined {
+  const { providerOptions, harness } = options;
+  if (providerOptions === undefined) return undefined;
+  if (Array.isArray(providerOptions) || !isJSONObject(providerOptions)) {
+    throw new Error('HarnessAgent: `providerOptions` must be an object.');
+  }
+  const definedEntries = Object.entries(providerOptions).filter(
+    ([, value]) => value !== undefined,
+  );
+  if (definedEntries.length === 0) {
+    return undefined;
+  }
+  if (!harness.capabilities.providerOptions) {
+    throw new HarnessCapabilityUnsupportedError({
+      harnessId: harness.harnessId,
+      message: `Harness '${harness.harnessId}' does not support \`providerOptions\`.`,
+    });
+  }
+  const normalized = Object.create(null) as Record<string, JSONObject>;
+  for (const [namespace, value] of definedEntries) {
+    if (Array.isArray(value) || !isJSONObject(value)) {
+      throw new Error(
+        `HarnessAgent: \`providerOptions.${namespace}\` must be an object.`,
+      );
+    }
+    normalized[namespace] = structuredClone(value);
+  }
+  return normalized;
 }
 
 /**

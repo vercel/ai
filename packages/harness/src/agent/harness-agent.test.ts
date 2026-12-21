@@ -49,6 +49,17 @@ test.each(['provider-default', 'none', 'low', 'high'] as const)(
   },
 );
 
+test('rejects top-level providerOptions with HarnessV1', () => {
+  const { harness } = mockHarness({ script: () => [] });
+  expect(
+    () =>
+      new HarnessAgent({
+        harness,
+        providerOptions: { gateway: { order: ['anthropic'] } },
+      }),
+  ).toThrow('top-level `providerOptions` is only supported with HarnessV2');
+});
+
 /**
  * Build a mock harness whose session emits a canned event script. Each
  * event is emitted synchronously; the `done` promise resolves once the
@@ -547,6 +558,7 @@ describe('HarnessAgent', () => {
           manualCompaction: false,
           browserRuntime: false,
           builtinToolFiltering: false,
+          providerOptions: false,
         },
         drive: async () => {},
       },
@@ -572,6 +584,7 @@ describe('HarnessAgent', () => {
           manualCompaction: false,
           browserRuntime: false,
           builtinToolFiltering: false,
+          providerOptions: false,
         },
         drive: async () => {},
       },
@@ -603,6 +616,7 @@ describe('HarnessAgent', () => {
           manualCompaction: false,
           browserRuntime: false,
           builtinToolFiltering: false,
+          providerOptions: false,
         },
         drive: async () => {},
       },
@@ -630,6 +644,7 @@ describe('HarnessAgent', () => {
               manualCompaction: false,
               browserRuntime: false,
               builtinToolFiltering: false,
+              providerOptions: false,
             },
             drive: async () => {},
           },
@@ -6086,6 +6101,22 @@ describe('HarnessAgent', () => {
     ).rejects.toThrow(
       'HarnessAgent: top-level `mcpServers` is only supported with HarnessV2. Configure MCP servers on the individual harness instead.',
     );
+
+    const agentWithProviderOptions = new HarnessAgent({
+      harness,
+      prepareCall: call => ({
+        ...call,
+        providerOptions: { gateway: { order: ['anthropic'] } },
+      }),
+    });
+    const session3 = await agentWithProviderOptions.createSession({
+      sandboxSession: makeSandboxSession(),
+    });
+    await expect(
+      agentWithProviderOptions.generate({ session: session3, prompt: 'hi' }),
+    ).rejects.toThrow(
+      'HarnessAgent: top-level `providerOptions` is only supported with HarnessV2.',
+    );
   });
 
   test('rejects toolsContext and runtimeContext on createSession() with a HarnessV2 adapter', async () => {
@@ -6099,6 +6130,7 @@ describe('HarnessAgent', () => {
         manualCompaction: false,
         browserRuntime: false,
         builtinToolFiltering: false,
+        providerOptions: false,
       },
       builtinTools: {},
       drive: async () => {},

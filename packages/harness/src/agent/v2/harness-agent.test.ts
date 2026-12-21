@@ -81,6 +81,7 @@ const defaultCapabilities: HarnessV2Capabilities = {
   manualCompaction: false,
   browserRuntime: false,
   builtinToolFiltering: false,
+  providerOptions: false,
 };
 
 const harness: HarnessV2 = {
@@ -5334,6 +5335,7 @@ describe('HarnessAgent v2 structured output', () => {
         manualCompaction: false,
         browserRuntime: false,
         builtinToolFiltering: false,
+        providerOptions: false,
       },
       builtinTools: {
         read: {
@@ -5688,6 +5690,7 @@ describe('HarnessAgent v2 prepareCall, callOptionsSchema, and runtimeContext', (
         manualCompaction: false,
         browserRuntime: false,
         builtinToolFiltering: false,
+        providerOptions: false,
       },
       builtinTools: {},
       async drive({ context }) {
@@ -5857,6 +5860,7 @@ describe('HarnessAgent v2 prepareCall, callOptionsSchema, and runtimeContext', (
         manualCompaction: false,
         browserRuntime: false,
         builtinToolFiltering: false,
+        providerOptions: false,
       },
       builtinTools: {},
       async drive({ context }) {
@@ -5966,6 +5970,7 @@ describe('HarnessAgent v2 prepareCall, callOptionsSchema, and runtimeContext', (
         manualCompaction: false,
         browserRuntime: false,
         builtinToolFiltering: false,
+        providerOptions: false,
       },
       builtinTools: {},
       async drive({ context }) {
@@ -6068,6 +6073,7 @@ describe('HarnessAgent v2 prepareCall, callOptionsSchema, and runtimeContext', (
         manualCompaction: false,
         browserRuntime: false,
         builtinToolFiltering: false,
+        providerOptions: false,
       },
       builtinTools: {},
       async drive({ context }) {
@@ -6275,6 +6281,7 @@ describe('HarnessAgent v2 activeTools and inactiveTools', () => {
         manualCompaction: false,
         browserRuntime: false,
         builtinToolFiltering: true,
+        providerOptions: false,
       },
       builtinTools,
       async drive({ context }) {
@@ -6344,6 +6351,7 @@ describe('HarnessAgent v2 activeTools and inactiveTools', () => {
         manualCompaction: false,
         browserRuntime: false,
         builtinToolFiltering: false,
+        providerOptions: false,
       },
       builtinTools: {},
       async drive({ context }) {
@@ -6449,6 +6457,7 @@ describe('HarnessAgent v2 activeTools and inactiveTools', () => {
         manualCompaction: false,
         browserRuntime: false,
         builtinToolFiltering: true,
+        providerOptions: false,
       },
       builtinTools,
       async drive({ context }) {
@@ -6543,6 +6552,7 @@ describe('HarnessAgent v2 activeTools and inactiveTools', () => {
         manualCompaction: false,
         browserRuntime: false,
         builtinToolFiltering: false,
+        providerOptions: false,
       },
       builtinTools,
       async drive({ context }) {
@@ -6874,6 +6884,7 @@ describe('HarnessAgent v2 headers', () => {
         manualCompaction: false,
         browserRuntime: false,
         builtinToolFiltering: false,
+        providerOptions: false,
       },
       builtinTools: {},
       async drive({ context }) {
@@ -6923,6 +6934,7 @@ describe('HarnessAgent v2 headers', () => {
         manualCompaction: false,
         browserRuntime: false,
         builtinToolFiltering: false,
+        providerOptions: false,
       },
       builtinTools: {},
       async drive({ context }) {
@@ -7028,6 +7040,7 @@ describe('HarnessAgent v2 lifecycle callbacks', () => {
         manualCompaction: false,
         browserRuntime: false,
         builtinToolFiltering: false,
+        providerOptions: false,
       },
       builtinTools: {},
       async drive({ context }) {
@@ -7234,6 +7247,7 @@ describe('HarnessAgent v2 pause() and continue()', () => {
         manualCompaction: false,
         browserRuntime: false,
         builtinToolFiltering: false,
+        providerOptions: false,
       },
       builtinTools: {},
       async drive({ context }) {
@@ -7377,6 +7391,7 @@ describe('HarnessAgent v2 pause() and continue()', () => {
         manualCompaction: false,
         browserRuntime: false,
         builtinToolFiltering: false,
+        providerOptions: false,
       },
       builtinTools: {},
       async drive({ context }) {
@@ -8649,5 +8664,227 @@ describe('non-durable checkpoints (exportCheckpoint / createSession({ resumeFrom
 
     const replayed = await agent.readStream({ session });
     expect(await replayed.text).toBe('echo: hi there');
+  });
+});
+
+describe('HarnessAgent v2 providerOptions', () => {
+  test('clones and forwards providerOptions in turn settings when supported', async () => {
+    const observedProviderOptions: unknown[] = [];
+    const testHarness: HarnessV2 = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'provider-options-harness',
+      capabilities: {
+        ...defaultCapabilities,
+        providerOptions: true,
+      },
+      builtinTools: {},
+      async drive({ context }) {
+        const prompt = context.log
+          .getUndeliveredSubmissions()
+          .find(s => s.data.type === 'prompt');
+        if (prompt == null || prompt.data.type !== 'prompt') return;
+        observedProviderOptions.push(prompt.data.settings.providerOptions);
+        await context.effect({
+          key: `model:${prompt.id}:0`,
+          name: 'model',
+          replay: 'safe',
+          input: null,
+          deliveredSubmissionIds: [prompt.id],
+          fn: async effectContext => {
+            effectContext.emit({ type: 'text-start', id: 't1' });
+            effectContext.emit({ type: 'text-delta', id: 't1', delta: 'ok' });
+            effectContext.emit({ type: 'text-end', id: 't1' });
+            return null;
+          },
+        });
+        await context.finishStep({ stepNumber: 0, finishReason, usage });
+        await context.finishTurn({ finishReason, totalUsage: usage });
+      },
+    };
+
+    const providerOptions = {
+      gateway: { order: ['anthropic', 'bedrock'] },
+    };
+    const agent = new HarnessAgent({
+      harness: testHarness,
+      providerOptions,
+      getSandboxSession,
+    });
+
+    providerOptions.gateway.order.push('mutated');
+
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+    await agent.generate({ session, prompt: 'hello' });
+
+    expect(observedProviderOptions).toEqual([
+      { gateway: { order: ['anthropic', 'bedrock'] } },
+    ]);
+  });
+
+  test('supports overriding and clearing providerOptions via prepareCall', async () => {
+    const observedProviderOptions: unknown[] = [];
+    const testHarness: HarnessV2 = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'provider-options-prepare-call-harness',
+      capabilities: {
+        ...defaultCapabilities,
+        providerOptions: true,
+      },
+      builtinTools: {},
+      async drive({ context }) {
+        const prompt = context.log
+          .getUndeliveredSubmissions()
+          .find(s => s.data.type === 'prompt');
+        if (prompt == null || prompt.data.type !== 'prompt') return;
+        observedProviderOptions.push(prompt.data.settings.providerOptions);
+        await context.effect({
+          key: `model:${prompt.id}:0`,
+          name: 'model',
+          replay: 'safe',
+          input: null,
+          deliveredSubmissionIds: [prompt.id],
+          fn: async effectContext => {
+            effectContext.emit({ type: 'text-start', id: 't1' });
+            effectContext.emit({ type: 'text-delta', id: 't1', delta: 'ok' });
+            effectContext.emit({ type: 'text-end', id: 't1' });
+            return null;
+          },
+        });
+        await context.finishStep({ stepNumber: 0, finishReason, usage });
+        await context.finishTurn({ finishReason, totalUsage: usage });
+      },
+    };
+
+    const agent = new HarnessAgent({
+      harness: testHarness,
+      providerOptions: { gateway: { order: ['anthropic'] } },
+      callOptionsSchema: z.object({ mode: z.enum(['override', 'clear']) }),
+      prepareCall: ({ options, ...rest }) => ({
+        ...rest,
+        providerOptions:
+          options.mode === 'clear'
+            ? undefined
+            : { gateway: { order: ['bedrock'] } },
+      }),
+      getSandboxSession,
+    });
+
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+    await agent.generate({
+      session,
+      prompt: 'turn 1',
+      options: { mode: 'override' },
+    });
+    await agent.generate({
+      session,
+      prompt: 'turn 2',
+      options: { mode: 'clear' },
+    });
+
+    expect(observedProviderOptions).toEqual([
+      { gateway: { order: ['bedrock'] } },
+      undefined,
+    ]);
+  });
+
+  test('throws HarnessCapabilityUnsupportedError when harness does not support providerOptions', async () => {
+    const unsupportedHarness: HarnessV2 = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'no-provider-options',
+      capabilities: {
+        ...defaultCapabilities,
+        providerOptions: false,
+      },
+      builtinTools: {},
+      drive: async () => {},
+    };
+
+    let constructorError: unknown;
+    try {
+      new HarnessAgent({
+        harness: unsupportedHarness,
+        providerOptions: { gateway: { order: ['anthropic'] } },
+        getSandboxSession,
+      });
+    } catch (error) {
+      constructorError = error;
+    }
+    expect(HarnessCapabilityUnsupportedError.isInstance(constructorError)).toBe(
+      true,
+    );
+
+    const agentWithPrepareCall = new HarnessAgent({
+      harness: unsupportedHarness,
+      prepareCall: call => ({
+        ...call,
+        providerOptions: { gateway: { order: ['anthropic'] } },
+      }),
+      getSandboxSession,
+    });
+    const session = await agentWithPrepareCall.createSession({
+      sandboxId: 'sandbox-1',
+    });
+    let callError: unknown;
+    try {
+      await agentWithPrepareCall.generate({ session, prompt: 'hello' });
+    } catch (error) {
+      callError = error;
+    }
+    expect(HarnessCapabilityUnsupportedError.isInstance(callError)).toBe(true);
+  });
+
+  test('normalizes empty providerOptions to undefined without rejecting unsupported harnesses', () => {
+    const unsupportedHarness: HarnessV2 = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'empty-provider-options',
+      capabilities: {
+        ...defaultCapabilities,
+        providerOptions: false,
+      },
+      builtinTools: {},
+      drive: async () => {},
+    };
+
+    expect(
+      () =>
+        new HarnessAgent({
+          harness: unsupportedHarness,
+          providerOptions: {},
+          getSandboxSession,
+        }),
+    ).not.toThrow();
+  });
+
+  test('rejects invalid non-object providerOptions values', () => {
+    const supportedHarness: HarnessV2 = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'invalid-provider-options',
+      capabilities: {
+        ...defaultCapabilities,
+        providerOptions: true,
+      },
+      builtinTools: {},
+      drive: async () => {},
+    };
+
+    expect(
+      () =>
+        new HarnessAgent({
+          harness: supportedHarness,
+          providerOptions: [] as never,
+          getSandboxSession,
+        }),
+    ).toThrow('HarnessAgent: `providerOptions` must be an object.');
+
+    expect(
+      () =>
+        new HarnessAgent({
+          harness: supportedHarness,
+          providerOptions: {
+            gateway: 'invalid' as never,
+          },
+          getSandboxSession,
+        }),
+    ).toThrow('HarnessAgent: `providerOptions.gateway` must be an object.');
   });
 });
