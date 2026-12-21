@@ -1,5 +1,15 @@
 # @ai-sdk/harness-claude-code
 
+## 2.0.11
+
+### Patch Changes
+
+- 54e9a8e: fix(harness-claude-code): add opt-in adapter setting for background tasks, and keep the drive alive when waiting for background tasks
+- 7996f65: fix(harness): support `image-url` inputs in adapters where supported
+- 35592d9: chore(harness): update underlying harness SDKs to their latest versions
+- Updated dependencies [7996f65]
+  - @ai-sdk/harness@2.0.11
+
 ## 2.0.10
 
 ### Patch Changes
