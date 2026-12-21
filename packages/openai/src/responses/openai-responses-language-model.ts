@@ -3685,23 +3685,57 @@ function isResponseOutputChunk(chunk: OpenAIResponsesChunk): boolean {
 
 export function mapWebSearchResult({
   action,
+  results,
   status,
 }: {
   action?: OpenAIResponsesWebSearchAction | null;
+  results?: Array<{
+    type: string;
+    image_url?: string | null;
+    thumbnail_url?: string | null;
+    source_website_url?: string | null;
+    caption?: string | null;
+  }> | null;
   status: string;
 }):
   | { isError: true; result: { status: string } }
   | { result: InferSchema<typeof webSearchOutputSchema> } {
   return status === 'completed'
-    ? { result: mapWebSearchOutput(action) }
+    ? { result: mapWebSearchOutput(action, results) }
     : { isError: true, result: { status } };
 }
 
 function mapWebSearchOutput(
   action: OpenAIResponsesWebSearchAction | null | undefined,
+  results?: Array<{
+    type: string;
+    image_url?: string | null;
+    thumbnail_url?: string | null;
+    source_website_url?: string | null;
+    caption?: string | null;
+  }> | null,
 ): InferSchema<typeof webSearchOutputSchema> {
+  const mappedResults = results
+    ?.filter(item => item.type === 'image_result')
+    .map(item => ({
+      type: 'image_result' as const,
+      ...(item.image_url !== undefined && { imageUrl: item.image_url }),
+      ...(item.thumbnail_url !== undefined && {
+        thumbnailUrl: item.thumbnail_url,
+      }),
+      ...(item.source_website_url !== undefined && {
+        sourceWebsiteUrl: item.source_website_url,
+      }),
+      ...(item.caption !== undefined && { caption: item.caption }),
+    }));
+
+  const resultsField =
+    mappedResults != null && mappedResults.length > 0
+      ? { results: mappedResults }
+      : {};
+
   if (action == null) {
-    return {};
+    return resultsField;
   }
 
   switch (action.type) {
@@ -3714,11 +3748,13 @@ function mapWebSearchOutput(
         },
         // include sources when provided by the Responses API (behind include flag)
         ...(action.sources != null && { sources: action.sources }),
+        ...resultsField,
       };
     case 'open_page':
-      return { action: { type: 'openPage', url: action.url } };
+      return { action: { type: 'openPage', url: action.url }, ...resultsField };
     case 'find_in_page':
       return {
+        ...resultsField,
         action: {
           type: 'findInPage',
           url: action.url,

@@ -16,6 +16,12 @@ export const webSearchArgsSchema = lazySchema(() =>
         })
         .optional(),
       searchContextSize: z.enum(['low', 'medium', 'high']).optional(),
+      searchContentTypes: z.array(z.enum(['text', 'image'])).optional(),
+      imageSettings: z
+        .object({
+          maxResults: z.number().optional(),
+        })
+        .optional(),
       userLocation: z
         .object({
           type: z.literal('approximate'),
@@ -58,6 +64,17 @@ export const webSearchOutputSchema = lazySchema(() =>
             z.object({ type: z.literal('url'), url: z.string() }),
             z.object({ type: z.literal('api'), name: z.string() }),
           ]),
+        )
+        .optional(),
+      results: z
+        .array(
+          z.object({
+            type: z.literal('image_result'),
+            imageUrl: z.string().nullish(),
+            thumbnailUrl: z.string().nullish(),
+            sourceWebsiteUrl: z.string().nullish(),
+            caption: z.string().nullish(),
+          }),
         )
         .optional(),
     }),
@@ -126,6 +143,18 @@ export const webSearchToolFactory = createProviderExecutedToolFactory<
     sources?: Array<
       { type: 'url'; url: string } | { type: 'api'; name: string }
     >;
+
+    /**
+     * Optional results returned by the web search call (e.g. image results when
+     * `include: ['web_search_call.results']` and `searchContentTypes: ['image']` are used).
+     */
+    results?: Array<{
+      type: 'image_result';
+      imageUrl?: string | null;
+      thumbnailUrl?: string | null;
+      sourceWebsiteUrl?: string | null;
+      caption?: string | null;
+    }>;
   },
   {
     /**
@@ -162,6 +191,21 @@ export const webSearchToolFactory = createProviderExecutedToolFactory<
      * - low: Least context, lowest cost, fastest response
      */
     searchContextSize?: 'low' | 'medium' | 'high';
+
+    /**
+     * Content types to return from the web search (e.g. `['text', 'image']`).
+     */
+    searchContentTypes?: Array<'text' | 'image'>;
+
+    /**
+     * Image search settings when `searchContentTypes` includes `'image'`.
+     */
+    imageSettings?: {
+      /**
+       * Maximum number of image results to return.
+       */
+      maxResults?: number;
+    };
 
     /**
      * User location information to provide geographically relevant search results.
