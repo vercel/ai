@@ -221,6 +221,7 @@ export type OpenAIResponsesInputItem =
   | OpenAIResponsesVideoMetadataCallOutput
   | OpenAIResponsesVideoReadCall
   | OpenAIResponsesVideoReadCallOutput
+  | OpenAIResponsesCodeInterpreterCall
   | OpenAIResponsesWebSearchCall
   | OpenAIResponsesReasoning
   | OpenAIResponsesItemReference
@@ -404,6 +405,17 @@ export type OpenAIResponsesFunctionCallOutput = {
             prompt_cache_breakpoint?: OpenAIResponsesPromptCacheBreakpoint;
           }
       >;
+};
+
+export type OpenAIResponsesCodeInterpreterCall = {
+  type: 'code_interpreter_call';
+  id: string;
+  status: 'completed';
+  code: string | null;
+  container_id: string;
+  outputs: Array<
+    { type: 'logs'; logs: string } | { type: 'image'; url: string }
+  > | null;
 };
 
 export type OpenAIResponsesWebSearchCall = {

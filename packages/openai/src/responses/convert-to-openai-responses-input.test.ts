@@ -4878,6 +4878,128 @@ describe('convertToOpenAIResponsesInput', () => {
       `);
     });
 
+    it.each([
+      { name: 'logs', outputs: [{ type: 'logs', logs: '391' }] },
+      {
+        name: 'images',
+        outputs: [{ type: 'image', url: 'data:image/png;base64,AA==' }],
+      },
+      { name: 'null outputs', outputs: null },
+    ])(
+      'should replay Code Interpreter $name at the call position with store: false',
+      async ({ outputs }) => {
+        const result = await convertToOpenAIResponsesInput({
+          toolNameMapping: testToolNameMapping,
+          prompt: [
+            {
+              role: 'assistant',
+              content: [
+                {
+                  type: 'tool-call',
+                  toolCallId: 'ci_1',
+                  toolName: 'code_interpreter',
+                  providerExecuted: true,
+                  input: { code: 'print(17 * 23)', containerId: 'cntr_1' },
+                },
+                {
+                  type: 'tool-call',
+                  toolCallId: 'call_1',
+                  toolName: 'checkpoint',
+                  input: {},
+                },
+                {
+                  type: 'tool-result',
+                  toolCallId: 'ci_1',
+                  toolName: 'code_interpreter',
+                  output: { type: 'json', value: { outputs } },
+                },
+              ],
+            },
+          ],
+          systemMessageMode: 'system',
+          providerOptionsName: 'openai',
+          store: false,
+        });
+
+        expect(result).toEqual({
+          input: [
+            {
+              type: 'code_interpreter_call',
+              id: 'ci_1',
+              status: 'completed',
+              code: 'print(17 * 23)',
+              container_id: 'cntr_1',
+              outputs,
+            },
+            {
+              type: 'function_call',
+              call_id: 'call_1',
+              name: 'checkpoint',
+              arguments: '{}',
+            },
+          ],
+          warnings: [],
+        });
+      },
+    );
+
+    it.each([
+      {
+        name: 'unmatched result',
+        id: 'ci_2',
+        input: { containerId: 'cntr_1' },
+        outputs: [],
+      },
+      { name: 'invalid input', id: 'ci_1', input: '{', outputs: [] },
+      {
+        name: 'invalid output',
+        id: 'ci_1',
+        input: { containerId: 'cntr_1' },
+        outputs: [{ type: 'unknown' }],
+      },
+    ])(
+      'should warn on a Code Interpreter $name with store: false',
+      async ({ id, input, outputs }) => {
+        const result = await convertToOpenAIResponsesInput({
+          toolNameMapping: testToolNameMapping,
+          prompt: [
+            {
+              role: 'assistant',
+              content: [
+                {
+                  type: 'tool-call',
+                  toolCallId: id,
+                  toolName: 'code_interpreter',
+                  providerExecuted: true,
+                  input,
+                },
+                {
+                  type: 'tool-result',
+                  toolCallId: 'ci_1',
+                  toolName: 'code_interpreter',
+                  output: { type: 'json', value: { outputs } },
+                },
+              ],
+            },
+          ],
+          systemMessageMode: 'system',
+          providerOptionsName: 'openai',
+          store: false,
+        });
+
+        expect(result).toEqual({
+          input: [],
+          warnings: [
+            {
+              type: 'other',
+              message:
+                'Results for OpenAI tool code_interpreter are not sent to the API when store is false',
+            },
+          ],
+        });
+      },
+    );
+
     it('should reconstruct hosted tool search call and output with store: false', async () => {
       const result = await convertToOpenAIResponsesInput({
         toolNameMapping: testToolNameMapping,
