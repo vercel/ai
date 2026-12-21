@@ -305,23 +305,6 @@ export type ProviderDefinedTool<
    */
   isProviderExecuted: false;
 
-  /** Protocol supplied by a wait tool for running client tools across steps. */
-  asyncToolExecution?: {
-    getRunningResult(options: {
-      toolCallId: string;
-      toolName: string;
-      providerOptions?: ProviderOptions;
-      providerMetadata?: ProviderOptions;
-    }): { text: string; providerOptions: ProviderOptions } | undefined;
-    getWaitTimeoutMs(input: INPUT): number | undefined;
-    getWaitResult(options: {
-      hasResults: boolean;
-      hasRunningCalls: boolean;
-      elapsedMs: number;
-    }): string;
-    canSendResults(rawFinishReason: string | undefined): boolean;
-  };
-
   // make all properties available to improve usage dx
   supportsDeferredResults?: never;
 };

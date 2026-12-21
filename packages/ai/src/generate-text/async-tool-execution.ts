@@ -1,7 +1,10 @@
-import type {
-  ProviderDefinedTool,
-  ToolResultPart,
-  ToolSet,
+import {
+  EXPERIMENTAL_ASYNC_TOOL_EXECUTION,
+  type AsyncToolExecutionProtocol,
+  type ProviderDefinedTool,
+  type Tool,
+  type ToolResultPart,
+  type ToolSet,
 } from '@ai-sdk/provider-utils';
 import { getOwn } from '../util/get-own';
 import type { executeToolCall } from './execute-tool-call';
@@ -12,18 +15,20 @@ type Execution<TOOLS extends ToolSet> = ReturnType<
   typeof executeToolCall<TOOLS>
 >;
 
+type WaitTool = ProviderDefinedTool & {
+  [EXPERIMENTAL_ASYNC_TOOL_EXECUTION]?: AsyncToolExecutionProtocol;
+};
+
+export function getAsyncToolExecutionProtocol(tool: Tool) {
+  if (tool.type === 'provider' && !tool.isProviderExecuted) {
+    return (tool as WaitTool)[EXPERIMENTAL_ASYNC_TOOL_EXECUTION];
+  }
+}
+
 function findWaitTool(tools: ToolSet) {
   for (const [name, tool] of Object.entries(tools)) {
-    if (
-      tool.type === 'provider' &&
-      !tool.isProviderExecuted &&
-      tool.asyncToolExecution
-    ) {
-      // The wait call has already been validated against this tool's input schema.
-      const protocol: NonNullable<ProviderDefinedTool['asyncToolExecution']> =
-        tool.asyncToolExecution;
-      return { name, tool, protocol };
-    }
+    const protocol = getAsyncToolExecutionProtocol(tool);
+    if (protocol) return { name, tool, protocol };
   }
 }
 
@@ -32,7 +37,7 @@ export class AsyncToolExecution<TOOLS extends ToolSet> {
   private pending = 0;
   // Historical results require both the custom tool and wait declarations.
   historyTools?: ToolSet;
-  private protocol?: ProviderDefinedTool['asyncToolExecution'];
+  private protocol?: AsyncToolExecutionProtocol;
   private readonly ready: Array<NonNullable<Awaited<Execution<TOOLS>>>> = [];
   private readonly controller = new AbortController();
   private wake?: () => void;

@@ -1,5 +1,7 @@
 import {
   createProviderDefinedToolFactory,
+  EXPERIMENTAL_ASYNC_TOOL_EXECUTION,
+  type AsyncToolExecutionProtocol,
   lazySchema,
   zodSchema,
   type InferSchema,
@@ -32,8 +34,7 @@ const createWait = createProviderDefinedToolFactory<
 export function wait_20261101(
   options: InferSchema<typeof wait_20261101ArgsSchema> = {},
 ): ProviderDefinedTool<WaitInput, string, {}> {
-  const wait = createWait<string>(options);
-  wait.asyncToolExecution = {
+  const protocol: AsyncToolExecutionProtocol<WaitInput> = {
     getRunningResult({
       toolCallId,
       toolName,
@@ -69,5 +70,7 @@ export function wait_20261101(
     },
     canSendResults: reason => reason !== 'pause_turn',
   };
-  return wait;
+  return Object.assign(createWait<string>(options), {
+    [EXPERIMENTAL_ASYNC_TOOL_EXECUTION]: protocol,
+  });
 }

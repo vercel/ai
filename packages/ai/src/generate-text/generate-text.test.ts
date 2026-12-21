@@ -41,6 +41,7 @@ import { signToolApproval } from './tool-approval-signature';
 import { z } from 'zod/v4';
 import * as logWarningsModule from '../logger/log-warnings';
 import type { Instructions, LanguageModelCallOptions } from '../prompt';
+import { mockAsyncWaitTool as wait } from '../test/mock-async-wait-tool';
 import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
 import { mockValues } from '../test/mock-values';
 import { generateText } from './generate-text';
@@ -97,26 +98,6 @@ describe('async tools', () => {
     toolCallId,
     input: '{}',
   });
-  const wait = tool({
-    type: 'provider',
-    id: 'test.wait',
-    args: {},
-    isProviderExecuted: false,
-    inputSchema: z.object({}),
-    asyncToolExecution: {
-      getRunningResult: ({ toolName }) =>
-        toolName === 'build'
-          ? {
-              text: 'running',
-              providerOptions: {},
-            }
-          : undefined,
-      getWaitTimeoutMs: () => undefined,
-      getWaitResult: ({ hasResults }) => (hasResults ? 'ready' : 'waiting'),
-      canSendResults: () => true,
-    },
-  });
-
   it('returns the actual tool output at the default step limit', async () => {
     const result = await generateText({
       model: new MockLanguageModelV4({
