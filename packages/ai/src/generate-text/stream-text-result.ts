@@ -612,6 +612,15 @@ export type TextStreamStartStepPart = {
   warnings: CallWarning[];
 };
 
+/**
+ * The parts of the current step that were streamed before this part are no
+ * longer valid. Sent when a stream retry replaces a model call attempt that
+ * had already streamed output. The output of the next attempt follows.
+ */
+export type TextStreamResetStepPart = {
+  type: 'reset-step';
+};
+
 export type TextStreamFinishStepPart = {
   type: 'finish-step';
   response: Omit<LanguageModelResponseMetadata, 'messages' | 'body'>;
@@ -680,6 +689,7 @@ export type TextStreamPart<TOOLS extends ToolSet> =
   | TextStreamToolApprovalResponsePart<TOOLS>
   | TextStreamSteeringMessagePart
   | TextStreamStartStepPart
+  | TextStreamResetStepPart
   | TextStreamFinishStepPart
   | TextStreamStartPart
   | TextStreamFinishPart

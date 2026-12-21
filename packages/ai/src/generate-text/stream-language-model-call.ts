@@ -100,6 +100,7 @@ export type LanguageModelStreamPart<TOOLS extends ToolSet = ToolSet> =
           | 'stream-start'
           | 'tool-output-denied'
           | 'start-step'
+          | 'reset-step'
           | 'finish-step'
           | 'steering-message'
           | 'start'
