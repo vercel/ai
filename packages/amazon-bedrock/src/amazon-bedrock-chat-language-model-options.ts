@@ -112,6 +112,11 @@ export const amazonBedrockLanguageModelChatOptions = z.object({
         .enum(['low', 'medium', 'high', 'xhigh', 'max'])
         .optional(),
       display: z.enum(['omitted', 'summarized']).optional(),
+      blockBinding: z
+        .object({
+          mismatchBehavior: z.enum(['error', 'drop_block']).optional(),
+        })
+        .optional(),
     })
     .optional(),
   /**

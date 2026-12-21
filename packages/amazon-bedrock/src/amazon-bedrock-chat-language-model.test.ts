@@ -6300,6 +6300,71 @@ describe('doGenerate', () => {
     });
   });
 
+  it('should forward blockBinding mismatchBehavior in adaptive reasoningConfig to thinking', async () => {
+    server.urls[newerAnthropicGenerateUrl].response = {
+      type: 'json-value' as const,
+      body: {
+        output: {
+          message: { content: [{ text: 'Hello' }], role: 'assistant' },
+        },
+        stopReason: 'stop_sequence',
+        usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+      },
+    };
+
+    await newerAnthropicModel.doGenerate({
+      prompt: TEST_PROMPT,
+      providerOptions: {
+        bedrock: {
+          reasoningConfig: {
+            type: 'adaptive',
+            blockBinding: { mismatchBehavior: 'drop_block' },
+          },
+        },
+      },
+    });
+
+    const requestBody = await server.calls[0].requestBodyJson;
+    expect(requestBody.additionalModelRequestFields?.thinking).toEqual({
+      type: 'adaptive',
+      block_binding: { mismatch_behavior: 'drop_block' },
+    });
+  });
+
+  it('should preserve a hand-written thinking block_binding when reasoningConfig is adaptive', async () => {
+    server.urls[newerAnthropicGenerateUrl].response = {
+      type: 'json-value' as const,
+      body: {
+        output: {
+          message: { content: [{ text: 'Hello' }], role: 'assistant' },
+        },
+        stopReason: 'stop_sequence',
+        usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+      },
+    };
+
+    await newerAnthropicModel.doGenerate({
+      prompt: TEST_PROMPT,
+      providerOptions: {
+        bedrock: {
+          reasoningConfig: { type: 'adaptive' },
+          additionalModelRequestFields: {
+            thinking: {
+              type: 'adaptive',
+              block_binding: { mismatch_behavior: 'drop_block' },
+            },
+          },
+        },
+      },
+    });
+
+    const requestBody = await server.calls[0].requestBodyJson;
+    expect(requestBody.additionalModelRequestFields?.thinking).toEqual({
+      type: 'adaptive',
+      block_binding: { mismatch_behavior: 'drop_block' },
+    });
+  });
+
   it('should pass serviceTier provider option in generate requests', async () => {
     prepareJsonFixtureResponse('amazon-bedrock-text');
 

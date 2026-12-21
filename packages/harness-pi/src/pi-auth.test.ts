@@ -143,6 +143,28 @@ describe('PI_AUTHENTICATION', () => {
     ).toBe('/home/u/.pi/agent/auth.json');
   });
 
+  test('expands a leading tilde in PI_CODING_AGENT_DIR to HOME', () => {
+    expect(
+      resolvePiAuthFilePath({
+        env: { [PI_CODING_AGENT_DIR_ENV]: '~/.pi-work', HOME: '/home/u' },
+      }),
+    ).toBe('/home/u/.pi-work/auth.json');
+
+    expect(
+      resolvePiAuthFilePath({
+        env: { [PI_CODING_AGENT_DIR_ENV]: '~/nested/dir', HOME: '/home/u' },
+      }),
+    ).toBe('/home/u/nested/dir/auth.json');
+  });
+
+  test('leaves a non-tilde PI_CODING_AGENT_DIR unchanged', () => {
+    expect(
+      resolvePiAuthFilePath({
+        env: { [PI_CODING_AGENT_DIR_ENV]: '/abs/pi-dir', HOME: '/home/u' },
+      }),
+    ).toBe('/abs/pi-dir/auth.json');
+  });
+
   test('hostUserStore reads and atomically writes auth.json with 0600 permissions while preserving siblings', async () => {
     const dir = await createTempDir();
     const authPath = join(dir, 'auth.json');

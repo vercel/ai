@@ -525,11 +525,29 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
           },
         };
       } else if (thinkingType === 'adaptive') {
+        // Extract block_binding from any hand-written thinking if present.
+        // This preserves a caller-specified block_binding when reasoningConfig
+        // forces adaptive (the reported bug), while not carrying over other
+        // fields (like budget_tokens) that don't apply to adaptive.
+        const handWrittenBlockBinding = (
+          amazonBedrockOptions.additionalModelRequestFields as {
+            thinking?: { block_binding?: { mismatch_behavior: string } };
+          }
+        )?.thinking?.block_binding;
+        const blockBinding =
+          amazonBedrockOptions.reasoningConfig?.blockBinding?.mismatchBehavior;
+        const finalBlockBinding =
+          blockBinding != null
+            ? { mismatch_behavior: blockBinding }
+            : handWrittenBlockBinding;
         amazonBedrockOptions.additionalModelRequestFields = {
           ...amazonBedrockOptions.additionalModelRequestFields,
           thinking: {
             type: 'adaptive',
             ...(thinkingDisplay != null && { display: thinkingDisplay }),
+            ...(finalBlockBinding != null && {
+              block_binding: finalBlockBinding,
+            }),
           },
         };
       } else if (
