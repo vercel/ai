@@ -599,12 +599,10 @@ export class ClaudeCodeDrive {
    * Reason the current query closed before live background tasks drained.
    */
   private getTeardownReason():
-    | 'stopped'
     | 'yielded'
     | 'cancelled'
     | 'suspended'
     | 'closed' {
-    if (this.context.stopAbortSignal.aborted) return 'stopped';
     if (this.context.yieldAbortSignal.aborted) return 'yielded';
     if (this.cancelled) return 'cancelled';
     if (this.suspended) return 'suspended';
@@ -615,7 +613,9 @@ export class ClaudeCodeDrive {
    * Reports live non-ambient background tasks that are being terminated by
    * query teardown so callers and durable logs observe the loss instead of
    * silently dropping them. Clears the live set first so repeated teardown
-   * calls emit at most once.
+   * calls emit at most once. Skips reporting when `stopAbortSignal` is already
+   * aborted because the engine fences stream and log writes for a stopped
+   * drive.
    */
   private reportKilledBackgroundTasks(): Promise<void> {
     if (this.liveBackgroundTasks.length === 0) {
@@ -623,29 +623,40 @@ export class ClaudeCodeDrive {
     }
     const killedTasks = this.liveBackgroundTasks;
     this.liveBackgroundTasks = [];
+    if (this.context.stopAbortSignal.aborted) {
+      return this.killedTasksReport;
+    }
     const reason = this.getTeardownReason();
     const turnKey = this.currentTurnKey;
 
-    this.context.unsafeEmit({
-      type: 'raw',
-      rawValue: {
-        type: 'system',
-        subtype: 'background_tasks_killed',
-        reason,
-        tasks: killedTasks.map(task => ({
-          task_id: task.taskId,
-          task_type: task.taskType,
-          description: task.description,
-          ...(task.subagentType != null
-            ? { subagent_type: task.subagentType }
-            : undefined),
-          ...(task.parentTaskId != null
-            ? { parent_task_id: task.parentTaskId }
-            : undefined),
-          ...(task.runId != null ? { run_id: task.runId } : undefined),
-        })),
-      },
-    });
+    try {
+      this.context.unsafeEmit({
+        type: 'raw',
+        rawValue: {
+          type: 'system',
+          subtype: 'background_tasks_killed',
+          reason,
+          tasks: killedTasks.map(task => ({
+            task_id: task.taskId,
+            task_type: task.taskType,
+            description: task.description,
+            ...(task.subagentType != null
+              ? { subagent_type: task.subagentType }
+              : undefined),
+            ...(task.parentTaskId != null
+              ? { parent_task_id: task.parentTaskId }
+              : undefined),
+            ...(task.runId != null ? { run_id: task.runId } : undefined),
+          })),
+        },
+      });
+    } catch {
+      /*
+       * A failed stream writer must not abort teardown cleanup (such as closing
+       * MCP connections or the Claude Code query) or skip the durable log
+       * event below.
+       */
+    }
 
     const report = this.context.log
       .append({
