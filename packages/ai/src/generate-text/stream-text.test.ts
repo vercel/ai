@@ -8715,6 +8715,54 @@ describe('streamText', () => {
         teeSpy.mockRestore();
       }
     });
+
+    it('should reject getters accessed after catching a provider stream error without additional consumption', async () => {
+      const teeSpy = vi.spyOn(ReadableStream.prototype, 'tee');
+      const providerError = new Error('provider stream failure');
+
+      try {
+        const result = streamText({
+          model: createTestModel({
+            stream: new ReadableStream({
+              start(controller) {
+                controller.enqueue({ type: 'text-start', id: '1' });
+                controller.enqueue({
+                  type: 'text-delta',
+                  id: '1',
+                  delta: 'Hello',
+                });
+                queueMicrotask(() => {
+                  controller.error(providerError);
+                });
+              },
+            }),
+          }),
+          prompt: 'test-input',
+        });
+
+        await expect(
+          convertAsyncIterableToArray(result.textStream),
+        ).rejects.toBe(providerError);
+        expect(teeSpy).toHaveBeenCalledTimes(1);
+
+        const outcomes = await Promise.allSettled([
+          result.text,
+          result.usage,
+          result.finishReason,
+          result.steps,
+        ]);
+
+        expect(outcomes).toEqual([
+          { status: 'rejected', reason: providerError },
+          { status: 'rejected', reason: providerError },
+          { status: 'rejected', reason: providerError },
+          { status: 'rejected', reason: providerError },
+        ]);
+        expect(teeSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        teeSpy.mockRestore();
+      }
+    });
   });
 
   describe('multiple stream consumption', () => {
