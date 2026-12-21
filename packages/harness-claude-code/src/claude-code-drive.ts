@@ -782,27 +782,33 @@ export class ClaudeCodeDrive {
       resume == null
         ? []
         : this.getUndeliveredToolOutcomes({ sessionId: resume });
-    const messages: UserModelMessage[] =
+    const deferredOutcomeMessages =
       undeliveredOutcomes.length === 0
-        ? [...options.messages]
-        : [
-            {
-              role: 'user',
-              content: undeliveredOutcomes
-                .map(entry => entry.outcome)
-                .join('\n\n'),
-              ...(options.messages[0]?.providerOptions !== undefined && {
-                providerOptions: options.messages[0].providerOptions,
-              }),
-            },
-            ...options.messages,
-          ];
+        ? []
+        : createClaudeCodeUserMessages({
+            messages: [
+              {
+                role: 'user',
+                content: undeliveredOutcomes
+                  .map(entry => entry.outcome)
+                  .join('\n\n'),
+                providerOptions: {
+                  claudeCode: { isSynthetic: true, clientComposed: true },
+                },
+              },
+            ],
+            createUuid: randomUUID,
+            shouldQuery: false,
+          });
     await this.runTurn({
       turn: options.turn,
-      initialMessages: createClaudeCodeUserMessages({
-        messages,
-        createUuid: randomUUID,
-      }),
+      initialMessages: [
+        ...deferredOutcomeMessages,
+        ...createClaudeCodeUserMessages({
+          messages: options.messages,
+          createUuid: randomUUID,
+        }),
+      ],
       resume,
       ...(undeliveredOutcomes.length > 0 && {
         onStart: async () => {
@@ -1168,6 +1174,9 @@ export class ClaudeCodeDrive {
       tools: settings.activeTools,
     });
     let endedTurnByHostTool = false;
+    let pendingNoQueryResults = (options.initialMessages ?? []).filter(
+      message => message.shouldQuery === false,
+    ).length;
 
     const hostToolResults = new HostToolResults();
     const translator = createClaudeCodeStreamPartTranslator({
@@ -1337,6 +1346,7 @@ export class ClaudeCodeDrive {
           message.parent_tool_use_id == null
         ) {
           endedTurnByHostTool = false;
+          pendingNoQueryResults = 0;
         }
         if (onStart != null && message.type === 'assistant') {
           const started = onStart;
@@ -1355,6 +1365,7 @@ export class ClaudeCodeDrive {
               return;
             }
             endedTurnByHostTool = false;
+            pendingNoQueryResults = 0;
             stepToolUseIds.clear();
             stepToolResultIds.clear();
             stepResponseEnded = false;
@@ -1494,6 +1505,11 @@ export class ClaudeCodeDrive {
             continue;
           }
           awaitingInitialResult = false;
+        }
+
+        if (pendingNoQueryResults > 0) {
+          pendingNoQueryResults -= 1;
+          continue;
         }
 
         if ((message.queued_turn_count ?? 0) > 0) continue;

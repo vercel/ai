@@ -3486,8 +3486,9 @@ describe('ClaudeCodeDrive', () => {
     const receivedPrompts: unknown[] = [];
     scriptQuery(async function* (_options, queryPrompt) {
       const messages = queryPrompt[Symbol.asyncIterator]();
-      const first = await messages.next();
-      receivedPrompts.push(first.value);
+      receivedPrompts.push((await messages.next()).value);
+      yield result();
+      receivedPrompts.push((await messages.next()).value);
       yield {
         type: 'assistant',
         parent_tool_use_id: null,
@@ -3502,11 +3503,33 @@ describe('ClaudeCodeDrive', () => {
     await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
 
     expect(queryMock).toHaveBeenCalledOnce();
-    expect(receivedPrompts).toHaveLength(1);
-    const sentContent = (receivedPrompts[0] as { message: { content: string } })
-      .message.content;
-    expect(sentContent).toContain('{"handedOff":true,"target":"billing"}');
-    expect(sentContent).toContain('Who did you hand off to?');
+    expect(receivedPrompts).toHaveLength(2);
+    expect(receivedPrompts[0]).toMatchObject({
+      isSynthetic: true,
+      client_composed: true,
+      shouldQuery: false,
+      message: {
+        role: 'user',
+        content: expect.stringContaining(
+          '{"handedOff":true,"target":"billing"}',
+        ),
+      },
+    });
+    expect(receivedPrompts[1]).toMatchObject({
+      message: {
+        role: 'user',
+        content: 'Who did you hand off to?',
+      },
+    });
+    expect(
+      (receivedPrompts[1] as { isSynthetic?: boolean }).isSynthetic,
+    ).toBeUndefined();
+    expect(
+      (receivedPrompts[1] as { client_composed?: boolean }).client_composed,
+    ).toBeUndefined();
+    expect(
+      (receivedPrompts[1] as { shouldQuery?: boolean }).shouldQuery,
+    ).toBeUndefined();
     expect(
       adapterEvents.find(
         event =>
