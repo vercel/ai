@@ -8,6 +8,7 @@ import {
   type HarnessV2EffectOutput,
   type HarnessV2FinishReason,
   type HarnessV2LogSubmissionEvent,
+  type HarnessV2ProviderOptions,
   type HarnessV2Reasoning,
   type HarnessV2ResponseFormat,
   type HarnessV2Skill,
@@ -356,6 +357,41 @@ async function toToolExecutionValue(options: {
     return { raw, modelOutput };
   }
   return { raw };
+}
+
+/**
+ * Merges base harness `providerOptions` with turn-scoped `providerOptions` per
+ * provider namespace, letting turn values override colliding keys.
+ */
+function mergeProviderOptions(options: {
+  base?: ProviderOptions;
+  override?: HarnessV2ProviderOptions;
+}): ProviderOptions | undefined {
+  const { base, override } = options;
+  if (base == null && override == null) return undefined;
+  if (base == null) return { ...override };
+  if (override == null) return { ...base };
+
+  const merged: ProviderOptions = { ...base };
+  for (const [namespace, overrideValue] of Object.entries(override)) {
+    const baseValue = base[namespace];
+    if (
+      baseValue != null &&
+      typeof baseValue === 'object' &&
+      !Array.isArray(baseValue) &&
+      overrideValue != null &&
+      typeof overrideValue === 'object' &&
+      !Array.isArray(overrideValue)
+    ) {
+      merged[namespace] = {
+        ...baseValue,
+        ...overrideValue,
+      };
+    } else {
+      merged[namespace] = overrideValue;
+    }
+  }
+  return merged;
 }
 
 /**
@@ -1079,6 +1115,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
               effectInput: compactEffectInput,
               deliveredSubmissionIds: compactDeliveryIds,
               modelId: compactModelId,
+              providerOptions: settings.providerOptions,
               instructions: mergedInstructions,
               previousMessages: compactableMessages,
               leadingPrefix: [...split.system, ...split.custom],
@@ -1179,6 +1216,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
           deliveredSubmissionIds: pendingDeliveryIds,
           modelId,
           reasoning,
+          providerOptions: settings.providerOptions,
           instructions: mergedInstructions,
           declarationTools,
           messages: stepMessages,
@@ -1615,6 +1653,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
     effectInput: RecordedAiSdkCompactEffectInput;
     deliveredSubmissionIds: ReadonlyArray<string>;
     modelId: string;
+    providerOptions?: HarnessV2ProviderOptions;
     instructions?: string;
     previousMessages: ReadonlyArray<ModelMessage>;
     leadingPrefix: ReadonlyArray<ModelMessage>;
@@ -1630,6 +1669,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
       effectInput,
       deliveredSubmissionIds,
       modelId,
+      providerOptions: turnProviderOptions,
       instructions,
       previousMessages,
       leadingPrefix,
@@ -1670,7 +1710,10 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
             system,
             prompt,
             providerOptions: withStatelessProviderOptions({
-              providerOptions: baseProviderOptions,
+              providerOptions: mergeProviderOptions({
+                base: baseProviderOptions,
+                override: turnProviderOptions,
+              }),
             }),
             telemetry: { isEnabled: false },
             abortSignal: signal,
@@ -1829,6 +1872,11 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
     reasoning?: HarnessV2Reasoning;
 
     /**
+     * Optional AI SDK provider-specific options for this turn.
+     */
+    providerOptions?: HarnessV2ProviderOptions;
+
+    /**
      * Abort signal scoped to the current turn.
      */
     turnAbortSignal: AbortSignal;
@@ -1839,6 +1887,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
       deliveredSubmissionIds,
       modelId,
       reasoning,
+      providerOptions: turnProviderOptions,
       instructions,
       declarationTools,
       messages,
@@ -1908,7 +1957,10 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
             tools: declarationTools,
             providerOptions: withDisplayedReasoningProviderOptions({
               providerOptions: withStatelessProviderOptions({
-                providerOptions: baseProviderOptions,
+                providerOptions: mergeProviderOptions({
+                  base: baseProviderOptions,
+                  override: turnProviderOptions,
+                }),
               }),
               modelId,
               reasoning,

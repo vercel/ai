@@ -1,5 +1,13 @@
 # @ai-sdk/prodia
 
+## 2.0.100
+
+### Patch Changes
+
+- Updated dependencies [645ac88]
+- Updated dependencies [e281018]
+  - @ai-sdk/provider-utils@5.0.97
+
 ## 2.0.99
 
 ### Patch Changes

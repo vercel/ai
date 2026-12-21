@@ -514,6 +514,20 @@ describe('createDeepAgents', () => {
         },
         transform: { headers: { 'x-api-key': 'anthropic-secret' } },
       },
+      {
+        match: {
+          host: 'anthropic.example',
+          headers: [
+            {
+              key: { exact: 'Authorization' },
+              value: { exact: 'Bearer ephemeral-ANTHROPIC_API_KEY' },
+            },
+          ],
+        },
+        transform: {
+          headers: { Authorization: 'Bearer anthropic-secret' },
+        },
+      },
     ]);
     expect(forwardedCredentials).toEqual([
       {
@@ -572,6 +586,20 @@ describe('createDeepAgents', () => {
           ],
         },
         transform: { headers: { 'x-api-key': 'current-gateway-secret' } },
+      },
+      {
+        match: {
+          host: 'ai-gateway.vercel.sh',
+          headers: [
+            {
+              key: { exact: 'Authorization' },
+              value: { exact: 'Bearer saved-anthropic-placeholder' },
+            },
+          ],
+        },
+        transform: {
+          headers: { Authorization: 'Bearer current-gateway-secret' },
+        },
       },
     ]);
     await session.doDestroy();

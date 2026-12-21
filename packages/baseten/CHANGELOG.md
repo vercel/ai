@@ -1,5 +1,14 @@
 # @ai-sdk/baseten
 
+## 2.1.91
+
+### Patch Changes
+
+- Updated dependencies [645ac88]
+- Updated dependencies [e281018]
+  - @ai-sdk/provider-utils@5.0.97
+  - @ai-sdk/openai-compatible@3.0.110
+
 ## 2.1.90
 
 ### Patch Changes

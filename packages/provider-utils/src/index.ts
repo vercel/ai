@@ -1,5 +1,9 @@
 export { asArray } from './as-array';
 export type { Arrayable } from './as-array';
+export {
+  ASYNC_TOOL_EXECUTION as EXPERIMENTAL_ASYNC_TOOL_EXECUTION,
+  type AsyncToolExecutionProtocol,
+} from './async-tool-execution';
 export * from './combine-headers';
 export {
   connectToWebSocket,

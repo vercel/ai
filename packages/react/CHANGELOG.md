@@ -1,5 +1,24 @@
 # @ai-sdk/react
 
+## 4.0.212
+
+### Patch Changes
+
+- Updated dependencies [ea8c63b]
+- Updated dependencies [2e0941a]
+- Updated dependencies [94bffe0]
+- Updated dependencies [ce6307f]
+- Updated dependencies [0d9be52]
+- Updated dependencies [645ac88]
+- Updated dependencies [56d8d1e]
+- Updated dependencies [61a6a13]
+- Updated dependencies [e281018]
+- Updated dependencies [9224ff8]
+- Updated dependencies [4175d36]
+  - ai@7.1.16
+  - @ai-sdk/mcp@2.0.120
+  - @ai-sdk/provider-utils@5.0.97
+
 ## 4.0.211
 
 ### Patch Changes

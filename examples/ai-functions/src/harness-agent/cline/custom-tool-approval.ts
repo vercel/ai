@@ -33,7 +33,6 @@ run(async () => {
 
   let exitCode = 0;
   const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
     timeout: 10 * 60 * 1000,
     template: await agent.getSandboxTemplate(),
   });

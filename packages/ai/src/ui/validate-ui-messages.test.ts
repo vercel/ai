@@ -112,6 +112,25 @@ describe('validateUIMessages', () => {
       },
     );
 
+    it.each(['runningToolResults', 'lateToolCallIds'])(
+      'stops at the first invalid %s entry',
+      async field => {
+        const result = await safeValidateUIMessages({
+          messages: [
+            {
+              id: '1',
+              role: 'assistant',
+              parts: [{ type: 'step-start', [field]: Array(100).fill(null) }],
+            },
+          ],
+        });
+        if (result.success) throw new Error('Expected validation failure');
+        expect((result.error.cause as z.ZodError).issues).toMatchObject([
+          { path: [0, 'parts', 0, field, 0] },
+        ]);
+      },
+    );
+
     it('should preserve the index of the first invalid part', async () => {
       const result = await safeValidateUIMessages({
         messages: [

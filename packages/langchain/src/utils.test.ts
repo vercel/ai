@@ -2977,6 +2977,45 @@ describe('processLangGraphEvent', () => {
     expect(fileEvents).toHaveLength(0);
   });
 
+  it.each([
+    { content: 'Looking up Paris.' },
+    { content: [{ type: 'text' as const, text: 'Looking up Paris.' }] },
+  ])(
+    'emits text before tool input in a mixed chunk with $content',
+    ({ content }) => {
+      const chunks: unknown[] = [];
+      const message = new AIMessageChunk({
+        id: 'msg-1',
+        content,
+        tool_call_chunks: [
+          { id: 'call-1', name: 'lookup', args: '{}', index: 0 },
+        ],
+      });
+
+      processLangGraphEvent(
+        ['messages', [message]],
+        createMockState(),
+        createMockController(chunks),
+      );
+
+      expect(chunks).toEqual([
+        { type: 'text-start', id: 'msg-1' },
+        { type: 'text-delta', id: 'msg-1', delta: 'Looking up Paris.' },
+        {
+          type: 'tool-input-start',
+          toolCallId: 'call-1',
+          toolName: 'lookup',
+          dynamic: true,
+        },
+        {
+          type: 'tool-input-delta',
+          toolCallId: 'call-1',
+          inputTextDelta: '{}',
+        },
+      ]);
+    },
+  );
+
   it('should handle tool call chunks with streaming', () => {
     const state = createMockState();
     const chunks: unknown[] = [];

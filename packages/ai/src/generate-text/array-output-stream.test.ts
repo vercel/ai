@@ -3,6 +3,7 @@ import {
   convertArrayToReadableStream,
   convertAsyncIterableToArray,
 } from '@ai-sdk/provider-utils/test';
+import { tool } from '@ai-sdk/provider-utils';
 import { describe, expect, it, vi } from 'vitest';
 import * as z3 from 'zod/v3';
 import * as z4 from 'zod/v4';
@@ -10,6 +11,7 @@ import { streamObject } from '../generate-object/stream-object';
 import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
 import { ArrayOutputSnapshot } from '../util/array-output-stream';
 import * as Output from './output';
+import { isStepCount } from './stop-condition';
 import { streamText } from './stream-text';
 
 function modelFor(text: string) {
@@ -40,6 +42,101 @@ function modelFor(text: string) {
     }),
   });
 }
+
+it('publishes every element of a new step after a tool call', async () => {
+  let step = 0;
+  const result = streamText({
+    model: new MockLanguageModelV4({
+      doStream: async options => {
+        if (step++ > 0) {
+          return modelFor('{"elements":[3,4,5]}').doStream(options);
+        }
+        return {
+          stream: convertArrayToReadableStream<LanguageModelV4StreamPart>([
+            { type: 'text-start', id: '1' },
+            { type: 'text-delta', id: '1', delta: '{"elements":[1,2]}' },
+            { type: 'text-end', id: '1' },
+            {
+              type: 'tool-call',
+              toolCallId: 'call-1',
+              toolName: 'lookup',
+              input: '{}',
+            },
+            {
+              type: 'finish',
+              finishReason: { unified: 'tool-calls', raw: 'tool_calls' },
+              usage: {
+                inputTokens: {
+                  total: 1,
+                  noCache: 1,
+                  cacheRead: undefined,
+                  cacheWrite: undefined,
+                },
+                outputTokens: { total: 1, text: 1, reasoning: undefined },
+              },
+            },
+          ]),
+        };
+      },
+    }),
+    tools: {
+      lookup: tool({ inputSchema: z4.object({}), execute: async () => 'done' }),
+    },
+    stopWhen: isStepCount(2),
+    prompt: 'Return numbers',
+    output: Output.array({ element: z4.number() }),
+  });
+
+  expect(await convertAsyncIterableToArray(result.elementStream)).toEqual([
+    1, 2, 3, 4, 5,
+  ]);
+  expect(await result.output).toEqual([3, 4, 5]);
+});
+
+it('publishes every recovered element after a stream retry', async () => {
+  let attempt = 0;
+  const result = streamText({
+    model: new MockLanguageModelV4({
+      doStream: async () => ({
+        stream: convertArrayToReadableStream<LanguageModelV4StreamPart>(
+          attempt++ === 0
+            ? [
+                { type: 'text-start', id: '1' },
+                { type: 'text-delta', id: '1', delta: '{"elements":[1,2,3' },
+                { type: 'error', error: new Error('retry') },
+              ]
+            : [
+                { type: 'text-start', id: '1' },
+                { type: 'text-delta', id: '1', delta: '{"elements":[4,5,6]}' },
+                { type: 'text-end', id: '1' },
+                {
+                  type: 'finish',
+                  finishReason: { unified: 'stop', raw: 'stop' },
+                  usage: {
+                    inputTokens: {
+                      total: 1,
+                      noCache: 1,
+                      cacheRead: undefined,
+                      cacheWrite: undefined,
+                    },
+                    outputTokens: { total: 1, text: 1, reasoning: undefined },
+                  },
+                },
+              ],
+        ),
+      }),
+    }),
+    prompt: 'Return numbers',
+    output: Output.array({ element: z4.number() }),
+    streamRetries: 1,
+    onError: () => {},
+  });
+
+  expect(await convertAsyncIterableToArray(result.elementStream)).toEqual([
+    1, 2, 4, 5, 6,
+  ]);
+  expect(await result.output).toEqual([4, 5, 6]);
+});
 
 describe.each(['streamText', 'streamObject'] as const)(
   '%s array streaming',

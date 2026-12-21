@@ -38,7 +38,10 @@ function streamBlock(
         index: 0,
         delta,
       })),
-      { type: 'content_block_stop', index: 0 },
+      // Anthropic can omit the block stop when a tool input hits the token limit.
+      ...(stop_reason === 'max_tokens'
+        ? []
+        : [{ type: 'content_block_stop', index: 0 }]),
       { type: 'message_delta', delta: { stop_reason }, usage },
       { type: 'message_stop' },
     ].map(event => `data: ${JSON.stringify(event)}\n\n`),
@@ -59,7 +62,7 @@ describe.each(['claude-opus-5-6', 'claude-sonnet-5-6'])('%s', modelId => {
         canDisable: false,
         efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
       },
-      tools: { forcedChoice: false },
+      tools: { forcedChoice: false, async: true },
       structuredOutput: { native: true },
     });
     respond();
@@ -226,13 +229,19 @@ describe('schema enforcement', () => {
 
   it.each([
     ['schema_enforcement_failed', 'error', 0],
+    ['max_tokens', 'length', 1],
     ['tool_use', 'tool-calls', 1],
   ] as const)(
     'checks %s before releasing a strict tool call',
     async (stopReason, unified, count) => {
       streamBlock(
         call,
-        [{ type: 'input_json_delta', partial_json: '{}' }],
+        [
+          {
+            type: 'input_json_delta',
+            partial_json: stopReason === 'max_tokens' ? '{"item":' : '{}',
+          },
+        ],
         stopReason,
       );
       const { stream } = await model.doStream({ prompt, tools: [tool] });

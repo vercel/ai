@@ -152,7 +152,7 @@ const acpBridgeCoordsSchema = z.object({
 });
 
 const acpResumeStateSchema = z.object({
-  agentIdentity: z.string(),
+  agentIdentity: z.string().optional(),
   authenticationProfile: z
     .object({
       digest: z.string(),

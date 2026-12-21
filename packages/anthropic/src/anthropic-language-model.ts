@@ -45,7 +45,10 @@ import {
 } from '@ai-sdk/provider-utils';
 import { anthropicFailedResponseHandler } from './anthropic-error';
 import { withAnthropicRequestTelemetryRedaction } from './redact-anthropic-request-credentials';
-import { getAnthropicModelCapabilities } from './anthropic-model-catalog';
+import {
+  getAnthropicLanguageModelEntry,
+  getAnthropicModelCapabilities,
+} from './anthropic-model-catalog';
 import type { AnthropicMessageMetadata } from './anthropic-message-metadata';
 import { mapAnthropicCitation } from './map-anthropic-citation';
 import type { AnthropicTextProviderMetadata } from './anthropic-provider-metadata';
@@ -720,6 +723,7 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
       // tools go last and an inline tool cannot take over their mapping:
       tools: [...inlineTools, ...(tools ?? [])],
       providerToolNames: {
+        'anthropic.wait_20261101': 'wait',
         'anthropic.code_execution_20250522': 'code_execution',
         'anthropic.code_execution_20250825': 'code_execution',
         'anthropic.code_execution_20260120': 'code_execution',
@@ -1348,7 +1352,9 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
                 tool =>
                   toolChoice?.type !== 'none' &&
                   (toolChoice?.type !== 'tool' ||
-                    tool.name === toolChoice.toolName),
+                    tool.name === toolChoice.toolName ||
+                    (tool.type === 'provider' &&
+                      tool.id === 'anthropic.wait_20261101')),
               ),
               jsonResponseTool,
             ],
@@ -1378,6 +1384,56 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
               rejectsForcedToolUse || thinkingType === 'enabled',
           },
     );
+
+    const hasWaitTool = anthropicTools?.some(
+      tool => 'type' in tool && tool.type === 'wait_20261101',
+    );
+    if (
+      hasWaitTool &&
+      getAnthropicLanguageModelEntry(modelId).capabilities.language.tools
+        .async === false
+    ) {
+      throw new UnsupportedFunctionalityError({
+        functionality: 'async tools',
+        message: `Model ${modelId} does not support async tools.`,
+      });
+    }
+    if (
+      !hasWaitTool &&
+      thread?.type !== 'continue' &&
+      messagesPrompt.messages.some(
+        message =>
+          message.role === 'user' &&
+          message.content.some(
+            part => part.type === 'tool_result' && part.status === 'running',
+          ),
+      )
+    ) {
+      throw new InvalidArgumentError({
+        argument: 'tools',
+        message:
+          'Running tool results require anthropic.tools.wait_20261101() in tools.',
+      });
+    }
+
+    if (
+      !hasWaitTool &&
+      tools?.some(
+        tool =>
+          tool.type === 'function' &&
+          tool.providerOptions?.anthropic?.async === true &&
+          anthropicTools?.some(
+            prepared =>
+              'input_schema' in prepared && prepared.name === tool.name,
+          ),
+      )
+    ) {
+      throw new InvalidArgumentError({
+        argument: 'tools',
+        message:
+          'Async tools require anthropic.tools.wait_20261101() in tools.',
+      });
+    }
 
     // Forced-choice and JSON-tool fallbacks restrict the declared tools.
     // MCP connectors and inline definitions, including those replayed from
@@ -2397,6 +2453,69 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
 
     const generateId = this.generateId;
 
+    function finishToolCall(
+      contentBlock: Extract<
+        (typeof contentBlocks)[number],
+        { type: 'tool-call' }
+      >,
+      controller: TransformStreamDefaultController<LanguageModelV4StreamPart>,
+    ) {
+      controller.enqueue({
+        type: 'tool-input-end',
+        id: contentBlock.toolCallId,
+      });
+
+      // For code_execution, inject 'programmatic-tool-call' type
+      // when input has { code } format (programmatic tool calling)
+      let finalInput = contentBlock.input === '' ? '{}' : contentBlock.input;
+      if (contentBlock.providerToolName === 'code_execution') {
+        try {
+          const parsed = secureJsonParse(finalInput);
+          if (
+            parsed != null &&
+            typeof parsed === 'object' &&
+            'code' in parsed &&
+            !('type' in parsed)
+          ) {
+            finalInput = JSON.stringify({
+              type: 'programmatic-tool-call',
+              ...parsed,
+            });
+          }
+        } catch {
+          // ignore parse errors, use original input
+        }
+      }
+
+      controller.enqueue({
+        type: 'tool-call',
+        toolCallId: contentBlock.toolCallId,
+        toolName: contentBlock.toolName,
+        input: finalInput,
+        providerExecuted: contentBlock.providerExecuted,
+        // Specific 'web_fetch' or 'web_search' tools may need code execution, which the Anthropic API
+        // implicitly allows. In this scenario, we need to allow 'code_execution' tool calls even if the
+        // tool was not explicitly provided. We therefore bypass the general validation by marking the
+        // tool as dynamic.
+        ...(markCodeExecutionDynamic &&
+        contentBlock.providerToolName === 'code_execution'
+          ? { dynamic: true }
+          : {}),
+        ...((contentBlock.caller || contentBlock.toolset) && {
+          providerMetadata: {
+            anthropic: {
+              ...(contentBlock.toolset && {
+                toolsetName: contentBlock.toolset.name,
+              }),
+              ...(contentBlock.caller && {
+                caller: contentBlock.caller,
+              }),
+            },
+          },
+        }),
+      });
+    }
+
     const transformedStream = response.pipeThrough(
       new TransformStream<
         ParseResult<InferSchema<typeof anthropicChunkSchema>>,
@@ -3107,61 +3226,7 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
                         });
                       }
 
-                      controller.enqueue({
-                        type: 'tool-input-end',
-                        id: contentBlock.toolCallId,
-                      });
-
-                      // For code_execution, inject 'programmatic-tool-call' type
-                      // when input has { code } format (programmatic tool calling)
-                      let finalInput =
-                        contentBlock.input === '' ? '{}' : contentBlock.input;
-                      if (contentBlock.providerToolName === 'code_execution') {
-                        try {
-                          const parsed = secureJsonParse(finalInput);
-                          if (
-                            parsed != null &&
-                            typeof parsed === 'object' &&
-                            'code' in parsed &&
-                            !('type' in parsed)
-                          ) {
-                            finalInput = JSON.stringify({
-                              type: 'programmatic-tool-call',
-                              ...parsed,
-                            });
-                          }
-                        } catch {
-                          // ignore parse errors, use original input
-                        }
-                      }
-
-                      controller.enqueue({
-                        type: 'tool-call',
-                        toolCallId: contentBlock.toolCallId,
-                        toolName: contentBlock.toolName,
-                        input: finalInput,
-                        providerExecuted: contentBlock.providerExecuted,
-                        // Specific 'web_fetch' or 'web_search' tools may need code execution, which the Anthropic API
-                        // implicitly allows. In this scenario, we need to allow 'code_execution' tool calls even if the
-                        // tool was not explicitly provided. We therefore bypass the general validation by marking the
-                        // tool as dynamic.
-                        ...(markCodeExecutionDynamic &&
-                        contentBlock.providerToolName === 'code_execution'
-                          ? { dynamic: true }
-                          : {}),
-                        ...((contentBlock.caller || contentBlock.toolset) && {
-                          providerMetadata: {
-                            anthropic: {
-                              ...(contentBlock.toolset && {
-                                toolsetName: contentBlock.toolset.name,
-                              }),
-                              ...(contentBlock.caller && {
-                                caller: contentBlock.caller,
-                              }),
-                            },
-                          },
-                        }),
-                      });
+                      finishToolCall(contentBlock, controller);
                     }
                     break;
                 }
@@ -3475,6 +3540,21 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
             }
 
             case 'message_delta': {
+              // At the output limit Anthropic can omit content_block_stop.
+              // Preserve partial client inputs for validation and reporting.
+              if (value.delta.stop_reason === 'max_tokens') {
+                for (const [index, block] of Object.entries(contentBlocks)) {
+                  if (
+                    block.type === 'tool-call' &&
+                    !block.providerExecuted &&
+                    block.toolset == null
+                  ) {
+                    finishToolCall(block, controller);
+                    delete contentBlocks[Number(index)];
+                  }
+                }
+              }
+
               if (
                 value.usage.input_tokens != null &&
                 usage.input_tokens !== value.usage.input_tokens
@@ -3633,8 +3713,8 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
 
     let hasOutput = false;
     let hasStreamError = false;
-    // The stop reason arrives after content_block_stop. Keep streaming inputs
-    // but don't release executable calls until the schema check has passed.
+    // Keep streaming inputs, but wait for the stop reason to rule out a
+    // schema failure. Report truncated calls for validation at max_tokens.
     const pendingToolCalls: LanguageModelV4ToolCall[] = [];
     let lastFinish:
       | Extract<LanguageModelV4StreamPart, { type: 'finish' }>
@@ -3648,7 +3728,10 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
                 hasOutput = false;
                 break;
               case 'finish':
-                if (chunk.finishReason.unified === 'tool-calls') {
+                if (
+                  chunk.finishReason.unified === 'tool-calls' ||
+                  chunk.finishReason.raw === 'max_tokens'
+                ) {
                   for (const call of pendingToolCalls) controller.enqueue(call);
                 }
                 pendingToolCalls.length = 0;

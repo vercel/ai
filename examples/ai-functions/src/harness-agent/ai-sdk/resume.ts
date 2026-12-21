@@ -28,7 +28,6 @@ run(async () => {
     {
       const sandboxSession = await createVercelNetworkSandboxSession({
         sandboxId: sandboxName,
-        runtime: 'node24',
         timeout: 10 * 60 * 1000,
       });
       sandboxCreated = true;

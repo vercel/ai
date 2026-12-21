@@ -284,7 +284,8 @@ export interface AnthropicToolResultContent {
         | AnthropicNestedDocumentContent
         | AnthropicToolReferenceContent
       >;
-  is_error: boolean | undefined;
+  status?: 'running' | 'completed' | 'failed';
+  is_error?: boolean;
   cache_control: AnthropicCacheControl | undefined;
 }
 
@@ -479,6 +480,11 @@ export interface AnthropicMcpToolResultContent {
 }
 
 export type AnthropicTool =
+  | {
+      type: 'wait_20261101';
+      name: 'wait';
+      max_wait_seconds?: number;
+    }
   | {
       name: string;
       description: string | undefined;

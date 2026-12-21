@@ -85,6 +85,7 @@ export function createCodex(
       manualCompaction: false,
       browserRuntime: false,
       builtinToolFiltering: false,
+      providerOptions: false,
     },
     bootstrap: CODEX_BOOTSTRAP,
     async drive({ sessionId, context }) {
