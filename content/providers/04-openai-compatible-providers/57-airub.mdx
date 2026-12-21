@@ -1,0 +1,102 @@
+---
+title: airub
+description: Use the airub OpenAI compatible API with the AI SDK.
+---
+
+# airub Provider
+
+[airub](https://airub.ru/) is an API gateway that provides access to models from
+multiple AI providers through an OpenAI-compatible API. You can use its Chat
+Completions endpoint with the AI SDK through the `@ai-sdk/openai-compatible`
+module.
+
+## Setup
+
+Install the OpenAI Compatible provider:
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+Create an [airub API key](https://airub.ru/connect) and set it as a server-side
+environment variable:
+
+```bash
+export AIRUB_API_KEY=your-api-key
+```
+
+## Provider Instance
+
+Create an airub provider instance with `createOpenAICompatible`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const airub = createOpenAICompatible({
+  name: 'airub',
+  apiKey: process.env.AIRUB_API_KEY,
+  baseURL: 'https://api.airub.ru/v1',
+});
+```
+
+The `apiKey` setting sends the key as a Bearer token in the `Authorization`
+header.
+
+## Language Models
+
+Create a language model by passing an airub model ID to the provider instance:
+
+```ts
+const model = airub('claude-sonnet-5-5');
+```
+
+### Example
+
+Use `generateText` to generate text with the model:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const airub = createOpenAICompatible({
+  name: 'airub',
+  apiKey: process.env.AIRUB_API_KEY,
+  baseURL: 'https://api.airub.ru/v1',
+});
+
+const { text } = await generateText({
+  model: airub('claude-sonnet-5-5'),
+  prompt: 'Explain what an API gateway does in one sentence.',
+});
+
+console.log(text);
+```
+
+You can also use airub language models with `streamText`.
+
+## Supported Models
+
+airub exposes models from multiple providers through its OpenAI-compatible Chat
+Completions endpoint. Example model IDs include:
+
+| Provider  | Model IDs                             |
+| --------- | ------------------------------------- |
+| Anthropic | `claude-sonnet-5-5`                   |
+| OpenAI    | `gpt-5.5`                             |
+| Google    | `gemini-4-argon`                      |
+| xAI       | `grok-4.7`                            |
+
+The available models can change. Use the authenticated
+[`GET /v1/models`](https://api.airub.ru/v1/models) endpoint for the current
+model IDs.
+
+All models listed above accept image inputs.
+
+This guide covers airub's OpenAI-compatible Chat Completions endpoint. airub also
+supports OpenAI Responses and Anthropic Messages APIs through dedicated provider
+packages.
+
+## Resources
+
+- [airub AI SDK guide](https://airub.ru/docs/clients/vercel-ai-sdk)
+- [airub API documentation](https://airub.ru/docs)
+- [airub connection guide](https://airub.ru/connect)
+- [AI SDK OpenAI Compatible provider](/providers/openai-compatible-providers)
