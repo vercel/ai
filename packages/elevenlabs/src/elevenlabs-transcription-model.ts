@@ -45,6 +45,7 @@ type ElevenLabsRealtimeTranscriptionWord = {
   end?: number | null;
   type?: string;
   speaker_id?: string | null;
+  characters?: unknown;
 };
 
 type ElevenLabsRealtimeTranscriptionEvent = {
@@ -87,12 +88,15 @@ const elevenLabsLateFinalizationErrorTypes = new Set([
   'insufficient_audio_activity',
 ]);
 
-// Error types that ElevenLabs describes as capacity limits, where the same
-// request can succeed later.
+// Error types that ElevenLabs describes as capacity limits or server-side
+// failures, where the same request can succeed later. Like a 5xx response,
+// the generic error is retryable.
 const elevenLabsRetryableRealtimeErrorTypes = new Set([
+  'error',
   'queue_overflow',
   'rate_limited',
   'resource_exhausted',
+  'transcriber_error',
 ]);
 
 const finalCommitGracePeriodMs = 250;
@@ -262,11 +266,12 @@ export class ElevenLabsTranscriptionModel implements TranscriptionModelV4 {
       fetch: this.config.fetch,
     });
 
-    // ElevenLabs reports the cost of the request in a response header.
-    const characterCostHeader = responseHeaders?.['character-cost'];
-    const characterCost =
-      characterCostHeader != null && characterCostHeader !== ''
-        ? Number(characterCostHeader)
+    // ElevenLabs reports the credits the request used in its character-cost
+    // header; credits were formerly called characters.
+    const creditsHeader = responseHeaders?.['character-cost'];
+    const credits =
+      creditsHeader != null && creditsHeader !== ''
+        ? Number(creditsHeader)
         : undefined;
 
     return {
@@ -289,8 +294,8 @@ export class ElevenLabsTranscriptionModel implements TranscriptionModelV4 {
         headers: responseHeaders,
         body: rawResponse,
       },
-      ...(characterCost != null &&
-        Number.isFinite(characterCost) && { usage: { characterCost } }),
+      ...(credits != null &&
+        Number.isFinite(credits) && { usage: { credits } }),
       providerMetadata: {
         elevenlabs: {
           ...(response.words != null && { words: response.words }),
@@ -612,7 +617,9 @@ function createElevenLabsRealtimeTranscriptionStream({
         const metadata: JSONObject = {
           ...(sessionId != null && { sessionId }),
           ...(providerWarnings.length > 0 && { warnings: providerWarnings }),
-          ...(expectDetailedCommit && { committedTranscriptsWithTimestamps }),
+          ...(includeLanguageDetection && {
+            committedTranscriptsWithTimestamps,
+          }),
           ...(followUpEvents.diarizedTranscripts && {
             diarizedTranscripts: diarizedTranscripts
               .filter(transcript => transcript.text.length > 0)
@@ -815,10 +822,14 @@ function createElevenLabsRealtimeTranscriptionStream({
             }
             case 'diarized_transcript': {
               // Copied because a later speakers_merged event relabels them.
+              // The per-character timing is dropped: the words are held for
+              // the whole session and returned in one finish part.
               diarizedTranscripts.push({
                 segment_index: raw.segment_index,
                 text: raw.text ?? '',
-                words: (raw.words ?? []).map(word => ({ ...word })),
+                words: (raw.words ?? []).map(
+                  ({ characters: _characters, ...word }) => word,
+                ),
               });
               receivedFollowUpEvent();
               break;
@@ -908,13 +919,12 @@ function createElevenLabsRealtimeTranscriptionStream({
                   typeof word.end === 'number',
               );
               detectedLanguage = raw.language_code ?? detectedLanguage;
-              if (text.length > 0) {
+              // Word timing is already returned as segments, so only the
+              // per-commit language is kept for the finish metadata.
+              if (includeLanguageDetection && text.length > 0) {
                 committedTranscriptsWithTimestamps.push({
                   text,
                   language_code: raw.language_code ?? null,
-                  ...(includeTimestamps && {
-                    words: words as Array<JSONObject>,
-                  }),
                 });
               }
 

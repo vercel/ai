@@ -295,7 +295,7 @@ describe('doGenerate', () => {
         mediaType: 'audio/wav',
       });
 
-      expect(result.usage).toEqual({ characterCost: 7 });
+      expect(result.usage).toEqual({ credits: 7 });
     });
 
     it('should not report usage without the character cost header', async () => {
@@ -721,15 +721,7 @@ describe('doStream', () => {
           elevenlabs: {
             sessionId: 'session-1',
             committedTranscriptsWithTimestamps: [
-              {
-                text: 'Hello world.',
-                language_code: 'en',
-                words: [
-                  { text: 'Hello', start: 0, end: 0.4, type: 'word' },
-                  { text: ' ', start: 0.4, end: 0.45, type: 'spacing' },
-                  { text: 'world.', start: 0.45, end: 0.9, type: 'word' },
-                ],
-              },
+              { text: 'Hello world.', language_code: 'en' },
             ],
           },
         },
@@ -980,6 +972,81 @@ describe('doStream', () => {
           },
         },
       ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('drops per-character timing from diarized words', async () => {
+    vi.useFakeTimers();
+    try {
+      const result = await createElevenLabs({
+        apiKey: 'test-api-key',
+        webSocket: MockWebSocket,
+      }).transcription('scribe_v3_live').doStream!({
+        audio: convertArrayToReadableStream([new Uint8Array([1])]),
+        inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
+        providerOptions: {
+          elevenlabs: { streaming: { diarize: true } },
+        },
+      });
+
+      const partsPromise = convertReadableStreamToArray(result.stream);
+      const ws = MockWebSocket.instances[0];
+      ws.open();
+      ws.message({ message_type: 'session_started', session_id: 'session-1' });
+      await vi.advanceTimersByTimeAsync(0);
+      ws.message({
+        message_type: 'committed_transcript',
+        text: 'Hi.',
+        segment_index: 0,
+      });
+      ws.message({
+        message_type: 'diarized_transcript',
+        segment_index: 0,
+        text: 'Hi.',
+        words: [
+          {
+            text: 'Hi.',
+            start: 0,
+            end: 0.3,
+            type: 'word',
+            speaker_id: 'speaker_0',
+            logprob: -0.1,
+            characters: [{ text: 'H', start: 0, end: 0.1 }],
+          },
+        ],
+      });
+      await vi.advanceTimersByTimeAsync(5000);
+
+      expect((await partsPromise).at(-1)).toEqual({
+        type: 'finish',
+        text: 'Hi.',
+        segments: [],
+        language: undefined,
+        durationInSeconds: undefined,
+        providerMetadata: {
+          elevenlabs: {
+            sessionId: 'session-1',
+            diarizedTranscripts: [
+              {
+                segment_index: 0,
+                text: 'Hi.',
+                words: [
+                  {
+                    text: 'Hi.',
+                    start: 0,
+                    end: 0.3,
+                    type: 'word',
+                    speaker_id: 'speaker_0',
+                    logprob: -0.1,
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      });
     } finally {
       vi.useRealTimers();
     }
@@ -1405,12 +1472,7 @@ describe('doStream', () => {
         segments: [],
         language: undefined,
         durationInSeconds: undefined,
-        providerMetadata: {
-          elevenlabs: {
-            sessionId: 'session-1',
-            committedTranscriptsWithTimestamps: [],
-          },
-        },
+        providerMetadata: { elevenlabs: { sessionId: 'session-1' } },
       },
     ]);
   });
@@ -1454,18 +1516,7 @@ describe('doStream', () => {
         segments: [{ text: 'Hello', startSecond: 0, endSecond: 0.4 }],
         language: 'en',
         durationInSeconds: 0.4,
-        providerMetadata: {
-          elevenlabs: {
-            sessionId: 'session-1',
-            committedTranscriptsWithTimestamps: [
-              {
-                text: 'Hello',
-                language_code: 'en',
-                words: [{ text: 'Hello', start: 0, end: 0.4, type: 'word' }],
-              },
-            ],
-          },
-        },
+        providerMetadata: { elevenlabs: { sessionId: 'session-1' } },
       },
     ]);
   });
@@ -1566,20 +1617,7 @@ describe('doStream', () => {
         segments: [{ text: 'Legacy final', startSecond: 0, endSecond: 0.5 }],
         language: 'en',
         durationInSeconds: 0.5,
-        providerMetadata: {
-          elevenlabs: {
-            sessionId: 'session-1',
-            committedTranscriptsWithTimestamps: [
-              {
-                text: 'Legacy final',
-                language_code: 'en',
-                words: [
-                  { text: 'Legacy final', start: 0, end: 0.5, type: 'word' },
-                ],
-              },
-            ],
-          },
-        },
+        providerMetadata: { elevenlabs: { sessionId: 'session-1' } },
       },
     ]);
   });
@@ -1875,9 +1913,12 @@ describe('doStream', () => {
   it.each([
     { messageType: 'auth_error', isRetryable: false },
     { messageType: 'invalid_request', isRetryable: false },
+    { messageType: 'quota_exceeded', isRetryable: false },
     { messageType: 'rate_limited', isRetryable: true },
     { messageType: 'queue_overflow', isRetryable: true },
     { messageType: 'resource_exhausted', isRetryable: true },
+    { messageType: 'transcriber_error', isRetryable: true },
+    { messageType: 'error', isRetryable: true },
   ])(
     'errors with an API call error that carries the $messageType event',
     async ({ messageType, isRetryable }) => {

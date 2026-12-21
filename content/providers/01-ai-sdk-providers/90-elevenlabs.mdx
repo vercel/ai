@@ -663,8 +663,10 @@ timestamped word segments from `await result.segments` after the stream finishes
 confidence of the detected language from 0 to 1, and `transcriptionId`, the
 ElevenLabs id of the transcript.
 
-ElevenLabs reports the cost of a request in its `character-cost` response
-header. The provider passes it on as `usage.characterCost`, which
+ElevenLabs reports the credits a request used in its `character-cost` response
+header (ElevenLabs formerly called its credits characters). Transcription uses
+credits by audio duration, so the value is not a count of characters or a price.
+The provider passes it on as `usage.credits`, which
 [telemetry integrations](/docs/ai-sdk-core/telemetry) receive. The header is
 also available in `result.responses[0].headers`.
 
@@ -757,13 +759,13 @@ internally, but only returns timestamp segments when `includeTimestamps` is also
 enabled. `filterBackgroundAudio` cannot be combined with either option.
 
 `result.language` is the language of the last committed transcript. With
-`includeTimestamps` or `includeLanguageDetection`, each committed transcript is
+`includeLanguageDetection`, the language of each committed transcript is
 returned in `providerMetadata.elevenlabs.committedTranscriptsWithTimestamps`
-when the stream finishes, as entries with `text` and `language_code`. Use
-`language_code` for audio in more than one language; it is `null` without
-`includeLanguageDetection`. With `includeTimestamps`, each entry also has
-`words`, which preserve each token's native `start`, `end`, `type`, `logprob`,
-and `characters`.
+when the stream finishes, as entries with `text` and `language_code`. Use it for
+audio in more than one language. Word timing is returned as `segments`; to read
+each word's native `type`, `logprob`, and `characters`, set
+`includeRawChunks: true` and read the `committed_transcript_with_timestamps`
+events from the `raw` parts.
 
 The finish metadata also contains `sessionId`, the ElevenLabs session id, and
 `warnings`, the warnings ElevenLabs sent during the session, if any.
@@ -774,7 +776,10 @@ When ElevenLabs reports an error on the realtime connection, the stream fails
 with an `APICallError` whose message is the ElevenLabs error message.
 `error.data.message_type` is the ElevenLabs error type, such as `auth_error`,
 `invalid_request`, `quota_exceeded`, or `rate_limited`. `error.isRetryable` is
-`true` for `rate_limited`, `queue_overflow`, and `resource_exhausted`.
+`true` for the capacity errors `rate_limited`, `queue_overflow`, and
+`resource_exhausted`, and for the server errors `transcriber_error` and `error`.
+`streamTranscription` does not retry on its own, so use it to decide whether to
+start a new session.
 
 ```ts
 import { APICallError } from 'ai';
@@ -895,6 +900,12 @@ After the audio input ends, the stream waits up to 5 seconds for the events
 that follow the final committed transcript before it finishes. With `diarize`,
 it waits the full 5 seconds, because ElevenLabs can send a `speakers_merged`
 event at any point in the session.
+
+The provider holds these entries for the whole session and returns them in the
+single `finish` part, so its size grows with the length of the session. The
+words in `diarizedTranscripts` omit ElevenLabs' per-character `characters`
+timing. For long sessions, or to process the events as they arrive, set
+`includeRawChunks: true` and read the `raw` parts instead.
 
 ### Model Capabilities
 
