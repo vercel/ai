@@ -206,6 +206,49 @@ const DEFERRED_TOOL_EVENT_TYPE = 'harness:claude-code-deferred-tool';
 const DEFERRED_TOOL_DONE_EVENT_TYPE = 'harness:claude-code-deferred-tool-done';
 
 /**
+ * Type of the adapter event that records live non-ambient background tasks
+ * that were terminated when a Claude Code query closed.
+ */
+const BACKGROUND_TASKS_KILLED_EVENT_TYPE =
+  'harness:claude-code-background-tasks-killed';
+
+/**
+ * Snapshot of a live non-ambient background task reported by Claude Code's
+ * `background_tasks_changed` system message.
+ */
+type LiveBackgroundTask = {
+  /**
+   * Identifier of the background task.
+   */
+  taskId: string;
+
+  /**
+   * Kind of background task (e.g. `local_bash`, `local_agent`).
+   */
+  taskType: string;
+
+  /**
+   * Human-readable description of the background task.
+   */
+  description: string;
+
+  /**
+   * Subagent type when the task is a `local_agent`.
+   */
+  subagentType?: string;
+
+  /**
+   * Identifier of the parent task that launched this task, if any.
+   */
+  parentTaskId?: string;
+
+  /**
+   * Identifier of the specific run of this task, if provided.
+   */
+  runId?: string;
+};
+
+/**
  * Result Claude Code gets for a call of a subagent that waits for approval,
  * since Claude Code cannot defer calls of subagents.
  */
@@ -319,6 +362,12 @@ export type ClaudeCodeDriveOptions = {
   forwardSubagentText?: boolean;
 
   /**
+   * Enables Claude Code background tasks and keeps the drive open while
+   * non-ambient background tasks are running. Defaults to `false`.
+   */
+  backgroundTasks?: boolean;
+
+  /**
    * Additional environment variables for the sandbox `claude` process.
    */
   env?: Readonly<Record<string, string>>;
@@ -367,6 +416,8 @@ export class ClaudeCodeDrive {
 
   private readonly forwardSubagentText: boolean | undefined;
 
+  private readonly backgroundTasks: boolean;
+
   private readonly env: Readonly<Record<string, string>> | undefined;
 
   /**
@@ -384,6 +435,12 @@ export class ClaudeCodeDrive {
   private query: Query | undefined;
 
   private process: SpawnedProcess | undefined;
+
+  private currentTurnKey: string | undefined;
+
+  private liveBackgroundTasks: LiveBackgroundTask[] = [];
+
+  private killedTasksReport: Promise<void> = Promise.resolve();
 
   /**
    * Whether a call of one of the app's own tools waits for approval, so that
@@ -475,6 +532,7 @@ export class ClaudeCodeDrive {
     this.excludeDynamicSections = options.excludeDynamicSections;
     this.agentProgressSummaries = options.agentProgressSummaries;
     this.forwardSubagentText = options.forwardSubagentText;
+    this.backgroundTasks = options.backgroundTasks === true;
     this.env = options.env != null ? { ...options.env } : undefined;
   }
 
@@ -529,11 +587,92 @@ export class ClaudeCodeDrive {
    * Ends the running query and its input.
    */
   private closeQuery(): void {
+    void this.reportKilledBackgroundTasks();
     this.input?.close();
     this.input = undefined;
     this.queryAbortController.abort();
     this.query?.close();
     this.query = undefined;
+  }
+
+  /**
+   * Reason the current query closed before live background tasks drained.
+   */
+  private getTeardownReason():
+    | 'stopped'
+    | 'yielded'
+    | 'cancelled'
+    | 'suspended'
+    | 'closed' {
+    if (this.context.stopAbortSignal.aborted) return 'stopped';
+    if (this.context.yieldAbortSignal.aborted) return 'yielded';
+    if (this.cancelled) return 'cancelled';
+    if (this.suspended) return 'suspended';
+    return 'closed';
+  }
+
+  /**
+   * Reports live non-ambient background tasks that are being terminated by
+   * query teardown so callers and durable logs observe the loss instead of
+   * silently dropping them. Clears the live set first so repeated teardown
+   * calls emit at most once.
+   */
+  private reportKilledBackgroundTasks(): Promise<void> {
+    if (this.liveBackgroundTasks.length === 0) {
+      return this.killedTasksReport;
+    }
+    const killedTasks = this.liveBackgroundTasks;
+    this.liveBackgroundTasks = [];
+    const reason = this.getTeardownReason();
+    const turnKey = this.currentTurnKey;
+
+    this.context.unsafeEmit({
+      type: 'raw',
+      rawValue: {
+        type: 'system',
+        subtype: 'background_tasks_killed',
+        reason,
+        tasks: killedTasks.map(task => ({
+          task_id: task.taskId,
+          task_type: task.taskType,
+          description: task.description,
+          ...(task.subagentType != null
+            ? { subagent_type: task.subagentType }
+            : undefined),
+          ...(task.parentTaskId != null
+            ? { parent_task_id: task.parentTaskId }
+            : undefined),
+          ...(task.runId != null ? { run_id: task.runId } : undefined),
+        })),
+      },
+    });
+
+    const report = this.context.log
+      .append({
+        type: BACKGROUND_TASKS_KILLED_EVENT_TYPE,
+        id: `background-tasks-killed:${turnKey ?? 'unknown'}:${randomUUID()}`,
+        data: {
+          ...(turnKey != null ? { turnKey } : undefined),
+          reason,
+          tasks: killedTasks.map(task => ({
+            taskId: task.taskId,
+            taskType: task.taskType,
+            description: task.description,
+            ...(task.subagentType != null
+              ? { subagentType: task.subagentType }
+              : undefined),
+            ...(task.parentTaskId != null
+              ? { parentTaskId: task.parentTaskId }
+              : undefined),
+            ...(task.runId != null ? { runId: task.runId } : undefined),
+          })),
+        },
+      })
+      .then(() => undefined)
+      .catch(() => undefined);
+
+    this.killedTasksReport = this.killedTasksReport.then(() => report);
+    return this.killedTasksReport;
   }
 
   /**
@@ -853,8 +992,14 @@ export class ClaudeCodeDrive {
       authentication,
       headers: context.headers,
     });
-    const environment =
-      this.env != null ? { ...this.env, ...authEnvironment } : authEnvironment;
+    const environment: Record<string, string> = Object.assign(
+      Object.create(null),
+      !this.backgroundTasks
+        ? { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' }
+        : undefined,
+      this.env,
+      authEnvironment,
+    );
     const sandboxHomeDir = await resolveSandboxHomeDir({
       sandbox: sandboxSession,
       abortSignal: context.stopAbortSignal,
@@ -889,12 +1034,19 @@ export class ClaudeCodeDrive {
     }
 
     const input = new ClaudeCodeInput();
+    const initialMessageUuids = new Set<string>();
     if (options.initialMessages != null) {
       for (const message of options.initialMessages) {
+        if (typeof message.uuid === 'string') {
+          initialMessageUuids.add(message.uuid);
+        }
         input.push(message);
       }
     }
+    let awaitingInitialResult = initialMessageUuids.size > 0;
     this.input = input;
+    this.currentTurnKey = turnKey;
+    this.liveBackgroundTasks = [];
 
     const stepToolUseIds = new Set<string>();
 
@@ -1055,6 +1207,7 @@ export class ClaudeCodeDrive {
       for await (const message of claudeQuery) {
         if (this.halted) return;
         this.trackSteer({ message });
+        this.trackBackgroundTasks({ message });
         await this.recordSessionId({ turnKey, message });
         if (onStart != null && message.type === 'assistant') {
           const started = onStart;
@@ -1202,7 +1355,22 @@ export class ClaudeCodeDrive {
           return;
         }
 
+        if (awaitingInitialResult) {
+          const echoed = resultEchoesMessage({
+            message,
+            uuids: initialMessageUuids,
+          });
+          if (!echoed && message.origin?.kind === 'task-notification') {
+            continue;
+          }
+          awaitingInitialResult = false;
+        }
+
         if ((message.queued_turn_count ?? 0) > 0) continue;
+
+        if (this.backgroundTasks && this.liveBackgroundTasks.length > 0) {
+          continue;
+        }
 
         this.acceptingSteers = false;
         await this.steerDeliveries;
@@ -1243,6 +1411,8 @@ export class ClaudeCodeDrive {
       if (!this.suspended) throw error;
       await finishOpenStep();
     } finally {
+      await this.reportKilledBackgroundTasks();
+      this.currentTurnKey = undefined;
       await mcp?.runtime.close();
       this.process = undefined;
       this.acceptingSteers = false;
@@ -1760,6 +1930,35 @@ export class ClaudeCodeDrive {
     ) {
       this.pushedSteers.set(message.command_uuid, true);
     }
+  }
+
+  /**
+   * Replaces the live set of non-ambient background tasks whenever Claude Code
+   * emits a `background_tasks_changed` level snapshot.
+   */
+  private trackBackgroundTasks(options: { message: SDKMessage }): void {
+    if (!this.backgroundTasks) return;
+    const { message } = options;
+    if (
+      message.type !== 'system' ||
+      message.subtype !== 'background_tasks_changed'
+    ) {
+      return;
+    }
+    this.liveBackgroundTasks = message.tasks
+      .filter(task => task.ambient !== true)
+      .map(task => ({
+        taskId: task.task_id,
+        taskType: task.task_type,
+        description: task.description,
+        ...(task.subagent_type != null
+          ? { subagentType: task.subagent_type }
+          : undefined),
+        ...(task.parent_task_id != null
+          ? { parentTaskId: task.parent_task_id }
+          : undefined),
+        ...(task.run_id != null ? { runId: task.run_id } : undefined),
+      }));
   }
 
   /**
@@ -2575,4 +2774,27 @@ async function loadClaudeCodeWorkDirResources(options: {
   }
 
   return resources;
+}
+
+/**
+ * Whether a successful result message echoes at least one of the UUIDs from
+ * the initial user messages sent for this query.
+ */
+function resultEchoesMessage(options: {
+  message: Extract<SDKMessage, { type: 'result'; subtype: 'success' }>;
+  uuids: ReadonlySet<string>;
+}): boolean {
+  const { message, uuids } = options;
+  if (
+    typeof message.user_message_uuid === 'string' &&
+    uuids.has(message.user_message_uuid)
+  ) {
+    return true;
+  }
+  if (Array.isArray(message.user_message_uuids)) {
+    return message.user_message_uuids.some(
+      uuid => typeof uuid === 'string' && uuids.has(uuid),
+    );
+  }
+  return false;
 }

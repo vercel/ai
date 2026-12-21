@@ -38,9 +38,16 @@ describe('createClaudeCode types', () => {
       excludeDynamicSections: true,
       agentProgressSummaries: true,
       forwardSubagentText: true,
+      backgroundTasks: true,
       env: { DEPLOYMENT_ENV: 'staging' },
     };
     expectTypeOf(createClaudeCode(settings)).toExtend<HarnessV2>();
+    expectTypeOf<ClaudeCodeHarnessSettings['backgroundTasks']>().toEqualTypeOf<
+      boolean | undefined
+    >();
+
+    // @ts-expect-error - backgroundTasks must be a boolean
+    createClaudeCode({ backgroundTasks: 'true' });
 
     // @ts-expect-error - invalid skillOverrides value
     createClaudeCode({ skillOverrides: { init: 'disabled' } });
