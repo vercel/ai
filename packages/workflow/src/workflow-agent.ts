@@ -2270,14 +2270,29 @@ export class WorkflowAgent<
     // receives the approval on the next call. The discriminator is sourced
     // from the original `tool-call` part (matching how core's stream-text.ts
     // decides), not from the response part which may be missing the flag.
-    const providerExecutedApprovalIds = new Set<string>(
-      [
-        ...collectedApprovals.approvedToolApprovals,
-        ...collectedApprovals.deniedToolApprovals,
-      ]
-        .filter(collected => collected.toolCall.providerExecuted === true)
-        .map(collected => collected.approvalResponse.approvalId),
-    );
+    const providerExecutedApprovalIds = new Set<string>();
+    for (const { toolCall, approvalResponse } of [
+      ...collectedApprovals.approvedToolApprovals,
+      ...collectedApprovals.deniedToolApprovals,
+    ]) {
+      // Routing and the approval policy must agree on the execution flag
+      // before any call from the batch can run.
+      const providerExecuted: unknown = toolCall.providerExecuted;
+      if (
+        providerExecuted !== undefined &&
+        typeof providerExecuted !== 'boolean'
+      ) {
+        throw new InvalidArgumentError({
+          parameter: 'messages',
+          value: typeof providerExecuted,
+          message:
+            'Tool call "providerExecuted" must be a boolean when provided.',
+        });
+      }
+      if (providerExecuted === true) {
+        providerExecutedApprovalIds.add(approvalResponse.approvalId);
+      }
+    }
 
     if (approvedToolApprovals.length > 0 || deniedToolApprovals.length > 0) {
       const _toolResultMessages: ModelMessage[] = [];
