@@ -1416,6 +1416,7 @@ class DefaultStreamTextResult<
 
   private readonly retention: StreamTextRetention;
   private streamClaimed = false;
+  private isStreamSettled = false;
   private internalConsumeStreamPromise: Promise<void> | undefined;
 
   constructor({
@@ -1835,6 +1836,8 @@ class DefaultStreamTextResult<
       },
 
       async flush(controller) {
+        self.isStreamSettled = true;
+
         // steering messages that are still waiting cannot be delivered anymore:
         steeringRun?.end(
           recordedSteps.length === 0 || recordedNoOutputError != null
@@ -2066,6 +2069,7 @@ class DefaultStreamTextResult<
           } else {
             steeringRun?.end('error');
             // an erroring stream skips the event processor flush:
+            self.isStreamSettled = true;
             await notifyStepError(wrapGatewayError(error));
             await telemetryDispatcher.onError?.({ callId, error });
             controller.error(error);
@@ -3778,7 +3782,7 @@ class DefaultStreamTextResult<
   }
 
   get steps() {
-    this.ensureStreamConsumed(this._steps);
+    this.ensureStreamConsumed();
 
     return this._steps.promise;
   }
@@ -3876,25 +3880,25 @@ class DefaultStreamTextResult<
   }
 
   get totalUsage() {
-    this.ensureStreamConsumed(this._totalUsage);
+    this.ensureStreamConsumed();
 
     return this._totalUsage.promise;
   }
 
   get finishReason() {
-    this.ensureStreamConsumed(this._finishReason);
+    this.ensureStreamConsumed();
 
     return this._finishReason.promise;
   }
 
   get rawFinishReason() {
-    this.ensureStreamConsumed(this._rawFinishReason);
+    this.ensureStreamConsumed();
 
     return this._rawFinishReason.promise;
   }
 
   get stoppedBy() {
-    this.ensureStreamConsumed(this._stoppedBy);
+    this.ensureStreamConsumed();
 
     return this._stoppedBy.promise;
   }
@@ -4006,10 +4010,10 @@ class DefaultStreamTextResult<
     }
   }
 
-  private ensureStreamConsumed(delayedPromise: DelayedPromise<unknown>): void {
+  private ensureStreamConsumed(): void {
     // when any of the promises are accessed, the stream is consumed
     // so it resolves without needing to consume the stream separately
-    if (!this.retention.replay || !delayedPromise.isPending()) {
+    if (!this.retention.replay || this.isStreamSettled) {
       return;
     }
 
@@ -4025,11 +4029,13 @@ class DefaultStreamTextResult<
       await consumeStream({
         stream,
         onError: error => {
+          this.isStreamSettled = true;
           this.rejectResultPromises(error);
           options?.onError?.(error);
         },
       });
     } catch (error) {
+      this.isStreamSettled = true;
       this.rejectResultPromises(error);
       options?.onError?.(error);
     }

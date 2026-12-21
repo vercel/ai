@@ -8652,6 +8652,69 @@ describe('streamText', () => {
       });
       expect(onConsumeError).toHaveBeenCalledWith(streamError);
     });
+
+    it('should still deliver onAbort and telemetry onAbort when getters are first accessed after aborting an unread backpressured stream', async () => {
+      const teeSpy = vi.spyOn(ReadableStream.prototype, 'tee');
+      const abortController = new AbortController();
+      const onAbort = vi.fn();
+      const telemetryOnAbort = vi.fn();
+
+      try {
+        const result = streamText({
+          model: new MockLanguageModelV4({
+            doStream: async () => ({
+              stream: new ReadableStream({
+                start(controller) {
+                  controller.enqueue({ type: 'stream-start', warnings: [] });
+                  controller.enqueue({ type: 'text-start', id: '1' });
+                  for (let i = 0; i < 20; i++) {
+                    controller.enqueue({
+                      type: 'text-delta',
+                      id: '1',
+                      delta: 'x',
+                    });
+                  }
+                },
+              }),
+            }),
+          }),
+          prompt: 'test-input',
+          abortSignal: abortController.signal,
+          onAbort,
+          telemetry: { integrations: { onAbort: telemetryOnAbort } },
+        });
+
+        // Allow queued chunks to backpressure the unread stream before aborting.
+        await delay(20);
+        abortController.abort('cancelled');
+
+        const outcomes = await Promise.allSettled([
+          result.text,
+          result.usage,
+          result.finishReason,
+        ]);
+
+        expect(outcomes).toEqual([
+          { status: 'rejected', reason: 'cancelled' },
+          { status: 'rejected', reason: 'cancelled' },
+          { status: 'rejected', reason: 'cancelled' },
+        ]);
+
+        await vi.waitFor(() => {
+          expect(onAbort).toHaveBeenCalledOnce();
+          expect(telemetryOnAbort).toHaveBeenCalledOnce();
+        });
+        expect(onAbort).toHaveBeenCalledWith(
+          expect.objectContaining({ reason: 'cancelled' }),
+        );
+        expect(telemetryOnAbort).toHaveBeenCalledWith(
+          expect.objectContaining({ reason: 'cancelled' }),
+        );
+        expect(teeSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        teeSpy.mockRestore();
+      }
+    });
   });
 
   describe('multiple stream consumption', () => {
