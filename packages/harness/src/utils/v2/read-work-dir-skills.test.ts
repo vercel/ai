@@ -539,4 +539,43 @@ describe('readWorkDirSkills', () => {
       ],
     });
   });
+
+  test('matches NFD skill directory names against NFC frontmatter names while rejecting case mismatches', async () => {
+    const { sandboxSession } = createVirtualSandbox({
+      workDir: '/workspace/project',
+      files: {
+        '/workspace/project/.agents/skills/cafe\u0301/SKILL.md': [
+          '---',
+          'name: caf\u00e9',
+          'description: NFC frontmatter in NFD directory.',
+          '---',
+          '',
+          'Serve coffee.',
+        ].join('\n'),
+        '/workspace/project/.agents/skills/Deploy/SKILL.md': [
+          '---',
+          'name: deploy',
+          'description: Case mismatch should still be skipped.',
+          '---',
+          '',
+          'Skipped.',
+        ].join('\n'),
+      },
+    });
+
+    const skills = await readWorkDirSkills({
+      sandboxSession,
+      directoryPaths: ['.agents/skills'],
+    });
+
+    expect(skills).toEqual({
+      '.agents/skills': [
+        {
+          name: 'caf\u00e9',
+          description: 'NFC frontmatter in NFD directory.',
+          content: 'Serve coffee.',
+        },
+      ],
+    });
+  });
 });

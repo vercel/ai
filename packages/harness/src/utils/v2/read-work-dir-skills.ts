@@ -384,12 +384,13 @@ function parseSkillMarkdown(options: {
     return undefined;
   }
   const declaredName = metadata.name?.trim();
-  if (declaredName && declaredName !== options.folderName) {
+  const normalizedFolderName = options.folderName.normalize('NFC');
+  if (declaredName && declaredName.normalize('NFC') !== normalizedFolderName) {
     return undefined;
   }
 
   return {
-    name: options.folderName,
+    name: declaredName ?? normalizedFolderName,
     description,
     content: body,
   };

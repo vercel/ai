@@ -189,6 +189,71 @@ describe('expandPolicyGlobPattern & matchPosixGlob', () => {
         caseInsensitive: true,
       }),
     ).toBe(true);
+
+    expect(
+      matchPosixGlob({
+        path: '/workspace/app/AGE\u200cNTS.md',
+        pattern: agentsGlob,
+        caseInsensitive: true,
+      }),
+    ).toBe(true);
+
+    expect(
+      matchPosixGlob({
+        path: '/workspace/app/.ag\u200cents/skills/x/SKILL.md',
+        pattern: '/**/.agents/**',
+        caseInsensitive: true,
+      }),
+    ).toBe(true);
+
+    expect(
+      matchPosixGlob({
+        path: '/workspace/cafe\u0301/file.txt',
+        pattern: '/workspace/caf\u00e9/**',
+      }),
+    ).toBe(true);
+    expect(
+      matchPosixGlob({
+        path: '/workspace/CAFE\u0301/file.txt',
+        pattern: '/workspace/caf\u00e9/**',
+      }),
+    ).toBe(false);
+  });
+
+  test('does not let NFKC folding turn fullwidth characters into glob wildcards or path separators', () => {
+    const fullwidthWorkDirGlob = expandPolicyGlobPattern({
+      pattern: '$WORKDIR/secret.txt',
+      workDir: '/workspace/a\uff0ab\uff0fc',
+    })!;
+    expect(
+      matchPosixGlob({
+        path: '/workspace/a\uff0ab\uff0fc/SECRET.TXT',
+        pattern: fullwidthWorkDirGlob,
+        caseInsensitive: true,
+      }),
+    ).toBe(true);
+    expect(
+      matchPosixGlob({
+        path: '/workspace/axb/c/SECRET.TXT',
+        pattern: fullwidthWorkDirGlob,
+        caseInsensitive: true,
+      }),
+    ).toBe(false);
+    expect(
+      matchPosixGlob({
+        path: '/workspace/axb\uff0fc/SECRET.TXT',
+        pattern: fullwidthWorkDirGlob,
+        caseInsensitive: true,
+      }),
+    ).toBe(false);
+
+    expect(
+      matchPosixGlob({
+        path: '/workspace/foo\uff0fAGENTS.md',
+        pattern: '/**/AGENTS.md',
+        caseInsensitive: true,
+      }),
+    ).toBe(false);
   });
 
   test('matches root, wildcards, and newlines without catastrophic backtracking', () => {
