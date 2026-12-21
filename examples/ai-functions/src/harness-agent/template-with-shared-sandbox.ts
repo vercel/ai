@@ -49,7 +49,6 @@ run(async () => {
   console.log('shared template identity:', template?.identity);
 
   const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
     ports: [4000],
     template,
   });
