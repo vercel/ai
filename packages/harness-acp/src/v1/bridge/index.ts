@@ -1,11 +1,11 @@
 import {
   HarnessBridgeCapabilityUnsupportedError,
-  isRecord,
   runBridge,
   type BridgeEvent,
   type BridgeTurn,
 } from '@ai-sdk/harness/bridge';
 import * as acp from '@agentclientprotocol/sdk';
+import { z } from 'zod/v4';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import { Readable, Writable } from 'node:stream';
@@ -815,17 +815,28 @@ async function ensureSession({
   return { initialHostToolCatalogRefreshRequired: tools.length > 0 };
 }
 
+const nativeQuestionParamsSchema = z.object({
+  toolCallId: z.string().optional(),
+  params: z
+    .object({
+      toolCallId: z.string().optional(),
+    })
+    .optional()
+    .catch(undefined),
+});
+
+const externalMcpServerConfigSchema = z.looseObject({
+  type: z.unknown().optional(),
+});
+
 function getNativeQuestionToolCallId({
   params,
 }: {
   params: unknown;
 }): string | undefined {
-  if (!isRecord(params)) return undefined;
-  if (typeof params.toolCallId === 'string') return params.toolCallId;
-  const nestedParams = params.params;
-  return isRecord(nestedParams) && typeof nestedParams.toolCallId === 'string'
-    ? nestedParams.toolCallId
-    : undefined;
+  const parsed = nativeQuestionParamsSchema.safeParse(params);
+  if (!parsed.success) return undefined;
+  return parsed.data.toolCallId ?? parsed.data.params?.toolCallId;
 }
 
 function createExternalMcpServers({
@@ -837,12 +848,14 @@ function createExternalMcpServers({
 }): acp.McpServer[] {
   if (mcpServers == null) return [];
   return Object.entries(mcpServers).map(([name, value]) => {
-    if (!isRecord(value)) {
+    const parsed = externalMcpServerConfigSchema.safeParse(value);
+    if (!parsed.success) {
       throw new Error(
         `ACP MCP server ${JSON.stringify(name)} must be configured with an object value.`,
       );
     }
-    if (value.type === 'acp') {
+    const config = parsed.data;
+    if (config.type === 'acp') {
       throw new HarnessBridgeCapabilityUnsupportedError({
         harnessId: bridgeType,
         message:
@@ -851,15 +864,15 @@ function createExternalMcpServers({
     }
     const mcpCapabilities = initialization.agentCapabilities?.mcpCapabilities;
     if (
-      (value.type === 'http' && mcpCapabilities?.http !== true) ||
-      (value.type === 'sse' && mcpCapabilities?.sse !== true)
+      (config.type === 'http' && mcpCapabilities?.http !== true) ||
+      (config.type === 'sse' && mcpCapabilities?.sse !== true)
     ) {
       throw new HarnessBridgeCapabilityUnsupportedError({
         harnessId: bridgeType,
-        message: `The ACP agent does not advertise support for ${value.type.toUpperCase()} MCP servers.`,
+        message: `The ACP agent does not advertise support for ${config.type.toUpperCase()} MCP servers.`,
       });
     }
-    return { ...value, name } as acp.McpServer;
+    return { ...config, name } as acp.McpServer;
   });
 }
 

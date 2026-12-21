@@ -2,7 +2,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { HarnessV1BridgeToolWire } from '@ai-sdk/harness';
-import { isRecord, type BridgeTurn } from '@ai-sdk/harness/bridge';
+import type { BridgeTurn } from '@ai-sdk/harness/bridge';
 import type {
   ACPHostToolMCPTransport,
   ACPV1Settings,
@@ -13,6 +13,11 @@ import {
   HOST_TOOL_MCP_ENDPOINT_PATH,
   type HostToolMCPHttpEndpoint,
 } from './host-tool-mcp-http';
+import {
+  hostToolRelayCatalogNextRequestSchema,
+  hostToolRelayCatalogSeenRequestSchema,
+  hostToolRelayInvokeRequestSchema,
+} from './host-tool-relay-protocol';
 
 type ToolResultPart = NonNullable<
   Awaited<ReturnType<BridgeTurn['requestToolResult']>>['toolResult']
@@ -299,17 +304,14 @@ async function handleCatalogNext({
   body: unknown;
   state: CatalogState;
 }): Promise<unknown> {
-  if (
-    !isRecord(body) ||
-    !Number.isSafeInteger(body.afterRevision) ||
-    (body.afterRevision as number) < 0
-  ) {
+  const parsed = hostToolRelayCatalogNextRequestSchema.safeParse(body);
+  if (!parsed.success) {
     throw new RelayRequestError({
       status: 400,
       message: 'Invalid host tool catalog poll request.',
     });
   }
-  const afterRevision = body.afterRevision as number;
+  const { afterRevision } = parsed.data;
   if (!state.closed && afterRevision >= state.revision) {
     await waitForCatalogChange({ state });
   }
@@ -328,18 +330,14 @@ function handleCatalogSeen({
   body: unknown;
   state: CatalogState;
 }): unknown {
-  if (
-    !isRecord(body) ||
-    !Number.isSafeInteger(body.revision) ||
-    (body.revision as number) < 1 ||
-    (body.revision as number) > state.revision
-  ) {
+  const parsed = hostToolRelayCatalogSeenRequestSchema.safeParse(body);
+  if (!parsed.success || parsed.data.revision > state.revision) {
     throw new RelayRequestError({
       status: 400,
       message: 'Invalid host tool catalog acknowledgment.',
     });
   }
-  acknowledgeCatalog({ state, revision: body.revision as number });
+  acknowledgeCatalog({ state, revision: parsed.data.revision });
   return { acknowledged: true };
 }
 
@@ -380,32 +378,28 @@ async function handleInvocation({
       message: 'No ACP prompt turn is active.',
     });
   }
-  if (
-    !isRecord(body) ||
-    typeof body.requestId !== 'string' ||
-    typeof body.toolName !== 'string' ||
-    !isRecord(body.input) ||
-    !Number.isSafeInteger(body.catalogRevision)
-  ) {
+  const parsed = hostToolRelayInvokeRequestSchema.safeParse(body);
+  if (!parsed.success) {
     throw new RelayRequestError({
       status: 400,
       message: 'Invalid host tool relay request.',
     });
   }
-  if (body.catalogRevision !== state.revision) {
+  const { requestId, toolName, input, catalogRevision } = parsed.data;
+  if (catalogRevision !== state.revision) {
     throw new RelayRequestError({
       status: 409,
       message:
-        `Host tool ${body.toolName} was invoked from stale catalog revision ` +
-        `${body.catalogRevision}; the active revision is ${state.revision}.`,
+        `Host tool ${toolName} was invoked from stale catalog revision ` +
+        `${catalogRevision}; the active revision is ${state.revision}.`,
     });
   }
-  const tool = state.tools.find(item => item.name === body.toolName);
+  const tool = state.tools.find(item => item.name === toolName);
   if (tool == null) {
     throw new RelayRequestError({
       status: 404,
       message:
-        `Host tool ${body.toolName} is not active in catalog revision ` +
+        `Host tool ${toolName} is not active in catalog revision ` +
         `${state.revision}.`,
     });
   }
@@ -413,7 +407,7 @@ async function handleInvocation({
   if (
     !(await turn.waitForToolCallAuthorization({
       toolName: tool.name,
-      input: body.input,
+      input,
     }))
   ) {
     throw new RelayRequestError({
@@ -427,13 +421,13 @@ async function handleInvocation({
     token: correlationToken,
     serverName,
     toolName: tool.name,
-    input: body.input,
+    input,
     order: nextInvocationOrder(),
   });
   turn.emitToolCall({
-    toolCallId: body.requestId,
+    toolCallId: requestId,
     toolName: tool.name,
-    input: body.input,
+    input,
   });
   let result: {
     output: unknown;
@@ -441,7 +435,7 @@ async function handleInvocation({
     toolResult?: ToolResultPart;
   };
   try {
-    result = await turn.requestToolResult(body.requestId);
+    result = await turn.requestToolResult(requestId);
   } catch (error) {
     turn.removeCorrelationInvocation({ token: correlationToken });
     throw error;
@@ -463,7 +457,7 @@ async function handleInvocation({
     }
   }
   turn.emitToolResult({
-    toolCallId: body.requestId,
+    toolCallId: requestId,
     toolName: tool.name,
     output: result.output,
     ...(result.isError ? { isError: true } : {}),

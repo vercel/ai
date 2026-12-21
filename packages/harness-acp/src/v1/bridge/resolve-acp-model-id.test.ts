@@ -136,6 +136,24 @@ describe('resolveACPModelId', () => {
     ).toBeUndefined();
   });
 
+  it('reads the config option matching the mapping path even when category is null', () => {
+    expect(
+      resolveACPModelId({
+        sessionState: {
+          configOptions: [
+            {
+              type: 'select',
+              id: 'model',
+              category: null,
+              currentValue: 'mapped-model',
+            },
+          ],
+        },
+        modelMapping: configOptionMapping,
+      }),
+    ).toBe('mapped-model');
+  });
+
   it('returns undefined for responses without model state', () => {
     expect(
       resolveACPModelId({
