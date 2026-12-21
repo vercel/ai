@@ -30,7 +30,7 @@
     "@cline/agents": "^0.2.2",
     "@cline/core": "^0.2.2",
     "@earendil-works/pi-coding-agent": "^1.7.0",
-    "@vercel/sandbox": "^3.0.0",
+    "@vercel/sandbox": "^5.0.0",
     "@xai-official/grok": "1.0.94",
     "ai": "workspace:*",
     "clsx": "^2.1.1",
