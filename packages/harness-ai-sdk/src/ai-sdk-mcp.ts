@@ -75,6 +75,11 @@ export type ResolvedAiSdkMcpTool = {
   readonly originalName: string;
 
   /**
+   * Whether this tool's server requested deferred loading behind tool search.
+   */
+  readonly deferLoading?: boolean;
+
+  /**
    * AI SDK `Tool` declaration without `execute` for `ToolLoopAgent`.
    */
   readonly declaration: Tool;
@@ -198,11 +203,17 @@ export function resolveAiSdkMcpTools(options: {
    * Built-in tool names declared on the harness (including `loadSkill`).
    */
   builtinToolNames: ReadonlySet<string>;
+
+  /**
+   * Configured MCP servers for the turn, used to read per-server `deferLoading`.
+   */
+  mcpServers?: HarnessV2TurnSettings['mcpServers'];
 }): ReadonlyMap<string, ResolvedAiSdkMcpTool> {
-  const { catalog, hostToolNames, builtinToolNames } = options;
+  const { catalog, hostToolNames, builtinToolNames, mcpServers } = options;
   const resolved = new Map<string, ResolvedAiSdkMcpTool>();
 
   for (const server of catalog.servers) {
+    const deferLoading = mcpServers?.[server.name]?.deferLoading === true;
     for (const entry of server.tools) {
       if (hostToolNames.has(entry.name)) {
         continue;
@@ -228,6 +239,7 @@ export function resolveAiSdkMcpTools(options: {
         name: entry.name,
         serverName: server.name,
         originalName: entry.originalName,
+        ...(deferLoading && { deferLoading: true }),
         declaration: {
           type: 'function',
           description: entry.definition.description,

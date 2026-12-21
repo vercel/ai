@@ -16,7 +16,9 @@ const INITIAL_ENV_CONTENT = 'API_KEY=original-secret-value\n';
 run(async () => {
   const agent = new HarnessAgent({
     auth: getHarnessAgentAuth(),
-    harness: createAiSdk({ tools: createAiSdkBuiltinTools() }),
+    harness: createAiSdk({
+      tools: createAiSdkBuiltinTools({ toolSearch: true }),
+    }),
     sandboxConfig: { workDir: '.' },
     builtinToolApprovalPolicy: {
       status: 'user-approval',

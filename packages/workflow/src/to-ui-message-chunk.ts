@@ -68,8 +68,20 @@ export function toUIMessageChunk(
       return undefined;
 
     default:
+      // Custom `data-*` parts are UI chunks that application code writes to
+      // the same workflow stream with `getWritable()`, from tools or from
+      // other steps. Core's `toUIMessageChunk` only knows model stream parts
+      // and throws on them, so they are forwarded unchanged here, matching
+      // `ToolLoopAgent` and `createUIMessageStream`.
+      if (isDataUIMessageChunk(part)) {
+        return part as unknown as UIMessageChunk;
+      }
       return coreToUIMessageChunk(part, options);
   }
+}
+
+function isDataUIMessageChunk(part: { type?: unknown }): boolean {
+  return typeof part.type === 'string' && part.type.startsWith('data-');
 }
 
 /**

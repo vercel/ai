@@ -1,5 +1,14 @@
 # @ai-sdk/revai
 
+## 3.0.97
+
+### Patch Changes
+
+- 38c0718: Allow callers to extend the transcription polling timeout with `providerOptions.revai.pollTimeoutMs`. The default remains 60 seconds.
+- Updated dependencies [645ac88]
+- Updated dependencies [e281018]
+  - @ai-sdk/provider-utils@5.0.97
+
 ## 3.0.96
 
 ### Patch Changes

@@ -129,6 +129,7 @@ import type {
 } from './language-model-events';
 import { text, type Output } from './output';
 import {
+  arrayRetryStarts,
   createArrayOutputChunk,
   createArrayStreamParser,
   type ArrayOutputSnapshot,
@@ -1686,6 +1687,7 @@ class DefaultStreamTextResult<
       });
     };
 
+    let nextChunkStartsRetry = false;
     const eventProcessor = new TransformStream<
       InternalEnrichedStreamPart<TOOLS, InferPartialOutput<OUTPUT>>,
       EnrichedStreamPart<TOOLS, InferPartialOutput<OUTPUT>>
@@ -1693,11 +1695,17 @@ class DefaultStreamTextResult<
       async transform(chunk, controller) {
         if (isStreamRetryBoundaryPart(chunk)) {
           const retryBoundary = chunk[streamRetryBoundarySymbol];
+          nextChunkStartsRetry = true;
           stepContentAccumulator.reset();
           recordedRequest = retryBoundary.request;
           recordedRequestMessages = retryBoundary.request.messages ?? [];
           recordedWarnings = retryBoundary.warnings;
           return;
+        }
+
+        if (nextChunkStartsRetry) {
+          arrayRetryStarts.add(chunk);
+          nextChunkStartsRetry = false;
         }
 
         const { part } = chunk;
@@ -2197,6 +2205,17 @@ class DefaultStreamTextResult<
 
       // initial tool execution step stream
       if (deniedToolApprovals.length > 0 || approvedToolApprovals.length > 0) {
+        const abortPreStepToolExecution = () => {
+          steeringRun?.end('aborted');
+          self.rejectResultPromises(abortSignal?.reason);
+          self.closeStream();
+        };
+
+        if (abortSignal?.aborted) {
+          abortPreStepToolExecution();
+          return;
+        }
+
         const {
           approvedToolApprovals: localApprovedToolApprovals,
           deniedToolApprovals: revalidationDeniedToolApprovals,
@@ -2212,7 +2231,13 @@ class DefaultStreamTextResult<
           runtimeContext,
           toolApprovalSecret: experimental_toolApprovalSecret,
           refineToolInput,
+          abortSignal,
         });
+
+        if (abortSignal?.aborted) {
+          abortPreStepToolExecution();
+          return;
+        }
 
         const localDeniedToolApprovals = [
           ...deniedToolApprovals.filter(
@@ -2374,6 +2399,11 @@ class DefaultStreamTextResult<
           }
         } finally {
           toolExecutionStepStreamController?.close();
+        }
+
+        if (abortSignal?.aborted) {
+          abortPreStepToolExecution();
+          return;
         }
       }
 
@@ -2579,6 +2609,7 @@ class DefaultStreamTextResult<
             tools: prepareToolSearch(stepActiveTools, {
               toolsContext,
               experimental_sandbox: stepSandbox,
+              messages: prepareStepResult?.messages ?? stepInputMessages,
             }),
             toolCallers: resolvedToolCallers,
           });

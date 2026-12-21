@@ -1,5 +1,23 @@
 # ai-sdk-playground
 
+## 0.0.12
+
+### Patch Changes
+
+- 5346838: Show a blurred, static example of a model comparison behind the playground sign-in card.
+- 37164b6: Show the selected team and the Switch Team button alongside the AI Gateway credit balance in the playground.
+- Updated dependencies [ea8c63b]
+- Updated dependencies [94bffe0]
+- Updated dependencies [ce6307f]
+- Updated dependencies [0d9be52]
+- Updated dependencies [56d8d1e]
+- Updated dependencies [61a6a13]
+- Updated dependencies [9224ff8]
+- Updated dependencies [4175d36]
+  - ai@7.1.16
+  - @ai-sdk/react@4.0.212
+  - @ai-sdk/gateway@4.0.177
+
 ## 0.0.11
 
 ### Patch Changes

@@ -4488,6 +4488,8 @@ describe('OpenAIResponsesLanguageModel', () => {
           providerOptions: { openai: { store: false } },
         });
 
+        expect(result.finishReason.unified).toBe('tool-calls');
+
         const clientToolSearchParts = result.content
           .filter(
             (
@@ -10815,6 +10817,10 @@ describe('OpenAIResponsesLanguageModel', () => {
         });
 
         const allParts = await convertReadableStreamToArray(stream);
+
+        expect(
+          allParts.find(part => part.type === 'finish')?.finishReason.unified,
+        ).toBe('tool-calls');
 
         const clientToolSearchParts = allParts
           .filter(

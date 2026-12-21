@@ -12,7 +12,9 @@ import { getWorld } from '@/lib/world';
  */
 export const agent = new HarnessAgent({
   id: 'ai-sdk-weather-tool-approval',
-  harness: createAiSdk({ tools: createAiSdkBuiltinTools() }),
+  harness: createAiSdk({
+    tools: createAiSdkBuiltinTools({ toolSearch: true }),
+  }),
   world: getWorld(),
   getSandboxSession,
   tools: { weather: weatherTool, addNote: addNoteTool },

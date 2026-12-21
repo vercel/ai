@@ -36,6 +36,10 @@ export class ArrayOutputSnapshot<ELEMENT> {
   }
 }
 
+// Retry boundaries are internal. Mark the next enriched chunk so each
+// element stream (including late readers) can restart its own counter.
+export const arrayRetryStarts = new WeakSet<object>();
+
 // Let the built-in element transform read the prefix directly without
 // exposing the growing array to custom transforms or partial output readers.
 const arrayOutputSnapshots = new WeakMap<

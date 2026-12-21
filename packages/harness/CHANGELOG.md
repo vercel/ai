@@ -1,5 +1,30 @@
 # @ai-sdk/harness
 
+## 2.0.9
+
+### Patch Changes
+
+- 714111f: Declare session starts and unfenced log writes as out of band so single-orchestrator Worlds accept them.
+- b3496db: Resume interrupted World response streams after the last complete chunk so long-running turns continue without duplicate records.
+- Updated dependencies [ea8c63b]
+- Updated dependencies [94bffe0]
+- Updated dependencies [ce6307f]
+- Updated dependencies [0d9be52]
+- Updated dependencies [645ac88]
+- Updated dependencies [56d8d1e]
+- Updated dependencies [61a6a13]
+- Updated dependencies [e281018]
+- Updated dependencies [9224ff8]
+- Updated dependencies [4175d36]
+  - ai@7.1.16
+  - @ai-sdk/provider-utils@5.0.97
+
+## 2.0.8
+
+### Patch Changes
+
+- 8dd6b7c: Quote skill descriptions when writing YAML frontmatter and disable Claude Code skill shell expansion so skills cannot bypass built-in tool approval policies.
+
 ## 2.0.7
 
 ### Patch Changes

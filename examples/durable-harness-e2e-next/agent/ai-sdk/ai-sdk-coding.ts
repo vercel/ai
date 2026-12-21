@@ -12,7 +12,9 @@ import {
 import { createGetSandboxSession } from '@/lib/sandbox';
 import { getWorld } from '@/lib/world';
 
-const harness = createAiSdk({ tools: createAiSdkBuiltinTools() });
+const harness = createAiSdk({
+  tools: createAiSdkBuiltinTools({ toolSearch: true }),
+});
 
 const sandboxConfig = {
   workDir: aiSdkSandboxWorkDir,
