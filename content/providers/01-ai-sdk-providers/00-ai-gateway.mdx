@@ -2117,7 +2117,8 @@ The following gateway provider options are available:
   Unified service tier intent. On supported provider paths, the gateway
   translates it into whichever per-provider option each provider expects, and
   overrides any tier also set in the per-provider options. `'fast'` is an alias
-  for `'priority'`. Leave unset for provider default. See the
+  for `'priority'`. When neither this nor a per-provider option sets a tier,
+  the provider default applies. See the
   [OpenAI](/providers/ai-sdk-providers/openai),
   [Google Generative AI](/providers/ai-sdk-providers/google),
   [Google Vertex AI](/providers/ai-sdk-providers/google-vertex),
