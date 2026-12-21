@@ -4,6 +4,44 @@ import { prepareTools } from './bedrock-prepare-tools';
 const ANTHROPIC_MODEL = 'anthropic.claude-sonnet-4-5-20250929-v1:0';
 
 describe('prepareTools', () => {
+  it('counts optional properties behind a strict tool root reference', async () => {
+    const inputSchema = {
+      $ref: '#/definitions/Lookup',
+      definitions: {
+        Lookup: {
+          type: 'object',
+          properties: Object.fromEntries(
+            Array.from({ length: 25 }, (_, i) => [
+              `field${i}`,
+              { type: 'string' as const },
+            ]),
+          ),
+          additionalProperties: false,
+        },
+      },
+    } as const;
+    const result = await prepareTools({
+      modelId: 'anthropic.claude-opus-5-6',
+      tools: [
+        {
+          type: 'function',
+          name: 'lookup',
+          providerOptions: { bedrock: { strict: true } },
+          inputSchema,
+        },
+      ],
+    });
+    expect(result.toolConfig.tools).toEqual([
+      { toolSpec: { name: 'lookup', inputSchema: { json: inputSchema } } },
+    ]);
+    expect(result.toolWarnings).toMatchObject([
+      {
+        setting: 'tools.lookup.strict',
+        details: expect.stringContaining('optional properties'),
+      },
+    ]);
+  });
+
   it('preserves a referenced dictionary when strict mode is requested', async () => {
     const inputSchema = {
       type: 'object',

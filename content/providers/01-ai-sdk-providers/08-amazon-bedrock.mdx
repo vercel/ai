@@ -238,9 +238,10 @@ available, but its invocation is not guaranteed by that fallback.
 Opus and Sonnet 5.6 use adaptive thinking and native structured output in
 `"auto"` mode for supported schemas. Set
 `providerOptions: { bedrock: { strict: true } }` on a function tool to
-enforce its schema. For dictionaries, other open objects, and recursive
-references, the provider warns and sends the original schema without strict
-mode for that tool. If enforcement fails, the provider reports
+enforce its schema. If the schema contains a dictionary or another open object,
+a recursive reference, or more than 10 optional properties in total, the provider
+warns and sends the original schema without strict mode for that tool.
+If enforcement fails, the provider reports
 `finishReason: 'error'` and withholds completed tool calls.
 
 In `"auto"` mode, Claude Sonnet 4.6 and Claude Haiku 4.5 use the JSON tool

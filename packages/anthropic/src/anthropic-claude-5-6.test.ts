@@ -199,6 +199,38 @@ describe('schema enforcement', () => {
   };
   const call = { type: 'tool_use', id: 'tool', name: 'lookup', input: {} };
 
+  it.each([10, 11, 25])(
+    'checks the strict tool limit with %i optional properties',
+    async count => {
+      const inputSchema = {
+        type: 'object',
+        properties: Object.fromEntries(
+          Array.from({ length: count }, (_, i) => [`field${i}`, item]),
+        ),
+        additionalProperties: false,
+      } as const;
+      respond();
+      const result = await model.doGenerate({
+        prompt,
+        tools: [{ ...tool, inputSchema }],
+      });
+      const [prepared] = (await server.calls[0].requestBodyJson).tools;
+      if (count === 10) {
+        expect(prepared.strict).toBe(true);
+        expect(result.warnings).toEqual([]);
+      } else {
+        expect(prepared.strict).toBeUndefined();
+        expect(prepared.input_schema).toEqual(inputSchema);
+        expect(result.warnings).toMatchObject([
+          {
+            setting: 'tools.lookup.strict',
+            details: expect.stringContaining('optional properties'),
+          },
+        ]);
+      }
+    },
+  );
+
   it.each([
     [
       'dictionary',

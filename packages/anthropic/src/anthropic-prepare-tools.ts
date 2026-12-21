@@ -10,7 +10,7 @@ import type {
 } from './anthropic-messages-api';
 import { CacheControlValidator } from './get-cache-control';
 import { sanitizeJsonSchema } from './sanitize-json-schema';
-import { supportsStrictToolSchema } from './supports-native-structured-output-schema';
+import { getStrictSchemaFallbackReason } from './supports-native-structured-output-schema';
 import { computerToolset_20260801ArgsSchema } from './tool/computer-toolset_20260801';
 import { textEditor_20250728ArgsSchema } from './tool/text-editor_20250728';
 import { webSearch_20250305ArgsSchema } from './tool/web-search_20250305';
@@ -26,12 +26,12 @@ export function prepareStrictToolSchema(
   tool: LanguageModelV2FunctionTool,
   warnings: LanguageModelV2CallWarning[],
 ) {
-  if (!supportsStrictToolSchema(tool.inputSchema)) {
+  const fallbackReason = getStrictSchemaFallbackReason(tool.inputSchema);
+  if (fallbackReason != null) {
     warnings.push({
       type: 'unsupported-setting',
       setting: `tools.${tool.name}.strict`,
-      details:
-        'The input schema contains an open object or a recursive reference. Using the original schema without strict mode.',
+      details: `${fallbackReason} Using the original schema without strict mode.`,
     });
     return undefined;
   }
