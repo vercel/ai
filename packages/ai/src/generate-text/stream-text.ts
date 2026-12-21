@@ -1416,6 +1416,7 @@ class DefaultStreamTextResult<
 
   private readonly retention: StreamTextRetention;
   private streamClaimed = false;
+  private internalConsumeStreamPromise: Promise<void> | undefined;
 
   constructor({
     retention,
@@ -3777,9 +3778,7 @@ class DefaultStreamTextResult<
   }
 
   get steps() {
-    // when any of the promises are accessed, the stream is consumed
-    // so it resolves without needing to consume the stream separately
-    if (this.retention.replay) this.consumeStream();
+    this.ensureStreamConsumed(this._steps);
 
     return this._steps.promise;
   }
@@ -3877,33 +3876,25 @@ class DefaultStreamTextResult<
   }
 
   get totalUsage() {
-    // when any of the promises are accessed, the stream is consumed
-    // so it resolves without needing to consume the stream separately
-    if (this.retention.replay) this.consumeStream();
+    this.ensureStreamConsumed(this._totalUsage);
 
     return this._totalUsage.promise;
   }
 
   get finishReason() {
-    // when any of the promises are accessed, the stream is consumed
-    // so it resolves without needing to consume the stream separately
-    if (this.retention.replay) this.consumeStream();
+    this.ensureStreamConsumed(this._finishReason);
 
     return this._finishReason.promise;
   }
 
   get rawFinishReason() {
-    // when any of the promises are accessed, the stream is consumed
-    // so it resolves without needing to consume the stream separately
-    if (this.retention.replay) this.consumeStream();
+    this.ensureStreamConsumed(this._rawFinishReason);
 
     return this._rawFinishReason.promise;
   }
 
   get stoppedBy() {
-    // when any of the promises are accessed, the stream is consumed
-    // so it resolves without needing to consume the stream separately
-    if (this.retention.replay) this.consumeStream();
+    this.ensureStreamConsumed(this._stoppedBy);
 
     return this._stoppedBy.promise;
   }
@@ -4015,9 +4006,21 @@ class DefaultStreamTextResult<
     }
   }
 
-  async consumeStream(options?: ConsumeStreamOptions): Promise<void> {
+  private ensureStreamConsumed(delayedPromise: DelayedPromise<unknown>): void {
+    // when any of the promises are accessed, the stream is consumed
+    // so it resolves without needing to consume the stream separately
+    if (!this.retention.replay || !delayedPromise.isPending()) {
+      return;
+    }
+
+    this.internalConsumeStreamPromise ??= this.consumeBaseStream();
+  }
+
+  private async consumeBaseStream(
+    options?: ConsumeStreamOptions,
+  ): Promise<void> {
     // A second consumer must not reject the first consumer's result promises.
-    const stream = this.stream;
+    const stream = this.teeStream();
     try {
       await consumeStream({
         stream,
@@ -4030,6 +4033,10 @@ class DefaultStreamTextResult<
       this.rejectResultPromises(error);
       options?.onError?.(error);
     }
+  }
+
+  async consumeStream(options?: ConsumeStreamOptions): Promise<void> {
+    await this.consumeBaseStream(options);
   }
 
   get experimental_partialOutputStream(): AsyncIterableStream<
