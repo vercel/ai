@@ -31,7 +31,10 @@ import {
   type HarnessReasoningLevelV2,
 } from '@ai-sdk/harness/utils';
 import type { JSONValue } from '@ai-sdk/provider';
-import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
+import type {
+  Experimental_SandboxSession as SandboxSession,
+  UserModelMessage,
+} from '@ai-sdk/provider-utils';
 import {
   query,
   type EffortLevel,
@@ -60,6 +63,7 @@ import { isClaudeCodeBuiltinToolName } from './claude-code-builtin-tools';
 import {
   createToolServer,
   fromClaudeCodeHostToolName,
+  getEndTurnHostToolNames,
   HOST_TOOL_SERVER_NAME,
   HostToolResults,
   toCallToolResult,
@@ -112,6 +116,21 @@ const PENDING_TOOL_EVENT_TYPE = 'harness:claude-code-pending-tool';
  * outcome of a pending tool call.
  */
 const PENDING_TOOL_DONE_EVENT_TYPE = 'harness:claude-code-pending-tool-done';
+
+/**
+ * Type of the adapter event that records resolved host tool outcomes from a
+ * turn that ended immediately on approval resume, so the next turn resuming
+ * the same Claude Code session can deliver them.
+ */
+const UNDELIVERED_TOOL_OUTCOME_EVENT_TYPE =
+  'harness:claude-code-undelivered-tool-outcome';
+
+/**
+ * Type of the adapter event that records that Claude Code received an
+ * undelivered host tool outcome on a subsequent turn.
+ */
+const UNDELIVERED_TOOL_OUTCOME_DONE_EVENT_TYPE =
+  'harness:claude-code-undelivered-tool-outcome-done';
 
 /**
  * Type of the adapter event that records a call of one of the app's own tools
@@ -743,13 +762,65 @@ export class ClaudeCodeDrive {
 
     const turn = this.context.log.getCurrentTurn();
     if (turn == null) return;
-    await this.runTurn({
+    await this.runNewTurn({
       turn,
-      initialMessages: createClaudeCodeUserMessages({
-        messages: submissions.map(submission => getMessage(submission)),
-        createUuid: randomUUID,
+      messages: submissions.map(submission => getMessage(submission)),
+    });
+  }
+
+  /**
+   * Starts a new Claude Code turn, prepending any unsent host tool outcomes
+   * from a prior turn that ended immediately on approval resume in the same
+   * session.
+   */
+  private async runNewTurn(options: {
+    turn: HarnessV2LogTurn;
+    messages: ReadonlyArray<UserModelMessage>;
+  }): Promise<void> {
+    const resume = this.getLatestSessionId();
+    const undeliveredOutcomes =
+      resume == null
+        ? []
+        : this.getUndeliveredToolOutcomes({ sessionId: resume });
+    const deferredOutcomeMessages =
+      undeliveredOutcomes.length === 0
+        ? []
+        : createClaudeCodeUserMessages({
+            messages: [
+              {
+                role: 'user',
+                content: undeliveredOutcomes
+                  .map(entry => entry.outcome)
+                  .join('\n\n'),
+                providerOptions: {
+                  claudeCode: { isSynthetic: true, clientComposed: true },
+                },
+              },
+            ],
+            createUuid: randomUUID,
+            shouldQuery: false,
+          });
+    await this.runTurn({
+      turn: options.turn,
+      initialMessages: [
+        ...deferredOutcomeMessages,
+        ...createClaudeCodeUserMessages({
+          messages: options.messages,
+          createUuid: randomUUID,
+        }),
+      ],
+      resume,
+      ...(undeliveredOutcomes.length > 0 && {
+        onStart: async () => {
+          for (const entry of undeliveredOutcomes) {
+            await this.context.log.append({
+              type: UNDELIVERED_TOOL_OUTCOME_DONE_EVENT_TYPE,
+              id: `undelivered-tool-outcome-done:${entry.id}`,
+              data: { id: entry.id },
+            });
+          }
+        },
       }),
-      resume: this.getLatestSessionId(),
     });
   }
 
@@ -774,13 +845,9 @@ export class ClaudeCodeDrive {
 
     const sessionId = this.getTurnSessionId({ turn });
     if (sessionId == null) {
-      await this.runTurn({
+      await this.runNewTurn({
         turn,
-        initialMessages: createClaudeCodeUserMessages({
-          messages: turn.submissions.map(submission => getMessage(submission)),
-          createUuid: randomUUID,
-        }),
-        resume: this.getLatestSessionId(),
+        messages: turn.submissions.map(submission => getMessage(submission)),
       });
       return;
     }
@@ -926,7 +993,12 @@ export class ClaudeCodeDrive {
       return;
     }
 
+    const settings = getTurnSettings({ turn, log: this.context.log });
+    const endTurnHostToolNames = getEndTurnHostToolNames({
+      tools: settings.activeTools,
+    });
     const outcomes: string[] = [];
+    let endedTurnByHostTool = false;
     for (const pendingTool of pendingTools) {
       const output = await this.context.executeHostTool({
         toolCallId: pendingTool.toolUseId,
@@ -937,7 +1009,45 @@ export class ClaudeCodeDrive {
         this.suspended = true;
         return;
       }
+      if (
+        endTurnHostToolNames.has(pendingTool.toolName) &&
+        output.type === 'result' &&
+        output.value.isError !== true
+      ) {
+        endedTurnByHostTool = true;
+      }
       outcomes.push(describePendingToolOutcome({ pendingTool, output }));
+    }
+    if (endedTurnByHostTool) {
+      await this.finishStep({
+        turnKey,
+        finishReason: { unified: 'stop', raw: undefined },
+        usage: createEmptyHarnessV2Usage(),
+      });
+      const outcomeId = `${turnKey}:${pendingTools
+        .map(tool => tool.toolUseId)
+        .join(',')}`;
+      await this.context.log.append({
+        type: UNDELIVERED_TOOL_OUTCOME_EVENT_TYPE,
+        id: `undelivered-tool-outcome:${outcomeId}`,
+        data: {
+          id: outcomeId,
+          sessionId,
+          outcome: outcomes.join('\n\n'),
+        },
+      });
+      for (const pendingTool of pendingTools) {
+        await this.context.log.append({
+          type: PENDING_TOOL_DONE_EVENT_TYPE,
+          id: `pending-tool-done:${pendingTool.toolUseId}`,
+          data: { toolUseId: pendingTool.toolUseId },
+        });
+      }
+      await this.finishTurn({
+        turn,
+        finishReason: { unified: 'stop', raw: undefined },
+      });
+      return;
     }
     if (this.hasUnfinishedStepForPendingTools({ turnKey, pendingTools })) {
       await this.finishStep({
@@ -1060,6 +1170,13 @@ export class ClaudeCodeDrive {
     this.liveBackgroundTasks = [];
 
     const stepToolUseIds = new Set<string>();
+    const endTurnHostToolNames = getEndTurnHostToolNames({
+      tools: settings.activeTools,
+    });
+    let endedTurnByHostTool = false;
+    let pendingNoQueryResults = (options.initialMessages ?? []).filter(
+      message => message.shouldQuery === false,
+    ).length;
 
     const hostToolResults = new HostToolResults();
     const translator = createClaudeCodeStreamPartTranslator({
@@ -1140,6 +1257,10 @@ export class ClaudeCodeDrive {
                 this.createPreToolUseHook({
                   turnKey,
                   hostToolResults,
+                  endTurnHostToolNames,
+                  onEndTurnHostToolSucceeded: () => {
+                    endedTurnByHostTool = true;
+                  },
                   mcp,
                   translator,
                   getStepToolUseCount: () => stepToolUseIds.size,
@@ -1220,6 +1341,13 @@ export class ClaudeCodeDrive {
         this.trackSteer({ message });
         this.trackBackgroundTasks({ message });
         await this.recordSessionId({ turnKey, message });
+        if (
+          message.type === 'assistant' &&
+          message.parent_tool_use_id == null
+        ) {
+          endedTurnByHostTool = false;
+          pendingNoQueryResults = 0;
+        }
         if (onStart != null && message.type === 'assistant') {
           const started = onStart;
           onStart = undefined;
@@ -1236,6 +1364,8 @@ export class ClaudeCodeDrive {
               await stopForHostTools();
               return;
             }
+            endedTurnByHostTool = false;
+            pendingNoQueryResults = 0;
             stepToolUseIds.clear();
             stepToolResultIds.clear();
             stepResponseEnded = false;
@@ -1377,6 +1507,11 @@ export class ClaudeCodeDrive {
           awaitingInitialResult = false;
         }
 
+        if (pendingNoQueryResults > 0) {
+          pendingNoQueryResults -= 1;
+          continue;
+        }
+
         if ((message.queued_turn_count ?? 0) > 0) continue;
 
         if (this.backgroundTasks && this.liveBackgroundTasks.length > 0) {
@@ -1393,12 +1528,17 @@ export class ClaudeCodeDrive {
 
         /*
          * A turn that ends with a call of the structured output tool stops
-         * with its output, though Claude Code reports a tool use.
+         * with its output, though Claude Code reports a tool use. Likewise,
+         * when a host tool with `endTurn: true` completes the turn on its
+         * `tool_result`, the step has already closed and there is no trailing
+         * assistant message, so the turn finishes with `stop`.
          */
         const finishReason: HarnessV2FinishReason =
           step?.structuredOutput === true
             ? { unified: 'stop', raw: step.stopReason }
-            : toHarnessFinishReason(step?.stopReason);
+            : endedTurnByHostTool
+              ? { unified: 'stop', raw: step?.stopReason }
+              : toHarnessFinishReason(step?.stopReason);
         await finishOpenStep(finishReason);
         await this.finishTurn({ turn, finishReason });
         return;
@@ -1470,6 +1610,8 @@ export class ClaudeCodeDrive {
   private createPreToolUseHook(options: {
     turnKey: string;
     hostToolResults: HostToolResults;
+    endTurnHostToolNames: ReadonlySet<string>;
+    onEndTurnHostToolSucceeded: () => void;
     mcp?: TurnMcp;
     translator: ClaudeCodeStreamPartTranslator;
     getStepToolUseCount: () => number;
@@ -1522,10 +1664,19 @@ export class ClaudeCodeDrive {
           });
           return deny(PENDING_TOOL_REASON);
         }
+        const endTurn = options.endTurnHostToolNames.has(hostToolName);
+        if (
+          endTurn &&
+          agentId == null &&
+          output.type === 'result' &&
+          output.value.isError !== true
+        ) {
+          options.onEndTurnHostToolSucceeded();
+        }
         options.hostToolResults.set({
           toolUseId,
           toolName: hostToolName,
-          result: toCallToolResult(output),
+          result: toCallToolResult({ output, endTurn }),
         });
         return allow();
       }
@@ -1555,7 +1706,7 @@ export class ClaudeCodeDrive {
           result:
             output.type === 'result'
               ? toMcpCallToolResult(output.value)
-              : toCallToolResult(output),
+              : toCallToolResult({ output }),
         });
         return allow();
       }
@@ -1818,6 +1969,41 @@ export class ClaudeCodeDrive {
       }
     }
     return [...pending.values()];
+  }
+
+  /**
+   * Returns unsent host tool outcome messages recorded when a prior turn ended
+   * immediately on approval resume for `sessionId`.
+   */
+  private getUndeliveredToolOutcomes(options: {
+    sessionId: string;
+  }): Array<{ id: string; outcome: string }> {
+    const { log } = this.context;
+    const done = new Set(
+      log
+        .getAdapterEvents({ type: UNDELIVERED_TOOL_OUTCOME_DONE_EVENT_TYPE })
+        .map(event => (event.data as { id?: unknown }).id),
+    );
+    const undelivered: Array<{ id: string; outcome: string }> = [];
+    for (const event of log.getAdapterEvents({
+      type: UNDELIVERED_TOOL_OUTCOME_EVENT_TYPE,
+    })) {
+      const data = event.data as {
+        id?: unknown;
+        sessionId?: unknown;
+        outcome?: unknown;
+      };
+      if (
+        typeof data.id !== 'string' ||
+        typeof data.outcome !== 'string' ||
+        data.sessionId !== options.sessionId ||
+        done.has(data.id)
+      ) {
+        continue;
+      }
+      undelivered.push({ id: data.id, outcome: data.outcome });
+    }
+    return undelivered;
   }
 
   /**
@@ -2337,12 +2523,13 @@ function describePendingToolOutcome(options: {
       return `${call} It was not run again, so it may or may not have taken effect. Check whether it did before you call the tool again.`;
     }
     const partialText = formatCallToolContent(
-      toCallToolResult({ type: 'result', value: output.partial }).content,
+      toCallToolResult({ output: { type: 'result', value: output.partial } })
+        .content,
     );
     return `${call} It was not run again, so it may or may not have taken effect. Its last partial output before interruption was:\n${partialText}\nCheck whether it took effect before you call the tool again.`;
   }
   const ran = pendingTool.waited ? 'It then ran' : 'It then ran again';
-  const result = toCallToolResult(output);
+  const result = toCallToolResult({ output });
   const text = formatCallToolContent(result.content);
   return result.isError === true
     ? `${call} ${ran} and failed:\n${text}\nThis is the outcome of that call, so do not call it again just to retry it.`

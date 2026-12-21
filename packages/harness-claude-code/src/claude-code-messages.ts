@@ -126,6 +126,12 @@ function createClaudeCodeUserMessage(options: {
    * slash-command dispatch.
    */
   clientComposed?: boolean;
+
+  /**
+   * When `false`, appends the message to Claude Code's transcript without
+   * triggering an assistant turn.
+   */
+  shouldQuery?: boolean;
 }): SDKUserMessage {
   const message: SDKUserMessage = {
     type: 'user',
@@ -141,6 +147,9 @@ function createClaudeCodeUserMessage(options: {
   }
   if (options.clientComposed === true) {
     message.client_composed = true;
+  }
+  if (options.shouldQuery === false) {
+    message.shouldQuery = false;
   }
   return message;
 }
@@ -167,6 +176,12 @@ export function createClaudeCodeUserMessages(options: {
    * Whether the messages steer the running turn.
    */
   steer?: boolean;
+
+  /**
+   * When `false`, appends the messages to Claude Code's transcript without
+   * triggering an assistant turn.
+   */
+  shouldQuery?: boolean;
 }): SDKUserMessage[] {
   const groups: Array<{
     options: ClaudeCodeUserMessageProviderOptions;
@@ -197,6 +212,7 @@ export function createClaudeCodeUserMessages(options: {
       steer: options.steer,
       isSynthetic: group.options.isSynthetic,
       clientComposed: group.options.clientComposed,
+      shouldQuery: options.shouldQuery,
     }),
   );
 }

@@ -3988,6 +3988,7 @@ async function createTurnSettings(options: {
       description?: string;
       inputSchema?: JSONSchema7;
       deferLoading?: boolean;
+      providerOptions?: HarnessV2ProviderOptions;
     } = { name };
     if (typeof tool.description === 'string') {
       spec.description = tool.description;
@@ -4001,6 +4002,13 @@ async function createTurnSettings(options: {
     }
     if (tool.deferLoading === true) {
       spec.deferLoading = true;
+    }
+    const toolProviderOptions = validateAndCloneToolProviderOptions({
+      toolName: name,
+      providerOptions: tool.providerOptions,
+    });
+    if (toolProviderOptions !== undefined) {
+      spec.providerOptions = toolProviderOptions;
     }
     activeTools.push(spec);
   }
@@ -4444,6 +4452,40 @@ function validateAndCloneProviderOptions(options: {
     if (Array.isArray(value) || !isJSONObject(value)) {
       throw new Error(
         `HarnessAgent: \`providerOptions.${namespace}\` must be an object.`,
+      );
+    }
+    normalized[namespace] = structuredClone(value);
+  }
+  return normalized;
+}
+
+/**
+ * Validates and deep-clones tool-level `providerOptions` without gating on
+ * `harness.capabilities.providerOptions`, which governs turn-level model
+ * request options.
+ */
+function validateAndCloneToolProviderOptions(options: {
+  toolName: string;
+  providerOptions?: unknown;
+}): HarnessV2ProviderOptions | undefined {
+  const { toolName, providerOptions } = options;
+  if (providerOptions === undefined) return undefined;
+  if (Array.isArray(providerOptions) || !isJSONObject(providerOptions)) {
+    throw new Error(
+      `HarnessAgent: tool '${toolName}' \`providerOptions\` must be an object.`,
+    );
+  }
+  const definedEntries = Object.entries(providerOptions).filter(
+    ([, value]) => value !== undefined,
+  );
+  if (definedEntries.length === 0) {
+    return undefined;
+  }
+  const normalized = Object.create(null) as Record<string, JSONObject>;
+  for (const [namespace, value] of definedEntries) {
+    if (Array.isArray(value) || !isJSONObject(value)) {
+      throw new Error(
+        `HarnessAgent: tool '${toolName}' \`providerOptions.${namespace}\` must be an object.`,
       );
     }
     normalized[namespace] = structuredClone(value);

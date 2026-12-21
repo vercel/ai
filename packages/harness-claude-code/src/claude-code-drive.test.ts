@@ -3159,6 +3159,441 @@ describe('ClaudeCodeDrive', () => {
     ]);
   });
 
+  test('attaches _meta claude/endTurn on successful endTurn host tools and finishes the turn with stop', async () => {
+    const endTurnSettings: HarnessV2TurnSettings = {
+      skills: [],
+      activeTools: [
+        {
+          name: 'handoff',
+          inputSchema: { type: 'object' },
+          providerOptions: { claudeCode: { endTurn: true } },
+        },
+      ],
+    };
+    const { context } = createContext({
+      submissions: [
+        prompt({
+          id: 'p1',
+          text: 'Hand off to human.',
+          turnSettings: endTurnSettings,
+        }),
+      ],
+    });
+    vi.mocked(context.executeHostTool).mockResolvedValue({
+      type: 'result',
+      value: { raw: { handedOff: true } },
+    } as never);
+
+    let toolResult: unknown;
+    scriptQuery(async function* (options) {
+      yield sessionMessage('session-1');
+      yield streamEvent({
+        type: 'message_start',
+        message: {
+          usage: { input_tokens: 10, output_tokens: 5 },
+        },
+      });
+      yield streamEvent({
+        type: 'content_block_start',
+        index: 0,
+        content_block: {
+          type: 'tool_use',
+          id: 'toolu_1',
+          name: 'mcp__harness__handoff',
+          input: {},
+        },
+      });
+      yield streamEvent({
+        type: 'message_delta',
+        delta: { stop_reason: 'tool_use' },
+        usage: { output_tokens: 5 },
+      });
+      yield streamEvent({ type: 'message_stop' });
+      await callHook({
+        options,
+        name: 'PreToolUse',
+        input: {
+          tool_name: 'mcp__harness__handoff',
+          tool_use_id: 'toolu_1',
+          tool_input: { reason: 'done' },
+        },
+      });
+      const servers = options.mcpServers as Record<
+        string,
+        { instance: McpServer }
+      >;
+      const server = servers.harness.instance;
+      const [clientTransport, serverTransport] =
+        InMemoryTransport.createLinkedPair();
+      await server.connect(serverTransport);
+      const client = new Client({ name: 'test', version: '1.0.0' });
+      await client.connect(clientTransport);
+      toolResult = await client.callTool({
+        name: 'handoff',
+        arguments: { reason: 'done' },
+        _meta: { 'claudecode/toolUseId': 'toolu_1' },
+      });
+      await client.close();
+      yield {
+        type: 'user',
+        parent_tool_use_id: null,
+        message: {
+          role: 'user',
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: 'toolu_1',
+              content: '{"handedOff":true}',
+            },
+          ],
+        },
+      };
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    expect(toolResult).toEqual({
+      content: [{ type: 'text', text: '{"handedOff":true}' }],
+      isError: false,
+      _meta: { 'claude/endTurn': true },
+    });
+    expect(context.finishStep).toHaveBeenCalledOnce();
+    expect(context.finishStep).toHaveBeenCalledWith(
+      expect.objectContaining({
+        finishReason: { unified: 'tool-calls', raw: 'tool_use' },
+      }),
+    );
+    expect(context.finishTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        finishReason: { unified: 'stop', raw: undefined },
+      }),
+    );
+  });
+
+  test('does not attach _meta claude/endTurn when an endTurn host tool returns an error result', async () => {
+    const endTurnSettings: HarnessV2TurnSettings = {
+      skills: [],
+      activeTools: [
+        {
+          name: 'handoff',
+          inputSchema: { type: 'object' },
+          providerOptions: { claudeCode: { endTurn: true } },
+        },
+      ],
+    };
+    const { context } = createContext({
+      submissions: [
+        prompt({
+          id: 'p1',
+          text: 'Hand off to human.',
+          turnSettings: endTurnSettings,
+        }),
+      ],
+    });
+    vi.mocked(context.executeHostTool).mockResolvedValue({
+      type: 'result',
+      value: { raw: { message: 'missing target' }, isError: true },
+    } as never);
+
+    let toolResult: unknown;
+    scriptQuery(async function* (options) {
+      yield sessionMessage('session-1');
+      await callHook({
+        options,
+        name: 'PreToolUse',
+        input: {
+          tool_name: 'mcp__harness__handoff',
+          tool_use_id: 'toolu_1',
+          tool_input: {},
+        },
+      });
+      const servers = options.mcpServers as Record<
+        string,
+        { instance: McpServer }
+      >;
+      const server = servers.harness.instance;
+      const [clientTransport, serverTransport] =
+        InMemoryTransport.createLinkedPair();
+      await server.connect(serverTransport);
+      const client = new Client({ name: 'test', version: '1.0.0' });
+      await client.connect(clientTransport);
+      toolResult = await client.callTool({
+        name: 'handoff',
+        arguments: {},
+        _meta: { 'claudecode/toolUseId': 'toolu_1' },
+      });
+      await client.close();
+      yield* textResponse('Could not hand off.');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    expect(toolResult).toEqual({
+      content: [{ type: 'text', text: '{"message":"missing target"}' }],
+      isError: true,
+    });
+    expect(context.finishTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        finishReason: { unified: 'stop', raw: 'end_turn' },
+      }),
+    );
+  });
+
+  test('short-circuits turn completion when a suspended endTurn host tool succeeds on resume', async () => {
+    const endTurnSettings: HarnessV2TurnSettings = {
+      skills: [],
+      activeTools: [
+        {
+          name: 'handoff',
+          inputSchema: { type: 'object' },
+          providerOptions: { claudeCode: { endTurn: true } },
+        },
+      ],
+    };
+    const promptSubmission = prompt({
+      id: 'p1',
+      text: 'Hand off to human.',
+      turnSettings: endTurnSettings,
+    });
+    const { context, adapterEvents } = createContext({
+      submissions: [promptSubmission],
+      turns: [{ submissions: [promptSubmission] }],
+      adapterEvents: [
+        {
+          type: 'harness:claude-code-session',
+          id: 'session:p1:session-1',
+          data: { turnKey: 'p1', sessionId: 'session-1' },
+        },
+        {
+          type: 'harness:claude-code-pending-tool',
+          id: 'pending-tool:toolu_1',
+          data: {
+            turnKey: 'p1',
+            toolUseId: 'toolu_1',
+            toolName: 'handoff',
+            input: { reason: 'done' },
+          },
+        },
+        {
+          type: 'harness:claude-code-step',
+          id: 'step:p1:0',
+          data: {
+            turnKey: 'p1',
+            stepNumber: 0,
+            usage: {
+              inputTokens: { total: 10 },
+              outputTokens: { total: 5 },
+            },
+          },
+        },
+      ],
+    });
+    vi.mocked(context.executeHostTool).mockResolvedValue({
+      type: 'result',
+      value: { raw: { handedOff: true } },
+    } as never);
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    expect(queryMock).not.toHaveBeenCalled();
+    expect(context.finishStep).toHaveBeenCalledWith(
+      expect.objectContaining({
+        finishReason: { unified: 'stop', raw: undefined },
+      }),
+    );
+    expect(
+      adapterEvents.find(
+        event => event.type === 'harness:claude-code-pending-tool-done',
+      )?.data,
+    ).toEqual({ toolUseId: 'toolu_1' });
+    expect(
+      adapterEvents.find(
+        event => event.type === 'harness:claude-code-undelivered-tool-outcome',
+      )?.data,
+    ).toEqual({
+      id: 'p1:toolu_1',
+      sessionId: 'session-1',
+      outcome: expect.stringContaining('{"handedOff":true}'),
+    });
+    expect(context.finishTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        finishReason: { unified: 'stop', raw: undefined },
+      }),
+    );
+  });
+
+  test('delivers preserved endTurn tool outcomes on the next user turn in the same session and marks them done', async () => {
+    const endTurnSettings: HarnessV2TurnSettings = {
+      skills: [],
+      activeTools: [
+        {
+          name: 'handoff',
+          inputSchema: { type: 'object' },
+          providerOptions: { claudeCode: { endTurn: true } },
+        },
+      ],
+    };
+    const prompt1 = prompt({
+      id: 'p1',
+      text: 'Hand off to human.',
+      turnSettings: endTurnSettings,
+    });
+    const prompt2 = prompt({
+      id: 'p2',
+      text: 'Who did you hand off to?',
+      turnSettings: endTurnSettings,
+    });
+    const { context, adapterEvents } = createContext({
+      submissions: [prompt1, prompt2],
+      turns: [{ submissions: [prompt1] }],
+      adapterEvents: [
+        {
+          type: 'harness:claude-code-session',
+          id: 'session:p1:session-1',
+          data: { turnKey: 'p1', sessionId: 'session-1' },
+        },
+        {
+          type: 'harness:claude-code-pending-tool',
+          id: 'pending-tool:toolu_1',
+          data: {
+            turnKey: 'p1',
+            toolUseId: 'toolu_1',
+            toolName: 'handoff',
+            input: { target: 'billing' },
+          },
+        },
+        {
+          type: 'harness:claude-code-step',
+          id: 'step:p1:0',
+          data: {
+            turnKey: 'p1',
+            stepNumber: 0,
+            usage: {
+              inputTokens: { total: 10 },
+              outputTokens: { total: 5 },
+            },
+          },
+        },
+      ],
+    });
+    vi.mocked(context.executeHostTool).mockResolvedValue({
+      type: 'result',
+      value: { raw: { handedOff: true, target: 'billing' } },
+    } as never);
+
+    const receivedPrompts: unknown[] = [];
+    scriptQuery(async function* (_options, queryPrompt) {
+      const messages = queryPrompt[Symbol.asyncIterator]();
+      receivedPrompts.push((await messages.next()).value);
+      yield result();
+      receivedPrompts.push((await messages.next()).value);
+      yield {
+        type: 'assistant',
+        parent_tool_use_id: null,
+        message: {
+          content: [{ type: 'text', text: 'I handed off to billing.' }],
+        },
+      } as SDKMessage;
+      yield* textResponse('I handed off to billing.');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    expect(queryMock).toHaveBeenCalledOnce();
+    expect(receivedPrompts).toHaveLength(2);
+    expect(receivedPrompts[0]).toMatchObject({
+      isSynthetic: true,
+      client_composed: true,
+      shouldQuery: false,
+      message: {
+        role: 'user',
+        content: expect.stringContaining(
+          '{"handedOff":true,"target":"billing"}',
+        ),
+      },
+    });
+    expect(receivedPrompts[1]).toMatchObject({
+      message: {
+        role: 'user',
+        content: 'Who did you hand off to?',
+      },
+    });
+    expect(
+      (receivedPrompts[1] as { isSynthetic?: boolean }).isSynthetic,
+    ).toBeUndefined();
+    expect(
+      (receivedPrompts[1] as { client_composed?: boolean }).client_composed,
+    ).toBeUndefined();
+    expect(
+      (receivedPrompts[1] as { shouldQuery?: boolean }).shouldQuery,
+    ).toBeUndefined();
+    expect(
+      adapterEvents.find(
+        event =>
+          event.type === 'harness:claude-code-undelivered-tool-outcome-done',
+      )?.data,
+    ).toEqual({ id: 'p1:toolu_1' });
+  });
+
+  test('resumes Claude Code when a suspended endTurn host tool is denied on resume', async () => {
+    const endTurnSettings: HarnessV2TurnSettings = {
+      skills: [],
+      activeTools: [
+        {
+          name: 'handoff',
+          inputSchema: { type: 'object' },
+          providerOptions: { claudeCode: { endTurn: true } },
+        },
+      ],
+    };
+    const promptSubmission = prompt({
+      id: 'p1',
+      text: 'Hand off to human.',
+      turnSettings: endTurnSettings,
+    });
+    const { context } = createContext({
+      submissions: [promptSubmission],
+      turns: [{ submissions: [promptSubmission] }],
+      adapterEvents: [
+        {
+          type: 'harness:claude-code-session',
+          id: 'session:p1:session-1',
+          data: { turnKey: 'p1', sessionId: 'session-1' },
+        },
+        {
+          type: 'harness:claude-code-pending-tool',
+          id: 'pending-tool:toolu_1',
+          data: {
+            turnKey: 'p1',
+            toolUseId: 'toolu_1',
+            toolName: 'handoff',
+            input: { reason: 'done' },
+          },
+        },
+      ],
+    });
+    vi.mocked(context.executeHostTool).mockResolvedValue({
+      type: 'denied',
+      reason: 'User rejected handoff.',
+    } as never);
+    scriptQuery(async function* () {
+      yield* textResponse('Okay, continuing without handoff.');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    expect(queryMock).toHaveBeenCalledOnce();
+    expect(context.finishTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        finishReason: { unified: 'stop', raw: 'end_turn' },
+      }),
+    );
+  });
+
   test('disables background tasks by default via CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 and allows explicit env override', async () => {
     const defaultRun = createContext({
       submissions: [prompt({ id: 'p1', text: 'Hello.' })],

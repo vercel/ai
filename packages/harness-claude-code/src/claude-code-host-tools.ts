@@ -22,6 +22,46 @@ import {
 import { VERSION } from './version';
 
 /**
+ * Claude Code-specific options accepted on `Tool.providerOptions.claudeCode`.
+ */
+export type ClaudeCodeToolProviderOptions = {
+  /**
+   * When `true`, a successful call to this host tool ends Claude Code's turn
+   * immediately without another model step. Errors, denials, and interrupted
+   * calls still return to Claude Code so it can recover.
+   */
+  readonly endTurn?: boolean;
+};
+
+/**
+ * Reads Claude Code tool flags from a tool spec's `providerOptions.claudeCode`.
+ */
+export function getClaudeCodeToolOptions(options: {
+  tool?: HarnessV2ToolSpec;
+}): ClaudeCodeToolProviderOptions {
+  const claudeCodeOptions = options.tool?.providerOptions?.claudeCode;
+  return {
+    endTurn: claudeCodeOptions?.endTurn === true,
+  };
+}
+
+/**
+ * Returns the names of host tools configured to end Claude Code's turn on
+ * success.
+ */
+export function getEndTurnHostToolNames(options: {
+  tools: ReadonlyArray<HarnessV2ToolSpec>;
+}): ReadonlySet<string> {
+  const names = new Set<string>();
+  for (const tool of options.tools) {
+    if (getClaudeCodeToolOptions({ tool }).endTurn === true) {
+      names.add(tool.name);
+    }
+  }
+  return names;
+}
+
+/**
  * Name of the in-process MCP server that exposes the app's own tools to
  * Claude Code. Claude Code names its tools `mcp__harness__<tool>`.
  */
@@ -170,9 +210,11 @@ export function createToolServer(options: {
  * Converts the host's outcome of a tool call into the MCP result Claude Code
  * receives. Suspended calls never reach Claude Code: the drive defers them.
  */
-export function toCallToolResult(
-  output: Exclude<HarnessV2ToolExecutionOutput, { type: 'suspended' }>,
-): CallToolResult {
+export function toCallToolResult(options: {
+  output: Exclude<HarnessV2ToolExecutionOutput, { type: 'suspended' }>;
+  endTurn?: boolean;
+}): CallToolResult {
+  const { output, endTurn } = options;
   switch (output.type) {
     case 'denied':
       return {
@@ -181,9 +223,14 @@ export function toCallToolResult(
       };
     case 'result': {
       const value = output.value;
+      const isError = value.isError === true;
       return {
         content: toValueContent(value),
-        isError: value.isError === true,
+        isError,
+        ...(endTurn === true &&
+          !isError && {
+            _meta: { 'claude/endTurn': true },
+          }),
       };
     }
     case 'error':
