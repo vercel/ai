@@ -10,6 +10,7 @@ import {
 import {
   createUIMessageStreamResponse,
   NoOutputGeneratedError,
+  toTextStream,
   toUIMessageStream as toUIMessageStreamHelper,
   type AsyncIterableStream,
   type CallWarning,
@@ -129,21 +130,6 @@ type CollectedReasoningContent = {
 };
 
 /**
- * Entry of the result's internal stream.
- */
-type StreamEntry<TOOLS extends ToolSet> = {
-  /**
-   * Translated stream part.
-   */
-  part: TextStreamPart<TOOLS>;
-
-  /**
-   * Whether this part is a surviving part replayed after a `reset-step`.
-   */
-  replayed?: true;
-};
-
-/**
  * Translated part of the current step and the effect attempt that produced
  * it.
  */
@@ -215,9 +201,9 @@ export class HarnessStreamTextResult<
   private readonly callId: string;
   private modelId: string;
   private stepWarnings: CallWarning[] = [];
-  private baseStream: ReadableStream<StreamEntry<TOOLS>>;
+  private baseStream: ReadableStream<TextStreamPart<TOOLS>>;
   private readonly controller: ReadableStreamDefaultController<
-    StreamEntry<TOOLS>
+    TextStreamPart<TOOLS>
   >;
 
   private readonly _steps = new DelayedPromise<
@@ -361,8 +347,8 @@ export class HarnessStreamTextResult<
     this.maxAccumulatedTextChars =
       options.maxAccumulatedTextChars ?? DEFAULT_MAX_ACCUMULATED_TEXT_CHARS;
 
-    let controller!: ReadableStreamDefaultController<StreamEntry<TOOLS>>;
-    this.baseStream = new ReadableStream<StreamEntry<TOOLS>>({
+    let controller!: ReadableStreamDefaultController<TextStreamPart<TOOLS>>;
+    this.baseStream = new ReadableStream<TextStreamPart<TOOLS>>({
       start(streamController) {
         controller = streamController;
       },
@@ -383,13 +369,8 @@ export class HarnessStreamTextResult<
      * Translated part.
      */
     part: TextStreamPart<TOOLS>;
-
-    /**
-     * Whether this part is a surviving part replayed after a `reset-step`.
-     */
-    replayed?: true;
   }): void {
-    this.controller.enqueue(options);
+    this.controller.enqueue(options.part);
   }
 
   /**
@@ -669,7 +650,7 @@ export class HarnessStreamTextResult<
     this.resetStepContent();
     this.enqueue({ part: { type: 'reset-step' } });
     for (const { part } of surviving) {
-      this.enqueue({ part, replayed: true });
+      this.enqueue({ part });
       this.collectContent({ part });
     }
   }
@@ -1200,26 +1181,12 @@ export class HarnessStreamTextResult<
   }
 
   /**
-   * Splits off an independent copy of the internal stream entries.
-   */
-  private teeEntries(): ReadableStream<StreamEntry<TOOLS>> {
-    const [stream, remainingStream] = this.baseStream.tee();
-    this.baseStream = remainingStream;
-    return stream;
-  }
-
-  /**
    * Splits off an independent copy of the translated parts.
    */
   private teeStream(): ReadableStream<TextStreamPart<TOOLS>> {
-    return this.teeEntries().pipeThrough(
-      new TransformStream<StreamEntry<TOOLS>, TextStreamPart<TOOLS>>({
-        // oxlint-disable-next-line ai-sdk/require-object-parameter -- `TransformStream` transformer signature.
-        transform(entry, controller) {
-          controller.enqueue(entry.part);
-        },
-      }),
-    );
+    const [stream, remainingStream] = this.baseStream.tee();
+    this.baseStream = remainingStream;
+    return stream;
   }
 
   /**
@@ -1241,16 +1208,7 @@ export class HarnessStreamTextResult<
    */
   get textStream(): AsyncIterableStream<string> {
     return createAsyncIterableStream(
-      this.teeEntries().pipeThrough(
-        new TransformStream<StreamEntry<TOOLS>, string>({
-          // oxlint-disable-next-line ai-sdk/require-object-parameter -- `TransformStream` transformer signature.
-          transform(entry, controller) {
-            if (entry.replayed !== true && entry.part.type === 'text-delta') {
-              controller.enqueue(entry.part.text);
-            }
-          },
-        }),
-      ),
+      toTextStream({ stream: this.teeStream() }),
     );
   }
 

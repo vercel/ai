@@ -88,7 +88,28 @@ describe('toTextStream', () => {
 
     await expect(convertReadableStreamToArray(stream)).resolves.toStrictEqual([
       'Failed',
-      'Fine',
+      'F',
+      'ine',
+    ]);
+  });
+
+  it('preserves same-length fresh retry text with different content when ID is reused', async () => {
+    const stream = toTextStream({
+      stream: convertArrayToReadableStream([
+        { type: 'start' },
+        { type: 'start-step', request: {}, warnings: [] },
+        { type: 'text-start', id: '0' },
+        { type: 'text-delta', id: '0', text: 'Fail' },
+        { type: 'reset-step' },
+        { type: 'text-start', id: '0' },
+        { type: 'text-delta', id: '0', text: 'Pass' },
+        { type: 'text-end', id: '0' },
+      ] satisfies TextStreamPart<{}>[]),
+    });
+
+    await expect(convertReadableStreamToArray(stream)).resolves.toStrictEqual([
+      'Fail',
+      'Pass',
     ]);
   });
 
