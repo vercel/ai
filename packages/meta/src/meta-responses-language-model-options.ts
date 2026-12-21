@@ -24,12 +24,12 @@ export type MetaLanguageModelResponsesOptions = Pick<
   /**
    * Developer-level instructions for the request.
    */
-  instructions?: string;
+  instructions?: string | null;
 
   /**
    * The prompt cache retention policy.
    */
-  promptCacheRetention?: 'in_memory' | '24h';
+  promptCacheRetention?: 'in_memory' | '24h' | null;
 
   /**
    * Additional output to include in the response.
@@ -38,5 +38,5 @@ export type MetaLanguageModelResponsesOptions = Pick<
    * responses (`store: true`). Requests with `store: false` include it
    * automatically. Meta rejects it together with `previousResponseId`.
    */
-  include?: Array<'reasoning.encrypted_content'>;
+  include?: Array<'reasoning.encrypted_content'> | null;
 };

@@ -1,8 +1,13 @@
 import type {
   Experimental_OpenResponsesBareExtension,
   Experimental_OpenResponsesExtensionContentPart,
+  Experimental_OpenResponsesExtensionItem,
 } from '@ai-sdk/open-responses';
-import type { JSONObject, JSONValue } from '@ai-sdk/provider';
+import type {
+  JSONObject,
+  JSONValue,
+  LanguageModelV4ToolResultPart,
+} from '@ai-sdk/provider';
 import {
   generateId as defaultGenerateId,
   isRecord,
@@ -111,6 +116,22 @@ function encodeWebSearchAction(value: unknown): JSONObject | undefined {
   }
 }
 
+export function encodeMetaWebSearchCallItem(
+  part: LanguageModelV4ToolResultPart,
+): Experimental_OpenResponsesExtensionItem<string> {
+  const action =
+    part.output.type === 'json'
+      ? encodeWebSearchAction(part.output.value)
+      : undefined;
+
+  return {
+    type: 'web_search_call',
+    id: part.toolCallId,
+    status: 'completed',
+    ...(action != null && { action }),
+  };
+}
+
 /**
  * Open Responses extension for Meta's built-in `web_search` tool.
  */
@@ -204,16 +225,6 @@ export const metaWebSearchExtension: Experimental_OpenResponsesBareExtension = {
       return [];
     }
 
-    const action =
-      part.output.type === 'json'
-        ? encodeWebSearchAction(part.output.value)
-        : undefined;
-
-    return {
-      type: 'web_search_call',
-      id: part.toolCallId,
-      status: 'completed',
-      ...(action != null && { action }),
-    };
+    return encodeMetaWebSearchCallItem(part);
   },
 };

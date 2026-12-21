@@ -125,6 +125,31 @@ describe('MetaResponsesLanguageModel', () => {
       expect(result.warnings).toEqual([]);
     });
 
+    it('accepts null values for formerly nullable Meta provider options', async () => {
+      const { body, result } = await generateRequestBody({
+        providerOptions: {
+          meta: {
+            previousResponseId: null,
+            parallelToolCalls: null,
+            promptCacheKey: null,
+            promptCacheRetention: null,
+            instructions: null,
+            include: null,
+            maxToolCalls: null,
+            metadata: null,
+            safetyIdentifier: null,
+          } satisfies MetaLanguageModelResponsesOptions,
+        },
+      });
+
+      expect(body).not.toHaveProperty('previous_response_id');
+      expect(body).not.toHaveProperty('parallel_tool_calls');
+      expect(body).not.toHaveProperty('prompt_cache_key');
+      expect(body).not.toHaveProperty('prompt_cache_retention');
+      expect(body).not.toHaveProperty('instructions');
+      expect(result.warnings).toEqual([]);
+    });
+
     it('sends the reasoning effort with the detailed summary default', async () => {
       const { body, result } = await generateRequestBody({ reasoning: 'high' });
 
@@ -433,6 +458,67 @@ describe('MetaResponsesLanguageModel', () => {
               logprobs: [],
             },
           ],
+        },
+        {
+          type: 'message',
+          role: 'user',
+          content: [{ type: 'input_text', text: 'Which sources did you use?' }],
+        },
+      ]);
+      expect(result.warnings).toEqual([]);
+    });
+
+    it('replays legacy web search history even when tools are omitted on the follow-up turn', async () => {
+      const { body, result } = await generateRequestBody({
+        prompt: [
+          ...TEST_PROMPT,
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'tool-call',
+                toolCallId: 'ws_call_legacy',
+                toolName: 'web_search',
+                input: {},
+                providerExecuted: true,
+              },
+              {
+                type: 'tool-result',
+                toolCallId: 'ws_call_legacy',
+                toolName: 'web_search',
+                output: {
+                  type: 'json',
+                  value: {
+                    action: { type: 'search', query: 'latest Node.js version' },
+                    sources: [{ type: 'url', url: 'https://nodejs.org/en' }],
+                  },
+                },
+              },
+              { type: 'text', text: 'The latest version is 26.' },
+            ],
+          },
+          {
+            role: 'user',
+            content: [{ type: 'text', text: 'Which sources did you use?' }],
+          },
+        ],
+      });
+
+      expect(body.input.slice(1)).toEqual([
+        {
+          type: 'web_search_call',
+          id: 'ws_call_legacy',
+          status: 'completed',
+          action: {
+            type: 'search',
+            query: 'latest Node.js version',
+            sources: [{ type: 'url', url: 'https://nodejs.org/en' }],
+          },
+        },
+        {
+          type: 'message',
+          role: 'assistant',
+          content: 'The latest version is 26.',
         },
         {
           type: 'message',

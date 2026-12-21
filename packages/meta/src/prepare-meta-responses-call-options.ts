@@ -7,6 +7,7 @@ import type {
 } from '@ai-sdk/provider';
 import { mapReasoningToProviderEffort } from '@ai-sdk/provider-utils';
 import { getMetaLanguageModelEntry } from './meta-model-catalog';
+import { encodeMetaWebSearchCallItem } from './meta-web-search-extension';
 
 /**
  * Fixed header of the encrypted reasoning that Meta models return. It
@@ -139,11 +140,74 @@ function prepareMessage(
   );
   const metaReasoningItemIds = getMetaReasoningItemIds(message);
 
+  // Legacy web_search history (saved before migrating to Open Responses) has
+  // provider-executed `tool-call` / `tool-result` pairs named `web_search`
+  // without an `openResponsesExtension` replay carrier. Attach the carrier so
+  // they replay as `web_search_call` items even when `tools` is omitted on a
+  // follow-up request.
+  const legacyWebSearchResultIds = new Set<string>();
+  for (const part of message.content) {
+    if (
+      part.type === 'tool-result' &&
+      part.toolName === 'web_search' &&
+      part.providerOptions?.meta?.openResponsesExtension == null
+    ) {
+      legacyWebSearchResultIds.add(part.toolCallId);
+    }
+  }
+
   let changed = false;
   const content: typeof message.content = [];
 
   for (let index = 0; index < message.content.length; index++) {
     const part = message.content[index];
+
+    if (
+      part.type === 'tool-call' &&
+      part.providerExecuted === true &&
+      part.toolName === 'web_search' &&
+      part.providerOptions?.meta?.openResponsesExtension == null &&
+      legacyWebSearchResultIds.has(part.toolCallId)
+    ) {
+      changed = true;
+      content.push({
+        ...part,
+        providerOptions: {
+          ...part.providerOptions,
+          meta: {
+            ...part.providerOptions?.meta,
+            openResponsesExtension: {
+              id: 'meta.web_search',
+              itemId: part.toolCallId,
+            },
+          },
+        },
+      });
+      continue;
+    }
+
+    if (
+      part.type === 'tool-result' &&
+      part.toolName === 'web_search' &&
+      part.providerOptions?.meta?.openResponsesExtension == null
+    ) {
+      changed = true;
+      content.push({
+        ...part,
+        providerOptions: {
+          ...part.providerOptions,
+          meta: {
+            ...part.providerOptions?.meta,
+            openResponsesExtension: {
+              id: 'meta.web_search',
+              itemId: part.toolCallId,
+              item: encodeMetaWebSearchCallItem(part),
+            },
+          },
+        },
+      });
+      continue;
+    }
 
     if (part.type === 'reasoning') {
       const prepared = prepareReasoningPart({
