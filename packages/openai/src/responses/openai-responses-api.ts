@@ -1509,6 +1509,19 @@ export const openaiResponsesChunkSchema = lazySchema(() =>
                 }),
               ])
               .nullish(),
+            results: z
+              .array(
+                z
+                  .object({
+                    type: z.string(),
+                    image_url: z.string().nullish(),
+                    thumbnail_url: z.string().nullish(),
+                    source_website_url: z.string().nullish(),
+                    caption: z.string().nullish(),
+                  })
+                  .loose(),
+              )
+              .nullish(),
           }),
           z.object({
             type: z.literal('file_search_call'),
@@ -1913,6 +1926,19 @@ export const openaiResponsesResponseSchema = lazySchema(() =>
                     pattern: z.string().nullish(),
                   }),
                 ])
+                .nullish(),
+              results: z
+                .array(
+                  z
+                    .object({
+                      type: z.string(),
+                      image_url: z.string().nullish(),
+                      thumbnail_url: z.string().nullish(),
+                      source_website_url: z.string().nullish(),
+                      caption: z.string().nullish(),
+                    })
+                    .loose(),
+                )
                 .nullish(),
             }),
             z.object({

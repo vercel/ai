@@ -320,6 +320,16 @@ export async function prepareResponsesTools({
                   : undefined,
               external_web_access: args.externalWebAccess,
               search_context_size: args.searchContextSize,
+              ...(args.searchContentTypes != null && {
+                search_content_types: args.searchContentTypes,
+              }),
+              ...(args.imageSettings != null && {
+                image_settings: {
+                  ...(args.imageSettings.maxResults != null && {
+                    max_results: args.imageSettings.maxResults,
+                  }),
+                },
+              }),
               user_location: args.userLocation,
             });
             break;
