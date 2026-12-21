@@ -1709,7 +1709,7 @@ class DefaultStreamTextResult<
         const callbacksHandledForStreamRetry =
           part.type === 'error' && errorsHandledForStreamRetry.has(part.error);
 
-        if (!callbacksHandledForStreamRetry) {
+        if (!callbacksHandledForStreamRetry && onChunk != null) {
           await notify({
             event: { chunk: part },
             callbacks: onChunk,
@@ -3107,10 +3107,12 @@ class DefaultStreamTextResult<
                   continue;
                 }
 
-                await notify({
-                  event: { chunk: value },
-                  callbacks: onChunk,
-                });
+                if (onChunk != null) {
+                  await notify({
+                    event: { chunk: value },
+                    callbacks: onChunk,
+                  });
+                }
                 let onErrorResult: unknown;
                 try {
                   onErrorResult = await onError({ error });
