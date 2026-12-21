@@ -1,5 +1,13 @@
 # @ai-sdk/fish-audio
 
+## 3.0.76
+
+### Patch Changes
+
+- Updated dependencies [9bd9af3]
+- Updated dependencies [07cec96]
+  - @ai-sdk/provider-utils@5.0.98
+
 ## 3.0.75
 
 ### Patch Changes
