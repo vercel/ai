@@ -426,6 +426,12 @@ export class HarnessAgent<
       );
     }
 
+    if (inputSettings.providerOptions !== undefined) {
+      throw new Error(
+        'HarnessAgent: top-level `providerOptions` is only supported with HarnessV2.',
+      );
+    }
+
     this.harnessAgentV2 = undefined;
     const settings = inputSettings as HarnessAgentSettings<
       THarness,
@@ -1486,6 +1492,14 @@ export class HarnessAgent<
     if ((preparedCallArgs as { reasoning?: unknown }).reasoning !== undefined) {
       throw new Error(
         'HarnessAgent: top-level `reasoning` is only supported with HarnessV2. Configure reasoning on the individual harness instead.',
+      );
+    }
+    if (
+      (preparedCallArgs as { providerOptions?: unknown }).providerOptions !==
+      undefined
+    ) {
+      throw new Error(
+        'HarnessAgent: top-level `providerOptions` is only supported with HarnessV2.',
       );
     }
     if (this._resolveContinueTurnInput(preparedCallArgs) != null) {
