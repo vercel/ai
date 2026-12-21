@@ -1,6 +1,7 @@
 import {
   UnsupportedFunctionalityError,
   type LanguageModelV4Prompt,
+  type LanguageModelV4ToolCallPart,
   type LanguageModelV4ToolResultOutput,
   type LanguageModelV4ToolResultPart,
   type SharedV4ProviderOptions,
@@ -21,6 +22,7 @@ import {
   parseProviderOptions,
   resolveFullMediaType,
   resolveProviderReference,
+  safeParseJSON,
   safeValidateTypes,
   validateTypes,
   type ToolNameMapping,
@@ -37,6 +39,10 @@ import {
   applyPatchInputSchema,
   applyPatchOutputSchema,
 } from '../tool/apply-patch';
+import {
+  codeInterpreterInputSchema,
+  codeInterpreterOutputSchema,
+} from '../tool/code-interpreter';
 import { computerInputSchema, computerOutputSchema } from '../tool/computer';
 import {
   localShellInputSchema,
@@ -44,6 +50,7 @@ import {
 } from '../tool/local-shell';
 import { shellInputSchema, shellOutputSchema } from '../tool/shell';
 import type {
+  OpenAIResponsesCodeInterpreterCall,
   OpenAIResponsesCompactionItem,
   OpenAIResponsesCustomToolCallOutput,
   OpenAIResponsesFunctionCallOutput,
@@ -97,6 +104,48 @@ function mapToolCaller(
     : caller.type === 'program'
       ? { type: 'program', caller_id: caller.callerId }
       : caller;
+}
+
+async function convertCodeInterpreterCall({
+  call,
+  id,
+  result,
+}: {
+  call: LanguageModelV4ToolCallPart;
+  id: string;
+  result: LanguageModelV4ToolResultPart | undefined;
+}): Promise<OpenAIResponsesCodeInterpreterCall | undefined> {
+  if (result?.toolName !== call.toolName || result.output.type !== 'json') {
+    return undefined;
+  }
+
+  const input =
+    typeof call.input === 'string'
+      ? await safeParseJSON({
+          text: call.input,
+          schema: codeInterpreterInputSchema,
+        })
+      : await safeValidateTypes({
+          value: call.input,
+          schema: codeInterpreterInputSchema,
+        });
+  const output = await safeValidateTypes({
+    value: result.output.value,
+    schema: codeInterpreterOutputSchema,
+  });
+
+  if (!input.success || !output.success || output.value.outputs === undefined) {
+    return undefined;
+  }
+
+  return {
+    type: 'code_interpreter_call',
+    id,
+    status: 'completed',
+    code: input.value.code ?? null,
+    container_id: input.value.containerId,
+    outputs: output.value.outputs,
+  };
 }
 
 async function convertWebSearchToolResultOutput({
@@ -1282,6 +1331,9 @@ export async function convertToOpenAIResponsesInput({
       case 'assistant': {
         const reasoningMessages: Record<string, OpenAIResponsesReasoning> = {};
         const emittedTextItemIds = new Set<string>();
+        let pendingToolResults:
+          | Map<string, LanguageModelV4ToolResultPart>
+          | undefined;
 
         // Stored messages of reasoning models are bound to the reasoning item
         // that produced them. When the reasoning has been removed (e.g. with
@@ -1551,6 +1603,30 @@ export async function convertToOpenAIResponsesInput({
               }
 
               if (part.providerExecuted) {
+                if (
+                  !store &&
+                  !hasConversation &&
+                  resolvedToolName === 'code_interpreter'
+                ) {
+                  // Responses combines the call and its outputs into one item
+                  // at the call's position, even when other tools ran in between.
+                  pendingToolResults ??= new Map(
+                    content
+                      .filter(item => item.type === 'tool-result')
+                      .map(item => [item.toolCallId, item]),
+                  );
+                  const call = await convertCodeInterpreterCall({
+                    call: part,
+                    id: id ?? part.toolCallId,
+                    result: pendingToolResults.get(part.toolCallId),
+                  });
+                  if (call != null) {
+                    input.push(call);
+                    pendingToolResults.delete(part.toolCallId);
+                  }
+                  break;
+                }
+
                 if (store && id != null) {
                   input.push({ type: 'item_reference', id });
                 }
@@ -1747,7 +1823,11 @@ export async function convertToOpenAIResponsesInput({
                 break;
               }
 
-              if (hasConversation) {
+              // Skip results already consumed by their tool call.
+              if (
+                hasConversation ||
+                pendingToolResults?.has(part.toolCallId) === false
+              ) {
                 break;
               }
 
