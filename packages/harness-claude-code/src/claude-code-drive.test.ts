@@ -3408,11 +3408,111 @@ describe('ClaudeCodeDrive', () => {
         event => event.type === 'harness:claude-code-pending-tool-done',
       )?.data,
     ).toEqual({ toolUseId: 'toolu_1' });
+    expect(
+      adapterEvents.find(
+        event => event.type === 'harness:claude-code-undelivered-tool-outcome',
+      )?.data,
+    ).toEqual({
+      id: 'p1:toolu_1',
+      sessionId: 'session-1',
+      outcome: expect.stringContaining('{"handedOff":true}'),
+    });
     expect(context.finishTurn).toHaveBeenCalledWith(
       expect.objectContaining({
         finishReason: { unified: 'stop', raw: undefined },
       }),
     );
+  });
+
+  test('delivers preserved endTurn tool outcomes on the next user turn in the same session and marks them done', async () => {
+    const endTurnSettings: HarnessV2TurnSettings = {
+      skills: [],
+      activeTools: [
+        {
+          name: 'handoff',
+          inputSchema: { type: 'object' },
+          providerOptions: { claudeCode: { endTurn: true } },
+        },
+      ],
+    };
+    const prompt1 = prompt({
+      id: 'p1',
+      text: 'Hand off to human.',
+      turnSettings: endTurnSettings,
+    });
+    const prompt2 = prompt({
+      id: 'p2',
+      text: 'Who did you hand off to?',
+      turnSettings: endTurnSettings,
+    });
+    const { context, adapterEvents } = createContext({
+      submissions: [prompt1, prompt2],
+      turns: [{ submissions: [prompt1] }],
+      adapterEvents: [
+        {
+          type: 'harness:claude-code-session',
+          id: 'session:p1:session-1',
+          data: { turnKey: 'p1', sessionId: 'session-1' },
+        },
+        {
+          type: 'harness:claude-code-pending-tool',
+          id: 'pending-tool:toolu_1',
+          data: {
+            turnKey: 'p1',
+            toolUseId: 'toolu_1',
+            toolName: 'handoff',
+            input: { target: 'billing' },
+          },
+        },
+        {
+          type: 'harness:claude-code-step',
+          id: 'step:p1:0',
+          data: {
+            turnKey: 'p1',
+            stepNumber: 0,
+            usage: {
+              inputTokens: { total: 10 },
+              outputTokens: { total: 5 },
+            },
+          },
+        },
+      ],
+    });
+    vi.mocked(context.executeHostTool).mockResolvedValue({
+      type: 'result',
+      value: { raw: { handedOff: true, target: 'billing' } },
+    } as never);
+
+    const receivedPrompts: unknown[] = [];
+    scriptQuery(async function* (_options, queryPrompt) {
+      const messages = queryPrompt[Symbol.asyncIterator]();
+      const first = await messages.next();
+      receivedPrompts.push(first.value);
+      yield {
+        type: 'assistant',
+        parent_tool_use_id: null,
+        message: {
+          content: [{ type: 'text', text: 'I handed off to billing.' }],
+        },
+      } as SDKMessage;
+      yield* textResponse('I handed off to billing.');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    expect(queryMock).toHaveBeenCalledOnce();
+    expect(receivedPrompts).toHaveLength(1);
+    const sentContent = (receivedPrompts[0] as { message: { content: string } })
+      .message.content;
+    expect(sentContent).toContain('{"handedOff":true,"target":"billing"}');
+    expect(sentContent).toContain('Who did you hand off to?');
+    expect(
+      adapterEvents.find(
+        event =>
+          event.type === 'harness:claude-code-undelivered-tool-outcome-done',
+      )?.data,
+    ).toEqual({ id: 'p1:toolu_1' });
   });
 
   test('resumes Claude Code when a suspended endTurn host tool is denied on resume', async () => {

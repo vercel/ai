@@ -31,7 +31,10 @@ import {
   type HarnessReasoningLevelV2,
 } from '@ai-sdk/harness/utils';
 import type { JSONValue } from '@ai-sdk/provider';
-import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
+import type {
+  Experimental_SandboxSession as SandboxSession,
+  UserModelMessage,
+} from '@ai-sdk/provider-utils';
 import {
   query,
   type EffortLevel,
@@ -113,6 +116,21 @@ const PENDING_TOOL_EVENT_TYPE = 'harness:claude-code-pending-tool';
  * outcome of a pending tool call.
  */
 const PENDING_TOOL_DONE_EVENT_TYPE = 'harness:claude-code-pending-tool-done';
+
+/**
+ * Type of the adapter event that records resolved host tool outcomes from a
+ * turn that ended immediately on approval resume, so the next turn resuming
+ * the same Claude Code session can deliver them.
+ */
+const UNDELIVERED_TOOL_OUTCOME_EVENT_TYPE =
+  'harness:claude-code-undelivered-tool-outcome';
+
+/**
+ * Type of the adapter event that records that Claude Code received an
+ * undelivered host tool outcome on a subsequent turn.
+ */
+const UNDELIVERED_TOOL_OUTCOME_DONE_EVENT_TYPE =
+  'harness:claude-code-undelivered-tool-outcome-done';
 
 /**
  * Type of the adapter event that records a call of one of the app's own tools
@@ -744,13 +762,59 @@ export class ClaudeCodeDrive {
 
     const turn = this.context.log.getCurrentTurn();
     if (turn == null) return;
-    await this.runTurn({
+    await this.runNewTurn({
       turn,
+      messages: submissions.map(submission => getMessage(submission)),
+    });
+  }
+
+  /**
+   * Starts a new Claude Code turn, prepending any unsent host tool outcomes
+   * from a prior turn that ended immediately on approval resume in the same
+   * session.
+   */
+  private async runNewTurn(options: {
+    turn: HarnessV2LogTurn;
+    messages: ReadonlyArray<UserModelMessage>;
+  }): Promise<void> {
+    const resume = this.getLatestSessionId();
+    const undeliveredOutcomes =
+      resume == null
+        ? []
+        : this.getUndeliveredToolOutcomes({ sessionId: resume });
+    const messages: UserModelMessage[] =
+      undeliveredOutcomes.length === 0
+        ? [...options.messages]
+        : [
+            {
+              role: 'user',
+              content: undeliveredOutcomes
+                .map(entry => entry.outcome)
+                .join('\n\n'),
+              ...(options.messages[0]?.providerOptions !== undefined && {
+                providerOptions: options.messages[0].providerOptions,
+              }),
+            },
+            ...options.messages,
+          ];
+    await this.runTurn({
+      turn: options.turn,
       initialMessages: createClaudeCodeUserMessages({
-        messages: submissions.map(submission => getMessage(submission)),
+        messages,
         createUuid: randomUUID,
       }),
-      resume: this.getLatestSessionId(),
+      resume,
+      ...(undeliveredOutcomes.length > 0 && {
+        onStart: async () => {
+          for (const entry of undeliveredOutcomes) {
+            await this.context.log.append({
+              type: UNDELIVERED_TOOL_OUTCOME_DONE_EVENT_TYPE,
+              id: `undelivered-tool-outcome-done:${entry.id}`,
+              data: { id: entry.id },
+            });
+          }
+        },
+      }),
     });
   }
 
@@ -775,13 +839,9 @@ export class ClaudeCodeDrive {
 
     const sessionId = this.getTurnSessionId({ turn });
     if (sessionId == null) {
-      await this.runTurn({
+      await this.runNewTurn({
         turn,
-        initialMessages: createClaudeCodeUserMessages({
-          messages: turn.submissions.map(submission => getMessage(submission)),
-          createUuid: randomUUID,
-        }),
-        resume: this.getLatestSessionId(),
+        messages: turn.submissions.map(submission => getMessage(submission)),
       });
       return;
     }
@@ -957,6 +1017,18 @@ export class ClaudeCodeDrive {
         turnKey,
         finishReason: { unified: 'stop', raw: undefined },
         usage: createEmptyHarnessV2Usage(),
+      });
+      const outcomeId = `${turnKey}:${pendingTools
+        .map(tool => tool.toolUseId)
+        .join(',')}`;
+      await this.context.log.append({
+        type: UNDELIVERED_TOOL_OUTCOME_EVENT_TYPE,
+        id: `undelivered-tool-outcome:${outcomeId}`,
+        data: {
+          id: outcomeId,
+          sessionId,
+          outcome: outcomes.join('\n\n'),
+        },
       });
       for (const pendingTool of pendingTools) {
         await this.context.log.append({
@@ -1881,6 +1953,41 @@ export class ClaudeCodeDrive {
       }
     }
     return [...pending.values()];
+  }
+
+  /**
+   * Returns unsent host tool outcome messages recorded when a prior turn ended
+   * immediately on approval resume for `sessionId`.
+   */
+  private getUndeliveredToolOutcomes(options: {
+    sessionId: string;
+  }): Array<{ id: string; outcome: string }> {
+    const { log } = this.context;
+    const done = new Set(
+      log
+        .getAdapterEvents({ type: UNDELIVERED_TOOL_OUTCOME_DONE_EVENT_TYPE })
+        .map(event => (event.data as { id?: unknown }).id),
+    );
+    const undelivered: Array<{ id: string; outcome: string }> = [];
+    for (const event of log.getAdapterEvents({
+      type: UNDELIVERED_TOOL_OUTCOME_EVENT_TYPE,
+    })) {
+      const data = event.data as {
+        id?: unknown;
+        sessionId?: unknown;
+        outcome?: unknown;
+      };
+      if (
+        typeof data.id !== 'string' ||
+        typeof data.outcome !== 'string' ||
+        data.sessionId !== options.sessionId ||
+        done.has(data.id)
+      ) {
+        continue;
+      }
+      undelivered.push({ id: data.id, outcome: data.outcome });
+    }
+    return undelivered;
   }
 
   /**
