@@ -4,6 +4,7 @@ import type {
   LanguageModelV3FunctionTool,
   SharedV3Warning,
 } from '@ai-sdk/provider';
+import { resolveSchemaPointer } from './has-circular-schema-reference';
 
 const SUPPORTED_STRING_FORMATS = new Set([
   'date-time',
@@ -26,8 +27,6 @@ const NUMERIC_LIMITS = [
   'multipleOf',
 ] as const;
 
-const STRICT_TOOL_LIMITS = [...NUMERIC_LIMITS, 'minItems', 'maxItems'] as const;
-
 const DESCRIPTION_CONSTRAINT_KEYS = [
   ...NUMERIC_LIMITS,
   'minLength',
@@ -41,60 +40,65 @@ const DESCRIPTION_CONSTRAINT_KEYS = [
   'not',
 ] satisfies Array<keyof JSONSchema7>;
 
-// Claude 5.6 strict tools support string lengths and patterns, unlike
-// output_config.format. Only change the provider copy of the schema.
+// Ignore escaped literals when checking for backreferences, word boundaries,
+// Unicode properties and special groups other than (?:...).
+function supportsStrictPattern(pattern: string): boolean {
+  return !/\\[1-9bp]|\(\?(?!:)/i.test(pattern.replace(/\\\\|\\\(/g, ''));
+}
+
+type StrictToolContext = {
+  changed: Set<string>;
+  openObjects: [JSONSchema7, JSONSchema7][];
+  allOfBranches: Set<unknown>;
+};
+
 export function prepareStrictToolSchema(
   tool: LanguageModelV3FunctionTool,
   warnings: SharedV3Warning[],
 ): JSONSchema7 {
-  const changed = new Set<string>();
+  const context: StrictToolContext = {
+    changed: new Set(),
+    openObjects: [],
+    allOfBranches: new Set(),
+  };
+  const { changed, openObjects, allOfBranches } = context;
+  const schema = sanitizeSchema(tool.inputSchema, context);
 
-  function visit(value: unknown): unknown {
-    if (Array.isArray(value)) return value.map(visit);
-    if (!isPlainObject(value)) return value;
-
-    const node = { ...value };
-    // Only visit schema positions. Literal data and property names can
-    // themselves contain keywords such as "minimum".
-    for (const key of ['properties', 'definitions', '$defs']) {
-      const entries = node[key];
-      if (isPlainObject(entries)) {
-        node[key] = Object.fromEntries(
-          Object.entries(entries).map(([name, child]) => [name, visit(child)]),
-        );
-      }
+  // Closing individual allOf branches would forbid keys from sibling branches.
+  // Resolve references before closing objects so definition order doesn't matter.
+  for (const branch of allOfBranches) {
+    if (isPlainObject(branch) && typeof branch.$ref === 'string') {
+      allOfBranches.add(resolveSchemaPointer(tool.inputSchema, branch.$ref));
     }
-    for (const key of ['items', 'anyOf', 'oneOf', 'allOf']) {
-      if (node[key] != null) node[key] = visit(node[key]);
+  }
+  let closesMap = false;
+  for (const [source, target] of openObjects) {
+    if (
+      allOfBranches.has(source) ||
+      source.allOf ||
+      source.anyOf ||
+      source.oneOf ||
+      source.$ref
+    ) {
+      continue;
     }
-
-    // Claude accepts limits alongside a fixed set of values.
-    if (node.enum != null || node.const !== undefined) return node;
-
-    const limits: Record<string, unknown> = {};
-    for (const key of STRICT_TOOL_LIMITS) {
-      if (node[key] == null) continue;
-      if (key === 'minItems' && (node[key] === 0 || node[key] === 1)) continue;
-      limits[key] = node[key];
-      delete node[key];
-      changed.add(key);
+    target.additionalProperties = false;
+    changed.add('additionalProperties');
+    if (Object.keys(source.properties ?? {}).length === 0) {
+      closesMap = true;
     }
-    const description = getConstraintDescription(limits);
-    if (description != null) {
-      node.description =
-        node.description == null
-          ? description
-          : `${node.description}\n${description}`;
-    }
-    return node;
   }
 
-  const schema = visit(tool.inputSchema) as JSONSchema7;
   if (changed.size > 0) {
     warnings.push({
       type: 'compatibility',
       feature: `tools.${tool.name}.inputSchema`,
-      details: `Claude cannot enforce these strict tool limits: ${[...changed].join(', ')}. Validate tool inputs locally using Zod or the validate option of jsonSchema().`,
+      details:
+        `Claude 5.6 strict mode adjusted these schema keywords: ${[...changed].join(', ')}. ` +
+        (closesMap
+          ? 'Maps and free-form objects without named properties can only return {}. '
+          : '') +
+        'Validate tool inputs locally using Zod or the validate option of jsonSchema().',
     });
   }
   return schema;
@@ -108,26 +112,33 @@ export function prepareStrictToolSchema(
  * only relaxes the schema sent to Anthropic's constrained decoder.
  */
 export function sanitizeJsonSchema(schema: JSONSchema7): JSONSchema7 {
-  return sanitizeSchema(schema) as JSONSchema7;
+  return sanitizeSchema(schema);
 }
 
-function sanitizeDefinition(
-  definition: JSONSchema7Definition,
-): JSONSchema7Definition {
-  if (typeof definition === 'boolean' || !isPlainObject(definition)) {
-    return definition;
+function sanitizeSchema(
+  schema: JSONSchema7,
+  strictTool?: StrictToolContext,
+): JSONSchema7 {
+  function sanitizeDefinition(
+    definition: JSONSchema7Definition,
+  ): JSONSchema7Definition {
+    return isPlainObject(definition)
+      ? sanitizeSchema(definition, strictTool)
+      : definition;
   }
 
-  return sanitizeSchema(definition as JSONSchema7);
-}
-
-function sanitizeSchema(schema: JSONSchema7): JSONSchema7 {
   const result: JSONSchema7 = {};
 
   // Keep the definitions next to a `$ref` so a top-level reference still
   // resolves (e.g. `{ $ref: '#/definitions/Answer', definitions: {...} }`).
   if (schema.$ref != null) {
-    return { $ref: schema.$ref, ...sanitizeSchemaDefinitions(schema) };
+    if (!strictTool) {
+      return {
+        $ref: schema.$ref,
+        ...sanitizeSchemaDefinitions(schema, sanitizeDefinition),
+      };
+    }
+    result.$ref = schema.$ref;
   }
 
   if (schema.$schema != null) {
@@ -170,11 +181,20 @@ function sanitizeSchema(schema: JSONSchema7): JSONSchema7 {
 
   if (schema.allOf != null) {
     result.allOf = schema.allOf.map(sanitizeDefinition);
+    if (strictTool) {
+      for (const branch of schema.allOf) strictTool.allOfBranches.add(branch);
+    }
   }
 
-  Object.assign(result, sanitizeSchemaDefinitions(schema));
+  Object.assign(result, sanitizeSchemaDefinitions(schema, sanitizeDefinition));
 
-  if (schema.type === 'object' || schema.properties != null) {
+  const isObject = schema.type === 'object' || schema.properties != null;
+  if (
+    isObject ||
+    (strictTool &&
+      (schema.additionalProperties != null ||
+        (Array.isArray(schema.type) && schema.type.includes('object'))))
+  ) {
     if (schema.properties != null) {
       result.properties = Object.fromEntries(
         Object.entries(schema.properties).map(([name, definition]) => [
@@ -184,11 +204,16 @@ function sanitizeSchema(schema: JSONSchema7): JSONSchema7 {
       );
     }
 
-    result.additionalProperties = false;
-
-    if (schema.required != null) {
-      result.required = schema.required;
+    if (strictTool && schema.additionalProperties !== false) {
+      strictTool.openObjects.push([schema, result]);
+    } else {
+      result.additionalProperties = false;
     }
+  }
+
+  // A strict tool's union branch can require properties declared by its parent.
+  if ((isObject || strictTool) && schema.required != null) {
+    result.required = schema.required;
   }
 
   if (schema.items != null) {
@@ -204,7 +229,16 @@ function sanitizeSchema(schema: JSONSchema7): JSONSchema7 {
     result.format = schema.format;
   }
 
-  const constraintDescription = getConstraintDescription(schema);
+  if (strictTool) {
+    preserveStrictToolConstraints(schema, result);
+    for (const key of Object.keys(schema)) {
+      if (!Object.prototype.hasOwnProperty.call(result, key)) {
+        strictTool.changed.add(key);
+      }
+    }
+  }
+
+  const constraintDescription = getConstraintDescription(schema, result);
   if (constraintDescription != null) {
     result.description =
       result.description == null
@@ -215,10 +249,34 @@ function sanitizeSchema(schema: JSONSchema7): JSONSchema7 {
   return result;
 }
 
-function sanitizeSchemaDefinitions(schema: JSONSchema7): Pick<
-  JSONSchema7,
-  'definitions'
-> & {
+// Strict tools accept more constraints than output_config.format.
+function preserveStrictToolConstraints(
+  schema: JSONSchema7,
+  result: JSONSchema7,
+) {
+  if (schema.examples != null) result.examples = schema.examples;
+  if (schema.minLength != null) result.minLength = schema.minLength;
+  if (schema.maxLength != null) result.maxLength = schema.maxLength;
+  if (schema.pattern != null && supportsStrictPattern(schema.pattern)) {
+    result.pattern = schema.pattern;
+  }
+  if (schema.minItems === 0 || schema.minItems === 1) {
+    result.minItems = schema.minItems;
+  }
+  // Claude accepts bounds alongside a fixed set of values.
+  if (schema.enum != null || schema.const !== undefined) {
+    for (const key of [...NUMERIC_LIMITS, 'minItems', 'maxItems'] as const) {
+      if (schema[key] != null) result[key] = schema[key];
+    }
+  }
+}
+
+function sanitizeSchemaDefinitions(
+  schema: JSONSchema7,
+  sanitizeDefinition: (
+    definition: JSONSchema7Definition,
+  ) => JSONSchema7Definition,
+): Pick<JSONSchema7, 'definitions'> & {
   $defs?: Record<string, JSONSchema7Definition>;
 } {
   const { $defs } = schema as { $defs?: Record<string, JSONSchema7Definition> };
@@ -238,11 +296,14 @@ function sanitizeSchemaDefinitions(schema: JSONSchema7): Pick<
   };
 }
 
-function getConstraintDescription(schema: JSONSchema7): string | undefined {
+function getConstraintDescription(
+  schema: JSONSchema7,
+  result: JSONSchema7,
+): string | undefined {
   const descriptions = DESCRIPTION_CONSTRAINT_KEYS.flatMap(key => {
     const value = schema[key];
 
-    if (value == null || value === false) {
+    if (value == null || value === false || result[key] != null) {
       return [];
     }
 
