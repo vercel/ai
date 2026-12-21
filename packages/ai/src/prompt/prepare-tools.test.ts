@@ -3,7 +3,6 @@ import {
   tool,
   type Experimental_SandboxSession as SandboxSession,
   type Tool,
-  type ToolSet,
 } from '@ai-sdk/provider-utils';
 import { describe, expect, it } from 'vitest';
 import { mockSandboxSessionFileStubs } from '../test/mock-sandbox';
@@ -327,7 +326,7 @@ describe('prepareTools', () => {
           inputSchema: z.object({}),
           execute: async () => {},
         },
-      } as unknown as ToolSet,
+      },
       toolsContext: { contextual: { userName: 'Ada' } },
       experimental_sandbox: sandbox,
     });

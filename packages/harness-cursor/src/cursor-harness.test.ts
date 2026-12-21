@@ -23,6 +23,7 @@ describe('createCursor', () => {
       ReturnType<typeof createCursor>['builtinTools']
     >;
     expect(settings.nonTextContentTypes).toEqual(['image']);
+    expect(settings.writeProtectedPaths).toEqual(['.cursor']);
     expect({
       version: settings.version,
       harnessId: settings.harnessId,
@@ -136,8 +137,13 @@ describe('createCursor', () => {
       path: 'model',
     });
     expect(settings.clientCapabilities).toEqual({
-      _meta: { parameterizedModelPicker: true },
+      subagents: true,
+      _meta: {
+        parameterizedModelPicker: true,
+        subagents: true,
+      },
     });
+    expect(settings.customExtensionMethods).toEqual(['cursor/task']);
   });
 
   it('forwards user-configurable settings', () => {
@@ -160,6 +166,7 @@ describe('createCursor', () => {
       startupTimeoutMs: 45_000,
       hostDisconnectTimeoutMs: 60_000,
       reconnect,
+      keepAliveMs: 100,
       mcpServers: { external: { command: 'external-mcp' } },
       mintBridgeToken,
     });
@@ -172,6 +179,7 @@ describe('createCursor', () => {
       startupTimeoutMs: settings.startupTimeoutMs,
       hostDisconnectTimeoutMs: settings.hostDisconnectTimeoutMs,
       reconnect: settings.reconnect,
+      keepAliveMs: settings.keepAliveMs,
       mcpServers: settings.mcpServers,
       mintBridgeToken: settings.mintBridgeToken,
     }).toEqual({
@@ -181,6 +189,7 @@ describe('createCursor', () => {
       startupTimeoutMs: 45_000,
       hostDisconnectTimeoutMs: 60_000,
       reconnect,
+      keepAliveMs: 100,
       mcpServers: { external: { command: 'external-mcp' } },
       mintBridgeToken,
     });

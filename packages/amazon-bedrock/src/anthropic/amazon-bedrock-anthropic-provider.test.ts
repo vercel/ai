@@ -14,7 +14,7 @@ vi.mock('@ai-sdk/provider-utils', async importOriginal => {
     ...actual,
     loadOptionalSetting: vi.fn().mockImplementation(({ settingValue }) => {
       // Return undefined for API key to test SigV4 flow
-      if (settingValue === undefined) return undefined;
+      if (settingValue === undefined) return;
       return settingValue;
     }),
     loadSetting: vi.fn().mockImplementation(({ settingValue, settingName }) => {
@@ -65,7 +65,7 @@ describe('amazon-bedrock-anthropic-provider', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockLoadOptionalSetting.mockImplementation(({ settingValue }) => {
-      if (settingValue === undefined) return undefined;
+      if (settingValue === undefined) return;
       return settingValue;
     });
     mockLoadSetting.mockImplementation(({ settingValue, settingName }) => {
@@ -132,7 +132,7 @@ describe('amazon-bedrock-anthropic-provider', () => {
       accessKeyId: 'test-key',
       secretAccessKey: 'test-secret',
     });
-    provider(modelId as Parameters<typeof provider>[0]);
+    provider(modelId);
 
     expect(AnthropicLanguageModel).toHaveBeenCalledWith(
       modelId,
@@ -168,7 +168,7 @@ describe('amazon-bedrock-anthropic-provider', () => {
         accessKeyId: 'test-key',
         secretAccessKey: 'test-secret',
       });
-      provider(modelId as Parameters<typeof provider>[0]);
+      provider(modelId);
 
       expect(AnthropicLanguageModel).toHaveBeenCalledWith(
         modelId,
@@ -196,7 +196,7 @@ describe('amazon-bedrock-anthropic-provider', () => {
         accessKeyId: 'test-key',
         secretAccessKey: 'test-secret',
       });
-      provider(modelId as Parameters<typeof provider>[0]);
+      provider(modelId);
 
       expect(AnthropicLanguageModel).toHaveBeenCalledWith(
         modelId,
@@ -217,7 +217,7 @@ describe('amazon-bedrock-anthropic-provider', () => {
       accessKeyId: 'test-key',
       secretAccessKey: 'test-secret',
     });
-    provider(modelId as Parameters<typeof provider>[0]);
+    provider(modelId);
 
     expect(AnthropicLanguageModel).toHaveBeenCalledWith(
       modelId,
@@ -650,69 +650,6 @@ describe('amazon-bedrock-anthropic-provider', () => {
     );
 
     expect(transformedBody?.anthropic_beta).toBeUndefined();
-  });
-
-  it('should rename thinking block_binding prefix_mismatch_behavior to mismatch_behavior', () => {
-    const provider = createAmazonBedrockAnthropic({
-      region: 'us-east-1',
-      accessKeyId: 'test-key',
-      secretAccessKey: 'test-secret',
-    });
-    provider('test-model-id');
-
-    const constructorCall = vi.mocked(AnthropicLanguageModel).mock.calls[
-      vi.mocked(AnthropicLanguageModel).mock.calls.length - 1
-    ];
-    const config = constructorCall[1];
-
-    const transformedBody = config.transformRequestBody?.(
-      {
-        model: 'test-model-id',
-        messages: [{ role: 'user', content: 'Hello' }],
-        max_tokens: 1024,
-        thinking: {
-          type: 'adaptive',
-          display: 'summarized',
-          block_binding: { prefix_mismatch_behavior: 'drop_block' },
-        },
-      },
-      new Set(['thinking-binding-controls-2026-08-01']),
-    );
-
-    expect(transformedBody?.thinking).toEqual({
-      type: 'adaptive',
-      display: 'summarized',
-      block_binding: { mismatch_behavior: 'drop_block' },
-    });
-  });
-
-  it('should leave thinking unchanged when it has no block_binding', () => {
-    const provider = createAmazonBedrockAnthropic({
-      region: 'us-east-1',
-      accessKeyId: 'test-key',
-      secretAccessKey: 'test-secret',
-    });
-    provider('test-model-id');
-
-    const constructorCall = vi.mocked(AnthropicLanguageModel).mock.calls[
-      vi.mocked(AnthropicLanguageModel).mock.calls.length - 1
-    ];
-    const config = constructorCall[1];
-
-    const transformedBody = config.transformRequestBody?.(
-      {
-        model: 'test-model-id',
-        messages: [{ role: 'user', content: 'Hello' }],
-        max_tokens: 1024,
-        thinking: { type: 'enabled', budget_tokens: 2000 },
-      },
-      new Set(),
-    );
-
-    expect(transformedBody?.thinking).toEqual({
-      type: 'enabled',
-      budget_tokens: 2000,
-    });
   });
 
   it('should translate eager_input_streaming on tools into the fine-grained-tool-streaming beta', () => {

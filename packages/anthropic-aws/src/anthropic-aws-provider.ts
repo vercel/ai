@@ -5,6 +5,7 @@ import {
   type LanguageModelV4,
   type ProviderV4,
   type SkillsV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   isValidHostnamePart,
@@ -19,7 +20,9 @@ import {
   AnthropicLanguageModel,
   AnthropicSkills,
   anthropicTools,
+  type AnthropicLanguageModelOptions,
   type AnthropicModelId,
+  type AnthropicModelProviderOptions,
 } from '@ai-sdk/anthropic/internal';
 import {
   createApiKeyFetchFunction,
@@ -27,16 +30,31 @@ import {
   type AnthropicAwsCredentials,
 } from './anthropic-aws-fetch';
 
+type AnthropicAwsTypedLanguageModel<MODEL_ID extends string = string> =
+  WithProviderOptions<
+    LanguageModelV4,
+    {
+      anthropic?: AnthropicModelProviderOptions<
+        AnthropicLanguageModelOptions,
+        MODEL_ID
+      >;
+    }
+  >;
+
 export interface AnthropicAwsProvider extends ProviderV4 {
   /**
    * Creates a model for text generation.
    */
-  (modelId: AnthropicModelId): LanguageModelV4;
+  <MODEL_ID extends AnthropicModelId>(
+    modelId: MODEL_ID,
+  ): AnthropicAwsTypedLanguageModel<MODEL_ID>;
 
   /**
    * Creates a model for text generation.
    */
-  languageModel(modelId: AnthropicModelId): LanguageModelV4;
+  languageModel<MODEL_ID extends AnthropicModelId>(
+    modelId: MODEL_ID,
+  ): AnthropicAwsTypedLanguageModel<MODEL_ID>;
 
   /**
    * @deprecated Use `embeddingModel` instead.

@@ -31,7 +31,9 @@ run(async () => {
       throw new Error('Expected asynchronous bash and read_bash calls.');
     }
   } finally {
-    await session?.destroy();
+    if (session && 'destroy' in session) {
+      await session.destroy();
+    }
     await sandboxSession.destroy();
   }
 });

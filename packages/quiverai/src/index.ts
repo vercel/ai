@@ -14,3 +14,5 @@ export {
   type QuiverAIImageReferenceInput,
 } from './prepare-quiverai-image-reference';
 export { VERSION } from './version';
+
+export { quiveraiModelCapabilities } from './quiverai-model-capabilities';

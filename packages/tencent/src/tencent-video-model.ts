@@ -1,3 +1,4 @@
+import { getTencentVideoModelEntry } from './tencent-model-catalog';
 import {
   AISDKError,
   NoSuchModelError,
@@ -37,7 +38,6 @@ import {
 import {
   TOKENHUB_ONLY_OPTIONS,
   tencentVideoModelOptionsSchema,
-  type TencentVideoModelOptions,
   VOD_ONLY_OPTIONS,
 } from './tencent-video-model-options';
 import {
@@ -82,7 +82,8 @@ type DoStatusOptions = Parameters<NonNullable<VideoModelV4['doStatus']>>[0];
 
 export class TencentVideoModel implements VideoModelV4 {
   readonly specificationVersion = 'v4';
-  readonly maxVideosPerCall = 1;
+  readonly maxVideosPerCall = getTencentVideoModelEntry(this.modelId)
+    .capabilities.video.maxVideosPerCall;
 
   private readonly parsedModelId: ParsedTencentVideoModelId;
 
@@ -112,11 +113,11 @@ export class TencentVideoModel implements VideoModelV4 {
     const warnings: SharedV4Warning[] = [];
     const parsed = this.parsedModelId;
 
-    const tencentOptions = (await parseProviderOptions({
+    const tencentOptions = await parseProviderOptions({
       provider: 'tencent',
       providerOptions: options.providerOptions,
       schema: tencentVideoModelOptionsSchema,
-    })) as TencentVideoModelOptions | undefined;
+    });
 
     warnUnsupportedCommonOptions({
       options,

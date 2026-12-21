@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { run } from '../../lib/run';
 
 run(async () => {
-  const { text, usage } = await generateText({
+  await generateText({
     model: openai('gpt-6-astra'),
     tools: {
       currentLocation: tool({

@@ -1,3 +1,4 @@
+import { isRecord } from '@ai-sdk/harness/bridge';
 import type { ACPModelMapping } from '../acp-v1-settings';
 
 /**
@@ -43,8 +44,4 @@ export function resolveACPModelId({
 
 function nonEmptyString(value: unknown): string | undefined {
   return typeof value === 'string' && value.length > 0 ? value : undefined;
-}
-
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
 }

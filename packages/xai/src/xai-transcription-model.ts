@@ -1,8 +1,8 @@
 import {
   InvalidArgumentError,
-  type Experimental_TranscriptionModelV4StreamOptions as TranscriptionModelV4StreamOptions,
   type SharedV4Warning,
   type TranscriptionModelV4,
+  type TranscriptionModelV4StreamOptions,
 } from '@ai-sdk/provider';
 import {
   type Resolvable,
@@ -27,7 +27,7 @@ import {
   type WebSocketConstructor,
   type WebSocketLike,
 } from '@ai-sdk/provider-utils';
-import { z } from 'zod/v4';
+import { z } from './zod';
 import { xaiFailedResponseHandler } from './xai-error';
 import { getXaiTranscriptionModelEntry } from './xai-model-catalog';
 import {

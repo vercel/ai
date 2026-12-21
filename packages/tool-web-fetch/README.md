@@ -11,7 +11,7 @@ npm i ai @ai-sdk/tool-web-fetch
 ## Usage
 
 ```ts
-import { experimental_createWebFetchTool as createWebFetchTool } from '@ai-sdk/tool-web-fetch';
+import { createWebFetchTool } from '@ai-sdk/tool-web-fetch';
 import { generateText, isStepCount } from 'ai';
 
 const result = await generateText({

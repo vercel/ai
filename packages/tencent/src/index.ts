@@ -11,3 +11,5 @@ export type { TencentVideoModelId } from './tencent-video-settings';
 export type { TencentVideoModelOptions } from './tencent-video-model-options';
 export type { TencentTokenHubErrorData } from './tencent-tokenhub-error';
 export { VERSION } from './version';
+
+export { tencentModelCapabilities } from './tencent-model-capabilities';

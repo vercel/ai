@@ -1,9 +1,10 @@
+import { getElevenLabsTranscriptionModelEntry } from './elevenlabs-model-catalog';
 import {
   InvalidArgumentError,
-  UnsupportedFunctionalityError,
-  type Experimental_TranscriptionModelV4StreamOptions as TranscriptionModelV4StreamOptions,
   type SharedV4Warning,
   type TranscriptionModelV4,
+  type TranscriptionModelV4StreamOptions,
+  UnsupportedFunctionalityError,
 } from '@ai-sdk/provider';
 import {
   resolve,
@@ -75,13 +76,9 @@ const elevenLabsLateFinalizationErrorTypes = new Set([
 
 const finalCommitGracePeriodMs = 250;
 
-const elevenLabsRealtimeTranscriptionModelIds = new Set([
-  'scribe_v2_realtime',
-  'scribe_v3_live',
-]);
-
 function isRealtimeTranscriptionModelId(modelId: string): boolean {
-  return elevenLabsRealtimeTranscriptionModelIds.has(modelId);
+  return getElevenLabsTranscriptionModelEntry(modelId).capabilities
+    .transcription.streaming;
 }
 
 interface ElevenLabsTranscriptionModelConfig extends ElevenLabsConfig {

@@ -86,8 +86,10 @@ export type ACPBridgeConfiguration = {
   readonly sessionMeta?: Readonly<Record<string, ACPSerializableValue>>;
   readonly clientCapabilities?: Readonly<Record<string, ACPSerializableValue>>;
   readonly askUserQuestionsRequestMethod?: string;
+  readonly customExtensionMethods?: ReadonlyArray<string>;
   readonly hostToolMcpTransport?: ACPHostToolMCPTransport;
   readonly nonTextContentTypes?: ACPV1Settings['nonTextContentTypes'];
+  readonly writeProtectedPaths?: ACPV1Settings['writeProtectedPaths'];
 };
 
 const bridgeConfigurationSchema: z.ZodType<ACPBridgeConfiguration> = z.object({
@@ -98,8 +100,10 @@ const bridgeConfigurationSchema: z.ZodType<ACPBridgeConfiguration> = z.object({
   sessionMeta: serializableRecordSchema.optional(),
   clientCapabilities: serializableRecordSchema.optional(),
   askUserQuestionsRequestMethod: z.string().optional(),
+  customExtensionMethods: z.array(z.string()).optional(),
   hostToolMcpTransport: hostToolMcpTransportSchema.optional(),
   nonTextContentTypes: z.array(z.literal('image')).optional(),
+  writeProtectedPaths: z.array(z.string()).optional(),
 });
 
 export function createACPBridgeEnvironment({
@@ -110,8 +114,10 @@ export function createACPBridgeEnvironment({
   sessionMeta,
   clientCapabilities,
   askUserQuestionsRequestMethod,
+  customExtensionMethods,
   hostToolMcpTransport,
   nonTextContentTypes,
+  writeProtectedPaths,
 }: ACPBridgeConfiguration): Record<string, string> {
   return {
     [ACP_BRIDGE_CONFIGURATION_ENV]: JSON.stringify({
@@ -124,8 +130,10 @@ export function createACPBridgeEnvironment({
       ...(askUserQuestionsRequestMethod == null
         ? {}
         : { askUserQuestionsRequestMethod }),
+      ...(customExtensionMethods == null ? {} : { customExtensionMethods }),
       ...(hostToolMcpTransport == null ? {} : { hostToolMcpTransport }),
       ...(nonTextContentTypes == null ? {} : { nonTextContentTypes }),
+      ...(writeProtectedPaths == null ? {} : { writeProtectedPaths }),
     }),
   };
 }

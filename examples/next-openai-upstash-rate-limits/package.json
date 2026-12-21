@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "ultracite check"
+    "lint": "ultracite check",
+    "lint:types": "cd ../.. && oxlint --type-aware examples/next-openai-upstash-rate-limits"
   },
   "dependencies": {
     "@ai-sdk/openai": "workspace:*",
@@ -14,7 +15,7 @@
     "@upstash/ratelimit": "^0.4.4",
     "@vercel/kv": "^0.2.4",
     "ai": "workspace:*",
-    "next": "^16.4.1",
+    "next": "^16.4.6",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "sonner": "^1.7.4"
@@ -26,6 +27,6 @@
     "autoprefixer": "^10.5.0",
     "postcss": "^8.5.14",
     "tailwindcss": "^3.4.19",
-    "typescript": "6.0.3"
+    "typescript": "npm:@typescript/typescript6@6.0.2"
   }
 }

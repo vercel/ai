@@ -82,15 +82,14 @@ export type HarnessV1BuiltinToolUseKind = 'readonly' | 'edit' | 'bash';
  */
 export type HarnessV1BuiltinTool<INPUT = unknown, OUTPUT = unknown> = Tool<
   INPUT,
-  OUTPUT,
-  any
+  OUTPUT
 > & {
   readonly nativeName?: string;
   readonly commonName?: HarnessV1BuiltinToolName;
   readonly toolUseKind?: HarnessV1BuiltinToolUseKind;
 };
 
-type InputOf<T> = T extends Tool<infer I, any, any> ? I : never;
+type InputOf<T> = T extends Tool<infer I> ? I : never;
 
 type StandardInputOf<N extends HarnessV1BuiltinToolName> = InputOf<
   (typeof HARNESS_V1_BUILTIN_TOOLS)[N]
@@ -131,7 +130,7 @@ export function commonTool<TName extends HarnessV1BuiltinToolName, TInput>(
   return {
     ...tool({
       description: opts.description,
-      inputSchema: opts.inputSchema as FlexibleSchema<TInput>,
+      inputSchema: opts.inputSchema,
     }),
     nativeName: opts.nativeName,
     commonName,

@@ -2,6 +2,7 @@ import type {
   Experimental_VideoModelV4CallOptions,
   Experimental_VideoModelV4FrameType,
   JSONValue,
+  ModelProviderOptionsInput,
 } from '@ai-sdk/provider';
 import {
   generateId,
@@ -87,7 +88,11 @@ export interface StartVideoResult {
  * warnings, provider metadata (including the provider's job id), and response
  * metadata.
  */
-export async function experimental_startVideo({
+export async function experimental_startVideo<
+  MODEL extends VideoModel = VideoModel,
+  const OPTIONS extends ModelProviderOptionsInput<MODEL, OPTIONS> =
+    ModelProviderOptionsInput<MODEL, never>,
+>({
   model: modelArg,
   prompt: promptArg,
   n = 1,
@@ -100,13 +105,13 @@ export async function experimental_startVideo({
   frameImages,
   inputReferences,
   generateAudio,
-  providerOptions,
+  providerOptions: providerOptionsInput,
   maxRetries: maxRetriesArg,
   abortSignal,
   headers,
   webhookUrl,
 }: {
-  model: VideoModel;
+  model: MODEL;
   prompt: GenerateVideoPrompt;
   n?: number;
   maxVideosPerCall?: number;
@@ -123,12 +128,13 @@ export async function experimental_startVideo({
     DataContent | { data: DataContent; mediaType?: string }
   >;
   generateAudio?: boolean;
-  providerOptions?: ProviderOptions;
+  providerOptions?: OPTIONS;
   maxRetries?: number;
   abortSignal?: AbortSignal;
   headers?: Record<string, string>;
   webhookUrl?: string;
 }): Promise<StartVideoResult> {
+  const providerOptions = providerOptionsInput as ProviderOptions | undefined;
   const model = resolveVideoModel(modelArg);
 
   if (model.doStart == null) {
