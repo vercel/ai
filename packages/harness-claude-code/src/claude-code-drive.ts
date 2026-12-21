@@ -60,6 +60,7 @@ import { isClaudeCodeBuiltinToolName } from './claude-code-builtin-tools';
 import {
   createToolServer,
   fromClaudeCodeHostToolName,
+  getEndTurnHostToolNames,
   HOST_TOOL_SERVER_NAME,
   HostToolResults,
   toCallToolResult,
@@ -776,7 +777,12 @@ export class ClaudeCodeDrive {
       return;
     }
 
+    const settings = getTurnSettings({ turn, log: this.context.log });
+    const endTurnHostToolNames = getEndTurnHostToolNames({
+      tools: settings.activeTools,
+    });
     const outcomes: string[] = [];
+    let endedTurnByHostTool = false;
     for (const pendingTool of pendingTools) {
       const output = await this.context.executeHostTool({
         toolCallId: pendingTool.toolUseId,
@@ -787,6 +793,13 @@ export class ClaudeCodeDrive {
         this.suspended = true;
         return;
       }
+      if (
+        endTurnHostToolNames.has(pendingTool.toolName) &&
+        output.type === 'result' &&
+        output.value.isError !== true
+      ) {
+        endedTurnByHostTool = true;
+      }
       outcomes.push(describePendingToolOutcome({ pendingTool, output }));
     }
     if (this.hasUnfinishedStepForPendingTools({ turnKey, pendingTools })) {
@@ -795,6 +808,20 @@ export class ClaudeCodeDrive {
         finishReason: { unified: 'tool-calls', raw: undefined },
         usage: createEmptyHarnessV2Usage(),
       });
+    }
+    if (endedTurnByHostTool) {
+      for (const pendingTool of pendingTools) {
+        await this.context.log.append({
+          type: PENDING_TOOL_DONE_EVENT_TYPE,
+          id: `pending-tool-done:${pendingTool.toolUseId}`,
+          data: { toolUseId: pendingTool.toolUseId },
+        });
+      }
+      await this.finishTurn({
+        turn,
+        finishReason: { unified: 'stop', raw: undefined },
+      });
+      return;
     }
     await this.runTurn({
       turn,
@@ -897,6 +924,10 @@ export class ClaudeCodeDrive {
     this.input = input;
 
     const stepToolUseIds = new Set<string>();
+    const endTurnHostToolNames = getEndTurnHostToolNames({
+      tools: settings.activeTools,
+    });
+    let endedTurnByHostTool = false;
 
     const hostToolResults = new HostToolResults();
     const translator = createClaudeCodeStreamPartTranslator({
@@ -977,6 +1008,10 @@ export class ClaudeCodeDrive {
                 this.createPreToolUseHook({
                   turnKey,
                   hostToolResults,
+                  endTurnHostToolNames,
+                  onEndTurnHostToolSucceeded: () => {
+                    endedTurnByHostTool = true;
+                  },
                   mcp,
                   translator,
                   getStepToolUseCount: () => stepToolUseIds.size,
@@ -1056,6 +1091,12 @@ export class ClaudeCodeDrive {
         if (this.halted) return;
         this.trackSteer({ message });
         await this.recordSessionId({ turnKey, message });
+        if (
+          message.type === 'assistant' &&
+          message.parent_tool_use_id == null
+        ) {
+          endedTurnByHostTool = false;
+        }
         if (onStart != null && message.type === 'assistant') {
           const started = onStart;
           onStart = undefined;
@@ -1072,6 +1113,7 @@ export class ClaudeCodeDrive {
               await stopForHostTools();
               return;
             }
+            endedTurnByHostTool = false;
             stepToolUseIds.clear();
             stepToolResultIds.clear();
             stepResponseEnded = false;
@@ -1213,12 +1255,17 @@ export class ClaudeCodeDrive {
 
         /*
          * A turn that ends with a call of the structured output tool stops
-         * with its output, though Claude Code reports a tool use.
+         * with its output, though Claude Code reports a tool use. Likewise,
+         * when a host tool with `endTurn: true` completes the turn on its
+         * `tool_result`, the step has already closed and there is no trailing
+         * assistant message, so the turn finishes with `stop`.
          */
         const finishReason: HarnessV2FinishReason =
           step?.structuredOutput === true
             ? { unified: 'stop', raw: step.stopReason }
-            : toHarnessFinishReason(step?.stopReason);
+            : endedTurnByHostTool
+              ? { unified: 'stop', raw: step?.stopReason }
+              : toHarnessFinishReason(step?.stopReason);
         await finishOpenStep(finishReason);
         await this.finishTurn({ turn, finishReason });
         return;
@@ -1288,6 +1335,8 @@ export class ClaudeCodeDrive {
   private createPreToolUseHook(options: {
     turnKey: string;
     hostToolResults: HostToolResults;
+    endTurnHostToolNames: ReadonlySet<string>;
+    onEndTurnHostToolSucceeded: () => void;
     mcp?: TurnMcp;
     translator: ClaudeCodeStreamPartTranslator;
     getStepToolUseCount: () => number;
@@ -1340,10 +1389,19 @@ export class ClaudeCodeDrive {
           });
           return deny(PENDING_TOOL_REASON);
         }
+        const endTurn = options.endTurnHostToolNames.has(hostToolName);
+        if (
+          endTurn &&
+          agentId == null &&
+          output.type === 'result' &&
+          output.value.isError !== true
+        ) {
+          options.onEndTurnHostToolSucceeded();
+        }
         options.hostToolResults.set({
           toolUseId,
           toolName: hostToolName,
-          result: toCallToolResult(output),
+          result: toCallToolResult({ output, endTurn }),
         });
         return allow();
       }
@@ -1373,7 +1431,7 @@ export class ClaudeCodeDrive {
           result:
             output.type === 'result'
               ? toMcpCallToolResult(output.value)
-              : toCallToolResult(output),
+              : toCallToolResult({ output }),
         });
         return allow();
       }
@@ -2126,12 +2184,13 @@ function describePendingToolOutcome(options: {
       return `${call} It was not run again, so it may or may not have taken effect. Check whether it did before you call the tool again.`;
     }
     const partialText = formatCallToolContent(
-      toCallToolResult({ type: 'result', value: output.partial }).content,
+      toCallToolResult({ output: { type: 'result', value: output.partial } })
+        .content,
     );
     return `${call} It was not run again, so it may or may not have taken effect. Its last partial output before interruption was:\n${partialText}\nCheck whether it took effect before you call the tool again.`;
   }
   const ran = pendingTool.waited ? 'It then ran' : 'It then ran again';
-  const result = toCallToolResult(output);
+  const result = toCallToolResult({ output });
   const text = formatCallToolContent(result.content);
   return result.isError === true
     ? `${call} ${ran} and failed:\n${text}\nThis is the outcome of that call, so do not call it again just to retry it.`
