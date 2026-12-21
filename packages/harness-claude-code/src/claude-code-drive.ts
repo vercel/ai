@@ -802,14 +802,12 @@ export class ClaudeCodeDrive {
       }
       outcomes.push(describePendingToolOutcome({ pendingTool, output }));
     }
-    if (this.hasUnfinishedStepForPendingTools({ turnKey, pendingTools })) {
+    if (endedTurnByHostTool) {
       await this.finishStep({
         turnKey,
-        finishReason: { unified: 'tool-calls', raw: undefined },
+        finishReason: { unified: 'stop', raw: undefined },
         usage: createEmptyHarnessV2Usage(),
       });
-    }
-    if (endedTurnByHostTool) {
       for (const pendingTool of pendingTools) {
         await this.context.log.append({
           type: PENDING_TOOL_DONE_EVENT_TYPE,
@@ -822,6 +820,13 @@ export class ClaudeCodeDrive {
         finishReason: { unified: 'stop', raw: undefined },
       });
       return;
+    }
+    if (this.hasUnfinishedStepForPendingTools({ turnKey, pendingTools })) {
+      await this.finishStep({
+        turnKey,
+        finishReason: { unified: 'tool-calls', raw: undefined },
+        usage: createEmptyHarnessV2Usage(),
+      });
     }
     await this.runTurn({
       turn,

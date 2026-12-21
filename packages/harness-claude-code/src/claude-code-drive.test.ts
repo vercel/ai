@@ -3395,6 +3395,11 @@ describe('ClaudeCodeDrive', () => {
     await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
 
     expect(queryMock).not.toHaveBeenCalled();
+    expect(context.finishStep).toHaveBeenCalledWith(
+      expect.objectContaining({
+        finishReason: { unified: 'stop', raw: undefined },
+      }),
+    );
     expect(
       adapterEvents.find(
         event => event.type === 'harness:claude-code-pending-tool-done',
