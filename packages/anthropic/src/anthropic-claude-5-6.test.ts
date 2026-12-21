@@ -186,20 +186,22 @@ describe.each(['claude-opus-5-6', 'claude-sonnet-5-6'])('%s', modelId => {
 
 describe('schema enforcement', () => {
   const model = provider('claude-opus-5-6');
-  const item = { type: 'string', nullable: false } as const;
   const tool: LanguageModelV3FunctionTool = {
     type: 'function',
     name: 'lookup',
     strict: true,
     inputSchema: {
       type: 'object',
-      properties: { item },
+      properties: {
+        item: { type: 'string', pattern: '^[A-Z]+$', maxLength: 12 },
+        quantity: { type: 'integer', minimum: 1, maximum: 10 },
+      },
       additionalProperties: false,
     },
   };
   const call = { type: 'tool_use', id: 'tool', name: 'lookup', input: {} };
 
-  it('sanitizes strict tool schemas and discards failed text and calls', async () => {
+  it('preserves strict tool constraints and discards failed text and calls', async () => {
     respond(
       [{ type: 'text', text: '{"item":' }, call],
       'schema_enforcement_failed',
@@ -210,9 +212,8 @@ describe('schema enforcement', () => {
       toolChoice: { type: 'required' },
     });
     const body = await server.calls[0].requestBodyJson;
-    expect(body.tools[0].input_schema.properties.item).toEqual({
-      type: 'string',
-    });
+    expect(body.tools[0].strict).toBe(true);
+    expect(body.tools[0].input_schema).toEqual(tool.inputSchema);
     expect(body.tool_choice).toEqual({ type: 'auto' });
     expect(result.content).toEqual([]);
     expect(result.finishReason).toEqual({

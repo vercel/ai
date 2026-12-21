@@ -242,6 +242,11 @@ When the JSON tool cannot be forced (for example with manual thinking) and the
 model answers in text without calling it, the text of its final answer is
 returned. Text before a tool call is still dropped.
 
+For strict tools, the Anthropic and Bedrock Converse providers send your input
+schema unchanged. The API can reject unsupported constraints. If you use
+`jsonSchema()`, supply a `validate` function to check inputs locally before
+the tool runs.
+
 On Opus and Sonnet 5.6, a strict tool or native structured output can fail
 with HTTP 200 and `rawFinishReason: 'schema_enforcement_failed'`. The SDK maps
 this to `finishReason: 'error'` and withholds completed tool calls. Treat

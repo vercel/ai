@@ -635,7 +635,6 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV3 {
             cacheControlValidator,
             supportsStructuredOutput,
             supportsStrictTools,
-            strictSchemaEnforcement,
             // no stream-dependent defaults (eager input streaming): the
             // definition is replayed on every request and has to stay
             // identical between streaming and non-streaming calls to keep
@@ -1167,7 +1166,6 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV3 {
             cacheControlValidator,
             supportsStructuredOutput: false,
             supportsStrictTools,
-            strictSchemaEnforcement,
             defaultEagerInputStreaming,
             rejectsForcedToolUse:
               rejectsForcedToolUse || thinkingType === 'enabled',
@@ -1182,7 +1180,6 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV3 {
             cacheControlValidator,
             supportsStructuredOutput,
             supportsStrictTools,
-            strictSchemaEnforcement,
             defaultEagerInputStreaming,
             rejectsForcedToolUse:
               rejectsForcedToolUse || thinkingType === 'enabled',

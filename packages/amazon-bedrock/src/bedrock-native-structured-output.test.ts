@@ -121,9 +121,15 @@ describe('Claude 5 structured outputs through Converse', () => {
   );
 
   it.each(['anthropic.claude-opus-5-6', 'us.anthropic.claude-sonnet-5-6'])(
-    'uses auto choice with only the named strict tool on %s',
+    'uses auto choice and preserves the named strict tool constraints on %s',
     async modelId => {
-      const item = { type: 'string', nullable: false } as const;
+      const inputSchema: JSONSchema7 = {
+        ...SCHEMA,
+        properties: {
+          answer: { type: 'string', pattern: '^[A-Z]+$', maxLength: 12 },
+          quantity: { type: 'integer', minimum: 1, maximum: 10 },
+        },
+      };
       const body = await generate(modelId, SCHEMA, false, {
         toolChoice: { type: 'tool', toolName: 'lookup' },
         tools: [
@@ -132,7 +138,7 @@ describe('Claude 5 structured outputs through Converse', () => {
             type: 'function',
             name: 'lookup',
             strict: true,
-            inputSchema: { ...SCHEMA, properties: { answer: item } },
+            inputSchema,
           },
         ],
       });
@@ -142,7 +148,7 @@ describe('Claude 5 structured outputs through Converse', () => {
           toolSpec: {
             name: 'lookup',
             strict: true,
-            inputSchema: { json: SCHEMA },
+            inputSchema: { json: inputSchema },
           },
         },
       ]);
