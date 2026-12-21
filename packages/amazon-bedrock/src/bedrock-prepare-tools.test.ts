@@ -517,75 +517,6 @@ describe('prepareTools', () => {
   });
 
   describe('strict mode for function tools', () => {
-    it.each([
-      ['us.anthropic.claude-opus-5-6', true],
-      ['us.anthropic.claude-sonnet-5-5', false],
-    ] as const)(
-      'reports strict schema changes on %s',
-      async (modelId, rejectsExtensions) => {
-        const quantity = {
-          type: 'integer',
-          minimum: 1,
-          nullable: false,
-        } as const;
-        const result = await prepareTools({
-          modelId,
-          tools: [
-            {
-              type: 'function',
-              name: 'lookup',
-              strict: true,
-              inputSchema: { type: 'object', properties: { quantity } },
-            },
-          ],
-        });
-        expect(result.toolConfig.tools).toMatchObject([
-          {
-            toolSpec: {
-              strict: true,
-              inputSchema: {
-                json: {
-                  properties: {
-                    quantity: { type: 'integer', description: 'minimum: 1.' },
-                  },
-                },
-              },
-            },
-          },
-        ]);
-        expect(result.toolWarnings).toEqual([
-          {
-            type: 'compatibility',
-            feature: 'tools.lookup.inputSchema',
-            details: rejectsExtensions
-              ? expect.stringContaining('nullable')
-              : expect.not.stringContaining('nullable'),
-          },
-        ]);
-      },
-    );
-
-    it.each([
-      [NON_ANTHROPIC_MODEL, true],
-      ['us.anthropic.claude-opus-5-6', false],
-      ['us.anthropic.claude-opus-4-8', true],
-    ] as const)(
-      'leaves schemas alone for %s with strict=%s when Claude strict mode is inactive',
-      async (modelId, strict) => {
-        const inputSchema = {
-          type: 'object' as const,
-          additionalProperties: { type: 'string' as const },
-        };
-        const result = await prepareTools({
-          modelId,
-          tools: [{ type: 'function', name: 'lookup', strict, inputSchema }],
-        });
-        expect(result.toolConfig.tools).toMatchObject([
-          { toolSpec: { inputSchema: { json: inputSchema } } },
-        ]);
-      },
-    );
-
     it('should pass through strict mode when strict is true', async () => {
       const result = await prepareTools({
         tools: [
@@ -607,11 +538,7 @@ describe('prepareTools', () => {
             description: 'A test function',
             strict: true,
             inputSchema: {
-              json: {
-                type: 'object',
-                properties: {},
-                additionalProperties: false,
-              },
+              json: { type: 'object', properties: {} },
             },
           },
         },

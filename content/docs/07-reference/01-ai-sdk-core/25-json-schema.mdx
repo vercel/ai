@@ -13,16 +13,6 @@ You can use it to [generate structured data](/docs/ai-sdk-core/generating-struct
 `jsonSchema` is an alternative to using Zod schemas that provides you with flexibility in dynamic situations
 (e.g. when using OpenAPI definitions) or for using other validation libraries.
 
-<Note>
-  `jsonSchema()` does not include a built-in JSON Schema validator. If you omit
-  `options.validate`, the AI SDK parses JSON from the model and passes it
-  through without validating types or constraints locally. Because providers may
-  also sanitize or strip JSON Schema keywords they do not support before sending
-  a schema to the model, pass a `validate` function (or use a validating schema
-  such as Zod, Valibot, or a Standard JSON Schema library) whenever you rely on
-  runtime validation—especially before executing tools.
-</Note>
-
 ```ts
 import { jsonSchema } from 'ai';
 
@@ -90,7 +80,7 @@ const mySchema = jsonSchema<{
               isOptional: true,
               type: '(value: unknown) => { success: true; value: OBJECT } | { success: false; error: Error };',
               description:
-                'A function that validates the value against the JSON schema. If omitted, no local validation is performed and the parsed value is accepted as-is. If the value is valid, the function should return an object with a `success` property set to `true` and a `value` property set to the validated value. If the value is invalid, the function should return an object with a `success` property set to `false` and an `error` property set to the error.',
+                'A function that validates the value against the JSON schema. If the value is valid, the function should return an object with a `success` property set to `true` and a `value` property set to the validated value. If the value is invalid, the function should return an object with a `success` property set to `false` and an `error` property set to the error.',
             },
           ],
         },

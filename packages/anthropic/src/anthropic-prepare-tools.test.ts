@@ -154,7 +154,6 @@ describe('prepareTools', () => {
               "cache_control": undefined,
               "description": "A test function",
               "input_schema": {
-                "additionalProperties": false,
                 "properties": {},
                 "type": "object",
               },
@@ -271,7 +270,6 @@ describe('prepareTools', () => {
               "cache_control": undefined,
               "description": "A test function",
               "input_schema": {
-                "additionalProperties": false,
                 "properties": {},
                 "type": "object",
               },

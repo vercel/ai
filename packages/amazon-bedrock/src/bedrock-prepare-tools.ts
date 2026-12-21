@@ -173,10 +173,10 @@ export async function prepareTools({
       : functionTools;
 
   const supportsStrictOnTools = supportsStrictTools(modelId);
+  const strictSchemaEnforcement =
+    supportsStrictOnTools && capabilities?.strictSchemaEnforcement;
 
   for (const tool of filteredFunctionTools) {
-    if (toolChoice?.type === 'none' && !usingAnthropicTools) continue;
-
     if (!supportsStrictOnTools && tool.strict != null) {
       toolWarnings.push({
         type: 'unsupported',
@@ -195,13 +195,8 @@ export async function prepareTools({
           ? { strict: tool.strict }
           : {}),
         inputSchema: {
-          json: (isAnthropicModel && supportsStrictOnTools && tool.strict
-            ? prepareStrictToolSchema({
-                inputSchema: tool.inputSchema,
-                toolName: tool.name,
-                warnings: toolWarnings,
-                rejectsCustomKeywords: capabilities?.strictSchemaEnforcement,
-              })
+          json: (strictSchemaEnforcement && tool.strict
+            ? prepareStrictToolSchema(tool, toolWarnings)
             : tool.inputSchema) as JSONObject,
         },
       },

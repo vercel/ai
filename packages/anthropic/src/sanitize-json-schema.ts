@@ -1,6 +1,11 @@
-import type { JSONSchema7, JSONSchema7Definition } from '@ai-sdk/provider';
+import type {
+  JSONSchema7,
+  JSONSchema7Definition,
+  LanguageModelV3FunctionTool,
+  SharedV3Warning,
+} from '@ai-sdk/provider';
 
-export const SUPPORTED_STRING_FORMATS = new Set([
+const SUPPORTED_STRING_FORMATS = new Set([
   'date-time',
   'time',
   'date',
@@ -13,12 +18,18 @@ export const SUPPORTED_STRING_FORMATS = new Set([
   'uuid',
 ]);
 
-const DESCRIPTION_CONSTRAINT_KEYS = [
+const NUMERIC_LIMITS = [
   'minimum',
   'maximum',
   'exclusiveMinimum',
   'exclusiveMaximum',
   'multipleOf',
+] as const;
+
+const STRICT_TOOL_LIMITS = [...NUMERIC_LIMITS, 'minItems', 'maxItems'] as const;
+
+const DESCRIPTION_CONSTRAINT_KEYS = [
+  ...NUMERIC_LIMITS,
   'minLength',
   'maxLength',
   'pattern',
@@ -29,6 +40,65 @@ const DESCRIPTION_CONSTRAINT_KEYS = [
   'maxProperties',
   'not',
 ] satisfies Array<keyof JSONSchema7>;
+
+// Claude 5.6 strict tools support string lengths and patterns, unlike
+// output_config.format. Only change the provider copy of the schema.
+export function prepareStrictToolSchema(
+  tool: LanguageModelV3FunctionTool,
+  warnings: SharedV3Warning[],
+): JSONSchema7 {
+  const changed = new Set<string>();
+
+  function visit(value: unknown): unknown {
+    if (Array.isArray(value)) return value.map(visit);
+    if (!isPlainObject(value)) return value;
+
+    const node = { ...value };
+    // Only visit schema positions. Literal data and property names can
+    // themselves contain keywords such as "minimum".
+    for (const key of ['properties', 'definitions', '$defs']) {
+      const entries = node[key];
+      if (isPlainObject(entries)) {
+        node[key] = Object.fromEntries(
+          Object.entries(entries).map(([name, child]) => [name, visit(child)]),
+        );
+      }
+    }
+    for (const key of ['items', 'anyOf', 'oneOf', 'allOf']) {
+      if (node[key] != null) node[key] = visit(node[key]);
+    }
+
+    // Claude accepts limits alongside a fixed set of values.
+    if (node.enum != null || node.const !== undefined) return node;
+
+    const limits: Record<string, unknown> = {};
+    for (const key of STRICT_TOOL_LIMITS) {
+      if (node[key] == null) continue;
+      if (key === 'minItems' && (node[key] === 0 || node[key] === 1)) continue;
+      limits[key] = node[key];
+      delete node[key];
+      changed.add(key);
+    }
+    const description = getConstraintDescription(limits);
+    if (description != null) {
+      node.description =
+        node.description == null
+          ? description
+          : `${node.description}\n${description}`;
+    }
+    return node;
+  }
+
+  const schema = visit(tool.inputSchema) as JSONSchema7;
+  if (changed.size > 0) {
+    warnings.push({
+      type: 'compatibility',
+      feature: `tools.${tool.name}.inputSchema`,
+      details: `Claude cannot enforce these strict tool limits: ${[...changed].join(', ')}. Validate tool inputs locally using Zod or the validate option of jsonSchema().`,
+    });
+  }
+  return schema;
+}
 
 /**
  * Removes JSON Schema keywords that Anthropic rejects in
@@ -168,9 +238,7 @@ function sanitizeSchemaDefinitions(schema: JSONSchema7): Pick<
   };
 }
 
-export function getConstraintDescription(
-  schema: JSONSchema7,
-): string | undefined {
+function getConstraintDescription(schema: JSONSchema7): string | undefined {
   const descriptions = DESCRIPTION_CONSTRAINT_KEYS.flatMap(key => {
     const value = schema[key];
 

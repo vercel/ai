@@ -195,6 +195,13 @@ describe('schema enforcement', () => {
       properties: {
         item: { type: 'string', pattern: '^[A-Z]+$', maxLength: 12 },
         quantity: { type: 'integer', minimum: 1, maximum: 10 },
+        tags: {
+          type: 'array',
+          items: { type: 'string' },
+          minItems: 1,
+          maxItems: 3,
+          description: 'Tags',
+        },
       },
       additionalProperties: false,
     },
@@ -216,12 +223,19 @@ describe('schema enforcement', () => {
     expect(body.tools[0].input_schema.properties).toEqual({
       item: { type: 'string', pattern: '^[A-Z]+$', maxLength: 12 },
       quantity: { type: 'integer', description: 'minimum: 1; maximum: 10.' },
+      tags: {
+        type: 'array',
+        items: { type: 'string' },
+        minItems: 1,
+        description: 'Tags\nmax items: 3.',
+      },
     });
     expect(result.warnings).toContainEqual({
       type: 'compatibility',
       feature: 'tools.lookup.inputSchema',
       details: expect.stringMatching(/minimum.*maximum.*validat/i),
     });
+    expect(tool.inputSchema.properties?.quantity).toHaveProperty('minimum', 1);
     expect(body.tool_choice).toEqual({ type: 'auto' });
     expect(result.content).toEqual([]);
     expect(result.finishReason).toEqual({
@@ -230,104 +244,21 @@ describe('schema enforcement', () => {
     });
   });
 
-  it.each(['claude-sonnet-5-5', 'claude-sonnet-5-6'])(
-    'adapts strict tools but preserves non-strict schemas on %s',
-    async modelId => {
+  it.each([
+    ['claude-sonnet-5-5', true],
+    ['claude-sonnet-5-6', false],
+  ] as const)(
+    'leaves %s tools with strict=%s unchanged',
+    async (modelId, strict) => {
       respond();
       await provider(modelId).doGenerate({
         prompt,
-        tools: [tool, { ...tool, name: 'other', strict: false }],
+        tools: [{ ...tool, strict }],
       });
       const { tools } = await server.calls[0].requestBodyJson;
-      expect(tools[0].input_schema.properties.quantity).toEqual({
-        type: 'integer',
-        description: 'minimum: 1; maximum: 10.',
-      });
-      expect(tools[1].input_schema).toEqual(tool.inputSchema);
-      expect(tool.inputSchema.properties?.quantity).toHaveProperty(
-        'minimum',
-        1,
-      );
+      expect(tools[0].input_schema).toEqual(tool.inputSchema);
     },
   );
-
-  it('rejects strict maps before sending a request', async () => {
-    await expect(
-      model.doGenerate({
-        prompt,
-        tools: [
-          {
-            ...tool,
-            inputSchema: {
-              type: 'object',
-              additionalProperties: { type: 'string' },
-            },
-          },
-        ],
-      }),
-    ).rejects.toMatchObject({ functionality: 'tools.lookup.strict' });
-    expect(server.calls).toHaveLength(0);
-  });
-
-  it('ignores unsupported schemas omitted by the named tool fallback', async () => {
-    respond();
-    await model.doGenerate({
-      prompt,
-      tools: [
-        tool,
-        {
-          ...tool,
-          name: 'unused',
-          inputSchema: { type: 'object', additionalProperties: true },
-        },
-      ],
-      toolChoice: { type: 'tool', toolName: tool.name },
-    });
-    expect((await server.calls[0].requestBodyJson).tools).toMatchObject([
-      { name: tool.name },
-    ]);
-  });
-
-  it('adapts strict tools added by value during the conversation', async () => {
-    respond();
-    await model.doGenerate({
-      providerOptions: { anthropic: { allowInlineToolDefinitions: true } },
-      prompt: [
-        ...prompt,
-        {
-          role: 'system',
-          content: '',
-          providerOptions: {
-            anthropic: {
-              toolChanges: [
-                {
-                  type: 'tool_addition',
-                  tool: {
-                    type: 'function',
-                    name: 'lookup',
-                    strict: true,
-                    inputSchema: {
-                      type: 'object',
-                      properties: {
-                        count: { type: 'integer', minimum: 1, nullable: false },
-                      },
-                    },
-                  },
-                },
-              ],
-            },
-          },
-        },
-      ],
-    });
-    const { messages } = await server.calls[0].requestBodyJson;
-    expect(
-      messages[1].content[0].tool.definition.input_schema.properties.count,
-    ).toEqual({
-      type: 'integer',
-      description: 'minimum: 1.',
-    });
-  });
 
   it.each([
     ['schema_enforcement_failed', 'error', 0],

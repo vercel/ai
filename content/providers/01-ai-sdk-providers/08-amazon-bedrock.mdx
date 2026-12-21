@@ -262,11 +262,6 @@ Amazon Bedrock language models can also be used in the `streamText` function
 
 ### Structured Outputs
 
-On Claude models that support strict function tools, Bedrock Converse uses
-the same [strict tool schema handling](/providers/ai-sdk-providers/anthropic#strict-tool-schemas)
-as the Anthropic provider. Use a validating schema to enforce numeric bounds
-and other constraints that Claude receives as guidance.
-
 For Anthropic models, you can use the `structuredOutputMode` provider option to
 choose how Amazon Bedrock generates structured outputs:
 
@@ -760,8 +755,8 @@ Via Anthropic, Amazon Bedrock provides three provider-defined tools that can be 
 They are available via the `tools` property of the provider instance.
 
 <Note>
-  Strict mode applies to supported function tools. It does not apply to
-  provider-defined computer use tools.
+  Amazon Bedrock does not support strict mode on tool definitions. Setting
+  `strict: true` on a tool will be ignored and a warning will be emitted.
 </Note>
 
 ### Bash Tool

@@ -8,7 +8,7 @@ import type {
   AnthropicToolChoice,
 } from './anthropic-messages-api';
 import { CacheControlValidator } from './get-cache-control';
-import { prepareStrictToolSchema } from './prepare-strict-tool-schema';
+import { prepareStrictToolSchema } from './sanitize-json-schema';
 import { advisor_20260301ArgsSchema } from './tool/advisor_20260301';
 import { computerToolset_20260801ArgsSchema } from './tool/computer-toolset_20260801';
 import { textEditor_20250728ArgsSchema } from './tool/text-editor_20250728';
@@ -34,7 +34,7 @@ export async function prepareTools({
   cacheControlValidator,
   supportsStructuredOutput,
   supportsStrictTools,
-  rejectsCustomKeywords,
+  strictSchemaEnforcement,
   defaultEagerInputStreaming = false,
   rejectsForcedToolUse = false,
 }: {
@@ -59,7 +59,7 @@ export async function prepareTools({
    * Whether the model supports strict mode on tool definitions.
    */
   supportsStrictTools: boolean;
-  rejectsCustomKeywords?: boolean;
+  strictSchemaEnforcement?: boolean;
 
   /**
    * Default for `eager_input_streaming` on function tools that do not set
@@ -95,15 +95,6 @@ export async function prepareTools({
   for (const tool of tools ?? []) {
     switch (tool.type) {
       case 'function': {
-        // The named-choice fallback omits other tools, so their schemas
-        // must not prevent the selected tool from being sent.
-        if (
-          rejectsForcedToolUse &&
-          toolChoice?.type === 'tool' &&
-          tool.name !== toolChoice.toolName
-        ) {
-          continue;
-        }
         const cacheControl = validator.getCacheControl(tool.providerOptions, {
           type: 'tool definition',
           canCache: true,
@@ -132,13 +123,8 @@ export async function prepareTools({
           name: tool.name,
           description: tool.description,
           input_schema:
-            supportsStrictTools && tool.strict
-              ? prepareStrictToolSchema({
-                  inputSchema: tool.inputSchema,
-                  toolName: tool.name,
-                  warnings: toolWarnings,
-                  rejectsCustomKeywords,
-                })
+            strictSchemaEnforcement && supportsStrictTools && tool.strict
+              ? prepareStrictToolSchema(tool, toolWarnings)
               : tool.inputSchema,
           cache_control: cacheControl,
           ...(eagerInputStreaming ? { eager_input_streaming: true } : {}),

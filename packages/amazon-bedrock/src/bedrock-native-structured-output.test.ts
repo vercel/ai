@@ -120,12 +120,8 @@ describe('Claude 5 structured outputs through Converse', () => {
     },
   );
 
-  it.each([
-    'anthropic.claude-opus-5-6',
-    'us.anthropic.claude-sonnet-5-6',
-    'anthropic.claude-sonnet-5-5',
-  ])(
-    'uses auto choice and preserves supported strict tool constraints on %s',
+  it.each(['anthropic.claude-opus-5-6', 'us.anthropic.claude-sonnet-5-6'])(
+    'uses auto choice and adapts the named strict tool limits on %s',
     async modelId => {
       const inputSchema: JSONSchema7 = {
         ...SCHEMA,
@@ -154,13 +150,9 @@ describe('Claude 5 structured outputs through Converse', () => {
             strict: true,
             inputSchema: {
               json: {
-                ...SCHEMA,
+                ...inputSchema,
                 properties: {
-                  answer: {
-                    type: 'string',
-                    pattern: '^[A-Z]+$',
-                    maxLength: 12,
-                  },
+                  ...inputSchema.properties,
                   quantity: {
                     type: 'integer',
                     description: 'minimum: 1; maximum: 10.',
