@@ -23,8 +23,9 @@ export function hasUnansweredToolCalls({
   denied: { toolCall: { toolCallId: string } }[];
 }) {
   if (calls.length === 0) return false;
-  const answered = new Set(outputs.map(output => output.toolCallId));
-  for (const result of running) answered.add(result.toolCallId);
+  const answered = new Set(
+    [...outputs, ...running].map(result => result.toolCallId),
+  );
   for (const response of denied) answered.add(response.toolCall.toolCallId);
   return calls.some(call => !answered.has(call.toolCallId));
 }
@@ -39,6 +40,7 @@ export async function executeTools<TOOLS extends ToolSet>({
   lastStep,
   toolCallConcurrency,
   onResult,
+  onError,
   ...options
 }: Omit<Parameters<typeof executeToolCall<TOOLS>>[0], 'toolCall' | 'tools'> & {
   toolCalls: TypedToolCall<TOOLS>[];
@@ -48,6 +50,7 @@ export async function executeTools<TOOLS extends ToolSet>({
   rawFinishReason?: string;
   lastStep?: boolean;
   toolCallConcurrency?: number;
+  onError?: (error: unknown) => void;
   onResult?: (result: ExecutionResult<TOOLS>) => void;
 }) {
   const step = await asyncTools?.prepareStep({
@@ -68,8 +71,8 @@ export async function executeTools<TOOLS extends ToolSet>({
       const background =
         asyncTools &&
         running.some(part => part.toolCallId === toolCall.toolCallId);
-      const execute = () =>
-        executeToolCall<TOOLS>({
+      const execute = () => {
+        const execution = executeToolCall<TOOLS>({
           ...options,
           toolCall,
           tools: step?.tools ?? tools,
@@ -82,6 +85,15 @@ export async function executeTools<TOOLS extends ToolSet>({
             onPreliminaryToolResult: undefined,
           }),
         });
+
+        // A foreground stream error belongs to this call. Handle it before
+        // the scheduler treats an escaping rejection as fatal to the queue.
+        return !background && onError
+          ? execution.catch((error): undefined => {
+              onError(error);
+            })
+          : execution;
+      };
 
       // A synthetic wait answer doesn't execute user work and must not queue
       // behind the very calls it is waiting for.

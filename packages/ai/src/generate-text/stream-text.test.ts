@@ -59,6 +59,7 @@ import {
 import * as logWarningsModule from '../logger/log-warnings';
 import { RetryError } from '../util/retry-error';
 import type { Instructions, LanguageModelCallOptions } from '../prompt';
+import { mockAsyncWaitTool as wait } from '../test/mock-async-wait-tool';
 import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
 import { createMockServerResponse } from '../test/mock-server-response';
 import { mockValues } from '../test/mock-values';
@@ -71,7 +72,7 @@ import { convertToModelMessages } from '../ui/convert-to-model-messages';
 import type { UIMessage } from '../ui/ui-messages';
 import { validateUIMessages } from '../ui/validate-ui-messages';
 import type { StepResult } from './step-result';
-import { isLoopFinished, isStepCount } from './stop-condition';
+import { hasToolCall, isLoopFinished, isStepCount } from './stop-condition';
 import { streamText } from './stream-text';
 import { signToolApproval } from './tool-approval-signature';
 import type {
@@ -138,6 +139,211 @@ const testUsage2: LanguageModelV4Usage = {
     reasoning: 10,
   },
 };
+
+describe('async tools', () => {
+  const call = (toolName: string, toolCallId = toolName) => ({
+    type: 'tool-call' as const,
+    toolName,
+    toolCallId,
+    input: '{}',
+  });
+
+  const toolStep = (...calls: ReturnType<typeof call>[]) => ({
+    stream: convertArrayToReadableStream<LanguageModelV4StreamPart>([
+      ...calls,
+      {
+        type: 'finish',
+        usage: testUsage,
+        finishReason: { unified: 'tool-calls', raw: 'tool_use' },
+      },
+    ]),
+  });
+  const textStep = (text: string) => ({
+    stream: convertArrayToReadableStream<LanguageModelV4StreamPart>([
+      { type: 'text-start', id: '1' },
+      { type: 'text-delta', id: '1', delta: text },
+      { type: 'text-end', id: '1' },
+      {
+        type: 'finish',
+        usage: testUsage,
+        finishReason: { unified: 'stop', raw: 'end_turn' },
+      },
+    ]),
+  });
+
+  it.each([undefined, hasToolCall('build')])(
+    'returns the build output before stopping (%s)',
+    async stopWhen => {
+      const result = streamText({
+        model: new MockLanguageModelV4({
+          doStream: toolStep(call('build')),
+        }),
+        prompt: 'Build',
+        stopWhen,
+        tools: {
+          wait,
+          build: tool({ inputSchema: z.object({}), execute: () => 'built' }),
+        },
+      });
+      expect(await result.toolResults).toMatchObject([
+        { toolName: 'build', output: 'built' },
+      ]);
+    },
+  );
+
+  it('keeps async calls and subsequent foreground work within toolCallConcurrency', async () => {
+    const events: string[] = [];
+    const release = new DelayedPromise<void>();
+    const model = new MockLanguageModelV4({
+      doStream: [
+        toolStep(call('build', 'a'), call('build', 'b')),
+        toolStep(call('list', 'c')),
+      ],
+    });
+    const result = streamText({
+      model,
+      prompt: 'Build',
+      toolCallConcurrency: 1,
+      stopWhen: isStepCount(2),
+      tools: {
+        wait,
+        build: tool({
+          inputSchema: z.object({}),
+          execute: async (_, { toolCallId }) => {
+            events.push(toolCallId + ':start');
+            await release.promise;
+            events.push(toolCallId + ':end');
+            return 'built';
+          },
+        }),
+        list: tool({
+          inputSchema: z.object({}),
+          execute: () => events.push('list'),
+        }),
+      },
+    });
+    const outputs = result.toolResults;
+    // The model can take another step while the first build holds the slot.
+    await vi.waitFor(() => expect(model.doStreamCalls).toHaveLength(2));
+    release.resolve();
+    expect((await outputs).map(part => part.toolCallId)).toEqual([
+      'c',
+      'a',
+      'b',
+    ]);
+    expect(events).toEqual(['a:start', 'a:end', 'b:start', 'b:end', 'list']);
+  });
+
+  it('reports a context error once and runs the next queued tool', async () => {
+    const errors: unknown[] = [];
+    const result = streamText({
+      model: new MockLanguageModelV4({
+        doStream: toolStep(call('invalid'), call('list')),
+      }),
+      prompt: 'Run both',
+      toolCallConcurrency: 1,
+      toolsContext: { invalid: { label: '' } },
+      tools: {
+        invalid: tool({
+          inputSchema: z.object({}),
+          contextSchema: z.object({ label: z.string().min(1) }),
+          execute: () => 'invalid',
+        }),
+        list: tool({ inputSchema: z.object({}), execute: () => 'listed' }),
+      },
+      onError: ({ error }) => {
+        errors.push(error);
+      },
+    });
+    await result.consumeStream();
+    expect(errors).toMatchObject([{ name: 'AI_TypeValidationError' }]);
+    expect(await result.toolResults).toMatchObject([
+      { toolName: 'list', output: 'listed' },
+    ]);
+  });
+
+  it.each([
+    { toolChoice: 'none' as const },
+    { activeTools: [] },
+    { activeTools: ['list'] as const },
+  ])(
+    'drains pending results when the next step disables tools: %o',
+    async disabled => {
+      const callsWait = disabled.activeTools?.length;
+      const model = new MockLanguageModelV4({
+        doStream: [
+          toolStep(call('build')),
+          callsWait ? toolStep(call('wait')) : textStep('Working'),
+          textStep('Done'),
+        ],
+      });
+      const result = streamText({
+        model,
+        prompt: 'Build',
+        tools: {
+          wait,
+          list: tool({ inputSchema: z.object({}), execute: () => 'listed' }),
+          build: tool({ inputSchema: z.object({}), execute: () => 'built' }),
+        },
+        stopWhen: isStepCount(3),
+        prepareStep: ({ stepNumber }) => (stepNumber === 1 ? disabled : {}),
+      });
+      await result.consumeStream();
+      expect(model.doStreamCalls[1]).toMatchObject({
+        toolChoice: { type: callsWait ? 'auto' : 'none' },
+        tools: expect.arrayContaining([
+          expect.objectContaining({ name: 'wait' }),
+        ]),
+      });
+      expect(model.doStreamCalls[2].prompt.at(-1)).toMatchObject({
+        role: 'tool',
+        content: [
+          ...(callsWait
+            ? [{ toolCallId: 'wait', output: { value: 'ready' } }]
+            : []),
+          { toolCallId: 'build', output: { value: 'built' } },
+        ],
+      });
+    },
+  );
+
+  it('streams a late tool failure once and resumes the agent', async () => {
+    const job = new DelayedPromise<string>();
+    const model = new MockLanguageModelV4({
+      doStream: [
+        toolStep(call('build')),
+        toolStep(call('wait')),
+        textStep('Done'),
+      ],
+    });
+    const agent = new ToolLoopAgent({
+      model,
+      tools: {
+        build: tool({ inputSchema: z.object({}), execute: () => job.promise }),
+        wait,
+      },
+    });
+    const result = await agent.stream({ prompt: 'Build' });
+    const errors = [];
+    for await (const part of result.fullStream) {
+      if (part.type === 'finish-step' && part.runningToolResults?.length) {
+        job.reject(new Error('build failed'));
+      }
+      if (part.type === 'tool-error') errors.push(part.toolCallId);
+    }
+    expect(errors).toEqual(['build']);
+    expect(model.doStreamCalls[2].prompt.at(-1)).toMatchObject({
+      role: 'tool',
+      content: [
+        { toolCallId: 'wait' },
+        {
+          toolCallId: 'build',
+          output: { type: 'error-text', value: 'Error: build failed' },
+        },
+      ],
+    });
+  });
+});
 
 function createTestModel({
   warnings = [],
