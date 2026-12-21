@@ -57,6 +57,7 @@ import {
   ToolChoiceViolationError,
 } from '../error';
 import * as logWarningsModule from '../logger/log-warnings';
+import * as notifyModule from '../util/notify';
 import { RetryError } from '../util/retry-error';
 import type { Instructions, LanguageModelCallOptions } from '../prompt';
 import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
@@ -13541,6 +13542,157 @@ describe('streamText', () => {
       await expect(resultObject.steps).resolves.toHaveLength(1);
       expect(onStepFinish).toHaveBeenCalledOnce();
       expect(onFinish).toHaveBeenCalledOnce();
+    });
+
+    it('should not invoke notify for chunk events when onChunk is not provided', async () => {
+      const notifySpy = vi.spyOn(notifyModule, 'notify');
+
+      try {
+        const resultObject = streamText({
+          model: createTestModel({
+            stream: convertArrayToReadableStream([
+              { type: 'text-start', id: '1' },
+              { type: 'text-delta', id: '1', delta: 'Hello' },
+              { type: 'text-delta', id: '1', delta: ', world!' },
+              { type: 'text-end', id: '1' },
+              {
+                type: 'finish',
+                finishReason: { unified: 'stop', raw: 'stop' },
+                usage: testUsage,
+              },
+            ]),
+          }),
+          prompt: 'test-input',
+        });
+
+        await expect(
+          convertAsyncIterableToArray(resultObject.textStream),
+        ).resolves.toStrictEqual(['Hello', ', world!']);
+        await expect(resultObject.finishReason).resolves.toBe('stop');
+
+        const chunkNotifyCalls = notifySpy.mock.calls.filter(
+          ([options]) =>
+            typeof options.event === 'object' &&
+            options.event != null &&
+            'chunk' in options.event,
+        );
+        expect(chunkNotifyCalls).toHaveLength(0);
+      } finally {
+        notifySpy.mockRestore();
+      }
+    });
+
+    it('should not invoke notify for chunk events on stream retry path when onChunk is not provided', async () => {
+      const notifySpy = vi.spyOn(notifyModule, 'notify');
+      const onError = vi.fn();
+      let callCount = 0;
+
+      try {
+        const resultObject = streamText({
+          model: new MockLanguageModelV4({
+            doStream: async () => {
+              callCount++;
+              if (callCount === 1) {
+                return {
+                  stream: convertArrayToReadableStream([
+                    { type: 'text-start', id: '1' },
+                    { type: 'text-delta', id: '1', delta: 'partial' },
+                    { type: 'error', error: new Error('stream failure') },
+                  ]),
+                };
+              }
+              return {
+                stream: convertArrayToReadableStream([
+                  { type: 'text-start', id: '1' },
+                  { type: 'text-delta', id: '1', delta: 'recovered' },
+                  { type: 'text-end', id: '1' },
+                  {
+                    type: 'finish',
+                    finishReason: { unified: 'stop', raw: 'stop' },
+                    usage: testUsage,
+                  },
+                ]),
+              };
+            },
+          }),
+          prompt: 'test-input',
+          streamRetries: 1,
+          onError,
+        });
+
+        await expect(resultObject.text).resolves.toBe('recovered');
+        expect(callCount).toBe(2);
+        expect(onError).toHaveBeenCalledTimes(1);
+
+        const chunkNotifyCalls = notifySpy.mock.calls.filter(
+          ([options]) =>
+            typeof options.event === 'object' &&
+            options.event != null &&
+            'chunk' in options.event,
+        );
+        expect(chunkNotifyCalls).toHaveLength(0);
+      } finally {
+        notifySpy.mockRestore();
+      }
+    });
+
+    it('should preserve async onChunk ordering and error swallowing on retry path', async () => {
+      const events: string[] = [];
+      let callCount = 0;
+
+      const resultObject = streamText({
+        model: new MockLanguageModelV4({
+          doStream: async () => {
+            callCount++;
+            if (callCount === 1) {
+              return {
+                stream: convertArrayToReadableStream([
+                  { type: 'text-start', id: '1' },
+                  { type: 'text-delta', id: '1', delta: 'partial' },
+                  { type: 'error', error: new Error('stream failure') },
+                ]),
+              };
+            }
+            return {
+              stream: convertArrayToReadableStream([
+                { type: 'text-start', id: '1' },
+                { type: 'text-delta', id: '1', delta: 'recovered' },
+                { type: 'text-end', id: '1' },
+                {
+                  type: 'finish',
+                  finishReason: { unified: 'stop', raw: 'stop' },
+                  usage: testUsage,
+                },
+              ]),
+            };
+          },
+        }),
+        prompt: 'test-input',
+        streamRetries: 1,
+        async onChunk({ chunk }) {
+          if (chunk.type === 'error') {
+            events.push('onChunk:error:start');
+            await Promise.resolve();
+            events.push('onChunk:error:end');
+            throw new Error('onChunk error failure');
+          }
+          if (chunk.type === 'text-delta') {
+            events.push(`onChunk:text:${chunk.text}`);
+          }
+        },
+        onError() {
+          events.push('onError');
+        },
+      });
+
+      await expect(resultObject.text).resolves.toBe('recovered');
+      expect(events.slice(0, 3)).toEqual([
+        'onChunk:error:start',
+        'onChunk:error:end',
+        'onError',
+      ]);
+      expect(events).toContain('onChunk:text:partial');
+      expect(events).toContain('onChunk:text:recovered');
     });
   });
 
