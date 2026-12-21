@@ -201,4 +201,65 @@ describe('createClaudeCodeUserMessages', () => {
       ]
     `);
   });
+
+  test('maps remote image URLs to Anthropic URL image blocks in prompts and steers', () => {
+    const result = createClaudeCodeUserMessages({
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: 'Describe this image' },
+            {
+              type: 'file',
+              mediaType: 'image/png',
+              data: {
+                type: 'url',
+                url: new URL('https://example.com/photo.png'),
+              },
+            },
+            {
+              type: 'file',
+              mediaType: 'image/png',
+              data: {
+                type: 'url',
+                url: new URL('data:image/png;base64,iVBORw=='),
+              },
+            },
+          ],
+        },
+      ],
+      createUuid: sequentialUuids(),
+      steer: true,
+    });
+
+    expect(result).toEqual([
+      {
+        type: 'user',
+        message: {
+          role: 'user',
+          content: [
+            { type: 'text', text: 'Describe this image' },
+            {
+              type: 'image',
+              source: {
+                type: 'url',
+                url: 'https://example.com/photo.png',
+              },
+            },
+            {
+              type: 'image',
+              source: {
+                type: 'base64',
+                media_type: 'image/png',
+                data: 'iVBORw==',
+              },
+            },
+          ],
+        },
+        parent_tool_use_id: null,
+        priority: 'next',
+        uuid: 'u1',
+      },
+    ]);
+  });
 });

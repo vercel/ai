@@ -62,10 +62,12 @@ export function toClaudeCodeUserContent(options: {
   return contents.flatMap((content, index) => {
     const parts: HarnessPromptContentPart[] =
       typeof content === 'string' ? [{ type: 'text', text: content }] : content;
-    const blocks = parts.map(part =>
-      part.type === 'text'
-        ? { type: 'text' as const, text: part.text }
-        : {
+    const blocks = parts.map(part => {
+      switch (part.type) {
+        case 'text':
+          return { type: 'text' as const, text: part.text };
+        case 'image':
+          return {
             type: 'image' as const,
             source: {
               type: 'base64' as const,
@@ -76,8 +78,17 @@ export function toClaudeCodeUserContent(options: {
                 | 'image/webp',
               data: part.data,
             },
-          },
-    );
+          };
+        case 'image-url':
+          return {
+            type: 'image' as const,
+            source: {
+              type: 'url' as const,
+              url: part.url,
+            },
+          };
+      }
+    });
     return index === 0
       ? blocks
       : [{ type: 'text' as const, text: '\n\n' }, ...blocks];

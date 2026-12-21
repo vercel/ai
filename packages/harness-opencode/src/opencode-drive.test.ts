@@ -1,4 +1,5 @@
 import { posix } from 'node:path';
+import { HarnessCapabilityUnsupportedError } from '@ai-sdk/harness';
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { tool } from '@ai-sdk/provider-utils';
 import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
@@ -12,6 +13,7 @@ import {
   vi,
 } from 'vitest';
 import { z } from 'zod/v4';
+import { formatOpenCodePrompt } from './opencode-drive';
 import { createOpenCode } from './opencode-harness';
 import { loadOpenCodeModules } from './opencode-loader';
 
@@ -2127,5 +2129,24 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
       'checkpoint-start:checkpoint:0',
       'finish-turn',
     ]);
+  });
+});
+
+describe('formatOpenCodePrompt', () => {
+  test('rejects remote image URLs with HarnessCapabilityUnsupportedError', () => {
+    expect(() =>
+      formatOpenCodePrompt({
+        message: {
+          role: 'user',
+          content: [
+            {
+              type: 'file',
+              mediaType: 'image/png',
+              data: new URL('https://example.com/photo.png'),
+            },
+          ],
+        },
+      }),
+    ).toThrow(HarnessCapabilityUnsupportedError);
   });
 });

@@ -193,6 +193,8 @@ function createContext(options: {
     adapterEvents,
     emitted,
     sandboxSession,
+    stopController,
+    yieldController,
     runEffect,
     notify: () => listeners.forEach(listener => listener()),
   };
@@ -1024,6 +1026,7 @@ describe('ClaudeCodeDrive', () => {
     expect(Object.keys(options.env ?? {}).sort()).toEqual([
       'ANTHROPIC_API_KEY',
       'ANTHROPIC_BASE_URL',
+      'CLAUDE_CODE_DISABLE_BACKGROUND_TASKS',
     ]);
   });
 
@@ -3466,5 +3469,500 @@ describe('ClaudeCodeDrive', () => {
         finishReason: { unified: 'stop', raw: 'end_turn' },
       }),
     );
+  });
+
+  test('disables background tasks by default via CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 and allows explicit env override', async () => {
+    const defaultRun = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Hello.' })],
+    });
+    let defaultOptions: Options | undefined;
+    scriptQuery(async function* (options) {
+      defaultOptions = options;
+      yield sessionMessage('session-1');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({
+      context: defaultRun.context,
+      sessionId: 'session-1',
+    }).run();
+
+    expect(defaultOptions?.env?.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS).toBe('1');
+
+    const overriddenRun = createContext({
+      submissions: [prompt({ id: 'p2', text: 'Hello again.' })],
+    });
+    let overriddenOptions: Options | undefined;
+    scriptQuery(async function* (options) {
+      overriddenOptions = options;
+      yield sessionMessage('session-2');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({
+      context: overriddenRun.context,
+      sessionId: 'session-2',
+      env: { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '0' },
+    }).run();
+
+    expect(overriddenOptions?.env?.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS).toBe(
+      '0',
+    );
+  });
+
+  test('omits CLAUDE_CODE_DISABLE_BACKGROUND_TASKS when backgroundTasks is enabled', async () => {
+    const { context } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Run in background.' })],
+    });
+    let seenOptions: Options | undefined;
+    scriptQuery(async function* (options) {
+      seenOptions = options;
+      yield sessionMessage('session-1');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({
+      context,
+      sessionId: 'session-1',
+      backgroundTasks: true,
+    }).run();
+
+    expect(
+      seenOptions?.env?.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS,
+    ).toBeUndefined();
+  });
+
+  test('keeps the drive open until non-ambient background tasks drain when backgroundTasks is enabled', async () => {
+    const { context, emitted, adapterEvents } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Run two background tasks.' })],
+    });
+    let observedFinalResult = false;
+    scriptQuery(async function* (_options, promptStream) {
+      let initialUuid: string | undefined;
+      for await (const msg of promptStream as AsyncIterable<{
+        uuid?: string;
+      }>) {
+        initialUuid = msg.uuid;
+        break;
+      }
+      yield sessionMessage('session-1');
+      yield* textResponse('Started both background tasks.');
+      yield {
+        type: 'system',
+        subtype: 'background_tasks_changed',
+        tasks: [
+          {
+            task_id: 'task-1',
+            run_id: 'run-1',
+            task_type: 'local_bash',
+            description: 'Build project',
+          },
+          {
+            task_id: 'task-2',
+            run_id: 'run-2',
+            task_type: 'local_agent',
+            subagent_type: 'general-purpose',
+            description: 'Inspect logs',
+          },
+        ],
+        uuid: '00000000-0000-0000-0000-000000000001',
+        session_id: 'session-1',
+      };
+      yield result({ user_message_uuid: initialUuid });
+
+      yield {
+        type: 'system',
+        subtype: 'background_tasks_changed',
+        tasks: [
+          {
+            task_id: 'task-2',
+            run_id: 'run-2',
+            task_type: 'local_agent',
+            subagent_type: 'general-purpose',
+            description: 'Inspect logs',
+          },
+        ],
+        uuid: '00000000-0000-0000-0000-000000000002',
+        session_id: 'session-1',
+      };
+      yield* textResponse('First task completed.');
+      yield result({ origin: { kind: 'task-notification' } });
+
+      yield {
+        type: 'system',
+        subtype: 'background_tasks_changed',
+        tasks: [],
+        uuid: '00000000-0000-0000-0000-000000000003',
+        session_id: 'session-1',
+      };
+      yield* textResponse('All background tasks completed.');
+      observedFinalResult = true;
+      yield result({ origin: { kind: 'task-notification' } });
+    });
+
+    await new ClaudeCodeDrive({
+      context,
+      sessionId: 'session-1',
+      backgroundTasks: true,
+    }).run();
+
+    expect(observedFinalResult).toBe(true);
+    expect(context.finishTurn).toHaveBeenCalledTimes(1);
+    expect(context.finishStep).toHaveBeenCalledTimes(3);
+    expect(
+      emitted.filter(
+        part =>
+          part.type === 'raw' &&
+          (part.rawValue as { subtype?: string })?.subtype ===
+            'background_tasks_killed',
+      ),
+    ).toEqual([]);
+    expect(
+      adapterEvents.filter(
+        event => event.type === 'harness:claude-code-background-tasks-killed',
+      ),
+    ).toEqual([]);
+  });
+
+  test('ignores ambient background tasks when deciding whether to keep the drive open', async () => {
+    const { context, emitted, adapterEvents } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Check status.' })],
+    });
+    scriptQuery(async function* () {
+      yield sessionMessage('session-1');
+      yield {
+        type: 'system',
+        subtype: 'background_tasks_changed',
+        tasks: [
+          {
+            task_id: 'ambient-1',
+            task_type: 'watcher',
+            description: 'Live update watcher',
+            ambient: true,
+          },
+        ],
+        uuid: '00000000-0000-0000-0000-000000000004',
+        session_id: 'session-1',
+      };
+      yield* textResponse('Done.');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({
+      context,
+      sessionId: 'session-1',
+      backgroundTasks: true,
+    }).run();
+
+    expect(context.finishTurn).toHaveBeenCalledTimes(1);
+    expect(
+      emitted.filter(
+        part =>
+          part.type === 'raw' &&
+          (part.rawValue as { subtype?: string })?.subtype ===
+            'background_tasks_killed',
+      ),
+    ).toEqual([]);
+    expect(
+      adapterEvents.filter(
+        event => event.type === 'harness:claude-code-background-tasks-killed',
+      ),
+    ).toEqual([]);
+  });
+
+  test('skips stale task-notification results on resume before the initial message is answered', async () => {
+    const { context, emitted } = createContext({
+      submissions: [prompt({ id: 'p2', text: 'Follow up after resume.' })],
+      adapterEvents: [
+        {
+          type: 'harness:claude-code-session',
+          id: 'session:p1:session-1',
+          data: { turnKey: 'p1', sessionId: 'session-1' },
+        },
+      ],
+    });
+    let answeredPrompt = false;
+    scriptQuery(async function* (_options, promptStream) {
+      let initialUuid: string | undefined;
+      for await (const msg of promptStream as AsyncIterable<{
+        uuid?: string;
+      }>) {
+        initialUuid = msg.uuid;
+        break;
+      }
+      yield sessionMessage('session-1');
+      yield result({ origin: { kind: 'task-notification' } });
+      yield* textResponse('Real answer.');
+      answeredPrompt = true;
+      yield result({ user_message_uuid: initialUuid });
+    });
+
+    await new ClaudeCodeDrive({
+      context,
+      sessionId: 'session-1',
+      backgroundTasks: true,
+    }).run();
+
+    expect(answeredPrompt).toBe(true);
+    expect(context.finishTurn).toHaveBeenCalledTimes(1);
+    expect(
+      emitted.filter(part => part.type === 'text-delta').map(p => p.delta),
+    ).toEqual(['Real answer.']);
+  });
+
+  test('reports killed live background tasks once when halted by yieldAbortSignal', async () => {
+    const { context, emitted, adapterEvents, yieldController } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Start background task.' })],
+    });
+    scriptQuery(async function* () {
+      yield sessionMessage('session-1');
+      yield {
+        type: 'system',
+        subtype: 'background_tasks_changed',
+        tasks: [
+          {
+            task_id: 'task-1',
+            run_id: 'run-1',
+            task_type: 'local_bash',
+            description: 'Long running build',
+          },
+          {
+            task_id: 'ambient-1',
+            task_type: 'watcher',
+            description: 'Ambient watcher',
+            ambient: true,
+          },
+        ],
+        uuid: '00000000-0000-0000-0000-000000000005',
+        session_id: 'session-1',
+      };
+      yield* textResponse('Started the background build.');
+      yield result();
+      yieldController.abort();
+      yield sessionMessage('session-1');
+    });
+
+    await new ClaudeCodeDrive({
+      context,
+      sessionId: 'session-1',
+      backgroundTasks: true,
+    }).run();
+
+    expect(context.finishTurn).not.toHaveBeenCalled();
+    expect(context.finishStep).toHaveBeenCalledTimes(1);
+    expect(context.finishStep).toHaveBeenCalledWith(
+      expect.objectContaining({
+        finishReason: { unified: 'stop', raw: 'end_turn' },
+        usage: expect.objectContaining({
+          inputTokens: expect.objectContaining({ total: 3 }),
+          outputTokens: expect.objectContaining({ total: 5 }),
+        }),
+      }),
+    );
+
+    const rawKilledParts = emitted.filter(
+      part =>
+        part.type === 'raw' &&
+        (part.rawValue as { subtype?: string })?.subtype ===
+          'background_tasks_killed',
+    );
+    expect(rawKilledParts).toEqual([
+      {
+        type: 'raw',
+        rawValue: {
+          type: 'system',
+          subtype: 'background_tasks_killed',
+          reason: 'yielded',
+          tasks: [
+            {
+              task_id: 'task-1',
+              run_id: 'run-1',
+              task_type: 'local_bash',
+              description: 'Long running build',
+            },
+          ],
+        },
+      },
+    ]);
+
+    const killedEvents = adapterEvents.filter(
+      event => event.type === 'harness:claude-code-background-tasks-killed',
+    );
+    expect(killedEvents).toHaveLength(1);
+    expect(killedEvents[0]?.data).toEqual({
+      turnKey: 'p1',
+      reason: 'yielded',
+      tasks: [
+        {
+          taskId: 'task-1',
+          runId: 'run-1',
+          taskType: 'local_bash',
+          description: 'Long running build',
+        },
+      ],
+    });
+  });
+
+  test('skips killed background task reporting when stopAbortSignal is already aborted', async () => {
+    const { context, emitted, adapterEvents, stopController } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Start background task.' })],
+    });
+    scriptQuery(async function* () {
+      yield sessionMessage('session-1');
+      yield {
+        type: 'system',
+        subtype: 'background_tasks_changed',
+        tasks: [
+          {
+            task_id: 'task-1',
+            task_type: 'local_bash',
+            description: 'Long running build',
+          },
+        ],
+        uuid: '00000000-0000-0000-0000-000000000007',
+        session_id: 'session-1',
+      };
+      yield result();
+      stopController.abort();
+      yield sessionMessage('session-1');
+    });
+
+    await new ClaudeCodeDrive({
+      context,
+      sessionId: 'session-1',
+      backgroundTasks: true,
+    }).run();
+
+    expect(
+      emitted.filter(
+        part =>
+          part.type === 'raw' &&
+          (part.rawValue as { subtype?: string })?.subtype ===
+            'background_tasks_killed',
+      ),
+    ).toEqual([]);
+    expect(
+      adapterEvents.filter(
+        event => event.type === 'harness:claude-code-background-tasks-killed',
+      ),
+    ).toEqual([]);
+  });
+
+  test('still closes query and appends killed-task log event when unsafeEmit throws during teardown', async () => {
+    const { context, adapterEvents } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Start background task.' })],
+    });
+    const writerError = new Error('stream writer buffer overflow');
+    let shouldThrow = false;
+    context.unsafeEmit.mockImplementation(() => {
+      if (shouldThrow) throw writerError;
+      return 0;
+    });
+
+    let closeSpy: ReturnType<typeof vi.fn> | undefined;
+    queryMock.mockImplementationOnce(() => {
+      closeSpy = vi.fn();
+      const iterator = (async function* () {
+        yield sessionMessage('session-1');
+        yield {
+          type: 'system',
+          subtype: 'background_tasks_changed',
+          tasks: [
+            {
+              task_id: 'task-1',
+              task_type: 'local_bash',
+              description: 'Long running build',
+            },
+          ],
+          uuid: '00000000-0000-0000-0000-000000000008',
+          session_id: 'session-1',
+        };
+        shouldThrow = true;
+        yield* textResponse('boom');
+      })();
+      return Object.assign(iterator, {
+        interrupt: vi.fn(async () => {}),
+        close: closeSpy,
+      });
+    });
+
+    await expect(
+      new ClaudeCodeDrive({
+        context,
+        sessionId: 'session-1',
+        backgroundTasks: true,
+      }).run(),
+    ).rejects.toBe(writerError);
+
+    expect(closeSpy).toHaveBeenCalledTimes(1);
+    expect(
+      adapterEvents.filter(
+        event => event.type === 'harness:claude-code-background-tasks-killed',
+      ),
+    ).toHaveLength(1);
+  });
+
+  test('reports killed live background tasks when query closes on error before tasks drain', async () => {
+    const { context, emitted, adapterEvents } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Start background task.' })],
+    });
+    scriptQuery(async function* () {
+      yield sessionMessage('session-1');
+      yield {
+        type: 'system',
+        subtype: 'background_tasks_changed',
+        tasks: [
+          {
+            task_id: 'task-err',
+            task_type: 'local_bash',
+            description: 'Failing task',
+          },
+        ],
+        uuid: '00000000-0000-0000-0000-000000000006',
+        session_id: 'session-1',
+      };
+      yield result({
+        subtype: 'error_during_execution',
+        is_error: true,
+        errors: ['Process failed'],
+      });
+    });
+
+    await new ClaudeCodeDrive({
+      context,
+      sessionId: 'session-1',
+      backgroundTasks: true,
+    }).run();
+
+    expect(context.finishTurn).toHaveBeenCalledTimes(1);
+    expect(
+      emitted.filter(
+        part =>
+          part.type === 'raw' &&
+          (part.rawValue as { subtype?: string })?.subtype ===
+            'background_tasks_killed',
+      ),
+    ).toEqual([
+      {
+        type: 'raw',
+        rawValue: {
+          type: 'system',
+          subtype: 'background_tasks_killed',
+          reason: 'closed',
+          tasks: [
+            {
+              task_id: 'task-err',
+              task_type: 'local_bash',
+              description: 'Failing task',
+            },
+          ],
+        },
+      },
+    ]);
+    expect(
+      adapterEvents.filter(
+        event => event.type === 'harness:claude-code-background-tasks-killed',
+      ),
+    ).toHaveLength(1);
   });
 });

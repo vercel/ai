@@ -1,10 +1,17 @@
-import type {
-  HarnessV2ToolExecutionOutput,
-  HarnessV2ToolExecutionValue,
-  HarnessV2ToolResultOutput,
-  HarnessV2ToolSpec,
+import {
+  HarnessCapabilityUnsupportedError,
+  type HarnessV2ToolExecutionOutput,
+  type HarnessV2ToolExecutionValue,
+  type HarnessV2ToolResultOutput,
+  type HarnessV2ToolSpec,
 } from '@ai-sdk/harness';
-import { convertUint8ArrayToBase64 } from '@ai-sdk/provider-utils';
+import {
+  convertInlineFileDataToUint8Array,
+  convertUint8ArrayToBase64,
+  detectMediaType,
+  getTopLevelMediaType,
+  isFullMediaType,
+} from '@ai-sdk/provider-utils';
 import type { McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
@@ -282,26 +289,146 @@ function toMcpContent(
           return [{ type: 'text' as const, text: part.text }];
         if (
           part.type === 'file' &&
-          part.mediaType.startsWith('image/') &&
-          part.data.type === 'data' &&
-          (typeof part.data.data === 'string' ||
-            part.data.data instanceof Uint8Array)
+          getTopLevelMediaType(part.mediaType) === 'image'
         ) {
-          const base64 =
-            typeof part.data.data === 'string'
-              ? part.data.data
-              : convertUint8ArrayToBase64(part.data.data);
+          if (part.data.type === 'url') {
+            return [
+              toMcpImageFromUrl({
+                url: part.data.url,
+                mediaType: part.mediaType,
+              }),
+            ];
+          }
+          if (
+            part.data.type === 'data' &&
+            (typeof part.data.data === 'string' ||
+              part.data.data instanceof Uint8Array ||
+              part.data.data instanceof ArrayBuffer)
+          ) {
+            const base64 =
+              typeof part.data.data === 'string'
+                ? part.data.data
+                : convertUint8ArrayToBase64(
+                    convertInlineFileDataToUint8Array({
+                      type: 'data',
+                      data: part.data.data,
+                    }),
+                  );
+            return [
+              toMcpImageFromBase64({
+                data: base64,
+                mediaType: part.mediaType,
+              }),
+            ];
+          }
+        }
+        if (
+          part.type === 'image-data' ||
+          (part.type === 'file-data' &&
+            getTopLevelMediaType(part.mediaType) === 'image')
+        ) {
           return [
-            {
-              type: 'image' as const,
-              data: base64,
-              mimeType: part.mediaType,
-            },
+            toMcpImageFromBase64({
+              data: part.data,
+              mediaType: part.mediaType,
+            }),
+          ];
+        }
+        if (
+          part.type === 'image-url' ||
+          (part.type === 'file-url' &&
+            part.mediaType != null &&
+            getTopLevelMediaType(part.mediaType) === 'image')
+        ) {
+          let url: URL;
+          try {
+            url = new URL(part.url);
+          } catch {
+            throw new HarnessCapabilityUnsupportedError({
+              harnessId: 'claude-code',
+              message:
+                'Claude Code host tool results do not support invalid image URLs. Pass inline base64 image data or a base64 data URL.',
+            });
+          }
+          return [
+            toMcpImageFromUrl({
+              url,
+              mediaType: part.type === 'file-url' ? part.mediaType : undefined,
+            }),
           ];
         }
         return [{ type: 'text' as const, text: JSON.stringify(part) }];
       });
   }
+}
+
+/**
+ * Converts base64-encoded image data into an MCP `image` content block.
+ */
+function toMcpImageFromBase64(options: { data: string; mediaType?: string }): {
+  type: 'image';
+  data: string;
+  mimeType: string;
+} {
+  const resolvedMediaType =
+    options.mediaType != null && isFullMediaType(options.mediaType)
+      ? options.mediaType
+      : detectMediaType({ data: options.data, topLevelType: 'image' });
+  if (resolvedMediaType == null) {
+    throw new HarnessCapabilityUnsupportedError({
+      harnessId: 'claude-code',
+      message:
+        'Claude Code host tool results require a detectable image media type for inline images.',
+    });
+  }
+  return {
+    type: 'image' as const,
+    data: options.data,
+    mimeType: resolvedMediaType,
+  };
+}
+
+/**
+ * Converts a `data:` image URL into an MCP `image` content block, or throws
+ * `HarnessCapabilityUnsupportedError` for remote image URLs.
+ */
+function toMcpImageFromUrl(options: { url: URL; mediaType?: string }): {
+  type: 'image';
+  data: string;
+  mimeType: string;
+} {
+  if (options.url.protocol !== 'data:') {
+    throw new HarnessCapabilityUnsupportedError({
+      harnessId: 'claude-code',
+      message:
+        'Claude Code host tool results do not support remote image URLs because MCP ImageContent requires inline base64 image data.',
+    });
+  }
+  const [header, data] = options.url.href.split(',', 2);
+  if (!header?.endsWith(';base64') || data == null) {
+    throw new HarnessCapabilityUnsupportedError({
+      harnessId: 'claude-code',
+      message:
+        'Claude Code host tool results require base64-encoded data URLs for inline images.',
+    });
+  }
+  const dataUrlMediaType = header.slice('data:'.length).split(';')[0];
+  const resolvedMediaType =
+    options.mediaType != null && isFullMediaType(options.mediaType)
+      ? options.mediaType
+      : dataUrlMediaType || detectMediaType({ data, topLevelType: 'image' });
+  if (resolvedMediaType == null || resolvedMediaType.length === 0) {
+    throw new HarnessCapabilityUnsupportedError({
+      harnessId: 'claude-code',
+      message:
+        'Claude Code host tool results require a detectable image media type for inline images.',
+    });
+  }
+  return {
+    type: 'image' as const,
+    data,
+    mimeType: resolvedMediaType,
+  };
 }
 
 /**
