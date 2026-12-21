@@ -37,6 +37,8 @@ export interface AnthropicMessageMetadata {
   // (use value in usage object instead)
   cacheCreationInputTokens: number | null;
   stopSequence: string | null;
+  /** The API stop reason when schema enforcement fails. */
+  rawFinishReason?: 'schema_enforcement_failed';
 
   /**
    * Details about why the request stopped. Present only when the API returns

@@ -4,6 +4,86 @@ import { prepareTools } from './bedrock-prepare-tools';
 const ANTHROPIC_MODEL = 'anthropic.claude-sonnet-4-5-20250929-v1:0';
 
 describe('prepareTools', () => {
+  it('counts optional properties behind a strict tool root reference', async () => {
+    const inputSchema = {
+      $ref: '#/definitions/Lookup',
+      definitions: {
+        Lookup: {
+          type: 'object',
+          properties: Object.fromEntries(
+            Array.from({ length: 25 }, (_, i) => [
+              `field${i}`,
+              { type: 'string' as const },
+            ]),
+          ),
+          additionalProperties: false,
+        },
+      },
+    } as const;
+    await expect(
+      prepareTools({
+        modelId: 'anthropic.claude-opus-5-6',
+        tools: [
+          {
+            type: 'function',
+            name: 'lookup',
+            providerOptions: { bedrock: { strict: true } },
+            inputSchema,
+          },
+        ],
+      }),
+    ).rejects.toMatchObject({
+      name: 'AI_UnsupportedFunctionalityError',
+      functionality: 'tools.lookup.strict',
+      message: expect.stringContaining('25 optional properties'),
+    });
+  });
+
+  const dictionarySchema = {
+    type: 'object',
+    properties: { labels: { $ref: '#/definitions/Labels' } },
+    definitions: {
+      Labels: { type: 'object', additionalProperties: { type: 'string' } },
+    },
+    additionalProperties: false,
+  } as const;
+
+  it.each(['bedrock', 'anthropic'])(
+    'rejects a referenced dictionary with %s strict mode',
+    async provider => {
+      await expect(
+        prepareTools({
+          modelId: 'us.anthropic.claude-sonnet-5-6',
+          tools: [
+            {
+              type: 'function',
+              name: 'label',
+              providerOptions: { [provider]: { strict: true } },
+              inputSchema: dictionarySchema,
+            },
+          ],
+        }),
+      ).rejects.toMatchObject({
+        name: 'AI_UnsupportedFunctionalityError',
+        functionality: 'tools.label.strict',
+        message: expect.stringContaining('open object'),
+      });
+    },
+  );
+
+  it('preserves a referenced dictionary when strict mode is omitted', async () => {
+    const result = await prepareTools({
+      modelId: 'anthropic.claude-opus-5-6',
+      tools: [
+        { type: 'function', name: 'label', inputSchema: dictionarySchema },
+      ],
+    });
+    expect(result.toolConfig.tools).toEqual([
+      { toolSpec: { name: 'label', inputSchema: { json: dictionarySchema } } },
+    ]);
+    expect(result.toolWarnings).toEqual([]);
+  });
+
   it('should use Anthropic tool choice fields for a declared Anthropic application inference profile', async () => {
     const result = await prepareTools({
       tools: [

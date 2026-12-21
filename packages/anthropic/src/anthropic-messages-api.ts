@@ -304,6 +304,7 @@ export type AnthropicTool =
       name: string;
       description: string | undefined;
       input_schema: JSONSchema7;
+      strict?: boolean;
       cache_control: AnthropicCacheControl | undefined;
       eager_input_streaming?: boolean;
     }
@@ -954,6 +955,7 @@ export const anthropicMessagesChunkSchema = lazySchema(() =>
           z.object({
             type: z.literal('thinking_delta'),
             thinking: z.string(),
+            estimated_tokens: z.number().nullish(),
           }),
           z.object({
             type: z.literal('signature_delta'),
@@ -1089,6 +1091,8 @@ export const anthropicReasoningMetadataSchema = lazySchema(() =>
     z.object({
       signature: z.string().optional(),
       redactedData: z.string().optional(),
+      /** Incremental estimate for this delta, separate from billed usage. */
+      estimatedTokens: z.number().optional(),
     }),
   ),
 );

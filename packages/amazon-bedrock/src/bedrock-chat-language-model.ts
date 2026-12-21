@@ -6,6 +6,7 @@ import type {
   LanguageModelV2FinishReason,
   LanguageModelV2Reasoning,
   LanguageModelV2StreamPart,
+  LanguageModelV2ToolCall,
   LanguageModelV2Usage,
   SharedV2ProviderMetadata,
   LanguageModelV2FunctionTool,
@@ -100,6 +101,7 @@ export class BedrockChatLanguageModel implements LanguageModelV2 {
     command: BedrockConverseInput;
     warnings: LanguageModelV2CallWarning[];
     usesJsonResponseTool: boolean;
+    deferToolCalls: boolean;
     betas: Set<string>;
   }> {
     // Parse provider options
@@ -176,11 +178,38 @@ export class BedrockChatLanguageModel implements LanguageModelV2 {
     const isOpenAIModel = openAIModelId != null;
     const isOpenAIGptOssModel =
       openAIModelId?.startsWith('openai.gpt-oss-') ?? false;
-    const isThinkingRequested =
-      bedrockOptions.reasoningConfig?.type === 'enabled' ||
-      bedrockOptions.reasoningConfig?.type === 'adaptive';
+    const {
+      rejectsForcedToolUse,
+      rejectsBudgetThinking,
+      defaultPrefixMismatchBehavior,
+      strictSchemaEnforcement,
+    } = getModelCapabilities(this.modelId);
 
-    const { rejectsForcedToolUse } = getModelCapabilities(this.modelId);
+    let thinkingType = bedrockOptions.reasoningConfig?.type;
+    if (
+      isAnthropicModel &&
+      rejectsBudgetThinking &&
+      thinkingType === 'enabled'
+    ) {
+      warnings.push({
+        type: 'unsupported-setting',
+        setting: 'providerOptions.bedrock.reasoningConfig',
+        details: `Budget-based thinking is not supported by ${this.modelId}. Using adaptive thinking instead.`,
+      });
+      thinkingType = 'adaptive';
+    }
+    if (isAnthropicModel && defaultPrefixMismatchBehavior != null) {
+      if (thinkingType === 'disabled') {
+        warnings.push({
+          type: 'unsupported-setting',
+          setting: 'providerOptions.bedrock.reasoningConfig',
+          details: `Thinking cannot be disabled for ${this.modelId}. Using adaptive thinking instead.`,
+        });
+      }
+      thinkingType = 'adaptive';
+    }
+    const isThinkingRequested =
+      thinkingType === 'enabled' || thinkingType === 'adaptive';
 
     const structuredOutputMode =
       bedrockOptions.structuredOutputMode ??
@@ -277,12 +306,17 @@ export class BedrockChatLanguageModel implements LanguageModelV2 {
       };
     }
 
+    if (isAnthropicModel && defaultPrefixMismatchBehavior != null) {
+      betas.add('thinking-binding-controls-2026-08-01');
+    }
+
     if (betas.size > 0 || bedrockOptions.anthropicBeta) {
-      const existingBetas = bedrockOptions.anthropicBeta ?? [];
-      const mergedBetas =
-        betas.size > 0
-          ? [...existingBetas, ...Array.from(betas)]
-          : existingBetas;
+      const rawBetas =
+        bedrockOptions.additionalModelRequestFields?.anthropic_beta;
+      const existingBetas =
+        bedrockOptions.anthropicBeta ??
+        (Array.isArray(rawBetas) ? rawBetas : []);
+      const mergedBetas = [...new Set([...existingBetas, ...betas])];
 
       bedrockOptions.additionalModelRequestFields = {
         ...bedrockOptions.additionalModelRequestFields,
@@ -290,7 +324,6 @@ export class BedrockChatLanguageModel implements LanguageModelV2 {
       };
     }
 
-    const thinkingType = bedrockOptions.reasoningConfig?.type;
     const thinkingBudget =
       thinkingType === 'enabled'
         ? bedrockOptions.reasoningConfig?.budgetTokens
@@ -324,10 +357,17 @@ export class BedrockChatLanguageModel implements LanguageModelV2 {
           },
         };
       } else if (thinkingType === 'adaptive') {
+        const thinking = bedrockOptions.additionalModelRequestFields?.thinking;
         bedrockOptions.additionalModelRequestFields = {
           ...bedrockOptions.additionalModelRequestFields,
           thinking: {
             type: 'adaptive',
+            ...(defaultPrefixMismatchBehavior != null && {
+              block_binding: thinking?.block_binding ?? {
+                prefix_mismatch_behavior: defaultPrefixMismatchBehavior,
+              },
+              ...(thinking?.display != null && { display: thinking.display }),
+            }),
             ...(thinkingDisplay != null && { display: thinkingDisplay }),
           },
         };
@@ -493,6 +533,7 @@ export class BedrockChatLanguageModel implements LanguageModelV2 {
       additionalModelRequestFields: __,
       serviceTier: ___,
       structuredOutputMode: ____,
+      anthropicBeta: _____,
       ...filteredBedrockOptions
     } = providerOptions?.bedrock || {};
 
@@ -524,6 +565,12 @@ export class BedrockChatLanguageModel implements LanguageModelV2 {
       },
       warnings,
       usesJsonResponseTool: jsonResponseTool != null,
+      deferToolCalls:
+        strictSchemaEnforcement === true &&
+        (useNativeStructuredOutput ||
+          toolConfig.tools?.some(
+            tool => 'toolSpec' in tool && tool.toolSpec.strict,
+          ) === true),
       betas,
     };
   }
@@ -570,6 +617,13 @@ export class BedrockChatLanguageModel implements LanguageModelV2 {
 
     // map response content to content array
     for (const part of response.output.message.content) {
+      if (
+        response.stopReason === 'schema_enforcement_failed' &&
+        !part.reasoningContent
+      ) {
+        continue;
+      }
+
       // text
       if (part.text) {
         content.push({ type: 'text', text: part.text });
@@ -663,6 +717,9 @@ export class BedrockChatLanguageModel implements LanguageModelV2 {
               }),
               ...(isJsonResponseFromTool && { isJsonResponseFromTool: true }),
               stopSequence,
+              ...(response.stopReason === 'schema_enforcement_failed' && {
+                rawFinishReason: response.stopReason,
+              }),
             },
           }
         : undefined;
@@ -695,7 +752,9 @@ export class BedrockChatLanguageModel implements LanguageModelV2 {
       command: args,
       warnings,
       usesJsonResponseTool,
+      deferToolCalls,
     } = await this.getArgs(options);
+    const pendingToolCalls: LanguageModelV2ToolCall[] = [];
     const url = `${this.getUrl(this.modelId)}/converse-stream`;
 
     const { value: response, responseHeaders } = await postJsonToApi({
@@ -718,6 +777,7 @@ export class BedrockChatLanguageModel implements LanguageModelV2 {
     let providerMetadata: SharedV2ProviderMetadata | undefined = undefined;
     let isJsonResponseFromTool = false;
     let stopSequence: string | null = null;
+    let rawFinishReason: string | undefined;
 
     const contentBlocks: Record<
       number,
@@ -784,10 +844,20 @@ export class BedrockChatLanguageModel implements LanguageModelV2 {
             }
 
             if (value.messageStop) {
+              rawFinishReason = value.messageStop.stopReason;
               finishReason = mapBedrockFinishReason(
-                value.messageStop.stopReason as BedrockStopReason,
+                rawFinishReason as BedrockStopReason,
                 isJsonResponseFromTool,
               );
+              // Core skips execution on length, but callers can recover completed calls.
+              if (
+                finishReason === 'tool-calls' ||
+                finishReason === 'stop' ||
+                finishReason === 'length'
+              ) {
+                for (const call of pendingToolCalls) controller.enqueue(call);
+              }
+              pendingToolCalls.length = 0;
               stopSequence =
                 value.messageStop.additionalModelResponseFields?.delta
                   ?.stop_sequence ?? null;
@@ -911,7 +981,7 @@ export class BedrockChatLanguageModel implements LanguageModelV2 {
                       type: 'tool-input-end',
                       id: contentBlock.toolCallId,
                     });
-                    controller.enqueue({
+                    const call: LanguageModelV2ToolCall = {
                       type: 'tool-call',
                       toolCallId: contentBlock.toolCallId,
                       toolName: contentBlock.toolName,
@@ -919,7 +989,12 @@ export class BedrockChatLanguageModel implements LanguageModelV2 {
                         contentBlock.jsonText === ''
                           ? '{}'
                           : contentBlock.jsonText,
-                    });
+                    };
+                    if (deferToolCalls) {
+                      pendingToolCalls.push(call);
+                    } else {
+                      controller.enqueue(call);
+                    }
                   }
                 }
 
@@ -1064,26 +1139,23 @@ export class BedrockChatLanguageModel implements LanguageModelV2 {
             }
           },
           flush(controller) {
-            // Update provider metadata with isJsonResponseFromTool and stopSequence if needed
-            if (isJsonResponseFromTool || stopSequence != null) {
-              if (providerMetadata) {
-                providerMetadata.bedrock = {
-                  ...providerMetadata.bedrock,
+            if (
+              isJsonResponseFromTool ||
+              stopSequence != null ||
+              rawFinishReason === 'schema_enforcement_failed'
+            ) {
+              providerMetadata = {
+                bedrock: {
+                  ...providerMetadata?.bedrock,
                   ...(isJsonResponseFromTool && {
                     isJsonResponseFromTool: true,
                   }),
+                  ...(rawFinishReason === 'schema_enforcement_failed' && {
+                    rawFinishReason,
+                  }),
                   stopSequence,
-                };
-              } else {
-                providerMetadata = {
-                  bedrock: {
-                    ...(isJsonResponseFromTool && {
-                      isJsonResponseFromTool: true,
-                    }),
-                    stopSequence,
-                  },
-                };
-              }
+                },
+              };
             }
 
             controller.enqueue({

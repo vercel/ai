@@ -21,7 +21,7 @@ export function isAnthropicModel({
 export function supportsClaude5NativeStructuredOutput(
   modelId: string,
 ): boolean {
-  return /claude-(?:(?:opus|sonnet)-5(?:-5)?|haiku-5-5)(?:-\d{8})?(?:-v\d+)?(?=[:.]|$)/.test(
+  return /claude-(?:(?:opus|sonnet)-5(?:-[56])?|haiku-5-5)(?:-\d{8})?(?:-v\d+)?(?=[:.]|$)/.test(
     modelId,
   );
 }

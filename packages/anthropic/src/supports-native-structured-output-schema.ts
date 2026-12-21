@@ -40,10 +40,13 @@ type SchemaStats = { optionalProperties: number; hasOpenObject: boolean };
 export function supportsNativeStructuredOutputSchema(
   schema: JSONSchema7,
 ): boolean {
-  // The v5 sanitizer drops sibling definitions when the root is a $ref.
-  // Keep the complete schema in the JSON tool until that sanitizer is upgraded.
-  if (schema.$ref != null || hasCircularSchemaReference(schema)) {
-    return false;
+  // Only strict tools can use a root reference.
+  return schema.$ref == null && getStrictSchemaError(schema) == null;
+}
+
+export function getStrictSchemaError(schema: JSONSchema7): string | undefined {
+  if (hasCircularSchemaReference(schema)) {
+    return 'The schema contains a recursive reference.';
   }
 
   const { optionalProperties, hasOpenObject } = getSchemaStats(
@@ -52,7 +55,12 @@ export function supportsNativeStructuredOutputSchema(
     new Map(),
   );
 
-  return !hasOpenObject && optionalProperties <= MAX_OPTIONAL_PROPERTIES;
+  if (hasOpenObject) {
+    return 'The schema contains an open object.';
+  }
+  if (optionalProperties > MAX_OPTIONAL_PROPERTIES) {
+    return `The schema has ${optionalProperties} optional properties, exceeding the SDK limit of ${MAX_OPTIONAL_PROPERTIES}.`;
+  }
 }
 
 function getSchemaStats(

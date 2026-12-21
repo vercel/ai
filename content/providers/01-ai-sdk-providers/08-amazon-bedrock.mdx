@@ -235,6 +235,18 @@ When the JSON fallback is used, caller `none` and named choices restrict the
 application tools exposed alongside the internal JSON tool. A named tool is
 available, but its invocation is not guaranteed by that fallback.
 
+Opus and Sonnet 5.6 use adaptive thinking and native structured output in
+`"auto"` mode for supported schemas. Set
+`providerOptions: { bedrock: { strict: true } }` on a function tool to
+enforce its schema. If a strict tool's input schema contains an open object
+(including a dictionary), a recursive reference, or more than 10 optional
+properties in total, the provider throws `UnsupportedFunctionalityError`
+before sending the request. The error identifies the tool and the unsupported
+part of its schema.
+
+If enforcement fails, the provider reports
+`finishReason: 'error'` and withholds completed tool calls.
+
 In `"auto"` mode, Claude Sonnet 4.6 and Claude Haiku 4.5 use the JSON tool
 fallback because native structured output can be unreliable across workloads
 and Bedrock accounts. You can set `"outputFormat"` to opt into native structured
@@ -1278,8 +1290,9 @@ const result = await generateText({
 
 ### Reasoning
 
-Anthropic has reasoning support for Claude 3.7 and Claude 4 models on Bedrock, including:
+The following Claude models support reasoning on Bedrock.
 
+- `us.anthropic.claude-sonnet-5-6`
 - `us.anthropic.claude-sonnet-5-5`
 - `us.anthropic.claude-sonnet-5`
 - `us.anthropic.claude-fable-5-2`
@@ -1328,6 +1341,7 @@ on how to integrate reasoning into your chatbot.
 
 | Model                                          | Image Input         | Object Generation   | Tool Usage          | Computer Use        | Reasoning           |
 | ---------------------------------------------- | ------------------- | ------------------- | ------------------- | ------------------- | ------------------- |
+| `us.anthropic.claude-sonnet-5-6`               | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
 | `us.anthropic.claude-sonnet-5-5`               | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
 | `us.anthropic.claude-sonnet-5`                 | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
 | `us.anthropic.claude-haiku-5-5`                 | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |

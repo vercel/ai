@@ -59,6 +59,38 @@ async function generate(
 }
 
 describe('Claude 5 structured outputs through Converse', () => {
+  it('discards failed text and calls while retaining reasoning', async () => {
+    const model = new BedrockChatLanguageModel('anthropic.claude-opus-5-6', {
+      baseUrl: () => 'https://bedrock-runtime.us-east-1.amazonaws.com',
+      headers: {},
+      generateId: () => 'test-id',
+      fetch: async () =>
+        Response.json({
+          output: {
+            message: {
+              role: 'assistant',
+              content: [
+                { reasoningContent: { reasoningText: { text: 'Checking' } } },
+                { text: '{"answer":' },
+                { toolUse: { toolUseId: 'call', name: 'lookup', input: {} } },
+              ],
+            },
+          },
+          usage: { inputTokens: 1, outputTokens: 2, totalTokens: 3 },
+          stopReason: 'schema_enforcement_failed',
+        }),
+    });
+    const result = await model.doGenerate({
+      prompt: [{ role: 'user', content: [{ type: 'text', text: 'Hello' }] }],
+      responseFormat: { type: 'json', schema: SCHEMA },
+    });
+    expect(result.finishReason).toBe('error');
+    expect(result.providerMetadata?.bedrock.rawFinishReason).toBe(
+      'schema_enforcement_failed',
+    );
+    expect(result.content).toEqual([{ type: 'reasoning', text: 'Checking' }]);
+  });
+
   describe.each(['doGenerate', 'doStream'] as const)(
     '%s fallback tool restrictions',
     method => {
@@ -101,6 +133,8 @@ describe('Claude 5 structured outputs through Converse', () => {
   it.each([
     'anthropic.claude-opus-5',
     'anthropic.claude-opus-5-5',
+    'anthropic.claude-opus-5-6',
+    'us.anthropic.claude-sonnet-5-6',
     'anthropic.claude-sonnet-5',
     'anthropic.claude-sonnet-5-5',
     'anthropic.claude-haiku-5-5',
@@ -160,3 +194,94 @@ describe('Claude 5 structured outputs through Converse', () => {
     });
   });
 });
+
+describe.each(['us.anthropic.claude-opus-5-6', 'anthropic.claude-sonnet-5-6'])(
+  '%s',
+  modelId => {
+    it('uses adaptive thinking and prefix recovery instead of a thinking budget', async () => {
+      const body = await generate(modelId, SCHEMA, false, {
+        maxOutputTokens: 4096,
+        providerOptions: {
+          bedrock: {
+            reasoningConfig: { type: 'enabled', budgetTokens: 2048 },
+            anthropicBeta: ['other-beta'],
+          },
+        },
+      });
+      expect(body.inferenceConfig.maxTokens).toBe(4096);
+      expect(body.additionalModelRequestFields).toMatchObject({
+        thinking: {
+          type: 'adaptive',
+          block_binding: { prefix_mismatch_behavior: 'drop_block' },
+        },
+        anthropic_beta: ['other-beta', 'thinking-binding-controls-2026-08-01'],
+      });
+    });
+
+    it('keeps explicit prefix errors and deduplicates the binding beta', async () => {
+      const fields = {
+        thinking: {
+          display: 'summarized',
+          block_binding: { prefix_mismatch_behavior: 'error' },
+        },
+        anthropic_beta: ['other-beta', 'thinking-binding-controls-2026-08-01'],
+      };
+      const body = await generate(modelId, SCHEMA, false, {
+        providerOptions: { bedrock: { additionalModelRequestFields: fields } },
+      });
+      expect(body.additionalModelRequestFields).toMatchObject({
+        ...fields,
+        thinking: { ...fields.thinking, type: 'adaptive' },
+      });
+    });
+
+    it('preserves local $defs referenced by a strict tool', async () => {
+      const inputSchema = { $ref: '#/$defs/Lookup', $defs: { Lookup: SCHEMA } };
+      const body = await generate(modelId, SCHEMA, false, {
+        tools: [
+          {
+            type: 'function',
+            name: 'lookup',
+            providerOptions: { bedrock: { strict: true } },
+            inputSchema,
+          },
+        ],
+      });
+      expect(body.toolConfig.tools[0].toolSpec.inputSchema.json).toEqual(
+        inputSchema,
+      );
+    });
+
+    it('sanitizes strict schemas and uses auto choice for the named tool', async () => {
+      const item = { type: 'string', nullable: false } as const;
+      const body = await generate(modelId, SCHEMA, false, {
+        tools: [
+          { type: 'function', name: 'unused', inputSchema: SCHEMA },
+          {
+            type: 'function',
+            name: 'lookup',
+            providerOptions: { bedrock: { strict: true } },
+            inputSchema: { type: 'object', properties: { item } },
+          },
+        ],
+        toolChoice: { type: 'tool', toolName: 'lookup' },
+      });
+      expect(body.toolConfig.toolChoice).toEqual({ auto: {} });
+      expect(body.toolConfig.tools).toEqual([
+        {
+          toolSpec: {
+            name: 'lookup',
+            strict: true,
+            inputSchema: {
+              json: {
+                type: 'object',
+                properties: { item: { type: 'string' } },
+                additionalProperties: false,
+              },
+            },
+          },
+        },
+      ]);
+    });
+  },
+);

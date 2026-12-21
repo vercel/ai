@@ -1,6 +1,7 @@
 import {
   type LanguageModelV2CallOptions,
   type LanguageModelV2CallWarning,
+  type LanguageModelV2FunctionTool,
   UnsupportedFunctionalityError,
 } from '@ai-sdk/provider';
 import type {
@@ -8,6 +9,8 @@ import type {
   AnthropicToolChoice,
 } from './anthropic-messages-api';
 import { CacheControlValidator } from './get-cache-control';
+import { sanitizeJsonSchema } from './sanitize-json-schema';
+import { getStrictSchemaError } from './supports-native-structured-output-schema';
 import { computerToolset_20260801ArgsSchema } from './tool/computer-toolset_20260801';
 import { textEditor_20250728ArgsSchema } from './tool/text-editor_20250728';
 import { webSearch_20250305ArgsSchema } from './tool/web-search_20250305';
@@ -16,6 +19,19 @@ import { validateTypes } from '@ai-sdk/provider-utils';
 
 export interface AnthropicToolOptions {
   eagerInputStreaming?: boolean;
+  strict?: boolean;
+}
+
+export function prepareStrictToolSchema(tool: LanguageModelV2FunctionTool) {
+  const schemaError = getStrictSchemaError(tool.inputSchema);
+  if (schemaError != null) {
+    throw new UnsupportedFunctionalityError({
+      functionality: `tools.${tool.name}.strict`,
+      message: `Cannot use strict mode for tool "${tool.name}". ${schemaError}`,
+    });
+  }
+
+  return sanitizeJsonSchema(tool.inputSchema);
 }
 
 export async function prepareTools({
@@ -24,6 +40,7 @@ export async function prepareTools({
   disableParallelToolUse,
   cacheControlValidator,
   rejectsForcedToolUse = false,
+  strictSchemaEnforcement,
 }: {
   tools: LanguageModelV2CallOptions['tools'];
   toolChoice?: LanguageModelV2CallOptions['toolChoice'];
@@ -36,6 +53,7 @@ export async function prepareTools({
    * `auto` with a warning.
    */
   rejectsForcedToolUse?: boolean;
+  strictSchemaEnforcement?: boolean;
 }): Promise<{
   tools: Array<AnthropicTool> | undefined;
   toolChoice: AnthropicToolChoice | undefined;
@@ -70,10 +88,17 @@ export async function prepareTools({
         // eager_input_streaming is only supported on custom (function) tools
         const eagerInputStreaming = anthropicOptions?.eagerInputStreaming;
 
+        const strict =
+          strictSchemaEnforcement &&
+          (anthropicOptions?.strict ?? ('strict' in tool && tool.strict)) ===
+            true;
         anthropicTools.push({
           name: tool.name,
           description: tool.description,
-          input_schema: tool.inputSchema,
+          ...(strict && { strict: true }),
+          input_schema: strict
+            ? prepareStrictToolSchema(tool)
+            : tool.inputSchema,
           cache_control: cacheControl,
           ...(eagerInputStreaming ? { eager_input_streaming: true } : {}),
         });

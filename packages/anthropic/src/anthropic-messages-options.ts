@@ -31,11 +31,13 @@ export type AnthropicMessagesModelId =
   | 'claude-opus-4-8'
   | 'claude-opus-5'
   | 'claude-opus-5-5'
+  | 'claude-opus-5-6'
   | 'claude-fable-5'
   | 'claude-fable-5-1'
   | 'claude-fable-5-2'
   | 'claude-sonnet-5'
   | 'claude-sonnet-5-5'
+  | 'claude-sonnet-5-6'
   | (string & {});
 
 /**
@@ -141,9 +143,10 @@ export const anthropicProviderOptions = lazySchema(() => {
     /**
      * Controls behavior when a replayed thinking block does not match its
      * conversation prefix. The `drop_block` behavior drops the mismatched block
-     * instead of returning an invalid signature error.
+     * instead of returning an invalid signature error. This is the default
+     * on Opus and Sonnet 5.6.
      */
-    prefixMismatchBehavior: z.literal('drop_block'),
+    prefixMismatchBehavior: z.enum(['error', 'drop_block']),
   });
 
   return zodSchema(
@@ -160,7 +163,7 @@ export const anthropicProviderOptions = lazySchema(() => {
        *
        * - `outputFormat`: Use the `output_format` parameter to specify the structured output format.
        * - `jsonTool`: Use a special JSON response tool to specify the structured output format (default for most models).
-       * - `auto`: Use 'outputFormat' when supported, otherwise use 'jsonTool' (default for Sonnet 5.5, Opus 5.5, and Fable 5.1).
+       * - `auto`: Use 'outputFormat' when supported, otherwise use 'jsonTool' (default for Sonnet and Opus 5.5 and 5.6, and Fable 5.1 and 5.2).
        */
       structuredOutputMode: z
         .enum(['outputFormat', 'jsonTool', 'auto'])
@@ -188,10 +191,13 @@ export const anthropicProviderOptions = lazySchema(() => {
             /**
              * Controls whether thinking content is included in the response.
              * - `"omitted"`: Thinking blocks are present but text is empty (default for Opus 4.7+).
-             * - `"summarized"`: Thinking content is returned. Required to see reasoning output.
+             * - `"summarized"`: Opus and Sonnet 5.6 return each summary at the end of its block.
+             * - `"titles"`: Stream short titles and estimated token counts on Opus and Sonnet 5.6.
              * - `"updates"`: Thinking summaries are emitted between tool calls.
              */
-            display: z.enum(['omitted', 'summarized', 'updates']).optional(),
+            display: z
+              .enum(['omitted', 'summarized', 'updates', 'titles'])
+              .optional(),
             /**
              * Controls handling for thinking blocks whose conversation prefix no
              * longer matches. Forwarded as `block_binding`.
@@ -284,7 +290,7 @@ export const anthropicProviderOptions = lazySchema(() => {
         .optional(),
 
       /**
-       * @default 'high'
+       * Defaults to high for most models and medium for Opus 5.5 and Sonnet 5.6.
        */
       effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional(),
 
@@ -305,7 +311,7 @@ export const anthropicProviderOptions = lazySchema(() => {
 
       /**
        * Enable fast mode for faster inference (2.5x faster output token speeds).
-       * Only supported with claude-opus-4-6.
+       * Supported with Opus 4.6, 4.8, 5, 5.5, and 5.6, and Fable 5.2.
        */
       speed: z.enum(['fast', 'standard']).optional(),
 

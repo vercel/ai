@@ -32,7 +32,7 @@ const DESCRIPTION_CONSTRAINT_KEYS = [
 
 /**
  * Removes JSON Schema keywords that Anthropic rejects in
- * `output_config.format.schema`.
+ * strict tool inputs and `output_config.format.schema`.
  *
  * The full original schema is still used by AI SDK result validation. This
  * only relaxes the schema sent to Anthropic's constrained decoder.
@@ -57,8 +57,30 @@ function sanitizeSchema(schema: JSONSchema7): JSONSchema7 {
     $defs?: Record<string, JSONSchema7Definition>;
   };
 
+  // A local $ref can point to definitions alongside it.
+  if (schema.definitions != null) {
+    result.definitions = Object.fromEntries(
+      Object.entries(schema.definitions).map(([name, definition]) => [
+        name,
+        sanitizeDefinition(definition),
+      ]),
+    );
+  }
+
+  if (schemaWithDefs.$defs != null) {
+    const resultWithDefs = result as JSONSchema7 & {
+      $defs?: Record<string, JSONSchema7Definition>;
+    };
+    resultWithDefs.$defs = Object.fromEntries(
+      Object.entries(schemaWithDefs.$defs).map(([name, definition]) => [
+        name,
+        sanitizeDefinition(definition),
+      ]),
+    );
+  }
+
   if (schema.$ref != null) {
-    return { $ref: schema.$ref };
+    return { $ref: schema.$ref, ...result };
   }
 
   if (schema.$schema != null) {
@@ -101,27 +123,6 @@ function sanitizeSchema(schema: JSONSchema7): JSONSchema7 {
 
   if (schema.allOf != null) {
     result.allOf = schema.allOf.map(sanitizeDefinition);
-  }
-
-  if (schema.definitions != null) {
-    result.definitions = Object.fromEntries(
-      Object.entries(schema.definitions).map(([name, definition]) => [
-        name,
-        sanitizeDefinition(definition),
-      ]),
-    );
-  }
-
-  if (schemaWithDefs.$defs != null) {
-    const resultWithDefs = result as JSONSchema7 & {
-      $defs?: Record<string, JSONSchema7Definition>;
-    };
-    resultWithDefs.$defs = Object.fromEntries(
-      Object.entries(schemaWithDefs.$defs).map(([name, definition]) => [
-        name,
-        sanitizeDefinition(definition),
-      ]),
-    );
   }
 
   if (schema.type === 'object' || schema.properties != null) {

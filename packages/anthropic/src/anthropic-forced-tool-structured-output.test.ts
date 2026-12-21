@@ -63,14 +63,22 @@ describe.each(['doGenerate', 'doStream'] as const)(
         );
       },
     );
-    it('uses native output for a closed schema', async () => {
-      const body = await request('claude-sonnet-5-5', closed, {}, method);
-      expect(body.output_config.format).toEqual({
-        type: 'json_schema',
-        schema: closed,
-      });
-      expect(body.tools).toBeUndefined();
-    });
+    it.each(['claude-sonnet-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6'])(
+      'uses native output for a closed schema on %s by default',
+      async modelId => {
+        const body = await request(
+          modelId,
+          closed,
+          { providerOptions: undefined },
+          method,
+        );
+        expect(body.output_config.format).toEqual({
+          type: 'json_schema',
+          schema: closed,
+        });
+        expect(body.tools).toBeUndefined();
+      },
+    );
     it('preserves top-level ref definitions with the JSON fallback', async () => {
       const schema: JSONSchema7 = {
         $ref: '#/definitions/Answer',
