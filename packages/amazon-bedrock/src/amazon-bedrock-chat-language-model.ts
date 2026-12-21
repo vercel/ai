@@ -755,6 +755,7 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
     const { system, messages } = await convertToAmazonBedrockChatMessages(
       filteredPrompt,
       isMistral,
+      warnings,
     );
 
     // Filter out reasoningConfig from amazonBedrock provider options to prevent sending it to Bedrock API
