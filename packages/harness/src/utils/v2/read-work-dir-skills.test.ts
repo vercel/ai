@@ -584,7 +584,7 @@ describe('readWorkDirSkills', () => {
           content: 'Blank name body.',
         },
         {
-          name: 'caf\u00e9',
+          name: 'cafe\u0301',
           description: 'NFC frontmatter in NFD directory.',
           content: 'Serve coffee.',
         },
