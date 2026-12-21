@@ -1,8 +1,10 @@
 import {
   NoSuchModelError,
+  type ExtensibleProviderOptions,
   type TranscriptionModelV4,
   type SpeechModelV4,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   resolveWith,
@@ -10,30 +12,48 @@ import {
   loadApiKey,
   withUserAgentSuffix,
   type FetchFunction,
+  type WebSocketConstructor,
 } from '@ai-sdk/provider-utils';
 import { AssemblyAISpeechModel } from './assemblyai-speech-model';
+import type { AssemblyAISpeechModelOptions } from './assemblyai-speech-model-options';
 import type { AssemblyAISpeechModelId } from './assemblyai-speech-settings';
 import { AssemblyAITranscriptionModel } from './assemblyai-transcription-model';
+import type { AssemblyAITranscriptionModelOptions } from './assemblyai-transcription-model-options';
 import type { AssemblyAITranscriptionModelId } from './assemblyai-transcription-settings';
 import { VERSION } from './version';
+
+type AssemblyAITypedModel<MODEL, OPTIONS> = WithProviderOptions<
+  MODEL,
+  { assemblyai?: ExtensibleProviderOptions<OPTIONS> }
+>;
 
 export interface AssemblyAIProvider extends ProviderV4 {
   (
     modelId: AssemblyAITranscriptionModelId,
     settings?: {},
   ): {
-    transcription: AssemblyAITranscriptionModel;
+    transcription: AssemblyAITypedModel<
+      AssemblyAITranscriptionModel,
+      AssemblyAITranscriptionModelOptions
+    >;
   };
 
   /**
    * Creates a model for transcription.
    */
-  transcription(modelId: AssemblyAITranscriptionModelId): TranscriptionModelV4;
+  transcription(
+    modelId: AssemblyAITranscriptionModelId,
+  ): AssemblyAITypedModel<
+    TranscriptionModelV4,
+    AssemblyAITranscriptionModelOptions
+  >;
 
   /**
    * Creates a model for speech generation.
    */
-  speech(modelId: AssemblyAISpeechModelId): SpeechModelV4;
+  speech(
+    modelId: AssemblyAISpeechModelId,
+  ): AssemblyAITypedModel<SpeechModelV4, AssemblyAISpeechModelOptions>;
 
   /**
    * @deprecated Use `embeddingModel` instead.
@@ -58,6 +78,14 @@ export interface AssemblyAIProviderSettings {
    * or to provide a custom fetch implementation for e.g. testing.
    */
   fetch?: FetchFunction;
+
+  /**
+   * Custom WebSocket implementation for streaming transcription, e.g. the
+   * `ws` package. AssemblyAI authenticates the streaming WebSocket with an
+   * `Authorization` header, which the native WebSocket in browsers, Node.js,
+   * Deno, and Bun cannot send.
+   */
+  webSocket?: WebSocketConstructor;
 }
 
 /**
@@ -84,9 +112,14 @@ export function createAssemblyAI(
   const createTranscriptionModel = (modelId: AssemblyAITranscriptionModelId) =>
     new AssemblyAITranscriptionModel(modelId, {
       provider: `assemblyai.transcription`,
-      url: ({ path }) => `https://api.assemblyai.com${path}`,
+      // Streaming transcription runs on its own host.
+      url: ({ path }) =>
+        path === '/v3/ws'
+          ? `wss://streaming.assemblyai.com${path}`
+          : `https://api.assemblyai.com${path}`,
       headers: getHeaders,
       fetch: options.fetch,
+      webSocket: options.webSocket,
     });
 
   const createSpeechModel = (modelId: AssemblyAISpeechModelId) =>
@@ -126,7 +159,7 @@ export function createAssemblyAI(
     throw new NoSuchModelError({ modelId, modelType: 'imageModel' });
   };
 
-  return provider as AssemblyAIProvider;
+  return provider;
 }
 
 /**

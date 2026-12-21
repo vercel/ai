@@ -64,7 +64,7 @@ describe('host tool MCP stdio entry', () => {
     'preserves optional model output in relay responses: %j',
     async ({ toolResult }) => {
       await import('./host-tool-mcp');
-      const options = mocks.createServer.mock.calls[0]![0] as Parameters<
+      const options = mocks.createServer.mock.calls[0][0] as Parameters<
         typeof createHostToolMCPServer
       >[0];
       const value = {
@@ -91,7 +91,7 @@ describe('host tool MCP stdio entry', () => {
     },
   ])('rejects malformed model output: %j', async toolResult => {
     await import('./host-tool-mcp');
-    const options = mocks.createServer.mock.calls[0]![0] as Parameters<
+    const options = mocks.createServer.mock.calls[0][0] as Parameters<
       typeof createHostToolMCPServer
     >[0];
     mocks.postRelay.mockResolvedValue({

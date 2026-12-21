@@ -159,7 +159,12 @@ function normalizeUrl(url: string | URL): string {
 
 /** Allow loopback HTTP(S) for local MCP OAuth (RFC 8252 §7.3, RFC 6761 §6.3). */
 function isOAuthLoopbackHost(hostname: string): boolean {
-  const normalized = hostname.toLowerCase().replace(/\.+$/, '');
+  const lower = hostname.toLowerCase();
+  let end = lower.length;
+  while (end > 0 && lower[end - 1] === '.') {
+    end--;
+  }
+  const normalized = lower.slice(0, end);
   return (
     normalized === 'localhost' ||
     normalized.endsWith('.localhost') ||

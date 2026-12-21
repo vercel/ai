@@ -22,14 +22,41 @@ export function stringifyForTelemetry(prompt: LanguageModelV4Prompt): string {
       content:
         typeof message.content === 'string'
           ? message.content
-          : message.content.map(part =>
-              part.type === 'file'
-                ? {
-                    ...part,
-                    data: serializeFileData(part.data),
-                  }
-                : part,
-            ),
+          : message.content.map(part => {
+              if (part.type === 'file') {
+                return {
+                  ...part,
+                  data: serializeFileData(part.data),
+                };
+              }
+              if (
+                part.type === 'tool-result' &&
+                part.output.type === 'content'
+              ) {
+                return {
+                  ...part,
+                  output: {
+                    ...part.output,
+                    // Only binary data is converted. Other file data keeps
+                    // the shape it already had in the recorded attribute.
+                    value: part.output.value.map(item =>
+                      item.type === 'file' && item.data.type === 'data'
+                        ? {
+                            ...item,
+                            data: {
+                              ...item.data,
+                              data: convertDataContentToBase64String(
+                                item.data.data,
+                              ),
+                            },
+                          }
+                        : item,
+                    ),
+                  },
+                };
+              }
+              return part;
+            }),
     })),
   );
 }

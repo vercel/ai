@@ -2362,7 +2362,7 @@ describe('experimental_generateVideo', () => {
         model: new MockVideoModelV4({
           maxVideosPerCall: 1,
           doGenerate: undefined,
-          doStart: async options => {
+          doStart: async () => {
             startCallCount++;
             return {
               operation: `op-${startCallCount}`,

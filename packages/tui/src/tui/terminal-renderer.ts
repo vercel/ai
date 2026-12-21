@@ -491,8 +491,6 @@ export class TerminalRenderer {
 
       start = end;
     }
-
-    return undefined;
   }
 
   #start(options?: TerminalSessionOptions) {
@@ -1160,7 +1158,6 @@ function statusForStreamChunk(
     case 'tool-approval-response':
       return chunk.approved ? executingToolsStatus : undefined;
     default:
-      return undefined;
   }
 }
 
@@ -1468,7 +1465,7 @@ function extractOutputTokenCountFromUsage(usage: StreamUsage | undefined) {
 
 function formatTokenCount(tokens: number | undefined, contextSize?: number) {
   if (tokens == null) {
-    return undefined;
+    return;
   }
 
   const tokenCount = `${tokens.toLocaleString()} ${tokens === 1 ? 'token' : 'tokens'}`;
@@ -1488,7 +1485,7 @@ function formatContextPercentage(
     contextSize <= 0 ||
     !Number.isFinite(contextSize)
   ) {
-    return undefined;
+    return;
   }
 
   return `${Math.round((tokens / contextSize) * 100).toLocaleString()}%`;
@@ -1513,7 +1510,7 @@ function formatOutputTokensPerSecond(
   outputTokensPerSecond: number | undefined,
 ) {
   if (outputTokensPerSecond == null) {
-    return undefined;
+    return;
   }
 
   return `${formatNumber(outputTokensPerSecond)} tok/s`;

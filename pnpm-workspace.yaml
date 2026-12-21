@@ -28,8 +28,10 @@ minimumReleaseAgeExclude:
   - '@workflow/*'
   - 'workflow'
   - 'guarded-fetch'
+  - 'run@3.0.0'
 
 allowBuilds:
+  '@anthropic-ai/claude-code': false
   '@google/genai': false
   '@mongodb-js/zstd': false
   '@nestjs/core': false

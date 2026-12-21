@@ -159,8 +159,7 @@ function copyProperties(
  * and objects without a prototype.
  */
 function isPlainObject(object: object): boolean {
-  const constructor: unknown = (object as { constructor?: unknown })
-    .constructor;
+  const constructor: unknown = object.constructor;
   if (typeof constructor !== 'function') return true;
 
   const prototype: unknown = constructor.prototype;
