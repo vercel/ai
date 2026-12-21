@@ -7,6 +7,8 @@ describe('Claude 5 native structured output support', () => {
     'us.anthropic.claude-opus-5-v1:0',
     'anthropic.claude-sonnet-5',
     'anthropic.claude-sonnet-5-5',
+    'anthropic.claude-opus-5-6',
+    'us.anthropic.claude-sonnet-5-6',
     'eu.anthropic.claude-haiku-5-5-20261001-v1:0',
   ])('supports %s', modelId =>
     expect(supportsClaude5NativeStructuredOutput(modelId)).toBe(true),

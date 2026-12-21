@@ -219,7 +219,8 @@ const result = streamText({
 
 Without this header, tool inputs and structured outputs may arrive all at once after a delay instead of streaming incrementally.
 
-For `claude-sonnet-5-5`, `claude-opus-5-5`, `claude-fable-5-1`, and
+For `claude-sonnet-5-6`, `claude-opus-5-6`, `claude-sonnet-5-5`,
+`claude-opus-5-5`, `claude-fable-5-1`, and
 `claude-fable-5-2`, the default mode is `"auto"`, which uses native structured outputs through
 `output_config.format`. These models reject forced tool use, so the
 `"jsonTool"` mode cannot be used with them. If you request `"jsonTool"` anyway, the provider falls back to
@@ -227,9 +228,23 @@ For `claude-sonnet-5-5`, `claude-opus-5-5`, `claude-fable-5-1`, and
 `toolChoice` is downgraded to `auto` with a warning; instruct the model to use
 the tool in your prompt and verify that a tool call was made.
 
+To enable strict schema enforcement on Opus and Sonnet 5.6, set
+`providerOptions: { anthropic: { strict: true } }` on the function tool.
+
+On Opus and Sonnet 5.6, a strict tool or native structured output can fail
+with HTTP 200 and the stop reason `schema_enforcement_failed`. The SDK maps
+this to `finishReason: 'error'`, exposes the stop reason in
+`providerMetadata.anthropic.rawFinishReason`, and withholds completed tool calls. Treat
+streamed JSON as provisional until the response finishes. Discard partial
+output and retry without the failed turn.
+
+For fields that can be missing, allow `null` in the schema, for example with
+`z.string().nullable()`. Use standard JSON Schema keywords in raw schemas.
+Opus 5.6 rejects extensions such as the OpenAPI `nullable` keyword.
+
 ### Effort
 
-Anthropic introduced an `effort` option with `claude-opus-4-5` that affects thinking, text responses, and function calls. Effort defaults to `high` and you can set it to `medium` or `low` to save tokens and to lower time-to-last-token latency (TTLT). `claude-opus-4-7`, `claude-opus-4-8`, `claude-opus-5`, `claude-opus-5-5`, `claude-fable-5`, `claude-fable-5-1`, `claude-fable-5-2`, `claude-sonnet-5`, `claude-sonnet-5-5`, and `claude-haiku-5-5` additionally support `xhigh` for maximum reasoning effort.
+Anthropic introduced an `effort` option with `claude-opus-4-5` that affects thinking, text responses, and function calls. Effort defaults to `high` on most models. You can set it to `medium` or `low` to save tokens and to lower time-to-last-token latency (TTLT). `claude-opus-4-7`, `claude-opus-4-8`, `claude-opus-5`, `claude-opus-5-5`, `claude-opus-5-6`, `claude-fable-5`, `claude-fable-5-1`, `claude-fable-5-2`, `claude-sonnet-5`, `claude-sonnet-5-5`, `claude-sonnet-5-6`, and `claude-haiku-5-5` additionally support `xhigh` for maximum reasoning effort.
 
 On `claude-opus-5` and `claude-haiku-5-5`, thinking can only be disabled at effort levels up to and including `high`. When you combine `thinking: { type: 'disabled' }` with `effort: 'xhigh'` or `effort: 'max'`, the AI SDK lowers the effort to `high` and emits a warning instead of sending a request that the API would reject.
 
@@ -249,6 +264,11 @@ The `medium` and `xhigh` levels behave differently than on `claude-fable-5-1`,
 so start at `high` and re-test `medium` and your current setting rather than
 carrying over the effort you tuned for `claude-fable-5-1`. Reserve `xhigh` for
 the hardest long-running work where you have measured a gain.
+
+Start at `medium` effort for Opus and Sonnet 5.6. Sonnet 5.6 defaults to
+`medium`, down from `high` on Sonnet 5.5. Use `low` to reduce latency.
+Thinking counts toward `maxOutputTokens` even when hidden. For long coding
+tasks on Opus 5.6, leave room for the full 128,000 output tokens.
 
 On `claude-opus-5-5`, thinking is always adaptive and cannot be disabled, so
 `effort` is the main control for latency and cost. The API default effort for
@@ -287,7 +307,7 @@ console.log(usage); // token usage
 
 ### Fast Mode
 
-Anthropic supports a [`speed` option](https://code.claude.com/docs/en/fast-mode) for `claude-opus-4-6` that enables faster inference with approximately 2.5x faster output token speeds.
+Anthropic supports a [`speed` option](https://code.claude.com/docs/en/fast-mode) for `claude-opus-4-6`, `claude-opus-4-8`, `claude-opus-5`, `claude-opus-5-5`, `claude-opus-5-6`, and `claude-fable-5-2` that enables faster inference.
 
 ```ts highlight="8-10"
 import { anthropic, AnthropicProviderOptions } from '@ai-sdk/anthropic';
@@ -490,6 +510,7 @@ const { text } = await generateText({
 
 ##### Adaptive-Only Models
 
+`claude-sonnet-5-6`, `claude-opus-5-6`,
 `claude-sonnet-5-5`, `claude-opus-5-5`, `claude-fable-5`, `claude-fable-5-1`,
 and `claude-fable-5-2` always run adaptive thinking. The API rejects
 `thinking: { type: 'disabled' }` and budget-based
@@ -498,6 +519,11 @@ working, the provider:
 
 - removes `thinking: { type: 'disabled' }` and emits a warning,
 - converts `thinking: { type: 'enabled', budgetTokens }` to `{ type: 'adaptive' }` and emits a warning.
+
+On Opus and Sonnet 5.6, the provider also replaces `between_tools` with
+`adaptive` and emits a warning. Use `display: 'updates'` on Sonnet 5.6 to
+receive summaries of longer progress notes between tools. Keep the signed
+thinking blocks in the conversation even when their text is empty.
 
 On `claude-sonnet-5-5`, which supports
 [`between_tools` thinking](#between-tools-thinking), the provider instead
@@ -589,9 +615,48 @@ console.log(text);
   progress during thinking.
 </Note>
 
+##### Showing progress on Opus and Sonnet 5.6
+
+With `display: 'summarized'`, each summary arrives when its thinking block
+finishes. Text and tool inputs still stream. A refusal or token limit can end
+a block without a summary. Check for `finishReason: 'content-filter'` or
+`'length'` and allow for pauses in client and proxy timeouts.
+
+Use `display: 'titles'` for short, newline-terminated titles in place of
+summaries. The provider adds both `thinking-display-titles-2026-12-01` and
+`thinking-token-count-2026-05-13` so you can show progress between titles.
+
+```ts
+const result = streamText({
+  model: anthropic('claude-sonnet-5-6'),
+  prompt: 'Plan a three-day walking tour of Kyoto.',
+  providerOptions: {
+    anthropic: { thinking: { type: 'adaptive', display: 'titles' } },
+  },
+});
+
+let estimatedTokens = 0;
+for await (const part of result.fullStream) {
+  if (part.type === 'reasoning-start') estimatedTokens = 0;
+  if (part.type === 'reasoning-delta') {
+    if (part.text) console.log(part.text);
+    const increment = part.providerMetadata?.anthropic?.estimatedTokens;
+    if (typeof increment === 'number') {
+      estimatedTokens += increment;
+      console.log(estimatedTokens);
+    }
+  }
+}
+```
+
+For counts alone, set `anthropicBeta: ['thinking-token-count-2026-05-13']`
+with `display: 'omitted'`. Each estimate is an increment for the current
+thinking block. Use the final usage data for billing.
+
 ##### Thinking Updates
 
-Use `display: 'updates'` with `claude-sonnet-5-5`, `claude-opus-5-5`,
+Use `display: 'updates'` with `claude-sonnet-5-6`, `claude-opus-5-6`,
+`claude-sonnet-5-5`, `claude-opus-5-5`,
 `claude-fable-5-1`, or `claude-fable-5-2` to stream thinking summaries between tool calls. These models
 return progress notes between tool calls as thinking blocks rather than text, so
 without this setting a long tool-calling turn can look silent. The provider adds
@@ -620,7 +685,7 @@ const result = streamText({
 
 ##### Thinking Block Binding
 
-Fable 5.2, Fable 5.1, Opus 5.5, and Sonnet 5.5 use preserved thinking. Each
+Opus and Sonnet 5.6, Opus and Sonnet 5.5, Fable 5.2, and Fable 5.1 use preserved thinking. Each
 thinking block from an earlier assistant turn is bound to the request content
 before it: the system prompt, the tools, and the earlier messages. If that
 content changes between requests, the thinking blocks after the change become
@@ -628,25 +693,29 @@ invalid. By default, the API then rejects the request with a 400 error ("The
 block is bound to a different conversation"). Keep the message history
 append-only, and keep the system prompt and tools stable, where you can.
 
-This also applies inside a single multi-step `generateText` or `streamText`
+For Opus and Sonnet 5.6, the SDK defaults to
+`thinking.blockBinding.prefixMismatchBehavior: 'drop_block'` and adds the
+`thinking-binding-controls-2026-08-01` beta. The API drops the mismatched
+block and subsequent thinking blocks, which can increase token usage.
+Set the behavior to `'error'` to reject edits instead. The API may also drop
+thinking from a different model or an unlinked organization.
+
+With strict prefix checks, this also applies inside a single multi-step `generateText` or `streamText`
 call. When `prepareStep` returns a different `system`, `activeTools`, or
 `messages` for a later step, the thinking from the earlier steps is sent with
 the changed content, and the next step fails. Editing or removing earlier
 messages between turns, or changing the system prompt or tools between turns,
 has the same effect.
 
-If your application changes this content, set
+For other models with prefix checks, if your application changes this content, set
 `blockBinding.prefixMismatchBehavior` to `drop_block` (see below). The API then
 drops the invalid thinking blocks instead of rejecting the request. The model
 thinks again for the dropped context, which can increase output token usage, so
 measure token usage on your own workloads before you rely on it.
 
-Fable 5.2, Fable 5.1, Opus 5.5, and Sonnet 5.5 can recover from a thinking-block prefix
-mismatch by dropping the mismatched block. Set
-`blockBinding.prefixMismatchBehavior` to `drop_block`. You can provide block
-binding by itself to preserve the model's default thinking mode, or combine it
-with adaptive thinking. Block binding is not available with `between_tools`
-thinking; keep the message history append-only instead.
+You can provide block binding by itself to preserve the model's default
+thinking mode, or combine it with adaptive thinking. With `between_tools`
+thinking, keep the message history append-only because block binding is unavailable.
 
 ```ts highlight="7-11"
 const { text } = await generateText({
@@ -963,7 +1032,7 @@ These tools can be used in conjunction with the `sonnet-3-5-sonnet-20240620` mod
 #### Computer Toolset
 
 Newer models use the computer toolset instead of a versioned computer tool.
-`claude-sonnet-5-5` and `claude-opus-5-5` accept computer use only through the
+Opus and Sonnet 5.6 and 5.5 accept computer use only through the
 toolset and reject the older `computer_*` tool types with a 400. The toolset
 does not require a beta header and has no display size parameters: coordinates
 are always in the pixel space of the screenshots you return. Zoom is enabled by default, and Claude can
@@ -1194,7 +1263,8 @@ for await (const part of result.textStream) {
 
 ### Mid-Conversation System Controls
 
-With `claude-sonnet-5-5`, `claude-opus-5-5`, `claude-fable-5-1`, and
+With `claude-sonnet-5-6`, `claude-opus-5-6`, `claude-sonnet-5-5`,
+`claude-opus-5-5`, `claude-fable-5-1`, and
 `claude-fable-5-2`, use an empty system message to change effort from the next user turn. A separate
 system message containing text can provide a turn-scoped reminder with
 `clearAt: 'next_user_message'`: its text applies until the next user message. Keep the reminder after a user turn and
@@ -1477,6 +1547,10 @@ const result = await generateText({
 
 ### Compaction
 
+For Opus 5.6, allow at least 16,000 output tokens for compaction, or 64,000
+at `xhigh` or `max` effort. Keep compaction summaries internal because they
+can include details from the system prompt.
+
 The `compact_20260112` edit type automatically summarizes earlier conversation context when token limits are reached. This is useful for long-running conversations where you want to preserve the essence of earlier exchanges while staying within token limits.
 
 ```ts highlight="7-19"
@@ -1631,8 +1705,10 @@ and the `mediaType` should be set to `'application/pdf'`.
 
 | Model                      | Image Input         | Object Generation   | Tool Usage          | Computer Use        | Web Search          | Tool Search         | Compaction          |
 | -------------------------- | ------------------- | ------------------- | ------------------- | ------------------- | ------------------- | ------------------- | ------------------- |
+| `claude-opus-5-6`          | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
 | `claude-opus-5-5`          | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
 | `claude-opus-5`            | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
+| `claude-sonnet-5-6`        | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
 | `claude-sonnet-5-5`        | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
 | `claude-sonnet-5`          | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
 | `claude-haiku-5-5`          | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |

@@ -9,6 +9,7 @@ import {
   type LanguageModelV2Prompt,
   type LanguageModelV2Source,
   type LanguageModelV2StreamPart,
+  type LanguageModelV2ToolCall,
   type LanguageModelV2Usage,
   type SharedV2ProviderMetadata,
   APICallError,
@@ -344,6 +345,8 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
       rejectsBudgetThinking,
       rejectsForcedToolUse,
       supportsBetweenToolsThinking,
+      defaultPrefixMismatchBehavior,
+      strictSchemaEnforcement,
       isKnownModel,
     } = getModelCapabilities(this.modelId);
 
@@ -393,7 +396,8 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
 
     const structureOutputMode =
       anthropicOptions?.structuredOutputMode ??
-      (this.modelId.includes('claude-fable-5-1') ||
+      (strictSchemaEnforcement ||
+      this.modelId.includes('claude-fable-5-1') ||
       this.modelId.includes('claude-fable-5-2') ||
       this.modelId.includes('claude-opus-5-5') ||
       this.modelId.includes('claude-sonnet-5-5')
@@ -485,6 +489,17 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
             `Using 'between_tools' thinking, the lowest thinking setting, instead.`,
         });
         anthropicOptions.thinking = { type: 'between_tools' };
+      } else if (
+        'type' in thinking &&
+        thinking.type === 'between_tools' &&
+        !supportsBetweenToolsThinking
+      ) {
+        warnings.push({
+          type: 'unsupported-setting',
+          setting: 'providerOptions.anthropic.thinking',
+          details: `'between_tools' thinking is not supported by ${this.modelId}. Using adaptive thinking instead.`,
+        });
+        anthropicOptions.thinking = { type: 'adaptive' };
       } else if ('type' in thinking && thinking.type === 'disabled') {
         warnings.push({
           type: 'unsupported-setting',
@@ -525,7 +540,12 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
       };
     }
 
-    const thinkingOptions = anthropicOptions?.thinking;
+    // Apply prefix recovery even when the caller relies on default thinking.
+    const thinkingOptions =
+      anthropicOptions?.thinking ??
+      (defaultPrefixMismatchBehavior != null
+        ? { type: 'adaptive' as const }
+        : undefined);
     const thinkingType =
       thinkingOptions != null && 'type' in thinkingOptions
         ? thinkingOptions.type
@@ -581,10 +601,10 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
       thinkingOptions != null && 'display' in thinkingOptions
         ? thinkingOptions.display
         : undefined;
-    const thinkingBlockBinding =
-      thinkingOptions != null && 'blockBinding' in thinkingOptions
-        ? thinkingOptions.blockBinding
-        : undefined;
+    const prefixMismatchBehavior =
+      (thinkingOptions != null && 'blockBinding' in thinkingOptions
+        ? thinkingOptions.blockBinding?.prefixMismatchBehavior
+        : undefined) ?? defaultPrefixMismatchBehavior;
 
     const maxTokens = maxOutputTokens ?? maxOutputTokensForModel;
 
@@ -600,15 +620,14 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
       stop_sequences: stopSequences,
 
       // provider specific settings:
-      ...((isThinking || thinkingBlockBinding != null) && {
+      ...((isThinking || prefixMismatchBehavior != null) && {
         thinking: {
           ...(thinkingType != null && { type: thinkingType }),
           ...(thinkingBudget != null && { budget_tokens: thinkingBudget }),
           ...(thinkingDisplay != null && { display: thinkingDisplay }),
-          ...(thinkingBlockBinding != null && {
+          ...(prefixMismatchBehavior != null && {
             block_binding: {
-              prefix_mismatch_behavior:
-                thinkingBlockBinding.prefixMismatchBehavior,
+              prefix_mismatch_behavior: prefixMismatchBehavior,
             },
           }),
         },
@@ -827,7 +846,12 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
       betas.add('thinking-display-updates-2026-08-18');
     }
 
-    if (thinkingBlockBinding != null) {
+    if (thinkingDisplay === 'titles') {
+      betas.add('thinking-display-titles-2026-12-01');
+      betas.add('thinking-token-count-2026-05-13');
+    }
+
+    if (prefixMismatchBehavior != null) {
       betas.add('thinking-binding-controls-2026-08-01');
     }
 
@@ -893,6 +917,7 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
             disableParallelToolUse: true,
             cacheControlValidator,
             rejectsForcedToolUse,
+            strictSchemaEnforcement,
           }
         : {
             tools: tools ?? [],
@@ -900,6 +925,7 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
             disableParallelToolUse: anthropicOptions?.disableParallelToolUse,
             cacheControlValidator,
             rejectsForcedToolUse,
+            strictSchemaEnforcement,
           },
     );
 
@@ -919,6 +945,10 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
         ...userSuppliedBetas,
         ...(anthropicOptions?.anthropicBeta ?? []),
       ]),
+      deferToolCalls:
+        strictSchemaEnforcement &&
+        (responseFormat?.type === 'json' ||
+          anthropicTools?.some(tool => 'strict' in tool && tool.strict)),
       jsonResponseToolName:
         jsonResponseTool != null ? jsonResponseToolName : undefined,
     };
@@ -1055,6 +1085,12 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
 
     // map response content to content array
     for (const part of response.content) {
+      if (
+        response.stop_reason === 'schema_enforcement_failed' &&
+        (part.type === 'tool_use' || part.type === 'text')
+      ) {
+        continue;
+      }
       switch (part.type) {
         case 'text': {
           if (
@@ -1400,6 +1436,9 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
           cacheCreationInputTokens:
             response.usage.cache_creation_input_tokens ?? null,
           stopSequence: response.stop_sequence ?? null,
+          ...(response.stop_reason === 'schema_enforcement_failed' && {
+            rawFinishReason: response.stop_reason,
+          }),
           ...(stopDetails != null ? { stopDetails } : {}),
           iterations: response.usage.iterations
             ? response.usage.iterations.map(iter => ({
@@ -1485,10 +1524,11 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
   async doStream(
     options: Parameters<LanguageModelV2['doStream']>[0],
   ): Promise<Awaited<ReturnType<LanguageModelV2['doStream']>>> {
-    const { args, warnings, betas, jsonResponseToolName } = await this.getArgs({
-      ...options,
-      userSuppliedBetas: await this.getBetasFromHeaders(options.headers),
-    });
+    const { args, warnings, betas, jsonResponseToolName, deferToolCalls } =
+      await this.getArgs({
+        ...options,
+        userSuppliedBetas: await this.getBetasFromHeaders(options.headers),
+      });
 
     // Extract citation documents for response processing
     const citationDocuments = this.extractCitationDocuments(options.prompt);
@@ -1508,6 +1548,8 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
       fetch: this.config.fetch,
     });
 
+    // Inputs stream immediately, but the schema check finishes after the block.
+    const pendingToolCalls: LanguageModelV2ToolCall[] = [];
     let finishReason: LanguageModelV2FinishReason = 'unknown';
     const usage: LanguageModelV2Usage = {
       inputTokens: undefined,
@@ -2017,7 +2059,7 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
                         ? 'code_execution'
                         : contentBlock.toolName;
 
-                    controller.enqueue({
+                    const call: LanguageModelV2ToolCall = {
                       type: 'tool-call',
                       toolCallId: contentBlock.toolCallId,
                       toolName,
@@ -2029,7 +2071,12 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
                           anthropic: { toolsetName: contentBlock.toolset.name },
                         },
                       }),
-                    });
+                    };
+                    if (deferToolCalls && !call.providerExecuted) {
+                      pendingToolCalls.push(call);
+                    } else {
+                      controller.enqueue(call);
+                    }
                     break;
                   }
                 }
@@ -2067,6 +2114,13 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
                     type: 'reasoning-delta',
                     id: String(value.index),
                     delta: value.delta.thinking,
+                    ...(value.delta.estimated_tokens != null && {
+                      providerMetadata: {
+                        anthropic: {
+                          estimatedTokens: value.delta.estimated_tokens,
+                        } satisfies AnthropicReasoningMetadata,
+                      },
+                    }),
                   });
 
                   return;
@@ -2370,9 +2424,15 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
               isMessageOpen = false;
               activeMessageId = undefined;
 
+              if (finishReason === 'tool-calls') {
+                for (const call of pendingToolCalls) controller.enqueue(call);
+              }
+              pendingToolCalls.length = 0;
+
               // Text from a tool handoff or paused turn is not the final answer.
               if (
                 !isJsonResponseFromTool &&
+                rawStopReason !== 'schema_enforcement_failed' &&
                 !isContinuationStopReason(rawStopReason)
               ) {
                 for (const { id, text, citations } of heldBackText) {
@@ -2393,6 +2453,9 @@ export class AnthropicMessagesLanguageModel implements LanguageModelV2 {
                     usage: (rawUsage as JSONObject) ?? null,
                     cacheCreationInputTokens,
                     stopSequence,
+                    ...(rawStopReason === 'schema_enforcement_failed' && {
+                      rawFinishReason: rawStopReason,
+                    }),
                     ...(stopDetails != null ? { stopDetails } : {}),
                     iterations: iterations
                       ? iterations.map(iter => ({
@@ -2497,9 +2560,25 @@ export function getModelCapabilities(modelId: string): {
    * models that reject disabled thinking.
    */
   supportsBetweenToolsThinking: boolean;
+  defaultPrefixMismatchBehavior?: 'drop_block';
+  strictSchemaEnforcement?: boolean;
   isKnownModel: boolean;
 } {
-  if (modelId.includes('claude-sonnet-5-5')) {
+  if (/claude-(?:opus|sonnet)-5-6(?!\d)/.test(modelId)) {
+    return {
+      maxOutputTokens: 128000,
+      supportsStructuredOutput: true,
+      rejectsSamplingParameters: true,
+      rejectsThinkingDisabledAboveHighEffort: true,
+      rejectsThinkingDisabled: true,
+      rejectsBudgetThinking: true,
+      rejectsForcedToolUse: true,
+      supportsBetweenToolsThinking: false,
+      defaultPrefixMismatchBehavior: 'drop_block',
+      strictSchemaEnforcement: true,
+      isKnownModel: true,
+    };
+  } else if (modelId.includes('claude-sonnet-5-5')) {
     return {
       maxOutputTokens: 128000,
       supportsStructuredOutput: true,

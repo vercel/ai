@@ -9,6 +9,7 @@ import {
   anthropicTools,
   getModelCapabilities,
   prepareTools as prepareAnthropicTools,
+  sanitizeJsonSchema,
 } from '@ai-sdk/anthropic/internal';
 import { isAnthropicModel as detectAnthropicModel } from './bedrock-anthropic-model-support';
 import type {
@@ -50,7 +51,7 @@ export async function prepareTools({
   }
 
   // Filter out unsupported web_search tool and add a warning
-  const supportedTools = tools.filter(tool => {
+  let supportedTools = tools.filter(tool => {
     if (
       tool.type === 'provider-defined' &&
       tool.id === 'anthropic.web_search_20250305'
@@ -75,20 +76,37 @@ export async function prepareTools({
     };
   }
 
-  const providerDefinedTools = supportedTools.filter(
-    t => t.type === 'provider-defined',
-  );
   const isAnthropicModel = detectAnthropicModel({
     modelId,
     modelFamily,
     reasoningBudgetTokens,
   });
+  const { rejectsForcedToolUse, strictSchemaEnforcement } =
+    getModelCapabilities(modelId);
+  if (
+    isAnthropicModel &&
+    rejectsForcedToolUse &&
+    (toolChoice?.type === 'required' || toolChoice?.type === 'tool')
+  ) {
+    toolWarnings.push({
+      type: 'unsupported-setting',
+      setting: 'toolChoice',
+      details: `Forced tool use is not supported by ${modelId}. Using 'auto' instead.`,
+    });
+    if (toolChoice.type === 'tool') {
+      const { toolName } = toolChoice;
+      supportedTools = supportedTools.filter(tool => tool.name === toolName);
+    }
+    toolChoice = { type: 'auto' };
+  }
+
+  const providerDefinedTools = supportedTools.filter(
+    t => t.type === 'provider-defined',
+  );
   const functionTools = supportedTools.filter(t => t.type === 'function');
   const disableParallelToolUseForRequest =
     disableParallelToolUse ??
-    (isAnthropicModel &&
-    toolChoice?.type === 'tool' &&
-    !getModelCapabilities(modelId).rejectsForcedToolUse
+    (isAnthropicModel && toolChoice?.type === 'tool' && !rejectsForcedToolUse
       ? true
       : undefined);
 
@@ -161,14 +179,23 @@ export async function prepareTools({
 
   // Handle standard function tools for all models
   for (const tool of functionTools) {
+    const strict =
+      isAnthropicModel &&
+      strictSchemaEnforcement &&
+      (tool.providerOptions?.bedrock?.strict ??
+        tool.providerOptions?.anthropic?.strict ??
+        ('strict' in tool && tool.strict)) === true;
     bedrockTools.push({
       toolSpec: {
         name: tool.name,
         ...(tool.description?.trim() !== ''
           ? { description: tool.description }
           : {}),
+        ...(strict && { strict: true }),
         inputSchema: {
-          json: tool.inputSchema as JSONObject,
+          json: (strict
+            ? sanitizeJsonSchema(tool.inputSchema)
+            : tool.inputSchema) as JSONObject,
         },
       },
     });

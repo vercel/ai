@@ -60,6 +60,7 @@ export interface BedrockTool {
   toolSpec: {
     name: string;
     description?: string;
+    strict?: boolean;
     inputSchema: { json: JSONObject };
   };
 }
@@ -82,6 +83,7 @@ export const BEDROCK_STOP_REASONS = [
   'content-filter',
   'content_filtered',
   'guardrail_intervened',
+  'schema_enforcement_failed',
   'tool-calls',
   'tool_use',
 ] as const;
