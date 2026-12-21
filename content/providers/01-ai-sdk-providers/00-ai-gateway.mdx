@@ -2120,7 +2120,8 @@ The following gateway provider options are available:
   for `'priority'`. Leave unset for provider default. See the
   [OpenAI](/providers/ai-sdk-providers/openai),
   [Google Generative AI](/providers/ai-sdk-providers/google),
-  and [Google Vertex AI](/providers/ai-sdk-providers/google-vertex)
+  [Google Vertex AI](/providers/ai-sdk-providers/google-vertex),
+  and [xAI](/providers/ai-sdk-providers/xai) (`'priority'` only)
   provider docs for tier semantics, model availability, and graceful
   downgrade behavior on each provider.
 
@@ -2141,9 +2142,12 @@ The following gateway provider options are available:
 
   `serviceTier` doesn't accept `'ultrafast'`. To use Ultrafast on OpenAI
   models that support it, set `providerOptions.openai.serviceTier: 'ultrafast'`
-  instead. With AI Gateway system credentials, a tier the model doesn't support
-  is dropped and the request runs on the default tier. See [Service
-  Tiers](https://vercel.com/docs/ai-gateway/models-and-providers/service-tiers)
+  instead. Don't also set `gateway.serviceTier`, or `speed: 'fast'` on a model
+  with a fast version: either one sets a different tier and replaces Ultrafast.
+  With AI Gateway credentials, a tier that has no pricing for the model and
+  provider endpoint is dropped and the request runs on the default tier.
+  Requests that use your own provider keys (BYOK) skip this check. See
+  [Ultrafast](https://vercel.com/docs/ai-gateway/models-and-providers/service-tiers#ultrafast)
   for supported models and pricing.
 
 - **speed** _'fast'_
@@ -2160,8 +2164,8 @@ The following gateway provider options are available:
 
   When a fast request (through `speed: 'fast'` or a `-fast` model ID) can't be
   served by any fast provider, AI Gateway falls back to the standard model.
-  Set to `false` to skip the automatic attempt at the standard version.
-  Explicit `gateway.models` fallbacks still apply. Defaults to `true`.
+  Set to `false` to skip the automatic attempt at the standard model.
+  Explicit fallbacks in `models` still apply. Defaults to `true`.
 
 - **caching** _'auto'_
 
