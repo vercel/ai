@@ -333,6 +333,8 @@ export class ElevenLabsTranscriptionModel implements TranscriptionModelV4 {
       'diarize',
       'fileFormat',
       'numSpeakers',
+      'numbersFormat',
+      'secondaryLanguageCodes',
       'tagAudioEvents',
       'timestampsGranularity',
     ]) {
@@ -346,7 +348,9 @@ export class ElevenLabsTranscriptionModel implements TranscriptionModelV4 {
           details:
             option === 'diarize'
               ? 'ElevenLabs realtime transcription reads diarize from providerOptions.elevenlabs.streaming.diarize.'
-              : `ElevenLabs realtime transcription does not support ${option}.`,
+              : option === 'secondaryLanguageCodes'
+                ? 'ElevenLabs realtime transcription reads secondary languages from providerOptions.elevenlabs.streaming.secondaryLanguages.'
+                : `ElevenLabs realtime transcription does not support ${option}.`,
         });
       }
     }
@@ -759,7 +763,12 @@ function createElevenLabsRealtimeTranscriptionStream({
               elevenLabsLateFinalizationErrorTypes.has(raw.message_type)
             ) {
               receivedPostInputCommit = true;
-              finish();
+              // Earlier commits can still have follow-up events pending.
+              if (followUpEventDeadline == null) {
+                scheduleFinish();
+              } else {
+                startFinishTimer(followUpEventDeadline);
+              }
               return;
             }
             // The event is the provider's error response: its message_type

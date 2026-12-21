@@ -1669,6 +1669,68 @@ describe('doStream', () => {
     ]);
   });
 
+  it('waits for pending follow-up events when the final empty commit is rejected', async () => {
+    let audioController: ReadableStreamDefaultController<Uint8Array>;
+    const audio = new ReadableStream<Uint8Array>({
+      start(controller) {
+        audioController = controller;
+        controller.enqueue(new Uint8Array([1]));
+      },
+    });
+    const result = await createElevenLabs({
+      apiKey: 'test-api-key',
+      webSocket: MockWebSocket,
+    }).transcription('scribe_v3_live').doStream!({
+      audio,
+      inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
+      providerOptions: {
+        elevenlabs: {
+          streaming: {
+            commitStrategy: 'vad',
+            transcriptEdit: 'Write numbers as digits.',
+          },
+        },
+      },
+    });
+
+    const partsPromise = convertReadableStreamToArray(result.stream);
+    const ws = MockWebSocket.instances[0];
+    ws.open();
+    ws.message({ message_type: 'session_started', session_id: 'session-1' });
+    await flush();
+    ws.message({
+      message_type: 'committed_transcript',
+      text: 'Call me at one.',
+    });
+    audioController!.close();
+    await flush();
+    ws.message({
+      message_type: 'insufficient_audio_activity',
+      error: 'not enough audio',
+    });
+    ws.message({
+      message_type: 'edited_transcript',
+      text: 'Call me at one.',
+      edited_text: 'Call me at 1.',
+    });
+
+    expect((await partsPromise).at(-1)).toEqual({
+      type: 'finish',
+      text: 'Call me at one.',
+      segments: [],
+      language: undefined,
+      durationInSeconds: undefined,
+      providerMetadata: {
+        elevenlabs: {
+          sessionId: 'session-1',
+          editedTranscripts: [
+            { text: 'Call me at one.', edited_text: 'Call me at 1.' },
+          ],
+        },
+      },
+    });
+  });
+
   it('errors when the upstream closes before the final commit', async () => {
     const result = await createElevenLabs({
       apiKey: 'test-api-key',
@@ -1861,7 +1923,12 @@ describe('doStream', () => {
       audio: convertArrayToReadableStream([new Uint8Array([1])]),
       inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
       providerOptions: {
-        elevenlabs: { diarize: true, numSpeakers: 2 },
+        elevenlabs: {
+          diarize: true,
+          numSpeakers: 2,
+          numbersFormat: 'words',
+          secondaryLanguageCodes: ['es'],
+        },
       },
     });
 
@@ -1886,6 +1953,18 @@ describe('doStream', () => {
           feature: 'providerOptions.elevenlabs.numSpeakers',
           details:
             'ElevenLabs realtime transcription does not support numSpeakers.',
+        },
+        {
+          type: 'unsupported',
+          feature: 'providerOptions.elevenlabs.numbersFormat',
+          details:
+            'ElevenLabs realtime transcription does not support numbersFormat.',
+        },
+        {
+          type: 'unsupported',
+          feature: 'providerOptions.elevenlabs.secondaryLanguageCodes',
+          details:
+            'ElevenLabs realtime transcription reads secondary languages from providerOptions.elevenlabs.streaming.secondaryLanguages.',
         },
       ],
     });
