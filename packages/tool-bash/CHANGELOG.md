@@ -1,5 +1,19 @@
 # @ai-sdk/tool-bash
 
+## 2.0.16
+
+### Patch Changes
+
+- Updated dependencies [ea8c63b]
+- Updated dependencies [94bffe0]
+- Updated dependencies [ce6307f]
+- Updated dependencies [0d9be52]
+- Updated dependencies [56d8d1e]
+- Updated dependencies [61a6a13]
+- Updated dependencies [9224ff8]
+- Updated dependencies [4175d36]
+  - ai@7.1.16
+
 ## 2.0.15
 
 ### Patch Changes

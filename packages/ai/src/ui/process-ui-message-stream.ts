@@ -608,6 +608,9 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
                 type: chunk.type,
                 mediaType: chunk.mediaType,
                 url: chunk.url,
+                ...(chunk.type === 'file' && chunk.filename != null
+                  ? { filename: chunk.filename }
+                  : {}),
                 ...(chunk.providerMetadata != null
                   ? { providerMetadata: chunk.providerMetadata }
                   : {}),

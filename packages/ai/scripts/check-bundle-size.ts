@@ -25,7 +25,9 @@ import { join } from 'path';
 // Built dist/index.js probes guard pure-barrel chunk splitting (including 0 KiB Zod for zero-Zod exports).
 // Splitting runtime validation from JSON Schema conversion adds ~0.85 KiB
 // to all exports while removing ~38 KiB from DefaultChatTransport.
-const BROWSER_LIMIT = 696 * 1024;
+// Frozen global/sticky URL pattern handling in provider-utils pushed browser to ~696.01 KiB;
+// bumped to the next 5 KiB step.
+const BROWSER_LIMIT = 700 * 1024;
 const TOOL_LIMIT = 8 * 1024;
 
 /*

@@ -169,6 +169,13 @@ describe('createLog', () => {
     expect(write).not.toHaveBeenCalled();
   });
 
+  test('declares unfenced appends out of band', async () => {
+    const { world, log } = await setup();
+    const write = vi.spyOn(world.events, 'create');
+    await log.append({ type: 'harness:journal', id: 'entry', data: null });
+    expect(write.mock.calls[0]?.[2]?.inBand).toBe(false);
+  });
+
   test('preserves append order and snapshots while encryption is pending', async () => {
     const { world, runId } = await setup();
     const release = new DelayedPromise<void>();

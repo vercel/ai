@@ -1,5 +1,13 @@
 # @ai-sdk/mistral
 
+## 4.0.105
+
+### Patch Changes
+
+- Updated dependencies [645ac88]
+- Updated dependencies [e281018]
+  - @ai-sdk/provider-utils@5.0.97
+
 ## 4.0.104
 
 ### Patch Changes

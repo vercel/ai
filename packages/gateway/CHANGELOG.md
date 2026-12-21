@@ -1,5 +1,13 @@
 # @ai-sdk/gateway
 
+## 4.0.177
+
+### Patch Changes
+
+- Updated dependencies [645ac88]
+- Updated dependencies [e281018]
+  - @ai-sdk/provider-utils@5.0.97
+
 ## 4.0.176
 
 ### Patch Changes
