@@ -106,7 +106,7 @@ import {
 import { isOutputChunk } from './is-output-chunk';
 import type { ToolApprovalResponseOutput } from './tool-approval-response-output';
 import { AsyncToolExecution } from './async-tool-execution';
-import { hasUnansweredToolCalls } from './execute-tools';
+import { updatePendingDeferredToolCalls } from './execute-tools';
 import { executeToolCall } from './execute-tool-call';
 import { createStepToolPreparer } from './prepare-step-tools';
 import type {
@@ -150,21 +150,11 @@ import {
   type StepResult,
   type StepResultPerformance,
 } from './step-result';
-import {
-  startSteeringRun,
-  type Steering,
-  type SteeringNotDeliveredReason,
-  type SteeringRun,
-} from './steering';
-import {
-  getModelStoppedBy,
-  getPendingToolCallStoppedBy,
-  type StoppedBy,
-} from './stopped-by';
+import { startSteeringRun, type Steering, type SteeringRun } from './steering';
+import { decideNextStep, type StoppedBy } from './stopped-by';
 import {
   mayStopAfterStep,
   isStepCount,
-  isStopConditionMet,
   type StopCondition,
 } from './stop-condition';
 import { createStreamContentAccumulator } from './stream-content-accumulator';
@@ -3612,117 +3602,28 @@ class DefaultStreamTextResult<
                         toolApprovalResponse.approved === false,
                     );
 
-                  // Track provider-executed tool calls that support deferred results.
-                  // In programmatic tool calling, a server tool (e.g., code_execution) may
-                  // trigger a client tool, and the server tool's result is deferred until
-                  // the client tool's result is sent back.
-                  for (const toolCall of stepToolCalls) {
-                    if (toolCall.providerExecuted !== true) continue;
-                    const tool = getOwn(stepExecutionTools, toolCall.toolName);
-                    if (
-                      tool?.type === 'provider' &&
-                      tool.supportsDeferredResults
-                    ) {
-                      // Check if this tool call already has a result in the current step
-                      const hasResultInStep = stepToolOutputs.some(
-                        output =>
-                          (output.type === 'tool-result' ||
-                            output.type === 'tool-error') &&
-                          output.toolCallId === toolCall.toolCallId,
-                      );
-                      if (!hasResultInStep) {
-                        pendingDeferredToolCalls.set(toolCall.toolCallId, {
-                          toolName: toolCall.toolName,
-                        });
-                      }
-                    }
-                  }
-
-                  // Mark deferred tool calls as resolved when we receive their results
-                  for (const output of stepToolOutputs) {
-                    if (
-                      output.type === 'tool-result' ||
-                      output.type === 'tool-error'
-                    ) {
-                      pendingDeferredToolCalls.delete(output.toolCallId);
-                    }
-                  }
+                  updatePendingDeferredToolCalls(
+                    pendingDeferredToolCalls,
+                    stepToolCalls,
+                    stepExecutionTools,
+                    stepToolOutputs,
+                  );
 
                   // Clear this step's timeouts before the next step is started.
                   cleanupStepTimeouts();
 
-                  // why waiting steering messages are not delivered when
-                  // the stream ends:
-                  let steeringEndReason: SteeringNotDeliveredReason =
-                    'finished';
-                  let stoppedBy: StoppedBy = 'model';
+                  const stop = await decideNextStep(
+                    recordedSteps,
+                    clientToolCalls,
+                    clientToolOutputs,
+                    runningToolResults,
+                    deniedToolApprovalResponses,
+                    pendingDeferredToolCalls,
+                    steeringRun,
+                    stopConditions,
+                  );
 
-                  const shouldStartNextStep = async () => {
-                    if (stepFinishReason === 'interrupted') {
-                      return false;
-                    }
-
-                    // Continue only after all client tool calls have been executed or denied:
-                    if (
-                      hasUnansweredToolCalls({
-                        calls: clientToolCalls,
-                        outputs: clientToolOutputs,
-                        running: runningToolResults,
-                        denied: deniedToolApprovalResponses,
-                      })
-                    ) {
-                      steeringEndReason = 'waiting-for-tool-results';
-                      stoppedBy = getPendingToolCallStoppedBy(
-                        recordedSteps[recordedSteps.length - 1],
-                      );
-                      return false;
-                    }
-
-                    // Continue if there are client results, pending deferred
-                    // provider results, or steering messages:
-                    if (
-                      clientToolCalls.length === 0 &&
-                      clientToolOutputs.length === 0 &&
-                      pendingDeferredToolCalls.size === 0
-                    ) {
-                      // queued messages wait for a task that was not cut off:
-                      const isTruncated =
-                        stepFinishReason === 'length' ||
-                        stepFinishReason === 'content-filter';
-
-                      if (
-                        !steeringRun?.hasPendingMessages() &&
-                        (isTruncated || !steeringRun?.promoteQueuedMessage())
-                      ) {
-                        stoppedBy = getModelStoppedBy(
-                          recordedSteps[recordedSteps.length - 1],
-                        );
-                        return false;
-                      }
-
-                      // steering messages do not continue a failed step:
-                      if (stepFinishReason === 'error') {
-                        steeringEndReason = 'error';
-                        return false;
-                      }
-                    }
-
-                    // continue until a stop condition is met:
-                    if (
-                      await isStopConditionMet({
-                        stopConditions,
-                        steps: recordedSteps,
-                      })
-                    ) {
-                      steeringEndReason = 'stop-condition';
-                      stoppedBy = 'stop-condition';
-                      return false;
-                    }
-
-                    return true;
-                  };
-
-                  if (await shouldStartNextStep()) {
+                  if (stop == null) {
                     await startFollowingStream(() =>
                       streamStep({
                         currentStep: currentStep + 1,
@@ -3730,6 +3631,7 @@ class DefaultStreamTextResult<
                       }),
                     );
                   } else {
+                    const [stoppedBy, steeringEndReason] = stop;
                     steeringRun?.end(steeringEndReason);
 
                     enqueueStepPart(controller, {
@@ -3787,9 +3689,7 @@ class DefaultStreamTextResult<
   }
 
   get steps() {
-    this.ensureStreamConsumed(this._steps);
-
-    return this._steps.promise;
+    return this.getResultPromise(this._steps);
   }
 
   get finalStep() {
@@ -3885,27 +3785,19 @@ class DefaultStreamTextResult<
   }
 
   get totalUsage() {
-    this.ensureStreamConsumed(this._totalUsage);
-
-    return this._totalUsage.promise;
+    return this.getResultPromise(this._totalUsage);
   }
 
   get finishReason() {
-    this.ensureStreamConsumed(this._finishReason);
-
-    return this._finishReason.promise;
+    return this.getResultPromise(this._finishReason);
   }
 
   get rawFinishReason() {
-    this.ensureStreamConsumed(this._rawFinishReason);
-
-    return this._rawFinishReason.promise;
+    return this.getResultPromise(this._rawFinishReason);
   }
 
   get stoppedBy() {
-    this.ensureStreamConsumed(this._stoppedBy);
-
-    return this._stoppedBy.promise;
+    return this.getResultPromise(this._stoppedBy);
   }
 
   /**
@@ -3991,41 +3883,33 @@ class DefaultStreamTextResult<
   }
 
   private rejectResultPromises(error: unknown) {
-    this.rejectResultPromise({ delayedPromise: this._finishReason, error });
-    this.rejectResultPromise({ delayedPromise: this._rawFinishReason, error });
-    this.rejectResultPromise({ delayedPromise: this._stoppedBy, error });
-    this.rejectResultPromise({ delayedPromise: this._totalUsage, error });
-    this.rejectResultPromise({ delayedPromise: this._steps, error });
-    this.rejectResultPromise({
-      delayedPromise: this._initialResponseMessages,
-      error,
-    });
-  }
-
-  private rejectResultPromise<T>({
-    delayedPromise,
-    error,
-  }: {
-    delayedPromise: DelayedPromise<T>;
-    error: unknown;
-  }) {
-    if (delayedPromise.isPending()) {
-      delayedPromise.reject(error);
-      markPromiseAsHandled(delayedPromise.promise);
+    const delayedPromises: Array<DelayedPromise<unknown>> = [
+      this._finishReason,
+      this._rawFinishReason,
+      this._stoppedBy,
+      this._totalUsage,
+      this._steps,
+      this._initialResponseMessages,
+    ];
+    for (const delayedPromise of delayedPromises) {
+      if (delayedPromise.isPending()) {
+        delayedPromise.reject(error);
+        markPromiseAsHandled(delayedPromise.promise);
+      }
     }
   }
 
-  private ensureStreamConsumed(delayedPromise: DelayedPromise<unknown>): void {
+  private getResultPromise<T>(delayedPromise: DelayedPromise<T>): Promise<T> {
     // when any of the promises are accessed, the stream is consumed
     // so it resolves without needing to consume the stream separately
     if (
-      !this.retention.replay ||
-      (this.isStreamSettled && !delayedPromise.isPending())
+      this.retention.replay &&
+      !(this.isStreamSettled && !delayedPromise.isPending())
     ) {
-      return;
+      this.internalConsumeStreamPromise ??= this.consumeBaseStream();
     }
 
-    this.internalConsumeStreamPromise ??= this.consumeBaseStream();
+    return delayedPromise.promise;
   }
 
   private async consumeBaseStream(
@@ -4033,24 +3917,23 @@ class DefaultStreamTextResult<
   ): Promise<void> {
     // A second consumer must not reject the first consumer's result promises.
     const stream = this.teeStream();
-    try {
-      await consumeStream({
-        stream,
-        onError: error => {
-          this.rejectResultPromises(error);
-          this.isStreamSettled = true;
-          options?.onError?.(error);
-        },
-      });
-    } catch (error) {
+    const handleError = (error: unknown) => {
       this.rejectResultPromises(error);
       this.isStreamSettled = true;
       options?.onError?.(error);
+    };
+    try {
+      await consumeStream({
+        stream,
+        onError: handleError,
+      });
+    } catch (error) {
+      handleError(error);
     }
   }
 
-  async consumeStream(options?: ConsumeStreamOptions): Promise<void> {
-    await this.consumeBaseStream(options);
+  consumeStream(options?: ConsumeStreamOptions): Promise<void> {
+    return this.consumeBaseStream(options);
   }
 
   get experimental_partialOutputStream(): AsyncIterableStream<

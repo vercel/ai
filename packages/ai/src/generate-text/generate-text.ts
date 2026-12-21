@@ -51,7 +51,7 @@ import type { LanguageModelProviderOptionsInput } from '../types/language-model-
 import {
   addLanguageModelUsage,
   asLanguageModelUsage,
-  type LanguageModelUsage,
+  createNullLanguageModelUsage,
 } from '../types/usage';
 import type { DownloadFunction } from '../util/download/download-function';
 import { getOwn } from '../util/get-own';
@@ -67,7 +67,7 @@ import { calculateTokensPerSecond } from './calculate-tokens-per-second';
 import { collectToolApprovals } from './collect-tool-approvals';
 import { convertLanguageModelContent } from './convert-language-model-content';
 import { AsyncToolExecution } from './async-tool-execution';
-import { executeTools, hasUnansweredToolCalls } from './execute-tools';
+import { executeTools, updatePendingDeferredToolCalls } from './execute-tools';
 import { createStepToolPreparer } from './prepare-step-tools';
 import type {
   GenerateTextOnEndCallback,
@@ -89,7 +89,7 @@ import { text, type Output } from './output';
 import { parseToolCall } from './parse-tool-call';
 import type { PrepareStepFunction } from './prepare-step';
 import { prepareStepCallSettings } from './prepare-step-call-settings';
-import { resolveToolApproval } from './resolve-tool-approval';
+import { evaluateToolApproval } from './resolve-tool-approval';
 import type { ResponseMessage } from './response-message';
 import { createRestrictedTelemetryDispatcher } from './restricted-telemetry-dispatcher';
 import {
@@ -103,15 +103,10 @@ import {
   type SteeringNotDeliveredReason,
   type SteeringRun,
 } from './steering';
-import {
-  getModelStoppedBy,
-  getPendingToolCallStoppedBy,
-  type StoppedBy,
-} from './stopped-by';
+import { decideNextStep, type StoppedBy } from './stopped-by';
 import {
   mayStopAfterStep,
   isStepCount,
-  isStopConditionMet,
   type StopCondition,
 } from './stop-condition';
 import { sumTokenCounts } from './sum-token-counts';
@@ -134,7 +129,6 @@ import type { ToolInputRefinement } from './tool-input-refinement';
 import type { ToolOrder } from './tool-order';
 import type { ToolOutput } from './tool-output';
 import type { ToolsContextParameter } from './tools-context-parameter';
-import { maybeSignApproval } from './tool-approval-signature';
 import { validateApprovedToolApprovals } from './validate-tool-approvals';
 import { prepareToolCallConcurrency } from './tool-call-concurrency';
 
@@ -1002,58 +996,20 @@ async function generateTextInternal<
       let stoppedBy: StoppedBy = 'model';
 
       const shouldStartNextStep = async () => {
-        if (steps[steps.length - 1].finishReason === 'interrupted') {
+        const stop = await decideNextStep(
+          steps,
+          clientToolCalls,
+          clientToolOutputs,
+          runningToolResults,
+          deniedToolApprovalResponses,
+          pendingDeferredToolCalls,
+          steeringRun,
+          stopConditions,
+        );
+        if (stop != null) {
+          [stoppedBy, steeringEndReason] = stop;
           return false;
         }
-
-        // Continue only after all client tool calls have been executed or denied:
-        if (
-          hasUnansweredToolCalls({
-            calls: clientToolCalls,
-            outputs: clientToolOutputs,
-            running: runningToolResults,
-            denied: deniedToolApprovalResponses,
-          })
-        ) {
-          steeringEndReason = 'waiting-for-tool-results';
-          stoppedBy = getPendingToolCallStoppedBy(steps[steps.length - 1]);
-          return false;
-        }
-
-        // Continue if there are client results, pending deferred provider
-        // results, or steering messages:
-        if (
-          clientToolCalls.length === 0 &&
-          clientToolOutputs.length === 0 &&
-          pendingDeferredToolCalls.size === 0
-        ) {
-          // queued messages wait for a task that was not cut off:
-          const isTruncated =
-            steps[steps.length - 1].finishReason === 'length' ||
-            steps[steps.length - 1].finishReason === 'content-filter';
-
-          if (
-            !steeringRun?.hasPendingMessages() &&
-            (isTruncated || !steeringRun?.promoteQueuedMessage())
-          ) {
-            stoppedBy = getModelStoppedBy(steps[steps.length - 1]);
-            return false;
-          }
-
-          // steering messages do not continue a failed step:
-          if (steps[steps.length - 1].finishReason === 'error') {
-            steeringEndReason = 'error';
-            return false;
-          }
-        }
-
-        // continue until a stop condition is met:
-        if (await isStopConditionMet({ stopConditions, steps })) {
-          steeringEndReason = 'stop-condition';
-          stoppedBy = 'stop-condition';
-          return false;
-        }
-
         return true;
       };
 
@@ -1522,90 +1478,31 @@ async function generateTextInternal<
                       }
                     }
 
-                    const toolApprovalStatus = await resolveToolApproval({
-                      tools: stepExecutionTools as TOOLS,
-                      toolApproval,
-                      toolCall,
-                      messages: stepMessages,
-                      toolsContext,
-                      runtimeContext,
-                    });
+                    const approval = await evaluateToolApproval(
+                      {
+                        tools: stepExecutionTools as TOOLS,
+                        toolApproval,
+                        toolCall,
+                        messages: stepMessages,
+                        toolsContext,
+                        runtimeContext,
+                      },
+                      generateId,
+                      experimental_toolApprovalSecret,
+                    );
 
-                    // Tools that don't require approval ('not-applicable') must not
-                    // consume an approval id, so that id generation stays stable for
-                    // callers that rely on deterministic id sequences.
-                    if (toolApprovalStatus.type === 'not-applicable') {
+                    if (approval.type === 'not-applicable') {
                       continue;
                     }
 
-                    const approvalId = generateId();
-
-                    // A signature lets a later request execute this tool call by
-                    // replaying the approval from client-supplied history, so a
-                    // denied tool call must not get one.
-                    const signature =
-                      toolApprovalStatus.type === 'denied'
-                        ? undefined
-                        : await maybeSignApproval({
-                            secret: experimental_toolApprovalSecret,
-                            approvalId,
-                            toolCallId: toolCall.toolCallId,
-                            toolName: toolCall.toolName,
-                            input: toolCall.input,
-                          });
-
-                    switch (toolApprovalStatus.type) {
-                      case 'user-approval': {
-                        toolApprovalRequests[toolCall.toolCallId] = {
-                          type: 'tool-approval-request',
-                          approvalId,
-                          toolCall,
-                          ...(toolApprovalStatus.reason != null
-                            ? { reason: toolApprovalStatus.reason }
-                            : {}),
-                          ...(signature != null ? { signature } : {}),
-                        };
-                        blockedToolCallIds.add(toolCall.toolCallId);
-                        break;
-                      }
-
-                      case 'approved': {
-                        toolApprovalRequests[toolCall.toolCallId] = {
-                          type: 'tool-approval-request',
-                          approvalId,
-                          toolCall,
-                          isAutomatic: true,
-                          ...(signature != null ? { signature } : {}),
-                        };
-                        stepToolApprovalResponses[toolCall.toolCallId] = {
-                          type: 'tool-approval-response',
-                          approvalId,
-                          toolCall,
-                          approved: true,
-                          reason: toolApprovalStatus.reason,
-                          providerExecuted: toolCall.providerExecuted,
-                        };
-                        break;
-                      }
-
-                      case 'denied': {
-                        toolApprovalRequests[toolCall.toolCallId] = {
-                          type: 'tool-approval-request',
-                          approvalId,
-                          toolCall,
-                          isAutomatic: true,
-                        };
-                        stepToolApprovalResponses[toolCall.toolCallId] = {
-                          type: 'tool-approval-response',
-                          approvalId,
-                          toolCall,
-                          approved: false,
-                          reason: toolApprovalStatus.reason,
-                          providerExecuted: toolCall.providerExecuted,
-                        };
-                        blockedToolCallIds.add(toolCall.toolCallId);
-                        break;
-                      }
+                    toolApprovalRequests[toolCall.toolCallId] =
+                      approval.request;
+                    if (approval.type !== 'user-approval') {
+                      stepToolApprovalResponses[toolCall.toolCallId] =
+                        approval.response;
+                    }
+                    if (approval.type !== 'approved') {
+                      blockedToolCallIds.add(toolCall.toolCallId);
                     }
                   }
 
@@ -1719,38 +1616,12 @@ async function generateTextInternal<
                     timeToFirstOutputMs: undefined,
                   };
 
-                  // Track provider-executed tool calls that support deferred results.
-                  // In programmatic tool calling, a server tool (e.g., code_execution) may
-                  // trigger a client tool, and the server tool's result is deferred until
-                  // the client tool's result is sent back.
-                  for (const toolCall of stepToolCalls) {
-                    if (!toolCall.providerExecuted) continue;
-                    const tool = getOwn(stepExecutionTools, toolCall.toolName);
-                    if (
-                      tool?.type === 'provider' &&
-                      tool.supportsDeferredResults
-                    ) {
-                      // Check if this tool call already has a result in the current response
-                      const hasResultInResponse =
-                        currentModelResponse.content.some(
-                          part =>
-                            part.type === 'tool-result' &&
-                            part.toolCallId === toolCall.toolCallId,
-                        );
-                      if (!hasResultInResponse) {
-                        pendingDeferredToolCalls.set(toolCall.toolCallId, {
-                          toolName: toolCall.toolName,
-                        });
-                      }
-                    }
-                  }
-
-                  // Mark deferred tool calls as resolved when we receive their results
-                  for (const part of currentModelResponse.content) {
-                    if (part.type === 'tool-result') {
-                      pendingDeferredToolCalls.delete(part.toolCallId);
-                    }
-                  }
+                  updatePendingDeferredToolCalls(
+                    pendingDeferredToolCalls,
+                    stepToolCalls,
+                    stepExecutionTools,
+                    currentModelResponse.content,
+                  );
 
                   // content:
                   const stepContent = await convertLanguageModelContent({
@@ -1856,23 +1727,8 @@ async function generateTextInternal<
       const lastStep = steps[steps.length - 1];
 
       const totalUsage = steps.reduce(
-        (totalUsage, step) => {
-          return addLanguageModelUsage(totalUsage, step.usage);
-        },
-        {
-          inputTokens: undefined,
-          inputTokenDetails: {
-            noCacheTokens: undefined,
-            cacheReadTokens: undefined,
-            cacheWriteTokens: undefined,
-          },
-          outputTokens: undefined,
-          outputTokenDetails: {
-            textTokens: undefined,
-            reasoningTokens: undefined,
-          },
-          totalTokens: undefined,
-        } as LanguageModelUsage,
+        (totalUsage, step) => addLanguageModelUsage(totalUsage, step.usage),
+        createNullLanguageModelUsage(),
       );
 
       const files = steps.flatMap(step => step.files);
