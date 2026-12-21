@@ -440,14 +440,90 @@ async function executeBatchedSkillUpdate({
     }
   }
 
-  await runSkillScript({
-    sandbox,
-    rootDir,
-    command: ['set -e', ...prepStatements].join('\n'),
-    unownedSkillNames,
-    abortSignal,
-    errorMessage: `Failed to prepare harness skills in: ${rootDir}`,
-  });
+  const prepScript = ['set -e', ...prepStatements].join('\n');
+  if (Buffer.byteLength(prepScript) <= MAX_SHELL_SCRIPT_BYTES) {
+    await runSkillScript({
+      sandbox,
+      rootDir,
+      command: prepScript,
+      unownedSkillNames,
+      abortSignal,
+      errorMessage: `Failed to prepare harness skills in: ${rootDir}`,
+    });
+  } else {
+    for (const nameChunk of chunkStringsByQuotedBytes({
+      values: unownedSkillNames,
+      baseOverheadBytes:
+        Buffer.byteLength(
+          [
+            'set -e',
+            'for skill_name in ; do',
+            `  if [ -e ${shellQuote(rootDir)}"/$skill_name" ]; then`,
+            `    printf '%s\\n' "$skill_name"`,
+            `    exit ${COLLISION_EXIT_CODE}`,
+            '  fi',
+            'done',
+          ].join('\n'),
+        ) + 64,
+    })) {
+      const checkStatement = buildCollisionCheckStatement({
+        rootDir,
+        skillNames: nameChunk,
+      });
+      if (checkStatement != null) {
+        await runSkillScript({
+          sandbox,
+          rootDir,
+          command: ['set -e', checkStatement].join('\n'),
+          unownedSkillNames: nameChunk,
+          abortSignal,
+          errorMessage: `Failed to check harness skill directories in: ${rootDir}`,
+        });
+      }
+    }
+
+    await runSkillScript({
+      sandbox,
+      rootDir,
+      command: ['set -e', `mkdir -p ${shellQuote(rootDir)}`].join('\n'),
+      unownedSkillNames: [],
+      abortSignal,
+      errorMessage: `Failed to create skills directory: ${rootDir}`,
+    });
+
+    if (pendingManifest != null) {
+      await writeManifestBounded({
+        sandbox,
+        rootDir,
+        manifestPath,
+        manifest: pendingManifest,
+        abortSignal,
+      });
+    }
+
+    const uniqueRemovals = Array.from(new Set(skillNamesToRemove)).sort(
+      (a, b) => a.localeCompare(b),
+    );
+    const removalPaths = uniqueRemovals.map(name =>
+      path.posix.join(rootDir, name),
+    );
+    for (const pathChunk of chunkStringsByQuotedBytes({
+      values: removalPaths,
+      baseOverheadBytes: Buffer.byteLength('set -e\nrm -rf -- ') + 64,
+    })) {
+      await runSkillScript({
+        sandbox,
+        rootDir,
+        command: [
+          'set -e',
+          `rm -rf -- ${pathChunk.map(shellQuote).join(' ')}`,
+        ].join('\n'),
+        unownedSkillNames: [],
+        abortSignal,
+        errorMessage: `Failed to replace harness skills in: ${rootDir}`,
+      });
+    }
+  }
 
   const chunks = chunkInlineFiles({ files: inlineFiles });
   for (const chunk of chunks) {
@@ -479,14 +555,89 @@ async function executeBatchedSkillUpdate({
     });
   }
 
+  await writeManifestBounded({
+    sandbox,
+    rootDir,
+    manifestPath,
+    manifest: completeManifest,
+    abortSignal,
+  });
+}
+
+async function writeManifestBounded({
+  sandbox,
+  rootDir,
+  manifestPath,
+  manifest,
+  abortSignal,
+}: {
+  sandbox: Experimental_SandboxSession;
+  rootDir: string;
+  manifestPath: string;
+  manifest: SkillsManifest;
+  abortSignal?: AbortSignal;
+}): Promise<void> {
+  const inlineScript = [
+    'set -e',
+    buildManifestWriteStatement({ manifestPath, manifest }),
+  ].join('\n');
+  if (Buffer.byteLength(inlineScript) <= MAX_SHELL_SCRIPT_BYTES) {
+    await runSkillScript({
+      sandbox,
+      rootDir,
+      command: inlineScript,
+      unownedSkillNames: [],
+      abortSignal,
+      errorMessage: `Failed to update skills manifest: ${manifestPath}`,
+    });
+    return;
+  }
+
+  const temporaryPath = `${manifestPath}.tmp`;
+  await sandbox.writeTextFile({
+    path: temporaryPath,
+    content: `${JSON.stringify(manifest, null, 2)}\n`,
+    abortSignal,
+  });
   await runSkillScript({
     sandbox,
     rootDir,
-    command: ['set -e', completeStatement].join('\n'),
+    command: `mv -f ${shellQuote(temporaryPath)} ${shellQuote(manifestPath)}`,
     unownedSkillNames: [],
     abortSignal,
     errorMessage: `Failed to update skills manifest: ${manifestPath}`,
   });
+}
+
+function chunkStringsByQuotedBytes({
+  values,
+  baseOverheadBytes,
+}: {
+  values: ReadonlyArray<string>;
+  baseOverheadBytes: number;
+}): Array<Array<string>> {
+  const chunks: Array<Array<string>> = [];
+  let current: Array<string> = [];
+  let currentBytes = baseOverheadBytes;
+
+  for (const value of values) {
+    const entryBytes = Buffer.byteLength(shellQuote(value)) + 1;
+    if (
+      current.length > 0 &&
+      currentBytes + entryBytes > MAX_SHELL_SCRIPT_BYTES
+    ) {
+      chunks.push(current);
+      current = [];
+      currentBytes = baseOverheadBytes;
+    }
+    current.push(value);
+    currentBytes += entryBytes;
+  }
+
+  if (current.length > 0) {
+    chunks.push(current);
+  }
+  return chunks;
 }
 
 function buildCollisionCheckStatement({

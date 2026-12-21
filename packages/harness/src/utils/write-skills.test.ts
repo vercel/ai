@@ -373,6 +373,42 @@ describe('writeSkills', () => {
     ).toBe('complete');
   });
 
+  it('bounds every shell command even for large skill inventories with oversized manifests', async () => {
+    const state = makeSandbox();
+    const skills = Array.from({ length: 1100 }, (_, index) => ({
+      name: `skill-${String(index).padStart(4, '0')}`,
+      description: `Skill ${index}.`,
+      content: `Body ${index}.`,
+    }));
+
+    const result = await writeSkills({
+      sandbox: state.sandbox,
+      homePath: '/home/user',
+      skillsDir: '.agents/skills',
+      skills,
+    });
+
+    expect(result.changed).toBe(true);
+    expect(result.written).toHaveLength(1100);
+    for (const command of state.runs) {
+      expect(Buffer.byteLength(command)).toBeLessThanOrEqual(64 * 1024);
+    }
+    expect(state.writes.map(write => write.path)).toEqual([
+      '/home/user/.agents/skills/.ai-sdk-harness-skills.json.tmp',
+      '/home/user/.agents/skills/.ai-sdk-harness-skills.json.tmp',
+    ]);
+    expect(
+      JSON.parse(
+        state.files.get(
+          '/home/user/.agents/skills/.ai-sdk-harness-skills.json',
+        )!,
+      ).skills,
+    ).toHaveLength(1100);
+    expect(
+      state.files.get('/home/user/.agents/skills/skill-1099/SKILL.md'),
+    ).toContain('Body 1099.');
+  });
+
   it('does not write or delete anything when all skill hashes match', async () => {
     const state = makeSandbox();
     await writeSkills({

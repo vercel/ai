@@ -484,6 +484,11 @@ describe('ClaudeCodeDrive', () => {
     const removal = commands.indexOf(`rm -rf -- '${pluginPath}'`);
     expect(removal).toBeGreaterThanOrEqual(0);
     expect(
+      workDirFiles.writeSkills.mock.invocationCallOrder[0],
+    ).toBeGreaterThan(
+      vi.mocked(sandboxSession.run).mock.invocationCallOrder[removal],
+    );
+    expect(
       vi.mocked(sandboxSession.writeTextFile).mock.invocationCallOrder[0],
     ).toBeGreaterThan(
       vi.mocked(sandboxSession.run).mock.invocationCallOrder[removal],
