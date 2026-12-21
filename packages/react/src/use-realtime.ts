@@ -137,25 +137,30 @@ function useRealtime(options: UseRealtimeOptions): UseRealtimeReturn {
     token,
     websocket,
     session: sessionEndpoint,
+    dataChannelId,
     provider: providerEndpoint,
   } = api;
   const protocols = JSON.stringify(api.protocols ?? []);
 
   // Candidates allocate no transports or media; only a committed owner can act.
   const rt = useMemo(() => {
+    let connection: UseRealtimeOptions['api'];
+    if (token != null) {
+      connection = { token };
+    } else if (providerEndpoint != null) {
+      connection = { provider: providerEndpoint };
+    } else if (sessionEndpoint != null) {
+      connection = { session: sessionEndpoint, dataChannelId };
+    } else {
+      connection = {
+        websocket,
+        protocols: secureJsonParse(protocols) as string[],
+      };
+    }
+
     const store: RealtimeStore = new RealtimeStore({
       model,
-      api:
-        token != null
-          ? { token }
-          : providerEndpoint != null
-            ? { provider: providerEndpoint }
-            : sessionEndpoint != null
-              ? { session: sessionEndpoint }
-              : {
-                  websocket: websocket,
-                  protocols: secureJsonParse(protocols) as string[],
-                },
+      api: connection,
       startupTimeoutMs,
       closeTimeoutMs,
       rtcDisconnectTimeoutMs,
@@ -177,6 +182,7 @@ function useRealtime(options: UseRealtimeOptions): UseRealtimeReturn {
     model,
     token,
     sessionEndpoint,
+    dataChannelId,
     providerEndpoint,
     websocket,
     protocols,

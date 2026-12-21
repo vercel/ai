@@ -11,6 +11,12 @@ declare const realtime: Experimental_UseRealtimeReturn;
 expectTypeOf<{ session: string }>().toExtend<
   Experimental_UseRealtimeOptions['api']
 >();
+expectTypeOf<{ session: string; dataChannelId: number }>().toExtend<
+  Experimental_UseRealtimeOptions['api']
+>();
+expectTypeOf<{ websocket: string; dataChannelId: number }>().not.toExtend<
+  Experimental_UseRealtimeOptions['api']
+>();
 expectTypeOf<{ session: string; token: string }>().not.toExtend<
   Experimental_UseRealtimeOptions['api']
 >();

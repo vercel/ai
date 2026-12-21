@@ -36,12 +36,15 @@ export type RealtimeSessionOptions = {
     | {
         token: string;
         session?: never;
+        dataChannelId?: never;
         websocket?: never;
         protocols?: never;
         provider?: never;
       }
     | {
         session: string;
+        /** Pre-negotiate the WebRTC event channel with this ID (0–65534). */
+        dataChannelId?: number;
         token?: never;
         websocket?: never;
         protocols?: never;
@@ -51,6 +54,7 @@ export type RealtimeSessionOptions = {
         provider: string;
         token?: never;
         session?: never;
+        dataChannelId?: never;
         websocket?: never;
         protocols?: never;
       }
@@ -59,6 +63,7 @@ export type RealtimeSessionOptions = {
         protocols?: string[];
         token?: never;
         session?: never;
+        dataChannelId?: never;
         provider?: never;
       };
   sessionConfig?: Partial<RealtimeSessionConfig>;
@@ -338,6 +343,7 @@ export abstract class AbstractRealtimeSession {
         });
         await this.rtc.connect({
           api: api.session,
+          dataChannelId: api.dataChannelId,
           sessionConfig,
           stream: connectOptions?.stream,
           capture: connectOptions?.capture,

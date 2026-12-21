@@ -16,13 +16,13 @@ describe('OpenAI Live server events', () => {
       {
         type: 'session.closed',
         session: { id: 'session-1' },
-        usage: { seconds: 12 },
+        usage: { seconds: 30, active_seconds: 28, paused_seconds: 2 },
         reason: 'close_requested',
       },
       {
         type: 'session-closed',
         sessionId: 'session-1',
-        usage: { seconds: 12 },
+        usage: { seconds: 30, activeSeconds: 28, pausedSeconds: 2 },
         reason: 'close_requested',
       },
     ],
@@ -41,12 +41,12 @@ describe('OpenAI Live server events', () => {
     [
       {
         type: 'session.usage.updated',
-        usage: { seconds: 12 },
+        usage: { seconds: 12, active_seconds: 12, paused_seconds: 0 },
         context_window: { usage_ratio: 0.42 },
       },
       {
         type: 'session-usage',
-        usage: { seconds: 12 },
+        usage: { seconds: 12, activeSeconds: 12, pausedSeconds: 0 },
         contextWindowUsageRatio: 0.42,
       },
     ],
@@ -222,19 +222,22 @@ describe('OpenAI Live server events', () => {
     },
   );
 
-  it.each(['future.event', 'response.completed', 'response.output_text.delta'])(
-    'preserves unknown %s events as custom',
-    type => {
-      const raw = { type, additional: true };
-      expect(model.parseServerEvent(raw)).toEqual([
-        {
-          type: 'custom',
-          rawType: type,
-          raw,
-        },
-      ]);
-    },
-  );
+  it.each([
+    'session.paused',
+    'session.resumed',
+    'future.event',
+    'response.completed',
+    'response.output_text.delta',
+  ])('preserves provider-specific %s events as custom', type => {
+    const raw = { type, additional: true };
+    expect(model.parseServerEvent(raw)).toEqual([
+      {
+        type: 'custom',
+        rawType: type,
+        raw,
+      },
+    ]);
+  });
 
   it.each([
     null,

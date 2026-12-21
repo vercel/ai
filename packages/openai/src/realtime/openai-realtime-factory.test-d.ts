@@ -14,6 +14,9 @@ import {
 
 it('returns concrete Live models for exact known IDs and explicit overrides', () => {
   expectTypeOf(
+    openai.experimental_realtime('gpt-live-1.1'),
+  ).toEqualTypeOf<OpenAIRealtimeModelLive>();
+  expectTypeOf(
     openai.experimental_realtime('gpt-live-1'),
   ).toEqualTypeOf<OpenAIRealtimeModelLive>();
   expectTypeOf(

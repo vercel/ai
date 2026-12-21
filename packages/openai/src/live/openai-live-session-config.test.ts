@@ -6,6 +6,41 @@ import { buildOpenAILiveSessionConfig } from './openai-live-session-config';
 
 const model = createOpenAI().experimental_realtime('gpt-live-1');
 
+describe('Live standby', () => {
+  const wakePolicy = { type: 'speech' };
+
+  it('supports waking once with the default threshold on WebRTC only', () => {
+    const config = { providerOptions: { openai: { wakePolicy } } };
+    const session = buildOpenAILiveSessionConfig(
+      config,
+      'gpt-live-1.1',
+      'webrtc',
+    );
+    expect(session.wake_policy).toEqual({ type: 'speech' });
+    expect(session).not.toHaveProperty('idle_timeout_s');
+    expect(() => model.buildSessionConfig(config)).toThrow(
+      UnsupportedFunctionalityError,
+    );
+  });
+
+  it.each([
+    { idleTimeoutSeconds: 10 },
+    { wakePolicy, idleTimeoutSeconds: 4 },
+    { wakePolicy, idleTimeoutSeconds: 5.5 },
+    { wakePolicy, idleTimeoutSeconds: 61 },
+    { wakePolicy: { type: 'speech', vadThreshold: -0.1 } },
+    { wakePolicy: { type: 'speech', vadThreshold: 1.1 } },
+  ])('rejects invalid WebRTC standby options %j', openai => {
+    expect(() =>
+      buildOpenAILiveSessionConfig(
+        { providerOptions: { openai } },
+        'gpt-live-1.1',
+        'webrtc',
+      ),
+    ).toThrow();
+  });
+});
+
 describe('Live client delegation startup options', () => {
   it('converts native RTC permissions without enabling a managed response backend', () => {
     const client = {
