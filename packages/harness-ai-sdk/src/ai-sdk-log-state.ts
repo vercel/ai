@@ -346,6 +346,12 @@ export function mergeUserMessages(options: {
             data: part.data,
             mediaType: part.mediaType,
           });
+        } else if (part.type === 'image-url') {
+          parts.push({
+            type: 'file',
+            data: part.url,
+            mediaType: part.mediaType ?? 'image',
+          });
         }
       }
     }

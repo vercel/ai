@@ -386,6 +386,34 @@ describe('createDeepAgents', () => {
     await session.doDestroy();
   });
 
+  it('rejects remote image URLs with HarnessCapabilityUnsupportedError', async () => {
+    const session = await createDeepAgents().doStart({
+      sessionId: 'test-session',
+      sessionWorkDir: '/vercel/sandbox/deepagents-test-session',
+      sandboxSession: fakeSandboxSession(),
+    });
+
+    await expect(
+      session.doPromptTurn({
+        skills: [],
+        tools: [],
+        prompt: {
+          role: 'user',
+          content: [
+            {
+              type: 'file',
+              mediaType: 'image/png',
+              data: new URL('https://example.com/photo.png'),
+            },
+          ],
+        },
+        emit: () => {},
+      }),
+    ).rejects.toThrow('remote image URLs');
+
+    await session.doDestroy();
+  });
+
   it('loads the saved conversation checkpoint when spawning a resumed bridge', async () => {
     const spawns: string[] = [];
     const harness = createDeepAgents();

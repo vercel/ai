@@ -4,6 +4,7 @@ import {
   createEmptyHarnessV2Usage,
   HARNESS_V2_QUESTIONS_TOOL_NAME,
   HarnessCancellationError,
+  HarnessCapabilityUnsupportedError,
   HarnessEffectError,
   mergeHarnessV2Usage,
   type HarnessV2DriveContext,
@@ -110,7 +111,7 @@ type OpenCodePromptFile = {
  * Formats a `UserModelMessage` into OpenCode prompt text and optional file
  * attachments.
  */
-function formatOpenCodePrompt(options: {
+export function formatOpenCodePrompt(options: {
   /**
    * User message from a `HarnessV2` submission.
    */
@@ -133,6 +134,12 @@ function formatOpenCodePrompt(options: {
       files.push({
         uri: `data:${part.mediaType};base64,${part.data}`,
         source: { type: 'inline' },
+      });
+    } else if (part.type === 'image-url') {
+      throw new HarnessCapabilityUnsupportedError({
+        harnessId: 'opencode',
+        message:
+          "Harness 'opencode' does not support remote image URLs in user messages. Pass inline images as bytes, base64 strings, or data URLs.",
       });
     }
   }
