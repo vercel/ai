@@ -20,6 +20,7 @@ import {
   mergeSkillsV2,
   readWorkDirInstructionsV2,
   readWorkDirSkillsV2,
+  type HarnessPromptContentPart,
   type HarnessReasoningLevelV2,
 } from '@ai-sdk/harness/utils';
 import type { JSONValue, SerializableValue } from '@ai-sdk/provider';
@@ -160,6 +161,28 @@ function buildFxCatalogEffortMap(options: {
 const FX_SESSION_ID_PATTERN = /^[A-Za-z0-9._-]{1,255}$/;
 
 /**
+ * Converts a normalized harness prompt content part into a libfx prompt block.
+ */
+function toFxPromptContentPart(
+  part: HarnessPromptContentPart,
+):
+  | { type: 'text'; text: string }
+  | { type: 'image'; data: string; mimeType: string } {
+  switch (part.type) {
+    case 'text':
+      return { type: 'text', text: part.text };
+    case 'image':
+      return { type: 'image', data: part.data, mimeType: part.mediaType };
+    case 'image-url':
+      throw new HarnessCapabilityUnsupportedError({
+        harnessId: 'fx',
+        message:
+          "Harness 'fx' does not support remote image URLs in user messages. Pass inline images as bytes, base64 strings, or data URLs.",
+      });
+  }
+}
+
+/**
  * Converts a prompt's user message into libfx prompt input: a string for a
  * text-only message, otherwise text and image blocks in their original
  * order. Images must be inline (bytes, base64 or a base64 data URL); other
@@ -173,11 +196,7 @@ export function toFxPromptInput(options: {
 }): FxPromptInput {
   const content = extractHarnessPromptContent({ prompt: options.message });
   if (typeof content === 'string') return content;
-  return content.map(part =>
-    part.type === 'text'
-      ? { type: 'text', text: part.text }
-      : { type: 'image', data: part.data, mimeType: part.mediaType },
-  );
+  return content.map(toFxPromptContentPart);
 }
 
 /**
@@ -213,11 +232,7 @@ function toMergedFxPromptInput(options: {
       parts.push({ type: 'text', text: content });
     } else {
       for (const part of content) {
-        parts.push(
-          part.type === 'text'
-            ? { type: 'text', text: part.text }
-            : { type: 'image', data: part.data, mimeType: part.mediaType },
-        );
+        parts.push(toFxPromptContentPart(part));
       }
     }
   }

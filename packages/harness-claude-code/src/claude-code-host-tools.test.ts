@@ -1,3 +1,4 @@
+import { HarnessCapabilityUnsupportedError } from '@ai-sdk/harness';
 import { Client } from '@modelcontextprotocol/sdk/client';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { describe, expect, test } from 'vitest';
@@ -179,4 +180,105 @@ describe('toCallToolResult', () => {
       isError: false,
     });
   });
+
+  test('converts ArrayBuffer, data URL, and deprecated image-data payloads to MCP image blocks', () => {
+    const pngBytes = new Uint8Array([
+      137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13,
+    ]);
+    expect(
+      toCallToolResult({
+        type: 'result',
+        value: {
+          raw: { status: 'ready' },
+          modelOutput: {
+            type: 'content',
+            value: [
+              {
+                type: 'file',
+                mediaType: 'image',
+                data: {
+                  type: 'data',
+                  data: pngBytes.buffer,
+                },
+              },
+              {
+                type: 'file',
+                mediaType: 'image',
+                data: {
+                  type: 'url',
+                  url: new URL('data:image/png;base64,iVBORw=='),
+                },
+              },
+              {
+                type: 'image-data',
+                mediaType: 'image/jpeg',
+                data: '/9j/4AAQ',
+              },
+              {
+                type: 'image-url',
+                url: 'data:image/webp;base64,UklGRg==',
+              },
+            ],
+          },
+        },
+      }),
+    ).toEqual({
+      content: [
+        {
+          type: 'image',
+          data: 'iVBORw0KGgoAAAAN',
+          mimeType: 'image/png',
+        },
+        { type: 'image', data: 'iVBORw==', mimeType: 'image/png' },
+        { type: 'image', data: '/9j/4AAQ', mimeType: 'image/jpeg' },
+        { type: 'image', data: 'UklGRg==', mimeType: 'image/webp' },
+      ],
+      isError: false,
+    });
+  });
+
+  test.each([
+    {
+      name: 'file part with remote image URL',
+      part: {
+        type: 'file' as const,
+        mediaType: 'image/png',
+        data: {
+          type: 'url' as const,
+          url: new URL('https://example.com/photo.png'),
+        },
+      },
+    },
+    {
+      name: 'deprecated image-url part with remote URL',
+      part: {
+        type: 'image-url' as const,
+        url: 'https://example.com/photo.png',
+      },
+    },
+    {
+      name: 'deprecated file-url part with remote image URL',
+      part: {
+        type: 'file-url' as const,
+        mediaType: 'image/png',
+        url: 'https://example.com/photo.png',
+      },
+    },
+  ])(
+    'throws HarnessCapabilityUnsupportedError for $name instead of stringifying it',
+    ({ part }) => {
+      expect(() =>
+        toCallToolResult({
+          type: 'result',
+          value: {
+            raw: {},
+            modelOutput: {
+              type: 'content',
+              value: [part],
+            },
+          },
+        }),
+      ).toThrow(HarnessCapabilityUnsupportedError);
+    },
+  );
 });
