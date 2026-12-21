@@ -488,6 +488,23 @@ export const gatewayModelDefinitions = {
         },
       },
     },
+    'anthropic/claude-opus-5.6': {
+      providers: ['anthropic', 'bedrock', 'claudeaws', 'vertex'],
+      reasoning: true,
+      fast: true,
+      autoCache: 'anthropic',
+      bedrockAnthropic: true,
+      vertexAnthropic: true,
+      overrides: {
+        anthropic: {
+          structuredOutputMode: {
+            condition:
+              'Use auto or outputFormat; jsonTool is converted to outputFormat.',
+          },
+          taskBudget: 'unknown',
+        },
+      },
+    },
     'anthropic/claude-sonnet-4.5': {
       providers: ['bedrock'],
       reasoning: true,
@@ -574,6 +591,24 @@ export const gatewayModelDefinitions = {
       autoCache: 'anthropic',
       overrides: {
         anthropic: {
+          structuredOutputMode: {
+            condition:
+              'Use auto or outputFormat; jsonTool is converted to outputFormat.',
+          },
+          taskBudget: 'unknown',
+          speed: false,
+        },
+      },
+    },
+    'anthropic/claude-sonnet-5.6': {
+      providers: ['anthropic', 'bedrock', 'claudeaws', 'vertex'],
+      reasoning: true,
+      autoCache: 'anthropic',
+      bedrockAnthropic: true,
+      vertexAnthropic: true,
+      overrides: {
+        anthropic: {
+          fallbacks: false,
           structuredOutputMode: {
             condition:
               'Use auto or outputFormat; jsonTool is converted to outputFormat.',

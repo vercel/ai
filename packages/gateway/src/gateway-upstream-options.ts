@@ -99,7 +99,7 @@ export type AnthropicLanguageModelOptions = {
   thinking?:
     | {
         type: 'adaptive';
-        display?: 'omitted' | 'summarized' | 'updates' | undefined;
+        display?: 'omitted' | 'summarized' | 'updates' | 'titles' | undefined;
         blockBinding?:
           | { prefixMismatchBehavior: 'error' | 'drop_block' }
           | undefined;

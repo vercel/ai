@@ -558,6 +558,8 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
       rejectsBudgetThinking,
       rejectsForcedToolUse,
       supportsBetweenToolsThinking,
+      defaultPrefixMismatchBehavior,
+      strictSchemaEnforcement,
       isKnownModel,
     } = getAnthropicModelCapabilities(modelId);
 
@@ -771,6 +773,7 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
           cacheControlValidator,
           supportsStructuredOutput,
           supportsStrictTools,
+          strictSchemaEnforcement,
           // no stream-dependent defaults (eager input streaming): the
           // definition is replayed on every request and has to stay identical
           // between streaming and non-streaming calls to keep the cache.
@@ -863,6 +866,16 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
             `Using 'between_tools' thinking, the lowest thinking setting, instead.`,
         });
         anthropicOptions.thinking = { type: 'between_tools' };
+      } else if (
+        thinking.type === 'between_tools' &&
+        !supportsBetweenToolsThinking
+      ) {
+        warnings.push({
+          type: 'unsupported',
+          feature: 'providerOptions.anthropic.thinking',
+          details: `'between_tools' thinking is not supported by ${modelId}. Using adaptive thinking instead.`,
+        });
+        anthropicOptions.thinking = { type: 'adaptive' };
       } else if (thinking.type === 'disabled') {
         warnings.push({
           type: 'unsupported',
@@ -930,30 +943,33 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
       anthropicOptions.effort = 'high';
     }
 
-    const thinkingType = anthropicOptions?.thinking?.type;
+    // Apply prefix recovery even when the caller relies on default thinking.
+    const thinking: AnthropicLanguageModelOptions['thinking'] =
+      anthropicOptions.thinking ??
+      (defaultPrefixMismatchBehavior != null
+        ? { type: 'adaptive' }
+        : undefined);
+    const thinkingType = thinking?.type;
     const isThinking =
       thinkingType === 'enabled' ||
       thinkingType === 'adaptive' ||
       thinkingType === 'between_tools';
-    const thinkingBlockBinding =
-      anthropicOptions?.thinking != null &&
-      'blockBinding' in anthropicOptions.thinking
-        ? anthropicOptions.thinking.blockBinding
-        : undefined;
+    const prefixMismatchBehavior =
+      (thinking != null && 'blockBinding' in thinking
+        ? thinking.blockBinding?.prefixMismatchBehavior
+        : undefined) ?? defaultPrefixMismatchBehavior;
     // `disabled` must still be forwarded to the API: some models (e.g. Sonnet 5)
     // default thinking on, so omitting it would leave thinking enabled and
     // consume the max_tokens budget. Binding-only recovery requests must also
     // send a thinking object without a type.
     const sendThinking =
-      isThinking || thinkingType === 'disabled' || thinkingBlockBinding != null;
+      isThinking ||
+      thinkingType === 'disabled' ||
+      prefixMismatchBehavior != null;
     let thinkingBudget =
-      thinkingType === 'enabled'
-        ? anthropicOptions?.thinking?.budgetTokens
-        : undefined;
+      thinking?.type === 'enabled' ? thinking.budgetTokens : undefined;
     const thinkingDisplay =
-      thinkingType === 'adaptive'
-        ? anthropicOptions?.thinking?.display
-        : undefined;
+      thinking?.type === 'adaptive' ? thinking.display : undefined;
 
     const maxTokens = maxOutputTokens ?? maxOutputTokensForModel;
 
@@ -974,10 +990,9 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
           ...(thinkingType != null && { type: thinkingType }),
           ...(thinkingBudget != null && { budget_tokens: thinkingBudget }),
           ...(thinkingDisplay != null && { display: thinkingDisplay }),
-          ...(thinkingBlockBinding != null && {
+          ...(prefixMismatchBehavior != null && {
             block_binding: {
-              prefix_mismatch_behavior:
-                thinkingBlockBinding.prefixMismatchBehavior,
+              prefix_mismatch_behavior: prefixMismatchBehavior,
             },
           }),
         },
@@ -1301,7 +1316,13 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
       betas.add('thinking-display-updates-2026-08-18');
     }
 
-    if (thinkingBlockBinding != null) {
+    if (thinkingDisplay === 'titles') {
+      betas.add('thinking-display-titles-2026-12-01');
+      // Titles can pause while thinking continues.
+      betas.add('thinking-token-count-2026-05-13');
+    }
+
+    if (prefixMismatchBehavior != null) {
       betas.add('thinking-binding-controls-2026-08-01');
     }
 
@@ -1336,6 +1357,7 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
             cacheControlValidator,
             supportsStructuredOutput: false,
             supportsStrictTools,
+            strictSchemaEnforcement,
             defaultEagerInputStreaming,
             rejectsForcedToolUse:
               rejectsForcedToolUse || thinkingType === 'enabled',
@@ -1350,6 +1372,7 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
             cacheControlValidator,
             supportsStructuredOutput,
             supportsStrictTools,
+            strictSchemaEnforcement,
             defaultEagerInputStreaming,
             rejectsForcedToolUse:
               rejectsForcedToolUse || thinkingType === 'enabled',
@@ -1443,6 +1466,11 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
       markCodeExecutionDynamic:
         hasDynamicFilteringWebToolWithoutCodeExecution(anthropicTools),
       usesJsonResponseTool: jsonResponseTool != null,
+      deferToolCalls:
+        strictSchemaEnforcement &&
+        (responseFormat?.type === 'json' ||
+          tools?.some(tool => tool.type === 'function' && tool.strict) ||
+          inlineTools.some(tool => tool.type === 'function' && tool.strict)),
       includePings: stream === true && anthropicOptions?.includePings === true,
       toolNameMapping,
       preparedTools: anthropicTools,
@@ -1633,6 +1661,12 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
 
     // map response content to content array
     for (const part of response.content) {
+      if (
+        response.stop_reason === 'schema_enforcement_failed' &&
+        (part.type === 'tool_use' || part.type === 'text')
+      ) {
+        continue;
+      }
       switch (part.type) {
         case 'text': {
           if (
@@ -2225,6 +2259,7 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
       warnings,
       betas,
       usesJsonResponseTool,
+      deferToolCalls,
       markCodeExecutionDynamic,
       includePings,
       toolNameMapping,
@@ -3168,6 +3203,13 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
                     type: 'reasoning-delta',
                     id: String(value.index),
                     delta: value.delta.thinking,
+                    ...(value.delta.estimated_tokens != null && {
+                      providerMetadata: {
+                        anthropic: {
+                          estimatedTokens: value.delta.estimated_tokens,
+                        } satisfies AnthropicReasoningMetadata,
+                      },
+                    }),
                   });
 
                   return;
@@ -3591,6 +3633,9 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
 
     let hasOutput = false;
     let hasStreamError = false;
+    // The stop reason arrives after content_block_stop. Keep streaming inputs
+    // but don't release executable calls until the schema check has passed.
+    const pendingToolCalls: LanguageModelV4ToolCall[] = [];
     let lastFinish:
       | Extract<LanguageModelV4StreamPart, { type: 'finish' }>
       | undefined;
@@ -3603,6 +3648,10 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
                 hasOutput = false;
                 break;
               case 'finish':
+                if (chunk.finishReason.unified === 'tool-calls') {
+                  for (const call of pendingToolCalls) controller.enqueue(call);
+                }
+                pendingToolCalls.length = 0;
                 hasOutput = false;
                 lastFinish = chunk;
                 break;
@@ -3616,6 +3665,10 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
                 break;
               case 'tool-call':
                 hasOutput = true;
+                if (deferToolCalls && !chunk.providerExecuted) {
+                  pendingToolCalls.push(chunk);
+                  return;
+                }
                 break;
             }
             controller.enqueue(chunk);

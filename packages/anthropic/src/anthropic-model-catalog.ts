@@ -77,8 +77,14 @@ type AnthropicLanguageCapabilities = NonNullable<
 };
 
 type AnthropicLanguageRequestConfig = {
+  /** Default maximum output tokens. */
   maxOutputTokens: number;
+  /** Whether the model ID belongs to a known model family. */
   knownModel: boolean;
+  /** Recovery policy for models that enforce preserved thinking prefixes. */
+  defaultPrefixMismatchBehavior?: 'drop_block';
+  /** Strict tools share native schema restrictions and can fail at message end. */
+  strictSchemaEnforcement?: boolean;
 };
 
 export type AnthropicLanguageModelEntry = ModelEntry<{
@@ -128,17 +134,13 @@ type AnthropicThinkingMode = 'adaptive' | 'budget' | 'between-tools';
  * Nothing is derived from the model ID or from another column. Facts that
  * depend on each other share one column, so a row cannot contradict itself.
  */
-export type AnthropicLanguageModelRow = {
+export type AnthropicLanguageModelRow = AnthropicLanguageRequestConfig & {
   /**
    * `false` keeps a known model ID out of the exported catalog and the
    * generated documentation. Its inputs, object generation, tools, and provider
    * options are then reported as `'unknown'`.
    */
   documented: boolean;
-  /** Default maximum output tokens. */
-  maxOutputTokens: number;
-  /** Whether the model ID belongs to a known model family. */
-  knownModel: boolean;
   nativeStructuredOutput: boolean;
   /**
    * Extended thinking. `false` means the model does not think. Otherwise the
@@ -183,6 +185,27 @@ export type AnthropicLanguageModelRow = {
  * fill in every column.
  */
 const languageModelDefinitions = {
+  'claude-opus-5-6': {
+    documented: true,
+    maxOutputTokens: 128000,
+    knownModel: true,
+    nativeStructuredOutput: true,
+    thinking: { modes: ['adaptive'], canBeDisabled: false },
+    reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+    defaultPrefixMismatchBehavior: 'drop_block',
+    strictSchemaEnforcement: true,
+    sampling: false,
+    forcedToolUse: false,
+    computerUse: computerToolsetOnly,
+    toolSearch: true,
+    compaction: true,
+    contextManagement: true,
+    midConversationSystemMessages: true,
+    inferenceGeo: true,
+    effort: true,
+    speed: true,
+    taskBudget: 'unknown',
+  },
   'claude-opus-5-5': {
     documented: true,
     maxOutputTokens: 128000,
@@ -222,6 +245,27 @@ const languageModelDefinitions = {
     inferenceGeo: true,
     effort: true,
     speed: true,
+    taskBudget: 'unknown',
+  },
+  'claude-sonnet-5-6': {
+    documented: true,
+    maxOutputTokens: 128000,
+    knownModel: true,
+    nativeStructuredOutput: true,
+    thinking: { modes: ['adaptive'], canBeDisabled: false },
+    reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+    defaultPrefixMismatchBehavior: 'drop_block',
+    strictSchemaEnforcement: true,
+    sampling: false,
+    forcedToolUse: false,
+    computerUse: computerToolsetOnly,
+    toolSearch: true,
+    compaction: true,
+    contextManagement: true,
+    midConversationSystemMessages: true,
+    inferenceGeo: true,
+    effort: true,
+    speed: false,
     taskBudget: 'unknown',
   },
   'claude-sonnet-5-5': {
@@ -817,6 +861,10 @@ function createAnthropicLanguageModelEntry(
       language: {
         maxOutputTokens: row.maxOutputTokens,
         knownModel: row.knownModel,
+        ...(row.defaultPrefixMismatchBehavior && {
+          defaultPrefixMismatchBehavior: row.defaultPrefixMismatchBehavior,
+        }),
+        ...(row.strictSchemaEnforcement && { strictSchemaEnforcement: true }),
       },
     },
   };
@@ -894,8 +942,16 @@ const unlistedModelFamilies: readonly {
   row: AnthropicLanguageModelRow;
 }[] = [
   {
+    matches: modelId => modelId.includes('claude-sonnet-5-6'),
+    row: languageModelDefinitions['claude-sonnet-5-6'],
+  },
+  {
     matches: modelId => modelId.includes('claude-sonnet-5-5'),
     row: languageModelDefinitions['claude-sonnet-5-5'],
+  },
+  {
+    matches: modelId => modelId.includes('claude-opus-5-6'),
+    row: languageModelDefinitions['claude-opus-5-6'],
   },
   {
     matches: modelId => modelId.includes('claude-opus-5-5'),
@@ -1008,11 +1064,13 @@ function getUnlistedModelRow(modelId: string): AnthropicLanguageModelRow {
 export function getAnthropicModelCapabilities(modelId: string) {
   const {
     capabilities: { language },
-    requestConfig: { language: requestConfig },
+    requestConfig: {
+      language: { knownModel, ...requestConfig },
+    },
   } = getAnthropicLanguageModelEntry(modelId);
 
   return {
-    maxOutputTokens: requestConfig.maxOutputTokens,
+    ...requestConfig,
     supportsStructuredOutput: language.structuredOutput.native,
     supportsAdaptiveThinking: language.reasoning.adaptive,
     // Conditional support is enforced by the thinking-specific request checks.
@@ -1026,7 +1084,7 @@ export function getAnthropicModelCapabilities(modelId: string) {
     rejectsBudgetThinking: !language.reasoning.budget,
     rejectsForcedToolUse: !language.tools.forcedChoice,
     supportsBetweenToolsThinking: language.reasoning.betweenTools,
-    isKnownModel: requestConfig.knownModel,
+    isKnownModel: knownModel,
   };
 }
 

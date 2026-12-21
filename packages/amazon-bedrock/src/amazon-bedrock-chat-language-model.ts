@@ -10,6 +10,7 @@ import type {
   LanguageModelV4Reasoning,
   LanguageModelV4StreamPart,
   LanguageModelV4StreamResult,
+  LanguageModelV4ToolCall,
   SharedV4ProviderMetadata,
   SharedV4Warning,
 } from '@ai-sdk/provider';
@@ -160,6 +161,7 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
     warnings: SharedV4Warning[];
     usesJsonInstruction: boolean;
     usesJsonResponseTool: boolean;
+    deferToolCalls: boolean;
     betas: Set<string>;
   }> {
     // Parse provider options. Prefer `amazonBedrock`; fall back to legacy
@@ -189,8 +191,11 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
       rejectsSamplingParameters,
       rejectsForcedToolUse,
       rejectsThinkingDisabled,
+      rejectsBudgetThinking,
       rejectsThinkingDisabledAboveHighEffort,
       supportsBetweenToolsThinking,
+      defaultPrefixMismatchBehavior,
+      strictSchemaEnforcement,
       isKnownModel,
     } = getModelCapabilities(modelRequestConfig.anthropicModelId);
 
@@ -367,6 +372,23 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
       }
     }
 
+    if (
+      isAnthropicModel &&
+      rejectsBudgetThinking &&
+      thinkingType === 'enabled'
+    ) {
+      warnings.push({
+        type: 'unsupported',
+        feature: 'providerOptions.amazonBedrock.reasoningConfig',
+        details: `Budget-based thinking is not supported by ${this.modelId}. Using adaptive thinking instead.`,
+      });
+      thinkingType = 'adaptive';
+    }
+
+    if (isAnthropicModel && defaultPrefixMismatchBehavior != null) {
+      thinkingType ??= 'adaptive';
+    }
+
     const isThinkingEnabled =
       thinkingType === 'enabled' ||
       thinkingType === 'adaptive' ||
@@ -468,6 +490,7 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
           amazonBedrockOptions.reasoningConfig?.budgetTokens,
         disableParallelToolUse: anthropicOptions?.disableParallelToolUse,
         rejectsForcedToolUse,
+        strictSchemaEnforcement,
       });
 
     warnings.push(...toolWarnings);
@@ -479,12 +502,17 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
       };
     }
 
+    if (isAnthropicModel && defaultPrefixMismatchBehavior != null) {
+      betas.add('thinking-binding-controls-2026-08-01');
+    }
+
     if (betas.size > 0 || amazonBedrockOptions.anthropicBeta) {
-      const existingBetas = amazonBedrockOptions.anthropicBeta ?? [];
-      const mergedBetas =
-        betas.size > 0
-          ? [...existingBetas, ...Array.from(betas)]
-          : existingBetas;
+      const rawBetas =
+        amazonBedrockOptions.additionalModelRequestFields?.anthropic_beta;
+      const existingBetas =
+        amazonBedrockOptions.anthropicBeta ??
+        (Array.isArray(rawBetas) ? rawBetas : []);
+      const mergedBetas = [...new Set([...existingBetas, ...betas])];
 
       amazonBedrockOptions.additionalModelRequestFields = {
         ...amazonBedrockOptions.additionalModelRequestFields,
@@ -525,10 +553,18 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
           },
         };
       } else if (thinkingType === 'adaptive') {
+        const thinking =
+          amazonBedrockOptions.additionalModelRequestFields?.thinking;
         amazonBedrockOptions.additionalModelRequestFields = {
           ...amazonBedrockOptions.additionalModelRequestFields,
           thinking: {
             type: 'adaptive',
+            ...(defaultPrefixMismatchBehavior != null && {
+              block_binding: thinking?.block_binding ?? {
+                prefix_mismatch_behavior: defaultPrefixMismatchBehavior,
+              },
+              ...(thinking?.display != null && { display: thinking.display }),
+            }),
             ...(thinkingDisplay != null && { display: thinkingDisplay }),
           },
         };
@@ -765,6 +801,11 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
       warnings,
       usesJsonInstruction: useJsonInstructionForStructuredOutput,
       usesJsonResponseTool: jsonResponseTool != null,
+      deferToolCalls:
+        strictSchemaEnforcement === true &&
+        (useNativeStructuredOutput ||
+          tools?.some(tool => tool.type === 'function' && tool.strict) ===
+            true),
       betas,
     };
   }
@@ -819,6 +860,12 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
 
     // map response content to content array
     for (const part of response.output.message.content) {
+      if (
+        response.stopReason === 'schema_enforcement_failed' &&
+        !part.reasoningContent
+      ) {
+        continue;
+      }
       // text
       const textParts =
         part.text != null
@@ -983,9 +1030,11 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
       warnings,
       usesJsonInstruction,
       usesJsonResponseTool,
+      deferToolCalls,
     } = await this.getArgs(options);
     const modelId = this.modelId;
     const isMistral = isMistralModel(modelId);
+    const pendingToolCalls: LanguageModelV4ToolCall[] = [];
     const url = `${this.getUrl(modelId)}/converse-stream`;
 
     const { value: response, responseHeaders } = await postJsonToApi({
@@ -1114,6 +1163,10 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
                 ),
                 raw: value.messageStop.stopReason ?? undefined,
               };
+              if (finishReason.unified === 'tool-calls') {
+                for (const call of pendingToolCalls) controller.enqueue(call);
+              }
+              pendingToolCalls.length = 0;
               stopSequence =
                 value.messageStop.additionalModelResponseFields?.delta
                   ?.stop_sequence ?? null;
@@ -1261,7 +1314,7 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
                       type: 'tool-input-end',
                       id: contentBlock.toolCallId,
                     });
-                    controller.enqueue({
+                    const call: LanguageModelV4ToolCall = {
                       type: 'tool-call',
                       toolCallId: contentBlock.toolCallId,
                       toolName: contentBlock.toolName,
@@ -1269,7 +1322,12 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
                         contentBlock.jsonText === ''
                           ? '{}'
                           : contentBlock.jsonText,
-                    });
+                    };
+                    if (deferToolCalls) {
+                      pendingToolCalls.push(call);
+                    } else {
+                      controller.enqueue(call);
+                    }
                   }
                 }
 
