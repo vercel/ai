@@ -1581,6 +1581,16 @@ class DefaultStreamTextResult<
       includeToolsContext: telemetry?.includeToolsContext,
     });
 
+    const telemetryIntegrations =
+      telemetry?.isEnabled === false
+        ? []
+        : telemetry?.integrations != null
+          ? asArray(telemetry.integrations)
+          : getGlobalTelemetryIntegrations();
+    const hasTelemetryOnEnd = telemetryIntegrations.some(
+      integration => typeof integration?.onEnd === 'function',
+    );
+
     // promise to ensure that the step has been fully processed by the event processor
     // before a new step is started. This is required because the continuation condition
     // needs the updated steps to determine if another step is needed.
@@ -1877,6 +1887,10 @@ class DefaultStreamTextResult<
             return;
           }
 
+          if (onEnd == null && !hasTelemetryOnEnd) {
+            return;
+          }
+
           // call onEnd callback:
           const finalStep = recordedSteps[recordedSteps.length - 1];
           const content = recordedSteps.flatMap(step => step.content);
@@ -1951,16 +1965,24 @@ class DefaultStreamTextResult<
             finalStep,
           };
 
-          await Promise.all([
-            notify({
-              event: onEndEvent,
-              callbacks: onEndWithOutput,
-            }),
-            notify({
-              event: onEndEvent,
-              callbacks: telemetryDispatcher.onEnd,
-            }),
-          ]);
+          const onEndNotifications: Array<Promise<void>> = [];
+          if (onEndWithOutput != null) {
+            onEndNotifications.push(
+              notify({
+                event: onEndEvent,
+                callbacks: onEndWithOutput,
+              }),
+            );
+          }
+          if (hasTelemetryOnEnd) {
+            onEndNotifications.push(
+              notify({
+                event: onEndEvent,
+                callbacks: telemetryDispatcher.onEnd,
+              }),
+            );
+          }
+          await Promise.all(onEndNotifications);
         } catch (error) {
           controller.error(error);
         } finally {
