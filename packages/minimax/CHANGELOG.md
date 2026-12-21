@@ -1,5 +1,12 @@
 # @ai-sdk/minimax
 
+## 2.0.49
+
+### Patch Changes
+
+- Updated dependencies [b741463]
+  - @ai-sdk/anthropic@3.0.150
+
 ## 2.0.48
 
 ### Patch Changes
