@@ -1752,5 +1752,77 @@ describe('custom tool results', () => {
         },
       ]);
     });
+
+    it('should skip summary-only reasoning items without encrypted_content when store is false', async () => {
+      const result = await convertToOpenResponsesInput({
+        providerOptionsName: 'test-provider',
+        store: false,
+        prompt: [
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'reasoning',
+                text: 'Unencrypted summary',
+                providerOptions: {
+                  'test-provider': {
+                    itemId: 'rs_unencrypted',
+                    reasoningSummary: [
+                      { type: 'summary_text', text: 'Unencrypted summary' },
+                    ],
+                    reasoningContent: null,
+                  },
+                },
+              },
+              {
+                type: 'reasoning',
+                text: 'Encrypted summary',
+                providerOptions: {
+                  'test-provider': {
+                    itemId: 'rs_encrypted',
+                    reasoningSummary: [
+                      { type: 'summary_text', text: 'Encrypted summary' },
+                    ],
+                    reasoningContent: null,
+                    reasoningEncryptedContent: 'enc-payload',
+                  },
+                },
+              },
+              {
+                type: 'reasoning',
+                text: 'Plaintext reasoning',
+              },
+              { type: 'text', text: 'Answer.' },
+            ],
+          },
+        ],
+      });
+
+      expect(result.input).toEqual([
+        {
+          type: 'reasoning',
+          id: 'rs_encrypted',
+          summary: [{ type: 'summary_text', text: 'Encrypted summary' }],
+          encrypted_content: 'enc-payload',
+        },
+        {
+          type: 'reasoning',
+          summary: [],
+          content: [{ type: 'reasoning_text', text: 'Plaintext reasoning' }],
+        },
+        {
+          type: 'message',
+          role: 'assistant',
+          content: [{ type: 'output_text', text: 'Answer.' }],
+        },
+      ]);
+      expect(result.warnings).toEqual([
+        {
+          type: 'other',
+          message:
+            'Reasoning parts without encrypted content are not supported when store is false. Skipping reasoning parts.',
+        },
+      ]);
+    });
   });
 });

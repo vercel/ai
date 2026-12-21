@@ -37,6 +37,7 @@ export async function convertToOpenResponsesInput({
   strictResponseInput = false,
   customToolId,
   systemMessageMode,
+  store,
 }: {
   prompt: LanguageModelV4Prompt;
   providerOptionsName?: string;
@@ -45,6 +46,7 @@ export async function convertToOpenResponsesInput({
   strictResponseInput?: boolean;
   customToolId?: `${string}.${string}`;
   systemMessageMode?: 'system' | 'developer' | 'remove';
+  store?: boolean;
 }): Promise<{
   input: OpenResponsesRequestBody['input'];
   instructions: string | undefined;
@@ -539,8 +541,35 @@ export async function convertToOpenResponsesInput({
     }
   }
 
+  // When storage is disabled, summary-only reasoning items (without encrypted
+  // content or plaintext reasoning_text content) cannot be replayed because
+  // their server-assigned IDs were not persisted.
+  const finalInput =
+    store === false &&
+    Array.isArray(input) &&
+    input.some(
+      item =>
+        item.type === 'reasoning' &&
+        item.encrypted_content == null &&
+        item.content == null,
+    )
+      ? (() => {
+          warnings.push({
+            type: 'other',
+            message:
+              'Reasoning parts without encrypted content are not supported when store is false. Skipping reasoning parts.',
+          });
+          return input.filter(
+            item =>
+              item.type !== 'reasoning' ||
+              item.encrypted_content != null ||
+              item.content != null,
+          );
+        })()
+      : input;
+
   return {
-    input,
+    input: finalInput,
     instructions:
       systemMessages.length > 0 ? systemMessages.join('\n') : undefined,
     warnings,

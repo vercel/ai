@@ -2810,7 +2810,6 @@ describe('OpenResponsesLanguageModel', () => {
               promptCacheKey: 'cache-1',
               truncation: 'disabled',
               serviceTier: 'priority',
-              background: true,
               topLogprobs: 2,
               textVerbosity: 'low',
               strictJsonSchema: false,
@@ -2840,7 +2839,6 @@ describe('OpenResponsesLanguageModel', () => {
           prompt_cache_key: 'cache-1',
           truncation: 'disabled',
           service_tier: 'priority',
-          background: true,
           top_logprobs: 2,
           tools: [{ type: 'function', name: 'lookup', strict: false }],
           text: {
@@ -3362,6 +3360,149 @@ describe('OpenResponsesLanguageModel', () => {
             url: 'https://example.com/retrieved',
           }),
         );
+      });
+
+      it('should accept null values for nullable provider options', async () => {
+        prepareJsonFixture('lmstudio-basic.1');
+
+        await createModel().doGenerate({
+          prompt: TEST_PROMPT,
+          providerOptions: {
+            lmstudio: {
+              previousResponseId: null,
+              parallelToolCalls: null,
+              promptCacheKey: null,
+              maxToolCalls: null,
+              metadata: null,
+              safetyIdentifier: null,
+              store: null,
+              strictJsonSchema: null,
+              systemMessageMode: null,
+            },
+          },
+        });
+
+        const body = await server.calls[0].requestBodyJson;
+        expect(body).not.toHaveProperty('previous_response_id');
+        expect(body).not.toHaveProperty('parallel_tool_calls');
+        expect(body).not.toHaveProperty('prompt_cache_key');
+        expect(body).not.toHaveProperty('store');
+      });
+
+      it('should offset streamed citations when combining multiple output_text content parts', async () => {
+        server.urls[URL].response = {
+          type: 'stream-chunks',
+          chunks: [
+            `data: ${JSON.stringify({
+              type: 'response.output_item.added',
+              sequence_number: 0,
+              output_index: 0,
+              item: {
+                id: 'msg_multi',
+                type: 'message',
+                role: 'assistant',
+                status: 'in_progress',
+                content: [],
+              },
+            })}\n\n`,
+            `data: ${JSON.stringify({
+              type: 'response.output_text.delta',
+              sequence_number: 1,
+              item_id: 'msg_multi',
+              output_index: 0,
+              content_index: 0,
+              delta: 'Alpha ',
+            })}\n\n`,
+            `data: ${JSON.stringify({
+              type: 'response.output_text.delta',
+              sequence_number: 2,
+              item_id: 'msg_multi',
+              output_index: 0,
+              content_index: 1,
+              delta: 'Beta',
+            })}\n\n`,
+            `data: ${JSON.stringify({
+              type: 'response.output_item.done',
+              sequence_number: 3,
+              output_index: 0,
+              item: {
+                id: 'msg_multi',
+                type: 'message',
+                role: 'assistant',
+                status: 'completed',
+                content: [
+                  {
+                    type: 'output_text',
+                    text: 'Alpha ',
+                    annotations: [],
+                  },
+                  {
+                    type: 'output_text',
+                    text: 'Beta',
+                    annotations: [
+                      {
+                        type: 'url_citation',
+                        start_index: 0,
+                        end_index: 4,
+                        url: 'https://example.com/beta',
+                        title: 'Beta Source',
+                      },
+                    ],
+                  },
+                ],
+              },
+            })}\n\n`,
+            `data: ${JSON.stringify({
+              type: 'response.completed',
+              sequence_number: 4,
+              response: {
+                id: 'resp_multi',
+                object: 'response',
+                created_at: 0,
+                model: 'test-model',
+                status: 'completed',
+                output: [],
+                usage: { input_tokens: 1, output_tokens: 2, total_tokens: 3 },
+              },
+            })}\n\n`,
+            'data: [DONE]\n\n',
+          ],
+        };
+
+        const result = await createModel().doStream({ prompt: TEST_PROMPT });
+        const parts = await convertReadableStreamToArray(result.stream);
+
+        expect(parts).toContainEqual({
+          type: 'text-end',
+          id: 'msg_multi',
+          citations: [
+            {
+              source: {
+                type: 'source',
+                sourceType: 'url',
+                id: 'https://example.com/beta',
+                url: 'https://example.com/beta',
+                title: 'Beta Source',
+              },
+              startIndex: 6,
+              endIndex: 10,
+            },
+          ],
+          providerMetadata: {
+            lmstudio: {
+              itemId: 'msg_multi',
+              annotations: [
+                {
+                  type: 'url_citation',
+                  start_index: 6,
+                  end_index: 10,
+                  url: 'https://example.com/beta',
+                  title: 'Beta Source',
+                },
+              ],
+            },
+          },
+        });
       });
     });
   });

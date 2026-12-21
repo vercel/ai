@@ -232,7 +232,8 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
       providerToolsByName,
       strictResponseInput: this.config.strictResponseInput,
       customToolId: this.config.customToolId,
-      systemMessageMode: openResponsesOptions?.systemMessageMode,
+      systemMessageMode: openResponsesOptions?.systemMessageMode ?? undefined,
+      store: openResponsesOptions?.store ?? undefined,
     });
 
     warnings.push(...inputWarnings);
@@ -455,22 +456,23 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
         model: this.modelId,
         input,
         instructions,
-        previous_response_id: openResponsesOptions?.previousResponseId,
+        previous_response_id:
+          openResponsesOptions?.previousResponseId ?? undefined,
         include:
           openResponsesOptions?.include != null &&
           openResponsesOptions.include.length > 0
             ? openResponsesOptions.include
             : undefined,
-        store: openResponsesOptions?.store,
-        metadata: openResponsesOptions?.metadata,
-        parallel_tool_calls: openResponsesOptions?.parallelToolCalls,
-        max_tool_calls: openResponsesOptions?.maxToolCalls,
-        safety_identifier: openResponsesOptions?.safetyIdentifier,
-        prompt_cache_key: openResponsesOptions?.promptCacheKey,
-        truncation: openResponsesOptions?.truncation,
-        service_tier: openResponsesOptions?.serviceTier,
-        background: openResponsesOptions?.background,
-        top_logprobs: openResponsesOptions?.topLogprobs,
+        store: openResponsesOptions?.store ?? undefined,
+        metadata: openResponsesOptions?.metadata ?? undefined,
+        parallel_tool_calls:
+          openResponsesOptions?.parallelToolCalls ?? undefined,
+        max_tool_calls: openResponsesOptions?.maxToolCalls ?? undefined,
+        safety_identifier: openResponsesOptions?.safetyIdentifier ?? undefined,
+        prompt_cache_key: openResponsesOptions?.promptCacheKey ?? undefined,
+        truncation: openResponsesOptions?.truncation ?? undefined,
+        service_tier: openResponsesOptions?.serviceTier ?? undefined,
+        top_logprobs: openResponsesOptions?.topLogprobs ?? undefined,
         max_output_tokens: maxOutputTokens,
         temperature,
         top_p: topP,
@@ -845,7 +847,11 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
     let responseId: string | undefined;
     let serviceTier: string | undefined;
     const logprobs: Array<Array<LogProb>> = [];
-    const streamedAnnotationsByItemId = new Map<string, Annotation[]>();
+    const streamedAnnotationsByItemId = new Map<
+      string,
+      Array<{ contentIndex: number; annotation: Annotation }>
+    >();
+    const streamedTextLengthsByItemId = new Map<string, Map<number, number>>();
     // A clean end without the provider's completion signal is interrupted.
     let finishReason: LanguageModelV4FinishReason = {
       unified: 'interrupted',
@@ -1150,16 +1156,34 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
                 }),
               });
             } else if (chunk.type === 'response.output_text.delta') {
+              const lengths =
+                streamedTextLengthsByItemId.get(chunk.item_id) ??
+                new Map<number, number>();
+              const contentIndex = chunk.content_index ?? 0;
+              lengths.set(
+                contentIndex,
+                (lengths.get(contentIndex) ?? 0) + chunk.delta.length,
+              );
+              streamedTextLengthsByItemId.set(chunk.item_id, lengths);
               controller.enqueue({
                 type: 'text-delta',
                 id: chunk.item_id,
                 delta: chunk.delta,
               });
+            } else if (chunk.type === 'response.output_text.done') {
+              const lengths =
+                streamedTextLengthsByItemId.get(chunk.item_id) ??
+                new Map<number, number>();
+              lengths.set(chunk.content_index ?? 0, chunk.text.length);
+              streamedTextLengthsByItemId.set(chunk.item_id, lengths);
             } else if (chunk.type === 'response.output_text.annotation.added') {
               if (chunk.annotation.type === 'url_citation') {
                 const existing =
                   streamedAnnotationsByItemId.get(chunk.item_id) ?? [];
-                existing.push(chunk.annotation);
+                existing.push({
+                  contentIndex: chunk.content_index ?? 0,
+                  annotation: chunk.annotation,
+                });
                 streamedAnnotationsByItemId.set(chunk.item_id, existing);
                 controller.enqueue({
                   type: 'source',
@@ -1173,16 +1197,65 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
               chunk.type === 'response.output_item.done' &&
               chunk.item.type === 'message'
             ) {
-              const doneAnnotations = chunk.item.content.flatMap(
-                getOutputTextAnnotations,
-              );
-              const streamedAnnotations = streamedAnnotationsByItemId.get(
+              const doneAnnotations: Annotation[] = [];
+              const contentOffsets = new Map<number, number>();
+              let cumulativeOffset = 0;
+
+              for (let i = 0; i < chunk.item.content.length; i++) {
+                const contentPart = chunk.item.content[i];
+                contentOffsets.set(i, cumulativeOffset);
+                for (const annotation of getOutputTextAnnotations(
+                  contentPart,
+                )) {
+                  doneAnnotations.push({
+                    ...annotation,
+                    start_index: annotation.start_index + cumulativeOffset,
+                    end_index: annotation.end_index + cumulativeOffset,
+                  });
+                }
+                if ('text' in contentPart) {
+                  cumulativeOffset += contentPart.text.length;
+                }
+              }
+
+              const streamedEntries = streamedAnnotationsByItemId.get(
                 chunk.item.id,
               );
-              const annotations =
-                doneAnnotations.length > 0
-                  ? doneAnnotations
-                  : (streamedAnnotations ?? []);
+              let annotations = doneAnnotations;
+              if (
+                annotations.length === 0 &&
+                streamedEntries != null &&
+                streamedEntries.length > 0
+              ) {
+                const lengths = streamedTextLengthsByItemId.get(chunk.item.id);
+                const getOffset = (contentIndex: number): number => {
+                  if (contentOffsets.has(contentIndex)) {
+                    return contentOffsets.get(contentIndex)!;
+                  }
+                  if (lengths == null) {
+                    return 0;
+                  }
+                  let offset = 0;
+                  for (let i = 0; i < contentIndex; i++) {
+                    offset += lengths.get(i) ?? 0;
+                  }
+                  return offset;
+                };
+
+                annotations = streamedEntries.map(
+                  ({ contentIndex, annotation }) => {
+                    const offset = getOffset(contentIndex);
+                    return {
+                      ...annotation,
+                      start_index: annotation.start_index + offset,
+                      end_index: annotation.end_index + offset,
+                    };
+                  },
+                );
+              }
+
+              streamedAnnotationsByItemId.delete(chunk.item.id);
+              streamedTextLengthsByItemId.delete(chunk.item.id);
 
               if (logprobsRequested) {
                 for (const contentPart of chunk.item.content) {
@@ -1213,7 +1286,7 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
                 },
               });
 
-              if (streamedAnnotations == null) {
+              if (streamedEntries == null) {
                 for (const annotation of annotations) {
                   controller.enqueue({
                     type: 'source',

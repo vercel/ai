@@ -27,12 +27,12 @@ export const openResponsesLanguageModelOptions = lazySchema(() =>
        * - `'remove'`: omitted with a warning.
        * When omitted, system messages are joined into the top-level `instructions` field.
        */
-      systemMessageMode: z.enum(['system', 'developer', 'remove']).optional(),
+      systemMessageMode: z.enum(['system', 'developer', 'remove']).nullish(),
 
       /**
        * Whether to store the response so it can be retrieved later.
        */
-      store: z.boolean().optional(),
+      store: z.boolean().nullish(),
 
       /**
        * Extra values to include in the response, such as encrypted reasoning
@@ -45,69 +45,64 @@ export const openResponsesLanguageModelOptions = lazySchema(() =>
             'message.output_text.logprobs',
           ]),
         )
-        .optional(),
+        .nullish(),
 
       /**
        * The ID of the response to use as the prior turn for this request.
        */
-      previousResponseId: z.string().optional(),
+      previousResponseId: z.string().nullish(),
 
       /**
        * Developer-defined key-value pairs to associate with the response.
        */
-      metadata: z.record(z.string(), z.string()).optional(),
+      metadata: z.record(z.string(), z.string()).nullish(),
 
       /**
        * Whether the model may call multiple tools in parallel.
        */
-      parallelToolCalls: z.boolean().optional(),
+      parallelToolCalls: z.boolean().nullish(),
 
       /**
        * Maximum number of tool calls the model may make while generating the response.
        */
-      maxToolCalls: z.number().int().min(1).optional(),
+      maxToolCalls: z.number().int().min(1).nullish(),
 
       /**
        * A stable identifier used for safety monitoring and abuse detection.
        */
-      safetyIdentifier: z.string().optional(),
+      safetyIdentifier: z.string().nullish(),
 
       /**
        * A key to use when reading from or writing to the prompt cache.
        */
-      promptCacheKey: z.string().optional(),
+      promptCacheKey: z.string().nullish(),
 
       /**
        * Controls how the service truncates input when it exceeds the context window.
        */
-      truncation: z.enum(['auto', 'disabled']).optional(),
+      truncation: z.enum(['auto', 'disabled']).nullish(),
 
       /**
        * The service tier to use for this request.
        */
-      serviceTier: z.enum(['auto', 'default', 'flex', 'priority']).optional(),
-
-      /**
-       * Whether to run the request in the background and return immediately.
-       */
-      background: z.boolean().optional(),
+      serviceTier: z.enum(['auto', 'default', 'flex', 'priority']).nullish(),
 
       /**
        * Number of most likely tokens to return at each position (0 to 20).
        */
-      topLogprobs: z.number().int().min(0).max(20).optional(),
+      topLogprobs: z.number().int().min(0).max(20).nullish(),
 
       /**
        * Controls the verbosity of generated text output.
        */
-      textVerbosity: z.enum(['low', 'medium', 'high']).optional(),
+      textVerbosity: z.enum(['low', 'medium', 'high']).nullish(),
 
       /**
        * Whether to use strict JSON schema validation for structured outputs
        * and function tools without an explicit `strict` flag.
        * Defaults to `true` for structured outputs.
        */
-      strictJsonSchema: z.boolean().optional(),
+      strictJsonSchema: z.boolean().nullish(),
 
       /**
        * Options that control streamed response behavior.
@@ -117,9 +112,9 @@ export const openResponsesLanguageModelOptions = lazySchema(() =>
           /**
            * Whether to obfuscate sensitive information in streamed output.
            */
-          includeObfuscation: z.boolean().optional(),
+          includeObfuscation: z.boolean().nullish(),
         })
-        .optional(),
+        .nullish(),
     }),
   ),
 );

@@ -54,10 +54,6 @@ export const openResponsesProviderOptions = {
       description:
         "Service tier for the request: 'auto', 'default', 'flex', or 'priority'.",
     },
-    background: {
-      description:
-        'Whether to run the request in the background and return immediately.',
-    },
     topLogprobs: {
       description:
         'Number of most likely tokens to return at each position (0 to 20).',
