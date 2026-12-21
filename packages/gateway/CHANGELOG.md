@@ -1,5 +1,12 @@
 # @ai-sdk/gateway
 
+## 3.0.257
+
+### Patch Changes
+
+- a07b1e8: Add Claude Opus 5.6 and Sonnet 5.6 with adaptive thinking and automatic recovery from thinking prefix mismatches. Support streaming titles and estimated thinking tokens. Preserve strict tool input constraints on Anthropic and Bedrock Converse and prevent failed schema enforcement from returning executable tool calls.
+- b2c4008: Backport: chore(provider/gateway): update gateway model settings files
+
 ## 3.0.256
 
 ### Patch Changes
