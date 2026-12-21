@@ -31,6 +31,7 @@ describe('createClaudeCode', () => {
       excludeDynamicSections: true,
       agentProgressSummaries: true,
       forwardSubagentText: true,
+      backgroundTasks: true,
       env: { DEPLOYMENT_ENV: 'staging' },
     });
     const context = {} as HarnessV2DriveContext;
@@ -46,6 +47,7 @@ describe('createClaudeCode', () => {
       excludeDynamicSections: true,
       agentProgressSummaries: true,
       forwardSubagentText: true,
+      backgroundTasks: true,
       env: { DEPLOYMENT_ENV: 'staging' },
     });
   });
