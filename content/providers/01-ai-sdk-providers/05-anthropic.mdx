@@ -2636,6 +2636,80 @@ for await (const part of result.textStream) {
 }
 ```
 
+### Async Tool Calling
+
+[Async tools](https://platform.claude.com/docs/en/agents-and-tools/tool-use/async-tools)
+let Claude keep working while a slow client tool runs. For example, Claude can
+list packages while a test suite runs, then report the failing tests.
+
+On a supported model, set `providerOptions.anthropic.async` on the slow tool
+and include `anthropic.tools.wait_20261101()` from the first request.
+Keep both tools available when replaying the conversation.
+
+```ts
+import { anthropic, type AnthropicToolOptions } from '@ai-sdk/anthropic';
+import { generateText, isStepCount, tool } from 'ai';
+import { setTimeout as delay } from 'node:timers/promises';
+import { z } from 'zod';
+
+const tools = {
+  run_tests: tool({
+    description: 'Run a package test suite. A run takes minutes.',
+    inputSchema: z.object({ package: z.string() }),
+    providerOptions: {
+      anthropic: { async: true } satisfies AnthropicToolOptions,
+    },
+    execute: async ({ package: name }, { abortSignal }) => {
+      await delay(10_000, undefined, { signal: abortSignal });
+      return `${name}: 227 passed, 1 failed (test_login)`;
+    },
+  }),
+  list_packages: tool({
+    description: 'List the packages in the repository.',
+    inputSchema: z.object({}),
+    execute: () => ['api', 'web'],
+  }),
+  wait: anthropic.tools.wait_20261101({ maxWaitSeconds: 600 }),
+};
+
+const { text } = await generateText({
+  model: anthropic('claude-opus-5-5'),
+  tools,
+  stopWhen: isStepCount(10),
+  prompt:
+    'Run the api tests. List packages while they run, then report failures.',
+});
+```
+
+Use the same tools with `streamText` or `ToolLoopAgent`. Allow multiple steps:
+`generateText` and `streamText` default to one step, and `ToolLoopAgent`
+defaults to 20. At an `isStepCount` limit, the SDK collects pending results and
+runs new calls inline. Use `isStepCount` or `isLoopFinished` to allow background
+execution. With other stop conditions, including `hasToolCall`, the SDK runs
+tools inline so the predicate can inspect the completed results.
+
+For background calls, the SDK sends a short `running` acknowledgement and
+delivers the outcome under the original tool call ID in a later step. In `fullStream`,
+look for `runningToolResults` on `finish-step` and the final `tool-result`
+or `tool-error` when the outcome arrives.
+
+When Claude calls only `wait`, the SDK waits for a result, a steering message,
+or the shorter of Claude's requested timeout and `maxWaitSeconds` (1–86400).
+This limit applies to one wait, not the job. If Claude ends its turn with work
+pending, the SDK waits for a result and continues. Set a generation timeout
+and pass the tool's `abortSignal` to cancellable work.
+
+Async execution applies to directly called custom tools. Keep approval checks
+in your application: Claude may call other tools before a pending check finishes.
+Treat tool output as untrusted, including [late results](https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-async-tool-output-safely).
+
+For jobs managed outside a generation, omit `execute` and supply your own
+`tool-result` parts. Set `providerOptions.anthropic.status` on the result to
+`'running'` for the first acknowledgement and any progress updates. Send
+one result per call per turn, with a Claude response between results. Finish
+with `'completed'` (the default) or `'failed'` with a nonempty error message.
+See [Manage async tool calls](https://platform.claude.com/docs/en/agents-and-tools/tool-use/manage-async-tool-calls).
+
 ### Programmatic Tool Calling
 
 [Programmatic Tool Calling](https://docs.anthropic.com/en/docs/agents-and-tools/tool-use/programmatic-tool-calling) allows Claude to write code that calls your tools programmatically within a code execution container, rather than requiring round trips through the model for each tool invocation. This reduces latency for multi-tool workflows and decreases token consumption.
