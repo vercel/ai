@@ -9,6 +9,7 @@ import type {
   LanguageModelV3Reasoning,
   LanguageModelV3StreamPart,
   LanguageModelV3StreamResult,
+  LanguageModelV3ToolCall,
   SharedV3ProviderMetadata,
   SharedV3Warning,
 } from '@ai-sdk/provider';
@@ -113,6 +114,7 @@ export class BedrockChatLanguageModel implements LanguageModelV3 {
     warnings: SharedV3Warning[];
     usesJsonInstruction: boolean;
     usesJsonResponseTool: boolean;
+    deferToolCalls: boolean;
     betas: Set<string>;
   }> {
     // Parse provider options
@@ -230,8 +232,11 @@ export class BedrockChatLanguageModel implements LanguageModelV3 {
       supportsStructuredOutput: modelSupportsStructuredOutput,
       rejectsForcedToolUse,
       rejectsThinkingDisabled,
+      rejectsBudgetThinking,
       rejectsThinkingDisabledAboveHighEffort,
       supportsBetweenToolsThinking,
+      defaultPrefixMismatchBehavior,
+      strictSchemaEnforcement,
       isKnownModel,
     } = getModelCapabilities(this.modelId);
 
@@ -286,6 +291,23 @@ export class BedrockChatLanguageModel implements LanguageModelV3 {
         });
         maxReasoningEffort = 'high';
       }
+    }
+
+    if (
+      isAnthropicModel &&
+      rejectsBudgetThinking &&
+      thinkingType === 'enabled'
+    ) {
+      warnings.push({
+        type: 'unsupported',
+        feature: 'providerOptions.bedrock.reasoningConfig',
+        details: `Budget-based thinking is not supported by ${this.modelId}. Using adaptive thinking instead.`,
+      });
+      thinkingType = 'adaptive';
+    }
+
+    if (isAnthropicModel && defaultPrefixMismatchBehavior != null) {
+      thinkingType ??= 'adaptive';
     }
 
     const isThinkingEnabled =
@@ -386,6 +408,7 @@ export class BedrockChatLanguageModel implements LanguageModelV3 {
         modelFamily: this.config.modelFamily,
         reasoningBudgetTokens: bedrockOptions.reasoningConfig?.budgetTokens,
         disableParallelToolUse: anthropicOptions?.disableParallelToolUse,
+        strictSchemaEnforcement,
       });
 
     warnings.push(...toolWarnings);
@@ -397,12 +420,17 @@ export class BedrockChatLanguageModel implements LanguageModelV3 {
       };
     }
 
+    if (isAnthropicModel && defaultPrefixMismatchBehavior != null) {
+      betas.add('thinking-binding-controls-2026-08-01');
+    }
+
     if (betas.size > 0 || bedrockOptions.anthropicBeta) {
-      const existingBetas = bedrockOptions.anthropicBeta ?? [];
-      const mergedBetas =
-        betas.size > 0
-          ? [...existingBetas, ...Array.from(betas)]
-          : existingBetas;
+      const rawBetas =
+        bedrockOptions.additionalModelRequestFields?.anthropic_beta;
+      const existingBetas =
+        bedrockOptions.anthropicBeta ??
+        (Array.isArray(rawBetas) ? rawBetas : []);
+      const mergedBetas = [...new Set([...existingBetas, ...betas])];
 
       bedrockOptions.additionalModelRequestFields = {
         ...bedrockOptions.additionalModelRequestFields,
@@ -443,10 +471,17 @@ export class BedrockChatLanguageModel implements LanguageModelV3 {
           },
         };
       } else if (thinkingType === 'adaptive') {
+        const thinking = bedrockOptions.additionalModelRequestFields?.thinking;
         bedrockOptions.additionalModelRequestFields = {
           ...bedrockOptions.additionalModelRequestFields,
           thinking: {
             type: 'adaptive',
+            ...(defaultPrefixMismatchBehavior != null && {
+              block_binding: thinking?.block_binding ?? {
+                prefix_mismatch_behavior: defaultPrefixMismatchBehavior,
+              },
+              ...(thinking?.display != null && { display: thinking.display }),
+            }),
             ...(thinkingDisplay != null && { display: thinkingDisplay }),
           },
         };
@@ -650,6 +685,11 @@ export class BedrockChatLanguageModel implements LanguageModelV3 {
       warnings,
       usesJsonInstruction: useJsonInstructionForStructuredOutput,
       usesJsonResponseTool: jsonResponseTool != null,
+      deferToolCalls:
+        strictSchemaEnforcement === true &&
+        (useNativeStructuredOutput ||
+          tools?.some(tool => tool.type === 'function' && tool.strict) ===
+            true),
       betas,
     };
   }
@@ -700,6 +740,12 @@ export class BedrockChatLanguageModel implements LanguageModelV3 {
 
     // map response content to content array
     for (const part of response.output.message.content) {
+      if (
+        response.stopReason === 'schema_enforcement_failed' &&
+        !part.reasoningContent
+      ) {
+        continue;
+      }
       // text
       const citationText = part.citationsContent?.content
         ?.map(generatedContent => generatedContent.text)
@@ -853,9 +899,11 @@ export class BedrockChatLanguageModel implements LanguageModelV3 {
       warnings,
       usesJsonInstruction,
       usesJsonResponseTool,
+      deferToolCalls,
     } = await this.getArgs(options);
     const modelId = this.modelId;
     const isMistral = isMistralModel(modelId);
+    const pendingToolCalls: LanguageModelV3ToolCall[] = [];
     const url = `${this.getUrl(modelId)}/converse-stream`;
 
     const { value: response, responseHeaders } = await postJsonToApi({
@@ -962,6 +1010,10 @@ export class BedrockChatLanguageModel implements LanguageModelV3 {
                 ),
                 raw: value.messageStop.stopReason ?? undefined,
               };
+              if (finishReason.unified === 'tool-calls') {
+                for (const call of pendingToolCalls) controller.enqueue(call);
+              }
+              pendingToolCalls.length = 0;
               stopSequence =
                 value.messageStop.additionalModelResponseFields?.delta
                   ?.stop_sequence ?? null;
@@ -1106,7 +1158,7 @@ export class BedrockChatLanguageModel implements LanguageModelV3 {
                       type: 'tool-input-end',
                       id: contentBlock.toolCallId,
                     });
-                    controller.enqueue({
+                    const call: LanguageModelV3ToolCall = {
                       type: 'tool-call',
                       toolCallId: contentBlock.toolCallId,
                       toolName: contentBlock.toolName,
@@ -1114,7 +1166,12 @@ export class BedrockChatLanguageModel implements LanguageModelV3 {
                         contentBlock.jsonText === ''
                           ? '{}'
                           : contentBlock.jsonText,
-                    });
+                    };
+                    if (deferToolCalls) {
+                      pendingToolCalls.push(call);
+                    } else {
+                      controller.enqueue(call);
+                    }
                   }
                 }
 
