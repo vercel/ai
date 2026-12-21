@@ -1,6 +1,6 @@
 import type { JSONSchema7, JSONSchema7Definition } from '@ai-sdk/provider';
 
-const SUPPORTED_STRING_FORMATS = new Set([
+export const SUPPORTED_STRING_FORMATS = new Set([
   'date-time',
   'time',
   'date',
@@ -168,7 +168,9 @@ function sanitizeSchemaDefinitions(schema: JSONSchema7): Pick<
   };
 }
 
-function getConstraintDescription(schema: JSONSchema7): string | undefined {
+export function getConstraintDescription(
+  schema: JSONSchema7,
+): string | undefined {
   const descriptions = DESCRIPTION_CONSTRAINT_KEYS.flatMap(key => {
     const value = schema[key];
 

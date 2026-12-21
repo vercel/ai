@@ -9,6 +9,7 @@ import {
   anthropicTools,
   getModelCapabilities,
   prepareTools as prepareAnthropicTools,
+  prepareStrictToolSchema,
 } from '@ai-sdk/anthropic/internal';
 import {
   isAnthropicModel as detectAnthropicModel,
@@ -83,9 +84,11 @@ export async function prepareTools({
     modelFamily,
     reasoningBudgetTokens,
   });
+  const capabilities = isAnthropicModel
+    ? getModelCapabilities(modelId)
+    : undefined;
   if (
-    isAnthropicModel &&
-    getModelCapabilities(modelId).rejectsForcedToolUse &&
+    capabilities?.rejectsForcedToolUse &&
     (toolChoice?.type === 'required' || toolChoice?.type === 'tool')
   ) {
     toolWarnings.push({
@@ -172,6 +175,8 @@ export async function prepareTools({
   const supportsStrictOnTools = supportsStrictTools(modelId);
 
   for (const tool of filteredFunctionTools) {
+    if (toolChoice?.type === 'none' && !usingAnthropicTools) continue;
+
     if (!supportsStrictOnTools && tool.strict != null) {
       toolWarnings.push({
         type: 'unsupported',
@@ -190,7 +195,14 @@ export async function prepareTools({
           ? { strict: tool.strict }
           : {}),
         inputSchema: {
-          json: tool.inputSchema as JSONObject,
+          json: (isAnthropicModel && supportsStrictOnTools && tool.strict
+            ? prepareStrictToolSchema({
+                inputSchema: tool.inputSchema,
+                toolName: tool.name,
+                warnings: toolWarnings,
+                rejectsCustomKeywords: capabilities?.strictSchemaEnforcement,
+              })
+            : tool.inputSchema) as JSONObject,
         },
       },
     });

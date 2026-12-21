@@ -242,10 +242,19 @@ When the JSON tool cannot be forced (for example with manual thinking) and the
 model answers in text without calling it, the text of its final answer is
 returned. Text before a tool call is still dropped.
 
-For strict tools, the Anthropic and Bedrock Converse providers send your input
-schema unchanged. The API can reject unsupported constraints. If you use
-`jsonSchema()`, supply a `validate` function to check inputs locally before
-the tool runs.
+#### Strict tool schemas
+
+For `strict: true` tools, the Anthropic and Bedrock Converse providers keep
+supported constraints such as string lengths and simple patterns. They move
+constraints Claude cannot enforce, such as `minimum`, `maximum`, and
+`maxItems`, into the field description and return a compatibility warning.
+Claude can read those limits as guidance. Use a validating schema such as
+Zod, or supply `validate` to [`jsonSchema()`](/docs/reference/ai-sdk-core/json-schema),
+to enforce the original limits before the tool runs.
+
+Strict tools cannot represent string maps, free-form objects, or recursive
+references. The SDK rejects these schemas before sending the request. Use
+named properties or disable strict mode for that tool.
 
 On Opus and Sonnet 5.6, a strict tool or native structured output can fail
 with HTTP 200 and `rawFinishReason: 'schema_enforcement_failed'`. The SDK maps
@@ -256,7 +265,8 @@ a new thread for the retry.
 
 For fields that can be missing, allow `null` in the schema, for example with
 `z.string().nullable()`. Use standard JSON Schema keywords in raw schemas.
-Opus 5.6 rejects extensions such as the OpenAPI `nullable` keyword.
+For Opus and Sonnet 5.6, the SDK removes OpenAPI `nullable` and `x-*`
+extensions from strict tool schemas with a warning.
 
 ### Effort
 
