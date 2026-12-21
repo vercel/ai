@@ -1,10 +1,7 @@
 import { z } from 'zod/v4';
+import type { OpenAIKnownLiveModelId } from '../openai-model-catalog';
 
-export type OpenAIRealtimeModelLiveId =
-  | 'gpt-live-1'
-  | 'gpt-live-1.1'
-  | 'gpt-live-1.2'
-  | (string & {});
+export type OpenAIRealtimeModelLiveId = OpenAIKnownLiveModelId | (string & {});
 
 const serverEventSelectorSchema = z
   .strictObject({
