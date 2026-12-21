@@ -8674,6 +8674,301 @@ describe('streamText', () => {
       ).resolves.not.toThrow();
       expect(onErrorCallback).toHaveBeenCalledWith(new Error('Some error'));
     });
+
+    it('should share a single internal consumption across multiple result getters', async () => {
+      const teeSpy = vi.spyOn(ReadableStream.prototype, 'tee');
+
+      try {
+        const result = streamText({
+          model: createTestModel({
+            stream: convertArrayToReadableStream([
+              { type: 'text-start', id: '1' },
+              { type: 'text-delta', id: '1', delta: 'Hello' },
+              { type: 'text-delta', id: '1', delta: ', world!' },
+              { type: 'text-end', id: '1' },
+              {
+                type: 'finish',
+                finishReason: { unified: 'stop', raw: 'stop' },
+                usage: testUsage,
+              },
+            ]),
+          }),
+          prompt: 'test-input',
+        });
+
+        const [text, usage, finishReason, rawFinishReason, stoppedBy, steps] =
+          await Promise.all([
+            result.text,
+            result.usage,
+            result.finishReason,
+            result.rawFinishReason,
+            result.stoppedBy,
+            result.steps,
+          ]);
+
+        expect(teeSpy).toHaveBeenCalledTimes(1);
+        expect(text).toBe('Hello, world!');
+        expect(usage.outputTokens).toBe(testUsage.outputTokens.total);
+        expect(finishReason).toBe('stop');
+        expect(rawFinishReason).toBe('stop');
+        expect(stoppedBy).toBe('model');
+        expect(steps).toHaveLength(1);
+      } finally {
+        teeSpy.mockRestore();
+      }
+    });
+
+    it('should not start additional consumption when accessing getters after results have settled', async () => {
+      const teeSpy = vi.spyOn(ReadableStream.prototype, 'tee');
+
+      try {
+        const result = streamText({
+          model: createTestModel({
+            stream: convertArrayToReadableStream([
+              { type: 'text-start', id: '1' },
+              { type: 'text-delta', id: '1', delta: 'Hello' },
+              { type: 'text-delta', id: '1', delta: ', world!' },
+              { type: 'text-end', id: '1' },
+              {
+                type: 'finish',
+                finishReason: { unified: 'stop', raw: 'stop' },
+                usage: testUsage,
+              },
+            ]),
+          }),
+          prompt: 'test-input',
+        });
+
+        expect(await convertAsyncIterableToArray(result.textStream)).toEqual([
+          'Hello',
+          ', world!',
+        ]);
+        expect(teeSpy).toHaveBeenCalledTimes(1);
+
+        const [text, usage, finishReason, rawFinishReason, stoppedBy, steps] =
+          await Promise.all([
+            result.text,
+            result.usage,
+            result.finishReason,
+            result.rawFinishReason,
+            result.stoppedBy,
+            result.steps,
+          ]);
+
+        expect(teeSpy).toHaveBeenCalledTimes(1);
+        expect(text).toBe('Hello, world!');
+        expect(usage.outputTokens).toBe(testUsage.outputTokens.total);
+        expect(finishReason).toBe('stop');
+        expect(rawFinishReason).toBe('stop');
+        expect(stoppedBy).toBe('model');
+        expect(steps).toHaveLength(1);
+
+        // Replay must remain intact after accessing settled getters.
+        expect(await convertAsyncIterableToArray(result.textStream)).toEqual([
+          'Hello',
+          ', world!',
+        ]);
+      } finally {
+        teeSpy.mockRestore();
+      }
+    });
+
+    it('should preserve concurrent readers and replay alongside shared getter consumption', async () => {
+      const result = streamText({
+        model: createTestModel({
+          stream: convertArrayToReadableStream([
+            { type: 'text-start', id: '1' },
+            { type: 'text-delta', id: '1', delta: 'Hello' },
+            { type: 'text-delta', id: '1', delta: '!' },
+            { type: 'text-end', id: '1' },
+            {
+              type: 'finish',
+              finishReason: { unified: 'stop', raw: 'stop' },
+              usage: testUsage,
+            },
+          ]),
+        }),
+        prompt: 'test-input',
+      });
+
+      const [text, finishReason, textChunks, fullParts] = await Promise.all([
+        result.text,
+        result.finishReason,
+        convertAsyncIterableToArray(result.textStream),
+        convertAsyncIterableToArray(result.fullStream),
+      ]);
+
+      expect(text).toBe('Hello!');
+      expect(finishReason).toBe('stop');
+      expect(textChunks).toEqual(['Hello', '!']);
+      expect(fullParts.some(part => part.type === 'finish')).toBe(true);
+    });
+
+    it('should propagate errors to all getters and preserve explicit consumeStream onError', async () => {
+      const streamError = new Error('stream failed');
+      const onConsumeError = vi.fn();
+
+      const result = streamText({
+        model: createTestModel({
+          stream: new ReadableStream({
+            start(controller) {
+              controller.enqueue({ type: 'text-start', id: '1' });
+              queueMicrotask(() => {
+                controller.error(streamError);
+              });
+            },
+          }),
+        }),
+        prompt: 'test-input',
+      });
+
+      const [
+        textOutcome,
+        usageOutcome,
+        finishReasonOutcome,
+        stepsOutcome,
+        consumeOutcome,
+      ] = await Promise.allSettled([
+        result.text,
+        result.usage,
+        result.finishReason,
+        result.steps,
+        result.consumeStream({ onError: onConsumeError }),
+      ]);
+
+      expect(textOutcome).toEqual({
+        status: 'rejected',
+        reason: streamError,
+      });
+      expect(usageOutcome).toEqual({
+        status: 'rejected',
+        reason: streamError,
+      });
+      expect(finishReasonOutcome).toEqual({
+        status: 'rejected',
+        reason: streamError,
+      });
+      expect(stepsOutcome).toEqual({
+        status: 'rejected',
+        reason: streamError,
+      });
+      expect(consumeOutcome).toEqual({
+        status: 'fulfilled',
+        value: undefined,
+      });
+      expect(onConsumeError).toHaveBeenCalledWith(streamError);
+    });
+
+    it('should still deliver onAbort and telemetry onAbort when getters are first accessed after aborting an unread backpressured stream', async () => {
+      const teeSpy = vi.spyOn(ReadableStream.prototype, 'tee');
+      const abortController = new AbortController();
+      const onAbort = vi.fn();
+      const telemetryOnAbort = vi.fn();
+
+      try {
+        const result = streamText({
+          model: new MockLanguageModelV4({
+            doStream: async () => ({
+              stream: new ReadableStream({
+                start(controller) {
+                  controller.enqueue({ type: 'stream-start', warnings: [] });
+                  controller.enqueue({ type: 'text-start', id: '1' });
+                  for (let i = 0; i < 20; i++) {
+                    controller.enqueue({
+                      type: 'text-delta',
+                      id: '1',
+                      delta: 'x',
+                    });
+                  }
+                },
+              }),
+            }),
+          }),
+          prompt: 'test-input',
+          abortSignal: abortController.signal,
+          onAbort,
+          telemetry: { integrations: { onAbort: telemetryOnAbort } },
+        });
+
+        // Allow queued chunks to backpressure the unread stream before aborting.
+        await delay(20);
+        abortController.abort('cancelled');
+
+        const outcomes = await Promise.allSettled([
+          result.text,
+          result.usage,
+          result.finishReason,
+        ]);
+
+        expect(outcomes).toEqual([
+          { status: 'rejected', reason: 'cancelled' },
+          { status: 'rejected', reason: 'cancelled' },
+          { status: 'rejected', reason: 'cancelled' },
+        ]);
+
+        await vi.waitFor(() => {
+          expect(onAbort).toHaveBeenCalledOnce();
+          expect(telemetryOnAbort).toHaveBeenCalledOnce();
+        });
+        expect(onAbort).toHaveBeenCalledWith(
+          expect.objectContaining({ reason: 'cancelled' }),
+        );
+        expect(telemetryOnAbort).toHaveBeenCalledWith(
+          expect.objectContaining({ reason: 'cancelled' }),
+        );
+        expect(teeSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        teeSpy.mockRestore();
+      }
+    });
+
+    it('should reject getters accessed after catching a provider stream error without additional consumption', async () => {
+      const teeSpy = vi.spyOn(ReadableStream.prototype, 'tee');
+      const providerError = new Error('provider stream failure');
+
+      try {
+        const result = streamText({
+          model: createTestModel({
+            stream: new ReadableStream({
+              start(controller) {
+                controller.enqueue({ type: 'text-start', id: '1' });
+                controller.enqueue({
+                  type: 'text-delta',
+                  id: '1',
+                  delta: 'Hello',
+                });
+                queueMicrotask(() => {
+                  controller.error(providerError);
+                });
+              },
+            }),
+          }),
+          prompt: 'test-input',
+        });
+
+        await expect(
+          convertAsyncIterableToArray(result.textStream),
+        ).rejects.toBe(providerError);
+        expect(teeSpy).toHaveBeenCalledTimes(1);
+
+        const outcomes = await Promise.allSettled([
+          result.text,
+          result.usage,
+          result.finishReason,
+          result.steps,
+        ]);
+
+        expect(outcomes).toEqual([
+          { status: 'rejected', reason: providerError },
+          { status: 'rejected', reason: providerError },
+          { status: 'rejected', reason: providerError },
+          { status: 'rejected', reason: providerError },
+        ]);
+        expect(teeSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        teeSpy.mockRestore();
+      }
+    });
   });
 
   describe('multiple stream consumption', () => {

@@ -1412,6 +1412,8 @@ class DefaultStreamTextResult<
 
   private readonly retention: StreamTextRetention;
   private streamClaimed = false;
+  private isStreamSettled = false;
+  private internalConsumeStreamPromise: Promise<void> | undefined;
 
   constructor({
     retention,
@@ -1861,6 +1863,7 @@ class DefaultStreamTextResult<
             }
 
             self.rejectResultPromises(error);
+            self.isStreamSettled = true;
 
             return; // no steps recorded (e.g. in error scenario)
           }
@@ -1878,6 +1881,7 @@ class DefaultStreamTextResult<
 
           // aggregate results:
           self._steps.resolve(retention.replay ? recordedSteps : []);
+          self.isStreamSettled = true;
 
           if (isAborted) {
             return;
@@ -2063,6 +2067,8 @@ class DefaultStreamTextResult<
             // an erroring stream skips the event processor flush:
             await notifyStepError(wrapGatewayError(error));
             await telemetryDispatcher.onError?.({ callId, error });
+            self.rejectResultPromises(error);
+            self.isStreamSettled = true;
             controller.error(error);
           }
         }
@@ -3779,9 +3785,7 @@ class DefaultStreamTextResult<
   }
 
   get steps() {
-    // when any of the promises are accessed, the stream is consumed
-    // so it resolves without needing to consume the stream separately
-    if (this.retention.replay) this.consumeStream();
+    this.ensureStreamConsumed(this._steps);
 
     return this._steps.promise;
   }
@@ -3879,33 +3883,25 @@ class DefaultStreamTextResult<
   }
 
   get totalUsage() {
-    // when any of the promises are accessed, the stream is consumed
-    // so it resolves without needing to consume the stream separately
-    if (this.retention.replay) this.consumeStream();
+    this.ensureStreamConsumed(this._totalUsage);
 
     return this._totalUsage.promise;
   }
 
   get finishReason() {
-    // when any of the promises are accessed, the stream is consumed
-    // so it resolves without needing to consume the stream separately
-    if (this.retention.replay) this.consumeStream();
+    this.ensureStreamConsumed(this._finishReason);
 
     return this._finishReason.promise;
   }
 
   get rawFinishReason() {
-    // when any of the promises are accessed, the stream is consumed
-    // so it resolves without needing to consume the stream separately
-    if (this.retention.replay) this.consumeStream();
+    this.ensureStreamConsumed(this._rawFinishReason);
 
     return this._rawFinishReason.promise;
   }
 
   get stoppedBy() {
-    // when any of the promises are accessed, the stream is consumed
-    // so it resolves without needing to consume the stream separately
-    if (this.retention.replay) this.consumeStream();
+    this.ensureStreamConsumed(this._stoppedBy);
 
     return this._stoppedBy.promise;
   }
@@ -4017,21 +4013,42 @@ class DefaultStreamTextResult<
     }
   }
 
-  async consumeStream(options?: ConsumeStreamOptions): Promise<void> {
+  private ensureStreamConsumed(delayedPromise: DelayedPromise<unknown>): void {
+    // when any of the promises are accessed, the stream is consumed
+    // so it resolves without needing to consume the stream separately
+    if (
+      !this.retention.replay ||
+      (this.isStreamSettled && !delayedPromise.isPending())
+    ) {
+      return;
+    }
+
+    this.internalConsumeStreamPromise ??= this.consumeBaseStream();
+  }
+
+  private async consumeBaseStream(
+    options?: ConsumeStreamOptions,
+  ): Promise<void> {
     // A second consumer must not reject the first consumer's result promises.
-    const stream = this.stream;
+    const stream = this.teeStream();
     try {
       await consumeStream({
         stream,
         onError: error => {
           this.rejectResultPromises(error);
+          this.isStreamSettled = true;
           options?.onError?.(error);
         },
       });
     } catch (error) {
       this.rejectResultPromises(error);
+      this.isStreamSettled = true;
       options?.onError?.(error);
     }
+  }
+
+  async consumeStream(options?: ConsumeStreamOptions): Promise<void> {
+    await this.consumeBaseStream(options);
   }
 
   get experimental_partialOutputStream(): AsyncIterableStream<
