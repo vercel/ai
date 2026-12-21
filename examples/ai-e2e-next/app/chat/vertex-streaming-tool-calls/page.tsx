@@ -28,7 +28,7 @@ export default function Chat() {
       },
     });
 
-  let lastRole: string | undefined = undefined;
+  let lastRole: string | undefined;
 
   return (
     <div className="flex flex-col py-24 mx-auto w-full max-w-md stretch">

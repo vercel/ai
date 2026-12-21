@@ -1,5 +1,298 @@
 # ai
 
+## 7.1.16
+
+### Patch Changes
+
+- ea8c63b: Reset the array element count on new steps and stream retries so `elementStream` delivers the first elements of the recovered attempt.
+- 94bffe0: fix(ai): derive `defaultSettingsMiddleware` settings type from `LanguageModelV4CallOptions` to support `reasoning`
+- ce6307f: Drain the pending tool queue when dispatching it so a repeated finish event cannot execute an already dispatched tool call again.
+- 0d9be52: fix(generateText, streamText): respect abortSignal during pre-step approved tool execution
+- 56d8d1e: Keep the longest partial delimiter when streaming reasoning so splitting a custom opening or closing tag after repeated characters preserves both text and reasoning.
+- 61a6a13: Preserve the optional `filename` of a streamed `file` chunk when building UI messages.
+- 9224ff8: Return empty embeddings and zero tokens without calling the provider when `embedMany` receives an empty input, including on models with no finite batch limit.
+- 4175d36: fix(ai): restore deferred tools from direct search results and successful direct tool calls in conversation history
+- Updated dependencies [645ac88]
+- Updated dependencies [e281018]
+  - @ai-sdk/provider-utils@5.0.97
+  - @ai-sdk/gateway@4.0.177
+
+## 7.1.15
+
+### Patch Changes
+
+- 824f1f5: feat(ai): add `ai/ui` subpath export for client-side UI utilities and transports
+- bb46f0c: chore(ai): deprecate `getTextFromDataUrl` and clarify that it requires base64-encoded data URLs
+- Updated dependencies [111ac8a]
+- Updated dependencies [86e3054]
+- Updated dependencies [86fbde9]
+  - @ai-sdk/gateway@4.0.176
+
+## 7.1.14
+
+### Patch Changes
+
+- 808ed47: refactor(ai): deduplicate provider and tool metadata handling in `toUIMessageChunk`
+- d4d07c1: perf(ai): decouple runtime schema validation from JSON Schema converters and drop `zodSchema()` wrapper on internal UI Mini validators, reducing `DefaultChatTransport` / `WebSocketChatTransport` browser bundles by ~38 KiB
+- 85e5691: fix(ai): avoid re-entrant `pipeTo` abort during early `fullStream` cancellation on Node.js 26.15.1+
+- 94e47c0: fix(ai): prevent a circular import when loading `DefaultChatTransport` in webpack development builds and preserve asynchronous validation with classic Zod errors for UI messages and stream chunks
+- 74b142e: perf(ai): lazily initialize internal Zod Mini schemas, remove leaked Zod imports from `.d.ts`, and harden `uiMessageChunkSchema` with single-pass `normalizeJsonValue`
+- 81bdf5a: perf(ai): avoid redundant passthrough `TransformStream` in freshly owned `streamText` and `createAgentUIStream` projections
+- 38a108e: perf(ai): emit a pure re-export `dist/index.js` barrel with split runtime chunks so bundlers tree-shake unused Zod schemas without `@__PURE__` annotations, and lazily initialize `generateId`
+- 298c5ff: perf(ai): combine UI SSE serialization and UTF-8 encoding
+- Updated dependencies [d4d07c1]
+- Updated dependencies [38a108e]
+  - @ai-sdk/provider-utils@5.0.96
+  - @ai-sdk/gateway@4.0.175
+
+## 7.1.13
+
+### Patch Changes
+
+- 24f345b: Start realtime sessions with an empty configuration when `experimental_connectRealtime` is called without `sessionConfig`. If you send the startup event manually, pass `sessionConfig: false` to avoid sending it twice.
+
+## 7.1.12
+
+### Patch Changes
+
+- 56dde4b: feat(ai): add `experimental_connectRealtime` for server-owned realtime connections
+
+  Opens a server-side WebSocket connection to a realtime model, sends the startup event, and returns `send()`, `close()` and an async iterable of normalized server events.
+
+- 56dde4b: Report realtime connection failures and aborts through the event iterator, reject new sends during shutdown, include queued sends in the close timeout, and settle overlapping event reads.
+- Updated dependencies [ec3590a]
+- Updated dependencies [8918723]
+  - @ai-sdk/gateway@4.0.174
+
+## 7.1.11
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - @ai-sdk/gateway@4.0.173
+  - @ai-sdk/provider-utils@5.0.95
+
+## 7.1.10
+
+### Patch Changes
+
+- Updated dependencies [a4d3a8c]
+- Updated dependencies [799c600]
+- Updated dependencies [e531299]
+  - @ai-sdk/gateway@4.0.172
+
+## 7.1.9
+
+### Patch Changes
+
+- 105c6d3: fix(ai): preserve text citations in `streamText` `onLanguageModelCallEnd` content
+- Updated dependencies [8721c4e]
+- Updated dependencies [5af1545]
+  - @ai-sdk/gateway@4.0.171
+
+## 7.1.8
+
+### Patch Changes
+
+- 8f17ea9: Infer Gateway and upstream `providerOptions` from the selected Gateway model, including when you pass a language model ID directly as a string.
+- 96916f5: feat(ai): add lazy UTF-8 `text` getter to `GeneratedFile`
+- ea7d695: feat(provider,ai,gateway): add optional `mediaTypes` to `ImageModelV4Result`
+- 1a4307a: Fix quadratic memory usage in `streamText` with `Output.array()` by sharing array storage across replayed updates and copying each partial array only when read.
+- 05fc2d1: Infer the `providerOptions` type of `ToolLoopAgent` from its model, with the same autocomplete and type checking as `generateText` and `streamText`.
+- Updated dependencies [759022f]
+- Updated dependencies [8f17ea9]
+- Updated dependencies [ea7d695]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+  - @ai-sdk/gateway@4.0.170
+
+## 7.1.7
+
+### Patch Changes
+
+- Updated dependencies [0115278]
+  - @ai-sdk/gateway@4.0.169
+
+## 7.1.6
+
+### Patch Changes
+
+- 0aa9b3f: Add model-aware `providerOptions` typing helpers (`WithProviderOptions`, `InferModelProviderOptions`, `ModelProviderOptionsInput`, `NarrowProviderOptions`, `NarrowByOptionConditions`, `ResolveCatalogModelRow`) to `@ai-sdk/provider` and wire `ModelProviderOptionsInput` across all AI SDK model-calling functions.
+- f91a433: Respect `includeToolsContext` in `executeTool` telemetry wrappers so that `generateText` and `streamText` only share explicitly included tool context properties with integrations.
+- Updated dependencies [0aa9b3f]
+- Updated dependencies [3ae25a1]
+- Updated dependencies [400bedd]
+- Updated dependencies [4fd8bd6]
+- Updated dependencies [caf9e56]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/gateway@4.0.168
+  - @ai-sdk/provider-utils@5.0.93
+
+## 7.1.5
+
+### Patch Changes
+
+- 958a7bf: refactor: consolidate duplicate `isRecord` type guards
+- 9ac8756: refactor: avoid accumulating spreads in loops and reducers
+- d18fcc9: refactor: replace remaining local record guards with shared `isRecord`
+- 8f41d40: fix(ai): retry retryable provider stream errors that arrive before any output under `maxRetries`
+
+  Providers that hand the response stream over before the first output token can report a transient error in the stream, for example an OpenAI `server_is_overloaded` event that arrives after `response.in_progress`. `streamText` now retries such an error instead of surfacing an empty result, as long as the failed attempt produced no output, the error is retryable, and `maxRetries` has retries left. Request failures and pre-output stream errors share one `maxRetries` budget and the same backoff schedule, so one model call makes at most `maxRetries + 1` attempts. An explicit `streamRetries` or `onError` retry starts a new budget, as before.
+
+- 2a7964a: refactor(ai): validate WebSocket chat transport frames with Zod schemas
+- Updated dependencies [958a7bf]
+- Updated dependencies [9ac8756]
+- Updated dependencies [bf97671]
+- Updated dependencies [6cba764]
+- Updated dependencies [29f62c4]
+  - @ai-sdk/gateway@4.0.167
+  - @ai-sdk/provider-utils@5.0.92
+
+## 7.1.4
+
+### Patch Changes
+
+- c1966ec: fix(ai): ignore inherited prototype keys in `customProvider` model lookups
+- 93b8ff6: chore: remove unnecessary type arguments
+- Updated dependencies [eda9568]
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/gateway@4.0.166
+  - @ai-sdk/provider-utils@5.0.91
+
+## 7.1.3
+
+### Patch Changes
+
+- 8706855: feat(ai): add `mapToolResults` helper to truncate, redact, or offload tool result outputs in place without removing tool exchanges
+- f4b9fb9: feat(ai): add `groupMessageExchanges` and `splitMessages` to partition `ModelMessage[]` history along atomic tool-exchange and turn boundaries
+- 654dd0d: feat(ai): add `summary` field to `ModelMessage` and add summary message helpers (`markSummaryMessage`, `createSummaryMessage`, `isSummaryMessage`, `extractSummary`)
+- bbcb309: feat(ai): add `tokenUsage()` to aggregate actual per-request provider token consumption across steps and model calls
+- c7e6ee8: feat(ai): add `validateModelMessages` for structured validation of `ModelMessage[]` history rewrites, tool/approval pairing, and pending call preservation
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+  - @ai-sdk/gateway@4.0.165
+
+## 7.1.2
+
+### Patch Changes
+
+- f6c4ee4: fix(ai): recognize Firefox response-body disconnect errors
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [d6fd347]
+- Updated dependencies [4c55494]
+  - @ai-sdk/gateway@4.0.164
+  - @ai-sdk/provider-utils@5.0.89
+
+## 7.1.1
+
+### Patch Changes
+
+- b039b9a: feat(ai): add read-only `settings` getter to `ToolLoopAgent`
+- Updated dependencies [64f28b9]
+- Updated dependencies [31eea5b]
+  - @ai-sdk/gateway@4.0.163
+
+## 7.1.0
+
+### Minor Changes
+
+- 0a479ef: - [Harnesses and tools](#harnesses-and-tools)
+
+  - [Typed decisions](#typed-decisions)
+  - [Batch processing](#batch-processing)
+  - [Steering](#steering)
+  - [Realtime and streaming audio](#realtime-and-streaming-audio)
+  - [Code mode and tool search](#code-mode-and-tool-search)
+  - [Async video generation](#async-video-generation)
+  - [Agent and streaming controls](#agent-and-streaming-controls)
+  - [Durable agents](#durable-agents)
+
+  ## Harnesses and tools
+
+  New harness adapters connect `HarnessAgent` to Cline, Cursor, fx, GitHub Copilot, and Grok Build. The Codex adapter now uses the app server and supports steering during a turn. `@ai-sdk/tool-bash` and `@ai-sdk/tool-web-fetch` add provider-independent tools for shell commands and web content. The bash tool runs commands in the sandbox session you pass as `experimental_sandbox`. Learn more: [harness adapters](https://ai-sdk.dev/docs/ai-sdk-harnesses/harness-adapters), [tools](https://ai-sdk.dev/docs/ai-sdk-core/tools).
+
+  ## Typed decisions
+
+  `experimental_decide` answers typed choice, score, boolean, and bounding-box questions against shared text, JSON, or multimodal state. Boolean answers include a probability you can route on, and native models can return probability distributions for choice and score answers. Use native decision providers or language-model adapters, with reasoning and token limits where supported. Learn more: [decisions](https://ai-sdk.dev/docs/ai-sdk-core/decisions).
+
+  ## Batch processing
+
+  Submit text or image requests for background processing with `experimental_startBatch`. Retrieve status and results later, with cancellation, listing, and completion webhooks where supported. Text batches support tool definitions and per-request models; client tool execution stays with the application. Learn more: [batch processing](https://ai-sdk.dev/docs/ai-sdk-core/batch).
+
+  ## Steering
+
+  Send corrections to a running agent with `experimental_createSteering()`. `steer()` adds a message at the next step boundary; `queue()` holds follow-ups until the current task finishes. Steering messages appear in UI streams and saved conversation history. Learn more: [steering](https://ai-sdk.dev/docs/agents/loop-control#steering).
+
+  ## Realtime and streaming audio
+
+  `experimental_streamSpeech` turns text, including a `streamText` text stream, into audio as it arrives. `streamTranscription` produces live transcripts; `streamSpeechTranslation` translates live speech into audio and text. `transcribe` also returns separate word timings in `words` and accepts `timestampGranularities` to request word or segment timestamps.
+
+  Realtime adds continuous OpenAI Live sessions over WebSockets or browser WebRTC, server-owned connections, and provider-managed transports. `WebSocketChatTransport` runs `useChat` over one persistent WebSocket connection, with cancellation and sequence-based resume. Learn more: [realtime](https://ai-sdk.dev/docs/ai-sdk-core/realtime), [speech](https://ai-sdk.dev/docs/ai-sdk-core/speech#streaming-speech), [transcription](https://ai-sdk.dev/docs/ai-sdk-core/transcription#streaming-transcription), [translation](https://ai-sdk.dev/docs/ai-sdk-core/translation), [WebSocketChatTransport](https://ai-sdk.dev/docs/reference/ai-sdk-ui/websocket-chat-transport).
+
+  ## Code mode and tool search
+
+  `@ai-sdk/code-mode` lets models write JavaScript or TypeScript to call tools in a QuickJS sandbox. Use `experimental_toolCallers` with `generateText`, `streamText`, or `ToolLoopAgent` to let models combine tool results and filter large responses before returning them to context.
+
+  `toolSearch()` discovers tools on demand. Mark tools with `deferLoading: true`, set a result limit, or supply custom search and ranking. With code mode, discovered definitions can travel in conversation messages while the provider's tool definition stays unchanged for prompt caching. Learn more: [code mode](https://ai-sdk.dev/docs/ai-sdk-core/code-mode), [tool search](https://ai-sdk.dev/docs/ai-sdk-core/tool-search).
+
+  ## Async video generation
+
+  `experimental_startVideo` returns a serializable operation reference immediately. Check it later with `experimental_getVideoStatus`, or use completion webhooks where supported. Video generation also accepts first and last frame images and image or video references through `frameImages` and `inputReferences`. Learn more: [video generation](https://ai-sdk.dev/docs/ai-sdk-core/video-generation).
+
+  ## Agent and streaming controls
+
+  Limit concurrent tool execution with `toolCallConcurrency`, including sequential execution with `1`. `prepareStep` can override model call settings per step. `onStepError` reports failed steps, and the `firstChunkMs` timeout catches streams that open but never produce content.
+
+  Opt into `streamRetries` to recover from provider failures during streaming while preserving completed steps. Already emitted partial output remains in the stream. For long streams, `experimental_streamTextLowMemory` avoids replay buffering and retained final content. Learn more: [tool concurrency](https://ai-sdk.dev/docs/ai-sdk-core/tools-and-tool-calling#tool-call-execution-concurrency), [per-step call settings](https://ai-sdk.dev/docs/agents/loop-control#model-call-settings), [lifecycle callbacks](https://ai-sdk.dev/docs/ai-sdk-core/lifecycle-callbacks), [timeouts](https://ai-sdk.dev/docs/ai-sdk-core/settings#timeout), [stream retries](https://ai-sdk.dev/docs/ai-sdk-core/error-handling#retrying-provider-errors-after-streaming-starts), [low-memory streaming](https://ai-sdk.dev/docs/reference/ai-sdk-core/stream-text-low-memory).
+
+  ## Durable agents
+
+  `WorkflowAgent.generate()` adds durable execution without streaming. With the durable OpenTelemetry bridge, a workflow run appears as one agent operation across suspension and resumption, with model and tool spans and their original timestamps. Learn more: [WorkflowAgent](https://ai-sdk.dev/docs/agents/workflow-agent), [durable tracing](https://ai-sdk.dev/docs/ai-sdk-core/telemetry#durable-workflowagent-runs).
+
+### Patch Changes
+
+- 38fc845: fix(ai): transition chat status to submitted synchronously on regenerate
+
+## 7.0.189
+
+### Patch Changes
+
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+  - @ai-sdk/gateway@4.0.162
+
+## 7.0.188
+
+### Patch Changes
+
+- Updated dependencies [8fa7bee]
+- Updated dependencies [42a41f2]
+  - @ai-sdk/gateway@4.0.161
+
+## 7.0.187
+
+### Patch Changes
+
+- db4d3bd: fix(ai): call speech translation, video, and reranking model factories with the default provider as their receiver when resolving model IDs, so class-based providers that read instance state no longer fail
+- 8246e9a: Promote `streamSpeechTranslation` (formerly `experimental_streamTranslate`), `StreamSpeechTranslationResult`, `SpeechTranslationStreamPart`, the OpenAI and Google speech translation model exports, and the `speechTranslation()` provider shortcut to stable. The experimental names and `translation()` remain as deprecated aliases.
+- f958ef0: Promote `streamTranscription` (formerly `experimental_streamTranscribe`) and the `TranscriptionModelV4Stream*` provider types to stable, with deprecated experimental aliases for backwards compatibility.
+- 317a048: fix(ai): attach the provider error as the `cause` of `NoTranscriptGeneratedError` and `NoTranslationGeneratedError` when a streaming transcription or translation ends without a result after an error part, so result promise consumers can tell a provider failure from audio that produced no output
+- a13a1da: fix(ai): Apply exponential backoff and respect retry headers for stream retries, including callback-directed retries. Abort retry waits when the request or stream is cancelled.
+- Updated dependencies [7b2769c]
+- Updated dependencies [f958ef0]
+  - @ai-sdk/gateway@4.0.160
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+
+## 7.0.186
+
+### Patch Changes
+
+- Updated dependencies [a94c76e]
+  - @ai-sdk/gateway@4.0.159
+
 ## 7.0.185
 
 ### Patch Changes

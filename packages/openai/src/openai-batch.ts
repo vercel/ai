@@ -714,7 +714,7 @@ function convertOpenAIRequestCounts(
 
 function convertUnixTimestamp(value: number | null | undefined) {
   if (value == null || !Number.isFinite(value)) {
-    return undefined;
+    return;
   }
 
   const date = new Date(value * 1000);

@@ -1,4 +1,3 @@
-import type { Experimental_VideoModelV4 } from '@ai-sdk/provider';
 import { describe, it, expect, vi } from 'vitest';
 import { GatewayVideoModel } from './gateway-video-model';
 import { createTestServer } from '@ai-sdk/test-server/with-vitest';
@@ -1289,7 +1288,7 @@ describe('GatewayVideoModel', () => {
         received,
       }));
 
-      const result = await createTestModel().handleWebhookOption!({ webhook });
+      const result = await createTestModel().handleWebhookOption({ webhook });
 
       expect(webhook).toHaveBeenCalledOnce();
       expect(result.webhookUrl).toBe('https://example.com/hook');

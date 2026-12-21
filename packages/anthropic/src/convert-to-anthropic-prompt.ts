@@ -70,7 +70,7 @@ function extractErrorValue(value: unknown): { errorCode?: string } {
     if (typeof value === 'string') {
       return secureJsonParse(value);
     } else if (typeof value === 'object' && value !== null) {
-      return value as { errorCode?: string };
+      return value;
     }
   } catch {
     const extractedErrorCode = (value as Record<string, unknown>)?.errorCode;
@@ -819,7 +819,7 @@ export async function convertToAnthropicPrompt({
                                 message: `unsupported tool content part type: ${contentPart.type} with media type: ${contentPart.mediaType}`,
                               });
 
-                              return undefined;
+                              return;
                             }
 
                             warnings.push({
@@ -827,7 +827,7 @@ export async function convertToAnthropicPrompt({
                               message: `unsupported tool content part type: ${contentPart.type} with data type: ${contentPart.data.type}`,
                             });
 
-                            return undefined;
+                            return;
                           }
                           case 'custom': {
                             const anthropicOptions = contentPart.providerOptions
@@ -844,15 +844,13 @@ export async function convertToAnthropicPrompt({
                               type: 'other',
                               message: `unsupported custom tool content part`,
                             });
-                            return undefined;
+                            return;
                           }
                           default: {
                             warnings.push({
                               type: 'other',
                               message: `unsupported tool content part type: ${(contentPart as { type: string }).type}`,
                             });
-
-                            return undefined;
                           }
                         }
                       })

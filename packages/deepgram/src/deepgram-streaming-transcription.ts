@@ -1,8 +1,8 @@
 import {
   InvalidArgumentError,
-  type Experimental_TranscriptionModelV4StreamPart as TranscriptionModelV4StreamPart,
   type SharedV4Warning,
   type TranscriptionModelV4,
+  type TranscriptionModelV4StreamPart,
 } from '@ai-sdk/provider';
 import {
   connectToWebSocket,
@@ -23,7 +23,14 @@ import {
   isDeepgramFluxTranscriptionModelId,
   streamDeepgramFluxTranscription,
 } from './deepgram-flux-streaming-transcription';
-import { deepgramTranscriptionModelOptionsSchema } from './deepgram-transcription-model-options';
+import {
+  deepgramTranscriptionModelOptionsSchema,
+  getDeepgramKeyterms,
+} from './deepgram-transcription-model-options';
+import {
+  type DeepgramStreamingTranscriptionProviderMetadata,
+  extractDeepgramStreamingResultMetadata,
+} from './deepgram-transcription-provider-metadata';
 import { sanitizeWarningText } from './deepgram-warning-text';
 import { resolveDeepgramWebSocketAuth } from './deepgram-websocket-auth';
 
@@ -77,11 +84,13 @@ export async function streamDeepgramTranscription(
     punctuate: 'punctuate',
     diarize: 'diarize',
     fillerWords: 'filler_words',
+    detectEntities: 'detect_entities',
     redact: 'redact',
     replace: 'replace',
     search: 'search',
     keyterm: 'keyterm',
     mipOptOut: 'mip_opt_out',
+    redactUsage: 'redact_usage',
   } as const;
   for (const [key, value] of Object.entries(providerOptions ?? {})) {
     if (value == null || key === 'streaming') continue;
@@ -96,7 +105,13 @@ export async function streamDeepgramTranscription(
       });
       continue;
     }
-    for (const entry of Array.isArray(value) ? value : [value]) {
+    const sent =
+      key === 'keyterm' ? getDeepgramKeyterms(providerOptions?.keyterm) : value;
+    for (const entry of Array.isArray(sent)
+      ? sent
+      : sent == null
+        ? []
+        : [sent]) {
       url.searchParams.append(parameter, String(entry));
     }
   }
@@ -300,8 +315,15 @@ export async function streamDeepgramTranscription(
               duration = Math.max(duration ?? 0, end);
               const providerMetadata = {
                 deepgram: { speechFinal: event.speech_final ?? false },
-              };
+              } satisfies DeepgramStreamingTranscriptionProviderMetadata;
               if (event.is_final === true) {
+                // Speaker labels and entities, parsed apart so that they never
+                // fail the stream.
+                const resultMetadata =
+                  await extractDeepgramStreamingResultMetadata(
+                    parsed.rawValue,
+                    event.channel_index?.[0] ?? 0,
+                  );
                 if (text.length > 0)
                   finalTexts.push({
                     text,
@@ -321,7 +343,12 @@ export async function streamDeepgramTranscription(
                   startSecond: start,
                   endSecond: end,
                   channelIndex: event.channel_index?.[0],
-                  providerMetadata,
+                  providerMetadata: {
+                    deepgram: {
+                      ...providerMetadata.deepgram,
+                      ...resultMetadata,
+                    },
+                  } satisfies DeepgramStreamingTranscriptionProviderMetadata,
                 });
               } else {
                 controller.enqueue({

@@ -28,5 +28,5 @@ run(async () => {
   console.log(result.text);
   console.log();
   console.log('REQUEST');
-  console.log(JSON.stringify(result.request!.body, null, 2));
+  console.log(JSON.stringify(result.request.body, null, 2));
 });

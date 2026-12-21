@@ -1033,6 +1033,145 @@ console.log(text);`,
     npmUrl: 'https://www.npmjs.com/package/@upstash/agentkit-ai-sdk',
   },
   {
+    slug: 'shapelessai',
+    name: 'ShapelessAI',
+    description:
+      "ShapelessAI lets your agent post to social media: list the accounts a user connected (X, LinkedIn, Instagram, TikTok, YouTube, Threads, Bluesky, Facebook and more), schedule a post into the next free queue slot, at a set time or right away, and read back each post's status and live URL. Posting asks for approval by default.",
+    packageName: 'shapelessai-ai-sdk',
+    tags: ['social-media', 'scheduling', 'publishing'],
+    apiKeyEnvName: 'SHAPELESSAI_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add shapelessai-ai-sdk',
+      npm: 'npm install shapelessai-ai-sdk',
+      yarn: 'yarn add shapelessai-ai-sdk',
+      bun: 'bun add shapelessai-ai-sdk',
+    },
+    codeExample: `import {
+  generateText,
+  isStepCount,
+  type ModelMessage,
+  type ToolApprovalResponse,
+} from 'ai';
+import { shapelessaiTools } from 'shapelessai-ai-sdk';
+
+const tools = shapelessaiTools();
+const messages: ModelMessage[] = [
+  {
+    role: 'user',
+    content:
+      'Schedule "We just shipped dark mode" to my LinkedIn in the next free slot.',
+  },
+];
+
+// createPost needs approval, so the first call ends with an approval request.
+const first = await generateText({
+  model: 'openai/gpt-5-mini',
+  tools,
+  toolApproval: { createPost: 'user-approval' },
+  stopWhen: isStepCount(5),
+  messages,
+});
+messages.push(...first.responseMessages);
+
+const approvals: ToolApprovalResponse[] = [];
+for (const part of first.content) {
+  if (part.type === 'tool-approval-request' && !part.isAutomatic) {
+    console.log('Post to approve:', part.toolCall.input);
+    approvals.push({
+      type: 'tool-approval-response',
+      approvalId: part.approvalId,
+      approved: true, // ask your user here
+    });
+  }
+}
+messages.push({ role: 'tool', content: approvals });
+
+// The second call runs createPost and reports the scheduled post.
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  tools,
+  toolApproval: { createPost: 'user-approval' },
+  stopWhen: isStepCount(5),
+  messages,
+});
+
+console.log(text);`,
+    docsUrl: 'https://shapelessai.com/docs/ai-sdk',
+    apiKeyUrl: 'https://shapelessai.com/studio/api-keys',
+    websiteUrl: 'https://shapelessai.com',
+    npmUrl: 'https://www.npmjs.com/package/shapelessai-ai-sdk',
+  },
+  {
+    slug: 'github-tools',
+    name: 'GitHub Tools',
+    description:
+      'A typed tool layer for GitHub AI agents with role-based presets, human-in-the-loop write approvals, and durable execution. Pass createGithubTools() as an AI SDK ToolSet to generateText or streamText, or use createGithubAgent() for a reusable ToolLoopAgent with built-in system prompts and approval policies.',
+    packageName: '@github-tools/sdk',
+    tags: ['github', 'code-review', 'approval', 'agents'],
+    apiKeyEnvName: 'GITHUB_TOKEN',
+    installCommand: {
+      pnpm: 'pnpm add @github-tools/sdk ai zod',
+      npm: 'npm install @github-tools/sdk ai zod',
+      yarn: 'yarn add @github-tools/sdk ai zod',
+      bun: 'bun add @github-tools/sdk ai zod',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { createGithubTools } from '@github-tools/sdk';
+
+const { text } = await generateText({
+  model: 'anthropic/claude-opus-5.5',
+  tools: createGithubTools({ preset: 'repo-explorer' }),
+  stopWhen: isStepCount(10),
+  prompt: 'Summarize the last five merged pull requests on vercel/ai.',
+});
+
+console.log(text);`,
+    docsUrl: 'https://github-tools.com/integrations/ai-sdk',
+    apiKeyUrl: 'https://github.com/settings/personal-access-tokens/new',
+    websiteUrl: 'https://github-tools.com',
+    npmUrl: 'https://www.npmjs.com/package/@github-tools/sdk',
+  },
+  {
+    slug: 'clawfetch',
+    name: 'ClawFetch',
+    description:
+      'Pay-per-call web intelligence for agents: fetch pages as readable text, render JavaScript sites, pull structured JSON from 17 site extractors (GitHub, npm, PyPI, Hacker News, YouTube, SEC EDGAR and more), parse documents, enrich companies and run multi-source research. No API key or account; each call is paid with an x402 USDC micropayment on Base.',
+    packageName: '@clawfetch/ai-sdk',
+    tags: [
+      'web-fetch',
+      'scraping',
+      'extraction',
+      'research',
+      'x402',
+      'payments',
+    ],
+    apiKeyEnvName: 'CLAWFETCH_PRIVATE_KEY',
+    installCommand: {
+      pnpm: 'pnpm add @clawfetch/ai-sdk',
+      npm: 'npm install @clawfetch/ai-sdk',
+      yarn: 'yarn add @clawfetch/ai-sdk',
+      bun: 'bun add @clawfetch/ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { clawfetchTools } from '@clawfetch/ai-sdk';
+
+// Set CLAWFETCH_PRIVATE_KEY on the server for a funded Base wallet.
+const { fetchUrl, extractData, researchTopic } = clawfetchTools();
+
+const { text } = await generateText({
+  model: 'anthropic/claude-sonnet-5.5',
+  prompt: 'What changed in the latest release of vercel/ai on GitHub?',
+  tools: { fetchUrl, extractData, researchTopic },
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl:
+      'https://github.com/clawfetch/integrations/tree/main/typescript/ai-sdk#readme',
+    websiteUrl: 'https://clawfetch.ai',
+    npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
+  },
+  {
     slug: 'atomic-mail',
     name: 'Atomic Mail',
     description:

@@ -180,7 +180,7 @@ export function createRestrictedTelemetryDispatcher<
       telemetryDispatcher.onStepError?.(restrictStepStartEvent(event)),
     onEnd: event =>
       telemetryDispatcher.onEnd?.(
-        ((restrictedSteps: StepResult<TOOLS, Context>[]) => {
+        ((restrictedSteps: StepResult<TOOLS>[]) => {
           return {
             ...event,
             runtimeContext: filterIncludedContext({

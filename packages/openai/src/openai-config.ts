@@ -14,6 +14,13 @@ export type OpenAIConfig = {
   provider: string;
   /** Model ID sent to the API. Defaults to the model's reported ID. */
   requestModelId?: string;
+  /**
+   * `providerOptions` and `providerMetadata` key used by the Responses API
+   * model, for providers that are built on it. Defaults to `azure` for Azure
+   * providers and `openai` otherwise. Options under `openai` are still
+   * accepted when this key is absent.
+   */
+  providerOptionsName?: string;
   baseURL?: string;
   url: (options: { modelId: string; path: string }) => string;
   headers?: Resolvable<OpenAIHeaders>;
@@ -34,6 +41,15 @@ export type OpenAIConfig = {
    * Defaults to `true`.
    */
   supportsWebSearchSourcesInclude?: boolean;
+  /**
+   * Whether the provider supports the `reasoning.encrypted_content` Responses
+   * API include value in requests that continue from a previous response.
+   * When `false`, the value is not added automatically to requests with
+   * `previousResponseId`.
+   *
+   * Defaults to `true`.
+   */
+  supportsEncryptedReasoningWithPreviousResponseId?: boolean;
   /**
    * This is soft-deprecated. Use provider references (e.g. `{ openai: 'file-abc123' }`)
    * in file part data instead. File ID prefixes used to identify file IDs

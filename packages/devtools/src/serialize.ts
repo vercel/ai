@@ -1,3 +1,5 @@
+import { isRecord } from '@ai-sdk/provider-utils';
+
 function normalizeBinaryData(value: unknown): unknown {
   if (value instanceof ArrayBuffer) {
     return Buffer.from(value).toString('base64');
@@ -12,10 +14,6 @@ function normalizeBinaryData(value: unknown): unknown {
   }
 
   return value;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
 }
 
 function collectMediaBinaryValues(value: unknown): WeakSet<object> {

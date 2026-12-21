@@ -943,6 +943,24 @@ describe('toUIMessageChunk', () => {
     ).toBeUndefined();
   });
 
+  it('keeps providerExecuted: false and omits absent metadata', () => {
+    expect(
+      toUIMessageChunk<Tools>({
+        type: 'tool-result',
+        toolCallId: 'call-1',
+        toolName: 'staticTool',
+        input: { value: 'input' },
+        output: 'ok',
+        providerExecuted: false,
+      }),
+    ).toStrictEqual({
+      type: 'tool-output-available',
+      toolCallId: 'call-1',
+      output: 'ok',
+      providerExecuted: false,
+    });
+  });
+
   it('throws for unknown part types', () => {
     expect(() =>
       toUIMessageChunk({ type: 'unknown' } as unknown as TextStreamPart<{}>),

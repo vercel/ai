@@ -443,6 +443,9 @@ AssemblyAI's documentation for per-language availability.
 
 ### Model Capabilities
 
+Use `assemblyaiModelCapabilities(modelId)` from `@ai-sdk/assemblyai` to look up a model's
+declared capabilities and provider options, grouped by endpoint.
+
 {/* model-capabilities:assemblyai-transcription:start */}
 
 | Model                               | Transcription | Streaming | Duration  | Segments  | Language  |
@@ -458,11 +461,9 @@ AssemblyAI's documentation for per-language availability.
 
 ## Streaming Transcription Models
 
-<Note type="warning">Streaming transcription is an experimental feature.</Note>
-
 `assemblyai-stt-3-7-realtime`, `assemblyai-stt-3-7-realtime-agent`, and
 `universal-3-6-pro` support live transcription through
-`experimental_streamTranscribe`. They accept 16-bit PCM (`audio/pcm`, default
+`streamTranscription`. They accept 16-bit PCM (`audio/pcm`, default
 16 kHz) or mu-law (`audio/pcmu`, default 8 kHz) audio at integer sample rates
 from 8000 to 96000 Hz.
 
@@ -471,14 +472,14 @@ import {
   createAssemblyAI,
   type AssemblyAIProviderSettings,
 } from '@ai-sdk/assemblyai';
-import { experimental_streamTranscribe as streamTranscribe } from 'ai';
+import { streamTranscription } from 'ai';
 import { WebSocket } from 'ws';
 
 const assemblyai = createAssemblyAI({
   webSocket: WebSocket as unknown as AssemblyAIProviderSettings['webSocket'],
 });
 
-const result = streamTranscribe({
+const result = streamTranscription({
   model: assemblyai.transcription('assemblyai-stt-3-7-realtime'),
   audio,
   inputAudioFormat: { type: 'audio/pcm', rate: 16000 },

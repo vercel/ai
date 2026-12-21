@@ -23,6 +23,12 @@ export const googleFilePartOptionsSchema = z.object({
       ]),
     })
     .optional(),
+  /**
+   * Controls how Gemini processes a video file part. `AGENTIC` lets the model
+   * dynamically navigate the video timeline on demand; `STATIC` samples frames
+   * at a fixed rate.
+   */
+  mediaProcessing: z.enum(['AUTO', 'AGENTIC', 'STATIC']).optional(),
   documentMetadata: z
     .object({
       /** Page numbers are 1-based and inclusive. */
@@ -47,6 +53,14 @@ export const googleFilePartOptionsSchema = z.object({
     })
     .optional(),
   videoMetadata: googleVideoMetadataSchema.optional(),
+  /**
+   * Role of an input image in a mask-constrained edit: the editable
+   * `BASE_IMAGE`, or the binary PNG `MASK` whose white pixels may change.
+   * Image parts only.
+   */
+  imageMetadata: z
+    .object({ referenceType: z.enum(['BASE_IMAGE', 'MASK']) })
+    .optional(),
 });
 
 /** Per-file options for Gemini GenerateContent, including tool-result files. */

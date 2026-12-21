@@ -1,10 +1,10 @@
 import { getAssemblyAITranscriptionModelEntry } from './assemblyai-model-catalog';
 import {
-  UnsupportedFunctionalityError,
-  type Experimental_TranscriptionModelV4StreamOptions as TranscriptionModelV4StreamOptions,
-  type TranscriptionModelV4,
-  type SharedV4Warning,
   type SharedV4ProviderMetadata,
+  type SharedV4Warning,
+  type TranscriptionModelV4,
+  type TranscriptionModelV4StreamOptions,
+  UnsupportedFunctionalityError,
 } from '@ai-sdk/provider';
 import {
   resolve,
