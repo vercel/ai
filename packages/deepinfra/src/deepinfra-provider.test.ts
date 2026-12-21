@@ -5,7 +5,6 @@ import {
   OpenAICompatibleCompletionLanguageModel,
   OpenAICompatibleEmbeddingModel,
 } from '@ai-sdk/openai-compatible';
-import type { LanguageModelV4, EmbeddingModelV4 } from '@ai-sdk/provider';
 import { loadApiKey } from '@ai-sdk/provider-utils';
 import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
 // Add type assertion for the mocked class
@@ -35,18 +34,7 @@ vi.mock('./deepinfra-image-model', () => ({
 }));
 
 describe('DeepInfraProvider', () => {
-  let mockLanguageModel: LanguageModelV4;
-  let mockEmbeddingModel: EmbeddingModelV4;
-
   beforeEach(() => {
-    // Mock implementations of models
-    mockLanguageModel = {
-      // Add any required methods for LanguageModelV4
-    } as LanguageModelV4;
-    mockEmbeddingModel = {
-      // Add any required methods for EmbeddingModelV4
-    } as EmbeddingModelV4;
-
     // Reset mocks
     vi.clearAllMocks();
   });
@@ -54,7 +42,7 @@ describe('DeepInfraProvider', () => {
   describe('createDeepInfra', () => {
     it('should create a DeepInfraProvider instance with default options', () => {
       const provider = createDeepInfra();
-      const model = provider('model-id');
+      provider('model-id');
 
       // Use the mocked version
       const constructorCall = DeepInfraChatLanguageModelMock.mock.calls[0];
@@ -75,7 +63,7 @@ describe('DeepInfraProvider', () => {
         headers: { 'Custom-Header': 'value' },
       };
       const provider = createDeepInfra(options);
-      const model = provider('model-id');
+      provider('model-id');
 
       const constructorCall = DeepInfraChatLanguageModelMock.mock.calls[0];
       const config = constructorCall[1];
@@ -179,7 +167,7 @@ describe('DeepInfraProvider', () => {
       const provider = createDeepInfra({ baseURL: customBaseURL });
       const modelId = 'deepinfra-image-model';
 
-      const model = provider.image(modelId);
+      provider.image(modelId);
 
       expect(DeepInfraImageModel).toHaveBeenCalledWith(
         modelId,

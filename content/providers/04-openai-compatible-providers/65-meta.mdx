@@ -8,6 +8,12 @@ description: Use Meta Muse models with the AI SDK through the Responses and Chat
 [Meta Model API](https://dev.meta.ai/docs/quickstart) provides access to Muse models, including [Muse Ember](https://dev.meta.ai/docs/muse-ember).
 You can connect directly using `@ai-sdk/openai` for the Responses API or `@ai-sdk/openai-compatible` for Chat Completions.
 
+<Note>
+  The [Meta provider](/providers/ai-sdk-providers/meta) (`@ai-sdk/meta`) is the
+  recommended way to use the Responses API and Muse Image. It applies the
+  settings that Meta models need, such as the reasoning options shown below.
+</Note>
+
 ## Setup
 
 Create a Meta Model API key by following the [Meta quickstart](https://dev.meta.ai/docs/quickstart), and set the `MODEL_API_KEY` environment variable:

@@ -1,4 +1,4 @@
-import type { JSONSchema7, LanguageModelV4Prompt } from '@ai-sdk/provider';
+import type { LanguageModelV4Prompt } from '@ai-sdk/provider';
 import { createTestServer } from '@ai-sdk/test-server/with-vitest';
 import { expect, it, vi } from 'vitest';
 import { createGoogleVertex } from './google-vertex-provider-base';
@@ -136,7 +136,7 @@ it('should preserve local JSON Schema references in tool requests', async () => 
           $defs: {
             Locale: { type: 'string', enum: ['de', 'en'] },
           },
-        } as JSONSchema7,
+        },
       },
     ],
     prompt: TEST_PROMPT,
@@ -205,5 +205,38 @@ it.each([
         threshold: 'BLOCK_ONLY_HIGH',
       },
     ]);
+  },
+);
+
+it.each(['googleVertex', 'vertex', 'google'] as const)(
+  'should send cacheControl through Vertex using %s providerOptions',
+  async namespace => {
+    server.urls[TEST_URL].response = {
+      type: 'json-value',
+      body: {
+        candidates: [
+          {
+            content: { parts: [{ text: 'Done' }], role: 'model' },
+            finishReason: 'STOP',
+            index: 0,
+          },
+        ],
+      },
+    };
+
+    const provider = createGoogleVertex({ apiKey: 'test-api-key' });
+
+    await provider('gemini-2.5-flash').doGenerate({
+      prompt: TEST_PROMPT,
+      providerOptions: {
+        [namespace]: {
+          cacheControl: { mode: 'OFF' },
+        },
+      },
+    });
+
+    expect((await server.calls[0].requestBodyJson).cacheControl).toEqual({
+      mode: 'OFF',
+    });
   },
 );

@@ -57,6 +57,7 @@ type AnthropicLanguageCapabilities = NonNullable<
     forcedChoice: boolean;
     computerUse: ModelCapability;
     webSearch: ModelCapability;
+    async: ModelCapability;
     toolSearch: ModelCapability;
   };
   reasoning: NonNullable<ModelCapabilities['language']>['reasoning'] & {
@@ -165,6 +166,7 @@ export type AnthropicLanguageModelRow = {
   sampling: ModelCapability;
   forcedToolUse: boolean;
   computerUse: ModelCapability;
+  asyncTools: ModelCapability;
   toolSearch: ModelCapability;
   compaction: ModelCapability;
   contextManagement: ModelCapability;
@@ -193,6 +195,7 @@ const languageModelDefinitions = {
     sampling: false,
     forcedToolUse: false,
     computerUse: computerToolsetOnly,
+    asyncTools: true,
     toolSearch: true,
     compaction: true,
     contextManagement: true,
@@ -215,6 +218,7 @@ const languageModelDefinitions = {
     sampling: false,
     forcedToolUse: true,
     computerUse: recentComputerProtocols,
+    asyncTools: true,
     toolSearch: true,
     compaction: true,
     contextManagement: true,
@@ -234,6 +238,7 @@ const languageModelDefinitions = {
     sampling: false,
     forcedToolUse: false,
     computerUse: computerToolsetOnly,
+    asyncTools: true,
     toolSearch: true,
     compaction: true,
     contextManagement: true,
@@ -253,6 +258,7 @@ const languageModelDefinitions = {
     sampling: false,
     forcedToolUse: true,
     computerUse: recentComputerProtocols,
+    asyncTools: true,
     toolSearch: true,
     compaction: true,
     contextManagement: true,
@@ -272,6 +278,7 @@ const languageModelDefinitions = {
     sampling: false,
     forcedToolUse: true,
     computerUse: computerToolsetOnly,
+    asyncTools: true,
     toolSearch: true,
     compaction: true,
     contextManagement: true,
@@ -291,6 +298,7 @@ const languageModelDefinitions = {
     sampling: false,
     forcedToolUse: false,
     computerUse: computerToolsetOnly,
+    asyncTools: true,
     toolSearch: true,
     compaction: true,
     contextManagement: true,
@@ -310,6 +318,7 @@ const languageModelDefinitions = {
     sampling: false,
     forcedToolUse: false,
     computerUse: recentComputerProtocols,
+    asyncTools: true,
     toolSearch: true,
     compaction: true,
     contextManagement: true,
@@ -329,6 +338,7 @@ const languageModelDefinitions = {
     sampling: false,
     forcedToolUse: true,
     computerUse: recentComputerProtocols,
+    asyncTools: true,
     toolSearch: true,
     compaction: true,
     contextManagement: true,
@@ -348,6 +358,7 @@ const languageModelDefinitions = {
     sampling: false,
     forcedToolUse: true,
     computerUse: recentComputerProtocols,
+    asyncTools: true,
     toolSearch: true,
     compaction: true,
     contextManagement: true,
@@ -367,6 +378,7 @@ const languageModelDefinitions = {
     sampling: false,
     forcedToolUse: true,
     computerUse: computer20251124Only,
+    asyncTools: false,
     toolSearch: true,
     compaction: true,
     contextManagement: true,
@@ -386,6 +398,7 @@ const languageModelDefinitions = {
     sampling: onlyWithoutThinking,
     forcedToolUse: true,
     computerUse: computer20251124Only,
+    asyncTools: false,
     toolSearch: true,
     compaction: true,
     contextManagement: true,
@@ -405,6 +418,7 @@ const languageModelDefinitions = {
     sampling: onlyWithoutThinking,
     forcedToolUse: true,
     computerUse: computer20251124Only,
+    asyncTools: false,
     toolSearch: true,
     compaction: true,
     contextManagement: true,
@@ -424,6 +438,7 @@ const languageModelDefinitions = {
     sampling: onlyWithoutThinking,
     forcedToolUse: true,
     computerUse: computer2025Protocols,
+    asyncTools: false,
     toolSearch: true,
     compaction: false,
     contextManagement: contextManagementWithoutCompaction,
@@ -443,6 +458,7 @@ const languageModelDefinitions = {
     sampling: onlyWithoutThinking,
     forcedToolUse: true,
     computerUse: computer20250124Only,
+    asyncTools: false,
     toolSearch: true,
     compaction: false,
     contextManagement: contextManagementWithoutCompaction,
@@ -462,6 +478,7 @@ const languageModelDefinitions = {
     sampling: onlyWithoutThinking,
     forcedToolUse: true,
     computerUse: computer20250124Only,
+    asyncTools: false,
     toolSearch: true,
     compaction: false,
     contextManagement: contextManagementWithoutCompaction,
@@ -485,6 +502,7 @@ const languageModelDefinitions = {
     sampling: true,
     forcedToolUse: true,
     computerUse: true,
+    asyncTools: false,
     toolSearch: false,
     compaction: false,
     contextManagement: true,
@@ -504,6 +522,7 @@ const languageModelDefinitions = {
     sampling: true,
     forcedToolUse: true,
     computerUse: true,
+    asyncTools: false,
     toolSearch: false,
     compaction: false,
     contextManagement: true,
@@ -523,6 +542,7 @@ const languageModelDefinitions = {
     sampling: true,
     forcedToolUse: true,
     computerUse: true,
+    asyncTools: false,
     toolSearch: false,
     compaction: false,
     contextManagement: true,
@@ -542,6 +562,7 @@ const languageModelDefinitions = {
     sampling: true,
     forcedToolUse: true,
     computerUse: 'unknown',
+    asyncTools: 'unknown',
     toolSearch: 'unknown',
     compaction: 'unknown',
     contextManagement: 'unknown',
@@ -561,6 +582,7 @@ const languageModelDefinitions = {
     sampling: onlyWithoutThinking,
     forcedToolUse: true,
     computerUse: 'unknown',
+    asyncTools: 'unknown',
     toolSearch: 'unknown',
     compaction: 'unknown',
     contextManagement: 'unknown',
@@ -580,6 +602,7 @@ const languageModelDefinitions = {
     sampling: true,
     forcedToolUse: true,
     computerUse: 'unknown',
+    asyncTools: 'unknown',
     toolSearch: 'unknown',
     compaction: 'unknown',
     contextManagement: 'unknown',
@@ -599,6 +622,7 @@ const languageModelDefinitions = {
     sampling: true,
     forcedToolUse: true,
     computerUse: 'unknown',
+    asyncTools: 'unknown',
     toolSearch: 'unknown',
     compaction: 'unknown',
     contextManagement: 'unknown',
@@ -618,6 +642,7 @@ const languageModelDefinitions = {
     sampling: onlyWithoutThinking,
     forcedToolUse: true,
     computerUse: 'unknown',
+    asyncTools: 'unknown',
     toolSearch: 'unknown',
     compaction: 'unknown',
     contextManagement: 'unknown',
@@ -637,6 +662,7 @@ const languageModelDefinitions = {
     sampling: true,
     forcedToolUse: true,
     computerUse: 'unknown',
+    asyncTools: 'unknown',
     toolSearch: 'unknown',
     compaction: 'unknown',
     contextManagement: 'unknown',
@@ -656,6 +682,7 @@ const languageModelDefinitions = {
     sampling: onlyWithoutThinking,
     forcedToolUse: true,
     computerUse: 'unknown',
+    asyncTools: 'unknown',
     toolSearch: 'unknown',
     compaction: 'unknown',
     contextManagement: 'unknown',
@@ -665,7 +692,9 @@ const languageModelDefinitions = {
     speed: 'unknown',
     taskBudget: 'unknown',
   },
-} satisfies Readonly<Record<string, AnthropicLanguageModelRow>>;
+} as const satisfies Readonly<Record<string, AnthropicLanguageModelRow>>;
+
+export type AnthropicLanguageModelDefinitions = typeof languageModelDefinitions;
 
 const languageModelRows = Object.entries<AnthropicLanguageModelRow>(
   languageModelDefinitions,
@@ -765,6 +794,7 @@ function createAnthropicLanguageModelEntry(
           forcedChoice: row.forcedToolUse,
           computerUse: row.computerUse,
           webSearch: documentedSupport,
+          async: row.asyncTools,
           toolSearch: row.toolSearch,
         },
         reasoning: {
@@ -851,6 +881,7 @@ const unknownClaudeModel: AnthropicLanguageModelRow = {
   sampling: 'unknown',
   forcedToolUse: true,
   computerUse: 'unknown',
+  asyncTools: 'unknown',
   toolSearch: 'unknown',
   compaction: 'unknown',
   contextManagement: 'unknown',
@@ -872,6 +903,7 @@ const unknownLegacyModel: AnthropicLanguageModelRow = {
   sampling: true,
   forcedToolUse: true,
   computerUse: 'unknown',
+  asyncTools: 'unknown',
   toolSearch: 'unknown',
   compaction: 'unknown',
   contextManagement: 'unknown',
@@ -991,6 +1023,7 @@ function getUnlistedModelRow(modelId: string): AnthropicLanguageModelRow {
     ...row,
     documented: false,
     computerUse: 'unknown',
+    asyncTools: 'unknown',
     toolSearch: 'unknown',
     compaction: 'unknown',
     contextManagement: 'unknown',

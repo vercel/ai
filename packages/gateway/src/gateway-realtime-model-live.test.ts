@@ -17,6 +17,7 @@ import { createGateway } from './gateway-provider';
 vi.mock('./vercel-environment', () => ({
   getVercelOidcToken: vi.fn(),
   getVercelRequestId: vi.fn(),
+  getVercelRuntimeOidcToken: vi.fn(),
 }));
 
 const serverOnlyIt = typeof globalThis.window === 'undefined' ? it : it.skip;
@@ -266,7 +267,7 @@ describe('GatewayRealtimeModelLive', () => {
     ] as const)('rejects the provider options %o', (providerOptions, error) => {
       expect(() =>
         createTestModel().buildSessionConfig({
-          providerOptions: providerOptions as Record<string, unknown>,
+          providerOptions: providerOptions,
         }),
       ).toThrow(error);
     });
@@ -288,7 +289,30 @@ describe('GatewayRealtimeModelLive', () => {
       ['input', [message('assistant', 'input_text')]],
       ['input', [message('system', 'input_text')]],
       ['input', [{ ...message('user', 'input_text'), extra: true }]],
+      [
+        'input',
+        [
+          {
+            type: 'message',
+            role: 'user',
+            content: [{ type: 'input_text', text: 'Hi', extra: true }],
+          },
+        ],
+      ],
       ['input', [{ type: 'message', role: 'user', content: [] }]],
+      [
+        'input',
+        [
+          {
+            type: 'message',
+            role: 'user',
+            content: [
+              { type: 'input_text', text: 'Hi' },
+              { type: 'input_text', text: 'Again' },
+            ],
+          },
+        ],
+      ],
       [
         'input',
         Array.from({ length: 129 }, () => message('user', 'input_text')),
@@ -360,6 +384,42 @@ describe('GatewayRealtimeModelLive', () => {
       expect(createTestModel().buildSessionConfig({ providerOptions })).toEqual(
         { providerOptions },
       );
+    });
+
+    it('ignores extra properties set to undefined in session and context options', () => {
+      expect(() =>
+        createTestModel().buildSessionConfig({
+          providerOptions: {
+            google: undefined,
+            openai: {
+              delegation: { type: 'client', extra: undefined },
+              voice: { id: 'voice_1', extra: undefined },
+              input: [
+                {
+                  type: 'message',
+                  role: 'user',
+                  extra: undefined,
+                  content: [
+                    { type: 'input_text', text: 'Hi', extra: undefined },
+                  ],
+                },
+              ],
+            },
+          },
+        }),
+      ).not.toThrow();
+
+      expect(() =>
+        createTestModel().serializeClientEvent({
+          type: 'context-append',
+          content: 'Note',
+          delegationId: null,
+          providerOptions: {
+            google: undefined,
+            openai: { channel: 'thinking', priority: undefined },
+          } as unknown as SharedV4ProviderOptions,
+        }),
+      ).not.toThrow();
     });
 
     it('ignores unset settings', () => {

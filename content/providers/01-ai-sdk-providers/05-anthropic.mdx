@@ -2041,6 +2041,15 @@ For multi-turn conversations, pass the full assistant content, including advisor
 
 Advisor sub-inferences do not stream. When using `streamText`, the executor stream pauses while the advisor runs, then the advisor result arrives as a single tool result before executor output resumes.
 
+#### Usage
+
+Advisor tokens are separate from the executor's token totals. To see them, read
+the rows with type `advisor_message` in
+`providerMetadata.anthropic.iterations` on a completed generation or stream
+step. Each row includes the advisor model and its token counts. When Anthropic
+reports a nonzero split of cache writes by TTL, the row's `cacheCreation` contains
+`ephemeral5mInputTokens` and `ephemeral1hInputTokens`.
+
 ### Tool Search
 
 Anthropic provides provider-defined tool search tools that enable Claude to work with hundreds or thousands of tools by dynamically discovering and loading them on-demand. Instead of loading all tool definitions into the context window upfront, Claude searches your tool catalog and loads only the tools it needs.

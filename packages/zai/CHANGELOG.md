@@ -1,5 +1,93 @@
 # @ai-sdk/zai
 
+## 3.0.74
+
+### Patch Changes
+
+- Updated dependencies [645ac88]
+- Updated dependencies [e281018]
+  - @ai-sdk/provider-utils@5.0.97
+  - @ai-sdk/openai-compatible@3.0.110
+
+## 3.0.73
+
+### Patch Changes
+
+- Updated dependencies [d4d07c1]
+- Updated dependencies [38a108e]
+  - @ai-sdk/provider-utils@5.0.96
+  - @ai-sdk/openai-compatible@3.0.109
+
+## 3.0.72
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - @ai-sdk/openai-compatible@3.0.108
+  - @ai-sdk/provider-utils@5.0.95
+
+## 3.0.71
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [ea7d695]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+  - @ai-sdk/openai-compatible@3.0.107
+
+## 3.0.70
+
+### Patch Changes
+
+- fcf320a: Add model-aware typed `providerOptions` across all model types for Tier 3 providers.
+- Updated dependencies [0aa9b3f]
+- Updated dependencies [caf9e56]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/openai-compatible@3.0.106
+  - @ai-sdk/provider-utils@5.0.93
+
+## 3.0.69
+
+### Patch Changes
+
+- Updated dependencies [9ac8756]
+  - @ai-sdk/provider-utils@5.0.92
+  - @ai-sdk/openai-compatible@3.0.105
+
+## 3.0.68
+
+### Patch Changes
+
+- Updated dependencies [738d87e]
+  - @ai-sdk/openai-compatible@3.0.104
+
+## 3.0.67
+
+### Patch Changes
+
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/provider-utils@5.0.91
+  - @ai-sdk/openai-compatible@3.0.103
+
+## 3.0.66
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+  - @ai-sdk/openai-compatible@3.0.102
+
+## 3.0.65
+
+### Patch Changes
+
+- Updated dependencies [4c55494]
+  - @ai-sdk/openai-compatible@3.0.101
+  - @ai-sdk/provider-utils@5.0.89
+
 ## 3.0.64
 
 ### Patch Changes

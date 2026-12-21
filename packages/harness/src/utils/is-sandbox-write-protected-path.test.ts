@@ -76,6 +76,34 @@ const WRITE_PROTECTION_TEST_CASES: ReadonlyArray<{
     protected: false,
   },
   {
+    name: 'a Unicode case variant of a missing protected directory',
+    paths: ['.agents/s\u212aills/new/SKILL.md'],
+    protected: true,
+  },
+  {
+    name: 'a new file with a non-ASCII name',
+    paths: ['r\u00e9sum\u00e9.md'],
+    protected: false,
+  },
+  {
+    name: 'a new file with a non-Latin name',
+    paths: ['新文件.txt'],
+    protected: false,
+  },
+  {
+    name: 'a new file in a new non-ASCII directory',
+    paths: ['caf\u00e9/notes.md'],
+    protected: false,
+  },
+  {
+    name: 'an existing file with a non-ASCII name',
+    setup: async workDir => {
+      await writeFile(path.join(workDir, 'na\u00efve.md'), 'notes\n');
+    },
+    paths: ['na\u00efve.md'],
+    protected: false,
+  },
+  {
     name: 'a parent of a protected directory',
     setup: withSkill,
     paths: ['.agents'],
@@ -357,6 +385,15 @@ describe('isSandboxWriteProtectedPath', () => {
         writeProtectedPaths: ['.agents/skills', '.pi'],
       }),
     ).resolves.toBe(false);
+    await writeFile(path.join(workDir, 'na\u00efve.md'), 'notes\n');
+    await expect(
+      isSandboxWriteProtectedPath({
+        sandbox,
+        workDir,
+        paths: [`${workDir}/na\u00efve.md`],
+        writeProtectedPaths: ['.agents/skills', '.pi'],
+      }),
+    ).resolves.toBe(false);
     await expect(
       isSandboxWriteProtectedPath({
         sandbox,
@@ -471,6 +508,30 @@ describe('isSandboxWriteProtectedPath', () => {
         writeProtectedPaths,
       }),
     ).resolves.toBe(true);
+  });
+
+  it('passes a bounded output limit and treats a truncated scan as protected', async () => {
+    const workDir = '/work';
+    const run = vi.fn(
+      async (_options: { command: string; maxOutputLength?: number }) => ({
+        exitCode: 0,
+        stdout: 'W 1 L3dvcmsK\nP 1 1 L3dvcmsvLmNsYXVkZQo=\n',
+        // The scan output was cut off before its trailing `E` record.
+        stdoutLength: 32 * 1024 * 1024,
+        stderr: '',
+      }),
+    );
+    await expect(
+      isSandboxWriteProtectedPath({
+        sandbox: { run } as unknown as Experimental_SandboxSession,
+        workDir,
+        paths: [`${workDir}/TEST.md`],
+        writeProtectedPaths: ['.claude'],
+      }),
+    ).resolves.toBe(true);
+    const options = run.mock.calls[0][0];
+    expect(options.maxOutputLength).toBeGreaterThan(0);
+    expect(options.maxOutputLength).toBeLessThanOrEqual(4 * 1024 * 1024);
   });
 
   it('rejects invalid protected path entries', async () => {

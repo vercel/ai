@@ -1,0 +1,38 @@
+{
+  "audioContent": "//uUxAACEqm47gyYzcoqNKCZkw25CZDdhL9O7J4/F7dJT559w2DhZMhHPJptEaYE",
+  "usage": {
+    "processedCharactersCount": 6,
+    "modelId": "inworld-tts-2"
+  },
+  "timestampInfo": {
+    "characterAlignment": {
+      "characters": [
+        "H",
+        "e",
+        "l",
+        "l",
+        "o",
+        "!",
+        ""
+      ],
+      "characterStartTimeSeconds": [
+        0,
+        0.11,
+        0.23,
+        0.34,
+        0.46,
+        0.58,
+        0.98
+      ],
+      "characterEndTimeSeconds": [
+        0.11,
+        0.23,
+        0.34,
+        0.46,
+        0.58,
+        0.98,
+        1
+      ]
+    }
+  }
+}

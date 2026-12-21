@@ -33,6 +33,7 @@ import type {
   FinishReason,
   LanguageModel,
 } from '../types/language-model';
+import type { LanguageModelProviderOptionsInput } from '../types/language-model-provider-options';
 import type { LanguageModelRequestMetadata } from '../types/language-model-request-metadata';
 import type { LanguageModelResponseMetadata } from '../types/language-model-response-metadata';
 import type { ProviderMetadata } from '../types/provider-metadata';
@@ -197,6 +198,9 @@ export function streamObject<
   RESULT = OUTPUT extends 'array'
     ? Array<InferSchema<SCHEMA>>
     : InferSchema<SCHEMA>,
+  MODEL extends LanguageModel = LanguageModel,
+  const OPTIONS extends LanguageModelProviderOptionsInput<MODEL, OPTIONS> =
+    LanguageModelProviderOptionsInput<MODEL, never>,
 >(
   options: Omit<LanguageModelCallOptions, 'stopSequences'> &
     Omit<RequestOptions, 'timeout'> &
@@ -236,7 +240,7 @@ export function streamObject<
       /**
        * The language model to use.
        */
-      model: LanguageModel;
+      model: MODEL;
 
       /**
        * A function that attempts to repair the raw output of the model
@@ -276,7 +280,7 @@ export function streamObject<
        * to the provider from the AI SDK and enable provider-specific
        * functionality that can be fully encapsulated in the provider.
        */
-      providerOptions?: ProviderOptions;
+      providerOptions?: OPTIONS;
 
       /**
        * Callback that is called when the streamObject operation begins,
@@ -380,7 +384,7 @@ export function streamObject<
     experimental_telemetry,
     telemetry = experimental_telemetry,
     experimental_download: download,
-    providerOptions,
+    providerOptions: providerOptionsInput,
     onStart,
     experimental_onStart,
     onStepStart,
@@ -398,6 +402,7 @@ export function streamObject<
     } = {},
     ...settings
   } = options;
+  const providerOptions = providerOptionsInput as ProviderOptions | undefined;
 
   const enumValues =
     'enum' in options && options.enum ? options.enum : undefined;
@@ -591,11 +596,7 @@ class DefaultStreamObjectResult<
           maxRetries,
           headers,
           providerOptions,
-          output: outputStrategy.type as
-            | 'object'
-            | 'array'
-            | 'enum'
-            | 'no-schema',
+          output: outputStrategy.type,
           schema: jsonSchema as Record<string, unknown> | undefined,
           schemaName,
           schemaDescription,

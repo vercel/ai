@@ -51,6 +51,7 @@ export * from './generate-speech';
 export * from './generate-text';
 export * from './generate-video';
 export * from './logger';
+export * from './messages';
 export * from './middleware';
 export * from './prompt';
 export * from './realtime';
@@ -63,6 +64,11 @@ export * from './transcribe';
 export * from './translate';
 export * from './types';
 export * from './ui';
+export { convertToModelMessages } from './ui/convert-to-model-messages';
+export {
+  DirectChatTransport,
+  type DirectChatTransportOptions,
+} from './ui/direct-chat-transport';
 export * from './ui-message-stream';
 export * from './upload-file';
 export * from './upload-skill';

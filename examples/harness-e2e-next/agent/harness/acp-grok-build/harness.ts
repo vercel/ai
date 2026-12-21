@@ -1,5 +1,6 @@
 import { createACP, type ACPResolveHostToolCall } from '@ai-sdk/harness-acp';
 import { createCredentialRequestTransformation } from '@ai-sdk/harness/utils';
+import { isRecord } from '@ai-sdk/provider-utils';
 import { grokBuildACPBuiltinTools } from './builtin-tools';
 
 const harnessId = 'acp-grok-build';
@@ -78,7 +79,3 @@ export const grokBuildACPHarness = createACP({
     },
   },
 });
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
-}

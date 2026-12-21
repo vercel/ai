@@ -22,6 +22,9 @@ export const googleProviderOptions = {
       description: 'Thinking budget, level, and thought output.',
     },
     cachedContent: { description: 'Cached content to use as request context.' },
+    cacheControl: {
+      description: 'Request-level context caching control.',
+    },
     structuredOutputs: {
       description: 'Whether to send the JSON response schema.',
     },
@@ -201,6 +204,38 @@ const textAndImageOutput = {
  * language model row; to add one, add a row and fill in every column.
  */
 const modelDefinitions = {
+  // Google's model page lists Google Search grounding and thinking levels
+  // (minimal, medium, high), and no function calling, structured outputs, code
+  // execution, URL context or file search. Both APIs reject thinking level low.
+  'gemini-nano-banana-3': {
+    types: ['language', 'interactions', 'image'],
+    language: {
+      documented: true,
+      image: true,
+      audio: false,
+      externalFileUrls: true,
+      objectGeneration: false,
+      googleSearch: true,
+      urlContext: false,
+      functionTools: false,
+      providerTools: 'without-file-search',
+      codeExecution: false,
+      reasoning: true,
+      thinkingLevels: ['minimal', 'medium', 'high'],
+      thinkingFormat: 'level',
+      minThinkingBudget: undefined,
+      maxThinkingBudget: 24576,
+      sampling: 'unknown',
+      penalties: 'unknown',
+      systemInstruction: 'system',
+      providerOptions: {
+        responseModalities: {
+          condition:
+            'Supports IMAGE or TEXT and IMAGE together. TEXT-only output was not confirmed; AUDIO output is not supported.',
+        },
+      },
+    },
+  },
   'gemini-nano-banana-2.1': {
     types: ['language', 'interactions', 'image'],
     language: {
@@ -323,6 +358,41 @@ const modelDefinitions = {
       codeExecution: true,
       reasoning: true,
       thinkingLevels: ['low', 'medium', 'high', 'xhigh'],
+      thinkingFormat: 'level',
+      minThinkingBudget: 0,
+      maxThinkingBudget: 24576,
+      sampling: true,
+      penalties: vertexOnly,
+      systemInstruction: 'system',
+      providerOptions: {
+        audioTimestamp: vertexOnly,
+        imageConfig: imageSizeOnly,
+      },
+    },
+  },
+  'gemini-helium': {
+    types: ['language', 'interactions'],
+    interactions: { systemInput: true },
+    language: {
+      documented: true,
+      image: true,
+      audio: true,
+      externalFileUrls: true,
+      objectGeneration: true,
+      googleSearch: true,
+      urlContext: true,
+      functionTools: [
+        'streaming',
+        'with-provider-tools',
+        'multimodal-responses',
+        'thought-signatures',
+        'with-response-schema',
+        'json-response-tool',
+      ],
+      providerTools: 'with-file-search',
+      codeExecution: true,
+      reasoning: true,
+      thinkingLevels: ['minimal', 'low', 'medium', 'high', 'xhigh'],
       thinkingFormat: 'level',
       minThinkingBudget: 0,
       maxThinkingBudget: 24576,
@@ -1633,7 +1703,12 @@ const modelDefinitions = {
   'gemini-decision-1': {
     types: ['decision'],
   },
+  'gemini-decision-2': {
+    types: ['decision'],
+  },
 } as const satisfies Record<string, GoogleModelDefinition>;
+
+export type GoogleModelDefinitions = typeof modelDefinitions;
 
 type GoogleModelDefinition = {
   types: readonly string[];

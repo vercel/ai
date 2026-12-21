@@ -43,6 +43,7 @@ import {
 } from './anthropic-api';
 import {
   anthropicFilePartProviderOptions,
+  anthropicToolResultProviderOptions,
   anthropicSystemMessageProviderOptions,
 } from './anthropic-language-model-options';
 import { CacheControlValidator } from './get-cache-control';
@@ -70,7 +71,7 @@ function extractErrorValue(value: unknown): { errorCode?: string } {
     if (typeof value === 'string') {
       return secureJsonParse(value);
     } else if (typeof value === 'object' && value !== null) {
-      return value as { errorCode?: string };
+      return value;
     }
   } catch {
     const extractedErrorCode = (value as Record<string, unknown>)?.errorCode;
@@ -92,12 +93,15 @@ export type AnthropicMediaPartConverter = (
   | undefined
 >;
 
-// The computer use tools cannot be defined in a message (the API rejects
-// them), they must be declared in `tools` and added by reference.
-function isComputerTool(
+// Computer use and wait must be declared in `tools` and added by reference.
+function requiresToolReference(
   tool: LanguageModelV4FunctionTool | LanguageModelV4ProviderTool,
 ): boolean {
-  return tool.type === 'provider' && tool.id.startsWith('anthropic.computer_');
+  return (
+    tool.type === 'provider' &&
+    (tool.id.startsWith('anthropic.computer_') ||
+      tool.id === 'anthropic.wait_20261101')
+  );
 }
 
 /**
@@ -129,7 +133,7 @@ export async function getInlineToolsFromPrompt(
           | LanguageModelV4FunctionTool
           | LanguageModelV4ProviderTool;
 
-        if (!isComputerTool(tool)) {
+        if (!requiresToolReference(tool)) {
           inlineTools.push(tool);
         }
       }
@@ -298,7 +302,7 @@ export async function convertToAnthropicPrompt({
                 | LanguageModelV4FunctionTool
                 | LanguageModelV4ProviderTool;
 
-              if (isComputerTool(tool)) {
+              if (requiresToolReference(tool)) {
                 warnings.push({
                   type: 'other',
                   message:
@@ -877,15 +881,24 @@ export async function convertToAnthropicPrompt({
                   toolsetNames,
                 });
 
+                const status = (
+                  await parseProviderOptions({
+                    provider: 'anthropic',
+                    providerOptions: part.providerOptions,
+                    schema: anthropicToolResultProviderOptions,
+                  })
+                )?.status;
+                const isError =
+                  output.type === 'error-text' || output.type === 'error-json';
                 anthropicContent.push({
                   type: 'tool_result',
                   tool_use_id: part.toolCallId,
                   ...(toolsetName != null && { toolset_name: toolsetName }),
                   content: contentValue,
-                  is_error:
-                    output.type === 'error-text' || output.type === 'error-json'
-                      ? true
-                      : undefined,
+                  // The API rejects status and is_error together, even is_error: false.
+                  ...(status != null
+                    ? { status: isError ? 'failed' : status }
+                    : { is_error: isError || undefined }),
                   cache_control: cacheControl,
                 });
               }

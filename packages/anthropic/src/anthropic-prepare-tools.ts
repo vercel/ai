@@ -5,6 +5,7 @@ import {
 } from '@ai-sdk/provider';
 import type { AnthropicTool, AnthropicToolChoice } from './anthropic-api';
 import { CacheControlValidator } from './get-cache-control';
+import { wait_20261101ArgsSchema } from './tool/wait_20261101';
 import { advisor_20260301ArgsSchema } from './tool/advisor_20260301';
 import { computerToolset_20260801ArgsSchema } from './tool/computer-toolset_20260801';
 import { textEditor_20250728ArgsSchema } from './tool/text-editor_20250728';
@@ -155,6 +156,18 @@ export async function prepareTools({
         // so cache_control cannot be set on them. The Anthropic API supports caching all tools,
         // but the SDK would need to be updated to expose providerOptions on provider-defined tools.
         switch (tool.id) {
+          case 'anthropic.wait_20261101': {
+            const args = await validateTypes({
+              value: tool.args,
+              schema: wait_20261101ArgsSchema,
+            });
+            anthropicTools.push({
+              type: 'wait_20261101',
+              name: 'wait',
+              max_wait_seconds: args.maxWaitSeconds,
+            });
+            break;
+          }
           case 'anthropic.code_execution_20250522': {
             betas.add('code-execution-2025-05-22');
             anthropicTools.push({
@@ -322,6 +335,9 @@ export async function prepareTools({
               max_uses: args.maxUses,
               allowed_domains: args.allowedDomains,
               blocked_domains: args.blockedDomains,
+              ...(args.allowedCallers !== undefined && {
+                allowed_callers: args.allowedCallers,
+              }),
               citations: args.citations,
               max_content_tokens: args.maxContentTokens,
               cache_control: undefined,
@@ -340,6 +356,9 @@ export async function prepareTools({
               max_uses: args.maxUses,
               allowed_domains: args.allowedDomains,
               blocked_domains: args.blockedDomains,
+              ...(args.allowedCallers !== undefined && {
+                allowed_callers: args.allowedCallers,
+              }),
               citations: args.citations,
               max_content_tokens: args.maxContentTokens,
               cache_control: undefined,
@@ -357,6 +376,9 @@ export async function prepareTools({
               max_uses: args.maxUses,
               allowed_domains: args.allowedDomains,
               blocked_domains: args.blockedDomains,
+              ...(args.allowedCallers !== undefined && {
+                allowed_callers: args.allowedCallers,
+              }),
               citations: args.citations,
               max_content_tokens: args.maxContentTokens,
               use_cache: args.useCache,
@@ -376,6 +398,9 @@ export async function prepareTools({
               max_uses: args.maxUses,
               allowed_domains: args.allowedDomains,
               blocked_domains: args.blockedDomains,
+              ...(args.allowedCallers !== undefined && {
+                allowed_callers: args.allowedCallers,
+              }),
               user_location: args.userLocation,
               cache_control: undefined,
             });
@@ -393,6 +418,9 @@ export async function prepareTools({
               max_uses: args.maxUses,
               allowed_domains: args.allowedDomains,
               blocked_domains: args.blockedDomains,
+              ...(args.allowedCallers !== undefined && {
+                allowed_callers: args.allowedCallers,
+              }),
               user_location: args.userLocation,
               cache_control: undefined,
             });
@@ -409,6 +437,9 @@ export async function prepareTools({
               max_uses: args.maxUses,
               allowed_domains: args.allowedDomains,
               blocked_domains: args.blockedDomains,
+              ...(args.allowedCallers !== undefined && {
+                allowed_callers: args.allowedCallers,
+              }),
               user_location: args.userLocation,
               response_inclusion: args.responseInclusion,
               cache_control: undefined,

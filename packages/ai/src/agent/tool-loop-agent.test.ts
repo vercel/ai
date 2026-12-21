@@ -1364,14 +1364,11 @@ describe('ToolLoopAgent', () => {
 
   describe('onStart', () => {
     describe('generate', () => {
-      let doGenerateOptions: LanguageModelV4CallOptions | undefined;
       let mockModel: MockLanguageModelV4;
 
       beforeEach(() => {
-        doGenerateOptions = undefined;
         mockModel = new MockLanguageModelV4({
-          doGenerate: async options => {
-            doGenerateOptions = options;
+          doGenerate: async () => {
             return {
               content: [{ type: 'text', text: 'reply' }],
               finishReason: { unified: 'stop', raw: 'stop' },

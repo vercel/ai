@@ -17,6 +17,8 @@ import { streamText } from '../generate-text/stream-text';
 import type { StreamTextResult } from '../generate-text/stream-text-result';
 import type { Steering } from '../generate-text/steering';
 import type { Prompt } from '../prompt';
+import type { LanguageModel } from '../types/language-model';
+import type { LanguageModelProviderOptionsInput } from '../types/language-model-provider-options';
 import { isCausedByAbort } from '../util/is-caused-by-abort';
 import { mergeCallbacks } from '../util/merge-callbacks';
 import { notify } from '../util/notify';
@@ -39,18 +41,7 @@ export interface ToolLoopAgentCallExtensions {
   experimental_steering?: Steering;
 }
 
-/**
- * A tool loop agent is an agent that runs tools in a loop. In each step,
- * it calls the LLM, and if there are tool calls, it executes the tools
- * and calls the LLM again in a new step with the tool results.
- *
- * The loop continues until:
- * - A finish reasoning other than tool-calls is returned, or
- * - A tool that is invoked does not have an execute function, or
- * - A tool call needs approval via `toolApproval` or tool-level `needsApproval`, or
- * - A stop condition is met (default stop condition is isStepCount(20))
- */
-export class ToolLoopAgent<
+class ToolLoopAgent<
   CALL_OPTIONS = never,
   TOOLS extends ToolSet = {},
   RUNTIME_CONTEXT extends Context = Context,
@@ -287,7 +278,7 @@ export class ToolLoopAgent<
         ...preparedCall,
         ...callbackArgs,
         headers: this.agentHeaders(preparedCall),
-      } as unknown as Parameters<typeof generate>[0]);
+      });
     } catch (error) {
       // generateText has no onError option, so report the error before it is
       // thrown. Aborts (with any reason) and timeouts are not reported, like in
@@ -375,3 +366,47 @@ export class ToolLoopAgent<
     });
   }
 }
+
+/**
+ * A tool loop agent is an agent that runs tools in a loop. In each step,
+ * it calls the LLM, and if there are tool calls, it executes the tools
+ * and calls the LLM again in a new step with the tool results.
+ *
+ * The loop continues until:
+ * - A finish reasoning other than tool-calls is returned, or
+ * - A tool that is invoked does not have an execute function, or
+ * - A tool call needs approval via `toolApproval` or tool-level `needsApproval`, or
+ * - A stop condition is met (default stop condition is isStepCount(20))
+ */
+interface ModelAwareToolLoopAgent<
+  CALL_OPTIONS = never,
+  TOOLS extends ToolSet = {},
+  RUNTIME_CONTEXT extends Context = Context,
+  OUTPUT extends Output = never,
+> extends ToolLoopAgent<CALL_OPTIONS, TOOLS, RUNTIME_CONTEXT, OUTPUT> {}
+
+// The constructor checks `providerOptions` against the model. The model is a
+// type parameter of the constructor and not of the class, so that it does not
+// become part of every agent's type.
+const ModelAwareToolLoopAgent = ToolLoopAgent as {
+  new <
+    CALL_OPTIONS = never,
+    TOOLS extends ToolSet = {},
+    RUNTIME_CONTEXT extends Context = Context,
+    OUTPUT extends Output = never,
+    MODEL extends LanguageModel = LanguageModel,
+    const OPTIONS extends LanguageModelProviderOptionsInput<MODEL, OPTIONS> =
+      LanguageModelProviderOptionsInput<MODEL, never>,
+  >(
+    settings: ToolLoopAgentSettings<
+      CALL_OPTIONS,
+      TOOLS,
+      RUNTIME_CONTEXT,
+      OUTPUT,
+      MODEL,
+      OPTIONS
+    >,
+  ): ModelAwareToolLoopAgent<CALL_OPTIONS, TOOLS, RUNTIME_CONTEXT, OUTPUT>;
+};
+
+export { ModelAwareToolLoopAgent as ToolLoopAgent };

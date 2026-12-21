@@ -3,7 +3,6 @@ import {
   InvalidResponseDataError,
   Experimental_ExtractionRefusalError as ExtractionRefusalError,
   Experimental_ExtractionUnsupportedFieldTypeError as ExtractionUnsupportedFieldTypeError,
-  type Experimental_ExtractionModelV4Answer as ExtractionAnswer,
   type Experimental_ExtractionModelV4Field as ExtractionField,
   type Experimental_ExtractionModelV4Result as ExtractionModelV4Result,
 } from '@ai-sdk/provider';
@@ -261,7 +260,7 @@ it('accepts null values for fields the state does not contain', async () => {
   const empty = Object.fromEntries(
     Object.entries(fields).map(([id, field]) => [
       id,
-      { type: field.type, value: null } as ExtractionAnswer,
+      { type: field.type, value: null },
     ]),
   );
   const result = await extract({

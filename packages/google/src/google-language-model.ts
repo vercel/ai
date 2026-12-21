@@ -62,10 +62,7 @@ import {
 import { getGoogleLanguageModelEntry } from './google-model-catalog';
 import type { GoogleProviderMetadata } from './google-prompt';
 import { prepareTools } from './google-prepare-tools';
-import {
-  GoogleJSONAccumulator,
-  type PartialArg,
-} from './google-json-accumulator';
+import { GoogleJSONAccumulator } from './google-json-accumulator';
 import { mapGoogleFinishReason } from './map-google-finish-reason';
 
 const configurableSafetySettingCategories = [
@@ -439,6 +436,9 @@ export class GoogleLanguageModel implements LanguageModelV4 {
         tools: googleTools,
         toolConfig,
         cachedContent: googleOptions?.cachedContent,
+        ...(googleOptions?.cacheControl != null && {
+          cacheControl: googleOptions.cacheControl,
+        }),
         labels: googleOptions?.labels,
         serviceTier: bodyServiceTier,
         ...(googleOptions?.continuationToken != null && {
@@ -1403,8 +1403,7 @@ export class GoogleLanguageModel implements LanguageModelV4 {
                       });
 
                       if (part.functionCall.partialArgs != null) {
-                        const partialArgs = part.functionCall
-                          .partialArgs as PartialArg[];
+                        const partialArgs = part.functionCall.partialArgs;
                         const { textDelta } =
                           accumulator.processPartialArgs(partialArgs);
                         if (textDelta.length > 0) {
@@ -1430,8 +1429,7 @@ export class GoogleLanguageModel implements LanguageModelV4 {
                         activeStreamingToolCalls[
                           activeStreamingToolCalls.length - 1
                         ];
-                      const partialArgs = part.functionCall
-                        .partialArgs as PartialArg[];
+                      const partialArgs = part.functionCall.partialArgs;
                       const { textDelta } =
                         active.accumulator.processPartialArgs(partialArgs);
                       if (textDelta.length > 0) {

@@ -25,7 +25,7 @@ export function togetheraiModelCapabilities(
     endpoints: {
       language: endpoints.filter(
         endpoint => endpoint === 'chat' || endpoint === 'completion',
-      ) as ('chat' | 'completion')[],
+      ),
     },
   });
 

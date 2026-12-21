@@ -1,5 +1,124 @@
 # @ai-sdk/google
 
+## 4.0.147
+
+### Patch Changes
+
+- Updated dependencies [645ac88]
+- Updated dependencies [e281018]
+  - @ai-sdk/provider-utils@5.0.97
+
+## 4.0.146
+
+### Patch Changes
+
+- 86e3054: Add Gemini Helium with minimal through xhigh thinking levels and support automatic video processing in the Google APIs.
+
+## 4.0.145
+
+### Patch Changes
+
+- ac1553b: feat(google): support request-level `cacheControl` provider option
+- Updated dependencies [d4d07c1]
+- Updated dependencies [38a108e]
+  - @ai-sdk/provider-utils@5.0.96
+
+## 4.0.144
+
+### Patch Changes
+
+- afb8e01: feat(google): add Gemini Live Interactions API realtime model for `gemini-live-1` and `gemini-live-duplex-1`
+
+  `google.experimental_realtime(modelId, { api: 'interactions' })` returns a server-side WebSocket realtime model for the Gemini Live Interactions API. It defaults to turn-based conversations (`gemini-live-1`); pass `conversation: 'continuous'` for full-duplex conversations (`gemini-live-duplex-1`). Without `api: 'interactions'`, the factory still returns the Gemini Live API model.
+
+- afb8e01: feat(realtime): add `input-video-append` client event for streaming video frames to realtime models
+
+  The Google realtime model sends frames as Gemini Live realtime video input. OpenAI and xAI realtime models drop video frames, and other realtime models reject them as unsupported.
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - @ai-sdk/provider-utils@5.0.95
+
+## 4.0.143
+
+### Patch Changes
+
+- 688b0f5: feat(google): support `mediaProcessing` (`'AGENTIC' | 'STATIC'`) on `GoogleFilePartOptions` for GenerateContent video parts
+
+## 4.0.142
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [ea7d695]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+
+## 4.0.141
+
+### Patch Changes
+
+- 7181458: feat(provider/google): add gemini-decision-2 decision model support
+- 2006f96: feat(provider/google-vertex): add decision model support for `gemini-decision-2`
+
+## 4.0.140
+
+### Patch Changes
+
+- 7ea020b: fix(provider/google): include the Decisions API error message in errors thrown by decision models
+- 084b1f1: feat(provider/google): add visual resolution options for decision models
+- 7827ef1: Add model-aware typed `providerOptions` across all model types for Tier 1 providers (OpenAI, Anthropic, Google, xAI).
+- Updated dependencies [0aa9b3f]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/provider-utils@5.0.93
+
+## 4.0.139
+
+### Patch Changes
+
+- 958a7bf: refactor: consolidate duplicate `isRecord` type guards
+- Updated dependencies [9ac8756]
+  - @ai-sdk/provider-utils@5.0.92
+
+## 4.0.138
+
+### Patch Changes
+
+- c04b754: fix(google): replay provider-executed built-in tool calls and results with signatures in Interactions API
+
+## 4.0.137
+
+### Patch Changes
+
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/provider-utils@5.0.91
+
+## 4.0.136
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+
+## 4.0.135
+
+### Patch Changes
+
+- a0e23c4: feat(google): add Gemini Nano Banana 3
+
+  - Add `gemini-nano-banana-3` to the Google model catalog for language, Interactions and image models, with its thinking levels (`minimal`, `medium`, `high`), so `reasoning: 'low'` maps to `minimal` instead of sending a level the model rejects.
+  - Interactions: `background` and `imageSize: '8K'` on `responseFormat` image entries, `imageTask` (`'upscale'`, `'svg_layering'`), and a `referenceType` file option (`'base_image'`, `'mask'`) for mask-constrained edits.
+  - GenerateContent: `imageConfig.background`, `imageConfig.task` and `imageConfig.imageSize: '8K'`, and an `imageMetadata.referenceType` file option.
+
+## 4.0.134
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [4c55494]
+  - @ai-sdk/provider-utils@5.0.89
+
 ## 4.0.133
 
 ### Patch Changes

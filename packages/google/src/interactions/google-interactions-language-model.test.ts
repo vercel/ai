@@ -963,6 +963,31 @@ describe('GoogleInteractionsLanguageModel.doGenerate', () => {
       expect(result.warnings).toEqual([]);
     });
 
+    it('sends an 8K image size, the image background and the image task', async () => {
+      const result = await model.doGenerate({
+        prompt: TEST_PROMPT,
+        providerOptions: {
+          google: {
+            responseFormat: [
+              { type: 'image', imageSize: '8K', background: 'transparent' },
+            ],
+            imageTask: 'svg_layering',
+          },
+        },
+      });
+      const body = (await server.calls[0].requestBodyJson) as {
+        response_format?: unknown;
+        generation_config?: unknown;
+      };
+      expect(body.response_format).toEqual([
+        { type: 'image', image_size: '8K', background: 'transparent' },
+      ]);
+      expect(body.generation_config).toEqual({
+        image_config: { task: 'svg_layering' },
+      });
+      expect(result.warnings).toEqual([]);
+    });
+
     it('maps top-level reasoning to the Hydrogen thinking level', async () => {
       const result = await provider
         .interactions('gemini-4-hydrogen')
@@ -975,6 +1000,27 @@ describe('GoogleInteractionsLanguageModel.doGenerate', () => {
         generation_config: { thinking_level: 'xhigh' },
       });
       expect(result.warnings).toEqual([]);
+    });
+
+    it('maps low reasoning to minimal for Gemini Nano Banana 3', async () => {
+      const result = await provider
+        .interactions('gemini-nano-banana-3')
+        .doGenerate({
+          prompt: TEST_PROMPT,
+          reasoning: 'low',
+        });
+
+      expect(await server.calls[0].requestBodyJson).toMatchObject({
+        generation_config: { thinking_level: 'minimal' },
+      });
+      expect(result.warnings).toEqual([
+        {
+          type: 'compatibility',
+          feature: 'reasoning',
+          details:
+            'reasoning "low" is not directly supported by this model. mapped to effort "minimal".',
+        },
+      ]);
     });
 
     it('warns and falls back for unsupported reasoning levels', async () => {
@@ -996,21 +1042,34 @@ describe('GoogleInteractionsLanguageModel.doGenerate', () => {
       ]);
     });
 
-    it.each(['gemini-4-hydrogen', 'gemini-4-hydrogen-001', 'gemini-4-neon'])(
-      'passes the xhigh thinking level for %s',
-      async modelId => {
-        const result = await provider.interactions(modelId).doGenerate({
-          prompt: TEST_PROMPT,
-          providerOptions: { google: { thinkingLevel: 'xhigh' } },
-        });
+    it('preserves minimal reasoning for Helium', async () => {
+      const result = await provider.interactions('gemini-helium').doGenerate({
+        prompt: TEST_PROMPT,
+        reasoning: 'minimal',
+      });
+      expect(await server.calls[0].requestBodyJson).toMatchObject({
+        generation_config: { thinking_level: 'minimal' },
+      });
+      expect(result.warnings).toEqual([]);
+    });
 
-        expect(await server.calls[0].requestBodyJson).toMatchObject({
-          model: modelId,
-          generation_config: { thinking_level: 'xhigh' },
-        });
-        expect(result.warnings).toEqual([]);
-      },
-    );
+    it.each([
+      'gemini-4-hydrogen',
+      'gemini-4-hydrogen-001',
+      'gemini-4-neon',
+      'gemini-helium',
+    ])('passes the xhigh thinking level for %s', async modelId => {
+      const result = await provider.interactions(modelId).doGenerate({
+        prompt: TEST_PROMPT,
+        providerOptions: { google: { thinkingLevel: 'xhigh' } },
+      });
+
+      expect(await server.calls[0].requestBodyJson).toMatchObject({
+        model: modelId,
+        generation_config: { thinking_level: 'xhigh' },
+      });
+      expect(result.warnings).toEqual([]);
+    });
 
     it('forwards topK and warns for unsupported penalties', async () => {
       const result = await model.doGenerate({

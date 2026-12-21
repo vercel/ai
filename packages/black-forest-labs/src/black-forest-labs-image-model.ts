@@ -383,7 +383,7 @@ export class BlackForestLabsImageModel implements ImageModelV4 {
       n: 1,
       headers,
       abortSignal,
-    } as Parameters<ImageModelV4['doGenerate']>[0]);
+    });
 
     const currentDate = this.config._internal?.currentDate?.() ?? new Date();
     const getHeaders = async () =>

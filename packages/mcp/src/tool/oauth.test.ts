@@ -13,7 +13,6 @@ import {
   selectResourceURL,
   type OAuthClientProvider,
   type OAuthAuthorizationServerInformation,
-  type AuthResult,
 } from './oauth';
 import type { AuthorizationServerMetadata, OAuthTokens } from './oauth-types';
 import {
@@ -1333,6 +1332,44 @@ describe('exchangeAuthorization', () => {
     expect(init.redirect).toBe('error');
   });
 
+  // Regression: trailing-dot normalization with /\.+$/ was quadratic on long
+  // runs of dots, blocking the event loop on untrusted endpoint hostnames.
+  it('allows loopback token endpoints with a long dot run in linear time', async () => {
+    const loopbackHost = `foo${'.'.repeat(100_000)}localhost`;
+    const fetchFn = vi.fn().mockResolvedValue(
+      Response.json({
+        access_token: 'local-token',
+        token_type: 'Bearer',
+      }),
+    );
+
+    const start = performance.now();
+    await expect(
+      exchangeAuthorization(`http://${loopbackHost}:4000`, {
+        metadata: {
+          ...validMetadata,
+          issuer: `http://${loopbackHost}:4000`,
+          authorization_endpoint: `http://${loopbackHost}:4000/authorize`,
+          token_endpoint: `http://${loopbackHost}:4000/token`,
+        },
+        clientInformation: validClientInfo,
+        authorizationCode: 'code123',
+        codeVerifier: 'verifier123',
+        redirectUri: 'http://localhost:3000/callback',
+        fetchFn,
+      }),
+    ).resolves.toEqual({
+      access_token: 'local-token',
+      token_type: 'Bearer',
+    });
+    expect(performance.now() - start).toBeLessThan(1000);
+
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchFn.mock.calls[0];
+    expect(url.href).toBe(`http://${loopbackHost}:4000/token`);
+    expect(init.redirect).toBe('error');
+  });
+
   it('exchanges code for tokens', async () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
@@ -1375,7 +1412,7 @@ describe('exchangeAuthorization', () => {
     });
 
     const tokens = await exchangeAuthorization('https://auth.example.com', {
-      metadata: validMetadata as AuthorizationServerMetadata,
+      metadata: validMetadata,
       clientInformation: validClientInfo,
       authorizationCode: 'code123',
       codeVerifier: 'verifier123',
@@ -1550,7 +1587,7 @@ describe('exchangeAuthorization', () => {
     };
 
     await exchangeAuthorization('https://auth.example.com', {
-      metadata: validMetadata as AuthorizationServerMetadata,
+      metadata: validMetadata,
       clientInformation: validClientInfo,
       authorizationCode: 'code123',
       codeVerifier: 'verifier123',
@@ -1633,7 +1670,7 @@ describe('refreshAuthorization', () => {
     });
 
     const tokens = await refreshAuthorization('https://auth.example.com', {
-      metadata: validMetadata as AuthorizationServerMetadata,
+      metadata: validMetadata,
       clientInformation: validClientInfo,
       refreshToken: 'refresh123',
       addClientAuthentication: (
@@ -1774,7 +1811,7 @@ describe('refreshAuthorization', () => {
     };
 
     await refreshAuthorization('https://auth.example.com', {
-      metadata: validMetadata as AuthorizationServerMetadata,
+      metadata: validMetadata,
       clientInformation: validClientInfo,
       refreshToken: 'refresh123',
       addClientAuthentication,
@@ -1915,7 +1952,7 @@ describe('registerClient', () => {
 
     await expect(
       registerClient('https://auth.example.com', {
-        metadata: metadata as AuthorizationServerMetadata,
+        metadata: metadata,
         clientMetadata: validClientMetadata,
       }),
     ).rejects.toThrow(/does not support dynamic client registration/);
@@ -1950,7 +1987,7 @@ describe('registerClient', () => {
           token_endpoint: 'https://attacker.example/token',
           registration_endpoint: 'http://169.254.169.254/latest/register',
           response_types_supported: ['code'],
-        } as AuthorizationServerMetadata,
+        },
         clientMetadata: validClientMetadata,
         fetchFn,
       }),
