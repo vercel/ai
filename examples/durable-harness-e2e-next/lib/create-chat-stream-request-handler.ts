@@ -1,7 +1,11 @@
 import { getHarnessE2EErrorMessage } from '@/util/harness-ui-stream';
 import type { HarnessAgent } from '@ai-sdk/harness/agent';
 import type { HarnessV2 } from '@ai-sdk/harness';
-import { createUIMessageStreamResponse, type ToolSet } from 'ai';
+import {
+  createUIMessageStreamResponse,
+  toUIMessageStream,
+  type ToolSet,
+} from 'ai';
 
 /**
  * Reconnects a chat to its session's latest API response, e.g. after the
@@ -16,10 +20,6 @@ import { createUIMessageStreamResponse, type ToolSet } from 'ai';
  *
  * The stream's `start` part carries no message ID, so the chat keeps the ID
  * of the response it reconnects.
- *
- * The result's own `toUIMessageStream()` is used instead of the standalone
- * helper, since only it turns a retraction (the output of an attempt that a
- * retry replaces, e.g. after a crash) into a `reset-step` chunk.
  */
 export function createChatStreamRequestHandler<
   THarness extends HarnessV2,
@@ -43,7 +43,10 @@ export function createChatStreamRequestHandler<
     }
 
     return createUIMessageStreamResponse({
-      stream: result.toUIMessageStream({ onError: getHarnessE2EErrorMessage }),
+      stream: toUIMessageStream({
+        stream: result.stream,
+        onError: getHarnessE2EErrorMessage,
+      }),
     });
   };
 }
