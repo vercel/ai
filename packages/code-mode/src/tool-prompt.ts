@@ -238,7 +238,7 @@ function schemaToType(schema: JsonSchema): string {
 }
 
 function schemaToTypeInner(schema: JsonSchema, context: SchemaContext): string {
-  if (context.depth > MAX_SCHEMA_DEPTH || !context.canVisit()) {
+  if (!context.canVisit() || context.depth > MAX_SCHEMA_DEPTH) {
     return 'unknown';
   }
 
@@ -385,7 +385,7 @@ function sampleFromSchemaInner(
   schema: JsonSchema,
   context: SchemaContext,
 ): unknown {
-  if (context.depth > MAX_SCHEMA_DEPTH || !context.canVisit()) {
+  if (!context.canVisit() || context.depth > MAX_SCHEMA_DEPTH) {
     return null;
   }
 
