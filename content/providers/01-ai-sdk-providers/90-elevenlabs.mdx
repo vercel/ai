@@ -819,7 +819,18 @@ The provider collects these events and returns them in
 Only `diarizedTranscripts` entries carry a `segment_index`. The entity,
 redacted, and edited entries have none, and an edit can be missing, so they do
 not line up by position with the `transcript-final` parts. Match them to a
-committed transcript by its `text`.
+committed transcript by its `text`. These entries keep the `text` exactly as
+ElevenLabs sent it, while the `transcript-final` parts and `result.text` are
+trimmed, so compare trimmed text:
+
+```ts
+const editedTranscripts = ((await result.providerMetadata).elevenlabs
+  ?.editedTranscripts ?? []) as Array<{ text: string; edited_text: string }>;
+const edits = new Map(
+  editedTranscripts.map(entry => [entry.text.trim(), entry.edited_text]),
+);
+// For a `transcript-final` part: edits.get(part.text)
+```
 
 ```ts
 const result = streamTranscription({

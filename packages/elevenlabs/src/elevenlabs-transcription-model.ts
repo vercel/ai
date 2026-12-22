@@ -875,6 +875,8 @@ function createElevenLabsRealtimeTranscriptionStream({
                 text.length > 0
               ) {
                 const id = `${sessionId ?? 'session'}:${segmentIndex++}`;
+                // Entity, redacted, and edited events follow this commit too.
+                nonEmptyCommittedEventCount++;
                 finalTexts.push(text);
                 controller.enqueue({
                   type: 'transcript-final',
