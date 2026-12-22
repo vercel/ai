@@ -108,6 +108,9 @@ describe('ByteDanceVideoModel', () => {
             usage: {
               completion_tokens: 100,
             },
+            resolution: '720p',
+            ratio: '16:9',
+            duration: 5,
           },
         },
       },
@@ -477,7 +480,7 @@ describe('ByteDanceVideoModel', () => {
   });
 
   describe('providerMetadata', () => {
-    it('should include task ID, usage, and last frame URL in completed status', async () => {
+    it('should include task ID, usage, last frame URL, videos sent and rendered output', async () => {
       const model = createBasicModel();
 
       const result = await model.doGenerate({ ...defaultOptions });
@@ -490,8 +493,100 @@ describe('ByteDanceVideoModel', () => {
           },
           lastFrameUrl:
             'https://bytedance.cdn/files/video-output-last-frame.png',
+          resolvedInputs: { videoCount: 0 },
+          resolution: '720p',
+          ratio: '16:9',
+          duration: 5,
         },
       });
+    });
+
+    describe('resolvedInputs', () => {
+      type GenerateOptions = Parameters<ByteDanceVideoModel['doGenerate']>[0];
+
+      const referenceVideo = 'https://example.com/reference.mp4';
+
+      it.each<{
+        name: string;
+        overrides: Partial<GenerateOptions>;
+        videoCount: number;
+      }>([
+        {
+          name: 'a reference video',
+          overrides: {
+            providerOptions: {
+              bytedance: { referenceVideos: [referenceVideo] },
+            },
+          },
+          videoCount: 1,
+        },
+        {
+          name: 'frameImages dropping the reference video',
+          overrides: {
+            frameImages: [
+              {
+                image: { type: 'url', url: 'https://example.com/first.png' },
+                frameType: 'first_frame',
+              },
+            ],
+            providerOptions: {
+              bytedance: { referenceVideos: [referenceVideo] },
+            },
+          },
+          videoCount: 0,
+        },
+        {
+          name: 'an inputReference with a bare video media type',
+          overrides: {
+            inputReferences: [
+              { type: 'url', url: referenceVideo, mediaType: 'video' },
+            ],
+          },
+          videoCount: 1,
+        },
+        {
+          name: 'a raw content override with a video_url entry',
+          overrides: {
+            providerOptions: {
+              bytedance: {
+                content: [
+                  { type: 'text', text: prompt },
+                  {
+                    type: 'video_url',
+                    video_url: { url: referenceVideo },
+                    role: 'reference_video',
+                  },
+                ],
+              },
+            },
+          },
+          videoCount: 1,
+        },
+        {
+          name: 'a raw content override replacing the reference video',
+          overrides: {
+            providerOptions: {
+              bytedance: {
+                referenceVideos: [referenceVideo],
+                content: [{ type: 'text', text: prompt }],
+              },
+            },
+          },
+          videoCount: 0,
+        },
+      ])(
+        'should count the videos sent for $name',
+        async ({ overrides, videoCount }) => {
+          const result = await createBasicModel().doGenerate({
+            ...defaultOptions,
+            ...overrides,
+          });
+
+          expect(
+            result.providerMetadata?.bytedance?.resolvedInputs,
+          ).toStrictEqual({ videoCount });
+        },
+      );
     });
   });
 

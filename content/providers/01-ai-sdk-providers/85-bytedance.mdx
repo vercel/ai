@@ -502,6 +502,46 @@ The following provider options are available via `providerOptions.bytedance`:
   reliable operation.
 </Note>
 
+### Video Provider Metadata
+
+ByteDance video results include `providerMetadata.bytedance`:
+
+- **taskId** _string_
+
+  ID of the ModelArk generation task.
+
+- **usage** _object_
+
+  Token usage reported by the API: `completion_tokens`.
+
+- **lastFrameUrl** _string_
+
+  URL of the last frame of the generated video, when `returnLastFrame` is
+  enabled and the API returns it.
+
+- **resolution** _string_
+
+  Resolution of the rendered video (for example `720p`), when reported by the
+  API. It can differ from the requested resolution: when no resolution is sent,
+  or `null` is passed through `providerOptions`, the model renders at its
+  default.
+
+- **ratio** _string_
+
+  Aspect ratio of the rendered video, when reported by the API.
+
+- **duration** _number_
+
+  Duration of the rendered video in seconds, when reported by the API.
+
+- **resolvedInputs** _object_
+
+  The inputs in the request that was actually sent, which can differ from what
+  was passed: `frameImages` drop reference inputs, `inputReferences` replace
+  `referenceImages` and `referenceVideos`, and a raw `content` provider option
+  replaces the generated content.
+  - **videoCount** _number_ — number of video inputs (`video_url` entries) sent.
+
 ### Video Model Capabilities
 
 | Model                   | Model ID                            | Capabilities                                                                                                                   |
