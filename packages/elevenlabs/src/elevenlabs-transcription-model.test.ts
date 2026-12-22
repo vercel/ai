@@ -1521,6 +1521,69 @@ describe('doStream', () => {
     ]);
   });
 
+  it('waits for follow-up events after a timestamp-only final commit', async () => {
+    vi.useFakeTimers();
+    try {
+      const result = await createElevenLabs({
+        apiKey: 'test-api-key',
+        webSocket: MockWebSocket,
+      }).transcription('scribe_v3_live').doStream!({
+        audio: convertArrayToReadableStream([new Uint8Array([1])]),
+        inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
+        providerOptions: {
+          elevenlabs: {
+            streaming: {
+              includeTimestamps: true,
+              transcriptEdit: 'Write numbers as digits.',
+            },
+          },
+        },
+      });
+
+      let finished = false;
+      const partsPromise = convertReadableStreamToArray(result.stream).then(
+        parts => {
+          finished = true;
+          return parts;
+        },
+      );
+      const ws = MockWebSocket.instances[0];
+      ws.open();
+      ws.message({ message_type: 'session_started', session_id: 'session-1' });
+      await vi.advanceTimersByTimeAsync(0);
+      ws.message({
+        message_type: 'committed_transcript_with_timestamps',
+        text: 'I have two cats.',
+        language_code: 'en',
+        words: [{ text: 'I', start: 0, end: 0.1, type: 'word' }],
+      });
+
+      await vi.advanceTimersByTimeAsync(400);
+      expect(finished).toBe(false);
+      ws.message({
+        message_type: 'edited_transcript',
+        text: 'I have two cats.',
+        edited_text: 'I have 2 cats.',
+      });
+      await vi.advanceTimersByTimeAsync(250);
+
+      expect(finished).toBe(true);
+      expect((await partsPromise).at(-1)).toMatchObject({
+        type: 'finish',
+        text: 'I have two cats.',
+        providerMetadata: {
+          elevenlabs: {
+            editedTranscripts: [
+              { text: 'I have two cats.', edited_text: 'I have 2 cats.' },
+            ],
+          },
+        },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('drains commits received after the input ends and correlates partial IDs', async () => {
     const result = await createElevenLabs({
       apiKey: 'test-api-key',
