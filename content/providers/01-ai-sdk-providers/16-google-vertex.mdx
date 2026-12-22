@@ -229,7 +229,7 @@ const googleVertex = createGoogleVertex({
 });
 ```
 
-For Edge runtime authentication, you'll need to set these environment variables from your Google Default Application Credentials JSON file:
+For Edge runtime authentication, you'll need to set these environment variables from your Google Default Application Credentials JSON file, unless you pass `googleCredentials` or `generateAuthToken`:
 
 - `GOOGLE_CLIENT_EMAIL`
 - `GOOGLE_PRIVATE_KEY`
@@ -1840,7 +1840,7 @@ const vertexAnthropic = createVertexAnthropic({
 });
 ```
 
-For Edge runtime authentication, set these environment variables from your Google Default Application Credentials JSON file:
+For Edge runtime authentication, set these environment variables from your Google Default Application Credentials JSON file, unless you pass `googleCredentials` or `generateAuthToken`:
 
 - `GOOGLE_CLIENT_EMAIL`
 - `GOOGLE_PRIVATE_KEY`
@@ -2404,7 +2404,7 @@ const googleVertexXai = createGoogleVertexXai({
 });
 ```
 
-For Edge runtime authentication, set these environment variables:
+For Edge runtime authentication, set these environment variables, unless you pass `googleCredentials` or `generateAuthToken`:
 
 - `GOOGLE_CLIENT_EMAIL`
 - `GOOGLE_PRIVATE_KEY`
@@ -2597,7 +2597,7 @@ const vertexMaas = createVertexMaas({
 });
 ```
 
-For Edge runtime authentication, set these environment variables:
+For Edge runtime authentication, set these environment variables, unless you pass `googleCredentials` or `generateAuthToken`:
 
 - `GOOGLE_CLIENT_EMAIL`
 - `GOOGLE_PRIVATE_KEY`
