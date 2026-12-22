@@ -84,7 +84,8 @@ const nodecode = createOpenAICompatible({
 
 const result = streamText({
   model: nodecode('nodecode-cyber-v1'),
-  prompt: 'Summarize how to verify a TLS certificate chain from the command line.',
+  prompt:
+    'Summarize how to verify a TLS certificate chain from the command line.',
 });
 
 for await (const textPart of result.textStream) {
@@ -102,10 +103,10 @@ for await (const textPart of result.textStream) {
 
 Nodecode exposes the following chat model IDs through `https://api.nodecode.ai/v1/chat/completions`:
 
-| Model ID            | Description                         | Context Window |
-| ------------------- | ----------------------------------- | -------------- |
-| `nodecode-cyber-v1` | Cyber v1 (security reasoning model) | 1,048,576      |
-| `nodecode-decide-v1` | Decide v1 (classifier model)       | 32,768         |
+| Model ID             | Description                         | Context Window |
+| -------------------- | ----------------------------------- | -------------- |
+| `nodecode-cyber-v1`  | Cyber v1 (security reasoning model) | 1,048,576      |
+| `nodecode-decide-v1` | Decide v1 (classifier model)        | 32,768         |
 
 Check the public [`GET /v1/models`](https://api.nodecode.ai/v1/models) endpoint or [Nodecode pricing](https://nodecode.ai/docs/pricing) for current model IDs and limits.
 
