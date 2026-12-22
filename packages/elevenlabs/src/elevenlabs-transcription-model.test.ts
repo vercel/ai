@@ -1439,6 +1439,43 @@ describe('doStream', () => {
     ]);
   });
 
+  it('keeps the requested language when timestamps carry no language code', async () => {
+    const result = await createElevenLabs({
+      apiKey: 'test-api-key',
+      webSocket: MockWebSocket,
+    }).transcription('scribe_v3_live').doStream!({
+      audio: convertArrayToReadableStream([new Uint8Array([1])]),
+      inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
+      providerOptions: {
+        elevenlabs: {
+          languageCode: 'en',
+          streaming: { includeTimestamps: true },
+        },
+      },
+    });
+
+    const partsPromise = convertReadableStreamToArray(result.stream);
+    const ws = MockWebSocket.instances[0];
+    ws.open();
+    ws.message({ message_type: 'session_started', session_id: 'session-1' });
+    await flush();
+    ws.message({ message_type: 'committed_transcript', text: 'Hello' });
+    // Without include_language_detection, ElevenLabs sends a null language.
+    ws.message({
+      message_type: 'committed_transcript_with_timestamps',
+      text: 'Hello',
+      language_code: null,
+      words: [{ text: 'Hello', start: 0, end: 0.4, type: 'word' }],
+    });
+
+    expect((await partsPromise).at(-1)).toMatchObject({
+      type: 'finish',
+      text: 'Hello',
+      language: 'en',
+      providerMetadata: { elevenlabs: { sessionId: 'session-1' } },
+    });
+  });
+
   it('finishes with committed text when the socket closes before timestamps arrive', async () => {
     const result = await createElevenLabs({
       apiKey: 'test-api-key',

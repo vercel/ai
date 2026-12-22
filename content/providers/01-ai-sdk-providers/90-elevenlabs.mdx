@@ -758,8 +758,12 @@ When `includeLanguageDetection` is enabled, the provider requests that event
 internally, but only returns timestamp segments when `includeTimestamps` is also
 enabled. `filterBackgroundAudio` cannot be combined with either option.
 
-`result.language` is the language of the last committed transcript. With
-`includeLanguageDetection`, the language of each committed transcript is
+ElevenLabs sets the detected `language_code` on that event only with
+`includeLanguageDetection`. With `includeTimestamps` alone it is `null`, and
+`result.language` is the `languageCode` you passed, if any.
+
+With `includeLanguageDetection`, `result.language` is the language of the last
+committed transcript, and the language of each committed transcript is
 returned in `providerMetadata.elevenlabs.committedTranscriptsWithTimestamps`
 when the stream finishes, as entries with `text` and `language_code`. Use it for
 audio in more than one language. Word timing is returned as `segments`; to read
