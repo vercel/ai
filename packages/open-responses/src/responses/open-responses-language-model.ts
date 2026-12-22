@@ -1236,8 +1236,10 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
                     return 0;
                   }
                   let offset = 0;
-                  for (let i = 0; i < contentIndex; i++) {
-                    offset += lengths.get(i) ?? 0;
+                  for (const [index, length] of lengths) {
+                    if (index < contentIndex) {
+                      offset += length;
+                    }
                   }
                   return offset;
                 };

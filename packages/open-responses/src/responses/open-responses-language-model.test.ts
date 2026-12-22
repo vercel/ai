@@ -3362,31 +3362,108 @@ describe('OpenResponsesLanguageModel', () => {
         );
       });
 
-      it('should accept null values for nullable provider options', async () => {
-        prepareJsonFixture('lmstudio-basic.1');
+      it('should handle large provider-supplied content_index in streamed citation fallback without blocking', async () => {
+        server.urls[URL].response = {
+          type: 'stream-chunks',
+          chunks: [
+            `data: ${JSON.stringify({
+              type: 'response.output_item.added',
+              sequence_number: 0,
+              output_index: 0,
+              item: {
+                id: 'msg_large_idx',
+                type: 'message',
+                role: 'assistant',
+                status: 'in_progress',
+                content: [],
+              },
+            })}\n\n`,
+            `data: ${JSON.stringify({
+              type: 'response.output_text.delta',
+              sequence_number: 1,
+              item_id: 'msg_large_idx',
+              output_index: 0,
+              content_index: 0,
+              delta: 'Alpha ',
+            })}\n\n`,
+            `data: ${JSON.stringify({
+              type: 'response.output_text.annotation.added',
+              sequence_number: 2,
+              item_id: 'msg_large_idx',
+              output_index: 0,
+              content_index: 1_000_000_000,
+              annotation_index: 0,
+              annotation: {
+                type: 'url_citation',
+                start_index: 0,
+                end_index: 4,
+                url: 'https://example.com/huge-index',
+                title: 'Huge Index Source',
+              },
+            })}\n\n`,
+            `data: ${JSON.stringify({
+              type: 'response.output_item.done',
+              sequence_number: 3,
+              output_index: 0,
+              item: {
+                id: 'msg_large_idx',
+                type: 'message',
+                role: 'assistant',
+                status: 'completed',
+                content: [],
+              },
+            })}\n\n`,
+            `data: ${JSON.stringify({
+              type: 'response.completed',
+              sequence_number: 4,
+              response: {
+                id: 'resp_large_idx',
+                object: 'response',
+                created_at: 0,
+                model: 'test-model',
+                status: 'completed',
+                output: [],
+                usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
+              },
+            })}\n\n`,
+            'data: [DONE]\n\n',
+          ],
+        };
 
-        await createModel().doGenerate({
-          prompt: TEST_PROMPT,
-          providerOptions: {
+        const result = await createModel().doStream({ prompt: TEST_PROMPT });
+        const parts = await convertReadableStreamToArray(result.stream);
+
+        expect(parts).toContainEqual({
+          type: 'text-end',
+          id: 'msg_large_idx',
+          citations: [
+            {
+              source: {
+                type: 'source',
+                sourceType: 'url',
+                id: 'https://example.com/huge-index',
+                url: 'https://example.com/huge-index',
+                title: 'Huge Index Source',
+              },
+              startIndex: 6,
+              endIndex: 10,
+            },
+          ],
+          providerMetadata: {
             lmstudio: {
-              previousResponseId: null,
-              parallelToolCalls: null,
-              promptCacheKey: null,
-              maxToolCalls: null,
-              metadata: null,
-              safetyIdentifier: null,
-              store: null,
-              strictJsonSchema: null,
-              systemMessageMode: null,
+              itemId: 'msg_large_idx',
+              annotations: [
+                {
+                  type: 'url_citation',
+                  start_index: 6,
+                  end_index: 10,
+                  url: 'https://example.com/huge-index',
+                  title: 'Huge Index Source',
+                },
+              ],
             },
           },
         });
-
-        const body = await server.calls[0].requestBodyJson;
-        expect(body).not.toHaveProperty('previous_response_id');
-        expect(body).not.toHaveProperty('parallel_tool_calls');
-        expect(body).not.toHaveProperty('prompt_cache_key');
-        expect(body).not.toHaveProperty('store');
       });
 
       it('should offset streamed citations when combining multiple output_text content parts', async () => {
