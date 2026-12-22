@@ -6,7 +6,6 @@ import {
 } from '@/util/harness-resume-store';
 import {
   convertToModelMessages,
-  createUIMessageStream,
   createUIMessageStreamResponse,
   toUIMessageStream,
   type UIMessage,
@@ -24,34 +23,27 @@ export async function POST(request: Request) {
   const chatId = body.id;
   const messages = await convertToModelMessages(body.messages);
 
+  const { session } = await resumeOrCreateV2Session({
+    agent: mcpContext7FxHarnessAgent,
+    chatId,
+  });
+
+  const result = await mcpContext7FxHarnessAgent.stream({
+    session,
+    messages,
+  });
+
   return createUIMessageStreamResponse({
-    stream: createUIMessageStream({
-      execute: async ({ writer }) => {
-        const { session } = await resumeOrCreateV2Session({
+    stream: toUIMessageStream({
+      stream: result.stream,
+      onError: getHarnessE2EErrorMessage,
+      originalMessages: body.messages,
+      onEnd: () =>
+        detachAndPersist({
           agent: mcpContext7FxHarnessAgent,
           chatId,
-        });
-
-        const result = await mcpContext7FxHarnessAgent.stream({
           session,
-          messages,
-        });
-
-        writer.merge(
-          toUIMessageStream({
-            stream: result.stream,
-            onError: getHarnessE2EErrorMessage,
-            originalMessages: body.messages,
-            onFinish: () =>
-              detachAndPersist({
-                agent: mcpContext7FxHarnessAgent,
-                chatId,
-                session,
-              }),
-          }),
-        );
-      },
-      onError: getHarnessE2EErrorMessage,
+        }),
     }),
   });
 }

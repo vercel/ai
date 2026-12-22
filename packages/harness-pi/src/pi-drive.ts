@@ -2,6 +2,7 @@ import {
   createEmptyHarnessV2Usage,
   HARNESS_V2_QUESTIONS_TOOL_NAME,
   HarnessCancellationError,
+  HarnessCapabilityUnsupportedError,
   HarnessEffectError,
   HARNESS_V2_QUESTIONS_TOOL,
   harnessV2QuestionsToolInputSchema,
@@ -24,6 +25,7 @@ import {
   mergeSkillsV2,
   readWorkDirInstructionsV2,
   readWorkDirSkillsV2,
+  type HarnessPromptContentPart,
   type HarnessReasoningLevelV2,
 } from '@ai-sdk/harness/utils';
 import type { JSONSchema7 } from '@ai-sdk/provider';
@@ -118,6 +120,28 @@ const CANCELLED_FINISH_REASON: HarnessV2FinishReason = {
 };
 
 /**
+ * Converts a normalized harness prompt content part into a Pi content block.
+ */
+function toPiContentPart(
+  part: HarnessPromptContentPart,
+):
+  | { type: 'text'; text: string }
+  | { type: 'image'; data: string; mimeType: string } {
+  switch (part.type) {
+    case 'text':
+      return { type: 'text', text: part.text };
+    case 'image':
+      return { type: 'image', data: part.data, mimeType: part.mediaType };
+    case 'image-url':
+      throw new HarnessCapabilityUnsupportedError({
+        harnessId: 'pi',
+        message:
+          "Harness 'pi' does not support remote image URLs in user messages. Pass inline images as bytes, base64 strings, or data URLs.",
+      });
+  }
+}
+
+/**
  * Converts a prompt's user message into a Pi user message. Text parts become
  * Pi text content, and image parts and image file parts become Pi image
  * content, in their original order. Images must be inline (bytes, base64 or a
@@ -142,11 +166,7 @@ export function toPiUserMessage(options: {
   }
   return {
     role: 'user',
-    content: content.map(part =>
-      part.type === 'text'
-        ? { type: 'text', text: part.text }
-        : { type: 'image', data: part.data, mimeType: part.mediaType },
-    ),
+    content: content.map(toPiContentPart),
     timestamp,
   };
 }
@@ -189,11 +209,7 @@ function toMergedPiUserMessage(options: {
       parts.push({ type: 'text', text: content });
     } else {
       for (const part of content) {
-        parts.push(
-          part.type === 'text'
-            ? { type: 'text', text: part.text }
-            : { type: 'image', data: part.data, mimeType: part.mediaType },
-        );
+        parts.push(toPiContentPart(part));
       }
     }
   }
@@ -705,10 +721,12 @@ export class PiDrive {
       }
     }
 
-    const [initialSkills, workDirResources] = await Promise.all([
-      this.hydrateSkills({ settings: initialSettings }),
-      this.loadWorkDirTrustResources(),
-    ]);
+    const [initialSkills, workDirResources] = restored.resume
+      ? await Promise.all([
+          this.hydrateSkills({ settings: initialSettings }),
+          this.loadWorkDirTrustResources(),
+        ])
+      : [[], { projectContextFiles: [], skills: [] }];
     const mergedInitialSkills = mergeSkillsV2({
       configured: initialSkills,
       workDir: workDirResources.skills,
@@ -779,6 +797,25 @@ export class PiDrive {
     for (const prompt of prompts) {
       this.given.add(prompt.id);
     }
+    const submissionIds = prompts.map(prompt => prompt.id);
+    const delivery = await this.guard(
+      this.context.effect({
+        key: `turn:${prompts.at(-1)!.id}`,
+        name: 'turn',
+        replay: 'safe',
+        input: {
+          submissionIds,
+          firstModelOrdinal: this.turnFirstOrdinal,
+        },
+        deliveredSubmissionIds: submissionIds,
+        fn: async () => null,
+      }),
+    );
+    if (delivery.type === 'error') throw new Error(delivery.error.message);
+    if (delivery.type === 'interrupted') {
+      if (!this.turnCancelled) this.halt();
+      return;
+    }
     if (!(await this.prepareMcp({ prompts }))) return;
     const message = toMergedPiUserMessage({
       messages: prompts.map(prompt => prompt.message),
@@ -789,6 +826,7 @@ export class PiDrive {
       this.hydrateSkills({ settings }),
       this.loadWorkDirTrustResources(),
     ]);
+    if (this.halted || this.turnCancelled) return;
     const mergedSkills = mergeSkillsV2({
       configured: hydratedSkills,
       workDir: workDirResources.skills,
@@ -811,12 +849,6 @@ export class PiDrive {
     });
     this.pendingReasoningWarnings = reasoningWarnings;
     agent.state.tools = this.createAgentTools({ settings });
-    if (Object.keys(settings.mcpServers ?? {}).length === 0) {
-      this.handed.push({
-        ids: prompts.map(prompt => prompt.id),
-        message,
-      });
-    }
     await agent.prompt(message);
   }
 
@@ -859,7 +891,6 @@ export class PiDrive {
           submissionIds,
           firstModelOrdinal: this.turnFirstOrdinal,
         },
-        deliveredSubmissionIds: submissionIds,
         fn: ({ abortSignal }) =>
           this.translateCancel(() =>
             runtime.discover({
@@ -944,6 +975,20 @@ export class PiDrive {
   private setSystemPrompt(options: { systemPrompt: string }): void {
     const agent = this.agent!;
     if (agent.state.systemPrompt === options.systemPrompt) return;
+    if (
+      agent.state.messages.length === 0 ||
+      (agent.state.messages.length === 1 &&
+        agent.state.messages[0].role === 'system')
+    ) {
+      agent.state.messages = [
+        {
+          role: 'system',
+          content: options.systemPrompt,
+          timestamp: Date.now(),
+        },
+      ];
+      return;
+    }
     agent.state.messages = [
       ...agent.state.messages,
       {

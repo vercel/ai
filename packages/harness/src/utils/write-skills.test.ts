@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Experimental_SandboxSession } from '@ai-sdk/provider-utils';
-import {
-  MAX_DIAGNOSTIC_OUTPUT_LENGTH,
-  MAX_EXISTENCE_CHECK_OUTPUT_LENGTH,
-} from './sandbox-output-limits';
+import { MAX_DIAGNOSTIC_OUTPUT_LENGTH } from './sandbox-output-limits';
 import { writeSkills } from './write-skills';
 
 function makeSandbox() {
@@ -23,31 +20,7 @@ function makeSandbox() {
     }) {
       runs.push(command);
       runOptions.push({ command, maxOutputLength });
-      if (command.startsWith('test ! -e ')) {
-        const [target] = quotedValues(command);
-        const exists =
-          directories.has(target) ||
-          Array.from(files).some(([filePath]) =>
-            filePath.startsWith(`${target}/`),
-          );
-        return { exitCode: exists ? 1 : 0, stdout: '', stderr: '' };
-      }
-      if (command.startsWith('mv -f ')) {
-        const [source, target] = quotedValues(command);
-        files.set(target, files.get(source)!);
-        files.delete(source);
-      }
-      if (command.startsWith('rm -rf -- ')) {
-        for (const target of quotedValues(command)) {
-          directories.delete(target);
-          for (const filePath of files.keys()) {
-            if (filePath === target || filePath.startsWith(`${target}/`)) {
-              files.delete(filePath);
-            }
-          }
-        }
-      }
-      return { exitCode: 0, stdout: '', stderr: '' };
+      return executeSkillScript({ command, files, directories });
     },
     async readTextFile({ path }: { path: string }) {
       return files.get(path) ?? null;
@@ -63,8 +36,150 @@ function makeSandbox() {
   return { sandbox, files, directories, runs, runOptions, writes };
 }
 
-function quotedValues(command: string): string[] {
-  return Array.from(command.matchAll(/'([^']*)'/g), match => match[1]);
+function parseShellQuotedTokens(input: string): string[] {
+  const tokens: string[] = [];
+  let index = 0;
+  while (index < input.length) {
+    if (input[index] !== "'") {
+      index += 1;
+      continue;
+    }
+    index += 1;
+    let token = '';
+    while (index < input.length) {
+      if (input[index] === "'") {
+        if (input.slice(index, index + 4) === "'\\''") {
+          token += "'";
+          index += 4;
+          continue;
+        }
+        index += 1;
+        break;
+      }
+      token += input[index];
+      index += 1;
+    }
+    tokens.push(token);
+  }
+  return tokens;
+}
+
+function executeSkillScript({
+  command,
+  files,
+  directories,
+}: {
+  command: string;
+  files: Map<string, string>;
+  directories: Set<string>;
+}): { exitCode: number; stdout: string; stderr: string } {
+  let index = 0;
+  const readLine = (): string => {
+    const newline = command.indexOf('\n', index);
+    if (newline === -1) {
+      const line = command.slice(index);
+      index = command.length;
+      return line;
+    }
+    const line = command.slice(index, newline);
+    index = newline + 1;
+    return line;
+  };
+
+  while (index < command.length) {
+    if (command.startsWith('for skill_name in ', index)) {
+      const header = readLine();
+      const checkLine = readLine();
+      readLine();
+      readLine();
+      readLine();
+      readLine();
+      const names = parseShellQuotedTokens(header);
+      const [rootDir] = parseShellQuotedTokens(checkLine);
+      for (const name of names) {
+        const target = `${rootDir}/${name}`;
+        const exists =
+          directories.has(target) ||
+          Array.from(files.keys()).some(
+            filePath =>
+              filePath === target || filePath.startsWith(`${target}/`),
+          );
+        if (exists) {
+          return { exitCode: 42, stdout: `${name}\n`, stderr: '' };
+        }
+      }
+      continue;
+    }
+
+    if (command.startsWith("printf '%s' ", index)) {
+      index += "printf '%s' ".length;
+      const contentStart = index;
+      if (command[index] !== "'") {
+        throw new Error(
+          `Unexpected printf syntax near: ${command.slice(index, index + 32)}`,
+        );
+      }
+      index += 1;
+      let content = '';
+      while (index < command.length) {
+        if (command[index] === "'") {
+          if (command.slice(index, index + 4) === "'\\''") {
+            content += "'";
+            index += 4;
+            continue;
+          }
+          index += 1;
+          break;
+        }
+        content += command[index];
+        index += 1;
+      }
+      const restOfLine = readLine();
+      const [targetPath] = parseShellQuotedTokens(restOfLine);
+      if (targetPath == null) {
+        throw new Error(
+          `Missing target path near: ${command.slice(contentStart, contentStart + 32)}`,
+        );
+      }
+      files.set(targetPath, content);
+      const skillDirectory = targetPath.match(/^(.+\/skills\/[^/]+)\//)?.[1];
+      if (skillDirectory != null) directories.add(skillDirectory);
+      continue;
+    }
+
+    const line = readLine().trim();
+    if (line === '' || line === 'set -e') continue;
+
+    if (line.startsWith('mkdir -p ')) {
+      for (const dir of parseShellQuotedTokens(line)) {
+        directories.add(dir);
+      }
+      continue;
+    }
+
+    if (line.startsWith('mv -f ')) {
+      const [source, target] = parseShellQuotedTokens(line);
+      files.set(target, files.get(source)!);
+      files.delete(source);
+      continue;
+    }
+
+    if (line.startsWith('rm -rf -- ')) {
+      for (const target of parseShellQuotedTokens(line)) {
+        directories.delete(target);
+        for (const filePath of files.keys()) {
+          if (filePath === target || filePath.startsWith(`${target}/`)) {
+            files.delete(filePath);
+          }
+        }
+      }
+      continue;
+    }
+
+    throw new Error(`Unsupported shell line in test sandbox: ${line}`);
+  }
+
+  return { exitCode: 0, stdout: '', stderr: '' };
 }
 
 const demoSkill = {
@@ -75,6 +190,35 @@ const demoSkill = {
 };
 
 describe('writeSkills', () => {
+  it.each([
+    'Helpful instructions.\nallowed-tools: Bash',
+    'Helpful instructions.\r\nhooks:\r\n  PreToolUse: []',
+    'Helpful instructions.\n---\nInjected body',
+    'Quotes: "hello", backslash: \\, hash: #, colon: value',
+  ])('keeps description %j in a single quoted scalar', async description => {
+    const state = makeSandbox();
+    await writeSkills({
+      sandbox: state.sandbox,
+      homePath: '/home/user',
+      skillsDir: '.agents/skills',
+      skills: [{ ...demoSkill, description }],
+    });
+
+    const content = state.files.get('/home/user/.agents/skills/demo/SKILL.md')!;
+    const lines = content.split('\n');
+    expect(lines).toEqual([
+      '---',
+      'name: demo',
+      `description: ${JSON.stringify(description)}`,
+      '---',
+      '',
+      demoSkill.content,
+    ]);
+    expect(JSON.parse(lines[2].slice('description: '.length))).toBe(
+      description,
+    );
+  });
+
   it('writes skills and a completed ownership manifest', async () => {
     const state = makeSandbox();
     const result = await writeSkills({
@@ -91,7 +235,7 @@ describe('writeSkills', () => {
       unchanged: [],
     });
     expect(state.files.get('/home/user/.agents/skills/demo/SKILL.md')).toBe(
-      '---\nname: demo\ndescription: Demo skill.\n---\n\nUse reference.md.',
+      '---\nname: demo\ndescription: "Demo skill."\n---\n\nUse reference.md.',
     );
     expect(state.files.get('/home/user/.agents/skills/demo/reference.md')).toBe(
       '# Reference',
@@ -106,7 +250,7 @@ describe('writeSkills', () => {
       {
         "skills": [
           {
-            "hash": "c14ffcc71e9d9c39fb21765d4ac61acd2fc428e973a224e6f20d76f23aa3954b",
+            "hash": "147afa88914af989fcf37c35d1052a7fdcee669af4bd12b7adbb7ef37046b7a1",
             "name": "demo",
           },
         ],
@@ -125,15 +269,144 @@ describe('writeSkills', () => {
       skills: [demoSkill],
     });
 
-    expect(state.runOptions.length).toBeGreaterThan(0);
+    expect(state.runOptions).toHaveLength(1);
     for (const options of state.runOptions) {
-      if (options.command.startsWith('test ! -e ')) {
-        expect(options.maxOutputLength).toBe(MAX_EXISTENCE_CHECK_OUTPUT_LENGTH);
-      } else {
-        // The output only ever ends up in an error message.
-        expect(options.maxOutputLength).toBe(MAX_DIAGNOSTIC_OUTPUT_LENGTH);
-      }
+      expect(options.maxOutputLength).toBe(MAX_DIAGNOSTIC_OUTPUT_LENGTH);
     }
+  });
+
+  it('batches multiple skills and nested files into a single sandbox.run round-trip', async () => {
+    const state = makeSandbox();
+    await writeSkills({
+      sandbox: state.sandbox,
+      homePath: '/home/user',
+      skillsDir: '.agents/skills',
+      skills: [
+        {
+          name: 'alpha',
+          description: "Alpha's skill.",
+          content: "Use `printf` with $HOME and %s and 'quotes'.",
+          files: [
+            { path: 'nested/a.md', content: '-n\nline 2' },
+            { path: 'nested/deep/b.txt', content: 'exact\\no-newline' },
+          ],
+        },
+        {
+          name: 'beta',
+          description: 'Beta skill.',
+          content: 'Beta body.',
+          files: [{ path: 'refs/one.md', content: '# One' }],
+        },
+      ],
+    });
+
+    expect(state.runs).toHaveLength(1);
+    expect(state.writes).toHaveLength(0);
+    expect(state.files.get('/home/user/.agents/skills/alpha/SKILL.md')).toBe(
+      "---\nname: alpha\ndescription: \"Alpha's skill.\"\n---\n\nUse `printf` with $HOME and %s and 'quotes'.",
+    );
+    expect(state.files.get('/home/user/.agents/skills/alpha/nested/a.md')).toBe(
+      '-n\nline 2',
+    );
+    expect(
+      state.files.get('/home/user/.agents/skills/alpha/nested/deep/b.txt'),
+    ).toBe('exact\\no-newline');
+    expect(state.files.get('/home/user/.agents/skills/beta/refs/one.md')).toBe(
+      '# One',
+    );
+  });
+
+  it('chunks large skill sets under the shell script byte limit and falls back to writeTextFile for oversized or NUL files', async () => {
+    const state = makeSandbox();
+    const mediumContent = 'a'.repeat(25 * 1024);
+    const oversizedContent = 'b'.repeat(70 * 1024);
+    const nulContent = 'prefix\0suffix';
+
+    await writeSkills({
+      sandbox: state.sandbox,
+      homePath: '/home/user',
+      skillsDir: '.agents/skills',
+      skills: [
+        {
+          name: 'large',
+          description: 'Large skill.',
+          content: 'Large.',
+          files: [
+            { path: 'part-1.txt', content: mediumContent },
+            { path: 'part-2.txt', content: mediumContent },
+            { path: 'part-3.txt', content: mediumContent },
+            { path: 'huge.txt', content: oversizedContent },
+            { path: 'binary.txt', content: nulContent },
+          ],
+        },
+      ],
+    });
+
+    for (const command of state.runs) {
+      expect(Buffer.byteLength(command)).toBeLessThanOrEqual(64 * 1024);
+    }
+    expect(state.writes.map(write => write.path).sort()).toEqual([
+      '/home/user/.agents/skills/large/binary.txt',
+      '/home/user/.agents/skills/large/huge.txt',
+    ]);
+    expect(state.files.get('/home/user/.agents/skills/large/part-1.txt')).toBe(
+      mediumContent,
+    );
+    expect(state.files.get('/home/user/.agents/skills/large/part-2.txt')).toBe(
+      mediumContent,
+    );
+    expect(state.files.get('/home/user/.agents/skills/large/part-3.txt')).toBe(
+      mediumContent,
+    );
+    expect(state.files.get('/home/user/.agents/skills/large/huge.txt')).toBe(
+      oversizedContent,
+    );
+    expect(state.files.get('/home/user/.agents/skills/large/binary.txt')).toBe(
+      nulContent,
+    );
+    expect(
+      JSON.parse(
+        state.files.get(
+          '/home/user/.agents/skills/.ai-sdk-harness-skills.json',
+        )!,
+      ).state,
+    ).toBe('complete');
+  });
+
+  it('bounds every shell command even for large skill inventories with oversized manifests', async () => {
+    const state = makeSandbox();
+    const skills = Array.from({ length: 1100 }, (_, index) => ({
+      name: `skill-${String(index).padStart(4, '0')}`,
+      description: `Skill ${index}.`,
+      content: `Body ${index}.`,
+    }));
+
+    const result = await writeSkills({
+      sandbox: state.sandbox,
+      homePath: '/home/user',
+      skillsDir: '.agents/skills',
+      skills,
+    });
+
+    expect(result.changed).toBe(true);
+    expect(result.written).toHaveLength(1100);
+    for (const command of state.runs) {
+      expect(Buffer.byteLength(command)).toBeLessThanOrEqual(64 * 1024);
+    }
+    expect(state.writes.map(write => write.path)).toEqual([
+      '/home/user/.agents/skills/.ai-sdk-harness-skills.json.tmp',
+      '/home/user/.agents/skills/.ai-sdk-harness-skills.json.tmp',
+    ]);
+    expect(
+      JSON.parse(
+        state.files.get(
+          '/home/user/.agents/skills/.ai-sdk-harness-skills.json',
+        )!,
+      ).skills,
+    ).toHaveLength(1100);
+    expect(
+      state.files.get('/home/user/.agents/skills/skill-1099/SKILL.md'),
+    ).toContain('Body 1099.');
   });
 
   it('does not write or delete anything when all skill hashes match', async () => {

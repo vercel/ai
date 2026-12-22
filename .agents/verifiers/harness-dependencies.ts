@@ -9,6 +9,43 @@ import { readTextFile } from '../../tools/verifiers/utils.ts';
 const BINARY_VERSION_REGEX =
   /export\s+const\s+([A-Z0-9_]+_BINARY_VERSION)\s*=\s*['"]([^'"]+)['"]/;
 
+const LEGACY_V1_ADAPTER_DIRS = new Set([
+  'packages/harness-acp',
+  'packages/harness-cline',
+  'packages/harness-cursor',
+  'packages/harness-deepagents',
+  'packages/harness-github-copilot',
+  'packages/harness-grok-build',
+]);
+
+function extractDeclaredThirdPartyDeps(manifest: {
+  dependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
+}): Map<string, string> {
+  const declared = new Map<string, string>();
+  for (const section of [
+    manifest.dependencies ?? {},
+    manifest.devDependencies ?? {},
+  ]) {
+    for (const [name, spec] of Object.entries(section)) {
+      if (
+        spec.startsWith('workspace:') ||
+        spec.startsWith('npm:') ||
+        name.startsWith('@ai-sdk/') ||
+        name.startsWith('@vercel/') ||
+        name.startsWith('@types/') ||
+        name === 'zod' ||
+        name === 'typescript' ||
+        name === 'tsdown'
+      ) {
+        continue;
+      }
+      declared.set(name, spec);
+    }
+  }
+  return declared;
+}
+
 function getAdapterDir(file: string): string | undefined {
   const match = /^packages\/(harness-[^/]+)\//.exec(file);
   return match != null ? `packages/${match[1]}` : undefined;
@@ -110,27 +147,7 @@ await runVerifier(async ({ files, reportViolation }) => {
       const manifest = await loadManifest(adapterDir);
 
       // HVD-2: Interdependent third-party dependencies must satisfy each other's declared ranges.
-      const declaredThirdParty = new Map<string, string>();
-      for (const section of [
-        manifest.dependencies ?? {},
-        manifest.devDependencies ?? {},
-      ]) {
-        for (const [name, spec] of Object.entries(section)) {
-          if (
-            spec.startsWith('workspace:') ||
-            spec.startsWith('npm:') ||
-            name.startsWith('@ai-sdk/') ||
-            name.startsWith('@vercel/') ||
-            name.startsWith('@types/') ||
-            name === 'zod' ||
-            name === 'typescript' ||
-            name === 'tsdown'
-          ) {
-            continue;
-          }
-          declaredThirdParty.set(name, spec);
-        }
-      }
+      const declaredThirdParty = extractDeclaredThirdPartyDeps(manifest);
 
       const installedManifests = new Map<
         string,
@@ -210,6 +227,52 @@ await runVerifier(async ({ files, reportViolation }) => {
             reportViolation({ file: binaryFile, violationCode: 'HVD-1' });
           }
         }
+      }
+    }
+  }
+
+  // HVD-4: Keep harness example SDK versions aligned with HarnessV2 adapters.
+  if (files.length > 0) {
+    const adapterSdkSpecs = new Map<string, Set<string>>();
+    for (const manifestPath of globSync('packages/harness-*/package.json')) {
+      const adapterDir = getAdapterDir(manifestPath);
+      if (adapterDir == null || LEGACY_V1_ADAPTER_DIRS.has(adapterDir)) {
+        continue;
+      }
+      const manifest = await loadManifest(adapterDir);
+      for (const [name, spec] of extractDeclaredThirdPartyDeps(manifest)) {
+        let specs = adapterSdkSpecs.get(name);
+        if (specs == null) {
+          specs = new Set();
+          adapterSdkSpecs.set(name, specs);
+        }
+        specs.add(spec);
+      }
+    }
+
+    for (const exampleManifestPath of globSync(
+      'examples/*harness*/package.json',
+    )) {
+      const exampleManifest = JSON.parse(
+        await readTextFile(exampleManifestPath),
+      ) as {
+        dependencies?: Record<string, string>;
+        devDependencies?: Record<string, string>;
+      };
+      let hasMismatch = false;
+      for (const [name, spec] of extractDeclaredThirdPartyDeps(
+        exampleManifest,
+      )) {
+        const expectedSpecs = adapterSdkSpecs.get(name);
+        if (expectedSpecs != null && !expectedSpecs.has(spec)) {
+          hasMismatch = true;
+        }
+      }
+      if (hasMismatch) {
+        reportViolation({
+          file: exampleManifestPath,
+          violationCode: 'HVD-4',
+        });
       }
     }
   }

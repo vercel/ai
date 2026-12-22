@@ -1,5 +1,6 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createAiSdk } from '@ai-sdk/harness-ai-sdk';
+import { createAiSdkBuiltinTools } from '@ai-sdk/harness-ai-sdk/builtin-tools';
 import { getHarnessAgentAuth } from '../_auth';
 import {
   createVercelNetworkSandboxSession,
@@ -11,7 +12,9 @@ import { run } from '../../lib/run';
 run(async () => {
   const agent = new HarnessAgent({
     auth: getHarnessAgentAuth(),
-    harness: createAiSdk(),
+    harness: createAiSdk({
+      tools: createAiSdkBuiltinTools({ toolSearch: true }),
+    }),
     mcpServers: {
       context7: {
         url: 'https://mcp.context7.com/mcp',
@@ -22,7 +25,6 @@ run(async () => {
       resumeVercelNetworkSandboxSession({ sandboxId }),
   });
   const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
     timeout: 10 * 60 * 1000,
   });
   let session: Awaited<ReturnType<typeof agent.createSession>> | undefined;

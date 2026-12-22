@@ -45,6 +45,7 @@ async function setup(
       workDirAgentSkills?: boolean;
       workDirHarnessSettings?: boolean;
     };
+    onSession?: () => Promise<void>;
     tools?: ToolSet;
     mcpServers?: HarnessV2TurnSettings['mcpServers'];
     toolApproval?: Record<string, 'user-approval' | 'approved' | 'denied'>;
@@ -67,6 +68,7 @@ async function setup(
       manualCompaction: false,
       browserRuntime: false,
       builtinToolFiltering: true,
+      providerOptions: false,
     },
     async drive({ sessionId, context }) {
       const driveContext = hooks.wrapContext?.(context) ?? context;
@@ -87,6 +89,7 @@ async function setup(
     builtinToolApprovalPolicy: options.builtinToolApprovalPolicy,
     sandboxConfig: {
       workDir: 'project',
+      ...(options.onSession != null && { onSession: options.onSession }),
       ...(options.trustPolicy != null && { trustPolicy: options.trustPolicy }),
     },
     getSandboxSession: async () => sandboxSession,
@@ -425,7 +428,7 @@ describe('PiDrive', () => {
     expect(result.steps.map(step => step.finishReason)).toEqual(['stop']);
     const state = readState();
     expect(state.modelEffects).toMatchObject([
-      { ordinal: 0, deliveredSubmissionIds: [state.prompts[0].id] },
+      { ordinal: 0, deliveredSubmissionIds: [] },
     ]);
     expect(state.pendingPrompts).toEqual([]);
     expect(state.currentTurn).toMatchObject({
@@ -1030,10 +1033,10 @@ describe('PiDrive', () => {
     expect(state.prompts).toHaveLength(3);
     expect(state.pendingPrompts).toEqual([]);
     expect(state.modelEffects).toMatchObject([
-      { ordinal: 0, deliveredSubmissionIds: [state.prompts[0].id] },
+      { ordinal: 0, deliveredSubmissionIds: [] },
       {
         ordinal: 1,
-        deliveredSubmissionIds: [state.prompts[1].id, state.prompts[2].id],
+        deliveredSubmissionIds: [],
       },
     ]);
     expect(log().getTurns()).toHaveLength(2);
@@ -1389,6 +1392,34 @@ describe('PiDrive', () => {
     );
   });
 
+  test('starts the turn before sandbox setup finishes so steering is accepted during slow onSession', async () => {
+    const onSessionStarted = new DelayedPromise<void>();
+    const releaseOnSession = new DelayedPromise<void>();
+    const { agent, session, runtime } = await setup({
+      onSession: async () => {
+        onSessionStarted.resolve(undefined);
+        await releaseOnSession.promise;
+      },
+      trustPolicy: {
+        workDirAgentInstructions: true,
+      },
+    });
+    runtime.faux.setResponses([
+      fauxAssistantMessage('First.'),
+      fauxAssistantMessage('Stopped.'),
+    ]);
+
+    const stream = await agent.stream({ prompt: 'Hello', session });
+    await onSessionStarted.promise;
+
+    await expect(
+      agent.steer({ session, prompt: 'Actually stop.' }),
+    ).resolves.toMatchObject({ submissionId: expect.any(String) });
+
+    releaseOnSession.resolve(undefined);
+    expect(await stream.text).toBe('Stopped.');
+  });
+
   describe('steering', () => {
     test('injects mid-turn steer after a tool call step, records delivery, and replays deterministically', async () => {
       const toolStarted = new DelayedPromise<void>();
@@ -1742,7 +1773,7 @@ describe('PiDrive', () => {
       });
       await drive.run();
 
-      expect(effectKeys).toEqual(['model:1']);
+      expect(effectKeys).toEqual(['turn:s1', 'model:1']);
       expect(delivered).toEqual(['p1', 's1']);
       expect(seenSystemPrompt).toBe('previous turn instructions');
       expect(seenToolNames).toContain('customTool');
@@ -2222,6 +2253,7 @@ describe('PiDrive', () => {
             manualCompaction: false,
             browserRuntime: false,
             builtinToolFiltering: true,
+            providerOptions: false,
           },
           async drive({ sessionId, context }) {
             await new PiDrive({

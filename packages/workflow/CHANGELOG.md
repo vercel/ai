@@ -1,5 +1,51 @@
 # @ai-sdk/workflow
 
+## 2.0.139
+
+### Patch Changes
+
+- a6c12c7: Reject non-boolean `providerExecuted` values when `WorkflowAgent` resumes tool approvals so routing and approval policies agree on where a tool runs.
+- Updated dependencies [14e5a14]
+- Updated dependencies [1e1b321]
+- Updated dependencies [dd0b991]
+- Updated dependencies [3297dfe]
+- Updated dependencies [fdcbe05]
+- Updated dependencies [9bd9af3]
+- Updated dependencies [18f20c1]
+- Updated dependencies [07cec96]
+  - ai@7.1.17
+  - @ai-sdk/provider-utils@5.0.98
+
+## 2.0.138
+
+### Patch Changes
+
+- 7a83415: fix(workflow): forward custom `data-*` parts in `createModelCallToUIChunkTransform` instead of failing the stream
+- Updated dependencies [ea8c63b]
+- Updated dependencies [94bffe0]
+- Updated dependencies [ce6307f]
+- Updated dependencies [0d9be52]
+- Updated dependencies [645ac88]
+- Updated dependencies [56d8d1e]
+- Updated dependencies [61a6a13]
+- Updated dependencies [e281018]
+- Updated dependencies [9224ff8]
+- Updated dependencies [4175d36]
+  - ai@7.1.16
+  - @ai-sdk/provider-utils@5.0.97
+
+## 2.0.137
+
+### Patch Changes
+
+- ba81b84: Limit `WorkflowAgent` approval replay to 1,000 responses per continuation and run up to 16 approved local calls concurrently by default. Cancelling replay skips queued calls and invokes `onAbort`. New model-generated calls keep their existing concurrency default.
+
+  Tools and callbacks now share a shallow-frozen conversation array per step. Mutating the shared array in place throws a `TypeError`. Copy it with `[...messages]` before modifying it.
+
+- Updated dependencies [824f1f5]
+- Updated dependencies [bb46f0c]
+  - ai@7.1.15
+
 ## 2.0.136
 
 ### Patch Changes

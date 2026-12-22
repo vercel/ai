@@ -11,6 +11,7 @@ import {
   type HarnessAgentNonDurableCheckpoint,
 } from '@ai-sdk/harness/agent';
 import { createAiSdk } from '@ai-sdk/harness-ai-sdk';
+import { createAiSdkBuiltinTools } from '@ai-sdk/harness-ai-sdk/builtin-tools';
 import {
   createVercelNetworkSandboxSession,
   resumeVercelNetworkSandboxSession,
@@ -27,13 +28,14 @@ run(async () => {
     {
       const sandboxSession = await createVercelNetworkSandboxSession({
         sandboxId: sandboxName,
-        runtime: 'node24',
         timeout: 10 * 60 * 1000,
       });
       sandboxCreated = true;
       const agent = new HarnessAgent({
         auth: getHarnessAgentAuth(),
-        harness: createAiSdk(),
+        harness: createAiSdk({
+          tools: createAiSdkBuiltinTools({ toolSearch: true }),
+        }),
         getSandboxSession: ({ sandboxId }) =>
           resumeVercelNetworkSandboxSession({ sandboxId }),
       });
@@ -54,7 +56,9 @@ run(async () => {
     {
       const agent = new HarnessAgent({
         auth: getHarnessAgentAuth(),
-        harness: createAiSdk(),
+        harness: createAiSdk({
+          tools: createAiSdkBuiltinTools({ toolSearch: true }),
+        }),
         getSandboxSession: ({ sandboxId }) =>
           resumeVercelNetworkSandboxSession({ sandboxId }),
       });

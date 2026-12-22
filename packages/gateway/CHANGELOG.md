@@ -1,5 +1,34 @@
 # @ai-sdk/gateway
 
+## 4.0.178
+
+### Patch Changes
+
+- 8e9ea21: feat(gateway): add `openai/gpt-live-1.2` as a Live model and accept the `speechEagerness` OpenAI Live option
+
+  OpenAI Live rows no longer advertise or type `providerOptions.openai.client`, which Gateway's WebSocket-only Live route always rejected.
+
+- 5d67eaa: Add Claude Opus 5.6 and Sonnet 5.6 with adaptive thinking and automatic recovery from thinking prefix mismatches. Support streaming titles and estimated thinking tokens, and prevent failed schema enforcement from returning executable tool calls.
+- Updated dependencies [9bd9af3]
+- Updated dependencies [07cec96]
+  - @ai-sdk/provider-utils@5.0.98
+
+## 4.0.177
+
+### Patch Changes
+
+- Updated dependencies [645ac88]
+- Updated dependencies [e281018]
+  - @ai-sdk/provider-utils@5.0.97
+
+## 4.0.176
+
+### Patch Changes
+
+- 111ac8a: Send `x-vercel-oidc-token` on requests to `https://ai-gateway.vercel.sh` when using OIDC auth or when a Vercel runtime OIDC token is available.
+- 86e3054: Add Gemini Helium with minimal through xhigh thinking levels and support automatic video processing in the Google APIs.
+- 86fbde9: Update `@vercel/oidc` to 6.0.4 to drop its bundled `zod` copy and reduce Node bundle size by ~90 KiB.
+
 ## 4.0.175
 
 ### Patch Changes

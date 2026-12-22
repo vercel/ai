@@ -14,11 +14,19 @@ const extract = (prompt: HarnessV1Prompt) =>
   extractHarnessPromptContent({ prompt });
 
 describe('harnessPromptContentSchema', () => {
-  it('accepts normalized text and image prompts', () => {
+  it('accepts normalized text, image, and image-url prompts', () => {
     for (const prompt of [
       'hello',
       [{ type: 'text', text: 'hello' }],
       [{ type: 'image', data: 'iVBORw0KGgo=', mediaType: 'image/png' }],
+      [{ type: 'image-url', url: 'https://example.com/a.png' }],
+      [
+        {
+          type: 'image-url',
+          url: 'https://example.com/a.png',
+          mediaType: 'image/png',
+        },
+      ],
     ]) {
       expect(() => harnessPromptContentSchema.parse(prompt)).not.toThrow();
     }
@@ -80,13 +88,65 @@ describe('extractHarnessPromptContent', () => {
     ]);
   });
 
+  it('preserves remote HTTP(S) image URLs in content order', () => {
+    expect(
+      extract({
+        role: 'user',
+        content: [
+          { type: 'text', text: 'Before' },
+          {
+            type: 'file',
+            mediaType: 'image/png',
+            data: { type: 'url', url: new URL('https://example.com/a.png') },
+          },
+          {
+            type: 'file',
+            mediaType: 'image',
+            data: new URL('http://example.com/b.jpg'),
+          },
+          {
+            type: 'file',
+            mediaType: 'image/*',
+            data: 'https://example.com/c.webp',
+          },
+          {
+            type: 'image',
+            image: new URL('https://example.com/d.png'),
+          },
+          {
+            type: 'image',
+            image: 'https://example.com/e.png',
+            mediaType: 'image/png',
+          },
+          { type: 'text', text: 'After' },
+        ],
+      }),
+    ).toEqual([
+      { type: 'text', text: 'Before' },
+      {
+        type: 'image-url',
+        url: 'https://example.com/a.png',
+        mediaType: 'image/png',
+      },
+      { type: 'image-url', url: 'http://example.com/b.jpg' },
+      { type: 'image-url', url: 'https://example.com/c.webp' },
+      { type: 'image-url', url: 'https://example.com/d.png' },
+      {
+        type: 'image-url',
+        url: 'https://example.com/e.png',
+        mediaType: 'image/png',
+      },
+      { type: 'text', text: 'After' },
+    ]);
+  });
+
   it.each([
     {
-      name: 'remote image URLs',
+      name: 'unsupported URL protocols',
       part: {
         type: 'file',
         mediaType: 'image/png',
-        data: { type: 'url', url: new URL('https://example.com/a.png') },
+        data: { type: 'url', url: new URL('file:///tmp/a.png') },
       },
     },
     {

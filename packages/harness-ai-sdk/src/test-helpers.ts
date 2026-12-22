@@ -5,7 +5,9 @@ import type {
   LanguageModelV4StreamPart,
   ProviderV4,
 } from '@ai-sdk/provider';
+import * as ai from 'ai';
 import { simulateReadableStream } from 'ai/test';
+import { vi } from 'vitest';
 
 /**
  * Recorded call captured by `installTestDefaultProvider()`.
@@ -34,9 +36,8 @@ export type TestModelStep =
       | Promise<ReadonlyArray<LanguageModelV4StreamPart>>);
 
 /**
- * Installs a deterministic `globalThis.AI_SDK_DEFAULT_PROVIDER` backed by
- * scripted `LanguageModelV4StreamPart` responses and returns a `restore()`
- * callback to clean up afterwards.
+ * Stubs the Gateway factory with scripted model responses. Keep a global
+ * provider installed to test precedence when session auth is supplied.
  */
 export function installTestDefaultProvider(options: {
   /**
@@ -90,11 +91,19 @@ export function installTestDefaultProvider(options: {
     },
   };
 
+  vi.stubEnv('AI_GATEWAY_API_KEY', 'test-gateway-key');
+  const gateway = vi
+    .spyOn(ai, 'createGateway')
+    .mockReturnValue(
+      provider.languageModel as ReturnType<typeof ai.createGateway>,
+    );
   globalThis.AI_SDK_DEFAULT_PROVIDER = provider;
 
   return {
     calls,
     restore: () => {
+      gateway.mockRestore();
+      vi.unstubAllEnvs();
       globalThis.AI_SDK_DEFAULT_PROVIDER = previous;
     },
   };

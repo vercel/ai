@@ -15,6 +15,12 @@ import { CodexDrive } from './codex-drive';
 const workDirFiles = vi.hoisted(() => ({
   readWorkDirInstructionsV2: vi.fn(async () => ({})),
   readWorkDirSkillsV2: vi.fn(async () => ({})),
+  writeSkills: vi.fn(async () => ({
+    changed: true,
+    written: [],
+    removed: [],
+    unchanged: [],
+  })),
 }));
 const previousServer = vi.hoisted(() => ({
   stopPreviousBridge: vi.fn(
@@ -61,6 +67,7 @@ vi.mock('@ai-sdk/mcp', () => ({ createMCPClient }));
 afterEach(() => {
   workDirFiles.readWorkDirInstructionsV2.mockClear();
   workDirFiles.readWorkDirSkillsV2.mockClear();
+  workDirFiles.writeSkills.mockClear();
   createMCPClient.mockClear();
   mcpClient.close.mockClear();
   previousServer.stopPreviousBridge.mockClear();
@@ -1007,12 +1014,16 @@ describe('CodexDrive', () => {
       [
         "/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home/rules/require-approval.rules",
         "/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home/rules/require-approval.rules",
-        "/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home/skills/.ai-sdk-harness-skills.json.tmp",
-        "/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home/skills/deploy/SKILL.md",
-        "/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home/skills/.ai-sdk-harness-skills.json.tmp",
         "/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home/config.toml",
       ]
     `);
+    expect(workDirFiles.writeSkills).toHaveBeenCalledWith(
+      expect.objectContaining({
+        homePath: '/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home',
+        skillsDir: 'skills',
+        skills: [expect.objectContaining({ name: 'deploy' })],
+      }),
+    );
     expect(writes[0]?.content).toContain('decision = "prompt"');
     expect(writes[0]?.content).toContain('"cat"');
     expect(writes.at(-1)?.content).toMatchInlineSnapshot(`
@@ -1101,7 +1112,7 @@ describe('CodexDrive', () => {
       ],
     });
     const codex = createFakeCodex({ turns: [textTurn('Hi')] });
-    const { context, sandboxSession } = createContext({
+    const { context } = createContext({
       submissions: [
         prompt({
           id: 'p1',
@@ -1127,35 +1138,25 @@ describe('CodexDrive', () => {
       }),
     );
     expect(workDirFiles.readWorkDirInstructionsV2).not.toHaveBeenCalled();
-    expect(
-      sandboxSession.writeTextFile.mock.calls
-        .map(([call]) => call)
-        .filter(call => call.path.endsWith('SKILL.md'))
-        .map(({ path, content }) => ({ path, content })),
-    ).toMatchInlineSnapshot(`
-      [
-        {
-          "content": "---
-      name: deploy
-      description: Deploys.
-      ---
-
-      Run deploy.
-      ",
-          "path": "/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home/skills/deploy/SKILL.md",
-        },
-        {
-          "content": "---
-      name: secret
-      description: Secret.
-      ---
-
-      PELICAN-42
-      ",
-          "path": "/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home/skills/secret/SKILL.md",
-        },
-      ]
-    `);
+    expect(workDirFiles.writeSkills).toHaveBeenCalledWith(
+      expect.objectContaining({
+        homePath: '/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home',
+        skillsDir: 'skills',
+        trailingNewline: true,
+        skills: [
+          expect.objectContaining({
+            name: 'secret',
+            description: 'Secret.',
+            content: 'PELICAN-42',
+          }),
+          expect.objectContaining({
+            name: 'deploy',
+            description: 'Deploys.',
+            content: 'Run deploy.',
+          }),
+        ],
+      }),
+    );
   });
 
   test('rejects a trust policy that trusts harness settings files', async () => {

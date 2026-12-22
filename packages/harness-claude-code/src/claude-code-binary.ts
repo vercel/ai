@@ -8,7 +8,7 @@ import { posix } from 'node:path';
  * that the SDK on the host and the `claude` binary in the sandbox speak the
  * same control protocol.
  */
-export const CLAUDE_CODE_BINARY_VERSION = '2.1.319';
+export const CLAUDE_CODE_BINARY_VERSION = '2.1.353';
 
 /**
  * Directory of the bootstrap recipe, relative to the sandbox's harness state

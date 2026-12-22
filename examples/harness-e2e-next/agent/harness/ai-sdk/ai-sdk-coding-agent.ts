@@ -8,11 +8,11 @@ import { createAiSdkBuiltinTools } from '@ai-sdk/harness-ai-sdk/builtin-tools';
 import { getOrCreateHarnessSandboxSession } from '@/util/harness-sandbox-session';
 import type { InferUITools, UIMessage } from 'ai';
 import {
-  aiSdkCodingSandboxBootstrapHash,
-  aiSdkCodingSandboxWorkDir,
-  bootstrapAiSdkCodingRepo,
-  refreshAiSdkCodingRepo,
-} from '../ai-sdk-coding-repo';
+  aiSdkSandboxBootstrapHash,
+  aiSdkSandboxWorkDir,
+  bootstrapAiSdkRepo,
+  refreshAiSdkRepo,
+} from '../ai-sdk-repo';
 
 const instructions = `
 Building all packages at once (e.g. running \`pnpm build\` or \`pnpm build:packages\`)
@@ -20,7 +20,9 @@ will exceed sandbox memory. When asked to do this, use the corresponding
 \`pnpm exec turbo\` call directly with a lower \`--concurrency=4\` flag.
 `;
 
-const harness = createAiSdk({ tools: createAiSdkBuiltinTools() });
+const harness = createAiSdk({
+  tools: createAiSdkBuiltinTools({ toolSearch: true }),
+});
 
 export const aiSdkAiSdkCodingHarnessAgent = new HarnessAgent({
   harness,
@@ -28,19 +30,19 @@ export const aiSdkAiSdkCodingHarnessAgent = new HarnessAgent({
     getOrCreateHarnessSandboxSession({
       harness,
       sandboxConfig: {
-        workDir: aiSdkCodingSandboxWorkDir,
-        bootstrapHash: aiSdkCodingSandboxBootstrapHash,
-        onBootstrap: bootstrapAiSdkCodingRepo,
+        workDir: aiSdkSandboxWorkDir,
+        bootstrapHash: aiSdkSandboxBootstrapHash,
+        onBootstrap: bootstrapAiSdkRepo,
       },
       sandboxId,
       abortSignal,
     }),
   instructions,
   sandboxConfig: {
-    workDir: aiSdkCodingSandboxWorkDir,
-    bootstrapHash: aiSdkCodingSandboxBootstrapHash,
-    onBootstrap: bootstrapAiSdkCodingRepo,
-    onSession: refreshAiSdkCodingRepo,
+    workDir: aiSdkSandboxWorkDir,
+    bootstrapHash: aiSdkSandboxBootstrapHash,
+    onBootstrap: bootstrapAiSdkRepo,
+    onSession: refreshAiSdkRepo,
     trustPolicy: {
       workDirAgentInstructions: true,
       workDirAgentSkills: true,

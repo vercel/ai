@@ -851,6 +851,40 @@ describe('prepareClaudeCodeSandboxAuth', () => {
       {
         match: {
           host: 'ai-gateway.vercel.sh',
+          method: ['POST'],
+          path: { exact: '/v1/messages' },
+          headers: [
+            {
+              key: { exact: 'x-api-key' },
+              value: { exact: env.ANTHROPIC_API_KEY },
+            },
+          ],
+        },
+        transform: {
+          headers: { 'x-api-key': 'vck-real-key' },
+        },
+      },
+      {
+        match: {
+          host: 'ai-gateway.vercel.sh',
+          method: ['POST'],
+          path: { exact: '/v1/messages/count_tokens' },
+          headers: [
+            {
+              key: { exact: 'x-api-key' },
+              value: { exact: env.ANTHROPIC_API_KEY },
+            },
+          ],
+        },
+        transform: {
+          headers: { 'x-api-key': 'vck-real-key' },
+        },
+      },
+      {
+        match: {
+          host: 'ai-gateway.vercel.sh',
+          method: ['GET'],
+          path: { exact: '/v1/models' },
           headers: [
             {
               key: { exact: 'x-api-key' },
@@ -874,6 +908,73 @@ describe('prepareClaudeCodeSandboxAuth', () => {
       },
     });
     expect(envSecond.ANTHROPIC_API_KEY).toBe(env.ANTHROPIC_API_KEY);
+  });
+
+  test('scopes ai-gateway transforms under custom base paths', async () => {
+    const { log } = createFakeLog();
+    const { sandboxSession, addRequestTransformations } =
+      createFakeNetworkSandbox();
+
+    const env = await prepareClaudeCodeSandboxAuth({
+      sandboxSession,
+      log,
+      authentication: {
+        mode: 'ai-gateway',
+        apiKey: 'vck-custom-key',
+        baseUrl: 'https://proxy.test/gateway/',
+      },
+    });
+
+    expect(addRequestTransformations).toHaveBeenCalledWith([
+      {
+        match: {
+          host: 'proxy.test',
+          method: ['POST'],
+          path: { exact: '/gateway/v1/messages' },
+          headers: [
+            {
+              key: { exact: 'x-api-key' },
+              value: { exact: env.ANTHROPIC_API_KEY },
+            },
+          ],
+        },
+        transform: {
+          headers: { 'x-api-key': 'vck-custom-key' },
+        },
+      },
+      {
+        match: {
+          host: 'proxy.test',
+          method: ['POST'],
+          path: { exact: '/gateway/v1/messages/count_tokens' },
+          headers: [
+            {
+              key: { exact: 'x-api-key' },
+              value: { exact: env.ANTHROPIC_API_KEY },
+            },
+          ],
+        },
+        transform: {
+          headers: { 'x-api-key': 'vck-custom-key' },
+        },
+      },
+      {
+        match: {
+          host: 'proxy.test',
+          method: ['GET'],
+          path: { exact: '/gateway/v1/models' },
+          headers: [
+            {
+              key: { exact: 'x-api-key' },
+              value: { exact: env.ANTHROPIC_API_KEY },
+            },
+          ],
+        },
+        transform: {
+          headers: { 'x-api-key': 'vck-custom-key' },
+        },
+      },
+    ]);
   });
 
   test('configures x-api-key transform for direct mode with ANTHROPIC_API_KEY', async () => {

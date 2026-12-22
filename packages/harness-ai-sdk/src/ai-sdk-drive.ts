@@ -8,6 +8,7 @@ import {
   type HarnessV2EffectOutput,
   type HarnessV2FinishReason,
   type HarnessV2LogSubmissionEvent,
+  type HarnessV2ProviderOptions,
   type HarnessV2Reasoning,
   type HarnessV2ResponseFormat,
   type HarnessV2Skill,
@@ -67,6 +68,13 @@ import {
   LOAD_SKILL_TOOL_NAME,
   type LoadSkillToolInput,
 } from './ai-sdk-load-skill-tool';
+import {
+  executeAiSdkToolSearch,
+  extractDiscoveredAiSdkToolNames,
+  isAiSdkToolSearchTool,
+  type AiSdkToolSearchCandidate,
+  type ToolSearchToolInput,
+} from './builtin-tools/tool-search-tool';
 import {
   formatCompactEffectKey,
   formatModelEffectKey,
@@ -349,6 +357,41 @@ async function toToolExecutionValue(options: {
     return { raw, modelOutput };
   }
   return { raw };
+}
+
+/**
+ * Merges base harness `providerOptions` with turn-scoped `providerOptions` per
+ * provider namespace, letting turn values override colliding keys.
+ */
+function mergeProviderOptions(options: {
+  base?: ProviderOptions;
+  override?: HarnessV2ProviderOptions;
+}): ProviderOptions | undefined {
+  const { base, override } = options;
+  if (base == null && override == null) return undefined;
+  if (base == null) return { ...override };
+  if (override == null) return { ...base };
+
+  const merged: ProviderOptions = { ...base };
+  for (const [namespace, overrideValue] of Object.entries(override)) {
+    const baseValue = base[namespace];
+    if (
+      baseValue != null &&
+      typeof baseValue === 'object' &&
+      !Array.isArray(baseValue) &&
+      overrideValue != null &&
+      typeof overrideValue === 'object' &&
+      !Array.isArray(overrideValue)
+    ) {
+      merged[namespace] = {
+        ...baseValue,
+        ...overrideValue,
+      };
+    } else {
+      merged[namespace] = overrideValue;
+    }
+  }
+  return merged;
 }
 
 /**
@@ -805,6 +848,32 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
     }
 
     try {
+      if (!initialDelivered && initialSubmissionIds.length > 0) {
+        const turnOutcome = await this.context.effect<null>({
+          key: `turn:${turnIndex}`,
+          name: 'turn',
+          replay: 'safe',
+          input: { submissionIds: initialSubmissionIds },
+          deliveredSubmissionIds: initialSubmissionIds,
+          fn: async () => null,
+        });
+        if (turnOutcome.type === 'error') {
+          throw new Error(turnOutcome.error.message);
+        }
+        if (turnOutcome.type === 'interrupted') {
+          if (this.turnCancelled) {
+            await this.context.finishTurn({
+              finishReason: CANCELLED_FINISH_REASON,
+              totalUsage: createEmptyHarnessV2Usage(),
+            });
+            return true;
+          }
+          this.halt();
+          return false;
+        }
+        initialDelivered = true;
+      }
+
       const hasMcpServers =
         settings.mcpServers != null &&
         Object.keys(settings.mcpServers).length > 0;
@@ -836,6 +905,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
             catalog: mcpCatalog,
             hostToolNames,
             builtinToolNames: this.builtinToolNames,
+            mcpServers: settings.mcpServers,
           });
         } else if (discoveryOutcome.type === 'error') {
           throw new Error(discoveryOutcome.error.message);
@@ -881,10 +951,33 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
 
       const modelId = settings.model ?? this.defaultModel;
       const reasoning = settings.reasoning ?? this.baseOptions.defaultReasoning;
-      const declarationTools = this.buildDeclarationTools({
+      const activeToolSearchNames = this.getActiveToolSearchToolNames({
         settings,
-        mcpTools,
       });
+      const deferredCandidates: AiSdkToolSearchCandidate[] = [
+        ...settings.activeTools
+          .filter(hostTool => hostTool.deferLoading === true)
+          .map(hostTool => ({
+            name: hostTool.name,
+            description: hostTool.description,
+          })),
+        ...[...mcpTools.values()]
+          .filter(mcpTool => mcpTool.deferLoading === true)
+          .map(mcpTool => ({
+            name: mcpTool.name,
+            description:
+              typeof mcpTool.declaration.description === 'string'
+                ? mcpTool.declaration.description
+                : undefined,
+          })),
+      ];
+      const deferLoadingEnabled =
+        activeToolSearchNames.size > 0 && deferredCandidates.length > 0;
+      const discoveredToolNames = deferLoadingEnabled
+        ? this.readDiscoveredToolNames({
+            toolSearchNames: activeToolSearchNames,
+          })
+        : new Set<string>();
 
       const messages: ModelMessage[] = [...historyMessages];
       let pendingAppended: ModelMessage[] =
@@ -1022,6 +1115,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
               effectInput: compactEffectInput,
               deliveredSubmissionIds: compactDeliveryIds,
               modelId: compactModelId,
+              providerOptions: settings.providerOptions,
               instructions: mergedInstructions,
               previousMessages: compactableMessages,
               leadingPrefix: [...split.system, ...split.custom],
@@ -1109,12 +1203,20 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
           }
         }
 
+        const declarationTools = this.buildDeclarationTools({
+          settings,
+          mcpTools,
+          discoveredToolNames,
+          deferLoadingEnabled,
+        });
+
         const modelOutcome = await this.executeModelStep({
           effectKey,
           effectInput: stepEffectInput,
           deliveredSubmissionIds: pendingDeliveryIds,
           modelId,
           reasoning,
+          providerOptions: settings.providerOptions,
           instructions: mergedInstructions,
           declarationTools,
           messages: stepMessages,
@@ -1234,6 +1336,9 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
             mcpTools,
             mcpRuntime,
             resolvedSkills,
+            activeToolSearchNames,
+            deferredCandidates,
+            discoveredToolNames,
             turnAbortSignal,
           });
 
@@ -1339,6 +1444,55 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
   }
 
   /**
+   * Returns active built-in tool names that implement tool search (not
+   * shadowed by a host tool and not filtered out by `activeBuiltinToolNames`).
+   */
+  private getActiveToolSearchToolNames(options: {
+    settings: HarnessV2TurnSettings;
+  }): Set<string> {
+    const hostToolNames = new Set(
+      options.settings.activeTools.map(tool => tool.name),
+    );
+    const activeBuiltinSet =
+      options.settings.activeBuiltinToolNames != null
+        ? new Set(options.settings.activeBuiltinToolNames)
+        : undefined;
+    const names = new Set<string>();
+    for (const [name, definition] of this.builtinToolDefinitions) {
+      if (!isAiSdkToolSearchTool(definition)) continue;
+      if (hostToolNames.has(name)) continue;
+      if (activeBuiltinSet != null && !activeBuiltinSet.has(name)) continue;
+      names.add(name);
+    }
+    return names;
+  }
+
+  /**
+   * Reconstructs deferred tool names already discovered by completed tool
+   * search effects in the session log.
+   */
+  private readDiscoveredToolNames(options: {
+    toolSearchNames: ReadonlySet<string>;
+  }): Set<string> {
+    const discovered = new Set<string>();
+    const effectNames = new Set(
+      [...options.toolSearchNames].map(name => `tool.${name}`),
+    );
+    for (const { start, end } of this.context.log.getEffects({
+      keyPrefix: 'tool:',
+    })) {
+      if (end == null || !effectNames.has(start.data.name)) continue;
+      const output = end.data
+        .output as HarnessV2EffectOutput<HarnessV2ToolExecutionValue>;
+      if (output.type !== 'result') continue;
+      for (const name of extractDiscoveredAiSdkToolNames(output.value.raw)) {
+        discovered.add(name);
+      }
+    }
+    return discovered;
+  }
+
+  /**
    * Builds the merged AI SDK `ToolSet` passed to `ToolLoopAgent` for a step,
    * with all `execute` functions stripped so tool calls route through
    * `HarnessV2DriveContext`.
@@ -1353,17 +1507,44 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
      * Resolved MCP tools for the turn.
      */
     mcpTools: ReadonlyMap<string, ResolvedAiSdkMcpTool>;
+
+    /**
+     * Deferred tool names already discovered by `toolSearch`.
+     */
+    discoveredToolNames: ReadonlySet<string>;
+
+    /**
+     * Whether deferred loading is active for this turn.
+     */
+    deferLoadingEnabled: boolean;
   }): ToolSet {
-    const { settings, mcpTools } = options;
+    const { settings, mcpTools, discoveredToolNames, deferLoadingEnabled } =
+      options;
     const tools: ToolSet = {};
 
+    const hostToolNames = new Set(settings.activeTools.map(tool => tool.name));
     const activeBuiltinSet =
       settings.activeBuiltinToolNames != null
         ? new Set(settings.activeBuiltinToolNames)
         : undefined;
 
     for (const [name, definition] of this.builtinToolDefinitions) {
+      if (hostToolNames.has(name)) {
+        continue;
+      }
       if (activeBuiltinSet != null && !activeBuiltinSet.has(name)) {
+        continue;
+      }
+      if (isAiSdkToolSearchTool(definition)) {
+        if (!deferLoadingEnabled) {
+          continue;
+        }
+        tools[name] = {
+          type: 'function',
+          description: definition.description,
+          inputSchema: definition.inputSchema,
+          outputSchema: definition.outputSchema,
+        };
         continue;
       }
       const {
@@ -1377,8 +1558,8 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
     }
 
     if (
-      activeBuiltinSet == null ||
-      activeBuiltinSet.has(LOAD_SKILL_TOOL_NAME)
+      !hostToolNames.has(LOAD_SKILL_TOOL_NAME) &&
+      (activeBuiltinSet == null || activeBuiltinSet.has(LOAD_SKILL_TOOL_NAME))
     ) {
       tools[LOAD_SKILL_TOOL_NAME] = {
         type: 'function',
@@ -1389,10 +1570,24 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
     }
 
     for (const [name, mcpTool] of mcpTools) {
+      if (
+        deferLoadingEnabled &&
+        mcpTool.deferLoading === true &&
+        !discoveredToolNames.has(name)
+      ) {
+        continue;
+      }
       tools[name] = mcpTool.declaration;
     }
 
     for (const hostTool of settings.activeTools) {
+      if (
+        deferLoadingEnabled &&
+        hostTool.deferLoading === true &&
+        !discoveredToolNames.has(hostTool.name)
+      ) {
+        continue;
+      }
       tools[hostTool.name] = {
         type: 'function',
         description: hostTool.description,
@@ -1406,18 +1601,14 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
   }
 
   /**
-   * Resolves an AI Gateway model slug into a `LanguageModel` (or returns the
-   * raw slug when `globalThis.AI_SDK_DEFAULT_PROVIDER` is installed in tests).
+   * Resolve the model with the session's authentication. A raw slug would
+   * let the process-wide default provider override the session's Gateway.
    */
   private async resolveModel(options: {
     modelId: string;
   }): Promise<
     ToolLoopAgentSettings<never, ToolSet, Context, OutputInterface>['model']
   > {
-    if (globalThis.AI_SDK_DEFAULT_PROVIDER != null) {
-      return options.modelId;
-    }
-
     const authentication = await this.context.authentication();
     if (authentication.mode !== 'ai-gateway') {
       throw new Error(
@@ -1462,6 +1653,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
     effectInput: RecordedAiSdkCompactEffectInput;
     deliveredSubmissionIds: ReadonlyArray<string>;
     modelId: string;
+    providerOptions?: HarnessV2ProviderOptions;
     instructions?: string;
     previousMessages: ReadonlyArray<ModelMessage>;
     leadingPrefix: ReadonlyArray<ModelMessage>;
@@ -1477,6 +1669,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
       effectInput,
       deliveredSubmissionIds,
       modelId,
+      providerOptions: turnProviderOptions,
       instructions,
       previousMessages,
       leadingPrefix,
@@ -1517,7 +1710,10 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
             system,
             prompt,
             providerOptions: withStatelessProviderOptions({
-              providerOptions: baseProviderOptions,
+              providerOptions: mergeProviderOptions({
+                base: baseProviderOptions,
+                override: turnProviderOptions,
+              }),
             }),
             telemetry: { isEnabled: false },
             abortSignal: signal,
@@ -1676,6 +1872,11 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
     reasoning?: HarnessV2Reasoning;
 
     /**
+     * Optional AI SDK provider-specific options for this turn.
+     */
+    providerOptions?: HarnessV2ProviderOptions;
+
+    /**
      * Abort signal scoped to the current turn.
      */
     turnAbortSignal: AbortSignal;
@@ -1686,6 +1887,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
       deliveredSubmissionIds,
       modelId,
       reasoning,
+      providerOptions: turnProviderOptions,
       instructions,
       declarationTools,
       messages,
@@ -1699,6 +1901,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
       this.builtinToolNames.has(toolName) &&
       !hostToolNames.has(toolName) &&
       (toolName === LOAD_SKILL_TOOL_NAME ||
+        isAiSdkToolSearchTool(this.builtinToolDefinitions.get(toolName)) ||
         this.builtinToolDefinitions.get(toolName)?.execute != null);
     const isMcpTool = (toolName: string) =>
       mcpTools.has(toolName) && !hostToolNames.has(toolName);
@@ -1754,7 +1957,10 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
             tools: declarationTools,
             providerOptions: withDisplayedReasoningProviderOptions({
               providerOptions: withStatelessProviderOptions({
-                providerOptions: baseProviderOptions,
+                providerOptions: mergeProviderOptions({
+                  base: baseProviderOptions,
+                  override: turnProviderOptions,
+                }),
               }),
               modelId,
               reasoning,
@@ -1908,6 +2114,21 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
     resolvedSkills: ReadonlyArray<ResolvedAiSdkSkill>;
 
     /**
+     * Active built-in tool-search tool names for this turn.
+     */
+    activeToolSearchNames: ReadonlySet<string>;
+
+    /**
+     * Deferred host and MCP tool candidates searchable during this turn.
+     */
+    deferredCandidates: ReadonlyArray<AiSdkToolSearchCandidate>;
+
+    /**
+     * Mutable set of discovered deferred tool names updated after tool search.
+     */
+    discoveredToolNames: Set<string>;
+
+    /**
      * Abort signal scoped to the current turn.
      */
     turnAbortSignal: AbortSignal;
@@ -1919,6 +2140,9 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
       mcpTools,
       mcpRuntime,
       resolvedSkills,
+      activeToolSearchNames,
+      deferredCandidates,
+      discoveredToolNames,
       turnAbortSignal,
     } = options;
 
@@ -1946,6 +2170,28 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
     const builtinDefinition = this.builtinToolDefinitions.get(
       toolCall.toolName,
     );
+    if (
+      builtinDefinition != null &&
+      activeToolSearchNames.has(toolCall.toolName)
+    ) {
+      const output = await this.context.executeBuiltinTool({
+        toolCallId: toolCall.toolCallId,
+        toolName: toolCall.toolName,
+        input: toolCall.input,
+        execute: () =>
+          executeAiSdkToolSearch({
+            definition: builtinDefinition,
+            input: toolCall.input as ToolSearchToolInput,
+            candidates: deferredCandidates,
+          }),
+      });
+      if (output.type === 'result') {
+        for (const name of extractDiscoveredAiSdkToolNames(output.value.raw)) {
+          discoveredToolNames.add(name);
+        }
+      }
+      return output;
+    }
     if (builtinDefinition != null) {
       if (
         builtinDefinition.needsApproval !== undefined &&

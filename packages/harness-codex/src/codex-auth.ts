@@ -9,6 +9,7 @@ import {
 } from '@ai-sdk/harness';
 import {
   createCredentialRequestTransformation,
+  createCredentialRequestTransformations,
   generateSandboxCredentialPlaceholder,
   isLinux,
   isMacOS,
@@ -786,17 +787,31 @@ export async function prepareCodexSandboxAuth(options: {
 
   const provider = getProvider({ authentication });
   const placeholder = await getCredentialPlaceholder({ log });
-  await sandboxSession.addRequestTransformations([
-    createCredentialRequestTransformation({
-      matchUrl: provider.baseUrl,
-      matchHeaders: { Authorization: `Bearer ${placeholder}` },
-      transformHeaders: {
-        ...headers,
-        ...provider.headers,
-        Authorization: `Bearer ${provider.apiKey}`,
-      },
-    }),
-  ]);
+  const matchHeaders = { Authorization: `Bearer ${placeholder}` };
+  const transformHeaders = {
+    ...headers,
+    ...provider.headers,
+    Authorization: `Bearer ${provider.apiKey}`,
+  };
+  await sandboxSession.addRequestTransformations(
+    authentication.mode === 'ai-gateway'
+      ? createCredentialRequestTransformations({
+          matchUrl: provider.baseUrl,
+          matchHeaders,
+          transformHeaders,
+          routes: [
+            { method: ['POST'], path: '/responses' },
+            { method: ['GET'], path: '/models' },
+          ],
+        })
+      : [
+          createCredentialRequestTransformation({
+            matchUrl: provider.baseUrl,
+            matchHeaders,
+            transformHeaders,
+          }),
+        ],
+  );
   return {
     baseUrl: provider.baseUrl,
     environment: { [CODEX_API_KEY_ENV_VAR]: placeholder },

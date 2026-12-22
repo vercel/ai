@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/harness-acp",
-  "version": "1.0.158",
+  "version": "1.0.163",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
@@ -48,7 +48,7 @@
   },
   "devDependencies": {
     "@agentclientprotocol/sdk": "1.9.0",
-    "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "@types/node": "22.19.19",
     "@types/ws": "^8.5.13",
     "@typescript/native": "npm:typescript@7.0.2",

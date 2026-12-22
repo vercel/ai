@@ -41,6 +41,7 @@ async function setup(
     tools?: ToolSet;
     responses?: TestModelResponse[];
     mcpServers?: HarnessV2TurnSettings['mcpServers'];
+    providerOptions?: HarnessV2TurnSettings['providerOptions'];
     toolApproval?: Record<string, 'user-approval' | 'approved' | 'denied'>;
     output?: NonNullable<
       ConstructorParameters<typeof HarnessAgent>[0]['output']
@@ -66,6 +67,7 @@ async function setup(
       manualCompaction: false,
       browserRuntime: true,
       builtinToolFiltering: true,
+      providerOptions: true,
     },
     async drive({ sessionId, context }) {
       const driveContext = hooks.wrapContext?.(context) ?? context;
@@ -80,6 +82,7 @@ async function setup(
     harness,
     model: options.model,
     reasoning: options.reasoning,
+    providerOptions: options.providerOptions,
     instructions: options.instructions,
     skills: options.skills,
     tools: options.tools ?? {},
@@ -1747,6 +1750,81 @@ describe('FxDrive', () => {
             'reasoning "xhigh" is not directly supported by this harness. mapped to effort "high".',
         },
       ]);
+    });
+  });
+
+  describe('providerOptions', () => {
+    test('merges providerOptions into the AI Gateway /ai/language-model request body', async () => {
+      const { agent, session, runtime } = await setup({
+        model: 'anthropic/claude-sonnet-4.6',
+        providerOptions: {
+          gateway: { order: ['anthropic', 'bedrock'] },
+          anthropic: { sendReasoning: false },
+        },
+        responses: [await readFixture({ name: 'gateway-text.sse.txt' })],
+      });
+
+      const result = await agent.generate({ prompt: 'hello', session });
+      expect(result.text.length).toBeGreaterThan(0);
+
+      const modelRequest = runtime.requests.find(r =>
+        r.url.endsWith('/ai/language-model'),
+      );
+      expect(modelRequest).toBeDefined();
+      const parsedBody = JSON.parse(modelRequest!.body) as {
+        providerOptions?: Record<string, unknown>;
+      };
+      expect(parsedBody.providerOptions).toMatchObject({
+        gateway: { order: ['anthropic', 'bedrock'] },
+        anthropic: { sendReasoning: false },
+      });
+    });
+
+    test('rejects providerOptions when using non-gateway subscription login', async () => {
+      const sandboxSession = await createJustBashNetworkSandboxSession({
+        sandboxId: 'sandbox-codex-login',
+      });
+      const codexRuntime = {
+        provider: 'codex' as const,
+        credentials: async () => ({
+          accessToken: 'token',
+          accountId: 'acct-1',
+        }),
+        fetch: async () => new Response('', { status: 200 }),
+      };
+      const harness: HarnessV2<typeof FX_BUILTIN_TOOLS> = {
+        specificationVersion: 'harness-v2',
+        harnessId: 'fx',
+        builtinTools: FX_BUILTIN_TOOLS,
+        capabilities: {
+          vision: true,
+          steering: true,
+          structuredOutput: true,
+          manualCompaction: false,
+          browserRuntime: true,
+          builtinToolFiltering: true,
+          providerOptions: true,
+        },
+        async drive({ sessionId, context }) {
+          await new FxDrive({
+            sessionId,
+            context,
+            runtime: codexRuntime,
+          }).run();
+        },
+      };
+      const agent = new HarnessAgent({
+        harness,
+        providerOptions: { gateway: { order: ['anthropic'] } },
+        getSandboxSession: async () => sandboxSession,
+      });
+      const session = await agent.createSession({ sandboxSession });
+
+      await expect(
+        agent.generate({ prompt: 'hello', session }),
+      ).rejects.toThrow(
+        "fx harness: `providerOptions` is only supported with AI Gateway authentication, not 'codex' login.",
+      );
     });
   });
 });

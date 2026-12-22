@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/rsc",
-  "version": "3.0.205",
+  "version": "3.0.208",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
@@ -17,7 +17,7 @@
     "test:node24": "node ../../tools/with-node.mjs 24 pnpm test",
     "test:node26": "node ../../tools/with-node.mjs 26 pnpm test",
     "test:e2e": "playwright test",
-    "test:browser": "playwright install ${CI:+--with-deps} chromium && pnpm test:e2e",
+    "test:browser": "sh ../../tools/test-browser.sh",
     "test:edge": "vitest --config vitest.edge.config.js --run",
     "test:edge:watch": "vitest --config vitest.edge.config.js",
     "test:node": "vitest --config vitest.node.config.js --run",

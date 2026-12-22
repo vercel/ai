@@ -4779,6 +4779,29 @@ describe('processUIMessageStream', () => {
     });
   });
 
+  it('preserves the original filename on a streamed file', async () => {
+    const file = {
+      type: 'file' as const,
+      url: 'https://example.com/download',
+      mediaType: 'application/pdf',
+      filename: 'report.pdf',
+    };
+    state = createStreamingUIMessageState({
+      messageId: 'msg-123',
+      lastMessage: undefined,
+    });
+    await consumeStream({
+      stream: processUIMessageStream({
+        stream: createUIMessageStream([file]),
+        runUpdateMessageJob,
+        onError: error => {
+          throw error;
+        },
+      }),
+    });
+    expect(state.message.parts).toEqual([file]);
+  });
+
   describe('file parts', () => {
     beforeEach(async () => {
       const stream = createUIMessageStream([

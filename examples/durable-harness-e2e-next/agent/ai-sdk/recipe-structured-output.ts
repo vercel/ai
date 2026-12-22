@@ -10,7 +10,9 @@ import { getWorld } from '@/lib/world';
 
 export const agent = new HarnessAgent({
   id: 'ai-sdk-recipe-structured-output',
-  harness: createAiSdk({ tools: createAiSdkBuiltinTools() }),
+  harness: createAiSdk({
+    tools: createAiSdkBuiltinTools({ toolSearch: true }),
+  }),
   world: getWorld(),
   getSandboxSession,
   tools: { badMarker: badMarkerTool, addNote: addNoteTool },

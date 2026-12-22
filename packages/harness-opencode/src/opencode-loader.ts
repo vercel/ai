@@ -4,7 +4,7 @@ import type { Bus } from '@opencode/core/bus';
 import type { ConfigPluginSource } from '@opencode/core/config/plugin/source';
 import type { Database } from '@opencode/core/database/database';
 import type { Environment } from '@opencode/core/environment/index';
-import type { EnvironmentUnavailable } from '@opencode/core/environment/unavailable';
+import type { EnvironmentHost } from '@opencode/core/environment/host';
 import type { FileSystem as CoreFileSystem } from '@opencode/core/filesystem';
 import type { FileSystemSearch } from '@opencode/core/filesystem/search';
 import type { InstructionDiscovery } from '@opencode/core/instruction-discovery';
@@ -120,9 +120,9 @@ export type OpenCodeModules = {
   readonly Environment: typeof Environment;
 
   /**
-   * `@opencode/core/environment/unavailable` `EnvironmentUnavailable`.
+   * `@opencode/core/environment/host` `EnvironmentHost`.
    */
-  readonly EnvironmentUnavailable: typeof EnvironmentUnavailable;
+  readonly EnvironmentHost: typeof EnvironmentHost;
 
   /**
    * `@opencode/core/filesystem` `FileSystem`.
@@ -307,7 +307,7 @@ async function importOpenCodeModules(): Promise<OpenCodeModules> {
     configPluginSource,
     database,
     environment,
-    environmentUnavailable,
+    environmentHost,
     coreFileSystem,
     fileSystemSearch,
     instructionDiscovery,
@@ -337,7 +337,7 @@ async function importOpenCodeModules(): Promise<OpenCodeModules> {
     import('@opencode/core/config/plugin/source'),
     import('@opencode/core/database/database'),
     import('@opencode/core/environment/index'),
-    import('@opencode/core/environment/unavailable'),
+    import('@opencode/core/environment/host'),
     import('@opencode/core/filesystem'),
     import('@opencode/core/filesystem/search'),
     import('@opencode/core/instruction-discovery'),
@@ -369,7 +369,7 @@ async function importOpenCodeModules(): Promise<OpenCodeModules> {
     ConfigPluginSource: configPluginSource.ConfigPluginSource,
     Database: database.Database,
     Environment: environment.Environment,
-    EnvironmentUnavailable: environmentUnavailable.EnvironmentUnavailable,
+    EnvironmentHost: environmentHost.EnvironmentHost,
     CoreFileSystem: coreFileSystem.FileSystem,
     FileSystemSearch: fileSystemSearch.FileSystemSearch,
     InstructionDiscovery: instructionDiscovery.InstructionDiscovery,

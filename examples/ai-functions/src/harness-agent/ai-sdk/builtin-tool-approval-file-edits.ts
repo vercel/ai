@@ -16,7 +16,9 @@ const INITIAL_ENV_CONTENT = 'API_KEY=original-secret-value\n';
 run(async () => {
   const agent = new HarnessAgent({
     auth: getHarnessAgentAuth(),
-    harness: createAiSdk({ tools: createAiSdkBuiltinTools() }),
+    harness: createAiSdk({
+      tools: createAiSdkBuiltinTools({ toolSearch: true }),
+    }),
     sandboxConfig: { workDir: '.' },
     builtinToolApprovalPolicy: {
       status: 'user-approval',
@@ -44,7 +46,6 @@ run(async () => {
   });
 
   const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
     timeout: 10 * 60 * 1000,
   });
   let session: Awaited<ReturnType<typeof agent.createSession>> | undefined;
