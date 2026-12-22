@@ -1,10 +1,17 @@
 import type { HarnessV2 } from '@ai-sdk/harness';
+import type { Settings } from '@anthropic-ai/claude-agent-sdk';
 import { CLAUDE_CODE_AUTHENTICATION } from './claude-code-auth';
 import { CLAUDE_CODE_BOOTSTRAP } from './claude-code-binary';
 import { CLAUDE_CODE_BUILTIN_TOOLS } from './claude-code-builtin-tools';
 import { ClaudeCodeDrive } from './claude-code-drive';
 
 const CLAUDE_CODE_HARNESS_ID = 'claude-code' as const;
+
+/**
+ * Restrictive policy-tier settings forwarded to Claude Code's `managedSettings`
+ * option.
+ */
+export type ClaudeCodeManagedSettings = Settings;
 
 /**
  * Configuration for Claude Code's classifier-based `auto` permission mode.
@@ -176,6 +183,32 @@ export type ClaudeCodeHarnessSettings = {
    */
   readonly env?: Readonly<Record<string, string>>;
 
+  /*
+   * Only `managedSettings` is exposed here; `settingSources` and `settings`
+   * are intentionally unsupported:
+   * - `settingSources` (`'user' | 'project' | 'local'`) enables on-disk
+   *   discovery of `.claude/settings.json`, `CLAUDE.md`, skills, subagents,
+   *   and shell hooks (`PreToolUse`/`SessionStart`) from the sandbox
+   *   filesystem, which would let untrusted `workDir` files execute arbitrary
+   *   commands and violate `sandboxConfig.trustPolicy`.
+   * - `settings` injects user-tier `--settings` flag config that can widen
+   *   permissions (`permissions.allow`), inject `env`/hooks, and conflict with
+   *   adapter-managed `settings` (`hooks`, `modelOverrides`, `skillOverrides`).
+   * - `managedSettings` is safe because Claude Code filters it
+   *   restrictive-only: permissive keys like `permissions.allow` or
+   *   `additionalDirectories` are silently dropped, and only lockdowns such as
+   *   `permissions.deny`, `deniedMcpServers`, `availableModels`, and sandbox
+   *   network restrictions apply.
+   */
+  /**
+   * Restrictive policy-tier settings forwarded to Claude Code's
+   * `managedSettings` option (for example `permissions.deny`,
+   * `deniedMcpServers`, `availableModels`, or sandbox network restrictions).
+   * Claude Code filters this object restrictive-only and ignores permissive
+   * keys.
+   */
+  readonly managedSettings?: ClaudeCodeManagedSettings;
+
   /**
    * Programmatic Claude Code subagent definitions keyed by agent name,
    * invocable by the main agent via Claude Code's `Agent` tool.
@@ -304,6 +337,10 @@ export function createClaudeCode(
   const forwardSubagentText = settings?.forwardSubagentText;
   const backgroundTasks = settings?.backgroundTasks;
   const env = settings?.env !== undefined ? { ...settings.env } : undefined;
+  const managedSettings =
+    settings?.managedSettings !== undefined
+      ? structuredClone(settings.managedSettings)
+      : undefined;
   const agents =
     settings?.agents !== undefined ? cloneAgents(settings.agents) : undefined;
 
@@ -335,6 +372,7 @@ export function createClaudeCode(
         forwardSubagentText,
         backgroundTasks,
         env,
+        managedSettings,
         agents,
       });
       await drive.run();

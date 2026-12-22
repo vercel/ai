@@ -3257,6 +3257,65 @@ describe('ClaudeCodeDrive', () => {
     );
   });
 
+  test('forwards managedSettings to query() with defensive cloning while keeping settingSources empty', async () => {
+    const { context } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Hello.' })],
+    });
+    let seenOptions: Options | undefined;
+    scriptQuery(async function* (options) {
+      seenOptions = options;
+      yield sessionMessage('session-1');
+      yield result();
+    });
+
+    const callerManagedSettings = {
+      permissions: { deny: ['Bash(rm -rf *)'] },
+      availableModels: ['claude-sonnet-4-5'],
+      sandbox: { network: { allowManagedDomainsOnly: true } },
+    };
+
+    const drive = new ClaudeCodeDrive({
+      context,
+      sessionId: 'session-1',
+      managedSettings: callerManagedSettings,
+    });
+
+    callerManagedSettings.permissions.deny.push('Bash(curl *)');
+    callerManagedSettings.availableModels.push('claude-opus-4-5');
+    callerManagedSettings.sandbox.network.allowManagedDomainsOnly = false;
+
+    await drive.run();
+
+    expect(seenOptions?.settingSources).toEqual([]);
+    expect(seenOptions?.managedSettings).toEqual({
+      permissions: { deny: ['Bash(rm -rf *)'] },
+      availableModels: ['claude-sonnet-4-5'],
+      sandbox: { network: { allowManagedDomainsOnly: true } },
+    });
+    expect(seenOptions?.managedSettings).not.toBe(callerManagedSettings);
+  });
+
+  test('omits managedSettings from query() options when unset while keeping settingSources empty', async () => {
+    const { context } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Hello.' })],
+    });
+    let seenOptions: Options | undefined;
+    scriptQuery(async function* (options) {
+      seenOptions = options;
+      yield sessionMessage('session-1');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({
+      context,
+      sessionId: 'session-1',
+    }).run();
+
+    expect(seenOptions?.settingSources).toEqual([]);
+    expect(seenOptions?.managedSettings).toBeUndefined();
+    expect(seenOptions != null && 'managedSettings' in seenOptions).toBe(false);
+  });
+
   test('omits additionalDirectories when autoMode is disabled', async () => {
     const { context } = createContext({
       submissions: [prompt({ id: 'p1', text: 'Hello.' })],

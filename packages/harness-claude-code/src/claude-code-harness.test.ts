@@ -24,6 +24,10 @@ describe('createClaudeCode', () => {
   });
 
   test('forwards settings to ClaudeCodeDrive', async () => {
+    const managedSettings = {
+      permissions: { deny: ['Bash(rm -rf *)'] },
+      availableModels: ['claude-sonnet-4-5'],
+    };
     const harness = createClaudeCode({
       autoMode: { enabled: true, additionalDirectories: ['/shared'] },
       skillOverrides: { init: 'off' },
@@ -34,6 +38,7 @@ describe('createClaudeCode', () => {
       forwardSubagentText: true,
       backgroundTasks: true,
       env: { DEPLOYMENT_ENV: 'staging' },
+      managedSettings,
       agents: {
         reviewer: {
           description: 'Reviews code changes',
@@ -49,6 +54,9 @@ describe('createClaudeCode', () => {
     });
     const context = {} as HarnessV2DriveContext;
 
+    managedSettings.permissions.deny.push('Bash(curl *)');
+    managedSettings.availableModels.push('claude-opus-4-5');
+
     await harness.drive({ sessionId: 'session-1', context });
 
     expect(driveConstructorMock).toHaveBeenCalledWith({
@@ -63,6 +71,10 @@ describe('createClaudeCode', () => {
       forwardSubagentText: true,
       backgroundTasks: true,
       env: { DEPLOYMENT_ENV: 'staging' },
+      managedSettings: {
+        permissions: { deny: ['Bash(rm -rf *)'] },
+        availableModels: ['claude-sonnet-4-5'],
+      },
       agents: {
         reviewer: {
           description: 'Reviews code changes',

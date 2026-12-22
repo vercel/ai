@@ -6,6 +6,7 @@ import {
   type ClaudeCodeAgentDefinition,
   type ClaudeCodeAutoModeConfig,
   type ClaudeCodeHarnessSettings,
+  type ClaudeCodeManagedSettings,
 } from './index';
 
 describe('createClaudeCode types', () => {
@@ -42,10 +43,18 @@ describe('createClaudeCode types', () => {
       forwardSubagentText: true,
       backgroundTasks: true,
       env: { DEPLOYMENT_ENV: 'staging' },
+      managedSettings: {
+        permissions: { deny: ['Bash(rm -rf *)'] },
+        availableModels: ['claude-sonnet-4-5'],
+        sandbox: { network: { allowManagedDomainsOnly: true } },
+      },
     };
     expectTypeOf(createClaudeCode(settings)).toExtend<HarnessV2>();
     expectTypeOf<ClaudeCodeHarnessSettings['backgroundTasks']>().toEqualTypeOf<
       boolean | undefined
+    >();
+    expectTypeOf<ClaudeCodeHarnessSettings['managedSettings']>().toEqualTypeOf<
+      ClaudeCodeManagedSettings | undefined
     >();
     expectTypeOf<ClaudeCodeHarnessSettings['fallbackModel']>().toEqualTypeOf<
       string | undefined
@@ -56,6 +65,10 @@ describe('createClaudeCode types', () => {
 
     // @ts-expect-error - backgroundTasks must be a boolean
     createClaudeCode({ backgroundTasks: 'true' });
+    // @ts-expect-error - settingSources is intentionally not supported
+    createClaudeCode({ settingSources: ['project'] });
+    // @ts-expect-error - settings is intentionally not supported
+    createClaudeCode({ settings: { permissions: { allow: ['Bash'] } } });
 
     // @ts-expect-error - invalid skillOverrides value
     createClaudeCode({ skillOverrides: { init: 'disabled' } });
