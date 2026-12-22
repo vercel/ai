@@ -369,6 +369,13 @@ export type ClaudeCodeDriveOptions = {
   maxBudgetUsd?: number;
 
   /**
+   * Fallback model(s) to use if the primary `model` is overloaded or
+   * unavailable. Accepts a single model ID or a comma-separated list tried in
+   * order, re-trying the primary model at the start of each user turn.
+   */
+  fallbackModel?: string;
+
+  /**
    * Moves dynamic per-session sections out of the Claude Code system prompt.
    */
   excludeDynamicSections?: boolean;
@@ -431,6 +438,8 @@ export class ClaudeCodeDrive {
     | undefined;
 
   private readonly maxBudgetUsd: number | undefined;
+
+  private readonly fallbackModel: string | undefined;
 
   private readonly excludeDynamicSections: boolean | undefined;
 
@@ -551,6 +560,7 @@ export class ClaudeCodeDrive {
         ? { ...options.skillOverrides }
         : undefined;
     this.maxBudgetUsd = options.maxBudgetUsd;
+    this.fallbackModel = options.fallbackModel;
     this.excludeDynamicSections = options.excludeDynamicSections;
     this.agentProgressSummaries = options.agentProgressSummaries;
     this.forwardSubagentText = options.forwardSubagentText;
@@ -1304,6 +1314,7 @@ export class ClaudeCodeDrive {
         }),
         ...getModelOptions({
           model: settings.model,
+          fallbackModel: this.fallbackModel,
           authenticationMode: authentication.mode,
           deniedDeferredTool: options.deniedDeferredTool,
           skillOverrides: this.skillOverrides,
@@ -2610,18 +2621,44 @@ function getMessage(
 }
 
 /**
+ * Normalizes a single model ID for Claude Code. With AI Gateway, keeps the
+ * gateway's `anthropic/...` slug and records a `modelOverrides` entry mapping
+ * its dashed form back to the slug. With other authentication modes, strips the
+ * `anthropic/` prefix and replaces dots with dashes.
+ */
+function normalizeModelId(options: {
+  model: string;
+  authenticationMode: HarnessV2AuthenticationMode;
+  modelOverrides: Record<string, string>;
+}): string {
+  const { model, authenticationMode, modelOverrides } = options;
+  if (!model.startsWith('anthropic/')) return model;
+
+  const id = model.slice('anthropic/'.length);
+  const dashed = id.replace(/\./g, '-');
+  if (authenticationMode !== 'ai-gateway') {
+    return dashed;
+  }
+  if (dashed !== id && !Object.hasOwn(modelOverrides, dashed)) {
+    modelOverrides[dashed] = model;
+  }
+  return model;
+}
+
+/**
  * Model options of a query. With AI Gateway, Claude Code sends the gateway's
  * model ID and resolves the dashed form it derives from it back to that ID.
  */
 function getModelOptions(options: {
   model?: string;
+  fallbackModel?: string;
   authenticationMode: HarnessV2AuthenticationMode;
   deniedDeferredTool?: { toolUseId: string; reason: string };
   skillOverrides?: Readonly<
     Record<string, 'on' | 'name-only' | 'user-invocable-only' | 'off'>
   >;
-}): { model?: string; settings: ClaudeCodeSettings } {
-  const { model, deniedDeferredTool, skillOverrides } = options;
+}): { model?: string; fallbackModel?: string; settings: ClaudeCodeSettings } {
+  const { model, fallbackModel, deniedDeferredTool, skillOverrides } = options;
   const settings: ClaudeCodeSettings = {
     autoMemoryEnabled: false,
     // Skill shell expansion bypasses the tool hooks that enforce approval.
@@ -2656,20 +2693,43 @@ function getModelOptions(options: {
       ],
     };
   }
-  if (model == null) return { settings };
-  if (!model.startsWith('anthropic/')) return { model, settings };
+  const modelOverrides: Record<string, string> = Object.create(null);
+  const result: {
+    model?: string;
+    fallbackModel?: string;
+    settings: ClaudeCodeSettings;
+  } = { settings };
 
-  const id = model.slice('anthropic/'.length);
-  const dashed = id.replace(/\./g, '-');
-  if (options.authenticationMode !== 'ai-gateway') {
-    return { model: dashed, settings };
+  if (model != null) {
+    result.model = normalizeModelId({
+      model,
+      authenticationMode: options.authenticationMode,
+      modelOverrides,
+    });
   }
-  if (dashed !== id) {
-    const modelOverrides: Record<string, string> = Object.create(null);
-    modelOverrides[dashed] = model;
+
+  if (fallbackModel != null) {
+    const normalizedFallbacks = fallbackModel
+      .split(',')
+      .map(entry => entry.trim())
+      .filter(entry => entry.length > 0)
+      .map(entry =>
+        normalizeModelId({
+          model: entry,
+          authenticationMode: options.authenticationMode,
+          modelOverrides,
+        }),
+      );
+    if (normalizedFallbacks.length > 0) {
+      result.fallbackModel = normalizedFallbacks.join(',');
+    }
+  }
+
+  if (Object.keys(modelOverrides).length > 0) {
     settings.modelOverrides = modelOverrides;
   }
-  return { model, settings };
+
+  return result;
 }
 
 const CLAUDE_CODE_EFFORT_MAP = {

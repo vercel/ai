@@ -1104,6 +1104,242 @@ describe('ClaudeCodeDrive', () => {
     expect(options.model).toBe('claude-opus-5-5');
   });
 
+  test('omits fallbackModel when not configured', async () => {
+    const { context } = createContext({
+      submissions: [
+        prompt({
+          id: 'p1',
+          text: 'Hi.',
+          turnSettings: { ...settings, model: 'claude-opus-4-6' },
+        }),
+      ],
+    });
+    scriptQuery(async function* () {
+      yield sessionMessage('session-1');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({
+      context,
+      sessionId: 'session-1',
+    }).run();
+
+    const options: Options = queryMock.mock.calls[0][0].options;
+    expect(options.fallbackModel).toBeUndefined();
+  });
+
+  test('forwards a plain fallbackModel unchanged for direct and ai-gateway authentication', async () => {
+    for (const authentication of [
+      {
+        mode: 'direct' as const,
+        provider: 'anthropic',
+        apiKey: 'anthropic-test-key',
+        env: { ANTHROPIC_API_KEY: 'anthropic-test-key' },
+      },
+      {
+        mode: 'ai-gateway' as const,
+        apiKey: 'gateway-test-key',
+        baseUrl: 'https://ai-gateway.vercel.sh',
+      },
+    ]) {
+      queryMock.mockClear();
+      const { context } = createContext({
+        submissions: [
+          prompt({
+            id: 'p1',
+            text: 'Hi.',
+            turnSettings: { ...settings, model: 'claude-opus-4-6' },
+          }),
+        ],
+        authentication,
+      });
+      scriptQuery(async function* () {
+        yield sessionMessage('session-1');
+        yield result();
+      });
+
+      await new ClaudeCodeDrive({
+        context,
+        sessionId: 'session-1',
+        fallbackModel: 'claude-sonnet-4-6',
+      }).run();
+
+      const options: Options = queryMock.mock.calls[0][0].options;
+      expect(options.model).toBe('claude-opus-4-6');
+      expect(options.fallbackModel).toBe('claude-sonnet-4-6');
+      expect(options.settings).toEqual({
+        autoMemoryEnabled: false,
+        disableSkillShellExecution: true,
+      });
+    }
+  });
+
+  test('normalizes an anthropic/ fallbackModel slug and preserves modelOverrides for ai-gateway', async () => {
+    const { context } = createContext({
+      submissions: [
+        prompt({
+          id: 'p1',
+          text: 'Hi.',
+          turnSettings: { ...settings, model: 'anthropic/claude-opus-4.6' },
+        }),
+      ],
+      authentication: {
+        mode: 'ai-gateway',
+        apiKey: 'gateway-test-key',
+        baseUrl: 'https://ai-gateway.vercel.sh',
+      },
+    });
+    scriptQuery(async function* () {
+      yield sessionMessage('session-1');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({
+      context,
+      sessionId: 'session-1',
+      fallbackModel: 'anthropic/claude-sonnet-4.6',
+    }).run();
+
+    const options: Options = queryMock.mock.calls[0][0].options;
+    expect(options.model).toBe('anthropic/claude-opus-4.6');
+    expect(options.fallbackModel).toBe('anthropic/claude-sonnet-4.6');
+    expect(options.settings).toEqual({
+      autoMemoryEnabled: false,
+      disableSkillShellExecution: true,
+      modelOverrides: {
+        'claude-opus-4-6': 'anthropic/claude-opus-4.6',
+        'claude-sonnet-4-6': 'anthropic/claude-sonnet-4.6',
+      },
+    });
+  });
+
+  test('normalizes an anthropic/ fallbackModel slug for direct and login authentication', async () => {
+    for (const authentication of [
+      {
+        mode: 'direct' as const,
+        provider: 'anthropic',
+        apiKey: 'anthropic-test-key',
+        env: { ANTHROPIC_API_KEY: 'anthropic-test-key' },
+      },
+      {
+        mode: 'login' as const,
+        provider: 'claude' as const,
+        token: { accessToken: 'oauth-access-token' },
+      },
+    ]) {
+      queryMock.mockClear();
+      const { context } = createContext({
+        submissions: [
+          prompt({
+            id: 'p1',
+            text: 'Hi.',
+            turnSettings: { ...settings, model: 'anthropic/claude-opus-4.6' },
+          }),
+        ],
+        authentication,
+      });
+      scriptQuery(async function* () {
+        yield sessionMessage('session-1');
+        yield result();
+      });
+
+      await new ClaudeCodeDrive({
+        context,
+        sessionId: 'session-1',
+        fallbackModel: 'anthropic/claude-sonnet-4.6',
+      }).run();
+
+      const options: Options = queryMock.mock.calls[0][0].options;
+      expect(options.model).toBe('claude-opus-4-6');
+      expect(options.fallbackModel).toBe('claude-sonnet-4-6');
+      expect(options.settings).toEqual({
+        autoMemoryEnabled: false,
+        disableSkillShellExecution: true,
+      });
+    }
+  });
+
+  test('normalizes a comma-separated fallbackModel list for ai-gateway and direct authentication', async () => {
+    const aiGatewayContext = createContext({
+      submissions: [
+        prompt({
+          id: 'p1',
+          text: 'Hi.',
+          turnSettings: { ...settings, model: 'anthropic/claude-opus-4.6' },
+        }),
+      ],
+      authentication: {
+        mode: 'ai-gateway',
+        apiKey: 'gateway-test-key',
+        baseUrl: 'https://ai-gateway.vercel.sh',
+      },
+    }).context;
+    scriptQuery(async function* () {
+      yield sessionMessage('session-1');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({
+      context: aiGatewayContext,
+      sessionId: 'session-1',
+      fallbackModel:
+        'anthropic/claude-sonnet-4.6, anthropic/claude-haiku-4.5, claude-sonnet-4-5',
+    }).run();
+
+    const aiGatewayOptions: Options = queryMock.mock.calls[0][0].options;
+    expect(aiGatewayOptions.model).toBe('anthropic/claude-opus-4.6');
+    expect(aiGatewayOptions.fallbackModel).toBe(
+      'anthropic/claude-sonnet-4.6,anthropic/claude-haiku-4.5,claude-sonnet-4-5',
+    );
+    expect(aiGatewayOptions.settings).toEqual({
+      autoMemoryEnabled: false,
+      disableSkillShellExecution: true,
+      modelOverrides: {
+        'claude-opus-4-6': 'anthropic/claude-opus-4.6',
+        'claude-sonnet-4-6': 'anthropic/claude-sonnet-4.6',
+        'claude-haiku-4-5': 'anthropic/claude-haiku-4.5',
+      },
+    });
+
+    queryMock.mockClear();
+    const directContext = createContext({
+      submissions: [
+        prompt({
+          id: 'p1',
+          text: 'Hi.',
+          turnSettings: { ...settings, model: 'anthropic/claude-opus-4.6' },
+        }),
+      ],
+      authentication: {
+        mode: 'direct',
+        provider: 'anthropic',
+        apiKey: 'anthropic-test-key',
+        env: { ANTHROPIC_API_KEY: 'anthropic-test-key' },
+      },
+    }).context;
+    scriptQuery(async function* () {
+      yield sessionMessage('session-1');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({
+      context: directContext,
+      sessionId: 'session-1',
+      fallbackModel:
+        'anthropic/claude-sonnet-4.6, anthropic/claude-haiku-4.5, claude-sonnet-4-5',
+    }).run();
+
+    const directOptions: Options = queryMock.mock.calls[0][0].options;
+    expect(directOptions.model).toBe('claude-opus-4-6');
+    expect(directOptions.fallbackModel).toBe(
+      'claude-sonnet-4-6,claude-haiku-4-5,claude-sonnet-4-5',
+    );
+    expect(directOptions.settings).toEqual({
+      autoMemoryEnabled: false,
+      disableSkillShellExecution: true,
+    });
+  });
+
   test('resumes the Claude Code session of the previous turn', async () => {
     const { context } = createContext({
       submissions: [
