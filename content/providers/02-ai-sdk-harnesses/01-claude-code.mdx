@@ -150,6 +150,17 @@ Claude Code supports schema-backed
 The adapter passes the JSON Schema through the Agent SDK's native
 `outputFormat` option and returns its `structured_output` value as JSON text.
 
+## Harness Options
+
+Claude Code supports the following `providerOptions.claudeCode` values via
+[Harness Options](/docs/ai-sdk-harnesses/harness-agent#harness-options):
+
+- **User messages** (`messages`, `prompt`, `steer`):
+  - `isSynthetic` (`boolean`): Marks the message as not written by the human user (for example, relayed output from another agent or a host-generated notice).
+  - `clientComposed` (`boolean`): Delivers the message text verbatim without `@path` file-mention expansion or `/` slash-command dispatch.
+- **Host tools** (`tool({ providerOptions: { claudeCode: ... } })`):
+  - `endTurn` (`boolean`): Ends Claude Code's turn immediately after a successful call to the tool without another model step.
+
 ## Auto Permission Mode
 
 Opt in to Claude Code's classifier-based `auto` permission mode with
