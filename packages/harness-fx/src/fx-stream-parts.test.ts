@@ -83,14 +83,14 @@ describe('translateFxStreamPart', () => {
         },
         {
           "harnessExecuted": true,
-          "input": "{"path": "notes.txt"}",
-          "providerMetadata": {
+          "harnessMetadata": {
             "anthropic": {
               "caller": {
                 "type": "direct",
               },
             },
           },
+          "input": "{"path": "notes.txt"}",
           "toolCallId": "toolu_01BEfCB8M29YcjDxsHPQxXER",
           "toolName": "read_file",
           "type": "tool-call",
