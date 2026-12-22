@@ -2237,16 +2237,25 @@ export type OpenAIImageModelEntry = {
   };
 };
 
-export type OpenAITranscriptionModelEntry =
-  OperationModelEntry<'transcription'> & {
-    readonly requestConfig: {
-      readonly transcription: {
-        readonly responseFormat?: 'verbose_json' | 'diarized_json';
-        readonly chunkingStrategy?: 'auto';
-        readonly languageField: 'language' | 'languages';
-      };
+type OpenAITranscriptionCapabilities = NonNullable<
+  ModelCapabilities['transcription']
+> & {
+  readonly streamingKeywords: ModelCapability;
+  readonly streamingPrompt: ModelCapability;
+};
+
+export type OpenAITranscriptionModelEntry = {
+  readonly capabilities: {
+    readonly transcription: OpenAITranscriptionCapabilities;
+  };
+  readonly requestConfig: {
+    readonly transcription: {
+      readonly responseFormat?: 'verbose_json' | 'diarized_json';
+      readonly chunkingStrategy?: 'auto';
+      readonly languageField: 'language' | 'languages';
     };
   };
+};
 
 const openaiEmbeddingModelEntries = {
   'text-embedding-3-large': {
@@ -2499,6 +2508,8 @@ const openaiTranscriptionModelEntries = {
         transcription: true,
         streaming: true,
         streamingDelay: false,
+        streamingKeywords: false,
+        streamingPrompt: true,
         duration: true,
         segments: true,
         language: true,
@@ -2517,6 +2528,8 @@ const openaiTranscriptionModelEntries = {
         transcription: true,
         streaming: true,
         streamingDelay: false,
+        streamingKeywords: false,
+        streamingPrompt: true,
         duration: false,
         segments: false,
         language: false,
@@ -2530,6 +2543,8 @@ const openaiTranscriptionModelEntries = {
         transcription: true,
         streaming: true,
         streamingDelay: false,
+        streamingKeywords: false,
+        streamingPrompt: true,
         duration: false,
         segments: false,
         language: false,
@@ -2543,6 +2558,8 @@ const openaiTranscriptionModelEntries = {
         transcription: true,
         streaming: false,
         streamingDelay: false,
+        streamingKeywords: false,
+        streamingPrompt: false,
         duration: true,
         segments: true,
         language: false,
@@ -2562,6 +2579,8 @@ const openaiTranscriptionModelEntries = {
         transcription: true,
         streaming: true,
         streamingDelay: false,
+        streamingKeywords: true,
+        streamingPrompt: true,
         duration: true,
         segments: false,
         language: true,
@@ -2575,6 +2594,8 @@ const openaiTranscriptionModelEntries = {
         transcription: false,
         streaming: true,
         streamingDelay: true,
+        streamingKeywords: true,
+        streamingPrompt: true,
         duration: false,
         segments: false,
         language: false,
@@ -2588,6 +2609,8 @@ const openaiTranscriptionModelEntries = {
         transcription: false,
         streaming: true,
         streamingDelay: true,
+        streamingKeywords: false,
+        streamingPrompt: false,
         duration: false,
         segments: false,
         language: false,
@@ -2632,6 +2655,8 @@ function resolveOpenAITranscriptionModelEntry(
         transcription: 'unknown',
         streaming: 'unknown',
         streamingDelay: 'unknown',
+        streamingKeywords: 'unknown',
+        streamingPrompt: 'unknown',
         duration: 'unknown',
         segments: 'unknown',
         language: 'unknown',
@@ -2710,6 +2735,7 @@ type OpenAIModelEntry = ModelEntry<OpenAIRequestConfig> & {
   capabilities: ModelCapabilities & {
     language?: OpenAILanguageModelEntry['capabilities']['language'];
     image?: OpenAIImageCapabilities;
+    transcription?: OpenAITranscriptionCapabilities;
   };
   providerOptions?: {
     language?: OpenAILanguageModelEntry['providerOptions']['language'];
