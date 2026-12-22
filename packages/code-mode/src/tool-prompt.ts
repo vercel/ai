@@ -8,11 +8,11 @@ interface SchemaContext {
   root: JsonSchema;
   activeRefs: Set<string>;
   depth: number;
-  visit: () => boolean;
+  canExpand: () => boolean;
 }
 
 const MAX_SCHEMA_DEPTH = 8;
-const MAX_SCHEMA_VISITS = 1024;
+const MAX_SCHEMA_EXPANSIONS = 1024;
 const MAX_COMPACT_OBJECT_TYPE_LENGTH = 120;
 
 export function buildCodeModeToolDescription(
@@ -218,14 +218,14 @@ function resolveOutputSchema(
 }
 
 function createSchemaContext(root: JsonSchema): SchemaContext {
-  // References and composition don't add nesting, but all branches share
-  // a visit limit to bound the work of expanding a single schema.
-  let visits = 0;
+  // Only references and composition expand a schema without adding nesting.
+  // Share their budget across branches, independent of the number of fields.
+  let expansions = 0;
   return {
     root,
     activeRefs: new Set(),
     depth: 0,
-    visit: () => ++visits <= MAX_SCHEMA_VISITS,
+    canExpand: () => ++expansions <= MAX_SCHEMA_EXPANSIONS,
   };
 }
 
@@ -234,13 +234,16 @@ function schemaToType(schema: JsonSchema): string {
 }
 
 function schemaToTypeInner(schema: JsonSchema, context: SchemaContext): string {
-  if (context.depth > MAX_SCHEMA_DEPTH || !context.visit()) {
+  if (context.depth > MAX_SCHEMA_DEPTH) {
     return 'unknown';
   }
 
+  const expand = (part: JsonSchema) =>
+    context.canExpand() ? schemaToTypeInner(part, context) : 'unknown';
+
   const ref = firstString(schema.$ref);
   if (ref !== undefined) {
-    return withResolvedRef(ref, context, schemaToTypeInner, 'unknown');
+    return withResolvedRef(ref, context, expand, 'unknown');
   }
 
   const constValue = schema.const;
@@ -255,24 +258,22 @@ function schemaToTypeInner(schema: JsonSchema, context: SchemaContext): string {
 
   const oneOf = schemaArray(schema.oneOf);
   if (oneOf !== undefined) {
-    return union(oneOf.map(part => schemaToTypeInner(part, context)));
+    return union(oneOf.map(expand));
   }
 
   const anyOf = schemaArray(schema.anyOf);
   if (anyOf !== undefined) {
-    return union(anyOf.map(part => schemaToTypeInner(part, context)));
+    return union(anyOf.map(expand));
   }
 
   const allOf = schemaArray(schema.allOf);
   if (allOf !== undefined) {
-    return allOf.map(part => schemaToTypeInner(part, context)).join(' & ');
+    return allOf.map(expand).join(' & ');
   }
 
   const type = schema.type;
   if (Array.isArray(type)) {
-    return union(
-      type.map(part => schemaToTypeInner({ ...schema, type: part }, context)),
-    );
+    return union(type.map(part => expand({ ...schema, type: part })));
   }
 
   if (type === 'object' || isRecord(schema.properties)) {
@@ -380,9 +381,12 @@ function sampleFromSchemaInner(
   schema: JsonSchema,
   context: SchemaContext,
 ): unknown {
-  if (context.depth > MAX_SCHEMA_DEPTH || !context.visit()) {
+  if (context.depth > MAX_SCHEMA_DEPTH) {
     return null;
   }
+
+  const expand = (part: JsonSchema) =>
+    context.canExpand() ? sampleFromSchemaInner(part, context) : null;
 
   if (schema.default !== undefined) {
     return schema.default;
@@ -390,7 +394,7 @@ function sampleFromSchemaInner(
 
   const ref = firstString(schema.$ref);
   if (ref !== undefined) {
-    return withResolvedRef(ref, context, sampleFromSchemaInner, null);
+    return withResolvedRef(ref, context, expand, null);
   }
 
   if (schema.const !== undefined) {
@@ -404,20 +408,20 @@ function sampleFromSchemaInner(
 
   const oneOf = schemaArray(schema.oneOf);
   if (oneOf !== undefined) {
-    return sampleFromSchemaInner(oneOf[0] ?? {}, context);
+    return expand(oneOf[0] ?? {});
   }
 
   const anyOf = schemaArray(schema.anyOf);
   if (anyOf !== undefined) {
-    return sampleFromSchemaInner(anyOf[0] ?? {}, context);
+    return expand(anyOf[0] ?? {});
   }
 
   const type = schema.type;
   if (Array.isArray(type)) {
-    return sampleFromSchemaInner(
-      { ...schema, type: type.find(part => part !== 'null') ?? type[0] },
-      context,
-    );
+    return expand({
+      ...schema,
+      type: type.find(part => part !== 'null') ?? type[0],
+    });
   }
 
   if (type === 'object' || isRecord(schema.properties)) {
@@ -483,7 +487,7 @@ function firstInputExample(tool: CodeModeToolSet[string]): unknown {
 function withResolvedRef<T>(
   ref: string,
   context: SchemaContext,
-  render: (schema: JsonSchema, context: SchemaContext) => T,
+  render: (schema: JsonSchema) => T,
   fallback: T,
 ): T {
   if (!ref.startsWith('#/') || context.activeRefs.has(ref)) {
@@ -507,7 +511,7 @@ function withResolvedRef<T>(
 
   context.activeRefs.add(ref);
   try {
-    return render(value, context);
+    return render(value);
   } finally {
     context.activeRefs.delete(ref);
   }

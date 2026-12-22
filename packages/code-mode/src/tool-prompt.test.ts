@@ -298,7 +298,30 @@ return { accepted: result.accepted };
     expect(description).toContain('tools.check([[[[[[[["ok"]]]]]]]])');
   });
 
-  it('bounds schema visits across branches independently of example generation', () => {
+  it('preserves every required field in a wide, shallow object', () => {
+    const required = Array.from({ length: 1100 }, (_, i) => `field${i}`);
+    const { description } = createCodeModeTool({
+      submit: tool({
+        inputSchema: jsonSchema({
+          type: 'object',
+          required,
+          properties: Object.fromEntries(
+            required.map(name => [name, { type: 'string' as const }]),
+          ),
+        }),
+        execute: async () => ({}),
+      }),
+    });
+
+    expect(description.match(/field\d+: string;/g)).toHaveLength(
+      required.length,
+    );
+    expect(description.match(/"field\d+":"string"/g)).toHaveLength(
+      required.length,
+    );
+  });
+
+  it('bounds schema expansions across branches independently of example generation', () => {
     const { description } = createCodeModeTool({
       check: tool({
         inputSchema: jsonSchema({
