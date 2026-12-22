@@ -38,6 +38,7 @@ import type {
 } from '@ai-sdk/provider-utils';
 import {
   query,
+  type AgentDefinition,
   type EffortLevel,
   type HookCallback,
   type Options,
@@ -53,6 +54,7 @@ import {
 import { randomUUID } from 'node:crypto';
 import { prepareClaudeCodeSandboxAuth } from './claude-code-auth';
 import { getClaudeCodeExecutablePath } from './claude-code-binary';
+import type { ClaudeCodeAgentDefinition } from './claude-code-harness';
 import {
   CLAUDE_CODE_NATIVE_QUESTION_TOOL_NAME,
   toClaudeCodeNativeBuiltinToolName,
@@ -401,6 +403,11 @@ export type ClaudeCodeDriveOptions = {
    * Additional environment variables for the sandbox `claude` process.
    */
   env?: Readonly<Record<string, string>>;
+
+  /**
+   * Programmatic Claude Code subagent definitions keyed by agent name.
+   */
+  agents?: Readonly<Record<string, ClaudeCodeAgentDefinition>>;
 };
 
 /**
@@ -451,6 +458,10 @@ export class ClaudeCodeDrive {
   private readonly backgroundTasks: boolean;
 
   private readonly env: Readonly<Record<string, string>> | undefined;
+
+  private readonly agents:
+    | Readonly<Record<string, ClaudeCodeAgentDefinition>>
+    | undefined;
 
   /**
    * Files of the work directory that the trust policy allows, read once per
@@ -567,6 +578,10 @@ export class ClaudeCodeDrive {
     this.forwardSubagentText = options.forwardSubagentText;
     this.backgroundTasks = options.backgroundTasks === true;
     this.env = options.env != null ? { ...options.env } : undefined;
+    this.agents =
+      options.agents != null
+        ? cloneAgentDefinitions(options.agents)
+        : undefined;
   }
 
   /**
@@ -1324,6 +1339,7 @@ export class ClaudeCodeDrive {
         ...getModelOptions({
           model: settings.model,
           fallbackModel: this.fallbackModel,
+          agents: this.agents,
           authenticationMode: authentication.mode,
           deniedDeferredTool: options.deniedDeferredTool,
           skillOverrides: this.skillOverrides,
@@ -2742,10 +2758,57 @@ function getMessage(
 }
 
 /**
+ * Defensively clones programmatic agent definitions, retaining only the
+ * supported fields and cloning all array properties.
+ */
+function cloneAgentDefinitions(
+  agents: Readonly<Record<string, ClaudeCodeAgentDefinition>>,
+): Record<string, ClaudeCodeAgentDefinition> {
+  const cloned: Record<string, ClaudeCodeAgentDefinition> = Object.create(null);
+  for (const [name, definition] of Object.entries(agents)) {
+    const entry: {
+      description: string;
+      prompt: string;
+      tools?: ReadonlyArray<string>;
+      disallowedTools?: ReadonlyArray<string>;
+      model?: string;
+      skills?: ReadonlyArray<string>;
+      maxTurns?: number;
+      effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | number;
+    } = {
+      description: definition.description,
+      prompt: definition.prompt,
+    };
+    if (definition.tools !== undefined) {
+      entry.tools = [...definition.tools];
+    }
+    if (definition.disallowedTools !== undefined) {
+      entry.disallowedTools = [...definition.disallowedTools];
+    }
+    if (definition.model !== undefined) {
+      entry.model = definition.model;
+    }
+    if (definition.skills !== undefined) {
+      entry.skills = [...definition.skills];
+    }
+    if (definition.maxTurns !== undefined) {
+      entry.maxTurns = definition.maxTurns;
+    }
+    if (definition.effort !== undefined) {
+      entry.effort = definition.effort;
+    }
+    cloned[name] = entry;
+  }
+  return cloned;
+}
+
+/**
  * Normalizes a single model ID for Claude Code. With AI Gateway, keeps the
  * gateway's `anthropic/...` slug and records a `modelOverrides` entry mapping
  * its dashed form back to the slug. With other authentication modes, strips the
- * `anthropic/` prefix and replaces dots with dashes.
+ * `anthropic/` prefix and replaces dots with dashes. Non-`anthropic/` values
+ * (such as aliases `'inherit'`, `'sonnet'`, `'opus'`, `'haiku'`) are returned
+ * untouched.
  */
 function normalizeModelId(options: {
   model: string;
@@ -2767,19 +2830,33 @@ function normalizeModelId(options: {
 }
 
 /**
- * Model options of a query. With AI Gateway, Claude Code sends the gateway's
- * model ID and resolves the dashed form it derives from it back to that ID.
+ * Model and programmatic subagent options of a query. With AI Gateway, Claude
+ * Code sends the gateway's model ID and resolves the dashed form it derives
+ * from it back to that ID.
  */
 function getModelOptions(options: {
   model?: string;
   fallbackModel?: string;
+  agents?: Readonly<Record<string, ClaudeCodeAgentDefinition>>;
   authenticationMode: HarnessV2AuthenticationMode;
   deniedDeferredTool?: { toolUseId: string; reason: string };
   skillOverrides?: Readonly<
     Record<string, 'on' | 'name-only' | 'user-invocable-only' | 'off'>
   >;
-}): { model?: string; fallbackModel?: string; settings: ClaudeCodeSettings } {
-  const { model, fallbackModel, deniedDeferredTool, skillOverrides } = options;
+}): {
+  model?: string;
+  fallbackModel?: string;
+  agents?: Record<string, AgentDefinition>;
+  settings: ClaudeCodeSettings;
+} {
+  const {
+    model,
+    fallbackModel,
+    agents,
+    authenticationMode,
+    deniedDeferredTool,
+    skillOverrides,
+  } = options;
   const settings: ClaudeCodeSettings = {
     autoMemoryEnabled: false,
     // Skill shell expansion bypasses the tool hooks that enforce approval.
@@ -2818,13 +2895,14 @@ function getModelOptions(options: {
   const result: {
     model?: string;
     fallbackModel?: string;
+    agents?: Record<string, AgentDefinition>;
     settings: ClaudeCodeSettings;
   } = { settings };
 
   if (model != null) {
     result.model = normalizeModelId({
       model,
-      authenticationMode: options.authenticationMode,
+      authenticationMode,
       modelOverrides,
     });
   }
@@ -2837,12 +2915,50 @@ function getModelOptions(options: {
       .map(entry =>
         normalizeModelId({
           model: entry,
-          authenticationMode: options.authenticationMode,
+          authenticationMode,
           modelOverrides,
         }),
       );
     if (normalizedFallbacks.length > 0) {
       result.fallbackModel = normalizedFallbacks.join(',');
+    }
+  }
+
+  if (agents != null) {
+    const entries = Object.entries(agents);
+    if (entries.length > 0) {
+      const resolvedAgents: Record<string, AgentDefinition> =
+        Object.create(null);
+      for (const [name, definition] of entries) {
+        const agent: AgentDefinition = {
+          description: definition.description,
+          prompt: definition.prompt,
+        };
+        if (definition.tools !== undefined) {
+          agent.tools = [...definition.tools];
+        }
+        if (definition.disallowedTools !== undefined) {
+          agent.disallowedTools = [...definition.disallowedTools];
+        }
+        if (definition.model !== undefined) {
+          agent.model = normalizeModelId({
+            model: definition.model,
+            authenticationMode,
+            modelOverrides,
+          });
+        }
+        if (definition.skills !== undefined) {
+          agent.skills = [...definition.skills];
+        }
+        if (definition.maxTurns !== undefined) {
+          agent.maxTurns = definition.maxTurns;
+        }
+        if (definition.effort !== undefined) {
+          agent.effort = definition.effort;
+        }
+        resolvedAgents[name] = agent;
+      }
+      result.agents = resolvedAgents;
     }
   }
 
