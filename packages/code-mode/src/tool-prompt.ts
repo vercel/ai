@@ -8,9 +8,11 @@ interface SchemaContext {
   root: JsonSchema;
   seenRefs: Set<string>;
   depth: number;
+  visit: () => boolean;
 }
 
 const MAX_SCHEMA_DEPTH = 8;
+const MAX_SCHEMA_VISITS = 1024;
 const MAX_COMPACT_OBJECT_TYPE_LENGTH = 120;
 
 export function buildCodeModeToolDescription(
@@ -102,13 +104,10 @@ function renderToolType([toolName, tool]: [
   CodeModeToolSet[string],
 ]): string[] {
   const schema = resolveInputSchema(tool);
-  const inputType =
-    schema === undefined ? 'unknown' : schemaToType(schema, schema);
+  const inputType = schema === undefined ? 'unknown' : schemaToType(schema);
   const outputSchema = resolveOutputSchema(tool);
   const outputType =
-    outputSchema === undefined
-      ? 'unknown'
-      : schemaToType(outputSchema, outputSchema);
+    outputSchema === undefined ? 'unknown' : schemaToType(outputSchema);
   const description = firstString(tool.description, tool.title);
   const lines: string[] = [];
 
@@ -160,7 +159,7 @@ function renderToolExampleCall([toolName, tool]: [
   const schema = resolveInputSchema(tool);
   const input =
     firstInputExample(tool) ??
-    (schema === undefined ? {} : sampleFromSchema(schema, schema));
+    (schema === undefined ? {} : sampleFromSchema(schema));
   return `tools${formatPropertyAccess(toolName)}(${JSON.stringify(input)})`;
 }
 
@@ -218,16 +217,24 @@ function resolveOutputSchema(
   }
 }
 
-function schemaToType(schema: JsonSchema, root: JsonSchema): string {
-  return schemaToTypeInner(schema, {
+function createSchemaContext(root: JsonSchema): SchemaContext {
+  // References and composition don't add nesting, but all branches share
+  // a visit limit to bound the work of expanding a single schema.
+  let visits = 0;
+  return {
     root,
     seenRefs: new Set(),
     depth: 0,
-  });
+    visit: () => ++visits <= MAX_SCHEMA_VISITS,
+  };
+}
+
+function schemaToType(schema: JsonSchema): string {
+  return schemaToTypeInner(schema, createSchemaContext(schema));
 }
 
 function schemaToTypeInner(schema: JsonSchema, context: SchemaContext): string {
-  if (context.depth > MAX_SCHEMA_DEPTH) {
+  if (context.depth > MAX_SCHEMA_DEPTH || !context.visit()) {
     return 'unknown';
   }
 
@@ -236,7 +243,7 @@ function schemaToTypeInner(schema: JsonSchema, context: SchemaContext): string {
     const resolved = resolveRef(ref, context.root, context.seenRefs);
     return resolved === undefined
       ? 'unknown'
-      : schemaToTypeInner(resolved, nextContext(context));
+      : schemaToTypeInner(resolved, context);
   }
 
   const constValue = schema.const;
@@ -251,23 +258,17 @@ function schemaToTypeInner(schema: JsonSchema, context: SchemaContext): string {
 
   const oneOf = schemaArray(schema.oneOf);
   if (oneOf !== undefined) {
-    return union(
-      oneOf.map(part => schemaToTypeInner(part, nextContext(context))),
-    );
+    return union(oneOf.map(part => schemaToTypeInner(part, context)));
   }
 
   const anyOf = schemaArray(schema.anyOf);
   if (anyOf !== undefined) {
-    return union(
-      anyOf.map(part => schemaToTypeInner(part, nextContext(context))),
-    );
+    return union(anyOf.map(part => schemaToTypeInner(part, context)));
   }
 
   const allOf = schemaArray(schema.allOf);
   if (allOf !== undefined) {
-    return allOf
-      .map(part => schemaToTypeInner(part, nextContext(context)))
-      .join(' & ');
+    return allOf.map(part => schemaToTypeInner(part, context)).join(' & ');
   }
 
   const type = schema.type;
@@ -374,19 +375,15 @@ function arrayType(schema: JsonSchema, context: SchemaContext): string {
   return 'unknown[]';
 }
 
-function sampleFromSchema(schema: JsonSchema, root: JsonSchema): unknown {
-  return sampleFromSchemaInner(schema, {
-    root,
-    seenRefs: new Set(),
-    depth: 0,
-  });
+function sampleFromSchema(schema: JsonSchema): unknown {
+  return sampleFromSchemaInner(schema, createSchemaContext(schema));
 }
 
 function sampleFromSchemaInner(
   schema: JsonSchema,
   context: SchemaContext,
 ): unknown {
-  if (context.depth > MAX_SCHEMA_DEPTH) {
+  if (context.depth > MAX_SCHEMA_DEPTH || !context.visit()) {
     return null;
   }
 
@@ -399,7 +396,7 @@ function sampleFromSchemaInner(
     const resolved = resolveRef(ref, context.root, context.seenRefs);
     return resolved === undefined
       ? null
-      : sampleFromSchemaInner(resolved, nextContext(context));
+      : sampleFromSchemaInner(resolved, context);
   }
 
   if (schema.const !== undefined) {
@@ -413,12 +410,12 @@ function sampleFromSchemaInner(
 
   const oneOf = schemaArray(schema.oneOf);
   if (oneOf !== undefined) {
-    return sampleFromSchemaInner(oneOf[0] ?? {}, nextContext(context));
+    return sampleFromSchemaInner(oneOf[0] ?? {}, context);
   }
 
   const anyOf = schemaArray(schema.anyOf);
   if (anyOf !== undefined) {
-    return sampleFromSchemaInner(anyOf[0] ?? {}, nextContext(context));
+    return sampleFromSchemaInner(anyOf[0] ?? {}, context);
   }
 
   const type = schema.type;

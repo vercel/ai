@@ -182,6 +182,82 @@ return { accepted: result.accepted };
     expect(wordCount(codeMode.description)).toBeLessThanOrEqual(100);
   });
 
+  it('renders nested nullable references in signatures and example calls', () => {
+    const nullableRef = (name: string) => ({
+      anyOf: [{ $ref: `#/$defs/${name}` }, { type: 'null' as const }],
+    });
+    const { description } = createCodeModeTool({
+      createProduct: tool({
+        inputSchema: jsonSchema({
+          type: 'object',
+          properties: { product: nullableRef('Product') },
+          $defs: {
+            Product: {
+              type: 'object',
+              properties: { offer: nullableRef('Offer') },
+            },
+            Offer: {
+              type: 'object',
+              properties: { trial: nullableRef('Trial') },
+            },
+            Trial: {
+              type: 'object',
+              properties: { duration: { enum: ['P1W', 'P1M'] } },
+            },
+          },
+        }),
+        execute: async () => ({}),
+      }),
+    });
+
+    expect(description).toContain(
+      'createProduct: (input: { product?: { offer?: { trial?: { duration?: "P1W" | "P1M"; } | null; } | null; } | null; })',
+    );
+    expect(description).toContain(
+      'tools.createProduct({"product":{"offer":{"trial":{"duration":"P1W"}}}})',
+    );
+  });
+
+  it('counts only nested values toward the eight-level depth limit', () => {
+    function nestedArrays(depth: number) {
+      let schema: Record<string, unknown> = {
+        oneOf: [{ const: 'ok' }],
+      };
+      for (let i = 0; i < depth; i++) {
+        schema = { type: 'array', items: schema };
+      }
+      return schema;
+    }
+
+    const { description } = createCodeModeTool({
+      check: tool({
+        inputSchema: jsonSchema(nestedArrays(8)),
+        outputSchema: jsonSchema({ allOf: [nestedArrays(8), nestedArrays(9)] }),
+        execute: async () => ({}),
+      }),
+    });
+
+    const atLimit = `"ok"${'[]'.repeat(8)}`;
+    expect(description).toContain(
+      `check: (input: ${atLimit}) => Promise<${atLimit} & unknown${'[]'.repeat(9)}>`,
+    );
+    expect(description).toContain('tools.check([[[[[[[["ok"]]]]]]]])');
+  });
+
+  it('bounds schema visits across branches independently of example generation', () => {
+    const { description } = createCodeModeTool({
+      check: tool({
+        inputSchema: jsonSchema({
+          anyOf: Array.from({ length: 2048 }, () => ({ const: 1 })),
+        }),
+        execute: async () => ({}),
+      }),
+    });
+
+    expect(description).toContain('check: (input: 1 | unknown)');
+    expect(description).toContain('tools.check(1)');
+  });
+
   it('is explicit when no host tools are available', () => {
     const codeMode = createCodeModeTool({});
 
