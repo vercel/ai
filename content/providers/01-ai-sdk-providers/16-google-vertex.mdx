@@ -265,7 +265,7 @@ You can use the following optional settings to customize the provider instance:
 
 - **generateAuthToken** _() => Promise&lt;string&gt;_
 
-  Optional. A function that returns the Google Cloud access token to use. When set, it replaces the built-in token exchange and `googleCredentials` is not used. It is called at least once per API request and the result is not cached, so cache the token in your function if needed. It is not called in [Express Mode](#express-mode).
+  Optional. A function that returns the Google Cloud access token to use. When set, it replaces the built-in token exchange, so `googleCredentials` and the service account environment variables are not needed. It is called each time the provider needs a token and the result is not cached, so cache the token in your function if needed. It is not called in [Express Mode](#express-mode).
 
 - **headers** _Resolvable&lt;Record&lt;string, string | undefined&gt;&gt;_
 
@@ -1874,7 +1874,7 @@ You can use the following optional settings to customize the provider instance:
 
 - **generateAuthToken** _() => Promise&lt;string&gt;_
 
-  Optional. A function that returns the Google Cloud access token to use. When set, it replaces the built-in token exchange and `googleCredentials` is not used. It is called at least once per API request and the result is not cached, so cache the token in your function if needed.
+  Optional. A function that returns the Google Cloud access token to use. When set, it replaces the built-in token exchange, so `googleCredentials` and the service account environment variables are not needed. It is called each time the provider needs a token and the result is not cached, so cache the token in your function if needed.
 
 - **headers** _Resolvable&lt;Record&lt;string, string | undefined&gt;&gt;_
 
@@ -2418,7 +2418,7 @@ You can also pass these authentication settings to the provider instance:
 
 - **generateAuthToken** _() => Promise&lt;string&gt;_
 
-  Optional. A function that returns the Google Cloud access token to use. When set, it replaces the built-in token exchange and `googleCredentials` is not used. It is called at least once per API request and the result is not cached, so cache the token in your function if needed.
+  Optional. A function that returns the Google Cloud access token to use. When set, it replaces the built-in token exchange, so `googleCredentials` and the service account environment variables are not needed. It is called each time the provider needs a token and the result is not cached, so cache the token in your function if needed.
 
 ### Language Models
 
@@ -2611,7 +2611,7 @@ You can also pass these authentication settings to the provider instance:
 
 - **generateAuthToken** _() => Promise&lt;string&gt;_
 
-  Optional. A function that returns the Google Cloud access token to use. When set, it replaces the built-in token exchange and `googleCredentials` is not used. It is called at least once per API request and the result is not cached, so cache the token in your function if needed.
+  Optional. A function that returns the Google Cloud access token to use. When set, it replaces the built-in token exchange, so `googleCredentials` and the service account environment variables are not needed. It is called each time the provider needs a token and the result is not cached, so cache the token in your function if needed.
 
 ### Language Models
 
