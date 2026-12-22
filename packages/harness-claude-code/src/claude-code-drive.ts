@@ -47,6 +47,7 @@ import {
   type Query,
   type SDKMessage,
   type SDKUserMessage,
+  type Settings,
   type SpawnedProcess,
 } from '@anthropic-ai/claude-agent-sdk';
 import { randomUUID } from 'node:crypto';
@@ -393,6 +394,12 @@ export type ClaudeCodeDriveOptions = {
    * Additional environment variables for the sandbox `claude` process.
    */
   env?: Readonly<Record<string, string>>;
+
+  /**
+   * Restrictive policy-tier settings forwarded to Claude Code's
+   * `managedSettings` option.
+   */
+  managedSettings?: Settings;
 };
 
 /**
@@ -441,6 +448,8 @@ export class ClaudeCodeDrive {
   private readonly backgroundTasks: boolean;
 
   private readonly env: Readonly<Record<string, string>> | undefined;
+
+  private readonly managedSettings: Settings | undefined;
 
   /**
    * Files of the work directory that the trust policy allows, read once per
@@ -556,6 +565,10 @@ export class ClaudeCodeDrive {
     this.forwardSubagentText = options.forwardSubagentText;
     this.backgroundTasks = options.backgroundTasks === true;
     this.env = options.env != null ? { ...options.env } : undefined;
+    this.managedSettings =
+      options.managedSettings != null
+        ? structuredClone(options.managedSettings)
+        : undefined;
   }
 
   /**
@@ -1202,115 +1215,119 @@ export class ClaudeCodeDrive {
       reasoning: settings.reasoning,
       warnings: reasoningWarnings,
     });
+    const queryOptions: Options = {
+      cwd: workDir,
+      env: environment,
+      pathToClaudeCodeExecutable: executablePath,
+      spawnClaudeCodeProcess: createSandboxSpawn({
+        sandboxSession,
+        executablePath,
+        workDir,
+        environment,
+        onSpawn: spawned => {
+          this.process = spawned;
+          if (this.cancelled) spawned.kill('SIGKILL');
+        },
+      }),
+      abortController: this.queryAbortController,
+      includePartialMessages: true,
+      settingSources: [],
+      strictMcpConfig: true,
+      permissionMode: this.autoMode.enabled ? 'auto' : 'default',
+      allowedTools: this.autoMode.enabled
+        ? [`mcp__${HOST_TOOL_SERVER_NAME}__*`]
+        : undefined,
+      disallowedTools: [...CLAUDE_CODE_DISABLED_BUILTIN_TOOLS],
+      additionalDirectories:
+        this.autoMode.enabled &&
+        this.autoMode.additionalDirectories != null &&
+        this.autoMode.additionalDirectories.length > 0
+          ? [...this.autoMode.additionalDirectories]
+          : undefined,
+      maxBudgetUsd: this.maxBudgetUsd,
+      agentProgressSummaries: this.agentProgressSummaries,
+      forwardSubagentText: this.forwardSubagentText,
+      tools:
+        settings.activeBuiltinToolNames != null
+          ? settings.activeBuiltinToolNames.map(
+              toClaudeCodeNativeBuiltinToolName,
+            )
+          : { type: 'preset', preset: 'claude_code' },
+      outputFormat: getOutputFormat({
+        responseFormat: settings.responseFormat,
+      }),
+      plugins:
+        skills == null
+          ? []
+          : [
+              {
+                type: 'local',
+                path: skills.pluginPath,
+                skipMcpDiscovery: true,
+              },
+            ],
+      mcpServers: getMcpServers({
+        tools: settings.activeTools,
+        mcpServers: settings.mcpServers,
+        hostToolResults,
+        mcp,
+      }),
+      hooks: {
+        PreToolUse: [
+          {
+            hooks: [
+              this.createPreToolUseHook({
+                turnKey,
+                hostToolResults,
+                endTurnHostToolNames,
+                onEndTurnHostToolSucceeded: () => {
+                  endedTurnByHostTool = true;
+                },
+                mcp,
+                translator,
+                getStepToolUseCount: () => stepToolUseIds.size,
+              }),
+            ],
+            timeout: HOOK_TIMEOUT_SECONDS,
+          },
+        ],
+        PostToolUse: [
+          { hooks: [this.postToolUseHook], timeout: HOOK_TIMEOUT_SECONDS },
+        ],
+        PostToolUseFailure: [
+          {
+            hooks: [this.postToolUseFailureHook],
+            timeout: HOOK_TIMEOUT_SECONDS,
+          },
+        ],
+      },
+      canUseTool: async (toolName, toolInput, { toolUseID }) =>
+        this.answerPermissionPrompt({
+          toolName,
+          input: toolInput,
+          toolUseId: toolUseID,
+        }),
+      systemPrompt: getSystemPrompt({
+        instructions: settings.instructions,
+        workDirInstructions: workDirResources.instructions,
+        catalog: mcp?.catalog,
+        excludeDynamicSections: this.excludeDynamicSections,
+      }),
+      ...getModelOptions({
+        model: settings.model,
+        authenticationMode: authentication.mode,
+        deniedDeferredTool: options.deniedDeferredTool,
+        skillOverrides: this.skillOverrides,
+      }),
+      ...reasoningOptions,
+      resume: options.resume,
+    };
+    if (this.managedSettings !== undefined) {
+      queryOptions.managedSettings = structuredClone(this.managedSettings);
+    }
     const claudeQuery = query({
       prompt: input,
-      options: {
-        cwd: workDir,
-        env: environment,
-        pathToClaudeCodeExecutable: executablePath,
-        spawnClaudeCodeProcess: createSandboxSpawn({
-          sandboxSession,
-          executablePath,
-          workDir,
-          environment,
-          onSpawn: spawned => {
-            this.process = spawned;
-            if (this.cancelled) spawned.kill('SIGKILL');
-          },
-        }),
-        abortController: this.queryAbortController,
-        includePartialMessages: true,
-        settingSources: [],
-        strictMcpConfig: true,
-        permissionMode: this.autoMode.enabled ? 'auto' : 'default',
-        allowedTools: this.autoMode.enabled
-          ? [`mcp__${HOST_TOOL_SERVER_NAME}__*`]
-          : undefined,
-        disallowedTools: [...CLAUDE_CODE_DISABLED_BUILTIN_TOOLS],
-        additionalDirectories:
-          this.autoMode.enabled &&
-          this.autoMode.additionalDirectories != null &&
-          this.autoMode.additionalDirectories.length > 0
-            ? [...this.autoMode.additionalDirectories]
-            : undefined,
-        maxBudgetUsd: this.maxBudgetUsd,
-        agentProgressSummaries: this.agentProgressSummaries,
-        forwardSubagentText: this.forwardSubagentText,
-        tools:
-          settings.activeBuiltinToolNames != null
-            ? settings.activeBuiltinToolNames.map(
-                toClaudeCodeNativeBuiltinToolName,
-              )
-            : { type: 'preset', preset: 'claude_code' },
-        outputFormat: getOutputFormat({
-          responseFormat: settings.responseFormat,
-        }),
-        plugins:
-          skills == null
-            ? []
-            : [
-                {
-                  type: 'local',
-                  path: skills.pluginPath,
-                  skipMcpDiscovery: true,
-                },
-              ],
-        mcpServers: getMcpServers({
-          tools: settings.activeTools,
-          mcpServers: settings.mcpServers,
-          hostToolResults,
-          mcp,
-        }),
-        hooks: {
-          PreToolUse: [
-            {
-              hooks: [
-                this.createPreToolUseHook({
-                  turnKey,
-                  hostToolResults,
-                  endTurnHostToolNames,
-                  onEndTurnHostToolSucceeded: () => {
-                    endedTurnByHostTool = true;
-                  },
-                  mcp,
-                  translator,
-                  getStepToolUseCount: () => stepToolUseIds.size,
-                }),
-              ],
-              timeout: HOOK_TIMEOUT_SECONDS,
-            },
-          ],
-          PostToolUse: [
-            { hooks: [this.postToolUseHook], timeout: HOOK_TIMEOUT_SECONDS },
-          ],
-          PostToolUseFailure: [
-            {
-              hooks: [this.postToolUseFailureHook],
-              timeout: HOOK_TIMEOUT_SECONDS,
-            },
-          ],
-        },
-        canUseTool: async (toolName, toolInput, { toolUseID }) =>
-          this.answerPermissionPrompt({
-            toolName,
-            input: toolInput,
-            toolUseId: toolUseID,
-          }),
-        systemPrompt: getSystemPrompt({
-          instructions: settings.instructions,
-          workDirInstructions: workDirResources.instructions,
-          catalog: mcp?.catalog,
-          excludeDynamicSections: this.excludeDynamicSections,
-        }),
-        ...getModelOptions({
-          model: settings.model,
-          authenticationMode: authentication.mode,
-          deniedDeferredTool: options.deniedDeferredTool,
-          skillOverrides: this.skillOverrides,
-        }),
-        ...reasoningOptions,
-        resume: options.resume,
-      } satisfies Options,
+      options: queryOptions,
     });
     this.query = claudeQuery;
 

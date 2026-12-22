@@ -130,6 +130,12 @@ Settings:
 - `env`: additional environment variables for the Claude Code process in the
   sandbox. Adapter-managed authentication and proxy variables still take
   precedence.
+- `managedSettings`: restrictive policy-tier settings forwarded to Claude
+  Code's `managedSettings` option (for example `permissions.deny`,
+  `deniedMcpServers`, `availableModels`, or sandbox network restrictions).
+  Claude Code filters this object restrictive-only and ignores permissive keys.
+  `settingSources` and user-tier `settings` are intentionally unsupported so
+  untrusted sandbox files cannot execute hooks or widen permissions.
 
 ## Structured Output
 
