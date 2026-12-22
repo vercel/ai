@@ -62,6 +62,7 @@ import type {
   OpenAIResponsesVideoMetadataCallOutput,
   OpenAIResponsesVideoReadCallOutput,
   OpenAIResponsesWebSearchCall,
+  OpenAIResponsesWebSearchResult,
 } from './openai-responses-api';
 import {
   toolSearchInputSchema,
@@ -164,11 +165,54 @@ async function convertWebSearchToolResultOutput({
     schema: webSearchOutputSchema,
   });
 
-  if (!validation.success || validation.value.action == null) {
+  if (
+    !validation.success ||
+    (validation.value.action == null && validation.value.results == null)
+  ) {
     return undefined;
   }
 
-  const { action, sources } = validation.value;
+  const { action, results, sources } = validation.value;
+
+  const mappedResults: Array<OpenAIResponsesWebSearchResult> | undefined =
+    results?.map(item => {
+      switch (item.type) {
+        case 'imageResult':
+          return {
+            type: 'image_result',
+            image_url: item.imageUrl,
+            source_website_url: item.sourceWebsiteUrl,
+            ...(item.thumbnailUrl != null && {
+              thumbnail_url: item.thumbnailUrl,
+            }),
+            ...(item.caption != null && { caption: item.caption }),
+            ...(item.imageWidth != null && { image_width: item.imageWidth }),
+            ...(item.imageHeight != null && { image_height: item.imageHeight }),
+            ...(item.thumbnailWidth != null && {
+              thumbnail_width: item.thumbnailWidth,
+            }),
+            ...(item.thumbnailHeight != null && {
+              thumbnail_height: item.thumbnailHeight,
+            }),
+          };
+        case 'textResult':
+          return {
+            type: 'text_result',
+            ...(item.url != null && { url: item.url }),
+            ...(item.title != null && { title: item.title }),
+            ...(item.snippet != null && { snippet: item.snippet }),
+          };
+      }
+    });
+
+  if (action == null) {
+    return {
+      type: 'web_search_call',
+      id,
+      status: 'completed',
+      ...(mappedResults != null && { results: mappedResults }),
+    };
+  }
 
   switch (action.type) {
     case 'search':
@@ -182,6 +226,7 @@ async function convertWebSearchToolResultOutput({
           ...(action.queries != null && { queries: action.queries }),
           ...(sources != null && { sources }),
         },
+        ...(mappedResults != null && { results: mappedResults }),
       };
     case 'openPage':
       return {
@@ -192,6 +237,7 @@ async function convertWebSearchToolResultOutput({
           type: 'open_page',
           url: action.url,
         },
+        ...(mappedResults != null && { results: mappedResults }),
       };
     case 'findInPage':
       return {
@@ -203,6 +249,7 @@ async function convertWebSearchToolResultOutput({
           url: action.url,
           pattern: action.pattern,
         },
+        ...(mappedResults != null && { results: mappedResults }),
       };
   }
 }

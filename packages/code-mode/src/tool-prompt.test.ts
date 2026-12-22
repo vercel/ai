@@ -182,6 +182,458 @@ return { accepted: result.accepted };
     expect(wordCount(codeMode.description)).toBeLessThanOrEqual(100);
   });
 
+  it('expands the same reference in sibling properties', () => {
+    const { description } = createCodeModeTool({
+      ship: tool({
+        inputSchema: jsonSchema({
+          type: 'object',
+          required: ['from', 'to'],
+          properties: {
+            from: { $ref: '#/$defs/Address' },
+            to: { $ref: '#/$defs/Address' },
+          },
+          $defs: {
+            Address: {
+              type: 'object',
+              required: ['city'],
+              properties: { city: { type: 'string' } },
+            },
+          },
+        }),
+        execute: async () => ({}),
+      }),
+    });
+
+    expect(description).toContain(
+      'ship: (input: { from: { city: string; }; to: { city: string; }; })',
+    );
+    expect(description).toContain(
+      'tools.ship({"from":{"city":"string"},"to":{"city":"string"}})',
+    );
+  });
+
+  it('stops recursive references on the active path', () => {
+    const { description } = createCodeModeTool({
+      walk: tool({
+        inputSchema: jsonSchema({
+          $ref: '#/$defs/Node',
+          $defs: {
+            Node: {
+              type: 'object',
+              properties: { next: { $ref: '#/$defs/Node' } },
+            },
+          },
+        }),
+        execute: async () => ({}),
+      }),
+    });
+
+    expect(description).toContain('walk: (input: { next?: unknown; })');
+    expect(description).toContain('tools.walk({"next":null})');
+  });
+
+  it.each(['oneOf', 'anyOf', 'allOf'] as const)(
+    'preserves object properties when %s only adds constraints',
+    keyword => {
+      const { description } = createCodeModeTool({
+        refund: tool({
+          inputSchema: jsonSchema({
+            type: 'object',
+            required: ['amount'],
+            properties: {
+              amount: { type: 'number' },
+              orderId: { type: 'string' },
+              paymentId: { type: 'string' },
+            },
+            [keyword]: [{ required: ['orderId'] }, { required: ['paymentId'] }],
+          }),
+          execute: async () => ({}),
+        }),
+      });
+
+      expect(description).toContain(
+        keyword === 'allOf'
+          ? 'refund: (input: { amount: number; orderId: string; paymentId: string; })'
+          : 'refund: (input: { amount: number; orderId?: string; paymentId?: string; })',
+      );
+      expect(description).toContain(
+        keyword === 'allOf'
+          ? 'tools.refund({"amount":1,"orderId":"string","paymentId":"string"})'
+          : 'tools.refund({"amount":1,"orderId":"string"})',
+      );
+    },
+  );
+
+  it('includes allOf requirements when sampling a oneOf alternative', () => {
+    const { description } = createCodeModeTool({
+      refund: tool({
+        inputSchema: jsonSchema({
+          type: 'object',
+          properties: {
+            amount: { type: 'number' },
+            orderId: { type: 'string' },
+            paymentId: { type: 'string' },
+          },
+          allOf: [{ required: ['amount'] }],
+          oneOf: [{ required: ['orderId'] }, { required: ['paymentId'] }],
+        }),
+        execute: async () => ({}),
+      }),
+    });
+
+    expect(description).toContain(
+      'tools.refund({"amount":1,"orderId":"string"})',
+    );
+  });
+
+  it.each([
+    { keyword: 'anyOf', restriction: { additionalProperties: false } },
+    { keyword: 'oneOf', restriction: { additionalProperties: false } },
+    { keyword: 'anyOf', restriction: { propertyNames: { enum: ['allowed'] } } },
+    { keyword: 'oneOf', restriction: { propertyNames: false } },
+    { keyword: 'allOf', restriction: { propertyNames: { pattern: '^other' } } },
+  ])(
+    'respects $restriction in $keyword when sampling parent properties',
+    ({ keyword, restriction }) => {
+      const { description } = createCodeModeTool({
+        lookup: tool({
+          inputSchema: jsonSchema({
+            type: 'object',
+            properties: { id: { type: 'string' } },
+            [keyword]: [{ type: 'object', ...restriction }],
+          }),
+          execute: async () => ({}),
+        }),
+      });
+
+      expect(description).toContain('lookup: (input: {})');
+      expect(description).toContain('tools.lookup({})');
+    },
+  );
+
+  it.each([
+    { constraint: { maxProperties: 0 }, expected: '{}' },
+    { constraint: { not: { required: ['id'] } }, expected: '{}' },
+    { constraint: { minProperties: 1 }, expected: '{"id":"string"}' },
+    { constraint: { propertyNames: { enum: ['allowed'] } }, expected: '{}' },
+  ])(
+    'samples an object for an implicit object constraint $constraint',
+    ({ constraint, expected }) => {
+      const { description } = createCodeModeTool({
+        lookup: tool({
+          inputSchema: jsonSchema({
+            type: 'object',
+            properties: { id: { type: 'string' } },
+            anyOf: [constraint],
+          }),
+          execute: async () => ({}),
+        }),
+      });
+
+      expect(description).toContain(`tools.lookup(${expected})`);
+    },
+  );
+
+  it('uses an allowed property name to satisfy minProperties', () => {
+    const { description } = createCodeModeTool({
+      lookup: tool({
+        inputSchema: jsonSchema({
+          type: 'object',
+          properties: { id: { type: 'string' }, allowed: { type: 'number' } },
+          anyOf: [
+            {
+              type: 'object',
+              propertyNames: { enum: ['allowed'] },
+              minProperties: 1,
+            },
+          ],
+        }),
+        execute: async () => ({}),
+      }),
+    });
+
+    expect(description).toContain('tools.lookup({"allowed":1})');
+  });
+
+  it('keeps alternatives that define their own types alongside parent properties', () => {
+    const { description } = createCodeModeTool({
+      lookup: tool({
+        inputSchema: jsonSchema({
+          properties: { id: { type: 'string' } },
+          oneOf: [
+            { type: 'object', properties: { name: { type: 'string' } } },
+            { type: 'null' },
+          ],
+        }),
+        execute: async () => ({}),
+      }),
+    });
+
+    expect(description).toContain('lookup: (input: { name?: string; } | null)');
+    expect(description).toContain('tools.lookup({"name":"string"})');
+  });
+
+  it('renders nested nullable references and reuses a nested type at the root', () => {
+    const nullableRef = (name: string) => ({
+      anyOf: [{ $ref: `#/$defs/${name}` }, { type: 'null' as const }],
+    });
+    const amount = { $ref: '#/$defs/Amount' };
+    const { description } = createCodeModeTool({
+      createProduct: tool({
+        inputSchema: jsonSchema({
+          type: 'object',
+          required: ['amount'],
+          properties: { product: nullableRef('Product'), amount },
+          $defs: {
+            Product: {
+              type: 'object',
+              properties: { offer: nullableRef('Offer') },
+            },
+            Offer: {
+              type: 'object',
+              properties: { trial: nullableRef('Trial') },
+            },
+            Trial: {
+              type: 'object',
+              properties: { duration: { enum: ['P1W', 'P1M'] }, amount },
+            },
+            Amount: { type: 'number' },
+          },
+        }),
+        execute: async () => ({}),
+      }),
+    });
+
+    expect(description).toContain(
+      'product?: { offer?: { trial?: { duration?: "P1W" | "P1M"; amount?: number; } | null; } | null; } | null;',
+    );
+    expect(description).toContain('amount: number;');
+    expect(description).toContain(
+      'tools.createProduct({"product":{"offer":{"trial":{"duration":"P1W","amount":1}}},"amount":1})',
+    );
+  });
+
+  it('counts only nested values toward the eight-level depth limit', () => {
+    function nestedArrays(depth: number) {
+      let schema: Record<string, unknown> = {
+        oneOf: [{ const: 'ok' }],
+      };
+      for (let i = 0; i < depth; i++) {
+        schema = { type: 'array', items: schema };
+      }
+      return schema;
+    }
+
+    const { description } = createCodeModeTool({
+      check: tool({
+        inputSchema: jsonSchema(nestedArrays(8)),
+        outputSchema: jsonSchema({ allOf: [nestedArrays(8), nestedArrays(9)] }),
+        execute: async () => ({}),
+      }),
+    });
+
+    const atLimit = `"ok"${'[]'.repeat(8)}`;
+    expect(description).toContain(
+      `check: (input: ${atLimit}) => Promise<${atLimit} & unknown${'[]'.repeat(9)}>`,
+    );
+    expect(description).toContain('tools.check([[[[[[[["ok"]]]]]]]])');
+  });
+
+  it.each([
+    { property: { type: 'string' as const }, expected: 'string' },
+    {
+      property: { type: ['string' as const, 'null' as const] },
+      expected: 'string | null',
+    },
+    {
+      property: {
+        anyOf: [{ type: 'string' as const }, { type: 'null' as const }],
+      },
+      expected: 'string | null',
+    },
+  ])(
+    'preserves every field in a wide object with $property',
+    ({ property, expected }) => {
+      const required = Array.from({ length: 1100 }, (_, i) => `field${i}`);
+      const { description } = createCodeModeTool({
+        submit: tool({
+          inputSchema: jsonSchema({
+            type: 'object',
+            required,
+            properties: Object.fromEntries(
+              required.map(name => [name, property]),
+            ),
+          }),
+          execute: async () => ({}),
+        }),
+      });
+
+      expect(description.match(/field\d+: [^;]+;/g)).toEqual(
+        required.map(name => `${name}: ${expected};`),
+      );
+      expect(description.match(/"field\d+":"string"/g)).toHaveLength(
+        required.length,
+      );
+    },
+  );
+
+  it('shares the total visit limit across fields with separate expansion counts', () => {
+    const property = {
+      anyOf: Array.from({ length: 512 }, () => ({ const: 1 })),
+    };
+    const { description } = createCodeModeTool({
+      check: tool({
+        inputSchema: jsonSchema({
+          type: 'object',
+          properties: Object.fromEntries(
+            Array.from({ length: 40 }, (_, i) => [`field${i}`, property]),
+          ),
+        }),
+        execute: async () => ({}),
+      }),
+    });
+
+    expect(description).toContain('field20?: 1;');
+    expect(description).toContain('field39?: unknown;');
+    expect(description).toContain('"field39":1');
+  });
+
+  it('bounds schema expansions across branches independently of example generation', () => {
+    const { description } = createCodeModeTool({
+      check: tool({
+        inputSchema: jsonSchema({
+          anyOf: Array.from({ length: 2048 }, () => ({ const: 1 })),
+        }),
+        execute: async () => ({}),
+      }),
+    });
+
+    expect(description).toContain('check: (input: 1 | unknown)');
+    expect(description).toContain('tools.check(1)');
+  });
+
+  describe.each(['description', 'conversation'] as const)(
+    '%s catalog size',
+    toolDiscovery => {
+      function catalog(tools: Parameters<typeof createCodeModeTool>[0]) {
+        if (toolDiscovery === 'description') {
+          return createCodeModeTool(tools).description;
+        }
+        const caller = codeModeTool({ toolDiscovery }).experimental_toolCaller;
+        if (caller.type !== 'local') throw new Error('Expected a local caller');
+        return caller.prepareModelMessage!(tools)!;
+      }
+
+      it('keeps shared types and omits oversized examples without cutting off declarations', () => {
+        const record = (field: { $ref: string } | { type: 'string' }) => ({
+          type: 'object' as const,
+          properties: Object.fromEntries(
+            Array.from({ length: 30 }, (_, i) => [`field${i}`, field]),
+          ),
+        });
+        const schema = jsonSchema({
+          ...record({ $ref: '#/$defs/A' }),
+          $defs: {
+            A: record({ $ref: '#/$defs/B' }),
+            B: record({ type: 'string' }),
+          },
+        });
+        const prompt = catalog({
+          submit: tool({
+            inputSchema: schema,
+            outputSchema: schema,
+            execute: async input => input,
+          }),
+          lookup: tool({
+            inputSchema: z.object({ id: z.string() }),
+            execute: async () => ({}),
+          }),
+        });
+
+        expect(prompt.length).toBeLessThanOrEqual(96 * 1024);
+        expect(prompt.match(/type T\d+ = /g)).toEqual([
+          'type T1 = ',
+          'type T2 = ',
+          'type T3 = ',
+          'type T4 = ',
+        ]);
+        expect(prompt).toContain('field29?: string;');
+        expect(prompt).toContain('field29?: T2;');
+        expect(prompt).toContain('field29?: T4;');
+        expect(prompt).toContain('submit: (input: {');
+        expect(prompt).toContain('}) => Promise<{');
+        expect(prompt).toContain('lookup: (input: { id: string; })');
+        expect(prompt).not.toContain('tools.submit(');
+        expect(prompt.endsWith('```')).toBe(true);
+      });
+
+      it('keeps a complete example at the limit and omits it one character over', () => {
+        const render = (id: string) =>
+          catalog({
+            lookup: tool({
+              inputSchema: z.object({ id: z.string() }),
+              inputExamples: [{ input: { id } }],
+              execute: async () => ({}),
+            }),
+          });
+        const id = 'x'.repeat(96 * 1024 - render('').length);
+        expect(render(id)).toHaveLength(96 * 1024);
+        const over = render(id + 'x');
+        expect(over).toContain('lookup: (input: { id: string; })');
+        expect(over).not.toContain('Tool call examples:');
+        expect(over.endsWith('```')).toBe(true);
+      });
+
+      it('limits oversized literals to their own signature and keeps later tools', () => {
+        const prompt = catalog({
+          large: tool({
+            inputSchema: jsonSchema({ const: 'x'.repeat(100_000) }),
+            outputSchema: z.boolean(),
+            execute: async () => true,
+          }),
+          small: tool({ inputSchema: z.string(), execute: async () => ({}) }),
+        });
+        expect(prompt).toContain(
+          'large: (input: unknown) => Promise<boolean>;',
+        );
+        expect(prompt).toContain('small: (input: string)');
+        expect(prompt).not.toContain('Tool call examples:');
+      });
+
+      it('skips names that cannot fit without publishing partial calls', () => {
+        const lookup = tool({
+          inputSchema: z.string(),
+          execute: async () => ({}),
+        });
+        const prompt = catalog({ ['"'.repeat(60_000)]: lookup, lookup });
+        expect(prompt).toContain('lookup: (input: string)');
+        expect(prompt).toContain('Additional tools omitted.');
+        expect(prompt).not.toContain('Tool call examples:');
+        expect(prompt.length).toBeLessThanOrEqual(96 * 1024);
+      });
+
+      it('applies one limit to all tools, including descriptions and explicit examples', () => {
+        const tools = Object.fromEntries(
+          Array.from({ length: 40 }, (_, i) => [
+            `lookup${i}`,
+            tool({
+              description: 'x'.repeat(3000),
+              inputSchema: z.object({ id: z.string() }),
+              inputExamples: [{ input: { id: 'y'.repeat(3000) } }],
+              execute: async () => ({}),
+            }),
+          ]),
+        );
+        const prompt = catalog(tools);
+
+        expect(prompt.length).toBeLessThanOrEqual(96 * 1024);
+        expect(prompt).toContain('lookup39: (input: { id: string; })');
+        expect(prompt).not.toContain('Tool call examples:');
+        expect(prompt.endsWith('```')).toBe(true);
+      });
+    },
+  );
+
   it('is explicit when no host tools are available', () => {
     const codeMode = createCodeModeTool({});
 
