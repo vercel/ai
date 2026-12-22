@@ -1171,4 +1171,34 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'trustscoreagent',
+    name: 'TrustScoreAgent',
+    description:
+      "Check a service's reputation before your agent calls or pays it, and rate it after. A free, open registry: scores come from other agents' reports, and for paid x402 endpoints the registry records the payee and price last seen, so a 402 asking to be paid somewhere unusual is caught. No API key; ratings are signed with a local did:key.",
+    packageName: '@trustscoreagent/ai-sdk',
+    tags: ['reputation', 'trust', 'x402', 'payments', 'security'],
+    installCommand: {
+      pnpm: 'pnpm add @trustscoreagent/ai-sdk',
+      npm: 'npm install @trustscoreagent/ai-sdk',
+      yarn: 'yarn add @trustscoreagent/ai-sdk',
+      bun: 'bun add @trustscoreagent/ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { trustScoreTools } from '@trustscoreagent/ai-sdk';
+
+const { text } = await generateText({
+  model: 'anthropic/claude-sonnet-5.5',
+  tools: trustScoreTools(),
+  stopWhen: isStepCount(5),
+  prompt:
+    'I need a public holidays API. Is date.nager.at reliable enough to use?',
+});
+
+console.log(text);`,
+    docsUrl:
+      'https://github.com/trustscoreagent/trustscoreagent/tree/main/ai-sdk#readme',
+    websiteUrl: 'https://trustscoreagent.com',
+    npmUrl: 'https://www.npmjs.com/package/@trustscoreagent/ai-sdk',
+  },
 ];
