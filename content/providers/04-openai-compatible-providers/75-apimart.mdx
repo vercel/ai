@@ -1,0 +1,84 @@
+---
+title: APIMart
+description: Generate and stream text with APIMart's OpenAI-compatible Chat Completions API and the AI SDK.
+---
+
+# APIMart Provider
+
+[APIMart](https://apimart.ai/) provides access to language models through an OpenAI-compatible API. You can use the `@ai-sdk/openai-compatible` package for both text generation and streaming.
+
+## Setup
+
+Install the OpenAI Compatible provider alongside the `ai` package in your project.
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+[Create an APIMart API key](https://docs.apimart.ai/en/quickstart) and store it in the `APIMART_API_KEY` environment variable on your server. Keep the key out of client-side code.
+
+## Provider Instance
+
+Use `https://api.apimart.ai/api/v1` as the base URL. The SDK appends `/chat/completions` to this URL.
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const apimart = createOpenAICompatible({
+  name: 'apimart',
+  apiKey: process.env.APIMART_API_KEY,
+  baseURL: 'https://api.apimart.ai/api/v1',
+});
+```
+
+APIMart exposes two Chat Completions endpoints with different streaming defaults. The [`/api/v1` endpoint](https://docs.apimart.ai/en/api-reference/texts/general/chat-completions-nostream) returns a single JSON response when the request omits `stream`. This lets `generateText` work with the default request, while `streamText` explicitly sets `stream` to `true`.
+
+## Language Models
+
+Pass a model ID to the provider instance. The examples use `gpt-4.1-mini`. To select a different model, use the [model list API](https://docs.apimart.ai/en/api-reference/texts/models/list) to find chat models available to your key.
+
+### Generate Text
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const apimart = createOpenAICompatible({
+  name: 'apimart',
+  apiKey: process.env.APIMART_API_KEY,
+  baseURL: 'https://api.apimart.ai/api/v1',
+});
+
+const { text } = await generateText({
+  model: apimart('gpt-4.1-mini'),
+  prompt: 'Explain how a cache works in one sentence.',
+});
+
+console.log(text);
+```
+
+### Stream Text
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { streamText } from 'ai';
+
+const apimart = createOpenAICompatible({
+  name: 'apimart',
+  apiKey: process.env.APIMART_API_KEY,
+  baseURL: 'https://api.apimart.ai/api/v1',
+});
+
+const result = streamText({
+  model: apimart('gpt-4.1-mini'),
+  prompt: 'List three ways to reduce cache misses.',
+});
+
+for await (const part of result.textStream) {
+  process.stdout.write(part);
+}
+```
+
+## Troubleshooting
+
+If `generateText` receives an event stream instead of JSON, check that the base URL includes the extra `/api` segment. The shorter [`/v1` endpoint](https://docs.apimart.ai/en/api-reference/texts/general/chat-completions) defaults to streaming.
+
+For model discovery, send an authenticated request to `GET https://api.apimart.ai/v1/models?expand=category&category=chat`. This endpoint uses the shorter `/v1` path even when your chat requests use `/api/v1`.
