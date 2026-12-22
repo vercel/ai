@@ -83,6 +83,7 @@ type AmazonBedrockChatConfig = {
   fetch?: FetchFunction;
   generateId: () => string;
   modelFamily?: AmazonBedrockChatModelSettings['modelFamily'];
+  modelId?: AmazonBedrockChatModelSettings['modelId'];
 };
 
 const anthropicProviderOptions = lazySchema(() =>
@@ -141,6 +142,14 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
     private readonly config: AmazonBedrockChatConfig,
   ) {}
 
+  private get capabilityModelId(): AmazonBedrockChatModelId {
+    return this.config.modelId ?? this.modelId;
+  }
+
+  private get effectiveModelFamily(): AmazonBedrockChatModelSettings['modelFamily'] {
+    return this.config.modelId ? undefined : this.config.modelFamily;
+  }
+
   private async getArgs({
     prompt,
     maxOutputTokens,
@@ -184,8 +193,11 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
 
     const warnings: SharedV4Warning[] = [];
 
-    const modelRequestConfig = getAmazonBedrockLanguageModelEntry(this.modelId)
-      .requestConfig.language;
+    const capabilityModelId = this.capabilityModelId;
+    const effectiveModelFamily = this.effectiveModelFamily;
+    const modelRequestConfig =
+      getAmazonBedrockLanguageModelEntry(capabilityModelId).requestConfig
+        .language;
     const {
       supportsStructuredOutput: modelSupportsStructuredOutput,
       rejectsSamplingParameters,
@@ -288,8 +300,8 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
     }
 
     const isAnthropicModel = detectAnthropicModel({
-      modelId: this.modelId,
-      modelFamily: this.config.modelFamily,
+      modelId: capabilityModelId,
+      modelFamily: effectiveModelFamily,
       reasoningBudgetTokens: amazonBedrockOptions.reasoningConfig?.budgetTokens,
     });
 
@@ -303,7 +315,7 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
       amazonBedrockOptions,
       warnings,
       isAnthropicModel,
-      modelId: this.modelId,
+      modelId: capabilityModelId,
     });
 
     let thinkingType:
@@ -428,10 +440,10 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
     }
 
     const modelSupportsNativeStructuredOutput =
-      supportsNativeStructuredOutput(this.modelId) &&
+      supportsNativeStructuredOutput(capabilityModelId) &&
       (modelSupportsStructuredOutput ||
         isThinkingEnabled ||
-        this.config.modelFamily === 'anthropic');
+        effectiveModelFamily === 'anthropic');
 
     const useNativeStructuredOutput =
       isAnthropicModel &&
@@ -449,10 +461,10 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
       responseFormat.schema != null &&
       (rejectsForcedToolUse ||
         ((!isKnownModel || !modelSupportsStructuredOutput) &&
-          !supportsNativeStructuredOutput(this.modelId) &&
+          !supportsNativeStructuredOutput(capabilityModelId) &&
           structuredOutputMode !== 'jsonTool') ||
         (structuredOutputMode !== 'jsonTool' &&
-          !supportsStrictTools(this.modelId) &&
+          !supportsStrictTools(capabilityModelId) &&
           tools != null &&
           tools.length > 0));
 
@@ -484,8 +496,8 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
           : tools,
         toolChoice:
           jsonResponseTool != null ? { type: 'required' } : toolChoice,
-        modelId: this.modelId,
-        modelFamily: this.config.modelFamily,
+        modelId: capabilityModelId,
+        modelFamily: effectiveModelFamily,
         reasoningBudgetTokens:
           amazonBedrockOptions.reasoningConfig?.budgetTokens,
         disableParallelToolUse: anthropicOptions?.disableParallelToolUse,
@@ -751,7 +763,7 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
       });
     }
 
-    const isMistral = isMistralModel(this.modelId);
+    const isMistral = isMistralModel(capabilityModelId);
     const { system, messages } = await convertToAmazonBedrockChatMessages(
       filteredPrompt,
       isMistral,
@@ -941,7 +953,7 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
             text: JSON.stringify(part.toolUse.input),
           });
         } else {
-          const isMistral = isMistralModel(this.modelId);
+          const isMistral = isMistralModel(this.capabilityModelId);
           const rawToolCallId =
             part.toolUse?.toolUseId || this.config.generateId();
           content.push({
@@ -1034,7 +1046,7 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
       deferToolCalls,
     } = await this.getArgs(options);
     const modelId = this.modelId;
-    const isMistral = isMistralModel(modelId);
+    const isMistral = isMistralModel(this.capabilityModelId);
     const pendingToolCalls: LanguageModelV4ToolCall[] = [];
     const url = `${this.getUrl(modelId)}/converse-stream`;
 
