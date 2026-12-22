@@ -40,6 +40,15 @@ export function prepareMetaResponsesCallOptions({
     ...sourceOptions,
   };
 
+  // Strip `null` on formerly-nullable options (preserving `reasoningSummary: null`,
+  // which explicitly disables summaries) so `@ai-sdk/open-responses` `.optional()`
+  // schemas accept them and defaults such as `systemMessageMode` apply consistently.
+  for (const [key, value] of Object.entries(requestOptions)) {
+    if (value === null && key !== 'reasoningSummary') {
+      delete requestOptions[key];
+    }
+  }
+
   let reasoning = options.reasoning;
 
   if (requestOptions.reasoningEffort === 'none') {

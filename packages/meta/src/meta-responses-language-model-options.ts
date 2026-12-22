@@ -3,11 +3,7 @@ import type { MetaModelIds } from './meta-model-catalog';
 
 export type MetaResponsesModelId = MetaModelIds['language'] | (string & {});
 
-/**
- * Options for Meta language models on the Responses API, set under
- * `providerOptions.meta`.
- */
-export type MetaLanguageModelResponsesOptions = Pick<
+type OpenResponsesPickedMetaOptions = Pick<
   OpenResponsesLanguageModelOptions,
   | 'maxToolCalls'
   | 'metadata'
@@ -20,7 +16,25 @@ export type MetaLanguageModelResponsesOptions = Pick<
   | 'store'
   | 'strictJsonSchema'
   | 'systemMessageMode'
-> & {
+>;
+
+/**
+ * Options for Meta language models on the Responses API, set under
+ * `providerOptions.meta`.
+ *
+ * Nullable values are accepted for backwards compatibility with earlier
+ * releases where these types were picked from `@ai-sdk/openai` (where `null`
+ * was allowed across options). Only `reasoningSummary: null` is semantically
+ * distinct (it disables reasoning summaries); other `null` values are treated
+ * as omitted.
+ *
+ * TODO: switch non-`reasoningSummary` options to optional-only in the next major version.
+ */
+export type MetaLanguageModelResponsesOptions = {
+  [K in keyof OpenResponsesPickedMetaOptions]?:
+    | OpenResponsesPickedMetaOptions[K]
+    | null;
+} & {
   /**
    * Developer-level instructions for the request.
    */

@@ -127,17 +127,19 @@ describe('MetaResponsesLanguageModel', () => {
 
     it('accepts null values for formerly nullable Meta provider options', async () => {
       const { body, result } = await generateRequestBody({
+        prompt: [{ role: 'system', content: 'Be helpful.' }, ...TEST_PROMPT],
         providerOptions: {
           meta: {
             previousResponseId: null,
             parallelToolCalls: null,
             promptCacheKey: null,
             promptCacheRetention: null,
-            instructions: null,
+            instructions: 'Reply concisely.',
             include: null,
             maxToolCalls: null,
             metadata: null,
             safetyIdentifier: null,
+            systemMessageMode: null,
           } satisfies MetaLanguageModelResponsesOptions,
         },
       });
@@ -146,7 +148,12 @@ describe('MetaResponsesLanguageModel', () => {
       expect(body).not.toHaveProperty('parallel_tool_calls');
       expect(body).not.toHaveProperty('prompt_cache_key');
       expect(body).not.toHaveProperty('prompt_cache_retention');
-      expect(body).not.toHaveProperty('instructions');
+      expect(body.instructions).toBe('Reply concisely.');
+      expect(body.input[0]).toEqual({
+        type: 'message',
+        role: 'developer',
+        content: 'Be helpful.',
+      });
       expect(result.warnings).toEqual([]);
     });
 
