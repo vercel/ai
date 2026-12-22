@@ -286,7 +286,7 @@ export function normalizeLegacySubmissionEvent(options: {
             ...data.settings,
             activeTools: nextActiveTools,
           }
-        : (data.settings as HarnessV2TurnSettings),
+        : data.settings,
     },
   };
 }
