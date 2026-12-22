@@ -1002,7 +1002,7 @@ responses without retrieval data retain citation-derived sources.
 The web search tool supports the following configuration options:
 
 - **externalWebAccess** _boolean_ - Whether to use external web access for fetching live content. Defaults to `true`.
-- **searchContentTypes** _Array<'text' | 'image'>_ - Content types to include in web search results. Include `'image'` to return structured image results on `toolResult.output.results` (automatically includes `web_search_call.results` in the request). Add `'text'` alongside `'image'` for supporting text results.
+- **searchContentTypes** _('text' | 'image')[]_ - Content types to include in web search results. Include `'image'` to return structured image results on `toolResult.output.results` (automatically includes `web_search_call.results` in the request). Add `'text'` alongside `'image'` for supporting text results.
 - **imageSettings** - Optional image-specific settings when searching for image results.
   - **maxResults** _number_ - Maximum number of image results to return (must be at least `1`).
   - **caption** _boolean_ - Whether to include short image captions when available.
