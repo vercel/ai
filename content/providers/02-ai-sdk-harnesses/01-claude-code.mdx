@@ -130,6 +130,14 @@ Settings:
 - `env`: additional environment variables for the Claude Code process in the
   sandbox. Adapter-managed authentication and proxy variables still take
   precedence.
+- `agents`: programmatic Claude Code subagent definitions keyed by agent name,
+  invocable by the main agent via Claude Code's `Agent` tool. Each entry accepts
+  `description`, `prompt`, and optional `tools`, `disallowedTools`, `model`,
+  `skills`, `maxTurns`, and `effort`. `tools` and `disallowedTools` use Claude
+  Code's native tool names (such as `Read`, `Bash`, or
+  `mcp__harness__<toolName>`), and `model` accepts either an alias (`inherit`,
+  `sonnet`, `opus`, `haiku`) or a model ID (including `anthropic/...` AI Gateway
+  IDs).
 
 ## Structured Output
 

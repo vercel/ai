@@ -4128,4 +4128,320 @@ describe('ClaudeCodeDrive', () => {
       ),
     ).toHaveLength(1);
   });
+
+  test('forwards programmatic agents to query() and strips unsupported fields', async () => {
+    const { context } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Delegate a review.' })],
+    });
+    let seenOptions: Options | undefined;
+    scriptQuery(async function* (options) {
+      seenOptions = options;
+      yield sessionMessage('session-1');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({
+      context,
+      sessionId: 'session-1',
+      agents: {
+        reviewer: {
+          description: 'Reviews code changes',
+          prompt: 'Inspect the diff and report issues.',
+          tools: ['Read', 'Grep', 'mcp__harness__lookup'],
+          disallowedTools: ['Bash'],
+          model: 'sonnet',
+          skills: ['code-review'],
+          maxTurns: 6,
+          effort: 'high',
+          permissionMode: 'bypassPermissions',
+          mcpServers: ['custom'],
+          memory: 'project',
+        } as never,
+      },
+    }).run();
+
+    expect(seenOptions?.agents).toEqual({
+      reviewer: {
+        description: 'Reviews code changes',
+        prompt: 'Inspect the diff and report issues.',
+        tools: ['Read', 'Grep', 'mcp__harness__lookup'],
+        disallowedTools: ['Bash'],
+        model: 'sonnet',
+        skills: ['code-review'],
+        maxTurns: 6,
+        effort: 'high',
+      },
+    });
+  });
+
+  test('defensively clones agents on construction and per query', async () => {
+    const { context } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'First turn.' })],
+    });
+    const tools = ['Read'];
+    const disallowedTools = ['Bash'];
+    const skills = ['review'];
+    const agents = {
+      reviewer: {
+        description: 'Reviews code changes',
+        prompt: 'Review thoroughly.',
+        tools,
+        disallowedTools,
+        skills,
+      },
+    };
+    let seenOptions: Options | undefined;
+    scriptQuery(async function* (options) {
+      seenOptions = options;
+      options.agents?.reviewer?.tools?.push('MutatedBySdk');
+      yield sessionMessage('session-1');
+      yield result();
+    });
+
+    const drive = new ClaudeCodeDrive({
+      context,
+      sessionId: 'session-1',
+      agents,
+    });
+
+    tools.push('Write');
+    disallowedTools.push('Edit');
+    skills.push('extra');
+    agents.reviewer.description = 'Mutated description';
+
+    await drive.run();
+
+    expect(seenOptions?.agents).toEqual({
+      reviewer: {
+        description: 'Reviews code changes',
+        prompt: 'Review thoroughly.',
+        tools: ['Read', 'MutatedBySdk'],
+        disallowedTools: ['Bash'],
+        skills: ['review'],
+      },
+    });
+    expect(tools).toEqual(['Read', 'Write']);
+    expect(seenOptions?.agents?.reviewer?.tools).not.toBe(tools);
+    expect(seenOptions?.agents?.reviewer?.disallowedTools).not.toBe(
+      disallowedTools,
+    );
+    expect(seenOptions?.agents?.reviewer?.skills).not.toBe(skills);
+  });
+
+  test('normalizes agent.model and populates modelOverrides under ai-gateway auth while preserving aliases', async () => {
+    const { context } = createContext({
+      submissions: [
+        prompt({
+          id: 'p1',
+          text: 'Hi.',
+          turnSettings: { ...settings, model: 'anthropic/claude-opus-5.5' },
+        }),
+      ],
+      authentication: {
+        mode: 'ai-gateway',
+        apiKey: 'gateway-test-key',
+        baseUrl: 'https://ai-gateway.vercel.sh',
+      },
+    });
+    let seenOptions: Options | undefined;
+    scriptQuery(async function* (options) {
+      seenOptions = options;
+      yield sessionMessage('session-1');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({
+      context,
+      sessionId: 'session-1',
+      agents: {
+        reviewer: {
+          description: 'Reviews code',
+          prompt: 'Review.',
+          model: 'anthropic/claude-sonnet-4.5',
+        },
+        helper: {
+          description: 'Quick helper',
+          prompt: 'Help.',
+          model: 'haiku',
+        },
+        inherited: {
+          description: 'Inherits model',
+          prompt: 'Inherit.',
+          model: 'inherit',
+        },
+      },
+    }).run();
+
+    expect(seenOptions?.model).toBe('anthropic/claude-opus-5.5');
+    expect(seenOptions?.agents).toEqual({
+      reviewer: {
+        description: 'Reviews code',
+        prompt: 'Review.',
+        model: 'anthropic/claude-sonnet-4.5',
+      },
+      helper: {
+        description: 'Quick helper',
+        prompt: 'Help.',
+        model: 'haiku',
+      },
+      inherited: {
+        description: 'Inherits model',
+        prompt: 'Inherit.',
+        model: 'inherit',
+      },
+    });
+    expect(seenOptions?.settings).toEqual({
+      autoMemoryEnabled: false,
+      disableSkillShellExecution: true,
+      modelOverrides: {
+        'claude-opus-5-5': 'anthropic/claude-opus-5.5',
+        'claude-sonnet-4-5': 'anthropic/claude-sonnet-4.5',
+      },
+    });
+  });
+
+  test('populates modelOverrides from agent.model under ai-gateway auth even when top-level model is unset', async () => {
+    const { context } = createContext({
+      submissions: [
+        prompt({
+          id: 'p1',
+          text: 'Hi.',
+          turnSettings: { ...settings, model: undefined },
+        }),
+      ],
+      authentication: {
+        mode: 'ai-gateway',
+        apiKey: 'gateway-test-key',
+        baseUrl: 'https://ai-gateway.vercel.sh',
+      },
+    });
+    let seenOptions: Options | undefined;
+    scriptQuery(async function* (options) {
+      seenOptions = options;
+      yield sessionMessage('session-1');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({
+      context,
+      sessionId: 'session-1',
+      agents: {
+        reviewer: {
+          description: 'Reviews code',
+          prompt: 'Review.',
+          model: 'anthropic/claude-sonnet-4.5',
+        },
+      },
+    }).run();
+
+    expect(seenOptions?.model).toBeUndefined();
+    expect(seenOptions?.agents?.reviewer?.model).toBe(
+      'anthropic/claude-sonnet-4.5',
+    );
+    expect(seenOptions?.settings).toEqual({
+      autoMemoryEnabled: false,
+      disableSkillShellExecution: true,
+      modelOverrides: {
+        'claude-sonnet-4-5': 'anthropic/claude-sonnet-4.5',
+      },
+    });
+  });
+
+  test('normalizes agent.model under direct auth and preserves aliases', async () => {
+    const { context } = createContext({
+      submissions: [
+        prompt({
+          id: 'p1',
+          text: 'Hi.',
+          turnSettings: { ...settings, model: 'anthropic/claude-opus-5.5' },
+        }),
+      ],
+      authentication: {
+        mode: 'direct',
+        provider: 'anthropic',
+        apiKey: 'sk-ant-test-key',
+        env: { ANTHROPIC_API_KEY: 'sk-ant-test-key' },
+      },
+    });
+    let seenOptions: Options | undefined;
+    scriptQuery(async function* (options) {
+      seenOptions = options;
+      yield sessionMessage('session-1');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({
+      context,
+      sessionId: 'session-1',
+      agents: {
+        reviewer: {
+          description: 'Reviews code',
+          prompt: 'Review.',
+          model: 'anthropic/claude-sonnet-4.5',
+        },
+        fast: {
+          description: 'Fast agent',
+          prompt: 'Be quick.',
+          model: 'sonnet',
+        },
+      },
+    }).run();
+
+    expect(seenOptions?.model).toBe('claude-opus-5-5');
+    expect(seenOptions?.agents).toEqual({
+      reviewer: {
+        description: 'Reviews code',
+        prompt: 'Review.',
+        model: 'claude-sonnet-4-5',
+      },
+      fast: {
+        description: 'Fast agent',
+        prompt: 'Be quick.',
+        model: 'sonnet',
+      },
+    });
+    expect(seenOptions?.settings).toEqual({
+      autoMemoryEnabled: false,
+      disableSkillShellExecution: true,
+    });
+  });
+
+  test('omits agents from query() options when unset or empty', async () => {
+    const { context: unsetContext } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Hello.' })],
+    });
+    let unsetOptions: Options | undefined;
+    scriptQuery(async function* (options) {
+      unsetOptions = options;
+      yield sessionMessage('session-1');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({
+      context: unsetContext,
+      sessionId: 'session-1',
+    }).run();
+
+    expect(unsetOptions?.agents).toBeUndefined();
+    expect(unsetOptions && 'agents' in unsetOptions).toBe(false);
+
+    const { context: emptyContext } = createContext({
+      submissions: [prompt({ id: 'p2', text: 'Hello again.' })],
+    });
+    let emptyOptions: Options | undefined;
+    scriptQuery(async function* (options) {
+      emptyOptions = options;
+      yield sessionMessage('session-2');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({
+      context: emptyContext,
+      sessionId: 'session-2',
+      agents: {},
+    }).run();
+
+    expect(emptyOptions?.agents).toBeUndefined();
+    expect(emptyOptions && 'agents' in emptyOptions).toBe(false);
+  });
 });

@@ -25,6 +25,73 @@ export type ClaudeCodeAutoModeConfig =
     };
 
 /**
+ * Definition for a programmatic Claude Code subagent that can be invoked via
+ * the `Agent` tool.
+ *
+ * Exposes a safe subset of `@anthropic-ai/claude-agent-sdk`'s
+ * `AgentDefinition` and intentionally omits:
+ * - `permissionMode`: omitted so subagents cannot weaken or bypass
+ *   `HarnessAgent`'s `builtinToolApprovalPolicy` (for example via
+ *   `'bypassPermissions'` or `'dontAsk'`).
+ * - `mcpServers`: omitted so subagents cannot spawn arbitrary sandbox
+ *   processes or bypass `HarnessAgent`'s MCP configuration and credential
+ *   brokering.
+ * - `memory`: omitted so subagents cannot auto-load `.claude/agent-memory/`
+ *   files from an untrusted `workDir` or host home directory, preserving
+ *   `sandboxConfig.trustPolicy`.
+ * - `background`, `initialPrompt`, `autoCompactWindow`, `omitClaudeMd`,
+ *   `observer`, `observerMessage`, and `criticalSystemReminder_EXPERIMENTAL`:
+ *   omitted as out of scope for programmatic harness subagent definitions.
+ */
+export type ClaudeCodeAgentDefinition = {
+  /**
+   * Natural-language description of when the main agent should delegate to this
+   * subagent.
+   */
+  readonly description: string;
+
+  /**
+   * System prompt for this subagent.
+   */
+  readonly prompt: string;
+
+  /**
+   * Allowed tool names for this subagent. Uses Claude Code's native tool names
+   * (for example `Read`, `Bash`, `mcp__harness__<toolName>`). When omitted, the
+   * subagent inherits all tools available to the parent agent.
+   */
+  readonly tools?: ReadonlyArray<string>;
+
+  /**
+   * Tool names explicitly disallowed for this subagent. Uses Claude Code's
+   * native tool names (for example `Read`, `Bash`, `mcp__harness__<toolName>`).
+   */
+  readonly disallowedTools?: ReadonlyArray<string>;
+
+  /**
+   * Model alias (for example `'inherit'`, `'sonnet'`, `'opus'`, `'haiku'`) or
+   * model ID (including `anthropic/...` AI Gateway IDs) for this subagent.
+   */
+  readonly model?: string;
+
+  /**
+   * Skill names to preload into this subagent's context.
+   */
+  readonly skills?: ReadonlyArray<string>;
+
+  /**
+   * Maximum number of agentic turns (API round-trips) before the subagent stops.
+   */
+  readonly maxTurns?: number;
+
+  /**
+   * Reasoning effort level for this subagent: either a named level or an
+   * integer.
+   */
+  readonly effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | number;
+};
+
+/**
  * Configuration settings for `createClaudeCode()`.
  */
 export type ClaudeCodeHarnessSettings = {
@@ -98,6 +165,12 @@ export type ClaudeCodeHarnessSettings = {
    * precedence.
    */
   readonly env?: Readonly<Record<string, string>>;
+
+  /**
+   * Programmatic Claude Code subagent definitions keyed by agent name,
+   * invocable by the main agent via Claude Code's `Agent` tool.
+   */
+  readonly agents?: Readonly<Record<string, ClaudeCodeAgentDefinition>>;
 };
 
 /**
@@ -150,6 +223,51 @@ function resolveAutoMode(
 }
 
 /**
+ * Defensively clones programmatic agent definitions, retaining only the
+ * supported fields and cloning all array properties.
+ */
+function cloneAgents(
+  agents: Readonly<Record<string, ClaudeCodeAgentDefinition>>,
+): Record<string, ClaudeCodeAgentDefinition> {
+  const cloned: Record<string, ClaudeCodeAgentDefinition> = Object.create(null);
+  for (const [name, definition] of Object.entries(agents)) {
+    const entry: {
+      description: string;
+      prompt: string;
+      tools?: ReadonlyArray<string>;
+      disallowedTools?: ReadonlyArray<string>;
+      model?: string;
+      skills?: ReadonlyArray<string>;
+      maxTurns?: number;
+      effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | number;
+    } = {
+      description: definition.description,
+      prompt: definition.prompt,
+    };
+    if (definition.tools !== undefined) {
+      entry.tools = [...definition.tools];
+    }
+    if (definition.disallowedTools !== undefined) {
+      entry.disallowedTools = [...definition.disallowedTools];
+    }
+    if (definition.model !== undefined) {
+      entry.model = definition.model;
+    }
+    if (definition.skills !== undefined) {
+      entry.skills = [...definition.skills];
+    }
+    if (definition.maxTurns !== undefined) {
+      entry.maxTurns = definition.maxTurns;
+    }
+    if (definition.effort !== undefined) {
+      entry.effort = definition.effort;
+    }
+    cloned[name] = entry;
+  }
+  return cloned;
+}
+
+/**
  * Creates the Claude Code harness adapter, which drives durable `HarnessAgent`
  * sessions with Claude Code running in the session's sandbox.
  *
@@ -175,6 +293,8 @@ export function createClaudeCode(
   const forwardSubagentText = settings?.forwardSubagentText;
   const backgroundTasks = settings?.backgroundTasks;
   const env = settings?.env !== undefined ? { ...settings.env } : undefined;
+  const agents =
+    settings?.agents !== undefined ? cloneAgents(settings.agents) : undefined;
 
   return {
     specificationVersion: 'harness-v2',
@@ -203,6 +323,7 @@ export function createClaudeCode(
         forwardSubagentText,
         backgroundTasks,
         env,
+        agents,
       });
       await drive.run();
     },
