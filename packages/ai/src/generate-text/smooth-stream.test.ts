@@ -26,6 +26,19 @@ describe('smoothStream', () => {
   }
 
   describe('word chunking', () => {
+    it('flushes the last word when the stream closes after a delta', async () => {
+      const stream = convertArrayToReadableStream<TextStreamPart<ToolSet>>([
+        { type: 'text-delta', id: '1', text: 'hello world' },
+      ]).pipeThrough(smoothStream({ delayInMs: null })({ tools: {} }));
+
+      await consumeStream(stream);
+
+      expect(events).toEqual([
+        { type: 'text-delta', id: '1', text: 'hello ' },
+        { type: 'text-delta', id: '1', text: 'world' },
+      ]);
+    });
+
     it('forwards pings without flushing a partial word', async () => {
       const stream = convertArrayToReadableStream<TextStreamPart<ToolSet>>([
         { type: 'text-start', id: '1' },
