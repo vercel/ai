@@ -2475,7 +2475,14 @@ the same value in the `anthropic-beta` header.
 Select one MCP connector version per request. For `mcp-client-2025-11-20`
 and later, the provider sends a separate `mcp_toolset` for each server.
 An explicit `allowedTools` list enables only the named tools. An empty list
-or `enabled: false` disables all tools for that server.
+or `enabled: false` disables all tools for that server. Setting
+`toolChoice: 'none'` disables all MCP toolsets.
+
+Thread continuations omit tool definitions. If a newer connector needs a
+restricted toolset, the provider rejects the continuation before sending it.
+Start a new thread with the full history to apply the restrictions.
+For Message Batches, select the beta in the top-level
+`providerOptions.anthropic.anthropicBeta` on `startBatch`.
 
 #### Configuration Options
 

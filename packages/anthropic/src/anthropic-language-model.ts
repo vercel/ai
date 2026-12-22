@@ -1523,6 +1523,15 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
             const disabled =
               config?.enabled === false || toolChoice?.type === 'none';
             const allowed = config?.allowed_tools;
+            // A continuation reuses stored tool definitions and omits tools.
+            // Never silently drop restrictions that only a toolset can carry.
+            if (thread?.type === 'continue' && (disabled || allowed != null)) {
+              throw new InvalidArgumentError({
+                argument: 'providerOptions.anthropic.mcpServers',
+                message:
+                  'Cannot send MCP tool restrictions on a thread continuation. Start a new thread with the full history.',
+              });
+            }
             return {
               type: 'mcp_toolset' as const,
               mcp_server_name: server.name,

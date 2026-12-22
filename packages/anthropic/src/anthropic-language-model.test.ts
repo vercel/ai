@@ -236,6 +236,74 @@ describe('AnthropicLanguageModel', () => {
       });
     });
 
+    it.each(['allowlist', 'disabled', 'none'] as const)(
+      'rejects a restricted MCP toolset on thread continuation (%s)',
+      async restriction => {
+        await expect(
+          provider('claude-opus-5-5').doGenerate({
+            prompt: TEST_PROMPT,
+            toolChoice: restriction === 'none' ? { type: 'none' } : undefined,
+            providerOptions: {
+              anthropic: {
+                thread: { type: 'continue', previousMessageId: 'msg_previous' },
+                anthropicBeta: [beta],
+                mcpServers: [
+                  {
+                    ...connection,
+                    ...(restriction === 'allowlist'
+                      ? { toolConfiguration: { allowedTools: ['chart'] } }
+                      : restriction === 'disabled'
+                        ? { toolConfiguration: { enabled: false } }
+                        : {}),
+                  },
+                ],
+              },
+            },
+          }),
+        ).rejects.toThrow('MCP tool restrictions');
+        expect(server.calls).toHaveLength(0);
+      },
+    );
+
+    it('keeps the legacy shape for an explicit legacy beta', async () => {
+      prepareJsonFixtureResponse('anthropic-mcp.1');
+      await model.doGenerate({
+        prompt: TEST_PROMPT,
+        providerOptions: {
+          anthropic: {
+            mcpServers,
+            anthropicBeta: ['mcp-client-2025-04-04'],
+          },
+        },
+      });
+      const body = await server.calls[0].requestBodyJson;
+      expect(body.mcp_servers).toEqual([
+        { ...connection, tool_configuration: { allowed_tools: ['chart'] } },
+      ]);
+      expect(body.tools).toBeUndefined();
+    });
+
+    it('disables modern MCP tools for toolChoice none without a JSON fallback', async () => {
+      prepareJsonFixtureResponse('anthropic-mcp.1');
+      await model.doGenerate({
+        prompt: TEST_PROMPT,
+        toolChoice: { type: 'none' },
+        providerOptions: {
+          anthropic: {
+            mcpServers,
+            anthropicBeta: [beta],
+          },
+        },
+      });
+      expect((await server.calls[0].requestBodyJson).tools).toEqual([
+        {
+          type: 'mcp_toolset',
+          mcp_server_name: 'echo',
+          default_config: { enabled: false },
+        },
+      ]);
+    });
+
     it('rejects conflicting connector versions before sending a request', async () => {
       await expect(
         model.doGenerate({
