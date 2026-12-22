@@ -8,10 +8,12 @@ interface SchemaContext {
   root: JsonSchema;
   activeRefs: Set<string>;
   depth: number;
+  canVisit: () => boolean;
   canExpand: () => boolean;
 }
 
 const MAX_SCHEMA_DEPTH = 8;
+const MAX_SCHEMA_VISITS = 16_384;
 const MAX_SCHEMA_EXPANSIONS = 1024;
 const MAX_COMPACT_OBJECT_TYPE_LENGTH = 120;
 
@@ -219,12 +221,14 @@ function resolveOutputSchema(
 
 function createSchemaContext(root: JsonSchema): SchemaContext {
   // Only references and composition expand a schema without adding nesting.
-  // Share their budget across branches, independent of the number of fields.
+  // Also bound total visits so repeated wide references cannot amplify work.
+  let visits = 0;
   let expansions = 0;
   return {
     root,
     activeRefs: new Set(),
     depth: 0,
+    canVisit: () => ++visits <= MAX_SCHEMA_VISITS,
     canExpand: () => ++expansions <= MAX_SCHEMA_EXPANSIONS,
   };
 }
@@ -234,7 +238,7 @@ function schemaToType(schema: JsonSchema): string {
 }
 
 function schemaToTypeInner(schema: JsonSchema, context: SchemaContext): string {
-  if (context.depth > MAX_SCHEMA_DEPTH) {
+  if (context.depth > MAX_SCHEMA_DEPTH || !context.canVisit()) {
     return 'unknown';
   }
 
@@ -381,7 +385,7 @@ function sampleFromSchemaInner(
   schema: JsonSchema,
   context: SchemaContext,
 ): unknown {
-  if (context.depth > MAX_SCHEMA_DEPTH) {
+  if (context.depth > MAX_SCHEMA_DEPTH || !context.canVisit()) {
     return null;
   }
 
