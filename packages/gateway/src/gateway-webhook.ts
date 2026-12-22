@@ -1,11 +1,10 @@
 import { InvalidArgumentError } from '@ai-sdk/provider';
 import { safeParseJSON } from '@ai-sdk/provider-utils';
-import { GatewayWebhookVerificationError } from './errors';
+import { GatewayWebhookVerificationError } from './errors/gateway-webhook-verification-error';
 
 const SIGNATURE_HEADER_NAME = 'x-ai-gateway-signature';
 const DEFAULT_MAX_AGE_SECONDS = 5 * 60;
 const DEFAULT_MAX_BODY_BYTES = 64 * 1024;
-const encoder = new TextEncoder();
 
 /**
  * Error details included on failed AI Gateway webhook events.
@@ -335,7 +334,9 @@ async function readBodyBytesWithLimit(
 
       totalBytes += value.byteLength;
       if (totalBytes > maxBytes) {
-        await reader.cancel();
+        // Do not await cancellation: on a cloned (tee'd) Request body,
+        // reader.cancel() waits for the untouched sibling branch to cancel too.
+        void reader.cancel().catch(() => {});
         throw new GatewayWebhookVerificationError({
           message: `Webhook request body exceeds maximum size of ${maxBytes} bytes.`,
           statusCode: 413,
@@ -380,6 +381,7 @@ async function verifyHmacSignature({
     });
   }
 
+  const encoder = new TextEncoder();
   const secretBytes = new Uint8Array(encoder.encode(secret));
   const key = await crypto.subtle.importKey(
     'raw',

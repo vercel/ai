@@ -492,6 +492,55 @@ describe('verifyGatewayWebhook', () => {
       );
       expect(cancelled).toBe(true);
     });
+
+    it('rejects oversized cloned requests without waiting on the sibling branch', async () => {
+      const largeBody = JSON.stringify({
+        type: 'batch.completed',
+        data: {
+          jobId: 'job_1',
+          status: 'completed',
+          padding: 'x'.repeat(2048),
+        },
+      });
+      const signature = await signPayload(largeBody, TEST_SECRET);
+      const chunks = [
+        encoder.encode(largeBody.slice(0, 600)),
+        encoder.encode(largeBody.slice(600, 1200)),
+        encoder.encode(largeBody.slice(1200)),
+      ];
+      let index = 0;
+      const stream = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          if (index < chunks.length) {
+            controller.enqueue(chunks[index++]);
+          } else {
+            controller.close();
+          }
+        },
+      });
+
+      const original = new Request('https://example.com/webhook', {
+        method: 'POST',
+        headers: { 'x-ai-gateway-signature': signature },
+        body: stream,
+        // @ts-expect-error duplex is required by Node's undici Request for ReadableStream bodies
+        duplex: 'half',
+      });
+      const cloned = original.clone();
+
+      await expectVerificationError(
+        verifyGatewayWebhook({
+          request: cloned,
+          secret: TEST_SECRET,
+          maxBodyBytes: 1024,
+        }),
+        413,
+        /exceeds maximum size/,
+      );
+
+      // Clean up the untouched sibling branch.
+      await original.body?.cancel();
+    });
   });
 
   describe('malformed payload failures (400)', () => {
