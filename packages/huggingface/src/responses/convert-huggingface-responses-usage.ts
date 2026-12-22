@@ -34,7 +34,7 @@ export function convertHuggingFaceResponsesUsage(
     },
     outputTokens: {
       total: outputTokens,
-      text: outputTokens - reasoningTokens,
+      text: Math.max(0, outputTokens - reasoningTokens),
       reasoning: reasoningTokens,
     },
     raw: usage,
