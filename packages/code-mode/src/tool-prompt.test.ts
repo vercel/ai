@@ -232,6 +232,147 @@ return { accepted: result.accepted };
     expect(description).toContain('tools.walk({"next":null})');
   });
 
+  it.each(['oneOf', 'anyOf', 'allOf'] as const)(
+    'preserves object properties when %s only adds constraints',
+    keyword => {
+      const { description } = createCodeModeTool({
+        refund: tool({
+          inputSchema: jsonSchema({
+            type: 'object',
+            required: ['amount'],
+            properties: {
+              amount: { type: 'number' },
+              orderId: { type: 'string' },
+              paymentId: { type: 'string' },
+            },
+            [keyword]: [{ required: ['orderId'] }, { required: ['paymentId'] }],
+          }),
+          execute: async () => ({}),
+        }),
+      });
+
+      expect(description).toContain(
+        keyword === 'allOf'
+          ? 'refund: (input: { amount: number; orderId: string; paymentId: string; })'
+          : 'refund: (input: { amount: number; orderId?: string; paymentId?: string; })',
+      );
+      expect(description).toContain(
+        keyword === 'allOf'
+          ? 'tools.refund({"amount":1,"orderId":"string","paymentId":"string"})'
+          : 'tools.refund({"amount":1,"orderId":"string"})',
+      );
+    },
+  );
+
+  it('includes allOf requirements when sampling a oneOf alternative', () => {
+    const { description } = createCodeModeTool({
+      refund: tool({
+        inputSchema: jsonSchema({
+          type: 'object',
+          properties: {
+            amount: { type: 'number' },
+            orderId: { type: 'string' },
+            paymentId: { type: 'string' },
+          },
+          allOf: [{ required: ['amount'] }],
+          oneOf: [{ required: ['orderId'] }, { required: ['paymentId'] }],
+        }),
+        execute: async () => ({}),
+      }),
+    });
+
+    expect(description).toContain(
+      'tools.refund({"amount":1,"orderId":"string"})',
+    );
+  });
+
+  it.each([
+    { keyword: 'anyOf', restriction: { additionalProperties: false } },
+    { keyword: 'oneOf', restriction: { additionalProperties: false } },
+    { keyword: 'anyOf', restriction: { propertyNames: { enum: ['allowed'] } } },
+    { keyword: 'oneOf', restriction: { propertyNames: false } },
+    { keyword: 'allOf', restriction: { propertyNames: { pattern: '^other' } } },
+  ])(
+    'respects $restriction in $keyword when sampling parent properties',
+    ({ keyword, restriction }) => {
+      const { description } = createCodeModeTool({
+        lookup: tool({
+          inputSchema: jsonSchema({
+            type: 'object',
+            properties: { id: { type: 'string' } },
+            [keyword]: [{ type: 'object', ...restriction }],
+          }),
+          execute: async () => ({}),
+        }),
+      });
+
+      expect(description).toContain('lookup: (input: {})');
+      expect(description).toContain('tools.lookup({})');
+    },
+  );
+
+  it.each([
+    { constraint: { maxProperties: 0 }, expected: '{}' },
+    { constraint: { not: { required: ['id'] } }, expected: '{}' },
+    { constraint: { minProperties: 1 }, expected: '{"id":"string"}' },
+    { constraint: { propertyNames: { enum: ['allowed'] } }, expected: '{}' },
+  ])(
+    'samples an object for an implicit object constraint $constraint',
+    ({ constraint, expected }) => {
+      const { description } = createCodeModeTool({
+        lookup: tool({
+          inputSchema: jsonSchema({
+            type: 'object',
+            properties: { id: { type: 'string' } },
+            anyOf: [constraint],
+          }),
+          execute: async () => ({}),
+        }),
+      });
+
+      expect(description).toContain(`tools.lookup(${expected})`);
+    },
+  );
+
+  it('uses an allowed property name to satisfy minProperties', () => {
+    const { description } = createCodeModeTool({
+      lookup: tool({
+        inputSchema: jsonSchema({
+          type: 'object',
+          properties: { id: { type: 'string' }, allowed: { type: 'number' } },
+          anyOf: [
+            {
+              type: 'object',
+              propertyNames: { enum: ['allowed'] },
+              minProperties: 1,
+            },
+          ],
+        }),
+        execute: async () => ({}),
+      }),
+    });
+
+    expect(description).toContain('tools.lookup({"allowed":1})');
+  });
+
+  it('keeps alternatives that define their own types alongside parent properties', () => {
+    const { description } = createCodeModeTool({
+      lookup: tool({
+        inputSchema: jsonSchema({
+          properties: { id: { type: 'string' } },
+          oneOf: [
+            { type: 'object', properties: { name: { type: 'string' } } },
+            { type: 'null' },
+          ],
+        }),
+        execute: async () => ({}),
+      }),
+    });
+
+    expect(description).toContain('lookup: (input: { name?: string; } | null)');
+    expect(description).toContain('tools.lookup({"name":"string"})');
+  });
+
   it('renders nested nullable references and reuses a nested type at the root', () => {
     const nullableRef = (name: string) => ({
       anyOf: [{ $ref: `#/$defs/${name}` }, { type: 'null' as const }],
