@@ -124,6 +124,7 @@ export interface RunHarnessAgentOptions<OUTPUT = unknown> {
 export async function runHarnessAgent<OUTPUT = unknown>(
   options: RunHarnessAgentOptions<OUTPUT>,
 ): Promise<HarnessWorkflowState<OUTPUT>> {
+  const startedAt = Date.now();
   const { agent, state } = options;
   const destroyOnFinish = options.destroyOnFinish ?? false;
 
@@ -219,14 +220,24 @@ export async function runHarnessAgent<OUTPUT = unknown>(
     Object.keys(streamContext.activeToolInputs).length > 0;
 
   let suspendPromise: Promise<HarnessV1ContinueTurnState> | undefined;
+  /*
+   * The budget starts with the call: attaching to a slow sandbox can take
+   * minutes, and the function instance's own time limit counts them too.
+   */
   const timer =
     options.timeSliceSeconds == null
       ? undefined
-      : setTimeout(() => {
-          if (!options.abortSignal?.aborted && session.hasUnfinishedTurn()) {
-            suspendPromise = session.suspendTurn();
-          }
-        }, options.timeSliceSeconds * 1000);
+      : setTimeout(
+          () => {
+            if (!options.abortSignal?.aborted && session.hasUnfinishedTurn()) {
+              suspendPromise = session.suspendTurn();
+            }
+          },
+          Math.max(
+            0,
+            options.timeSliceSeconds * 1000 - (Date.now() - startedAt),
+          ),
+        );
   (timer as { unref?: () => void } | undefined)?.unref?.();
 
   let sawError = false;
