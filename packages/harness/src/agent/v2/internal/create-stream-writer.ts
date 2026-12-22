@@ -7,7 +7,6 @@ import {
   parseJSON,
   type ToolResultOutput,
   type ToolSet,
-  type UserModelMessage,
 } from '@ai-sdk/provider-utils';
 import type {
   StaticToolOutputDenied,
@@ -22,6 +21,7 @@ import type { HarnessAgentSession } from '../harness-agent-session';
 import { decodeJSONRecordValue, encodeJSONRecord } from './encode-json-record';
 import type { HarnessAgentStorageEncryption } from './create-storage-encryption';
 import type { HarnessV2EffectError } from '../../../v2/harness-v2-effect';
+import type { HarnessV2UserMessage } from '../../../v2/harness-v2-user-message';
 import type {
   HarnessV2CallWarning,
   HarnessV2FinishReason,
@@ -135,7 +135,7 @@ export type HarnessAgentStreamPart =
       /**
        * User message of the prompt submission.
        */
-      message: UserModelMessage;
+      message: HarnessV2UserMessage;
     }
   | {
       /**
@@ -152,7 +152,7 @@ export type HarnessAgentStreamPart =
       /**
        * User message of the steering submission.
        */
-      message: UserModelMessage;
+      message: HarnessV2UserMessage;
     }
   | {
       /**

@@ -28,7 +28,7 @@ import { join } from 'path';
 // Frozen global/sticky URL pattern handling in provider-utils pushed browser to ~696.01 KiB;
 // bumped to the next 5 KiB step.
 // Async client tool execution adds ~4 KiB to all exports.
-const BROWSER_LIMIT = 701 * 1024;
+const BROWSER_LIMIT = 705 * 1024;
 const TOOL_LIMIT = 8 * 1024;
 
 /*
@@ -38,9 +38,11 @@ const TOOL_LIMIT = 8 * 1024;
  * `@vercel/oidc` releases for further bundle size reductions and lower these
  * limits again when possible.
  */
-const NODE_LIMIT = 770 * 1024;
+// verifyGatewayWebhook and GatewayWebhookVerificationError add ~3 KiB to all exports (0 KiB to generateText/tool).
+const NODE_LIMIT = 773 * 1024;
 // Async execution retains concurrency slots across steps and handles cancellation.
-const NODE_GENERATE_TEXT_LIMIT = 380 * 1024;
+// Gateway Live model and catalog entries pushed node generateText to ~380.13 KiB.
+const NODE_GENERATE_TEXT_LIMIT = 385 * 1024;
 const BROWSER_GENERATE_TEXT_LIMIT = 315 * 1024;
 
 interface BundleResult {

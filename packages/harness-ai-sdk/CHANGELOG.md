@@ -1,5 +1,51 @@
 # @ai-sdk/harness-ai-sdk
 
+## 1.0.12
+
+### Patch Changes
+
+- Updated dependencies [b76cfed]
+- Updated dependencies [d2f44df]
+- Updated dependencies [c3e7b1f]
+- Updated dependencies [f1338f1]
+- Updated dependencies [c3e7b1f]
+  - ai@7.1.18
+  - @ai-sdk/harness@2.0.12
+  - @ai-sdk/tool-bash@2.0.18
+
+## 1.0.11
+
+### Patch Changes
+
+- 7996f65: fix(harness): support `image-url` inputs in adapters where supported
+- Updated dependencies [7996f65]
+  - @ai-sdk/harness@2.0.11
+  - @ai-sdk/tool-bash@2.0.17
+
+## 1.0.10
+
+### Patch Changes
+
+- 724e42c: feat(harness): support passing `providerOptions` to `HarnessAgent` to control AI SDK provider-specific behavior where supported by the underlying harness
+- Updated dependencies [03e8ce9]
+- Updated dependencies [0bf00e9]
+- Updated dependencies [e6fb597]
+- Updated dependencies [14e5a14]
+- Updated dependencies [1e1b321]
+- Updated dependencies [dd0b991]
+- Updated dependencies [3297dfe]
+- Updated dependencies [fdcbe05]
+- Updated dependencies [9bd9af3]
+- Updated dependencies [18f20c1]
+- Updated dependencies [e933b34]
+- Updated dependencies [724e42c]
+- Updated dependencies [07cec96]
+  - @ai-sdk/harness@2.0.10
+  - ai@7.1.17
+  - @ai-sdk/provider-utils@5.0.98
+  - @ai-sdk/tool-bash@2.0.17
+  - @ai-sdk/mcp@2.0.121
+
 ## 1.0.9
 
 ### Patch Changes

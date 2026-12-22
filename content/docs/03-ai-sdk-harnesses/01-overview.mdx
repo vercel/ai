@@ -25,7 +25,7 @@ runtime behavior that makes each harness powerful.
 The two abstractions are decoupled, but they use compatible primitives where
 possible. Harness output is projected into AI SDK stream and response types, so
 surfaces that consume AI SDK model streams can also consume harness streams. For
-example, you can call `result.toUIMessageStream()` on a `HarnessAgent` stream
+example, you can pass `result.stream` from a `HarnessAgent` to `toUIMessageStream`
 and render it with `useChat`. The API is designed to feel familiar to AI SDK
 users, but harness runtimes have different concepts from lower-level language
 models. Configuration follows AI SDK patterns where they fit and diverges where

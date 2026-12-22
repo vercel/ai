@@ -3922,7 +3922,7 @@ and [OpenAI Live](https://developers.openai.com/api/docs/guides/live) models.
 import { openai } from '@ai-sdk/openai';
 
 const model = openai.experimental_realtime('gpt-realtime');
-const liveModel = openai.experimental_realtime('gpt-live-1');
+const liveModel = openai.experimental_realtime('gpt-live-1.2');
 
 // Select the API explicitly for an early-access or otherwise unknown model ID.
 const earlyAccessModel = openai.experimental_realtime('not-yet-released', {
@@ -3931,8 +3931,8 @@ const earlyAccessModel = openai.experimental_realtime('not-yet-released', {
 ```
 
 The OpenAI-only `api` option accepts `'live'` or `'realtime'` and takes precedence
-over model-ID selection. Without it, the known `gpt-live-1` ID uses Live and other
-IDs retain the Realtime default. The provider does not switch APIs after a failed
+over model-ID selection. Without it, the known `gpt-live-1`, `gpt-live-1.1`, and
+`gpt-live-1.2` IDs use Live and other IDs retain the Realtime default. The provider does not switch APIs after a failed
 request. Both model implementations use the existing experimental realtime interface.
 
 Live supports **browser WSS sessions through an application-owned relay with client
@@ -3988,6 +3988,7 @@ const sessionConfig = {
   providerOptions: {
     openai: {
       delegation: { type: 'client' },
+      speechEagerness: 'high',
     } satisfies OpenAIRealtimeModelLiveOptions,
   },
 };
@@ -3996,6 +3997,9 @@ const sessionConfig = {
 - `delegation`: use `{ type: 'client' }` for application-owned work. Omission or
   `null` also selects client mode. Other delegation modes are unsupported.
 - `input`: prior text messages with developer, user or assistant roles.
+- `speechEagerness`: how readily the model starts a reply when the caller pauses:
+  `'low'`, `'medium'`, or `'high'`. Sent as `speech_eagerness`; when omitted,
+  OpenAI uses `'medium'`. The resolved value is on the raw `session.started` event.
 - `voice`: an authorized custom voice reference `{ id }`, mutually exclusive with
   the ordinary `sessionConfig.voice` string.
 - `store`: requests provider-side session storage; availability depends on the
@@ -4020,7 +4024,9 @@ accepts `instructions`, `thinking` (the default), or `commentary`.
 
 For graceful shutdown, install a `session-closed` listener before sending `session-close`;
 that event confirms final voice usage. `session-usage` contains cumulative seconds,
-so replace earlier snapshots rather than adding them.
+so replace earlier snapshots rather than adding them. When OpenAI reports an
+active and paused split (`active_seconds`, `paused_seconds`), read it from the
+event's `raw` usage; the normalized `usage` carries `seconds` only.
 
 For the browser integration, see the
 [`experimental_useRealtime` reference](/docs/reference/ai-sdk-ui/use-realtime#continuous-conversations).
@@ -4038,6 +4044,8 @@ legacy token-based, turn-based sessions.
 | Model          | Conversation | Transports        |
 | -------------- | ------------ | ----------------- |
 | `gpt-live-1`   | continuous   | websocket, webrtc |
+| `gpt-live-1.1` | continuous   | websocket, webrtc |
+| `gpt-live-1.2` | continuous   | websocket, webrtc |
 | `gpt-realtime` | turn-based   | websocket         |
 
 {/* model-capabilities:openai-realtime:end */}
@@ -4449,12 +4457,14 @@ The following provider options are available:
   Optional.
 
 - **keywords** _string[]_
-  Vocabulary hints for REST transcription, such as product names, acronyms, or technical terms.
-  Supported by `gpt-transcribe`; the API validates support for other models.
+  Vocabulary hints such as product names, acronyms, or technical terms.
+  Streaming supports this option with `gpt-live-transcribe` and `gpt-transcribe`.
+  For REST transcription, `gpt-transcribe` supports this option and the API validates support for other models.
   Optional.
 
 - **prompt** _string_
-  An optional text to guide the model's style or continue a previous audio segment. The prompt should match the audio language.
+  Describe the recording, guide the model's style, or continue a previous audio segment. The prompt should match the audio language.
+  Streaming supports this option with `gpt-live-transcribe`, `gpt-transcribe`, `gpt-4o-transcribe`, `gpt-4o-mini-transcribe`, and `whisper-1`.
   Optional.
 
 - **temperature** _number_

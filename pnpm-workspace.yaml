@@ -24,6 +24,12 @@ packageExtensions:
         optional: true
       ioredis:
         optional: true
+  satori:
+    peerDependencies:
+      '@types/react': '*'
+    peerDependenciesMeta:
+      '@types/react':
+        optional: true
 
 overrides:
   shell-quote: 1.11.0

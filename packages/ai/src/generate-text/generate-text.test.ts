@@ -55,7 +55,7 @@ import type {
 import type { GenerateTextResult } from './generate-text-result';
 import * as Output from './output';
 import type { StepResult } from './step-result';
-import { isLoopFinished, isStepCount } from './stop-condition';
+import { hasToolCall, isLoopFinished, isStepCount } from './stop-condition';
 import type {
   ToolExecutionEndEvent,
   ToolExecutionStartEvent,
@@ -98,21 +98,26 @@ describe('async tools', () => {
     toolCallId,
     input: '{}',
   });
-  it('returns the actual tool output at the default step limit', async () => {
-    const result = await generateText({
-      model: new MockLanguageModelV4({
-        doGenerate: { ...dummyResponseValues, content: [call('build')] },
-      }),
-      prompt: 'Build',
-      tools: {
-        wait,
-        build: tool({ inputSchema: z.object({}), execute: () => 'built' }),
-      },
-    });
-    expect(result.toolResults).toMatchObject([
-      { toolName: 'build', output: 'built' },
-    ]);
-  });
+
+  it.each([undefined, hasToolCall('build')])(
+    'returns the build output before stopping (%s)',
+    async stopWhen => {
+      const result = await generateText({
+        model: new MockLanguageModelV4({
+          doGenerate: { ...dummyResponseValues, content: [call('build')] },
+        }),
+        prompt: 'Build',
+        stopWhen,
+        tools: {
+          wait,
+          build: tool({ inputSchema: z.object({}), execute: () => 'built' }),
+        },
+      });
+      expect(result.toolResults).toMatchObject([
+        { toolName: 'build', output: 'built' },
+      ]);
+    },
+  );
 
   it('stops queued calls and propagates background failures before waiting', async () => {
     const validate = vi.fn(() => false);
@@ -222,7 +227,7 @@ describe('async tools', () => {
         { ...dummyResponseValues, content: [call('list', 'c')] },
       ],
     });
-    const options = {
+    const result = generateText({
       model,
       prompt: 'Build',
       toolCallConcurrency: 1,
@@ -243,13 +248,11 @@ describe('async tools', () => {
           execute: () => events.push('list'),
         }),
       },
-    };
-    const done = generateText(options);
+    });
     // The model can take another step while the first build holds the slot.
     await vi.waitFor(() => expect(model.doGenerateCalls).toHaveLength(2));
     release.resolve();
-    const result = await done;
-    expect(result.toolResults.map(part => part.toolCallId)).toEqual([
+    expect((await result).toolResults.map(part => part.toolCallId)).toEqual([
       'c',
       'a',
       'b',

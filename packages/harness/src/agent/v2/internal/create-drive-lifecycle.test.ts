@@ -63,7 +63,7 @@ describe('createDriveLifecycleObserver', () => {
       id: 'p1',
       data: {
         type: 'prompt',
-        message: { role: 'user', content: 'hi' },
+        message: { content: 'hi' },
         settings: {
           model: 'model-1',
           instructions: 'Be brief.',
@@ -192,7 +192,7 @@ describe('createDriveLifecycleObserver', () => {
       id: 'p1',
       data: {
         type: 'prompt',
-        message: { role: 'user', content: 'turn 1' },
+        message: { content: 'turn 1' },
         settings: { skills: [], activeTools: [{ name: 'weather' }] },
       },
     });
@@ -201,7 +201,7 @@ describe('createDriveLifecycleObserver', () => {
       id: 'p2',
       data: {
         type: 'prompt',
-        message: { role: 'user', content: 'turn 2' },
+        message: { content: 'turn 2' },
         settings: { skills: [], activeTools: [] },
       },
     });
