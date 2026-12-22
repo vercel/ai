@@ -34,6 +34,18 @@ describe('createClaudeCode', () => {
       forwardSubagentText: true,
       backgroundTasks: true,
       env: { DEPLOYMENT_ENV: 'staging' },
+      agents: {
+        reviewer: {
+          description: 'Reviews code changes',
+          prompt: 'Focus on correctness and edge cases.',
+          tools: ['Read', 'Grep'],
+          disallowedTools: ['Bash'],
+          model: 'sonnet',
+          skills: ['code-review'],
+          maxTurns: 8,
+          effort: 'high',
+        },
+      },
     });
     const context = {} as HarnessV2DriveContext;
 
@@ -51,7 +63,59 @@ describe('createClaudeCode', () => {
       forwardSubagentText: true,
       backgroundTasks: true,
       env: { DEPLOYMENT_ENV: 'staging' },
+      agents: {
+        reviewer: {
+          description: 'Reviews code changes',
+          prompt: 'Focus on correctness and edge cases.',
+          tools: ['Read', 'Grep'],
+          disallowedTools: ['Bash'],
+          model: 'sonnet',
+          skills: ['code-review'],
+          maxTurns: 8,
+          effort: 'high',
+        },
+      },
     });
+  });
+
+  test('defensively clones agents passed to createClaudeCode', async () => {
+    const tools = ['Read'];
+    const disallowedTools = ['Bash'];
+    const skills = ['review'];
+    const agents = {
+      reviewer: {
+        description: 'Reviews code changes',
+        prompt: 'Review thoroughly.',
+        tools,
+        disallowedTools,
+        skills,
+      },
+    };
+    const harness = createClaudeCode({ agents });
+
+    tools.push('Write');
+    disallowedTools.push('Edit');
+    skills.push('extra');
+    agents.reviewer.description = 'Mutated description';
+
+    await harness.drive({
+      sessionId: 'session-1',
+      context: {} as HarnessV2DriveContext,
+    });
+
+    expect(driveConstructorMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agents: {
+          reviewer: {
+            description: 'Reviews code changes',
+            prompt: 'Review thoroughly.',
+            tools: ['Read'],
+            disallowedTools: ['Bash'],
+            skills: ['review'],
+          },
+        },
+      }),
+    );
   });
 
   test('folds deprecated top-level additionalDirectories into autoMode and logs a warning', async () => {

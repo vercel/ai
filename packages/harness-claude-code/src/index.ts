@@ -1,5 +1,6 @@
 export { claudeCode, createClaudeCode } from './claude-code-harness';
 export type {
+  ClaudeCodeAgentDefinition,
   ClaudeCodeAutoModeConfig,
   ClaudeCodeHarnessSettings,
 } from './claude-code-harness';
