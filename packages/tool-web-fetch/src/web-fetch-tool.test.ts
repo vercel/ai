@@ -5,7 +5,7 @@ import {
   type ModelMessage,
 } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
-import { describe, expect, it, vi } from 'vitest';
+import { assert, describe, expect, it, vi } from 'vitest';
 import { createWebFetchTool } from './web-fetch-tool';
 
 type WebFetchTool = ReturnType<typeof createWebFetchTool>;
@@ -411,10 +411,12 @@ describe('createWebFetchTool', () => {
           }),
       );
       const webFetch = createWebFetchTool({ fetch, maxLength: 2_100_000 });
-      const { content } = await execute(webFetch, {
+      const page = await execute(webFetch, {
         url: 'https://example.com/',
       });
 
+      assert(page.type === 'document');
+      const { content } = page;
       expect(content.includes(padding)).toBe(true);
       expect(content.includes('\ud83d')).toBe(false);
     });
@@ -426,6 +428,7 @@ describe('createWebFetchTool', () => {
       await execute(webFetch, { url });
 
       const chunk = await execute(webFetch, { url, offset: 4 });
+      assert(chunk.type === 'document');
       expect(chunk).toMatchObject({
         offset: 3,
         content: '😀de',
