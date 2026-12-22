@@ -97,6 +97,8 @@ export function executeToolsFromStream<
 }): ReadableStream<ExecuteToolsStreamPart<TOOLS>> {
   const allToolCalls: TypedToolCall<TOOLS>[] = [];
   const toolCallsToExecute: Array<TypedToolCall<TOOLS>> = [];
+  let currentTools = tools;
+  let currentMessages = messages;
 
   // forward stream
   return stream.pipeThrough(
@@ -116,6 +118,12 @@ export function executeToolsFromStream<
         if (isStreamRetryAttemptBoundaryPart(chunk)) {
           allToolCalls.length = 0;
           toolCallsToExecute.length = 0;
+          if (chunk.hasExecutionTools) {
+            currentTools = chunk.executionTools as TOOLS | undefined;
+          }
+          if (chunk.messages !== undefined) {
+            currentMessages = chunk.messages;
+          }
           return;
         }
 
@@ -128,7 +136,7 @@ export function executeToolsFromStream<
               return;
             }
 
-            const tool = getOwn(tools, chunk.toolName);
+            const tool = getOwn(currentTools, chunk.toolName);
 
             if (tool == null) {
               // ignore tool calls for tools that are not available,
@@ -142,10 +150,10 @@ export function executeToolsFromStream<
                 getAsyncToolExecutionProtocol(tool) != null);
             const approval = await evaluateToolApproval(
               {
-                tools,
+                tools: currentTools,
                 toolCall: chunk,
                 toolApproval,
-                messages,
+                messages: currentMessages,
                 toolsContext,
                 runtimeContext,
               },
@@ -187,9 +195,9 @@ export function executeToolsFromStream<
               return;
             }
 
-            if (tools == null) return;
+            if (currentTools == null) return;
             const { running } = await executeTools<TOOLS>({
-              tools,
+              tools: currentTools,
               asyncTools,
               lastStep,
               // Consume both queues so another finish event cannot replay these calls.
@@ -198,7 +206,7 @@ export function executeToolsFromStream<
               rawFinishReason: chunk.rawFinishReason,
               toolCallConcurrency,
               callId,
-              messages,
+              messages: currentMessages,
               abortSignal,
               timeout,
               experimental_sandbox: sandbox,

@@ -14,6 +14,7 @@ export function prepareRetries({
   additionalRetryableError,
   parameter = 'maxRetries',
   defaultMaxRetries = 2,
+  allowInfinity = parameter === 'maxRetries',
 }: {
   maxRetries: number | undefined;
   initialDelayInMs?: number;
@@ -21,12 +22,16 @@ export function prepareRetries({
   additionalRetryableError?: ShouldRetryFunction;
   parameter?: string;
   defaultMaxRetries?: number;
+  allowInfinity?: boolean;
 }): {
   maxRetries: number;
   retry: RetryFunction;
 } {
   if (maxRetries != null) {
-    if (!Number.isInteger(maxRetries)) {
+    if (
+      !Number.isInteger(maxRetries) &&
+      !(allowInfinity && maxRetries === Infinity)
+    ) {
       throw new InvalidArgumentError({
         parameter,
         value: maxRetries,

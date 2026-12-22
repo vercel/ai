@@ -902,5 +902,43 @@ describe('generateText types', () => {
         });
       });
     });
+
+    describe('prepareRetry', () => {
+      it('should expose retry attempt context, tools, and runtimeContext types', () => {
+        generateText({
+          model: new MockLanguageModelV4(),
+          prompt: 'Hello',
+          tools: mixedTools,
+          toolsContext: { weather: { weatherApiKey: 'key' } },
+          runtimeContext: { traceId: '123' },
+          maxRetries: Infinity,
+          prepareRetry: ({
+            attemptNumber,
+            errorSource,
+            isRetryable,
+            defaultDelay,
+            stepTimeMs,
+            attemptTimeMs,
+            runtimeContext,
+          }) => {
+            expectTypeOf(attemptNumber).toEqualTypeOf<number>();
+            expectTypeOf(errorSource).toEqualTypeOf<'request' | 'stream'>();
+            expectTypeOf(isRetryable).toEqualTypeOf<boolean>();
+            expectTypeOf(defaultDelay).toEqualTypeOf<number>();
+            expectTypeOf(stepTimeMs).toEqualTypeOf<number>();
+            expectTypeOf(attemptTimeMs).toEqualTypeOf<number>();
+            expectTypeOf(runtimeContext).toMatchObjectType<{
+              traceId: string;
+            }>();
+
+            return {
+              activeTools: ['weather'],
+              delay: 0,
+              temperature: 0,
+            };
+          },
+        });
+      });
+    });
   });
 });

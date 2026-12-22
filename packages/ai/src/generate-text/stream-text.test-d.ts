@@ -1269,5 +1269,29 @@ describe('streamText types', () => {
         });
       });
     });
+
+    describe('prepareRetry', () => {
+      it('should expose retry attempt context, tools, and runtimeContext types', () => {
+        streamText({
+          model: new MockLanguageModelV4(),
+          prompt: 'Hello',
+          tools: mixedTools,
+          toolsContext: { weather: { weatherApiKey: 'key' } },
+          runtimeContext: { traceId: '123' },
+          maxRetries: Infinity,
+          prepareRetry: ({ errorSource, runtimeContext }) => {
+            expectTypeOf(errorSource).toEqualTypeOf<'request' | 'stream'>();
+            expectTypeOf(runtimeContext).toMatchObjectType<{
+              traceId: string;
+            }>();
+
+            return {
+              activeTools: ['weather'],
+              delay: 0,
+            };
+          },
+        });
+      });
+    });
   });
 });
