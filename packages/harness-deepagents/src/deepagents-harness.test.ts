@@ -386,6 +386,34 @@ describe('createDeepAgents', () => {
     await session.doDestroy();
   });
 
+  it('rejects remote image URLs with HarnessCapabilityUnsupportedError', async () => {
+    const session = await createDeepAgents().doStart({
+      sessionId: 'test-session',
+      sessionWorkDir: '/vercel/sandbox/deepagents-test-session',
+      sandboxSession: fakeSandboxSession(),
+    });
+
+    await expect(
+      session.doPromptTurn({
+        skills: [],
+        tools: [],
+        prompt: {
+          role: 'user',
+          content: [
+            {
+              type: 'file',
+              mediaType: 'image/png',
+              data: new URL('https://example.com/photo.png'),
+            },
+          ],
+        },
+        emit: () => {},
+      }),
+    ).rejects.toThrow('remote image URLs');
+
+    await session.doDestroy();
+  });
+
   it('loads the saved conversation checkpoint when spawning a resumed bridge', async () => {
     const spawns: string[] = [];
     const harness = createDeepAgents();
@@ -514,6 +542,20 @@ describe('createDeepAgents', () => {
         },
         transform: { headers: { 'x-api-key': 'anthropic-secret' } },
       },
+      {
+        match: {
+          host: 'anthropic.example',
+          headers: [
+            {
+              key: { exact: 'Authorization' },
+              value: { exact: 'Bearer ephemeral-ANTHROPIC_API_KEY' },
+            },
+          ],
+        },
+        transform: {
+          headers: { Authorization: 'Bearer anthropic-secret' },
+        },
+      },
     ]);
     expect(forwardedCredentials).toEqual([
       {
@@ -572,6 +614,20 @@ describe('createDeepAgents', () => {
           ],
         },
         transform: { headers: { 'x-api-key': 'current-gateway-secret' } },
+      },
+      {
+        match: {
+          host: 'ai-gateway.vercel.sh',
+          headers: [
+            {
+              key: { exact: 'Authorization' },
+              value: { exact: 'Bearer saved-anthropic-placeholder' },
+            },
+          ],
+        },
+        transform: {
+          headers: { Authorization: 'Bearer current-gateway-secret' },
+        },
       },
     ]);
     await session.doDestroy();

@@ -1,5 +1,5 @@
-import type { UserModelMessage } from '@ai-sdk/provider-utils';
 import type { HarnessV2TurnSettings } from './harness-v2-turn-settings';
+import type { HarnessV2UserMessage } from './harness-v2-user-message';
 
 /**
  * User input accepted by a harness session.
@@ -14,7 +14,7 @@ export type HarnessV2Submission =
       /**
        * User message delivered to the harness.
        */
-      readonly message: UserModelMessage;
+      readonly message: HarnessV2UserMessage;
 
       /**
        * Settings that apply to this turn. When multiple queued prompts are
@@ -36,7 +36,7 @@ export type HarnessV2Submission =
       /**
        * User message inserted into the active turn.
        */
-      readonly message: UserModelMessage;
+      readonly message: HarnessV2UserMessage;
     }
   | {
       /**

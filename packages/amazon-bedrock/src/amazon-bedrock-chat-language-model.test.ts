@@ -871,6 +871,70 @@ describe('doStream', () => {
     mockOptions = { ...mockOptions, ...options };
   }
 
+  it.each([
+    ['schema_enforcement_failed', 'error', 0],
+    ['tool_use', 'tool-calls', 1],
+  ] as const)(
+    'checks %s before releasing a strict Claude 5.6 tool call',
+    async (stopReason, unified, count) => {
+      setupMockEventStreamHandler({ validateSchema: true });
+      const events = [
+        { messageStart: { role: 'assistant' } },
+        {
+          contentBlockStart: {
+            contentBlockIndex: 0,
+            start: { toolUse: { toolUseId: 'call', name: 'lookup' } },
+          },
+        },
+        {
+          contentBlockDelta: {
+            contentBlockIndex: 0,
+            delta: { toolUse: { input: '{}' } },
+          },
+        },
+        { contentBlockStop: { contentBlockIndex: 0 } },
+        { messageStop: { stopReason } },
+        {
+          metadata: {
+            usage: { inputTokens: 1, outputTokens: 2, totalTokens: 3 },
+          },
+        },
+      ];
+      const model = new AmazonBedrockChatLanguageModel(
+        'us.anthropic.claude-sonnet-5-6',
+        {
+          baseUrl: () => baseUrl,
+          generateId: () => 'test-id',
+          fetch: async () =>
+            new Response(events.map(event => JSON.stringify(event)).join('\n')),
+        },
+      );
+      const { stream } = await model.doStream({
+        prompt: TEST_PROMPT,
+        tools: [
+          {
+            type: 'function',
+            name: 'lookup',
+            strict: true,
+            inputSchema: {
+              type: 'object',
+              properties: {},
+              additionalProperties: false,
+            },
+          },
+        ],
+      });
+      const parts = await convertReadableStreamToArray(stream);
+      expect(parts.filter(part => part.type === 'tool-call')).toHaveLength(
+        count,
+      );
+      expect(parts.at(-1)).toMatchObject({
+        type: 'finish',
+        finishReason: { unified, raw: stopReason },
+      });
+    },
+  );
+
   it.each(['amazonBedrock', 'bedrock'] as const)(
     'should ignore portable max without warnings in streams with explicit %s reasoning effort',
     async providerKey => {
@@ -5471,6 +5535,8 @@ describe('doGenerate', () => {
     }
 
     it.each([
+      'anthropic.claude-opus-5-6',
+      'us.anthropic.claude-sonnet-5-6',
       'anthropic.claude-opus-5-5',
       'us.anthropic.claude-opus-5-5',
       'global.anthropic.claude-opus-5-5',
@@ -5498,6 +5564,32 @@ describe('doGenerate', () => {
               "Using 'auto' instead. Instruct the model to use a tool in the prompt and verify that a tool call was made.",
           },
         ]);
+      },
+    );
+
+    it.each(['us.anthropic.claude-opus-5-6', 'anthropic.claude-sonnet-5-6'])(
+      'uses adaptive thinking and prefix recovery on %s',
+      async modelId => {
+        const capture = {} as RequestCapture;
+        await createModelThatCapturesRequest(modelId, capture).doGenerate({
+          prompt: TEST_PROMPT,
+          providerOptions: {
+            amazonBedrock: {
+              reasoningConfig: { type: 'enabled', budgetTokens: 2048 },
+              anthropicBeta: ['other-beta'],
+            },
+          },
+        });
+        expect(capture.body.additionalModelRequestFields).toEqual({
+          thinking: {
+            type: 'adaptive',
+            block_binding: { prefix_mismatch_behavior: 'drop_block' },
+          },
+          anthropic_beta: [
+            'other-beta',
+            'thinking-binding-controls-2026-08-01',
+          ],
+        });
       },
     );
 

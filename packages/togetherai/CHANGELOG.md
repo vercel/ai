@@ -1,5 +1,14 @@
 # @ai-sdk/togetherai
 
+## 3.0.114
+
+### Patch Changes
+
+- Updated dependencies [9bd9af3]
+- Updated dependencies [07cec96]
+  - @ai-sdk/provider-utils@5.0.98
+  - @ai-sdk/openai-compatible@3.0.111
+
 ## 3.0.113
 
 ### Patch Changes

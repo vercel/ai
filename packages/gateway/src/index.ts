@@ -58,6 +58,14 @@ export type {
   GatewayAsyncJobMetadata,
   GatewayProviderMetadata,
 } from './gateway-provider-metadata';
+export { verifyGatewayWebhook } from './gateway-webhook';
+export type {
+  GatewayBatchWebhookEvent,
+  GatewayVideoWebhookEvent,
+  GatewayWebhookError,
+  GatewayWebhookEvent,
+  VerifyGatewayWebhookOptions,
+} from './gateway-webhook';
 export type {
   DecisionFallbackCondition,
   GatewayModelFallback,
@@ -77,6 +85,7 @@ export {
   GatewayNotFoundError,
   GatewayInternalServerError,
   GatewayResponseError,
+  GatewayWebhookVerificationError,
 } from './errors';
 export type { GatewayErrorResponse } from './errors';
 export { VERSION } from './version';

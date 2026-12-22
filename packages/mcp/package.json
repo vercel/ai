@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/mcp",
-  "version": "2.0.120",
+  "version": "2.0.121",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
@@ -48,7 +48,7 @@
   "dependencies": {
     "@ai-sdk/provider": "workspace:*",
     "@ai-sdk/provider-utils": "workspace:*",
-    "cross-spawn": "^7.0.6",
+    "cross-spawn": "^7.1.1",
     "pkce-challenge": "^5.0.1"
   },
   "devDependencies": {

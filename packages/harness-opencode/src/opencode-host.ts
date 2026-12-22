@@ -1,5 +1,6 @@
 import type {
   HarnessV2CallWarning,
+  HarnessV2ProviderOptions,
   HarnessV2Reasoning,
   HarnessV2Skill,
   HarnessV2ToolSpec,
@@ -10,6 +11,7 @@ import {
   type HarnessReasoningLevelV2,
 } from '@ai-sdk/harness/utils';
 import type { JSONValue } from '@ai-sdk/provider';
+import { isRecord } from '@ai-sdk/provider-utils';
 import type { OpenCode } from '@opencode/client';
 import type { Plugin } from '@opencode/plugin/effect/plugin';
 import {
@@ -289,6 +291,11 @@ export async function createOpenCodeHost(options: {
   reasoning?: HarnessV2Reasoning;
 
   /**
+   * Optional AI SDK provider-specific options for this turn.
+   */
+  providerOptions?: HarnessV2ProviderOptions;
+
+  /**
    * OpenCode provider configuration for this drive.
    */
   provider: {
@@ -372,7 +379,7 @@ export async function createOpenCodeHost(options: {
     ConfigPluginSource,
     Database,
     Environment,
-    EnvironmentUnavailable,
+    EnvironmentHost,
     CoreFileSystem,
     FileSystemSearch,
     InstructionDiscovery,
@@ -443,7 +450,7 @@ export async function createOpenCodeHost(options: {
     );
 
   const overrides = [
-    CrossSpawnSpawner.node.replace(EnvironmentUnavailable.layer),
+    CrossSpawnSpawner.node.replace(EnvironmentHost.unavailableSpawnerLayer),
     Environment.node.replace(Layer.succeed(Environment.Service, sandboxEnv)),
     Global.node.replace(
       Layer.succeed(Global.Service, Global.Service.of(globalDirs)),
@@ -482,7 +489,10 @@ export async function createOpenCodeHost(options: {
     RipgrepBinary.node.replace(
       Layer.succeed(
         RipgrepBinary.Service,
-        RipgrepBinary.Service.of({ filepath: Effect.succeed('rg') }),
+        RipgrepBinary.Service.of({
+          filepath: Effect.succeed('rg'),
+          installed: Effect.succeed('rg'),
+        }),
       ),
     ),
     ShellSelect.node.replace(
@@ -642,6 +652,11 @@ export async function createOpenCodeHost(options: {
     !Array.isArray(rawCallerProviderSettings)
       ? (rawCallerProviderSettings as Record<string, unknown>)
       : {};
+  const mappedProviderSettings = mergeOpenCodeProviderSettings({
+    providerId: options.provider.id,
+    callerSettings: callerProviderSettings,
+    providerOptions: options.providerOptions,
+  });
 
   const configObject = {
     ...options.openCodeConfig,
@@ -654,7 +669,7 @@ export async function createOpenCodeHost(options: {
       [options.provider.id]: {
         ...callerProviderEntry,
         settings: {
-          ...callerProviderSettings,
+          ...mappedProviderSettings,
           ...providerSettings,
         },
       },
@@ -1221,4 +1236,79 @@ export async function createOpenCodeHost(options: {
     await dispose();
     throw error;
   }
+}
+
+/**
+ * Merges `HarnessV2TurnSettings.providerOptions` into OpenCode's provider
+ * `settings` object for the active provider.
+ *
+ * For AI Gateway (`vercel`), OpenCode's `GatewayOptionsSchema` expects
+ * `{ gateway, upstream }` and forwards `{ ...upstream, gateway }` as the wire
+ * request's `providerOptions`. For direct/login providers, OpenCode reads flat
+ * protocol options directly from `settings`, so only the matching
+ * `providerOptions[providerId]` namespace is unwrapped and non-matching
+ * namespaces are ignored.
+ */
+export function mergeOpenCodeProviderSettings(options: {
+  providerId: string;
+  callerSettings: Readonly<Record<string, unknown>>;
+  providerOptions?: HarnessV2ProviderOptions;
+}): Record<string, unknown> {
+  const { providerId, callerSettings, providerOptions } = options;
+  if (providerOptions == null) {
+    return { ...callerSettings };
+  }
+
+  if (providerId === 'vercel') {
+    const merged: Record<string, unknown> = Object.assign(
+      Object.create(null),
+      callerSettings,
+    );
+    const incomingGateway = providerOptions.gateway;
+    if (isRecord(incomingGateway)) {
+      const existingGateway = isRecord(callerSettings.gateway)
+        ? callerSettings.gateway
+        : {};
+      merged.gateway = {
+        ...existingGateway,
+        ...incomingGateway,
+      };
+    }
+
+    const upstreamEntries = Object.entries(providerOptions).filter(
+      ([namespace]) => namespace !== 'gateway',
+    );
+    if (upstreamEntries.length > 0) {
+      const existingUpstream = isRecord(callerSettings.upstream)
+        ? callerSettings.upstream
+        : {};
+      const mergedUpstream: Record<string, unknown> = Object.assign(
+        Object.create(null),
+        existingUpstream,
+      );
+      for (const [namespace, incomingValue] of upstreamEntries) {
+        if (!isRecord(incomingValue)) continue;
+        const existingNs = isRecord(existingUpstream[namespace])
+          ? existingUpstream[namespace]
+          : {};
+        mergedUpstream[namespace] = {
+          ...existingNs,
+          ...incomingValue,
+        };
+      }
+      merged.upstream = mergedUpstream;
+    }
+
+    return merged;
+  }
+
+  const matchingOptions = providerOptions[providerId];
+  if (!isRecord(matchingOptions)) {
+    return { ...callerSettings };
+  }
+
+  return {
+    ...callerSettings,
+    ...matchingOptions,
+  };
 }

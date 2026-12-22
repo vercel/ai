@@ -26,31 +26,31 @@ describe('createFxEngineTools', () => {
     ).toMatchInlineSnapshot(`
       [
         {
-          "description": "Read one file with bounded lin",
+          "description": "Read a text file as numbered l",
           "idempotent": false,
           "name": "read_file",
           "writes": true,
         },
         {
-          "description": "Find file paths matching a glo",
+          "description": "Find files whose paths match a",
           "idempotent": false,
           "name": "glob_files",
           "writes": true,
         },
         {
-          "description": "Search text files for a litera",
+          "description": "Search file contents for liter",
           "idempotent": false,
           "name": "grep_files",
           "writes": true,
         },
         {
-          "description": "Edit an existing file by repla",
+          "description": "Replace old_string with new_st",
           "idempotent": false,
           "name": "edit_file",
           "writes": true,
         },
         {
-          "description": "Create or overwrite a file usi",
+          "description": "Create a file, or overwrite on",
           "idempotent": false,
           "name": "write_file",
           "writes": true,

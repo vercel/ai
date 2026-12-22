@@ -762,6 +762,12 @@ function convertAnthropicBatchResponse(
       part.content.length > 0,
   );
   for (const part of response.content) {
+    if (
+      response.stop_reason === 'schema_enforcement_failed' &&
+      (part.type === 'tool_use' || part.type === 'text')
+    ) {
+      continue;
+    }
     switch (part.type) {
       case 'text':
         const citations = part.citations;

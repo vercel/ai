@@ -59,7 +59,7 @@ const prompt: HarnessAgentLogEvent = {
   id: 'turn',
   data: {
     type: 'prompt',
-    message: { role: 'user', content: 'hi' },
+    message: { content: 'hi' },
     settings: { skills: [], activeTools: [] },
   },
 };
@@ -523,7 +523,7 @@ describe('startDrive', () => {
           part: {
             type: 'prompt-message',
             id: 'turn',
-            message: { role: 'user', content: 'hi' },
+            message: { content: 'hi' },
           },
           key: 'prompt-message:turn',
         },
@@ -604,7 +604,7 @@ describe('startDrive', () => {
         part: {
           type: 'prompt-message',
           id: 'turn',
-          message: { role: 'user', content: 'hi' },
+          message: { content: 'hi' },
         },
         key: 'prompt-message:turn',
       },
@@ -659,7 +659,7 @@ describe('startDrive', () => {
         part: {
           type: 'prompt-message',
           id: 'turn',
-          message: { role: 'user', content: 'hi' },
+          message: { content: 'hi' },
         },
         key: 'prompt-message:turn',
       },
@@ -710,7 +710,7 @@ describe('startDrive', () => {
         part: {
           type: 'prompt-message',
           id: 'turn',
-          message: { role: 'user', content: 'hi' },
+          message: { content: 'hi' },
         },
         key: 'prompt-message:turn',
       },
@@ -755,7 +755,7 @@ describe('startDrive', () => {
           part: {
             type: 'prompt-message',
             id: 'turn',
-            message: { role: 'user', content: 'hi' },
+            message: { content: 'hi' },
           },
           key: 'prompt-message:turn',
         },
@@ -858,7 +858,7 @@ describe('startDrive', () => {
             id: 'queued',
             data: {
               type: 'prompt',
-              message: { role: 'user', content: 'next' },
+              message: { content: 'next' },
               settings: { skills: [], activeTools: [] },
             },
           },

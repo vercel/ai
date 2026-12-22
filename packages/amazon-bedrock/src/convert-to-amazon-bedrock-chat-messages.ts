@@ -7,6 +7,7 @@ import {
   type LanguageModelV4Prompt,
   type LanguageModelV4ToolResultPart,
   type SharedV4ProviderMetadata,
+  type SharedV4Warning,
 } from '@ai-sdk/provider';
 import {
   stringifyWithBigIntAndCycles,
@@ -164,6 +165,7 @@ async function getImagePartGuardContentOptions(
 export async function convertToAmazonBedrockChatMessages(
   prompt: LanguageModelV4Prompt,
   isMistral: boolean = false,
+  warnings: SharedV4Warning[] = [],
 ): Promise<{
   system: AmazonBedrockSystemMessages;
   messages: AmazonBedrockMessages;
@@ -552,6 +554,19 @@ export async function convertToAmazonBedrockChatMessages(
                     name: sanitizeToolName(part.toolName),
                     input: toBedrockToolInput(part.input),
                   },
+                });
+                break;
+              }
+
+              case 'custom': {
+                // Converse has no block for provider-specific custom content
+                // (e.g. an OpenAI compaction item), so it cannot be replayed.
+                // Warn instead of dropping it silently: the content it stands
+                // for is lost from the conversation.
+                warnings.push({
+                  type: 'unsupported',
+                  feature: `custom content part '${part.kind}'`,
+                  details: `Amazon Bedrock cannot replay custom content of kind '${part.kind}'. It was removed from the assistant message.`,
                 });
                 break;
               }

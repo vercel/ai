@@ -4,6 +4,7 @@ import {
   createEmptyHarnessV2Usage,
   HARNESS_V2_QUESTIONS_TOOL_NAME,
   HarnessCancellationError,
+  HarnessCapabilityUnsupportedError,
   HarnessEffectError,
   mergeHarnessV2Usage,
   type HarnessV2DriveContext,
@@ -15,6 +16,7 @@ import {
   type HarnessV2ToolExecutionOutput,
   type HarnessV2TurnSettings,
   type HarnessV2Usage,
+  type HarnessV2UserMessage,
 } from '@ai-sdk/harness';
 import {
   extractHarnessPromptContent,
@@ -28,7 +30,6 @@ import {
   convertUint8ArrayToBase64,
   getErrorMessage,
   safeParseJSON,
-  type UserModelMessage,
 } from '@ai-sdk/provider-utils';
 import { mapOpenCodePatchFilePaths } from './opencode-builtin-tools';
 import {
@@ -107,14 +108,14 @@ type OpenCodePromptFile = {
 };
 
 /**
- * Formats a `UserModelMessage` into OpenCode prompt text and optional file
+ * Formats a `HarnessV2UserMessage` into OpenCode prompt text and optional file
  * attachments.
  */
-function formatOpenCodePrompt(options: {
+export function formatOpenCodePrompt(options: {
   /**
    * User message from a `HarnessV2` submission.
    */
-  message: UserModelMessage;
+  message: HarnessV2UserMessage;
 }): {
   readonly text: string;
   readonly files: OpenCodePromptFile[];
@@ -133,6 +134,12 @@ function formatOpenCodePrompt(options: {
       files.push({
         uri: `data:${part.mediaType};base64,${part.data}`,
         source: { type: 'inline' },
+      });
+    } else if (part.type === 'image-url') {
+      throw new HarnessCapabilityUnsupportedError({
+        harnessId: 'opencode',
+        message:
+          "Harness 'opencode' does not support remote image URLs in user messages. Pass inline images as bytes, base64 strings, or data URLs.",
       });
     }
   }
@@ -728,7 +735,7 @@ export class OpenCodeDrive {
     const sendSteerToHost = (steerOptions: {
       readonly host: OpenCodeHostInstance;
       readonly id: string;
-      readonly message: UserModelMessage;
+      readonly message: HarnessV2UserMessage;
     }): Promise<void> => {
       const formatted = formatOpenCodePrompt({ message: steerOptions.message });
       const next = steerQueue.then(() =>
@@ -1053,6 +1060,7 @@ export class OpenCodeDrive {
         sessionId: this.sessionId,
         modelId: resolvedModelId,
         reasoning: settings.reasoning,
+        providerOptions: settings.providerOptions,
         openCodeConfig: this.openCodeConfig,
         provider: {
           id: modelRuntime.providerId,

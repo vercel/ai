@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/harness-grok-build",
-  "version": "1.0.160",
+  "version": "1.0.163",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
@@ -52,7 +52,7 @@
     "@types/node": "22.19.19",
     "@vercel/ai-tsconfig": "workspace:*",
     "@vercel/ai-tsdown-config": "workspace:*",
-    "@xai-official/grok": "1.0.94",
+    "@xai-official/grok": "1.0.116",
     "tsdown": "^0.23.10",
     "typescript": "7.1.2",
     "zod": "4.6.7"

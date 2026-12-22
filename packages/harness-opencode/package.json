@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/harness-opencode",
-  "version": "2.0.9",
+  "version": "2.0.12",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
@@ -43,12 +43,12 @@
     "@ai-sdk/mcp": "workspace:*",
     "@ai-sdk/provider": "workspace:*",
     "@ai-sdk/provider-utils": "workspace:*",
-    "@opencode/client": "2.4.1",
-    "@opencode/core": "2.4.1",
-    "@opencode/plugin": "2.4.1",
-    "@opencode/schema": "2.4.1",
-    "@opencode/server": "2.4.1",
-    "@opencode/util": "2.4.1",
+    "@opencode/client": "2.6.4",
+    "@opencode/core": "2.6.4",
+    "@opencode/plugin": "2.6.4",
+    "@opencode/schema": "2.6.4",
+    "@opencode/server": "2.6.4",
+    "@opencode/util": "2.6.4",
     "effect": "4.1.0"
   },
   "peerDependencies": {

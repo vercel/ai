@@ -1,4 +1,5 @@
 import { posix } from 'node:path';
+import { HarnessCapabilityUnsupportedError } from '@ai-sdk/harness';
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { tool } from '@ai-sdk/provider-utils';
 import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
@@ -12,6 +13,7 @@ import {
   vi,
 } from 'vitest';
 import { z } from 'zod/v4';
+import { formatOpenCodePrompt } from './opencode-drive';
 import { createOpenCode } from './opencode-harness';
 import { loadOpenCodeModules } from './opencode-loader';
 
@@ -1571,12 +1573,16 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
 
   test('truncates long shell output without saving it on the host', async () => {
     const output = await runShellToolCall({ command: 'seq 1 3000' });
-    expect(output.split('\n').slice(-2)).toMatchInlineSnapshot(`
-      [
-        "2000",
-        "[showing lines 1-2000 of 3000; the rest is not shown]",
-      ]
-    `);
+    const lines = output.split('\n');
+    expect([lines[999], lines[1001], lines[1003], lines.at(-1)])
+      .toMatchInlineSnapshot(`
+        [
+          "1000",
+          "[lines 1001-2000 of 3000 cut (5 KB); the rest is not shown]",
+          "2001",
+          "3000",
+        ]
+      `);
   });
 
   test('executes built-in grep and glob tools inside the sandbox', async () => {
@@ -2123,5 +2129,23 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
       'checkpoint-start:checkpoint:0',
       'finish-turn',
     ]);
+  });
+});
+
+describe('formatOpenCodePrompt', () => {
+  test('rejects remote image URLs with HarnessCapabilityUnsupportedError', () => {
+    expect(() =>
+      formatOpenCodePrompt({
+        message: {
+          content: [
+            {
+              type: 'file',
+              mediaType: 'image/png',
+              data: { type: 'url', url: 'https://example.com/photo.png' },
+            },
+          ],
+        },
+      }),
+    ).toThrow(HarnessCapabilityUnsupportedError);
   });
 });

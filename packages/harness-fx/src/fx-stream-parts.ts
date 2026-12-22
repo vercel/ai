@@ -1,5 +1,4 @@
 import type { HarnessV2Metadata, HarnessV2StreamPart } from '@ai-sdk/harness';
-import type { JSONObject } from '@ai-sdk/provider';
 import { isRecord } from '@ai-sdk/provider-utils';
 import type { FxModelStreamPart } from './fx-model-response';
 
@@ -7,13 +6,13 @@ import type { FxModelStreamPart } from './fx-model-response';
  * Translates one language model stream part of an AI Gateway model
  * response into harness stream parts.
  *
- * Text and reasoning parts keep their IDs, with provider metadata as
- * harness metadata. Tool input and tool call parts are passed through, and
- * marked `harnessExecuted` for built-in tools, which the harness runs
- * rather than the host. `error` parts carry the error's message. Parts
- * without a harness counterpart (e.g. `stream-start`, `response-metadata`,
- * `finish`, `custom`, `source` or provider tool results) return nothing:
- * steps and turns end through `finishStep()` and `finishTurn()`.
+ * Text, reasoning, tool input, and tool call parts keep their IDs, with
+ * provider metadata as harness metadata. Tool input and tool call parts are
+ * marked `harnessExecuted` for built-in tools, which the harness runs rather
+ * than the host. `error` parts carry the error's message. Parts without a
+ * harness counterpart (e.g. `stream-start`, `response-metadata`, `finish`,
+ * `custom`, `source` or provider tool results) return nothing: steps and
+ * turns end through `finishStep()` and `finishTurn()`.
  */
 export function translateFxStreamPart(options: {
   /**
@@ -28,14 +27,11 @@ export function translateFxStreamPart(options: {
 }): HarnessV2StreamPart[] {
   const { part, isBuiltinTool } = options;
   const id = typeof part.id === 'string' ? part.id : undefined;
-  const providerMetadata = isRecord(part.providerMetadata)
-    ? (part.providerMetadata as Record<string, JSONObject>)
+  const harnessMetadata = isRecord(part.providerMetadata)
+    ? (part.providerMetadata as HarnessV2Metadata)
     : undefined;
-  const harnessMetadata = providerMetadata as HarnessV2Metadata | undefined;
   const withHarnessMetadata = <T extends object>(value: T) =>
     harnessMetadata == null ? value : { ...value, harnessMetadata };
-  const withProviderMetadata = <T extends object>(value: T) =>
-    providerMetadata == null ? value : { ...value, providerMetadata };
 
   switch (part.type) {
     case 'text-start':
@@ -51,7 +47,7 @@ export function translateFxStreamPart(options: {
     case 'tool-input-start': {
       if (id == null || typeof part.toolName !== 'string') return [];
       const start: HarnessV2StreamPart & { type: 'tool-input-start' } =
-        withProviderMetadata({
+        withHarnessMetadata({
           type: 'tool-input-start' as const,
           id,
           toolName: part.toolName,
@@ -62,7 +58,7 @@ export function translateFxStreamPart(options: {
     case 'tool-input-delta':
       if (id == null || typeof part.delta !== 'string') return [];
       return [
-        withProviderMetadata({
+        withHarnessMetadata({
           type: 'tool-input-delta' as const,
           id,
           delta: part.delta,
@@ -70,7 +66,7 @@ export function translateFxStreamPart(options: {
       ];
     case 'tool-input-end':
       if (id == null) return [];
-      return [withProviderMetadata({ type: 'tool-input-end' as const, id })];
+      return [withHarnessMetadata({ type: 'tool-input-end' as const, id })];
     case 'tool-call': {
       if (
         typeof part.toolCallId !== 'string' ||
@@ -79,7 +75,7 @@ export function translateFxStreamPart(options: {
         return [];
       }
       const call: HarnessV2StreamPart & { type: 'tool-call' } =
-        withProviderMetadata({
+        withHarnessMetadata({
           type: 'tool-call' as const,
           toolCallId: part.toolCallId,
           toolName: part.toolName,

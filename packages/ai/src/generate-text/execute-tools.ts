@@ -1,4 +1,5 @@
 import type { ToolSet } from '@ai-sdk/provider-utils';
+import { getOwn } from '../util/get-own';
 import { mergeAbortSignals } from '../util/merge-abort-signals';
 import type { AsyncToolExecution } from './async-tool-execution';
 import { executeToolCall } from './execute-tool-call';
@@ -23,10 +24,50 @@ export function hasUnansweredToolCalls({
   denied: { toolCall: { toolCallId: string } }[];
 }) {
   if (calls.length === 0) return false;
-  const answered = new Set(outputs.map(output => output.toolCallId));
-  for (const result of running) answered.add(result.toolCallId);
+  const answered = new Set(
+    [...outputs, ...running].map(result => result.toolCallId),
+  );
   for (const response of denied) answered.add(response.toolCall.toolCallId);
   return calls.some(call => !answered.has(call.toolCallId));
+}
+
+// Track provider-executed tool calls that support deferred results
+// (e.g. code_execution in programmatic tool calling) and resolve them once
+// their result arrives.
+export function updatePendingDeferredToolCalls<TOOLS extends ToolSet>(
+  pendingDeferredToolCalls: Map<string, { toolName: string }>,
+  toolCalls: TypedToolCall<TOOLS>[],
+  tools: ToolSet | undefined,
+  parts: ReadonlyArray<{ type: string; toolCallId?: string }>,
+) {
+  const isResultPart = (part: {
+    type: string;
+    toolCallId?: string;
+  }): part is { type: 'tool-result' | 'tool-error'; toolCallId: string } =>
+    (part.type === 'tool-result' || part.type === 'tool-error') &&
+    part.toolCallId != null;
+
+  for (const toolCall of toolCalls) {
+    if (!toolCall.providerExecuted) continue;
+    const tool = getOwn(tools, toolCall.toolName);
+    if (
+      tool?.type === 'provider' &&
+      tool.supportsDeferredResults &&
+      !parts.some(
+        part => isResultPart(part) && part.toolCallId === toolCall.toolCallId,
+      )
+    ) {
+      pendingDeferredToolCalls.set(toolCall.toolCallId, {
+        toolName: toolCall.toolName,
+      });
+    }
+  }
+
+  for (const part of parts) {
+    if (isResultPart(part)) {
+      pendingDeferredToolCalls.delete(part.toolCallId);
+    }
+  }
 }
 
 /** Execute approved calls and collect results that are ready for this step. */
@@ -39,6 +80,7 @@ export async function executeTools<TOOLS extends ToolSet>({
   lastStep,
   toolCallConcurrency,
   onResult,
+  onError,
   ...options
 }: Omit<Parameters<typeof executeToolCall<TOOLS>>[0], 'toolCall' | 'tools'> & {
   toolCalls: TypedToolCall<TOOLS>[];
@@ -48,6 +90,7 @@ export async function executeTools<TOOLS extends ToolSet>({
   rawFinishReason?: string;
   lastStep?: boolean;
   toolCallConcurrency?: number;
+  onError?: (error: unknown) => void;
   onResult?: (result: ExecutionResult<TOOLS>) => void;
 }) {
   const step = await asyncTools?.prepareStep({
@@ -68,8 +111,8 @@ export async function executeTools<TOOLS extends ToolSet>({
       const background =
         asyncTools &&
         running.some(part => part.toolCallId === toolCall.toolCallId);
-      const execute = () =>
-        executeToolCall<TOOLS>({
+      const execute = () => {
+        const execution = executeToolCall<TOOLS>({
           ...options,
           toolCall,
           tools: step?.tools ?? tools,
@@ -82,6 +125,15 @@ export async function executeTools<TOOLS extends ToolSet>({
             onPreliminaryToolResult: undefined,
           }),
         });
+
+        // A foreground stream error belongs to this call. Handle it before
+        // the scheduler treats an escaping rejection as fatal to the queue.
+        return !background && onError
+          ? execution.catch((error): undefined => {
+              onError(error);
+            })
+          : execution;
+      };
 
       // A synthetic wait answer doesn't execute user work and must not queue
       // behind the very calls it is waiting for.
