@@ -1066,22 +1066,21 @@ console.log(text);`,
     slug: 'vernot',
     name: 'VERNOT',
     description:
-      'Signs every tool call and tool result with the agent\'s ML-DSA-44 key (NIST FIPS 204) into a hash chained trail that anyone with the public key can verify offline. Wrap your existing tools in one line; tool names, schemas and behavior stay the same. No API key needed for signing.',
+      "Signs every tool call and result with the agent's own post-quantum key (ML-DSA-44) into a tamper-evident trail anyone can verify offline.",
     packageName: '@vernotprotocol/sdk',
-    tags: ['security', 'verification', 'audit'],
+    tags: ['security', 'audit', 'agents'],
     installCommand: {
       pnpm: 'pnpm add @vernotprotocol/sdk',
       npm: 'npm install @vernotprotocol/sdk',
       yarn: 'yarn add @vernotprotocol/sdk',
       bun: 'bun add @vernotprotocol/sdk',
     },
-    codeExample: `import { generateText, stepCountIs, tool } from 'ai';
-import { openai } from '@ai-sdk/openai';
+    codeExample: `import { generateText, isStepCount, tool } from 'ai';
 import { z } from 'zod';
 import { Trail, loadOrCreateIdentity, vernotTools } from '@vernotprotocol/sdk';
 
-const me = await loadOrCreateIdentity();
-const trail = new Trail({ identity: me, peers: [] });
+const identity = await loadOrCreateIdentity();
+const trail = new Trail({ identity, peers: [] });
 
 const getRate = tool({
   description: 'Freight rate quote between two cities',
@@ -1090,17 +1089,17 @@ const getRate = tool({
 });
 
 const { text } = await generateText({
-  model: openai('gpt-5-mini'),
+  model: 'openai/gpt-5-mini',
   prompt: 'Quote Chicago to Dallas',
-  tools: vernotTools({ getRate }, trail),
-  stopWhen: stepCountIs(3),
+  tools: vernotTools({ getRate }, trail), // signs every call and result
+  stopWhen: isStepCount(3),
 });
 
 await trail.output(text);
 await trail.flush();
 console.log(trail.records.length, 'signed records');`,
-    docsUrl: 'https://vernot.dev/vercel-ai-sdk.html',
-    websiteUrl: 'https://vernot.dev',
+    docsUrl: 'https://vernot.dev/vercel-ai-sdk',
+    websiteUrl: 'https://cipherandrow.com',
     npmUrl: 'https://www.npmjs.com/package/@vernotprotocol/sdk',
   },
 ];
