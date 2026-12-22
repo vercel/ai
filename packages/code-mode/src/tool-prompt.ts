@@ -6,7 +6,7 @@ type JsonSchema = Record<string, unknown>;
 
 interface SchemaContext {
   root: JsonSchema;
-  seenRefs: Set<string>;
+  activeRefs: Set<string>;
   depth: number;
   visit: () => boolean;
 }
@@ -223,7 +223,7 @@ function createSchemaContext(root: JsonSchema): SchemaContext {
   let visits = 0;
   return {
     root,
-    seenRefs: new Set(),
+    activeRefs: new Set(),
     depth: 0,
     visit: () => ++visits <= MAX_SCHEMA_VISITS,
   };
@@ -240,10 +240,7 @@ function schemaToTypeInner(schema: JsonSchema, context: SchemaContext): string {
 
   const ref = firstString(schema.$ref);
   if (ref !== undefined) {
-    const resolved = resolveRef(ref, context.root, context.seenRefs);
-    return resolved === undefined
-      ? 'unknown'
-      : schemaToTypeInner(resolved, context);
+    return withResolvedRef(ref, context, schemaToTypeInner, 'unknown');
   }
 
   const constValue = schema.const;
@@ -393,10 +390,7 @@ function sampleFromSchemaInner(
 
   const ref = firstString(schema.$ref);
   if (ref !== undefined) {
-    const resolved = resolveRef(ref, context.root, context.seenRefs);
-    return resolved === undefined
-      ? null
-      : sampleFromSchemaInner(resolved, context);
+    return withResolvedRef(ref, context, sampleFromSchemaInner, null);
   }
 
   if (schema.const !== undefined) {
@@ -486,16 +480,16 @@ function firstInputExample(tool: CodeModeToolSet[string]): unknown {
   return isRecord(first) && 'input' in first ? first.input : undefined;
 }
 
-function resolveRef(
+function withResolvedRef<T>(
   ref: string,
-  root: JsonSchema,
-  seenRefs: Set<string>,
-): JsonSchema | undefined {
-  if (!ref.startsWith('#/') || seenRefs.has(ref)) {
-    return undefined;
+  context: SchemaContext,
+  render: (schema: JsonSchema, context: SchemaContext) => T,
+  fallback: T,
+): T {
+  if (!ref.startsWith('#/') || context.activeRefs.has(ref)) {
+    return fallback;
   }
 
-  seenRefs.add(ref);
   const value = ref
     .slice(2)
     .split('/')
@@ -505,9 +499,18 @@ function resolveRef(
         return;
       }
       return current[part];
-    }, root);
+    }, context.root);
 
-  return isRecord(value) ? value : undefined;
+  if (!isRecord(value)) {
+    return fallback;
+  }
+
+  context.activeRefs.add(ref);
+  try {
+    return render(value, context);
+  } finally {
+    context.activeRefs.delete(ref);
+  }
 }
 
 function nextContext(context: SchemaContext): SchemaContext {

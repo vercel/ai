@@ -182,15 +182,67 @@ return { accepted: result.accepted };
     expect(wordCount(codeMode.description)).toBeLessThanOrEqual(100);
   });
 
-  it('renders nested nullable references in signatures and example calls', () => {
+  it('expands the same reference in sibling properties', () => {
+    const { description } = createCodeModeTool({
+      ship: tool({
+        inputSchema: jsonSchema({
+          type: 'object',
+          required: ['from', 'to'],
+          properties: {
+            from: { $ref: '#/$defs/Address' },
+            to: { $ref: '#/$defs/Address' },
+          },
+          $defs: {
+            Address: {
+              type: 'object',
+              required: ['city'],
+              properties: { city: { type: 'string' } },
+            },
+          },
+        }),
+        execute: async () => ({}),
+      }),
+    });
+
+    expect(description).toContain(
+      'ship: (input: { from: { city: string; }; to: { city: string; }; })',
+    );
+    expect(description).toContain(
+      'tools.ship({"from":{"city":"string"},"to":{"city":"string"}})',
+    );
+  });
+
+  it('stops recursive references on the active path', () => {
+    const { description } = createCodeModeTool({
+      walk: tool({
+        inputSchema: jsonSchema({
+          $ref: '#/$defs/Node',
+          $defs: {
+            Node: {
+              type: 'object',
+              properties: { next: { $ref: '#/$defs/Node' } },
+            },
+          },
+        }),
+        execute: async () => ({}),
+      }),
+    });
+
+    expect(description).toContain('walk: (input: { next?: unknown; })');
+    expect(description).toContain('tools.walk({"next":null})');
+  });
+
+  it('renders nested nullable references and reuses a nested type at the root', () => {
     const nullableRef = (name: string) => ({
       anyOf: [{ $ref: `#/$defs/${name}` }, { type: 'null' as const }],
     });
+    const amount = { $ref: '#/$defs/Amount' };
     const { description } = createCodeModeTool({
       createProduct: tool({
         inputSchema: jsonSchema({
           type: 'object',
-          properties: { product: nullableRef('Product') },
+          required: ['amount'],
+          properties: { product: nullableRef('Product'), amount },
           $defs: {
             Product: {
               type: 'object',
@@ -202,8 +254,9 @@ return { accepted: result.accepted };
             },
             Trial: {
               type: 'object',
-              properties: { duration: { enum: ['P1W', 'P1M'] } },
+              properties: { duration: { enum: ['P1W', 'P1M'] }, amount },
             },
+            Amount: { type: 'number' },
           },
         }),
         execute: async () => ({}),
@@ -211,10 +264,11 @@ return { accepted: result.accepted };
     });
 
     expect(description).toContain(
-      'createProduct: (input: { product?: { offer?: { trial?: { duration?: "P1W" | "P1M"; } | null; } | null; } | null; })',
+      'product?: { offer?: { trial?: { duration?: "P1W" | "P1M"; amount?: number; } | null; } | null; } | null;',
     );
+    expect(description).toContain('amount: number;');
     expect(description).toContain(
-      'tools.createProduct({"product":{"offer":{"trial":{"duration":"P1W"}}}})',
+      'tools.createProduct({"product":{"offer":{"trial":{"duration":"P1W","amount":1}}},"amount":1})',
     );
   });
 
