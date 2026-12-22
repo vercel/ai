@@ -1,5 +1,173 @@
 # @ai-sdk/harness-codex
 
+## 2.0.11
+
+### Patch Changes
+
+- 7996f65: fix(harness): support `image-url` inputs in adapters where supported
+- 35592d9: chore(harness): update underlying harness SDKs to their latest versions
+- Updated dependencies [7996f65]
+  - @ai-sdk/harness@2.0.11
+
+## 2.0.10
+
+### Patch Changes
+
+- 724e42c: feat(harness): support passing `providerOptions` to `HarnessAgent` to control AI SDK provider-specific behavior where supported by the underlying harness
+- Updated dependencies [03e8ce9]
+- Updated dependencies [0bf00e9]
+- Updated dependencies [e6fb597]
+- Updated dependencies [9bd9af3]
+- Updated dependencies [e933b34]
+- Updated dependencies [724e42c]
+- Updated dependencies [07cec96]
+  - @ai-sdk/harness@2.0.10
+  - @ai-sdk/provider-utils@5.0.98
+  - @ai-sdk/mcp@2.0.121
+
+## 2.0.9
+
+### Patch Changes
+
+- Updated dependencies [2e0941a]
+- Updated dependencies [645ac88]
+- Updated dependencies [714111f]
+- Updated dependencies [b3496db]
+- Updated dependencies [e281018]
+  - @ai-sdk/mcp@2.0.120
+  - @ai-sdk/provider-utils@5.0.97
+  - @ai-sdk/harness@2.0.9
+
+## 2.0.8
+
+### Patch Changes
+
+- Updated dependencies [8dd6b7c]
+  - @ai-sdk/harness@2.0.8
+
+## 2.0.7
+
+### Patch Changes
+
+- fd62755: chore(harness-codex): use new `createCredentialRequestTransformations()` function instead of custom logic
+- 4a02566: fix(harness-codex): limit AI Gateway credential brokering to Responses API requests and model discovery.
+- Updated dependencies [fd62755]
+- Updated dependencies [86fbde9]
+  - @ai-sdk/harness@2.0.7
+
+## 2.0.6
+
+### Patch Changes
+
+- e943512: fix(harness-codex): restore login / subscription auth support and fix Windows keyring path hashing
+- 701e77f: feat(harness-codex): support `deferLoading` on `tools` and `mcpServers`
+- facf5c3: fix(harness-codex): fix `backgroundTerminals` and `subAgents` support via new opt-in harness adapter settings, with full-turn lifecycle handling
+- de879ee: feat(harness-codex): forward subagent activity notifications as raw stream parts
+- Updated dependencies [d4d07c1]
+- Updated dependencies [13b0b61]
+- Updated dependencies [38a108e]
+- Updated dependencies [20df747]
+  - @ai-sdk/provider-utils@5.0.96
+  - @ai-sdk/harness@2.0.6
+  - @ai-sdk/mcp@2.0.119
+
+## 2.0.5
+
+### Patch Changes
+
+- Updated dependencies [4ed66cc]
+  - @ai-sdk/harness@2.0.5
+
+## 2.0.4
+
+### Patch Changes
+
+- Updated dependencies [af18c7a]
+  - @ai-sdk/harness@2.0.4
+
+## 2.0.3
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - @ai-sdk/harness@2.0.3
+  - @ai-sdk/mcp@2.0.118
+  - @ai-sdk/provider-utils@5.0.95
+
+## 2.0.2
+
+### Patch Changes
+
+- Updated dependencies [a31efcf]
+- Updated dependencies [35f1d45]
+- Updated dependencies [e531299]
+  - @ai-sdk/harness@2.0.2
+
+## 2.0.1
+
+### Patch Changes
+
+- @ai-sdk/harness@2.0.1
+
+## 2.0.0
+
+### Major Changes
+
+- 759022f: feat(harness): migrate adapter to new `HarnessV2` specification and support durable execution
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [ea7d695]
+- Updated dependencies [759022f]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+  - @ai-sdk/harness@2.0.0
+  - @ai-sdk/mcp@2.0.117
+
+## 1.0.213
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.211
+
+## 1.0.212
+
+### Patch Changes
+
+- Updated dependencies [0aa9b3f]
+- Updated dependencies [8e609bb]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/harness@1.0.210
+  - @ai-sdk/provider-utils@5.0.93
+
+## 1.0.211
+
+### Patch Changes
+
+- d18fcc9: refactor: replace remaining local record guards with shared `isRecord`
+- Updated dependencies [9ac8756]
+  - @ai-sdk/provider-utils@5.0.92
+  - @ai-sdk/harness@1.0.209
+
+## 1.0.210
+
+### Patch Changes
+
+- 35d69c3: refactor(harness): centralize `isRecord` type guard across harness packages
+- Updated dependencies [35d69c3]
+  - @ai-sdk/harness@1.0.208
+
+## 1.0.209
+
+### Patch Changes
+
+- 8bb09aa: fix(harness-codex): forward `deferLoading` on host tools so Codex can load them through tool search
+- Updated dependencies [8bb09aa]
+  - @ai-sdk/harness@1.0.207
+
 ## 1.0.208
 
 ### Patch Changes

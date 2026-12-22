@@ -1,5 +1,156 @@
 # @ai-sdk/harness-acp
 
+## 1.0.163
+
+### Patch Changes
+
+- 7996f65: fix(harness): support `image-url` inputs in adapters where supported
+- 35592d9: chore(harness): update underlying harness SDKs to their latest versions
+- Updated dependencies [7996f65]
+  - @ai-sdk/harness@2.0.11
+
+## 1.0.162
+
+### Patch Changes
+
+- f66d127: feat(harness-acp): emit raw stream parts for unknown ACP adapter events
+- 66c5ff2: fix(harness-acp): avoid excessive agent identity verification check
+- Updated dependencies [03e8ce9]
+- Updated dependencies [0bf00e9]
+- Updated dependencies [e6fb597]
+- Updated dependencies [9bd9af3]
+- Updated dependencies [e933b34]
+- Updated dependencies [724e42c]
+- Updated dependencies [07cec96]
+  - @ai-sdk/harness@2.0.10
+  - @ai-sdk/provider-utils@5.0.98
+
+## 1.0.161
+
+### Patch Changes
+
+- Updated dependencies [645ac88]
+- Updated dependencies [714111f]
+- Updated dependencies [b3496db]
+- Updated dependencies [e281018]
+  - @ai-sdk/provider-utils@5.0.97
+  - @ai-sdk/harness@2.0.9
+
+## 1.0.160
+
+### Patch Changes
+
+- Updated dependencies [8dd6b7c]
+  - @ai-sdk/harness@2.0.8
+
+## 1.0.159
+
+### Patch Changes
+
+- Updated dependencies [fd62755]
+- Updated dependencies [86fbde9]
+  - @ai-sdk/harness@2.0.7
+
+## 1.0.158
+
+### Patch Changes
+
+- Updated dependencies [d4d07c1]
+- Updated dependencies [13b0b61]
+- Updated dependencies [38a108e]
+- Updated dependencies [20df747]
+  - @ai-sdk/provider-utils@5.0.96
+  - @ai-sdk/harness@2.0.6
+
+## 1.0.157
+
+### Patch Changes
+
+- Updated dependencies [4ed66cc]
+  - @ai-sdk/harness@2.0.5
+
+## 1.0.156
+
+### Patch Changes
+
+- Updated dependencies [af18c7a]
+  - @ai-sdk/harness@2.0.4
+
+## 1.0.155
+
+### Patch Changes
+
+- @ai-sdk/harness@2.0.3
+- @ai-sdk/provider-utils@5.0.95
+
+## 1.0.154
+
+### Patch Changes
+
+- Updated dependencies [a31efcf]
+- Updated dependencies [35f1d45]
+- Updated dependencies [e531299]
+  - @ai-sdk/harness@2.0.2
+
+## 1.0.153
+
+### Patch Changes
+
+- @ai-sdk/harness@2.0.1
+
+## 1.0.152
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [759022f]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/harness@2.0.0
+
+## 1.0.151
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.211
+
+## 1.0.150
+
+### Patch Changes
+
+- Updated dependencies [8e609bb]
+  - @ai-sdk/harness@1.0.210
+  - @ai-sdk/provider-utils@5.0.93
+
+## 1.0.149
+
+### Patch Changes
+
+- Updated dependencies [9ac8756]
+  - @ai-sdk/provider-utils@5.0.92
+  - @ai-sdk/harness@1.0.209
+
+## 1.0.148
+
+### Patch Changes
+
+- 35d69c3: refactor(harness): centralize `isRecord` type guard across harness packages
+- Updated dependencies [35d69c3]
+  - @ai-sdk/harness@1.0.208
+
+## 1.0.147
+
+### Patch Changes
+
+- 458ada9: fix(harness-acp): give the first prompt of a session more time to load the host tool catalog
+
+  The first prompt of a session waited 10 seconds for the agent to load the host tools and then failed the turn. An agent that starts its MCP servers once it is prompted, such as Cursor, can take longer than that on a cold sandbox. The first prompt now waits up to 60 seconds. A refresh before a later prompt still waits 10 seconds. When the wait does time out, later turns of that bridge still fail, as before.
+
+  An abort during that wait now reaches the agent at once and ends the turn. The next prompt then waits for the host tools like a first prompt.
+
+- Updated dependencies [8bb09aa]
+  - @ai-sdk/harness@1.0.207
+
 ## 1.0.146
 
 ### Patch Changes

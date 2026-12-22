@@ -1,5 +1,123 @@
 # @ai-sdk/amazon-bedrock
 
+## 5.0.170
+
+### Patch Changes
+
+- 5d67eaa: Add Claude Opus 5.6 and Sonnet 5.6 with adaptive thinking and automatic recovery from thinking prefix mismatches. Support streaming titles and estimated thinking tokens, and prevent failed schema enforcement from returning executable tool calls.
+- Updated dependencies [5d67eaa]
+- Updated dependencies [8e9ea21]
+- Updated dependencies [98d8322]
+- Updated dependencies [fdcbe05]
+- Updated dependencies [9bd9af3]
+- Updated dependencies [07cec96]
+  - @ai-sdk/anthropic@4.0.127
+  - @ai-sdk/openai@4.0.143
+  - @ai-sdk/provider-utils@5.0.98
+
+## 5.0.169
+
+### Patch Changes
+
+- Updated dependencies [0901a65]
+- Updated dependencies [645ac88]
+- Updated dependencies [e281018]
+- Updated dependencies [3a6896a]
+  - @ai-sdk/openai@4.0.142
+  - @ai-sdk/provider-utils@5.0.97
+  - @ai-sdk/anthropic@4.0.126
+
+## 5.0.168
+
+### Patch Changes
+
+- Updated dependencies [293c920]
+  - @ai-sdk/openai@4.0.141
+
+## 5.0.167
+
+### Patch Changes
+
+- Updated dependencies [a32f3bd]
+- Updated dependencies [d4d07c1]
+- Updated dependencies [38a108e]
+  - @ai-sdk/openai@4.0.140
+  - @ai-sdk/provider-utils@5.0.96
+  - @ai-sdk/anthropic@4.0.125
+
+## 5.0.166
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - @ai-sdk/openai@4.0.139
+  - @ai-sdk/anthropic@4.0.124
+  - @ai-sdk/provider-utils@5.0.95
+
+## 5.0.165
+
+### Patch Changes
+
+- Updated dependencies [9d97319]
+- Updated dependencies [799c600]
+  - @ai-sdk/openai@4.0.138
+  - @ai-sdk/anthropic@4.0.123
+
+## 5.0.164
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [ea7d695]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+  - @ai-sdk/anthropic@4.0.122
+  - @ai-sdk/openai@4.0.137
+
+## 5.0.163
+
+### Patch Changes
+
+- Updated dependencies [96cfeda]
+- Updated dependencies [8f41a51]
+  - @ai-sdk/openai@4.0.136
+
+## 5.0.162
+
+### Patch Changes
+
+- caf9e56: Add model-aware typed `providerOptions` across all model types for Tier 2 providers.
+- Updated dependencies [0aa9b3f]
+- Updated dependencies [7827ef1]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/anthropic@4.0.121
+  - @ai-sdk/openai@4.0.135
+  - @ai-sdk/provider-utils@5.0.93
+
+## 5.0.161
+
+### Patch Changes
+
+- Updated dependencies [958a7bf]
+- Updated dependencies [9ac8756]
+- Updated dependencies [d18fcc9]
+- Updated dependencies [ae3beec]
+- Updated dependencies [d3ac4a7]
+- Updated dependencies [6cba764]
+- Updated dependencies [d3ac4a7]
+- Updated dependencies [9019102]
+  - @ai-sdk/openai@4.0.134
+  - @ai-sdk/provider-utils@5.0.92
+  - @ai-sdk/anthropic@4.0.120
+
+## 5.0.160
+
+### Patch Changes
+
+- 6df3f0b: chore: remove unnecessary template expression
+
 ## 5.0.159
 
 ### Patch Changes

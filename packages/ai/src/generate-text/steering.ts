@@ -112,6 +112,8 @@ export interface Steering {
  */
 export type SteeringRun = {
   hasPendingMessages(): boolean;
+  /** Wake a held tool wait as soon as a user message arrives. */
+  watchMessage(onMessage: () => void): () => void;
 
   /**
    * Moves the oldest queued message to the waiting messages for the next
@@ -164,6 +166,7 @@ class DefaultSteering implements Steering {
   // at a step boundary, because they are then delivered without cancelling a
   // model call.
   private interruptRequested = false;
+  private onMessage?: () => void;
   private onInterrupt: (() => void) | undefined;
 
   steer(
@@ -177,6 +180,7 @@ class DefaultSteering implements Steering {
       target: this.pending,
     });
 
+    if (isNew) this.onMessage?.();
     if (options?.interrupt === true && isNew) {
       this.requestInterrupt();
     }
@@ -275,6 +279,13 @@ class DefaultSteering implements Steering {
         this.interruptRequested = false;
 
         return this.taken.map(({ message }) => message);
+      },
+
+      watchMessage: onMessage => {
+        this.onMessage = onMessage;
+        return () => {
+          this.onMessage = undefined;
+        };
       },
 
       watchInterrupt: onInterrupt => {

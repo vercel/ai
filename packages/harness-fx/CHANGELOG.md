@@ -1,5 +1,172 @@
 # @ai-sdk/harness-fx
 
+## 2.0.11
+
+### Patch Changes
+
+- 7996f65: fix(harness): support `image-url` inputs in adapters where supported
+- 35592d9: chore(harness): update underlying harness SDKs to their latest versions
+- Updated dependencies [7996f65]
+  - @ai-sdk/harness@2.0.11
+
+## 2.0.10
+
+### Patch Changes
+
+- 724e42c: feat(harness): support passing `providerOptions` to `HarnessAgent` to control AI SDK provider-specific behavior where supported by the underlying harness
+- Updated dependencies [03e8ce9]
+- Updated dependencies [0bf00e9]
+- Updated dependencies [e6fb597]
+- Updated dependencies [9bd9af3]
+- Updated dependencies [e933b34]
+- Updated dependencies [724e42c]
+- Updated dependencies [07cec96]
+  - @ai-sdk/harness@2.0.10
+  - @ai-sdk/provider-utils@5.0.98
+  - @ai-sdk/mcp@2.0.121
+
+## 2.0.9
+
+### Patch Changes
+
+- Updated dependencies [2e0941a]
+- Updated dependencies [645ac88]
+- Updated dependencies [714111f]
+- Updated dependencies [b3496db]
+- Updated dependencies [e281018]
+  - @ai-sdk/mcp@2.0.120
+  - @ai-sdk/provider-utils@5.0.97
+  - @ai-sdk/harness@2.0.9
+
+## 2.0.8
+
+### Patch Changes
+
+- Updated dependencies [8dd6b7c]
+  - @ai-sdk/harness@2.0.8
+
+## 2.0.7
+
+### Patch Changes
+
+- Updated dependencies [fd62755]
+- Updated dependencies [86fbde9]
+  - @ai-sdk/harness@2.0.7
+
+## 2.0.6
+
+### Patch Changes
+
+- e943512: fix(harness-fx): fix Windows keyring path hashing
+- Updated dependencies [d4d07c1]
+- Updated dependencies [13b0b61]
+- Updated dependencies [38a108e]
+- Updated dependencies [20df747]
+  - @ai-sdk/provider-utils@5.0.96
+  - @ai-sdk/harness@2.0.6
+  - @ai-sdk/mcp@2.0.119
+
+## 2.0.5
+
+### Patch Changes
+
+- Updated dependencies [4ed66cc]
+  - @ai-sdk/harness@2.0.5
+
+## 2.0.4
+
+### Patch Changes
+
+- Updated dependencies [af18c7a]
+  - @ai-sdk/harness@2.0.4
+
+## 2.0.3
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - @ai-sdk/harness@2.0.3
+  - @ai-sdk/mcp@2.0.118
+  - @ai-sdk/provider-utils@5.0.95
+
+## 2.0.2
+
+### Patch Changes
+
+- Updated dependencies [a31efcf]
+- Updated dependencies [35f1d45]
+- Updated dependencies [e531299]
+  - @ai-sdk/harness@2.0.2
+
+## 2.0.1
+
+### Patch Changes
+
+- @ai-sdk/harness@2.0.1
+
+## 2.0.0
+
+### Major Changes
+
+- 759022f: feat(harness): migrate adapter to new `HarnessV2` specification and support durable execution
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [ea7d695]
+- Updated dependencies [759022f]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+  - @ai-sdk/harness@2.0.0
+  - @ai-sdk/mcp@2.0.117
+
+## 1.0.128
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.211
+
+## 1.0.127
+
+### Patch Changes
+
+- Updated dependencies [0aa9b3f]
+- Updated dependencies [8e609bb]
+- Updated dependencies [d3943ba]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/harness@1.0.210
+  - @ai-sdk/mcp@2.0.116
+  - @ai-sdk/provider-utils@5.0.93
+
+## 1.0.126
+
+### Patch Changes
+
+- Updated dependencies [9ac8756]
+  - @ai-sdk/provider-utils@5.0.92
+  - @ai-sdk/harness@1.0.209
+  - @ai-sdk/mcp@2.0.115
+
+## 1.0.125
+
+### Patch Changes
+
+- Updated dependencies [35d69c3]
+  - @ai-sdk/harness@1.0.208
+
+## 1.0.124
+
+### Patch Changes
+
+- Updated dependencies [8bb09aa]
+- Updated dependencies [92d5878]
+- Updated dependencies [92d16a9]
+- Updated dependencies [5a21b58]
+  - @ai-sdk/harness@1.0.207
+  - @ai-sdk/mcp@2.0.114
+
 ## 1.0.123
 
 ### Patch Changes

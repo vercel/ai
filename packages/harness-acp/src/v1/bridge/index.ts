@@ -1,5 +1,6 @@
 import {
   HarnessBridgeCapabilityUnsupportedError,
+  isRecord,
   runBridge,
   type BridgeEvent,
   type BridgeTurn,
@@ -425,6 +426,10 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
         if (!isToolUpdate) {
           hostToolAuthorization.observeUpdate({ update });
           emitStreamEvent.message({ message, rawUpdate: captured?.rawUpdate });
+          for (const rawValue of streamCapture?.drainLeadingFilteredRawValues() ??
+            []) {
+            emitStreamEvent.raw({ rawValue });
+          }
           continue;
         }
         /*
@@ -440,6 +445,10 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
         const flushHold = emitStreamEvent.deferFlush();
         const resolution = hostToolCallResolver.resolveUpdate({ update });
         emitStreamEvent.message({ message, rawUpdate: captured?.rawUpdate });
+        for (const rawValue of streamCapture?.drainLeadingFilteredRawValues() ??
+          []) {
+          emitStreamEvent.raw({ rawValue });
+        }
         pendingHostToolResolutions = pendingHostToolResolutions
           .then(() => resolution)
           .catch(() => undefined)
@@ -570,6 +579,24 @@ async function ensureSession({
   const output = Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>;
   const capturedStream = captureACPStream({
     stream: acp.ndJsonStream(input, output),
+    onFilteredSessionUpdate: ({ sessionId: updateSessionId, rawUpdate }) => {
+      if (historicalUpdatesSuppressed) {
+        return true;
+      }
+      if (activeEmitStreamEvent == null) {
+        return false;
+      }
+      const activeSessionId = session?.sessionId ?? recoveredSessionId;
+      if (
+        activeSessionId != null &&
+        updateSessionId != null &&
+        updateSessionId !== activeSessionId
+      ) {
+        return true;
+      }
+      activeEmitStreamEvent.raw({ rawValue: rawUpdate });
+      return true;
+    },
   });
   streamCapture = capturedStream.capture;
   let client = acp
@@ -963,10 +990,6 @@ function createChildEnvironment({
         : [inheritedPath]),
     ].join(':'),
   };
-}
-
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
 }
 
 function createOutputSchemaPromptMeta({

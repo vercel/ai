@@ -304,6 +304,7 @@ The following provider options are available:
   gpt-5.6 and earlier report `serviceTier: 'priority'` for either.
   Set to 'ultrafast' for access-controlled Ultrafast processing on `gpt-6-astra`,
   `gpt-6.1-sol`, `gpt-6.2-astra`, and `gpt-6.2-sol`. `gpt-5.6-sol` does not accept this tier.
+  GPT-6.3 Astra supports `fast` and does not support `ultrafast`.
 
   Defaults to 'auto'.
 
@@ -2234,6 +2235,242 @@ respond to questions about it.
 The PDF file should be passed using the `data` field,
 and the `mediaType` should be set to `'application/pdf'`.
 
+#### Video Understanding
+
+`gpt-6.3-astra` supports video understanding in the OpenAI Responses API through the `openai.tools.videoRead` tool and `video/*` file references in user messages.
+
+Video understanding is gated to `gpt-6.3-astra` in the Responses API. Other models and the Chat Completions API reject video understanding requests.
+
+##### Hosted Video Reads (`execution: 'server'`)
+
+Upload the video with `purpose: 'user_data'` using the Files API, pass its `providerReference` as a `video/*` file part, and include `openai.tools.videoRead({ execution: 'server' })`.
+For a follow-up on a stored response, pass its ID as `previousResponseId` and send only the new question.
+
+```ts
+import { openai } from '@ai-sdk/openai';
+import { generateText, uploadFile } from 'ai';
+import { readFile } from 'node:fs/promises';
+
+const files = openai.files();
+const uploaded = await uploadFile({
+  api: files,
+  data: await readFile('./data/prudence.mp4'),
+  filename: 'prudence.mp4',
+  mediaType: 'video/mp4',
+  providerOptions: {
+    openai: { purpose: 'user_data' },
+  },
+});
+
+try {
+  const firstTurn = await generateText({
+    model: openai('gpt-6.3-astra'),
+    tools: {
+      video_read: openai.tools.videoRead({ execution: 'server' }),
+    },
+    messages: [
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'file',
+            mediaType: 'video/mp4',
+            data: { type: 'reference', reference: uploaded.providerReference },
+          },
+          {
+            type: 'text',
+            text: 'What happens in this video? Include approximate timestamps.',
+          },
+        ],
+      },
+    ],
+  });
+
+  const followUp = await generateText({
+    model: openai('gpt-6.3-astra'),
+    tools: {
+      video_read: openai.tools.videoRead({ execution: 'server' }),
+    },
+    prompt: 'What is the most notable detail from the second half of the clip?',
+    providerOptions: {
+      openai: { previousResponseId: firstTurn.finalStep.response.id },
+    },
+  });
+
+  console.log(followUp.text);
+} finally {
+  await files.deleteFile?.({
+    file: uploaded.providerReference,
+  });
+}
+```
+
+##### Client-Side Video Reads (`execution: 'client'`)
+
+Client video reads default to `store: false` when `conversation` is omitted.
+Omit `previousResponseId` when using client video reads so the SDK can replay calls and results in its stateless tool loop.
+Return the duration, frame dimensions, source frame rate, and audio flag for metadata calls. For an unavailable segment, a read result can contain a short, user-safe explanation.
+
+To keep video files in your own storage, set `execution: 'client'` on `openai.tools.videoRead`, pass a client `video_id` via `data: { type: 'reference', reference: { openai: 'checkout' } }`, and handle both `metadata` and `read` requests in `execute`:
+
+```ts
+import { openai } from '@ai-sdk/openai';
+import { generateText, stepCountIs } from 'ai';
+
+const result = await generateText({
+  model: openai('gpt-6.3-astra'),
+  stopWhen: stepCountIs(5),
+  tools: {
+    video_read: openai.tools.videoRead({
+      execution: 'client',
+      execute: async input => {
+        if (input.type === 'metadata') {
+          return {
+            type: 'metadata',
+            output: {
+              durationSeconds: 12,
+              width: 1920,
+              height: 1080,
+              sourceFps: 30,
+              hasAudio: true,
+            },
+          };
+        }
+
+        return {
+          type: 'read',
+          output: {
+            frames: [
+              {
+                timestampSeconds: input.startSeconds ?? 0,
+                imageUrl: 'data:image/jpeg;base64,...',
+              },
+            ],
+          },
+        };
+      },
+    }),
+  },
+  messages: [
+    {
+      role: 'user',
+      content: [
+        {
+          type: 'file',
+          mediaType: 'video/mp4',
+          data: { type: 'reference', reference: { openai: 'checkout' } },
+          providerOptions: { openai: { execution: 'client' } },
+        },
+        { type: 'text', text: 'What happens between 0:01 and 0:03?' },
+      ],
+    },
+  ],
+});
+```
+
+#### Audio Understanding
+
+`gpt-6.3-astra` supports direct audio understanding in the OpenAI Responses API through `audio/*` file parts in user messages. Supported formats are `.wav` (`audio/wav`), `.mp3` (`audio/mpeg`), `.m4a` (`audio/mp4`), `.webm` (`audio/webm`), `.ogg` (`audio/ogg`), and raw mono signed 16-bit little-endian `.pcm` (`audio/pcm`).
+
+Audio understanding in the Responses API is gated to `gpt-6.3-astra`. Remote audio URLs are not supported; supply either inline audio bytes/base64 or an uploaded Files API reference (`purpose: 'user_data'`).
+
+##### Inline and Uploaded Audio
+
+```ts
+import { openai } from '@ai-sdk/openai';
+import { generateText, uploadFile } from 'ai';
+import { readFile } from 'node:fs/promises';
+
+// Inline audio
+const inlineResult = await generateText({
+  model: openai('gpt-6.3-astra'),
+  messages: [
+    {
+      role: 'user',
+      content: [
+        {
+          type: 'file',
+          mediaType: 'audio/mpeg',
+          data: await readFile('./data/galileo.mp3'),
+        },
+        {
+          type: 'text',
+          text: 'Summarize what the speaker says in this recording.',
+        },
+      ],
+    },
+  ],
+});
+
+// Uploaded audio via the Files API
+const files = openai.files();
+const uploaded = await uploadFile({
+  api: files,
+  data: await readFile('./data/galileo.mp3'),
+  filename: 'galileo.mp3',
+  mediaType: 'audio/mpeg',
+  providerOptions: {
+    openai: { purpose: 'user_data' },
+  },
+});
+
+try {
+  const uploadedResult = await generateText({
+    model: openai('gpt-6.3-astra'),
+    messages: [
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'file',
+            mediaType: 'audio/mpeg',
+            data: { type: 'reference', reference: uploaded.providerReference },
+          },
+          { type: 'text', text: 'What key points are mentioned?' },
+        ],
+      },
+    ],
+  });
+  console.log(uploadedResult.text);
+} finally {
+  await files.deleteFile?.({ file: uploaded.providerReference });
+}
+```
+
+##### Raw PCM and Prompt Caching
+
+For raw PCM (`audio/pcm`), provide `providerOptions.openai.audioFormat` with an integer `sampleRate` between 8,000 and 48,000 Hz. To cache a recording across follow-up questions, set `promptCacheOptions: { mode: 'explicit' }` on the request and `promptCacheBreakpoint: { mode: 'explicit' }` on the audio part:
+
+```ts
+const pcmResult = await generateText({
+  model: openai('gpt-6.3-astra'),
+  providerOptions: {
+    openai: {
+      promptCacheOptions: { mode: 'explicit' },
+    },
+  },
+  messages: [
+    {
+      role: 'user',
+      content: [
+        {
+          type: 'file',
+          mediaType: 'audio/pcm',
+          data: await readFile('./clip.pcm'),
+          providerOptions: {
+            openai: {
+              audioFormat: { type: 'audio/pcm', sampleRate: 16000 },
+              promptCacheBreakpoint: { mode: 'explicit' },
+            },
+          },
+        },
+        { type: 'text', text: 'What interrupted the speaker?' },
+      ],
+    },
+  ],
+});
+```
+
 #### Structured Outputs
 
 The OpenAI Responses API supports structured outputs. You can use `generateText` or `streamText` with [`Output`](/docs/reference/ai-sdk-core/output) to enforce structured outputs.
@@ -2832,6 +3069,7 @@ The following optional provider options are available for OpenAI chat models:
   gpt-5.6 and earlier report `serviceTier: 'priority'` for either.
   Set to 'ultrafast' for access-controlled Ultrafast processing on `gpt-6-astra`,
   `gpt-6.1-sol`, `gpt-6.2-astra`, and `gpt-6.2-sol`. `gpt-5.6-sol` does not accept this tier.
+  GPT-6.3 Astra supports `fast` and does not support `ultrafast`.
 
   Defaults to 'auto'.
 
@@ -3340,7 +3578,7 @@ const { text, usage } = await generateText({
 console.log('Cached tokens:', usage.inputTokenDetails.cacheReadTokens);
 ```
 
-GPT-5.6 and later models support explicit cache breakpoints on text, image, and file content blocks. Set a request-level cache key and mark the end of each reusable prefix with `promptCacheBreakpoint`. With Responses models, a breakpoint can set its own `ttl` (for example `{ mode: 'explicit', ttl: '12h' }`) to override the request-level `promptCacheOptions.ttl`:
+GPT-5.6 and later models support explicit cache breakpoints on text, image, and file content blocks. Earlier models reject breakpoints, so the provider leaves them out of the request and returns a warning. Set a request-level cache key and mark the end of each reusable prefix with `promptCacheBreakpoint`. With Responses models, a breakpoint can set its own `ttl` (for example `{ mode: 'explicit', ttl: '12h' }`) to override the request-level `promptCacheOptions.ttl`:
 
 ```ts highlight="9-12,20-28"
 import {
@@ -3381,6 +3619,44 @@ console.log('Cache writes:', usage.inputTokenDetails.cacheWriteTokens);
 ```
 
 In `'implicit'` mode, OpenAI places an automatic breakpoint on the latest message and also honors explicit breakpoints. In `'explicit'` mode, only marked content blocks are eligible for caching; a request without any explicit breakpoint does not use prompt caching.
+
+The content of a system message is a single string, so a breakpoint on a system message marks the end of the whole message. To cache instructions that stay the same while other instructions change between requests, pass them as separate system messages and set the breakpoint on the stable one:
+
+```ts highlight="15-26"
+import {
+  openai,
+  type OpenAILanguageModelResponsesOptions,
+} from '@ai-sdk/openai';
+import { generateText } from 'ai';
+
+const { usage } = await generateText({
+  model: openai('gpt-6-astra'),
+  providerOptions: {
+    openai: {
+      promptCacheKey: 'tenant:acme:support-v1',
+      promptCacheOptions: { mode: 'explicit', ttl: '30m' },
+    } satisfies OpenAILanguageModelResponsesOptions,
+  },
+  instructions: [
+    {
+      role: 'system',
+      content: `Stable instructions of at least 1024 tokens...`,
+      providerOptions: {
+        openai: {
+          promptCacheBreakpoint: { mode: 'explicit' },
+        },
+      },
+    },
+    { role: 'system', content: `Today is ${new Date().toDateString()}.` },
+  ],
+  prompt: 'What should I do next?',
+});
+
+console.log('Cache reads:', usage.inputTokenDetails.cacheReadTokens);
+console.log('Cache writes:', usage.inputTokenDetails.cacheWriteTokens);
+```
+
+The cached prefix ends after the first system message, so later requests read it from the cache when only the second message changes. A single system message that contains both parts changes with every request and is written to the cache again each time.
 
 For models before GPT-5.6 that support extended caching, you can keep cached prefixes active for up to 24 hours:
 
@@ -3521,43 +3797,44 @@ console.log(model?.endpoints.responses);
 
 {/* model-capabilities:openai-language:start */}
 
-| Model                 | Image Input | Audio Input | Object Generation | Tool Usage |
-| --------------------- | ----------- | ----------- | ----------------- | ---------- |
-| `gpt-6.2-astra`       | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-6.2-sol`         | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-6-astra`         | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-6.1-sol`         | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-6.1-terra`       | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-6-luna`          | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-6-sol`           | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.6`             | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.6-luna`        | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.6-sol`         | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.6-terra`       | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.5`             | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.4-pro`         | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.4`             | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.4-mini`        | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.4-nano`        | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.3-chat-latest` | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.2-pro`         | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.2-chat-latest` | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.2`             | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.1-codex-mini`  | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.1-codex`       | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.1-chat-latest` | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.1`             | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5-pro`           | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5`               | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5-mini`          | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5-nano`          | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5-codex`         | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5-chat-latest`   | <Check />   | <Cross />   | <Cross />         | <Cross />  |
-| `gpt-4.1`             | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-4.1-mini`        | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-4.1-nano`        | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-4o`              | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-4o-mini`         | <Check />   | <Cross />   | <Check />         | <Check />  |
+| Model                 | Image Input | Audio Input                      | Video Input                      | Object Generation | Tool Usage |
+| --------------------- | ----------- | -------------------------------- | -------------------------------- | ----------------- | ---------- |
+| `gpt-6.3-astra`       | <Check />   | Conditional: Responses API only. | Conditional: Responses API only. | <Check />         | <Check />  |
+| `gpt-6.2-astra`       | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-6.2-sol`         | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-6-astra`         | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-6.1-sol`         | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-6.1-terra`       | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-6-luna`          | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-6-sol`           | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.6`             | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.6-luna`        | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.6-sol`         | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.6-terra`       | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.5`             | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.4-pro`         | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.4`             | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.4-mini`        | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.4-nano`        | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.3-chat-latest` | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.2-pro`         | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.2-chat-latest` | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.2`             | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.1-codex-mini`  | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.1-codex`       | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.1-chat-latest` | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.1`             | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5-pro`           | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5`               | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5-mini`          | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5-nano`          | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5-codex`         | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5-chat-latest`   | <Check />   | <Cross />                        | <Cross />                        | <Cross />         | <Cross />  |
+| `gpt-4.1`             | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-4.1-mini`        | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-4.1-nano`        | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-4o`              | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-4o-mini`         | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
 
 {/* model-capabilities:openai-language:end */}
 
@@ -3579,6 +3856,7 @@ reason.
 
 | Model                 | Reasoning | Reasoning Efforts                               | Temperature                                      | Top P                                            |
 | --------------------- | --------- | ----------------------------------------------- | ------------------------------------------------ | ------------------------------------------------ |
+| `gpt-6.3-astra`       | <Check /> | `low`, `medium`, `high`, `xhigh`, `max`         | <Cross />                                        | <Cross />                                        |
 | `gpt-6.2-astra`       | <Check /> | `low`, `medium`, `high`, `xhigh`, `max`         | <Cross />                                        | <Cross />                                        |
 | `gpt-6.2-sol`         | <Check /> | `low`, `medium`, `high`, `xhigh`, `max`         | <Cross />                                        | <Cross />                                        |
 | `gpt-6-astra`         | <Check /> | `low`, `medium`, `high`, `xhigh`, `max`         | <Cross />                                        | <Cross />                                        |
@@ -3644,7 +3922,7 @@ and [OpenAI Live](https://developers.openai.com/api/docs/guides/live) models.
 import { openai } from '@ai-sdk/openai';
 
 const model = openai.experimental_realtime('gpt-realtime');
-const liveModel = openai.experimental_realtime('gpt-live-1');
+const liveModel = openai.experimental_realtime('gpt-live-1.2');
 
 // Select the API explicitly for an early-access or otherwise unknown model ID.
 const earlyAccessModel = openai.experimental_realtime('not-yet-released', {
@@ -3653,8 +3931,8 @@ const earlyAccessModel = openai.experimental_realtime('not-yet-released', {
 ```
 
 The OpenAI-only `api` option accepts `'live'` or `'realtime'` and takes precedence
-over model-ID selection. Without it, the known `gpt-live-1` ID uses Live and other
-IDs retain the Realtime default. The provider does not switch APIs after a failed
+over model-ID selection. Without it, the known `gpt-live-1`, `gpt-live-1.1`, and
+`gpt-live-1.2` IDs use Live and other IDs retain the Realtime default. The provider does not switch APIs after a failed
 request. Both model implementations use the existing experimental realtime interface.
 
 Live supports **browser WSS sessions through an application-owned relay with client
@@ -3710,6 +3988,7 @@ const sessionConfig = {
   providerOptions: {
     openai: {
       delegation: { type: 'client' },
+      speechEagerness: 'high',
     } satisfies OpenAIRealtimeModelLiveOptions,
   },
 };
@@ -3718,6 +3997,9 @@ const sessionConfig = {
 - `delegation`: use `{ type: 'client' }` for application-owned work. Omission or
   `null` also selects client mode. Other delegation modes are unsupported.
 - `input`: prior text messages with developer, user or assistant roles.
+- `speechEagerness`: how readily the model starts a reply when the caller pauses:
+  `'low'`, `'medium'`, or `'high'`. Sent as `speech_eagerness`; when omitted,
+  OpenAI uses `'medium'`. The resolved value is on the raw `session.started` event.
 - `voice`: an authorized custom voice reference `{ id }`, mutually exclusive with
   the ordinary `sessionConfig.voice` string.
 - `store`: requests provider-side session storage; availability depends on the
@@ -3742,7 +4024,9 @@ accepts `instructions`, `thinking` (the default), or `commentary`.
 
 For graceful shutdown, install a `session-closed` listener before sending `session-close`;
 that event confirms final voice usage. `session-usage` contains cumulative seconds,
-so replace earlier snapshots rather than adding them.
+so replace earlier snapshots rather than adding them. When OpenAI reports an
+active and paused split (`active_seconds`, `paused_seconds`), read it from the
+event's `raw` usage; the normalized `usage` carries `seconds` only.
 
 For the browser integration, see the
 [`experimental_useRealtime` reference](/docs/reference/ai-sdk-ui/use-realtime#continuous-conversations).
@@ -3760,6 +4044,8 @@ legacy token-based, turn-based sessions.
 | Model          | Conversation | Transports        |
 | -------------- | ------------ | ----------------- |
 | `gpt-live-1`   | continuous   | websocket, webrtc |
+| `gpt-live-1.1` | continuous   | websocket, webrtc |
+| `gpt-live-1.2` | continuous   | websocket, webrtc |
 | `gpt-realtime` | turn-based   | websocket         |
 
 {/* model-capabilities:openai-realtime:end */}
@@ -3954,18 +4240,18 @@ const { images } = await generateImage({
 
 {/* model-capabilities:openai-image:start */}
 
-| Model                    | Sizes                                  |
-| ------------------------ | -------------------------------------- |
-| `gpt-image-2.6-flare`    | Standard presets and custom dimensions |
-| `gpt-image-2.6-sunburst` | Standard presets and custom dimensions |
-| `gpt-image-2.5-flare`    | Standard presets and custom dimensions |
-| `gpt-image-2.5-sunburst` | Standard presets and custom dimensions |
-| `gpt-image-2`            | Standard presets and custom dimensions |
-| `gpt-image-1.5`          | 1024x1024, 1536x1024, 1024x1536        |
-| `gpt-image-1-mini`       | 1024x1024, 1536x1024, 1024x1536        |
-| `gpt-image-1`            | 1024x1024, 1536x1024, 1024x1536        |
-| `dall-e-3`               | 1024x1024, 1792x1024, 1024x1792        |
-| `dall-e-2`               | 256x256, 512x512, 1024x1024            |
+| Model                    | Generation Formats        | Complexity | Sizes                                  |
+| ------------------------ | ------------------------- | ---------- | -------------------------------------- |
+| `gpt-image-2.6-flare`    | png, jpeg, webp, gif, svg | <Check />  | Standard presets and custom dimensions |
+| `gpt-image-2.6-sunburst` | png, jpeg, webp, gif, svg | <Check />  | Standard presets and custom dimensions |
+| `gpt-image-2.5-flare`    | png, jpeg, webp           | <Cross />  | Standard presets and custom dimensions |
+| `gpt-image-2.5-sunburst` | png, jpeg, webp           | <Cross />  | Standard presets and custom dimensions |
+| `gpt-image-2`            | png, jpeg, webp           | <Cross />  | Standard presets and custom dimensions |
+| `gpt-image-1.5`          | png, jpeg, webp           | <Cross />  | 1024x1024, 1536x1024, 1024x1536        |
+| `gpt-image-1-mini`       | png, jpeg, webp           | <Cross />  | 1024x1024, 1536x1024, 1024x1536        |
+| `gpt-image-1`            | png, jpeg, webp           | <Cross />  | 1024x1024, 1536x1024, 1024x1536        |
+| `dall-e-3`               | png                       | <Cross />  | 1024x1024, 1792x1024, 1024x1792        |
+| `dall-e-2`               | png                       | <Cross />  | 256x256, 512x512, 1024x1024            |
 
 {/* model-capabilities:openai-image:end */}
 
@@ -4008,6 +4294,7 @@ The `gpt-image-2.6-flare` and `gpt-image-2.6-sunburst` models support these addi
 
 - **complexity** _'low' | 'medium' | 'high'_ - how much detail the model puts into the image (generation and editing). The API defaults to `high`.
 - **outputFormat: 'gif'** _(generation only)_ - generates an animated GIF. Use **frameCount** (2-64, API default 9) and **frameDurationMs** (20-2000, API default 200) to control the animation.
+- **outputFormat: 'svg'** _(generation and editing)_ - generates a static vector SVG (`image/svg+xml`). Edits require raster inputs (PNG, JPEG, or WebP). OpenAI only supports `n: 1` per request for SVG output; pass `maxImagesPerCall: 1` to `generateImage` if you need multiple SVGs. If your project has SVG model selection enabled, pass **svg** (`{ model, reasoning?: { effort } }`) to configure the SVG author model.
 - **markup** _string_ _(editing only)_ - a transparent PNG (HTTPS URL or base64 data URL) overlaid on the first input image to mark up the regions to change. Supported by `gpt-image-2.5-*` and `gpt-image-2.6-*` models. It cannot be combined with `mask`; providing both throws an error.
 
 ```ts
@@ -4022,6 +4309,21 @@ const { image } = await generateImage({
     } satisfies OpenAIImageModelGenerationOptions,
   },
 });
+```
+
+```ts
+const { image } = await generateImage({
+  model: openai.image('gpt-image-2.6-flare'),
+  prompt: 'A minimalist bakery logo for "Field & Flour"',
+  providerOptions: {
+    openai: {
+      outputFormat: 'svg',
+    } satisfies OpenAIImageModelGenerationOptions,
+  },
+});
+
+console.log(image.mediaType); // 'image/svg+xml'
+console.log(image.text); // '<svg ...>...</svg>'
 ```
 
 All image options also accept `safetyIdentifier` (max 128 characters) to help OpenAI detect abuse by your end users.
@@ -4040,7 +4342,8 @@ is available:
   - `size` _string_ - The size of the generated image. One of `1024x1024`, `1024x1536`, or `1536x1024`
   - `quality` _string_ - The quality of the generated image. One of `low`, `medium`, `high`, `xhigh`, or `max`
   - `background` _string_ - The background parameter used for the image generation. Either `transparent` or `opaque`
-  - `outputFormat` _string_ - The output format of the generated image. One of `png`, `webp`, or `jpeg`
+  - `outputFormat` _string_ - The output format of the generated image. One of `png`, `webp`, `jpeg`, `gif`, or `svg`
+  - `svgUsage` _object_ - Token usage for SVG authoring (when `outputFormat: 'svg'` is used), containing `model`, `inputTokens`, `outputTokens`, `reasoningTokens`, and `totalTokens`
 
 For more information on the available OpenAI image model options, see the [OpenAI API reference](https://platform.openai.com/docs/api-reference/images/create).
 

@@ -1,8 +1,11 @@
 import {
   NoSuchModelError,
   type Experimental_DecisionModelV4 as DecisionModelV4,
+  type ExtensibleProviderOptions,
   type LanguageModelV4,
+  type NarrowProviderOptions,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   loadApiKey,
@@ -13,9 +16,15 @@ import {
   type Resolvable,
 } from '@ai-sdk/provider-utils';
 import { SubquadraticChatLanguageModel } from './subquadratic-chat-language-model';
-import type { SubquadraticChatModelId } from './subquadratic-chat-language-model-options';
+import type {
+  SubquadraticChatModelId,
+  SubquadraticLanguageModelChatOptions,
+} from './subquadratic-chat-language-model-options';
 import { DecisionSubquadraticModel } from './subquadratic-decision-model';
-import type { SubquadraticDecisionModelId } from './subquadratic-decision-model-options';
+import type {
+  SubquadraticDecisionModelId,
+  SubquadraticDecisionModelOptions,
+} from './subquadratic-decision-model-options';
 import { VERSION } from './version';
 
 export interface SubquadraticProviderSettings {
@@ -43,26 +52,45 @@ export interface SubquadraticProviderSettings {
   fetch?: FetchFunction;
 }
 
+type SubquadraticTypedLanguageModel = WithProviderOptions<
+  LanguageModelV4,
+  {
+    subquadratic?: NarrowProviderOptions<
+      SubquadraticLanguageModelChatOptions,
+      unknown,
+      never,
+      { reasoningEffort: { readonly exclude: 'none' } }
+    >;
+  }
+>;
+
 export interface SubquadraticProvider extends ProviderV4 {
   /**
    * Creates a chat model for text generation.
    */
-  (modelId: SubquadraticChatModelId): LanguageModelV4;
+  (modelId: SubquadraticChatModelId): SubquadraticTypedLanguageModel;
 
   /**
    * Creates a chat model for text generation.
    */
-  chatModel(modelId: SubquadraticChatModelId): LanguageModelV4;
+  chatModel(modelId: SubquadraticChatModelId): SubquadraticTypedLanguageModel;
 
   /**
    * Creates a language model for text generation. Alias for chatModel.
    */
-  languageModel(modelId: SubquadraticChatModelId): LanguageModelV4;
+  languageModel(
+    modelId: SubquadraticChatModelId,
+  ): SubquadraticTypedLanguageModel;
 
   /**
    * Creates an experimental decision model using the SubQ Decisions API.
    */
-  decisionModel(modelId: SubquadraticDecisionModelId): DecisionModelV4;
+  decisionModel(modelId: SubquadraticDecisionModelId): WithProviderOptions<
+    DecisionModelV4,
+    {
+      subquadratic?: ExtensibleProviderOptions<SubquadraticDecisionModelOptions>;
+    }
+  >;
 }
 
 const defaultBaseURL = 'https://api.subq.ai/v1';

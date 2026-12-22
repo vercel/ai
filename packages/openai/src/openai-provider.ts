@@ -2,6 +2,7 @@ import type {
   Experimental_BatchV4 as BatchV4,
   Experimental_DecisionModelV4 as DecisionModelV4,
   EmbeddingModelV4,
+  ExtensibleProviderOptions,
   Experimental_ExtractionModelV4 as ExtractionModelV4,
   FilesV4,
   ImageModelV4,
@@ -11,6 +12,7 @@ import type {
   SkillsV4,
   TranscriptionModelV4,
   Experimental_SpeechTranslationModelV4 as SpeechTranslationModelV4,
+  WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   type Resolvable,
@@ -28,13 +30,23 @@ import {
   DecisionOpenAIModel,
   type OpenAIDecisionModelId,
 } from './openai-decision-model';
+import type { OpenAIDecisionModelOptions } from './openai-decision-model-options';
 import { OpenAIChatLanguageModel } from './chat/openai-chat-language-model';
-import type { OpenAIChatModelId } from './chat/openai-chat-language-model-options';
+import type {
+  OpenAIChatModelId,
+  OpenAILanguageModelChatOptions,
+} from './chat/openai-chat-language-model-options';
 import { OpenAICompletionLanguageModel } from './completion/openai-completion-language-model';
-import type { OpenAICompletionModelId } from './completion/openai-completion-language-model-options';
+import type {
+  OpenAICompletionModelId,
+  OpenAILanguageModelCompletionOptions,
+} from './completion/openai-completion-language-model-options';
 import { OpenAIEmbeddingModel } from './embedding/openai-embedding-model';
 import { OpenAIFiles } from './files/openai-files';
-import type { OpenAIEmbeddingModelId } from './embedding/openai-embedding-model-options';
+import type {
+  OpenAIEmbeddingModelId,
+  OpenAIEmbeddingModelOptions,
+} from './embedding/openai-embedding-model-options';
 import { OpenAIImageModel } from './image/openai-image-model';
 import type { OpenAIImageModelId } from './image/openai-image-model-options';
 import { openaiTools } from './openai-tools';
@@ -44,109 +56,197 @@ import {
   createOpenAIRealtimeFactory,
   type OpenAIRealtimeFactory,
 } from './realtime/openai-realtime-factory';
-import type { OpenAIResponsesModelId } from './responses/openai-responses-language-model-options';
+import type {
+  OpenAILanguageModelResponsesOptions,
+  OpenAIResponsesModelId,
+} from './responses/openai-responses-language-model-options';
 import { OpenAISpeechModel } from './speech/openai-speech-model';
-import type { OpenAISpeechModelId } from './speech/openai-speech-model-options';
+import type {
+  OpenAISpeechModelId,
+  OpenAISpeechModelOptions,
+} from './speech/openai-speech-model-options';
 import { OpenAITranscriptionModel } from './transcription/openai-transcription-model';
-import type { OpenAITranscriptionModelId } from './transcription/openai-transcription-model-options';
+import type {
+  OpenAITranscriptionModelId,
+  OpenAITranscriptionModelOptions,
+} from './transcription/openai-transcription-model-options';
 import { OpenAISpeechTranslationModel } from './speech-translation/openai-speech-translation-model';
-import type { OpenAISpeechTranslationModelId } from './speech-translation/openai-speech-translation-model-options';
+import type {
+  OpenAISpeechTranslationModelId,
+  OpenAISpeechTranslationModelOptions,
+} from './speech-translation/openai-speech-translation-model-options';
 import { OpenAISkills } from './skills/openai-skills';
+import type {
+  OpenAIEmbeddingModelProviderOptions,
+  OpenAIImageModelProviderOptions,
+  OpenAIModelProviderOptions,
+} from './openai-provider-options';
 import { VERSION } from './version';
 
+type OpenAILanguageModel<
+  OPTIONS,
+  MODEL_ID extends string = string,
+> = WithProviderOptions<
+  LanguageModelV4,
+  { openai?: OpenAIModelProviderOptions<OPTIONS, MODEL_ID> }
+>;
+
+type OpenAIModel<MODEL, OPTIONS> = WithProviderOptions<
+  MODEL,
+  { openai?: ExtensibleProviderOptions<OPTIONS> }
+>;
+
+type OpenAIEmbeddingModelTyped<MODEL_ID extends string = string> =
+  WithProviderOptions<
+    EmbeddingModelV4,
+    {
+      openai?: OpenAIEmbeddingModelProviderOptions<
+        OpenAIEmbeddingModelOptions,
+        MODEL_ID
+      >;
+    }
+  >;
+
+type OpenAIImageModelTyped<MODEL_ID extends string = string> =
+  WithProviderOptions<
+    ImageModelV4,
+    { openai?: OpenAIImageModelProviderOptions<MODEL_ID> }
+  >;
+
 export interface OpenAIProvider extends ProviderV4 {
-  (modelId: OpenAIResponsesModelId): LanguageModelV4;
+  <MODEL_ID extends OpenAIResponsesModelId>(
+    modelId: MODEL_ID,
+  ): OpenAILanguageModel<OpenAILanguageModelResponsesOptions, MODEL_ID>;
 
   /** Creates an experimental Choice/Score/Boolean decision model using the Decisions API. */
-  decisionModel(modelId: OpenAIDecisionModelId): DecisionModelV4;
+  decisionModel(
+    modelId: OpenAIDecisionModelId,
+  ): OpenAIModel<DecisionModelV4, OpenAIDecisionModelOptions>;
   /** @deprecated Use `decisionModel` instead. */
-  evaluationModel(modelId: OpenAIDecisionModelId): DecisionModelV4 & {
-    doEvaluate: DecisionModelV4['doDecide'];
-  };
+  evaluationModel(
+    modelId: OpenAIDecisionModelId,
+  ): OpenAIModel<
+    DecisionModelV4 & { doEvaluate: DecisionModelV4['doDecide'] },
+    OpenAIDecisionModelOptions
+  >;
 
   /** Creates an experimental typed field extraction model using Responses. */
-  extractionModel(modelId: OpenAIResponsesModelId): ExtractionModelV4;
+  extractionModel<MODEL_ID extends OpenAIResponsesModelId>(
+    modelId: MODEL_ID,
+  ): WithProviderOptions<
+    ExtractionModelV4,
+    {
+      openai?: OpenAIModelProviderOptions<
+        OpenAILanguageModelResponsesOptions,
+        MODEL_ID
+      >;
+    }
+  >;
 
   /**
    * Creates an OpenAI model for text generation.
    */
-  languageModel(modelId: OpenAIResponsesModelId): LanguageModelV4;
+  languageModel<MODEL_ID extends OpenAIResponsesModelId>(
+    modelId: MODEL_ID,
+  ): OpenAILanguageModel<OpenAILanguageModelResponsesOptions, MODEL_ID>;
 
   /**
    * Creates an OpenAI chat model for text generation.
    */
-  chat(modelId: OpenAIChatModelId): LanguageModelV4;
+  chat<MODEL_ID extends OpenAIChatModelId>(
+    modelId: MODEL_ID,
+  ): OpenAILanguageModel<OpenAILanguageModelChatOptions, MODEL_ID>;
 
   /**
    * Creates an OpenAI responses API model for text generation.
    */
-  responses(modelId: OpenAIResponsesModelId): LanguageModelV4;
+  responses<MODEL_ID extends OpenAIResponsesModelId>(
+    modelId: MODEL_ID,
+  ): OpenAILanguageModel<OpenAILanguageModelResponsesOptions, MODEL_ID>;
 
   /**
    * Creates an OpenAI completion model for text generation.
    */
-  completion(modelId: OpenAICompletionModelId): LanguageModelV4;
+  completion(
+    modelId: OpenAICompletionModelId,
+  ): OpenAILanguageModel<OpenAILanguageModelCompletionOptions>;
 
   /**
    * Creates a model for text embeddings.
    */
-  embedding(modelId: OpenAIEmbeddingModelId): EmbeddingModelV4;
+  embedding<MODEL_ID extends OpenAIEmbeddingModelId>(
+    modelId: MODEL_ID,
+  ): OpenAIEmbeddingModelTyped<MODEL_ID>;
 
   /**
    * Creates a model for text embeddings.
    */
-  embeddingModel(modelId: OpenAIEmbeddingModelId): EmbeddingModelV4;
+  embeddingModel<MODEL_ID extends OpenAIEmbeddingModelId>(
+    modelId: MODEL_ID,
+  ): OpenAIEmbeddingModelTyped<MODEL_ID>;
 
   /**
    * @deprecated Use `embedding` instead.
    */
-  textEmbedding(modelId: OpenAIEmbeddingModelId): EmbeddingModelV4;
+  textEmbedding<MODEL_ID extends OpenAIEmbeddingModelId>(
+    modelId: MODEL_ID,
+  ): OpenAIEmbeddingModelTyped<MODEL_ID>;
 
   /**
    * @deprecated Use `embeddingModel` instead.
    */
-  textEmbeddingModel(modelId: OpenAIEmbeddingModelId): EmbeddingModelV4;
+  textEmbeddingModel<MODEL_ID extends OpenAIEmbeddingModelId>(
+    modelId: MODEL_ID,
+  ): OpenAIEmbeddingModelTyped<MODEL_ID>;
 
   /**
    * Creates a model for image generation.
    */
-  image(modelId: OpenAIImageModelId): ImageModelV4;
+  image<MODEL_ID extends OpenAIImageModelId>(
+    modelId: MODEL_ID,
+  ): OpenAIImageModelTyped<MODEL_ID>;
 
   /**
    * Creates a model for image generation.
    */
-  imageModel(modelId: OpenAIImageModelId): ImageModelV4;
+  imageModel<MODEL_ID extends OpenAIImageModelId>(
+    modelId: MODEL_ID,
+  ): OpenAIImageModelTyped<MODEL_ID>;
 
   /**
    * Creates a model for transcription.
    */
-  transcription(modelId: OpenAITranscriptionModelId): TranscriptionModelV4;
+  transcription(
+    modelId: OpenAITranscriptionModelId,
+  ): OpenAIModel<TranscriptionModelV4, OpenAITranscriptionModelOptions>;
 
   /**
    * Creates a model for streaming speech translation.
    */
   speechTranslation(
     modelId: OpenAISpeechTranslationModelId,
-  ): SpeechTranslationModelV4;
+  ): OpenAIModel<SpeechTranslationModelV4, OpenAISpeechTranslationModelOptions>;
 
   /**
    * @deprecated Use `speechTranslation` instead.
    */
   translation(
     modelId: OpenAISpeechTranslationModelId,
-  ): SpeechTranslationModelV4;
+  ): OpenAIModel<SpeechTranslationModelV4, OpenAISpeechTranslationModelOptions>;
 
   /**
    * Creates a model for streaming speech translation.
    */
   speechTranslationModel(
     modelId: OpenAISpeechTranslationModelId,
-  ): SpeechTranslationModelV4;
+  ): OpenAIModel<SpeechTranslationModelV4, OpenAISpeechTranslationModelOptions>;
 
   /**
    * Creates a model for speech generation.
    */
-  speech(modelId: OpenAISpeechModelId): SpeechModelV4;
+  speech(
+    modelId: OpenAISpeechModelId,
+  ): OpenAIModel<SpeechModelV4, OpenAISpeechModelOptions>;
 
   /**
    * Creates an experimental realtime model for bidirectional audio/text

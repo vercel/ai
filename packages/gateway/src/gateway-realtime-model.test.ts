@@ -13,6 +13,7 @@ import { getVercelOidcToken } from './vercel-environment';
 vi.mock('./vercel-environment', () => ({
   getVercelOidcToken: vi.fn(),
   getVercelRequestId: vi.fn(),
+  getVercelRuntimeOidcToken: vi.fn(),
 }));
 
 const serverOnlyDescribe =
@@ -186,6 +187,16 @@ describe('GatewayRealtimeModel', () => {
 
     it('passes client events through unchanged', () => {
       const event = { type: 'response-create' } as const;
+      expect(createTestModel().serializeClientEvent(event)).toBe(event);
+    });
+
+    it('passes input-video-append through unchanged', () => {
+      const event = {
+        type: 'input-video-append',
+        frame: 'AA==',
+        mediaType: 'image/jpeg',
+        eventId: 'frame-1',
+      } satisfies RealtimeClientEvent;
       expect(createTestModel().serializeClientEvent(event)).toBe(event);
     });
 
@@ -385,6 +396,7 @@ serverOnlyDescribe('gateway.experimental_realtime auth errors', () => {
       authorization: 'Bearer oidc-test-token',
       'ai-gateway-auth-method': 'oidc',
       'ai-gateway-protocol-version': '0.0.1',
+      'x-vercel-oidc-token': 'oidc-test-token',
       'x-vercel-ai-gateway-team': 'team-example',
       'x-custom': 'example',
     });

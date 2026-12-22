@@ -1,0 +1,47 @@
+@import "tailwindcss";
+
+/* Model replies rendered from markdown, see components/markdown.tsx. */
+@layer components {
+  .markdown {
+    @apply space-y-3 leading-relaxed;
+  }
+  .markdown :where(h1, h2, h3, h4, h5, h6) {
+    @apply font-semibold;
+  }
+  .markdown h1 {
+    @apply text-lg;
+  }
+  .markdown h2 {
+    @apply text-base;
+  }
+  .markdown :where(ul, ol) {
+    @apply space-y-1 pl-5;
+  }
+  .markdown ul {
+    @apply list-disc;
+  }
+  .markdown ol {
+    @apply list-decimal;
+  }
+  .markdown a {
+    @apply break-words underline;
+  }
+  .markdown blockquote {
+    @apply border-l-2 border-neutral-300 pl-3 text-neutral-600;
+  }
+  .markdown :not(pre) > code {
+    @apply rounded bg-neutral-100 px-1 py-0.5 text-[0.9em];
+  }
+  .markdown pre {
+    @apply overflow-x-auto rounded-md bg-neutral-100 p-3 text-xs;
+  }
+  .markdown table {
+    @apply block overflow-x-auto border-collapse;
+  }
+  .markdown :where(th, td) {
+    @apply border border-neutral-200 px-2 py-1 text-left;
+  }
+  .markdown hr {
+    @apply border-neutral-200;
+  }
+}

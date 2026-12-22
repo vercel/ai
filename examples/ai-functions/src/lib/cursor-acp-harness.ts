@@ -4,6 +4,7 @@ import {
   type ACPSource,
 } from '@ai-sdk/harness-acp';
 import type { HarnessV1PortEndpoint } from '@ai-sdk/harness';
+import { isRecord } from '@ai-sdk/provider-utils';
 
 const CURSOR_ACP_SOURCE = {
   type: 'install-command',
@@ -63,7 +64,7 @@ export function createCursorACP({
     portEndpoint,
     source,
     executable: 'agent',
-    args: ['--disable-auto-update', 'acp'],
+    args: ['--disable-auto-update', '--trust', 'acp'],
     modelMapping: {
       type: 'session-config-option',
       path: 'model',
@@ -96,8 +97,4 @@ export function createCursorACP({
       ];
     },
   });
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
 }

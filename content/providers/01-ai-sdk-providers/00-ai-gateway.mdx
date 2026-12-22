@@ -20,6 +20,17 @@ The [AI Gateway](https://vercel.com/docs/ai-gateway) provider connects you to mo
 
 The Vercel AI Gateway provider is part of the AI SDK.
 
+## Look up model capabilities
+
+Use `gatewayModelCapabilities` to look up a model's serving providers, declared capabilities, and supported option keys by namespace. The endpoint is keyed by modality. The lookup returns `undefined` for IDs outside the bundled catalog.
+
+```ts
+import { gatewayModelCapabilities } from '@ai-sdk/gateway';
+
+const model = gatewayModelCapabilities('openai/gpt-6-astra');
+console.log(model?.endpoints.language);
+```
+
 ## Basic Usage
 
 For most use cases, you can use the AI Gateway directly with a model string:
@@ -704,7 +715,7 @@ the short-lived setup response from `getToken()`.
 
 ### Live Models
 
-Live models such as `openai/gpt-live-1.1` hold one continuous conversation: a
+Live models such as `openai/gpt-live-1.2` hold one continuous conversation: a
 `session-start` event opens the session, PCM16 audio streams in both directions,
 and `session-close` ends it with final usage. `gateway.experimental_realtime()`
 returns a Live model for known Live model IDs. It connects to the Gateway Live
@@ -715,7 +726,7 @@ realtime route.
 ```ts
 import { gateway } from '@ai-sdk/gateway';
 
-const live = gateway.experimental_realtime('openai/gpt-live-1.1');
+const live = gateway.experimental_realtime('openai/gpt-live-1.2');
 const newerLive = gateway.experimental_realtime('openai/gpt-live-2', {
   api: 'live',
 });
@@ -729,7 +740,7 @@ import { gateway } from '@ai-sdk/gateway';
 
 export async function POST() {
   const token = await gateway.experimental_realtime.getToken({
-    model: 'openai/gpt-live-1.1',
+    model: 'openai/gpt-live-1.2',
   });
 
   return Response.json(token);
@@ -742,13 +753,16 @@ export async function POST() {
 import { gateway } from '@ai-sdk/gateway';
 import { experimental_useRealtime } from '@ai-sdk/react';
 
-const model = gateway.experimental_realtime('openai/gpt-live-1.1');
+const model = gateway.experimental_realtime('openai/gpt-live-1.2');
 
 export default function LivePage() {
   const live = experimental_useRealtime({
     model,
     api: { token: '/api/live/setup' },
-    sessionConfig: { instructions: 'Keep replies brief.' },
+    sessionConfig: {
+      instructions: 'Keep replies brief.',
+      providerOptions: { openai: { speechEagerness: 'high' } },
+    },
   });
 
   // live.connect(), live.close(), live.session?.usage, ...
@@ -757,8 +771,13 @@ export default function LivePage() {
 
 Live sessions accept `instructions`, `voice`, `inputAudioFormat`,
 `outputAudioFormat` and `providerOptions` (`gateway`, and `openai` with
-`delegation`, `input`, `store` and `voice`). Audio is `audio/pcm` at 16000 or
-24000 Hz, with the same format in both directions. Live uses client delegation:
+`delegation`, `input`, `speechEagerness`, `store` and `voice`).
+`speechEagerness` (`'low'`, `'medium'` or `'high'`) sets how readily the model
+starts a reply when the caller pauses; OpenAI defaults to `'medium'`. Audio is
+`audio/pcm` at 16000 or 24000 Hz, with the same format in both directions. The
+Gateway Live protocol also accepts `audio/pcma` and `audio/pcmu` at 8000 Hz for
+server clients that encode and decode G.711 themselves;
+`experimental_useRealtime` supports PCM16 only. Live uses client delegation:
 your application submits context with `context-append` instead of the
 turn-based tool loop, and `sendTextMessage()` and `addToolOutput()` are not
 available. Live model IDs must be fully qualified (`creator/model-name`).
@@ -1964,6 +1983,8 @@ for (const row of report.results) {
 
 The AI Gateway provider accepts provider options that control routing behavior and provider-specific configurations.
 
+When you pass a known model ID, as a string or with `gateway(modelId)`, TypeScript infers `providerOptions` from the bundled model catalog. Your editor suggests the `gateway` options that the model supports and the options of the providers that serve it. For example, `openai/gpt-6-astra` gets the `openai` and `azure` namespaces with typed OpenAI options, and `gateway.speed` is suggested for `anthropic/claude-opus-5.5` but hidden for `anthropic/claude-sonnet-4.6`. Other keys and unlisted model IDs are still accepted, and AI Gateway validates requests at runtime.
+
 ### Gateway Provider Options
 
 You can use the `gateway` key in `providerOptions` to control how AI Gateway routes requests. Without any routing options, AI Gateway picks providers based on recent uptime and latency and falls back to other providers that serve the same model, so most applications don't need to set them.
@@ -2023,6 +2044,16 @@ The following gateway provider options are available:
   A direct condition uses `{ question, confidenceBelow }` for Choice and Score questions, or `{ question, probabilityBetween: [minimum, maximum] }` for Boolean questions. Leave out `question` to check every question of that type: `{ confidenceBelow: 0.6 }` matches when any Choice or Score answer is below 0.6, and a request with no Choice or Score questions never matches it. Boolean probability is P(true), not confidence in the selected Boolean outcome. Bounds are inclusive, finite, ordered, and within `[0, 1]`.
 
   Combine conditions with `{ any: [...] }`, `{ all: [...] }`, or `{ atLeast: { count, conditions: [...] } }`. Each condition list holds 1 to 20 conditions. `atLeast.count` must be an integer from `1` through the number of conditions. Conditions nest at most 5 levels deep. Question IDs are 1 to 256 characters, and the conditional `model` must not be empty. The SDK checks these bounds before sending the request, and the gateway also checks that each question exists and has a kind that matches its condition. String error fallbacks may follow the conditional entry.
+
+- **sessionId** _string_
+
+  A stable, opaque identifier for the conversation, agent run, or workflow that the request belongs to. AI Gateway groups requests with the same ID into a session and tries the provider that served the session's last request first, which keeps that provider's prompt cache warm. Without a session ID, AI Gateway derives the session from the start of the conversation. See [Session Affinity](#session-affinity).
+
+  Example: `sessionId: 'sess_8f3KQ2vXr9mT'`
+
+- **sessionAffinity** _boolean_
+
+  Set to `false` to stop AI Gateway from pinning and promoting providers for the request, for example to keep the exact provider sequence from `order`. Defaults to `true`. Applies to language models.
 
 - **user** _string_
 
@@ -2089,14 +2120,16 @@ The following gateway provider options are available:
 
   For full details, see [Provider Timeouts](https://vercel.com/docs/ai-gateway/models-and-providers/provider-timeouts).
 
-- **serviceTier** _'flex' | 'priority'_
+- **serviceTier** _'flex' | 'priority' | 'fast'_
 
-  Unified service tier intent. The gateway translates it into whichever
-  per-provider option each provider expects, and overrides any tier
-  also set in the per-provider options. Leave unset for provider
-  default. See the [OpenAI](/providers/ai-sdk-providers/openai),
+  Unified service tier intent. On supported provider paths, the gateway
+  translates it into whichever per-provider option each provider expects, and
+  overrides any tier also set in the per-provider options. `'fast'` is an alias
+  for `'priority'`. Leave unset for provider default. See the
+  [OpenAI](/providers/ai-sdk-providers/openai),
   [Google Generative AI](/providers/ai-sdk-providers/google),
-  and [Google Vertex AI](/providers/ai-sdk-providers/google-vertex)
+  [Google Vertex AI](/providers/ai-sdk-providers/google-vertex),
+  and [xAI](/providers/ai-sdk-providers/xai) (`'priority'` only)
   provider docs for tier semantics, model availability, and graceful
   downgrade behavior on each provider.
 
@@ -2114,6 +2147,37 @@ The following gateway provider options are available:
     },
   });
   ```
+
+  `serviceTier` doesn't accept `'ultrafast'`. To use Ultrafast on OpenAI
+  models that support it, set `providerOptions.openai.serviceTier: 'ultrafast'`
+  instead. Don't also set `gateway.serviceTier`, or `speed: 'fast'` on a model
+  with a fast version: either one sets a different tier and replaces Ultrafast.
+  With AI Gateway credentials, a tier that has no pricing for the model and
+  provider endpoint is dropped and the request runs on the default tier.
+  Requests that use your own provider keys (BYOK) skip this check. See
+  [Ultrafast](https://vercel.com/docs/ai-gateway/models-and-providers/service-tiers#ultrafast)
+  for supported models and pricing.
+
+- **speed** _'fast'_
+
+  Requests the faster serving path for models that offer one, which is the same
+  as using the model's `-fast` ID, and usually costs more per token. For
+  models without a fast version, the option has no effect. See [Fast
+  Mode](https://vercel.com/docs/ai-gateway/models-and-providers/fast-mode).
+
+  Example: `speed: 'fast'` with `anthropic/claude-opus-5.5` tries
+  `anthropic/claude-opus-5.5-fast` first.
+
+- **allowFallbackFromFast** _boolean_
+
+  When a fast request (through `speed: 'fast'` or a `-fast` model ID) can't be
+  served by any fast provider, AI Gateway falls back to the standard model.
+  Set to `false` to skip the automatic attempt at the standard model.
+  Explicit fallbacks in `models` still apply. Defaults to `true`.
+
+- **caching** _'auto'_
+
+  Lets AI Gateway add cache markers to the request for providers that only cache a prompt when the request marks what to cache, such as Anthropic. Without it, AI Gateway doesn't add cache markers. See [Prompt Caching](#prompt-caching).
 
 You can combine these options to have fine-grained control over routing and tracking. For example, prefer Vertex AI while keeping fallbacks, and require zero data retention:
 
@@ -2321,6 +2385,119 @@ const { text } = await generateText({
   },
 });
 ```
+
+#### Session Affinity
+
+A provider's prompt cache belongs to the provider that served the request. Session affinity keeps a conversation on that provider: AI Gateway groups related requests into a session, remembers which provider served the session's last request, and tries that provider first on the next one. It is on by default for language models.
+
+Set `sessionId` to a value that stays the same for every request in a conversation, agent run, or workflow:
+
+```ts
+import type { GatewayProviderOptions } from '@ai-sdk/gateway';
+import { generateText } from 'ai';
+
+const result = await generateText({
+  model: 'anthropic/claude-sonnet-5.5',
+  prompt: 'Summarize this report...',
+  providerOptions: {
+    gateway: {
+      sessionId: 'sess_8f3KQ2vXr9mT',
+    } satisfies GatewayProviderOptions,
+  },
+});
+
+console.log(JSON.stringify(result.providerMetadata?.gateway?.routing, null, 2));
+```
+
+`providerMetadata.gateway.routing` reports the session that AI Gateway used:
+
+- **clientSessionId** _string_ - The session ID
+- **clientSessionIdSource** _string_ - `'explicit'` for an ID you send, `'agent'` for the session header that Claude Code sends, `'fingerprint'` for an ID that AI Gateway derived from the conversation
+- **affinity** _object_ - Present when AI Gateway tried the session's pinned provider first. `pinned` is `true` and `pinnedProvider` names that provider
+
+The pinned provider goes ahead of the providers in `order` and ahead of the provider that `sort` ranks first. Filters such as `only` and `zeroDataRetention` apply first, so session affinity never routes to a provider that they exclude. To keep your provider order exactly, set `sessionAffinity` to `false`:
+
+```ts
+import type { GatewayProviderOptions } from '@ai-sdk/gateway';
+import { generateText } from 'ai';
+
+const { text } = await generateText({
+  model: 'anthropic/claude-sonnet-5.5',
+  prompt: 'Summarize this report...',
+  providerOptions: {
+    gateway: {
+      order: ['bedrock', 'anthropic'],
+      sessionAffinity: false,
+    } satisfies GatewayProviderOptions,
+  },
+});
+```
+
+See the [AI Gateway session affinity documentation](https://vercel.com/docs/ai-gateway/models-and-providers/session-affinity) for how sessions are identified, how long a provider stays pinned, and how session affinity works with BYOK credentials.
+
+#### Prompt Caching
+
+Prompt caching lowers the cost of requests that repeat the start of an earlier prompt. Providers such as OpenAI and Google cache automatically. Others, such as Anthropic, only cache a prompt when the request marks what to cache. Set `caching` to `'auto'` to let AI Gateway add those markers:
+
+```ts
+import type { GatewayProviderOptions } from '@ai-sdk/gateway';
+import { generateText } from 'ai';
+
+const { usage } = await generateText({
+  model: 'anthropic/claude-sonnet-5.5',
+  system: `A long, stable system prompt...`,
+  prompt: 'What is required before a production deployment?',
+  providerOptions: {
+    gateway: {
+      caching: 'auto',
+    } satisfies GatewayProviderOptions,
+  },
+});
+
+console.log('Cache writes:', usage.inputTokenDetails.cacheWriteTokens);
+console.log('Cache reads:', usage.inputTokenDetails.cacheReadTokens);
+```
+
+The first request writes the prompt to the provider's cache. A later request that starts with the same prompt reports the tokens that it read from the cache in `usage.inputTokenDetails.cacheReadTokens`. [Session affinity](#session-affinity) keeps the conversation on the provider that holds the cache.
+
+To choose what is cached yourself, use the provider's own caching options with the provider name as the key, as described in [Provider-Specific Options](#provider-specific-options). For example, GPT-5.6 and later OpenAI models support explicit cache breakpoints:
+
+```ts
+import type { OpenAILanguageModelResponsesOptions } from '@ai-sdk/openai';
+import { generateText } from 'ai';
+
+const { usage } = await generateText({
+  model: 'openai/gpt-6-sol',
+  providerOptions: {
+    openai: {
+      promptCacheKey: 'tenant:acme:support-v1',
+      promptCacheOptions: { mode: 'explicit', ttl: '30m' },
+    } satisfies OpenAILanguageModelResponsesOptions,
+  },
+  messages: [
+    {
+      role: 'user',
+      content: [
+        {
+          type: 'text',
+          text: `A stable prefix of at least 1024 tokens...`,
+          providerOptions: {
+            openai: {
+              promptCacheBreakpoint: { mode: 'explicit' },
+            },
+          },
+        },
+        { type: 'text', text: 'What should I do next?' },
+      ],
+    },
+  ],
+});
+
+console.log('Cache writes:', usage.inputTokenDetails.cacheWriteTokens);
+console.log('Cache reads:', usage.inputTokenDetails.cacheReadTokens);
+```
+
+See [OpenAI prompt caching](/providers/ai-sdk-providers/openai#prompt-caching) and [Anthropic cache control](/providers/ai-sdk-providers/anthropic#cache-control) for the provider options, and the [AI Gateway caching documentation](https://vercel.com/docs/ai-gateway/models-and-providers/automatic-caching) for the providers that `caching: 'auto'` supports and the cost of cache writes.
 
 ### Provider-Specific Options
 

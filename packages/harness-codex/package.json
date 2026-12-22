@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/harness-codex",
-  "version": "1.0.208",
+  "version": "2.0.11",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
@@ -18,9 +18,9 @@
     "README.md"
   ],
   "scripts": {
-    "build": "tsdown && pnpm copy-bridge-assets",
-    "build:watch": "tsdown --watch",
-    "copy-bridge-assets": "node -e \"import('node:fs/promises').then(async fs => { await fs.copyFile('src/bridge/package.json', 'dist/bridge/package.json'); await fs.copyFile('src/bridge/pnpm-lock.yaml', 'dist/bridge/pnpm-lockfile.yaml'); })\"",
+    "build": "pnpm clean && tsdown",
+    "build:watch": "pnpm clean && tsdown --watch",
+    "clean": "del-cli dist *.tsbuildinfo",
     "type-check": "tsc --noEmit",
     "lint:types": "cd ../.. && oxlint --type-aware packages/harness-codex",
     "test": "pnpm test:node",
@@ -40,17 +40,16 @@
   },
   "dependencies": {
     "@ai-sdk/harness": "workspace:*",
+    "@ai-sdk/mcp": "workspace:*",
     "@ai-sdk/provider": "workspace:*",
-    "@ai-sdk/provider-utils": "workspace:*",
-    "ws": "^8.21.0"
+    "@ai-sdk/provider-utils": "workspace:*"
   },
   "peerDependencies": {
     "zod": "^3.25.76 || ^4.1.8"
   },
   "devDependencies": {
-    "@openai/codex": "0.172.0",
+    "@openai/codex": "0.179.0",
     "@types/node": "22.19.19",
-    "@types/ws": "^8.5.13",
     "@typescript/native": "npm:typescript@7.0.2",
     "@vercel/ai-tsconfig": "workspace:*",
     "@vercel/ai-tsdown-config": "workspace:*",

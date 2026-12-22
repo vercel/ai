@@ -1,5 +1,56 @@
 # @ai-sdk/provider-utils
 
+## 5.0.98
+
+### Patch Changes
+
+- 9bd9af3: Let generateText run opted-in client tools across steps, answer wait calls, and deliver results when ready. Enable this with Anthropic's wait tool and providerOptions.anthropic.async.
+- 07cec96: fix(provider-utils): infer the output type in `zodSchema` for Zod 3 schemas whose input and output types differ (e.g. `.transform()`, `.default()`, `z.preprocess()`)
+
+## 5.0.97
+
+### Patch Changes
+
+- 645ac88: Fix `isUrlSupported` throwing on frozen global and sticky regular expressions.
+- e281018: Make trailing-dot hostname normalization linear time in `validateDownloadUrl`, MCP OAuth loopback detection, and web fetch domain filtering so hostnames with long runs of dots cannot block the event loop.
+
+## 5.0.96
+
+### Patch Changes
+
+- d4d07c1: perf(ai): decouple runtime schema validation from JSON Schema converters and drop `zodSchema()` wrapper on internal UI Mini validators, reducing `DefaultChatTransport` / `WebSocketChatTransport` browser bundles by ~38 KiB
+- 38a108e: perf(ai): emit a pure re-export `dist/index.js` barrel with split runtime chunks so bundlers tree-shake unused Zod schemas without `@__PURE__` annotations, and lazily initialize `generateId`
+
+## 5.0.95
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+
+## 5.0.94
+
+### Patch Changes
+
+- 759022f: feat(provider): add `SerializableValue` type and helpers as a broader variant of `JSONValue`
+- 759022f: feat(provider-utils): allow a tool to express whether it is replay-safe/idempotent via new `replay` property
+- Updated dependencies [759022f]
+- Updated dependencies [ea7d695]
+  - @ai-sdk/provider@4.0.42
+
+## 5.0.93
+
+### Patch Changes
+
+- Updated dependencies [0aa9b3f]
+  - @ai-sdk/provider@4.0.41
+
+## 5.0.92
+
+### Patch Changes
+
+- 9ac8756: refactor: avoid accumulating spreads in loops and reducers
+
 ## 5.0.91
 
 ### Patch Changes

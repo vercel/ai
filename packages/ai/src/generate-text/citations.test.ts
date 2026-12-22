@@ -61,6 +61,7 @@ describe('citations', () => {
   it.each(['Answer', ''])(
     'preserves citations when simulating streaming for text %j',
     async text => {
+      let callEndContent: ReadonlyArray<unknown> | undefined;
       const result = streamText({
         model: wrapLanguageModel({
           model: new MockLanguageModelV4({
@@ -74,14 +75,27 @@ describe('citations', () => {
           middleware: simulateStreamingMiddleware(),
         }),
         prompt: 'Question',
+        onLanguageModelCallEnd: event => {
+          callEndContent = event.content;
+        },
       });
       await result.consumeStream();
       expect(
         (await result.content).find(part => part.type === 'text'),
       ).toMatchObject({ text, citations });
+      expect(
+        callEndContent?.find(
+          (part): part is { type: string } =>
+            typeof part === 'object' &&
+            part != null &&
+            'type' in part &&
+            part.type === 'text',
+        ),
+      ).toMatchObject({ text, citations });
     },
   );
   it('preserves citations on generated text independently of retrieved sources', async () => {
+    let callEndContent: ReadonlyArray<unknown> | undefined;
     const result = await generateText({
       model: new MockLanguageModelV4({
         doGenerate: {
@@ -95,15 +109,20 @@ describe('citations', () => {
         },
       }),
       prompt: 'Question',
+      onLanguageModelCallEnd: event => {
+        callEndContent = event.content;
+      },
     });
     expect(result.content.find(part => part.type === 'text')).toMatchObject({
       text: 'Answer',
       citations,
     });
+    expect(callEndContent).toEqual(result.content);
     expect(result.sources).toEqual([retrievedSource]);
   });
 
-  it('preserves text-end citations in core results and validated UI messages', async () => {
+  it('preserves text-end citations in core results, onLanguageModelCallEnd, and validated UI messages', async () => {
+    let callEndContent: ReadonlyArray<unknown> | undefined;
     const result = streamText({
       model: new MockLanguageModelV4({
         doStream: {
@@ -122,6 +141,9 @@ describe('citations', () => {
         },
       }),
       prompt: 'Question',
+      onLanguageModelCallEnd: event => {
+        callEndContent = event.content;
+      },
     });
     const messages = await convertReadableStreamToArray(
       readUIMessageStream({
@@ -135,6 +157,10 @@ describe('citations', () => {
     expect(
       (await result.content).find(part => part.type === 'text'),
     ).toMatchObject({ text: 'Answer', citations });
+    expect(callEndContent).toEqual([
+      retrievedSource,
+      { type: 'text', text: 'Answer', citations },
+    ]);
     expect(await result.sources).toEqual([retrievedSource]);
     expect(await validateUIMessages({ messages: [finalMessage] })).toEqual([
       finalMessage,

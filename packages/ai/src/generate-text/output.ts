@@ -17,6 +17,8 @@ import type { FinishReason } from '../types/language-model';
 import type { LanguageModelResponseMetadata } from '../types/language-model-response-metadata';
 import type { LanguageModelUsage } from '../types/usage';
 import {
+  arrayRetryStarts,
+  getArrayOutputSnapshot,
   createArrayOutputStreamParser,
   arrayStreamParserFactories,
 } from '../util/array-output-stream';
@@ -448,26 +450,29 @@ export function array<ELEMENT>({
         EnrichedStreamPart<any, Array<ELEMENT>>,
         ELEMENT
       >({
-        transform({ partialOutput }, controller) {
-          if (partialOutput != null) {
-            // Only enqueue new elements that haven't been published yet
-            for (
-              ;
-              publishedElements < partialOutput.length;
-              publishedElements++
-            ) {
-              if (maxItems != null && publishedElements >= maxItems) {
-                controller.error(
-                  getArrayLengthValidationError({
-                    value: partialOutput,
-                    maxItems,
-                  }),
-                );
-                return;
-              }
+        transform(chunk, controller) {
+          if (chunk.part.type === 'start-step' || arrayRetryStarts.has(chunk)) {
+            publishedElements = 0;
+          }
 
-              controller.enqueue(partialOutput[publishedElements]);
+          const snapshot = getArrayOutputSnapshot(chunk);
+          const elements = snapshot?.elements ?? chunk.partialOutput;
+          if (elements == null) return;
+
+          // A replayed snapshot can share storage with later, longer prefixes.
+          const length = snapshot?.length ?? elements.length;
+          for (; publishedElements < length; publishedElements++) {
+            if (maxItems != null && publishedElements >= maxItems) {
+              controller.error(
+                getArrayLengthValidationError({
+                  value: snapshot?.partial ?? elements,
+                  maxItems,
+                }),
+              );
+              return;
             }
+
+            controller.enqueue(elements[publishedElements]);
           }
         },
       });
@@ -516,7 +521,7 @@ function getArrayLengthValidationError({
   minItems,
   maxItems,
 }: {
-  value: Array<unknown>;
+  value: readonly unknown[];
   minItems?: number;
   maxItems?: number;
 }): TypeValidationError | undefined {

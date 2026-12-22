@@ -1,240 +1,149 @@
-import type {
-  HarnessV1NetworkSandboxSession,
-  HarnessV1Session,
-  HarnessV1StreamPart,
-} from '@ai-sdk/harness';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { createServer, type IncomingMessage, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
-import { afterAll, beforeAll, expect, vi } from 'vitest';
-import { createPi, type PiHarnessSettings } from './pi-harness';
+import {
+  createModels,
+  fauxProvider,
+  type FauxProviderHandle,
+} from '@earendil-works/pi-ai';
+import type { PiModelRuntime } from './pi-model-runtime';
+import { createServer } from 'node:http';
+import { parseJSON } from '@ai-sdk/provider-utils';
 
-export type ModelRequestBody = {
-  readonly messages: ReadonlyArray<{
-    readonly role: string;
-    readonly content: unknown;
-  }>;
-  readonly tools?: ReadonlyArray<{
-    readonly function: { readonly name: string };
-  }>;
+/**
+ * Faux model access for adapter tests: scripted responses instead of AI
+ * Gateway requests.
+ */
+export type TestModelRuntime = PiModelRuntime & {
+  /**
+   * Faux provider whose responses the test scripts.
+   */
+  faux: FauxProviderHandle;
 };
 
-type ModelResponseChunks = ReadonlyArray<object>;
+/**
+ * Creates a model runtime backed by Pi's faux provider. Every model ID
+ * resolves to the faux model.
+ */
+export function createTestModelRuntime(): TestModelRuntime {
+  const faux = fauxProvider();
+  const models = createModels();
+  models.setProvider(faux.provider);
+  return {
+    faux,
+    resolveModel: () => faux.getModel(),
+    streamFn: (model, context, options) =>
+      models.streamSimple(model, context, options),
+  };
+}
 
-const STOP_CHUNKS: ModelResponseChunks = [
-  { choices: [{ index: 0, delta: { role: 'assistant', content: 'done' } }] },
-  { choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] },
-];
-
-export const toolCallChunks = (name: string, args: object): object[] => [
-  {
-    choices: [
-      {
-        index: 0,
-        delta: {
-          role: 'assistant',
-          tool_calls: [
-            {
-              index: 0,
-              id: `call-${name}`,
-              type: 'function',
-              function: { name, arguments: JSON.stringify(args) },
-            },
-          ],
-        },
-      },
-    ],
-  },
-  { choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] },
-];
-
-export const readBody = async (request: IncomingMessage): Promise<string> => {
-  const chunks: Buffer[] = [];
-  for await (const chunk of request) chunks.push(chunk as Buffer);
-  return Buffer.concat(chunks).toString('utf8');
-};
-
-export const listen = async (server: Server): Promise<string> => {
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-};
-
-export const close = (server: Server): Promise<void> =>
-  new Promise(resolve => server.close(() => resolve()));
-
-export const createScriptedModelServerThenDone = () => {
-  const requests: ModelRequestBody[] = [];
-  const queuedResponses: ModelResponseChunks[] = [];
+/**
+ * Local Streamable HTTP server exercising native MCP clients without provider
+ * network requests. Captures requests and session deletion for lifecycle tests.
+ */
+export async function createTestMcpServer(
+  options: {
+    handle?: (request: {
+      method: string;
+      params?: Record<string, unknown>;
+    }) => unknown | Promise<unknown>;
+  } = {},
+) {
+  const requests: Array<{
+    method: string;
+    params?: Record<string, unknown>;
+    authorization?: string;
+  }> = [];
+  let deletes = 0;
   const server = createServer(async (request, response) => {
-    requests.push(JSON.parse(await readBody(request)));
-    response.writeHead(200, { 'content-type': 'text/event-stream' });
-    for (const chunk of queuedResponses.shift() ?? STOP_CHUNKS) {
-      response.write(
-        `data: ${JSON.stringify({ id: 'chatcmpl-test', model: 'fake-model', ...chunk })}\n\n`,
+    if (request.method === 'GET') {
+      response.writeHead(405).end();
+      return;
+    }
+    if (request.method === 'DELETE') {
+      deletes++;
+      response.writeHead(200).end();
+      return;
+    }
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(Buffer.from(chunk));
+    const input = (await parseJSON({
+      text: Buffer.concat(chunks).toString(),
+    })) as {
+      id?: number;
+      method: string;
+      params?: Record<string, unknown>;
+    };
+    requests.push({
+      method: input.method,
+      params: input.params,
+      authorization: request.headers.authorization,
+    });
+    if (input.id === undefined) {
+      response.writeHead(202).end();
+      return;
+    }
+    try {
+      const custom = await options.handle?.(input);
+      const result =
+        custom ??
+        (input.method === 'initialize'
+          ? {
+              protocolVersion: '2025-11-25',
+              capabilities: { tools: {} },
+              serverInfo: { name: 'test', version: '1' },
+              instructions: 'Test MCP instructions',
+            }
+          : input.method === 'tools/list'
+            ? {
+                tools: [
+                  {
+                    name: 'lookup',
+                    description: 'Look up data',
+                    inputSchema: {
+                      type: 'object',
+                      properties: { query: { type: 'string' } },
+                      required: ['query'],
+                    },
+                  },
+                ],
+              }
+            : { content: [{ type: 'text', text: 'remote result' }] });
+      response
+        .writeHead(200, {
+          'content-type': 'application/json',
+          'mcp-session-id': 'test-session',
+        })
+        .end(JSON.stringify({ jsonrpc: '2.0', id: input.id, result }));
+    } catch (error) {
+      response.writeHead(200, { 'content-type': 'application/json' }).end(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          id: input.id,
+          error: {
+            code: -32000,
+            message: error instanceof Error ? error.message : String(error),
+          },
+        }),
       );
     }
-    response.end('data: [DONE]\n\n');
   });
-  const enqueue = (...responses: ModelResponseChunks[]) => {
-    queuedResponses.push(...responses);
-  };
-  return { server, requests, enqueue };
-};
-
-export const useScriptedPiModel = () => {
-  const model = createScriptedModelServerThenDone();
-  const agentDir = mkdtempSync(path.join(tmpdir(), 'pi-test-agent-'));
-  const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
-  const state = { model, agentDir, url: '' };
-
-  beforeAll(async () => {
-    process.env.PI_CODING_AGENT_DIR = agentDir;
-    state.url = await listen(model.server);
-  });
-
-  afterAll(async () => {
-    if (previousAgentDir == null) delete process.env.PI_CODING_AGENT_DIR;
-    else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
-    await close(model.server);
-    rmSync(agentDir, { recursive: true, force: true });
-  });
-
-  return state;
-};
-
-export const runPromptTurn = async (
-  session: HarnessV1Session,
-  prompt: string,
-): Promise<void> => {
-  const parts: HarnessV1StreamPart[] = [];
-  const control = await session.doPromptTurn({
-    prompt,
-    model: 'fake/fake-model',
-    tools: [],
-    skills: [],
-    emit: part => parts.push(part),
-  });
-  await control.done;
-  expect(parts.filter(part => part.type === 'error')).toEqual([]);
-};
-
-export const createFakePi = (
-  modelUrl: string,
-  settings: PiHarnessSettings = {},
-) =>
-  createPi({
-    auth: {},
-    providers: {
-      fake: {
-        baseUrl: `${modelUrl}/v1`,
-        api: 'openai-completions',
-        apiKey: 'test-key',
-        models: [
-          {
-            id: 'fake-model',
-            name: 'Fake Model',
-            reasoning: false,
-            input: ['text'],
-            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-            contextWindow: 128_000,
-            maxTokens: 4_096,
-          },
-        ],
-      },
-    },
-    ...settings,
-  });
-
-const untouchable = () =>
-  vi.fn(async (): Promise<never> => {
-    throw new Error('sandbox must not be touched');
-  });
-
-export function formatMockDeniedMetaLine({
-  command,
-  rawTarget,
-  resolvedTarget,
-}: {
-  command: string;
-  rawTarget: string;
-  resolvedTarget: string;
-}): string {
-  if (!command.includes('__PI_DENIED_META__')) return '';
-  const rawDepth = rawTarget.split('/').filter(Boolean).length;
-  const resolvedDepth = resolvedTarget.split('/').filter(Boolean).length;
-  const deniedRootCount =
-    (command.match(/pi_denied_roots\+=/g)?.length ?? 0) * 2;
-  const mask = '1'.repeat(deniedRootCount);
-  return `__PI_DENIED_META__ 0 1 0 ${rawDepth} ${resolvedDepth} ${mask} ${mask} __PI_DENIED_META_END__\n`;
-}
-
-export function mockCanonicalPathResolution({
-  command,
-  resolvePath,
-}: {
-  command: string;
-  resolvePath?: (remotePath: string) => string;
-}) {
-  const frame = command.match(/realpath_marker='([^']+)'/)?.[1];
-  const targets = [...command.matchAll(/target='([^']+)'/g)].map(
-    match => match[1],
-  );
-  if (frame == null || targets.length === 0) return;
-
-  const resolvedTargets = targets.map(target =>
-    resolvePath ? resolvePath(target) : target,
-  );
-  const stdout =
-    resolvedTargets
-      .map(target => `${Buffer.from(target).toString('base64')}${frame}`)
-      .join('') +
-    formatMockDeniedMetaLine({
-      command,
-      rawTarget: targets[0],
-      resolvedTarget: resolvedTargets[0],
-    });
-
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (address == null || typeof address === 'string')
+    throw new Error('Missing MCP test server address');
   return {
-    exitCode: 0,
-    stdout,
-    stderr: '',
+    url: `http://127.0.0.1:${address.port}/mcp`,
+    requests,
+    get deletes() {
+      return deletes;
+    },
+    close: async () => {
+      if (!server.listening) return;
+      server.closeAllConnections();
+      await new Promise<void>((resolve, reject) =>
+        server.close(error => {
+          if (error) reject(error);
+          else resolve();
+        }),
+      );
+    },
   };
 }
-
-export const createEmptyRepositorySandboxSession =
-  (): HarnessV1NetworkSandboxSession => {
-    const sandbox: HarnessV1NetworkSandboxSession = {
-      id: 'sandbox',
-      description: 'throwing sandbox',
-      defaultWorkingDirectory: '/sandbox',
-      ports: [],
-      run: vi.fn(async ({ command }: { command: string }) => {
-        const result = mockCanonicalPathResolution({ command });
-        if (result != null) return result;
-        throw new Error('sandbox must not be touched');
-      }),
-      spawn: untouchable(),
-      readFile: untouchable(),
-      readBinaryFile: untouchable(),
-      readTextFile: vi.fn(async ({ path }) => {
-        expect(path).toBe('/sandbox/work/AGENTS.md');
-        return null;
-      }),
-      writeFile: untouchable(),
-      writeBinaryFile: untouchable(),
-      writeTextFile: untouchable(),
-      stat: untouchable(),
-      listDirectory: vi.fn(async ({ path }) => {
-        expect(path).toBe('/sandbox/work/.agents/skills');
-        return null;
-      }),
-      deleteFile: untouchable(),
-      stop: untouchable(),
-      destroy: untouchable(),
-      getPortEndpoint: untouchable(),
-      restricted: () => sandbox,
-    };
-    return sandbox;
-  };

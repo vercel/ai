@@ -183,6 +183,35 @@ describe('AbstractRealtimeSession', () => {
     },
   );
 
+  it('forwards input-video-append events to the transport unchanged', async () => {
+    const onError = vi.fn();
+    const session = new TestSession({
+      model: createModel({
+        conversation: 'turn-based',
+        transports: ['websocket'],
+      }),
+      api: { token: '/api/token' },
+      onError,
+    });
+
+    await session.connect();
+    transportInstances[0].connect.mock.calls[0][0].onOpen();
+    const frame = {
+      type: 'input-video-append',
+      frame: 'AA==',
+      mediaType: 'image/jpeg',
+      eventId: 'frame-1',
+    } as const;
+    await session.sendEvent(frame);
+    await session.sendEvent({ ...frame, eventId: 'frame-2' });
+
+    expect(onError).not.toHaveBeenCalled();
+    expect(sentEvents.slice(-2)).toEqual([
+      frame,
+      { ...frame, eventId: 'frame-2' },
+    ]);
+  });
+
   it('reports an abnormal close after a legacy session becomes ready', async () => {
     const onError = vi.fn();
     const session = new TestSession({
