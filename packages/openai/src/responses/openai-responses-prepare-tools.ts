@@ -319,6 +319,14 @@ export async function prepareResponsesTools({
                     }
                   : undefined,
               external_web_access: args.externalWebAccess,
+              image_settings:
+                args.imageSettings != null
+                  ? {
+                      caption: args.imageSettings.caption,
+                      max_results: args.imageSettings.maxResults,
+                    }
+                  : undefined,
+              search_content_types: args.searchContentTypes,
               search_context_size: args.searchContextSize,
               user_location: args.userLocation,
             });

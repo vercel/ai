@@ -1421,6 +1421,14 @@ describe('OpenAI batch service', () => {
                   id: 'web-search',
                   status: 'completed',
                   action: { type: 'search', query: 'weather in Paris' },
+                  results: [
+                    {
+                      type: 'image_result',
+                      image_url: 'https://cdn.example/paris.jpg',
+                      source_website_url: 'https://example.com/paris',
+                      caption: 'Paris skyline',
+                    },
+                  ],
                 },
               ],
             },
@@ -1523,6 +1531,14 @@ describe('OpenAI batch service', () => {
                 toolName: 'web_search',
                 result: {
                   action: { type: 'search', query: 'weather in Paris' },
+                  results: [
+                    {
+                      type: 'imageResult',
+                      imageUrl: 'https://cdn.example/paris.jpg',
+                      sourceWebsiteUrl: 'https://example.com/paris',
+                      caption: 'Paris skyline',
+                    },
+                  ],
                 },
                 dynamic: true,
               },
