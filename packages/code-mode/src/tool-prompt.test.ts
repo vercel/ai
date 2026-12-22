@@ -512,6 +512,128 @@ return { accepted: result.accepted };
     expect(description).toContain('tools.check(1)');
   });
 
+  describe.each(['description', 'conversation'] as const)(
+    '%s catalog size',
+    toolDiscovery => {
+      function catalog(tools: Parameters<typeof createCodeModeTool>[0]) {
+        if (toolDiscovery === 'description') {
+          return createCodeModeTool(tools).description;
+        }
+        const caller = codeModeTool({ toolDiscovery }).experimental_toolCaller;
+        if (caller.type !== 'local') throw new Error('Expected a local caller');
+        return caller.prepareModelMessage!(tools)!;
+      }
+
+      it('keeps shared types and omits oversized examples without cutting off declarations', () => {
+        const record = (field: { $ref: string } | { type: 'string' }) => ({
+          type: 'object' as const,
+          properties: Object.fromEntries(
+            Array.from({ length: 30 }, (_, i) => [`field${i}`, field]),
+          ),
+        });
+        const schema = jsonSchema({
+          ...record({ $ref: '#/$defs/A' }),
+          $defs: {
+            A: record({ $ref: '#/$defs/B' }),
+            B: record({ type: 'string' }),
+          },
+        });
+        const prompt = catalog({
+          submit: tool({
+            inputSchema: schema,
+            outputSchema: schema,
+            execute: async input => input,
+          }),
+          lookup: tool({
+            inputSchema: z.object({ id: z.string() }),
+            execute: async () => ({}),
+          }),
+        });
+
+        expect(prompt.length).toBeLessThanOrEqual(96 * 1024);
+        expect(prompt.match(/type T\d+ = /g)).toEqual([
+          'type T1 = ',
+          'type T2 = ',
+          'type T3 = ',
+          'type T4 = ',
+        ]);
+        expect(prompt).toContain('field29?: string;');
+        expect(prompt).toContain('field29?: T2;');
+        expect(prompt).toContain('field29?: T4;');
+        expect(prompt).toContain('submit: (input: {');
+        expect(prompt).toContain('}) => Promise<{');
+        expect(prompt).toContain('lookup: (input: { id: string; })');
+        expect(prompt).not.toContain('tools.submit(');
+        expect(prompt.endsWith('```')).toBe(true);
+      });
+
+      it('keeps a complete example at the limit and omits it one character over', () => {
+        const render = (id: string) =>
+          catalog({
+            lookup: tool({
+              inputSchema: z.object({ id: z.string() }),
+              inputExamples: [{ input: { id } }],
+              execute: async () => ({}),
+            }),
+          });
+        const id = 'x'.repeat(96 * 1024 - render('').length);
+        expect(render(id)).toHaveLength(96 * 1024);
+        const over = render(id + 'x');
+        expect(over).toContain('lookup: (input: { id: string; })');
+        expect(over).not.toContain('Tool call examples:');
+        expect(over.endsWith('```')).toBe(true);
+      });
+
+      it('limits oversized literals to their own signature and keeps later tools', () => {
+        const prompt = catalog({
+          large: tool({
+            inputSchema: jsonSchema({ const: 'x'.repeat(100_000) }),
+            outputSchema: z.boolean(),
+            execute: async () => true,
+          }),
+          small: tool({ inputSchema: z.string(), execute: async () => ({}) }),
+        });
+        expect(prompt).toContain(
+          'large: (input: unknown) => Promise<boolean>;',
+        );
+        expect(prompt).toContain('small: (input: string)');
+        expect(prompt).not.toContain('Tool call examples:');
+      });
+
+      it('skips names that cannot fit without publishing partial calls', () => {
+        const lookup = tool({
+          inputSchema: z.string(),
+          execute: async () => ({}),
+        });
+        const prompt = catalog({ ['"'.repeat(60_000)]: lookup, lookup });
+        expect(prompt).toContain('lookup: (input: string)');
+        expect(prompt).toContain('Additional tools omitted.');
+        expect(prompt).not.toContain('Tool call examples:');
+        expect(prompt.length).toBeLessThanOrEqual(96 * 1024);
+      });
+
+      it('applies one limit to all tools, including descriptions and explicit examples', () => {
+        const tools = Object.fromEntries(
+          Array.from({ length: 40 }, (_, i) => [
+            `lookup${i}`,
+            tool({
+              description: 'x'.repeat(3000),
+              inputSchema: z.object({ id: z.string() }),
+              inputExamples: [{ input: { id: 'y'.repeat(3000) } }],
+              execute: async () => ({}),
+            }),
+          ]),
+        );
+        const prompt = catalog(tools);
+
+        expect(prompt.length).toBeLessThanOrEqual(96 * 1024);
+        expect(prompt).toContain('lookup39: (input: { id: string; })');
+        expect(prompt).not.toContain('Tool call examples:');
+        expect(prompt.endsWith('```')).toBe(true);
+      });
+    },
+  );
+
   it('is explicit when no host tools are available', () => {
     const codeMode = createCodeModeTool({});
 
