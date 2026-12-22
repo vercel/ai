@@ -298,27 +298,63 @@ return { accepted: result.accepted };
     expect(description).toContain('tools.check([[[[[[[["ok"]]]]]]]])');
   });
 
-  it('preserves every required field in a wide, shallow object', () => {
-    const required = Array.from({ length: 1100 }, (_, i) => `field${i}`);
+  it.each([
+    { property: { type: 'string' as const }, expected: 'string' },
+    {
+      property: { type: ['string' as const, 'null' as const] },
+      expected: 'string | null',
+    },
+    {
+      property: {
+        anyOf: [{ type: 'string' as const }, { type: 'null' as const }],
+      },
+      expected: 'string | null',
+    },
+  ])(
+    'preserves every field in a wide object with $property',
+    ({ property, expected }) => {
+      const required = Array.from({ length: 1100 }, (_, i) => `field${i}`);
+      const { description } = createCodeModeTool({
+        submit: tool({
+          inputSchema: jsonSchema({
+            type: 'object',
+            required,
+            properties: Object.fromEntries(
+              required.map(name => [name, property]),
+            ),
+          }),
+          execute: async () => ({}),
+        }),
+      });
+
+      expect(description.match(/field\d+: [^;]+;/g)).toEqual(
+        required.map(name => `${name}: ${expected};`),
+      );
+      expect(description.match(/"field\d+":"string"/g)).toHaveLength(
+        required.length,
+      );
+    },
+  );
+
+  it('shares the total visit limit across fields with separate expansion counts', () => {
+    const property = {
+      anyOf: Array.from({ length: 512 }, () => ({ const: 1 })),
+    };
     const { description } = createCodeModeTool({
-      submit: tool({
+      check: tool({
         inputSchema: jsonSchema({
           type: 'object',
-          required,
           properties: Object.fromEntries(
-            required.map(name => [name, { type: 'string' as const }]),
+            Array.from({ length: 40 }, (_, i) => [`field${i}`, property]),
           ),
         }),
         execute: async () => ({}),
       }),
     });
 
-    expect(description.match(/field\d+: string;/g)).toHaveLength(
-      required.length,
-    );
-    expect(description.match(/"field\d+":"string"/g)).toHaveLength(
-      required.length,
-    );
+    expect(description).toContain('field20?: 1;');
+    expect(description).toContain('field39?: unknown;');
+    expect(description).toContain('"field39":1');
   });
 
   it('bounds schema expansions across branches independently of example generation', () => {
