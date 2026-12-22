@@ -10,6 +10,7 @@ import {
   type HarnessV2FinishReason,
   type HarnessV2LogSubmissionEvent,
   type HarnessV2LogTurn,
+  type HarnessV2Metadata,
   type HarnessV2QuestionsToolOutput,
   type HarnessV2Reasoning,
   type HarnessV2ResponseFormat,
@@ -371,6 +372,13 @@ export type ClaudeCodeDriveOptions = {
   maxBudgetUsd?: number;
 
   /**
+   * Fallback model(s) to use if the primary `model` is overloaded or
+   * unavailable. Accepts a single model ID or a comma-separated list tried in
+   * order, re-trying the primary model at the start of each user turn.
+   */
+  fallbackModel?: string;
+
+  /**
    * Moves dynamic per-session sections out of the Claude Code system prompt.
    */
   excludeDynamicSections?: boolean;
@@ -438,6 +446,8 @@ export class ClaudeCodeDrive {
     | undefined;
 
   private readonly maxBudgetUsd: number | undefined;
+
+  private readonly fallbackModel: string | undefined;
 
   private readonly excludeDynamicSections: boolean | undefined;
 
@@ -562,6 +572,7 @@ export class ClaudeCodeDrive {
         ? { ...options.skillOverrides }
         : undefined;
     this.maxBudgetUsd = options.maxBudgetUsd;
+    this.fallbackModel = options.fallbackModel;
     this.excludeDynamicSections = options.excludeDynamicSections;
     this.agentProgressSummaries = options.agentProgressSummaries;
     this.forwardSubagentText = options.forwardSubagentText;
@@ -1022,6 +1033,9 @@ export class ClaudeCodeDrive {
         toolCallId: pendingTool.toolUseId,
         toolName: pendingTool.toolName,
         input: pendingTool.input,
+        ...(pendingTool.harnessMetadata != null && {
+          harnessMetadata: pendingTool.harnessMetadata,
+        }),
       });
       if (output.type === 'suspended') {
         this.suspended = true;
@@ -1217,6 +1231,8 @@ export class ClaudeCodeDrive {
       reasoning: settings.reasoning,
       warnings: reasoningWarnings,
     });
+    const subagentParentToolUseIds = new Map<string, string>();
+    const toolUseParentIds = new Map<string, string>();
     const claudeQuery = query({
       prompt: input,
       options: {
@@ -1290,6 +1306,9 @@ export class ClaudeCodeDrive {
                   mcp,
                   translator,
                   getStepToolUseCount: () => stepToolUseIds.size,
+                  resolveParentToolUseId: ({ agentId, toolUseId }) =>
+                    subagentParentToolUseIds.get(agentId) ??
+                    toolUseParentIds.get(toolUseId),
                 }),
               ],
               timeout: HOOK_TIMEOUT_SECONDS,
@@ -1319,6 +1338,7 @@ export class ClaudeCodeDrive {
         }),
         ...getModelOptions({
           model: settings.model,
+          fallbackModel: this.fallbackModel,
           agents: this.agents,
           authenticationMode: authentication.mode,
           deniedDeferredTool: options.deniedDeferredTool,
@@ -1368,6 +1388,41 @@ export class ClaudeCodeDrive {
         this.trackSteer({ message });
         this.trackBackgroundTasks({ message });
         await this.recordSessionId({ turnKey, message });
+        if (
+          message.type === 'system' &&
+          message.subtype === 'task_started' &&
+          message.tool_use_id != null
+        ) {
+          recordParentToolUseId({
+            map: subagentParentToolUseIds,
+            key: message.task_id,
+            parentToolUseId: message.tool_use_id,
+          });
+        } else if (
+          message.type === 'assistant' &&
+          message.parent_tool_use_id != null
+        ) {
+          for (const block of message.message.content) {
+            if (block.type === 'tool_use') {
+              recordParentToolUseId({
+                map: toolUseParentIds,
+                key: block.id,
+                parentToolUseId: message.parent_tool_use_id,
+              });
+            }
+          }
+        } else if (
+          message.type === 'stream_event' &&
+          message.parent_tool_use_id != null &&
+          message.event.type === 'content_block_start' &&
+          message.event.content_block.type === 'tool_use'
+        ) {
+          recordParentToolUseId({
+            map: toolUseParentIds,
+            key: message.event.content_block.id,
+            parentToolUseId: message.parent_tool_use_id,
+          });
+        }
         if (
           message.type === 'assistant' &&
           message.parent_tool_use_id == null
@@ -1642,6 +1697,10 @@ export class ClaudeCodeDrive {
     mcp?: TurnMcp;
     translator: ClaudeCodeStreamPartTranslator;
     getStepToolUseCount: () => number;
+    resolveParentToolUseId: (call: {
+      agentId: string;
+      toolUseId: string;
+    }) => string | undefined;
   }): HookCallback {
     return async input => {
       const {
@@ -1654,12 +1713,22 @@ export class ClaudeCodeDrive {
         return allow();
       }
       const toolInput = (tool_input ?? {}) as JSONValue;
+      const harnessMetadata =
+        agentId == null
+          ? undefined
+          : toSubagentHarnessMetadata({
+              parentToolUseId: options.resolveParentToolUseId({
+                agentId,
+                toolUseId,
+              }),
+            });
       if (agentId != null) {
         this.context.unsafeEmit(
           options.translator.toolCall({
             toolCallId: toolUseId,
             claudeToolName,
             input: tool_input,
+            ...(harnessMetadata != null && { harnessMetadata }),
           }),
         );
       }
@@ -1674,6 +1743,7 @@ export class ClaudeCodeDrive {
             toolUseId,
             toolName: hostToolName,
             input: toolInput,
+            ...(harnessMetadata != null && { harnessMetadata }),
           },
         });
         this.runningHostToolUseIds.add(toolUseId);
@@ -1681,6 +1751,7 @@ export class ClaudeCodeDrive {
           toolCallId: toolUseId,
           toolName: hostToolName,
           input: toolInput,
+          ...(harnessMetadata != null && { harnessMetadata }),
         });
         if (output.type === 'suspended') {
           await this.suspendForHostTool({
@@ -1688,6 +1759,7 @@ export class ClaudeCodeDrive {
             toolUseId,
             toolName: hostToolName,
             input: toolInput,
+            ...(harnessMetadata != null && { harnessMetadata }),
           });
           return deny(PENDING_TOOL_REASON);
         }
@@ -1721,6 +1793,7 @@ export class ClaudeCodeDrive {
           toolCallId: toolUseId,
           toolName: claudeToolName,
           input: toolInput,
+          ...(harnessMetadata != null && { harnessMetadata }),
           execute: ({ abortSignal }) =>
             runtime.callTool({ ...mcpTool, input: toolInput, abortSignal }),
         });
@@ -1790,6 +1863,7 @@ export class ClaudeCodeDrive {
         toolName: claudeToolName,
         input: toolInput,
         canSuspend: agentId == null && options.getStepToolUseCount() <= 1,
+        ...(harnessMetadata != null && { harnessMetadata }),
       });
       switch (gate.type) {
         case 'approved':
@@ -1952,6 +2026,7 @@ export class ClaudeCodeDrive {
     toolUseId: string;
     toolName: string;
     input: JSONValue;
+    harnessMetadata?: HarnessV2Metadata;
   }): Promise<void> {
     this.suspended = true;
     this.waitingForHostTools = true;
@@ -2518,11 +2593,68 @@ type PendingTool = {
   input: JSONValue;
 
   /**
+   * Optional harness metadata captured when the call started (for example,
+   * the parent tool use ID of a subagent call).
+   */
+  harnessMetadata?: HarnessV2Metadata;
+
+  /**
    * Whether the call waited for approval, rather than being cut off by a
    * drive that stopped.
    */
   waited: boolean;
 };
+
+/**
+ * Maximum number of entries retained in each per-query subagent parent-ID map.
+ */
+const MAX_PARENT_TOOL_USE_ID_ENTRIES = 1024;
+
+/**
+ * Maximum character length accepted for subagent task or tool-use identifiers
+ * cached from sandbox stdout.
+ */
+const MAX_PARENT_TOOL_USE_ID_LENGTH = 256;
+
+/**
+ * Records a subagent or tool-use parent mapping within strict entry-count and
+ * identifier-length bounds so untrusted sandbox stdout cannot grow host memory
+ * without limit.
+ */
+function recordParentToolUseId(options: {
+  map: Map<string, string>;
+  key: string;
+  parentToolUseId: string;
+}): void {
+  const { map, key, parentToolUseId } = options;
+  if (
+    key.length > MAX_PARENT_TOOL_USE_ID_LENGTH ||
+    parentToolUseId.length > MAX_PARENT_TOOL_USE_ID_LENGTH
+  ) {
+    return;
+  }
+  if (map.has(key)) {
+    map.delete(key);
+  } else if (map.size >= MAX_PARENT_TOOL_USE_ID_ENTRIES) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey !== undefined) {
+      map.delete(oldestKey);
+    }
+  }
+  map.set(key, parentToolUseId);
+}
+
+/**
+ * Builds harness metadata carrying the spawning parent tool use ID for a
+ * subagent tool call, or returns `undefined` when none is known.
+ */
+function toSubagentHarnessMetadata(options: {
+  parentToolUseId?: string;
+}): HarnessV2Metadata | undefined {
+  return options.parentToolUseId == null
+    ? undefined
+    : { claudeCode: { parentToolUseId: options.parentToolUseId } };
+}
 
 /**
  * Describes the outcome of a call that waited for approval or a client-side
@@ -2671,26 +2803,27 @@ function cloneAgentDefinitions(
 }
 
 /**
- * Resolves a model ID for Claude Code, leaving non-`anthropic/` values (such as
- * aliases `'inherit'`, `'sonnet'`, `'opus'`, `'haiku'`) untouched and populating
- * `modelOverrides` when AI Gateway uses dotted Anthropic model IDs.
+ * Normalizes a single model ID for Claude Code. With AI Gateway, keeps the
+ * gateway's `anthropic/...` slug and records a `modelOverrides` entry mapping
+ * its dashed form back to the slug. With other authentication modes, strips the
+ * `anthropic/` prefix and replaces dots with dashes. Non-`anthropic/` values
+ * (such as aliases `'inherit'`, `'sonnet'`, `'opus'`, `'haiku'`) are returned
+ * untouched.
  */
-function resolveModelId(options: {
+function normalizeModelId(options: {
   model: string;
   authenticationMode: HarnessV2AuthenticationMode;
   modelOverrides: Record<string, string>;
 }): string {
   const { model, authenticationMode, modelOverrides } = options;
-  if (!model.startsWith('anthropic/')) {
-    return model;
-  }
+  if (!model.startsWith('anthropic/')) return model;
 
   const id = model.slice('anthropic/'.length);
   const dashed = id.replace(/\./g, '-');
   if (authenticationMode !== 'ai-gateway') {
     return dashed;
   }
-  if (dashed !== id) {
+  if (dashed !== id && !Object.hasOwn(modelOverrides, dashed)) {
     modelOverrides[dashed] = model;
   }
   return model;
@@ -2703,6 +2836,7 @@ function resolveModelId(options: {
  */
 function getModelOptions(options: {
   model?: string;
+  fallbackModel?: string;
   agents?: Readonly<Record<string, ClaudeCodeAgentDefinition>>;
   authenticationMode: HarnessV2AuthenticationMode;
   deniedDeferredTool?: { toolUseId: string; reason: string };
@@ -2711,11 +2845,13 @@ function getModelOptions(options: {
   >;
 }): {
   model?: string;
+  fallbackModel?: string;
   agents?: Record<string, AgentDefinition>;
   settings: ClaudeCodeSettings;
 } {
   const {
     model,
+    fallbackModel,
     agents,
     authenticationMode,
     deniedDeferredTool,
@@ -2755,19 +2891,44 @@ function getModelOptions(options: {
       ],
     };
   }
-
   const modelOverrides: Record<string, string> = Object.create(null);
+  const result: {
+    model?: string;
+    fallbackModel?: string;
+    agents?: Record<string, AgentDefinition>;
+    settings: ClaudeCodeSettings;
+  } = { settings };
 
-  const resolvedModel =
-    model != null
-      ? resolveModelId({ model, authenticationMode, modelOverrides })
-      : undefined;
+  if (model != null) {
+    result.model = normalizeModelId({
+      model,
+      authenticationMode,
+      modelOverrides,
+    });
+  }
 
-  let resolvedAgents: Record<string, AgentDefinition> | undefined;
+  if (fallbackModel != null) {
+    const normalizedFallbacks = fallbackModel
+      .split(',')
+      .map(entry => entry.trim())
+      .filter(entry => entry.length > 0)
+      .map(entry =>
+        normalizeModelId({
+          model: entry,
+          authenticationMode,
+          modelOverrides,
+        }),
+      );
+    if (normalizedFallbacks.length > 0) {
+      result.fallbackModel = normalizedFallbacks.join(',');
+    }
+  }
+
   if (agents != null) {
     const entries = Object.entries(agents);
     if (entries.length > 0) {
-      resolvedAgents = Object.create(null) as Record<string, AgentDefinition>;
+      const resolvedAgents: Record<string, AgentDefinition> =
+        Object.create(null);
       for (const [name, definition] of entries) {
         const agent: AgentDefinition = {
           description: definition.description,
@@ -2780,7 +2941,7 @@ function getModelOptions(options: {
           agent.disallowedTools = [...definition.disallowedTools];
         }
         if (definition.model !== undefined) {
-          agent.model = resolveModelId({
+          agent.model = normalizeModelId({
             model: definition.model,
             authenticationMode,
             modelOverrides,
@@ -2797,6 +2958,7 @@ function getModelOptions(options: {
         }
         resolvedAgents[name] = agent;
       }
+      result.agents = resolvedAgents;
     }
   }
 
@@ -2804,17 +2966,6 @@ function getModelOptions(options: {
     settings.modelOverrides = modelOverrides;
   }
 
-  const result: {
-    model?: string;
-    agents?: Record<string, AgentDefinition>;
-    settings: ClaudeCodeSettings;
-  } = { settings };
-  if (resolvedModel !== undefined) {
-    result.model = resolvedModel;
-  }
-  if (resolvedAgents !== undefined) {
-    result.agents = resolvedAgents;
-  }
   return result;
 }
 

@@ -1,36 +1,11 @@
 import type {
-  HarnessV2Metadata,
   HarnessV2StreamPart,
   HarnessV2ToolCall,
   HarnessV2ToolInputDelta,
   HarnessV2ToolInputEnd,
   HarnessV2ToolInputStart,
 } from '@ai-sdk/harness';
-import type { JSONObject } from '@ai-sdk/provider';
 import type { TextStreamPart, ToolSet } from 'ai';
-
-/**
- * Narrows provider metadata to the JSON object map expected on tool stream parts.
- */
-function toProviderMetadata(
-  value: unknown,
-): Record<string, JSONObject> | undefined {
-  if (value == null || typeof value !== 'object') {
-    return undefined;
-  }
-  return value as Record<string, JSONObject>;
-}
-
-/**
- * Narrows provider metadata to the `HarnessV2Metadata` shape expected on text
- * and reasoning stream parts.
- */
-function toHarnessMetadata(value: unknown): HarnessV2Metadata | undefined {
-  if (value == null || typeof value !== 'object') {
-    return undefined;
-  }
-  return value as HarnessV2Metadata;
-}
 
 /**
  * Translates one AI SDK `TextStreamPart` from `ToolLoopAgent.stream().fullStream`
@@ -62,9 +37,8 @@ export function translateAiSdkStreamPart(options: {
         type: 'text-start',
         id: part.id,
       };
-      const harnessMetadata = toHarnessMetadata(part.providerMetadata);
-      if (harnessMetadata !== undefined) {
-        translated.harnessMetadata = harnessMetadata;
+      if (part.providerMetadata !== undefined) {
+        translated.harnessMetadata = part.providerMetadata;
       }
       return translated;
     }
@@ -74,9 +48,8 @@ export function translateAiSdkStreamPart(options: {
         id: part.id,
         delta: part.text,
       };
-      const harnessMetadata = toHarnessMetadata(part.providerMetadata);
-      if (harnessMetadata !== undefined) {
-        translated.harnessMetadata = harnessMetadata;
+      if (part.providerMetadata !== undefined) {
+        translated.harnessMetadata = part.providerMetadata;
       }
       return translated;
     }
@@ -85,9 +58,8 @@ export function translateAiSdkStreamPart(options: {
         type: 'text-end',
         id: part.id,
       };
-      const harnessMetadata = toHarnessMetadata(part.providerMetadata);
-      if (harnessMetadata !== undefined) {
-        translated.harnessMetadata = harnessMetadata;
+      if (part.providerMetadata !== undefined) {
+        translated.harnessMetadata = part.providerMetadata;
       }
       return translated;
     }
@@ -99,9 +71,8 @@ export function translateAiSdkStreamPart(options: {
         type: 'reasoning-start',
         id: part.id,
       };
-      const harnessMetadata = toHarnessMetadata(part.providerMetadata);
-      if (harnessMetadata !== undefined) {
-        translated.harnessMetadata = harnessMetadata;
+      if (part.providerMetadata !== undefined) {
+        translated.harnessMetadata = part.providerMetadata;
       }
       return translated;
     }
@@ -114,9 +85,8 @@ export function translateAiSdkStreamPart(options: {
         id: part.id,
         delta: part.text,
       };
-      const harnessMetadata = toHarnessMetadata(part.providerMetadata);
-      if (harnessMetadata !== undefined) {
-        translated.harnessMetadata = harnessMetadata;
+      if (part.providerMetadata !== undefined) {
+        translated.harnessMetadata = part.providerMetadata;
       }
       return translated;
     }
@@ -128,9 +98,8 @@ export function translateAiSdkStreamPart(options: {
         type: 'reasoning-end',
         id: part.id,
       };
-      const harnessMetadata = toHarnessMetadata(part.providerMetadata);
-      if (harnessMetadata !== undefined) {
-        translated.harnessMetadata = harnessMetadata;
+      if (part.providerMetadata !== undefined) {
+        translated.harnessMetadata = part.providerMetadata;
       }
       return translated;
     }
@@ -149,9 +118,8 @@ export function translateAiSdkStreamPart(options: {
       if (part.title !== undefined) {
         translated.title = part.title;
       }
-      const providerMetadata = toProviderMetadata(part.providerMetadata);
-      if (providerMetadata !== undefined) {
-        translated.providerMetadata = providerMetadata;
+      if (part.providerMetadata !== undefined) {
+        translated.harnessMetadata = part.providerMetadata;
       }
       return translated;
     }
@@ -161,9 +129,8 @@ export function translateAiSdkStreamPart(options: {
         id: part.id,
         delta: part.delta,
       };
-      const providerMetadata = toProviderMetadata(part.providerMetadata);
-      if (providerMetadata !== undefined) {
-        translated.providerMetadata = providerMetadata;
+      if (part.providerMetadata !== undefined) {
+        translated.harnessMetadata = part.providerMetadata;
       }
       return translated;
     }
@@ -172,9 +139,8 @@ export function translateAiSdkStreamPart(options: {
         type: 'tool-input-end',
         id: part.id,
       };
-      const providerMetadata = toProviderMetadata(part.providerMetadata);
-      if (providerMetadata !== undefined) {
-        translated.providerMetadata = providerMetadata;
+      if (part.providerMetadata !== undefined) {
+        translated.harnessMetadata = part.providerMetadata;
       }
       return translated;
     }
@@ -191,9 +157,8 @@ export function translateAiSdkStreamPart(options: {
       if (isMcpTool(part.toolName) || part.dynamic === true) {
         translated.dynamic = true;
       }
-      const providerMetadata = toProviderMetadata(part.providerMetadata);
-      if (providerMetadata !== undefined) {
-        translated.providerMetadata = providerMetadata;
+      if (part.providerMetadata !== undefined) {
+        translated.harnessMetadata = part.providerMetadata;
       }
       return translated;
     }

@@ -36,6 +36,7 @@ describe('createClaudeCode types', () => {
       additionalDirectories: ['/legacy'],
       skillOverrides: { init: 'off', review: 'name-only' },
       maxBudgetUsd: 2.5,
+      fallbackModel: 'anthropic/claude-sonnet-4.6',
       excludeDynamicSections: true,
       agentProgressSummaries: true,
       forwardSubagentText: true,
@@ -46,6 +47,12 @@ describe('createClaudeCode types', () => {
     expectTypeOf<ClaudeCodeHarnessSettings['backgroundTasks']>().toEqualTypeOf<
       boolean | undefined
     >();
+    expectTypeOf<ClaudeCodeHarnessSettings['fallbackModel']>().toEqualTypeOf<
+      string | undefined
+    >();
+
+    // @ts-expect-error - fallbackModel must be a string
+    createClaudeCode({ fallbackModel: ['claude-sonnet-4-6'] });
 
     // @ts-expect-error - backgroundTasks must be a boolean
     createClaudeCode({ backgroundTasks: 'true' });
