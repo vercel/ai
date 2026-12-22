@@ -1543,6 +1543,47 @@ describe('doStream', () => {
     }
   });
 
+  it('pairs timestamps with their commit after a timestamp-only commit', async () => {
+    const result = await createElevenLabs({
+      apiKey: 'test-api-key',
+      webSocket: MockWebSocket,
+    }).transcription('scribe_v2_realtime').doStream!({
+      audio: convertArrayToReadableStream([new Uint8Array([1])]),
+      inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
+      providerOptions: {
+        elevenlabs: { streaming: { includeTimestamps: true } },
+      },
+    });
+
+    const partsPromise = convertReadableStreamToArray(result.stream);
+    const ws = MockWebSocket.instances[0];
+    ws.open();
+    ws.message({ message_type: 'session_started', session_id: 'session-1' });
+    await flush();
+    ws.message({
+      message_type: 'committed_transcript_with_timestamps',
+      text: 'Hello.',
+      words: [{ text: 'Hello.', start: 0, end: 0.4, type: 'word' }],
+    });
+    ws.message({ message_type: 'committed_transcript', text: 'Goodbye.' });
+    ws.message({
+      message_type: 'committed_transcript_with_timestamps',
+      text: 'Goodbye.',
+      words: [{ text: 'Goodbye.', start: 1, end: 1.4, type: 'word' }],
+    });
+
+    const parts = await partsPromise;
+    expect(
+      parts
+        .filter(part => part.type === 'transcript-final')
+        .map(part => part.text),
+    ).toEqual(['Hello.', 'Goodbye.']);
+    expect(parts.at(-1)).toMatchObject({
+      type: 'finish',
+      text: 'Hello. Goodbye.',
+    });
+  });
+
   it('drains commits received after the input ends and correlates partial IDs', async () => {
     const result = await createElevenLabs({
       apiKey: 'test-api-key',

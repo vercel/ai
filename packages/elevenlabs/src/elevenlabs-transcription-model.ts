@@ -540,6 +540,8 @@ function createElevenLabsRealtimeTranscriptionStream({
       let committedEventsAtEndOfInput = 0;
       let finalCommitEventCount: number | undefined;
       let timestampedCommitCount = 0;
+      // committed_transcript events still waiting for their timestamped event.
+      let unpairedCommitCount = 0;
       const expectDetailedCommit =
         includeTimestamps || includeLanguageDetection;
       const finalSegments: Array<{
@@ -813,6 +815,7 @@ function createElevenLabsRealtimeTranscriptionStream({
             case 'final_transcript':
             case 'committed_transcript': {
               committedEventCount++;
+              unpairedCommitCount++;
               const text = (raw.text ?? '').trim();
               const id = `${sessionId ?? 'session'}:${segmentIndex}`;
 
@@ -870,11 +873,9 @@ function createElevenLabsRealtimeTranscriptionStream({
 
               // Normally this is paired with the preceding committed_transcript.
               // Still handle a timestamp-only server response defensively.
-              // Counted by commits, since empty commits add no final text.
-              if (
-                committedEventCount <= timestampedCommitCount &&
-                text.length > 0
-              ) {
+              const pairedWithCommit = unpairedCommitCount > 0;
+              if (pairedWithCommit) unpairedCommitCount--;
+              if (!pairedWithCommit && text.length > 0) {
                 const id = `${sessionId ?? 'session'}:${segmentIndex++}`;
                 // Entity, redacted, and edited events follow this commit too.
                 nonEmptyCommittedEventCount++;
