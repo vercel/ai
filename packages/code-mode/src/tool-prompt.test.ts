@@ -286,6 +286,25 @@ return { accepted: result.accepted };
     );
   });
 
+  it.each(['anyOf', 'oneOf'] as const)(
+    'keeps a closed object in %s from inheriting parent properties',
+    keyword => {
+      const { description } = createCodeModeTool({
+        lookup: tool({
+          inputSchema: jsonSchema({
+            type: 'object',
+            properties: { id: { type: 'string' } },
+            [keyword]: [{ type: 'object', additionalProperties: false }],
+          }),
+          execute: async () => ({}),
+        }),
+      });
+
+      expect(description).toContain('lookup: (input: {})');
+      expect(description).toContain('tools.lookup({})');
+    },
+  );
+
   it('keeps alternatives that define their own types alongside parent properties', () => {
     const { description } = createCodeModeTool({
       lookup: tool({

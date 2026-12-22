@@ -311,7 +311,9 @@ function areObjectConstraints(
         (branch.type === undefined || branch.type === 'object') &&
         branch.$ref === undefined &&
         branch.properties === undefined &&
-        !isRecord(branch.additionalProperties) &&
+        // A closed branch only allows properties declared in that branch.
+        (branch.additionalProperties === undefined ||
+          branch.additionalProperties === true) &&
         branch.items === undefined &&
         branch.const === undefined &&
         branch.enum === undefined &&
