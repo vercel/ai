@@ -1171,4 +1171,37 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'neurophic',
+    name: 'Neurophic',
+    description:
+      'Give agents adaptive long-term memory for each user. Neurophic learns and updates with every interaction. Tools to remember what users say and recall it later.',
+    packageName: '@neurophic/ai-sdk',
+    tags: ['memory', 'semantic-search'],
+    apiKeyEnvName: 'NEUROPHIC_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add @neurophic/ai-sdk neurophic',
+      npm: 'npm install @neurophic/ai-sdk neurophic',
+      yarn: 'yarn add @neurophic/ai-sdk neurophic',
+      bun: 'bun add @neurophic/ai-sdk neurophic',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { createTools } from '@neurophic/ai-sdk';
+import { Neurophic } from 'neurophic';
+
+const client = new Neurophic({ apiKey: process.env.NEUROPHIC_API_KEY });
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  prompt: 'Remember that my favorite editor is Neovim.',
+  tools: createTools({ client, identifier: 'user-123' }),
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl: 'https://neurophic.ai/docs/integrations/ai-sdk',
+    apiKeyUrl: 'https://console.neurophic.ai',
+    websiteUrl: 'https://neurophic.ai',
+    npmUrl: 'https://www.npmjs.com/package/@neurophic/ai-sdk',
+  },
 ];
