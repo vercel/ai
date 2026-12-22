@@ -24,6 +24,7 @@ import {
   type HarnessV2QuestionsToolOutput,
 } from '../../v2/harness-v2-questions-tool';
 import type { HarnessV2StreamPart } from '../../v2/harness-v2-stream-part';
+import type { HarnessV2ProviderOptions } from '../../v2/harness-v2-turn-settings';
 import type { HarnessAgentSettings } from '../harness-agent-settings';
 import { Output } from 'ai';
 import { describe, expect, test, vi } from 'vitest';
@@ -6439,6 +6440,122 @@ describe('HarnessAgent v2 activeTools and inactiveTools', () => {
         },
       ],
     ]);
+  });
+
+  test('forwards and clones tool providerOptions onto HarnessV2ToolSpec regardless of capabilities.providerOptions', async () => {
+    const observedTools: Array<
+      ReadonlyArray<{
+        name: string;
+        providerOptions?: HarnessV2ProviderOptions;
+      }>
+    > = [];
+
+    const toolOptionsHarness: HarnessV2 = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'tool-options-harness',
+      capabilities: {
+        vision: false,
+        steering: false,
+        structuredOutput: false,
+        manualCompaction: false,
+        browserRuntime: false,
+        builtinToolFiltering: false,
+        providerOptions: false,
+      },
+      builtinTools: {},
+      async drive({ context }) {
+        const prompt = context.log
+          .getUndeliveredSubmissions()
+          .find(submission => submission.data.type === 'prompt');
+        if (prompt == null || prompt.data.type !== 'prompt') return;
+        observedTools.push(
+          prompt.data.settings.activeTools.map(spec => ({
+            name: spec.name,
+            ...(Object.hasOwn(spec, 'providerOptions') && {
+              providerOptions: spec.providerOptions,
+            }),
+          })),
+        );
+        await context.effect({
+          key: `model:${prompt.id}`,
+          name: 'model',
+          replay: 'safe',
+          input: null,
+          deliveredSubmissionIds: [prompt.id],
+          fn: async () => 'ok',
+        });
+        await context.finishStep({ stepNumber: 0, finishReason, usage });
+        await context.finishTurn({ finishReason, totalUsage: usage });
+      },
+    };
+
+    const claudeCodeOptions = { endTurn: true };
+    const agent = new HarnessAgent({
+      harness: toolOptionsHarness,
+      world: new InMemoryWorld(),
+      getSandboxSession,
+      tools: {
+        handoff: tool({
+          description: 'Hands off control.',
+          inputSchema: z.object({}),
+          providerOptions: { claudeCode: claudeCodeOptions },
+          execute: async () => 'ok',
+        }),
+        emptyOptions: tool({
+          description: 'Tool with empty providerOptions.',
+          inputSchema: z.object({}),
+          providerOptions: {},
+          execute: async () => 'ok',
+        }),
+        plainTool: tool({
+          description: 'Plain tool.',
+          inputSchema: z.object({}),
+          execute: async () => 'ok',
+        }),
+      },
+    });
+
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+    await agent.generate({ session, prompt: 'test tool providerOptions' });
+    claudeCodeOptions.endTurn = false;
+
+    expect(observedTools).toEqual([
+      [
+        {
+          name: 'handoff',
+          providerOptions: { claudeCode: { endTurn: true } },
+        },
+        {
+          name: 'emptyOptions',
+        },
+        {
+          name: 'plainTool',
+        },
+      ],
+    ]);
+  });
+
+  test('rejects invalid non-object tool providerOptions', async () => {
+    const agent = new HarnessAgent({
+      harness: createFakeHarness(),
+      world: new InMemoryWorld(),
+      getSandboxSession,
+      tools: {
+        badTool: tool({
+          description: 'Bad tool.',
+          inputSchema: z.object({}),
+          providerOptions: { claudeCode: 'invalid' as never },
+          execute: async () => 'ok',
+        }),
+      },
+    });
+
+    const session = await agent.createSession({ sandboxId: 'sandbox-1' });
+    await expect(
+      agent.generate({ session, prompt: 'test bad tool providerOptions' }),
+    ).rejects.toThrow(
+      "HarnessAgent: tool 'badTool' `providerOptions.claudeCode` must be an object.",
+    );
   });
 
   test('supports per-turn activeTools and inactiveTools overrides in prepareCall', async () => {

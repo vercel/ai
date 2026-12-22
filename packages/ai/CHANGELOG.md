@@ -1,5 +1,15 @@
 # ai
 
+## 7.1.18
+
+### Patch Changes
+
+- b76cfed: feat(gateway): add `verifyGatewayWebhook` helper and `GatewayWebhookVerificationError` for verifying and parsing AI Gateway completion webhooks
+- f1338f1: fix(ai): prevent `elementStream` from skipping array elements after a `reset-step` event
+- c3e7b1f: fix(ai): fully support `reset-step` stream part in `TextStreamPart` and `toUIMessageChunk` / `toUIMessageStream`
+- Updated dependencies [b76cfed]
+  - @ai-sdk/gateway@4.0.179
+
 ## 7.1.17
 
 ### Patch Changes

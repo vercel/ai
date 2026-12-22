@@ -1,5 +1,14 @@
 # @ai-sdk/tool-web-fetch
 
+## 2.0.18
+
+### Patch Changes
+
+- Updated dependencies [b76cfed]
+- Updated dependencies [f1338f1]
+- Updated dependencies [c3e7b1f]
+  - ai@7.1.18
+
 ## 2.0.17
 
 ### Patch Changes

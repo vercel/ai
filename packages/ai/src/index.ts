@@ -5,9 +5,16 @@ import './global';
 export {
   createGateway,
   gateway,
+  GatewayWebhookVerificationError,
+  verifyGatewayWebhook,
   type GatewayAsyncJobMetadata,
+  type GatewayBatchWebhookEvent,
   type GatewayModelId,
   type GatewayProviderMetadata,
+  type GatewayVideoWebhookEvent,
+  type GatewayWebhookError,
+  type GatewayWebhookEvent,
+  type VerifyGatewayWebhookOptions,
 } from '@ai-sdk/gateway';
 export {
   asSchema,

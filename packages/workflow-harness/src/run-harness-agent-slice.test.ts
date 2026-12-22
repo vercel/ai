@@ -522,6 +522,65 @@ describe('runHarnessAgentTimeSlice', () => {
     expect(isClosed()).toBe(false);
   });
 
+  test.each([
+    { attachSeconds: 60, startSeconds: 0, suspendedAfterSeconds: 100 },
+    { attachSeconds: 60, startSeconds: 60, suspendedAfterSeconds: 120 },
+  ])(
+    'counts $attachSeconds s of attaching and $startSeconds s of starting the turn against a 100-second budget',
+    async ({ attachSeconds, startSeconds, suspendedAfterSeconds }) => {
+      vi.useFakeTimers();
+      try {
+        const session = fakeSession({ unfinishedTurn: true });
+        const { result, closeForSuspend } = streamResult({
+          chunks: [{ type: 'start' }],
+          blockAfter: true,
+        });
+        const suspend = session.suspendTurn;
+        session.suspendTurn = async () => {
+          closeForSuspend();
+          return suspend();
+        };
+        const wait = (seconds: number) =>
+          new Promise(resolve => setTimeout(resolve, seconds * 1000));
+        const agent: HarnessWorkflowAgent = {
+          createSession: vi.fn(async () => {
+            await wait(attachSeconds);
+            return session;
+          }),
+          stream: vi.fn(async () => {
+            await wait(startSeconds);
+            return result;
+          }),
+          continueStream: vi.fn(async () => result),
+        };
+
+        const { writable } = collectingWritable();
+        const runPromise = runHarnessAgentTimeSlice({
+          agent,
+          sandboxSession,
+          state: createHarnessWorkflowState({
+            prompt: 'hi',
+            sessionId: 'ses_1',
+          }),
+          timeSliceSeconds: 100,
+          writable,
+        });
+
+        await vi.advanceTimersByTimeAsync(suspendedAfterSeconds * 1000 - 1);
+        expect(session.suspendCalls).toBe(0);
+        // A budget that is already spent suspends on the next timer tick.
+        await vi.advanceTimersByTimeAsync(2);
+        expect(session.suspendCalls).toBe(1);
+
+        const next = await runPromise;
+        expect(next.status).toBe('ready_for_next_step');
+        expect(next.continueFrom).toEqual(continueState('suspended'));
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
   test('finishes normally when the turn completes before the time-slice deadline while the stream remains open', async () => {
     vi.useFakeTimers();
     try {

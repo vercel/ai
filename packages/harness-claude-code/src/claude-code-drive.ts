@@ -32,7 +32,10 @@ import {
   type HarnessReasoningLevelV2,
 } from '@ai-sdk/harness/utils';
 import type { JSONValue } from '@ai-sdk/provider';
-import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
+import type {
+  Experimental_SandboxSession as SandboxSession,
+  UserModelMessage,
+} from '@ai-sdk/provider-utils';
 import {
   query,
   type EffortLevel,
@@ -57,10 +60,14 @@ import {
   toHarnessQuestionsInput,
   type ClaudeCodeQuestionResult,
 } from './claude-code-question-tool';
-import { isClaudeCodeBuiltinToolName } from './claude-code-builtin-tools';
+import {
+  CLAUDE_CODE_DISABLED_BUILTIN_TOOLS,
+  isClaudeCodeBuiltinToolName,
+} from './claude-code-builtin-tools';
 import {
   createToolServer,
   fromClaudeCodeHostToolName,
+  getEndTurnHostToolNames,
   HOST_TOOL_SERVER_NAME,
   HostToolResults,
   toCallToolResult,
@@ -113,6 +120,21 @@ const PENDING_TOOL_EVENT_TYPE = 'harness:claude-code-pending-tool';
  * outcome of a pending tool call.
  */
 const PENDING_TOOL_DONE_EVENT_TYPE = 'harness:claude-code-pending-tool-done';
+
+/**
+ * Type of the adapter event that records resolved host tool outcomes from a
+ * turn that ended immediately on approval resume, so the next turn resuming
+ * the same Claude Code session can deliver them.
+ */
+const UNDELIVERED_TOOL_OUTCOME_EVENT_TYPE =
+  'harness:claude-code-undelivered-tool-outcome';
+
+/**
+ * Type of the adapter event that records that Claude Code received an
+ * undelivered host tool outcome on a subsequent turn.
+ */
+const UNDELIVERED_TOOL_OUTCOME_DONE_EVENT_TYPE =
+  'harness:claude-code-undelivered-tool-outcome-done';
 
 /**
  * Type of the adapter event that records a call of one of the app's own tools
@@ -205,6 +227,49 @@ const DEFERRED_TOOL_EVENT_TYPE = 'harness:claude-code-deferred-tool';
  * resumed in a later drive.
  */
 const DEFERRED_TOOL_DONE_EVENT_TYPE = 'harness:claude-code-deferred-tool-done';
+
+/**
+ * Type of the adapter event that records live non-ambient background tasks
+ * that were terminated when a Claude Code query closed.
+ */
+const BACKGROUND_TASKS_KILLED_EVENT_TYPE =
+  'harness:claude-code-background-tasks-killed';
+
+/**
+ * Snapshot of a live non-ambient background task reported by Claude Code's
+ * `background_tasks_changed` system message.
+ */
+type LiveBackgroundTask = {
+  /**
+   * Identifier of the background task.
+   */
+  taskId: string;
+
+  /**
+   * Kind of background task (e.g. `local_bash`, `local_agent`).
+   */
+  taskType: string;
+
+  /**
+   * Human-readable description of the background task.
+   */
+  description: string;
+
+  /**
+   * Subagent type when the task is a `local_agent`.
+   */
+  subagentType?: string;
+
+  /**
+   * Identifier of the parent task that launched this task, if any.
+   */
+  parentTaskId?: string;
+
+  /**
+   * Identifier of the specific run of this task, if provided.
+   */
+  runId?: string;
+};
 
 /**
  * Result Claude Code gets for a call of a subagent that waits for approval,
@@ -320,6 +385,12 @@ export type ClaudeCodeDriveOptions = {
   forwardSubagentText?: boolean;
 
   /**
+   * Enables Claude Code background tasks and keeps the drive open while
+   * non-ambient background tasks are running. Defaults to `false`.
+   */
+  backgroundTasks?: boolean;
+
+  /**
    * Additional environment variables for the sandbox `claude` process.
    */
   env?: Readonly<Record<string, string>>;
@@ -368,6 +439,8 @@ export class ClaudeCodeDrive {
 
   private readonly forwardSubagentText: boolean | undefined;
 
+  private readonly backgroundTasks: boolean;
+
   private readonly env: Readonly<Record<string, string>> | undefined;
 
   /**
@@ -385,6 +458,12 @@ export class ClaudeCodeDrive {
   private query: Query | undefined;
 
   private process: SpawnedProcess | undefined;
+
+  private currentTurnKey: string | undefined;
+
+  private liveBackgroundTasks: LiveBackgroundTask[] = [];
+
+  private killedTasksReport: Promise<void> = Promise.resolve();
 
   /**
    * Whether a call of one of the app's own tools waits for approval, so that
@@ -476,6 +555,7 @@ export class ClaudeCodeDrive {
     this.excludeDynamicSections = options.excludeDynamicSections;
     this.agentProgressSummaries = options.agentProgressSummaries;
     this.forwardSubagentText = options.forwardSubagentText;
+    this.backgroundTasks = options.backgroundTasks === true;
     this.env = options.env != null ? { ...options.env } : undefined;
   }
 
@@ -530,11 +610,103 @@ export class ClaudeCodeDrive {
    * Ends the running query and its input.
    */
   private closeQuery(): void {
+    void this.reportKilledBackgroundTasks();
     this.input?.close();
     this.input = undefined;
     this.queryAbortController.abort();
     this.query?.close();
     this.query = undefined;
+  }
+
+  /**
+   * Reason the current query closed before live background tasks drained.
+   */
+  private getTeardownReason():
+    | 'yielded'
+    | 'cancelled'
+    | 'suspended'
+    | 'closed' {
+    if (this.context.yieldAbortSignal.aborted) return 'yielded';
+    if (this.cancelled) return 'cancelled';
+    if (this.suspended) return 'suspended';
+    return 'closed';
+  }
+
+  /**
+   * Reports live non-ambient background tasks that are being terminated by
+   * query teardown so callers and durable logs observe the loss instead of
+   * silently dropping them. Clears the live set first so repeated teardown
+   * calls emit at most once. Skips reporting when `stopAbortSignal` is already
+   * aborted because the engine fences stream and log writes for a stopped
+   * drive.
+   */
+  private reportKilledBackgroundTasks(): Promise<void> {
+    if (this.liveBackgroundTasks.length === 0) {
+      return this.killedTasksReport;
+    }
+    const killedTasks = this.liveBackgroundTasks;
+    this.liveBackgroundTasks = [];
+    if (this.context.stopAbortSignal.aborted) {
+      return this.killedTasksReport;
+    }
+    const reason = this.getTeardownReason();
+    const turnKey = this.currentTurnKey;
+
+    try {
+      this.context.unsafeEmit({
+        type: 'raw',
+        rawValue: {
+          type: 'system',
+          subtype: 'background_tasks_killed',
+          reason,
+          tasks: killedTasks.map(task => ({
+            task_id: task.taskId,
+            task_type: task.taskType,
+            description: task.description,
+            ...(task.subagentType != null
+              ? { subagent_type: task.subagentType }
+              : undefined),
+            ...(task.parentTaskId != null
+              ? { parent_task_id: task.parentTaskId }
+              : undefined),
+            ...(task.runId != null ? { run_id: task.runId } : undefined),
+          })),
+        },
+      });
+    } catch {
+      /*
+       * A failed stream writer must not abort teardown cleanup (such as closing
+       * MCP connections or the Claude Code query) or skip the durable log
+       * event below.
+       */
+    }
+
+    const report = this.context.log
+      .append({
+        type: BACKGROUND_TASKS_KILLED_EVENT_TYPE,
+        id: `background-tasks-killed:${turnKey ?? 'unknown'}:${randomUUID()}`,
+        data: {
+          ...(turnKey != null ? { turnKey } : undefined),
+          reason,
+          tasks: killedTasks.map(task => ({
+            taskId: task.taskId,
+            taskType: task.taskType,
+            description: task.description,
+            ...(task.subagentType != null
+              ? { subagentType: task.subagentType }
+              : undefined),
+            ...(task.parentTaskId != null
+              ? { parentTaskId: task.parentTaskId }
+              : undefined),
+            ...(task.runId != null ? { runId: task.runId } : undefined),
+          })),
+        },
+      })
+      .then(() => undefined)
+      .catch(() => undefined);
+
+    this.killedTasksReport = this.killedTasksReport.then(() => report);
+    return this.killedTasksReport;
   }
 
   /**
@@ -594,13 +766,65 @@ export class ClaudeCodeDrive {
 
     const turn = this.context.log.getCurrentTurn();
     if (turn == null) return;
-    await this.runTurn({
+    await this.runNewTurn({
       turn,
-      initialMessages: createClaudeCodeUserMessages({
-        messages: submissions.map(submission => getMessage(submission)),
-        createUuid: randomUUID,
+      messages: submissions.map(submission => getMessage(submission)),
+    });
+  }
+
+  /**
+   * Starts a new Claude Code turn, prepending any unsent host tool outcomes
+   * from a prior turn that ended immediately on approval resume in the same
+   * session.
+   */
+  private async runNewTurn(options: {
+    turn: HarnessV2LogTurn;
+    messages: ReadonlyArray<UserModelMessage>;
+  }): Promise<void> {
+    const resume = this.getLatestSessionId();
+    const undeliveredOutcomes =
+      resume == null
+        ? []
+        : this.getUndeliveredToolOutcomes({ sessionId: resume });
+    const deferredOutcomeMessages =
+      undeliveredOutcomes.length === 0
+        ? []
+        : createClaudeCodeUserMessages({
+            messages: [
+              {
+                role: 'user',
+                content: undeliveredOutcomes
+                  .map(entry => entry.outcome)
+                  .join('\n\n'),
+                providerOptions: {
+                  claudeCode: { isSynthetic: true, clientComposed: true },
+                },
+              },
+            ],
+            createUuid: randomUUID,
+            shouldQuery: false,
+          });
+    await this.runTurn({
+      turn: options.turn,
+      initialMessages: [
+        ...deferredOutcomeMessages,
+        ...createClaudeCodeUserMessages({
+          messages: options.messages,
+          createUuid: randomUUID,
+        }),
+      ],
+      resume,
+      ...(undeliveredOutcomes.length > 0 && {
+        onStart: async () => {
+          for (const entry of undeliveredOutcomes) {
+            await this.context.log.append({
+              type: UNDELIVERED_TOOL_OUTCOME_DONE_EVENT_TYPE,
+              id: `undelivered-tool-outcome-done:${entry.id}`,
+              data: { id: entry.id },
+            });
+          }
+        },
       }),
-      resume: this.getLatestSessionId(),
     });
   }
 
@@ -625,13 +849,9 @@ export class ClaudeCodeDrive {
 
     const sessionId = this.getTurnSessionId({ turn });
     if (sessionId == null) {
-      await this.runTurn({
+      await this.runNewTurn({
         turn,
-        initialMessages: createClaudeCodeUserMessages({
-          messages: turn.submissions.map(submission => getMessage(submission)),
-          createUuid: randomUUID,
-        }),
-        resume: this.getLatestSessionId(),
+        messages: turn.submissions.map(submission => getMessage(submission)),
       });
       return;
     }
@@ -777,7 +997,12 @@ export class ClaudeCodeDrive {
       return;
     }
 
+    const settings = getTurnSettings({ turn, log: this.context.log });
+    const endTurnHostToolNames = getEndTurnHostToolNames({
+      tools: settings.activeTools,
+    });
     const outcomes: string[] = [];
+    let endedTurnByHostTool = false;
     for (const pendingTool of pendingTools) {
       const output = await this.context.executeHostTool({
         toolCallId: pendingTool.toolUseId,
@@ -791,7 +1016,45 @@ export class ClaudeCodeDrive {
         this.suspended = true;
         return;
       }
+      if (
+        endTurnHostToolNames.has(pendingTool.toolName) &&
+        output.type === 'result' &&
+        output.value.isError !== true
+      ) {
+        endedTurnByHostTool = true;
+      }
       outcomes.push(describePendingToolOutcome({ pendingTool, output }));
+    }
+    if (endedTurnByHostTool) {
+      await this.finishStep({
+        turnKey,
+        finishReason: { unified: 'stop', raw: undefined },
+        usage: createEmptyHarnessV2Usage(),
+      });
+      const outcomeId = `${turnKey}:${pendingTools
+        .map(tool => tool.toolUseId)
+        .join(',')}`;
+      await this.context.log.append({
+        type: UNDELIVERED_TOOL_OUTCOME_EVENT_TYPE,
+        id: `undelivered-tool-outcome:${outcomeId}`,
+        data: {
+          id: outcomeId,
+          sessionId,
+          outcome: outcomes.join('\n\n'),
+        },
+      });
+      for (const pendingTool of pendingTools) {
+        await this.context.log.append({
+          type: PENDING_TOOL_DONE_EVENT_TYPE,
+          id: `pending-tool-done:${pendingTool.toolUseId}`,
+          data: { toolUseId: pendingTool.toolUseId },
+        });
+      }
+      await this.finishTurn({
+        turn,
+        finishReason: { unified: 'stop', raw: undefined },
+      });
+      return;
     }
     if (this.hasUnfinishedStepForPendingTools({ turnKey, pendingTools })) {
       await this.finishStep({
@@ -857,8 +1120,21 @@ export class ClaudeCodeDrive {
       authentication,
       headers: context.headers,
     });
-    const environment =
-      this.env != null ? { ...this.env, ...authEnvironment } : authEnvironment;
+    /*
+     * Disable Claude Code's native PowerShell tool regardless of platform
+     * defaults (enabled by default on Windows) or caller-supplied `env`.
+     * PowerShell syntax cannot be safely evaluated by `HarnessAgent`'s POSIX
+     * `bashCommands` approval policy.
+     */
+    const environment: Record<string, string> = Object.assign(
+      Object.create(null),
+      !this.backgroundTasks
+        ? { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' }
+        : undefined,
+      this.env,
+      authEnvironment,
+      { CLAUDE_CODE_USE_POWERSHELL_TOOL: '0' },
+    );
     const sandboxHomeDir = await resolveSandboxHomeDir({
       sandbox: sandboxSession,
       abortSignal: context.stopAbortSignal,
@@ -893,14 +1169,28 @@ export class ClaudeCodeDrive {
     }
 
     const input = new ClaudeCodeInput();
+    const initialMessageUuids = new Set<string>();
     if (options.initialMessages != null) {
       for (const message of options.initialMessages) {
+        if (typeof message.uuid === 'string') {
+          initialMessageUuids.add(message.uuid);
+        }
         input.push(message);
       }
     }
+    let awaitingInitialResult = initialMessageUuids.size > 0;
     this.input = input;
+    this.currentTurnKey = turnKey;
+    this.liveBackgroundTasks = [];
 
     const stepToolUseIds = new Set<string>();
+    const endTurnHostToolNames = getEndTurnHostToolNames({
+      tools: settings.activeTools,
+    });
+    let endedTurnByHostTool = false;
+    let pendingNoQueryResults = (options.initialMessages ?? []).filter(
+      message => message.shouldQuery === false,
+    ).length;
 
     const hostToolResults = new HostToolResults();
     const translator = createClaudeCodeStreamPartTranslator({
@@ -942,6 +1232,7 @@ export class ClaudeCodeDrive {
         allowedTools: this.autoMode.enabled
           ? [`mcp__${HOST_TOOL_SERVER_NAME}__*`]
           : undefined,
+        disallowedTools: [...CLAUDE_CODE_DISABLED_BUILTIN_TOOLS],
         additionalDirectories:
           this.autoMode.enabled &&
           this.autoMode.additionalDirectories != null &&
@@ -983,6 +1274,10 @@ export class ClaudeCodeDrive {
                 this.createPreToolUseHook({
                   turnKey,
                   hostToolResults,
+                  endTurnHostToolNames,
+                  onEndTurnHostToolSucceeded: () => {
+                    endedTurnByHostTool = true;
+                  },
                   mcp,
                   translator,
                   getStepToolUseCount: () => stepToolUseIds.size,
@@ -1064,6 +1359,7 @@ export class ClaudeCodeDrive {
       for await (const message of claudeQuery) {
         if (this.halted) return;
         this.trackSteer({ message });
+        this.trackBackgroundTasks({ message });
         await this.recordSessionId({ turnKey, message });
         if (
           message.type === 'system' &&
@@ -1091,6 +1387,13 @@ export class ClaudeCodeDrive {
             message.parent_tool_use_id,
           );
         }
+        if (
+          message.type === 'assistant' &&
+          message.parent_tool_use_id == null
+        ) {
+          endedTurnByHostTool = false;
+          pendingNoQueryResults = 0;
+        }
         if (onStart != null && message.type === 'assistant') {
           const started = onStart;
           onStart = undefined;
@@ -1107,6 +1410,8 @@ export class ClaudeCodeDrive {
               await stopForHostTools();
               return;
             }
+            endedTurnByHostTool = false;
+            pendingNoQueryResults = 0;
             stepToolUseIds.clear();
             stepToolResultIds.clear();
             stepResponseEnded = false;
@@ -1237,7 +1542,28 @@ export class ClaudeCodeDrive {
           return;
         }
 
+        if (awaitingInitialResult) {
+          const echoed = resultEchoesMessage({
+            message,
+            uuids: initialMessageUuids,
+          });
+          if (!echoed && message.origin?.kind === 'task-notification') {
+            continue;
+          }
+          awaitingInitialResult = false;
+        }
+
+        if (pendingNoQueryResults > 0) {
+          pendingNoQueryResults -= 1;
+          continue;
+        }
+
         if ((message.queued_turn_count ?? 0) > 0) continue;
+
+        if (this.backgroundTasks && this.liveBackgroundTasks.length > 0) {
+          await finishOpenStep();
+          continue;
+        }
 
         this.acceptingSteers = false;
         await this.steerDeliveries;
@@ -1248,12 +1574,17 @@ export class ClaudeCodeDrive {
 
         /*
          * A turn that ends with a call of the structured output tool stops
-         * with its output, though Claude Code reports a tool use.
+         * with its output, though Claude Code reports a tool use. Likewise,
+         * when a host tool with `endTurn: true` completes the turn on its
+         * `tool_result`, the step has already closed and there is no trailing
+         * assistant message, so the turn finishes with `stop`.
          */
         const finishReason: HarnessV2FinishReason =
           step?.structuredOutput === true
             ? { unified: 'stop', raw: step.stopReason }
-            : toHarnessFinishReason(step?.stopReason);
+            : endedTurnByHostTool
+              ? { unified: 'stop', raw: step?.stopReason }
+              : toHarnessFinishReason(step?.stopReason);
         await finishOpenStep(finishReason);
         await this.finishTurn({ turn, finishReason });
         return;
@@ -1278,6 +1609,8 @@ export class ClaudeCodeDrive {
       if (!this.suspended) throw error;
       await finishOpenStep();
     } finally {
+      await this.reportKilledBackgroundTasks();
+      this.currentTurnKey = undefined;
       await mcp?.runtime.close();
       this.process = undefined;
       this.acceptingSteers = false;
@@ -1323,6 +1656,8 @@ export class ClaudeCodeDrive {
   private createPreToolUseHook(options: {
     turnKey: string;
     hostToolResults: HostToolResults;
+    endTurnHostToolNames: ReadonlySet<string>;
+    onEndTurnHostToolSucceeded: () => void;
     mcp?: TurnMcp;
     translator: ClaudeCodeStreamPartTranslator;
     getStepToolUseCount: () => number;
@@ -1392,10 +1727,19 @@ export class ClaudeCodeDrive {
           });
           return deny(PENDING_TOOL_REASON);
         }
+        const endTurn = options.endTurnHostToolNames.has(hostToolName);
+        if (
+          endTurn &&
+          agentId == null &&
+          output.type === 'result' &&
+          output.value.isError !== true
+        ) {
+          options.onEndTurnHostToolSucceeded();
+        }
         options.hostToolResults.set({
           toolUseId,
           toolName: hostToolName,
-          result: toCallToolResult(output),
+          result: toCallToolResult({ output, endTurn }),
         });
         return allow();
       }
@@ -1426,7 +1770,7 @@ export class ClaudeCodeDrive {
           result:
             output.type === 'result'
               ? toMcpCallToolResult(output.value)
-              : toCallToolResult(output),
+              : toCallToolResult({ output }),
         });
         return allow();
       }
@@ -1694,6 +2038,41 @@ export class ClaudeCodeDrive {
   }
 
   /**
+   * Returns unsent host tool outcome messages recorded when a prior turn ended
+   * immediately on approval resume for `sessionId`.
+   */
+  private getUndeliveredToolOutcomes(options: {
+    sessionId: string;
+  }): Array<{ id: string; outcome: string }> {
+    const { log } = this.context;
+    const done = new Set(
+      log
+        .getAdapterEvents({ type: UNDELIVERED_TOOL_OUTCOME_DONE_EVENT_TYPE })
+        .map(event => (event.data as { id?: unknown }).id),
+    );
+    const undelivered: Array<{ id: string; outcome: string }> = [];
+    for (const event of log.getAdapterEvents({
+      type: UNDELIVERED_TOOL_OUTCOME_EVENT_TYPE,
+    })) {
+      const data = event.data as {
+        id?: unknown;
+        sessionId?: unknown;
+        outcome?: unknown;
+      };
+      if (
+        typeof data.id !== 'string' ||
+        typeof data.outcome !== 'string' ||
+        data.sessionId !== options.sessionId ||
+        done.has(data.id)
+      ) {
+        continue;
+      }
+      undelivered.push({ id: data.id, outcome: data.outcome });
+    }
+    return undelivered;
+  }
+
+  /**
    * Whether any pending host tool call of a turn has no subsequent finished
    * step event in the log, meaning the drive crashed before finishing its step.
    */
@@ -1815,6 +2194,35 @@ export class ClaudeCodeDrive {
     ) {
       this.pushedSteers.set(message.command_uuid, true);
     }
+  }
+
+  /**
+   * Replaces the live set of non-ambient background tasks whenever Claude Code
+   * emits a `background_tasks_changed` level snapshot.
+   */
+  private trackBackgroundTasks(options: { message: SDKMessage }): void {
+    if (!this.backgroundTasks) return;
+    const { message } = options;
+    if (
+      message.type !== 'system' ||
+      message.subtype !== 'background_tasks_changed'
+    ) {
+      return;
+    }
+    this.liveBackgroundTasks = message.tasks
+      .filter(task => task.ambient !== true)
+      .map(task => ({
+        taskId: task.task_id,
+        taskType: task.task_type,
+        description: task.description,
+        ...(task.subagent_type != null
+          ? { subagentType: task.subagent_type }
+          : undefined),
+        ...(task.parent_task_id != null
+          ? { parentTaskId: task.parent_task_id }
+          : undefined),
+        ...(task.run_id != null ? { runId: task.run_id } : undefined),
+      }));
   }
 
   /**
@@ -2199,12 +2607,13 @@ function describePendingToolOutcome(options: {
       return `${call} It was not run again, so it may or may not have taken effect. Check whether it did before you call the tool again.`;
     }
     const partialText = formatCallToolContent(
-      toCallToolResult({ type: 'result', value: output.partial }).content,
+      toCallToolResult({ output: { type: 'result', value: output.partial } })
+        .content,
     );
     return `${call} It was not run again, so it may or may not have taken effect. Its last partial output before interruption was:\n${partialText}\nCheck whether it took effect before you call the tool again.`;
   }
   const ran = pendingTool.waited ? 'It then ran' : 'It then ran again';
-  const result = toCallToolResult(output);
+  const result = toCallToolResult({ output });
   const text = formatCallToolContent(result.content);
   return result.isError === true
     ? `${call} ${ran} and failed:\n${text}\nThis is the outcome of that call, so do not call it again just to retry it.`
@@ -2648,4 +3057,27 @@ async function loadClaudeCodeWorkDirResources(options: {
   }
 
   return resources;
+}
+
+/**
+ * Whether a successful result message echoes at least one of the UUIDs from
+ * the initial user messages sent for this query.
+ */
+function resultEchoesMessage(options: {
+  message: Extract<SDKMessage, { type: 'result'; subtype: 'success' }>;
+  uuids: ReadonlySet<string>;
+}): boolean {
+  const { message, uuids } = options;
+  if (
+    typeof message.user_message_uuid === 'string' &&
+    uuids.has(message.user_message_uuid)
+  ) {
+    return true;
+  }
+  if (Array.isArray(message.user_message_uuids)) {
+    return message.user_message_uuids.some(
+      uuid => typeof uuid === 'string' && uuids.has(uuid),
+    );
+  }
+  return false;
 }

@@ -1,5 +1,22 @@
 # @ai-sdk/harness
 
+## 2.0.12
+
+### Patch Changes
+
+- d2f44df: feat(harness): pass `providerOptions` on host tools through to the harness adapter
+- c3e7b1f: fix(harness): fix clunky DX required in streaming API routes by fully supporting `reset-step` stream part
+- Updated dependencies [b76cfed]
+- Updated dependencies [f1338f1]
+- Updated dependencies [c3e7b1f]
+  - ai@7.1.18
+
+## 2.0.11
+
+### Patch Changes
+
+- 7996f65: fix(harness): support `image-url` inputs in adapters where supported
+
 ## 2.0.10
 
 ### Patch Changes

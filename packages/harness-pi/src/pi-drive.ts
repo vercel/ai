@@ -2,6 +2,7 @@ import {
   createEmptyHarnessV2Usage,
   HARNESS_V2_QUESTIONS_TOOL_NAME,
   HarnessCancellationError,
+  HarnessCapabilityUnsupportedError,
   HarnessEffectError,
   HARNESS_V2_QUESTIONS_TOOL,
   harnessV2QuestionsToolInputSchema,
@@ -24,6 +25,7 @@ import {
   mergeSkillsV2,
   readWorkDirInstructionsV2,
   readWorkDirSkillsV2,
+  type HarnessPromptContentPart,
   type HarnessReasoningLevelV2,
 } from '@ai-sdk/harness/utils';
 import type { JSONSchema7 } from '@ai-sdk/provider';
@@ -118,6 +120,28 @@ const CANCELLED_FINISH_REASON: HarnessV2FinishReason = {
 };
 
 /**
+ * Converts a normalized harness prompt content part into a Pi content block.
+ */
+function toPiContentPart(
+  part: HarnessPromptContentPart,
+):
+  | { type: 'text'; text: string }
+  | { type: 'image'; data: string; mimeType: string } {
+  switch (part.type) {
+    case 'text':
+      return { type: 'text', text: part.text };
+    case 'image':
+      return { type: 'image', data: part.data, mimeType: part.mediaType };
+    case 'image-url':
+      throw new HarnessCapabilityUnsupportedError({
+        harnessId: 'pi',
+        message:
+          "Harness 'pi' does not support remote image URLs in user messages. Pass inline images as bytes, base64 strings, or data URLs.",
+      });
+  }
+}
+
+/**
  * Converts a prompt's user message into a Pi user message. Text parts become
  * Pi text content, and image parts and image file parts become Pi image
  * content, in their original order. Images must be inline (bytes, base64 or a
@@ -142,11 +166,7 @@ export function toPiUserMessage(options: {
   }
   return {
     role: 'user',
-    content: content.map(part =>
-      part.type === 'text'
-        ? { type: 'text', text: part.text }
-        : { type: 'image', data: part.data, mimeType: part.mediaType },
-    ),
+    content: content.map(toPiContentPart),
     timestamp,
   };
 }
@@ -189,11 +209,7 @@ function toMergedPiUserMessage(options: {
       parts.push({ type: 'text', text: content });
     } else {
       for (const part of content) {
-        parts.push(
-          part.type === 'text'
-            ? { type: 'text', text: part.text }
-            : { type: 'image', data: part.data, mimeType: part.mediaType },
-        );
+        parts.push(toPiContentPart(part));
       }
     }
   }

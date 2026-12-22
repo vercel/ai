@@ -1,5 +1,11 @@
 # @ai-sdk/amazon-bedrock
 
+## 5.0.171
+
+### Patch Changes
+
+- d7838ff: fix(amazon-bedrock): warn when an assistant custom part is removed from the prompt
+
 ## 5.0.170
 
 ### Patch Changes

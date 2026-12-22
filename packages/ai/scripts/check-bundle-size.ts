@@ -38,7 +38,8 @@ const TOOL_LIMIT = 8 * 1024;
  * `@vercel/oidc` releases for further bundle size reductions and lower these
  * limits again when possible.
  */
-const NODE_LIMIT = 770 * 1024;
+// verifyGatewayWebhook and GatewayWebhookVerificationError add ~3 KiB to all exports (0 KiB to generateText/tool).
+const NODE_LIMIT = 773 * 1024;
 // Async execution retains concurrency slots across steps and handles cancellation.
 // Gateway Live model and catalog entries pushed node generateText to ~380.13 KiB.
 const NODE_GENERATE_TEXT_LIMIT = 385 * 1024;

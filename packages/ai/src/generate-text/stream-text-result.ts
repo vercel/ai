@@ -613,6 +613,10 @@ export type TextStreamStartStepPart = {
   warnings: CallWarning[];
 };
 
+export type TextStreamResetStepPart = {
+  type: 'reset-step';
+};
+
 export type TextStreamFinishStepPart = {
   type: 'finish-step';
   /** Acknowledgements sent to the model for tools that are still running. */
@@ -685,6 +689,7 @@ export type TextStreamPart<TOOLS extends ToolSet> =
   | TextStreamToolApprovalResponsePart<TOOLS>
   | TextStreamSteeringMessagePart
   | TextStreamStartStepPart
+  | TextStreamResetStepPart
   | TextStreamFinishStepPart
   | TextStreamStartPart
   | TextStreamFinishPart

@@ -70,6 +70,12 @@ export type HarnessV2ToolSpec = {
    * ignore this flag and expose the tool eagerly.
    */
   readonly deferLoading?: boolean;
+
+  /**
+   * Additional provider- or harness-specific options attached to this tool
+   * declaration, forwarded from `Tool.providerOptions`.
+   */
+  readonly providerOptions?: HarnessV2ProviderOptions;
 };
 
 /**

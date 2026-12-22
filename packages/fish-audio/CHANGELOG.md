@@ -1,5 +1,11 @@
 # @ai-sdk/fish-audio
 
+## 3.0.77
+
+### Patch Changes
+
+- 382a415: fix(fish-audio): send the transcription model ID as the `model` header, so models other than `transcribe-1` are used
+
 ## 3.0.76
 
 ### Patch Changes

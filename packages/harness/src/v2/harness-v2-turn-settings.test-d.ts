@@ -69,3 +69,13 @@ test('exposes optional deferLoading on HarnessV2ToolSpec', () => {
     deferLoading: true;
   }>().toExtend<HarnessV2ToolSpec>();
 });
+
+test('exposes optional providerOptions on HarnessV2ToolSpec', () => {
+  expectTypeOf<HarnessV2ToolSpec['providerOptions']>().toEqualTypeOf<
+    HarnessV2ProviderOptions | undefined
+  >();
+  expectTypeOf<{
+    name: string;
+    providerOptions: { claudeCode: { endTurn: true } };
+  }>().toExtend<HarnessV2ToolSpec>();
+});

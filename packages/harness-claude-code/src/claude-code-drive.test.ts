@@ -193,6 +193,8 @@ function createContext(options: {
     adapterEvents,
     emitted,
     sandboxSession,
+    stopController,
+    yieldController,
     runEffect,
     notify: () => listeners.forEach(listener => listener()),
   };
@@ -1024,6 +1026,8 @@ describe('ClaudeCodeDrive', () => {
     expect(Object.keys(options.env ?? {}).sort()).toEqual([
       'ANTHROPIC_API_KEY',
       'ANTHROPIC_BASE_URL',
+      'CLAUDE_CODE_DISABLE_BACKGROUND_TASKS',
+      'CLAUDE_CODE_USE_POWERSHELL_TOOL',
     ]);
   });
 
@@ -3154,6 +3158,975 @@ describe('ClaudeCodeDrive', () => {
         inputSchema: { type: 'object' },
       },
     ]);
+  });
+
+  test('attaches _meta claude/endTurn on successful endTurn host tools and finishes the turn with stop', async () => {
+    const endTurnSettings: HarnessV2TurnSettings = {
+      skills: [],
+      activeTools: [
+        {
+          name: 'handoff',
+          inputSchema: { type: 'object' },
+          providerOptions: { claudeCode: { endTurn: true } },
+        },
+      ],
+    };
+    const { context } = createContext({
+      submissions: [
+        prompt({
+          id: 'p1',
+          text: 'Hand off to human.',
+          turnSettings: endTurnSettings,
+        }),
+      ],
+    });
+    vi.mocked(context.executeHostTool).mockResolvedValue({
+      type: 'result',
+      value: { raw: { handedOff: true } },
+    } as never);
+
+    let toolResult: unknown;
+    scriptQuery(async function* (options) {
+      yield sessionMessage('session-1');
+      yield streamEvent({
+        type: 'message_start',
+        message: {
+          usage: { input_tokens: 10, output_tokens: 5 },
+        },
+      });
+      yield streamEvent({
+        type: 'content_block_start',
+        index: 0,
+        content_block: {
+          type: 'tool_use',
+          id: 'toolu_1',
+          name: 'mcp__harness__handoff',
+          input: {},
+        },
+      });
+      yield streamEvent({
+        type: 'message_delta',
+        delta: { stop_reason: 'tool_use' },
+        usage: { output_tokens: 5 },
+      });
+      yield streamEvent({ type: 'message_stop' });
+      await callHook({
+        options,
+        name: 'PreToolUse',
+        input: {
+          tool_name: 'mcp__harness__handoff',
+          tool_use_id: 'toolu_1',
+          tool_input: { reason: 'done' },
+        },
+      });
+      const servers = options.mcpServers as Record<
+        string,
+        { instance: McpServer }
+      >;
+      const server = servers.harness.instance;
+      const [clientTransport, serverTransport] =
+        InMemoryTransport.createLinkedPair();
+      await server.connect(serverTransport);
+      const client = new Client({ name: 'test', version: '1.0.0' });
+      await client.connect(clientTransport);
+      toolResult = await client.callTool({
+        name: 'handoff',
+        arguments: { reason: 'done' },
+        _meta: { 'claudecode/toolUseId': 'toolu_1' },
+      });
+      await client.close();
+      yield {
+        type: 'user',
+        parent_tool_use_id: null,
+        message: {
+          role: 'user',
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: 'toolu_1',
+              content: '{"handedOff":true}',
+            },
+          ],
+        },
+      };
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    expect(toolResult).toEqual({
+      content: [{ type: 'text', text: '{"handedOff":true}' }],
+      isError: false,
+      _meta: { 'claude/endTurn': true },
+    });
+    expect(context.finishStep).toHaveBeenCalledOnce();
+    expect(context.finishStep).toHaveBeenCalledWith(
+      expect.objectContaining({
+        finishReason: { unified: 'tool-calls', raw: 'tool_use' },
+      }),
+    );
+    expect(context.finishTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        finishReason: { unified: 'stop', raw: undefined },
+      }),
+    );
+  });
+
+  test('does not attach _meta claude/endTurn when an endTurn host tool returns an error result', async () => {
+    const endTurnSettings: HarnessV2TurnSettings = {
+      skills: [],
+      activeTools: [
+        {
+          name: 'handoff',
+          inputSchema: { type: 'object' },
+          providerOptions: { claudeCode: { endTurn: true } },
+        },
+      ],
+    };
+    const { context } = createContext({
+      submissions: [
+        prompt({
+          id: 'p1',
+          text: 'Hand off to human.',
+          turnSettings: endTurnSettings,
+        }),
+      ],
+    });
+    vi.mocked(context.executeHostTool).mockResolvedValue({
+      type: 'result',
+      value: { raw: { message: 'missing target' }, isError: true },
+    } as never);
+
+    let toolResult: unknown;
+    scriptQuery(async function* (options) {
+      yield sessionMessage('session-1');
+      await callHook({
+        options,
+        name: 'PreToolUse',
+        input: {
+          tool_name: 'mcp__harness__handoff',
+          tool_use_id: 'toolu_1',
+          tool_input: {},
+        },
+      });
+      const servers = options.mcpServers as Record<
+        string,
+        { instance: McpServer }
+      >;
+      const server = servers.harness.instance;
+      const [clientTransport, serverTransport] =
+        InMemoryTransport.createLinkedPair();
+      await server.connect(serverTransport);
+      const client = new Client({ name: 'test', version: '1.0.0' });
+      await client.connect(clientTransport);
+      toolResult = await client.callTool({
+        name: 'handoff',
+        arguments: {},
+        _meta: { 'claudecode/toolUseId': 'toolu_1' },
+      });
+      await client.close();
+      yield* textResponse('Could not hand off.');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    expect(toolResult).toEqual({
+      content: [{ type: 'text', text: '{"message":"missing target"}' }],
+      isError: true,
+    });
+    expect(context.finishTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        finishReason: { unified: 'stop', raw: 'end_turn' },
+      }),
+    );
+  });
+
+  test('short-circuits turn completion when a suspended endTurn host tool succeeds on resume', async () => {
+    const endTurnSettings: HarnessV2TurnSettings = {
+      skills: [],
+      activeTools: [
+        {
+          name: 'handoff',
+          inputSchema: { type: 'object' },
+          providerOptions: { claudeCode: { endTurn: true } },
+        },
+      ],
+    };
+    const promptSubmission = prompt({
+      id: 'p1',
+      text: 'Hand off to human.',
+      turnSettings: endTurnSettings,
+    });
+    const { context, adapterEvents } = createContext({
+      submissions: [promptSubmission],
+      turns: [{ submissions: [promptSubmission] }],
+      adapterEvents: [
+        {
+          type: 'harness:claude-code-session',
+          id: 'session:p1:session-1',
+          data: { turnKey: 'p1', sessionId: 'session-1' },
+        },
+        {
+          type: 'harness:claude-code-pending-tool',
+          id: 'pending-tool:toolu_1',
+          data: {
+            turnKey: 'p1',
+            toolUseId: 'toolu_1',
+            toolName: 'handoff',
+            input: { reason: 'done' },
+          },
+        },
+        {
+          type: 'harness:claude-code-step',
+          id: 'step:p1:0',
+          data: {
+            turnKey: 'p1',
+            stepNumber: 0,
+            usage: {
+              inputTokens: { total: 10 },
+              outputTokens: { total: 5 },
+            },
+          },
+        },
+      ],
+    });
+    vi.mocked(context.executeHostTool).mockResolvedValue({
+      type: 'result',
+      value: { raw: { handedOff: true } },
+    } as never);
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    expect(queryMock).not.toHaveBeenCalled();
+    expect(context.finishStep).toHaveBeenCalledWith(
+      expect.objectContaining({
+        finishReason: { unified: 'stop', raw: undefined },
+      }),
+    );
+    expect(
+      adapterEvents.find(
+        event => event.type === 'harness:claude-code-pending-tool-done',
+      )?.data,
+    ).toEqual({ toolUseId: 'toolu_1' });
+    expect(
+      adapterEvents.find(
+        event => event.type === 'harness:claude-code-undelivered-tool-outcome',
+      )?.data,
+    ).toEqual({
+      id: 'p1:toolu_1',
+      sessionId: 'session-1',
+      outcome: expect.stringContaining('{"handedOff":true}'),
+    });
+    expect(context.finishTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        finishReason: { unified: 'stop', raw: undefined },
+      }),
+    );
+  });
+
+  test('delivers preserved endTurn tool outcomes on the next user turn in the same session and marks them done', async () => {
+    const endTurnSettings: HarnessV2TurnSettings = {
+      skills: [],
+      activeTools: [
+        {
+          name: 'handoff',
+          inputSchema: { type: 'object' },
+          providerOptions: { claudeCode: { endTurn: true } },
+        },
+      ],
+    };
+    const prompt1 = prompt({
+      id: 'p1',
+      text: 'Hand off to human.',
+      turnSettings: endTurnSettings,
+    });
+    const prompt2 = prompt({
+      id: 'p2',
+      text: 'Who did you hand off to?',
+      turnSettings: endTurnSettings,
+    });
+    const { context, adapterEvents } = createContext({
+      submissions: [prompt1, prompt2],
+      turns: [{ submissions: [prompt1] }],
+      adapterEvents: [
+        {
+          type: 'harness:claude-code-session',
+          id: 'session:p1:session-1',
+          data: { turnKey: 'p1', sessionId: 'session-1' },
+        },
+        {
+          type: 'harness:claude-code-pending-tool',
+          id: 'pending-tool:toolu_1',
+          data: {
+            turnKey: 'p1',
+            toolUseId: 'toolu_1',
+            toolName: 'handoff',
+            input: { target: 'billing' },
+          },
+        },
+        {
+          type: 'harness:claude-code-step',
+          id: 'step:p1:0',
+          data: {
+            turnKey: 'p1',
+            stepNumber: 0,
+            usage: {
+              inputTokens: { total: 10 },
+              outputTokens: { total: 5 },
+            },
+          },
+        },
+      ],
+    });
+    vi.mocked(context.executeHostTool).mockResolvedValue({
+      type: 'result',
+      value: { raw: { handedOff: true, target: 'billing' } },
+    } as never);
+
+    const receivedPrompts: unknown[] = [];
+    scriptQuery(async function* (_options, queryPrompt) {
+      const messages = queryPrompt[Symbol.asyncIterator]();
+      receivedPrompts.push((await messages.next()).value);
+      yield result();
+      receivedPrompts.push((await messages.next()).value);
+      yield {
+        type: 'assistant',
+        parent_tool_use_id: null,
+        message: {
+          content: [{ type: 'text', text: 'I handed off to billing.' }],
+        },
+      } as SDKMessage;
+      yield* textResponse('I handed off to billing.');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    expect(queryMock).toHaveBeenCalledOnce();
+    expect(receivedPrompts).toHaveLength(2);
+    expect(receivedPrompts[0]).toMatchObject({
+      isSynthetic: true,
+      client_composed: true,
+      shouldQuery: false,
+      message: {
+        role: 'user',
+        content: expect.stringContaining(
+          '{"handedOff":true,"target":"billing"}',
+        ),
+      },
+    });
+    expect(receivedPrompts[1]).toMatchObject({
+      message: {
+        role: 'user',
+        content: 'Who did you hand off to?',
+      },
+    });
+    expect(
+      (receivedPrompts[1] as { isSynthetic?: boolean }).isSynthetic,
+    ).toBeUndefined();
+    expect(
+      (receivedPrompts[1] as { client_composed?: boolean }).client_composed,
+    ).toBeUndefined();
+    expect(
+      (receivedPrompts[1] as { shouldQuery?: boolean }).shouldQuery,
+    ).toBeUndefined();
+    expect(
+      adapterEvents.find(
+        event =>
+          event.type === 'harness:claude-code-undelivered-tool-outcome-done',
+      )?.data,
+    ).toEqual({ id: 'p1:toolu_1' });
+  });
+
+  test('resumes Claude Code when a suspended endTurn host tool is denied on resume', async () => {
+    const endTurnSettings: HarnessV2TurnSettings = {
+      skills: [],
+      activeTools: [
+        {
+          name: 'handoff',
+          inputSchema: { type: 'object' },
+          providerOptions: { claudeCode: { endTurn: true } },
+        },
+      ],
+    };
+    const promptSubmission = prompt({
+      id: 'p1',
+      text: 'Hand off to human.',
+      turnSettings: endTurnSettings,
+    });
+    const { context } = createContext({
+      submissions: [promptSubmission],
+      turns: [{ submissions: [promptSubmission] }],
+      adapterEvents: [
+        {
+          type: 'harness:claude-code-session',
+          id: 'session:p1:session-1',
+          data: { turnKey: 'p1', sessionId: 'session-1' },
+        },
+        {
+          type: 'harness:claude-code-pending-tool',
+          id: 'pending-tool:toolu_1',
+          data: {
+            turnKey: 'p1',
+            toolUseId: 'toolu_1',
+            toolName: 'handoff',
+            input: { reason: 'done' },
+          },
+        },
+      ],
+    });
+    vi.mocked(context.executeHostTool).mockResolvedValue({
+      type: 'denied',
+      reason: 'User rejected handoff.',
+    } as never);
+    scriptQuery(async function* () {
+      yield* textResponse('Okay, continuing without handoff.');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    expect(queryMock).toHaveBeenCalledOnce();
+    expect(context.finishTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        finishReason: { unified: 'stop', raw: 'end_turn' },
+      }),
+    );
+  });
+
+  test('disables background tasks by default via CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 and allows explicit env override', async () => {
+    const defaultRun = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Hello.' })],
+    });
+    let defaultOptions: Options | undefined;
+    scriptQuery(async function* (options) {
+      defaultOptions = options;
+      yield sessionMessage('session-1');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({
+      context: defaultRun.context,
+      sessionId: 'session-1',
+    }).run();
+
+    expect(defaultOptions?.env?.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS).toBe('1');
+
+    const overriddenRun = createContext({
+      submissions: [prompt({ id: 'p2', text: 'Hello again.' })],
+    });
+    let overriddenOptions: Options | undefined;
+    scriptQuery(async function* (options) {
+      overriddenOptions = options;
+      yield sessionMessage('session-2');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({
+      context: overriddenRun.context,
+      sessionId: 'session-2',
+      env: { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '0' },
+    }).run();
+
+    expect(overriddenOptions?.env?.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS).toBe(
+      '0',
+    );
+  });
+
+  test('omits CLAUDE_CODE_DISABLE_BACKGROUND_TASKS when backgroundTasks is enabled', async () => {
+    const { context } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Run in background.' })],
+    });
+    let seenOptions: Options | undefined;
+    scriptQuery(async function* (options) {
+      seenOptions = options;
+      yield sessionMessage('session-1');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({
+      context,
+      sessionId: 'session-1',
+      backgroundTasks: true,
+    }).run();
+
+    expect(
+      seenOptions?.env?.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS,
+    ).toBeUndefined();
+  });
+
+  test('always disables the PowerShell tool via disallowedTools and CLAUDE_CODE_USE_POWERSHELL_TOOL=0', async () => {
+    const defaultRun = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Hello.' })],
+    });
+    let defaultOptions: Options | undefined;
+    scriptQuery(async function* (options) {
+      defaultOptions = options;
+      yield sessionMessage('session-1');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({
+      context: defaultRun.context,
+      sessionId: 'session-1',
+    }).run();
+
+    expect(defaultOptions?.disallowedTools).toEqual(['PowerShell']);
+    expect(defaultOptions?.env?.CLAUDE_CODE_USE_POWERSHELL_TOOL).toBe('0');
+
+    const overriddenRun = createContext({
+      submissions: [prompt({ id: 'p2', text: 'Hello again.' })],
+    });
+    let overriddenOptions: Options | undefined;
+    scriptQuery(async function* (options) {
+      overriddenOptions = options;
+      yield sessionMessage('session-2');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({
+      context: overriddenRun.context,
+      sessionId: 'session-2',
+      env: { CLAUDE_CODE_USE_POWERSHELL_TOOL: '1' },
+    }).run();
+
+    expect(overriddenOptions?.disallowedTools).toEqual(['PowerShell']);
+    expect(overriddenOptions?.env?.CLAUDE_CODE_USE_POWERSHELL_TOOL).toBe('0');
+  });
+
+  test('keeps the drive open until non-ambient background tasks drain when backgroundTasks is enabled', async () => {
+    const { context, emitted, adapterEvents } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Run two background tasks.' })],
+    });
+    let observedFinalResult = false;
+    scriptQuery(async function* (_options, promptStream) {
+      let initialUuid: string | undefined;
+      for await (const msg of promptStream as AsyncIterable<{
+        uuid?: string;
+      }>) {
+        initialUuid = msg.uuid;
+        break;
+      }
+      yield sessionMessage('session-1');
+      yield* textResponse('Started both background tasks.');
+      yield {
+        type: 'system',
+        subtype: 'background_tasks_changed',
+        tasks: [
+          {
+            task_id: 'task-1',
+            run_id: 'run-1',
+            task_type: 'local_bash',
+            description: 'Build project',
+          },
+          {
+            task_id: 'task-2',
+            run_id: 'run-2',
+            task_type: 'local_agent',
+            subagent_type: 'general-purpose',
+            description: 'Inspect logs',
+          },
+        ],
+        uuid: '00000000-0000-0000-0000-000000000001',
+        session_id: 'session-1',
+      };
+      yield result({ user_message_uuid: initialUuid });
+
+      yield {
+        type: 'system',
+        subtype: 'background_tasks_changed',
+        tasks: [
+          {
+            task_id: 'task-2',
+            run_id: 'run-2',
+            task_type: 'local_agent',
+            subagent_type: 'general-purpose',
+            description: 'Inspect logs',
+          },
+        ],
+        uuid: '00000000-0000-0000-0000-000000000002',
+        session_id: 'session-1',
+      };
+      yield* textResponse('First task completed.');
+      yield result({ origin: { kind: 'task-notification' } });
+
+      yield {
+        type: 'system',
+        subtype: 'background_tasks_changed',
+        tasks: [],
+        uuid: '00000000-0000-0000-0000-000000000003',
+        session_id: 'session-1',
+      };
+      yield* textResponse('All background tasks completed.');
+      observedFinalResult = true;
+      yield result({ origin: { kind: 'task-notification' } });
+    });
+
+    await new ClaudeCodeDrive({
+      context,
+      sessionId: 'session-1',
+      backgroundTasks: true,
+    }).run();
+
+    expect(observedFinalResult).toBe(true);
+    expect(context.finishTurn).toHaveBeenCalledTimes(1);
+    expect(context.finishStep).toHaveBeenCalledTimes(3);
+    expect(
+      emitted.filter(
+        part =>
+          part.type === 'raw' &&
+          (part.rawValue as { subtype?: string })?.subtype ===
+            'background_tasks_killed',
+      ),
+    ).toEqual([]);
+    expect(
+      adapterEvents.filter(
+        event => event.type === 'harness:claude-code-background-tasks-killed',
+      ),
+    ).toEqual([]);
+  });
+
+  test('ignores ambient background tasks when deciding whether to keep the drive open', async () => {
+    const { context, emitted, adapterEvents } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Check status.' })],
+    });
+    scriptQuery(async function* () {
+      yield sessionMessage('session-1');
+      yield {
+        type: 'system',
+        subtype: 'background_tasks_changed',
+        tasks: [
+          {
+            task_id: 'ambient-1',
+            task_type: 'watcher',
+            description: 'Live update watcher',
+            ambient: true,
+          },
+        ],
+        uuid: '00000000-0000-0000-0000-000000000004',
+        session_id: 'session-1',
+      };
+      yield* textResponse('Done.');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({
+      context,
+      sessionId: 'session-1',
+      backgroundTasks: true,
+    }).run();
+
+    expect(context.finishTurn).toHaveBeenCalledTimes(1);
+    expect(
+      emitted.filter(
+        part =>
+          part.type === 'raw' &&
+          (part.rawValue as { subtype?: string })?.subtype ===
+            'background_tasks_killed',
+      ),
+    ).toEqual([]);
+    expect(
+      adapterEvents.filter(
+        event => event.type === 'harness:claude-code-background-tasks-killed',
+      ),
+    ).toEqual([]);
+  });
+
+  test('skips stale task-notification results on resume before the initial message is answered', async () => {
+    const { context, emitted } = createContext({
+      submissions: [prompt({ id: 'p2', text: 'Follow up after resume.' })],
+      adapterEvents: [
+        {
+          type: 'harness:claude-code-session',
+          id: 'session:p1:session-1',
+          data: { turnKey: 'p1', sessionId: 'session-1' },
+        },
+      ],
+    });
+    let answeredPrompt = false;
+    scriptQuery(async function* (_options, promptStream) {
+      let initialUuid: string | undefined;
+      for await (const msg of promptStream as AsyncIterable<{
+        uuid?: string;
+      }>) {
+        initialUuid = msg.uuid;
+        break;
+      }
+      yield sessionMessage('session-1');
+      yield result({ origin: { kind: 'task-notification' } });
+      yield* textResponse('Real answer.');
+      answeredPrompt = true;
+      yield result({ user_message_uuid: initialUuid });
+    });
+
+    await new ClaudeCodeDrive({
+      context,
+      sessionId: 'session-1',
+      backgroundTasks: true,
+    }).run();
+
+    expect(answeredPrompt).toBe(true);
+    expect(context.finishTurn).toHaveBeenCalledTimes(1);
+    expect(
+      emitted.filter(part => part.type === 'text-delta').map(p => p.delta),
+    ).toEqual(['Real answer.']);
+  });
+
+  test('reports killed live background tasks once when halted by yieldAbortSignal', async () => {
+    const { context, emitted, adapterEvents, yieldController } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Start background task.' })],
+    });
+    scriptQuery(async function* () {
+      yield sessionMessage('session-1');
+      yield {
+        type: 'system',
+        subtype: 'background_tasks_changed',
+        tasks: [
+          {
+            task_id: 'task-1',
+            run_id: 'run-1',
+            task_type: 'local_bash',
+            description: 'Long running build',
+          },
+          {
+            task_id: 'ambient-1',
+            task_type: 'watcher',
+            description: 'Ambient watcher',
+            ambient: true,
+          },
+        ],
+        uuid: '00000000-0000-0000-0000-000000000005',
+        session_id: 'session-1',
+      };
+      yield* textResponse('Started the background build.');
+      yield result();
+      yieldController.abort();
+      yield sessionMessage('session-1');
+    });
+
+    await new ClaudeCodeDrive({
+      context,
+      sessionId: 'session-1',
+      backgroundTasks: true,
+    }).run();
+
+    expect(context.finishTurn).not.toHaveBeenCalled();
+    expect(context.finishStep).toHaveBeenCalledTimes(1);
+    expect(context.finishStep).toHaveBeenCalledWith(
+      expect.objectContaining({
+        finishReason: { unified: 'stop', raw: 'end_turn' },
+        usage: expect.objectContaining({
+          inputTokens: expect.objectContaining({ total: 3 }),
+          outputTokens: expect.objectContaining({ total: 5 }),
+        }),
+      }),
+    );
+
+    const rawKilledParts = emitted.filter(
+      part =>
+        part.type === 'raw' &&
+        (part.rawValue as { subtype?: string })?.subtype ===
+          'background_tasks_killed',
+    );
+    expect(rawKilledParts).toEqual([
+      {
+        type: 'raw',
+        rawValue: {
+          type: 'system',
+          subtype: 'background_tasks_killed',
+          reason: 'yielded',
+          tasks: [
+            {
+              task_id: 'task-1',
+              run_id: 'run-1',
+              task_type: 'local_bash',
+              description: 'Long running build',
+            },
+          ],
+        },
+      },
+    ]);
+
+    const killedEvents = adapterEvents.filter(
+      event => event.type === 'harness:claude-code-background-tasks-killed',
+    );
+    expect(killedEvents).toHaveLength(1);
+    expect(killedEvents[0]?.data).toEqual({
+      turnKey: 'p1',
+      reason: 'yielded',
+      tasks: [
+        {
+          taskId: 'task-1',
+          runId: 'run-1',
+          taskType: 'local_bash',
+          description: 'Long running build',
+        },
+      ],
+    });
+  });
+
+  test('skips killed background task reporting when stopAbortSignal is already aborted', async () => {
+    const { context, emitted, adapterEvents, stopController } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Start background task.' })],
+    });
+    scriptQuery(async function* () {
+      yield sessionMessage('session-1');
+      yield {
+        type: 'system',
+        subtype: 'background_tasks_changed',
+        tasks: [
+          {
+            task_id: 'task-1',
+            task_type: 'local_bash',
+            description: 'Long running build',
+          },
+        ],
+        uuid: '00000000-0000-0000-0000-000000000007',
+        session_id: 'session-1',
+      };
+      yield result();
+      stopController.abort();
+      yield sessionMessage('session-1');
+    });
+
+    await new ClaudeCodeDrive({
+      context,
+      sessionId: 'session-1',
+      backgroundTasks: true,
+    }).run();
+
+    expect(
+      emitted.filter(
+        part =>
+          part.type === 'raw' &&
+          (part.rawValue as { subtype?: string })?.subtype ===
+            'background_tasks_killed',
+      ),
+    ).toEqual([]);
+    expect(
+      adapterEvents.filter(
+        event => event.type === 'harness:claude-code-background-tasks-killed',
+      ),
+    ).toEqual([]);
+  });
+
+  test('still closes query and appends killed-task log event when unsafeEmit throws during teardown', async () => {
+    const { context, adapterEvents } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Start background task.' })],
+    });
+    const writerError = new Error('stream writer buffer overflow');
+    let shouldThrow = false;
+    context.unsafeEmit.mockImplementation(() => {
+      if (shouldThrow) throw writerError;
+      return 0;
+    });
+
+    let closeSpy: ReturnType<typeof vi.fn> | undefined;
+    queryMock.mockImplementationOnce(() => {
+      closeSpy = vi.fn();
+      const iterator = (async function* () {
+        yield sessionMessage('session-1');
+        yield {
+          type: 'system',
+          subtype: 'background_tasks_changed',
+          tasks: [
+            {
+              task_id: 'task-1',
+              task_type: 'local_bash',
+              description: 'Long running build',
+            },
+          ],
+          uuid: '00000000-0000-0000-0000-000000000008',
+          session_id: 'session-1',
+        };
+        shouldThrow = true;
+        yield* textResponse('boom');
+      })();
+      return Object.assign(iterator, {
+        interrupt: vi.fn(async () => {}),
+        close: closeSpy,
+      });
+    });
+
+    await expect(
+      new ClaudeCodeDrive({
+        context,
+        sessionId: 'session-1',
+        backgroundTasks: true,
+      }).run(),
+    ).rejects.toBe(writerError);
+
+    expect(closeSpy).toHaveBeenCalledTimes(1);
+    expect(
+      adapterEvents.filter(
+        event => event.type === 'harness:claude-code-background-tasks-killed',
+      ),
+    ).toHaveLength(1);
+  });
+
+  test('reports killed live background tasks when query closes on error before tasks drain', async () => {
+    const { context, emitted, adapterEvents } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Start background task.' })],
+    });
+    scriptQuery(async function* () {
+      yield sessionMessage('session-1');
+      yield {
+        type: 'system',
+        subtype: 'background_tasks_changed',
+        tasks: [
+          {
+            task_id: 'task-err',
+            task_type: 'local_bash',
+            description: 'Failing task',
+          },
+        ],
+        uuid: '00000000-0000-0000-0000-000000000006',
+        session_id: 'session-1',
+      };
+      yield result({
+        subtype: 'error_during_execution',
+        is_error: true,
+        errors: ['Process failed'],
+      });
+    });
+
+    await new ClaudeCodeDrive({
+      context,
+      sessionId: 'session-1',
+      backgroundTasks: true,
+    }).run();
+
+    expect(context.finishTurn).toHaveBeenCalledTimes(1);
+    expect(
+      emitted.filter(
+        part =>
+          part.type === 'raw' &&
+          (part.rawValue as { subtype?: string })?.subtype ===
+            'background_tasks_killed',
+      ),
+    ).toEqual([
+      {
+        type: 'raw',
+        rawValue: {
+          type: 'system',
+          subtype: 'background_tasks_killed',
+          reason: 'closed',
+          tasks: [
+            {
+              task_id: 'task-err',
+              task_type: 'local_bash',
+              description: 'Failing task',
+            },
+          ],
+        },
+      },
+    ]);
+    expect(
+      adapterEvents.filter(
+        event => event.type === 'harness:claude-code-background-tasks-killed',
+      ),
+    ).toHaveLength(1);
   });
 
   test('attaches parentToolUseId harnessMetadata to subagent host and built-in tool calls from task_started', async () => {
