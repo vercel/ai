@@ -10,6 +10,7 @@ import {
 } from '@ai-sdk/provider-utils';
 import type {
   StaticToolOutputDenied,
+  StepResultPerformance,
   StoppedBy,
   ToolApprovalRequestOutput,
   ToolApprovalResponseOutput,
@@ -20,6 +21,7 @@ import type { World } from '@workflow/world';
 import type { HarnessAgentSession } from '../harness-agent-session';
 import { decodeJSONRecordValue, encodeJSONRecord } from './encode-json-record';
 import type { HarnessAgentStorageEncryption } from './create-storage-encryption';
+import { nowTimestamp, PROCESS_ID } from './process-clock';
 import type { HarnessV2EffectError } from '../../../v2/harness-v2-effect';
 import type { HarnessV2UserMessage } from '../../../v2/harness-v2-user-message';
 import type {
@@ -75,6 +77,12 @@ type HarnessAgentToolResultPart<TOOLS extends ToolSet> = {
    * consumers.
    */
   modelOutput?: ToolResultOutput;
+
+  /**
+   * Engine-measured tool execution duration in milliseconds, stripped before
+   * surfacing to stream consumers.
+   */
+  toolExecutionMs?: number;
 } & TypedToolResult<TOOLS>;
 
 /**
@@ -87,6 +95,12 @@ type HarnessAgentToolErrorPart<TOOLS extends ToolSet> = {
    * Reports the error result of a tool call.
    */
   type: 'tool-error';
+
+  /**
+   * Engine-measured tool execution duration in milliseconds, stripped before
+   * surfacing to stream consumers.
+   */
+  toolExecutionMs?: number;
 } & TypedToolError<TOOLS>;
 
 /**
@@ -303,6 +317,12 @@ export type HarnessAgentStreamPart =
        * Optional provider metadata associated with this step.
        */
       harnessMetadata?: HarnessV2Metadata;
+
+      /**
+       * Engine-computed performance metrics for this step, attached so
+       * continuation streams that resumed mid-step retain full metrics.
+       */
+      performance?: StepResultPerformance;
     }
   | {
       /**
@@ -466,10 +486,16 @@ export type HarnessAgentStreamPartRecord = {
   key?: string;
 
   /**
-   * Epoch timestamp (ms) when this record was emitted, recorded when durable
-   * telemetry is active.
+   * Epoch timestamp (ms) when this record was emitted, recorded when
+   * `recordTimestamps` is enabled.
    */
   timestamp?: number;
+
+  /**
+   * Process ID of the JS realm that recorded `timestamp`, used to guard
+   * against cross-machine clock skew in performance calculations.
+   */
+  pid?: string;
 };
 
 /**
@@ -495,6 +521,16 @@ export type HarnessAgentStreamWriter = {
        * Stream part to write.
        */
       part: HarnessAgentStreamPart;
+
+      /**
+       * Optional pre-captured epoch timestamp (ms) for this record.
+       */
+      timestamp?: number;
+
+      /**
+       * Optional pre-captured process ID for this record.
+       */
+      pid?: string;
     } & (
       | {
           /**
@@ -580,6 +616,7 @@ function encodeRecord(options: {
   if (record.startId != null) envelope.startId = record.startId;
   if (record.key != null) envelope.key = record.key;
   if (record.timestamp != null) envelope.timestamp = record.timestamp;
+  if (record.pid != null) envelope.pid = record.pid;
   return {
     line: encodeJSONRecord({ record: envelope, field: 'part' }) + '\n',
     encodedPart,
@@ -648,6 +685,21 @@ export function createStreamWriter(options: {
        * Effect attempt ID, if any.
        */
       startId?: string;
+
+      /**
+       * Log key of the record, if any.
+       */
+      key?: string;
+
+      /**
+       * Epoch timestamp (ms) when the record was emitted, if recorded.
+       */
+      timestamp?: number;
+
+      /**
+       * Process ID of the realm that recorded `timestamp`, if recorded.
+       */
+      pid?: string;
     }): void;
   };
   /**
@@ -747,8 +799,12 @@ export function createStreamWriter(options: {
     if (encryptionFailed) throw encryptionFailure;
     if (bufferOverflowFailure != null) throw bufferOverflowFailure;
     const stampedRecord =
-      recordTimestamps && record.timestamp == null
-        ? { ...record, timestamp: Date.now() }
+      recordTimestamps && (record.timestamp == null || record.pid == null)
+        ? {
+            ...record,
+            timestamp: record.timestamp ?? nowTimestamp(),
+            pid: record.pid ?? PROCESS_ID,
+          }
         : record;
     const { line: encoded, encodedPart } = encodeRecord({
       record: stampedRecord,
@@ -779,7 +835,13 @@ export function createStreamWriter(options: {
         bytes: encodedBytes,
       });
     }
-    observer?.observe({ part: record.part, startId: record.startId });
+    observer?.observe({
+      part: stampedRecord.part,
+      startId: stampedRecord.startId,
+      key: stampedRecord.key,
+      timestamp: stampedRecord.timestamp,
+      pid: stampedRecord.pid,
+    });
   }
 
   /**
@@ -794,10 +856,12 @@ export function createStreamWriter(options: {
   }
 
   return {
-    emit({ part, startId, key }) {
+    emit({ part, startId, key, timestamp, pid }) {
       const record: HarnessAgentStreamPartRecord = { part };
       if (startId != null) record.startId = startId;
       if (key != null) record.key = key;
+      if (timestamp != null) record.timestamp = timestamp;
+      if (pid != null) record.pid = pid;
       push(record);
     },
 
@@ -864,12 +928,13 @@ export async function decodeStreamRecords(options: {
       if (envelope.version !== STREAM_RECORD_VERSION) {
         throw new Error('HarnessAgentStream: invalid or unsupported record.');
       }
-      const { startId, key, timestamp } = envelope;
+      const { startId, key, timestamp, pid } = envelope;
       if (
         !Object.hasOwn(envelope, 'part') ||
         (startId !== undefined && typeof startId !== 'string') ||
         (key !== undefined && typeof key !== 'string') ||
-        (timestamp !== undefined && typeof timestamp !== 'number')
+        (timestamp !== undefined && typeof timestamp !== 'number') ||
+        (pid !== undefined && typeof pid !== 'string')
       ) {
         throw new Error('HarnessAgentStream: invalid part record.');
       }
@@ -889,6 +954,7 @@ export async function decodeStreamRecords(options: {
       if (startId !== undefined) record.startId = startId;
       if (key !== undefined) record.key = key;
       if (timestamp !== undefined) record.timestamp = timestamp;
+      if (pid !== undefined) record.pid = pid;
       records.push(record);
     }
   }

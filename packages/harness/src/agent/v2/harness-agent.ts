@@ -136,6 +136,7 @@ import {
   hasActiveTelemetry,
   reportFinishedTurnTelemetry,
 } from './internal/report-turn-telemetry';
+import { createDriveStepPerformanceTracker } from './internal/step-performance';
 import {
   appendClientToolResults,
   collectClientToolResults,
@@ -3203,60 +3204,61 @@ async function runDrivePass(options: {
     });
     let pendingTelemetryCapture: Promise<void> = Promise.resolve();
     const reportDiagnostic = options.reportDiagnostic;
-    const streamObserver =
-      lifecycleObserver != null ||
-      hasStopWhen ||
-      telemetryActive ||
-      reportDiagnostic != null
-        ? {
-            observe(entry: {
-              part: Parameters<
-                HarnessV2DriveLifecycleObserver['observe']
-              >[0]['part'];
-              startId?: string;
-            }) {
-              lifecycleObserver?.observe(entry);
-              stopWhenTracker?.observe(entry);
-              if (reportDiagnostic != null) {
-                reportLegacyStreamPartDiagnostic({
-                  reportDiagnostic,
-                  part: entry.part,
-                  sessionId: session.sessionId,
-                  harnessId: harness.harnessId,
-                });
-              }
-              if (telemetryActive && entry.part.type === 'start-turn') {
-                const activeTurn = driveLogForObservers.getCurrentTurn();
-                const turnId = activeTurn?.start.data.turnId;
-                if (turnId != null) {
-                  const submissionIds = entry.part.submissionIds;
-                  pendingTelemetryCapture = pendingTelemetryCapture.then(
-                    async () => {
-                      const resolved = await resolveObserverTurnContext({
-                        submissionIds,
-                      });
-                      await captureTurnTelemetryContext({
-                        log: driveLogForObservers,
-                        turnId,
-                        harnessId: harness.harnessId,
-                        telemetry: options.telemetry,
-                        tools: options.allTools,
-                        output: options.output,
-                        headers: options.headers,
-                        runtimeContext: resolved.runtimeContext,
-                        toolsContext: resolved.toolsContext,
-                      });
-                    },
-                  );
-                }
-              }
-            },
-            retract(entry: { startIds: readonly string[] }) {
-              lifecycleObserver?.retract(entry);
-              stopWhenTracker?.retract(entry);
-            },
+    const stepPerformanceTracker = createDriveStepPerformanceTracker({
+      world,
+      session,
+      encryption,
+      tools: options.allTools,
+      builtinTools: harness.builtinTools,
+    });
+    const streamObserver = {
+      observe(entry: {
+        part: Parameters<HarnessV2DriveLifecycleObserver['observe']>[0]['part'];
+        startId?: string;
+        key?: string;
+        timestamp?: number;
+        pid?: string;
+      }) {
+        stepPerformanceTracker.observe(entry);
+        lifecycleObserver?.observe(entry);
+        stopWhenTracker?.observe(entry);
+        if (reportDiagnostic != null) {
+          reportLegacyStreamPartDiagnostic({
+            reportDiagnostic,
+            part: entry.part,
+            sessionId: session.sessionId,
+            harnessId: harness.harnessId,
+          });
+        }
+        if (telemetryActive && entry.part.type === 'start-turn') {
+          const activeTurn = driveLogForObservers.getCurrentTurn();
+          const turnId = activeTurn?.start.data.turnId;
+          if (turnId != null) {
+            const submissionIds = entry.part.submissionIds;
+            pendingTelemetryCapture = pendingTelemetryCapture.then(async () => {
+              const resolved = await resolveObserverTurnContext({
+                submissionIds,
+              });
+              await captureTurnTelemetryContext({
+                log: driveLogForObservers,
+                turnId,
+                harnessId: harness.harnessId,
+                telemetry: options.telemetry,
+                tools: options.allTools,
+                output: options.output,
+                headers: options.headers,
+                runtimeContext: resolved.runtimeContext,
+                toolsContext: resolved.toolsContext,
+              });
+            });
           }
-        : undefined;
+        }
+      },
+      retract(entry: { startIds: readonly string[] }) {
+        lifecycleObserver?.retract(entry);
+        stopWhenTracker?.retract(entry);
+      },
+    };
     writer = createStreamWriter({
       encryption,
       world,
@@ -3267,7 +3269,7 @@ async function runDrivePass(options: {
         options.localTap != null
           ? ({ record, bytes }) => options.localTap!.publish({ record, bytes })
           : undefined,
-      recordTimestamps: telemetryActive,
+      recordTimestamps: true,
     });
 
     const currentDriveId = generateId();
@@ -3398,6 +3400,21 @@ async function runDrivePass(options: {
       log,
       writer,
       abortSignal: stopAbortSignal,
+      resolveStepPerformance: ({
+        turnId,
+        stepNumber,
+        usage,
+        stepEndTimestamp,
+        stepEndPid,
+      }) =>
+        stepPerformanceTracker.resolveStepPerformance({
+          turnId,
+          stepNumber,
+          usage,
+          stepEndTimestamp,
+          stepEndPid,
+          flushStream: () => driveWriter.flush(),
+        }),
       onStepRecorded:
         activeStopWhenTracker != null
           ? async ({ turnId, finishReason, usage }) => {

@@ -48,6 +48,11 @@ import {
   translateFinishReason,
   translateStreamPart,
 } from './translate-stream-part';
+import {
+  computeStepPerformance,
+  extractToolExecutionMs,
+  type TimestampedAnchor,
+} from './step-performance';
 import type {
   HarnessAgentStreamPart,
   HarnessAgentStreamPartRecord,
@@ -144,6 +149,26 @@ type StepPart<TOOLS extends ToolSet> = {
    * Effect attempt that emitted the part, if any.
    */
   startId?: string;
+
+  /**
+   * Log key of the record, if any.
+   */
+  key?: string;
+
+  /**
+   * Epoch timestamp in milliseconds when the part was emitted, if recorded.
+   */
+  timestamp?: number;
+
+  /**
+   * Process ID of the realm that recorded `timestamp`, if recorded.
+   */
+  pid?: string;
+
+  /**
+   * Engine-measured tool execution duration in milliseconds, if recorded.
+   */
+  toolExecutionMs?: number;
 };
 
 /**
@@ -220,6 +245,7 @@ export class HarnessStreamTextResult<
   private stepTextContent = new Map<string, CollectedTextContent>();
   private stepReasoningContent = new Map<string, CollectedReasoningContent>();
   private stepParts: Array<StepPart<TOOLS>> = [];
+  private stepStart: TimestampedAnchor | undefined;
   private readonly seenKeys = new Set<string>();
   private readonly retractedStartIds = new Set<string>();
   private readonly toolModelOutputs = new Map<string, ToolResultOutput>();
@@ -426,7 +452,13 @@ export class HarnessStreamTextResult<
           continue;
         }
         if (this.finish == null && !this.yielded) {
-          await this.handlePart({ part: value.part, startId: value.startId });
+          await this.handlePart({
+            part: value.part,
+            startId: value.startId,
+            key: value.key,
+            timestamp: value.timestamp,
+            pid: value.pid,
+          });
         }
       }
     } catch (error) {
@@ -483,8 +515,23 @@ export class HarnessStreamTextResult<
      * Effect attempt that emitted the part, if any.
      */
     startId?: string;
+
+    /**
+     * Log key of the record, if any.
+     */
+    key?: string;
+
+    /**
+     * Epoch timestamp in milliseconds when the part was emitted, if recorded.
+     */
+    timestamp?: number;
+
+    /**
+     * Process ID of the realm that recorded `timestamp`, if recorded.
+     */
+    pid?: string;
   }): Promise<void> {
-    const { part, startId } = options;
+    const { part, startId, key, timestamp, pid } = options;
     switch (part.type) {
       case 'stream-start':
         if (part.modelId != null) this.modelId = part.modelId;
@@ -502,6 +549,9 @@ export class HarnessStreamTextResult<
         this.resetStepContent();
         this.stepParts = [];
         this.stepWarnings = [];
+        if (timestamp != null) {
+          this.stepStart = { timestamp, pid };
+        }
         return;
 
       case 'yield':
@@ -513,12 +563,13 @@ export class HarnessStreamTextResult<
         return;
 
       case 'finish-step':
-        await this.finishStep({ part });
+        await this.finishStep({ part, timestamp, pid });
         return;
 
       case 'start-turn':
         this.startTurnCount++;
         this.turnFinish = undefined;
+        this.stepStart = timestamp != null ? { timestamp, pid } : undefined;
         if (this.resolveTurnContext != null) {
           const turnContext = await this.resolveTurnContext({
             submissionIds: part.submissionIds,
@@ -602,6 +653,7 @@ export class HarnessStreamTextResult<
       );
     }
 
+    const toolExecutionMs = extractToolExecutionMs(part);
     const translated = await translateStreamPart({
       part,
       tools: this.tools,
@@ -617,7 +669,14 @@ export class HarnessStreamTextResult<
             `Harness stream exceeded the maximum of ${this.maxStepParts} parts in a single step.`,
           );
         }
-        this.stepParts.push({ part: translatedPart, startId });
+        this.stepParts.push({
+          part: translatedPart,
+          startId,
+          key,
+          timestamp,
+          pid,
+          toolExecutionMs,
+        });
       }
       this.enqueue({ part: translatedPart });
       this.collectContent({ part: translatedPart });
@@ -701,8 +760,19 @@ export class HarnessStreamTextResult<
      * Engine `finish-step` part.
      */
     part: Extract<HarnessAgentStreamPart, { type: 'finish-step' }>;
+
+    /**
+     * Epoch timestamp in milliseconds when `finish-step` was emitted, if
+     * recorded.
+     */
+    timestamp?: number;
+
+    /**
+     * Process ID of the realm that recorded `timestamp`, if recorded.
+     */
+    pid?: string;
   }): Promise<void> {
-    const { part } = options;
+    const { part, timestamp, pid } = options;
     this.startStep();
 
     const stepNumber = this.steps_.length;
@@ -711,7 +781,15 @@ export class HarnessStreamTextResult<
       finishReason: part.finishReason,
     });
     const providerMetadata = part.harnessMetadata;
-    const performance = createEmptyPerformance();
+    const stepEnd = timestamp != null ? { timestamp, pid } : undefined;
+    const performance =
+      part.performance ??
+      computeStepPerformance({
+        stepStart: this.stepStart,
+        stepEnd,
+        records: this.stepParts,
+        usage,
+      }).performance;
     const messages = await toResponseMessages<TOOLS>({
       content: this.stepContent,
       tools: this.getResponseTools(),
@@ -733,7 +811,7 @@ export class HarnessStreamTextResult<
       request: {},
       response: {
         id: `${this.callId}-${stepNumber}`,
-        timestamp: new Date(),
+        timestamp: new Date(timestamp ?? Date.now()),
         modelId: this.modelId,
         messages,
       },
@@ -758,6 +836,7 @@ export class HarnessStreamTextResult<
     this.stepParts = [];
     this.stepWarnings = [];
     this.stepStarted = false;
+    this.stepStart = stepEnd;
   }
 
   /**
@@ -1447,22 +1526,6 @@ function createOutputTransformStream<
       }
     },
   });
-}
-
-/**
- * Returns step performance data for a step whose timing is not measured.
- */
-function createEmptyPerformance(): StepResult<ToolSet>['performance'] {
-  return {
-    effectiveOutputTokensPerSecond: 0,
-    outputTokensPerSecond: undefined,
-    inputTokensPerSecond: undefined,
-    effectiveTotalTokensPerSecond: 0,
-    stepTimeMs: 0,
-    responseTimeMs: 0,
-    toolExecutionMs: {},
-    timeToFirstOutputMs: undefined,
-  };
 }
 
 /**

@@ -1,3 +1,4 @@
+import type { StepResultPerformance } from 'ai';
 import { HarnessAdapterContractError } from '../../../errors/harness-adapter-contract-error';
 import type {
   HarnessV2FinishStepFunction,
@@ -13,6 +14,7 @@ import type {
   HarnessAgentStreamPart,
   HarnessAgentStreamWriter,
 } from './create-stream-writer';
+import { nowTimestamp, PROCESS_ID } from './process-clock';
 
 /**
  * Finishes the current AI SDK step. Same as `HarnessV2FinishStepFunction`,
@@ -68,6 +70,18 @@ export function createFinishFunctions(options: {
    */
   abortSignal: AbortSignal;
   /**
+   * Optional hook awaited right before emitting a newly recorded `finish-step`
+   * stream part, returning the step's computed `StepResultPerformance` so
+   * continuation streams that resumed mid-step retain full step metrics.
+   */
+  resolveStepPerformance?: (options: {
+    turnId: string;
+    stepNumber: number;
+    usage: HarnessV2Usage;
+    stepEndTimestamp: number;
+    stepEndPid: string;
+  }) => Promise<StepResultPerformance | undefined>;
+  /**
    * Optional hook awaited right after a new `finish-step` event is recorded
    * and emitted (never called on replayed steps), before `finishStep()`
    * resolves. Used to evaluate `stopWhen` conditions before the adapter
@@ -99,7 +113,14 @@ export function createFinishFunctions(options: {
    */
   finishTurn: HarnessAgentFinishTurnFunction;
 } {
-  const { log, writer, abortSignal, onStepRecorded, onTurnRecorded } = options;
+  const {
+    log,
+    writer,
+    abortSignal,
+    resolveStepPerformance,
+    onStepRecorded,
+    onTurnRecorded,
+  } = options;
 
   return {
     async finishStep({ stepNumber, finishReason, usage, harnessMetadata }) {
@@ -150,7 +171,28 @@ export function createFinishFunctions(options: {
       }
       const appended = await log.append({ type: 'finish-step', id, data });
       if (appended) {
-        writer.emit({ part, key: id });
+        if (resolveStepPerformance != null) {
+          const stepEndTimestamp = nowTimestamp();
+          const stepEndPid = PROCESS_ID;
+          const performance = await resolveStepPerformance({
+            turnId,
+            stepNumber,
+            usage,
+            stepEndTimestamp,
+            stepEndPid,
+          });
+          if (performance != null) {
+            part.performance = performance;
+          }
+          writer.emit({
+            part,
+            key: id,
+            timestamp: stepEndTimestamp,
+            pid: stepEndPid,
+          });
+        } else {
+          writer.emit({ part, key: id });
+        }
         await onStepRecorded?.({
           turnId,
           stepNumber,

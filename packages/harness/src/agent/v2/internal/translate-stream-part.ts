@@ -212,14 +212,25 @@ export async function translateStreamPart<TOOLS extends ToolSet>(options: {
     }
 
     case 'tool-result': {
-      if ('modelOutput' in part && part.modelOutput !== undefined) {
-        const { modelOutput: _, ...rest } = part;
+      const hasModelOutput =
+        'modelOutput' in part && part.modelOutput !== undefined;
+      const hasToolExecutionMs =
+        'toolExecutionMs' in part && part.toolExecutionMs !== undefined;
+      if (hasModelOutput || hasToolExecutionMs) {
+        const { modelOutput: _m, toolExecutionMs: _t, ...rest } = part;
         return [rest];
       }
       return [part];
     }
 
-    case 'tool-error':
+    case 'tool-error': {
+      if ('toolExecutionMs' in part && part.toolExecutionMs !== undefined) {
+        const { toolExecutionMs: _, ...rest } = part;
+        return [rest];
+      }
+      return [part];
+    }
+
     case 'tool-approval-request':
     case 'tool-approval-response':
     case 'tool-output-denied':

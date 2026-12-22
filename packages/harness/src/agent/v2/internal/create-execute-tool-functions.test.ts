@@ -355,6 +355,7 @@ describe('createExecuteToolFunctions', () => {
           input: { query: 'hello' },
           output: { text: 'remote' },
           dynamic: true,
+          toolExecutionMs: expect.any(Number),
         },
       ]);
     });
@@ -419,6 +420,7 @@ describe('createExecuteToolFunctions', () => {
           input: {},
           error: 'Error: remote failure',
           dynamic: true,
+          toolExecutionMs: expect.any(Number),
         },
       ]);
     });
@@ -490,6 +492,7 @@ describe('createExecuteToolFunctions', () => {
             toolName: 'weather',
             input: { city: 'Paris' },
             output: { city: 'Paris', temperature: 21 },
+            toolExecutionMs: expect.any(Number),
           },
           startId: starts[0].id,
         },
@@ -655,6 +658,7 @@ describe('createExecuteToolFunctions', () => {
           toolName: 'weather',
           input: { city: 'Paris' },
           output: { status: 'done', temperature: 21 },
+          toolExecutionMs: expect.any(Number),
         },
       ]);
     });
@@ -725,6 +729,7 @@ describe('createExecuteToolFunctions', () => {
           toolName: 'weather',
           input: { city: 'Paris' },
           error: 'Error: Weather service unavailable.',
+          toolExecutionMs: expect.any(Number),
         },
       ]);
     });
@@ -2204,6 +2209,7 @@ describe('createExecuteToolFunctions', () => {
           input: { command: 'ls' },
           output: { stdout: 'file.txt' },
           providerExecuted: true,
+          toolExecutionMs: expect.any(Number),
         },
       ]);
     });
@@ -2312,6 +2318,7 @@ describe('createExecuteToolFunctions', () => {
           input: { command: 'ls' },
           output: 'ab',
           providerExecuted: true,
+          toolExecutionMs: expect.any(Number),
         },
       ]);
     });
@@ -2365,6 +2372,7 @@ describe('createExecuteToolFunctions', () => {
           input: { command: 'ls' },
           error: 'Error: command failed',
           providerExecuted: true,
+          toolExecutionMs: expect.any(Number),
         },
       ]);
     });
@@ -2417,6 +2425,7 @@ describe('createExecuteToolFunctions', () => {
         input: { command: 'ls' },
         error: 'The turn was cancelled.',
         providerExecuted: true,
+        toolExecutionMs: expect.any(Number),
       });
     });
 
@@ -2999,6 +3008,7 @@ describe('createExecuteToolFunctions', () => {
             input: { q: 'hi' },
             output: 'final:hi',
             providerMetadata: harnessMetadata,
+            toolExecutionMs: expect.any(Number),
           },
           {
             type: 'tool-error',
@@ -3007,6 +3017,7 @@ describe('createExecuteToolFunctions', () => {
             input: {},
             error: 'Error: host boom',
             providerMetadata: harnessMetadata,
+            toolExecutionMs: expect.any(Number),
           },
           {
             type: 'tool-result',
@@ -3016,6 +3027,7 @@ describe('createExecuteToolFunctions', () => {
             output: 'mcp-ok',
             dynamic: true,
             providerMetadata: harnessMetadata,
+            toolExecutionMs: expect.any(Number),
           },
           {
             type: 'tool-result',
@@ -3025,6 +3037,7 @@ describe('createExecuteToolFunctions', () => {
             output: 'builtin-ok',
             providerExecuted: true,
             providerMetadata: harnessMetadata,
+            toolExecutionMs: expect.any(Number),
           },
         ]);
       });

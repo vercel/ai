@@ -42,6 +42,12 @@ import {
   translateFinishReason,
   translateStreamPart,
 } from './translate-stream-part';
+import { nowTimestamp, PROCESS_ID } from './process-clock';
+import {
+  computeStepPerformance,
+  extractToolExecutionMs,
+  type TimestampedAnchor,
+} from './step-performance';
 
 /**
  * Construction-time lifecycle callbacks supported by `HarnessAgent` v2.
@@ -119,6 +125,21 @@ export type HarnessV2DriveLifecycleObserver = {
      * Effect attempt ID that produced the part, if any.
      */
     startId?: string;
+
+    /**
+     * Log key of the record, if any.
+     */
+    key?: string;
+
+    /**
+     * Epoch timestamp in milliseconds when the part was emitted, if recorded.
+     */
+    timestamp?: number;
+
+    /**
+     * Process ID of the realm that recorded `timestamp`, if recorded.
+     */
+    pid?: string;
   }): void;
 
   /**
@@ -217,9 +238,24 @@ type RecordedStepPart<TOOLS extends ToolSet> = {
   startId?: string;
 
   /**
+   * Log key of the record, if any.
+   */
+  key?: string;
+
+  /**
    * Timestamp when the part was observed.
    */
   timestamp: number;
+
+  /**
+   * Process ID of the realm that recorded `timestamp`, if recorded.
+   */
+  pid?: string;
+
+  /**
+   * Engine-measured tool execution duration in milliseconds, if recorded.
+   */
+  toolExecutionMs?: number;
 };
 
 /**
@@ -234,21 +270,6 @@ async function invokeCallback<EVENT>(options: {
   await Promise.allSettled([
     Promise.resolve().then(() => options.callback!(options.event)),
   ]);
-}
-
-/**
- * Creates a zeroed performance summary matching `HarnessStreamTextResult`.
- */
-function createEmptyPerformance() {
-  return {
-    responseTimeMs: 0,
-    effectiveOutputTokensPerSecond: 0,
-    outputTokensPerSecond: undefined,
-    inputTokensPerSecond: undefined,
-    effectiveTotalTokensPerSecond: 0,
-    timeToFirstOutputMs: undefined,
-    timeBetweenOutputChunksMs: undefined,
-  };
 }
 
 /**
@@ -386,7 +407,7 @@ export function createDriveLifecycleObserver<
   let stepOpen = false;
   let ended = false;
   let stepNumber = 0;
-  let modelCallStartedAt = 0;
+  let stepStart: TimestampedAnchor | undefined;
   let completedSteps: Array<StepResult<TOOLS, RUNTIME_CONTEXT>> = [];
   let stepParts: Array<RecordedStepPart<TOOLS>> = [];
   let stepWarnings: CallWarning[] = [];
@@ -491,7 +512,6 @@ export function createDriveLifecycleObserver<
       },
     });
 
-    modelCallStartedAt = Date.now();
     await invokeCallback({
       callback: callbacks.onLanguageModelCallStart,
       event: {
@@ -619,9 +639,11 @@ export function createDriveLifecycleObserver<
   async function handlePart(handleOptions: {
     part: HarnessAgentStreamPart;
     startId?: string;
+    key?: string;
     timestamp: number;
+    pid?: string;
   }): Promise<void> {
-    const { part, startId, timestamp } = handleOptions;
+    const { part, startId, key, timestamp, pid } = handleOptions;
     if (startId != null && retractedStartIds.has(startId)) return;
 
     switch (part.type) {
@@ -632,6 +654,7 @@ export function createDriveLifecycleObserver<
         stepOpen = false;
         ended = false;
         stepNumber = 0;
+        stepStart = { timestamp, pid };
         completedSteps = [];
         stepParts = [];
         stepWarnings = [];
@@ -652,6 +675,7 @@ export function createDriveLifecycleObserver<
       case 'reset-step':
         stepParts = [];
         stepWarnings = [];
+        stepStart = { timestamp, pid };
         return;
 
       case 'retract':
@@ -677,6 +701,14 @@ export function createDriveLifecycleObserver<
         });
         const providerMetadata = part.harnessMetadata;
         const { content, modelCallContent, toolExecutions } = buildStepData();
+        const stepEnd: TimestampedAnchor = { timestamp, pid };
+        const computed = computeStepPerformance({
+          stepStart,
+          stepEnd,
+          records: stepParts,
+          usage,
+        });
+        const performance = part.performance ?? computed.performance;
 
         await invokeCallback({
           callback: callbacks.onLanguageModelCallEnd,
@@ -690,13 +722,23 @@ export function createDriveLifecycleObserver<
             responseId: `${callId}-${stepNumber}`,
             providerMetadata,
             performance: {
-              ...createEmptyPerformance(),
-              responseTimeMs: Math.max(0, timestamp - modelCallStartedAt),
+              responseTimeMs: performance.responseTimeMs,
+              effectiveOutputTokensPerSecond:
+                performance.effectiveOutputTokensPerSecond,
+              outputTokensPerSecond: performance.outputTokensPerSecond,
+              inputTokensPerSecond: performance.inputTokensPerSecond,
+              effectiveTotalTokensPerSecond:
+                performance.effectiveTotalTokensPerSecond,
+              timeToFirstOutputMs: performance.timeToFirstOutputMs,
+              timeBetweenOutputChunksMs: performance.timeBetweenOutputChunksMs,
             },
           },
         });
 
         for (const execution of toolExecutions) {
+          const toolExecutionMs =
+            performance.toolExecutionMs[execution.toolCall.toolCallId] ??
+            execution.toolExecutionMs;
           await invokeCallback({
             callback: callbacks.onToolExecutionStart,
             event: {
@@ -714,7 +756,7 @@ export function createDriveLifecycleObserver<
               toolCall: execution.toolCall,
               toolContext: undefined,
               toolOutput: execution.toolOutput,
-              toolExecutionMs: execution.toolExecutionMs,
+              toolExecutionMs,
             } as ToolExecutionEndEvent<TOOLS>,
           });
         }
@@ -730,11 +772,7 @@ export function createDriveLifecycleObserver<
           finishReason,
           rawFinishReason,
           usage,
-          performance: {
-            ...createEmptyPerformance(),
-            stepTimeMs: 0,
-            toolExecutionMs: {},
-          },
+          performance,
           warnings: stepWarnings.length > 0 ? [...stepWarnings] : undefined,
           request: {},
           response: {
@@ -746,6 +784,7 @@ export function createDriveLifecycleObserver<
           providerMetadata,
         });
         completedSteps.push(step);
+        stepStart = stepEnd;
         await invokeCallback({
           callback: callbacks.onStepEnd,
           event: step,
@@ -868,6 +907,7 @@ export function createDriveLifecycleObserver<
       }
     }
 
+    const toolExecutionMs = extractToolExecutionMs(part);
     const translated = await translateStreamPart({
       part,
       tools,
@@ -876,22 +916,42 @@ export function createDriveLifecycleObserver<
     for (const translatedPart of translated) {
       if (translatedPart.type !== 'error' && translatedPart.type !== 'raw') {
         await ensureStepOpen();
-        stepParts.push({ part: translatedPart, startId, timestamp });
+        stepParts.push({
+          part: translatedPart,
+          startId,
+          key,
+          timestamp,
+          pid,
+          toolExecutionMs,
+        });
       }
     }
   }
 
   return {
-    observe({ part, startId }) {
-      const timestamp = Date.now();
-      pending = pending.then(() => handlePart({ part, startId, timestamp }));
+    observe({ part, startId, key, timestamp, pid }) {
+      const resolvedTimestamp = timestamp ?? nowTimestamp();
+      const resolvedPid = pid ?? PROCESS_ID;
+      pending = pending.then(() =>
+        handlePart({
+          part,
+          startId,
+          key,
+          timestamp: resolvedTimestamp,
+          pid: resolvedPid,
+        }),
+      );
     },
 
     retract({ startIds }) {
       const copy = [...startIds];
-      const timestamp = Date.now();
+      const timestamp = nowTimestamp();
       pending = pending.then(() =>
-        handlePart({ part: { type: 'retract', startIds: copy }, timestamp }),
+        handlePart({
+          part: { type: 'retract', startIds: copy },
+          timestamp,
+          pid: PROCESS_ID,
+        }),
       );
     },
 
