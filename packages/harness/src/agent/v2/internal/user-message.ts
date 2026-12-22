@@ -7,7 +7,6 @@ import {
   isFullMediaType,
   isProviderReference,
   type FilePart,
-  type TextPart,
   type UserModelMessage,
 } from '@ai-sdk/provider-utils';
 import { HarnessCapabilityUnsupportedError } from '../../../errors/harness-capability-unsupported-error';
@@ -165,23 +164,52 @@ export function fromHarnessV2UserMessage(options: {
   const content =
     typeof message.content === 'string'
       ? message.content
-      : message.content.map((part): TextPart | FilePart => {
-          if (part.type === 'text') {
-            return { type: 'text', text: part.text };
-          }
-          const filePart: FilePart = {
-            type: 'file',
-            mediaType: part.mediaType,
-            data:
-              part.data.type === 'data'
-                ? { type: 'data', data: part.data.data }
-                : { type: 'url', url: new URL(part.data.url) },
-          };
-          if (part.filename !== undefined) {
-            filePart.filename = part.filename;
-          }
-          return filePart;
-        });
+      : message.content.map(
+          (part): Exclude<UserModelMessage['content'], string>[number] => {
+            if (part.type === 'text') {
+              return { type: 'text', text: part.text };
+            }
+            /*
+             * TODO: Remove this legacy part fallback once
+             * `normalizeLegacySubmissionEvent` is removed and pre-migration
+             * durable World logs with unnormalized parts are no longer in use.
+             */
+            if (part.type !== 'file') {
+              return part;
+            }
+            const rawData: FilePart['data'] | HarnessV2FileData = part.data;
+            let data: FilePart['data'];
+            if (
+              rawData != null &&
+              typeof rawData === 'object' &&
+              'type' in rawData &&
+              rawData.type === 'url'
+            ) {
+              data =
+                typeof rawData.url === 'string'
+                  ? { type: 'url', url: new URL(rawData.url) }
+                  : { type: 'url', url: rawData.url };
+            } else if (
+              rawData != null &&
+              typeof rawData === 'object' &&
+              'type' in rawData &&
+              rawData.type === 'data'
+            ) {
+              data = { type: 'data', data: rawData.data };
+            } else {
+              data = rawData;
+            }
+            const filePart: FilePart = {
+              type: 'file',
+              mediaType: part.mediaType,
+              data,
+            };
+            if (part.filename !== undefined) {
+              filePart.filename = part.filename;
+            }
+            return filePart;
+          },
+        );
   const result: UserModelMessage = {
     role: 'user',
     content,
@@ -232,7 +260,27 @@ export function normalizeLegacySubmissionEvent(options: {
       consumerMessage.providerOptions =
         legacy.providerOptions as UserModelMessage['providerOptions'];
     }
-    const converted = toHarnessV2UserMessage({ message: consumerMessage });
+    let converted: HarnessV2UserMessage;
+    try {
+      converted = toHarnessV2UserMessage({ message: consumerMessage });
+    } catch (error) {
+      if (!HarnessCapabilityUnsupportedError.isInstance(error)) {
+        throw error;
+      }
+      const fallbackOptions =
+        existingHarnessOptions ??
+        cloneHarnessOptions({ options: legacy.providerOptions });
+      const fallback: {
+        content: HarnessV2UserMessage['content'];
+        harnessOptions?: HarnessV2Options;
+      } = {
+        content: legacy.content,
+      };
+      if (fallbackOptions !== undefined) {
+        fallback.harnessOptions = fallbackOptions;
+      }
+      converted = fallback;
+    }
     nextMessage =
       existingHarnessOptions !== undefined
         ? { ...converted, harnessOptions: existingHarnessOptions }

@@ -294,4 +294,74 @@ describe('normalizeLegacySubmissionEvent', () => {
       modernPrompt,
     );
   });
+
+  test('does not throw when decoding historical submissions with unsupported image data', () => {
+    const fileUrl = new URL('file:///tmp/a.png');
+    const normalized = normalizeLegacySubmissionEvent({
+      event: {
+        type: 'submission',
+        id: 'sub-legacy-bad-url',
+        data: {
+          type: 'prompt',
+          message: {
+            role: 'user',
+            content: [
+              { type: 'text', text: 'describe' },
+              {
+                type: 'file',
+                mediaType: 'image/png',
+                data: fileUrl,
+              },
+            ],
+            providerOptions: { claudeCode: { isSynthetic: true } },
+          },
+          settings: {
+            skills: [],
+            activeTools: [],
+          },
+        },
+      },
+    });
+
+    expect(normalized).toEqual({
+      type: 'submission',
+      id: 'sub-legacy-bad-url',
+      data: {
+        type: 'prompt',
+        message: {
+          content: [
+            { type: 'text', text: 'describe' },
+            {
+              type: 'file',
+              mediaType: 'image/png',
+              data: fileUrl,
+            },
+          ],
+          harnessOptions: { claudeCode: { isSynthetic: true } },
+        },
+        settings: {
+          skills: [],
+          activeTools: [],
+        },
+      },
+    });
+
+    if (normalized.type !== 'submission' || normalized.data.type !== 'prompt') {
+      throw new Error('Expected prompt submission');
+    }
+    expect(
+      fromHarnessV2UserMessage({ message: normalized.data.message }),
+    ).toEqual({
+      role: 'user',
+      content: [
+        { type: 'text', text: 'describe' },
+        {
+          type: 'file',
+          mediaType: 'image/png',
+          data: fileUrl,
+        },
+      ],
+      providerOptions: { claudeCode: { isSynthetic: true } },
+    });
+  });
 });
