@@ -362,12 +362,12 @@ describe('toCallToolResult', () => {
 });
 
 describe('getClaudeCodeToolOptions', () => {
-  test('reads endTurn from providerOptions.claudeCode', () => {
+  test('reads endTurn from harnessOptions.claudeCode', () => {
     expect(
       getClaudeCodeToolOptions({
         tool: {
           name: 'handoff',
-          providerOptions: { claudeCode: { endTurn: true } },
+          harnessOptions: { claudeCode: { endTurn: true } },
         },
       }),
     ).toEqual({ endTurn: true });
@@ -376,7 +376,7 @@ describe('getClaudeCodeToolOptions', () => {
       getClaudeCodeToolOptions({
         tool: {
           name: 'normal',
-          providerOptions: { claudeCode: { endTurn: false } },
+          harnessOptions: { claudeCode: { endTurn: false } },
         },
       }),
     ).toEqual({ endTurn: false });
@@ -389,8 +389,8 @@ describe('getClaudeCodeToolOptions', () => {
   test('collects end-turn host tool names', () => {
     const names = getEndTurnHostToolNames({
       tools: [
-        { name: 'a', providerOptions: { claudeCode: { endTurn: true } } },
-        { name: 'b', providerOptions: { claudeCode: { endTurn: false } } },
+        { name: 'a', harnessOptions: { claudeCode: { endTurn: true } } },
+        { name: 'b', harnessOptions: { claudeCode: { endTurn: false } } },
         { name: 'c' },
       ],
     });

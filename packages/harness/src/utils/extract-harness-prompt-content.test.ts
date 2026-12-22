@@ -201,4 +201,51 @@ describe('extractHarnessPromptContent', () => {
       } as unknown as HarnessV1Prompt),
     ).toThrow(HarnessCapabilityUnsupportedError);
   });
+
+  it('extracts text and image file parts from HarnessV2UserMessage', () => {
+    expect(
+      extractHarnessPromptContent({
+        prompt: {
+          content: [
+            { type: 'text', text: 'Describe' },
+            {
+              type: 'file',
+              mediaType: 'image/png',
+              data: { type: 'data', data: png },
+            },
+            {
+              type: 'file',
+              mediaType: 'image/jpeg',
+              data: { type: 'url', url: 'https://example.com/photo.jpg' },
+            },
+          ],
+          harnessOptions: { claudeCode: { isSynthetic: true } },
+        },
+      }),
+    ).toEqual([
+      { type: 'text', text: 'Describe' },
+      { type: 'image', data: png, mediaType: 'image/png' },
+      {
+        type: 'image-url',
+        url: 'https://example.com/photo.jpg',
+        mediaType: 'image/jpeg',
+      },
+    ]);
+  });
+
+  it('rejects non-image file parts in HarnessV2UserMessage', () => {
+    expect(() =>
+      extractHarnessPromptContent({
+        prompt: {
+          content: [
+            {
+              type: 'file',
+              mediaType: 'application/pdf',
+              data: { type: 'data', data: 'JVBERi0=' },
+            },
+          ],
+        },
+      }),
+    ).toThrow(HarnessCapabilityUnsupportedError);
+  });
 });

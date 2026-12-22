@@ -120,7 +120,7 @@ function prompt(options: {
     id,
     data: {
       type: 'prompt',
-      message: { role: 'user', content: text },
+      message: { content: text },
       settings: turnSettings,
     },
   };
@@ -133,7 +133,7 @@ function steer(options: {
   return {
     type: 'submission',
     id: options.id,
-    data: { type: 'steer', message: { role: 'user', content: options.text } },
+    data: { type: 'steer', message: { content: options.text } },
   };
 }
 

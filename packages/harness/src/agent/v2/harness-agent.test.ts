@@ -1764,7 +1764,7 @@ describe('HarnessAgent turns', () => {
       id: 'waiting',
       data: {
         type: 'prompt',
-        message: { role: 'user', content: 'waiting' },
+        message: { content: 'waiting' },
         settings: { skills: [], activeTools: [] },
       },
     });
@@ -1839,7 +1839,7 @@ describe('HarnessAgent turns', () => {
       id: 'remote-prompt',
       data: {
         type: 'prompt',
-        message: { role: 'user', content: 'two' },
+        message: { content: 'two' },
         settings: { skills: [], activeTools: [] },
       },
     });
@@ -2938,7 +2938,7 @@ describe('HarnessAgent crash recovery', () => {
         id: 'prompt',
         data: {
           type: 'prompt',
-          message: { role: 'user', content: 'hello' },
+          message: { content: 'hello' },
           settings: { skills: [], activeTools: [] },
         },
       });
@@ -3060,7 +3060,7 @@ describe('HarnessAgent crash recovery', () => {
       id: 'prompt',
       data: {
         type: 'prompt',
-        message: { role: 'user', content: 'hello' },
+        message: { content: 'hello' },
         settings: { skills: [], activeTools: [] },
       },
     });
@@ -3482,7 +3482,7 @@ describe('HarnessAgent cancel', () => {
       id: 'p1',
       data: {
         type: 'prompt',
-        message: { role: 'user', content: 'hello' },
+        message: { content: 'hello' },
         settings: { skills: [], activeTools: [] },
       },
     });
@@ -6442,11 +6442,11 @@ describe('HarnessAgent v2 activeTools and inactiveTools', () => {
     ]);
   });
 
-  test('forwards and clones tool providerOptions onto HarnessV2ToolSpec regardless of capabilities.providerOptions', async () => {
+  test('forwards and clones tool providerOptions onto HarnessV2ToolSpec harnessOptions regardless of capabilities.providerOptions', async () => {
     const observedTools: Array<
       ReadonlyArray<{
         name: string;
-        providerOptions?: HarnessV2ProviderOptions;
+        harnessOptions?: HarnessV2ProviderOptions;
       }>
     > = [];
 
@@ -6471,8 +6471,8 @@ describe('HarnessAgent v2 activeTools and inactiveTools', () => {
         observedTools.push(
           prompt.data.settings.activeTools.map(spec => ({
             name: spec.name,
-            ...(Object.hasOwn(spec, 'providerOptions') && {
-              providerOptions: spec.providerOptions,
+            ...(Object.hasOwn(spec, 'harnessOptions') && {
+              harnessOptions: spec.harnessOptions,
             }),
           })),
         );
@@ -6523,7 +6523,7 @@ describe('HarnessAgent v2 activeTools and inactiveTools', () => {
       [
         {
           name: 'handoff',
-          providerOptions: { claudeCode: { endTurn: true } },
+          harnessOptions: { claudeCode: { endTurn: true } },
         },
         {
           name: 'emptyOptions',

@@ -16,6 +16,7 @@ import {
   type HarnessV2ToolExecutionOutput,
   type HarnessV2TurnSettings,
   type HarnessV2Usage,
+  type HarnessV2UserMessage,
 } from '@ai-sdk/harness';
 import {
   extractHarnessPromptContent,
@@ -29,7 +30,6 @@ import {
   convertUint8ArrayToBase64,
   getErrorMessage,
   safeParseJSON,
-  type UserModelMessage,
 } from '@ai-sdk/provider-utils';
 import { mapOpenCodePatchFilePaths } from './opencode-builtin-tools';
 import {
@@ -108,14 +108,14 @@ type OpenCodePromptFile = {
 };
 
 /**
- * Formats a `UserModelMessage` into OpenCode prompt text and optional file
+ * Formats a `HarnessV2UserMessage` into OpenCode prompt text and optional file
  * attachments.
  */
 export function formatOpenCodePrompt(options: {
   /**
    * User message from a `HarnessV2` submission.
    */
-  message: UserModelMessage;
+  message: HarnessV2UserMessage;
 }): {
   readonly text: string;
   readonly files: OpenCodePromptFile[];
@@ -735,7 +735,7 @@ export class OpenCodeDrive {
     const sendSteerToHost = (steerOptions: {
       readonly host: OpenCodeHostInstance;
       readonly id: string;
-      readonly message: UserModelMessage;
+      readonly message: HarnessV2UserMessage;
     }): Promise<void> => {
       const formatted = formatOpenCodePrompt({ message: steerOptions.message });
       const next = steerQueue.then(() =>

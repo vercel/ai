@@ -34,12 +34,12 @@ export type ClaudeCodeToolProviderOptions = {
 };
 
 /**
- * Reads Claude Code tool flags from a tool spec's `providerOptions.claudeCode`.
+ * Reads Claude Code tool flags from a tool spec's `harnessOptions.claudeCode`.
  */
 export function getClaudeCodeToolOptions(options: {
   tool?: HarnessV2ToolSpec;
 }): ClaudeCodeToolProviderOptions {
-  const claudeCodeOptions = options.tool?.providerOptions?.claudeCode;
+  const claudeCodeOptions = options.tool?.harnessOptions?.claudeCode;
   return {
     endTurn: claudeCodeOptions?.endTurn === true,
   };

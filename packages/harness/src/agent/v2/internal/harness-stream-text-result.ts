@@ -1,3 +1,4 @@
+import { fromHarnessV2UserMessage } from './user-message';
 import {
   convertUint8ArrayToBase64,
   DelayedPromise,
@@ -536,7 +537,7 @@ export class HarnessStreamTextResult<
           part: {
             type: 'steering-message',
             id: part.id,
-            message: part.message,
+            message: fromHarnessV2UserMessage({ message: part.message }),
             stepNumber: this.steps_.length,
           },
         });
@@ -547,7 +548,7 @@ export class HarnessStreamTextResult<
           part: {
             type: 'steering-message',
             id: part.id,
-            message: part.message,
+            message: fromHarnessV2UserMessage({ message: part.message }),
             stepNumber: this.steps_.length,
           },
         });

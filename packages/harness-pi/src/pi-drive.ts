@@ -17,6 +17,7 @@ import {
   type HarnessV2ToolExecutionValue,
   type HarnessV2TurnSettings,
   type HarnessV2Usage,
+  type HarnessV2UserMessage,
 } from '@ai-sdk/harness';
 import {
   extractHarnessPromptContent,
@@ -29,7 +30,6 @@ import {
   type HarnessReasoningLevelV2,
 } from '@ai-sdk/harness/utils';
 import type { JSONSchema7 } from '@ai-sdk/provider';
-import type { UserModelMessage } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
 import {
   createSyntheticSourceInfo,
@@ -152,7 +152,7 @@ export function toPiUserMessage(options: {
   /**
    * User message of the prompt submission.
    */
-  message: UserModelMessage;
+  message: HarnessV2UserMessage;
 
   /**
    * Timestamp of the Pi message.
@@ -181,7 +181,7 @@ function toMergedPiUserMessage(options: {
   /**
    * User messages of the merged prompt submissions, in log order.
    */
-  messages: readonly UserModelMessage[];
+  messages: readonly HarnessV2UserMessage[];
 
   /**
    * Timestamp of the Pi message.

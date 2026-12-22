@@ -5,6 +5,7 @@ import {
   type ModelMessage,
   type ToolSet,
 } from '@ai-sdk/provider-utils';
+import { fromHarnessV2UserMessage } from './user-message';
 import type {
   CallWarning,
   ContentPart,
@@ -403,7 +404,9 @@ export function createDriveLifecycleObserver<
     });
     if (promptSubmission != null && promptSubmission.data.type === 'prompt') {
       turnSettings = promptSubmission.data.settings;
-      turnMessages = [promptSubmission.data.message];
+      turnMessages = [
+        fromHarnessV2UserMessage({ message: promptSubmission.data.message }),
+      ];
       if (turnSettings.model != null) {
         modelId = turnSettings.model;
       }

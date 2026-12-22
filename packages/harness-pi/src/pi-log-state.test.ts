@@ -78,7 +78,7 @@ function prompt(id: string): HarnessV2LogSubmissionEvent {
     id,
     data: {
       type: 'prompt',
-      message: { role: 'user', content: id },
+      message: { content: id },
       settings,
     },
   };
@@ -174,7 +174,7 @@ describe('readPiLogState', () => {
     const steer: HarnessV2LogSubmissionEvent = {
       type: 'submission',
       id: 's1',
-      data: { type: 'steer', message: { role: 'user', content: 'faster' } },
+      data: { type: 'steer', message: { content: 'faster' } },
     };
     const toolUse = assistant({
       content: [{ type: 'toolCall', id: 'c1', name: 'read', arguments: {} }],
@@ -233,7 +233,7 @@ describe('readPiLogState', () => {
       prompts: [
         {
           id: 'p1',
-          message: { role: 'user', content: 'p1' },
+          message: { content: 'p1' },
           settings,
         },
       ],
@@ -253,8 +253,8 @@ describe('readPiLogState', () => {
 
     expect(result.currentTurn).toEqual({
       prompts: [
-        { id: 'p1', message: { role: 'user', content: 'p1' }, settings },
-        { id: 'p2', message: { role: 'user', content: 'p2' }, settings },
+        { id: 'p1', message: { content: 'p1' }, settings },
+        { id: 'p2', message: { content: 'p2' }, settings },
       ],
       firstModelOrdinal: 0,
       ended: false,
@@ -305,12 +305,12 @@ describe('readPiLogState', () => {
     const steer1: HarnessV2LogSubmissionEvent = {
       type: 'submission',
       id: 's1',
-      data: { type: 'steer', message: { role: 'user', content: 'first' } },
+      data: { type: 'steer', message: { content: 'first' } },
     };
     const steer2: HarnessV2LogSubmissionEvent = {
       type: 'submission',
       id: 's2',
-      data: { type: 'steer', message: { role: 'user', content: 'second' } },
+      data: { type: 'steer', message: { content: 'second' } },
     };
     const cancel: HarnessV2LogSubmissionEvent = {
       type: 'submission',
@@ -325,8 +325,8 @@ describe('readPiLogState', () => {
         }),
       }),
     ).toEqual([
-      { id: 's1', message: { role: 'user', content: 'first' } },
-      { id: 's2', message: { role: 'user', content: 'second' } },
+      { id: 's1', message: { content: 'first' } },
+      { id: 's2', message: { content: 'second' } },
     ]);
   });
 
@@ -342,14 +342,14 @@ describe('readPiLogState', () => {
       id: 'p1',
       data: {
         type: 'prompt',
-        message: { role: 'user', content: 'p1' },
+        message: { content: 'p1' },
         settings: priorSettings,
       },
     };
     const steer: HarnessV2LogSubmissionEvent = {
       type: 'submission',
       id: 's1',
-      data: { type: 'steer', message: { role: 'user', content: 'next' } },
+      data: { type: 'steer', message: { content: 'next' } },
     };
 
     const result = readPiLogState({
@@ -364,7 +364,7 @@ describe('readPiLogState', () => {
     expect(result.pendingPrompts).toEqual([
       {
         id: 's1',
-        message: { role: 'user', content: 'next' },
+        message: { content: 'next' },
         settings: priorSettings,
       },
     ]);
@@ -388,21 +388,21 @@ describe('readPiLogState', () => {
       id: 'p1',
       data: {
         type: 'prompt',
-        message: { role: 'user', content: 'p1' },
+        message: { content: 'p1' },
         settings: turn1Settings,
       },
     };
     const s1: HarnessV2LogSubmissionEvent = {
       type: 'submission',
       id: 's1',
-      data: { type: 'steer', message: { role: 'user', content: 's1' } },
+      data: { type: 'steer', message: { content: 's1' } },
     };
     const p2: HarnessV2LogSubmissionEvent = {
       type: 'submission',
       id: 'p2',
       data: {
         type: 'prompt',
-        message: { role: 'user', content: 'p2' },
+        message: { content: 'p2' },
         settings: turn3Settings,
       },
     };
@@ -423,7 +423,7 @@ describe('readPiLogState', () => {
       prompts: [
         {
           id: 's1',
-          message: { role: 'user', content: 's1' },
+          message: { content: 's1' },
           settings: turn1Settings,
         },
       ],
@@ -465,7 +465,7 @@ describe('restorePiTranscript', () => {
           prompts: [
             {
               id: 'p1',
-              message: { role: 'user', content: 'first' },
+              message: { content: 'first' },
               settings,
             },
           ],
@@ -514,7 +514,7 @@ describe('restorePiTranscript', () => {
           prompts: [
             {
               id: 'p1',
-              message: { role: 'user', content: 'first' },
+              message: { content: 'first' },
               settings,
             },
           ],

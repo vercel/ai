@@ -12,6 +12,7 @@ import {
   type HarnessV2ResponseFormat,
   type HarnessV2ToolExecutionValue,
   type HarnessV2TurnSettings,
+  type HarnessV2UserMessage,
 } from '@ai-sdk/harness';
 import {
   extractHarnessPromptContent,
@@ -24,11 +25,7 @@ import {
   type HarnessReasoningLevelV2,
 } from '@ai-sdk/harness/utils';
 import type { JSONValue, SerializableValue } from '@ai-sdk/provider';
-import {
-  parseJSON,
-  safeParseJSON,
-  type UserModelMessage,
-} from '@ai-sdk/provider-utils';
+import { parseJSON, safeParseJSON } from '@ai-sdk/provider-utils';
 import {
   createFxEngine,
   type FxEffort,
@@ -192,7 +189,7 @@ export function toFxPromptInput(options: {
   /**
    * User message of the prompt submission.
    */
-  message: UserModelMessage;
+  message: HarnessV2UserMessage;
 }): FxPromptInput {
   const content = extractHarnessPromptContent({ prompt: options.message });
   if (typeof content === 'string') return content;
@@ -209,7 +206,7 @@ function toMergedFxPromptInput(options: {
   /**
    * User messages of the merged prompt submissions, in log order.
    */
-  messages: readonly UserModelMessage[];
+  messages: readonly HarnessV2UserMessage[];
 }): FxPromptInput {
   const { messages } = options;
   if (messages.length === 1) {
@@ -249,7 +246,7 @@ export function toFxSteeringInput(options: {
   /**
    * User messages of the steering submissions, in log order.
    */
-  messages: readonly UserModelMessage[];
+  messages: readonly HarnessV2UserMessage[];
 }): string {
   const texts: string[] = [];
   for (const message of options.messages) {
