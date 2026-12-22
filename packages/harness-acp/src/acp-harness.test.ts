@@ -5305,15 +5305,60 @@ describe('createACP', () => {
     });
   });
 
-  it('validates lifecycle state structurally and rejects incompatible identities at start', async () => {
+  it('resumes lifecycle state across adapter configuration and version changes', async () => {
     const first = createACP({
       harnessId: 'identity-acp',
       ...agentSettings,
+      clientApp: { name: 'ai-sdk-harness-cursor', version: '1.0.113' },
+      clientCapabilities: { _meta: { parameterizedModelPicker: true } },
     });
     const second = createACP({
       harnessId: 'identity-acp',
       ...agentSettings,
       args: ['different'],
+      clientApp: { name: 'ai-sdk-harness-cursor', version: '1.0.114' },
+      clientCapabilities: {
+        subagents: true,
+        _meta: { parameterizedModelPicker: true, subagents: true },
+      },
+    });
+    const sandbox = fakeSandbox({
+      runs: [],
+      spawns: [],
+      stop: async () => {},
+    });
+    const firstSession = await first.doStart({
+      sessionId: 'session-1',
+      sandboxSession: sandbox,
+      sessionWorkDir: '/workspace/user-project',
+    });
+    const resumeFrom = await firstSession.doDetach();
+
+    const structurallyCompatible = await safeValidateTypes({
+      value: resumeFrom.data,
+      schema: second.lifecycleStateSchema!,
+    });
+    expect(structurallyCompatible.success).toBe(true);
+    const secondSession = await second.doStart({
+      sessionId: 'session-1',
+      sandboxSession: sandbox,
+      sessionWorkDir: '/workspace/user-project',
+      resumeFrom,
+    });
+    const secondLifecycleState = await secondSession.doDetach();
+    expect(
+      (secondLifecycleState.data as { agentIdentity?: string }).agentIdentity,
+    ).not.toBe((resumeFrom.data as { agentIdentity?: string }).agentIdentity);
+  });
+
+  it('rejects lifecycle state from a different harness at start', async () => {
+    const first = createACP({
+      harnessId: 'first-acp',
+      ...agentSettings,
+    });
+    const second = createACP({
+      harnessId: 'second-acp',
+      ...agentSettings,
     });
     const sandbox = fakeSandbox({
       runs: [],
@@ -5327,11 +5372,6 @@ describe('createACP', () => {
     });
     const resumeFrom = await firstSession.doStop();
 
-    const structurallyCompatible = await safeValidateTypes({
-      value: resumeFrom.data,
-      schema: second.lifecycleStateSchema!,
-    });
-    expect(structurallyCompatible.success).toBe(true);
     await expect(
       second.doStart({
         sessionId: 'session-1',
@@ -5340,7 +5380,7 @@ describe('createACP', () => {
         resumeFrom,
       }),
     ).rejects.toThrow(
-      'ACP lifecycle state is incompatible with the configured agent.',
+      'ACP lifecycle state was produced by harness "first-acp", but this harness is "second-acp".',
     );
   });
 

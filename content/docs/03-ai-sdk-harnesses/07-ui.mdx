@@ -110,14 +110,15 @@ export async function storeSessionData(
 ### Chat Route
 
 Convert UI messages to model messages, call `agent.stream({ session, messages })`,
-and merge `result.toUIMessageStream(...)` into the response:
+and pass `toUIMessageStream({ stream: result.stream, ... })` directly to
+`createUIMessageStreamResponse`:
 
 ```ts filename='app/api/chat/route.ts'
 import { getHarnessErrorMessage } from '@ai-sdk/harness/agent';
 import {
   convertToModelMessages,
-  createUIMessageStream,
   createUIMessageStreamResponse,
+  toUIMessageStream,
   type UIMessage,
 } from 'ai';
 import { agent } from '@/lib/agent';
@@ -156,24 +157,14 @@ export async function POST(request: Request) {
   const result = await agent.stream({ session, messages });
 
   return createUIMessageStreamResponse({
-    stream: createUIMessageStream({
-      execute: ({ writer }) => {
-        writer.merge(
-          result.toUIMessageStream({
-            onError: getHarnessErrorMessage,
-            originalMessages: body.messages,
-          }),
-        );
-      },
+    stream: toUIMessageStream({
+      stream: result.stream,
       onError: getHarnessErrorMessage,
+      originalMessages: body.messages,
     }),
   });
 }
 ```
-
-Use `result.toUIMessageStream(...)` rather than the standalone
-`toUIMessageStream` helper so durable attempt retractions translate cleanly into
-`reset-step` UI chunks.
 
 ### Client
 
@@ -378,8 +369,8 @@ export async function storeSessionData(
 import { getHarnessErrorMessage } from '@ai-sdk/harness/agent';
 import {
   convertToModelMessages,
-  createUIMessageStream,
   createUIMessageStreamResponse,
+  toUIMessageStream,
   type UIMessage,
 } from 'ai';
 import { agent } from '@/lib/agent';
@@ -403,15 +394,10 @@ export async function POST(request: Request) {
   const result = await agent.stream({ session, messages });
 
   return createUIMessageStreamResponse({
-    stream: createUIMessageStream({
-      execute: ({ writer }) => {
-        writer.merge(
-          result.toUIMessageStream({
-            onError: getHarnessErrorMessage,
-            originalMessages: body.messages,
-          }),
-        );
-      },
+    stream: toUIMessageStream({
+      stream: result.stream,
+      onError: getHarnessErrorMessage,
+      originalMessages: body.messages,
       onEnd: async () => {
         const nextCheckpoint = await agent.exportCheckpoint({
           session,
@@ -419,7 +405,6 @@ export async function POST(request: Request) {
         });
         await storeSessionData(chatId, nextCheckpoint);
       },
-      onError: getHarnessErrorMessage,
     }),
   });
 }

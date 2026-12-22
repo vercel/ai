@@ -2,6 +2,7 @@ import type { LanguageModelV4StreamPart } from '@ai-sdk/provider';
 import {
   convertArrayToReadableStream,
   convertAsyncIterableToArray,
+  convertReadableStreamToArray,
 } from '@ai-sdk/provider-utils/test';
 import { tool } from '@ai-sdk/provider-utils';
 import { describe, expect, it, vi } from 'vitest';
@@ -12,7 +13,7 @@ import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
 import { ArrayOutputSnapshot } from '../util/array-output-stream';
 import * as Output from './output';
 import { isStepCount } from './stop-condition';
-import { streamText } from './stream-text';
+import { type EnrichedStreamPart, streamText } from './stream-text';
 
 function modelFor(text: string) {
   return new MockLanguageModelV4({
@@ -136,6 +137,26 @@ it('publishes every recovered element after a stream retry', async () => {
     1, 2, 4, 5, 6,
   ]);
   expect(await result.output).toEqual([4, 5, 6]);
+});
+
+it('publishes every recovered element after reset-step', async () => {
+  const output = Output.array({ element: z4.number() });
+  const stream = convertArrayToReadableStream<EnrichedStreamPart<{}, number[]>>(
+    [
+      {
+        part: { type: 'text-delta', id: '1', text: '{"elements":[1,2,3' },
+        partialOutput: [1, 2],
+      },
+      { part: { type: 'reset-step' }, partialOutput: undefined },
+      {
+        part: { type: 'text-delta', id: '2', text: '{"elements":[4,5]}' },
+        partialOutput: [4, 5],
+      },
+    ],
+  );
+
+  const elements = stream.pipeThrough(output.createElementStreamTransform()!);
+  expect(await convertReadableStreamToArray(elements)).toEqual([1, 2, 4, 5]);
 });
 
 describe.each(['streamText', 'streamObject'] as const)(

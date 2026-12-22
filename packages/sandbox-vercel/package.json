@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/sandbox-vercel",
-  "version": "1.0.221",
+  "version": "1.0.224",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
@@ -40,7 +40,7 @@
   "dependencies": {
     "@ai-sdk/harness": "workspace:*",
     "@ai-sdk/provider-utils": "workspace:*",
-    "@vercel/sandbox": "^3.9.0"
+    "@vercel/sandbox": "^3.9.0 || ^4.0.0 || ^5.0.0"
   },
   "devDependencies": {
     "@types/node": "22.19.19",

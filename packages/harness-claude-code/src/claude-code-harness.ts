@@ -81,6 +81,18 @@ export type ClaudeCodeHarnessSettings = {
   readonly forwardSubagentText?: boolean;
 
   /**
+   * Enables Claude Code background tasks (`Bash` with `run_in_background` and
+   * background `Agent` subagents).
+   *
+   * Defaults to `false`, which sets `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`
+   * on the sandbox process because background tasks do not survive drive
+   * boundaries durably. When `true`, the drive stays open while non-ambient
+   * background tasks are running so they can finish and deliver their
+   * `task_notification` results within the same turn.
+   */
+  readonly backgroundTasks?: boolean;
+
+  /**
    * Additional environment variables for the Claude Code process in the
    * sandbox. Adapter-managed authentication and proxy variables still take
    * precedence.
@@ -161,6 +173,7 @@ export function createClaudeCode(
   const excludeDynamicSections = settings?.excludeDynamicSections;
   const agentProgressSummaries = settings?.agentProgressSummaries;
   const forwardSubagentText = settings?.forwardSubagentText;
+  const backgroundTasks = settings?.backgroundTasks;
   const env = settings?.env !== undefined ? { ...settings.env } : undefined;
 
   return {
@@ -175,6 +188,7 @@ export function createClaudeCode(
       manualCompaction: false,
       browserRuntime: false,
       builtinToolFiltering: true,
+      providerOptions: false,
     },
     bootstrap: CLAUDE_CODE_BOOTSTRAP,
     async drive({ sessionId, context }) {
@@ -187,6 +201,7 @@ export function createClaudeCode(
         excludeDynamicSections,
         agentProgressSummaries,
         forwardSubagentText,
+        backgroundTasks,
         env,
       });
       await drive.run();

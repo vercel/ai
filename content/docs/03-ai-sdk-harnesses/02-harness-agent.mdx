@@ -111,6 +111,7 @@ for await (const part of result.fullStream) {
 - `getSandboxSession`: callback that resolves or creates the session's sandbox from `sandboxId`.
 - `model`: model identifier used by the harness runtime (defaults to the harness's default model).
 - `reasoning`: controls how much [reasoning](#reasoning) the harness model performs.
+- `providerOptions`: additional AI SDK [provider options](#provider-options) forwarded to underlying model requests.
 - `instructions`: system instructions for the agent.
 - `headers`: additional HTTP headers sent with model requests.
 - `auth`: authentication mode (`'auto'`, `'ai-gateway'`, `'direct'`, or a custom resolver).
@@ -144,6 +145,31 @@ harness model. It accepts the same top-level values as AI SDK's
 
 For harness adapters and underlying models that don't support the concrete effort value
 provided, it will be mapped to the closest supported effort.
+
+### Provider Options
+
+Set `providerOptions` on `HarnessAgent` (or override it per turn via `prepareCall`)
+to forward AI SDK provider-specific options to underlying model requests, such as
+AI Gateway routing preferences:
+
+```ts
+const agent = new HarnessAgent({
+  id: 'routed-assistant',
+  harness: openCode,
+  world: createWorld(),
+  getSandboxSession,
+  providerOptions: {
+    gateway: {
+      order: ['anthropic', 'bedrock'],
+    },
+  },
+});
+```
+
+Only harness adapters that declare `capabilities.providerOptions: true` support
+this option; unsupported adapters throw `HarnessCapabilityUnsupportedError`.
+Non-matching provider namespaces are ignored, matching standard AI SDK provider
+behavior.
 
 ### Image Inputs
 
@@ -326,6 +352,7 @@ serializable call `options`. `prepareCall` can override:
 
 - `model`
 - `reasoning`
+- `providerOptions`
 - `instructions`
 - `skills`
 - `mcpServers`
@@ -524,6 +551,7 @@ recipe and your `sandboxConfig.onBootstrap` hook keyed by `bootstrapHash`.
 | `getSandboxSession`                 | Callback resolving the sandbox session from `{ sandboxId }`.                      |
 | `model`                             | Model identifier used by the harness runtime.                                     |
 | `reasoning`                         | Reasoning effort level (`'low'`, `'medium'`, `'high'`, etc.).                     |
+| `providerOptions`                   | Additional AI SDK provider-specific options forwarded to model requests.          |
 | `instructions`                      | System instructions for the agent.                                                |
 | `headers`                           | Additional HTTP headers sent with model requests.                                 |
 | `skills`                            | Reusable skill bundles made available to the harness.                             |

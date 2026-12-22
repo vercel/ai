@@ -100,6 +100,7 @@ export type LanguageModelStreamPart<TOOLS extends ToolSet = ToolSet> =
           | 'stream-start'
           | 'tool-output-denied'
           | 'start-step'
+          | 'reset-step'
           | 'finish-step'
           | 'steering-message'
           | 'start'
@@ -230,6 +231,7 @@ export async function streamLanguageModelCall<
   toolsContext,
   experimental_sandbox: sandbox,
   _internal: {
+    preparedTools,
     generateId = originalGenerateId,
     generateCallId = originalGenerateCallId,
     now = originalNow,
@@ -263,6 +265,7 @@ export async function streamLanguageModelCall<
    */
   experimental_sandbox?: SandboxSession;
   _internal?: {
+    preparedTools?: Awaited<ReturnType<typeof prepareTools>>;
     generateId?: IdGenerator;
     generateCallId?: IdGenerator;
     now?: () => number;
@@ -324,12 +327,14 @@ export async function streamLanguageModelCall<
     warnings: promptWarnings,
   });
 
-  const stepTools = await prepareTools({
-    tools,
-    toolOrder,
-    toolsContext,
-    experimental_sandbox: sandbox,
-  });
+  const stepTools =
+    preparedTools ??
+    (await prepareTools({
+      tools,
+      toolOrder,
+      toolsContext,
+      experimental_sandbox: sandbox,
+    }));
 
   const stepToolChoice = prepareToolChoice({
     toolChoice,

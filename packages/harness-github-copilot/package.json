@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/harness-github-copilot",
-  "version": "1.0.118",
+  "version": "1.0.121",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
@@ -49,7 +49,7 @@
     "zod": "^3.25.76 || ^4.1.8"
   },
   "devDependencies": {
-    "@github/copilot": "1.0.117",
+    "@github/copilot": "1.0.129",
     "@types/node": "22.19.19",
     "@typescript/native": "npm:typescript@7.0.2",
     "@vercel/ai-tsconfig": "workspace:*",

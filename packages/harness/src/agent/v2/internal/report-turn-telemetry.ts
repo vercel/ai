@@ -12,7 +12,6 @@ import type {
   ContentPart,
   DurableTelemetryContext,
   OutputInterface as Output,
-  ProviderMetadata,
   StepResult,
   Telemetry,
   TelemetryOptions,
@@ -866,9 +865,7 @@ async function replayTurnToDispatcher(options: {
           finishReason: part.finishReason,
         });
         const stepUsage = asLanguageModelUsage(part.usage);
-        const providerMetadata = part.harnessMetadata as
-          | ProviderMetadata
-          | undefined;
+        const providerMetadata = part.harnessMetadata;
 
         await dispatcher.onLanguageModelCallEnd?.(
           Object.assign(

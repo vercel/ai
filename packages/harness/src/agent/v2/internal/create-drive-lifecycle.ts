@@ -672,9 +672,7 @@ export function createDriveLifecycleObserver<
         const { finishReason, rawFinishReason } = translateFinishReason({
           finishReason: part.finishReason,
         });
-        const providerMetadata = part.harnessMetadata as
-          | ProviderMetadata
-          | undefined;
+        const providerMetadata = part.harnessMetadata;
         const { content, modelCallContent, toolExecutions } = buildStepData();
 
         await invokeCallback({

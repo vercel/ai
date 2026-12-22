@@ -11,6 +11,7 @@ export default defineConfig(
       'src/gateway-provider.ts',
       'src/gateway-realtime-auth.ts',
       'src/gateway-model-catalog.ts',
+      'src/gateway-webhook.ts',
     ],
     define: {
       __PACKAGE_VERSION__: JSON.stringify(

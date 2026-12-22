@@ -880,7 +880,7 @@ export function createOpenCodeSandboxEnvironment(options: {
     {
       path: posix,
       shell: 'bash',
-      searchable: true,
+      rg: Effect.succeed('rg'),
     },
   );
 }

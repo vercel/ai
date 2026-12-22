@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/harness-codex",
-  "version": "2.0.9",
+  "version": "2.0.12",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
@@ -48,7 +48,7 @@
     "zod": "^3.25.76 || ^4.1.8"
   },
   "devDependencies": {
-    "@openai/codex": "0.172.0",
+    "@openai/codex": "0.179.0",
     "@types/node": "22.19.19",
     "@typescript/native": "npm:typescript@7.0.2",
     "@vercel/ai-tsconfig": "workspace:*",

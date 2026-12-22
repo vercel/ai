@@ -1485,6 +1485,7 @@ export const anthropicChunkSchema = lazySchema(() =>
           z.object({
             type: z.literal('thinking_delta'),
             thinking: z.string(),
+            estimated_tokens: z.number().nullish(),
           }),
           z.object({
             type: z.literal('signature_delta'),
@@ -1596,6 +1597,8 @@ export const anthropicReasoningMetadataSchema = lazySchema(() =>
     z.object({
       signature: z.string().optional(),
       redactedData: z.string().optional(),
+      /** Incremental estimate for this delta, separate from billed usage. */
+      estimatedTokens: z.number().optional(),
     }),
   ),
 );

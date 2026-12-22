@@ -35,7 +35,6 @@ run(async () => {
       resumeVercelNetworkSandboxSession({ sandboxId }),
   });
   const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
     timeout: 10 * 60 * 1000,
   });
   let session: Awaited<ReturnType<typeof agent.createSession>> | undefined;

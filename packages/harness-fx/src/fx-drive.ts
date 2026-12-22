@@ -8,6 +8,7 @@ import {
   type HarnessV2DriveContext,
   type HarnessV2EffectContext,
   type HarnessV2FinishReason,
+  type HarnessV2ProviderOptions,
   type HarnessV2ResponseFormat,
   type HarnessV2ToolExecutionValue,
   type HarnessV2TurnSettings,
@@ -19,6 +20,7 @@ import {
   mergeSkillsV2,
   readWorkDirInstructionsV2,
   readWorkDirSkillsV2,
+  type HarnessPromptContentPart,
   type HarnessReasoningLevelV2,
 } from '@ai-sdk/harness/utils';
 import type { JSONValue, SerializableValue } from '@ai-sdk/provider';
@@ -159,6 +161,28 @@ function buildFxCatalogEffortMap(options: {
 const FX_SESSION_ID_PATTERN = /^[A-Za-z0-9._-]{1,255}$/;
 
 /**
+ * Converts a normalized harness prompt content part into a libfx prompt block.
+ */
+function toFxPromptContentPart(
+  part: HarnessPromptContentPart,
+):
+  | { type: 'text'; text: string }
+  | { type: 'image'; data: string; mimeType: string } {
+  switch (part.type) {
+    case 'text':
+      return { type: 'text', text: part.text };
+    case 'image':
+      return { type: 'image', data: part.data, mimeType: part.mediaType };
+    case 'image-url':
+      throw new HarnessCapabilityUnsupportedError({
+        harnessId: 'fx',
+        message:
+          "Harness 'fx' does not support remote image URLs in user messages. Pass inline images as bytes, base64 strings, or data URLs.",
+      });
+  }
+}
+
+/**
  * Converts a prompt's user message into libfx prompt input: a string for a
  * text-only message, otherwise text and image blocks in their original
  * order. Images must be inline (bytes, base64 or a base64 data URL); other
@@ -172,11 +196,7 @@ export function toFxPromptInput(options: {
 }): FxPromptInput {
   const content = extractHarnessPromptContent({ prompt: options.message });
   if (typeof content === 'string') return content;
-  return content.map(part =>
-    part.type === 'text'
-      ? { type: 'text', text: part.text }
-      : { type: 'image', data: part.data, mimeType: part.mediaType },
-  );
+  return content.map(toFxPromptContentPart);
 }
 
 /**
@@ -212,11 +232,7 @@ function toMergedFxPromptInput(options: {
       parts.push({ type: 'text', text: content });
     } else {
       for (const part of content) {
-        parts.push(
-          part.type === 'text'
-            ? { type: 'text', text: part.text }
-            : { type: 'image', data: part.data, mimeType: part.mediaType },
-        );
+        parts.push(toFxPromptContentPart(part));
       }
     }
   }
@@ -260,22 +276,64 @@ export function toFxSteeringInput(options: {
 }
 
 /**
- * Injects a JSON `responseFormat` into an AI Gateway language-model request
- * body when the turn requests structured output.
+ * Injects JSON `responseFormat` and/or `providerOptions` into an AI Gateway
+ * language-model request body.
  */
-async function injectResponseFormat(options: {
+async function injectLanguageModelRequestOptions(options: {
   body: string;
   responseFormat?: HarnessV2ResponseFormat;
+  providerOptions?: HarnessV2ProviderOptions;
 }): Promise<string> {
-  if (options.responseFormat?.type !== 'json') return options.body;
+  const hasJsonResponseFormat = options.responseFormat?.type === 'json';
+  const hasProviderOptions = options.providerOptions != null;
+  if (!hasJsonResponseFormat && !hasProviderOptions) return options.body;
+
   const parsed = (await parseJSON({ text: options.body })) as Record<
     string,
     unknown
   >;
-  return JSON.stringify({
-    ...parsed,
-    responseFormat: options.responseFormat,
-  });
+  const next: Record<string, unknown> = Object.assign(
+    Object.create(null),
+    parsed,
+  );
+  if (hasJsonResponseFormat) {
+    next.responseFormat = options.responseFormat;
+  }
+  if (hasProviderOptions) {
+    const existingRaw = parsed.providerOptions;
+    const existing =
+      existingRaw != null &&
+      typeof existingRaw === 'object' &&
+      !Array.isArray(existingRaw)
+        ? (existingRaw as Record<string, unknown>)
+        : {};
+    const merged: Record<string, unknown> = Object.assign(
+      Object.create(null),
+      existing,
+    );
+    for (const [namespace, incomingValue] of Object.entries(
+      options.providerOptions!,
+    )) {
+      const existingValue = existing[namespace];
+      if (
+        existingValue != null &&
+        typeof existingValue === 'object' &&
+        !Array.isArray(existingValue) &&
+        incomingValue != null &&
+        typeof incomingValue === 'object' &&
+        !Array.isArray(incomingValue)
+      ) {
+        merged[namespace] = {
+          ...(existingValue as Record<string, unknown>),
+          ...incomingValue,
+        };
+      } else {
+        merged[namespace] = incomingValue;
+      }
+    }
+    next.providerOptions = merged;
+  }
+  return JSON.stringify(next);
 }
 
 /**
@@ -1156,6 +1214,15 @@ export class FxDrive {
     base?: Uint8Array;
   }): Promise<FxEngine> {
     const { run, base } = options;
+    if (
+      run.settings.providerOptions != null &&
+      this.runtime.provider !== 'gateway'
+    ) {
+      throw new HarnessCapabilityUnsupportedError({
+        harnessId: 'fx',
+        message: `fx harness: \`providerOptions\` is only supported with AI Gateway authentication, not '${this.runtime.provider}' login.`,
+      });
+    }
     const workDirResources = await this.loadWorkDirTrustResources();
     const tools = [
       ...createFxEngineTools({
@@ -1506,9 +1573,10 @@ export class FxDrive {
 
       const ordinal = run.nextOrdinal++;
       const rawBody = await readRequestBody(init);
-      const body = await injectResponseFormat({
+      const body = await injectLanguageModelRequestOptions({
         body: rawBody,
         responseFormat: run.settings.responseFormat,
+        providerOptions: run.settings.providerOptions,
       });
       const digest = createHash('sha256').update(body).digest('hex');
       const key = getFxModelEffectKey({ turnIndex: run.index, ordinal });

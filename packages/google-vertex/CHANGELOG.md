@@ -1,5 +1,20 @@
 # @ai-sdk/google-vertex
 
+## 5.0.171
+
+### Patch Changes
+
+- 5d67eaa: Add Claude Opus 5.6 and Sonnet 5.6 with adaptive thinking and automatic recovery from thinking prefix mismatches. Support streaming titles and estimated thinking tokens, and prevent failed schema enforcement from returning executable tool calls.
+- Updated dependencies [5d67eaa]
+- Updated dependencies [98d8322]
+- Updated dependencies [fdcbe05]
+- Updated dependencies [9bd9af3]
+- Updated dependencies [07cec96]
+  - @ai-sdk/anthropic@4.0.127
+  - @ai-sdk/provider-utils@5.0.98
+  - @ai-sdk/google@4.0.148
+  - @ai-sdk/openai-compatible@3.0.111
+
 ## 5.0.170
 
 ### Patch Changes
