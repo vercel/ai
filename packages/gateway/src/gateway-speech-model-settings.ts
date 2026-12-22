@@ -1,6 +1,8 @@
 export type GatewaySpeechModelId =
   | 'assemblyai/tts-1'
   | 'assemblyai/tts-1.1'
+  | 'deepgram/aura-2'
+  | 'deepgram/flux-tts'
   | 'elevenlabs/eleven-flash-v2'
   | 'elevenlabs/eleven-flash-v2.5'
   | 'elevenlabs/eleven-multilingual-v2'
@@ -26,6 +28,7 @@ export type GatewaySpeechModelId =
   | 'microsoft/mai-voice-2.1'
   | 'microsoft/mai-voice-2.1-flash'
   | 'mistral/voxtral-mini-tts-3'
+  | 'mistral/voxtral-mini-tts-3.1'
   | 'openai/tts-1'
   | 'openai/tts-1-hd'
   | 'spacexai/grok-tts'
