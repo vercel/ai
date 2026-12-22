@@ -4344,8 +4344,8 @@ importers:
         specifier: workspace:*
         version: link:../provider-utils
       cross-spawn:
-        specifier: ^7.0.6
-        version: 7.0.6
+        specifier: ^7.1.1
+        version: 7.1.2
       pkce-challenge:
         specifier: ^5.0.1
         version: 5.0.1

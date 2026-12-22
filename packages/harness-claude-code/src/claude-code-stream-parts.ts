@@ -1,5 +1,6 @@
 import {
   HARNESS_V2_QUESTIONS_TOOL_NAME,
+  type HarnessV2Metadata,
   type HarnessV2StreamPart,
 } from '@ai-sdk/harness';
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
@@ -38,6 +39,11 @@ export type ClaudeCodeStreamPartTranslator = {
      * Tool input.
      */
     input: unknown;
+
+    /**
+     * Optional harness metadata to attach to the tool call part.
+     */
+    harnessMetadata?: HarnessV2Metadata;
   }): Extract<HarnessV2StreamPart, { type: 'tool-call' }>;
 };
 
@@ -250,6 +256,7 @@ export function createClaudeCodeStreamPartTranslator(options: {
     toolCallId: string;
     claudeToolName: string;
     input: unknown;
+    harnessMetadata?: HarnessV2Metadata;
   }): Extract<HarnessV2StreamPart, { type: 'tool-call' }> {
     if (call.claudeToolName === CLAUDE_CODE_NATIVE_QUESTION_TOOL_NAME) {
       const translated = toHarnessQuestionsInput({ nativeInput: call.input });
@@ -258,6 +265,9 @@ export function createClaudeCodeStreamPartTranslator(options: {
         toolCallId: call.toolCallId,
         toolName: HARNESS_V2_QUESTIONS_TOOL_NAME,
         input: JSON.stringify(translated ?? {}),
+        ...(call.harnessMetadata != null && {
+          harnessMetadata: call.harnessMetadata,
+        }),
       };
     }
     const toolName = toToolName(call.claudeToolName);
@@ -266,6 +276,9 @@ export function createClaudeCodeStreamPartTranslator(options: {
       toolCallId: call.toolCallId,
       toolName,
       input: JSON.stringify(call.input ?? {}),
+      ...(call.harnessMetadata != null && {
+        harnessMetadata: call.harnessMetadata,
+      }),
     };
     if (isBuiltinTool(toolName)) part.harnessExecuted = true;
     return part;

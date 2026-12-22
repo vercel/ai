@@ -114,6 +114,10 @@ Settings:
   `name-only`, `user-invocable-only`, or `off`.
 - `maxBudgetUsd`: maximum estimated spend in USD for each Claude query. When it
   is exceeded, the query stops and the turn ends with an error.
+- `fallbackModel`: fallback model(s) to use if the primary `model` configured
+  via `HarnessAgent` is overloaded or unavailable. Accepts a single model ID or
+  a comma-separated list of fallback models tried in order, re-trying the
+  primary model at the start of each user turn.
 - `excludeDynamicSections`: moves per-session sections (working directory,
   memory, git status) out of the Claude Code system prompt into the first user
   message, so the system prompt can be cached across sessions.
@@ -136,6 +140,14 @@ Settings:
   Claude Code filters this object restrictive-only and ignores permissive keys.
   `settingSources` and user-tier `settings` are intentionally unsupported so
   untrusted sandbox files cannot execute hooks or widen permissions.
+- `agents`: programmatic Claude Code subagent definitions keyed by agent name,
+  invocable by the main agent via Claude Code's `Agent` tool. Each entry accepts
+  `description`, `prompt`, and optional `tools`, `disallowedTools`, `model`,
+  `skills`, `maxTurns`, and `effort`. `tools` and `disallowedTools` use Claude
+  Code's native tool names (such as `Read`, `Bash`, or
+  `mcp__harness__<toolName>`), and `model` accepts either an alias (`inherit`,
+  `sonnet`, `opus`, `haiku`) or a model ID (including `anthropic/...` AI Gateway
+  IDs).
 
 ## Structured Output
 

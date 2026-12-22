@@ -3,6 +3,7 @@ import { describe, expectTypeOf, test } from 'vitest';
 import {
   claudeCode,
   createClaudeCode,
+  type ClaudeCodeAgentDefinition,
   type ClaudeCodeAutoModeConfig,
   type ClaudeCodeHarnessSettings,
   type ClaudeCodeManagedSettings,
@@ -36,6 +37,7 @@ describe('createClaudeCode types', () => {
       additionalDirectories: ['/legacy'],
       skillOverrides: { init: 'off', review: 'name-only' },
       maxBudgetUsd: 2.5,
+      fallbackModel: 'anthropic/claude-sonnet-4.6',
       excludeDynamicSections: true,
       agentProgressSummaries: true,
       forwardSubagentText: true,
@@ -54,6 +56,12 @@ describe('createClaudeCode types', () => {
     expectTypeOf<ClaudeCodeHarnessSettings['managedSettings']>().toEqualTypeOf<
       ClaudeCodeManagedSettings | undefined
     >();
+    expectTypeOf<ClaudeCodeHarnessSettings['fallbackModel']>().toEqualTypeOf<
+      string | undefined
+    >();
+
+    // @ts-expect-error - fallbackModel must be a string
+    createClaudeCode({ fallbackModel: ['claude-sonnet-4-6'] });
 
     // @ts-expect-error - backgroundTasks must be a boolean
     createClaudeCode({ backgroundTasks: 'true' });
@@ -68,5 +76,79 @@ describe('createClaudeCode types', () => {
     createClaudeCode({ maxTurns: 10 });
     // @ts-expect-error - toolHints is not supported in V2
     createClaudeCode({ toolHints: { lookup: { readOnly: true } } });
+  });
+
+  test('createClaudeCode accepts programmatic agent definitions with safe subset of fields', () => {
+    expectTypeOf<ClaudeCodeHarnessSettings['agents']>().toEqualTypeOf<
+      Readonly<Record<string, ClaudeCodeAgentDefinition>> | undefined
+    >();
+
+    const agent: ClaudeCodeAgentDefinition = {
+      description: 'Reviews diffs for bugs',
+      prompt: 'Inspect the diff and list bugs.',
+      tools: ['Read', 'Grep', 'mcp__harness__lookup'],
+      disallowedTools: ['Bash'],
+      model: 'sonnet',
+      skills: ['code-review'],
+      maxTurns: 10,
+      effort: 'high',
+    };
+    expectTypeOf(
+      createClaudeCode({ agents: { reviewer: agent } }),
+    ).toExtend<HarnessV2>();
+
+    createClaudeCode({
+      agents: {
+        numericEffort: {
+          description: 'Uses numeric effort',
+          prompt: 'Help.',
+          effort: 3,
+        },
+      },
+    });
+
+    createClaudeCode({
+      agents: {
+        unsafe: {
+          description: 'Unsafe',
+          prompt: 'Unsafe',
+          // @ts-expect-error - permissionMode is intentionally omitted
+          permissionMode: 'bypassPermissions',
+        },
+      },
+    });
+
+    createClaudeCode({
+      agents: {
+        unsafe: {
+          description: 'Unsafe',
+          prompt: 'Unsafe',
+          // @ts-expect-error - mcpServers is intentionally omitted
+          mcpServers: ['custom'],
+        },
+      },
+    });
+
+    createClaudeCode({
+      agents: {
+        unsafe: {
+          description: 'Unsafe',
+          prompt: 'Unsafe',
+          // @ts-expect-error - memory is intentionally omitted
+          memory: 'project',
+        },
+      },
+    });
+
+    createClaudeCode({
+      agents: {
+        outOfScope: {
+          description: 'Out of scope',
+          prompt: 'Out of scope',
+          // @ts-expect-error - background is intentionally omitted
+          background: true,
+        },
+      },
+    });
   });
 });

@@ -11,6 +11,7 @@ import type {
   HarnessV2ToolExecutionOutput,
   HarnessV2ToolExecutionValue,
 } from '../../../v2/harness-v2-drive-context';
+import type { HarnessV2Metadata } from '../../../v2/harness-v2-stream-part';
 import type {
   HarnessAgentLog,
   HarnessAgentLogClientToolCall,
@@ -315,8 +316,22 @@ export async function resolveClientToolCall<
    * Validated JSON input passed to the client tool.
    */
   input: JSONValue;
+
+  /**
+   * Optional harness metadata to attach as `providerMetadata` on emitted
+   * `tool-result` and `tool-error` stream parts.
+   */
+  harnessMetadata?: HarnessV2Metadata;
 }): Promise<HarnessV2ToolExecutionOutput<T>> {
-  const { log, writer, stopAbortSignal, toolCallId, toolName, input } = options;
+  const {
+    log,
+    writer,
+    stopAbortSignal,
+    toolCallId,
+    toolName,
+    input,
+    harnessMetadata,
+  } = options;
 
   const existing = log.getClientToolCall({ toolCallId });
   if (existing?.result != null) {
@@ -386,6 +401,9 @@ export async function resolveClientToolCall<
           toolName,
           input,
           error: outcome.message,
+          ...(harnessMetadata != null && {
+            providerMetadata: harnessMetadata,
+          }),
         },
         key: resultEventId,
       });
@@ -397,12 +415,14 @@ export async function resolveClientToolCall<
         input: unknown;
         output: SerializableValue;
         modelOutput?: typeof outcome.value.modelOutput;
+        providerMetadata?: HarnessV2Metadata;
       } = {
         type: 'tool-result',
         toolCallId,
         toolName,
         input,
         output: outcome.raw,
+        ...(harnessMetadata != null && { providerMetadata: harnessMetadata }),
       };
       if (outcome.value.modelOutput != null) {
         toolResultPart.modelOutput = outcome.value.modelOutput;

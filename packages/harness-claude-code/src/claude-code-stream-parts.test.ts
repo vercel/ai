@@ -737,4 +737,39 @@ describe('createClaudeCodeStreamPartTranslator', () => {
       },
     ]);
   });
+
+  test('attaches optional harnessMetadata to toolCall stream parts', () => {
+    const translator = createTranslator();
+    const harnessMetadata = {
+      claudeCode: { parentToolUseId: 'toolu_parent_1' },
+    };
+
+    expect(
+      translator.toolCall({
+        toolCallId: 'toolu_sub_1',
+        claudeToolName: 'mcp__harness__weather',
+        input: { city: 'Oslo' },
+        harnessMetadata,
+      }),
+    ).toEqual({
+      type: 'tool-call',
+      toolCallId: 'toolu_sub_1',
+      toolName: 'weather',
+      input: '{"city":"Oslo"}',
+      harnessMetadata,
+    });
+
+    expect(
+      translator.toolCall({
+        toolCallId: 'toolu_top_1',
+        claudeToolName: 'mcp__harness__weather',
+        input: { city: 'Oslo' },
+      }),
+    ).toEqual({
+      type: 'tool-call',
+      toolCallId: 'toolu_top_1',
+      toolName: 'weather',
+      input: '{"city":"Oslo"}',
+    });
+  });
 });

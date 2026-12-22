@@ -709,9 +709,7 @@ export class HarnessStreamTextResult<
     const { finishReason, rawFinishReason } = translateFinishReason({
       finishReason: part.finishReason,
     });
-    const providerMetadata = part.harnessMetadata as
-      | ProviderMetadata
-      | undefined;
+    const providerMetadata = part.harnessMetadata;
     const performance = createEmptyPerformance();
     const messages = await toResponseMessages<TOOLS>({
       content: this.stepContent,
