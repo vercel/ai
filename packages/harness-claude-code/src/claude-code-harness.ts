@@ -62,6 +62,16 @@ export type ClaudeCodeHarnessSettings = {
   readonly maxBudgetUsd?: number;
 
   /**
+   * Fallback model(s) to use if the primary `model` configured via
+   * `HarnessAgent` / `HarnessV2` is overloaded or unavailable.
+   *
+   * Accepts a single model ID or a comma-separated list of fallback models
+   * tried in order. The primary model is re-tried at the start of each user
+   * turn so a temporary outage does not permanently demote the session.
+   */
+  readonly fallbackModel?: string;
+
+  /**
    * Moves per-session sections (working directory, memory, git status) out of
    * the Claude Code system prompt and into the first user message, so the
    * system prompt can be cached across sessions.
@@ -170,6 +180,7 @@ export function createClaudeCode(
       ? { ...settings.skillOverrides }
       : undefined;
   const maxBudgetUsd = settings?.maxBudgetUsd;
+  const fallbackModel = settings?.fallbackModel;
   const excludeDynamicSections = settings?.excludeDynamicSections;
   const agentProgressSummaries = settings?.agentProgressSummaries;
   const forwardSubagentText = settings?.forwardSubagentText;
@@ -198,6 +209,7 @@ export function createClaudeCode(
         autoMode,
         skillOverrides,
         maxBudgetUsd,
+        fallbackModel,
         excludeDynamicSections,
         agentProgressSummaries,
         forwardSubagentText,
