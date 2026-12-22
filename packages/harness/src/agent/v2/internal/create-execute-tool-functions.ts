@@ -638,6 +638,7 @@ export function createExecuteToolFunctions(options: {
         };
 
     let toolExecutionMs: number | undefined;
+    let emittedError = false;
     try {
       /*
        * Fails closed for a tool that asks for consent: the agent may have been
@@ -772,6 +773,7 @@ export function createExecuteToolFunctions(options: {
         toolExecutionMs = Math.max(0, nowTimestamp() - executionStart);
         const message = getToolErrorMessage({ context, error });
         if (message != null) {
+          emittedError = true;
           context.emit({
             type: 'tool-error',
             ...toolCallFields,
@@ -832,13 +834,14 @@ export function createExecuteToolFunctions(options: {
             }
       ) satisfies HarnessV2ToolExecutionValue;
     } catch (error) {
-      if (toolExecutionMs === undefined) {
+      if (!emittedError) {
         const message = getToolErrorMessage({ context, error });
         if (message != null) {
           context.emit({
             type: 'tool-error',
             ...toolCallFields,
             error: message,
+            ...(toolExecutionMs != null && { toolExecutionMs }),
           });
         }
       }

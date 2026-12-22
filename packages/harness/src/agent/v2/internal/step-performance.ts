@@ -243,6 +243,25 @@ function isModelResponsePart(part: TextStreamPart<ToolSet>): boolean {
 }
 
 /**
+ * Returns whether a translated part represents a synthetic harness lifecycle
+ * event (`compaction` or `file-change`) rather than model output or an
+ * executable tool call.
+ */
+function isSyntheticHarnessToolPart(part: TextStreamPart<ToolSet>): boolean {
+  if (
+    part.type !== 'tool-call' &&
+    part.type !== 'tool-result' &&
+    part.type !== 'tool-error'
+  ) {
+    return false;
+  }
+  return (
+    part.toolCallId.startsWith('harness-compaction-') ||
+    part.toolCallId.startsWith('harness-file-change-')
+  );
+}
+
+/**
  * Returns whether a translated part represents a tool execution outcome.
  */
 function isToolOutcomePart(part: TextStreamPart<ToolSet>): boolean {
@@ -322,7 +341,7 @@ export function computeStepPerformance(options: {
     }
 
     const { part, timestamp, pid } = record;
-    if (part == null) continue;
+    if (part == null || isSyntheticHarnessToolPart(part)) continue;
 
     if (part.type === 'tool-approval-request') {
       const entry = toolCallAnchors.get(part.toolCall.toolCallId);
@@ -467,19 +486,19 @@ export function computeStepPerformance(options: {
   let segmentPid: string | undefined;
   let segmentStartTimestamp: number | undefined;
   let segmentEndTimestamp: number | undefined;
-  let segmentToolExecutionMs = 0;
+  let segmentMaxToolExecutionMs = 0;
 
   const flushSegment = () => {
     if (segmentStartTimestamp != null && segmentEndTimestamp != null) {
       const span = Math.max(0, segmentEndTimestamp - segmentStartTimestamp);
-      stepTimeMs += Math.max(span, segmentToolExecutionMs);
-    } else if (segmentToolExecutionMs > 0) {
-      stepTimeMs += segmentToolExecutionMs;
+      stepTimeMs += Math.max(span, segmentMaxToolExecutionMs);
+    } else if (segmentMaxToolExecutionMs > 0) {
+      stepTimeMs += segmentMaxToolExecutionMs;
     }
     segmentPid = undefined;
     segmentStartTimestamp = undefined;
     segmentEndTimestamp = undefined;
-    segmentToolExecutionMs = 0;
+    segmentMaxToolExecutionMs = 0;
   };
 
   const pushAnchor = (options: {
@@ -488,8 +507,8 @@ export function computeStepPerformance(options: {
   }) => {
     const { anchor, toolExecMs } = options;
     if (anchor == null || anchor.pid == null) {
-      if (toolExecMs != null && toolExecMs > 0) {
-        segmentToolExecutionMs += toolExecMs;
+      if (toolExecMs != null && toolExecMs > segmentMaxToolExecutionMs) {
+        segmentMaxToolExecutionMs = toolExecMs;
       }
       return;
     }
@@ -503,8 +522,8 @@ export function computeStepPerformance(options: {
     } else {
       segmentEndTimestamp = anchor.timestamp;
     }
-    if (toolExecMs != null && toolExecMs > 0) {
-      segmentToolExecutionMs += toolExecMs;
+    if (toolExecMs != null && toolExecMs > segmentMaxToolExecutionMs) {
+      segmentMaxToolExecutionMs = toolExecMs;
     }
   };
 
@@ -607,15 +626,22 @@ async function readAllSessionStreamRecords(options: {
   readonly encryption: HarnessAgentStorageEncryption;
 }): Promise<HarnessAgentStreamPartRecord[]> {
   const { world, session, encryption } = options;
-  const result = await world.streams.getChunks(
-    session.runId,
-    session.getStreamName(),
-    { limit: 10_000 },
-  );
   const decoder = new TextDecoder();
   let text = '';
-  for (const chunk of result.data) {
-    text += decoder.decode(chunk.data, { stream: true });
+  let cursor: string | undefined;
+  for (;;) {
+    const page = await world.streams.getChunks(
+      session.runId,
+      session.getStreamName(),
+      { limit: 1000, cursor },
+    );
+    for (const chunk of page.data) {
+      text += decoder.decode(chunk.data, { stream: true });
+    }
+    if (!page.hasMore || page.cursor == null) {
+      break;
+    }
+    cursor = page.cursor;
   }
   text += decoder.decode();
   return decodeStreamRecords({ encryption, text });

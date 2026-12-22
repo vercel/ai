@@ -594,7 +594,7 @@ describe('createExecuteToolFunctions', () => {
     });
 
     test('records an unserializable model output as an error', async () => {
-      const { executeHostTool } = await setup({
+      const { world, executeHostTool } = await setup({
         tools: {
           weather: tool({
             inputSchema: z.object({ city: z.string() }),
@@ -615,6 +615,17 @@ describe('createExecuteToolFunctions', () => {
             "Error: The model output of tool 'weather' is not serializable.",
         },
       });
+      expect(await readParts({ world })).toEqual([
+        {
+          type: 'tool-error',
+          toolCallId: 'call-1',
+          toolName: 'weather',
+          input: { city: 'Paris' },
+          error:
+            "Error: The model output of tool 'weather' is not serializable.",
+          toolExecutionMs: expect.any(Number),
+        },
+      ]);
     });
 
     test('records preliminary values of generator tools as partial output', async () => {

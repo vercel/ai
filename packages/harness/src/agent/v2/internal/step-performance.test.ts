@@ -445,4 +445,191 @@ describe('computeStepPerformance', () => {
     expect(result.performance.effectiveOutputTokensPerSecond).toBe(125);
     expect(result.performance.outputTokensPerSecond).toBe(1000);
   });
+
+  test('does not sum concurrent tool durations above elapsed stepTimeMs', () => {
+    const records: StepPerformanceRecord[] = [
+      {
+        part: {
+          type: 'tool-call',
+          toolCallId: 'c1',
+          toolName: 'fetch',
+          input: {},
+        },
+        timestamp: 1100,
+        pid: 'p1',
+      },
+      {
+        part: {
+          type: 'tool-result',
+          toolCallId: 'c1',
+          toolName: 'fetch',
+          input: {},
+          output: '1',
+        },
+        timestamp: 2100,
+        pid: 'p1',
+        toolExecutionMs: 1000,
+      },
+      {
+        part: {
+          type: 'tool-result',
+          toolCallId: 'c2',
+          toolName: 'fetch',
+          input: {},
+          output: '2',
+        },
+        timestamp: 2120,
+        pid: 'p1',
+        toolExecutionMs: 1000,
+      },
+      {
+        part: {
+          type: 'tool-result',
+          toolCallId: 'c3',
+          toolName: 'fetch',
+          input: {},
+          output: '3',
+        },
+        timestamp: 2150,
+        pid: 'p1',
+        toolExecutionMs: 1000,
+      },
+    ];
+
+    const result = computeStepPerformance({
+      stepStart: { timestamp: 1000, pid: 'p1' },
+      stepEnd: { timestamp: 2200, pid: 'p1' },
+      records,
+      usage: sampleUsage,
+    });
+
+    expect(result.performance.stepTimeMs).toBe(1200);
+    expect(result.performance.toolExecutionMs).toEqual({
+      c1: 1000,
+      c2: 1000,
+      c3: 1000,
+    });
+  });
+
+  test('ignores synthetic compaction and file-change tool parts for response timing', () => {
+    const records: StepPerformanceRecord[] = [
+      {
+        part: {
+          type: 'tool-call',
+          toolCallId: 'harness-compaction-1',
+          toolName: 'compaction',
+          input: {},
+          dynamic: true,
+          providerExecuted: true,
+        },
+        timestamp: 1100,
+        pid: 'p1',
+      },
+      {
+        part: {
+          type: 'tool-result',
+          toolCallId: 'harness-compaction-1',
+          toolName: 'compaction',
+          input: {},
+          output: { trigger: 'auto', summary: 'compacted' },
+          dynamic: true,
+          providerExecuted: true,
+        },
+        timestamp: 1100,
+        pid: 'p1',
+      },
+      {
+        part: { type: 'text-delta', id: 't1', text: 'Answer' },
+        timestamp: 1400,
+        pid: 'p1',
+      },
+    ];
+
+    const result = computeStepPerformance({
+      stepStart: { timestamp: 1000, pid: 'p1' },
+      stepEnd: { timestamp: 1600, pid: 'p1' },
+      records,
+      usage: sampleUsage,
+    });
+
+    expect(result.performance.timeToFirstOutputMs).toBe(400);
+    expect(result.performance.responseTimeMs).toBe(600);
+    expect(result.responseEndTimestamp).toBe(1600);
+    expect(result.performance.toolExecutionMs).toEqual({});
+  });
+
+  test('createDriveStepPerformanceTracker paginates World stream chunks across pages', async () => {
+    const world = new InMemoryWorld();
+    const session = {
+      sessionId: 'session-paginated',
+      runId: 'run-paginated',
+      getStreamName: () => 'stream',
+    } as never;
+    const encryption = await createStorageEncryption({
+      world,
+      runId: 'run-paginated',
+      deploymentId: 'd1',
+      warnIfUnencrypted: false,
+    });
+    const abortController = new AbortController();
+
+    const drive1Writer = createStreamWriter({
+      encryption,
+      world,
+      session,
+      abortSignal: abortController.signal,
+    });
+    drive1Writer.emit({
+      part: { type: 'start-turn', submissionIds: ['sub-1'] },
+      key: 'turn-start:turn-p',
+      timestamp: 1000,
+      pid: 'pid-1',
+    });
+    await drive1Writer.flush();
+    drive1Writer.emit({
+      part: { type: 'text-delta', id: 't1', delta: 'hello' },
+      startId: 'a1',
+      timestamp: 1200,
+      pid: 'pid-1',
+    });
+    await drive1Writer.flush();
+
+    const origGetChunks = world.streams.getChunks.bind(world.streams);
+    let pageCalls = 0;
+    world.streams.getChunks = async (runId, name, pagination) => {
+      pageCalls += 1;
+      return origGetChunks(runId, name, { ...pagination, limit: 1 });
+    };
+
+    const drive2Tracker = createDriveStepPerformanceTracker({
+      world,
+      session,
+      encryption,
+      tools: {},
+    });
+    const performance = await drive2Tracker.resolveStepPerformance({
+      turnId: 'turn-p',
+      stepNumber: 0,
+      usage: {
+        inputTokens: {
+          total: 200,
+          noCache: 200,
+          cacheRead: 0,
+          cacheWrite: 0,
+        },
+        outputTokens: {
+          total: 100,
+          text: 100,
+          reasoning: 0,
+        },
+      },
+      stepEndTimestamp: 1500,
+      stepEndPid: 'pid-1',
+      flushStream: async () => {},
+    });
+
+    expect(pageCalls).toBeGreaterThan(1);
+    expect(performance.timeToFirstOutputMs).toBe(200);
+    expect(performance.responseTimeMs).toBe(500);
+  });
 });

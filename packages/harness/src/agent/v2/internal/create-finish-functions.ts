@@ -174,13 +174,23 @@ export function createFinishFunctions(options: {
         if (resolveStepPerformance != null) {
           const stepEndTimestamp = nowTimestamp();
           const stepEndPid = PROCESS_ID;
-          const performance = await resolveStepPerformance({
-            turnId,
-            stepNumber,
-            usage,
-            stepEndTimestamp,
-            stepEndPid,
-          });
+          let performance: StepResultPerformance | undefined;
+          try {
+            performance = await resolveStepPerformance({
+              turnId,
+              stepNumber,
+              usage,
+              stepEndTimestamp,
+              stepEndPid,
+            });
+          } catch {
+            /*
+             * Performance reconstruction is best-effort: a World stream read
+             * failure must never skip emitting `finish-step` or evaluating
+             * `onStepRecorded` (`stopWhen`) after the step was appended to the
+             * log.
+             */
+          }
           if (performance != null) {
             part.performance = performance;
           }

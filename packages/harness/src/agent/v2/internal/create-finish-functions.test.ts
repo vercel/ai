@@ -227,6 +227,28 @@ describe('createFinishFunctions', () => {
       ]);
     });
 
+    test('emits finish-step and runs onStepRecorded even if resolveStepPerformance rejects', async () => {
+      const { world, log, writer, abortController } = await setup();
+      await deliverPrompt({ log, submissionId: 'p1' });
+      const onStepRecorded = vi.fn(async () => {});
+      const { finishStep } = createFinishFunctions({
+        log,
+        writer,
+        abortSignal: abortController.signal,
+        resolveStepPerformance: async () => {
+          throw new Error('transient world read failure');
+        },
+        onStepRecorded,
+      });
+
+      await finishStep({ stepNumber: 0, finishReason, usage });
+
+      expect(onStepRecorded).toHaveBeenCalledTimes(1);
+      expect(await readStreamKeys({ world, writer })).toEqual([
+        'finish-step:p1:0',
+      ]);
+    });
+
     test('skips a replayed step even if its options differ', async () => {
       const { world, log, writer, finishStep } = await setup();
       await deliverPrompt({ log, submissionId: 'p1' });
