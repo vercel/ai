@@ -1,5 +1,11 @@
 # @ai-sdk/gateway
 
+## 4.0.179
+
+### Patch Changes
+
+- b76cfed: feat(gateway): add `verifyGatewayWebhook` helper and `GatewayWebhookVerificationError` for verifying and parsing AI Gateway completion webhooks
+
 ## 4.0.178
 
 ### Patch Changes

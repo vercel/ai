@@ -1,5 +1,14 @@
 # @ai-sdk/harness-claude-code
 
+## 2.0.12
+
+### Patch Changes
+
+- d2f44df: feat(harness-claude-code): support tools that end the agent turn via `providerOptions.claudeCode.endTurn`
+- Updated dependencies [d2f44df]
+- Updated dependencies [c3e7b1f]
+  - @ai-sdk/harness@2.0.12
+
 ## 2.0.11
 
 ### Patch Changes
