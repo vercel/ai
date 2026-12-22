@@ -1,0 +1,106 @@
+---
+title: Wafer
+description: Use the Wafer OpenAI compatible API with the AI SDK.
+---
+
+# Wafer Provider
+
+[Wafer](https://www.wafer.ai/) is an inference cloud for open models. It serves models such as Kimi, GLM, DeepSeek and Qwen through an OpenAI-compatible API, billed per token. You can use its Chat Completions endpoint with the AI SDK through the OpenAI Compatible provider.
+
+## Setup
+
+Install the OpenAI Compatible provider:
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+Sign in at [app.wafer.ai](https://app.wafer.ai), add credits, create an API key, and set it as a server-side environment variable:
+
+```bash
+export WAFER_API_KEY=your-api-key
+```
+
+See the [Wafer Serverless guide](https://docs.wafer.ai/serverless) for the base URL, authentication, and a first request.
+
+## Provider Instance
+
+Create a Wafer provider instance with `createOpenAICompatible`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const wafer = createOpenAICompatible({
+  name: 'wafer',
+  apiKey: process.env.WAFER_API_KEY,
+  baseURL: 'https://pass.wafer.ai/v1',
+});
+```
+
+The `apiKey` setting sends your key as a Bearer token in the `Authorization` header.
+
+## Language Models
+
+Create a language model by passing a Wafer model ID to the provider instance:
+
+```ts
+const model = wafer('GLM-5.3');
+```
+
+### Generate Text
+
+Use `generateText` to generate text with the model:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const wafer = createOpenAICompatible({
+  name: 'wafer',
+  apiKey: process.env.WAFER_API_KEY,
+  baseURL: 'https://pass.wafer.ai/v1',
+});
+
+const { text } = await generateText({
+  model: wafer('GLM-5.3'),
+  prompt: 'Explain what an inference cloud does in one sentence.',
+});
+
+console.log(text);
+```
+
+### Stream Text
+
+Use `streamText` to stream text as it is generated:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { streamText } from 'ai';
+
+const wafer = createOpenAICompatible({
+  name: 'wafer',
+  apiKey: process.env.WAFER_API_KEY,
+  baseURL: 'https://pass.wafer.ai/v1',
+});
+
+const result = streamText({
+  model: wafer('GLM-5.3'),
+  prompt: 'Count from 1 to 5, separated by spaces.',
+});
+
+for await (const textPart of result.textStream) {
+  process.stdout.write(textPart);
+}
+```
+
+## Supported Models and Capabilities
+
+This integration uses Wafer's OpenAI-compatible Chat Completions endpoint for text generation and streaming. Support for tools, vision, structured outputs, and reasoning depends on the selected model.
+
+The model catalog changes over time. `GET https://pass.wafer.ai/v1/models` needs no API key and lists every model ID with its context and output limits, capabilities, and prices. See [Models and Capabilities](https://docs.wafer.ai/serverless/models) for how to read it, and the [Wafer pricing page](https://www.wafer.ai/pricing) for prices.
+
+## Resources
+
+- [Wafer Serverless guide](https://docs.wafer.ai/serverless)
+- [Wafer Chat Completions reference](https://docs.wafer.ai/serverless/chat-completions)
+- [Wafer models and capabilities](https://docs.wafer.ai/serverless/models)
+- [Wafer pricing](https://www.wafer.ai/pricing)
+- [AI SDK OpenAI Compatible provider](/providers/openai-compatible-providers)
