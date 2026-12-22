@@ -8,10 +8,12 @@ interface SchemaContext {
   root: JsonSchema;
   activeRefs: Set<string>;
   depth: number;
-  canExpand: () => boolean;
+  canVisit: () => boolean;
+  expansions: number;
 }
 
 const MAX_SCHEMA_DEPTH = 8;
+const MAX_SCHEMA_VISITS = 16_384;
 const MAX_SCHEMA_EXPANSIONS = 1024;
 const MAX_COMPACT_OBJECT_TYPE_LENGTH = 120;
 
@@ -218,14 +220,14 @@ function resolveOutputSchema(
 }
 
 function createSchemaContext(root: JsonSchema): SchemaContext {
-  // Only references and composition expand a schema without adding nesting.
-  // Share their budget across branches, independent of the number of fields.
-  let expansions = 0;
+  // All branches share the visit limit, including repeated wide references.
+  let visits = 0;
   return {
     root,
     activeRefs: new Set(),
     depth: 0,
-    canExpand: () => ++expansions <= MAX_SCHEMA_EXPANSIONS,
+    canVisit: () => ++visits <= MAX_SCHEMA_VISITS,
+    expansions: 0,
   };
 }
 
@@ -234,12 +236,12 @@ function schemaToType(schema: JsonSchema): string {
 }
 
 function schemaToTypeInner(schema: JsonSchema, context: SchemaContext): string {
-  if (context.depth > MAX_SCHEMA_DEPTH) {
+  if (!context.canVisit() || context.depth > MAX_SCHEMA_DEPTH) {
     return 'unknown';
   }
 
   const expand = (part: JsonSchema) =>
-    context.canExpand() ? schemaToTypeInner(part, context) : 'unknown';
+    canExpand(context) ? schemaToTypeInner(part, context) : 'unknown';
 
   const ref = firstString(schema.$ref);
   if (ref !== undefined) {
@@ -415,12 +417,12 @@ function sampleFromSchemaInner(
   schema: JsonSchema,
   context: SchemaContext,
 ): unknown {
-  if (context.depth > MAX_SCHEMA_DEPTH) {
+  if (!context.canVisit() || context.depth > MAX_SCHEMA_DEPTH) {
     return null;
   }
 
   const expand = (part: JsonSchema) =>
-    context.canExpand() ? sampleFromSchemaInner(part, context) : null;
+    canExpand(context) ? sampleFromSchemaInner(part, context) : null;
 
   if (schema.default !== undefined) {
     return schema.default;
@@ -554,7 +556,13 @@ function withResolvedRef<T>(
   }
 }
 
+function canExpand(context: SchemaContext): boolean {
+  return ++context.expansions <= MAX_SCHEMA_EXPANSIONS;
+}
+
 function nextContext(context: SchemaContext): SchemaContext {
+  // Copy the expansion count so references and composition stay bounded on
+  // descent, but expanding one field doesn't consume its siblings' budget.
   return {
     ...context,
     depth: context.depth + 1,
