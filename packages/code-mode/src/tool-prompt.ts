@@ -253,18 +253,13 @@ function schemaToTypeInner(schema: JsonSchema, context: SchemaContext): string {
     return union(enumValues.map(literalType));
   }
 
-  const oneOf = schemaArray(schema.oneOf);
-  if (oneOf !== undefined) {
-    return union(oneOf.map(part => schemaToTypeInner(part, context)));
-  }
-
-  const anyOf = schemaArray(schema.anyOf);
-  if (anyOf !== undefined) {
-    return union(anyOf.map(part => schemaToTypeInner(part, context)));
+  const alternatives = schemaArray(schema.oneOf) ?? schemaArray(schema.anyOf);
+  if (alternatives && !areObjectConstraints(schema, alternatives)) {
+    return union(alternatives.map(part => schemaToTypeInner(part, context)));
   }
 
   const allOf = schemaArray(schema.allOf);
-  if (allOf !== undefined) {
+  if (allOf && !areObjectConstraints(schema, allOf)) {
     return allOf.map(part => schemaToTypeInner(part, context)).join(' & ');
   }
 
@@ -302,9 +297,46 @@ function schemaToTypeInner(schema: JsonSchema, context: SchemaContext): string {
   return 'unknown';
 }
 
+// A branch such as { required: ['orderId'] } constrains the parent object's
+// fields without defining a standalone type.
+function areObjectConstraints(
+  schema: JsonSchema,
+  branches: JsonSchema[],
+): boolean {
+  return (
+    isRecord(schema.properties) &&
+    branches.every(
+      branch =>
+        (branch.type === undefined || branch.type === 'object') &&
+        branch.$ref === undefined &&
+        branch.properties === undefined &&
+        !isRecord(branch.additionalProperties) &&
+        branch.items === undefined &&
+        branch.const === undefined &&
+        branch.enum === undefined &&
+        branch.oneOf === undefined &&
+        branch.anyOf === undefined &&
+        branch.allOf === undefined,
+    )
+  );
+}
+
+function requiredProperties(
+  schema: JsonSchema,
+  alternative?: JsonSchema,
+): Set<string> {
+  const parts = [schema, ...(schemaArray(schema.allOf) ?? [])];
+  if (alternative) {
+    parts.push(alternative);
+  }
+  return new Set(
+    parts.flatMap(part => asArray(part.required)?.filter(isString) ?? []),
+  );
+}
+
 function objectType(schema: JsonSchema, context: SchemaContext): string {
   const properties = isRecord(schema.properties) ? schema.properties : {};
-  const required = new Set(asArray(schema.required)?.filter(isString));
+  const required = requiredProperties(schema);
   const entries = Object.entries(properties).filter(
     (entry): entry is [string, JsonSchema] => isRecord(entry[1]),
   );
@@ -402,14 +434,9 @@ function sampleFromSchemaInner(
     return enumValues[0] ?? null;
   }
 
-  const oneOf = schemaArray(schema.oneOf);
-  if (oneOf !== undefined) {
-    return sampleFromSchemaInner(oneOf[0] ?? {}, context);
-  }
-
-  const anyOf = schemaArray(schema.anyOf);
-  if (anyOf !== undefined) {
-    return sampleFromSchemaInner(anyOf[0] ?? {}, context);
+  const alternatives = schemaArray(schema.oneOf) ?? schemaArray(schema.anyOf);
+  if (alternatives && !areObjectConstraints(schema, alternatives)) {
+    return sampleFromSchemaInner(alternatives[0] ?? {}, context);
   }
 
   const type = schema.type;
@@ -422,9 +449,17 @@ function sampleFromSchemaInner(
 
   if (type === 'object' || isRecord(schema.properties)) {
     const properties = isRecord(schema.properties) ? schema.properties : {};
+    // Including every alternative's fields can violate oneOf.
+    const first = alternatives?.[0];
+    const sampleKeys = Array.isArray(first?.required)
+      ? requiredProperties(schema, first)
+      : undefined;
     return Object.fromEntries(
       Object.entries(properties)
-        .filter((entry): entry is [string, JsonSchema] => isRecord(entry[1]))
+        .filter(
+          (entry): entry is [string, JsonSchema] =>
+            (!sampleKeys || sampleKeys.has(entry[0])) && isRecord(entry[1]),
+        )
         .map(([name, value]) => [
           name,
           sampleFromSchemaInner(value, nextContext(context)),

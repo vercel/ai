@@ -232,6 +232,78 @@ return { accepted: result.accepted };
     expect(description).toContain('tools.walk({"next":null})');
   });
 
+  it.each(['oneOf', 'anyOf', 'allOf'] as const)(
+    'preserves object properties when %s only adds constraints',
+    keyword => {
+      const { description } = createCodeModeTool({
+        refund: tool({
+          inputSchema: jsonSchema({
+            type: 'object',
+            required: ['amount'],
+            properties: {
+              amount: { type: 'number' },
+              orderId: { type: 'string' },
+              paymentId: { type: 'string' },
+            },
+            [keyword]: [{ required: ['orderId'] }, { required: ['paymentId'] }],
+          }),
+          execute: async () => ({}),
+        }),
+      });
+
+      expect(description).toContain(
+        keyword === 'allOf'
+          ? 'refund: (input: { amount: number; orderId: string; paymentId: string; })'
+          : 'refund: (input: { amount: number; orderId?: string; paymentId?: string; })',
+      );
+      expect(description).toContain(
+        keyword === 'allOf'
+          ? 'tools.refund({"amount":1,"orderId":"string","paymentId":"string"})'
+          : 'tools.refund({"amount":1,"orderId":"string"})',
+      );
+    },
+  );
+
+  it('includes allOf requirements when sampling a oneOf alternative', () => {
+    const { description } = createCodeModeTool({
+      refund: tool({
+        inputSchema: jsonSchema({
+          type: 'object',
+          properties: {
+            amount: { type: 'number' },
+            orderId: { type: 'string' },
+            paymentId: { type: 'string' },
+          },
+          allOf: [{ required: ['amount'] }],
+          oneOf: [{ required: ['orderId'] }, { required: ['paymentId'] }],
+        }),
+        execute: async () => ({}),
+      }),
+    });
+
+    expect(description).toContain(
+      'tools.refund({"amount":1,"orderId":"string"})',
+    );
+  });
+
+  it('keeps alternatives that define their own types alongside parent properties', () => {
+    const { description } = createCodeModeTool({
+      lookup: tool({
+        inputSchema: jsonSchema({
+          properties: { id: { type: 'string' } },
+          oneOf: [
+            { type: 'object', properties: { name: { type: 'string' } } },
+            { type: 'null' },
+          ],
+        }),
+        execute: async () => ({}),
+      }),
+    });
+
+    expect(description).toContain('lookup: (input: { name?: string; } | null)');
+    expect(description).toContain('tools.lookup({"name":"string"})');
+  });
+
   it('renders nested nullable references and reuses a nested type at the root', () => {
     const nullableRef = (name: string) => ({
       anyOf: [{ $ref: `#/$defs/${name}` }, { type: 'null' as const }],
