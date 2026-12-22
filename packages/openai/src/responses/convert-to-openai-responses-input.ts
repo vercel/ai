@@ -116,7 +116,10 @@ async function convertWebSearchToolResultOutput({
     schema: webSearchOutputSchema,
   });
 
-  if (!validation.success || validation.value.action == null) {
+  if (
+    !validation.success ||
+    (validation.value.action == null && validation.value.results == null)
+  ) {
     return undefined;
   }
 
@@ -152,6 +155,15 @@ async function convertWebSearchToolResultOutput({
           };
       }
     });
+
+  if (action == null) {
+    return {
+      type: 'web_search_call',
+      id,
+      status: 'completed',
+      ...(mappedResults != null && { results: mappedResults }),
+    };
+  }
 
   switch (action.type) {
     case 'search':

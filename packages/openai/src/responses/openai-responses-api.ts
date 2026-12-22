@@ -541,7 +541,7 @@ export type OpenAIResponsesWebSearchCall = {
   type: 'web_search_call';
   id: string;
   status: 'completed';
-  action: OpenAIResponsesWebSearchAction;
+  action?: OpenAIResponsesWebSearchAction;
   results?: Array<OpenAIResponsesWebSearchResult>;
 };
 

@@ -6118,6 +6118,59 @@ describe('convertToOpenAIResponsesInput', () => {
       });
     });
 
+    it('should reconstruct action-less web search image results with store: false', async () => {
+      const result = await convertToOpenAIResponsesInput({
+        toolNameMapping: testToolNameMapping,
+        prompt: [
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'tool-result',
+                toolCallId: 'ws_results_only',
+                toolName: 'web_search',
+                output: {
+                  type: 'json',
+                  value: {
+                    results: [
+                      {
+                        type: 'imageResult',
+                        imageUrl: 'https://cdn.example/eiffel.jpg',
+                        sourceWebsiteUrl: 'https://example.com/eiffel',
+                        caption: 'Eiffel Tower at sunset',
+                      },
+                    ],
+                  },
+                },
+              },
+            ],
+          },
+        ],
+        systemMessageMode: 'system',
+        providerOptionsName: 'openai',
+        store: false,
+      });
+
+      expect(result).toEqual({
+        input: [
+          {
+            type: 'web_search_call',
+            id: 'ws_results_only',
+            status: 'completed',
+            results: [
+              {
+                type: 'image_result',
+                image_url: 'https://cdn.example/eiffel.jpg',
+                source_website_url: 'https://example.com/eiffel',
+                caption: 'Eiffel Tower at sunset',
+              },
+            ],
+          },
+        ],
+        warnings: [],
+      });
+    });
+
     it('should keep warning for web search results without an action', async () => {
       const result = await convertToOpenAIResponsesInput({
         toolNameMapping: testToolNameMapping,
