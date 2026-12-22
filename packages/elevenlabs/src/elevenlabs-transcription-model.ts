@@ -939,8 +939,9 @@ function createElevenLabsRealtimeTranscriptionStream({
 
               // Normally this is paired with the preceding committed_transcript.
               // Still handle a timestamp-only server response defensively.
+              // Counted by commits, since empty commits add no final text.
               if (
-                finalTexts[timestampedCommitCount] == null &&
+                committedEventCount <= timestampedCommitCount &&
                 text.length > 0
               ) {
                 const id = `${sessionId ?? 'session'}:${segmentIndex++}`;
