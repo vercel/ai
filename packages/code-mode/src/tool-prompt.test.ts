@@ -584,6 +584,22 @@ return { accepted: result.accepted };
         expect(over.endsWith('```')).toBe(true);
       });
 
+      it('applies the catalog limit to schema references', () => {
+        const name = 'x'.repeat(100_000);
+        const prompt = catalog({
+          lookup: tool({
+            inputSchema: jsonSchema({
+              $ref: `#/$defs/${name}`,
+              $defs: { [name]: { type: 'string' } },
+            }),
+            execute: async () => ({}),
+          }),
+        });
+
+        expect(prompt).toContain('lookup: (input: unknown)');
+        expect(prompt).not.toContain('Tool call examples:');
+      });
+
       it('limits oversized literals to their own signature and keeps later tools', () => {
         const prompt = catalog({
           large: tool({

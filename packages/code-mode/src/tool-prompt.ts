@@ -674,6 +674,7 @@ function withResolvedRef<T>(
     return fallback;
   }
 
+  context.charge(ref.length);
   const value = ref
     .slice(2)
     .split('/')
