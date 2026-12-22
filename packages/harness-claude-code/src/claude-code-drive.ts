@@ -1366,14 +1366,22 @@ export class ClaudeCodeDrive {
           message.subtype === 'task_started' &&
           message.tool_use_id != null
         ) {
-          subagentParentToolUseIds.set(message.task_id, message.tool_use_id);
+          recordParentToolUseId({
+            map: subagentParentToolUseIds,
+            key: message.task_id,
+            parentToolUseId: message.tool_use_id,
+          });
         } else if (
           message.type === 'assistant' &&
           message.parent_tool_use_id != null
         ) {
           for (const block of message.message.content) {
             if (block.type === 'tool_use') {
-              toolUseParentIds.set(block.id, message.parent_tool_use_id);
+              recordParentToolUseId({
+                map: toolUseParentIds,
+                key: block.id,
+                parentToolUseId: message.parent_tool_use_id,
+              });
             }
           }
         } else if (
@@ -1382,10 +1390,11 @@ export class ClaudeCodeDrive {
           message.event.type === 'content_block_start' &&
           message.event.content_block.type === 'tool_use'
         ) {
-          toolUseParentIds.set(
-            message.event.content_block.id,
-            message.parent_tool_use_id,
-          );
+          recordParentToolUseId({
+            map: toolUseParentIds,
+            key: message.event.content_block.id,
+            parentToolUseId: message.parent_tool_use_id,
+          });
         }
         if (
           message.type === 'assistant' &&
@@ -2568,6 +2577,45 @@ type PendingTool = {
    */
   waited: boolean;
 };
+
+/**
+ * Maximum number of entries retained in each per-query subagent parent-ID map.
+ */
+const MAX_PARENT_TOOL_USE_ID_ENTRIES = 1024;
+
+/**
+ * Maximum character length accepted for subagent task or tool-use identifiers
+ * cached from sandbox stdout.
+ */
+const MAX_PARENT_TOOL_USE_ID_LENGTH = 256;
+
+/**
+ * Records a subagent or tool-use parent mapping within strict entry-count and
+ * identifier-length bounds so untrusted sandbox stdout cannot grow host memory
+ * without limit.
+ */
+function recordParentToolUseId(options: {
+  map: Map<string, string>;
+  key: string;
+  parentToolUseId: string;
+}): void {
+  const { map, key, parentToolUseId } = options;
+  if (
+    key.length > MAX_PARENT_TOOL_USE_ID_LENGTH ||
+    parentToolUseId.length > MAX_PARENT_TOOL_USE_ID_LENGTH
+  ) {
+    return;
+  }
+  if (map.has(key)) {
+    map.delete(key);
+  } else if (map.size >= MAX_PARENT_TOOL_USE_ID_ENTRIES) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey !== undefined) {
+      map.delete(oldestKey);
+    }
+  }
+  map.set(key, parentToolUseId);
+}
 
 /**
  * Builds harness metadata carrying the spawning parent tool use ID for a

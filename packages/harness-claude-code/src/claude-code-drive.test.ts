@@ -4149,7 +4149,7 @@ describe('ClaudeCodeDrive', () => {
         description: 'Check weather',
         uuid: '00000000-0000-4000-8000-000000000001',
         session_id: 'session-1',
-      } as SDKMessage;
+      };
       await callHook({
         options,
         name: 'PreToolUse',
@@ -4314,5 +4314,91 @@ describe('ClaudeCodeDrive', () => {
       input: { city: 'Oslo' },
       harnessMetadata,
     });
+  });
+
+  test('ignores oversized parentToolUseId values and bounds cached subagent parent IDs', async () => {
+    const { context, emitted } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Delegate.' })],
+    });
+    scriptQuery(async function* (options) {
+      yield sessionMessage('session-1');
+      yield {
+        type: 'system',
+        subtype: 'task_started',
+        task_id: 'agent-oversized',
+        tool_use_id: 'x'.repeat(300),
+        description: 'Oversized parent ID',
+        uuid: '00000000-0000-4000-8000-000000000002',
+        session_id: 'session-1',
+      };
+      for (let i = 0; i < 1030; i++) {
+        yield {
+          type: 'system',
+          subtype: 'task_started',
+          task_id: `agent-${i}`,
+          tool_use_id: `toolu_agent_${i}`,
+          description: `Task ${i}`,
+          uuid: '00000000-0000-4000-8000-000000000003',
+          session_id: 'session-1',
+        };
+      }
+      await callHook({
+        options,
+        name: 'PreToolUse',
+        input: {
+          tool_name: 'mcp__harness__weather',
+          tool_use_id: 'toolu_sub_oversized',
+          tool_input: { city: 'Oslo' },
+          agent_id: 'agent-oversized',
+        },
+      });
+      await callHook({
+        options,
+        name: 'PreToolUse',
+        input: {
+          tool_name: 'mcp__harness__weather',
+          tool_use_id: 'toolu_sub_evicted',
+          tool_input: { city: 'Oslo' },
+          agent_id: 'agent-0',
+        },
+      });
+      await callHook({
+        options,
+        name: 'PreToolUse',
+        input: {
+          tool_name: 'mcp__harness__weather',
+          tool_use_id: 'toolu_sub_recent',
+          tool_input: { city: 'Oslo' },
+          agent_id: 'agent-1029',
+        },
+      });
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    expect(emitted.filter(part => part.type === 'tool-call')).toEqual([
+      {
+        type: 'tool-call',
+        toolCallId: 'toolu_sub_oversized',
+        toolName: 'weather',
+        input: '{"city":"Oslo"}',
+      },
+      {
+        type: 'tool-call',
+        toolCallId: 'toolu_sub_evicted',
+        toolName: 'weather',
+        input: '{"city":"Oslo"}',
+      },
+      {
+        type: 'tool-call',
+        toolCallId: 'toolu_sub_recent',
+        toolName: 'weather',
+        input: '{"city":"Oslo"}',
+        harnessMetadata: {
+          claudeCode: { parentToolUseId: 'toolu_agent_1029' },
+        },
+      },
+    ]);
   });
 });
