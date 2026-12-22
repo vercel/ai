@@ -188,6 +188,11 @@ import type {
   HarnessV2ToolSpec,
   HarnessV2TurnSettings,
 } from '../../v2/harness-v2-turn-settings';
+import type {
+  HarnessV2Options,
+  HarnessV2UserMessage,
+} from '../../v2/harness-v2-user-message';
+import { toHarnessV2UserMessage } from './internal/user-message';
 import type { World } from '@workflow/world';
 
 /**
@@ -1789,8 +1794,12 @@ export class HarnessAgent<
       });
     }
     const { session, prompt } = options;
-    const message = resolvePromptMessage({ prompt });
-    assertUserMessageSupported({ harness: this.harness, message });
+    const userMessage = resolvePromptMessage({ prompt });
+    assertUserMessageSupported({ harness: this.harness, message: userMessage });
+    const message = toHarnessV2UserMessage({
+      message: userMessage,
+      harnessId: this.harness.harnessId,
+    });
     this.connectQueue();
     const encryption = await this.getStorageEncryption({ session });
     const log = createLog({
@@ -2374,7 +2383,7 @@ export class HarnessAgent<
     messages?: Array<ModelMessage>;
     callOptions?: unknown;
   }): Promise<{
-    message: UserModelMessage;
+    message: HarnessV2UserMessage;
     model?: string;
     reasoning?: HarnessV2Reasoning;
     providerOptions?: HarnessV2ProviderOptions;
@@ -2396,11 +2405,18 @@ export class HarnessAgent<
     }
 
     if (this.prepareCall == null) {
-      const message = resolvePromptMessage({
+      const userMessage = resolvePromptMessage({
         prompt: options.prompt,
         messages: options.messages,
       });
-      assertUserMessageSupported({ harness: this.harness, message });
+      assertUserMessageSupported({
+        harness: this.harness,
+        message: userMessage,
+      });
+      const message = toHarnessV2UserMessage({
+        message: userMessage,
+        harnessId: this.harness.harnessId,
+      });
       return {
         message,
         model: this.model,
@@ -2517,11 +2533,18 @@ export class HarnessAgent<
         | ReadonlyArray<string>
         | undefined,
     });
-    const message = resolvePromptMessage({
+    const userMessage = resolvePromptMessage({
       prompt: preparedCallArgs.prompt,
       messages: preparedCallArgs.messages,
     });
-    assertUserMessageSupported({ harness: this.harness, message });
+    assertUserMessageSupported({
+      harness: this.harness,
+      message: userMessage,
+    });
+    const message = toHarnessV2UserMessage({
+      message: userMessage,
+      harnessId: this.harness.harnessId,
+    });
 
     return {
       message,
@@ -3988,7 +4011,7 @@ async function createTurnSettings(options: {
       description?: string;
       inputSchema?: JSONSchema7;
       deferLoading?: boolean;
-      providerOptions?: HarnessV2ProviderOptions;
+      harnessOptions?: HarnessV2Options;
     } = { name };
     if (typeof tool.description === 'string') {
       spec.description = tool.description;
@@ -4003,12 +4026,12 @@ async function createTurnSettings(options: {
     if (tool.deferLoading === true) {
       spec.deferLoading = true;
     }
-    const toolProviderOptions = validateAndCloneToolProviderOptions({
+    const toolHarnessOptions = validateAndCloneToolProviderOptions({
       toolName: name,
       providerOptions: tool.providerOptions,
     });
-    if (toolProviderOptions !== undefined) {
-      spec.providerOptions = toolProviderOptions;
+    if (toolHarnessOptions !== undefined) {
+      spec.harnessOptions = toolHarnessOptions;
     }
     activeTools.push(spec);
   }
@@ -4467,7 +4490,7 @@ function validateAndCloneProviderOptions(options: {
 function validateAndCloneToolProviderOptions(options: {
   toolName: string;
   providerOptions?: unknown;
-}): HarnessV2ProviderOptions | undefined {
+}): HarnessV2Options | undefined {
   const { toolName, providerOptions } = options;
   if (providerOptions === undefined) return undefined;
   if (Array.isArray(providerOptions) || !isJSONObject(providerOptions)) {

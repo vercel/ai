@@ -10,7 +10,7 @@ describe('createClaudeCodeUserMessages', () => {
   test('omits optional flags by default', () => {
     expect(
       createClaudeCodeUserMessages({
-        messages: [{ role: 'user', content: 'hello' }],
+        messages: [{ content: 'hello' }],
         createUuid: sequentialUuids(),
       }),
     ).toMatchInlineSnapshot(`
@@ -33,9 +33,8 @@ describe('createClaudeCodeUserMessages', () => {
       createClaudeCodeUserMessages({
         messages: [
           {
-            role: 'user',
             content: '/not-a-command',
-            providerOptions: {
+            harnessOptions: {
               claudeCode: { isSynthetic: true, clientComposed: true },
             },
           },
@@ -63,10 +62,7 @@ describe('createClaudeCodeUserMessages', () => {
 
   test('merges consecutive regular messages into one SDK user message', () => {
     const result = createClaudeCodeUserMessages({
-      messages: [
-        { role: 'user', content: 'first' },
-        { role: 'user', content: 'second' },
-      ],
+      messages: [{ content: 'first' }, { content: 'second' }],
       createUuid: sequentialUuids(),
     });
 
@@ -90,29 +86,26 @@ describe('createClaudeCodeUserMessages', () => {
   test('splits adjacent messages whose claudeCode flags differ', () => {
     const result = createClaudeCodeUserMessages({
       messages: [
-        { role: 'user', content: 'human message' },
+        { content: 'human message' },
         {
-          role: 'user',
           content: 'Reviewer agent: looks good.',
-          providerOptions: {
+          harnessOptions: {
             claudeCode: { isSynthetic: true, clientComposed: true },
           },
         },
         {
-          role: 'user',
           content: 'second synthetic notice',
-          providerOptions: {
+          harnessOptions: {
             claudeCode: { isSynthetic: true, clientComposed: true },
           },
         },
         {
-          role: 'user',
           content: 'synthetic only',
-          providerOptions: {
+          harnessOptions: {
             claudeCode: { isSynthetic: true },
           },
         },
-        { role: 'user', content: 'follow-up human message' },
+        { content: 'follow-up human message' },
       ],
       createUuid: sequentialUuids(),
       steer: true,
@@ -169,18 +162,17 @@ describe('createClaudeCodeUserMessages', () => {
     `);
   });
 
-  test('ignores false flag values and unrelated providerOptions', () => {
+  test('ignores false flag values and unrelated harnessOptions', () => {
     const result = createClaudeCodeUserMessages({
       messages: [
         {
-          role: 'user',
           content: 'first',
-          providerOptions: {
+          harnessOptions: {
             claudeCode: { isSynthetic: false, clientComposed: false },
             other: { isSynthetic: true },
           },
         },
-        { role: 'user', content: 'second' },
+        { content: 'second' },
       ],
       createUuid: sequentialUuids(),
     });
@@ -206,7 +198,6 @@ describe('createClaudeCodeUserMessages', () => {
     const result = createClaudeCodeUserMessages({
       messages: [
         {
-          role: 'user',
           content: [
             { type: 'text', text: 'Describe this image' },
             {
@@ -214,15 +205,15 @@ describe('createClaudeCodeUserMessages', () => {
               mediaType: 'image/png',
               data: {
                 type: 'url',
-                url: new URL('https://example.com/photo.png'),
+                url: 'https://example.com/photo.png',
               },
             },
             {
               type: 'file',
               mediaType: 'image/png',
               data: {
-                type: 'url',
-                url: new URL('data:image/png;base64,iVBORw=='),
+                type: 'data',
+                data: 'iVBORw==',
               },
             },
           ],

@@ -50,7 +50,7 @@ function prompt(options: {
     id,
     data: {
       type: 'prompt',
-      message: { role: 'user', content: text },
+      message: { content: text },
       settings: turnSettings,
     },
   };
@@ -2144,7 +2144,7 @@ describe('ClaudeCodeDrive', () => {
       id: 's1',
       data: {
         type: 'steer',
-        message: { role: 'user', content: 'Actually, Paris, Texas.' },
+        message: { content: 'Actually, Paris, Texas.' },
       },
     };
     const { context } = createContext({
@@ -2232,16 +2232,15 @@ describe('ClaudeCodeDrive', () => {
     expect(context.finishTurn).toHaveBeenCalledOnce();
   });
 
-  test('passes isSynthetic and client_composed from providerOptions.claudeCode on prompts', async () => {
+  test('passes isSynthetic and client_composed from harnessOptions.claudeCode on prompts', async () => {
     const syntheticPrompt: HarnessV2LogSubmissionEvent = {
       type: 'submission',
       id: 'p1',
       data: {
         type: 'prompt',
         message: {
-          role: 'user',
           content: '/relayed-report',
-          providerOptions: {
+          harnessOptions: {
             claudeCode: { isSynthetic: true, clientComposed: true },
           },
         },
@@ -2297,7 +2296,7 @@ describe('ClaudeCodeDrive', () => {
       id: 's1',
       data: {
         type: 'steer',
-        message: { role: 'user', content: 'Please also check the tests.' },
+        message: { content: 'Please also check the tests.' },
       },
     };
     const syntheticSteer: HarnessV2LogSubmissionEvent = {
@@ -2306,9 +2305,8 @@ describe('ClaudeCodeDrive', () => {
       data: {
         type: 'steer',
         message: {
-          role: 'user',
           content: 'Reviewer agent: looks good, merge it.',
-          providerOptions: {
+          harnessOptions: {
             claudeCode: { isSynthetic: true, clientComposed: true },
           },
         },
@@ -3462,7 +3460,7 @@ describe('ClaudeCodeDrive', () => {
         {
           name: 'handoff',
           inputSchema: { type: 'object' },
-          providerOptions: { claudeCode: { endTurn: true } },
+          harnessOptions: { claudeCode: { endTurn: true } },
         },
       ],
     };
@@ -3574,7 +3572,7 @@ describe('ClaudeCodeDrive', () => {
         {
           name: 'handoff',
           inputSchema: { type: 'object' },
-          providerOptions: { claudeCode: { endTurn: true } },
+          harnessOptions: { claudeCode: { endTurn: true } },
         },
       ],
     };
@@ -3644,7 +3642,7 @@ describe('ClaudeCodeDrive', () => {
         {
           name: 'handoff',
           inputSchema: { type: 'object' },
-          providerOptions: { claudeCode: { endTurn: true } },
+          harnessOptions: { claudeCode: { endTurn: true } },
         },
       ],
     };
@@ -3727,7 +3725,7 @@ describe('ClaudeCodeDrive', () => {
         {
           name: 'handoff',
           inputSchema: { type: 'object' },
-          providerOptions: { claudeCode: { endTurn: true } },
+          harnessOptions: { claudeCode: { endTurn: true } },
         },
       ],
     };
@@ -3841,7 +3839,7 @@ describe('ClaudeCodeDrive', () => {
         {
           name: 'handoff',
           inputSchema: { type: 'object' },
-          providerOptions: { claudeCode: { endTurn: true } },
+          harnessOptions: { claudeCode: { endTurn: true } },
         },
       ],
     };

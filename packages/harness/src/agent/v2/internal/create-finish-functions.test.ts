@@ -77,7 +77,7 @@ async function submit(options: {
   type?: 'prompt' | 'steer';
 }): Promise<void> {
   const { log, submissionId } = options;
-  const message = { role: 'user' as const, content: submissionId };
+  const message = { content: submissionId };
   await log.append({
     type: 'submission',
     id: submissionId,

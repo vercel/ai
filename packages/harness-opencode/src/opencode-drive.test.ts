@@ -2137,12 +2137,11 @@ describe('formatOpenCodePrompt', () => {
     expect(() =>
       formatOpenCodePrompt({
         message: {
-          role: 'user',
           content: [
             {
               type: 'file',
               mediaType: 'image/png',
-              data: new URL('https://example.com/photo.png'),
+              data: { type: 'url', url: 'https://example.com/photo.png' },
             },
           ],
         },

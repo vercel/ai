@@ -1,8 +1,8 @@
+import type { HarnessV2UserMessage } from '@ai-sdk/harness';
 import {
   extractHarnessPromptContent,
   type HarnessPromptContentPart,
 } from '@ai-sdk/harness/utils';
-import type { UserModelMessage } from '@ai-sdk/provider-utils';
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 
 /**
@@ -11,7 +11,8 @@ import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 export type ClaudeCodeUserContent = SDKUserMessage['message']['content'];
 
 /**
- * Claude Code-specific options accepted on `UserModelMessage.providerOptions.claudeCode`.
+ * Claude Code-specific options accepted on `HarnessV2UserMessage.harnessOptions.claudeCode`
+ * (translated from consumer `UserModelMessage.providerOptions.claudeCode`).
  */
 export type ClaudeCodeUserMessageProviderOptions = {
   /**
@@ -28,12 +29,12 @@ export type ClaudeCodeUserMessageProviderOptions = {
 };
 
 /**
- * Reads Claude Code message flags from a user message's `providerOptions.claudeCode`.
+ * Reads Claude Code message flags from a user message's `harnessOptions.claudeCode`.
  */
 function getClaudeCodeUserMessageOptions(options: {
-  message: UserModelMessage;
+  message: HarnessV2UserMessage;
 }): ClaudeCodeUserMessageProviderOptions {
-  const claudeCodeOptions = options.message.providerOptions?.claudeCode;
+  const claudeCodeOptions = options.message.harnessOptions?.claudeCode;
   return {
     isSynthetic: claudeCodeOptions?.isSynthetic === true,
     clientComposed: claudeCodeOptions?.clientComposed === true,
@@ -49,7 +50,7 @@ export function toClaudeCodeUserContent(options: {
   /**
    * User messages to merge, in submission order.
    */
-  messages: ReadonlyArray<UserModelMessage>;
+  messages: ReadonlyArray<HarnessV2UserMessage>;
 }): ClaudeCodeUserContent {
   const contents = options.messages.map(message =>
     extractHarnessPromptContent({ prompt: message }),
@@ -165,7 +166,7 @@ export function createClaudeCodeUserMessages(options: {
   /**
    * User messages to convert, in submission order.
    */
-  messages: ReadonlyArray<UserModelMessage>;
+  messages: ReadonlyArray<HarnessV2UserMessage>;
 
   /**
    * Produces a UUID for each resulting Claude Code user message.
@@ -185,7 +186,7 @@ export function createClaudeCodeUserMessages(options: {
 }): SDKUserMessage[] {
   const groups: Array<{
     options: ClaudeCodeUserMessageProviderOptions;
-    messages: UserModelMessage[];
+    messages: HarnessV2UserMessage[];
   }> = [];
 
   for (const message of options.messages) {

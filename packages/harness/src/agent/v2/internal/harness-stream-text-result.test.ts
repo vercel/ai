@@ -920,7 +920,7 @@ describe('HarnessStreamTextResult', () => {
             part: {
               type: 'prompt-message',
               id: 'p1',
-              message: { role: 'user', content: 'first prompt' },
+              message: { content: 'first prompt' },
             },
             key: 'prompt-message:p1',
           },
@@ -928,7 +928,7 @@ describe('HarnessStreamTextResult', () => {
             part: {
               type: 'steering-message',
               id: 's1',
-              message: { role: 'user', content: 'mid-turn steer' },
+              message: { content: 'mid-turn steer' },
             },
             key: 'steering-message:s1',
           },
@@ -962,7 +962,7 @@ describe('HarnessStreamTextResult', () => {
             part: {
               type: 'prompt-message',
               id: 'p2',
-              message: { role: 'user', content: 'follow-up prompt' },
+              message: { content: 'follow-up prompt' },
             },
             key: 'prompt-message:p2',
           },

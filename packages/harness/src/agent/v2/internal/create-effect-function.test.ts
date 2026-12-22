@@ -1753,7 +1753,7 @@ describe('createEffectFunction', () => {
   });
 
   describe('turn start', () => {
-    const message = { role: 'user' as const, content: 'hello' };
+    const message = { content: 'hello' };
 
     async function appendSubmission(options: {
       log: HarnessAgentLog;
@@ -1810,7 +1810,7 @@ describe('createEffectFunction', () => {
           part: {
             type: 'prompt-message',
             id: 'prompt-1',
-            message: { role: 'user', content: 'hello' },
+            message: { content: 'hello' },
           },
           key: 'prompt-message:prompt-1',
         },
@@ -1879,7 +1879,7 @@ describe('createEffectFunction', () => {
         part: {
           type: 'steering-message',
           id: 'steer-1',
-          message: { role: 'user', content: 'hello' },
+          message: { content: 'hello' },
         },
         key: 'steering-message:steer-1',
       });
@@ -1953,7 +1953,7 @@ describe('createEffectFunction', () => {
           part: {
             type: 'prompt-message',
             id: 'prompt-1',
-            message: { role: 'user', content: 'hello' },
+            message: { content: 'hello' },
           },
           key: 'prompt-message:prompt-1',
         },
@@ -1961,7 +1961,7 @@ describe('createEffectFunction', () => {
           part: {
             type: 'prompt-message',
             id: 'prompt-2',
-            message: { role: 'user', content: 'hello' },
+            message: { content: 'hello' },
           },
           key: 'prompt-message:prompt-2',
         },

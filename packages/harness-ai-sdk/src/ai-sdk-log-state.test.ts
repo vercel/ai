@@ -7,15 +7,14 @@ describe('mergeUserMessages', () => {
       mergeUserMessages({
         messages: [
           {
-            role: 'user',
             content: [
               { type: 'text', text: 'Inspect these.' },
               {
                 type: 'file',
                 mediaType: 'image/png',
                 data: {
-                  type: 'url',
-                  url: new URL('data:image/png;base64,iVBORw=='),
+                  type: 'data',
+                  data: 'iVBORw==',
                 },
               },
               {
@@ -23,13 +22,16 @@ describe('mergeUserMessages', () => {
                 mediaType: 'image/jpeg',
                 data: {
                   type: 'url',
-                  url: new URL('https://example.com/photo.jpg'),
+                  url: 'https://example.com/photo.jpg',
                 },
               },
               {
                 type: 'file',
                 mediaType: 'image',
-                data: new URL('https://example.com/auto.png'),
+                data: {
+                  type: 'url',
+                  url: 'https://example.com/auto.png',
+                },
               },
             ],
           },

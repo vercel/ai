@@ -1,6 +1,8 @@
-import { HarnessCapabilityUnsupportedError } from '@ai-sdk/harness';
+import {
+  HarnessCapabilityUnsupportedError,
+  type HarnessV2UserMessage,
+} from '@ai-sdk/harness';
 import { extractHarnessPromptContent } from '@ai-sdk/harness/utils';
-import type { UserModelMessage } from '@ai-sdk/provider-utils';
 
 /**
  * One item of a Codex turn's input.
@@ -39,7 +41,7 @@ export type CodexUserInput =
  * with the messages separated by blank lines.
  */
 export function toCodexInput(options: {
-  messages: ReadonlyArray<UserModelMessage>;
+  messages: ReadonlyArray<HarnessV2UserMessage>;
 }): CodexUserInput[] {
   return options.messages.flatMap((message, index) => {
     const content = extractHarnessPromptContent({ prompt: message });

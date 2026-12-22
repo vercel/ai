@@ -15,6 +15,7 @@ import {
   type HarnessV2ToolExecutionOutput,
   type HarnessV2ToolExecutionValue,
   type HarnessV2TurnSettings,
+  type HarnessV2UserMessage,
 } from '@ai-sdk/harness';
 import {
   isCustomReasoningV2,
@@ -33,7 +34,6 @@ import {
   type Tool,
   type ToolResultPart,
   type ToolSet,
-  type UserModelMessage,
 } from '@ai-sdk/provider-utils';
 import {
   createGateway,
@@ -837,7 +837,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
     let initialDelivered = isResume;
 
     const initialSubmissionIds = initialSubmissions.map(s => s.id);
-    const initialUserMessages: UserModelMessage[] = [];
+    const initialUserMessages: HarnessV2UserMessage[] = [];
     for (const submission of initialSubmissions) {
       if (
         submission.data.type === 'prompt' ||
@@ -1421,7 +1421,7 @@ export class AiSdkDrive<TOOLS extends AiSdkBuiltinToolDefinitions = {}> {
           .filter(submission => submission.data.type === 'steer');
         const nextSteerIds: string[] = [];
         if (nextSteers.length > 0) {
-          const steerMessages: UserModelMessage[] = [];
+          const steerMessages: HarnessV2UserMessage[] = [];
           for (const steer of nextSteers) {
             if (steer.data.type === 'steer') {
               steerMessages.push(steer.data.message);

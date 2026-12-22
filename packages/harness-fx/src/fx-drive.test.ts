@@ -195,24 +195,21 @@ async function setupStoppedAfterHostTool() {
 
 describe('toFxPromptInput', () => {
   test('keeps a text-only message as a string', () => {
-    expect(
-      toFxPromptInput({ message: { role: 'user', content: 'Hello' } }),
-    ).toBe('Hello');
+    expect(toFxPromptInput({ message: { content: 'Hello' } })).toBe('Hello');
   });
 
   test('converts text and inline image parts to libfx blocks', () => {
     expect(
       toFxPromptInput({
         message: {
-          role: 'user',
           content: [
             { type: 'text', text: "What's in the picture?" },
             {
               type: 'file',
               mediaType: 'image/png',
               data: {
-                type: 'url',
-                url: new URL('data:image/png;base64,iVBORw=='),
+                type: 'data',
+                data: 'iVBORw==',
               },
             },
           ],
@@ -237,12 +234,11 @@ describe('toFxPromptInput', () => {
     expect(() =>
       toFxPromptInput({
         message: {
-          role: 'user',
           content: [
             {
               type: 'file',
               mediaType: 'image/png',
-              data: new URL('https://example.com/image.png'),
+              data: { type: 'url', url: 'https://example.com/image.png' },
             },
           ],
         },
@@ -1210,8 +1206,8 @@ describe('FxDrive', () => {
       expect(
         toFxSteeringInput({
           messages: [
-            { role: 'user', content: 'first steer' },
-            { role: 'user', content: [{ type: 'text', text: 'second steer' }] },
+            { content: 'first steer' },
+            { content: [{ type: 'text', text: 'second steer' }] },
           ],
         }),
       ).toBe('first steer\n\nsecond steer');
@@ -1220,12 +1216,11 @@ describe('FxDrive', () => {
         toFxSteeringInput({
           messages: [
             {
-              role: 'user',
               content: [
                 { type: 'text', text: 'look' },
                 {
-                  type: 'image',
-                  image: new Uint8Array([137, 80, 78, 71]),
+                  type: 'file',
+                  data: { type: 'data', data: 'iVBORw==' },
                   mediaType: 'image/png',
                 },
               ],
@@ -1236,13 +1231,13 @@ describe('FxDrive', () => {
 
       expect(() =>
         toFxSteeringInput({
-          messages: [{ role: 'user', content: '' }],
+          messages: [{ content: '' }],
         }),
       ).toThrow(HarnessCapabilityUnsupportedError);
 
       expect(() =>
         toFxSteeringInput({
-          messages: [{ role: 'user', content: 'a'.repeat(64 * 1024 + 1) }],
+          messages: [{ content: 'a'.repeat(64 * 1024 + 1) }],
         }),
       ).toThrow(HarnessCapabilityUnsupportedError);
     });

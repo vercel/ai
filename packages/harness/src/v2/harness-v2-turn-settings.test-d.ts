@@ -12,6 +12,7 @@ import type {
   HarnessV2ToolSpec,
   HarnessV2TurnSettings,
 } from './harness-v2-turn-settings';
+import type { HarnessV2Options } from './harness-v2-user-message';
 
 test('accepts remote HTTP servers without requiring a transport discriminator', () => {
   expectTypeOf<{
@@ -70,12 +71,12 @@ test('exposes optional deferLoading on HarnessV2ToolSpec', () => {
   }>().toExtend<HarnessV2ToolSpec>();
 });
 
-test('exposes optional providerOptions on HarnessV2ToolSpec', () => {
-  expectTypeOf<HarnessV2ToolSpec['providerOptions']>().toEqualTypeOf<
-    HarnessV2ProviderOptions | undefined
+test('exposes optional harnessOptions on HarnessV2ToolSpec', () => {
+  expectTypeOf<HarnessV2ToolSpec['harnessOptions']>().toEqualTypeOf<
+    HarnessV2Options | undefined
   >();
   expectTypeOf<{
     name: string;
-    providerOptions: { claudeCode: { endTurn: true } };
+    harnessOptions: { claudeCode: { endTurn: true } };
   }>().toExtend<HarnessV2ToolSpec>();
 });

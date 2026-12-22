@@ -11,6 +11,10 @@ import {
 import { z } from 'zod/v4';
 import { HarnessCapabilityUnsupportedError } from '../errors/harness-capability-unsupported-error';
 import type { HarnessV1Prompt } from '../v1/harness-v1-prompt';
+import type {
+  HarnessV2FileData,
+  HarnessV2UserMessage,
+} from '../v2/harness-v2-user-message';
 
 const harnessPromptContentPartSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('text'), text: z.string() }),
@@ -39,7 +43,7 @@ export type HarnessPromptContent = z.infer<typeof harnessPromptContentSchema>;
 export function extractHarnessPromptContent({
   prompt,
 }: {
-  prompt: HarnessV1Prompt;
+  prompt: HarnessV1Prompt | HarnessV2UserMessage;
 }): HarnessPromptContent {
   if (typeof prompt === 'string') return prompt;
   const { content } = prompt;
@@ -77,7 +81,7 @@ function convertUserImage({
   data,
   mediaType,
 }: {
-  data: FilePart['data'];
+  data: FilePart['data'] | HarnessV2FileData;
   mediaType: string;
 }): Extract<HarnessPromptContentPart, { type: 'image' | 'image-url' }> {
   const image = getImageInput({ data });
@@ -100,7 +104,11 @@ function convertUserImage({
   return { type: 'image', data: image.data, mediaType: resolvedMediaType };
 }
 
-function getImageInput({ data }: { data: FilePart['data'] }):
+function getImageInput({
+  data,
+}: {
+  data: FilePart['data'] | HarnessV2FileData;
+}):
   | {
       type: 'image';
       data: string;
@@ -138,8 +146,21 @@ function getImageInput({ data }: { data: FilePart['data'] }):
       return typeof data.data === 'string'
         ? { type: 'image', data: data.data }
         : getImageInput({ data: data.data });
-    case 'url':
-      return getUrlImage({ url: data.url });
+    case 'url': {
+      let url: URL;
+      if (typeof data.url === 'string') {
+        try {
+          url = new URL(data.url);
+        } catch {
+          throw unsupportedUserContent({
+            description: `invalid image URL '${data.url}'`,
+          });
+        }
+      } else {
+        url = data.url;
+      }
+      return getUrlImage({ url });
+    }
     case 'reference':
       throw unsupportedUserContent({
         description: 'provider references',

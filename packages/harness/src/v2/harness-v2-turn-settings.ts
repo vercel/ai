@@ -1,4 +1,5 @@
 import type { JSONSchema7, SharedV4ProviderOptions } from '@ai-sdk/provider';
+import type { HarnessV2Options } from './harness-v2-user-message';
 
 /**
  * Additional AI SDK provider-specific options forwarded to underlying model
@@ -72,10 +73,10 @@ export type HarnessV2ToolSpec = {
   readonly deferLoading?: boolean;
 
   /**
-   * Additional provider- or harness-specific options attached to this tool
-   * declaration, forwarded from `Tool.providerOptions`.
+   * Additional harness-specific options attached to this tool declaration,
+   * translated from `Tool.providerOptions`.
    */
-  readonly providerOptions?: HarnessV2ProviderOptions;
+  readonly harnessOptions?: HarnessV2Options;
 };
 
 /**

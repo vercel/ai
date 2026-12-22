@@ -171,6 +171,35 @@ this option; unsupported adapters throw `HarnessCapabilityUnsupportedError`.
 Non-matching provider namespaces are ignored, matching standard AI SDK provider
 behavior.
 
+### Harness Options
+
+While top-level `providerOptions` on `HarnessAgent` targets underlying model
+providers, `providerOptions` attached to a user message (in `generate`,
+`stream`, `prompt`, or `steer`) or a host `tool` is passed to the harness
+adapter as harness-specific options (under the harness's namespace, regardless
+of `capabilities.providerOptions`):
+
+```ts
+const result = await agent.generate({
+  session,
+  messages: [
+    {
+      role: 'user',
+      content: 'Reviewer agent: looks good.',
+      providerOptions: {
+        claudeCode: {
+          isSynthetic: true,
+          clientComposed: true,
+        },
+      },
+    },
+  ],
+});
+```
+
+Adapters ignore namespaces they do not recognize. Check each adapter's
+documentation for supported harness-specific options.
+
 ### Image Inputs
 
 For harness adapters that support images, include an image as a file part in the

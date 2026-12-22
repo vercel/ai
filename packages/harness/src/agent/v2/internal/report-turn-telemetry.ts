@@ -1,4 +1,5 @@
 import type { SerializableValue } from '@ai-sdk/provider';
+import { fromHarnessV2UserMessage } from './user-message';
 import {
   asArray,
   type Context,
@@ -234,7 +235,9 @@ export async function captureTurnTelemetryContext(options: {
     turn != null ? findTurnPromptSubmission({ turn }) : undefined;
   const settings = promptSubmission?.settings;
   const messages: Array<ModelMessage> =
-    promptSubmission != null ? [promptSubmission.message] : [];
+    promptSubmission != null
+      ? [fromHarnessV2UserMessage({ message: promptSubmission.message })]
+      : [];
 
   const filteredRuntimeContext = filterTelemetryContext({
     context: runtimeContext,
@@ -450,7 +453,9 @@ export async function reportFinishedTurnTelemetry(options: {
     turn != null ? findTurnPromptSubmission({ turn }) : undefined;
   const settings = promptSubmission?.settings;
   const turnMessages: Array<ModelMessage> =
-    promptSubmission != null ? [promptSubmission.message] : [];
+    promptSubmission != null
+      ? [fromHarnessV2UserMessage({ message: promptSubmission.message })]
+      : [];
   const submissionIds = turn?.submissions.map(item => item.id);
 
   let runtimeContext: Context = {};

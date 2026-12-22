@@ -21,6 +21,7 @@ import {
   type HarnessV2TrustPolicy,
   type HarnessV2TurnSettings,
   type HarnessV2Usage,
+  type HarnessV2UserMessage,
 } from '@ai-sdk/harness';
 import {
   mapReasoningToHarnessEffortV2,
@@ -32,10 +33,7 @@ import {
   type HarnessReasoningLevelV2,
 } from '@ai-sdk/harness/utils';
 import type { JSONValue } from '@ai-sdk/provider';
-import type {
-  Experimental_SandboxSession as SandboxSession,
-  UserModelMessage,
-} from '@ai-sdk/provider-utils';
+import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
 import {
   query,
   type AgentDefinition,
@@ -817,7 +815,7 @@ export class ClaudeCodeDrive {
    */
   private async runNewTurn(options: {
     turn: HarnessV2LogTurn;
-    messages: ReadonlyArray<UserModelMessage>;
+    messages: ReadonlyArray<HarnessV2UserMessage>;
   }): Promise<void> {
     const resume = this.getLatestSessionId();
     const undeliveredOutcomes =
@@ -830,11 +828,10 @@ export class ClaudeCodeDrive {
         : createClaudeCodeUserMessages({
             messages: [
               {
-                role: 'user',
                 content: undeliveredOutcomes
                   .map(entry => entry.outcome)
                   .join('\n\n'),
-                providerOptions: {
+                harnessOptions: {
                   claudeCode: { isSynthetic: true, clientComposed: true },
                 },
               },
@@ -1021,9 +1018,8 @@ export class ClaudeCodeDrive {
         initialMessages: createClaudeCodeUserMessages({
           messages: [
             {
-              role: 'user',
               content: CONTINUE_MESSAGE,
-              providerOptions: {
+              harnessOptions: {
                 claudeCode: { isSynthetic: true, clientComposed: true },
               },
             },
@@ -1106,9 +1102,8 @@ export class ClaudeCodeDrive {
       initialMessages: createClaudeCodeUserMessages({
         messages: [
           {
-            role: 'user',
             content: outcomes.join('\n\n'),
-            providerOptions: {
+            harnessOptions: {
               claudeCode: { isSynthetic: true, clientComposed: true },
             },
           },
