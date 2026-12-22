@@ -286,15 +286,21 @@ return { accepted: result.accepted };
     );
   });
 
-  it.each(['anyOf', 'oneOf'] as const)(
-    'keeps a closed object in %s from inheriting parent properties',
-    keyword => {
+  it.each([
+    { keyword: 'anyOf', restriction: { additionalProperties: false } },
+    { keyword: 'oneOf', restriction: { additionalProperties: false } },
+    { keyword: 'anyOf', restriction: { propertyNames: { enum: ['allowed'] } } },
+    { keyword: 'oneOf', restriction: { propertyNames: false } },
+    { keyword: 'allOf', restriction: { propertyNames: { pattern: '^other' } } },
+  ])(
+    'respects $restriction in $keyword when sampling parent properties',
+    ({ keyword, restriction }) => {
       const { description } = createCodeModeTool({
         lookup: tool({
           inputSchema: jsonSchema({
             type: 'object',
             properties: { id: { type: 'string' } },
-            [keyword]: [{ type: 'object', additionalProperties: false }],
+            [keyword]: [{ type: 'object', ...restriction }],
           }),
           execute: async () => ({}),
         }),
@@ -304,6 +310,50 @@ return { accepted: result.accepted };
       expect(description).toContain('tools.lookup({})');
     },
   );
+
+  it.each([
+    { constraint: { maxProperties: 0 }, expected: '{}' },
+    { constraint: { not: { required: ['id'] } }, expected: '{}' },
+    { constraint: { minProperties: 1 }, expected: '{"id":"string"}' },
+    { constraint: { propertyNames: { enum: ['allowed'] } }, expected: '{}' },
+  ])(
+    'samples an object for an implicit object constraint $constraint',
+    ({ constraint, expected }) => {
+      const { description } = createCodeModeTool({
+        lookup: tool({
+          inputSchema: jsonSchema({
+            type: 'object',
+            properties: { id: { type: 'string' } },
+            anyOf: [constraint],
+          }),
+          execute: async () => ({}),
+        }),
+      });
+
+      expect(description).toContain(`tools.lookup(${expected})`);
+    },
+  );
+
+  it('uses an allowed property name to satisfy minProperties', () => {
+    const { description } = createCodeModeTool({
+      lookup: tool({
+        inputSchema: jsonSchema({
+          type: 'object',
+          properties: { id: { type: 'string' }, allowed: { type: 'number' } },
+          anyOf: [
+            {
+              type: 'object',
+              propertyNames: { enum: ['allowed'] },
+              minProperties: 1,
+            },
+          ],
+        }),
+        execute: async () => ({}),
+      }),
+    });
+
+    expect(description).toContain('tools.lookup({"allowed":1})');
+  });
 
   it('keeps alternatives that define their own types alongside parent properties', () => {
     const { description } = createCodeModeTool({
