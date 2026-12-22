@@ -199,6 +199,14 @@ the highlighted `stopWhen` option from the shared agent, then call
 `runHarnessAgentTimeSlice()` from a Workflow step. It uses a 750-second budget
 by default; pass `timeSliceSeconds` to choose a different budget.
 
+The budget starts when you call `runHarnessAgentTimeSlice()`. It includes the
+time the session takes to attach to the sandbox, but not work the step does
+before the call, such as resuming the sandbox, so leave room for that work.
+
+Attaching is never cut short. When it takes longer than the budget, the slice
+suspends the turn before reading its output. Keep the budget well above the
+usual attach time, or the turn makes no progress.
+
 ### Defining the Time Slice Step
 
 As with semantic agent steps, keep the Workflow step in its own module and
