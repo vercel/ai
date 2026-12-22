@@ -263,6 +263,10 @@ You can use the following optional settings to customize the provider instance:
   - **privateKeyId** _string_
     The private key ID from the service account JSON file (optional). Defaults to the contents of the `GOOGLE_PRIVATE_KEY_ID` environment variable.
 
+- **generateAuthToken** _() => Promise&lt;string&gt;_
+
+  Optional. A function that returns the Google Cloud access token to use. When set, it replaces the built-in token exchange and `googleCredentials` is not used. It is called at least once per API request and the result is not cached, so cache the token in your function if needed. It is not called in [Express Mode](#express-mode).
+
 - **headers** _Resolvable&lt;Record&lt;string, string | undefined&gt;&gt;_
 
   Headers to include in the requests. Can be provided in multiple formats:
@@ -1868,6 +1872,10 @@ You can use the following optional settings to customize the provider instance:
   - **privateKeyId** _string_
     The private key ID from the service account JSON file (optional). Defaults to the contents of the `GOOGLE_PRIVATE_KEY_ID` environment variable.
 
+- **generateAuthToken** _() => Promise&lt;string&gt;_
+
+  Optional. A function that returns the Google Cloud access token to use. When set, it replaces the built-in token exchange and `googleCredentials` is not used. It is called at least once per API request and the result is not cached, so cache the token in your function if needed.
+
 - **headers** _Resolvable&lt;Record&lt;string, string | undefined&gt;&gt;_
 
   Headers to include in the requests. Can be provided in multiple formats:
@@ -2402,6 +2410,16 @@ For Edge runtime authentication, set these environment variables:
 - `GOOGLE_PRIVATE_KEY`
 - `GOOGLE_PRIVATE_KEY_ID` (optional)
 
+You can also pass these authentication settings to the provider instance:
+
+- **googleCredentials** _object_
+
+  Optional. The service account credentials (`clientEmail`, `privateKey`, and optionally `privateKeyId`). Defaults to the environment variables above.
+
+- **generateAuthToken** _() => Promise&lt;string&gt;_
+
+  Optional. A function that returns the Google Cloud access token to use. When set, it replaces the built-in token exchange and `googleCredentials` is not used. It is called at least once per API request and the result is not cached, so cache the token in your function if needed.
+
 ### Language Models
 
 You can create models using the provider instance. The first argument is the model ID:
@@ -2584,6 +2602,16 @@ For Edge runtime authentication, set these environment variables:
 - `GOOGLE_CLIENT_EMAIL`
 - `GOOGLE_PRIVATE_KEY`
 - `GOOGLE_PRIVATE_KEY_ID` (optional)
+
+You can also pass these authentication settings to the provider instance:
+
+- **googleCredentials** _object_
+
+  Optional. The service account credentials (`clientEmail`, `privateKey`, and optionally `privateKeyId`). Defaults to the environment variables above.
+
+- **generateAuthToken** _() => Promise&lt;string&gt;_
+
+  Optional. A function that returns the Google Cloud access token to use. When set, it replaces the built-in token exchange and `googleCredentials` is not used. It is called at least once per API request and the result is not cached, so cache the token in your function if needed.
 
 ### Language Models
 
