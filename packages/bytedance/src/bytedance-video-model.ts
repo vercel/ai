@@ -409,6 +409,13 @@ export class ByteDanceVideoModel implements Experimental_VideoModelV3 {
       }
     }
 
+    // Counted from the final body: frame images drop references,
+    // inputReferences replace the legacy reference options, and a raw
+    // `content` provider option replaces the built content entirely.
+    const videoCount = Array.isArray(body.content)
+      ? body.content.filter(entry => entry?.type === 'video_url').length
+      : 0;
+
     const createUrl = `${this.config.baseURL}/contents/generations/tasks`;
 
     const { value: createResponse } = await postJsonToApi({
@@ -513,6 +520,12 @@ export class ByteDanceVideoModel implements Experimental_VideoModelV3 {
           ...(response.content?.last_frame_url != null
             ? { lastFrameUrl: response.content.last_frame_url }
             : {}),
+          resolvedInputs: { videoCount },
+          ...(response.resolution != null
+            ? { resolution: response.resolution }
+            : {}),
+          ...(response.ratio != null ? { ratio: response.ratio } : {}),
+          ...(response.duration != null ? { duration: response.duration } : {}),
         },
       },
     };
@@ -536,6 +549,9 @@ const byteDanceStatusResponseSchema = lazySchema(() =>
       model: z.string().nullish(),
       status: z.string(),
       output_format: z.string().nullish(),
+      resolution: z.string().nullish(),
+      ratio: z.string().nullish(),
+      duration: z.number().nullish(),
       content: z
         .object({
           video_url: z.string().nullish(),
