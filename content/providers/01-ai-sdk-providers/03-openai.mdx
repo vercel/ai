@@ -4457,12 +4457,14 @@ The following provider options are available:
   Optional.
 
 - **keywords** _string[]_
-  Vocabulary hints for REST transcription, such as product names, acronyms, or technical terms.
-  Supported by `gpt-transcribe`; the API validates support for other models.
+  Vocabulary hints such as product names, acronyms, or technical terms.
+  Streaming supports this option with `gpt-live-transcribe` and `gpt-transcribe`.
+  For REST transcription, `gpt-transcribe` supports this option and the API validates support for other models.
   Optional.
 
 - **prompt** _string_
-  An optional text to guide the model's style or continue a previous audio segment. The prompt should match the audio language.
+  Describe the recording, guide the model's style, or continue a previous audio segment. The prompt should match the audio language.
+  Streaming supports this option with `gpt-live-transcribe`, `gpt-transcribe`, `gpt-4o-transcribe`, `gpt-4o-mini-transcribe`, and `whisper-1`.
   Optional.
 
 - **temperature** _number_
