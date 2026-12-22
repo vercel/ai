@@ -112,12 +112,27 @@ const booleanProperty = (description: string): JSONSchema7 => ({
 type UntypedInput = Record<string, unknown>;
 
 /**
+ * Claude Code built-in tools intentionally excluded from this adapter.
+ *
+ * `PowerShell` executes PowerShell syntax rather than POSIX shell syntax.
+ * `HarnessAgent`'s `builtinToolApprovalPolicy.overrides.bashCommands` matcher
+ * parses commands with POSIX quoting and lexing rules, which PowerShell
+ * interprets differently (for example `\"` inside double quotes, unquoted
+ * backslashes, and Unicode smart-quote delimiters). Excluding `PowerShell`
+ * ensures it is never advertised as a built-in tool, is passed to Claude
+ * Code's `disallowedTools`, and is denied as an undeclared tool by
+ * `gateBuiltinTool` if called unexpectedly.
+ */
+export const CLAUDE_CODE_DISABLED_BUILTIN_TOOLS = ['PowerShell'] as const;
+
+/**
  * Claude Code's built-in tools, keyed by the names Claude Code uses: every
- * tool the Claude Agent SDK lists in `BUILTIN_TOOL_NAMES`, and the tools of
- * Claude Code's default preset that the list leaves out. Claude Code decides
- * which of them a session has, and the host gates every call. The read-only
- * tools may run again after an interrupted execution, while the tools that
- * change files, run commands or act on other services never do.
+ * tool the Claude Agent SDK lists in `BUILTIN_TOOL_NAMES` (excluding
+ * `CLAUDE_CODE_DISABLED_BUILTIN_TOOLS`), and the tools of Claude Code's
+ * default preset that the list leaves out. Claude Code decides which of them a
+ * session has, and the host gates every call. The read-only tools may run
+ * again after an interrupted execution, while the tools that change files, run
+ * commands or act on other services never do.
  */
 export const CLAUDE_CODE_BUILTIN_TOOLS = {
   Bash: declareBuiltinTool<Omit<BashInput, 'dangerouslyDisableSandbox'>>({
@@ -382,15 +397,6 @@ export const CLAUDE_CODE_BUILTIN_TOOLS = {
   OfferChromeSetup: declareBuiltinTool<OfferChromeSetupInput>({
     description: 'Offers to set up Claude in Chrome.',
     replay: 'never',
-  }),
-  PowerShell: declareBuiltinTool<UntypedInput>({
-    description: 'Runs a PowerShell command.',
-    replay: 'never',
-    canonicalTool: {
-      kind: 'shell',
-      getCommand: input =>
-        typeof input.command === 'string' ? input.command : undefined,
-    },
   }),
   Projects: declareBuiltinTool<ProjectsInput>({
     description: 'Works with claude.ai projects.',

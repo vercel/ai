@@ -59,7 +59,10 @@ import {
   toHarnessQuestionsInput,
   type ClaudeCodeQuestionResult,
 } from './claude-code-question-tool';
-import { isClaudeCodeBuiltinToolName } from './claude-code-builtin-tools';
+import {
+  CLAUDE_CODE_DISABLED_BUILTIN_TOOLS,
+  isClaudeCodeBuiltinToolName,
+} from './claude-code-builtin-tools';
 import {
   createToolServer,
   fromClaudeCodeHostToolName,
@@ -1113,6 +1116,12 @@ export class ClaudeCodeDrive {
       authentication,
       headers: context.headers,
     });
+    /*
+     * Disable Claude Code's native PowerShell tool regardless of platform
+     * defaults (enabled by default on Windows) or caller-supplied `env`.
+     * PowerShell syntax cannot be safely evaluated by `HarnessAgent`'s POSIX
+     * `bashCommands` approval policy.
+     */
     const environment: Record<string, string> = Object.assign(
       Object.create(null),
       !this.backgroundTasks
@@ -1120,6 +1129,7 @@ export class ClaudeCodeDrive {
         : undefined,
       this.env,
       authEnvironment,
+      { CLAUDE_CODE_USE_POWERSHELL_TOOL: '0' },
     );
     const sandboxHomeDir = await resolveSandboxHomeDir({
       sandbox: sandboxSession,
@@ -1216,6 +1226,7 @@ export class ClaudeCodeDrive {
         allowedTools: this.autoMode.enabled
           ? [`mcp__${HOST_TOOL_SERVER_NAME}__*`]
           : undefined,
+        disallowedTools: [...CLAUDE_CODE_DISABLED_BUILTIN_TOOLS],
         additionalDirectories:
           this.autoMode.enabled &&
           this.autoMode.additionalDirectories != null &&

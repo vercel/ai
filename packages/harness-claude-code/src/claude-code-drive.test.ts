@@ -1027,6 +1027,7 @@ describe('ClaudeCodeDrive', () => {
       'ANTHROPIC_API_KEY',
       'ANTHROPIC_BASE_URL',
       'CLAUDE_CODE_DISABLE_BACKGROUND_TASKS',
+      'CLAUDE_CODE_USE_POWERSHELL_TOOL',
     ]);
   });
 
@@ -3653,6 +3654,45 @@ describe('ClaudeCodeDrive', () => {
     expect(
       seenOptions?.env?.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS,
     ).toBeUndefined();
+  });
+
+  test('always disables the PowerShell tool via disallowedTools and CLAUDE_CODE_USE_POWERSHELL_TOOL=0', async () => {
+    const defaultRun = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Hello.' })],
+    });
+    let defaultOptions: Options | undefined;
+    scriptQuery(async function* (options) {
+      defaultOptions = options;
+      yield sessionMessage('session-1');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({
+      context: defaultRun.context,
+      sessionId: 'session-1',
+    }).run();
+
+    expect(defaultOptions?.disallowedTools).toEqual(['PowerShell']);
+    expect(defaultOptions?.env?.CLAUDE_CODE_USE_POWERSHELL_TOOL).toBe('0');
+
+    const overriddenRun = createContext({
+      submissions: [prompt({ id: 'p2', text: 'Hello again.' })],
+    });
+    let overriddenOptions: Options | undefined;
+    scriptQuery(async function* (options) {
+      overriddenOptions = options;
+      yield sessionMessage('session-2');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({
+      context: overriddenRun.context,
+      sessionId: 'session-2',
+      env: { CLAUDE_CODE_USE_POWERSHELL_TOOL: '1' },
+    }).run();
+
+    expect(overriddenOptions?.disallowedTools).toEqual(['PowerShell']);
+    expect(overriddenOptions?.env?.CLAUDE_CODE_USE_POWERSHELL_TOOL).toBe('0');
   });
 
   test('keeps the drive open until non-ambient background tasks drain when backgroundTasks is enabled', async () => {
