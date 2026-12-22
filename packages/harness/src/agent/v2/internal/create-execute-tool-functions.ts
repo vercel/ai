@@ -28,6 +28,7 @@ import type {
   HarnessV2ToolExecutionValue,
 } from '../../../v2/harness-v2-drive-context';
 import type { HarnessV2NetworkSandboxSession } from '../../../v2/harness-v2-network-sandbox-session';
+import type { HarnessV2Metadata } from '../../../v2/harness-v2-stream-part';
 import {
   evaluateBuiltinToolApprovalPolicy,
   type NormalizedBuiltinToolApprovalPolicy,
@@ -597,9 +598,22 @@ export function createExecuteToolFunctions(options: {
      * Context of the current effect attempt.
      */
     context: HarnessAgentEffectContext;
+
+    /**
+     * Optional harness metadata to attach as `providerMetadata` on emitted
+     * `tool-result` and `tool-error` stream parts.
+     */
+    harnessMetadata?: HarnessV2Metadata;
   }): AsyncGenerator<SerializableValue> {
-    const { toolCallId, toolName, toolInput, tool, validatedInput, context } =
-      options;
+    const {
+      toolCallId,
+      toolName,
+      toolInput,
+      tool,
+      validatedInput,
+      context,
+      harnessMetadata,
+    } = options;
     const toolMetadata = resolveToolMetadata({
       toolName,
       tools,
@@ -612,12 +626,14 @@ export function createExecuteToolFunctions(options: {
           input: toolInput,
           dynamic: true as const,
           ...(toolMetadata != null && { toolMetadata }),
+          ...(harnessMetadata != null && { providerMetadata: harnessMetadata }),
         }
       : {
           toolCallId,
           toolName,
           input: toolInput,
           ...(toolMetadata != null && { toolMetadata }),
+          ...(harnessMetadata != null && { providerMetadata: harnessMetadata }),
         };
 
     try {
@@ -857,9 +873,23 @@ export function createExecuteToolFunctions(options: {
      * Whether the call is an MCP tool call rather than a built-in tool call.
      */
     mcp?: boolean;
+
+    /**
+     * Optional harness metadata to attach as `providerMetadata` on emitted
+     * `tool-result` and `tool-error` stream parts.
+     */
+    harnessMetadata?: HarnessV2Metadata;
   }): AsyncGenerator<SerializableValue> {
-    const { toolCallId, toolName, tool, execute, input, context, mcp } =
-      options;
+    const {
+      toolCallId,
+      toolName,
+      tool,
+      execute,
+      input,
+      context,
+      mcp,
+      harnessMetadata,
+    } = options;
     /*
      * MCP tools are defined at runtime, so their calls are dynamic. Built-in
      * tools are executed by the harness runtime, so their calls are reported
@@ -874,7 +904,13 @@ export function createExecuteToolFunctions(options: {
           input,
         });
     const toolCallFields = mcp
-      ? { toolCallId, toolName, input, dynamic: true as const }
+      ? {
+          toolCallId,
+          toolName,
+          input,
+          dynamic: true as const,
+          ...(harnessMetadata != null && { providerMetadata: harnessMetadata }),
+        }
       : isDynamicToolCall({ toolName, tools, builtinTools })
         ? {
             toolCallId,
@@ -883,6 +919,9 @@ export function createExecuteToolFunctions(options: {
             dynamic: true as const,
             providerExecuted: true,
             ...(toolMetadata != null && { toolMetadata }),
+            ...(harnessMetadata != null && {
+              providerMetadata: harnessMetadata,
+            }),
           }
         : {
             toolCallId,
@@ -890,6 +929,9 @@ export function createExecuteToolFunctions(options: {
             input,
             providerExecuted: true,
             ...(toolMetadata != null && { toolMetadata }),
+            ...(harnessMetadata != null && {
+              providerMetadata: harnessMetadata,
+            }),
           };
 
     /**
@@ -980,8 +1022,9 @@ export function createExecuteToolFunctions(options: {
       }) =>
         | PromiseLike<HarnessV2ToolExecutionValue<T>>
         | AsyncIterable<HarnessV2ToolExecutionValue<T>>;
+      harnessMetadata?: HarnessV2Metadata;
     }): Promise<HarnessV2ToolExecutionOutput<T>> {
-      const { toolCallId, toolName, input, execute } = call;
+      const { toolCallId, toolName, input, execute, harnessMetadata } = call;
       assertJSONInput({ input, functionName: 'executeMcpTool' });
       const output = await effect({
         key: `${TOOL_EFFECT_KEY_PREFIX}${toolCallId}`,
@@ -996,6 +1039,7 @@ export function createExecuteToolFunctions(options: {
             input,
             context,
             mcp: true,
+            harnessMetadata,
           }),
       });
       return output as HarnessV2ToolExecutionOutput<T>;
@@ -1005,8 +1049,9 @@ export function createExecuteToolFunctions(options: {
       toolCallId: string;
       toolName: string;
       input: JSONValue;
+      harnessMetadata?: HarnessV2Metadata;
     }): Promise<HarnessV2ToolExecutionOutput<T>> {
-      const { toolCallId, toolName, input: toolInput } = call;
+      const { toolCallId, toolName, input: toolInput, harnessMetadata } = call;
       const tool = getTool({ tools, toolName });
 
       assertJSONInput({ input: toolInput, functionName: 'executeHostTool' });
@@ -1094,6 +1139,7 @@ export function createExecuteToolFunctions(options: {
             toolCallId,
             toolName,
             input: toolInput,
+            harnessMetadata,
           });
         }
       }
@@ -1177,6 +1223,7 @@ export function createExecuteToolFunctions(options: {
             tool,
             validatedInput: parsedInput,
             context,
+            harnessMetadata,
           }),
       });
 
@@ -1197,8 +1244,9 @@ export function createExecuteToolFunctions(options: {
       }) =>
         | PromiseLike<HarnessV2ToolExecutionValue<T>>
         | AsyncIterable<HarnessV2ToolExecutionValue<T>>;
+      harnessMetadata?: HarnessV2Metadata;
     }): Promise<HarnessV2ToolExecutionOutput<T>> {
-      const { toolCallId, toolName, input, execute } = call;
+      const { toolCallId, toolName, input, execute, harnessMetadata } = call;
 
       assertJSONInput({ input, functionName: 'executeBuiltinTool' });
 
@@ -1249,6 +1297,9 @@ export function createExecuteToolFunctions(options: {
                   input,
                   dynamic: true as const,
                   error: message,
+                  ...(harnessMetadata != null && {
+                    providerMetadata: harnessMetadata,
+                  }),
                 });
               }
               throw error;
@@ -1300,6 +1351,7 @@ export function createExecuteToolFunctions(options: {
             toolCallId,
             toolName,
             input,
+            harnessMetadata,
           });
         }
 
@@ -1322,6 +1374,9 @@ export function createExecuteToolFunctions(options: {
                 toolName,
                 input,
                 error: message,
+                ...(harnessMetadata != null && {
+                  providerMetadata: harnessMetadata,
+                }),
               });
             }
             throw error;
@@ -1361,6 +1416,9 @@ export function createExecuteToolFunctions(options: {
                     toolName,
                     input,
                     error: message,
+                    ...(harnessMetadata != null && {
+                      providerMetadata: harnessMetadata,
+                    }),
                   });
                 }
                 throw error;
@@ -1439,6 +1497,7 @@ export function createExecuteToolFunctions(options: {
             execute,
             input,
             context,
+            harnessMetadata,
           }),
       });
 

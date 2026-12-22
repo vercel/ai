@@ -2923,6 +2923,111 @@ describe('createExecuteToolFunctions', () => {
             "The tool call was denied: Tool 'bash' is disabled by tool filtering.",
         });
       });
+      test('translates harnessMetadata to providerMetadata on host, MCP, and built-in tool-result and tool-error stream parts', async () => {
+        const harnessMetadata = {
+          claudeCode: { parentToolUseId: 'toolu_parent_1' },
+        };
+        const { executeHostTool, executeMcpTool, executeBuiltinTool, world } =
+          await setup({
+            tools: {
+              streamHost: tool({
+                inputSchema: z.object({ q: z.string() }),
+                async *execute({ q }) {
+                  yield `partial:${q}`;
+                  yield `final:${q}`;
+                },
+              }),
+              failHost: tool({
+                inputSchema: z.object({}),
+                execute: async (): Promise<string> => {
+                  throw new Error('host boom');
+                },
+              }),
+            },
+          });
+
+        await executeHostTool({
+          toolCallId: 'host-1',
+          toolName: 'streamHost',
+          input: { q: 'hi' },
+          harnessMetadata,
+        });
+        await executeHostTool({
+          toolCallId: 'host-err',
+          toolName: 'failHost',
+          input: {},
+          harnessMetadata,
+        });
+        await executeMcpTool({
+          toolCallId: 'mcp-meta-1',
+          toolName: 'mcp__s__t',
+          input: {},
+          harnessMetadata,
+          execute: async () => ({ raw: 'mcp-ok' }),
+        });
+        await executeBuiltinTool({
+          toolCallId: 'builtin-meta-1',
+          toolName: 'bash',
+          input: { command: 'ls' },
+          harnessMetadata,
+          execute: async () => ({ raw: 'builtin-ok' }),
+        });
+
+        expect(await readParts({ world })).toEqual([
+          {
+            type: 'tool-result',
+            toolCallId: 'host-1',
+            toolName: 'streamHost',
+            input: { q: 'hi' },
+            output: 'partial:hi',
+            preliminary: true,
+            providerMetadata: harnessMetadata,
+          },
+          {
+            type: 'tool-result',
+            toolCallId: 'host-1',
+            toolName: 'streamHost',
+            input: { q: 'hi' },
+            output: 'final:hi',
+            preliminary: true,
+            providerMetadata: harnessMetadata,
+          },
+          {
+            type: 'tool-result',
+            toolCallId: 'host-1',
+            toolName: 'streamHost',
+            input: { q: 'hi' },
+            output: 'final:hi',
+            providerMetadata: harnessMetadata,
+          },
+          {
+            type: 'tool-error',
+            toolCallId: 'host-err',
+            toolName: 'failHost',
+            input: {},
+            error: 'Error: host boom',
+            providerMetadata: harnessMetadata,
+          },
+          {
+            type: 'tool-result',
+            toolCallId: 'mcp-meta-1',
+            toolName: 'mcp__s__t',
+            input: {},
+            output: 'mcp-ok',
+            dynamic: true,
+            providerMetadata: harnessMetadata,
+          },
+          {
+            type: 'tool-result',
+            toolCallId: 'builtin-meta-1',
+            toolName: 'bash',
+            input: { command: 'ls' },
+            output: 'builtin-ok',
+            providerExecuted: true,
+            providerMetadata: harnessMetadata,
+          },
+        ]);
+      });
     });
   });
 });

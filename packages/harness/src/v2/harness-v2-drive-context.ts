@@ -221,6 +221,12 @@ export type HarnessV2ExecuteHostToolFunction = <
    * Tool input, already parsed from the model's JSON.
    */
   input: JSONValue;
+
+  /**
+   * Optional harness metadata to attach as `providerMetadata` on emitted
+   * `tool-result` and `tool-error` stream parts.
+   */
+  harnessMetadata?: HarnessV2Metadata;
 }) => Promise<HarnessV2ToolExecutionOutput<T>>;
 
 /**
@@ -280,6 +286,12 @@ export type HarnessV2ExecuteBuiltinToolFunction = <
   }) =>
     | PromiseLike<HarnessV2ToolExecutionValue<T>>
     | AsyncIterable<HarnessV2ToolExecutionValue<T>>;
+
+  /**
+   * Optional harness metadata to attach as `providerMetadata` on emitted
+   * `tool-result` and `tool-error` stream parts.
+   */
+  harnessMetadata?: HarnessV2Metadata;
 }) => Promise<HarnessV2ToolExecutionOutput<T>>;
 
 /**
@@ -305,6 +317,7 @@ export type HarnessV2ExecuteMcpToolFunction = <
   }) =>
     | PromiseLike<HarnessV2ToolExecutionValue<T>>
     | AsyncIterable<HarnessV2ToolExecutionValue<T>>;
+  harnessMetadata?: HarnessV2Metadata;
 }) => Promise<HarnessV2ToolExecutionOutput<T>>;
 
 /**
@@ -346,6 +359,12 @@ export type HarnessV2GateBuiltinToolFunction = (call: {
    * an orphaned approval request on the stream.
    */
   canSuspend?: boolean;
+
+  /**
+   * Optional harness metadata to attach as `providerMetadata` on emitted
+   * `tool-result` and `tool-error` stream parts.
+   */
+  harnessMetadata?: HarnessV2Metadata;
 }) => Promise<HarnessV2ToolGateOutput>;
 
 /**
