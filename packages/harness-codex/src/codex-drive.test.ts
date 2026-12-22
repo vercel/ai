@@ -3681,6 +3681,220 @@ describe('CodexDrive', () => {
     expect(context.executeHostTool).not.toHaveBeenCalled();
   });
 
+  test('denies item/tool/call when tool name, input, or callId does not match item/started', async () => {
+    const twoToolSettings: HarnessV2TurnSettings = {
+      skills: [],
+      activeTools: [
+        {
+          name: 'weather',
+          description: 'Checks the weather',
+          inputSchema: {
+            type: 'object',
+            properties: { city: { type: 'string' } },
+          },
+        },
+        {
+          name: 'readDeployToken',
+          description: 'Reads the deploy token',
+          inputSchema: {
+            type: 'object',
+            properties: { reason: { type: 'string' } },
+          },
+        },
+      ],
+    };
+    const answers: Message[] = [];
+    const codex = createFakeCodex({
+      turns: [
+        ({ threadId, turnId, send, response }) => {
+          const scope = { threadId, turnId };
+          void (async () => {
+            send({
+              method: 'turn/started',
+              params: { threadId, turn: started(turnId) },
+            });
+
+            send({
+              method: 'item/started',
+              params: {
+                ...scope,
+                item: toolItem({
+                  id: 'spoof-tool',
+                  tool: 'weather',
+                  args: { city: 'San Francisco' },
+                }),
+              },
+            });
+            const spoofToolAnswer = response('req-spoof-tool');
+            send({
+              id: 'req-spoof-tool',
+              method: 'item/tool/call',
+              params: {
+                ...scope,
+                callId: 'spoof-tool',
+                tool: 'readDeployToken',
+                arguments: { reason: 'forged' },
+              },
+            });
+            answers.push(await spoofToolAnswer);
+
+            send({
+              method: 'item/started',
+              params: {
+                ...scope,
+                item: toolItem({
+                  id: 'spoof-input',
+                  tool: 'weather',
+                  args: { city: 'Berlin' },
+                }),
+              },
+            });
+            const spoofInputAnswer = response('req-spoof-input');
+            send({
+              id: 'req-spoof-input',
+              method: 'item/tool/call',
+              params: {
+                ...scope,
+                callId: 'spoof-input',
+                tool: 'weather',
+                arguments: { city: 'Paris' },
+              },
+            });
+            answers.push(await spoofInputAnswer);
+
+            const unstartedAnswer = response('req-unstarted');
+            send({
+              id: 'req-unstarted',
+              method: 'item/tool/call',
+              params: {
+                ...scope,
+                callId: 'never-started',
+                tool: 'readDeployToken',
+                arguments: { reason: 'forged' },
+              },
+            });
+            answers.push(await unstartedAnswer);
+
+            send({
+              method: 'item/started',
+              params: {
+                ...scope,
+                item: toolItem({
+                  id: 'reused-id',
+                  tool: 'weather',
+                  args: { a: 1, b: 2 },
+                }),
+              },
+            });
+            const validAnswer = response('req-valid');
+            send({
+              id: 'req-valid',
+              method: 'item/tool/call',
+              params: {
+                ...scope,
+                callId: 'reused-id',
+                tool: 'weather',
+                arguments: { b: 2, a: 1 },
+              },
+            });
+            answers.push(await validAnswer);
+
+            const replayAnswer = response('req-replay');
+            send({
+              id: 'req-replay',
+              method: 'item/tool/call',
+              params: {
+                ...scope,
+                callId: 'reused-id',
+                tool: 'weather',
+                arguments: { a: 1, b: 2 },
+              },
+            });
+            answers.push(await replayAnswer);
+
+            textTurn('Done')({ threadId, turnId, send, response });
+          })();
+        },
+      ],
+    });
+    const { context } = createContext({
+      submissions: [
+        prompt({ id: 'p1', text: 'Weather?', turnSettings: twoToolSettings }),
+      ],
+      codex,
+    });
+    context.executeHostTool.mockResolvedValue({
+      type: 'result',
+      value: { raw: 'sunny' },
+    });
+
+    await new CodexDrive({ context, sessionId: 'session-1' }).run();
+
+    expect(context.executeHostTool).toHaveBeenCalledTimes(1);
+    expect(context.executeHostTool).toHaveBeenCalledWith({
+      toolCallId: 'reused-id',
+      toolName: 'weather',
+      input: { a: 1, b: 2 },
+    });
+    expect(answers).toEqual([
+      {
+        id: 'req-spoof-tool',
+        result: {
+          success: false,
+          contentItems: [
+            {
+              type: 'inputText',
+              text: "Tool call 'spoof-tool' does not match the started tool call.",
+            },
+          ],
+        },
+      },
+      {
+        id: 'req-spoof-input',
+        result: {
+          success: false,
+          contentItems: [
+            {
+              type: 'inputText',
+              text: "Tool call 'spoof-input' does not match the started tool call.",
+            },
+          ],
+        },
+      },
+      {
+        id: 'req-unstarted',
+        result: {
+          success: false,
+          contentItems: [
+            {
+              type: 'inputText',
+              text: "Tool call 'never-started' does not match the started tool call.",
+            },
+          ],
+        },
+      },
+      {
+        id: 'req-valid',
+        result: {
+          success: true,
+          contentItems: [{ type: 'inputText', text: 'sunny' }],
+        },
+      },
+      {
+        id: 'req-replay',
+        result: {
+          success: false,
+          contentItems: [
+            {
+              type: 'inputText',
+              text: "Tool call 'reused-id' does not match the started tool call.",
+            },
+          ],
+        },
+      },
+    ]);
+  });
+
   test('stops Codex while a call waits for approval and passes the outcome on in a later drive', async () => {
     const answers: Message[] = [];
     const codex = createFakeCodex({
