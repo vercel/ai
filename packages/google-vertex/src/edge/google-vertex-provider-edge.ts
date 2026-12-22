@@ -5,7 +5,7 @@ import {
   type GoogleVertexProviderSettings as GoogleVertexProviderSettingsOriginal,
 } from '../google-vertex-provider';
 import {
-  generateAuthToken,
+  generateAuthToken as defaultGenerateAuthToken,
   type GoogleCredentials,
 } from './google-vertex-auth-edge';
 
@@ -18,6 +18,11 @@ export interface GoogleVertexProviderSettings extends GoogleVertexProviderSettin
    * load the credentials.
    */
   googleCredentials?: GoogleCredentials;
+  /**
+   * Optional. Override the Bearer token generator. Defaults to OAuth exchange
+   * with `googleCredentials`.
+   */
+  generateAuthToken?: () => Promise<string>;
 }
 
 export function createVertex(
@@ -32,12 +37,14 @@ export function createVertex(
     return createVertexOriginal(options);
   }
 
+  const generateAuthToken =
+    options.generateAuthToken ??
+    (() => defaultGenerateAuthToken(options.googleCredentials));
+
   return createVertexOriginal({
     ...options,
     headers: async () => ({
-      Authorization: `Bearer ${await generateAuthToken(
-        options.googleCredentials,
-      )}`,
+      Authorization: `Bearer ${await generateAuthToken()}`,
       ...(await resolve(options.headers)),
     }),
   });

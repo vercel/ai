@@ -102,4 +102,95 @@ describe('google-vertex-provider-edge', () => {
     expect(passedOptions?.headers).toBeUndefined();
     expect(edgeAuth.generateAuthToken).not.toHaveBeenCalled();
   });
+
+  it('uses custom generateAuthToken when provided and skips the default', async () => {
+    const customGenerate = vi.fn().mockResolvedValue('custom-token');
+
+    createVertexEdge({
+      project: 'test-project',
+      googleCredentials: {
+        clientEmail: 'test@example.com',
+        privateKey: 'test-key',
+      },
+      generateAuthToken: customGenerate,
+      headers: async () => ({ 'Custom-Header': 'custom-value' }),
+    });
+
+    const passedOptions = vi.mocked(createVertexOriginal).mock.calls[0][0];
+
+    expect(await resolve(passedOptions?.headers)).toEqual({
+      Authorization: 'Bearer custom-token',
+      'Custom-Header': 'custom-value',
+    });
+    expect(customGenerate).toHaveBeenCalledTimes(1);
+    expect(edgeAuth.generateAuthToken).not.toHaveBeenCalled();
+  });
+
+  it('invokes custom generateAuthToken on each headers resolution', async () => {
+    const customGenerate = vi
+      .fn()
+      .mockResolvedValueOnce('token-1')
+      .mockResolvedValueOnce('token-2');
+
+    createVertexEdge({
+      project: 'test-project',
+      generateAuthToken: customGenerate,
+    });
+
+    const passedOptions = vi.mocked(createVertexOriginal).mock.calls[0][0];
+
+    expect(await resolve(passedOptions?.headers)).toEqual({
+      Authorization: 'Bearer token-1',
+    });
+    expect(await resolve(passedOptions?.headers)).toEqual({
+      Authorization: 'Bearer token-2',
+    });
+    expect(customGenerate).toHaveBeenCalledTimes(2);
+  });
+
+  it('propagates errors thrown from custom generateAuthToken', async () => {
+    createVertexEdge({
+      project: 'test-project',
+      generateAuthToken: vi
+        .fn()
+        .mockRejectedValue(new Error('token mint failed')),
+    });
+
+    const passedOptions = vi.mocked(createVertexOriginal).mock.calls[0][0];
+
+    await expect(resolve(passedOptions?.headers)).rejects.toThrow(
+      'token mint failed',
+    );
+  });
+
+  it.each([
+    { source: 'apiKey option', apiKey: 'test-api-key', envApiKey: undefined },
+    {
+      source: 'GOOGLE_VERTEX_API_KEY',
+      apiKey: undefined,
+      envApiKey: 'env-api-key',
+    },
+  ])(
+    'does not use custom generateAuthToken in Express Mode ($source)',
+    async ({ apiKey, envApiKey }) => {
+      if (envApiKey != null) {
+        process.env.GOOGLE_VERTEX_API_KEY = envApiKey;
+      }
+      const customGenerate = vi.fn().mockResolvedValue('custom-token');
+
+      createVertexEdge({
+        apiKey,
+        generateAuthToken: customGenerate,
+        headers: { 'Custom-Header': 'custom-value' },
+      });
+
+      const passedOptions = vi.mocked(createVertexOriginal).mock.calls[0][0];
+
+      expect(await resolve(passedOptions?.headers)).toEqual({
+        'Custom-Header': 'custom-value',
+      });
+      expect(customGenerate).not.toHaveBeenCalled();
+      expect(edgeAuth.generateAuthToken).not.toHaveBeenCalled();
+    },
+  );
 });
