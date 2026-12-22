@@ -175,6 +175,131 @@ describe('useChat', () => {
     });
   });
 
+  describe('caller-owned message arrays', () => {
+    function createImmediateResponseTransport(): ChatTransport<UIMessage> {
+      return {
+        sendMessages: async () =>
+          new ReadableStream<UIMessageChunk>({
+            start(controller) {
+              controller.enqueue({ type: 'text-start', id: '0' });
+              controller.enqueue({
+                type: 'text-delta',
+                id: '0',
+                delta: 'Hello',
+              });
+              controller.enqueue({ type: 'text-end', id: '0' });
+              controller.close();
+            },
+          }),
+        reconnectToStream: async () => null,
+      };
+    }
+
+    it('does not mutate the initial messages array and allows resetting to it', async () => {
+      const initialMessages: UIMessage[] = [];
+      const scope = effectScope();
+      const chat = scope.run(() =>
+        useChat({
+          generateId: mockId(),
+          messages: initialMessages,
+          transport: createImmediateResponseTransport(),
+        }),
+      )!;
+
+      await chat.sendMessage({ text: 'hi' });
+
+      expect(chat.messages.value).toHaveLength(2);
+      expect(initialMessages).toHaveLength(0);
+
+      chat.messages.value = initialMessages;
+      expect(chat.messages.value).toHaveLength(0);
+
+      scope.stop();
+    });
+
+    it('does not mutate an array assigned to messages.value', async () => {
+      const assignedMessages: UIMessage[] = [
+        { id: 'u-0', role: 'user', parts: [{ type: 'text', text: 'before' }] },
+      ];
+      const scope = effectScope();
+      const chat = scope.run(() =>
+        useChat({
+          generateId: mockId(),
+          transport: createImmediateResponseTransport(),
+        }),
+      )!;
+
+      chat.messages.value = assignedMessages;
+      await chat.sendMessage({ text: 'hi' });
+
+      expect(chat.messages.value).toHaveLength(3);
+      expect(assignedMessages).toHaveLength(1);
+
+      scope.stop();
+    });
+
+    it('does not mutate caller arrays on replaceMessage', async () => {
+      const initialMessage: UIMessage = {
+        id: 'a-0',
+        role: 'assistant',
+        parts: [
+          {
+            type: 'tool-weather',
+            toolCallId: 'tc-1',
+            state: 'input-available',
+            input: { city: 'NYC' },
+          },
+        ],
+      };
+      const initialMessages: UIMessage[] = [initialMessage];
+      const scope = effectScope();
+      const chat = scope.run(() =>
+        useChat({
+          generateId: mockId(),
+          messages: initialMessages,
+          transport: createImmediateResponseTransport(),
+        }),
+      )!;
+
+      await chat.addToolOutput({
+        tool: 'weather',
+        toolCallId: 'tc-1',
+        output: 'sunny',
+      });
+
+      expect(initialMessages).toHaveLength(1);
+      expect(initialMessages[0]).toBe(initialMessage);
+      expect(chat.messages.value[0]).not.toBe(initialMessage);
+
+      scope.stop();
+    });
+
+    it('does not mutate messages arrays previously passed to onFinish', async () => {
+      const onFinishSnapshots: UIMessage[][] = [];
+      const scope = effectScope();
+      const chat = scope.run(() =>
+        useChat({
+          generateId: mockId(),
+          transport: createImmediateResponseTransport(),
+          onFinish({ messages }) {
+            onFinishSnapshots.push(messages);
+          },
+        }),
+      )!;
+
+      await chat.sendMessage({ text: 'first' });
+      expect(onFinishSnapshots).toHaveLength(1);
+      expect(onFinishSnapshots[0]).toHaveLength(2);
+
+      await chat.sendMessage({ text: 'second' });
+      expect(onFinishSnapshots).toHaveLength(2);
+      expect(onFinishSnapshots[0]).toHaveLength(2);
+      expect(onFinishSnapshots[1]).toHaveLength(4);
+
+      scope.stop();
+    });
+  });
+
   describe('data protocol stream', () => {
     setupTestComponent(
       defineComponent({
@@ -384,7 +509,7 @@ describe('useChat', () => {
         type: 'data-notification',
         data: { message: 'processing' },
         transient: true,
-      } as UIMessageChunk);
+      });
 
       await waitForCondition(
         () =>
@@ -406,7 +531,7 @@ describe('useChat', () => {
         type: 'data-notification',
         data: { message: 'still processing' },
         transient: true,
-      } as UIMessageChunk);
+      });
       await waitForCondition(() => onData.mock.calls.length === 2);
 
       // Published parts are snapshots, so unrelated reactive reads cannot
@@ -462,7 +587,7 @@ describe('useChat', () => {
         const { unmount } = render(
           defineComponent({
             setup() {
-              chat = useChat<UIMessage>({
+              chat = useChat({
                 generateId: mockId(),
                 throttle,
                 transport,
@@ -508,6 +633,18 @@ describe('useChat', () => {
       const { controller, transport } = createControlledTransport();
       const renderCounts = new Map<string, number>();
       let chat!: ReturnType<typeof useChat>;
+      const initialMessages: UIMessage[] = [
+        {
+          id: 'history-1',
+          role: 'user',
+          parts: [{ type: 'text', text: 'first' }],
+        },
+        {
+          id: 'history-2',
+          role: 'assistant',
+          parts: [{ type: 'text', text: 'second' }],
+        },
+      ];
 
       const RenderCountingMessage = defineComponent({
         props: {
@@ -531,20 +668,9 @@ describe('useChat', () => {
       const { unmount } = render(
         defineComponent({
           setup() {
-            chat = useChat<UIMessage>({
+            chat = useChat({
               generateId: mockId(),
-              messages: [
-                {
-                  id: 'history-1',
-                  role: 'user',
-                  parts: [{ type: 'text', text: 'first' }],
-                },
-                {
-                  id: 'history-2',
-                  role: 'assistant',
-                  parts: [{ type: 'text', text: 'second' }],
-                },
-              ],
+              messages: initialMessages,
               throttle: 50,
               transport,
             });
@@ -650,7 +776,7 @@ describe('useChat', () => {
         type: 'data-notification',
         data: { message: 'processed' },
         transient: true,
-      } as UIMessageChunk);
+      });
       await waitForCondition(() => onData.mock.calls.length === 1);
       expect(chat.messages.value).toHaveLength(1);
 
@@ -720,5 +846,50 @@ describe('useChat', () => {
       await request;
       expect(chat.messages.value).toHaveLength(1);
     });
+  });
+});
+
+describe('experimental_queue', () => {
+  it('should expose queued messages and send them after the response finishes', async () => {
+    const controllers: ReadableStreamDefaultController<UIMessageChunk>[] = [];
+    const transport: ChatTransport<UIMessage> = {
+      sendMessages: async () =>
+        new ReadableStream<UIMessageChunk>({
+          start(controller) {
+            controllers.push(controller);
+          },
+        }),
+      reconnectToStream: async () => null,
+    };
+    const scope = effectScope();
+    const helpers = scope.run(() =>
+      useChat({ transport, experimental_queue: true }),
+    )!;
+    const chat = helpers;
+    const text = (message: UIMessage) =>
+      message.parts
+        .map(part => (part.type === 'text' ? part.text : ''))
+        .join('');
+
+    const sent = chat.sendMessage({ text: 'first' });
+    await vi.waitFor(() => expect(controllers).toHaveLength(1));
+    await chat.sendMessage({ text: 'second' });
+
+    expect(helpers.experimental_queuedMessages.value.map(text)).toEqual([
+      'second',
+    ]);
+
+    controllers[0].enqueue({ type: 'start' });
+    controllers[0].enqueue({ type: 'finish' });
+    controllers[0].close();
+    await vi.waitFor(() => expect(controllers).toHaveLength(2));
+
+    expect(helpers.experimental_queuedMessages.value).toEqual([]);
+
+    controllers[1].enqueue({ type: 'start' });
+    controllers[1].enqueue({ type: 'finish' });
+    controllers[1].close();
+    await sent;
+    scope.stop();
   });
 });

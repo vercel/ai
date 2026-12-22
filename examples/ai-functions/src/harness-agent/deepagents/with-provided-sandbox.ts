@@ -9,7 +9,6 @@ const deepAgents = createDeepAgents();
 
 run(async () => {
   const sandbox = await Sandbox.create({
-    runtime: 'node24',
     ports: [4000],
     timeout: 10 * 60 * 1000,
   });
@@ -33,7 +32,9 @@ run(async () => {
     console.log('finishReason:', await result.finishReason);
     console.log('usage:', await result.usage);
   } finally {
-    await session?.destroy();
+    if (session && 'destroy' in session) {
+      await session.destroy();
+    }
     await sandboxSession.destroy();
   }
 });

@@ -4,34 +4,22 @@ import {
   type InferSchema,
 } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
+import type { AnthropicModelIds } from './anthropic-model-catalog';
+
+export const anthropicToolResultProviderOptions = lazySchema(() =>
+  zodSchema(
+    z.object({
+      status: z.enum(['running', 'completed', 'failed']).optional(),
+    }),
+  ),
+);
+
+export type AnthropicToolResultProviderOptions = InferSchema<
+  typeof anthropicToolResultProviderOptions
+>;
 
 // https://docs.claude.com/en/docs/about-claude/models/overview
-export type AnthropicModelId =
-  | 'claude-3-haiku-20240307'
-  | 'claude-haiku-4-5-20251001'
-  | 'claude-haiku-4-5'
-  | 'claude-haiku-5-5'
-  | 'claude-opus-4-0'
-  | 'claude-opus-4-20250514'
-  | 'claude-opus-4-1-20250805'
-  | 'claude-opus-4-1'
-  | 'claude-opus-4-5'
-  | 'claude-opus-4-5-20251101'
-  | 'claude-sonnet-4-0'
-  | 'claude-sonnet-4-20250514'
-  | 'claude-sonnet-4-5-20250929'
-  | 'claude-sonnet-4-5'
-  | 'claude-sonnet-4-6'
-  | 'claude-opus-4-6'
-  | 'claude-opus-4-7'
-  | 'claude-opus-4-8'
-  | 'claude-opus-5'
-  | 'claude-opus-5-5'
-  | 'claude-fable-5'
-  | 'claude-fable-5-1'
-  | 'claude-sonnet-5'
-  | 'claude-sonnet-5-5'
-  | (string & {});
+export type AnthropicModelId = AnthropicModelIds['language'] | (string & {});
 
 /**
  * Anthropic file part provider options for document-specific features.
@@ -111,17 +99,43 @@ export const anthropicSystemMessageProviderOptions = lazySchema(() =>
        * initial system prompt). A system message carrying tool changes must come
        * right before an assistant message or at the end of the messages.
        *
-       * Tools referenced by a `tool_addition` must be declared in the `tools`
-       * option (typically with `deferLoading: true` so they are not loaded until
-       * the addition surfaces them). The required
-       * `mid-conversation-tool-changes-2026-07-01` beta is added automatically.
+       * A `tool_addition` either references a tool by `toolName` or defines it
+       * by value with `tool`:
+       * - By reference: the tool must be declared in the `tools` option
+       *   (typically with `deferLoading: true` so it is not loaded until the
+       *   addition surfaces it). The required
+       *   `mid-conversation-tool-changes-2026-07-01` beta is added
+       *   automatically.
+       * - By value: `tool` is a function or provider tool, in the same shape as
+       *   an entry of the `tools` option. The tool does not need to be declared
+       *   in `tools`, and defining a tool under an existing name replaces it
+       *   from that point on. The required `inline-tools-2026-09-15` beta is
+       *   added automatically.
+       *
+       * A `tool_removal` always references the tool by `toolName`.
        */
       toolChanges: z
         .array(
-          z.discriminatedUnion('type', [
+          z.union([
             z.object({
               type: z.literal('tool_addition'),
               toolName: z.string(),
+            }),
+            z.object({
+              type: z.literal('tool_addition'),
+              tool: z.union([
+                z.looseObject({
+                  type: z.literal('function'),
+                  name: z.string(),
+                  inputSchema: z.record(z.string(), z.unknown()),
+                }),
+                z.looseObject({
+                  type: z.literal('provider'),
+                  id: z.string(),
+                  name: z.string(),
+                  args: z.record(z.string(), z.unknown()),
+                }),
+              ]),
             }),
             z.object({
               type: z.literal('tool_removal'),
@@ -142,6 +156,21 @@ export const anthropicLanguageModelOptions = lazySchema(() =>
   zodSchema(
     z.object({
       /**
+       * Create or continue a short-lived server-side message thread.
+       * On continuation, messages must contain only new messages. Keep the full
+       * conversation locally so it can be replayed when the thread expires.
+       */
+      thread: z
+        .discriminatedUnion('type', [
+          z.object({ type: z.literal('create') }),
+          z.object({
+            type: z.literal('continue'),
+            previousMessageId: z.string().min(1),
+          }),
+        ])
+        .optional(),
+
+      /**
        * Whether to send reasoning to the model.
        *
        * This allows you to deactivate reasoning inputs for models that do not support them.
@@ -161,6 +190,16 @@ export const anthropicLanguageModelOptions = lazySchema(() =>
 
       /** Emit typed streaming heartbeat parts. Disabled by default. */
       includePings: z.boolean().optional(),
+
+      /**
+       * Keep a system message that follows user or assistant messages in the
+       * `messages` array, even when no system message comes before it. By
+       * default the first system message becomes the top-level `system`
+       * prompt wherever it appears, which models without mid-conversation
+       * system message support require. Enable this only for models that
+       * support mid-conversation system messages.
+       */
+      midConversationSystemMessages: z.boolean().optional(),
 
       /**
        * Configuration for enabling Claude's extended thinking.
@@ -185,13 +224,17 @@ export const anthropicLanguageModelOptions = lazySchema(() =>
               /**
                * Controls whether thinking content is included in the response.
                * - `"omitted"`: Thinking blocks are present but text is empty (default for Opus 4.7+).
-               * - `"summarized"`: Thinking content is returned.
+               * - `"summarized"`: Opus and Sonnet 5.6 return each summary at the end of its block.
+               * - `"titles"`: Stream short titles and estimated token counts on Opus and Sonnet 5.6.
                * - `"updates"`: Thinking updates are returned between tool calls.
                */
-              display: z.enum(['omitted', 'summarized', 'updates']).optional(),
+              display: z
+                .enum(['omitted', 'summarized', 'updates', 'titles'])
+                .optional(),
               /**
                * Controls how thinking blocks are bound to an existing thinking
-               * prefix. Requires the `thinking-binding-controls-2026-08-01` beta.
+               * prefix. Defaults to `drop_block` on Opus and Sonnet 5.6.
+               * The provider adds the required beta automatically.
                */
               blockBinding: z
                 .object({
@@ -322,7 +365,8 @@ export const anthropicLanguageModelOptions = lazySchema(() =>
        * and tool calls. On models that always use adaptive thinking
        * (e.g. `claude-opus-5-5`), effort is the main lever for latency and cost.
        *
-       * The API default is `high` for most models and `medium` for `claude-opus-5-5`.
+       * The API default is `high` for most models and `medium` for
+       * `claude-opus-5-5` and `claude-sonnet-5-6`.
        */
       effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional(),
 
@@ -342,8 +386,9 @@ export const anthropicLanguageModelOptions = lazySchema(() =>
         .optional(),
 
       /**
-       * Enable fast mode for faster inference (2.5x faster output token speeds).
-       * Only supported with claude-opus-4-6.
+       * Enable fast mode for faster inference.
+       * Supported with claude-opus-4-6, claude-opus-4-8, claude-opus-5, claude-opus-5-5,
+       * claude-opus-5-6, and claude-fable-5-2.
        */
       speed: z.enum(['fast', 'standard']).optional(),
 

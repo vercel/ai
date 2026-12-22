@@ -4,6 +4,7 @@ import {
   type ACPSource,
 } from '@ai-sdk/harness-acp';
 import type { HarnessV1PortEndpoint } from '@ai-sdk/harness';
+import { isRecord } from '@ai-sdk/provider-utils';
 
 const CURSOR_ACP_SOURCE = {
   type: 'install-command',
@@ -27,14 +28,13 @@ const resolveCursorACPHostToolCall: ACPResolveHostToolCall = ({
     !toolNames.includes(rawInput.toolName) ||
     !isRecord(rawInput.args)
   ) {
-    return undefined;
+    return;
   }
   return { toolName: rawInput.toolName, input: rawInput.args };
 };
 
 export type CursorACPHarnessSettings = {
   mcpServers?: Record<string, unknown>;
-  mintBridgeToken?: (sandboxId: string) => string;
   port?: number;
   portEndpoint?: HarnessV1PortEndpoint;
   source?: ACPSource;
@@ -42,7 +42,6 @@ export type CursorACPHarnessSettings = {
 
 export function createCursorACP({
   mcpServers,
-  mintBridgeToken,
   port,
   portEndpoint,
   source = CURSOR_ACP_SOURCE,
@@ -61,12 +60,11 @@ export function createCursorACP({
         isRecord(rawInput.args)
       );
     },
-    mintBridgeToken,
     port,
     portEndpoint,
     source,
     executable: 'agent',
-    args: ['--disable-auto-update', 'acp'],
+    args: ['--disable-auto-update', '--trust', 'acp'],
     modelMapping: {
       type: 'session-config-option',
       path: 'model',
@@ -99,8 +97,4 @@ export function createCursorACP({
       ];
     },
   });
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
 }

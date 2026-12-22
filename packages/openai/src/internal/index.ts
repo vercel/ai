@@ -22,3 +22,10 @@ export * from '../tool/shell';
 export * from '../tool/tool-search';
 export * from '../tool/web-search';
 export * from '../tool/web-search-preview';
+
+export { openaiModelCatalog } from '../openai-model-catalog';
+export type {
+  OpenAIEmbeddingModelProviderOptions,
+  OpenAIImageModelProviderOptions,
+  OpenAIModelProviderOptions,
+} from '../openai-provider-options';

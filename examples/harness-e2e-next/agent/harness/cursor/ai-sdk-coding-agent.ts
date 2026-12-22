@@ -2,11 +2,11 @@ import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { cursor } from '@ai-sdk/harness-cursor';
 import type { InferUITools, UIMessage } from 'ai';
 import {
-  aiSdkCodingSandboxBootstrapHash,
-  aiSdkCodingSandboxWorkDir,
-  bootstrapAiSdkCodingRepo,
-  refreshAiSdkCodingRepo,
-} from '../ai-sdk-coding-repo';
+  aiSdkSandboxBootstrapHash,
+  aiSdkSandboxWorkDir,
+  bootstrapAiSdkRepo,
+  refreshAiSdkRepo,
+} from '../ai-sdk-repo';
 
 /*
  * Default sandbox resources do not allow a full parallel build of all packages.
@@ -23,10 +23,10 @@ export const cursorAiSdkCodingHarnessAgent = new HarnessAgent({
   harness: cursor,
   instructions,
   sandboxConfig: {
-    workDir: aiSdkCodingSandboxWorkDir,
-    bootstrapHash: aiSdkCodingSandboxBootstrapHash,
-    onBootstrap: bootstrapAiSdkCodingRepo,
-    onSession: refreshAiSdkCodingRepo,
+    workDir: aiSdkSandboxWorkDir,
+    bootstrapHash: aiSdkSandboxBootstrapHash,
+    onBootstrap: bootstrapAiSdkRepo,
+    onSession: refreshAiSdkRepo,
   },
 });
 

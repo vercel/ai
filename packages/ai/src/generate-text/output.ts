@@ -1,6 +1,5 @@
 import {
   TypeValidationError,
-  type JSONSchema7,
   type JSONValue,
   type LanguageModelV4CallOptions,
 } from '@ai-sdk/provider';
@@ -17,6 +16,12 @@ import { NoObjectGeneratedError } from '../error/no-object-generated-error';
 import type { FinishReason } from '../types/language-model';
 import type { LanguageModelResponseMetadata } from '../types/language-model-response-metadata';
 import type { LanguageModelUsage } from '../types/usage';
+import {
+  arrayRetryStarts,
+  getArrayOutputSnapshot,
+  createArrayOutputStreamParser,
+  arrayStreamParserFactories,
+} from '../util/array-output-stream';
 import type { DeepPartial } from '../util/deep-partial';
 import { parsePartialJson } from '../util/parse-partial-json';
 import type { EnrichedStreamPart } from './stream-text';
@@ -77,9 +82,7 @@ export const text = (): Output<string, string, never> => ({
     return { partial: text };
   },
 
-  createElementStreamTransform() {
-    return undefined;
-  },
+  createElementStreamTransform() {},
 });
 
 // pass through explicit `any` types for backward compat
@@ -166,12 +169,10 @@ export function object<OBJECT>({
 
       if (!parseResult.success) {
         throw new NoObjectGeneratedError({
+          ...context,
           message: 'No object generated: could not parse the response.',
           cause: parseResult.error,
           text,
-          response: context.response,
-          usage: context.usage,
-          finishReason: context.finishReason,
         });
       }
 
@@ -182,12 +183,10 @@ export function object<OBJECT>({
 
       if (!validationResult.success) {
         throw new NoObjectGeneratedError({
+          ...context,
           message: 'No object generated: response did not match schema.',
           cause: validationResult.error,
           text,
-          response: context.response,
-          usage: context.usage,
-          finishReason: context.finishReason,
         });
       }
 
@@ -200,7 +199,7 @@ export function object<OBJECT>({
       switch (result.state) {
         case 'failed-parse':
         case 'undefined-input': {
-          return undefined;
+          return;
         }
 
         case 'repaired-parse':
@@ -213,9 +212,7 @@ export function object<OBJECT>({
       }
     },
 
-    createElementStreamTransform() {
-      return undefined;
-    },
+    createElementStreamTransform() {},
   };
 }
 
@@ -290,7 +287,7 @@ export function array<ELEMENT>({
 
   const elementSchema = asSchema(inputElementSchema);
 
-  return {
+  const output: Output<Array<ELEMENT>, Array<ELEMENT>, ELEMENT> = {
     name: 'array',
 
     // JSON schema that describes an array of elements:
@@ -301,9 +298,7 @@ export function array<ELEMENT>({
         definitions,
         $defs,
         ...itemSchema
-      } = jsonSchema as JSONSchema7 & {
-        $defs?: JSONSchema7['definitions'];
-      };
+      } = jsonSchema;
 
       return {
         type: 'json' as const,
@@ -340,12 +335,10 @@ export function array<ELEMENT>({
 
       if (!parseResult.success) {
         throw new NoObjectGeneratedError({
+          ...context,
           message: 'No object generated: could not parse the response.',
           cause: parseResult.error,
           text,
-          response: context.response,
-          usage: context.usage,
-          finishReason: context.finishReason,
         });
       }
 
@@ -358,15 +351,13 @@ export function array<ELEMENT>({
         !Array.isArray(outerValue.elements)
       ) {
         throw new NoObjectGeneratedError({
+          ...context,
           message: 'No object generated: response did not match schema.',
           cause: new TypeValidationError({
             value: outerValue,
             cause: 'response must be an object with an elements array',
           }),
           text,
-          response: context.response,
-          usage: context.usage,
-          finishReason: context.finishReason,
         });
       }
 
@@ -378,12 +369,10 @@ export function array<ELEMENT>({
 
       if (lengthValidationError != null) {
         throw new NoObjectGeneratedError({
+          ...context,
           message: 'No object generated: response did not match schema.',
           cause: lengthValidationError,
           text,
-          response: context.response,
-          usage: context.usage,
-          finishReason: context.finishReason,
         });
       }
 
@@ -396,12 +385,10 @@ export function array<ELEMENT>({
 
         if (!validationResult.success) {
           throw new NoObjectGeneratedError({
+            ...context,
             message: 'No object generated: response did not match schema.',
             cause: validationResult.error,
             text,
-            response: context.response,
-            usage: context.usage,
-            finishReason: context.finishReason,
           });
         }
 
@@ -417,7 +404,7 @@ export function array<ELEMENT>({
       switch (result.state) {
         case 'failed-parse':
         case 'undefined-input': {
-          return undefined;
+          return;
         }
 
         case 'repaired-parse':
@@ -431,7 +418,7 @@ export function array<ELEMENT>({
             !('elements' in outerValue) ||
             !Array.isArray(outerValue.elements)
           ) {
-            return undefined;
+            return;
           }
 
           const rawElements =
@@ -463,31 +450,46 @@ export function array<ELEMENT>({
         EnrichedStreamPart<any, Array<ELEMENT>>,
         ELEMENT
       >({
-        transform({ partialOutput }, controller) {
-          if (partialOutput != null) {
-            // Only enqueue new elements that haven't been published yet
-            for (
-              ;
-              publishedElements < partialOutput.length;
-              publishedElements++
-            ) {
-              if (maxItems != null && publishedElements >= maxItems) {
-                controller.error(
-                  getArrayLengthValidationError({
-                    value: partialOutput,
-                    maxItems,
-                  }),
-                );
-                return;
-              }
+        transform(chunk, controller) {
+          if (
+            chunk.part.type === 'start-step' ||
+            chunk.part.type === 'reset-step' ||
+            arrayRetryStarts.has(chunk)
+          ) {
+            publishedElements = 0;
+          }
 
-              controller.enqueue(partialOutput[publishedElements]);
+          const snapshot = getArrayOutputSnapshot(chunk);
+          const elements = snapshot?.elements ?? chunk.partialOutput;
+          if (elements == null) return;
+
+          // A replayed snapshot can share storage with later, longer prefixes.
+          const length = snapshot?.length ?? elements.length;
+          for (; publishedElements < length; publishedElements++) {
+            if (maxItems != null && publishedElements >= maxItems) {
+              controller.error(
+                getArrayLengthValidationError({
+                  value: snapshot?.partial ?? elements,
+                  maxItems,
+                }),
+              );
+              return;
             }
+
+            controller.enqueue(elements[publishedElements]);
           }
         },
       });
     },
   };
+
+  const parsePartialOutput = output.parsePartialOutput;
+  arrayStreamParserFactories.set(output, () =>
+    output.parsePartialOutput === parsePartialOutput
+      ? createArrayOutputStreamParser(elementSchema, true)
+      : undefined,
+  );
+  return output;
 }
 
 function validateArrayBound({
@@ -523,7 +525,7 @@ function getArrayLengthValidationError({
   minItems,
   maxItems,
 }: {
-  value: Array<unknown>;
+  value: readonly unknown[];
   minItems?: number;
   maxItems?: number;
 }): TypeValidationError | undefined {
@@ -600,12 +602,10 @@ export const choice = <CHOICE extends string>({
 
       if (!parseResult.success) {
         throw new NoObjectGeneratedError({
+          ...context,
           message: 'No object generated: could not parse the response.',
           cause: parseResult.error,
           text,
-          response: context.response,
-          usage: context.usage,
-          finishReason: context.finishReason,
         });
       }
 
@@ -619,15 +619,13 @@ export const choice = <CHOICE extends string>({
         !choiceOptions.includes(outerValue.result as any)
       ) {
         throw new NoObjectGeneratedError({
+          ...context,
           message: 'No object generated: response did not match schema.',
           cause: new TypeValidationError({
             value: outerValue,
             cause: 'response must be an object that contains a choice value.',
           }),
           text,
-          response: context.response,
-          usage: context.usage,
-          finishReason: context.finishReason,
         });
       }
 
@@ -640,7 +638,7 @@ export const choice = <CHOICE extends string>({
       switch (result.state) {
         case 'failed-parse':
         case 'undefined-input': {
-          return undefined;
+          return;
         }
 
         case 'repaired-parse':
@@ -653,7 +651,7 @@ export const choice = <CHOICE extends string>({
             !('result' in outerValue) ||
             typeof outerValue.result !== 'string'
           ) {
-            return undefined;
+            return;
           }
 
           // list of potential matches.
@@ -669,16 +667,14 @@ export const choice = <CHOICE extends string>({
           } else {
             // repaired parse: only return if not ambiguous
             return potentialMatches.length === 1
-              ? { partial: potentialMatches[0] as CHOICE }
+              ? { partial: potentialMatches[0] }
               : undefined;
           }
         }
       }
     },
 
-    createElementStreamTransform() {
-      return undefined;
-    },
+    createElementStreamTransform() {},
   };
 };
 
@@ -727,12 +723,10 @@ export const json = ({
 
       if (!parseResult.success) {
         throw new NoObjectGeneratedError({
+          ...context,
           message: 'No object generated: could not parse the response.',
           cause: parseResult.error,
           text,
-          response: context.response,
-          usage: context.usage,
-          finishReason: context.finishReason,
         });
       }
 
@@ -745,7 +739,7 @@ export const json = ({
       switch (result.state) {
         case 'failed-parse':
         case 'undefined-input': {
-          return undefined;
+          return;
         }
 
         case 'repaired-parse':
@@ -757,8 +751,6 @@ export const json = ({
       }
     },
 
-    createElementStreamTransform() {
-      return undefined;
-    },
+    createElementStreamTransform() {},
   };
 };

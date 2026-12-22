@@ -10,6 +10,10 @@ type BashInvocation = {
   };
   output?: unknown;
   errorText?: string;
+  approval?: {
+    approved?: boolean;
+    reason?: string;
+  };
 };
 
 const PRE_CLASS =
@@ -18,8 +22,10 @@ const PRE_CLASS_ERROR =
   'overflow-x-auto px-2 py-1.5 font-mono text-sm text-red-600 whitespace-pre-wrap bg-red-50 rounded-lg border border-red-300';
 
 export default function HarnessBashToolView({
+  label = 'Bash',
   invocation,
 }: {
+  label?: string;
   invocation: BashInvocation;
 }) {
   const command = invocation.input?.command ?? '';
@@ -31,7 +37,7 @@ export default function HarnessBashToolView({
     <div className="relative mb-2 text-sm text-gray-500">
       {running && <ToolSpinner />}
       <div>
-        <strong>Bash</strong>(<code>{command}</code>)
+        <strong>{label}</strong>(<code>{command}</code>)
       </div>
       <BashOutput invocation={invocation} />
     </div>
@@ -98,10 +104,29 @@ function BashOutput({ invocation }: { invocation: BashInvocation }) {
       );
     }
 
+    case 'approval-requested':
+      return (
+        <div className="mt-1 ml-4 text-sm text-amber-600">
+          Waiting for approval.
+        </div>
+      );
+
+    case 'approval-responded':
+      return (
+        <div className="mt-1 ml-4 text-sm">
+          {invocation.approval?.approved === false
+            ? 'Denied. Waiting for the turn to continue.'
+            : 'Approved. Waiting for the tool to run.'}
+        </div>
+      );
+
     case 'output-denied':
       return (
-        <div className="mt-1 ml-4 text-sm font-medium text-red-600">
-          Execution was denied by user.
+        <div className="mt-1 ml-4 text-sm text-red-500">
+          Denied
+          {invocation.approval?.reason
+            ? `: ${invocation.approval.reason}`
+            : '.'}
         </div>
       );
 

@@ -34,7 +34,6 @@ run(async () => {
     token,
     teamId,
     projectId,
-    runtime: 'node24',
     timeout: 10 * 60 * 1000,
   });
   let activeSandboxSession = sandboxSession;

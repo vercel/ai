@@ -15,6 +15,26 @@ type LegacyRedirectTuple = readonly [
 ];
 
 const legacyRedirectData = [
+  [
+    '/docs/agents/azure-durable-task',
+    '/providers/adapters/azure-durable-task',
+    true,
+  ],
+  [
+    '/docs/agents/azure-durable-task.md',
+    '/providers/adapters/azure-durable-task.md',
+    true,
+  ],
+  [
+    '/docs/reference/ai-sdk-core/stream-transcribe',
+    '/docs/reference/ai-sdk-core/stream-transcription',
+    true,
+  ],
+  [
+    '/docs/reference/ai-sdk-core/stream-translate',
+    '/docs/reference/ai-sdk-core/stream-speech-translation',
+    true,
+  ],
   ['/docs/ai-sdk-core/evaluation', '/docs/ai-sdk-core/decisions', true],
   [
     '/docs/reference/ai-sdk-core/evaluate',

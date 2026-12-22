@@ -2,6 +2,7 @@ import {
   APICallError,
   InvalidArgumentError,
   InvalidResponseDataError,
+  UnsupportedFunctionalityError,
   type JSONObject,
   type LanguageModelV4,
   type LanguageModelV4CallOptions,
@@ -31,6 +32,7 @@ import {
   parseProviderOptions,
   postJsonToApi,
   resolve,
+  resolveProviderOptions,
   resolveProviderReference,
   secureJsonParse,
   serializeModelOptions,
@@ -42,11 +44,12 @@ import {
   type Resolvable,
 } from '@ai-sdk/provider-utils';
 import { anthropicFailedResponseHandler } from './anthropic-error';
-import { getAnthropicModelCapabilities } from './anthropic-model-catalog';
-import type {
-  AnthropicMessageMetadata,
-  AnthropicUsageIteration,
-} from './anthropic-message-metadata';
+import { withAnthropicRequestTelemetryRedaction } from './redact-anthropic-request-credentials';
+import {
+  getAnthropicLanguageModelEntry,
+  getAnthropicModelCapabilities,
+} from './anthropic-model-catalog';
+import type { AnthropicMessageMetadata } from './anthropic-message-metadata';
 import { mapAnthropicCitation } from './map-anthropic-citation';
 import type { AnthropicTextProviderMetadata } from './anthropic-provider-metadata';
 import {
@@ -72,12 +75,41 @@ import {
 } from './convert-anthropic-usage';
 import {
   convertToAnthropicPrompt,
+  getInlineToolsFromPrompt,
   type AnthropicMediaPartConverter,
 } from './convert-to-anthropic-prompt';
 import { CacheControlValidator } from './get-cache-control';
 import { mapAnthropicStopReason } from './map-anthropic-stop-reason';
+import { mapAnthropicUsageIteration } from './map-anthropic-usage-iteration';
 import { sanitizeJsonSchema } from './sanitize-json-schema';
 import { supportsNativeStructuredOutputSchema } from './supports-native-structured-output-schema';
+import { computerToolset_20260801Members } from './tool/computer-toolset_20260801';
+
+function validateToolsetMember({
+  toolsetName,
+  memberName,
+  tools,
+}: {
+  toolsetName: string;
+  memberName: string;
+  tools: AnthropicTool[] | undefined;
+}): void {
+  const toolset = tools?.find(
+    tool => 'type' in tool && tool.type === 'computer_toolset_20260801',
+  );
+
+  if (
+    toolsetName !== 'computer' ||
+    toolset == null ||
+    !computerToolset_20260801Members.some(member => member === memberName) ||
+    toolset.configs?.[memberName]?.enabled === false
+  ) {
+    throw new InvalidResponseDataError({
+      data: { toolsetName, memberName },
+      message: `Received an unavailable toolset member: ${toolsetName}.${memberName}.`,
+    });
+  }
+}
 
 function createAnthropicStreamError(error: {
   message: string;
@@ -237,11 +269,16 @@ function toToolsetMemberInput({
   memberName: string;
   input: unknown;
 }): JSONObject {
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+    throw new InvalidResponseDataError({
+      data: input,
+      message: 'Invalid toolset member input: expected an object.',
+    });
+  }
+
   return {
+    ...(input as JSONObject),
     action: memberName,
-    ...(typeof input === 'object' && input !== null && !Array.isArray(input)
-      ? (input as JSONObject)
-      : {}),
   };
 }
 
@@ -272,12 +309,24 @@ export type AnthropicLanguageModelConfig = {
   generateId?: () => string;
   supportsNativeStructuredOutput?: boolean;
   supportsStrictTools?: boolean;
+  /** Opt in only for platforms that support Anthropic message threads. */
+  supportsMessageThreads?: boolean;
   /** Maximum temperature for compatible providers. Defaults to 1. */
   maxTemperature?: number;
   /** Preserve temperature and topP with thinking for compatible providers. */
   supportsTemperatureAndTopPWithThinking?: boolean;
   /** Cache option namespace for compatible providers. Defaults to anthropic. */
   cacheControlProviderOptionsName?: string;
+};
+
+/**
+ * Legacy names of custom providerOptions keys, read when the current key is
+ * absent.
+ */
+const LEGACY_PROVIDER_OPTIONS_NAMES: Record<string, readonly string[]> = {
+  // The Google Vertex Anthropic provider was renamed from `vertex` to
+  // `googleVertex`, which silently changed its custom providerOptions key.
+  googleVertex: ['vertex'],
 };
 
 const TEXT_OR_THINKING_BLOCK_TYPES = new Set<string>([
@@ -447,17 +496,32 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
       schema: anthropicLanguageModelOptions,
     });
 
-    const customProviderOptions =
-      providerOptionsName !== 'anthropic'
-        ? await parseProviderOptions({
-            provider: providerOptionsName,
-            providerOptions,
-            schema: anthropicLanguageModelOptions,
-          })
-        : null;
+    // The custom key and its legacy aliases are alternatives: the first
+    // present one is used.
+    const {
+      options: customProviderOptions,
+      namespaces: [customProviderOptionsName],
+    } = await resolveProviderOptions({
+      providerOptions,
+      namespaces:
+        providerOptionsName !== 'anthropic'
+          ? [
+              providerOptionsName,
+              ...(Object.hasOwn(
+                LEGACY_PROVIDER_OPTIONS_NAMES,
+                providerOptionsName,
+              )
+                ? LEGACY_PROVIDER_OPTIONS_NAMES[providerOptionsName]
+                : []),
+            ]
+          : [],
+      resolution: 'first',
+      schema: anthropicLanguageModelOptions,
+    });
 
     // Track if custom key was explicitly used
-    const usedCustomProviderKey = customProviderOptions != null;
+    const usedCustomProviderKey =
+      customProviderOptionsName === providerOptionsName;
 
     // Merge options
     const anthropicOptions = Object.assign(
@@ -497,6 +561,8 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
       rejectsBudgetThinking,
       rejectsForcedToolUse,
       supportsBetweenToolsThinking,
+      defaultPrefixMismatchBehavior,
+      strictSchemaEnforcement,
       isKnownModel,
     } = getAnthropicModelCapabilities(modelId);
 
@@ -618,14 +684,46 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
       });
     }
 
+    const thread = anthropicOptions?.thread;
+    if (thread != null && config.supportsMessageThreads !== true) {
+      throw new UnsupportedFunctionalityError({
+        functionality: 'Anthropic message threads',
+        message: `${config.provider} does not support Anthropic message threads.`,
+      });
+    }
+    if (
+      thread != null &&
+      (compaction != null ||
+        contextManagement?.edits.some(
+          edit =>
+            edit.type !== 'clear_thinking_20251015' || edit.keep !== 'all',
+        ))
+    ) {
+      throw new InvalidArgumentError({
+        argument: 'providerOptions.anthropic.thread',
+        message:
+          'Anthropic message threads do not support compaction or context editing, except clear_thinking_20251015 with keep: "all".',
+      });
+    }
+
     // Create a shared cache control validator to track breakpoints across tools and messages
     const cacheControlValidator = new CacheControlValidator(
       config.cacheControlProviderOptionsName,
+      thread != null && anthropicOptions?.cacheControl != null ? 1 : 0,
     );
 
+    const defaultEagerInputStreaming =
+      stream && (anthropicOptions?.toolStreaming ?? true);
+
+    // Tools that tool changes add by value are only known from the prompt.
+    const inlineTools = await getInlineToolsFromPrompt(prompt);
+
     const toolNameMapping = createToolNameMapping({
-      tools,
+      // later entries win when provider tool names collide, so the declared
+      // tools go last and an inline tool cannot take over their mapping:
+      tools: [...inlineTools, ...(tools ?? [])],
       providerToolNames: {
+        'anthropic.wait_20261101': 'wait',
         'anthropic.code_execution_20250522': 'code_execution',
         'anthropic.code_execution_20250825': 'code_execution',
         'anthropic.code_execution_20260120': 'code_execution',
@@ -653,6 +751,10 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
     });
 
     const toolsetNames = getAnthropicToolsetNames(tools);
+    const inlineToolDefinitions: Array<{
+      sdkName: string;
+      definition: AnthropicTool;
+    }> = [];
 
     const { prompt: messagesPrompt, betas } = await convertToAnthropicPrompt({
       prompt,
@@ -662,7 +764,68 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
       toolNameMapping,
       toolsetNames,
       convertMediaPart: config.convertMediaPart,
+      keepMidConversationSystemMessages:
+        anthropicOptions?.midConversationSystemMessages ?? false,
+      convertInlineTool: async tool => {
+        const {
+          tools: definitions,
+          toolWarnings,
+          betas,
+        } = await prepareTools({
+          tools: [tool],
+          toolChoice: undefined,
+          cacheControlValidator,
+          supportsStructuredOutput,
+          supportsStrictTools,
+          strictSchemaEnforcement,
+          // no stream-dependent defaults (eager input streaming): the
+          // definition is replayed on every request and has to stay identical
+          // between streaming and non-streaming calls to keep the cache.
+        });
+
+        if (definitions?.[0] != null) {
+          inlineToolDefinitions.push({
+            sdkName: tool.name,
+            definition: definitions[0],
+          });
+        }
+
+        return {
+          definition: definitions?.[0],
+          warnings: toolWarnings,
+          betas,
+        };
+      },
     });
+
+    if (thread != null) {
+      const unpinnedBetas = [...betas].filter(
+        beta =>
+          !userSuppliedBetas.has(beta) &&
+          !anthropicOptions?.anthropicBeta?.includes(beta),
+      );
+      if (unpinnedBetas.length > 0) {
+        warnings.push({
+          type: 'compatibility',
+          feature: 'providerOptions.anthropic.thread',
+          details:
+            `Message content enabled beta headers: ${unpinnedBetas.join(', ')}. ` +
+            'Thread requests require the same beta set on every turn. Pin these values with anthropicBeta on every request, or start a new thread when the set changes.',
+        });
+      }
+      if (
+        thread.type === 'continue' &&
+        (messagesPrompt.system != null || (tools?.length ?? 0) > 0)
+      ) {
+        warnings.push({
+          type: 'compatibility',
+          feature: 'providerOptions.anthropic.thread',
+          details:
+            'Continuation uses the system prompt and tool definitions stored by the create request; supplied definitions are omitted from the wire request. ' +
+            'Supply identical tools for local tool handling and fixed request settings. To change system instructions or tools, start a new thread.',
+        });
+      }
+    }
 
     /*
      * Map top-level `reasoning` to Anthropic thinking/effort when provider
@@ -707,6 +870,16 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
             `Using 'between_tools' thinking, the lowest thinking setting, instead.`,
         });
         anthropicOptions.thinking = { type: 'between_tools' };
+      } else if (
+        thinking.type === 'between_tools' &&
+        !supportsBetweenToolsThinking
+      ) {
+        warnings.push({
+          type: 'unsupported',
+          feature: 'providerOptions.anthropic.thinking',
+          details: `'between_tools' thinking is not supported by ${modelId}. Using adaptive thinking instead.`,
+        });
+        anthropicOptions.thinking = { type: 'adaptive' };
       } else if (thinking.type === 'disabled') {
         warnings.push({
           type: 'unsupported',
@@ -774,30 +947,33 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
       anthropicOptions.effort = 'high';
     }
 
-    const thinkingType = anthropicOptions?.thinking?.type;
+    // Apply prefix recovery even when the caller relies on default thinking.
+    const thinking: AnthropicLanguageModelOptions['thinking'] =
+      anthropicOptions.thinking ??
+      (defaultPrefixMismatchBehavior != null
+        ? { type: 'adaptive' }
+        : undefined);
+    const thinkingType = thinking?.type;
     const isThinking =
       thinkingType === 'enabled' ||
       thinkingType === 'adaptive' ||
       thinkingType === 'between_tools';
-    const thinkingBlockBinding =
-      anthropicOptions?.thinking != null &&
-      'blockBinding' in anthropicOptions.thinking
-        ? anthropicOptions.thinking.blockBinding
-        : undefined;
+    const prefixMismatchBehavior =
+      (thinking != null && 'blockBinding' in thinking
+        ? thinking.blockBinding?.prefixMismatchBehavior
+        : undefined) ?? defaultPrefixMismatchBehavior;
     // `disabled` must still be forwarded to the API: some models (e.g. Sonnet 5)
     // default thinking on, so omitting it would leave thinking enabled and
     // consume the max_tokens budget. Binding-only recovery requests must also
     // send a thinking object without a type.
     const sendThinking =
-      isThinking || thinkingType === 'disabled' || thinkingBlockBinding != null;
+      isThinking ||
+      thinkingType === 'disabled' ||
+      prefixMismatchBehavior != null;
     let thinkingBudget =
-      thinkingType === 'enabled'
-        ? anthropicOptions?.thinking?.budgetTokens
-        : undefined;
+      thinking?.type === 'enabled' ? thinking.budgetTokens : undefined;
     const thinkingDisplay =
-      thinkingType === 'adaptive'
-        ? anthropicOptions?.thinking?.display
-        : undefined;
+      thinking?.type === 'adaptive' ? thinking.display : undefined;
 
     const maxTokens = maxOutputTokens ?? maxOutputTokensForModel;
 
@@ -818,10 +994,9 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
           ...(thinkingType != null && { type: thinkingType }),
           ...(thinkingBudget != null && { budget_tokens: thinkingBudget }),
           ...(thinkingDisplay != null && { display: thinkingDisplay }),
-          ...(thinkingBlockBinding != null && {
+          ...(prefixMismatchBehavior != null && {
             block_binding: {
-              prefix_mismatch_behavior:
-                thinkingBlockBinding.prefixMismatchBehavior,
+              prefix_mismatch_behavior: prefixMismatchBehavior,
             },
           }),
         },
@@ -917,7 +1092,16 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
       }),
 
       // prompt:
-      system: messagesPrompt.system,
+      system: thread?.type === 'continue' ? undefined : messagesPrompt.system,
+      ...(thread != null && {
+        thread:
+          thread.type === 'create'
+            ? { type: 'create' as const }
+            : {
+                type: 'continue' as const,
+                previous_message_id: thread.previousMessageId,
+              },
+      }),
       messages: messagesPrompt.messages,
 
       ...(anthropicOptions?.safeguards &&
@@ -988,7 +1172,6 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
                     type: 'other',
                     message: `Unknown context management strategy: ${strategy}`,
                   });
-                  return undefined;
               }
             })
             .filter(edit => edit !== undefined),
@@ -1137,7 +1320,13 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
       betas.add('thinking-display-updates-2026-08-18');
     }
 
-    if (thinkingBlockBinding != null) {
+    if (thinkingDisplay === 'titles') {
+      betas.add('thinking-display-titles-2026-12-01');
+      // Titles can pause while thinking continues.
+      betas.add('thinking-token-count-2026-05-13');
+    }
+
+    if (prefixMismatchBehavior != null) {
       betas.add('thinking-binding-controls-2026-08-01');
     }
 
@@ -1149,9 +1338,6 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
     ) {
       betas.add('server-side-fallback-2026-06-01');
     }
-
-    const defaultEagerInputStreaming =
-      stream && (anthropicOptions?.toolStreaming ?? true);
 
     const {
       tools: anthropicTools,
@@ -1166,7 +1352,9 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
                 tool =>
                   toolChoice?.type !== 'none' &&
                   (toolChoice?.type !== 'tool' ||
-                    tool.name === toolChoice.toolName),
+                    tool.name === toolChoice.toolName ||
+                    (tool.type === 'provider' &&
+                      tool.id === 'anthropic.wait_20261101')),
               ),
               jsonResponseTool,
             ],
@@ -1175,6 +1363,7 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
             cacheControlValidator,
             supportsStructuredOutput: false,
             supportsStrictTools,
+            strictSchemaEnforcement,
             defaultEagerInputStreaming,
             rejectsForcedToolUse:
               rejectsForcedToolUse || thinkingType === 'enabled',
@@ -1182,36 +1371,165 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
         : {
             tools: tools ?? [],
             toolChoice,
+            // tool changes can add tools when `tools` is empty, so the tool
+            // choice and parallel tool use settings still apply:
+            hasInlineTools: inlineTools.length > 0,
             disableParallelToolUse: anthropicOptions?.disableParallelToolUse,
             cacheControlValidator,
             supportsStructuredOutput,
             supportsStrictTools,
+            strictSchemaEnforcement,
             defaultEagerInputStreaming,
             rejectsForcedToolUse:
               rejectsForcedToolUse || thinkingType === 'enabled',
           },
     );
 
+    const hasWaitTool = anthropicTools?.some(
+      tool => 'type' in tool && tool.type === 'wait_20261101',
+    );
+    if (
+      hasWaitTool &&
+      getAnthropicLanguageModelEntry(modelId).capabilities.language.tools
+        .async === false
+    ) {
+      throw new UnsupportedFunctionalityError({
+        functionality: 'async tools',
+        message: `Model ${modelId} does not support async tools.`,
+      });
+    }
+    if (
+      !hasWaitTool &&
+      thread?.type !== 'continue' &&
+      messagesPrompt.messages.some(
+        message =>
+          message.role === 'user' &&
+          message.content.some(
+            part => part.type === 'tool_result' && part.status === 'running',
+          ),
+      )
+    ) {
+      throw new InvalidArgumentError({
+        argument: 'tools',
+        message:
+          'Running tool results require anthropic.tools.wait_20261101() in tools.',
+      });
+    }
+
+    if (
+      !hasWaitTool &&
+      tools?.some(
+        tool =>
+          tool.type === 'function' &&
+          tool.providerOptions?.anthropic?.async === true &&
+          anthropicTools?.some(
+            prepared =>
+              'input_schema' in prepared && prepared.name === tool.name,
+          ),
+      )
+    ) {
+      throw new InvalidArgumentError({
+        argument: 'tools',
+        message:
+          'Async tools require anthropic.tools.wait_20261101() in tools.',
+      });
+    }
+
+    // Forced-choice and JSON-tool fallbacks restrict the declared tools.
+    // MCP connectors and inline definitions, including those replayed from
+    // history, must not restore other tools before the provider executes the request.
+    if (
+      (toolChoice?.type === 'tool' &&
+        (anthropicToolChoice?.type === 'auto' || jsonResponseTool != null)) ||
+      (toolChoice?.type === 'none' && jsonResponseTool != null)
+    ) {
+      for (const server of baseArgs.mcp_servers ?? []) {
+        server.tool_configuration = {
+          allowed_tools: server.tool_configuration?.allowed_tools,
+          enabled: false,
+        };
+      }
+
+      // Initial system tool changes are ignored by the prompt converter.
+      // Validate only definitions that remain in the outgoing messages.
+      const emittedInlineDefinitions = new Set(
+        messagesPrompt.messages.flatMap(message =>
+          message.role === 'system'
+            ? message.content.flatMap(part =>
+                part.type === 'tool_addition' &&
+                part.tool.type === 'tool_definition'
+                  ? [part.tool.definition]
+                  : [],
+              )
+            : [],
+        ),
+      );
+      const selectedSdkName =
+        toolChoice.type === 'tool' ? toolChoice.toolName : undefined;
+      const selectedTool = tools?.find(tool => tool.name === selectedSdkName);
+      const selectedProviderName =
+        jsonResponseTool != null &&
+        selectedSdkName != null &&
+        selectedTool?.type !== 'function'
+          ? toolNameMapping.toProviderToolName(selectedSdkName)
+          : selectedSdkName;
+      const conflictingTool = inlineToolDefinitions.find(
+        ({ sdkName, definition }) =>
+          emittedInlineDefinitions.has(definition) &&
+          (toolChoice.type === 'none' ||
+            // The JSON-tool path filters application tools by SDK name before
+            // conversion; the forced-choice fallback filters by provider name.
+            (jsonResponseTool != null && sdkName !== selectedSdkName) ||
+            !('name' in definition) ||
+            definition.name !== selectedProviderName),
+      );
+      if (conflictingTool != null) {
+        const toolName =
+          'name' in conflictingTool.definition
+            ? conflictingTool.definition.name
+            : conflictingTool.definition.type;
+        const choice =
+          toolChoice.type === 'tool'
+            ? `named tool choice '${toolChoice.toolName}'`
+            : `tool choice 'none'`;
+        throw new InvalidArgumentError({
+          argument: 'toolChoice',
+          message:
+            `Inline tool '${toolName}' conflicts with ${choice}. ` +
+            'Inline definitions must respect the tool choice when forced tool use falls back or the JSON response tool is used.',
+        });
+      }
+    }
+
     // Extract cache control warnings once at the end
     const cacheWarnings = cacheControlValidator.getWarnings();
 
     return {
-      args: {
+      args: withAnthropicRequestTelemetryRedaction({
         ...baseArgs,
-        tools: anthropicTools,
+        tools: thread?.type === 'continue' ? undefined : anthropicTools,
         tool_choice: anthropicToolChoice,
         stream: stream === true ? true : undefined, // do not send when not streaming
-      },
+      }),
       warnings: [...warnings, ...toolWarnings, ...cacheWarnings],
       betas: new Set([
+        ...(thread != null ? ['message-threads-2026-08-12'] : []),
         ...betas,
         ...toolsBetas,
         ...userSuppliedBetas,
         ...(anthropicOptions?.anthropicBeta ?? []),
       ]),
+      markCodeExecutionDynamic:
+        hasDynamicFilteringWebToolWithoutCodeExecution(anthropicTools),
       usesJsonResponseTool: jsonResponseTool != null,
+      deferToolCalls:
+        strictSchemaEnforcement &&
+        (responseFormat?.type === 'json' ||
+          tools?.some(tool => tool.type === 'function' && tool.strict) ||
+          inlineTools.some(tool => tool.type === 'function' && tool.strict)),
       includePings: stream === true && anthropicOptions?.includePings === true,
       toolNameMapping,
+      preparedTools: anthropicTools,
       providerOptionsName,
       usedCustomProviderKey,
     };
@@ -1280,7 +1598,11 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
     args: Record<string, any>,
     betas: Set<string>,
   ): Record<string, any> {
-    return this.config.transformRequestBody?.(args, betas) ?? args;
+    return this.config.transformRequestBody != null
+      ? withAnthropicRequestTelemetryRedaction(
+          this.config.transformRequestBody(args, betas),
+        )
+      : args;
   }
 
   private extractCitationDocuments(prompt: LanguageModelV4Prompt): Array<{
@@ -1305,9 +1627,7 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
       }
 
       const anthropic = part.providerOptions?.anthropic;
-      const citationsConfig = anthropic?.citations as
-        | { enabled?: boolean }
-        | undefined;
+      const citationsConfig = anthropic?.citations;
       return citationsConfig?.enabled ?? false;
     };
 
@@ -1338,7 +1658,9 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
       warnings,
       betas,
       usesJsonResponseTool,
+      markCodeExecutionDynamic,
       toolNameMapping,
+      preparedTools,
       providerOptionsName,
       usedCustomProviderKey,
     } = await this.getArgs({
@@ -1354,9 +1676,6 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
     const citationDocuments = [
       ...this.extractCitationDocuments(options.prompt),
     ];
-
-    const markCodeExecutionDynamic =
-      hasDynamicFilteringWebToolWithoutCodeExecution(args.tools);
 
     const {
       responseHeaders,
@@ -1398,6 +1717,12 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
 
     // map response content to content array
     for (const part of response.content) {
+      if (
+        response.stop_reason === 'schema_enforcement_failed' &&
+        (part.type === 'tool_use' || part.type === 'text')
+      ) {
+        continue;
+      }
       switch (part.type) {
         case 'text': {
           if (
@@ -1510,6 +1835,11 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
               text: JSON.stringify(part.input),
             });
           } else if (part.toolset_name != null) {
+            validateToolsetMember({
+              toolsetName: part.toolset_name,
+              memberName: part.name,
+              tools: preparedTools,
+            });
             // toolset member calls (e.g. the computer toolset) are mapped to
             // the toolset tool with the member name as the `action`:
             content.push({
@@ -1938,28 +2268,8 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
             ? { safeguardResults: response.safeguard_results }
             : {}),
 
-          iterations: response.usage.iterations
-            ? response.usage.iterations.map(
-                iter =>
-                  ({
-                    type: iter.type,
-                    ...(iter.model != null ? { model: iter.model } : {}),
-                    inputTokens: iter.input_tokens,
-                    outputTokens: iter.output_tokens,
-                    ...(iter.cache_creation_input_tokens
-                      ? {
-                          cacheCreationInputTokens:
-                            iter.cache_creation_input_tokens,
-                        }
-                      : {}),
-                    ...(iter.cache_read_input_tokens
-                      ? {
-                          cacheReadInputTokens: iter.cache_read_input_tokens,
-                        }
-                      : {}),
-                  }) satisfies AnthropicUsageIteration,
-              )
-            : null,
+          iterations:
+            response.usage.iterations?.map(mapAnthropicUsageIteration) ?? null,
           container: response.container
             ? {
                 expiresAt: response.container.expires_at,
@@ -2005,8 +2315,11 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
       warnings,
       betas,
       usesJsonResponseTool,
+      deferToolCalls,
+      markCodeExecutionDynamic,
       includePings,
       toolNameMapping,
+      preparedTools,
       providerOptionsName,
       usedCustomProviderKey,
     } = await this.getArgs({
@@ -2022,9 +2335,6 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
     const citationDocuments = [
       ...this.extractCitationDocuments(options.prompt),
     ];
-
-    const markCodeExecutionDynamic =
-      hasDynamicFilteringWebToolWithoutCodeExecution(body.tools);
 
     const url = this.buildRequestUrl(true);
     const { responseHeaders, value: response } = await postJsonToApi({
@@ -2143,6 +2453,69 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
 
     const generateId = this.generateId;
 
+    function finishToolCall(
+      contentBlock: Extract<
+        (typeof contentBlocks)[number],
+        { type: 'tool-call' }
+      >,
+      controller: TransformStreamDefaultController<LanguageModelV4StreamPart>,
+    ) {
+      controller.enqueue({
+        type: 'tool-input-end',
+        id: contentBlock.toolCallId,
+      });
+
+      // For code_execution, inject 'programmatic-tool-call' type
+      // when input has { code } format (programmatic tool calling)
+      let finalInput = contentBlock.input === '' ? '{}' : contentBlock.input;
+      if (contentBlock.providerToolName === 'code_execution') {
+        try {
+          const parsed = secureJsonParse(finalInput);
+          if (
+            parsed != null &&
+            typeof parsed === 'object' &&
+            'code' in parsed &&
+            !('type' in parsed)
+          ) {
+            finalInput = JSON.stringify({
+              type: 'programmatic-tool-call',
+              ...parsed,
+            });
+          }
+        } catch {
+          // ignore parse errors, use original input
+        }
+      }
+
+      controller.enqueue({
+        type: 'tool-call',
+        toolCallId: contentBlock.toolCallId,
+        toolName: contentBlock.toolName,
+        input: finalInput,
+        providerExecuted: contentBlock.providerExecuted,
+        // Specific 'web_fetch' or 'web_search' tools may need code execution, which the Anthropic API
+        // implicitly allows. In this scenario, we need to allow 'code_execution' tool calls even if the
+        // tool was not explicitly provided. We therefore bypass the general validation by marking the
+        // tool as dynamic.
+        ...(markCodeExecutionDynamic &&
+        contentBlock.providerToolName === 'code_execution'
+          ? { dynamic: true }
+          : {}),
+        ...((contentBlock.caller || contentBlock.toolset) && {
+          providerMetadata: {
+            anthropic: {
+              ...(contentBlock.toolset && {
+                toolsetName: contentBlock.toolset.name,
+              }),
+              ...(contentBlock.caller && {
+                caller: contentBlock.caller,
+              }),
+            },
+          },
+        }),
+      });
+    }
+
     const transformedStream = response.pipeThrough(
       new TransformStream<
         ParseResult<InferSchema<typeof anthropicChunkSchema>>,
@@ -2152,12 +2525,16 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
           controller.enqueue({ type: 'stream-start', warnings });
         },
 
-        transform(chunk, controller) {
+        transform: function transformChunk(
+          chunk,
+          controller,
+          emitRawChunks = true,
+        ) {
           if (hasInvalidMessageSequence) {
             return;
           }
 
-          if (options.includeRawChunks) {
+          if (options.includeRawChunks && emitRawChunks) {
             controller.enqueue({ type: 'raw', rawValue: chunk.rawValue });
           }
 
@@ -2301,6 +2678,11 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
                       id: String(value.index),
                     });
                   } else if (part.toolset_name != null) {
+                    validateToolsetMember({
+                      toolsetName: part.toolset_name,
+                      memberName: part.name,
+                      tools: preparedTools,
+                    });
                     const callerInfo = getAnthropicCallerInfo(part.caller);
                     const customToolName = toolNameMapping.toCustomToolName(
                       part.toolset_name,
@@ -2824,19 +3206,18 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
                               ? {}
                               : secureJsonParse(contentBlock.input);
                         } catch {
-                          // ignore parse errors, fall back to the raw input
-                          memberInput = undefined;
+                          throw new InvalidResponseDataError({
+                            data: contentBlock.input,
+                            message: 'Invalid toolset member input JSON.',
+                          });
                         }
 
-                        contentBlock.input =
-                          memberInput === undefined
-                            ? contentBlock.input
-                            : JSON.stringify(
-                                toToolsetMemberInput({
-                                  memberName: contentBlock.toolset.memberName,
-                                  input: memberInput,
-                                }),
-                              );
+                        contentBlock.input = JSON.stringify(
+                          toToolsetMemberInput({
+                            memberName: contentBlock.toolset.memberName,
+                            input: memberInput,
+                          }),
+                        );
 
                         controller.enqueue({
                           type: 'tool-input-delta',
@@ -2845,61 +3226,7 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
                         });
                       }
 
-                      controller.enqueue({
-                        type: 'tool-input-end',
-                        id: contentBlock.toolCallId,
-                      });
-
-                      // For code_execution, inject 'programmatic-tool-call' type
-                      // when input has { code } format (programmatic tool calling)
-                      let finalInput =
-                        contentBlock.input === '' ? '{}' : contentBlock.input;
-                      if (contentBlock.providerToolName === 'code_execution') {
-                        try {
-                          const parsed = secureJsonParse(finalInput);
-                          if (
-                            parsed != null &&
-                            typeof parsed === 'object' &&
-                            'code' in parsed &&
-                            !('type' in parsed)
-                          ) {
-                            finalInput = JSON.stringify({
-                              type: 'programmatic-tool-call',
-                              ...parsed,
-                            });
-                          }
-                        } catch {
-                          // ignore parse errors, use original input
-                        }
-                      }
-
-                      controller.enqueue({
-                        type: 'tool-call',
-                        toolCallId: contentBlock.toolCallId,
-                        toolName: contentBlock.toolName,
-                        input: finalInput,
-                        providerExecuted: contentBlock.providerExecuted,
-                        // Specific 'web_fetch' or 'web_search' tools may need code execution, which the Anthropic API
-                        // implicitly allows. In this scenario, we need to allow 'code_execution' tool calls even if the
-                        // tool was not explicitly provided. We therefore bypass the general validation by marking the
-                        // tool as dynamic.
-                        ...(markCodeExecutionDynamic &&
-                        contentBlock.providerToolName === 'code_execution'
-                          ? { dynamic: true }
-                          : {}),
-                        ...((contentBlock.caller || contentBlock.toolset) && {
-                          providerMetadata: {
-                            anthropic: {
-                              ...(contentBlock.toolset && {
-                                toolsetName: contentBlock.toolset.name,
-                              }),
-                              ...(contentBlock.caller && {
-                                caller: contentBlock.caller,
-                              }),
-                            },
-                          },
-                        }),
-                      });
+                      finishToolCall(contentBlock, controller);
                     }
                     break;
                 }
@@ -2941,6 +3268,13 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
                     type: 'reasoning-delta',
                     id: String(value.index),
                     delta: value.delta.thinking,
+                    ...(value.delta.estimated_tokens != null && {
+                      providerMetadata: {
+                        anthropic: {
+                          estimatedTokens: value.delta.estimated_tokens,
+                        } satisfies AnthropicReasoningMetadata,
+                      },
+                    }),
                   });
 
                   return;
@@ -3141,8 +3475,7 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
                 },
               });
 
-              // Programmatic tool calling: process pre-populated content blocks
-              // (for deferred tool calls, content may be in message_start)
+              // Resumed responses may include deferred tool calls and server tool results.
               if (value.message.content != null) {
                 for (
                   let contentIndex = 0;
@@ -3184,6 +3517,21 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
                         },
                       }),
                     });
+                  } else {
+                    // Reuse the block handler without emitting a synthetic raw chunk.
+                    transformChunk(
+                      {
+                        success: true,
+                        value: {
+                          type: 'content_block_start',
+                          index: contentIndex,
+                          content_block: part,
+                        },
+                        rawValue: part,
+                      },
+                      controller,
+                      false,
+                    );
                   }
                 }
               }
@@ -3192,6 +3540,21 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
             }
 
             case 'message_delta': {
+              // At the output limit Anthropic can omit content_block_stop.
+              // Preserve partial client inputs for validation and reporting.
+              if (value.delta.stop_reason === 'max_tokens') {
+                for (const [index, block] of Object.entries(contentBlocks)) {
+                  if (
+                    block.type === 'tool-call' &&
+                    !block.providerExecuted &&
+                    block.toolset == null
+                  ) {
+                    finishToolCall(block, controller);
+                    delete contentBlocks[Number(index)];
+                  }
+                }
+              }
+
               if (
                 value.usage.input_tokens != null &&
                 usage.input_tokens !== value.usage.input_tokens
@@ -3278,29 +3641,8 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
                   ? { inputTransformations }
                   : {}),
                 ...(safeguardResults != null ? { safeguardResults } : {}),
-                iterations: usage.iterations
-                  ? usage.iterations.map(
-                      iter =>
-                        ({
-                          type: iter.type,
-                          ...(iter.model != null ? { model: iter.model } : {}),
-                          inputTokens: iter.input_tokens,
-                          outputTokens: iter.output_tokens,
-                          ...(iter.cache_creation_input_tokens
-                            ? {
-                                cacheCreationInputTokens:
-                                  iter.cache_creation_input_tokens,
-                              }
-                            : {}),
-                          ...(iter.cache_read_input_tokens
-                            ? {
-                                cacheReadInputTokens:
-                                  iter.cache_read_input_tokens,
-                              }
-                            : {}),
-                        }) satisfies AnthropicUsageIteration,
-                    )
-                  : null,
+                iterations:
+                  usage.iterations?.map(mapAnthropicUsageIteration) ?? null,
                 container,
                 contextManagement,
               } satisfies AnthropicMessageMetadata;
@@ -3371,6 +3713,9 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
 
     let hasOutput = false;
     let hasStreamError = false;
+    // Keep streaming inputs, but wait for the stop reason to rule out a
+    // schema failure. Report truncated calls for validation at max_tokens.
+    const pendingToolCalls: LanguageModelV4ToolCall[] = [];
     let lastFinish:
       | Extract<LanguageModelV4StreamPart, { type: 'finish' }>
       | undefined;
@@ -3383,6 +3728,13 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
                 hasOutput = false;
                 break;
               case 'finish':
+                if (
+                  chunk.finishReason.unified === 'tool-calls' ||
+                  chunk.finishReason.raw === 'max_tokens'
+                ) {
+                  for (const call of pendingToolCalls) controller.enqueue(call);
+                }
+                pendingToolCalls.length = 0;
                 hasOutput = false;
                 lastFinish = chunk;
                 break;
@@ -3396,6 +3748,10 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
                 break;
               case 'tool-call':
                 hasOutput = true;
+                if (deferToolCalls && !chunk.providerExecuted) {
+                  pendingToolCalls.push(chunk);
+                  return;
+                }
                 break;
             }
             controller.enqueue(chunk);

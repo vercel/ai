@@ -122,7 +122,7 @@ export function createAI<
 
     let uiState = props.initialUIState ?? initialUIState;
     let aiState = props.initialAIState ?? initialAIState;
-    let aiStateDelta = undefined;
+    let aiStateDelta;
 
     if (wrappedSyncUIState) {
       const [newAIStateDelta, newUIState] = await wrappedSyncUIState(aiState);

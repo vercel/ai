@@ -230,7 +230,7 @@ async function doParseToolCall<TOOLS extends ToolSet>({
   toolCall: LanguageModelV4ToolCall;
   tools: TOOLS;
 }): Promise<TypedToolCall<TOOLS>> {
-  const toolName = toolCall.toolName as keyof TOOLS & string;
+  const toolName = toolCall.toolName;
 
   const tool = getOwn(tools, toolName);
 

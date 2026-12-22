@@ -33,6 +33,14 @@ import {
   cohereLanguageModelChatOptions,
   type CohereChatModelId,
 } from './cohere-chat-language-model-options';
+import {
+  cohereCitationSchema,
+  mapCohereCitationToSource,
+} from './cohere-citations';
+import {
+  getCohereChatProviderMetadata,
+  withProviderMetadata,
+} from './cohere-chat-provider-metadata';
 import { cohereFailedResponseHandler } from './cohere-error';
 import {
   getCohereLanguageModelEntry,
@@ -155,6 +163,23 @@ export class CohereChatLanguageModel implements LanguageModelV4 {
         // documents for RAG:
         ...(cohereDocuments.length > 0 && { documents: cohereDocuments }),
 
+        // provider options:
+        ...(cohereOptions.safetyMode != null && {
+          safety_mode: cohereOptions.safetyMode,
+        }),
+        ...(cohereOptions.citationOptions != null && {
+          citation_options: { mode: cohereOptions.citationOptions.mode },
+        }),
+        ...(cohereOptions.strictTools != null && {
+          strict_tools: cohereOptions.strictTools,
+        }),
+        ...(cohereOptions.logprobs != null && {
+          logprobs: cohereOptions.logprobs,
+        }),
+        ...(cohereOptions.priority != null && {
+          priority: cohereOptions.priority,
+        }),
+
         // reasoning:
         ...resolveCohereThinking({
           modelEntry: getCohereLanguageModelEntry(this.modelId),
@@ -207,22 +232,15 @@ export class CohereChatLanguageModel implements LanguageModelV4 {
 
     // citations:
     for (const citation of response.message.citations ?? []) {
-      content.push({
-        type: 'source',
-        sourceType: 'document',
-        id: this.config.generateId(),
-        mediaType: 'text/plain',
-        title: citation.sources[0]?.document?.title || 'Document',
-        providerMetadata: {
-          cohere: {
-            start: citation.start,
-            end: citation.end,
-            text: citation.text,
-            sources: citation.sources,
-            ...(citation.type && { citationType: citation.type }),
-          },
-        },
-      });
+      // Tool-sourced citations (e.g. citations of tool results in a follow-up
+      // step) have no document to point at, so they are not emitted as sources.
+      const source = mapCohereCitationToSource(citation, () =>
+        this.config.generateId(),
+      );
+
+      if (source != null) {
+        content.push(source);
+      }
     }
 
     // tool calls:
@@ -244,10 +262,18 @@ export class CohereChatLanguageModel implements LanguageModelV4 {
         raw: response.finish_reason ?? undefined,
       },
       usage: convertCohereUsage(response.usage),
+      ...withProviderMetadata(
+        getCohereChatProviderMetadata({
+          logprobs: response.logprobs ?? undefined,
+          usage: response.usage,
+        }),
+      ),
       request: { body: args },
       response: {
         // TODO timestamp, model id
-        id: response.generation_id ?? undefined,
+        // Cohere v2 returns `id`; `generation_id` is the v1 field, kept only
+        // for compatibility with proxies/mocks that still return it.
+        id: response.id ?? response.generation_id ?? undefined,
         headers: responseHeaders,
         body: rawResponse,
       },
@@ -290,6 +316,11 @@ export class CohereChatLanguageModel implements LanguageModelV4 {
     } | null = null;
 
     let isActiveReasoning = false;
+
+    const logprobs: Array<z.infer<ReturnType<typeof cohereLogprobsSchema>>> =
+      [];
+
+    const generateId = this.config.generateId;
 
     return {
       stream: response.pipeThrough(
@@ -335,6 +366,11 @@ export class CohereChatLanguageModel implements LanguageModelV4 {
               }
 
               case 'content-delta': {
+                // log probabilities are returned for text and for reasoning:
+                if (value.logprobs != null) {
+                  logprobs.push(value.logprobs);
+                }
+
                 if ('thinking' in value.delta.message.content) {
                   controller.enqueue({
                     type: 'reasoning-delta',
@@ -367,6 +403,29 @@ export class CohereChatLanguageModel implements LanguageModelV4 {
                   id: String(value.index),
                 });
 
+                return;
+              }
+
+              case 'citation-start': {
+                const citations = value.delta?.message?.citations;
+                if (citations == null) {
+                  return;
+                }
+
+                for (const citation of Array.isArray(citations)
+                  ? citations
+                  : [citations]) {
+                  // Tool-only citations have no document, so they are not
+                  // emitted as sources (matching doGenerate).
+                  const source = mapCohereCitationToSource(
+                    citation,
+                    generateId,
+                  );
+
+                  if (source != null) {
+                    controller.enqueue(source);
+                  }
+                }
                 return;
               }
 
@@ -465,6 +524,12 @@ export class CohereChatLanguageModel implements LanguageModelV4 {
               type: 'finish',
               finishReason,
               usage: convertCohereUsage(usage),
+              ...withProviderMetadata(
+                getCohereChatProviderMetadata({
+                  logprobs: logprobs.length > 0 ? logprobs : undefined,
+                  usage,
+                }),
+              ),
             });
           },
         }),
@@ -518,24 +583,39 @@ function resolveCohereThinking({
 }
 
 // Loose, nested objects included: the parsed value is returned as `usage.raw`.
+// All fields are optional in the API specification, so every field is nullish.
 const cohereUsageSchema = () =>
   z.looseObject({
     billed_units: z
       .looseObject({
-        input_tokens: z.number(),
-        output_tokens: z.number(),
+        input_tokens: z.number().nullish(),
+        output_tokens: z.number().nullish(),
+        search_units: z.number().nullish(),
+        classifications: z.number().nullish(),
       })
       .nullish(),
-    tokens: z.looseObject({
-      input_tokens: z.number(),
-      output_tokens: z.number(),
-    }),
+    tokens: z
+      .looseObject({
+        input_tokens: z.number().nullish(),
+        output_tokens: z.number().nullish(),
+        reasoning_tokens: z.number().nullish(),
+      })
+      .nullish(),
     cached_tokens: z.number().nullish(),
+  });
+
+// The log probabilities of the tokens of one text chunk.
+const cohereLogprobsSchema = () =>
+  z.object({
+    text: z.string().nullish(),
+    token_ids: z.array(z.number()).nullish(),
+    logprobs: z.array(z.number()).nullish(),
   });
 
 const cohereChatResponseSchema = lazySchema(() =>
   zodSchema(
     z.object({
+      id: z.string().nullish(),
       generation_id: z.string().nullish(),
       message: z.object({
         role: z.string(),
@@ -566,30 +646,12 @@ const cohereChatResponseSchema = lazySchema(() =>
             }),
           )
           .nullish(),
-        citations: z
-          .array(
-            z.object({
-              start: z.number(),
-              end: z.number(),
-              text: z.string(),
-              sources: z.array(
-                z.object({
-                  type: z.string().optional(),
-                  id: z.string().optional(),
-                  document: z.object({
-                    id: z.string().optional(),
-                    text: z.string(),
-                    title: z.string(),
-                  }),
-                }),
-              ),
-              type: z.string().optional(),
-            }),
-          )
-          .nullish(),
+        citations: z.array(cohereCitationSchema).nullish(),
       }),
       finish_reason: z.string(),
-      usage: cohereUsageSchema(),
+      usage: cohereUsageSchema().nullish(),
+      // returned when `logprobs` is requested:
+      logprobs: z.array(cohereLogprobsSchema()).nullish(),
     }),
   ),
 );
@@ -599,8 +661,22 @@ const cohereChatResponseSchema = lazySchema(() =>
 const cohereChatChunkSchema = lazySchema(() =>
   zodSchema(
     z.discriminatedUnion('type', [
+      // `citation-start` events can arrive without citations, and a single
+      // citation may be sent instead of an array.
       z.object({
         type: z.literal('citation-start'),
+        index: z.number().nullish(),
+        delta: z
+          .object({
+            message: z
+              .object({
+                citations: z
+                  .union([cohereCitationSchema, z.array(cohereCitationSchema)])
+                  .nullish(),
+              })
+              .nullish(),
+          })
+          .nullish(),
       }),
       z.object({
         type: z.literal('citation-end'),
@@ -638,6 +714,8 @@ const cohereChatChunkSchema = lazySchema(() =>
             ]),
           }),
         }),
+        // returned when `logprobs` is requested:
+        logprobs: cohereLogprobsSchema().nullish(),
       }),
       z.object({
         type: z.literal('content-end'),

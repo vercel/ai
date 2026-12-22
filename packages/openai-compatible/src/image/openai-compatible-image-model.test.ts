@@ -143,7 +143,7 @@ describe.each(['generations', 'edits'])(
       fetch.mockResolvedValueOnce(
         new Response(null, {
           status: 302,
-          headers: { location: 'http://127.0.0.1/image.png' },
+          headers: { location: 'https://127.0.0.1/image.png' },
         }),
       );
 
@@ -288,7 +288,7 @@ describe('OpenAICompatibleImageModel', () => {
       const recraftModel = new OpenAICompatibleImageModel('recraft-v3', {
         provider: 'recraft.image',
         headers: () => ({ Authorization: 'Bearer test-key' }),
-        url: ({ modelId, path }) => `https://external.api.recraft.ai/v1${path}`,
+        url: ({ path }) => `https://external.api.recraft.ai/v1${path}`,
       });
 
       await recraftModel.doGenerate(

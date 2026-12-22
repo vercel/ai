@@ -1,6 +1,6 @@
 # AI SDK - Web Fetch Tool
 
-A first-party, provider-independent web fetch tool for the [AI SDK](https://ai-sdk.dev/docs).
+A first-party, provider-independent web fetch tool for the [AI SDK](https://ai-sdk.dev/docs). Use a [guarded transport or equivalent egress protection](https://ai-sdk.dev/docs/advanced/secure-url-fetching#when-to-use-a-guarded-transport) when fetching untrusted URLs on your server.
 
 ## Setup
 
@@ -11,7 +11,7 @@ npm i ai @ai-sdk/tool-web-fetch
 ## Usage
 
 ```ts
-import { experimental_createWebFetchTool as createWebFetchTool } from '@ai-sdk/tool-web-fetch';
+import { createWebFetchTool } from '@ai-sdk/tool-web-fetch';
 import { generateText, isStepCount } from 'ai';
 
 const result = await generateText({

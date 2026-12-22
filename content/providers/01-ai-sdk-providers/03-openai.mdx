@@ -250,7 +250,8 @@ The following provider options are available:
 <Note>
   Supported reasoning efforts vary by model. GPT-5.6, GPT-6 Sol, GPT-6 Luna, and
   GPT-6.1 Terra support `'none'`, `'low'`, `'medium'`, `'high'`, `'xhigh'`, and
-  `'max'`. GPT-6 Astra and GPT-6.1 Sol do not support `'none'`.
+  `'max'`. GPT-6 Astra, GPT-6.1 Sol, GPT-6.2 Astra, and GPT-6.2 Sol do not
+  support `'none'`.
 </Note>
 
 <Note type="warning">
@@ -271,10 +272,13 @@ The following provider options are available:
   while GPT-6 Astra does not.
 
 - **reasoningMode** _'standard' | 'pro'_
-  Controls how much model work GPT-5.6 performs before returning a final answer. `'standard'` is the default. Use `'pro'` for difficult tasks where quality matters more than latency and token usage.
+  Controls how much model work is performed before returning a final answer. Use `'pro'` for difficult tasks where quality matters more than latency and token usage.
+  GPT-5, GPT-5 mini/nano, GPT-5.1, GPT-5.2, GPT-5.4, GPT-5.4 mini/nano, and GPT-5.5 accept only `'standard'`.
+  GPT-5.2 Pro and GPT-5.4 Pro accept only `'pro'`. GPT-5.6 and GPT-6 models accept both values.
 
 - **reasoningContext** _'auto' | 'current_turn' | 'all_turns'_
   Controls which available reasoning items GPT-5.6 can reuse. `'auto'` uses the model default, `'current_turn'` excludes reasoning from earlier turns, and `'all_turns'` makes compatible earlier reasoning available. The effective context is returned as `providerMetadata.openai.reasoningContext`.
+  GPT-5, GPT-5 mini/nano, GPT-5.1, GPT-5.2, and GPT-5.2 Pro accept only `'auto'` and `'current_turn'`.
 
 - **reasoningSummary** _'auto' | 'detailed' | null_
   Controls whether the model returns its reasoning process. Set to `'auto'` for a condensed summary, `'detailed'` for more comprehensive reasoning, or `null` to omit reasoning summaries. Defaults to `'detailed'` when `reasoningEffort` is set to a value other than `'none'`, and to no reasoning summaries otherwise. When enabled, reasoning summaries appear in the stream as events with type `'reasoning'` and in non-streaming responses within the `reasoning` field.
@@ -298,13 +302,23 @@ The following provider options are available:
   Set to 'priority' for faster processing with Enterprise access (available for gpt-4, gpt-5, gpt-5-mini, o3, o4-mini; gpt-5-nano is not supported).
   'fast' is OpenAI's newer name for the 'priority' tier; the two are interchangeable, and responses from
   gpt-5.6 and earlier report `serviceTier: 'priority'` for either.
-  Set to 'ultrafast' for access-controlled Ultrafast processing (available only for gpt-5.6-sol).
+  Set to 'ultrafast' for access-controlled Ultrafast processing on `gpt-6-astra`,
+  `gpt-6.1-sol`, `gpt-6.2-astra`, and `gpt-6.2-sol`. `gpt-5.6-sol` does not accept this tier.
+  GPT-6.3 Astra supports `fast` and does not support `ultrafast`.
 
   Defaults to 'auto'.
 
 - **textVerbosity** _'low' | 'medium' | 'high'_
   Controls the verbosity of the model's response. Lower values result in more concise responses,
   while higher values result in more verbose responses. Defaults to `'medium'`.
+  GPT-4.1, GPT-4.1 mini/nano, GPT-4o, and GPT-4o mini accept only `'medium'`.
+
+- **textFormat** _object_
+  Overrides the request-level `text.format` while keeping `Output` parsing and
+  validation unchanged. Use `{ type: 'text' }` or
+  `{ type: 'json_schema', name, schema, description?, strict? }`. Keep this
+  original format unchanged when replaying message-level `textFormatUpdate`
+  controls. Without this option, the format is derived from `Output` as usual.
 
 - **include** _Array&lt;string&gt;_
   Specifies additional content to include in the response. Supported values:
@@ -322,9 +336,12 @@ The following provider options are available:
 
 - **promptCacheOptions** _object_
   Configures prompt caching for GPT-5.6 and later models. `mode` can be `'implicit'` or `'explicit'`. `ttl` sets the minimum cache lifetime: `'30m'` (default) or `'12h'`. 12-hour writes are billed at a higher rate, and `usage.raw.input_tokens_details.cache_write_tokens_details` splits cache writes into `ttl_30m_tokens` and `ttl_12h_tokens`. Set `prewarm` to `true` to write the prompt to the cache without generating output. In explicit mode, only content blocks marked with a prompt cache breakpoint are cached.
+  Set `comparisonResponseId` to a recent completed response ID from the same
+  organization to request [cache diagnostics](#cache-diagnostics). This requests
+  a comparison; it does not load the earlier conversation or change caching.
 
 - **promptCacheRetention** _'in_memory' | '24h'_
-  The legacy retention policy for models before GPT-5.6. Set to `'24h'` to enable extended prompt caching on supported models. For GPT-5.6 and later models, use `promptCacheOptions.ttl` instead.
+  The legacy prompt cache retention policy. GPT-5.5 and GPT-5.6 models accept only `'24h'`; `'in_memory'` is not supported on those models. GPT-5.6 also supports `promptCacheOptions.ttl`. For GPT-6 models, use `promptCacheOptions.ttl` instead.
 
 - **safetyIdentifier** _string_
   A stable identifier used to help detect users of your application that may be violating OpenAI's usage policies. The IDs should be a string that uniquely identifies each user.
@@ -376,6 +393,171 @@ The following OpenAI-specific metadata may be returned:
   Service tier information returned by the API.
 - **reasoningContext** _(optional)_
   Effective persisted-reasoning context returned by GPT-5.6 (`'current_turn'` or `'all_turns'`).
+- **promptCacheDiagnostics** _(optional)_
+  Cache comparison result. Contains `type` and, when supplied by OpenAI, `reason`,
+  `cache_missed_tokens`, and `comparison_reusable_tokens`. Inner field names match
+  the API response. Available on generation, streaming, and batch results.
+- **inputTransformations** _(optional)_
+  Input items that OpenAI changed before generation, such as dropped reasoning
+  items. Each entry contains `type`, `action`, `reason`, and, when supplied by
+  OpenAI, `id`. Available on generation, streaming, and batch results.
+
+#### Preserving Reasoning Across Turns
+
+OpenAI may drop reasoning items after edits to the context that precedes them.
+This can increase reasoning token usage and reduce output quality. Preserve the
+original request settings and history, and append changes where possible:
+
+- Use positioned configuration updates for [reasoning effort](#changing-reasoning-effort-mid-conversation)
+  and [response formats](#changing-response-formats-mid-conversation).
+- Keep tool definitions stable. Use `allowedTools` or `toolChoice` to restrict
+  calls; `activeTools` changes the request's tool definitions. To add function
+  tools after a tool result, use [additional tools](#load-tools-after-an-ordinary-tool-result).
+- Append trusted system messages with `allowSystemInMessages: true` for updated
+  developer instructions, instead of replacing earlier instructions. Reasoning
+  models map these to the developer role by default.
+- Truncate tool results and downsize images or files before first sending them.
+  Editing earlier results or pruning historical messages changes the prefix.
+- Prefer [OpenAI compaction](#compaction-1) when supported. With custom compaction,
+  place summary items as late in the context as possible to limit reasoning loss.
+  Configuration updates have the [compaction restrictions](#compaction) below.
+
+To check whether reasoning was dropped, read
+`providerMetadata.openai.inputTransformations`:
+
+```ts
+const result = await generateText({
+  model: openai.responses('gpt-6.2-astra'),
+  messages,
+});
+
+console.log(result.providerMetadata?.openai?.inputTransformations);
+// [{ id: 'rs_...', type: 'reasoning', action: 'removed', reason: 'prefix_mismatch' }]
+```
+
+Each removed reasoning item is listed with its `id` and a `reason`, for example
+`prefix_mismatch`, `model_mismatch`, or `end_user_mismatch`. OpenAI returns an
+empty array when nothing was removed. For streams, await
+`result.providerMetadata` after consuming the stream.
+
+See [OpenAI's preserved reasoning guide](https://developers.openai.com/api/docs/guides/preserved-reasoning).
+
+#### Changing Response Formats Mid-Conversation
+
+Append an empty system message with `providerOptions.openai.textFormatUpdate`
+to change the model's response format at that position. It emits a
+`configuration_update` input item and accepts the same format shape as
+request-level `textFormat`. Keep the original request-level `textFormat` on
+every call, and use `Output.object` with the current schema to parse and validate
+the response:
+
+<Note>
+  If the first turn already uses `Output.object`, set `textFormat` to that
+  initial JSON schema format from the first call and keep it unchanged on later
+  calls. For an existing conversation that began without `textFormat`, match
+  the originally emitted `text.format` exactly, including the schema, its
+  normalization, the name (default `'response'`), strictness (default `true`),
+  and any description. Switching such a conversation to `{ type: 'text' }`
+  changes its prefix. The example below starts with plain text, so its original
+  format is `{ type: 'text' }`.
+</Note>
+
+```ts
+import {
+  openai,
+  type OpenAIResponsesSystemMessageOptions,
+} from '@ai-sdk/openai';
+import { generateText, Output, zodSchema, type ModelMessage } from 'ai';
+import type { JSONValue } from '@ai-sdk/provider';
+import { z } from 'zod/v4';
+
+const model = openai.responses('gpt-6-astra');
+const providerOptions = {
+  openai: { store: false, textFormat: { type: 'text' as const } },
+};
+const messages: ModelMessage[] = [
+  { role: 'user', content: 'Summarize 17 red crates and 26 blue crates.' },
+];
+const first = await generateText({ model, messages, providerOptions });
+const schema = z.object({ totalCrates: z.number().int() });
+
+messages.push(
+  ...first.responseMessages,
+  {
+    role: 'system',
+    content: '',
+    providerOptions: {
+      openai: {
+        textFormatUpdate: {
+          type: 'json_schema',
+          name: 'crate_count',
+          strict: true,
+          schema: (await zodSchema(schema).jsonSchema) as Record<
+            string,
+            JSONValue
+          >,
+        },
+      } satisfies OpenAIResponsesSystemMessageOptions,
+    },
+  },
+  { role: 'user', content: 'How many crates are there altogether?' },
+);
+
+const second = await generateText({
+  model,
+  messages,
+  allowSystemInMessages: true,
+  providerOptions,
+  output: Output.object({ schema }),
+});
+console.log(second.output);
+messages.push(...second.responseMessages);
+```
+
+Replay all earlier update messages in their original positions. To return to
+plain text, append `textFormatUpdate: { type: 'text' }` and omit `Output.object`
+on that call. For schema-to-schema changes, append the new schema and use the
+matching `Output.object` while keeping the original `textFormat` unchanged.
+`textFormat` overrides the wire format, so it must agree with the effective
+format after all updates; `Output` still validates against its own schema.
+
+These controls also work with `streamText` and `previousResponseId`, and share
+the [reasoning update restrictions](#restrictions). Combine `textFormatUpdate`
+and `reasoningEffortUpdate` in one empty system message to change both settings;
+consecutive configuration updates are rejected. After explicit compaction,
+append a fresh update with the desired format and effort.
+
+Omit request-level `reasoningEffortUpdate` when using message-level format
+updates. It prepends an effort update and would create an invalid consecutive
+pair if the input starts with a format update. Combine the changes in one empty
+system message instead; earlier history is never merged or rewritten for you.
+
+#### Cache Diagnostics
+
+Set `providerOptions.openai.promptCacheOptions.comparisonResponseId` to compare
+the current request with an earlier response:
+
+```ts
+const result = await generateText({
+  model: openai.responses('gpt-6-astra'),
+  messages,
+  providerOptions: {
+    openai: {
+      promptCacheOptions: { comparisonResponseId: previousResponse.id },
+    },
+  },
+});
+console.log(result.providerMetadata?.openai?.promptCacheDiagnostics);
+```
+
+For streams, await `result.providerMetadata` after consuming the stream.
+Diagnostic types include `cache_hit`, `cache_miss`,
+`comparison_response_not_found`, and `unavailable`. Diagnostics are best effort:
+missing or unavailable diagnostics do not fail the generation. A `cache_hit`
+means no miss was detected for that comparison; it does not prove reasoning
+retention or that all input tokens were cached. Use
+`result.usage.inputTokenDetails.cacheReadTokens` to measure reported cache reuse.
+See [OpenAI's cache diagnostics guide](https://developers.openai.com/api/docs/guides/prompt-caching/diagnostics).
 
 #### Changing Reasoning Effort Mid-Conversation
 
@@ -820,6 +1002,10 @@ responses without retrieval data retain citation-derived sources.
 The web search tool supports the following configuration options:
 
 - **externalWebAccess** _boolean_ - Whether to use external web access for fetching live content. Defaults to `true`.
+- **searchContentTypes** _('text' | 'image')[]_ - Content types to include in web search results. Include `'image'` to return structured image results on `toolResult.output.results` (automatically includes `web_search_call.results` in the request). Add `'text'` alongside `'image'` for supporting text results.
+- **imageSettings** - Optional image-specific settings when searching for image results.
+  - **maxResults** _number_ - Maximum number of image results to return (must be at least `1`).
+  - **caption** _boolean_ - Whether to include short image captions when available.
 - **searchContextSize** _'low' | 'medium' | 'high'_ - Controls the amount of context used for the search. Higher values provide more comprehensive results but may have higher latency and cost.
 - **userLocation** - Optional location information to provide geographically relevant results. Includes `type` (always `'approximate'`), `country`, `city`, `region`, and `timezone`.
 - **filters** - Optional filter configuration to restrict search results.
@@ -827,6 +1013,35 @@ The web search tool supports the following configuration options:
   - **blockedDomains** _string[]_ - Up to 100 blocked domains for the search.
 
 Omit the HTTP or HTTPS prefix from domain filters. Subdomains of configured domains are automatically included or excluded.
+
+To retrieve structured image results from web search, pass `searchContentTypes` with `'image'` (and optionally `imageSettings`):
+
+```ts
+const result = await generateText({
+  model: openai('gpt-6-luna'),
+  prompt: 'Search for photos of the Golden Gate Bridge at sunset.',
+  tools: {
+    web_search: openai.tools.webSearch({
+      searchContentTypes: ['image', 'text'],
+      imageSettings: {
+        maxResults: 3,
+        caption: true,
+      },
+    }),
+  },
+});
+
+for (const toolResult of result.toolResults) {
+  if (!toolResult.dynamic && toolResult.toolName === 'web_search') {
+    const images = toolResult.output.results?.filter(
+      item => item.type === 'imageResult',
+    );
+    console.log(images);
+  }
+}
+```
+
+When `web_search_call.results` is included (automatically when `searchContentTypes` contains `'image'`, or explicitly via `providerOptions.openai.include`), `toolResult.output.results` contains `imageResult` entries (`imageUrl`, `sourceWebsiteUrl`, and optional `thumbnailUrl`, `caption`, `imageWidth`, `imageHeight`, `thumbnailWidth`, `thumbnailHeight`) and/or `textResult` entries (`url`, `title`, `snippet`).
 
 For detailed information on configuration options see the [OpenAI Web Search Tool documentation](https://platform.openai.com/docs/guides/tools-web-search?api-mode=responses).
 
@@ -1639,6 +1854,11 @@ When your own search function discovers tools, attach
 provider preserves the ordinary result and emits an `additional_tools` item
 immediately after it. Replaying the same messages preserves that insertion point.
 
+Because messages can contain replayed, client-supplied history, each entry only
+selects a tool that is registered in `tools`; the provider sends the definition
+it derives from that tool, including its description and input schema. Entries
+for tools that are not registered for the request are dropped with a warning.
+
 ```ts
 import {
   openai,
@@ -1696,6 +1916,7 @@ const messages: ModelMessage[] = [
 const tools = {
   search: tool({ inputSchema: z.object({}) }),
   list_issues: tool({
+    description: 'List Linear issues.',
     inputSchema: z.object({}),
     execute: async () => ({ issues: ['Example issue'] }),
     providerOptions: {
@@ -1722,15 +1943,88 @@ await generateText({
 });
 ```
 
-`additionalTools` currently accepts function definitions with `type: 'function'`,
-`name`, `parameters`, and optional `description` and `strict`. An empty array emits
-no item. These are OpenAI-format definitions; keep their names and schemas aligned
-with the SDK tools used for local validation and execution.
+`additionalTools` accepts OpenAI-format tool definitions:
+
+- `type: 'function'` with `name`, `parameters`, and optional `description`, `strict`
+  and `defer_loading`
+- `type: 'custom'` with `name` and optional `description` and `format`
+- `type: 'namespace'` with `name`, `description`, and a non-empty `tools` list of
+  function definitions
+
+Entries only select registered tools; the `description`, `parameters`,
+`strict`, `defer_loading`, and `format` in an entry are not sent. The provider
+sends the definition derived from the registered tool instead: function and
+namespace entries use that tool's description, input schema, `strict` setting,
+and `deferLoading` option, and custom entries use its `description` and `format`.
+A namespace entry loads only the registered tools whose names it lists. An entry
+can also name a tool that is already part of the request tools; the provider then
+sends that tool's definition again at the named position. Tools that set
+`allowedCallers` cannot be loaded from history, because an inserted definition
+cannot carry that restriction; their entries are dropped with a warning. When the
+request sets `allowedTools`, history can only load tools in that set, and
+namespace entries are not loaded. Register every tool you load this way, usually
+with `omitFromRequestTools: true`, and keep its name aligned with the entry. An
+empty array emits no item.
+
+##### Load tools at any point in the conversation
+
+To add tools somewhere other than after a tool result, add an empty system message
+with `providerOptions.openai.additionalTools` at that point. The Responses provider
+emits an `additional_tools` item in its place, so the earlier history and the
+top-level tool list stay unchanged. This requires `allowSystemInMessages: true`.
+The same registration check applies: every entry must refer to a tool in `tools`,
+and the provider sends the registered definition.
+
+```ts
+import {
+  openai,
+  type OpenAIResponsesSystemMessageOptions,
+} from '@ai-sdk/openai';
+
+messages.push(
+  {
+    role: 'system',
+    content: '',
+    providerOptions: {
+      openai: {
+        additionalTools: [
+          {
+            type: 'function',
+            name: 'get_weather',
+            description: 'Get the weather for a city.',
+            parameters: {
+              type: 'object',
+              properties: { city: { type: 'string' } },
+              required: ['city'],
+              additionalProperties: false,
+            },
+          },
+        ],
+      } satisfies OpenAIResponsesSystemMessageOptions,
+    },
+  },
+  { role: 'user', content: 'What is the weather in Rome?' },
+);
+
+await generateText({
+  model: openai.responses('gpt-5.4'),
+  tools, // includes get_weather with omitFromRequestTools: true and its description
+  messages,
+  allowSystemInMessages: true,
+});
+```
+
+The control message must have empty content. It can be combined with
+`reasoningEffortUpdate` or `textFormatUpdate` on the same message, in which case
+the configuration update comes first.
 
 `omitFromRequestTools: true` omits only the function's top-level Responses tool
 definition. Keep the function in `tools` and, if you use `activeTools`, include it
 there too: inactive tools cannot be executed. Use automatic tool choice for these
 functions; OpenAI cannot force or allow-list a tool absent from the top-level list.
+Omission only affects serialization: decide which tools a user may run with
+`activeTools` or by choosing which tools to register on the server, not by
+leaving them out of the request.
 
 Both `generateText` and `streamText` support this representation. For streaming,
 append `await result.responseMessages` when replaying the conversation. This
@@ -1974,6 +2268,242 @@ respond to questions about it.
 The PDF file should be passed using the `data` field,
 and the `mediaType` should be set to `'application/pdf'`.
 
+#### Video Understanding
+
+`gpt-6.3-astra` supports video understanding in the OpenAI Responses API through the `openai.tools.videoRead` tool and `video/*` file references in user messages.
+
+Video understanding is gated to `gpt-6.3-astra` in the Responses API. Other models and the Chat Completions API reject video understanding requests.
+
+##### Hosted Video Reads (`execution: 'server'`)
+
+Upload the video with `purpose: 'user_data'` using the Files API, pass its `providerReference` as a `video/*` file part, and include `openai.tools.videoRead({ execution: 'server' })`.
+For a follow-up on a stored response, pass its ID as `previousResponseId` and send only the new question.
+
+```ts
+import { openai } from '@ai-sdk/openai';
+import { generateText, uploadFile } from 'ai';
+import { readFile } from 'node:fs/promises';
+
+const files = openai.files();
+const uploaded = await uploadFile({
+  api: files,
+  data: await readFile('./data/prudence.mp4'),
+  filename: 'prudence.mp4',
+  mediaType: 'video/mp4',
+  providerOptions: {
+    openai: { purpose: 'user_data' },
+  },
+});
+
+try {
+  const firstTurn = await generateText({
+    model: openai('gpt-6.3-astra'),
+    tools: {
+      video_read: openai.tools.videoRead({ execution: 'server' }),
+    },
+    messages: [
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'file',
+            mediaType: 'video/mp4',
+            data: { type: 'reference', reference: uploaded.providerReference },
+          },
+          {
+            type: 'text',
+            text: 'What happens in this video? Include approximate timestamps.',
+          },
+        ],
+      },
+    ],
+  });
+
+  const followUp = await generateText({
+    model: openai('gpt-6.3-astra'),
+    tools: {
+      video_read: openai.tools.videoRead({ execution: 'server' }),
+    },
+    prompt: 'What is the most notable detail from the second half of the clip?',
+    providerOptions: {
+      openai: { previousResponseId: firstTurn.finalStep.response.id },
+    },
+  });
+
+  console.log(followUp.text);
+} finally {
+  await files.deleteFile?.({
+    file: uploaded.providerReference,
+  });
+}
+```
+
+##### Client-Side Video Reads (`execution: 'client'`)
+
+Client video reads default to `store: false` when `conversation` is omitted.
+Omit `previousResponseId` when using client video reads so the SDK can replay calls and results in its stateless tool loop.
+Return the duration, frame dimensions, source frame rate, and audio flag for metadata calls. For an unavailable segment, a read result can contain a short, user-safe explanation.
+
+To keep video files in your own storage, set `execution: 'client'` on `openai.tools.videoRead`, pass a client `video_id` via `data: { type: 'reference', reference: { openai: 'checkout' } }`, and handle both `metadata` and `read` requests in `execute`:
+
+```ts
+import { openai } from '@ai-sdk/openai';
+import { generateText, stepCountIs } from 'ai';
+
+const result = await generateText({
+  model: openai('gpt-6.3-astra'),
+  stopWhen: stepCountIs(5),
+  tools: {
+    video_read: openai.tools.videoRead({
+      execution: 'client',
+      execute: async input => {
+        if (input.type === 'metadata') {
+          return {
+            type: 'metadata',
+            output: {
+              durationSeconds: 12,
+              width: 1920,
+              height: 1080,
+              sourceFps: 30,
+              hasAudio: true,
+            },
+          };
+        }
+
+        return {
+          type: 'read',
+          output: {
+            frames: [
+              {
+                timestampSeconds: input.startSeconds ?? 0,
+                imageUrl: 'data:image/jpeg;base64,...',
+              },
+            ],
+          },
+        };
+      },
+    }),
+  },
+  messages: [
+    {
+      role: 'user',
+      content: [
+        {
+          type: 'file',
+          mediaType: 'video/mp4',
+          data: { type: 'reference', reference: { openai: 'checkout' } },
+          providerOptions: { openai: { execution: 'client' } },
+        },
+        { type: 'text', text: 'What happens between 0:01 and 0:03?' },
+      ],
+    },
+  ],
+});
+```
+
+#### Audio Understanding
+
+`gpt-6.3-astra` supports direct audio understanding in the OpenAI Responses API through `audio/*` file parts in user messages. Supported formats are `.wav` (`audio/wav`), `.mp3` (`audio/mpeg`), `.m4a` (`audio/mp4`), `.webm` (`audio/webm`), `.ogg` (`audio/ogg`), and raw mono signed 16-bit little-endian `.pcm` (`audio/pcm`).
+
+Audio understanding in the Responses API is gated to `gpt-6.3-astra`. Remote audio URLs are not supported; supply either inline audio bytes/base64 or an uploaded Files API reference (`purpose: 'user_data'`).
+
+##### Inline and Uploaded Audio
+
+```ts
+import { openai } from '@ai-sdk/openai';
+import { generateText, uploadFile } from 'ai';
+import { readFile } from 'node:fs/promises';
+
+// Inline audio
+const inlineResult = await generateText({
+  model: openai('gpt-6.3-astra'),
+  messages: [
+    {
+      role: 'user',
+      content: [
+        {
+          type: 'file',
+          mediaType: 'audio/mpeg',
+          data: await readFile('./data/galileo.mp3'),
+        },
+        {
+          type: 'text',
+          text: 'Summarize what the speaker says in this recording.',
+        },
+      ],
+    },
+  ],
+});
+
+// Uploaded audio via the Files API
+const files = openai.files();
+const uploaded = await uploadFile({
+  api: files,
+  data: await readFile('./data/galileo.mp3'),
+  filename: 'galileo.mp3',
+  mediaType: 'audio/mpeg',
+  providerOptions: {
+    openai: { purpose: 'user_data' },
+  },
+});
+
+try {
+  const uploadedResult = await generateText({
+    model: openai('gpt-6.3-astra'),
+    messages: [
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'file',
+            mediaType: 'audio/mpeg',
+            data: { type: 'reference', reference: uploaded.providerReference },
+          },
+          { type: 'text', text: 'What key points are mentioned?' },
+        ],
+      },
+    ],
+  });
+  console.log(uploadedResult.text);
+} finally {
+  await files.deleteFile?.({ file: uploaded.providerReference });
+}
+```
+
+##### Raw PCM and Prompt Caching
+
+For raw PCM (`audio/pcm`), provide `providerOptions.openai.audioFormat` with an integer `sampleRate` between 8,000 and 48,000 Hz. To cache a recording across follow-up questions, set `promptCacheOptions: { mode: 'explicit' }` on the request and `promptCacheBreakpoint: { mode: 'explicit' }` on the audio part:
+
+```ts
+const pcmResult = await generateText({
+  model: openai('gpt-6.3-astra'),
+  providerOptions: {
+    openai: {
+      promptCacheOptions: { mode: 'explicit' },
+    },
+  },
+  messages: [
+    {
+      role: 'user',
+      content: [
+        {
+          type: 'file',
+          mediaType: 'audio/pcm',
+          data: await readFile('./clip.pcm'),
+          providerOptions: {
+            openai: {
+              audioFormat: { type: 'audio/pcm', sampleRate: 16000 },
+              promptCacheBreakpoint: { mode: 'explicit' },
+            },
+          },
+        },
+        { type: 'text', text: 'What interrupted the speaker?' },
+      ],
+    },
+  ],
+});
+```
+
 #### Structured Outputs
 
 The OpenAI Responses API supports structured outputs. You can use `generateText` or `streamText` with [`Output`](/docs/reference/ai-sdk-core/output) to enforce structured outputs.
@@ -2004,6 +2534,47 @@ messages marked with `phase: 'final_answer'`, the SDK parses only the last such
 message into `result.output`. This prevents commentary or repeated final answers
 from being joined into invalid JSON. The returned `text`, `content`, response
 messages, and token usage still include the complete response as before.
+
+#### Refusals
+
+The Responses API can answer a request with a `refusal` content part instead of
+`output_text`. The provider surfaces the refusal explanation as text, and
+reports a `content-filter` finish reason in both `generateText` and
+`streamText`. When the same response also contains a client-side function call,
+the finish reason is `tool-calls` instead, so the tools are still executed; the
+refusal text remains part of the content.
+
+Refusal content parts mainly appear with structured outputs (`Output.object` or
+a JSON schema passed to the model). With structured output, a refusal means no
+object can be generated: `generateText` throws `NoObjectGeneratedError` with the
+refusal text on `error.text` and `error.finishReason` set to `'content-filter'`.
+
+```ts
+import { NoObjectGeneratedError, Output, generateText } from 'ai';
+import { openai } from '@ai-sdk/openai';
+import { z } from 'zod';
+
+try {
+  await generateText({
+    model: openai.responses('gpt-4o'),
+    output: Output.object({
+      schema: z.object({ steps: z.array(z.string()) }),
+    }),
+    prompt: '...',
+  });
+} catch (error) {
+  if (NoObjectGeneratedError.isInstance(error)) {
+    // the model's refusal explanation
+    console.log(error.text);
+    // 'content-filter'
+    console.log(error.finishReason);
+  }
+}
+```
+
+Without structured output, the model may still decline in plain text. Such a
+response arrives as ordinary text with a `stop` finish reason, so check the text
+in your application if you need to detect declines.
 
 #### Typed providerMetadata in Text Parts
 
@@ -2395,6 +2966,30 @@ Each request specifies its `type` and `model`. OpenAI requires every text
 request in a batch to use the same model and throws before submission when the
 models differ.
 
+#### Provider Options
+
+Batch-level options go in `providerOptions.openai`:
+
+- **inputFileExpiresAfter** _number_
+
+  Time to live in seconds for the uploaded batch input file. OpenAI accepts
+  integers from 3600 (1 hour) to 2592000 (30 days). Defaults to 48 hours.
+
+- **outputFileExpiresAfter** _number_
+
+  Time to live in seconds for the batch output and error files, measured from
+  when each file is created. OpenAI accepts integers from 3600 (1 hour) to
+  2592000 (30 days). When omitted, OpenAI's default file retention applies.
+
+#### Provider Metadata
+
+The batch start result includes `providerMetadata.openai.inputFileId` and,
+when OpenAI reports it, `inputFileExpiresAt`. `experimental_getBatchStatus` results, and each item in the `batches` array of
+`experimental_listBatches` results (not the page itself), include
+`providerMetadata.openai.outputFileId` and `errorFileId` once OpenAI has
+created those files; `experimental_startBatch` results do not. A reported file ID does not mean the file can still be
+downloaded: it may have expired or been deleted.
+
 #### Webhooks
 
 <Note>
@@ -2505,7 +3100,9 @@ The following optional provider options are available for OpenAI chat models:
   Set to 'priority' for faster processing with Enterprise access (available for gpt-4, gpt-5, gpt-5-mini, o3, o4-mini; gpt-5-nano is not supported).
   'fast' is OpenAI's newer name for the 'priority' tier; the two are interchangeable, and responses from
   gpt-5.6 and earlier report `serviceTier: 'priority'` for either.
-  Set to 'ultrafast' for access-controlled Ultrafast processing (available only for gpt-5.6-sol).
+  Set to 'ultrafast' for access-controlled Ultrafast processing on `gpt-6-astra`,
+  `gpt-6.1-sol`, `gpt-6.2-astra`, and `gpt-6.2-sol`. `gpt-5.6-sol` does not accept this tier.
+  GPT-6.3 Astra supports `fast` and does not support `ultrafast`.
 
   Defaults to 'auto'.
 
@@ -2517,6 +3114,7 @@ The following optional provider options are available for OpenAI chat models:
 - **textVerbosity** _'low' | 'medium' | 'high'_
 
   Controls the verbosity of the model's responses. Lower values will result in more concise responses, while higher values will result in more verbose responses.
+  GPT-4.1, GPT-4.1 mini/nano, GPT-4o, and GPT-4o mini accept only `'medium'`.
 
 - **promptCacheKey** _string_
 
@@ -2528,7 +3126,7 @@ The following optional provider options are available for OpenAI chat models:
 
 - **promptCacheRetention** _'in_memory' | '24h'_
 
-  The legacy retention policy for models before GPT-5.6. Set to `'24h'` to enable extended prompt caching on supported models. For GPT-5.6 and later models, use `promptCacheOptions.ttl` instead.
+  The legacy prompt cache retention policy. GPT-5.5 and GPT-5.6 models accept only `'24h'`; `'in_memory'` is not supported on those models. GPT-5.6 also supports `promptCacheOptions.ttl`. For GPT-6 models, use `promptCacheOptions.ttl` instead.
 
 - **safetyIdentifier** _string_
 
@@ -2704,6 +3302,33 @@ For example, optional schema properties are not supported.
 You need to change Zod `.nullish()` and `.optional()` to `.nullable()`.
 
 </Note>
+
+#### Refusals
+
+Refusals mainly happen when you request structured outputs. When OpenAI declines
+a request, the provider surfaces the refusal explanation as text and reports a
+`content-filter` finish reason in both `generateText` and `streamText`:
+
+```ts
+const { text, finishReason } = await generateText({
+  model: openai.chat('gpt-4o'),
+  prompt: '...',
+});
+
+if (finishReason === 'content-filter') {
+  // `text` contains the model's refusal explanation
+}
+```
+
+When you request structured output, a refusal means that no object can be
+generated: `generateText` throws `NoObjectGeneratedError` with the refusal text
+on `error.text`.
+
+When you request logprobs, `providerMetadata.openai.logprobs` contains the
+logprobs of all emitted tokens: the content logprobs first, followed by the
+refusal logprobs. This is the same for `generateText` and `streamText`; with
+`streamText`, the logprobs of all streamed tokens are reported when the stream
+finishes.
 
 #### Logprobs
 
@@ -2965,6 +3590,8 @@ const { text, usage } = await generateText({
 console.log('Cached tokens:', usage.inputTokenDetails.cacheReadTokens);
 ```
 
+If the number of cached tokens drops after you load the conversation history from a database, see [Prompt Cache Misses With Stored Messages](/docs/troubleshooting/prompt-cache-misses-with-stored-messages).
+
 To improve cache hit rates, you can manually control caching using the `promptCacheKey` option:
 
 ```ts highlight="7-11"
@@ -2984,7 +3611,7 @@ const { text, usage } = await generateText({
 console.log('Cached tokens:', usage.inputTokenDetails.cacheReadTokens);
 ```
 
-GPT-5.6 and later models support explicit cache breakpoints on text, image, and file content blocks. Set a request-level cache key and mark the end of each reusable prefix with `promptCacheBreakpoint`. With Responses models, a breakpoint can set its own `ttl` (for example `{ mode: 'explicit', ttl: '12h' }`) to override the request-level `promptCacheOptions.ttl`:
+GPT-5.6 and later models support explicit cache breakpoints on text, image, and file content blocks. Earlier models reject breakpoints, so the provider leaves them out of the request and returns a warning. Set a request-level cache key and mark the end of each reusable prefix with `promptCacheBreakpoint`. With Responses models, a breakpoint can set its own `ttl` (for example `{ mode: 'explicit', ttl: '12h' }`) to override the request-level `promptCacheOptions.ttl`:
 
 ```ts highlight="9-12,20-28"
 import {
@@ -3025,6 +3652,44 @@ console.log('Cache writes:', usage.inputTokenDetails.cacheWriteTokens);
 ```
 
 In `'implicit'` mode, OpenAI places an automatic breakpoint on the latest message and also honors explicit breakpoints. In `'explicit'` mode, only marked content blocks are eligible for caching; a request without any explicit breakpoint does not use prompt caching.
+
+The content of a system message is a single string, so a breakpoint on a system message marks the end of the whole message. To cache instructions that stay the same while other instructions change between requests, pass them as separate system messages and set the breakpoint on the stable one:
+
+```ts highlight="15-26"
+import {
+  openai,
+  type OpenAILanguageModelResponsesOptions,
+} from '@ai-sdk/openai';
+import { generateText } from 'ai';
+
+const { usage } = await generateText({
+  model: openai('gpt-6-astra'),
+  providerOptions: {
+    openai: {
+      promptCacheKey: 'tenant:acme:support-v1',
+      promptCacheOptions: { mode: 'explicit', ttl: '30m' },
+    } satisfies OpenAILanguageModelResponsesOptions,
+  },
+  instructions: [
+    {
+      role: 'system',
+      content: `Stable instructions of at least 1024 tokens...`,
+      providerOptions: {
+        openai: {
+          promptCacheBreakpoint: { mode: 'explicit' },
+        },
+      },
+    },
+    { role: 'system', content: `Today is ${new Date().toDateString()}.` },
+  ],
+  prompt: 'What should I do next?',
+});
+
+console.log('Cache reads:', usage.inputTokenDetails.cacheReadTokens);
+console.log('Cache writes:', usage.inputTokenDetails.cacheWriteTokens);
+```
+
+The cached prefix ends after the first system message, so later requests read it from the cache when only the second message changes. A single system message that contains both parts changes with every request and is written to the cache again each time.
 
 For models before GPT-5.6 that support extended caching, you can keep cached prefixes active for up to 24 hours:
 
@@ -3152,43 +3817,57 @@ The following optional provider options are available for OpenAI completion mode
 
 ### Model Capabilities
 
+Use `openaiModelCapabilities(modelId)` to look up a model's capabilities and
+provider options by endpoint. Model IDs have autocomplete, and the lookup requires
+no API call. It returns `undefined` for unknown model IDs.
+
+```ts
+import { openaiModelCapabilities } from '@ai-sdk/openai';
+
+const model = openaiModelCapabilities('gpt-5.6');
+console.log(model?.endpoints.responses);
+```
+
 {/* model-capabilities:openai-language:start */}
 
-| Model                 | Image Input | Audio Input | Object Generation | Tool Usage |
-| --------------------- | ----------- | ----------- | ----------------- | ---------- |
-| `gpt-6-astra`         | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-6.1-sol`         | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-6.1-terra`       | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-6-luna`          | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-6-sol`           | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.6`             | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.6-luna`        | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.6-sol`         | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.6-terra`       | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.5`             | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.4-pro`         | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.4`             | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.4-mini`        | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.4-nano`        | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.3-chat-latest` | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.2-pro`         | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.2-chat-latest` | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.2`             | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.1-codex-mini`  | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.1-codex`       | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.1-chat-latest` | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5.1`             | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5-pro`           | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5`               | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5-mini`          | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5-nano`          | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5-codex`         | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-5-chat-latest`   | <Check />   | <Cross />   | <Cross />         | <Cross />  |
-| `gpt-4.1`             | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-4.1-mini`        | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-4.1-nano`        | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-4o`              | <Check />   | <Cross />   | <Check />         | <Check />  |
-| `gpt-4o-mini`         | <Check />   | <Cross />   | <Check />         | <Check />  |
+| Model                 | Image Input | Audio Input                      | Video Input                      | Object Generation | Tool Usage |
+| --------------------- | ----------- | -------------------------------- | -------------------------------- | ----------------- | ---------- |
+| `gpt-6.3-astra`       | <Check />   | Conditional: Responses API only. | Conditional: Responses API only. | <Check />         | <Check />  |
+| `gpt-6.2-astra`       | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-6.2-sol`         | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-6-astra`         | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-6.1-sol`         | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-6.1-terra`       | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-6-luna`          | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-6-sol`           | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.6`             | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.6-luna`        | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.6-sol`         | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.6-terra`       | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.5`             | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.4-pro`         | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.4`             | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.4-mini`        | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.4-nano`        | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.3-chat-latest` | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.2-pro`         | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.2-chat-latest` | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.2`             | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.1-codex-mini`  | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.1-codex`       | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.1-chat-latest` | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5.1`             | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5-pro`           | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5`               | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5-mini`          | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5-nano`          | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5-codex`         | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-5-chat-latest`   | <Check />   | <Cross />                        | <Cross />                        | <Cross />         | <Cross />  |
+| `gpt-4.1`             | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-4.1-mini`        | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-4.1-nano`        | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-4o`              | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
+| `gpt-4o-mini`         | <Check />   | <Cross />                        | <Cross />                        | <Check />         | <Check />  |
 
 {/* model-capabilities:openai-language:end */}
 
@@ -3202,14 +3881,17 @@ The following optional provider options are available for OpenAI completion mode
 #### Request Capabilities
 
 Reasoning and sampling support depend on the selected model and request options.
-Conditional cells describe when a parameter is supported. "Not declared" means
-the catalog does not enumerate reasoning efforts; it does not mean every effort
-is supported.
+Conditional cells describe when a parameter is supported. Every reasoning model
+lists the reasoning efforts it accepts. "Not declared" means the model does not
+reason.
 
 {/* model-capabilities:openai-language-request:start */}
 
 | Model                 | Reasoning | Reasoning Efforts                               | Temperature                                      | Top P                                            |
 | --------------------- | --------- | ----------------------------------------------- | ------------------------------------------------ | ------------------------------------------------ |
+| `gpt-6.3-astra`       | <Check /> | `low`, `medium`, `high`, `xhigh`, `max`         | <Cross />                                        | <Cross />                                        |
+| `gpt-6.2-astra`       | <Check /> | `low`, `medium`, `high`, `xhigh`, `max`         | <Cross />                                        | <Cross />                                        |
+| `gpt-6.2-sol`         | <Check /> | `low`, `medium`, `high`, `xhigh`, `max`         | <Cross />                                        | <Cross />                                        |
 | `gpt-6-astra`         | <Check /> | `low`, `medium`, `high`, `xhigh`, `max`         | <Cross />                                        | <Cross />                                        |
 | `gpt-6.1-sol`         | <Check /> | `low`, `medium`, `high`, `xhigh`, `max`         | <Cross />                                        | <Cross />                                        |
 | `gpt-6.1-terra`       | <Check /> | `none`, `low`, `medium`, `high`, `xhigh`, `max` | Conditional: Only when reasoning effort is none. | Conditional: Only when reasoning effort is none. |
@@ -3220,23 +3902,23 @@ is supported.
 | `gpt-5.6-sol`         | <Check /> | `none`, `low`, `medium`, `high`, `xhigh`, `max` | Conditional: Only when reasoning effort is none. | Conditional: Only when reasoning effort is none. |
 | `gpt-5.6-terra`       | <Check /> | `none`, `low`, `medium`, `high`, `xhigh`, `max` | Conditional: Only when reasoning effort is none. | Conditional: Only when reasoning effort is none. |
 | `gpt-5.5`             | <Check /> | `none`, `low`, `medium`, `high`, `xhigh`        | Conditional: Only when reasoning effort is none. | Conditional: Only when reasoning effort is none. |
-| `gpt-5.4-pro`         | <Check /> | Not declared                                    | Conditional: Only when reasoning effort is none. | Conditional: Only when reasoning effort is none. |
+| `gpt-5.4-pro`         | <Check /> | `medium`, `high`, `xhigh`                       | <Cross />                                        | <Cross />                                        |
 | `gpt-5.4`             | <Check /> | `none`, `low`, `medium`, `high`, `xhigh`        | Conditional: Only when reasoning effort is none. | Conditional: Only when reasoning effort is none. |
 | `gpt-5.4-mini`        | <Check /> | `none`, `low`, `medium`, `high`, `xhigh`        | Conditional: Only when reasoning effort is none. | Conditional: Only when reasoning effort is none. |
 | `gpt-5.4-nano`        | <Check /> | `none`, `low`, `medium`, `high`, `xhigh`        | Conditional: Only when reasoning effort is none. | Conditional: Only when reasoning effort is none. |
-| `gpt-5.3-chat-latest` | <Check /> | Not declared                                    | Conditional: Only when reasoning effort is none. | Conditional: Only when reasoning effort is none. |
-| `gpt-5.2-pro`         | <Check /> | Not declared                                    | Conditional: Only when reasoning effort is none. | Conditional: Only when reasoning effort is none. |
-| `gpt-5.2-chat-latest` | <Check /> | Not declared                                    | Conditional: Only when reasoning effort is none. | Conditional: Only when reasoning effort is none. |
+| `gpt-5.3-chat-latest` | <Check /> | `medium`                                        | <Cross />                                        | <Cross />                                        |
+| `gpt-5.2-pro`         | <Check /> | `medium`, `high`, `xhigh`                       | <Cross />                                        | <Cross />                                        |
+| `gpt-5.2-chat-latest` | <Check /> | `medium`                                        | <Cross />                                        | <Cross />                                        |
 | `gpt-5.2`             | <Check /> | `none`, `low`, `medium`, `high`, `xhigh`        | Conditional: Only when reasoning effort is none. | Conditional: Only when reasoning effort is none. |
-| `gpt-5.1-codex-mini`  | <Check /> | Not declared                                    | Conditional: Only when reasoning effort is none. | Conditional: Only when reasoning effort is none. |
-| `gpt-5.1-codex`       | <Check /> | Not declared                                    | Conditional: Only when reasoning effort is none. | Conditional: Only when reasoning effort is none. |
-| `gpt-5.1-chat-latest` | <Check /> | Not declared                                    | Conditional: Only when reasoning effort is none. | Conditional: Only when reasoning effort is none. |
+| `gpt-5.1-codex-mini`  | <Check /> | `none`, `low`, `medium`, `high`                 | Conditional: Only when reasoning effort is none. | Conditional: Only when reasoning effort is none. |
+| `gpt-5.1-codex`       | <Check /> | `none`, `low`, `medium`, `high`                 | Conditional: Only when reasoning effort is none. | Conditional: Only when reasoning effort is none. |
+| `gpt-5.1-chat-latest` | <Check /> | `medium`                                        | <Cross />                                        | <Cross />                                        |
 | `gpt-5.1`             | <Check /> | `none`, `low`, `medium`, `high`                 | Conditional: Only when reasoning effort is none. | Conditional: Only when reasoning effort is none. |
-| `gpt-5-pro`           | <Check /> | Not declared                                    | <Cross />                                        | <Cross />                                        |
+| `gpt-5-pro`           | <Check /> | `high`                                          | <Cross />                                        | <Cross />                                        |
 | `gpt-5`               | <Check /> | `minimal`, `low`, `medium`, `high`              | <Cross />                                        | <Cross />                                        |
 | `gpt-5-mini`          | <Check /> | `minimal`, `low`, `medium`, `high`              | <Cross />                                        | <Cross />                                        |
 | `gpt-5-nano`          | <Check /> | `minimal`, `low`, `medium`, `high`              | <Cross />                                        | <Cross />                                        |
-| `gpt-5-codex`         | <Check /> | Not declared                                    | <Cross />                                        | <Cross />                                        |
+| `gpt-5-codex`         | <Check /> | `low`, `medium`, `high`                         | <Cross />                                        | <Cross />                                        |
 | `gpt-5-chat-latest`   | <Cross /> | Not declared                                    | <Check />                                        | <Check />                                        |
 | `gpt-4.1`             | <Cross /> | Not declared                                    | <Check />                                        | <Check />                                        |
 | `gpt-4.1-mini`        | <Cross /> | Not declared                                    | <Check />                                        | <Check />                                        |
@@ -3245,6 +3927,20 @@ is supported.
 | `gpt-4o-mini`         | <Cross /> | Not declared                                    | <Check />                                        | <Check />                                        |
 
 {/* model-capabilities:openai-language-request:end */}
+
+GPT-5 Pro, GPT-5.2 Pro, and GPT-5.4 Pro use the Responses API. GPT-5 Pro
+and GPT-5.4 Pro do not support flex processing. GPT-5.2 Pro flex processing
+can be limited by available capacity.
+
+For GPT-5.1, GPT-5.2, GPT-5.4 (including mini/nano), GPT-5.5, and GPT-5.6
+models, logprobs require reasoning effort `'none'`. GPT-5, GPT-5 mini/nano,
+GPT-5 Pro, GPT-5.2 Pro, and GPT-5.4 Pro do not support logprobs. Unsupported
+logprobs settings are removed with a warning.
+
+The catalog retains discontinued model IDs for compatibility. These include
+GPT-4.1 nano, GPT-5 chat-latest, GPT-5 Codex, GPT-5.1 chat-latest/Codex/Codex mini,
+GPT-5.2 and GPT-5.3 chat-latest, GPT-image-1, GPT-image-1 mini, GPT-image-1.5,
+and DALL-E 2/3; their historical capability entries do not indicate API availability.
 
 ## Realtime Models
 
@@ -3259,7 +3955,7 @@ and [OpenAI Live](https://developers.openai.com/api/docs/guides/live) models.
 import { openai } from '@ai-sdk/openai';
 
 const model = openai.experimental_realtime('gpt-realtime');
-const liveModel = openai.experimental_realtime('gpt-live-1');
+const liveModel = openai.experimental_realtime('gpt-live-1.2');
 
 // Select the API explicitly for an early-access or otherwise unknown model ID.
 const earlyAccessModel = openai.experimental_realtime('not-yet-released', {
@@ -3268,8 +3964,8 @@ const earlyAccessModel = openai.experimental_realtime('not-yet-released', {
 ```
 
 The OpenAI-only `api` option accepts `'live'` or `'realtime'` and takes precedence
-over model-ID selection. Without it, the known `gpt-live-1` ID uses Live and other
-IDs retain the Realtime default. The provider does not switch APIs after a failed
+over model-ID selection. Without it, the known `gpt-live-1`, `gpt-live-1.1`, and
+`gpt-live-1.2` IDs use Live and other IDs retain the Realtime default. The provider does not switch APIs after a failed
 request. Both model implementations use the existing experimental realtime interface.
 
 Live supports **browser WSS sessions through an application-owned relay with client
@@ -3325,6 +4021,7 @@ const sessionConfig = {
   providerOptions: {
     openai: {
       delegation: { type: 'client' },
+      speechEagerness: 'high',
     } satisfies OpenAIRealtimeModelLiveOptions,
   },
 };
@@ -3333,6 +4030,9 @@ const sessionConfig = {
 - `delegation`: use `{ type: 'client' }` for application-owned work. Omission or
   `null` also selects client mode. Other delegation modes are unsupported.
 - `input`: prior text messages with developer, user or assistant roles.
+- `speechEagerness`: how readily the model starts a reply when the caller pauses:
+  `'low'`, `'medium'`, or `'high'`. Sent as `speech_eagerness`; when omitted,
+  OpenAI uses `'medium'`. The resolved value is on the raw `session.started` event.
 - `voice`: an authorized custom voice reference `{ id }`, mutually exclusive with
   the ordinary `sessionConfig.voice` string.
 - `store`: requests provider-side session storage; availability depends on the
@@ -3357,7 +4057,9 @@ accepts `instructions`, `thinking` (the default), or `commentary`.
 
 For graceful shutdown, install a `session-closed` listener before sending `session-close`;
 that event confirms final voice usage. `session-usage` contains cumulative seconds,
-so replace earlier snapshots rather than adding them.
+so replace earlier snapshots rather than adding them. When OpenAI reports an
+active and paused split (`active_seconds`, `paused_seconds`), read it from the
+event's `raw` usage; the normalized `usage` carries `seconds` only.
 
 For the browser integration, see the
 [`experimental_useRealtime` reference](/docs/reference/ai-sdk-ui/use-realtime#continuous-conversations).
@@ -3375,6 +4077,8 @@ legacy token-based, turn-based sessions.
 | Model          | Conversation | Transports        |
 | -------------- | ------------ | ----------------- |
 | `gpt-live-1`   | continuous   | websocket, webrtc |
+| `gpt-live-1.1` | continuous   | websocket, webrtc |
+| `gpt-live-1.2` | continuous   | websocket, webrtc |
 | `gpt-realtime` | turn-based   | websocket         |
 
 {/* model-capabilities:openai-realtime:end */}
@@ -3448,6 +4152,13 @@ const model = openai.image('gpt-image-2.5-sunburst');
 ### Image Editing
 
 OpenAI's `gpt-image-*` models support powerful image editing capabilities. Pass input images via `prompt.images` to transform, combine, or edit existing images.
+
+<Note type="warning">
+  The provider downloads remote input images and masks before uploading them to
+  OpenAI, using the `fetch` option of `createOpenAI`. For untrusted URLs on
+  Node.js, pass a `guarded-fetch` transport there. See [Secure URL
+  Fetching](/docs/advanced/secure-url-fetching#opt-in-dns-protection-on-nodejs).
+</Note>
 
 #### Basic Image Editing
 
@@ -3562,18 +4273,18 @@ const { images } = await generateImage({
 
 {/* model-capabilities:openai-image:start */}
 
-| Model                    | Sizes                                  |
-| ------------------------ | -------------------------------------- |
-| `gpt-image-2.6-flare`    | Standard presets and custom dimensions |
-| `gpt-image-2.6-sunburst` | Standard presets and custom dimensions |
-| `gpt-image-2.5-flare`    | Standard presets and custom dimensions |
-| `gpt-image-2.5-sunburst` | Standard presets and custom dimensions |
-| `gpt-image-2`            | 1024x1024, 1536x1024, 1024x1536        |
-| `gpt-image-1.5`          | 1024x1024, 1536x1024, 1024x1536        |
-| `gpt-image-1-mini`       | 1024x1024, 1536x1024, 1024x1536        |
-| `gpt-image-1`            | 1024x1024, 1536x1024, 1024x1536        |
-| `dall-e-3`               | 1024x1024, 1792x1024, 1024x1792        |
-| `dall-e-2`               | 256x256, 512x512, 1024x1024            |
+| Model                    | Generation Formats        | Complexity | Sizes                                  |
+| ------------------------ | ------------------------- | ---------- | -------------------------------------- |
+| `gpt-image-2.6-flare`    | png, jpeg, webp, gif, svg | <Check />  | Standard presets and custom dimensions |
+| `gpt-image-2.6-sunburst` | png, jpeg, webp, gif, svg | <Check />  | Standard presets and custom dimensions |
+| `gpt-image-2.5-flare`    | png, jpeg, webp           | <Cross />  | Standard presets and custom dimensions |
+| `gpt-image-2.5-sunburst` | png, jpeg, webp           | <Cross />  | Standard presets and custom dimensions |
+| `gpt-image-2`            | png, jpeg, webp           | <Cross />  | Standard presets and custom dimensions |
+| `gpt-image-1.5`          | png, jpeg, webp           | <Cross />  | 1024x1024, 1536x1024, 1024x1536        |
+| `gpt-image-1-mini`       | png, jpeg, webp           | <Cross />  | 1024x1024, 1536x1024, 1024x1536        |
+| `gpt-image-1`            | png, jpeg, webp           | <Cross />  | 1024x1024, 1536x1024, 1024x1536        |
+| `dall-e-3`               | png                       | <Cross />  | 1024x1024, 1792x1024, 1024x1792        |
+| `dall-e-2`               | png                       | <Cross />  | 256x256, 512x512, 1024x1024            |
 
 {/* model-capabilities:openai-image:end */}
 
@@ -3616,6 +4327,7 @@ The `gpt-image-2.6-flare` and `gpt-image-2.6-sunburst` models support these addi
 
 - **complexity** _'low' | 'medium' | 'high'_ - how much detail the model puts into the image (generation and editing). The API defaults to `high`.
 - **outputFormat: 'gif'** _(generation only)_ - generates an animated GIF. Use **frameCount** (2-64, API default 9) and **frameDurationMs** (20-2000, API default 200) to control the animation.
+- **outputFormat: 'svg'** _(generation and editing)_ - generates a static vector SVG (`image/svg+xml`). Edits require raster inputs (PNG, JPEG, or WebP). OpenAI only supports `n: 1` per request for SVG output; pass `maxImagesPerCall: 1` to `generateImage` if you need multiple SVGs. If your project has SVG model selection enabled, pass **svg** (`{ model, reasoning?: { effort } }`) to configure the SVG author model.
 - **markup** _string_ _(editing only)_ - a transparent PNG (HTTPS URL or base64 data URL) overlaid on the first input image to mark up the regions to change. Supported by `gpt-image-2.5-*` and `gpt-image-2.6-*` models. It cannot be combined with `mask`; providing both throws an error.
 
 ```ts
@@ -3630,6 +4342,21 @@ const { image } = await generateImage({
     } satisfies OpenAIImageModelGenerationOptions,
   },
 });
+```
+
+```ts
+const { image } = await generateImage({
+  model: openai.image('gpt-image-2.6-flare'),
+  prompt: 'A minimalist bakery logo for "Field & Flour"',
+  providerOptions: {
+    openai: {
+      outputFormat: 'svg',
+    } satisfies OpenAIImageModelGenerationOptions,
+  },
+});
+
+console.log(image.mediaType); // 'image/svg+xml'
+console.log(image.text); // '<svg ...>...</svg>'
 ```
 
 All image options also accept `safetyIdentifier` (max 128 characters) to help OpenAI detect abuse by your end users.
@@ -3648,7 +4375,8 @@ is available:
   - `size` _string_ - The size of the generated image. One of `1024x1024`, `1024x1536`, or `1536x1024`
   - `quality` _string_ - The quality of the generated image. One of `low`, `medium`, `high`, `xhigh`, or `max`
   - `background` _string_ - The background parameter used for the image generation. Either `transparent` or `opaque`
-  - `outputFormat` _string_ - The output format of the generated image. One of `png`, `webp`, or `jpeg`
+  - `outputFormat` _string_ - The output format of the generated image. One of `png`, `webp`, `jpeg`, `gif`, or `svg`
+  - `svgUsage` _object_ - Token usage for SVG authoring (when `outputFormat: 'svg'` is used), containing `model`, `inputTokens`, `outputTokens`, `reasoningTokens`, and `totalTokens`
 
 For more information on the available OpenAI image model options, see the [OpenAI API reference](https://platform.openai.com/docs/api-reference/images/create).
 
@@ -3702,7 +4430,7 @@ const result = await transcribe({
 Use `languages` instead of `language` with `gpt-transcribe`; do not send both.
 The API validates model support and language codes. These two options currently
 apply to REST transcription; the provider reports unsupported-option warnings
-if they are supplied to `experimental_streamTranscribe`.
+if they are supplied to `streamTranscription`.
 
 To get word and caption timings together, use the shared setting with a
 model that supports `verbose_json`, such as Whisper:
@@ -3762,12 +4490,14 @@ The following provider options are available:
   Optional.
 
 - **keywords** _string[]_
-  Vocabulary hints for REST transcription, such as product names, acronyms, or technical terms.
-  Supported by `gpt-transcribe`; the API validates support for other models.
+  Vocabulary hints such as product names, acronyms, or technical terms.
+  Streaming supports this option with `gpt-live-transcribe` and `gpt-transcribe`.
+  For REST transcription, `gpt-transcribe` supports this option and the API validates support for other models.
   Optional.
 
 - **prompt** _string_
-  An optional text to guide the model's style or continue a previous audio segment. The prompt should match the audio language.
+  Describe the recording, guide the model's style, or continue a previous audio segment. The prompt should match the audio language.
+  Streaming supports this option with `gpt-live-transcribe`, `gpt-transcribe`, `gpt-4o-transcribe`, `gpt-4o-mini-transcribe`, and `whisper-1`.
   Optional.
 
 - **temperature** _number_
@@ -3786,7 +4516,7 @@ The following provider options are available:
 
 - **streaming** _object_
   Options for streaming transcription models such as `gpt-live-transcribe`.
-  Use with `experimental_streamTranscribe`.
+  Use with `streamTranscription`.
   - **delay** _'minimal' | 'low' | 'medium' | 'high' | 'xhigh'_
     Latency/accuracy tradeoff for realtime transcription.
 
@@ -3799,11 +4529,11 @@ The following provider options are available:
 
 | Model                       | Transcription | Streaming | Duration  | Segments  | Language  |
 | --------------------------- | ------------- | --------- | --------- | --------- | --------- |
-| `whisper-1`                 | <Check />     | <Cross /> | <Check /> | <Check /> | <Check /> |
-| `gpt-4o-mini-transcribe`    | <Check />     | <Cross /> | <Cross /> | <Cross /> | <Cross /> |
-| `gpt-4o-transcribe`         | <Check />     | <Cross /> | <Cross /> | <Cross /> | <Cross /> |
+| `whisper-1`                 | <Check />     | <Check /> | <Check /> | <Check /> | <Check /> |
+| `gpt-4o-mini-transcribe`    | <Check />     | <Check /> | <Cross /> | <Cross /> | <Cross /> |
+| `gpt-4o-transcribe`         | <Check />     | <Check /> | <Cross /> | <Cross /> | <Cross /> |
 | `gpt-4o-transcribe-diarize` | <Check />     | <Cross /> | <Check /> | <Check /> | <Cross /> |
-| `gpt-transcribe`            | <Check />     | <Check /> | <Cross /> | <Cross /> | <Check /> |
+| `gpt-transcribe`            | <Check />     | <Check /> | <Check /> | <Cross /> | <Check /> |
 | `gpt-live-transcribe`       | <Cross />     | <Check /> | <Cross /> | <Cross /> | <Cross /> |
 | `gpt-realtime-whisper`      | <Cross />     | <Check /> | <Cross /> | <Cross /> | <Cross /> |
 
@@ -3811,25 +4541,23 @@ The following provider options are available:
 
 ## Translation Models
 
-<Note type="warning">Speech translation is an experimental feature.</Note>
-
 You can create models that translate live speech over the OpenAI Realtime
-translations WebSocket using the `.translation()` factory method. Translation
+translations WebSocket using the `.speechTranslation()` factory method. Translation
 models are streaming-only and are used with
-[`experimental_streamTranslate`](/docs/reference/ai-sdk-core/stream-translate).
+[`streamSpeechTranslation`](/docs/reference/ai-sdk-core/stream-speech-translation).
 
 The first argument is the model id e.g. `gpt-realtime-translate`.
 
 ```ts
-const model = openai.translation('gpt-realtime-translate');
+const model = openai.speechTranslation('gpt-realtime-translate');
 ```
 
 ```ts
-import { experimental_streamTranslate as streamTranslate } from 'ai';
+import { streamSpeechTranslation } from 'ai';
 import { openai } from '@ai-sdk/openai';
 
-const result = streamTranslate({
-  model: openai.translation('gpt-realtime-translate'),
+const result = streamSpeechTranslation({
+  model: openai.speechTranslation('gpt-realtime-translate'),
   audio: audioStream, // ReadableStream<Uint8Array | string>
   inputAudioFormat: { type: 'audio/pcm', rate: 24000 },
   targetLanguage: 'es',
@@ -4008,3 +4736,33 @@ Decision models can also be accessed through `customProvider` aliases or
 use Gateway by default, or an explicitly configured default provider with an
 `decisionModel` method. See
 [model aliases and registries](/docs/ai-sdk-core/decisions#model-aliases-and-registries).
+
+## Extraction Models
+
+Create an experimental extraction model with `openai.extractionModel(modelId)`.
+It wraps an OpenAI language model and uses the Responses API's structured output
+to extract typed fields in one call.
+
+```ts
+import { openai } from '@ai-sdk/openai';
+import { experimental_extract } from 'ai';
+
+const { answers } = await experimental_extract({
+  model: openai.extractionModel('gpt-6.1-sol'),
+  referenceDate: '2026-11-11',
+  state: 'Invoice INV-2041. Total due $1,250.00 by March 3.',
+  fields: {
+    invoiceNumber: { type: 'text', instructions: 'The invoice number' },
+    total: { type: 'number', instructions: 'Total due', decimals: 2 },
+    dueDate: { type: 'date', instructions: 'Payment due date' },
+  },
+});
+```
+
+The adapter supports every field type and returns `null` when the state has no
+value for a field. It does not return `pNull`, `confidence`, `guess`, or
+`source`, since a prompted model cannot give calibrated estimates or exact
+offsets. Image and PDF files are passed to the language model, which must
+support them. The adapter requests `reasoning: 'none'` by default. Models that
+do not support `'none'` use their lowest reasoning effort and return a
+compatibility warning. The adapter forwards `providerOptions.openai`. See [Extractions](/docs/ai-sdk-core/extractions).

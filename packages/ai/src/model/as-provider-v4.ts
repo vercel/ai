@@ -21,7 +21,7 @@ export function asProviderV4(
   const v3Provider: ProviderV3 =
     !('specificationVersion' in provider) ||
     provider.specificationVersion !== 'v3'
-      ? asProviderV3(provider as ProviderV2)
+      ? asProviderV3(provider)
       : provider;
 
   return {

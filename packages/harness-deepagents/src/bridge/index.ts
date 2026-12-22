@@ -48,6 +48,7 @@ import {
   saveMemorySaver,
 } from './persistent-memory-saver';
 import { createBuiltinToolFilteringMiddleware } from './tool-filtering';
+import { createDeepAgentsRepositoryResourceMiddlewares } from './repository-resources';
 
 const HARNESS_CLIENT_APP = procEnv.AI_SDK_HARNESS_CLIENT_APP;
 procEnv.PATH = [
@@ -83,7 +84,7 @@ function buildModel({
   effort: StartMessage['effort'];
   headers: StartMessage['headers'];
 }) {
-  if (!rawModel) return undefined;
+  if (!rawModel) return;
   const baseUrl = procEnv.ANTHROPIC_BASE_URL;
   const model = baseUrl ? rawModel : rawModel.replace(/^anthropic[/:]/, '');
   return new ChatAnthropic({
@@ -156,10 +157,13 @@ function createModelMiddleware() {
 
 const args = parseArgs(argv.slice(2));
 const workdir = args.workdir;
+const homeDir = args.homeDir;
 const bridgeStateDir = args.bridgeStateDir;
-if (!workdir || !bridgeStateDir) {
+if (!workdir || !homeDir || !bridgeStateDir) {
   // eslint-disable-next-line no-console
-  console.error('deepagents bridge: missing --workdir / --bridge-state-dir');
+  console.error(
+    'deepagents bridge: missing --workdir / --home-dir / --bridge-state-dir',
+  );
   process.exit(1);
 }
 const conversationCheckpointPath = `${bridgeStateDir}/conversation.checkpoint`;
@@ -224,7 +228,7 @@ function buildHostTools(toolSchemas: StartMessage['tools']) {
           toolName: schema.name,
           input: JSON.stringify(input),
           providerExecuted: false,
-        } as BridgeEvent);
+        });
         const streamEventState = currentStreamEventState;
         const emit = (event: Record<string, unknown>) =>
           turn.emit(event as BridgeEvent);
@@ -317,7 +321,7 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
     if (agent != null && start.skillsChanged === true) {
       await agent.updateState(config, {
         skillsMetadata: new Overwrite([]),
-      } as never);
+      });
     }
     await closeMcpClient();
     const builtinToolFilteringMiddleware = createBuiltinToolFilteringMiddleware(
@@ -331,6 +335,13 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
       },
     );
     const middleware = [
+      ...Object.values(
+        createDeepAgentsRepositoryResourceMiddlewares({
+          workDir: workdir,
+          homeDir,
+          skillsPaths: start.skillsPaths,
+        }),
+      ),
       createMcpToolErrorMiddleware({
         mcpToolNames: () => mcpToolNames,
         abortSignal: () => currentTurn?.abortSignal,
@@ -356,8 +367,6 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
       systemPrompt: start.instructions
         ? { suffix: start.instructions }
         : undefined,
-      // Native skills loaded from the source dirs ($HOME-materialized + <workDir> for repo-provided skills).
-      ...(start.skillsPaths?.length ? { skills: start.skillsPaths } : {}),
       ...(middleware.length > 0 ? { middleware } : {}),
       // Gate built-in tools behind HITL approval when the permission mode requires it.
       ...(interruptOn ? { interruptOn } : {}),
@@ -407,22 +416,29 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
         content:
           typeof start.prompt === 'string'
             ? start.prompt
-            : start.prompt.map(part =>
-                part.type === 'text'
-                  ? part
-                  : {
+            : start.prompt.map(part => {
+                switch (part.type) {
+                  case 'text':
+                    return part;
+                  case 'image':
+                    return {
                       type: 'image' as const,
                       mimeType: part.mediaType,
                       data: part.data,
-                    },
-              ),
+                    };
+                  case 'image-url':
+                    throw new Error(
+                      "Harness 'deepagents' does not support remote image URLs in user messages.",
+                    );
+                }
+              }),
       },
     ],
   };
   let emittedStructuredOutput = false;
 
   while (true) {
-    const stream = await activeAgent.streamEvents(resumeInput as never, config);
+    const stream = await activeAgent.streamEvents(resumeInput, config);
 
     for await (const event of stream) {
       emitStreamEvent(event as DeepAgentsStreamEvent);
@@ -538,7 +554,10 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
 
 await runBridge<StartMessage>({
   bridgeType: 'deepagents',
-  bridgeStateDir: bridgeStateDir!,
+  bridgeStateDir: bridgeStateDir,
+  ...(args.hostDisconnectTimeoutMs !== undefined
+    ? { hostDisconnectTimeoutMs: Number(args.hostDisconnectTimeoutMs) }
+    : {}),
   onStart: async (start, turn) => {
     try {
       await runTurn(start, turn);

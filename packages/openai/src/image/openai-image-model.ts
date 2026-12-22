@@ -17,6 +17,7 @@ import {
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
+  type FetchFunction,
 } from '@ai-sdk/provider-utils';
 import type { OpenAIConfig } from '../openai-config';
 import { openaiFailedResponseHandler } from '../openai-error';
@@ -31,6 +32,8 @@ import {
   type OpenAIImageModelId,
 } from './openai-image-model-options';
 interface OpenAIImageModelConfig extends OpenAIConfig {
+  /** Transport for untrusted file URLs, without provider authentication. */
+  downloadFetch?: FetchFunction;
   imageInputCapabilities?: {
     supportsFileInputs: boolean | undefined;
     supportsMaskInputs: boolean | undefined;
@@ -136,6 +139,14 @@ export class OpenAIImageModel implements ImageModelV4 {
         });
       }
 
+      if (openaiOptions.outputFormat === 'svg' && n > 1) {
+        throw new InvalidArgumentError({
+          argument: 'n',
+          message:
+            'OpenAI SVG output only supports `n: 1` per request. Set `maxImagesPerCall: 1` in `generateImage` to generate multiple SVGs.',
+        });
+      }
+
       const { value: response, responseHeaders } = await postFormDataToApi({
         url: this.config.url({
           path: '/images/edits',
@@ -160,13 +171,27 @@ export class OpenAIImageModel implements ImageModelV4 {
                     ],
                     { type: file.mediaType },
                   )
-                : downloadBlob(file.url, { abortSignal }),
+                : downloadBlob(file.url, {
+                    abortSignal,
+                    fetch: this.config.downloadFetch ?? this.config.fetch,
+                  }),
             ),
           ),
-          mask: mask != null ? await fileToBlob(mask, abortSignal) : undefined,
+          mask:
+            mask != null
+              ? await fileToBlob(
+                  mask,
+                  abortSignal,
+                  this.config.downloadFetch ?? this.config.fetch,
+                )
+              : undefined,
           markup:
             openaiOptions.markup != null
-              ? await markupToBlob(openaiOptions.markup, abortSignal)
+              ? await markupToBlob(
+                  openaiOptions.markup,
+                  abortSignal,
+                  this.config.downloadFetch ?? this.config.fetch,
+                )
               : undefined,
           n,
           size,
@@ -175,6 +200,8 @@ export class OpenAIImageModel implements ImageModelV4 {
           output_format: openaiOptions.outputFormat,
           output_compression: openaiOptions.outputCompression,
           complexity: openaiOptions.complexity,
+          'svg[model]': openaiOptions.svg?.model,
+          'svg[reasoning][effort]': openaiOptions.svg?.reasoning?.effort,
           input_fidelity: openaiOptions.inputFidelity,
           moderation: openaiOptions.moderation,
           user: openaiOptions.user,
@@ -188,8 +215,16 @@ export class OpenAIImageModel implements ImageModelV4 {
         fetch: this.config.fetch,
       });
 
+      const resolvedMediaType = getImageMediaType(
+        response.output_format ??
+          (openaiOptions.outputFormat === 'svg' ? 'svg' : undefined),
+      );
+
       return {
         images: response.data.map(item => item.b64_json),
+        ...(resolvedMediaType != null
+          ? { mediaTypes: response.data.map(() => resolvedMediaType) }
+          : {}),
         warnings,
         usage:
           response.usage != null
@@ -215,6 +250,7 @@ export class OpenAIImageModel implements ImageModelV4 {
               quality: response.quality ?? undefined,
               background: response.background ?? undefined,
               outputFormat: response.output_format ?? undefined,
+              ...mapSvgUsage(response.svg_usage),
               ...distributeTokenDetails(
                 response.usage?.input_tokens_details,
                 index,
@@ -232,6 +268,14 @@ export class OpenAIImageModel implements ImageModelV4 {
         providerOptions,
         schema: openaiImageModelGenerationOptions,
       })) ?? {};
+
+    if (openaiOptions.outputFormat === 'svg' && n > 1) {
+      throw new InvalidArgumentError({
+        argument: 'n',
+        message:
+          'OpenAI SVG output only supports `n: 1` per request. Set `maxImagesPerCall: 1` in `generateImage` to generate multiple SVGs.',
+      });
+    }
 
     const { value: response, responseHeaders } = await postJsonToApi({
       url: this.config.url({
@@ -251,6 +295,7 @@ export class OpenAIImageModel implements ImageModelV4 {
         output_format: openaiOptions.outputFormat,
         output_compression: openaiOptions.outputCompression,
         complexity: openaiOptions.complexity,
+        svg: openaiOptions.svg,
         frame_count: openaiOptions.frameCount,
         frame_duration_ms: openaiOptions.frameDurationMs,
         user: openaiOptions.user,
@@ -267,8 +312,16 @@ export class OpenAIImageModel implements ImageModelV4 {
       fetch: this.config.fetch,
     });
 
+    const resolvedMediaType = getImageMediaType(
+      response.output_format ??
+        (openaiOptions.outputFormat === 'svg' ? 'svg' : undefined),
+    );
+
     return {
       images: response.data.map(item => item.b64_json),
+      ...(resolvedMediaType != null
+        ? { mediaTypes: response.data.map(() => resolvedMediaType) }
+        : {}),
       warnings,
       usage:
         response.usage != null
@@ -294,6 +347,7 @@ export class OpenAIImageModel implements ImageModelV4 {
             quality: response.quality ?? undefined,
             background: response.background ?? undefined,
             outputFormat: response.output_format ?? undefined,
+            ...mapSvgUsage(response.svg_usage),
             ...distributeTokenDetails(
               response.usage?.input_tokens_details,
               index,
@@ -303,6 +357,60 @@ export class OpenAIImageModel implements ImageModelV4 {
         },
       },
     };
+  }
+}
+
+function mapSvgUsage(
+  svgUsage:
+    | {
+        model?: string | null;
+        input_tokens?: number | null;
+        output_tokens?: number | null;
+        reasoning_tokens?: number | null;
+        total_tokens?: number | null;
+      }
+    | null
+    | undefined,
+) {
+  if (svgUsage == null) {
+    return {};
+  }
+
+  return {
+    svgUsage: {
+      ...(svgUsage.model != null ? { model: svgUsage.model } : {}),
+      ...(svgUsage.input_tokens != null
+        ? { inputTokens: svgUsage.input_tokens }
+        : {}),
+      ...(svgUsage.output_tokens != null
+        ? { outputTokens: svgUsage.output_tokens }
+        : {}),
+      ...(svgUsage.reasoning_tokens != null
+        ? { reasoningTokens: svgUsage.reasoning_tokens }
+        : {}),
+      ...(svgUsage.total_tokens != null
+        ? { totalTokens: svgUsage.total_tokens }
+        : {}),
+    },
+  };
+}
+
+function getImageMediaType(
+  outputFormat: string | null | undefined,
+): string | undefined {
+  switch (outputFormat) {
+    case 'png':
+      return 'image/png';
+    case 'jpeg':
+      return 'image/jpeg';
+    case 'webp':
+      return 'image/webp';
+    case 'gif':
+      return 'image/gif';
+    case 'svg':
+      return 'image/svg+xml';
+    default:
+      return undefined;
   }
 }
 
@@ -353,6 +461,10 @@ type OpenAIImageEditInput = {
   output_format?: OpenAIImageModelEditOptions['outputFormat'];
   output_compression?: OpenAIImageModelEditOptions['outputCompression'];
   complexity?: OpenAIImageModelEditOptions['complexity'];
+  'svg[model]'?: string;
+  'svg[reasoning][effort]'?: NonNullable<
+    NonNullable<OpenAIImageModelEditOptions['svg']>['reasoning']
+  >['effort'];
   input_fidelity?: OpenAIImageModelEditOptions['inputFidelity'];
   moderation?: OpenAIImageModelEditOptions['moderation'];
   user?: OpenAIImageModelEditOptions['user'];
@@ -362,11 +474,12 @@ type OpenAIImageEditInput = {
 async function markupToBlob(
   markup: string,
   abortSignal: AbortSignal | undefined,
+  fetch: FetchFunction | undefined,
 ): Promise<Blob> {
   const dataUrl = /^data:([^;,]*)(;base64)?,(.*)$/s.exec(markup);
 
   if (dataUrl == null) {
-    return downloadBlob(markup, { abortSignal });
+    return downloadBlob(markup, { abortSignal, fetch });
   }
 
   if (dataUrl[2] == null) {
@@ -376,7 +489,7 @@ async function markupToBlob(
     });
   }
 
-  return new Blob([convertBase64ToUint8Array(dataUrl[3]) as BlobPart], {
+  return new Blob([convertBase64ToUint8Array(dataUrl[3])], {
     type: dataUrl[1] || 'image/png',
   });
 }
@@ -384,11 +497,12 @@ async function markupToBlob(
 async function fileToBlob(
   file: ImageModelV4File | undefined,
   abortSignal: AbortSignal | undefined,
+  fetch: FetchFunction | undefined,
 ): Promise<Blob | undefined> {
   if (!file) return undefined;
 
   if (file.type === 'url') {
-    return downloadBlob(file.url, { abortSignal });
+    return downloadBlob(file.url, { abortSignal, fetch });
   }
 
   const data =

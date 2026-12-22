@@ -2,8 +2,7 @@
 
 Gate an AI SDK agent's checkout on a ProveCart conformity check:
 the agent builds a cart from the customer's instructions, the
-check compares the cart to the signed mandate, and payment may
-proceed only on a MATCH verdict. BLOCK returns machine-readable
+check compares the cart to the signed mandate, and a signed MATCH is validated against the exact current cart before a host uses it as a payment precondition. BLOCK returns machine-readable
 corrections (Agent Correction Format) the agent can apply and
 resubmit; REVIEW escalates to the buyer.
 
@@ -31,8 +30,7 @@ The optional SDK demo also needs `OPENAI_API_KEY` and may incur model-provider c
 npx tsx check-cart-before-payment.ts --model
 ```
 
-ProveCart returns a verdict and a sealed evidence record. An unknown mandate,
-unverifiable correction, or unavailable verification must halt checkout.
+ProveCart returns a verdict and a sealed evidence record. An unknown mandate, unresolved charges, unverifiable correction, missing or expired signed verdict, or unavailable verification must halt checkout. The host must keep transaction authorization and payment control, independently approve the exact current cart, and revalidate a signed verdict immediately before any payment. This demonstration performs no payment operations.
 The example binds the tool to the customer's mandate and forwards the actual cart currency and previous record ID.
 
 Published by ProveCart, a verification service for agent commerce

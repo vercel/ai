@@ -2,11 +2,10 @@ import { aiSdkCodingPiHarnessAgent } from '@/agent/harness/pi/ai-sdk-coding-agen
 import { getHarnessE2EErrorMessage } from '@/util/harness-ui-stream';
 import {
   detachAndPersist,
-  resumeOrCreateSession,
+  resumeOrCreateV2Session,
 } from '@/util/harness-resume-store';
 import {
   convertToModelMessages,
-  createUIMessageStream,
   createUIMessageStreamResponse,
   toUIMessageStream,
   type UIMessage,
@@ -24,28 +23,27 @@ export async function POST(request: Request) {
   const chatId = body.id;
   const messages = await convertToModelMessages(body.messages);
 
+  const { session } = await resumeOrCreateV2Session({
+    agent: aiSdkCodingPiHarnessAgent,
+    chatId,
+  });
+
+  const result = await aiSdkCodingPiHarnessAgent.stream({
+    session,
+    messages,
+  });
+
   return createUIMessageStreamResponse({
-    stream: createUIMessageStream({
-      execute: async ({ writer }) => {
-        const { session } = await resumeOrCreateSession({
+    stream: toUIMessageStream({
+      stream: result.stream,
+      onError: getHarnessE2EErrorMessage,
+      originalMessages: body.messages,
+      onEnd: () =>
+        detachAndPersist({
           agent: aiSdkCodingPiHarnessAgent,
           chatId,
-        });
-
-        const result = await aiSdkCodingPiHarnessAgent.stream({
           session,
-          messages,
-        });
-
-        writer.merge(
-          toUIMessageStream({
-            stream: result.stream,
-            onError: getHarnessE2EErrorMessage,
-            onFinish: () => detachAndPersist({ chatId, session }),
-          }),
-        );
-      },
-      onError: getHarnessE2EErrorMessage,
+        }),
     }),
   });
 }

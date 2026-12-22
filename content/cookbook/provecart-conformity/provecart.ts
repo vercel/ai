@@ -3,7 +3,8 @@
  *
  * Implements the consumer rules of the Agent Correction Format
  * (ACF v0.2, com.provecart.conformity):
- *   MATCH            -> proceed to payment.
+ *   MATCH            -> validate the signed verdict against the current cart;
+ *                       then return a precheck outcome for the host.
  *   BLOCK + fixes    -> apply ONLY repairs that bring the cart INTO
  *                       the buyer's existing authorization, resubmit
  *                       as a new check carrying previous_record_id,
@@ -32,6 +33,7 @@ export interface CartItem {
 export interface VerifyResponse {
   verdict: "MATCH" | "REVIEW" | "BLOCK" | string;
   record_id?: string;
+  verdict_token?: string;
   max_attempts?: number;
   corrections?: Array<{ action?: string; [k: string]: unknown }>;
   [k: string]: unknown;
@@ -91,18 +93,35 @@ export async function createMandate(
   return { ...instructions, id: registered.id };
 }
 
-export async function verifyCart(
-  apiKey: string,
-  args: {
-    mandate_id: string;
-    merchant: { name: string; domain: string };
-    items: CartItem[];
-    total_price: number;
-    currency: string;
-    previous_record_id?: string;
-  },
-): Promise<VerifyResponse> {
-  return post("/verify", apiKey, { ...args, cart_changed: Boolean(args.previous_record_id) });
+export interface CartSubject {
+  mandate_id: string;
+  merchant: { name: string; domain: string };
+  items: CartItem[];
+  total_price: number;
+  currency: string;
+  tax: number;
+  shipping: number;
+  fees: number;
+  charges_complete: boolean;
+  previous_record_id?: string;
+  cart_changed: boolean;
+}
+
+export async function verifyCart(apiKey: string, subject: CartSubject): Promise<VerifyResponse> {
+  return post("/verify", apiKey, subject);
+}
+
+// A textual MATCH alone is insufficient. Bind the signed verdict to the
+// exact current cart. The host must repeat this check if the cart changes.
+export async function validateCartVerdict(
+  apiKey: string, subject: CartSubject, response: VerifyResponse,
+): Promise<boolean> {
+  if (response.verdict !== "MATCH" || !response.record_id || !response.verdict_token) return false;
+  const gate = await post("/verdicts/validate", apiKey, {
+    kind: "cart", record_id: response.record_id,
+    verdict_token: response.verdict_token, subject,
+  });
+  return gate?.permit === true;
 }
 
 export type Route =
@@ -110,8 +129,13 @@ export type Route =
   | { decision: "fix"; corrections: NonNullable<VerifyResponse["corrections"]>; record_id?: string; max_attempts?: number }
   | { decision: "escalate"; reason: string; record_id?: string };
 
-export function routeVerdict(r: VerifyResponse, mandate: SignedMandate): Route {
-  if (r.verdict === "MATCH") return { decision: "proceed", record_id: r.record_id };
+export function routeVerdict(r: VerifyResponse, mandate: SignedMandate, signedGatePermitted = false): Route {
+  if (r.verdict === "MATCH") {
+    if (r.record_id && r.verdict_token && signedGatePermitted) {
+      return { decision: "proceed", record_id: r.record_id };
+    }
+    return { decision: "escalate", reason: "Signed verdict could not be validated for the current cart", record_id: r.record_id };
+  }
   if (r.verdict === "BLOCK") {
     const c = r.corrections ?? [];
     if (c.length > 0 && c.every((x) => correctionAuthorized(x, mandate))) {

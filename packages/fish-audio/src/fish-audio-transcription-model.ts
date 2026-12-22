@@ -1,3 +1,4 @@
+import { getFishAudioTranscriptionModelEntry } from './fish-audio-model-catalog';
 import type { SharedV4Warning, TranscriptionModelV4 } from '@ai-sdk/provider';
 import {
   resolve,
@@ -85,7 +86,11 @@ export class FishAudioTranscriptionModel implements TranscriptionModelV4 {
     // let callers opt back out.
     formData.append(
       'ignore_timestamps',
-      String(fishAudioOptions?.ignoreTimestamps ?? false),
+      String(
+        fishAudioOptions?.ignoreTimestamps ??
+          getFishAudioTranscriptionModelEntry(this.modelId).requestConfig
+            .transcription.ignoreTimestamps,
+      ),
     );
 
     return { formData, warnings };
@@ -103,8 +108,11 @@ export class FishAudioTranscriptionModel implements TranscriptionModelV4 {
       rawValue: rawResponse,
     } = await postFormDataToApi({
       url: this.config.url({ path: '/v1/asr', modelId: this.modelId }),
+      // Fish Audio selects the ASR model with a `model` HTTP header and serves
+      // `transcribe-1` when the header is missing or not an exact match.
       headers: combineHeaders(
         await resolve(this.config.headers),
+        { model: this.modelId },
         options.headers,
       ),
       formData,

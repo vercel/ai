@@ -1,12 +1,17 @@
+import { getAmazonBedrockMantleRoute } from '../amazon-bedrock-model-catalog';
+import type { OpenAILanguageModelResponsesOptions } from '@ai-sdk/openai';
 import {
   OpenAIChatLanguageModel,
   OpenAIResponsesLanguageModel,
+  type OpenAILanguageModelChatOptions,
+  type OpenAIModelProviderOptions,
 } from '@ai-sdk/openai/internal';
 import {
   InvalidArgumentError,
   NoSuchModelError,
   type LanguageModelV4,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   isValidHostnamePart,
@@ -28,29 +33,54 @@ import type {
 } from './bedrock-mantle-options';
 import { VERSION } from '../version';
 
+type BedrockMantleTypedLanguageModel<
+  OPTIONS,
+  MODEL_ID extends string = string,
+> = WithProviderOptions<
+  LanguageModelV4,
+  { openai?: OpenAIModelProviderOptions<OPTIONS, MODEL_ID> }
+>;
+
 export interface BedrockMantleProvider extends ProviderV4 {
   /**
    * Creates a model for text generation using the Chat Completions API.
    * Chat Completions has the broadest model support on Mantle.
    */
-  (modelId: BedrockMantleChatModelId): LanguageModelV4;
+  <MODEL_ID extends BedrockMantleChatModelId>(
+    modelId: MODEL_ID,
+  ): BedrockMantleTypedLanguageModel<OpenAILanguageModelChatOptions, MODEL_ID>;
+  (
+    modelId: BedrockMantleChatModelId,
+  ): BedrockMantleTypedLanguageModel<OpenAILanguageModelChatOptions>;
 
   /**
    * Creates a model for text generation using the Chat Completions API.
    */
-  languageModel(modelId: BedrockMantleChatModelId): LanguageModelV4;
+  languageModel<MODEL_ID extends BedrockMantleChatModelId>(
+    modelId: MODEL_ID,
+  ): BedrockMantleTypedLanguageModel<OpenAILanguageModelChatOptions, MODEL_ID>;
+  languageModel(
+    modelId: BedrockMantleChatModelId,
+  ): BedrockMantleTypedLanguageModel<OpenAILanguageModelChatOptions>;
 
   /**
    * Creates a model for text generation using the Chat Completions API.
    */
-  chat(modelId: BedrockMantleChatModelId): LanguageModelV4;
+  chat<MODEL_ID extends BedrockMantleChatModelId>(
+    modelId: MODEL_ID,
+  ): BedrockMantleTypedLanguageModel<OpenAILanguageModelChatOptions, MODEL_ID>;
 
   /**
    * Creates a model for text generation using the Responses API.
    * Not all Mantle models support this API. Notably, gpt-oss-safeguard models
    * are Chat-only.
    */
-  responses(modelId: BedrockMantleResponsesModelId): LanguageModelV4;
+  responses<MODEL_ID extends BedrockMantleResponsesModelId>(
+    modelId: MODEL_ID,
+  ): BedrockMantleTypedLanguageModel<
+    OpenAILanguageModelResponsesOptions,
+    MODEL_ID
+  >;
 
   /**
    * @deprecated Mantle does not support embedding models.
@@ -242,12 +272,7 @@ export function createBedrockMantle(
       });
     }
 
-    return `https://bedrock-mantle.${region}.api.aws/${
-      // Mantle serves these models under its separate OpenAI route.
-      /^(?:openai\.gpt-(?!oss-)|google\.gemma-4|xai\.)/.test(modelId)
-        ? 'openai/v1'
-        : 'v1'
-    }`;
+    return `https://bedrock-mantle.${region}.api.aws/${getAmazonBedrockMantleRoute(modelId)}`;
   };
 
   const getHeaders = (): Record<string, string | undefined> =>
@@ -299,7 +324,7 @@ export function createBedrockMantle(
     throw new NoSuchModelError({ modelId, modelType: 'imageModel' });
   };
 
-  return provider as BedrockMantleProvider;
+  return provider;
 }
 
 /**

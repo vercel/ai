@@ -380,6 +380,107 @@ describe('chat', () => {
       ).toMatchInlineSnapshot(`"v1"`);
     });
 
+    it('should accept options under the azure key', async () => {
+      prepareJsonResponse();
+
+      await provider.chat('test-deployment').doGenerate({
+        prompt: TEST_PROMPT,
+        providerOptions: { azure: { user: 'azure-user' } },
+      });
+
+      expect(await server.calls[0].requestBodyJson).toMatchObject({
+        user: 'azure-user',
+      });
+    });
+
+    it('should accept prompt cache breakpoints under the azure key', async () => {
+      prepareJsonResponse();
+
+      await provider.chat('test-deployment').doGenerate({
+        prompt: [
+          {
+            role: 'system',
+            content: 'Instructions',
+            providerOptions: {
+              azure: { promptCacheBreakpoint: { mode: 'explicit' } },
+            },
+          },
+          ...TEST_PROMPT,
+        ],
+      });
+
+      expect((await server.calls[0].requestBodyJson).messages).toEqual([
+        {
+          role: 'system',
+          content: [
+            {
+              type: 'text',
+              text: 'Instructions',
+              prompt_cache_breakpoint: { mode: 'explicit' },
+            },
+          ],
+        },
+        { role: 'user', content: 'Hello' },
+      ]);
+    });
+
+    it('should accept imageDetail under the azure key', async () => {
+      prepareJsonResponse();
+
+      await provider.chat('test-deployment').doGenerate({
+        prompt: [
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'file',
+                mediaType: 'image/png',
+                data: {
+                  type: 'url',
+                  url: new URL('https://example.com/a.png'),
+                },
+                providerOptions: {
+                  azure: { imageDetail: 'low' },
+                },
+              },
+            ],
+          },
+        ],
+      });
+
+      expect((await server.calls[0].requestBodyJson).messages).toEqual([
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'image_url',
+              image_url: {
+                url: 'https://example.com/a.png',
+                detail: 'low',
+              },
+            },
+          ],
+        },
+      ]);
+    });
+
+    it('should merge openai and azure options, preferring azure', async () => {
+      prepareJsonResponse();
+
+      await provider.chat('test-deployment').doGenerate({
+        prompt: TEST_PROMPT,
+        providerOptions: {
+          openai: { user: 'openai-user', logitBias: { 50256: -100 } },
+          azure: { user: 'azure-user' },
+        },
+      });
+
+      expect(await server.calls[0].requestBodyJson).toMatchObject({
+        user: 'azure-user',
+        logit_bias: { 50256: -100 },
+      });
+    });
+
     it('should set the correct modified api version', async () => {
       prepareJsonResponse();
 
@@ -1604,6 +1705,75 @@ describe('responses', () => {
       `);
 
       expect(warnings).toMatchInlineSnapshot(`[]`);
+    });
+
+    it('should accept prompt cache breakpoints under the openai key', async () => {
+      prepareJsonFixtureResponse('azure-text.1');
+
+      await provider.responses('test-deployment').doGenerate({
+        prompt: [
+          {
+            role: 'system',
+            content: 'Instructions',
+            providerOptions: {
+              openai: { promptCacheBreakpoint: { mode: 'explicit' } },
+            },
+          },
+          ...TEST_PROMPT,
+        ],
+      });
+
+      expect((await server.calls[0].requestBodyJson).input).toEqual([
+        {
+          role: 'system',
+          content: [
+            {
+              type: 'input_text',
+              text: 'Instructions',
+              prompt_cache_breakpoint: { mode: 'explicit' },
+            },
+          ],
+        },
+        { role: 'user', content: [{ type: 'input_text', text: 'Hello' }] },
+      ]);
+    });
+
+    it('should accept imageDetail under the openai key', async () => {
+      prepareJsonFixtureResponse('azure-text.1');
+
+      await provider.responses('test-deployment').doGenerate({
+        prompt: [
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'file',
+                mediaType: 'image/png',
+                data: {
+                  type: 'url',
+                  url: new URL('https://example.com/a.png'),
+                },
+                providerOptions: {
+                  openai: { imageDetail: 'low' },
+                },
+              },
+            ],
+          },
+        ],
+      });
+
+      expect((await server.calls[0].requestBodyJson).input).toEqual([
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'input_image',
+              image_url: 'https://example.com/a.png',
+              detail: 'low',
+            },
+          ],
+        },
+      ]);
     });
 
     it('should forward include provider options to request body', async () => {

@@ -34,7 +34,7 @@ test("tool refuses other mandate IDs and forwards the actual currency and prior 
   };
   try {
     const bound = makeCheckCartBeforePayment("offline-test-key", mandate);
-    const args = { mandateId: "unknown", merchant: { name: "Test", domain: "example.com" }, items: [], totalPrice: 100, currency: "EUR", previousRecordId: "prior" };
+    const args = { mandateId: "unknown", merchant: { name: "Test", domain: "example.com" }, items: [], totalPrice: 100, currency: "EUR", tax: 0, shipping: 0, fees: 0, chargesComplete: true, previousRecordId: "prior" };
     const options = { toolCallId: "test-call", messages: [], abortSignal: undefined, context: {} };
     assert.deepEqual(await bound.execute!(args, options), {
       decision: "escalate", reason: "No matching signed mandate",
@@ -49,5 +49,44 @@ test("tool refuses other mandate IDs and forwards the actual currency and prior 
     assert.equal(requests[0].cart_changed, true);
   } finally {
     globalThis.fetch = original;
+  }
+});
+
+
+test("MATCH requires a signed gate for the exact cart and unknown charges stop", async () => {
+  const original = globalThis.fetch;
+  const calls: Array<{url: string; body: Record<string, unknown>}> = [];
+  let signed = true;
+  let permitted = false;
+  const result = { verdict: "MATCH", record_id: "r-1", verdict_token: "synthetic-token" };
+  globalThis.fetch = async (url, init) => {
+    calls.push({url: String(url), body: JSON.parse(String(init?.body))});
+    return String(url).endsWith("/verify")
+      ? Response.json(signed ? result : { verdict: "MATCH", record_id: "r-1" })
+      : Response.json({permit: permitted});
+  };
+  try {
+    const bound = makeCheckCartBeforePayment("offline-test-key", mandate);
+    const args = {mandateId: mandate.id, merchant: {name: "Test", domain: "example.com"},
+      items: [{name:"washing machine",quantity:1,unit_price:100}], totalPrice:105, currency:"USD",
+      tax:5,shipping:0,fees:0,chargesComplete:true};
+    const options = {toolCallId:"test",messages:[],abortSignal:undefined,context:{}};
+    assert.deepEqual(await bound.execute!({...args,chargesComplete:false}, options), {decision:"escalate",reason:"Mandatory checkout charges are not established"});
+    assert.equal(calls.length,0);
+    signed = false;
+    assert.deepEqual(await bound.execute!(args, options), {decision:"escalate",reason:"Signed verdict could not be validated for the current cart",record_id:"r-1"});
+    assert.equal(calls.length,1);
+    signed = true;
+    assert.deepEqual(await bound.execute!(args, options), {decision:"escalate",reason:"Signed verdict could not be validated for the current cart",record_id:"r-1"});
+    assert.equal(calls.length,3);
+    assert.deepEqual(calls[2].body.subject,calls[1].body);
+    assert.equal(calls[2].body.verdict_token,"synthetic-token");
+    permitted = true;
+    assert.deepEqual(await bound.execute!(args, options), {decision:"proceed",record_id:"r-1"});
+    assert.equal(calls.length,5);
+    assert.deepEqual(calls[4].body.subject,calls[3].body);
+    assert.equal(routeVerdict(result, mandate).decision,"escalate");
+  } finally {
+    globalThis.fetch=original;
   }
 });

@@ -1,7 +1,7 @@
 /**
  * Example: a shopping agent whose checkout is gated by ProveCart.
  *
- * The agent may only capture payment when the check returns MATCH.
+ * The host retains payment authority and must validate the signed MATCH.
  * A BLOCK with in-authorization corrections loops back through the
  * agent's cart builder; anything else escalates to the buyer.
  *
@@ -10,7 +10,7 @@
 import { generateText, isStepCount, tool } from "ai";
 import { openai } from "@ai-sdk/openai";
 import { z } from "zod";
-import { createMandate, routeVerdict, verifyCart, type SignedMandate } from "./provecart";
+import { createMandate, routeVerdict, verifyCart, validateCartVerdict, type CartSubject, type SignedMandate } from "./provecart";
 
 export function makeCheckCartBeforePayment(apiKey: string, mandate: SignedMandate) {
   return tool({
@@ -25,21 +25,35 @@ export function makeCheckCartBeforePayment(apiKey: string, mandate: SignedMandat
         name: z.string(), quantity: z.number().int().positive(), unit_price: z.number().nonnegative(),
         brand: z.string().optional(), category: z.string().optional(), variant: z.string().optional(),
       })),
-      totalPrice: z.number(),
+      totalPrice: z.number().nonnegative(),
+      tax: z.number().nonnegative(),
+      shipping: z.number().nonnegative(),
+      fees: z.number().nonnegative(),
+      chargesComplete: z.boolean().describe("True only when all mandatory charges and the all-in checkout total are established"),
       currency: z.string().describe("Currency of the proposed cart"),
       previousRecordId: z.string().min(1).optional().describe(
         "Record ID returned by the preceding blocked verification when retrying a corrected cart",
       ),
     }),
-    execute: async ({ mandateId, merchant, items, totalPrice, currency, previousRecordId }) => {
+    execute: async ({ mandateId, merchant, items, totalPrice, currency, tax, shipping, fees, chargesComplete, previousRecordId }) => {
       if (mandateId !== mandate.id) {
         return { decision: "escalate" as const, reason: "No matching signed mandate" };
       }
-      const res = await verifyCart(apiKey, {
+      if (!chargesComplete) {
+        return { decision: "escalate" as const, reason: "Mandatory checkout charges are not established" };
+      }
+      const subject: CartSubject = {
         mandate_id: mandateId, merchant, items, total_price: totalPrice, currency,
-        previous_record_id: previousRecordId,
-      });
-      return routeVerdict(res, mandate);
+        tax, shipping, fees, charges_complete: chargesComplete,
+        previous_record_id: previousRecordId, cart_changed: Boolean(previousRecordId),
+      };
+      try {
+        const res = await verifyCart(apiKey, subject);
+        const permit = await validateCartVerdict(apiKey, subject, res);
+        return routeVerdict(res, mandate, permit);
+      } catch {
+        return { decision: "escalate" as const, reason: "Verification or signed verdict validation unavailable" };
+      }
     },
   });
 }
@@ -69,13 +83,15 @@ async function main() {
     // Bound the number of steps; this example does not capture any payment.
     stopWhen: isStepCount(4),
     prompt:
-      `Buy the LG washing machine for mandate ${mandate.id} at ` +
-      `Benchmark Shop (shop.example.com); keep the total under ` +
-      `$985.21. Before paying, call checkCartBeforePayment. Only ` +
+      `Synthetic verification only: mandate ${mandate.id} approves one LG washing machine under $985.21 USD. ` +
+      `The fictional Benchmark Shop (shop.example.com) cart has one LG washing machine, brand LG, ` +
+      `category appliances, unit price $900, tax $45, shipping $15, fees $0, total $960 USD, all mandatory charges confirmed. ` +
+      `Call checkCartBeforePayment using exactly those supplied facts. Only ` +
       `report the cart as verified if it returns "proceed"; if it returns "fix", ` +
       `say which corrections it named; if "escalate", say the buyer ` +
       `must decide. Supply the actual cart currency, and if you resubmit a corrected cart, pass the previous record ID ` +
-      `and respect the returned retry budget. This example never captures payment.`,
+      `and respect the returned retry budget. Do not invent missing charges or buyer approval. ` +
+      `This example never captures payment. A verified result is only an input to the host's authorization.`,
   });
   console.log(text);
 }

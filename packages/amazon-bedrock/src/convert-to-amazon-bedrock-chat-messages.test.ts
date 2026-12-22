@@ -1,3 +1,4 @@
+import type { SharedV4Warning } from '@ai-sdk/provider';
 import type { AmazonBedrockReasoningMetadata } from './amazon-bedrock-chat-language-model';
 import { convertToAmazonBedrockChatMessages } from './convert-to-amazon-bedrock-chat-messages';
 import { describe, it, expect } from 'vitest';
@@ -475,6 +476,61 @@ describe('user messages', () => {
       'a'.repeat(200),
       'document-2',
       'report (final) [v2]draft',
+    ]);
+  });
+
+  it('keeps both tool results before a text attachment in the merged Converse message', async () => {
+    const ids = ['tooluse_A', 'tooluse_B'];
+    const { messages } = await convertToAmazonBedrockChatMessages([
+      {
+        role: 'assistant',
+        content: ids.map(toolCallId => ({
+          type: 'tool-call' as const,
+          toolCallId,
+          toolName: 'lookup',
+          input: {},
+        })),
+      },
+      {
+        role: 'tool',
+        content: ids.map(toolCallId => ({
+          type: 'tool-result' as const,
+          toolCallId,
+          toolName: 'lookup',
+          output: { type: 'json' as const, value: { ok: true } },
+        })),
+      },
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: 'Add a quote step' },
+          {
+            type: 'file',
+            data: { type: 'text', text: 'Quote' },
+            mediaType: 'text/plain',
+            filename: 'template.html',
+          },
+        ],
+      },
+    ]);
+
+    expect(messages).toMatchObject([
+      { role: 'assistant' },
+      {
+        role: 'user',
+        content: [
+          { toolResult: { toolUseId: 'tooluse_A' } },
+          { toolResult: { toolUseId: 'tooluse_B' } },
+          { text: 'Add a quote step' },
+          {
+            document: {
+              format: 'txt',
+              name: 'template',
+              source: { bytes: 'UXVvdGU=' },
+            },
+          },
+        ],
+      },
     ]);
   });
 
@@ -1494,6 +1550,43 @@ describe('assistant messages', () => {
       ],
       system: [],
     });
+  });
+
+  it('should warn when it removes an assistant custom part', async () => {
+    const warnings: SharedV4Warning[] = [];
+    const result = await convertToAmazonBedrockChatMessages(
+      [
+        { role: 'system', content: 'You are a helpful assistant.' },
+        {
+          role: 'assistant',
+          content: [
+            {
+              type: 'custom',
+              kind: 'openai.compaction',
+              providerOptions: {
+                openai: { itemId: 'cmp_1', encryptedContent: 'opaque' },
+              },
+            },
+          ],
+        },
+        { role: 'user', content: [{ type: 'text', text: 'Continue' }] },
+      ],
+      false,
+      warnings,
+    );
+
+    expect(result).toEqual({
+      system: [{ text: 'You are a helpful assistant.' }],
+      messages: [{ role: 'user', content: [{ text: 'Continue' }] }],
+    });
+    expect(warnings).toEqual([
+      {
+        type: 'unsupported',
+        feature: "custom content part 'openai.compaction'",
+        details:
+          "Amazon Bedrock cannot replay custom content of kind 'openai.compaction'. It was removed from the assistant message.",
+      },
+    ]);
   });
 
   it('should properly convert reasoning content type', async () => {

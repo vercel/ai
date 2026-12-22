@@ -8,6 +8,7 @@ import {
 import {
   asArray,
   createIdGenerator,
+  delay,
   DelayedPromise,
   filterNullable,
   isAbortError,
@@ -18,22 +19,25 @@ import {
   type InferToolSetContext,
   type ModelMessage,
   type ProviderOptions,
-  type ToolApprovalResponse,
   type ToolContent,
   type ToolSet,
+  type ToolResultPart,
   type UserModelMessage,
 } from '@ai-sdk/provider-utils';
 import type { ServerResponse } from 'node:http';
-import { NoOutputGeneratedError, ToolChoiceViolationError } from '../error';
-import { logWarnings } from '../logger/log-warnings';
+import {
+  NoOutputGeneratedError,
+  StreamProviderError,
+  ToolChoiceViolationError,
+} from '../error';
+import { createLogWarnings } from '../logger/create-log-warnings';
+import type { LogWarningsFunction } from '../logger/log-warnings';
 import { resolveLanguageModel } from '../model/resolve-model';
 import { cloneModelMessages } from '../prompt/clone-model-message';
 import { createToolModelOutput } from '../prompt/create-tool-model-output';
 import type { LanguageModelCallOptions } from '../prompt/language-model-call-options';
 import { prepareLanguageModelCallOptions } from '../prompt/prepare-language-model-call-options';
-import { prepareToolChoice } from '../prompt/prepare-tool-choice';
-import { prepareTools } from '../prompt/prepare-tools';
-import type { Prompt } from '../prompt/prompt';
+import type { Instructions, Prompt } from '../prompt/prompt';
 import {
   getChunkTimeoutMs,
   getFirstChunkTimeoutMs,
@@ -47,17 +51,18 @@ import { wrapGatewayError } from '../prompt/wrap-gateway-error';
 import type { TelemetryDispatcher } from '../telemetry/telemetry';
 import type { TelemetryOptions } from '../telemetry/telemetry-options';
 import { getGlobalTelemetryIntegrations } from '../telemetry/telemetry-registry';
+import type { TracingChannelContext } from '../telemetry/tracing-channel-publisher';
 import { createTextStreamResponse } from '../text-stream/create-text-stream-response';
 import { pipeTextStreamToResponse } from '../text-stream/pipe-text-stream-to-response';
 import { toTextStream } from '../text-stream/to-text-stream';
 import type { LanguageModelRequestMetadata } from '../types';
+import type { LanguageModelProviderOptionsInput } from '../types/language-model-provider-options';
 import type {
   CallWarning,
   FinishReason,
   LanguageModel,
   ToolChoice,
 } from '../types/language-model';
-import type { Citation } from '../types/citation';
 import type { ProviderMetadata } from '../types/provider-metadata';
 import {
   addLanguageModelUsage,
@@ -77,7 +82,6 @@ import {
 } from '../util/async-iterable-stream';
 import type { Callback } from '../util/callback';
 import { consumeStream } from '../util/consume-stream';
-import { createIdMap } from '../util/create-id-map';
 import { createStitchableStream } from '../util/create-stitchable-stream';
 import type { DownloadFunction } from '../util/download/download-function';
 import { getOwn } from '../util/get-own';
@@ -86,21 +90,25 @@ import { mergeObjects } from '../util/merge-objects';
 import { notify } from '../util/notify';
 import { now as originalNow } from '../util/now';
 import { prepareRetries } from '../util/prepare-retries';
+import {
+  DEFAULT_INITIAL_RETRY_DELAY_IN_MS,
+  DEFAULT_RETRY_BACKOFF_FACTOR,
+  getRetryDelayInMs,
+  isRetryableError,
+} from '../util/retry-with-exponential-backoff';
 import { setAbortTimeout } from '../util/set-abort-timeout';
 import type { ActiveTools } from './active-tools';
 import { collectToolApprovals } from './collect-tool-approvals';
-import type { ContentPart } from './content-part';
 import {
   executeToolsFromStream,
   type ExecuteToolsStreamPart,
 } from './execute-tools-from-stream';
 import { isOutputChunk } from './is-output-chunk';
-import { createToolSearchState } from '../tool-search/prepare-tool-search';
+import type { ToolApprovalResponseOutput } from './tool-approval-response-output';
+import { AsyncToolExecution } from './async-tool-execution';
+import { updatePendingDeferredToolCalls } from './execute-tools';
 import { executeToolCall } from './execute-tool-call';
-import {
-  filterActiveTools,
-  type ActiveToolSubset,
-} from './filter-active-tools';
+import { createStepToolPreparer } from './prepare-step-tools';
 import type {
   GenerateTextAbortEvent,
   GenerateTextEndEvent,
@@ -117,6 +125,12 @@ import type {
   OnLanguageModelCallStartCallback,
 } from './language-model-events';
 import { text, type Output } from './output';
+import {
+  arrayRetryStarts,
+  createArrayOutputChunk,
+  createArrayStreamParser,
+  type ArrayOutputSnapshot,
+} from '../util/array-output-stream';
 import {
   createSingleConsumerStreamTextResult,
   type StreamTextSingleConsumerResult,
@@ -136,17 +150,14 @@ import {
   type StepResult,
   type StepResultPerformance,
 } from './step-result';
+import { startSteeringRun, type Steering, type SteeringRun } from './steering';
+import { decideNextStep, type StoppedBy } from './stopped-by';
 import {
-  startSteeringRun,
-  type Steering,
-  type SteeringNotDeliveredReason,
-  type SteeringRun,
-} from './steering';
-import {
+  mayStopAfterStep,
   isStepCount,
-  isStopConditionMet,
   type StopCondition,
 } from './stop-condition';
+import { createStreamContentAccumulator } from './stream-content-accumulator';
 import {
   streamLanguageModelCall,
   type LanguageModelStreamPart,
@@ -166,8 +177,6 @@ import { toResponseMessages } from './to-response-messages';
 import type { ToolApprovalConfiguration } from './tool-approval-configuration';
 import {
   appendToolCallerMessages,
-  prepareToolsForToolCallers,
-  resolveToolCallerConfiguration,
   type Experimental_ToolCallers,
 } from './tool-caller-configuration';
 import type { TypedToolCall } from './tool-call';
@@ -204,6 +213,27 @@ const originalGenerateCallId = createIdGenerator({
   prefix: 'call',
   size: 24,
 });
+
+/**
+ * Stream parts that may already have reached the consumer without showing any
+ * model output: attempt metadata, keep-alive pings, and raw provider chunks.
+ * Every other part means the attempt produced output, so replacing it with a
+ * new attempt would duplicate or dangle parts in consumer streams, structured
+ * results, and callbacks. New part types are treated as output by default.
+ */
+const nonOutputStreamPartTypes = new Set<LanguageModelStreamPart<any>['type']>([
+  'model-call-start',
+  'model-call-response-metadata',
+  'ping',
+  'raw',
+]);
+
+function isRetryableStreamError(error: unknown): boolean {
+  return (
+    isRetryableError(error) ||
+    (StreamProviderError.isInstance(error) && error.isRetryable === true)
+  );
+}
 
 export type StreamTextInclude = {
   /**
@@ -312,7 +342,11 @@ type StreamTextOptions<
   TOOLS extends ToolSet,
   RUNTIME_CONTEXT extends Context,
   OUTPUT extends Output,
-> = Parameters<typeof streamTextInternal<TOOLS, RUNTIME_CONTEXT, OUTPUT>>[0];
+  MODEL extends LanguageModel = LanguageModel,
+  OPTIONS = ProviderOptions,
+> = Parameters<
+  typeof streamTextInternal<TOOLS, RUNTIME_CONTEXT, OUTPUT, MODEL, OPTIONS>
+>[0];
 
 /**
  * Generate a text and call tools for a given prompt using a language model.
@@ -350,8 +384,8 @@ type StreamTextOptions<
  * @param seed - The seed (integer) to use for random sampling.
  * If set and supported by the model, calls will generate deterministic results.
  *
- * @param maxRetries - Maximum number of retries. Set to 0 to disable retries. Default: 2.
- * @param streamRetries - Maximum number of retries for provider errors received after streaming starts. Set to 0 to disable automatic stream retries while allowing `onError` to request retries. Omit to disable all stream retry behavior. Default: 0.
+ * @param maxRetries - Maximum number of retries. Set to 0 to disable retries. It also retries a retryable provider error that the response stream reports before the attempt produced any output. Default: 2.
+ * @param streamRetries - Maximum number of retries for provider errors received after streaming starts and the attempt produced output. Errors before any output are retried through `maxRetries` instead. Set to 0 to disable automatic stream retries while allowing `onError` to request retries. Omit to disable explicit stream retry behavior. Default: 0.
  * @param abortSignal - An optional abort signal that can be used to cancel the call.
  * @param timeout - An optional timeout in milliseconds. The call will be aborted if it takes longer than the specified timeout.
  * @param headers - Additional HTTP headers to be sent with the request. Only applicable for HTTP-based providers.
@@ -378,6 +412,7 @@ type StreamTextOptions<
  * @param onStepEnd - Callback that is called when each step (LLM call) ends, including intermediate steps.
  * @param onStepError - Callback that is called when a step that started fails before it produces a step result, i.e. when the provider call throws or rejects, or when the model stream ends without output. A provider `error` chunk still ends the step with `onStepEnd`, and an abort or timeout ends it with `onAbort`.
  * @param onStepFinish - Deprecated alias for `onStepEnd`.
+ * @param onWarning - Callback that receives the warnings of the call instead of the global warning logger.
  * @param onEnd - Callback that is called when all steps are finished and the response is complete.
  * @param onFinish - Deprecated alias for `onEnd`.
  *
@@ -388,10 +423,13 @@ export function streamText<
   TOOLS extends ToolSet,
   RUNTIME_CONTEXT extends Context = Context,
   OUTPUT extends Output = Output<string, string, never>,
+  MODEL extends LanguageModel = LanguageModel,
+  const OPTIONS extends LanguageModelProviderOptionsInput<MODEL, OPTIONS> =
+    LanguageModelProviderOptionsInput<MODEL, never>,
 >(
-  options: StreamTextOptions<TOOLS, RUNTIME_CONTEXT, OUTPUT>,
+  options: StreamTextOptions<TOOLS, RUNTIME_CONTEXT, OUTPUT, MODEL, OPTIONS>,
 ): StreamTextResult<TOOLS, RUNTIME_CONTEXT, OUTPUT> {
-  return startStreamText<TOOLS, RUNTIME_CONTEXT, OUTPUT>(options);
+  return startStreamText<TOOLS, RUNTIME_CONTEXT, OUTPUT, MODEL>(options);
 }
 
 /**
@@ -402,8 +440,11 @@ export function streamTextLowMemory<
   TOOLS extends ToolSet,
   RUNTIME_CONTEXT extends Context = Context,
   OUTPUT extends Output = Output<string, string, never>,
+  MODEL extends LanguageModel = LanguageModel,
+  const OPTIONS extends LanguageModelProviderOptionsInput<MODEL, OPTIONS> =
+    LanguageModelProviderOptionsInput<MODEL, never>,
 >(
-  options: StreamTextOptions<TOOLS, RUNTIME_CONTEXT, OUTPUT>,
+  options: StreamTextOptions<TOOLS, RUNTIME_CONTEXT, OUTPUT, MODEL, OPTIONS>,
 ): StreamTextSingleConsumerResult<TOOLS, RUNTIME_CONTEXT, OUTPUT> {
   const telemetry = options.telemetry ?? options.experimental_telemetry;
   const integrations =
@@ -423,12 +464,10 @@ export function streamTextLowMemory<
     options.onStepEnd != null ||
     options.onStepFinish != null ||
     options.onAbort != null ||
-    options.onLanguageModelCallEnd != null ||
-    options.experimental_onLanguageModelCallEnd != null ||
     (telemetry?.isEnabled !== false && integrations.length > 0);
 
   return createSingleConsumerStreamTextResult(
-    startStreamText<TOOLS, RUNTIME_CONTEXT, OUTPUT>({
+    startStreamText<TOOLS, RUNTIME_CONTEXT, OUTPUT, MODEL>({
       ...options,
       _internal: {
         ...options._internal,
@@ -442,13 +481,14 @@ function startStreamText<
   TOOLS extends ToolSet,
   RUNTIME_CONTEXT extends Context,
   OUTPUT extends Output,
+  MODEL extends LanguageModel = LanguageModel,
 >(
-  options: StreamTextOptions<TOOLS, RUNTIME_CONTEXT, OUTPUT>,
+  options: StreamTextOptions<TOOLS, RUNTIME_CONTEXT, OUTPUT, MODEL, unknown>,
 ): StreamTextResult<TOOLS, RUNTIME_CONTEXT, OUTPUT> {
   const steeringRun = startSteeringRun(options.experimental_steering);
 
   try {
-    return streamTextInternal<TOOLS, RUNTIME_CONTEXT, OUTPUT>(
+    return streamTextInternal<TOOLS, RUNTIME_CONTEXT, OUTPUT, MODEL>(
       options,
       steeringRun,
     );
@@ -463,6 +503,8 @@ function streamTextInternal<
   TOOLS extends ToolSet,
   RUNTIME_CONTEXT extends Context = Context,
   OUTPUT extends Output = Output<string, string, never>,
+  MODEL extends LanguageModel = LanguageModel,
+  OPTIONS = unknown,
 >(
   {
     model,
@@ -487,7 +529,7 @@ function streamTextInternal<
     experimental_telemetry,
     telemetry = experimental_telemetry,
     prepareStep,
-    providerOptions,
+    providerOptions: providerOptionsInput,
     activeTools,
     toolOrder,
     toolCallConcurrency,
@@ -505,6 +547,7 @@ function streamTextInternal<
     onStepEnd,
     onStepError,
     onStepFinish,
+    onWarning,
     onStart,
     experimental_onStart,
     onStepStart,
@@ -535,7 +578,7 @@ function streamTextInternal<
       /**
        * The language model to use.
        */
-      model: LanguageModel;
+      model: MODEL;
 
       /**
        * The tool choice strategy. Default: 'auto'.
@@ -570,7 +613,7 @@ function streamTextInternal<
        * to the provider from the AI SDK and enable provider-specific
        * functionality that can be fully encapsulated in the provider.
        */
-      providerOptions?: ProviderOptions;
+      providerOptions?: OPTIONS;
 
       /**
        * The sandbox environment that is passed through to tool execution.
@@ -632,8 +675,9 @@ function streamTextInternal<
 
       /**
        * Secret for HMAC-signing tool approval requests. When set, the server
-       * signs each approval request at issuance and verifies the signature when
+       * signs approval requests at issuance and verifies the signature when
        * the approval is replayed, preventing client-forged approvals.
+       * Approval requests for automatically denied tool calls are not signed.
        */
       experimental_toolApprovalSecret?: string | Uint8Array;
 
@@ -678,9 +722,12 @@ function streamTextInternal<
       experimental_transform?: Arrayable<StreamTextTransform<TOOLS>>;
 
       /**
-       * Custom download function to use for URLs.
+       * Custom download function to use for URLs in the prompt and for
+       * generated file URLs returned by the model.
        *
-       * By default, files are downloaded if the model does not support the URL for the given media type.
+       * By default, prompt files are downloaded if the model does not support
+       * the URL for the given media type. Generated file URLs are always
+       * downloaded; returning `null` for them is an error.
        */
       experimental_download?: DownloadFunction | undefined;
 
@@ -781,6 +828,13 @@ function streamTextInternal<
         NoInfer<RUNTIME_CONTEXT>,
         NoInfer<OUTPUT>
       >;
+
+      /**
+       * Callback that receives the warnings of the call, e.g. unsupported
+       * settings or deprecated prompt parts. When it is set, the warnings are
+       * not sent to the global warning logger (`AI_SDK_LOG_WARNINGS`).
+       */
+      onWarning?: LogWarningsFunction;
 
       /**
        * Callback that is called when each step (LLM call) ends, including intermediate steps.
@@ -921,6 +975,7 @@ function streamTextInternal<
     },
   steeringRun: SteeringRun | undefined,
 ): StreamTextResult<TOOLS, RUNTIME_CONTEXT, OUTPUT> {
+  const providerOptions = providerOptionsInput as ProviderOptions | undefined;
   const resolvedToolCallConcurrency =
     prepareToolCallConcurrency(toolCallConcurrency);
   const totalTimeoutMs = getTotalTimeoutMs(timeout);
@@ -951,7 +1006,7 @@ function streamTextInternal<
   const resolvedOnStepEnd = onStepEnd ?? onStepFinish;
   return new DefaultStreamTextResult<TOOLS, RUNTIME_CONTEXT, OUTPUT>({
     retention,
-    model: resolveLanguageModel(model),
+    model: resolveLanguageModel(model, onWarning),
     telemetry,
     headers,
     settings,
@@ -1002,6 +1057,7 @@ function streamTextInternal<
     onAbort,
     onStepFinish: resolvedOnStepEnd,
     onStepError,
+    onWarning,
     onStart: resolvedOnStart,
     onStepStart: resolvedOnStepStart,
     onLanguageModelCallStart: resolvedOnLanguageModelCallStart,
@@ -1072,10 +1128,14 @@ function createOutputTransformStream<
   let text = '';
   let textChunk = '';
   let textProviderMetadata: ProviderMetadata | undefined = undefined;
+  let arrayStreamParser = createArrayStreamParser(output);
+  let lastArraySnapshot: ArrayOutputSnapshot<unknown> | undefined;
   let lastPublishedValue: string | undefined = undefined;
   let hasPublishedValue = false;
 
   function resetOutputState() {
+    arrayStreamParser = createArrayStreamParser(output);
+    lastArraySnapshot = undefined;
     firstTextChunkId = undefined;
     text = '';
     textChunk = '';
@@ -1084,40 +1144,15 @@ function createOutputTransformStream<
     hasPublishedValue = false;
   }
 
-  function enqueueChunk({
-    controller,
-    chunk,
-  }: {
-    controller: TransformStreamDefaultController<
-      InternalEnrichedStreamPart<TOOLS, InferPartialOutput<OUTPUT>>
-    >;
-    chunk: EnrichedStreamPart<TOOLS, InferPartialOutput<OUTPUT>>;
-  }) {
-    controller.enqueue(chunk);
-  }
-
-  function publishTextChunk({
-    controller,
-    partialOutput = undefined,
-  }: {
-    controller: TransformStreamDefaultController<
-      InternalEnrichedStreamPart<TOOLS, InferPartialOutput<OUTPUT>>
-    >;
-    partialOutput?: InferPartialOutput<OUTPUT>;
-  }) {
-    enqueueChunk({
-      controller,
-      chunk: {
-        part: {
-          type: 'text-delta',
-          id: firstTextChunkId!,
-          text: textChunk,
-          providerMetadata: textProviderMetadata,
-        },
-        partialOutput,
-      },
-    });
+  function takeTextPart(): TextStreamPart<TOOLS> {
+    const part: TextStreamPart<TOOLS> = {
+      type: 'text-delta',
+      id: firstTextChunkId!,
+      text: textChunk,
+      providerMetadata: textProviderMetadata,
+    };
     textChunk = '';
+    return part;
   }
 
   return new TransformStream<
@@ -1145,7 +1180,7 @@ function createOutputTransformStream<
 
       // ensure that we publish the last text chunk before the step finish:
       if (chunk.type === 'finish-step' && textChunk.length > 0) {
-        publishTextChunk({ controller });
+        controller.enqueue({ part: takeTextPart(), partialOutput: undefined });
       }
 
       if (
@@ -1153,10 +1188,7 @@ function createOutputTransformStream<
         chunk.type !== 'text-start' &&
         chunk.type !== 'text-end'
       ) {
-        enqueueChunk({
-          controller,
-          chunk: { part: chunk, partialOutput: undefined },
-        });
+        controller.enqueue({ part: chunk, partialOutput: undefined });
         return;
       }
 
@@ -1165,29 +1197,18 @@ function createOutputTransformStream<
       if (firstTextChunkId == null) {
         firstTextChunkId = chunk.id;
       } else if (chunk.id !== firstTextChunkId) {
-        enqueueChunk({
-          controller,
-          chunk: { part: chunk, partialOutput: undefined },
-        });
+        controller.enqueue({ part: chunk, partialOutput: undefined });
         return;
       }
 
-      if (chunk.type === 'text-start') {
-        enqueueChunk({
-          controller,
-          chunk: { part: chunk, partialOutput: undefined },
-        });
-        return;
-      }
-
-      if (chunk.type === 'text-end') {
-        if (textChunk.length > 0) {
-          publishTextChunk({ controller });
+      if (chunk.type !== 'text-delta') {
+        if (chunk.type === 'text-end' && textChunk.length > 0) {
+          controller.enqueue({
+            part: takeTextPart(),
+            partialOutput: undefined,
+          });
         }
-        enqueueChunk({
-          controller,
-          chunk: { part: chunk, partialOutput: undefined },
-        });
+        controller.enqueue({ part: chunk, partialOutput: undefined });
         return;
       }
 
@@ -1196,11 +1217,32 @@ function createOutputTransformStream<
       textProviderMetadata = chunk.providerMetadata ?? textProviderMetadata;
 
       if (chunk.text.length === 0 && chunk.providerMetadata != null) {
-        enqueueChunk({
-          controller,
-          chunk: { part: chunk, partialOutput: undefined },
-        });
+        controller.enqueue({ part: chunk, partialOutput: undefined });
         return;
+      }
+
+      // Built-in arrays publish only changed snapshots, so growing arrays do
+      // not need to be reparsed, revalidated, or stringified on every chunk.
+      if (arrayStreamParser != null) {
+        const result = await arrayStreamParser(chunk.text);
+        if (result !== 'fallback') {
+          if (result != null) {
+            lastArraySnapshot = result;
+            // Only Output.array registers an incremental array parser.
+            controller.enqueue(
+              createArrayOutputChunk(
+                takeTextPart(),
+                result,
+              ) as EnrichedStreamPart<TOOLS, InferPartialOutput<OUTPUT>>,
+            );
+          }
+          return;
+        }
+        arrayStreamParser = undefined;
+        if (lastArraySnapshot != null) {
+          lastPublishedValue = JSON.stringify(lastArraySnapshot.partial);
+          hasPublishedValue = true;
+        }
       }
 
       // only publish if partial json can be parsed:
@@ -1215,7 +1257,10 @@ function createOutputTransformStream<
             ? result.partial
             : JSON.stringify(result.partial);
         if (!hasPublishedValue || currentValue !== lastPublishedValue) {
-          publishTextChunk({ controller, partialOutput: result.partial });
+          controller.enqueue({
+            part: takeTextPart(),
+            partialOutput: result.partial,
+          });
           lastPublishedValue = currentValue;
           hasPublishedValue = true;
         }
@@ -1327,6 +1372,7 @@ class DefaultStreamTextResult<
   private readonly _rawFinishReason = new DelayedPromise<
     Awaited<StreamTextResult<TOOLS, RUNTIME_CONTEXT, OUTPUT>['rawFinishReason']>
   >();
+  private readonly _stoppedBy = new DelayedPromise<StoppedBy | undefined>();
   private readonly _steps = new DelayedPromise<
     Awaited<StreamTextResult<TOOLS, RUNTIME_CONTEXT, OUTPUT>['steps']>
   >();
@@ -1356,6 +1402,8 @@ class DefaultStreamTextResult<
 
   private readonly retention: StreamTextRetention;
   private streamClaimed = false;
+  private isStreamSettled = false;
+  private internalConsumeStreamPromise: Promise<void> | undefined;
 
   constructor({
     retention,
@@ -1405,6 +1453,7 @@ class DefaultStreamTextResult<
     onAbort,
     onStepFinish,
     onStepError,
+    onWarning,
     onStart,
     onStepStart,
     onLanguageModelCallStart,
@@ -1492,6 +1541,7 @@ class DefaultStreamTextResult<
           NoInfer<RUNTIME_CONTEXT>,
           NoInfer<OUTPUT>
         >;
+    onWarning: undefined | LogWarningsFunction;
     onStart:
       | undefined
       | GenerateTextOnStartCallback<
@@ -1516,13 +1566,9 @@ class DefaultStreamTextResult<
     this.retention = retention;
     this.outputSpecification = output;
     this.tools = tools;
-    const resolvedToolCallers = resolveToolCallerConfiguration({
+    const prepareStepTools = createStepToolPreparer({
       tools,
       toolCallers: experimental_toolCallers,
-    });
-    const prepareToolSearch = createToolSearchState({
-      tools,
-      toolCallers: resolvedToolCallers,
     });
 
     const telemetryDispatcher = createRestrictedTelemetryDispatcher<
@@ -1535,18 +1581,37 @@ class DefaultStreamTextResult<
       includeToolsContext: telemetry?.includeToolsContext,
     });
 
+    const telemetryIntegrations =
+      telemetry?.isEnabled === false
+        ? []
+        : telemetry?.integrations != null
+          ? asArray(telemetry.integrations)
+          : getGlobalTelemetryIntegrations();
+    const hasTelemetryOnEnd = telemetryIntegrations.some(
+      integration => typeof integration?.onEnd === 'function',
+    );
+
     // promise to ensure that the step has been fully processed by the event processor
     // before a new step is started. This is required because the continuation condition
     // needs the updated steps to determine if another step is needed.
     let stepFinish!: DelayedPromise<void>;
 
-    let recordedContent: Array<ContentPart<TOOLS>> = [];
-    let recordedFinishReason: FinishReason | undefined = undefined;
-    let recordedRawFinishReason: string | undefined = undefined;
-    let recordedTotalUsage: LanguageModelUsage | undefined = undefined;
+    const logCallWarnings = createLogWarnings(onWarning);
+
+    const stepContentAccumulator = createStreamContentAccumulator<TOOLS>({
+      collectContent: retention.collectContent,
+      strictPartLifecycle: true,
+      includeUndefinedProviderMetadata: true,
+      includePreliminaryToolResults: false,
+    });
+    let recordedFinishReason: FinishReason | undefined;
+    let recordedRawFinishReason: string | undefined;
+    let recordedStoppedBy: StoppedBy | undefined;
+    let recordedTotalUsage: LanguageModelUsage | undefined;
     let recordedRequest: Omit<LanguageModelRequestMetadata, 'messages'> = {};
     let recordedRequestMessages: Array<ModelMessage> = [];
     let recordedWarnings: Array<CallWarning> = [];
+    let recordedPromptWarnings: Array<CallWarning> = [];
     let recordedSteps: StepResult<TOOLS, RUNTIME_CONTEXT>[] = [];
     const initialResponseMessages: Array<ResponseMessage> = [];
     let stepMessagesForNextStep: Array<ModelMessage> | undefined;
@@ -1587,26 +1652,9 @@ class DefaultStreamTextResult<
     // Track provider-executed tool calls that support deferred results
     // (e.g., code_execution in programmatic tool calling scenarios).
     // These tools may not return their results in the same turn as their call.
+    const asyncTools = new AsyncToolExecution<TOOLS>(steeringRun);
     const pendingDeferredToolCalls = new Map<string, { toolName: string }>();
 
-    let activeTextContent: Record<
-      string,
-      {
-        type: 'text';
-        text: string;
-        citations?: Array<Citation>;
-        providerMetadata: ProviderMetadata | undefined;
-      }
-    > = createIdMap();
-
-    let activeReasoningContent: Record<
-      string,
-      {
-        type: 'reasoning';
-        text: string;
-        providerMetadata: ProviderMetadata | undefined;
-      }
-    > = createIdMap();
     let recordedNoOutputError: NoOutputGeneratedError | undefined;
     const errorsHandledForStreamRetry = new Set<unknown>();
 
@@ -1634,6 +1682,7 @@ class DefaultStreamTextResult<
       });
     };
 
+    let nextChunkStartsRetry = false;
     const eventProcessor = new TransformStream<
       InternalEnrichedStreamPart<TOOLS, InferPartialOutput<OUTPUT>>,
       EnrichedStreamPart<TOOLS, InferPartialOutput<OUTPUT>>
@@ -1641,13 +1690,17 @@ class DefaultStreamTextResult<
       async transform(chunk, controller) {
         if (isStreamRetryBoundaryPart(chunk)) {
           const retryBoundary = chunk[streamRetryBoundarySymbol];
-          recordedContent = [];
-          activeReasoningContent = createIdMap();
-          activeTextContent = createIdMap();
+          nextChunkStartsRetry = true;
+          stepContentAccumulator.reset();
           recordedRequest = retryBoundary.request;
           recordedRequestMessages = retryBoundary.request.messages ?? [];
           recordedWarnings = retryBoundary.warnings;
           return;
+        }
+
+        if (nextChunkStartsRetry) {
+          arrayRetryStarts.add(chunk);
+          nextChunkStartsRetry = false;
         }
 
         const { part } = chunk;
@@ -1656,7 +1709,7 @@ class DefaultStreamTextResult<
         const callbacksHandledForStreamRetry =
           part.type === 'error' && errorsHandledForStreamRetry.has(part.error);
 
-        if (!callbacksHandledForStreamRetry) {
+        if (!callbacksHandledForStreamRetry && onChunk != null) {
           await notify({
             event: { chunk: part },
             callbacks: onChunk,
@@ -1685,149 +1738,31 @@ class DefaultStreamTextResult<
           }
         }
 
-        if (
-          part.type === 'custom' ||
-          part.type === 'source' ||
-          part.type === 'tool-call' ||
-          part.type === 'tool-approval-request' ||
-          part.type === 'tool-approval-response' ||
-          part.type === 'tool-error'
-        ) {
-          if (retention.collectContent) recordedContent.push(part);
-        }
-
-        if (part.type === 'text-start') {
-          activeTextContent[part.id] = {
-            type: 'text',
-            text: '',
-            providerMetadata: part.providerMetadata,
-          };
-
-          if (retention.collectContent)
-            recordedContent.push(activeTextContent[part.id]);
-        }
-
-        if (part.type === 'text-delta') {
-          const activeText = activeTextContent[part.id];
-
-          if (activeText == null) {
-            controller.enqueue({
-              part: {
-                type: 'error',
-                error: `text part ${part.id} not found`,
-              },
-              partialOutput: undefined,
-            });
-            return;
-          }
-
-          if (retention.collectContent) activeText.text += part.text;
-          activeText.providerMetadata =
-            part.providerMetadata ?? activeText.providerMetadata;
-        }
-
-        if (part.type === 'text-end') {
-          const activeText = activeTextContent[part.id];
-
-          if (activeText == null) {
-            controller.enqueue({
-              part: {
-                type: 'error',
-                error: `text part ${part.id} not found`,
-              },
-              partialOutput: undefined,
-            });
-            return;
-          }
-
-          activeText.providerMetadata =
-            part.providerMetadata ?? activeText.providerMetadata;
-
-          if (part.citations != null) {
-            activeText.citations = part.citations;
-          }
-
-          delete activeTextContent[part.id];
-        }
-
-        if (part.type === 'reasoning-start') {
-          activeReasoningContent[part.id] = {
-            type: 'reasoning',
-            text: '',
-            providerMetadata: part.providerMetadata,
-          };
-
-          if (retention.collectContent)
-            recordedContent.push(activeReasoningContent[part.id]);
-        }
-
-        if (part.type === 'reasoning-delta') {
-          const activeReasoning = activeReasoningContent[part.id];
-
-          if (activeReasoning == null) {
-            controller.enqueue({
-              part: {
-                type: 'error',
-                error: `reasoning part ${part.id} not found`,
-              },
-              partialOutput: undefined,
-            });
-            return;
-          }
-
-          if (retention.collectContent) activeReasoning.text += part.text;
-          activeReasoning.providerMetadata =
-            part.providerMetadata ?? activeReasoning.providerMetadata;
-        }
-
-        if (part.type === 'reasoning-end') {
-          const activeReasoning = activeReasoningContent[part.id];
-
-          if (activeReasoning == null) {
-            controller.enqueue({
-              part: {
-                type: 'error',
-                error: `reasoning part ${part.id} not found`,
-              },
-              partialOutput: undefined,
-            });
-            return;
-          }
-
-          activeReasoning.providerMetadata =
-            part.providerMetadata ?? activeReasoning.providerMetadata;
-
-          delete activeReasoningContent[part.id];
-        }
-
-        if (part.type === 'file' || part.type === 'reasoning-file') {
-          if (retention.collectContent)
-            recordedContent.push({
-              type: part.type,
-              file: part.file,
-              ...(part.providerMetadata != null
-                ? { providerMetadata: part.providerMetadata }
-                : {}),
-            });
-        }
-
-        if (part.type === 'tool-result' && !part.preliminary) {
-          if (retention.collectContent) recordedContent.push(part);
+        const contentError = stepContentAccumulator.addPart(part);
+        if (contentError != null) {
+          controller.enqueue({
+            part: {
+              type: 'error',
+              error: contentError,
+            },
+            partialOutput: undefined,
+          });
+          return;
         }
 
         if (part.type === 'start-step') {
           // reset the recorded data when a new step starts:
-          recordedContent = [];
-          activeReasoningContent = createIdMap();
-          activeTextContent = createIdMap();
+          stepContentAccumulator.reset();
 
           recordedRequest = part.request;
           recordedWarnings = part.warnings;
         }
 
         if (part.type === 'finish-step') {
+          const recordedContent = stepContentAccumulator.content;
           const stepResponseMessages = await toResponseMessages({
             content: recordedContent,
+            runningToolResults: part.runningToolResults,
             tools,
           });
 
@@ -1867,8 +1802,10 @@ class DefaultStreamTextResult<
             callbacks: [onStepFinish, telemetryDispatcher.onStepEnd],
           });
 
-          logWarnings({
-            warnings: recordedWarnings,
+          logCallWarnings({
+            warnings: recordedWarnings.filter(
+              warning => !recordedPromptWarnings.includes(warning),
+            ),
             provider: currentStepModel.provider,
             model: currentStepModel.modelId,
           });
@@ -1888,10 +1825,12 @@ class DefaultStreamTextResult<
           recordedTotalUsage = part.totalUsage;
           recordedFinishReason = part.finishReason;
           recordedRawFinishReason = part.rawFinishReason;
+          recordedStoppedBy = part.stoppedBy;
         }
       },
 
       async flush(controller) {
+        asyncTools.stop();
         // steering messages that are still waiting cannot be delivered anymore:
         steeringRun?.end(
           recordedSteps.length === 0 || recordedNoOutputError != null
@@ -1924,6 +1863,7 @@ class DefaultStreamTextResult<
             }
 
             self.rejectResultPromises(error);
+            self.isStreamSettled = true;
 
             return; // no steps recorded (e.g. in error scenario)
           }
@@ -1936,12 +1876,18 @@ class DefaultStreamTextResult<
           // from finish:
           self._finishReason.resolve(finishReason);
           self._rawFinishReason.resolve(recordedRawFinishReason);
+          self._stoppedBy.resolve(recordedStoppedBy);
           self._totalUsage.resolve(totalUsage);
 
           // aggregate results:
           self._steps.resolve(retention.replay ? recordedSteps : []);
+          self.isStreamSettled = true;
 
           if (isAborted) {
+            return;
+          }
+
+          if (onEnd == null && !hasTelemetryOnEnd) {
             return;
           }
 
@@ -1992,6 +1938,7 @@ class DefaultStreamTextResult<
             runtimeContext: finalStep.runtimeContext,
             finishReason: finalStep.finishReason,
             rawFinishReason: finalStep.rawFinishReason,
+            stoppedBy: recordedStoppedBy,
             usage: totalUsage,
             totalUsage,
             content,
@@ -2018,28 +1965,34 @@ class DefaultStreamTextResult<
             finalStep,
           };
 
-          await Promise.all([
-            notify({
-              event: onEndEvent,
-              callbacks: onEndWithOutput,
-            }),
-            notify({
-              event: onEndEvent,
-              callbacks: telemetryDispatcher.onEnd,
-            }),
-          ]);
+          const onEndNotifications: Array<Promise<void>> = [];
+          if (onEndWithOutput != null) {
+            onEndNotifications.push(
+              notify({
+                event: onEndEvent,
+                callbacks: onEndWithOutput,
+              }),
+            );
+          }
+          if (hasTelemetryOnEnd) {
+            onEndNotifications.push(
+              notify({
+                event: onEndEvent,
+                callbacks: telemetryDispatcher.onEnd,
+              }),
+            );
+          }
+          await Promise.all(onEndNotifications);
         } catch (error) {
           controller.error(error);
         } finally {
           if (!retention.replay) {
             // Replace our references; never mutate arrays delivered to callbacks.
             recordedSteps = [];
-            recordedContent = [];
+            stepContentAccumulator.reset();
             recordedRequestMessages = [];
             currentStepMessages = [];
             stepMessagesForNextStep = undefined;
-            activeTextContent = createIdMap();
-            activeReasoningContent = createIdMap();
           }
         }
       },
@@ -2122,15 +2075,19 @@ class DefaultStreamTextResult<
             await abort();
           } else {
             steeringRun?.end('error');
+            asyncTools.stop();
             // an erroring stream skips the event processor flush:
             await notifyStepError(wrapGatewayError(error));
             await telemetryDispatcher.onError?.({ callId, error });
+            self.rejectResultPromises(error);
+            self.isStreamSettled = true;
             controller.error(error);
           }
         }
       },
 
       cancel(reason) {
+        asyncTools.stop();
         removeAbortListener();
         steeringRun?.end('aborted');
         return reader.cancel(reason);
@@ -2156,7 +2113,7 @@ class DefaultStreamTextResult<
     stream = applyStreamTextTransforms({
       stream,
       transforms,
-      tools: tools as TOOLS,
+      tools: tools ?? ({} as TOOLS),
       stopStream() {
         stitchableStream.terminate();
         isRunning = false;
@@ -2263,6 +2220,17 @@ class DefaultStreamTextResult<
 
       // initial tool execution step stream
       if (deniedToolApprovals.length > 0 || approvedToolApprovals.length > 0) {
+        const abortPreStepToolExecution = () => {
+          steeringRun?.end('aborted');
+          self.rejectResultPromises(abortSignal?.reason);
+          self.closeStream();
+        };
+
+        if (abortSignal?.aborted) {
+          abortPreStepToolExecution();
+          return;
+        }
+
         const {
           approvedToolApprovals: localApprovedToolApprovals,
           deniedToolApprovals: revalidationDeniedToolApprovals,
@@ -2278,7 +2246,13 @@ class DefaultStreamTextResult<
           runtimeContext,
           toolApprovalSecret: experimental_toolApprovalSecret,
           refineToolInput,
+          abortSignal,
         });
+
+        if (abortSignal?.aborted) {
+          abortPreStepToolExecution();
+          return;
+        }
 
         const localDeniedToolApprovals = [
           ...deniedToolApprovals.filter(
@@ -2441,6 +2415,11 @@ class DefaultStreamTextResult<
         } finally {
           toolExecutionStepStreamController?.close();
         }
+
+        if (abortSignal?.aborted) {
+          abortPreStepToolExecution();
+          return;
+        }
       }
 
       self._initialResponseMessages.resolve(initialResponseMessages);
@@ -2448,21 +2427,40 @@ class DefaultStreamTextResult<
       async function streamStep({
         currentStep,
         usage,
+        redo,
       }: {
         currentStep: number;
         usage: LanguageModelUsage;
+
+        // A step that a steering interrupt cancelled is made again as the same
+        // step. Its timeout keeps running and its tracing span stays open, so
+        // that the step is not timed or traced twice.
+        redo?: {
+          steeringMessages: Array<UserModelMessage>;
+          deliveredSteeringMessages: Array<UserModelMessage>;
+          stepStart: { notified: boolean; enqueued: boolean };
+          stepTimeoutId: ReturnType<typeof setTimeout> | undefined;
+          stepTracingChannelContext: TracingChannelContext | undefined;
+          stepStartState: {
+            instructions: Instructions | undefined;
+            runtimeContext: RUNTIME_CONTEXT;
+            toolsContext: InferToolSetContext<TOOLS>;
+          };
+        };
       }) {
         // Set up step timeout if configured
-        const stepTimeoutId = setAbortTimeout({
-          abortController: stepAbortController,
-          label: 'Step',
-          timeoutMs: stepTimeoutMs,
-        });
+        const stepTimeoutId =
+          redo != null
+            ? redo.stepTimeoutId
+            : setAbortTimeout({
+                abortController: stepAbortController,
+                label: 'Step',
+                timeoutMs: stepTimeoutMs,
+              });
 
         // The first-content timeout is armed when the provider response stream
         // starts and is cleared by the first semantic output chunk.
-        let firstChunkTimeoutId: ReturnType<typeof setTimeout> | undefined =
-          undefined;
+        let firstChunkTimeoutId: ReturnType<typeof setTimeout> | undefined;
 
         function startFirstChunkTimeout() {
           if (abortSignal?.aborted) {
@@ -2485,8 +2483,7 @@ class DefaultStreamTextResult<
 
         // Chunk timeout tracking starts after semantic output begins and is
         // reset only by subsequent semantic output chunks.
-        let chunkTimeoutId: ReturnType<typeof setTimeout> | undefined =
-          undefined;
+        let chunkTimeoutId: ReturnType<typeof setTimeout> | undefined;
 
         function resetChunkTimeout() {
           if (chunkTimeoutId != null) {
@@ -2539,14 +2536,17 @@ class DefaultStreamTextResult<
         });
 
         try {
-          stepFinish = new DelayedPromise<void>();
-
+          if (redo == null) {
+            stepFinish = new DelayedPromise<void>();
+          }
           const stepTracingChannelContext =
-            telemetryDispatcher.startTracingChannelContext?.({
-              type: 'step',
-              event: { callId, stepNumber: currentStep },
-              completion: stepFinish.promise,
-            });
+            redo != null
+              ? redo.stepTracingChannelContext
+              : telemetryDispatcher.startTracingChannelContext?.({
+                  type: 'step',
+                  event: { callId, stepNumber: currentStep },
+                  completion: stepFinish.promise,
+                });
           // Re-enter the current step before creating child spans.
           const runInStepTracingChannelContext = <T>(execute: () => T): T =>
             stepTracingChannelContext?.run(execute) ?? execute();
@@ -2558,7 +2558,22 @@ class DefaultStreamTextResult<
             ...initialResponseMessages,
             ...responseMessagesFromPreviousSteps,
           ];
-          const steeringMessages = steeringRun?.takeMessages() ?? [];
+          const steeringMessages = [
+            ...(redo?.steeringMessages ?? []),
+            ...(steeringRun?.takeMessages() ?? []),
+          ];
+
+          // prepareStep runs again when the step is redone. It must get the
+          // instructions and contexts that the step started with, not the ones
+          // that it returned for the cancelled model call:
+          const stepStartState = redo?.stepStartState ?? {
+            instructions: instructionsForNextStep,
+            runtimeContext,
+            toolsContext,
+          };
+          instructionsForNextStep = stepStartState.instructions;
+          runtimeContext = stepStartState.runtimeContext;
+          toolsContext = stepStartState.toolsContext;
 
           const stepInputMessages = [
             ...(stepMessagesForNextStep ?? [
@@ -2593,49 +2608,39 @@ class DefaultStreamTextResult<
 
           const stepModel = resolveLanguageModel(
             prepareStepResult?.model ?? model,
+            onWarning,
           );
           currentStepModel = stepModel;
 
-          const stepActiveTools = filterActiveTools({
-            tools,
-            activeTools: prepareStepResult?.activeTools ?? activeTools,
-          });
-          const {
-            executionTools,
-            modelTools: stepModelTools,
-            toolCallerMessages,
-          } = prepareToolsForToolCallers({
-            tools: prepareToolSearch(stepActiveTools, {
-              toolsContext,
-              experimental_sandbox: stepSandbox,
-            }),
-            toolCallers: resolvedToolCallers,
-          });
+          const stepActiveTools = prepareStepResult?.activeTools ?? activeTools;
           const stepToolOrder = prepareStepResult?.toolOrder ?? toolOrder;
-
-          const stepTools = await prepareTools({
-            tools: stepModelTools as ActiveToolSubset<
-              TOOLS,
-              ActiveTools<NoInfer<TOOLS>>
-            >,
-            toolOrder: stepToolOrder as ToolOrder<
-              ActiveToolSubset<TOOLS, ActiveTools<NoInfer<TOOLS>>>
-            >,
-            // active tools context is a subset of the tools context, so we can cast to the unknown type
-            toolsContext: toolsContext as unknown as InferToolSetContext<
-              ActiveToolSubset<TOOLS, ActiveTools<NoInfer<TOOLS>>>
-            >,
+          const {
+            tools: stepTools,
+            modelTools: stepModelTools,
+            executionTools: stepExecutionTools,
+            choice,
+            stepToolChoice,
+            toolCallerMessages,
+          } = await prepareStepTools({
+            activeTools: stepActiveTools,
+            historyTools: asyncTools.historyTools,
+            messages: prepareStepResult?.messages ?? stepInputMessages,
+            toolChoice: prepareStepResult?.toolChoice ?? toolChoice,
+            toolOrder: stepToolOrder,
+            toolsContext,
             experimental_sandbox: stepSandbox,
           });
 
-          const stepToolChoice = prepareToolChoice({
-            toolChoice: prepareStepResult?.toolChoice ?? toolChoice,
-          });
-          const stepExecutionTools =
-            stepToolChoice.type === 'none' ? undefined : executionTools;
-
+          // The messages array of a step is created for that step.
+          // `prepareStep` can return the same array for several steps or
+          // calls, so its messages are copied. Tool approval functions can
+          // then tell the tool calls of one response from the tool calls of
+          // another response by the array they receive.
           const stepMessages = appendToolCallerMessages({
-            messages: prepareStepResult?.messages ?? stepInputMessages,
+            messages:
+              prepareStepResult?.messages != null
+                ? [...prepareStepResult.messages]
+                : stepInputMessages,
             toolCallerMessages,
           });
           currentStepMessages = stepMessages;
@@ -2647,9 +2652,10 @@ class DefaultStreamTextResult<
               stepNumber: currentStep,
               sentMessages: stepMessages,
             }) ?? [];
-          currentStepSteeringMessages = deliveredSteeringMessages.map(
-            ({ message }) => message,
-          );
+          currentStepSteeringMessages = [
+            ...(redo?.deliveredSteeringMessages ?? []),
+            ...deliveredSteeringMessages.map(({ message }) => message),
+          ];
 
           // delivered steering messages are streamed before the step output:
           if (deliveredSteeringMessages.length > 0) {
@@ -2687,23 +2693,92 @@ class DefaultStreamTextResult<
 
           const stepStartTimestampMs = now();
 
-          const { retry } = prepareRetries({ maxRetries, abortSignal });
-          let hasNotifiedStepStart = false;
+          // Retries the step has used, shared by request-level retries and by
+          // retryable stream errors that arrive before the attempt produced
+          // output. Bounds the step to `maxRetries + 1` model call attempts.
+          let retriesUsed = 0;
+          const stepStart = redo?.stepStart ?? {
+            notified: false,
+            enqueued: false,
+          };
+          const interruptController =
+            steeringRun == null ? undefined : new AbortController();
+          const interruptRequested =
+            interruptController == null
+              ? undefined
+              : new Promise<'interrupted'>(resolve => {
+                  interruptController.signal.addEventListener(
+                    'abort',
+                    () => resolve('interrupted'),
+                    { once: true },
+                  );
+                });
+          const stopWatchingInterrupt =
+            steeringRun?.watchInterrupt(() => interruptController?.abort()) ??
+            (() => {});
+          // A caller abort or a timeout wins over an interrupt: the run ends
+          // instead of making the model call again.
+          const isInterrupted = () =>
+            interruptController?.signal.aborted === true &&
+            abortSignal?.aborted !== true;
+          const modelCallAbortSignal = mergeAbortSignals(
+            abortSignal,
+            interruptController?.signal,
+          );
+          const redoStep = () => {
+            // the redo adds its own listener for the step timeout that it
+            // takes over:
+            abortSignal?.removeEventListener('abort', cleanupStepTimeouts);
+            clearModelOutputTimeouts();
 
-          const callLanguageModel = () =>
-            runInStepTracingChannelContext(() =>
-              retry(async () =>
-                streamLanguageModelCall({
-                  model: prepareStepResult?.model ?? model,
+            return streamStep({
+              currentStep,
+              usage,
+              redo: {
+                steeringMessages,
+                deliveredSteeringMessages: currentStepSteeringMessages,
+                stepStart,
+                stepTimeoutId,
+                stepTracingChannelContext,
+                stepStartState,
+              },
+            });
+          };
+          let interruptWindowClosed = false;
+          let attemptInterrupted = false;
+
+          const callLanguageModel = () => {
+            // Each model call may use the retries the step has left, and its
+            // backoff continues the step's schedule so a retry of either kind
+            // does not restart it at the initial delay. A call made after the
+            // step spent its budget behaves like `maxRetries: 0`: it makes one
+            // attempt and reports that attempt's own error.
+            const { retry } = prepareRetries({
+              maxRetries: Math.max(0, maxRetries - retriesUsed),
+              initialDelayInMs:
+                DEFAULT_INITIAL_RETRY_DELAY_IN_MS *
+                DEFAULT_RETRY_BACKOFF_FACTOR ** retriesUsed,
+              abortSignal,
+            });
+            let attemptsInCall = 0;
+
+            return runInStepTracingChannelContext(() =>
+              retry(async () => {
+                // every attempt after the first one is a retry of this call
+                if (attemptsInCall++ > 0) {
+                  retriesUsed++;
+                }
+
+                return streamLanguageModelCall({
+                  model: stepModel,
                   tools: stepModelTools as TOOLS,
-                  toolOrder: stepToolOrder,
-                  toolChoice: prepareStepResult?.toolChoice ?? toolChoice,
+                  toolChoice: choice,
                   instructions: stepInstructions,
                   messages: stepMessages,
                   allowSystemInMessages,
                   repairToolCall,
                   refineToolInput,
-                  abortSignal,
+                  abortSignal: modelCallAbortSignal,
                   headers,
                   includeRawChunks: include.rawChunks,
                   providerOptions: stepProviderOptions,
@@ -2712,13 +2787,9 @@ class DefaultStreamTextResult<
                   callId,
                   executeLanguageModelCallInTelemetryContext:
                     telemetryDispatcher.executeLanguageModelCall,
-                  toolsContext,
-                  experimental_sandbox: stepSandbox,
                   onLanguageModelCallStart: filterNullable(
                     onLanguageModelCallStart,
-                    telemetryDispatcher.onLanguageModelCallStart as
-                      | undefined
-                      | OnLanguageModelCallStartCallback,
+                    telemetryDispatcher.onLanguageModelCallStart,
                   ),
                   onLanguageModelCallEnd: filterNullable(
                     onLanguageModelCallEnd,
@@ -2726,11 +2797,17 @@ class DefaultStreamTextResult<
                       | undefined
                       | OnLanguageModelCallEndCallback<TOOLS>,
                   ),
-                  onStart: async ({ promptMessages }) => {
-                    if (hasNotifiedStepStart) {
+                  onStart: async ({ promptMessages, promptWarnings }) => {
+                    recordedPromptWarnings = promptWarnings;
+                    // retries convert the prompt again, log its warnings once per step:
+                    if (!stepStart.notified && promptWarnings.length > 0) {
+                      logCallWarnings({ warnings: promptWarnings });
+                    }
+
+                    if (stepStart.notified) {
                       return;
                     }
-                    hasNotifiedStepStart = true;
+                    stepStart.notified = true;
 
                     const stepStartEvent = {
                       callId,
@@ -2740,9 +2817,8 @@ class DefaultStreamTextResult<
                       instructions: stepInstructions,
                       messages: stepMessages,
                       tools,
-                      toolChoice: prepareStepResult?.toolChoice ?? toolChoice,
-                      activeTools:
-                        prepareStepResult?.activeTools ?? activeTools,
+                      toolChoice: choice,
+                      activeTools: stepActiveTools,
                       toolOrder: stepToolOrder,
                       steps: [...recordedSteps],
                       providerOptions: stepProviderOptions,
@@ -2761,27 +2837,49 @@ class DefaultStreamTextResult<
                     openStep = { event: stepStartEvent };
                   },
                   _internal: {
+                    preparedTools: stepTools,
                     now,
-                    collectContent: retention.collectContent,
                   },
                   ...stepCallSettings,
-                }),
-              ),
+                });
+              }),
             );
+          };
 
-          const initialLanguageModelCall = await callLanguageModel();
+          let initialLanguageModelCall: Awaited<
+            ReturnType<typeof callLanguageModel>
+          >;
+          try {
+            initialLanguageModelCall = await callLanguageModel();
+          } catch (error) {
+            if (!isInterrupted()) {
+              stopWatchingInterrupt();
+              throw error;
+            }
+            await redoStep();
+            return;
+          }
           let request = initialLanguageModelCall.request;
           let response = initialLanguageModelCall.response;
           let languageModelStreamReader =
             initialLanguageModelCall.stream.getReader();
           let automaticStreamRetryCount = 0;
           let callbackStreamRetryCount = 0;
+          const streamRetryAbortController = new AbortController();
+          // the retry wait ends on a caller abort, a steering interrupt, or
+          // when the consumer cancels the stream:
+          const streamRetryAbortSignal = mergeAbortSignals(
+            modelCallAbortSignal,
+            streamRetryAbortController.signal,
+          );
           let bufferedAttemptParts: LanguageModelStreamPart<TOOLS>[] = [];
           const openTextParts = new Set<string>();
           const openReasoningParts = new Set<string>();
           let enqueueStreamRetryAttemptBoundary = false;
           const shouldBufferToolParts =
             streamRetries > 0 || canRetryStreamViaOnError;
+          // whether the current attempt produced output the consumer can see
+          let hasReceivedAttemptOutput = false;
 
           const languageModelStream = new ReadableStream<
             LanguageModelStreamPart<TOOLS> | StreamRetryAttemptBoundaryPart
@@ -2827,17 +2925,62 @@ class DefaultStreamTextResult<
                 openReasoningParts.clear();
               };
 
+              const interruptAttempt = async () => {
+                await languageModelStreamReader.cancel().catch(() => {});
+                bufferedAttemptParts = [];
+                closeOpenAttemptParts();
+                clearModelOutputTimeouts();
+                attemptInterrupted = true;
+                controller.close();
+              };
+
               while (true) {
-                let result: ReadableStreamReadResult<
-                  LanguageModelStreamPart<TOOLS>
-                >;
+                let result:
+                  | ReadableStreamReadResult<LanguageModelStreamPart<TOOLS>>
+                  | 'interrupted';
                 try {
-                  result = await languageModelStreamReader.read();
+                  if (interruptRequested == null || interruptWindowClosed) {
+                    result = await languageModelStreamReader.read();
+                  } else {
+                    result = await Promise.race([
+                      languageModelStreamReader.read(),
+                      interruptRequested,
+                    ]);
+                  }
                 } catch (error) {
+                  if (!interruptWindowClosed && isInterrupted()) {
+                    await interruptAttempt();
+                    return;
+                  }
+                  stopWatchingInterrupt();
                   clearModelOutputTimeouts();
                   throw error;
                 }
+
+                if (
+                  result === 'interrupted' ||
+                  (!interruptWindowClosed && isInterrupted())
+                ) {
+                  await interruptAttempt();
+                  return;
+                }
+
                 const { done, value } = result;
+
+                // The model call can only be interrupted until it produces
+                // output. A tool input start is not an output chunk, but it
+                // ends the window as well because the UI already shows a
+                // pending tool call for it.
+                if (
+                  !interruptWindowClosed &&
+                  (done ||
+                    value.type === 'model-call-end' ||
+                    value.type === 'tool-input-start' ||
+                    isOutputChunk(value))
+                ) {
+                  interruptWindowClosed = true;
+                  stopWatchingInterrupt();
+                }
 
                 if (enqueueStreamRetryAttemptBoundary) {
                   controller.enqueue(
@@ -2882,6 +3025,16 @@ class DefaultStreamTextResult<
                   resetChunkTimeout();
                 }
 
+                // Unlike the parts above, the error itself is handled below: it
+                // only prevents a retry when it is not retryable or the attempt
+                // produced output already.
+                if (
+                  value.type !== 'error' &&
+                  !nonOutputStreamPartTypes.has(value.type)
+                ) {
+                  hasReceivedAttemptOutput = true;
+                }
+
                 if (
                   shouldBufferToolParts &&
                   value.type !== 'error' &&
@@ -2898,13 +3051,80 @@ class DefaultStreamTextResult<
                 }
 
                 clearModelOutputTimeouts();
-                await notify({
-                  event: { chunk: value },
-                  callbacks: onChunk,
-                });
                 const error = wrapGatewayError(value.error);
                 const isToolChoiceViolation =
                   ToolChoiceViolationError.isInstance(error);
+
+                const switchToRetryAttempt = async (
+                  delayMs: number,
+                ): Promise<boolean> => {
+                  await languageModelStreamReader.cancel(error);
+                  bufferedAttemptParts = [];
+                  closeOpenAttemptParts();
+
+                  try {
+                    await delay(delayMs, {
+                      abortSignal: streamRetryAbortSignal,
+                    });
+                    streamRetryAbortSignal?.throwIfAborted();
+                    const retryLanguageModelCall = await callLanguageModel();
+                    request = retryLanguageModelCall.request;
+                    response = retryLanguageModelCall.response;
+                    languageModelStreamReader =
+                      retryLanguageModelCall.stream.getReader();
+                    hasReceivedAttemptOutput = false;
+                    startFirstChunkTimeout();
+                    enqueueStreamRetryAttemptBoundary = true;
+                    return true;
+                  } catch (retryError) {
+                    if (streamRetryAbortController.signal.aborted) {
+                      return false;
+                    }
+                    if (!interruptWindowClosed && isInterrupted()) {
+                      await interruptAttempt();
+                      return false;
+                    }
+                    controller.enqueue({
+                      type: 'error',
+                      error: retryError,
+                    });
+                    controller.close();
+                    return false;
+                  }
+                };
+
+                // A retryable error that arrives after the response headers but
+                // before the attempt produced output (e.g. an OpenAI
+                // `server_is_overloaded` frame after `response.in_progress`)
+                // replaces the attempt and shares the step's maxRetries budget.
+                const canRetryBeforeOutput =
+                  !hasReceivedAttemptOutput &&
+                  !isToolChoiceViolation &&
+                  retriesUsed < maxRetries &&
+                  isRetryableStreamError(error);
+
+                if (canRetryBeforeOutput) {
+                  retriesUsed++;
+                  const retryDelayInMs = getRetryDelayInMs({
+                    error,
+                    responseHeaders: response?.headers,
+                    exponentialBackoffDelay:
+                      DEFAULT_INITIAL_RETRY_DELAY_IN_MS *
+                      DEFAULT_RETRY_BACKOFF_FACTOR ** (retriesUsed - 1),
+                  });
+
+                  if (!(await switchToRetryAttempt(retryDelayInMs))) {
+                    return;
+                  }
+                  continue;
+                }
+
+                if (onChunk != null) {
+                  await notify({
+                    event: { chunk: value },
+                    callbacks: onChunk,
+                  });
+                }
                 let onErrorResult: unknown;
                 try {
                   onErrorResult = await onError({ error });
@@ -2937,32 +3157,29 @@ class DefaultStreamTextResult<
                   callbackStreamRetryCount++;
                 }
 
-                await languageModelStreamReader.cancel(error);
-                bufferedAttemptParts = [];
-                closeOpenAttemptParts();
+                // Explicit stream retries (streamRetries, onError) are a
+                // separate facility: they start a fresh attempt with the full
+                // maxRetries budget, as they always have.
+                retriesUsed = 0;
 
-                let retryLanguageModelCall: Awaited<
-                  ReturnType<typeof callLanguageModel>
-                >;
-                try {
-                  retryLanguageModelCall = await callLanguageModel();
-                } catch (retryError) {
-                  controller.enqueue({
-                    type: 'error',
-                    error: retryError,
-                  });
-                  controller.close();
+                const streamRetryDelayInMs = getRetryDelayInMs({
+                  error,
+                  responseHeaders: response?.headers,
+                  exponentialBackoffDelay:
+                    DEFAULT_INITIAL_RETRY_DELAY_IN_MS *
+                    DEFAULT_RETRY_BACKOFF_FACTOR **
+                      (automaticStreamRetryCount +
+                        callbackStreamRetryCount -
+                        1),
+                });
+
+                if (!(await switchToRetryAttempt(streamRetryDelayInMs))) {
                   return;
                 }
-                request = retryLanguageModelCall.request;
-                response = retryLanguageModelCall.response;
-                languageModelStreamReader =
-                  retryLanguageModelCall.stream.getReader();
-                startFirstChunkTimeout();
-                enqueueStreamRetryAttemptBoundary = true;
               }
             },
             cancel(reason) {
+              streamRetryAbortController.abort(reason);
               clearModelOutputTimeouts();
               return languageModelStreamReader.cancel(reason);
             },
@@ -2994,7 +3211,16 @@ class DefaultStreamTextResult<
                     telemetryDispatcher.runInTracingChannelSpan!(options),
                   );
 
-          const streamWithToolResults = executeToolsFromStream({
+          let runningToolResults: ToolResultPart[] = [];
+          const streamWithToolResults = executeToolsFromStream<
+            TOOLS,
+            RUNTIME_CONTEXT
+          >({
+            asyncTools,
+            lastStep: mayStopAfterStep(stopConditions, currentStep),
+            onRunningToolResults: results => {
+              runningToolResults = results;
+            },
             stream: streamAfterToolCallbackInvocation,
             tools: stepExecutionTools as TOOLS,
             callId,
@@ -3037,11 +3263,12 @@ class DefaultStreamTextResult<
 
           const stepToolCalls: TypedToolCall<TOOLS>[] = [];
           const stepToolOutputs: ToolOutput<TOOLS>[] = [];
-          const stepToolApprovalResponses: ToolApprovalResponse[] = [];
+          const stepToolApprovalResponses: ToolApprovalResponseOutput<TOOLS>[] =
+            [];
           let warnings: SharedV4Warning[] | undefined;
 
           let stepFinishReason: FinishReason = 'other';
-          let stepRawFinishReason: string | undefined = undefined;
+          let stepRawFinishReason: string | undefined;
 
           // terminal chunk = 'model-call-end' or 'error'; absence on stream
           // end means the model stream is incomplete:
@@ -3131,11 +3358,24 @@ class DefaultStreamTextResult<
                     stepFirstChunk = false;
 
                     // Step start:
-                    enqueueStepPart(controller, {
-                      type: 'start-step',
+                    const stepStartMetadata = {
                       request: getStepRequest(),
                       warnings: warnings ?? [],
-                    });
+                    } satisfies StreamRetryBoundaryMetadata;
+                    if (!stepStart.enqueued) {
+                      stepStart.enqueued = true;
+                      enqueueStepPart(controller, {
+                        type: 'start-step',
+                        ...stepStartMetadata,
+                      });
+                    } else {
+                      // The cancelled model call already sent the start-step
+                      // part of this step. The boundary replaces what the step
+                      // recorded for it, e.g. its request and warnings.
+                      controller.enqueue({
+                        [streamRetryBoundarySymbol]: stepStartMetadata,
+                      });
+                    }
                   }
 
                   const chunkType = chunk.type;
@@ -3292,6 +3532,28 @@ class DefaultStreamTextResult<
 
                 // invoke onEnd callback and resolve toolResults promise when the stream is about to close:
                 async flush(controller) {
+                  stopWatchingInterrupt();
+
+                  // starts the stream that follows this one: the redo of the
+                  // step or the next step
+                  const startFollowingStream = async (
+                    start: () => Promise<void>,
+                  ) => {
+                    try {
+                      await runInStreamTextTracingChannelContext(start);
+                    } catch (error) {
+                      steeringRun?.end('error');
+                      enqueueStepPart(controller, { type: 'error', error });
+                      self.closeStream();
+                    }
+                  };
+
+                  // the step is not finished, its model call is made again:
+                  if (attemptInterrupted) {
+                    await startFollowingStream(redoStep);
+                    return;
+                  }
+
                   // emit an error when an incomplete model stream produced no
                   // output instead of recording an empty step. incomplete
                   // streams with partial output retain the partial result:
@@ -3311,8 +3573,22 @@ class DefaultStreamTextResult<
 
                   const stepTimeMs = now() - stepStartTimestampMs;
 
+                  const lateToolCallIds = stepToolOutputs
+                    .filter(
+                      output =>
+                        !output.providerExecuted &&
+                        !stepToolCalls.some(
+                          call => call.toolCallId === output.toolCallId,
+                        ),
+                    )
+                    .map(output => output.toolCallId);
+
                   const finishStepPart: TextStreamPart<TOOLS> = {
                     type: 'finish-step',
+                    ...(lateToolCallIds.length > 0 && { lateToolCallIds }),
+                    ...(runningToolResults.length > 0 && {
+                      runningToolResults,
+                    }),
                     finishReason: stepFinishReason,
                     rawFinishReason: stepRawFinishReason,
                     usage: stepUsage,
@@ -3348,129 +3624,43 @@ class DefaultStreamTextResult<
                         toolApprovalResponse.approved === false,
                     );
 
-                  // Track provider-executed tool calls that support deferred results.
-                  // In programmatic tool calling, a server tool (e.g., code_execution) may
-                  // trigger a client tool, and the server tool's result is deferred until
-                  // the client tool's result is sent back.
-                  for (const toolCall of stepToolCalls) {
-                    if (toolCall.providerExecuted !== true) continue;
-                    const tool = getOwn(stepExecutionTools, toolCall.toolName);
-                    if (
-                      tool?.type === 'provider' &&
-                      tool.supportsDeferredResults
-                    ) {
-                      // Check if this tool call already has a result in the current step
-                      const hasResultInStep = stepToolOutputs.some(
-                        output =>
-                          (output.type === 'tool-result' ||
-                            output.type === 'tool-error') &&
-                          output.toolCallId === toolCall.toolCallId,
-                      );
-                      if (!hasResultInStep) {
-                        pendingDeferredToolCalls.set(toolCall.toolCallId, {
-                          toolName: toolCall.toolName,
-                        });
-                      }
-                    }
-                  }
-
-                  // Mark deferred tool calls as resolved when we receive their results
-                  for (const output of stepToolOutputs) {
-                    if (
-                      output.type === 'tool-result' ||
-                      output.type === 'tool-error'
-                    ) {
-                      pendingDeferredToolCalls.delete(output.toolCallId);
-                    }
-                  }
+                  updatePendingDeferredToolCalls(
+                    pendingDeferredToolCalls,
+                    stepToolCalls,
+                    stepExecutionTools,
+                    stepToolOutputs,
+                  );
 
                   // Clear this step's timeouts before the next step is started.
                   cleanupStepTimeouts();
 
-                  // why waiting steering messages are not delivered when
-                  // the stream ends:
-                  let steeringEndReason: SteeringNotDeliveredReason =
-                    'finished';
+                  const stop = await decideNextStep(
+                    recordedSteps,
+                    clientToolCalls,
+                    clientToolOutputs,
+                    runningToolResults,
+                    deniedToolApprovalResponses,
+                    pendingDeferredToolCalls,
+                    steeringRun,
+                    stopConditions,
+                  );
 
-                  const shouldStartNextStep = async () => {
-                    if (stepFinishReason === 'interrupted') {
-                      return false;
-                    }
-
-                    // Continue only after all client tool calls have been executed or denied:
-                    if (
-                      clientToolCalls.length !==
-                      clientToolOutputs.length +
-                        deniedToolApprovalResponses.length
-                    ) {
-                      steeringEndReason = 'waiting-for-tool-results';
-                      return false;
-                    }
-
-                    // Continue if there are client results, pending deferred
-                    // provider results, or steering messages:
-                    if (
-                      clientToolCalls.length === 0 &&
-                      pendingDeferredToolCalls.size === 0
-                    ) {
-                      // queued messages wait for a task that was not cut off:
-                      const isTruncated =
-                        stepFinishReason === 'length' ||
-                        stepFinishReason === 'content-filter';
-
-                      if (
-                        !steeringRun?.hasPendingMessages() &&
-                        (isTruncated || !steeringRun?.promoteQueuedMessage())
-                      ) {
-                        return false;
-                      }
-
-                      // steering messages do not continue a failed step:
-                      if (stepFinishReason === 'error') {
-                        steeringEndReason = 'error';
-                        return false;
-                      }
-                    }
-
-                    // continue until a stop condition is met:
-                    if (
-                      await isStopConditionMet({
-                        stopConditions,
-                        steps: recordedSteps,
-                      })
-                    ) {
-                      steeringEndReason = 'stop-condition';
-                      return false;
-                    }
-
-                    return true;
-                  };
-
-                  if (await shouldStartNextStep()) {
-                    try {
-                      await runInStreamTextTracingChannelContext(() =>
-                        streamStep({
-                          currentStep: currentStep + 1,
-                          usage: combinedUsage,
-                        }),
-                      );
-                    } catch (error) {
-                      steeringRun?.end('error');
-
-                      enqueueStepPart(controller, {
-                        type: 'error',
-                        error,
-                      });
-
-                      self.closeStream();
-                    }
+                  if (stop == null) {
+                    await startFollowingStream(() =>
+                      streamStep({
+                        currentStep: currentStep + 1,
+                        usage: combinedUsage,
+                      }),
+                    );
                   } else {
+                    const [stoppedBy, steeringEndReason] = stop;
                     steeringRun?.end(steeringEndReason);
 
                     enqueueStepPart(controller, {
                       type: 'finish',
                       finishReason: stepFinishReason,
                       rawFinishReason: stepRawFinishReason,
+                      stoppedBy,
                       totalUsage: combinedUsage,
                     });
 
@@ -3521,11 +3711,7 @@ class DefaultStreamTextResult<
   }
 
   get steps() {
-    // when any of the promises are accessed, the stream is consumed
-    // so it resolves without needing to consume the stream separately
-    if (this.retention.replay) this.consumeStream();
-
-    return this._steps.promise;
+    return this.getResultPromise(this._steps);
   }
 
   get finalStep() {
@@ -3621,27 +3807,19 @@ class DefaultStreamTextResult<
   }
 
   get totalUsage() {
-    // when any of the promises are accessed, the stream is consumed
-    // so it resolves without needing to consume the stream separately
-    if (this.retention.replay) this.consumeStream();
-
-    return this._totalUsage.promise;
+    return this.getResultPromise(this._totalUsage);
   }
 
   get finishReason() {
-    // when any of the promises are accessed, the stream is consumed
-    // so it resolves without needing to consume the stream separately
-    if (this.retention.replay) this.consumeStream();
-
-    return this._finishReason.promise;
+    return this.getResultPromise(this._finishReason);
   }
 
   get rawFinishReason() {
-    // when any of the promises are accessed, the stream is consumed
-    // so it resolves without needing to consume the stream separately
-    if (this.retention.replay) this.consumeStream();
+    return this.getResultPromise(this._rawFinishReason);
+  }
 
-    return this._rawFinishReason.promise;
+  get stoppedBy() {
+    return this.getResultPromise(this._stoppedBy);
   }
 
   /**
@@ -3703,19 +3881,12 @@ class DefaultStreamTextResult<
   }
 
   get textStream(): AsyncIterableStream<string> {
-    return this.asIterableStream(toTextStream({ stream: this.stream }));
-  }
-
-  private asIterableStream<T>(
-    stream: ReadableStream<T>,
-  ): AsyncIterableStream<T> {
-    return this.retention.replay
-      ? createAsyncIterableStream(stream)
-      : asAsyncIterableStream(stream);
+    return asAsyncIterableStream(toTextStream({ stream: this.stream }));
   }
 
   get stream(): AsyncIterableStream<TextStreamPart<TOOLS>> {
-    return this.asIterableStream(
+    // Each reader owns a fresh projection, even when the source is replayable.
+    return asAsyncIterableStream(
       this.teeStream().pipeThrough(
         new TransformStream<
           EnrichedStreamPart<TOOLS, InferPartialOutput<OUTPUT>>,
@@ -3734,44 +3905,57 @@ class DefaultStreamTextResult<
   }
 
   private rejectResultPromises(error: unknown) {
-    this.rejectResultPromise({ delayedPromise: this._finishReason, error });
-    this.rejectResultPromise({ delayedPromise: this._rawFinishReason, error });
-    this.rejectResultPromise({ delayedPromise: this._totalUsage, error });
-    this.rejectResultPromise({ delayedPromise: this._steps, error });
-    this.rejectResultPromise({
-      delayedPromise: this._initialResponseMessages,
-      error,
-    });
-  }
-
-  private rejectResultPromise<T>({
-    delayedPromise,
-    error,
-  }: {
-    delayedPromise: DelayedPromise<T>;
-    error: unknown;
-  }) {
-    if (delayedPromise.isPending()) {
-      delayedPromise.reject(error);
-      markPromiseAsHandled(delayedPromise.promise);
+    const delayedPromises: Array<DelayedPromise<unknown>> = [
+      this._finishReason,
+      this._rawFinishReason,
+      this._stoppedBy,
+      this._totalUsage,
+      this._steps,
+      this._initialResponseMessages,
+    ];
+    for (const delayedPromise of delayedPromises) {
+      if (delayedPromise.isPending()) {
+        delayedPromise.reject(error);
+        markPromiseAsHandled(delayedPromise.promise);
+      }
     }
   }
 
-  async consumeStream(options?: ConsumeStreamOptions): Promise<void> {
+  private getResultPromise<T>(delayedPromise: DelayedPromise<T>): Promise<T> {
+    // when any of the promises are accessed, the stream is consumed
+    // so it resolves without needing to consume the stream separately
+    if (
+      this.retention.replay &&
+      !(this.isStreamSettled && !delayedPromise.isPending())
+    ) {
+      this.internalConsumeStreamPromise ??= this.consumeBaseStream();
+    }
+
+    return delayedPromise.promise;
+  }
+
+  private async consumeBaseStream(
+    options?: ConsumeStreamOptions,
+  ): Promise<void> {
     // A second consumer must not reject the first consumer's result promises.
-    const stream = this.stream;
+    const stream = this.teeStream();
+    const handleError = (error: unknown) => {
+      this.rejectResultPromises(error);
+      this.isStreamSettled = true;
+      options?.onError?.(error);
+    };
     try {
       await consumeStream({
         stream,
-        onError: error => {
-          this.rejectResultPromises(error);
-          options?.onError?.(error);
-        },
+        onError: handleError,
       });
     } catch (error) {
-      this.rejectResultPromises(error);
-      options?.onError?.(error);
+      handleError(error);
     }
+  }
+
+  consumeStream(options?: ConsumeStreamOptions): Promise<void> {
+    return this.consumeBaseStream(options);
   }
 
   get experimental_partialOutputStream(): AsyncIterableStream<
@@ -3787,7 +3971,7 @@ class DefaultStreamTextResult<
           'partialOutputStream without an explicit output specification with experimental_streamTextLowMemory',
       });
     }
-    return this.asIterableStream(
+    return asAsyncIterableStream(
       this.teeStream().pipeThrough(
         new TransformStream<
           EnrichedStreamPart<TOOLS, InferPartialOutput<OUTPUT>>,
@@ -3814,7 +3998,11 @@ class DefaultStreamTextResult<
       });
     }
 
-    return this.asIterableStream(this.teeStream().pipeThrough(transform));
+    // Custom output specifications can supply their own readable stream.
+    const stream = this.teeStream().pipeThrough(transform);
+    return this.retention.replay
+      ? createAsyncIterableStream(stream)
+      : asAsyncIterableStream(stream);
   }
 
   private getOutputPromise(): Promise<InferCompleteOutput<OUTPUT>> {
@@ -3856,10 +4044,11 @@ class DefaultStreamTextResult<
     sendStart,
     sendFinish,
     onError,
+    redactToolErrors,
   }: UIMessageStreamOptions<UI_MESSAGE> = {}): AsyncIterableStream<
     InferUIMessageChunk<UI_MESSAGE>
   > {
-    return createAsyncIterableStream(
+    return asAsyncIterableStream(
       toUIMessageStreamHelper({
         stream: this.stream,
         tools: this.tools,
@@ -3873,6 +4062,7 @@ class DefaultStreamTextResult<
         sendStart,
         sendFinish,
         onError,
+        redactToolErrors,
       }),
     );
   }
@@ -3892,6 +4082,7 @@ class DefaultStreamTextResult<
       sendFinish,
       sendStart,
       onError,
+      redactToolErrors,
       ...init
     }: UIMessageStreamResponseInit & UIMessageStreamOptions<UI_MESSAGE> = {},
   ) {
@@ -3908,6 +4099,7 @@ class DefaultStreamTextResult<
         sendFinish,
         sendStart,
         onError,
+        redactToolErrors,
       }),
       ...init,
     });
@@ -3934,6 +4126,7 @@ class DefaultStreamTextResult<
     sendFinish,
     sendStart,
     onError,
+    redactToolErrors,
     ...init
   }: UIMessageStreamResponseInit &
     UIMessageStreamOptions<UI_MESSAGE> = {}): Response {
@@ -3949,6 +4142,7 @@ class DefaultStreamTextResult<
         sendFinish,
         sendStart,
         onError,
+        redactToolErrors,
       }),
       ...init,
     });

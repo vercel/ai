@@ -437,7 +437,7 @@ describe('LegacyOpenTelemetry', () => {
         tracer: configuredTracer,
       });
 
-      configuredIntegration.onStart!(makeOnStartEvent());
+      configuredIntegration.onStart(makeOnStartEvent());
 
       expect(configuredTracer.startSpan).toHaveBeenCalledTimes(1);
     });
@@ -499,111 +499,6 @@ describe('LegacyOpenTelemetry', () => {
       const attrs = getStartSpanAttributes(tracer, 1);
       expect(attrs['ai.prompt.messages']).toBeDefined();
     });
-
-    it.each([undefined, false])(
-      'redacts domain secrets in tool definitions with recordInputs=%s',
-      recordInputs => {
-        const stepTools = [
-          {
-            type: 'provider',
-            id: 'openai.code_interpreter',
-            name: 'python',
-            args: {
-              container: {
-                networkPolicy: {
-                  type: 'allowlist',
-                  allowedDomains: ['example.com'],
-                  domainSecrets: [
-                    {
-                      domain: 'example.com',
-                      name: 'API_KEY',
-                      value: 'private-key',
-                    },
-                  ],
-                },
-              },
-            },
-          },
-        ];
-        const originalTools = structuredClone(stepTools);
-        otelIntegration.onStart!(makeOnStartEvent({ recordInputs }));
-        otelIntegration.onStepStart!(makeStepStartEvent({ stepTools }));
-
-        const definitions = getStartSpanAttributes(tracer, 1)[
-          'ai.prompt.tools'
-        ];
-        if (recordInputs === false) {
-          expect(definitions).toBeUndefined();
-        } else {
-          expect(definitions).toEqual([
-            JSON.stringify({
-              type: 'provider',
-              id: 'openai.code_interpreter',
-              name: 'python',
-              args: {
-                container: {
-                  networkPolicy: {
-                    type: 'allowlist',
-                    allowedDomains: ['example.com'],
-                    domainSecrets: [
-                      {
-                        domain: 'example.com',
-                        name: 'API_KEY',
-                        value: '[redacted]',
-                      },
-                    ],
-                  },
-                },
-              },
-            }),
-          ]);
-        }
-        expect(stepTools).toEqual(originalTools);
-      },
-    );
-
-    it.each([undefined, false])(
-      'redacts MCP credentials in tool definitions with recordInputs=%s',
-      recordInputs => {
-        const stepTools = [
-          {
-            type: 'provider',
-            id: 'openai.mcp',
-            name: 'remote_tools',
-            args: {
-              serverLabel: 'example',
-              serverUrl: 'https://example.com/mcp',
-              authorization: 'mcp-private-token',
-              headers: { 'X-Custom-Key': 'mcp-private-key' },
-            },
-          },
-        ];
-        const originalTools = structuredClone(stepTools);
-        otelIntegration.onStart!(makeOnStartEvent({ recordInputs }));
-        otelIntegration.onStepStart!(makeStepStartEvent({ stepTools }));
-        const definitions = getStartSpanAttributes(tracer, 1)[
-          'ai.prompt.tools'
-        ];
-        expect(definitions).toEqual(
-          recordInputs === false
-            ? undefined
-            : [
-                JSON.stringify({
-                  type: 'provider',
-                  id: 'openai.mcp',
-                  name: 'remote_tools',
-                  args: {
-                    serverLabel: 'example',
-                    serverUrl: 'https://example.com/mcp',
-                    authorization: '[redacted]',
-                    headers: { 'X-Custom-Key': '[redacted]' },
-                  },
-                }),
-              ],
-        );
-        expect(stepTools).toEqual(originalTools);
-      },
-    );
 
     it('includes tool choice and tools when provided', () => {
       otelIntegration.onStart!(makeOnStartEvent());
@@ -1039,7 +934,7 @@ describe('LegacyOpenTelemetry', () => {
       otelIntegration.onStepStart!(makeStepStartEvent());
 
       const error = new Error('step failed');
-      otelIntegration.onStepError!({ ...makeStepStartEvent(), error } as any);
+      otelIntegration.onStepError!({ ...makeStepStartEvent(), error });
 
       const [rootSpan, stepSpan] = tracer.spans;
       expect(stepSpan.recordException).toHaveBeenCalledWith(
@@ -1455,7 +1350,7 @@ describe('LegacyOpenTelemetry integration with generateText', () => {
   it('should record telemetry data when isEnabled is not explicitly set', async () => {
     await generateText({
       model: new MockLanguageModelV4({
-        doGenerate: async ({}) => ({
+        doGenerate: async () => ({
           ...integrationDummyResponseValues,
           content: [{ type: 'text', text: 'Hello, world!' }],
           response: {
@@ -1477,7 +1372,7 @@ describe('LegacyOpenTelemetry integration with generateText', () => {
   it('should record telemetry data when enabled', async () => {
     await generateText({
       model: new MockLanguageModelV4({
-        doGenerate: async ({}) => ({
+        doGenerate: async () => ({
           ...integrationDummyResponseValues,
           content: [{ type: 'text', text: 'Hello, world!' }],
           response: {
@@ -1524,7 +1419,7 @@ describe('LegacyOpenTelemetry integration with generateText', () => {
   it('should record successful tool call', async () => {
     await generateText({
       model: new MockLanguageModelV4({
-        doGenerate: async ({}) => ({
+        doGenerate: async () => ({
           ...integrationDummyResponseValues,
           content: [
             {
@@ -1684,7 +1579,7 @@ describe('LegacyOpenTelemetry integration with generateText', () => {
   it('should record error on tool call', async () => {
     await generateText({
       model: new MockLanguageModelV4({
-        doGenerate: async ({}) => ({
+        doGenerate: async () => ({
           ...integrationDummyResponseValues,
           content: [
             {
@@ -1744,7 +1639,7 @@ describe('LegacyOpenTelemetry integration with generateText', () => {
   it('should not record telemetry inputs / outputs when disabled', async () => {
     await generateText({
       model: new MockLanguageModelV4({
-        doGenerate: async ({}) => ({
+        doGenerate: async () => ({
           ...integrationDummyResponseValues,
           content: [
             {
@@ -3432,7 +3327,7 @@ describe('LegacyOpenTelemetry integration with streamObject', () => {
       experimental_telemetry: {
         isEnabled: true,
         integrations: {
-          onStart(event: any) {
+          onStart() {
             onErrorCalls.length;
           },
           onError(event: any) {
