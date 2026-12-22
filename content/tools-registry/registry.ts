@@ -1175,7 +1175,7 @@ console.log(text);`,
     slug: 'clawifi',
     name: 'Clawifi',
     description:
-      'Search the web with webSearch, read public pages and PDFs as Markdown with webFetch, and get structured fields with extract. Search and fetch have a limited keyless tier. The extract tool in this package requires a Clawifi API key.',
+      'Search the web with webSearch, read public pages and PDFs as Markdown with webFetch, and get structured fields with extract. Requires a Clawifi API key; a free account has 1,000 credits a month.',
     packageName: '@clawifi/ai-sdk',
     tags: ['search', 'web', 'scraping', 'extraction'],
     apiKeyEnvName: 'CLAWIFI_API_KEY',
