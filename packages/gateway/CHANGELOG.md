@@ -1,5 +1,11 @@
 # @ai-sdk/gateway
 
+## 3.0.258
+
+### Patch Changes
+
+- ec80eb2: Backport: chore(provider/gateway): update gateway model settings files
+
 ## 3.0.257
 
 ### Patch Changes

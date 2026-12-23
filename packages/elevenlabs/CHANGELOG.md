@@ -1,5 +1,13 @@
 # @ai-sdk/elevenlabs
 
+## 2.0.79
+
+### Patch Changes
+
+- 356030d: feat(elevenlabs): add the `numbersFormat` and `secondaryLanguageCodes` transcription options. `numbersFormat` (`'digits'` or `'words'`) is sent as `numbers_format`, and `secondaryLanguageCodes` as repeated `secondary_language_codes` form fields. ElevenLabs supports them on `scribe_v3`; they are sent for any model id, and ElevenLabs returns an error for models that do not support them.
+- fd33e97: feat(elevenlabs): list `scribe_v2` and `scribe_v3` in the transcription model ids
+- 7b81429: fix(elevenlabs): preserve default diarization when provider options are supplied
+
 ## 2.0.78
 
 ### Patch Changes
