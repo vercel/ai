@@ -1,5 +1,5 @@
-import { Snippet } from '@/components/docs/snippet';
 import { Tab, Tabs } from '@/components/docs/tabs';
+import { HighlightedCode } from '@/components/resources/highlighted-code';
 
 const managers = [
   { label: 'pnpm', command: 'pnpm add', devCommand: 'pnpm add -D' },
@@ -18,8 +18,9 @@ export const InstallPackages = ({
   <Tabs items={managers.map(manager => manager.label)} label="Package manager">
     {managers.map(manager => (
       <Tab key={manager.label}>
-        <Snippet
-          text={`${dev ? manager.devCommand : manager.command} ${packages}`}
+        <HighlightedCode
+          code={`${dev ? manager.devCommand : manager.command} ${packages}`}
+          lang="bash"
         />
       </Tab>
     ))}
