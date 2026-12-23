@@ -9,6 +9,8 @@ virtualStoreType: global
 addMissingPeerTypes: true
 
 packageExtensions:
+  # Imports redis/ioredis without declaring them as optional peer dependencies:
+  # https://github.com/vercel/resumable-stream/issues/62
   resumable-stream:
     peerDependencies:
       redis: '*'
@@ -18,6 +20,8 @@ packageExtensions:
         optional: true
       ioredis:
         optional: true
+  # Emits `import 'react'` in .d.ts without declaring @types/react as an optional peer:
+  # https://github.com/vercel/satori/issues/1000
   satori:
     peerDependencies:
       '@types/react': '*'
