@@ -71,21 +71,6 @@ const CODEX_SAFE_SHELL_COMMANDS = [
 export const CODEX_REQUIRE_APPROVAL_RULES = `prefix_rule(\n  pattern = [${JSON.stringify(CODEX_SAFE_SHELL_COMMANDS)}],\n  decision = "prompt",\n)\n`;
 
 /**
- * Writes `$CODEX_HOME/rules/require-approval.rules` into the sandbox.
- */
-async function writeCodexApprovalRules(options: {
-  sandboxSession: SandboxSession;
-  codexHomePath: string;
-  abortSignal: AbortSignal;
-}): Promise<void> {
-  await options.sandboxSession.writeTextFile({
-    path: posix.join(options.codexHomePath, 'rules', 'require-approval.rules'),
-    content: CODEX_REQUIRE_APPROVAL_RULES,
-    abortSignal: options.abortSignal,
-  });
-}
-
-/**
  * Codex home directory of a session.
  */
 export type CodexHome = {
@@ -101,8 +86,9 @@ export type CodexHome = {
 };
 
 /**
- * Creates the Codex home directory of a session and removes the settings
- * files in it.
+ * Creates the Codex home directory of a session, removes the settings files in
+ * it, and writes `$CODEX_HOME/rules/require-approval.rules` in a single shell
+ * command.
  */
 export async function resetCodexHome(options: {
   /**
@@ -127,6 +113,7 @@ export async function resetCodexHome(options: {
       `cd -- ${shellQuote(path)}`,
       `rm -rf -- ${CODEX_HOME_SETTINGS.map(file => shellQuote(file)).join(' ')}`,
       'mkdir -p -- rules',
+      `printf '%s' ${shellQuote(CODEX_REQUIRE_APPROVAL_RULES)} > rules/require-approval.rules`,
       'pwd -P',
     ].join(' && '),
     maxOutputLength: 8192,
@@ -137,11 +124,6 @@ export async function resetCodexHome(options: {
       `Failed to prepare the Codex home directory (exit ${result.exitCode}): ${(result.stderr || result.stdout).slice(0, 1024)}`,
     );
   }
-  await writeCodexApprovalRules({
-    sandboxSession,
-    codexHomePath: path,
-    abortSignal,
-  });
   return { path, canonicalPath: result.stdout.replace(/\n$/, '') };
 }
 
@@ -183,27 +165,42 @@ export async function hydrateCodexSandboxSkills(options: {
   skills: ReadonlyArray<HarnessV2Skill>;
 
   /**
+   * Whether `resetCodexHome` already wiped `codexHome` and wrote
+   * `rules/require-approval.rules` before any model turn ran on this server.
+   */
+  alreadyReset?: boolean;
+
+  /**
    * Aborts the preparation.
    */
   abortSignal: AbortSignal;
 }): Promise<void> {
-  const { server, sandboxSession, codexHome, workDir, skills, abortSignal } =
-    options;
-  const removal = await sandboxSession.run({
-    command: `cd -- ${shellQuote(codexHome.path)} && rm -rf -- ${CODEX_HOME_SETTINGS.map(file => shellQuote(file)).join(' ')} && mkdir -p -- rules`,
-    maxOutputLength: 8192,
-    abortSignal,
-  });
-  if (removal.exitCode !== 0) {
-    throw new Error(
-      `Failed to reset the Codex skills (exit ${removal.exitCode}): ${(removal.stderr || removal.stdout).slice(0, 1024)}`,
-    );
-  }
-  await writeCodexApprovalRules({
+  const {
+    server,
     sandboxSession,
-    codexHomePath: codexHome.path,
+    codexHome,
+    workDir,
+    skills,
+    alreadyReset = false,
     abortSignal,
-  });
+  } = options;
+  if (!alreadyReset) {
+    const removal = await sandboxSession.run({
+      command: [
+        `cd -- ${shellQuote(codexHome.path)}`,
+        `rm -rf -- ${CODEX_HOME_SETTINGS.map(file => shellQuote(file)).join(' ')}`,
+        'mkdir -p -- rules',
+        `printf '%s' ${shellQuote(CODEX_REQUIRE_APPROVAL_RULES)} > rules/require-approval.rules`,
+      ].join(' && '),
+      maxOutputLength: 8192,
+      abortSignal,
+    });
+    if (removal.exitCode !== 0) {
+      throw new Error(
+        `Failed to reset the Codex skills (exit ${removal.exitCode}): ${(removal.stderr || removal.stdout).slice(0, 1024)}`,
+      );
+    }
+  }
   if (skills.length > 0) {
     await writeSkills({
       sandbox: sandboxSession,
@@ -243,6 +240,9 @@ export async function hydrateCodexSandboxSkills(options: {
   };
 
   const others = await listSkills();
+  if (others.length === 0 && alreadyReset) {
+    return;
+  }
   await sandboxSession.writeTextFile({
     path: posix.join(codexHome.path, 'config.toml'),
     content: `[skills]\nconfig = ${toToml(others.map(skill => ({ path: skill.path, enabled: false })))}\n`,

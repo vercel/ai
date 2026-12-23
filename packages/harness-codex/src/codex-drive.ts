@@ -698,6 +698,7 @@ export class CodexDrive {
    * Codex home directory of the session, once the app-server started.
    */
   private codexHome: CodexHome | undefined;
+  private codexHomeJustReset = false;
 
   private loadedThread: CodexThread | undefined;
 
@@ -1268,6 +1269,7 @@ export class CodexDrive {
       abortSignal: this.context.stopAbortSignal,
     });
     this.codexHome = codexHome;
+    this.codexHomeJustReset = true;
     await stopPreviousBridge({
       sandbox: sandboxSession,
       bridgeStateDir: codexHome.path,
@@ -1373,6 +1375,8 @@ export class CodexDrive {
         });
         if (this.halted) return undefined;
       }
+      const alreadyReset = this.codexHomeJustReset;
+      this.codexHomeJustReset = false;
       await hydrateCodexSandboxSkills({
         server,
         sandboxSession,
@@ -1382,6 +1386,7 @@ export class CodexDrive {
           configured: settings.skills,
           workDir: workDirResources.skills,
         }),
+        alreadyReset,
         abortSignal: this.context.stopAbortSignal,
       });
       return this.halted ? undefined : thread;
