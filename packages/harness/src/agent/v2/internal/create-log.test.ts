@@ -211,7 +211,7 @@ describe('createLog', () => {
       {
         type: 'submission',
         id: 'submission',
-        data: { type: 'steer', message: { role: 'user', content: 'continue' } },
+        data: { type: 'steer', message: { content: 'continue' } },
       },
       {
         type: 'effect-start',
@@ -1332,7 +1332,7 @@ function prompt(id: string): HarnessAgentLogSubmissionEvent {
     id,
     data: {
       type: 'prompt',
-      message: { role: 'user', content: id },
+      message: { content: id },
       settings: { skills: [], activeTools: [] },
     },
   };
@@ -1401,7 +1401,7 @@ function steer(id: string): HarnessAgentLogSubmissionEvent {
   return {
     type: 'submission',
     id,
-    data: { type: 'steer', message: { role: 'user', content: id } },
+    data: { type: 'steer', message: { content: id } },
   };
 }
 
@@ -1749,7 +1749,7 @@ describe('createLog lookups', () => {
         id: 'p1',
         data: {
           type: 'prompt',
-          message: { role: 'user', content: 'hi' },
+          message: { content: 'hi' },
           settings: { activeTools: [], skills: [] },
         },
       },
@@ -2078,7 +2078,7 @@ describe('createLog lookups', () => {
       await submissionLog.append({
         type: 'submission',
         id: 'sub-1',
-        data: { type: 'steer', message: { role: 'user', content: 'pivot' } },
+        data: { type: 'steer', message: { content: 'pivot' } },
       });
 
       await expect(
@@ -2176,7 +2176,7 @@ describe('createLog lookups', () => {
           id: 'sub-fresh-1',
           data: {
             type: 'prompt',
-            message: { role: 'user', content: 'hi' },
+            message: { content: 'hi' },
             settings: {
               activeTools: [],
               skills: [],

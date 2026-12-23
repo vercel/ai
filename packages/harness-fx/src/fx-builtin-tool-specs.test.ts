@@ -55,9 +55,9 @@ function collectDescriptions(value: unknown): string[] {
  * The sentences of fx's shell description that the adapter keeps verbatim.
  */
 const KEPT_SHELL_SENTENCES = [
-  'Run every command with shell.run.',
-  'output_delta is always terminal-safe; unsafe bytes are escaped while full_output_handle retains exact output, so do not run a separate command merely to test output safety or shell usability.',
-  "In zsh, quote glob patterns meant for another program (for example '--include=*.zig') because unmatched globs are errors.",
+  'Run a shell command.',
+  'In zsh, quote globs meant for another program.',
+  'To list, find, or read files, use glob_files, grep_files, and read_file, not ls, find, grep, or cat.',
 ];
 
 describe('FX_BUILTIN_TOOL_SPECS', () => {
@@ -116,15 +116,12 @@ describe('FX_BUILTIN_TOOL_SPECS', () => {
   });
 
   test.skipIf(nativePackage == null)(
-    'matches the descriptions in libfx',
+    'matches the schema descriptions in libfx',
     async () => {
       const addon = await readNativeAddon();
-      const { shell, ...otherSpecs } = FX_BUILTIN_TOOL_SPECS;
-      const copied = [
-        ...collectDescriptions(otherSpecs),
-        ...collectDescriptions(shell.inputSchema),
-        ...KEPT_SHELL_SENTENCES,
-      ];
+      const copied = Object.values(FX_BUILTIN_TOOL_SPECS).flatMap(spec =>
+        collectDescriptions(spec.inputSchema),
+      );
       const missing = copied.filter(text => !addon.includes(text));
       expect(missing).toEqual([]);
     },

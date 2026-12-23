@@ -56,7 +56,7 @@ function prompt(id: string): HarnessV2LogSubmissionEvent {
     id,
     data: {
       type: 'prompt',
-      message: { role: 'user', content: id },
+      message: { content: id },
       settings: { skills: [], activeTools: [] },
     },
   };
@@ -129,12 +129,12 @@ describe('readFxLogState', () => {
     const steerOne: HarnessV2LogSubmissionEvent = {
       type: 'submission',
       id: 's1',
-      data: { type: 'steer', message: { role: 'user', content: 'first' } },
+      data: { type: 'steer', message: { content: 'first' } },
     };
     const steerTwo: HarnessV2LogSubmissionEvent = {
       type: 'submission',
       id: 's2',
-      data: { type: 'steer', message: { role: 'user', content: 'second' } },
+      data: { type: 'steer', message: { content: 'second' } },
     };
 
     expect(
@@ -144,8 +144,8 @@ describe('readFxLogState', () => {
         }),
       }),
     ).toEqual([
-      { id: 's1', message: { role: 'user', content: 'first' } },
-      { id: 's2', message: { role: 'user', content: 'second' } },
+      { id: 's1', message: { content: 'first' } },
+      { id: 's2', message: { content: 'second' } },
     ]);
   });
 
@@ -158,7 +158,7 @@ describe('readFxLogState', () => {
     const steer: HarnessV2LogSubmissionEvent = {
       type: 'submission',
       id: 's1',
-      data: { type: 'steer', message: { role: 'user', content: 'faster' } },
+      data: { type: 'steer', message: { content: 'faster' } },
     };
     const state = readFxLogState({
       log: createStubLog({
@@ -192,9 +192,7 @@ describe('readFxLogState', () => {
     expect(state.prompts.map(item => item.id)).toEqual(['p1', 'p2']);
     expect(state.pendingPrompts.map(item => item.id)).toEqual(['s1', 'p2']);
     expect(state.steersById).toEqual(
-      new Map([
-        ['s1', { id: 's1', message: { role: 'user', content: 'faster' } }],
-      ]),
+      new Map([['s1', { id: 's1', message: { content: 'faster' } }]]),
     );
     expect(state.turns).toHaveLength(1);
     expect(state.turns[0]).toMatchObject({
@@ -233,7 +231,7 @@ describe('readFxLogState', () => {
       id: 'p1',
       data: {
         type: 'prompt',
-        message: { role: 'user', content: 'first' },
+        message: { content: 'first' },
         settings: {
           model: 'anthropic/claude-haiku-4.5',
           skills: [],
@@ -244,14 +242,14 @@ describe('readFxLogState', () => {
     const steer: HarnessV2LogSubmissionEvent = {
       type: 'submission',
       id: 's1',
-      data: { type: 'steer', message: { role: 'user', content: 'follow up' } },
+      data: { type: 'steer', message: { content: 'follow up' } },
     };
     const laterPrompt: HarnessV2LogSubmissionEvent = {
       type: 'submission',
       id: 'p2',
       data: {
         type: 'prompt',
-        message: { role: 'user', content: 'later' },
+        message: { content: 'later' },
         settings: { model: 'openai/gpt-5', skills: [], activeTools: [] },
       },
     };
@@ -270,7 +268,7 @@ describe('readFxLogState', () => {
     expect(state.pendingPrompts).toEqual([
       {
         id: 's1',
-        message: { role: 'user', content: 'follow up' },
+        message: { content: 'follow up' },
         settings: {
           model: 'anthropic/claude-haiku-4.5',
           skills: [],
@@ -281,7 +279,7 @@ describe('readFxLogState', () => {
     expect(state.turns[1].prompts).toEqual([
       {
         id: 's1',
-        message: { role: 'user', content: 'follow up' },
+        message: { content: 'follow up' },
         settings: {
           model: 'anthropic/claude-haiku-4.5',
           skills: [],

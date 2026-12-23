@@ -105,9 +105,10 @@ const result = await generateText({
 
 ## Strict Mode
 
-When enabled, language model providers that support strict tool calling will only generate tool calls that are valid according to your defined `inputSchema`.
+When enabled, language model providers that support strict tool calling constrain generated tool calls to the provider-supported subset of your `inputSchema`.
 This increases the reliability of tool calling.
-However, not all schemas may be supported in strict mode, and what is supported depends on the specific provider.
+However, not all schemas or JSON Schema keywords are supported in strict mode, and what is supported depends on the specific provider.
+Some providers sanitize or drop unsupported constraints (such as numeric bounds, `pattern`, or `propertyNames`) before sending the schema to the model and rely on local schema validation to enforce the full original schema.
 
 By default, strict mode is disabled. You can enable it per-tool by setting `strict: true`:
 
@@ -126,7 +127,11 @@ tool({
 
 <Note>
   Not all providers or models support strict mode. For those that do not, this
-  option is ignored.
+  option is ignored. Do not rely on `strict: true` alone as a security boundary
+  or substitute for local validation: use a validating schema (such as Zod or
+  Standard Schema) or pass `validate` to
+  [`jsonSchema()`](/docs/reference/ai-sdk-core/json-schema) when enforcing
+  constraints before `execute` runs.
 </Note>
 
 ## Input Examples

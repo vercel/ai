@@ -116,6 +116,7 @@ export async function executeOpenCodeShellTool(options: {
       output,
       exitCode,
       wallTimeSeconds: (Date.now() - startedAt) / 1000,
+      truncated: false,
     },
     content: [output || '(no output)', ...(notice == null ? [] : [notice])].map(
       text => ({ type: 'text' as const, text }),

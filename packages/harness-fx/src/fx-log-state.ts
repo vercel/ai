@@ -6,8 +6,8 @@ import type {
   HarnessV2ToolExecutionValue,
   HarnessV2TurnSettings,
   HarnessV2Usage,
+  HarnessV2UserMessage,
 } from '@ai-sdk/harness';
-import type { UserModelMessage } from '@ai-sdk/provider-utils';
 
 /**
  * Input recorded for each model effect.
@@ -97,7 +97,7 @@ export type FxPromptSubmission = {
   /**
    * User message of the submission.
    */
-  message: UserModelMessage;
+  message: HarnessV2UserMessage;
 
   /**
    * Settings of the turn the submission starts.
@@ -117,7 +117,7 @@ export type FxSteerSubmission = {
   /**
    * User message of the steering submission.
    */
-  readonly message: UserModelMessage;
+  readonly message: HarnessV2UserMessage;
 };
 
 /**
@@ -367,7 +367,7 @@ function toTurnSubmissions(options: {
     message:
       submission.data.type === 'prompt'
         ? submission.data.message
-        : (submission.data as { message: UserModelMessage }).message,
+        : (submission.data as { message: HarnessV2UserMessage }).message,
     settings:
       submission.data.type === 'prompt'
         ? submission.data.settings

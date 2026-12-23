@@ -846,4 +846,61 @@ describe('createGateBuiltinToolFunction', () => {
     });
     expect(JSON.stringify(outcome)).not.toContain('TOP_SECRET_VALUE');
   });
+
+  test('translates harnessMetadata to providerMetadata on emitted tool-result and tool-error parts', async () => {
+    const harnessMetadata = {
+      claudeCode: { parentToolUseId: 'toolu_parent_1' },
+    };
+    const { world, gateBuiltinTool } = await setup();
+
+    const okGate = getApproved(
+      await gateBuiltinTool({
+        ...call,
+        toolCallId: 'call-ok',
+        harnessMetadata,
+      }),
+    );
+    await okGate.partial({ raw: 'working' });
+    await okGate.result({ raw: 'done' });
+
+    const errGate = getApproved(
+      await gateBuiltinTool({
+        ...call,
+        toolCallId: 'call-err',
+        harnessMetadata,
+      }),
+    );
+    await errGate.error({ message: 'failed' });
+
+    expect(await readParts({ world })).toEqual([
+      {
+        type: 'tool-result',
+        toolCallId: 'call-ok',
+        toolName: 'Bash',
+        input: { command: 'ls' },
+        output: 'working',
+        preliminary: true,
+        providerExecuted: true,
+        providerMetadata: harnessMetadata,
+      },
+      {
+        type: 'tool-result',
+        toolCallId: 'call-ok',
+        toolName: 'Bash',
+        input: { command: 'ls' },
+        output: 'done',
+        providerExecuted: true,
+        providerMetadata: harnessMetadata,
+      },
+      {
+        type: 'tool-error',
+        toolCallId: 'call-err',
+        toolName: 'Bash',
+        input: { command: 'ls' },
+        error: 'failed',
+        providerExecuted: true,
+        providerMetadata: harnessMetadata,
+      },
+    ]);
+  });
 });

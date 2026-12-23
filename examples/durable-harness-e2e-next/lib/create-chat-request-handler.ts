@@ -4,8 +4,8 @@ import type { HarnessAgent } from '@ai-sdk/harness/agent';
 import type { HarnessV2 } from '@ai-sdk/harness';
 import {
   convertToModelMessages,
-  createUIMessageStream,
   createUIMessageStreamResponse,
+  toUIMessageStream,
   type InferUITools,
   type ToolSet,
   type UIMessage,
@@ -48,21 +48,10 @@ export function createChatRequestHandler<
     }
 
     return createUIMessageStreamResponse({
-      stream: createUIMessageStream<MESSAGE>({
-        execute: ({ writer }) => {
-          /*
-           * The result's own `toUIMessageStream()` is used instead of the
-           * standalone helper, since only it turns a retraction (the output of
-           * an attempt that a retry replaces) into a `reset-step` chunk.
-           */
-          writer.merge(
-            result.toUIMessageStream({
-              onError: getHarnessE2EErrorMessage,
-              originalMessages: body.messages,
-            }),
-          );
-        },
+      stream: toUIMessageStream({
+        stream: result.stream,
         onError: getHarnessE2EErrorMessage,
+        originalMessages: body.messages,
       }),
     });
   };

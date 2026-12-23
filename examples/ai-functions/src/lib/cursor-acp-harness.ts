@@ -64,7 +64,7 @@ export function createCursorACP({
     portEndpoint,
     source,
     executable: 'agent',
-    args: ['--disable-auto-update', 'acp'],
+    args: ['--disable-auto-update', '--trust', 'acp'],
     modelMapping: {
       type: 'session-config-option',
       path: 'model',

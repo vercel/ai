@@ -1,5 +1,42 @@
 # @ai-sdk/harness
 
+## 2.0.12
+
+### Patch Changes
+
+- d2f44df: feat(harness): pass `providerOptions` on host tools through to the harness adapter
+- c3e7b1f: fix(harness): fix clunky DX required in streaming API routes by fully supporting `reset-step` stream part
+- Updated dependencies [b76cfed]
+- Updated dependencies [f1338f1]
+- Updated dependencies [c3e7b1f]
+  - ai@7.1.18
+
+## 2.0.11
+
+### Patch Changes
+
+- 7996f65: fix(harness): support `image-url` inputs in adapters where supported
+
+## 2.0.10
+
+### Patch Changes
+
+- 03e8ce9: feat(harness): batch skill file writes into sandbox
+- 0bf00e9: fix(harness): resolve an async tool input schema before sending it
+- e6fb597: fix(harness): harden non-ASCII filesystem comparisons in the v2 layer
+- e933b34: fix(harness): stop requiring approval for writes to non-ASCII names that cannot match a protected path
+- 724e42c: feat(harness): support passing `providerOptions` to `HarnessAgent` to control AI SDK provider-specific behavior where supported by the underlying harness
+- Updated dependencies [14e5a14]
+- Updated dependencies [1e1b321]
+- Updated dependencies [dd0b991]
+- Updated dependencies [3297dfe]
+- Updated dependencies [fdcbe05]
+- Updated dependencies [9bd9af3]
+- Updated dependencies [18f20c1]
+- Updated dependencies [07cec96]
+  - ai@7.1.17
+  - @ai-sdk/provider-utils@5.0.98
+
 ## 2.0.9
 
 ### Patch Changes

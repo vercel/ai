@@ -36,6 +36,7 @@ describe('createPi', () => {
       manualCompaction: false,
       browserRuntime: false,
       builtinToolFiltering: true,
+      providerOptions: false,
     });
     expect(pi.harnessId).toBe('pi');
   });

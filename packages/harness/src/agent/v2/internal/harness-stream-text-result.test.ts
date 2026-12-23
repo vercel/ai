@@ -1,5 +1,5 @@
-import { NoOutputGeneratedError } from 'ai';
-import { describe, expect, test } from 'vitest';
+import { NoOutputGeneratedError, Output, toUIMessageStream } from 'ai';
+import { describe, expect, test, vi } from 'vitest';
 import { HarnessStreamTextResult } from './harness-stream-text-result';
 import { HarnessAfterFinishError, HarnessBeforeStartError } from './errors';
 import type {
@@ -533,7 +533,7 @@ describe('HarnessStreamTextResult', () => {
       ]);
     });
 
-    test('keeps already delivered parts in fullStream without adding the reset', async () => {
+    test('emits reset-step and surviving parts in fullStream', async () => {
       const result = createRetractedResult();
 
       expect(await readPartTypes(result.fullStream)).toEqual([
@@ -545,12 +545,132 @@ describe('HarnessStreamTextResult', () => {
         'text-end',
         'text-start',
         'text-delta',
+        'reset-step',
+        'text-start',
+        'text-delta',
+        'text-end',
         'text-start',
         'text-delta',
         'text-end',
         'finish-step',
         'custom',
         'finish',
+      ]);
+    });
+
+    test('does not duplicate surviving text deltas in textStream on retraction', async () => {
+      const result = createRetractedResult();
+
+      const deltas: string[] = [];
+      for await (const delta of result.textStream) {
+        deltas.push(delta);
+      }
+
+      expect(deltas).toEqual(['Kept', 'Cut off', ' Retried']);
+    });
+
+    test('resets partialOutputStream parser state on reset-step without duplicating surviving text', async () => {
+      const abortController = new AbortController();
+      const result = new HarnessStreamTextResult({
+        records: new ReadableStream<HarnessAgentStreamPartRecord>({
+          start(controller) {
+            for (const record of [
+              ...keptRecords,
+              ...retractedRecords,
+              { part: { type: 'retract', startIds: ['crashed-attempt'] } },
+              { part: { type: 'text-start', id: 'retry' }, startId: 'retry' },
+              {
+                part: { type: 'text-delta', id: 'retry', delta: ' Retried' },
+                startId: 'retry',
+              },
+              { part: { type: 'text-end', id: 'retry' }, startId: 'retry' },
+              ...finishRecords,
+            ] satisfies HarnessAgentStreamPartRecord[]) {
+              controller.enqueue(record);
+            }
+            controller.close();
+          },
+        }),
+        abortSignal: abortController.signal,
+        tools: {},
+        output: Output.text(),
+        harnessId: 'fake',
+        callId: 'call',
+      });
+
+      const partials: string[] = [];
+      for await (const partial of result.partialOutputStream) {
+        partials.push(partial);
+      }
+
+      expect(partials).toEqual(['Kept', 'Kept']);
+    });
+
+    test('resets the step in standalone toUIMessageStream and excludes retracted parts from onEnd', async () => {
+      const result = createRetractedResult();
+      const onEnd = vi.fn();
+
+      const chunks: Array<{ type: string; delta?: string }> = [];
+      const reader = toUIMessageStream({
+        stream: result.stream,
+        onEnd,
+      }).getReader();
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+      }
+
+      expect(
+        chunks.map(chunk =>
+          chunk.delta == null ? chunk.type : `${chunk.type}:${chunk.delta}`,
+        ),
+      ).toEqual([
+        'start',
+        'custom',
+        'start-step',
+        'text-start',
+        'text-delta:Kept',
+        'text-end',
+        'text-start',
+        'text-delta:Cut off',
+        'reset-step',
+        'text-start',
+        'text-delta:Kept',
+        'text-end',
+        'text-start',
+        'text-delta: Retried',
+        'text-end',
+        'finish-step',
+        'custom',
+        'finish',
+      ]);
+
+      expect(onEnd).toHaveBeenCalledTimes(1);
+      expect(onEnd.mock.calls[0][0].responseMessage.parts).toEqual([
+        {
+          type: 'custom',
+          kind: 'harness.start-turn',
+          providerMetadata: undefined,
+        },
+        { type: 'step-start' },
+        {
+          type: 'text',
+          text: 'Kept',
+          state: 'done',
+          providerMetadata: undefined,
+        },
+        {
+          type: 'text',
+          text: ' Retried',
+          state: 'done',
+          providerMetadata: undefined,
+        },
+        {
+          type: 'custom',
+          kind: 'harness.finish-turn',
+          providerMetadata: undefined,
+        },
       ]);
     });
 
@@ -800,7 +920,7 @@ describe('HarnessStreamTextResult', () => {
             part: {
               type: 'prompt-message',
               id: 'p1',
-              message: { role: 'user', content: 'first prompt' },
+              message: { content: 'first prompt' },
             },
             key: 'prompt-message:p1',
           },
@@ -808,7 +928,7 @@ describe('HarnessStreamTextResult', () => {
             part: {
               type: 'steering-message',
               id: 's1',
-              message: { role: 'user', content: 'mid-turn steer' },
+              message: { content: 'mid-turn steer' },
             },
             key: 'steering-message:s1',
           },
@@ -842,7 +962,7 @@ describe('HarnessStreamTextResult', () => {
             part: {
               type: 'prompt-message',
               id: 'p2',
-              message: { role: 'user', content: 'follow-up prompt' },
+              message: { content: 'follow-up prompt' },
             },
             key: 'prompt-message:p2',
           },

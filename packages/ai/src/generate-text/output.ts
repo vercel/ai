@@ -451,7 +451,11 @@ export function array<ELEMENT>({
         ELEMENT
       >({
         transform(chunk, controller) {
-          if (chunk.part.type === 'start-step' || arrayRetryStarts.has(chunk)) {
+          if (
+            chunk.part.type === 'start-step' ||
+            chunk.part.type === 'reset-step' ||
+            arrayRetryStarts.has(chunk)
+          ) {
             publishedElements = 0;
           }
 

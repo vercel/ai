@@ -14,7 +14,21 @@ it.skipIf(isEdgeRuntime)(
   'matches the namespaces and gateway options of every catalog model',
   { timeout: 30_000 },
   async () => {
-    const { default: ts } = await import('typescript');
+    const [
+      { isTypeAliasDeclaration },
+      { createFileSystemLayer },
+      {
+        API,
+        ModuleResolutionKind,
+        isStringLiteralType,
+        isTypeReference,
+        isUnionType,
+      },
+    ] = await Promise.all([
+      import('typescript/ast/is'),
+      import('typescript/fs'),
+      import('typescript/sync'),
+    ]);
     const models = Object.entries(gatewayModelDefinitions).flatMap(
       ([type, rows]) => Object.keys(rows).map(id => ({ type, id })),
     );
@@ -28,36 +42,48 @@ it.skipIf(isEdgeRuntime)(
       }),
     ].join('\n');
 
-    const host = ts.createCompilerHost({});
-    const getSourceFile = host.getSourceFile.bind(host);
-    host.getSourceFile = (name, version, ...rest) =>
-      name === fileName
-        ? ts.createSourceFile(name, source, version, true)
-        : getSourceFile(name, version, ...rest);
-    const program = ts.createProgram({
-      rootNames: [fileName],
-      options: {
-        moduleResolution: ts.ModuleResolutionKind.Bundler,
-        skipLibCheck: true,
-        strict: true,
-        types: [],
-      },
-      host,
-    });
-    const checker = program.getTypeChecker();
-    const resolved = program
-      .getSourceFile(fileName)!
-      .statements.filter(ts.isTypeAliasDeclaration)
-      .slice(1)
-      .map(statement =>
-        checker
-          .getTypeArguments(checker.getTypeAtLocation(statement.name) as never)
-          .map(keys =>
-            (keys.isUnion() ? keys.types : [keys])
-              .map(key => (key.isStringLiteral() ? key.value : undefined))
-              .sort(),
-          ),
-      );
+    const api = new API();
+    let resolved: Array<Array<Array<string | undefined>>>;
+    try {
+      const snapshot = api.createSnapshot({
+        fileSystem: createFileSystemLayer([[fileName, source]]),
+        createPrograms: [
+          {
+            rootFiles: [fileName],
+            compilerOptions: {
+              moduleResolution: ModuleResolutionKind.Bundler,
+              skipLibCheck: true,
+              strict: true,
+              types: [],
+            },
+          },
+        ],
+      });
+      try {
+        const program = snapshot.operation.createdPrograms[0];
+        const checker = program.getProject().checker;
+        resolved = program
+          .getSourceFile(fileName)!
+          .statements.filter(isTypeAliasDeclaration)
+          .slice(1)
+          .map(statement => {
+            const tupleType = checker.getTypeAtLocation(statement.name);
+            return (
+              isTypeReference(tupleType)
+                ? checker.getTypeArguments(tupleType)
+                : []
+            ).map(keys =>
+              (isUnionType(keys) ? keys.getTypes() : [keys])
+                .map(key => (isStringLiteralType(key) ? key.value : undefined))
+                .sort(),
+            );
+          });
+      } finally {
+        snapshot.dispose();
+      }
+    } finally {
+      api.close();
+    }
 
     expect(
       Object.fromEntries(models.map(({ id }, index) => [id, resolved[index]])),
