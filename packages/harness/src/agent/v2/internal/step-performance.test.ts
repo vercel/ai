@@ -739,4 +739,32 @@ describe('computeStepPerformance', () => {
 
     expect(result.performance.stepTimeMs).toBe(1200);
   });
+
+  test('does not include pre-output deadline yield wait in responseTimeMs or timeToFirstOutputMs', () => {
+    const records: StepPerformanceRecord[] = [
+      {
+        suspension: 'yield',
+        timestamp: 1050,
+        pid: 'p1',
+      },
+      {
+        part: { type: 'text-delta', id: 't1', text: 'Resumed' },
+        timestamp: 60200,
+        pid: 'p1',
+      },
+    ];
+
+    const result = computeStepPerformance({
+      stepStart: { timestamp: 1000, pid: 'p1' },
+      stepEnd: { timestamp: 60300, pid: 'p1' },
+      records,
+      usage: sampleUsage,
+    });
+
+    expect(result.stepStartTimestamp).toBeUndefined();
+    expect(result.performance.timeToFirstOutputMs).toBeUndefined();
+    expect(result.performance.responseTimeMs).toBe(0);
+    expect(result.performance.stepTimeMs).toBe(100);
+    expect(result.performance.outputTokensPerSecond).toBe(1000);
+  });
 });

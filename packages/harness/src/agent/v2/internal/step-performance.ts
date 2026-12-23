@@ -378,6 +378,7 @@ export function computeStepPerformance(options: {
     if (kind === 'suspension') {
       if (firstOutput == null) {
         suspendedBeforeFirstOutput = true;
+        effectiveStepStart = undefined;
       }
       for (const entry of toolCallAnchors.values()) {
         entry.suspendedSinceCall = true;

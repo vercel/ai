@@ -282,4 +282,94 @@ describe('reportFinishedTurnTelemetry', () => {
       { timestamp: 60300, responseTimeMs: 300 },
     ]);
   });
+
+  test('dispatches step and model-call start telemetry for an unfinished failed step', async () => {
+    const world = new InMemoryWorld();
+    const session = {
+      sessionId: 'session-failed',
+      runId: 'run-failed',
+      getStreamName: () => 'stream',
+    } as never;
+    const encryption = await createStorageEncryption({
+      world,
+      runId: 'run-failed',
+      deploymentId: 'd1',
+      warnIfUnencrypted: false,
+    });
+    const abortController = new AbortController();
+    const writer = createStreamWriter({
+      encryption,
+      world,
+      session,
+      abortSignal: abortController.signal,
+    });
+    const usage = {
+      inputTokens: { total: 50, noCache: 50, cacheRead: 0, cacheWrite: 0 },
+      outputTokens: { total: 5, text: 5, reasoning: 0 },
+    };
+
+    writer.emit({
+      part: { type: 'start-turn', submissionIds: ['sub-1'] },
+      key: 'turn-start:turn-err',
+      timestamp: 1000,
+      pid: 'pid-1',
+    });
+    writer.emit({
+      part: { type: 'text-delta', id: 't1', delta: 'partial' },
+      startId: 'a1',
+      timestamp: 1100,
+      pid: 'pid-1',
+    });
+    writer.emit({
+      part: {
+        type: 'finish-turn',
+        finishReason: { unified: 'error', raw: 'error' },
+        totalUsage: usage,
+      },
+      key: 'finish-turn:turn-err',
+      timestamp: 1200,
+      pid: 'pid-1',
+    });
+    await writer.flush();
+
+    const events: string[] = [];
+    await reportFinishedTurnTelemetry({
+      world,
+      session,
+      encryption,
+      log: {
+        getTurnTelemetryContext: () => undefined,
+        getTurns: () => [],
+      } as never,
+      turnId: 'turn-err',
+      finishReason: { unified: 'error', raw: 'error' },
+      error: new Error('stream failed'),
+      harnessId: 'test',
+      telemetry: {
+        integrations: {
+          onStepStart: event => {
+            events.push(`onStepStart:${event.stepNumber}:${event.timestamp}`);
+          },
+          onLanguageModelCallStart: event => {
+            events.push(`onLanguageModelCallStart:${event.timestamp}`);
+          },
+          onError: () => {
+            events.push('onError');
+          },
+        },
+      },
+      tools: {},
+      builtinTools: {},
+      resolveTurnContext: async () => ({
+        runtimeContext: {},
+        toolsContext: {},
+      }),
+    });
+
+    expect(events).toEqual([
+      'onStepStart:0:1000',
+      'onLanguageModelCallStart:1000',
+      'onError',
+    ]);
+  });
 });

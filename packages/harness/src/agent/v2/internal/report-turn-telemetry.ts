@@ -893,7 +893,7 @@ async function replayTurnToDispatcher(options: {
         });
         const performance = part.performance ?? computed.performance;
         const stepStartTimestamp =
-          computed.stepStartTimestamp ?? stepStart?.timestamp ?? timestamp;
+          computed.stepStartTimestamp ?? stepParts[0]?.timestamp ?? timestamp;
         const responseEndTimestamp = computed.responseEndTimestamp ?? timestamp;
 
         await ensureStepOpen(stepStartTimestamp);
@@ -988,6 +988,16 @@ async function replayTurnToDispatcher(options: {
 
       case 'finish-turn': {
         if (finishReason.raw === 'cancelled') {
+          if (!stepOpen && stepParts.length > 0) {
+            const hasSuspension = stepPerformanceRecords.some(
+              entry => entry.suspension != null,
+            );
+            await ensureStepOpen(
+              hasSuspension
+                ? stepParts[0].timestamp
+                : (stepStart?.timestamp ?? stepParts[0].timestamp),
+            );
+          }
           await dispatcher.onAbort?.(
             Object.assign(
               {
@@ -1000,6 +1010,16 @@ async function replayTurnToDispatcher(options: {
           return;
         }
         if (finishReason.unified === 'error') {
+          if (!stepOpen && stepParts.length > 0) {
+            const hasSuspension = stepPerformanceRecords.some(
+              entry => entry.suspension != null,
+            );
+            await ensureStepOpen(
+              hasSuspension
+                ? stepParts[0].timestamp
+                : (stepStart?.timestamp ?? stepParts[0].timestamp),
+            );
+          }
           await dispatcher.onError?.({
             callId,
             error: error ?? new Error('HarnessAgent: turn failed.'),
