@@ -1,0 +1,105 @@
+---
+title: Flatkey
+description: Use the Flatkey OpenAI compatible API with the AI SDK.
+---
+
+# Flatkey Provider
+
+[Flatkey](https://flatkey.ai/) is an API gateway that provides access to models from multiple AI labs through an OpenAI-compatible API. You can use its Chat Completions endpoint with the AI SDK through the `@ai-sdk/openai-compatible` module.
+
+## Setup
+
+Install the OpenAI Compatible provider:
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+Create a Flatkey API key and set it as a server-side environment variable:
+
+```bash
+export FLATKEY_API_KEY=your-api-key
+```
+
+See the [Flatkey API key guide](https://docs.flatkey.ai/dashboard/api-keys) for instructions on creating an API key.
+
+## Provider Instance
+
+Create a Flatkey provider instance with `createOpenAICompatible`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const flatkey = createOpenAICompatible({
+  name: 'flatkey',
+  apiKey: process.env.FLATKEY_API_KEY,
+  baseURL: 'https://router.flatkey.ai/v1',
+});
+```
+
+The `apiKey` setting sends your key as a Bearer token in the `Authorization` header.
+
+## Language Models
+
+Create a language model by passing a Flatkey model ID to the provider instance:
+
+```ts
+const model = flatkey('deepseek-v4-1-flash-1214');
+```
+
+### Generate Text
+
+Use `generateText` to generate text with the model:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const flatkey = createOpenAICompatible({
+  name: 'flatkey',
+  apiKey: process.env.FLATKEY_API_KEY,
+  baseURL: 'https://router.flatkey.ai/v1',
+});
+
+const { text } = await generateText({
+  model: flatkey('deepseek-v4-1-flash-1214'),
+  prompt: 'Explain what an API gateway does in one sentence.',
+});
+
+console.log(text);
+```
+
+### Stream Text
+
+Use `streamText` to stream text as it is generated:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { streamText } from 'ai';
+
+const flatkey = createOpenAICompatible({
+  name: 'flatkey',
+  apiKey: process.env.FLATKEY_API_KEY,
+  baseURL: 'https://router.flatkey.ai/v1',
+});
+
+const result = streamText({
+  model: flatkey('deepseek-v4-1-flash-1214'),
+  prompt: 'Count from 1 to 5, separated by spaces.',
+});
+
+for await (const textPart of result.textStream) {
+  process.stdout.write(textPart);
+}
+```
+
+## Supported Models and Capabilities
+
+This integration uses Flatkey's OpenAI-compatible Chat Completions endpoint for text generation and streaming. Support for tools, vision, and other model-specific features depends on the selected model.
+
+The model catalog changes over time. Use the authenticated [`GET /models`](https://router.flatkey.ai/v1/models) endpoint to find current model IDs. See the [Flatkey model catalog](https://flatkey.ai/models) for current rates.
+
+## Resources
+
+- [Flatkey guide for OpenAI SDKs](https://docs.flatkey.ai/guides/openai-sdk)
+- [Flatkey API documentation](https://docs.flatkey.ai/api-reference/overview)
+- [Flatkey model catalog and pricing](https://flatkey.ai/models)
+- [AI SDK OpenAI Compatible provider](/providers/openai-compatible-providers)
