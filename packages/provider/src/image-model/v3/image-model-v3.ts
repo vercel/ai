@@ -1,4 +1,4 @@
-import type { JSONArray, JSONValue } from '../../json-value';
+import type { JSONArray, JSONValue, JSONObject } from '../../json-value';
 import type { ImageModelV3Usage } from './image-model-v3-usage';
 import type { ImageModelV3CallOptions } from './image-model-v3-call-options';
 import type { SharedV3Warning } from '../../shared/v3/shared-v3-warning';
@@ -12,6 +12,7 @@ export type ImageModelV3ProviderMetadata = Record<
 
 type GetMaxImagesPerCallFunction = (options: {
   modelId: string;
+  providerOptions: Record<string, JSONObject>;
 }) => PromiseLike<number | undefined> | number | undefined;
 
 /**
