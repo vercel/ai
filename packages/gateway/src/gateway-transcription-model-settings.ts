@@ -14,6 +14,7 @@ export type GatewayTranscriptionModelId =
   | 'google/gemini-transcribe-1'
   | 'google/gemini-transcribe-live-1'
   | 'inworld/inworld-stt-1'
+  | 'inworld/inworld-stt-1.5'
   | 'microsoft/mai-transcribe-2'
   | 'microsoft/mai-transcribe-2-streaming'
   | 'microsoft/mai-transcribe-2.5'
