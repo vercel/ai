@@ -25,7 +25,7 @@ const CopyButton = ({ value }: { value: string }) => {
   return (
     <Button
       aria-label={copied ? 'Copied' : 'Copy command'}
-      className="absolute top-2 right-2 text-gray-900 hover:text-gray-1000"
+      className="absolute top-[13px] right-3 text-gray-900 hover:text-gray-1000"
       onClick={() => {
         // Clipboard access is unavailable on insecure origins and can be
         // denied inside embedded frames; leave the icon unchanged then.
