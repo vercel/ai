@@ -1,5 +1,134 @@
 # @ai-sdk/harness-deepagents
 
+## 1.0.224
+
+### Patch Changes
+
+- Updated dependencies [d2f44df]
+- Updated dependencies [c3e7b1f]
+  - @ai-sdk/harness@2.0.12
+
+## 1.0.223
+
+### Patch Changes
+
+- 7996f65: fix(harness): support `image-url` inputs in adapters where supported
+- 35592d9: chore(harness): update underlying harness SDKs to their latest versions
+- Updated dependencies [7996f65]
+  - @ai-sdk/harness@2.0.11
+
+## 1.0.222
+
+### Patch Changes
+
+- 35b2ba2: fix(harness-deepagents): transform `Authorization` Bearer header when using `ANTHROPIC_API_KEY`
+- Updated dependencies [03e8ce9]
+- Updated dependencies [0bf00e9]
+- Updated dependencies [e6fb597]
+- Updated dependencies [9bd9af3]
+- Updated dependencies [e933b34]
+- Updated dependencies [724e42c]
+- Updated dependencies [07cec96]
+  - @ai-sdk/harness@2.0.10
+  - @ai-sdk/provider-utils@5.0.98
+
+## 1.0.221
+
+### Patch Changes
+
+- Updated dependencies [645ac88]
+- Updated dependencies [714111f]
+- Updated dependencies [b3496db]
+- Updated dependencies [e281018]
+  - @ai-sdk/provider-utils@5.0.97
+  - @ai-sdk/harness@2.0.9
+
+## 1.0.220
+
+### Patch Changes
+
+- Updated dependencies [8dd6b7c]
+  - @ai-sdk/harness@2.0.8
+
+## 1.0.219
+
+### Patch Changes
+
+- Updated dependencies [fd62755]
+- Updated dependencies [86fbde9]
+  - @ai-sdk/harness@2.0.7
+
+## 1.0.218
+
+### Patch Changes
+
+- Updated dependencies [d4d07c1]
+- Updated dependencies [13b0b61]
+- Updated dependencies [38a108e]
+- Updated dependencies [20df747]
+  - @ai-sdk/provider-utils@5.0.96
+  - @ai-sdk/harness@2.0.6
+
+## 1.0.217
+
+### Patch Changes
+
+- Updated dependencies [4ed66cc]
+  - @ai-sdk/harness@2.0.5
+
+## 1.0.216
+
+### Patch Changes
+
+- Updated dependencies [af18c7a]
+  - @ai-sdk/harness@2.0.4
+
+## 1.0.215
+
+### Patch Changes
+
+- @ai-sdk/harness@2.0.3
+- @ai-sdk/provider-utils@5.0.95
+
+## 1.0.214
+
+### Patch Changes
+
+- Updated dependencies [a31efcf]
+- Updated dependencies [35f1d45]
+- Updated dependencies [e531299]
+  - @ai-sdk/harness@2.0.2
+
+## 1.0.213
+
+### Patch Changes
+
+- @ai-sdk/harness@2.0.1
+
+## 1.0.212
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [759022f]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/harness@2.0.0
+
+## 1.0.211
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.211
+
+## 1.0.210
+
+### Patch Changes
+
+- Updated dependencies [8e609bb]
+  - @ai-sdk/harness@1.0.210
+  - @ai-sdk/provider-utils@5.0.93
+
 ## 1.0.209
 
 ### Patch Changes

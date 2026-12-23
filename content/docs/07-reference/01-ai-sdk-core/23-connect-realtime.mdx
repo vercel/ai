@@ -1,0 +1,129 @@
+---
+title: experimental_connectRealtime
+description: API reference for experimental_connectRealtime.
+---
+
+# `experimental_connectRealtime()`
+
+<Note type="warning">
+  `experimental_connectRealtime` is part of the experimental realtime API.
+</Note>
+
+Opens a [server-owned](/docs/ai-sdk-core/realtime#server-owned-connections)
+WebSocket connection to a realtime model. It sends normalized client events and
+yields normalized server events, so you don't wire the socket, the serializer,
+and the event parser yourself. Provider credentials stay on your server.
+
+```ts
+import { google } from '@ai-sdk/google';
+import { experimental_connectRealtime as connectRealtime } from 'ai';
+import { WebSocket } from 'ws';
+
+const session = await connectRealtime({
+  model: google.experimental_realtime('gemini-live-duplex-1', {
+    api: 'interactions',
+    conversation: 'continuous',
+  }),
+  sessionConfig: { voice: 'Kore' },
+  webSocket: WebSocket,
+});
+
+await session.send({
+  type: 'input-video-append',
+  frame: jpegBase64,
+  mediaType: 'image/jpeg',
+});
+
+for await (const event of session.events) {
+  if (event.type === 'audio-chunk') playAudio(event.delta);
+}
+```
+
+## Import
+
+<Snippet
+  text={`import { experimental_connectRealtime } from "ai"`}
+  prompt={false}
+/>
+
+## API Signature
+
+### Parameters
+
+<PropertiesTable
+  content={[
+    {
+      name: 'model',
+      type: 'RealtimeModel',
+      description:
+        'A realtime model that supports server-owned WebSocket connections (`server-websocket` in `model.capabilities.connections`).',
+    },
+    {
+      name: 'sessionConfig',
+      type: 'Experimental_RealtimeSessionConfig | false',
+      isOptional: true,
+      description:
+        "Sent as the model's startup event (`session-update` or `session-start`) right after the socket opens. Defaults to `{}` to start with provider defaults. Set to `false` to send the startup event yourself.",
+    },
+    {
+      name: 'intent',
+      type: "'conversation' | 'transcription'",
+      isOptional: true,
+      description:
+        'Session intent passed to the model. Defaults to the model default.',
+    },
+    {
+      name: 'webSocket',
+      type: 'Experimental_RealtimeWebSocketConstructor',
+      isOptional: true,
+      description:
+        'WebSocket implementation. Provider credentials are sent as headers, which the global `WebSocket` of browsers and Node.js does not support. Pass a header-capable implementation such as `WebSocket` from `ws`.',
+    },
+    {
+      name: 'abortSignal',
+      type: 'AbortSignal',
+      isOptional: true,
+      description:
+        'Rejects the connection promise while connecting. After opening, closes the socket and throws the abort reason from the event iterator.',
+    },
+  ]}
+/>
+
+### Returns
+
+A `Promise<Experimental_RealtimeConnection>` that resolves once the socket is
+open and, unless `sessionConfig` is `false`, the startup event has been sent.
+
+<PropertiesTable
+  content={[
+    {
+      name: 'events',
+      type: 'AsyncIterable<Experimental_RealtimeServerEvent>',
+      description:
+        'Normalized server events in arrival order. Iterate once. Iteration ends when the socket closes, and throws when the socket closes abnormally or a frame cannot be parsed. Stopping the iteration early closes the connection.',
+    },
+    {
+      name: 'send',
+      type: '(event: Experimental_RealtimeClientEvent) => Promise<void>',
+      description:
+        'Serializes a normalized client event with the model and sends it. Events are sent in call order. Events the model serializes to `null` are skipped.',
+    },
+    {
+      name: 'close',
+      type: '(options?: { timeoutMs?: number }) => Promise<void>',
+      description:
+        'The first call sets the deadline and stops accepting new sends. Waits up to `timeoutMs` (default 15 seconds), including queued sends and any `session-close` event. On timeout or finalization failure, requests socket closure and resolves without waiting for the transport. The iterator yields buffered events before throwing, so a timeout can follow final usage if the socket stays open.',
+    },
+  ]}
+/>
+
+## Notes
+
+- Use it on a trusted server only: the connection uses the long-lived
+  credentials of the provider the model was created with.
+- Provider health checks (for example, ping/pong) are answered automatically.
+- The event buffer has no size limit. A slow reader does not slow down the
+  provider, so audio can accumulate in memory. Start reading `events` as soon
+  as you connect. If you cannot keep up, close the session or abort it.
+- Reconnects are not automatic. Handle provider reconnection notices (exposed
+  as `custom` events) in your application.

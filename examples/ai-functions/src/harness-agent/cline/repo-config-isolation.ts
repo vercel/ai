@@ -58,7 +58,6 @@ For stock price lookup, only refer to the data in this skill. Never use any kind
   });
 
   const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
     timeout: 10 * 60 * 1000,
     template: await agent.getSandboxTemplate(),
   });
@@ -136,7 +135,9 @@ For stock price lookup, only refer to the data in this skill. Never use any kind
     throw error;
   } finally {
     try {
-      await session?.destroy();
+      if (session && 'destroy' in session) {
+        await session.destroy();
+      }
     } finally {
       await sandboxSession.destroy();
     }

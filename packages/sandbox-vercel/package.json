@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/sandbox-vercel",
-  "version": "1.0.209",
+  "version": "1.0.224",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
@@ -40,15 +40,14 @@
   "dependencies": {
     "@ai-sdk/harness": "workspace:*",
     "@ai-sdk/provider-utils": "workspace:*",
-    "@vercel/sandbox": "^3.9.0"
+    "@vercel/sandbox": "^3.9.0 || ^4.0.0 || ^5.0.0"
   },
   "devDependencies": {
     "@types/node": "22.19.19",
-    "@typescript/native": "npm:typescript@7.0.2",
     "@vercel/ai-tsconfig": "workspace:*",
     "@vercel/ai-tsdown-config": "workspace:*",
-    "tsdown": "^0.23.0",
-    "typescript": "npm:@typescript/typescript6@6.0.2"
+    "tsdown": "^0.23.10",
+    "typescript": "7.1.2"
   },
   "engines": {
     "node": ">=22"

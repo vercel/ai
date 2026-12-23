@@ -168,6 +168,8 @@ export function toUIMessageStream<
             mismatchedToolCallIdInEarlierStep ??=
               mismatchedToolCallIdInCurrentStep;
             mismatchedToolCallIdInCurrentStep = undefined;
+          } else if (part.type === 'reset-step') {
+            mismatchedToolCallIdInCurrentStep = undefined;
           } else if (
             (part.type === 'tool-error' || part.type === 'tool-call') &&
             !part.providerExecuted &&

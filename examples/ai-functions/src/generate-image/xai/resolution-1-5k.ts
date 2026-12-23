@@ -5,7 +5,7 @@ import { run } from '../../lib/run';
 
 run(async () => {
   const { image } = await generateImage({
-    model: xai.image('grok-imagine-image-pro'),
+    model: xai.image('grok-imagine-image-2.0'),
     prompt: 'A salamander at dusk in a forest pond surrounded by fireflies.',
     providerOptions: {
       xai: {

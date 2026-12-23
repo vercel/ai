@@ -1332,6 +1332,44 @@ describe('exchangeAuthorization', () => {
     expect(init.redirect).toBe('error');
   });
 
+  // Regression: trailing-dot normalization with /\.+$/ was quadratic on long
+  // runs of dots, blocking the event loop on untrusted endpoint hostnames.
+  it('allows loopback token endpoints with a long dot run in linear time', async () => {
+    const loopbackHost = `foo${'.'.repeat(100_000)}localhost`;
+    const fetchFn = vi.fn().mockResolvedValue(
+      Response.json({
+        access_token: 'local-token',
+        token_type: 'Bearer',
+      }),
+    );
+
+    const start = performance.now();
+    await expect(
+      exchangeAuthorization(`http://${loopbackHost}:4000`, {
+        metadata: {
+          ...validMetadata,
+          issuer: `http://${loopbackHost}:4000`,
+          authorization_endpoint: `http://${loopbackHost}:4000/authorize`,
+          token_endpoint: `http://${loopbackHost}:4000/token`,
+        },
+        clientInformation: validClientInfo,
+        authorizationCode: 'code123',
+        codeVerifier: 'verifier123',
+        redirectUri: 'http://localhost:3000/callback',
+        fetchFn,
+      }),
+    ).resolves.toEqual({
+      access_token: 'local-token',
+      token_type: 'Bearer',
+    });
+    expect(performance.now() - start).toBeLessThan(1000);
+
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchFn.mock.calls[0];
+    expect(url.href).toBe(`http://${loopbackHost}:4000/token`);
+    expect(init.redirect).toBe('error');
+  });
+
   it('exchanges code for tokens', async () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,

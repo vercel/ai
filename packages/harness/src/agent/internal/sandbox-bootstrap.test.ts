@@ -40,7 +40,7 @@ function makeSession(): {
       return { exitCode: 0, stdout: '', stderr: '' };
     },
   );
-  const readTextFile = vi.fn(async () => null);
+  const readTextFile = vi.fn(async () => '');
   const writeTextFile = vi.fn(async () => {});
   return {
     session: {

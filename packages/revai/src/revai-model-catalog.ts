@@ -7,6 +7,10 @@ import type { RevaiTranscriptionModelOptions } from './revai-transcription-model
 
 export const revaiProviderOptions = {
   transcription: {
+    pollTimeoutMs: {
+      description:
+        'Time in milliseconds to poll a transcription job after submission.',
+    },
     metadata: {
       description:
         'Optional metadata string to associate with the transcription job.',

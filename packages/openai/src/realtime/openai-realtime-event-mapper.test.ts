@@ -148,6 +148,15 @@ describe('serializeOpenAIRealtimeClientEvent', () => {
       });
     },
   );
+
+  it('drops input-video-append', () => {
+    expect(
+      serializeOpenAIRealtimeClientEvent(
+        { type: 'input-video-append', frame: 'AA==', mediaType: 'image/jpeg' },
+        'gpt-realtime',
+      ),
+    ).toBeNull();
+  });
 });
 
 describe('parseOpenAIRealtimeServerEvent', () => {

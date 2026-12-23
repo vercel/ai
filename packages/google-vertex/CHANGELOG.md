@@ -1,5 +1,117 @@
 # @ai-sdk/google-vertex
 
+## 5.0.171
+
+### Patch Changes
+
+- 5d67eaa: Add Claude Opus 5.6 and Sonnet 5.6 with adaptive thinking and automatic recovery from thinking prefix mismatches. Support streaming titles and estimated thinking tokens, and prevent failed schema enforcement from returning executable tool calls.
+- Updated dependencies [5d67eaa]
+- Updated dependencies [98d8322]
+- Updated dependencies [fdcbe05]
+- Updated dependencies [9bd9af3]
+- Updated dependencies [07cec96]
+  - @ai-sdk/anthropic@4.0.127
+  - @ai-sdk/provider-utils@5.0.98
+  - @ai-sdk/google@4.0.148
+  - @ai-sdk/openai-compatible@3.0.111
+
+## 5.0.170
+
+### Patch Changes
+
+- Updated dependencies [645ac88]
+- Updated dependencies [e281018]
+- Updated dependencies [3a6896a]
+  - @ai-sdk/provider-utils@5.0.97
+  - @ai-sdk/anthropic@4.0.126
+  - @ai-sdk/google@4.0.147
+  - @ai-sdk/openai-compatible@3.0.110
+
+## 5.0.169
+
+### Patch Changes
+
+- 86e3054: Add Gemini Helium with minimal through xhigh thinking levels and support automatic video processing in the Google APIs.
+- c47be7d: Expose Gemini usage metadata, including token counts by modality, in Vertex image results.
+- Updated dependencies [86e3054]
+  - @ai-sdk/google@4.0.146
+
+## 5.0.168
+
+### Patch Changes
+
+- Updated dependencies [d4d07c1]
+- Updated dependencies [ac1553b]
+- Updated dependencies [38a108e]
+  - @ai-sdk/provider-utils@5.0.96
+  - @ai-sdk/google@4.0.145
+  - @ai-sdk/anthropic@4.0.125
+  - @ai-sdk/openai-compatible@3.0.109
+
+## 5.0.167
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+- Updated dependencies [afb8e01]
+  - @ai-sdk/google@4.0.144
+  - @ai-sdk/provider@4.0.43
+  - @ai-sdk/anthropic@4.0.124
+  - @ai-sdk/openai-compatible@3.0.108
+  - @ai-sdk/provider-utils@5.0.95
+
+## 5.0.166
+
+### Patch Changes
+
+- Updated dependencies [799c600]
+  - @ai-sdk/anthropic@4.0.123
+
+## 5.0.165
+
+### Patch Changes
+
+- Updated dependencies [688b0f5]
+  - @ai-sdk/google@4.0.143
+
+## 5.0.164
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [ea7d695]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+  - @ai-sdk/anthropic@4.0.122
+  - @ai-sdk/google@4.0.142
+  - @ai-sdk/openai-compatible@3.0.107
+
+## 5.0.163
+
+### Patch Changes
+
+- 2006f96: feat(provider/google-vertex): add decision model support for `gemini-decision-2`
+- Updated dependencies [7181458]
+- Updated dependencies [2006f96]
+  - @ai-sdk/google@4.0.141
+
+## 5.0.162
+
+### Patch Changes
+
+- caf9e56: Add model-aware typed `providerOptions` across all model types for Tier 2 providers.
+- Updated dependencies [0aa9b3f]
+- Updated dependencies [7ea020b]
+- Updated dependencies [084b1f1]
+- Updated dependencies [7827ef1]
+- Updated dependencies [caf9e56]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/google@4.0.140
+  - @ai-sdk/anthropic@4.0.121
+  - @ai-sdk/openai-compatible@3.0.106
+  - @ai-sdk/provider-utils@5.0.93
+
 ## 5.0.161
 
 ### Patch Changes

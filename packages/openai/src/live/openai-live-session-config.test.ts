@@ -157,6 +157,53 @@ describe('Live client delegation startup options', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it.each(['low', 'medium', 'high'] as const)(
+    'sends speechEagerness %s as speech_eagerness on both transports',
+    speechEagerness => {
+      const config = { providerOptions: { openai: { speechEagerness } } };
+      expect(
+        model.serializeClientEvent({ type: 'session-start', config }),
+      ).toMatchObject({
+        type: 'session.start',
+        session: { speech_eagerness: speechEagerness },
+      });
+      expect(
+        buildOpenAILiveSessionConfig(config, 'gpt-live-1.2', 'webrtc'),
+      ).toEqual({
+        model: 'gpt-live-1.2',
+        audio: { output: { voice: 'marin' } },
+        speech_eagerness: speechEagerness,
+      });
+    },
+  );
+
+  it.each([{}, { speechEagerness: undefined }])(
+    'omits speech_eagerness when unset: %j',
+    options => {
+      const session = model.buildSessionConfig({
+        providerOptions: { openai: options },
+      });
+      expect(session).not.toHaveProperty('speech_eagerness');
+      expect(session).not.toHaveProperty('speechEagerness');
+    },
+  );
+
+  it.each(['HIGH', 'extreme', '', null, 1])(
+    'rejects speechEagerness %j before a socket send',
+    speechEagerness => {
+      const send = vi.fn();
+      expect(() =>
+        send(
+          model.serializeClientEvent({
+            type: 'session-start',
+            config: { providerOptions: { openai: { speechEagerness } } },
+          }),
+        ),
+      ).toThrow();
+      expect(send).not.toHaveBeenCalled();
+    },
+  );
+
   it('defaults context to thinking and validates OpenAI channel options', () => {
     expect(
       model.serializeClientEvent({

@@ -19,7 +19,15 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, relative, resolve } from 'node:path';
 import { globSync } from 'node:fs';
-import ts from 'typescript';
+import {
+  isArrayLiteralExpression,
+  isIdentifier,
+  isNoSubstitutionTemplateLiteral,
+  isObjectLiteralExpression,
+  isPropertyAssignment,
+  isStringLiteral,
+} from 'typescript/ast/is';
+import { API } from 'typescript/sync';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -27,32 +35,38 @@ const files = globSync('content/**/*.mdx', { cwd: repoRoot }).sort();
 
 const errors = [];
 
-for (const rel of files) {
-  const abs = resolve(repoRoot, rel);
-  const source = readFileSync(abs, 'utf8');
+const api = new API();
+try {
+  for (const rel of files) {
+    const abs = resolve(repoRoot, rel);
+    const source = readFileSync(abs, 'utf8');
 
-  for (const { code, offset } of extractPropertiesTableContents(source)) {
-    // Parse `[...]` as an expression by wrapping it in an assignment.
-    const wrapped = `const __x = ${code};`;
-    const sf = ts.createSourceFile(
-      'snippet.ts',
-      wrapped,
-      ts.ScriptTarget.Latest,
-      true,
-    );
-    const wrapPrefix = 'const __x = '.length;
+    for (const { code, offset } of extractPropertiesTableContents(source)) {
+      // Parse `[...]` as an expression by wrapping it in an assignment.
+      const wrapped = `const __x = ${code};`;
+      const retained = api.createSourceFile('snippet.ts', wrapped);
+      try {
+        const sf = retained.sourceFile;
+        const wrapPrefix = 'const __x = '.length;
 
-    const decl = sf.statements[0];
-    const arrayLiteral = decl?.declarationList?.declarations?.[0]?.initializer;
-    if (!arrayLiteral || !ts.isArrayLiteralExpression(arrayLiteral)) continue;
+        const decl = sf.statements[0];
+        const arrayLiteral =
+          decl?.declarationList?.declarations?.[0]?.initializer;
+        if (!arrayLiteral || !isArrayLiteralExpression(arrayLiteral)) continue;
 
-    validateParameterList(arrayLiteral, ({ pos, message }) => {
-      // Map the snippet position back to the original file line/column.
-      const snippetPos = pos - wrapPrefix + offset;
-      const lc = lineColAt(source, snippetPos);
-      errors.push({ file: rel, line: lc.line, column: lc.column, message });
-    });
+        validateParameterList(arrayLiteral, sf, ({ pos, message }) => {
+          // Map the snippet position back to the original file line/column.
+          const snippetPos = pos - wrapPrefix + offset;
+          const lc = lineColAt(source, snippetPos);
+          errors.push({ file: rel, line: lc.line, column: lc.column, message });
+        });
+      } finally {
+        retained.dispose();
+      }
+    }
   }
+} finally {
+  api.close();
 }
 
 if (errors.length > 0) {
@@ -110,24 +124,28 @@ function matchBalanced(source, start, open, close) {
   return -1;
 }
 
-function validateParameterList(arrayLiteral, report) {
+function validateParameterList(arrayLiteral, sf, report) {
   for (const el of arrayLiteral.elements) {
-    if (!ts.isObjectLiteralExpression(el)) continue;
+    if (!isObjectLiteralExpression(el)) continue;
     const name = getProp(el, 'name');
-    if (!name || !ts.isStringLiteralLike(name.initializer)) {
+    if (
+      !name ||
+      (!isStringLiteral(name.initializer) &&
+        !isNoSubstitutionTemplateLiteral(name.initializer))
+    ) {
       report({
-        pos: el.getStart(),
+        pos: el.getStart(sf),
         message: 'parameter object is missing a string `name`',
       });
     }
     // Recurse into nested groups: properties: [{ type, parameters: [...] }]
     const properties = getProp(el, 'properties');
-    if (properties && ts.isArrayLiteralExpression(properties.initializer)) {
+    if (properties && isArrayLiteralExpression(properties.initializer)) {
       for (const group of properties.initializer.elements) {
-        if (!ts.isObjectLiteralExpression(group)) continue;
+        if (!isObjectLiteralExpression(group)) continue;
         const params = getProp(group, 'parameters');
-        if (params && ts.isArrayLiteralExpression(params.initializer)) {
-          validateParameterList(params.initializer, report);
+        if (params && isArrayLiteralExpression(params.initializer)) {
+          validateParameterList(params.initializer, sf, report);
         }
       }
     }
@@ -137,8 +155,8 @@ function validateParameterList(arrayLiteral, report) {
 function getProp(objLiteral, name) {
   return objLiteral.properties.find(
     p =>
-      ts.isPropertyAssignment(p) &&
-      (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) &&
+      isPropertyAssignment(p) &&
+      (isIdentifier(p.name) || isStringLiteral(p.name)) &&
       p.name.text === name,
   );
 }

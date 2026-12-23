@@ -6,7 +6,6 @@ import { printFullStream } from '../../lib/print-full-stream';
 run(async () => {
   const sandboxSession = await createVercelNetworkSandboxSession({
     timeout: 5 * 60 * 1000,
-    runtime: 'node22',
   });
 
   try {
