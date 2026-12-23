@@ -43,7 +43,8 @@ import type {
   ElevenLabsStreamingTranscriptionProviderMetadata,
 } from './elevenlabs-transcription-provider-metadata';
 
-// A realtime word as received; `characters` is dropped before it is stored.
+// A realtime word as received; `characters` (null on diarized words) is
+// dropped before it is stored.
 type ElevenLabsRealtimeTranscriptionEventWord =
   ElevenLabsRealtimeTranscriptionWord & { characters?: unknown };
 
@@ -936,8 +937,8 @@ function createElevenLabsRealtimeTranscriptionStream({
             }
             case 'diarized_transcript': {
               // Copied because a later speakers_merged event relabels them.
-              // The per-character timing is dropped: the words are held for
-              // the whole session and returned in one finish part.
+              // ElevenLabs sends `characters: null` on these words; the field
+              // is dropped, as the words are held for the whole session.
               diarizedTranscripts.push({
                 segment_index: raw.segment_index,
                 text: raw.text ?? '',

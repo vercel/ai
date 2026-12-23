@@ -1,6 +1,7 @@
 /**
  * A word of a realtime transcript, with ElevenLabs' field names (as in the
- * batch `words` metadata), without its per-character timing.
+ * batch `words` metadata). ElevenLabs sends no per-character timing on
+ * diarized words (`characters` is `null`), so the field is not kept.
  */
 export type ElevenLabsRealtimeTranscriptionWord = {
   text?: string;
