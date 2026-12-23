@@ -82,8 +82,10 @@ export async function resolveACPInstructionConfiguration({
 /*
  * The bridge runs in an isolated runtime whose dependencies are limited to the
  * ones declared in this directory's package.json, so AI SDK JSON helpers are
- * unavailable here. Schema validation plus a guarded `JSON.parse` provides the
- * same guarantee: nothing but a validated serializable record escapes.
+ * unavailable here: importing `@ai-sdk/provider-utils` would leave an import of
+ * `@ai-sdk/provider` in the bundle, which cannot be resolved at runtime. Schema
+ * validation plus a guarded `JSON.parse` provides the same guarantee: nothing
+ * but a validated serializable record escapes.
  */
 function parseSerializableRecord({
   serialized,
@@ -93,6 +95,7 @@ function parseSerializableRecord({
   variable: string;
 }): Readonly<Record<string, ACPSerializableValue>> {
   try {
+    // oxlint-disable-next-line ai-sdk/no-direct-json-parse -- see the function comment.
     const result = serializableRecordSchema.safeParse(JSON.parse(serialized));
     if (result.success) return result.data;
   } catch {}

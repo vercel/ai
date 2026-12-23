@@ -74,10 +74,7 @@
         "**/*.test.tsx",
         "**/*.test-d.ts",
         "**/test-helpers.ts",
-        "packages/*/src/**/test/**",
-        "packages/codemod/**",
         "packages/devtools/**",
-        "packages/harness-acp/src/v1/bridge/**",
         "packages/test-server/**",
         "packages/vue/src/Test*.vue"
       ],
