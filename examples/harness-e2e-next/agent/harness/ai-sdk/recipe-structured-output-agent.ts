@@ -15,12 +15,7 @@ const harness = createAiSdk({
 
 export const recipeStructuredOutputAiSdkHarnessAgent = new HarnessAgent({
   harness,
-  getSandboxSession: ({ sandboxId, abortSignal }) =>
-    getOrCreateHarnessSandboxSession({
-      harness,
-      sandboxId,
-      abortSignal,
-    }),
+  getSandboxSession: getOrCreateHarnessSandboxSession,
   output: recipeStructuredOutput,
   telemetry: {
     integrations: [

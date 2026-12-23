@@ -1,15 +1,13 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createPi } from '@ai-sdk/harness-pi';
-import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
 import { tool } from 'ai';
 import { z } from 'zod/v4';
 import { getHarnessAgentAuth } from '../_auth';
+import { createExampleSandbox } from '../_sandbox';
 import { run } from '../../lib/run';
 
 run(async () => {
+  const sandbox = createExampleSandbox();
   const getUserName = tool({
     description: 'Ask the user to enter their name in the client.',
     inputSchema: z.object({}),
@@ -18,16 +16,12 @@ run(async () => {
   const agent = new HarnessAgent({
     harness: createPi(),
     auth: getHarnessAgentAuth(),
-    getSandboxSession: ({ sandboxId }) =>
-      resumeVercelNetworkSandboxSession({ sandboxId }),
+    getSandboxSession: sandbox.getSandboxSession,
     tools: { getUserName },
   });
 
-  const sandbox = await createVercelNetworkSandboxSession({
-    template: await agent.getSandboxTemplate(),
-  });
   try {
-    const session = await agent.createSession({ sandboxSession: sandbox });
+    const session = await agent.createSession({ sandboxId: sandbox.sandboxId });
     const first = await agent.generate({
       session,
       prompt:
@@ -91,6 +85,6 @@ run(async () => {
       throw new Error(`Expected greeting to include Felix: ${resumed.text}`);
     }
   } finally {
-    await sandbox.stop();
+    await sandbox.destroy();
   }
 });

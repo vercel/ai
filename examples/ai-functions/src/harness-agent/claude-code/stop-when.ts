@@ -1,20 +1,17 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createClaudeCode } from '@ai-sdk/harness-claude-code';
-import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
 import { stepCountIs, tool } from 'ai';
 import { z } from 'zod/v4';
 import { getHarnessAgentAuth } from '../_auth';
+import { createExampleSandbox } from '../_sandbox';
 import { run } from '../../lib/run';
 
 run(async () => {
+  const sandbox = createExampleSandbox();
   const agent = new HarnessAgent({
     harness: createClaudeCode(),
     auth: getHarnessAgentAuth(),
-    getSandboxSession: ({ sandboxId }) =>
-      resumeVercelNetworkSandboxSession({ sandboxId }),
+    getSandboxSession: sandbox.getSandboxSession,
     stopWhen: stepCountIs(1),
     tools: {
       getFirstCode: tool({
@@ -30,11 +27,8 @@ run(async () => {
     },
   });
 
-  const sandbox = await createVercelNetworkSandboxSession({
-    template: await agent.getSandboxTemplate(),
-  });
   try {
-    const session = await agent.createSession({ sandboxSession: sandbox });
+    const session = await agent.createSession({ sandboxId: sandbox.sandboxId });
 
     let slice = 1;
     let result = await agent.generate({
@@ -74,6 +68,6 @@ run(async () => {
       );
     }
   } finally {
-    await sandbox.stop();
+    await sandbox.destroy();
   }
 });

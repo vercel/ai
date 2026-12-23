@@ -26,17 +26,7 @@ const harness = createAiSdk({
 
 export const aiSdkAiSdkCodingHarnessAgent = new HarnessAgent({
   harness,
-  getSandboxSession: ({ sandboxId, abortSignal }) =>
-    getOrCreateHarnessSandboxSession({
-      harness,
-      sandboxConfig: {
-        workDir: aiSdkSandboxWorkDir,
-        bootstrapHash: aiSdkSandboxBootstrapHash,
-        onBootstrap: bootstrapAiSdkRepo,
-      },
-      sandboxId,
-      abortSignal,
-    }),
+  getSandboxSession: getOrCreateHarnessSandboxSession,
   instructions,
   sandboxConfig: {
     workDir: aiSdkSandboxWorkDir,

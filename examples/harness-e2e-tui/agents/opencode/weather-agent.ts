@@ -11,13 +11,12 @@ import {
   createTraceTreeReporter,
 } from '@ai-sdk/harness/agent';
 import { openCode } from '@ai-sdk/harness-opencode';
-import { resumeVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
 import type { InferUITools, UIMessage } from 'ai';
+import { getOrCreateTUISandboxSession } from '../../lib/sandbox';
 
 export const weatherOpenCodeHarnessAgent = new HarnessAgent({
   harness: openCode,
-  getSandboxSession: ({ sandboxId }) =>
-    resumeVercelNetworkSandboxSession({ sandboxId }),
+  getSandboxSession: getOrCreateTUISandboxSession,
   instructions: weatherInstructions,
   skills: [weatherForecastSkill, weatherCodesSkill],
   tools: { get_weather: weatherTool },

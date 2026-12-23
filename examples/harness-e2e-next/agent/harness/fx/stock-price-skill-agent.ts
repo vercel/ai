@@ -10,12 +10,7 @@ import type { InferUITools, UIMessage } from 'ai';
 
 export const stockPriceSkillFxHarnessAgent = new HarnessAgent({
   harness: fx,
-  getSandboxSession: ({ sandboxId, abortSignal }) =>
-    getOrCreateHarnessSandboxSession({
-      harness: fx,
-      sandboxId,
-      abortSignal,
-    }),
+  getSandboxSession: getOrCreateHarnessSandboxSession,
   skills: [stockPriceLookupSkill],
   telemetry: {
     integrations: [

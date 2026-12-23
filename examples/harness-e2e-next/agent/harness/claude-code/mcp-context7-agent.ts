@@ -9,12 +9,7 @@ import type { InferUITools, UIMessage } from 'ai';
 
 export const mcpContext7ClaudeCodeHarnessAgent = new HarnessAgent({
   harness: claudeCode,
-  getSandboxSession: ({ sandboxId, abortSignal }) =>
-    getOrCreateHarnessSandboxSession({
-      harness: claudeCode,
-      sandboxId,
-      abortSignal,
-    }),
+  getSandboxSession: getOrCreateHarnessSandboxSession,
   mcpServers: {
     context7: { url: 'https://mcp.context7.com/mcp' },
   },

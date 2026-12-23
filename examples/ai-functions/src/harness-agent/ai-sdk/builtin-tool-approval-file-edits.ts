@@ -2,10 +2,7 @@ import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createAiSdkBuiltinTools } from '@ai-sdk/harness-ai-sdk/builtin-tools';
 import { createAiSdk } from '@ai-sdk/harness-ai-sdk';
 import { getHarnessAgentAuth } from '../_auth';
-import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
+import { createExampleSandbox } from '../_sandbox';
 import type { ToolApprovalRequestOutput } from 'ai';
 import { createToolApprovalResponsesMessages } from '../../lib/harness-tool-approval';
 import { printFullStream } from '../../lib/print-full-stream';
@@ -14,6 +11,7 @@ import { run } from '../../lib/run';
 const INITIAL_ENV_CONTENT = 'API_KEY=original-secret-value\n';
 
 run(async () => {
+  const sandbox = createExampleSandbox();
   const agent = new HarnessAgent({
     auth: getHarnessAgentAuth(),
     harness: createAiSdk({
@@ -41,16 +39,13 @@ run(async () => {
         },
       },
     },
-    getSandboxSession: ({ sandboxId }) =>
-      resumeVercelNetworkSandboxSession({ sandboxId }),
+    getSandboxSession: sandbox.getSandboxSession,
   });
 
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    timeout: 10 * 60 * 1000,
-    template: await agent.getSandboxTemplate(),
-  });
   let session: Awaited<ReturnType<typeof agent.createSession>> | undefined;
   try {
+    session = await agent.createSession({ sandboxId: sandbox.sandboxId });
+    const sandboxSession = await session.getSandboxSession();
     await sandboxSession.writeTextFile({
       path: 'regular.txt',
       content: 'before\n',
@@ -64,7 +59,6 @@ run(async () => {
       content: '# Test Skill\nOriginal skill content.\n',
     });
 
-    session = await agent.createSession({ sandboxSession });
     const userApprovalRequests: ToolApprovalRequestOutput<any>[] = [];
 
     let streamResult = await agent.stream({
@@ -185,6 +179,6 @@ run(async () => {
     ) {
       await session.destroy();
     }
-    await sandboxSession.destroy();
+    await sandbox.destroy();
   }
 });
