@@ -16,7 +16,7 @@ describe('CODEX_BOOTSTRAP', () => {
         ],
         "files": [
           {
-            "content": "{"private":true,"dependencies":{"@openai/codex":"0.172.0"}}
+            "content": "{"private":true,"dependencies":{"@openai/codex":"0.179.0"}}
       ",
             "path": ".harness-bootstrap/codex/package.json",
           },

@@ -35,6 +35,7 @@ describe('createFx', () => {
       manualCompaction: false,
       browserRuntime: true,
       builtinToolFiltering: true,
+      providerOptions: true,
     });
     expect(fx.harnessId).toBe('fx');
   });

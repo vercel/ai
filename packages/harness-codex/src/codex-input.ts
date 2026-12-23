@@ -1,5 +1,8 @@
+import {
+  HarnessCapabilityUnsupportedError,
+  type HarnessV2UserMessage,
+} from '@ai-sdk/harness';
 import { extractHarnessPromptContent } from '@ai-sdk/harness/utils';
-import type { UserModelMessage } from '@ai-sdk/provider-utils';
 
 /**
  * One item of a Codex turn's input.
@@ -38,7 +41,7 @@ export type CodexUserInput =
  * with the messages separated by blank lines.
  */
 export function toCodexInput(options: {
-  messages: ReadonlyArray<UserModelMessage>;
+  messages: ReadonlyArray<HarnessV2UserMessage>;
 }): CodexUserInput[] {
   return options.messages.flatMap((message, index) => {
     const content = extractHarnessPromptContent({ prompt: message });
@@ -46,15 +49,23 @@ export function toCodexInput(options: {
       typeof content === 'string'
         ? [{ type: 'text' as const, text: content }]
         : content;
-    const input = parts.map(
-      (part): CodexUserInput =>
-        part.type === 'text'
-          ? { type: 'text', text: part.text, text_elements: [] }
-          : {
-              type: 'image',
-              url: `data:${part.mediaType};base64,${part.data}`,
-            },
-    );
+    const input = parts.map((part): CodexUserInput => {
+      switch (part.type) {
+        case 'text':
+          return { type: 'text', text: part.text, text_elements: [] };
+        case 'image':
+          return {
+            type: 'image',
+            url: `data:${part.mediaType};base64,${part.data}`,
+          };
+        case 'image-url':
+          throw new HarnessCapabilityUnsupportedError({
+            harnessId: 'codex',
+            message:
+              "Harness 'codex' does not support remote image URLs in user messages. Pass inline images as bytes, base64 strings, or data URLs.",
+          });
+      }
+    });
     return index === 0 ? input : [toCodexText('\n\n'), ...input];
   });
 }

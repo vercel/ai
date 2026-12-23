@@ -363,8 +363,17 @@ export function toUIMessageChunk<
       return { type: 'start-step' };
     }
 
+    case 'reset-step': {
+      return { type: 'reset-step' };
+    }
+
     case 'finish-step': {
-      return { type: 'finish-step' };
+      const { runningToolResults, lateToolCallIds } = part;
+      return {
+        type: 'finish-step',
+        ...(runningToolResults && { runningToolResults }),
+        ...(lateToolCallIds && { lateToolCallIds }),
+      };
     }
 
     case 'start': {
