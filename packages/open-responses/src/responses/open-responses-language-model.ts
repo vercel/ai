@@ -445,11 +445,20 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
           }
         : undefined;
 
+    const include: Array<
+      'reasoning.encrypted_content' | 'message.output_text.logprobs'
+    > = [...(openResponsesOptions?.include ?? [])];
+
+    if (
+      openResponsesOptions?.topLogprobs != null &&
+      !include.includes('message.output_text.logprobs')
+    ) {
+      include.push('message.output_text.logprobs');
+    }
+
     const logprobsRequested =
       openResponsesOptions?.topLogprobs != null ||
-      openResponsesOptions?.include?.includes(
-        'message.output_text.logprobs',
-      ) === true;
+      include.includes('message.output_text.logprobs');
 
     return {
       body: {
@@ -458,11 +467,7 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
         instructions,
         previous_response_id:
           openResponsesOptions?.previousResponseId ?? undefined,
-        include:
-          openResponsesOptions?.include != null &&
-          openResponsesOptions.include.length > 0
-            ? openResponsesOptions.include
-            : undefined,
+        include: include.length > 0 ? include : undefined,
         store: openResponsesOptions?.store ?? undefined,
         metadata: openResponsesOptions?.metadata ?? undefined,
         parallel_tool_calls:
@@ -852,6 +857,7 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
       Array<{ contentIndex: number; annotation: Annotation }>
     >();
     const streamedTextLengthsByItemId = new Map<string, Map<number, number>>();
+    const streamedLogprobsByItemId = new Map<string, Map<number, LogProb[]>>();
     // A clean end without the provider's completion signal is interrupted.
     let finishReason: LanguageModelV4FinishReason = {
       unified: 'interrupted',
@@ -1165,17 +1171,42 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
                 (lengths.get(contentIndex) ?? 0) + chunk.delta.length,
               );
               streamedTextLengthsByItemId.set(chunk.item_id, lengths);
+              if (
+                logprobsRequested &&
+                Array.isArray(chunk.logprobs) &&
+                chunk.logprobs.length > 0
+              ) {
+                const byContent =
+                  streamedLogprobsByItemId.get(chunk.item_id) ??
+                  new Map<number, LogProb[]>();
+                const existing = byContent.get(contentIndex) ?? [];
+                existing.push(...chunk.logprobs);
+                byContent.set(contentIndex, existing);
+                streamedLogprobsByItemId.set(chunk.item_id, byContent);
+              }
               controller.enqueue({
                 type: 'text-delta',
                 id: chunk.item_id,
                 delta: chunk.delta,
               });
             } else if (chunk.type === 'response.output_text.done') {
+              const contentIndex = chunk.content_index ?? 0;
               const lengths =
                 streamedTextLengthsByItemId.get(chunk.item_id) ??
                 new Map<number, number>();
-              lengths.set(chunk.content_index ?? 0, chunk.text.length);
+              lengths.set(contentIndex, chunk.text.length);
               streamedTextLengthsByItemId.set(chunk.item_id, lengths);
+              if (
+                logprobsRequested &&
+                Array.isArray(chunk.logprobs) &&
+                chunk.logprobs.length > 0
+              ) {
+                const byContent =
+                  streamedLogprobsByItemId.get(chunk.item_id) ??
+                  new Map<number, LogProb[]>();
+                byContent.set(contentIndex, chunk.logprobs);
+                streamedLogprobsByItemId.set(chunk.item_id, byContent);
+              }
             } else if (chunk.type === 'response.output_text.annotation.added') {
               if (chunk.annotation.type === 'url_citation') {
                 const existing =
@@ -1260,16 +1291,35 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
               streamedTextLengthsByItemId.delete(chunk.item.id);
 
               if (logprobsRequested) {
+                const doneLogprobs: Array<Array<LogProb>> = [];
                 for (const contentPart of chunk.item.content) {
                   if (
                     'logprobs' in contentPart &&
                     Array.isArray(contentPart.logprobs) &&
                     contentPart.logprobs.length > 0
                   ) {
-                    logprobs.push(contentPart.logprobs);
+                    doneLogprobs.push(contentPart.logprobs);
+                  }
+                }
+                if (doneLogprobs.length > 0) {
+                  logprobs.push(...doneLogprobs);
+                } else {
+                  const streamedByContent = streamedLogprobsByItemId.get(
+                    chunk.item.id,
+                  );
+                  if (streamedByContent != null) {
+                    const sortedEntries = [...streamedByContent.entries()].sort(
+                      ([a], [b]) => a - b,
+                    );
+                    for (const [, partLogprobs] of sortedEntries) {
+                      if (partLogprobs.length > 0) {
+                        logprobs.push(partLogprobs);
+                      }
+                    }
                   }
                 }
               }
+              streamedLogprobsByItemId.delete(chunk.item.id);
 
               controller.enqueue({
                 type: 'text-end',

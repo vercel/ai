@@ -1776,6 +1776,19 @@ describe('custom tool results', () => {
               },
               {
                 type: 'reasoning',
+                text: 'Empty content summary',
+                providerOptions: {
+                  'test-provider': {
+                    itemId: 'rs_empty_content',
+                    reasoningSummary: [
+                      { type: 'summary_text', text: 'Empty content summary' },
+                    ],
+                    reasoningContent: [],
+                  },
+                },
+              },
+              {
+                type: 'reasoning',
                 text: 'Encrypted summary',
                 providerOptions: {
                   'test-provider': {

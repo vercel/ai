@@ -542,8 +542,8 @@ export async function convertToOpenResponsesInput({
   }
 
   // When storage is disabled, summary-only reasoning items (without encrypted
-  // content or plaintext reasoning_text content) cannot be replayed because
-  // their server-assigned IDs were not persisted.
+  // content or non-empty plaintext reasoning_text content) cannot be replayed
+  // because their server-assigned IDs were not persisted.
   const finalInput =
     store === false &&
     Array.isArray(input) &&
@@ -551,7 +551,7 @@ export async function convertToOpenResponsesInput({
       item =>
         item.type === 'reasoning' &&
         item.encrypted_content == null &&
-        item.content == null,
+        (item.content?.length ?? 0) === 0,
     )
       ? (() => {
           warnings.push({
@@ -563,7 +563,7 @@ export async function convertToOpenResponsesInput({
             item =>
               item.type !== 'reasoning' ||
               item.encrypted_content != null ||
-              item.content != null,
+              (item.content?.length ?? 0) > 0,
           );
         })()
       : input;

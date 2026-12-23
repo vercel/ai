@@ -2933,6 +2933,10 @@ describe('OpenResponsesLanguageModel', () => {
             },
           },
         });
+        expect(await server.calls[1].requestBodyJson).toMatchObject({
+          top_logprobs: 1,
+          include: ['message.output_text.logprobs'],
+        });
         expect(withLogprobs.providerMetadata).toEqual({
           lmstudio: {
             responseId: 'resp_meta_1',
@@ -3576,6 +3580,109 @@ describe('OpenResponsesLanguageModel', () => {
                   url: 'https://example.com/beta',
                   title: 'Beta Source',
                 },
+              ],
+            },
+          },
+        });
+      });
+
+      it('should collect streamed logprobs from output_text.delta when output_item.done omits them', async () => {
+        server.urls[URL].response = {
+          type: 'stream-chunks',
+          chunks: [
+            `data: ${JSON.stringify({
+              type: 'response.created',
+              sequence_number: 0,
+              response: {
+                id: 'resp_lp',
+                object: 'response',
+                created_at: 0,
+                model: 'test-model',
+                status: 'in_progress',
+                output: [],
+              },
+            })}\n\n`,
+            `data: ${JSON.stringify({
+              type: 'response.output_item.added',
+              sequence_number: 1,
+              output_index: 0,
+              item: {
+                id: 'msg_lp',
+                type: 'message',
+                role: 'assistant',
+                status: 'in_progress',
+                content: [],
+              },
+            })}\n\n`,
+            `data: ${JSON.stringify({
+              type: 'response.output_text.delta',
+              sequence_number: 2,
+              item_id: 'msg_lp',
+              output_index: 0,
+              content_index: 0,
+              delta: 'Hi',
+              logprobs: [
+                {
+                  token: 'Hi',
+                  logprob: -0.2,
+                  bytes: [72, 105],
+                  top_logprobs: [],
+                },
+              ],
+            })}\n\n`,
+            `data: ${JSON.stringify({
+              type: 'response.output_item.done',
+              sequence_number: 3,
+              output_index: 0,
+              item: {
+                id: 'msg_lp',
+                type: 'message',
+                role: 'assistant',
+                status: 'completed',
+                content: [{ type: 'output_text', text: 'Hi', annotations: [] }],
+              },
+            })}\n\n`,
+            `data: ${JSON.stringify({
+              type: 'response.completed',
+              sequence_number: 4,
+              response: {
+                id: 'resp_lp',
+                object: 'response',
+                created_at: 0,
+                model: 'test-model',
+                status: 'completed',
+                output: [],
+                usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
+              },
+            })}\n\n`,
+            'data: [DONE]\n\n',
+          ],
+        };
+
+        const result = await createModel().doStream({
+          prompt: TEST_PROMPT,
+          providerOptions: { lmstudio: { topLogprobs: 1 } },
+        });
+        const parts = await convertReadableStreamToArray(result.stream);
+
+        expect(await server.calls[0].requestBodyJson).toMatchObject({
+          top_logprobs: 1,
+          include: ['message.output_text.logprobs'],
+        });
+        expect(parts.at(-1)).toMatchObject({
+          type: 'finish',
+          providerMetadata: {
+            lmstudio: {
+              responseId: 'resp_lp',
+              logprobs: [
+                [
+                  {
+                    token: 'Hi',
+                    logprob: -0.2,
+                    bytes: [72, 105],
+                    top_logprobs: [],
+                  },
+                ],
               ],
             },
           },
