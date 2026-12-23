@@ -108,7 +108,7 @@ describe('createHarnessSandboxTemplate', () => {
     expect(first.getBootstrap).not.toHaveBeenCalled();
     expect(last.getBootstrap).toHaveBeenCalledOnce();
     expect(
-      run.mock.calls.some(([args]) => args.command.includes('(\nlast\n)')),
+      run.mock.calls.some(([args]) => args.command.includes('(\n:\nlast\n)')),
     ).toBe(true);
   });
 

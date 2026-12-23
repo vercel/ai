@@ -177,10 +177,142 @@ describe('applyBootstrapRecipe', () => {
         "printf '%s' 'one' > \"$BOOTSTRAP_FILE_PATH_0\"",
         "printf '%s' 'two' > \"$BOOTSTRAP_FILE_PATH_1\"",
         'cd "$BOOTSTRAP_DIR"',
-        '(\necho first\n)',
-        '(\necho second\n)',
+        'set +e',
+        '(\n:\necho first\n)',
+        '_rc=$?',
+        '[ "$_rc" -eq 0 ] || exit "$_rc"',
+        'set -e',
+        'set +e',
+        '(\n:\necho second\n)',
+        '_rc=$?',
+        '[ "$_rc" -eq 0 ] || exit "$_rc"',
+        'set -e',
         ': > "$BOOTSTRAP_MARKER"',
       ].join('\n'),
+    );
+  });
+
+  it('falls back to writeTextFile for oversized recipe files and skips when marker exists', async () => {
+    const bigRecipe: HarnessV1Bootstrap = {
+      harnessId: 'demo',
+      bootstrapDir: '/tmp/harness/demo',
+      files: [
+        { path: '/tmp/harness/demo/sub/big.txt', content: 'x'.repeat(140_000) },
+      ],
+      commands: [{ command: 'echo ok' }],
+    };
+
+    const markerPresentRun = vi.fn(async (args: { command: string }) => ({
+      exitCode: args.command === 'test -e "$SANDBOX_PATH"' ? 0 : 1,
+      stdout: '',
+      stderr: '',
+    }));
+    const markerPresentWrite = vi.fn(async () => {});
+    await applyBootstrapRecipe({
+      session: {
+        run: markerPresentRun,
+        writeTextFile: markerPresentWrite,
+      } as unknown as SandboxSession,
+      recipe: bigRecipe,
+      identity,
+      stateDirectory,
+    });
+    expect(markerPresentRun).toHaveBeenCalledTimes(1);
+    expect(markerPresentRun.mock.calls[0]?.[0].command).toBe(
+      'test -e "$SANDBOX_PATH"',
+    );
+    expect(markerPresentWrite).not.toHaveBeenCalled();
+
+    const coldRun = vi.fn(
+      async (args: { command: string; env?: Record<string, string> }) => ({
+        exitCode: args.command === 'test -e "$SANDBOX_PATH"' ? 1 : 0,
+        stdout: '',
+        stderr: '',
+      }),
+    );
+    const coldWrite = vi.fn(async () => {});
+    await applyBootstrapRecipe({
+      session: {
+        run: coldRun,
+        writeTextFile: coldWrite,
+      } as unknown as SandboxSession,
+      recipe: bigRecipe,
+      identity,
+      stateDirectory,
+    });
+    expect(coldWrite).toHaveBeenCalledTimes(1);
+    expect(coldWrite).toHaveBeenCalledWith({
+      path: '/tmp/harness/demo/sub/big.txt',
+      content: 'x'.repeat(140_000),
+      abortSignal: undefined,
+    });
+    expect(coldRun).toHaveBeenCalledTimes(3);
+    expect(coldRun.mock.calls[1]?.[0].env).toEqual({
+      BOOTSTRAP_DIR_0: '/tmp/harness/demo',
+      BOOTSTRAP_DIR_1: '/tmp/harness/demo/sub',
+    });
+  });
+
+  it('falls back to writeTextFile when a recipe file contains NUL bytes', async () => {
+    const nulRecipe: HarnessV1Bootstrap = {
+      harnessId: 'demo',
+      bootstrapDir: '/tmp/harness/demo',
+      files: [{ path: '/tmp/harness/demo/bin.dat', content: 'a\0b' }],
+      commands: [{ command: 'echo ok' }],
+    };
+    const run = vi.fn(async (args: { command: string }) => ({
+      exitCode: args.command === 'test -e "$SANDBOX_PATH"' ? 1 : 0,
+      stdout: '',
+      stderr: '',
+    }));
+    const writeTextFile = vi.fn(async () => {});
+
+    await applyBootstrapRecipe({
+      session: { run, writeTextFile } as unknown as SandboxSession,
+      recipe: nulRecipe,
+      identity,
+      stateDirectory,
+    });
+
+    expect(writeTextFile).toHaveBeenCalledWith({
+      path: '/tmp/harness/demo/bin.dat',
+      content: 'a\0b',
+      abortSignal: undefined,
+    });
+    for (const [call] of run.mock.calls) {
+      expect(call.command).not.toContain('\0');
+    }
+  });
+
+  it('wraps empty, comment-only, and intermediate-failure commands safely without set -e interference', async () => {
+    const edgeRecipe: HarnessV1Bootstrap = {
+      harnessId: 'demo',
+      bootstrapDir: '/tmp/harness/demo',
+      files: [],
+      commands: [
+        { command: '' },
+        { command: '   ' },
+        { command: '# comment only' },
+        {
+          command:
+            'false; rc=$?; if [ "$rc" -eq 1 ]; then printf recovered; fi',
+        },
+      ],
+    };
+    const { session, run } = makeMockSession();
+
+    await applyBootstrapRecipe({
+      session,
+      recipe: edgeRecipe,
+      identity,
+      stateDirectory,
+    });
+
+    const [call] = run.mock.calls[0];
+    expect(call.command).toContain('(\n:\n\n)');
+    expect(call.command).toContain('(\n:\n# comment only\n)');
+    expect(call.command).toContain(
+      'set +e\n(\n:\nfalse; rc=$?; if [ "$rc" -eq 1 ]; then printf recovered; fi\n)\n_rc=$?',
     );
   });
 

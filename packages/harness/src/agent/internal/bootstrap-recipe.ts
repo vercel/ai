@@ -6,6 +6,15 @@ import {
   MAX_DIAGNOSTIC_OUTPUT_LENGTH,
   sandboxOutputTruncationNote,
 } from '../../utils/sandbox-output-limits';
+import { sandboxPathExists } from '../../utils/sandbox-path-exists';
+
+/**
+ * Maximum UTF-8 byte length of a single inlined bootstrap shell command.
+ * Kept well below Linux `MAX_ARG_STRLEN` (128 KiB) so large bundled bridge
+ * assets or lockfiles fall back to `writeTextFile` instead of failing with
+ * `E2BIG`.
+ */
+const MAX_INLINE_COMMAND_BYTES = 64 * 1024;
 
 /**
  * Version of the bootstrap recipe shape itself. Bump to force every existing
@@ -123,24 +132,102 @@ export async function applyBootstrapRecipe({
     stateDirectory,
   });
 
-  const { command, env } = buildBootstrapCommand({
+  const resolvedFiles = recipe.files.map(file => ({
+    path: resolveBootstrapPath({
+      path: file.path,
+      stateDirectory,
+    }),
+    content: file.content,
+  }));
+  const commands = recipe.commands.map(cmd => cmd.command);
+  const hasNulFile = resolvedFiles.some(file => file.content.includes('\0'));
+
+  if (!hasNulFile) {
+    const inlined = buildBootstrapCommand({
+      bootstrapDir,
+      markerPath,
+      files: resolvedFiles,
+      commands,
+      includeMarkerCheck: true,
+    });
+    if (
+      new TextEncoder().encode(inlined.command).byteLength <=
+      MAX_INLINE_COMMAND_BYTES
+    ) {
+      const result = await session.run({
+        command: inlined.command,
+        env: inlined.env,
+        // Recipe commands can print a lot; keep only a bounded prefix for the
+        // error message below.
+        maxOutputLength: MAX_DIAGNOSTIC_OUTPUT_LENGTH,
+        abortSignal,
+      });
+      if (result.exitCode !== 0) {
+        throw new Error(
+          `Bootstrap failed for harness '${recipe.harnessId}' (exit ${result.exitCode}):\n${result.stderr || result.stdout}${sandboxOutputTruncationNote(result)}`,
+        );
+      }
+      return;
+    }
+  }
+
+  /*
+   * Fallback for recipes whose files contain NUL bytes or exceed the inline
+   * shell argument budget: probe the marker, create directories, transfer files
+   * via `writeTextFile` in parallel, then run all commands and write the marker
+   * in a single shell command.
+   */
+  if (
+    await sandboxPathExists({ sandbox: session, path: markerPath, abortSignal })
+  ) {
+    return;
+  }
+
+  const dirsToCreate = Array.from(
+    new Set([
+      bootstrapDir,
+      ...resolvedFiles.map(file => posix.dirname(file.path)),
+    ]),
+  );
+  const dirEnv: Record<string, string> = Object.create(null);
+  const dirArgs: string[] = [];
+  for (let i = 0; i < dirsToCreate.length; i++) {
+    const varName = `BOOTSTRAP_DIR_${i}`;
+    dirEnv[varName] = dirsToCreate[i];
+    dirArgs.push(`"$${varName}"`);
+  }
+  const mkdirResult = await session.run({
+    command: `mkdir -p ${dirArgs.join(' ')}`,
+    env: dirEnv,
+    maxOutputLength: MAX_DIAGNOSTIC_OUTPUT_LENGTH,
+    abortSignal,
+  });
+  if (mkdirResult.exitCode !== 0) {
+    throw new Error(
+      `Failed to create bootstrap directory for harness '${recipe.harnessId}' (exit ${mkdirResult.exitCode}): ${bootstrapDir}\n${mkdirResult.stderr || mkdirResult.stdout}${sandboxOutputTruncationNote(mkdirResult)}`,
+    );
+  }
+
+  await Promise.all(
+    resolvedFiles.map(file =>
+      session.writeTextFile({
+        path: file.path,
+        content: file.content,
+        abortSignal,
+      }),
+    ),
+  );
+
+  const runCommands = buildBootstrapCommand({
     bootstrapDir,
     markerPath,
-    files: recipe.files.map(file => ({
-      path: resolveBootstrapPath({
-        path: file.path,
-        stateDirectory,
-      }),
-      content: file.content,
-    })),
-    commands: recipe.commands.map(cmd => cmd.command),
+    files: [],
+    commands,
+    includeMarkerCheck: false,
   });
-
   const result = await session.run({
-    command,
-    env,
-    // Recipe commands can print a lot; keep only a bounded prefix for the
-    // error message below.
+    command: runCommands.command,
+    env: runCommands.env,
     maxOutputLength: MAX_DIAGNOSTIC_OUTPUT_LENGTH,
     abortSignal,
   });
@@ -160,26 +247,31 @@ function escapePosixSingleQuotes(value: string): string {
 
 /**
  * Builds a single POSIX shell script and environment map that idempotently
- * checks the bootstrap marker, creates directories, writes recipe files, runs
- * each command in a subshell from `$BOOTSTRAP_DIR`, and creates the marker on
- * success.
+ * checks the bootstrap marker (when enabled), creates directories, writes
+ * recipe files, runs each command in a subshell from `$BOOTSTRAP_DIR` with
+ * `set +e` so only each command's final exit status fails the bootstrap, and
+ * creates the marker on success.
  */
 function buildBootstrapCommand(options: {
   bootstrapDir: string;
   markerPath: string;
   files: ReadonlyArray<{ path: string; content: string }>;
   commands: ReadonlyArray<string>;
+  includeMarkerCheck: boolean;
 }): { command: string; env: Record<string, string> } {
-  const { bootstrapDir, markerPath, files, commands } = options;
+  const { bootstrapDir, markerPath, files, commands, includeMarkerCheck } =
+    options;
   const env: Record<string, string> = Object.assign(Object.create(null), {
     BOOTSTRAP_DIR: bootstrapDir,
     BOOTSTRAP_MARKER: markerPath,
   });
-  const lines: string[] = [
-    'set -e',
-    'if test -e "$BOOTSTRAP_MARKER"; then exit 0; else _rc=$?; [ "$_rc" -eq 1 ] || exit "$_rc"; fi',
-    'mkdir -p "$BOOTSTRAP_DIR"',
-  ];
+  const lines: string[] = ['set -e'];
+  if (includeMarkerCheck) {
+    lines.push(
+      'if test -e "$BOOTSTRAP_MARKER"; then exit 0; else _rc=$?; [ "$_rc" -eq 1 ] || exit "$_rc"; fi',
+    );
+  }
+  lines.push('mkdir -p "$BOOTSTRAP_DIR"');
 
   for (let i = 0; i < files.length; i++) {
     const file = files[i];
@@ -199,7 +291,13 @@ function buildBootstrapCommand(options: {
   lines.push('cd "$BOOTSTRAP_DIR"');
 
   for (const cmd of commands) {
-    lines.push(`(\n${cmd}\n)`);
+    lines.push(
+      'set +e',
+      `(\n:\n${cmd}\n)`,
+      '_rc=$?',
+      '[ "$_rc" -eq 0 ] || exit "$_rc"',
+      'set -e',
+    );
   }
 
   lines.push(': > "$BOOTSTRAP_MARKER"');
