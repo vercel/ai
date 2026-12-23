@@ -170,7 +170,10 @@ import {
   type ToolApprovalPolicy,
   type ToolApprovalResponseInput,
 } from './internal/tool-approval';
-import { createHarnessSandboxTemplate } from '../create-harness-sandbox-template';
+import {
+  createHarnessSandboxTemplate,
+  type HarnessSandboxTemplate,
+} from '../create-harness-sandbox-template';
 import type {
   HarnessAgentAuthentication,
   HarnessAgentSandboxConfig,
@@ -419,7 +422,7 @@ export class HarnessAgent<
   >;
 
   private sandboxTemplatePromise:
-    | ReturnType<typeof createHarnessSandboxTemplate>
+    | Promise<HarnessSandboxTemplate | undefined>
     | undefined;
 
   /**
@@ -863,7 +866,7 @@ export class HarnessAgent<
    * this agent's harness and `sandboxConfig.onBootstrap`, or `undefined` if
    * neither the harness nor `sandboxConfig` requires bootstrap preparation.
    */
-  getSandboxTemplate(): ReturnType<typeof createHarnessSandboxTemplate> {
+  getSandboxTemplate(): Promise<HarnessSandboxTemplate | undefined> {
     if (this.sandboxTemplatePromise == null) {
       const {
         onSession: _onSession,

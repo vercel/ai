@@ -4,7 +4,7 @@ import {
   type Experimental_SandboxSession as SandboxSession,
 } from '@ai-sdk/provider-utils';
 import type { HarnessV2NetworkSandboxSession } from '../../v2/harness-v2-network-sandbox-session';
-import type { HarnessSandboxTemplate } from '../harness-agent-types';
+import type { HarnessSandboxTemplate } from '../create-harness-sandbox-template';
 
 /**
  * Session-level resolver bound by `HarnessAgent` to resolve a sandbox session

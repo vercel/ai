@@ -4,7 +4,7 @@ import { describe, expectTypeOf, test } from 'vitest';
 import { z } from 'zod/v4';
 import type { HarnessV2 } from '../../v2/harness-v2';
 import type { HarnessV2BuiltinTool } from '../../v2/harness-v2-builtin-tool';
-import type { HarnessSandboxTemplate } from '../harness-agent-types';
+import type { HarnessSandboxTemplate } from '../create-harness-sandbox-template';
 import type { HarnessAgentSandboxSessionResolver } from './harness-agent-session';
 import {
   HarnessAgent,
