@@ -882,9 +882,10 @@ carries `providerMetadata.elevenlabs.segmentIndex`, which matches the
 `segment_index` of its entry in `diarizedTranscripts`. To read the other events
 as they arrive, set `includeRawChunks: true` and read the `raw` parts.
 
-After the audio input ends, the stream waits up to 5 seconds for the entity,
-redacted, and edited events of the final committed transcript with text, and
-finishes 250 ms after the last of them arrives. With `diarize`, it waits the
+After the audio input ends, the stream waits up to 5 seconds for the entity
+and edited events of the final committed transcript with text, and for a
+redacted transcript of every committed transcript with text, and finishes
+250 ms after the last of them arrives. With `diarize`, it waits the
 full 5 seconds, because ElevenLabs can send a `speakers_merged` event at any
 point in the session. An error event from ElevenLabs during that wait, such as
 `transcriber_error`, fails the stream, and the transcript that was already

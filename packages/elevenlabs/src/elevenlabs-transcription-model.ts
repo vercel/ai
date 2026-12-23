@@ -615,8 +615,9 @@ function createElevenLabsRealtimeTranscriptionStream({
         [];
       const editedTranscripts: NonNullable<Metadata['editedTranscripts']> = [];
 
-      // The wait after the final commit is for that commit's own entity,
-      // redacted, and edited events. They carry no segment index, so they are
+      // The wait after the final commit is for every commit's redacted
+      // transcript, which finish() requires, and for the final commit's own
+      // entity and edited events. These carry no segment index, so they are
       // matched by text and counted per text: the final commit is the k-th
       // commit with its text, and its event of a kind has arrived once k
       // events of that kind carry that text. ElevenLabs may send no edit for
@@ -625,7 +626,6 @@ function createElevenLabsRealtimeTranscriptionStream({
       const followUpTextCounts = {
         committedTranscriptEntities: new Map<string, number>(),
         editedTranscripts: new Map<string, number>(),
-        redactedTranscripts: new Map<string, number>(),
       };
       let lastCommitText: string | undefined;
       const committedText = (text: string) => {
@@ -639,7 +639,8 @@ function createElevenLabsRealtimeTranscriptionStream({
           (commitTextCounts.get(lastCommitText) ?? 0);
       const hasPendingFollowUpEvents = () =>
         isPending('committedTranscriptEntities') ||
-        isPending('redactedTranscripts') ||
+        (followUpEvents.redactedTranscripts &&
+          redactedTranscripts.length < nonEmptyCommittedEventCount) ||
         isPending('editedTranscripts');
 
       cleanup = (closeCode?: number) => {
@@ -902,7 +903,7 @@ function createElevenLabsRealtimeTranscriptionStream({
                 text: raw.text ?? '',
                 redacted_text: raw.redacted_text ?? '',
               });
-              receivedFollowUpEvent('redactedTranscripts', followUpText);
+              receivedFollowUpEvent();
               break;
             }
             case 'edited_transcript': {

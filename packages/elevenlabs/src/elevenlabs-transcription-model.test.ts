@@ -1395,6 +1395,72 @@ describe('doStream', () => {
     }
   });
 
+  it('waits for an earlier commit redaction that arrives after the final commit redaction', async () => {
+    vi.useFakeTimers();
+    try {
+      const result = await createElevenLabs({
+        apiKey: 'test-api-key',
+        webSocket: MockWebSocket,
+      }).transcription('scribe_v3_live').doStream!({
+        audio: convertArrayToReadableStream([new Uint8Array([1])]),
+        inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
+        providerOptions: {
+          elevenlabs: {
+            streaming: { commitStrategy: 'vad', entityRedaction: 'pii' },
+          },
+        },
+      });
+
+      let settled: 'error' | 'finish' | undefined;
+      const partsPromise = convertReadableStreamToArray(result.stream).then(
+        parts => {
+          settled = 'finish';
+          return parts;
+        },
+        (error: unknown) => {
+          settled = 'error';
+          throw error;
+        },
+      );
+      const ws = MockWebSocket.instances[0];
+      ws.open();
+      ws.message({ message_type: 'session_started', session_id: 'session-1' });
+      ws.message({ message_type: 'committed_transcript', text: 'Call Jane.' });
+      await vi.advanceTimersByTimeAsync(0);
+      ws.message({ message_type: 'committed_transcript', text: 'Bye.' });
+      ws.message({
+        message_type: 'redacted_transcript',
+        text: 'Bye.',
+        redacted_text: 'Bye.',
+      });
+
+      await vi.advanceTimersByTimeAsync(400);
+      expect(settled).toBeUndefined();
+      ws.message({
+        message_type: 'redacted_transcript',
+        text: 'Call Jane.',
+        redacted_text: 'Call {NAME_0}.',
+      });
+      await vi.advanceTimersByTimeAsync(250);
+
+      expect(settled).toBe('finish');
+      expect((await partsPromise).at(-1)).toMatchObject({
+        type: 'finish',
+        text: 'Call Jane. Bye.',
+        providerMetadata: {
+          elevenlabs: {
+            redactedTranscripts: [
+              { text: 'Bye.', redacted_text: 'Bye.' },
+              { text: 'Call Jane.', redacted_text: 'Call {NAME_0}.' },
+            ],
+          },
+        },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('ignores follow-up events for a commit without text', async () => {
     vi.useFakeTimers();
     try {
