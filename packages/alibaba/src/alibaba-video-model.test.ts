@@ -1,3 +1,4 @@
+import type { Experimental_VideoModelV4File as VideoModelV4File } from '@ai-sdk/provider';
 import { createTestServer } from '@ai-sdk/test-server/with-vitest';
 import { describe, expect, it } from 'vitest';
 import { AlibabaVideoModel } from './alibaba-video-model';
@@ -297,25 +298,141 @@ describe('AlibabaVideoModel', () => {
         });
       });
 
-      it('should send img_url as base64 from file data', async () => {
-        const model = createModel({ modelId: 'wan2.6-i2v-flash' });
-        const imageData = new Uint8Array([137, 80, 78, 71]); // PNG magic bytes
-
-        await model.doStart({
-          ...defaultOptions,
-          image: {
-            type: 'file',
-            data: imageData,
-            mediaType: 'image/png',
+      describe('img_url from an inline or URL image', () => {
+        const imageInputs = [
+          {
+            name: 'Uint8Array data',
+            file: {
+              type: 'file' as const,
+              data: new Uint8Array([137, 80, 78, 71]), // PNG magic bytes
+              mediaType: 'image/png',
+            },
+            imgUrl: 'data:image/png;base64,iVBORw==',
           },
+          {
+            name: 'base64 string data',
+            file: {
+              type: 'file' as const,
+              data: '/9j/4AAQ',
+              mediaType: 'image/jpeg',
+            },
+            imgUrl: 'data:image/jpeg;base64,/9j/4AAQ',
+          },
+          {
+            name: 'a URL',
+            file: {
+              type: 'url' as const,
+              url: 'https://example.com/image.jpg',
+            },
+            imgUrl: 'https://example.com/image.jpg',
+          },
+        ];
+
+        const cases = ['wan2.6-i2v', 'wan2.6-i2v-flash'].flatMap(modelId =>
+          (['image', 'first frame'] as const).flatMap(via =>
+            imageInputs.map(input => ({ modelId, via, ...input })),
+          ),
+        );
+
+        it.each(cases)(
+          'should send $name as img_url $imgUrl on $modelId via $via',
+          async ({ modelId, via, file, imgUrl }) => {
+            const model = createModel({ modelId });
+
+            await model.doStart({
+              ...defaultOptions,
+              ...(via === 'image'
+                ? { image: file }
+                : { frameImages: [{ frameType: 'first_frame', image: file }] }),
+            });
+
+            const body = await server.calls[0].requestBodyJson;
+            expect(body).toMatchObject({
+              model: modelId,
+              input: { prompt, img_url: imgUrl },
+            });
+          },
+        );
+
+        it.each([
+          'data:image/png;base64,iVBORw==',
+          'DATA:image/png;base64,iVBORw==',
+          '  data:image/png;base64,iVBORw==',
+          'https://example.com/image.png',
+          'http://example.com/image.png',
+          'HTTPS://example.com/image.png',
+        ])('should send string data %j as given', async data => {
+          const model = createModel({ modelId: 'wan2.6-i2v-flash' });
+
+          await model.doStart({
+            ...defaultOptions,
+            image: { type: 'file', data, mediaType: 'image/png' },
+          });
+
+          const body = await server.calls[0].requestBodyJson;
+          expect(body.input.img_url).toBe(data);
         });
 
-        const body = await server.calls[0].requestBodyJson;
-        expect(body).toMatchObject({
-          model: 'wan2.6-i2v-flash',
-          input: {
-            img_url: 'iVBORw==', // base64 of the bytes
-          },
+        it('should send a data URL for an unlisted image-to-video model ID', async () => {
+          const model = createModel({ modelId: 'wan2.5-i2v-preview' });
+
+          await model.doStart({
+            ...defaultOptions,
+            image: {
+              type: 'file',
+              data: new Uint8Array([137, 80, 78, 71]),
+              mediaType: 'image/png',
+            },
+          });
+
+          const body = await server.calls[0].requestBodyJson;
+          expect(body).toMatchObject({
+            model: 'wan2.5-i2v-preview',
+            input: { img_url: 'data:image/png;base64,iVBORw==' },
+          });
+        });
+
+        it('should keep media type parameters in the data URL', async () => {
+          const model = createModel({ modelId: 'wan2.6-i2v-flash' });
+
+          await model.doStart({
+            ...defaultOptions,
+            image: {
+              type: 'file',
+              data: new Uint8Array([137, 80, 78, 71]),
+              mediaType: 'image/png; charset=binary',
+            },
+          });
+
+          const body = await server.calls[0].requestBodyJson;
+          expect(body.input.img_url).toBe(
+            'data:image/png; charset=binary;base64,iVBORw==',
+          );
+        });
+
+        it('should send data:undefined for a file without mediaType, as input.media does', async () => {
+          const file = {
+            type: 'file',
+            data: new Uint8Array([137, 80, 78, 71]),
+          } as unknown as VideoModelV4File;
+
+          await createModel({ modelId: 'wan2.6-i2v-flash' }).doStart({
+            ...defaultOptions,
+            image: file,
+          });
+          await createModel({ modelId: 'wan3.0-video' }).doStart({
+            ...defaultOptions,
+            image: file,
+          });
+
+          const legacyBody = await server.calls[0].requestBodyJson;
+          const wan3Body = await server.calls[1].requestBodyJson;
+          expect(legacyBody.input.img_url).toBe(
+            'data:undefined;base64,iVBORw==',
+          );
+          expect(wan3Body.input.media[0].url).toBe(
+            'data:undefined;base64,iVBORw==',
+          );
         });
       });
 
