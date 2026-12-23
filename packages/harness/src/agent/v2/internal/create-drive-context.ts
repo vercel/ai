@@ -4,7 +4,7 @@ import {
   generateId,
   type Experimental_SandboxSession as SandboxSession,
 } from '@ai-sdk/provider-utils';
-import { getRootSandboxSession } from '../../../utils/sandbox-home-dir';
+import { getSandboxCacheKey } from '../../../utils/sandbox-home-dir';
 import { joinSandboxPath, normalizeSandboxRootPath } from './sandbox-path';
 import type {
   HarnessV2DriveContext,
@@ -381,7 +381,7 @@ export function createDriveContext(options: {
   };
 }
 
-const createdWorkDirsBySession = new WeakMap<SandboxSession, Set<string>>();
+const createdWorkDirsBySession = new WeakMap<object, Set<string>>();
 
 /**
  * Resolves a session's absolute work directory in its sandbox and ensures it
@@ -436,7 +436,7 @@ export async function resolveSessionWorkDir(options: {
     ],
   });
 
-  const cacheKey = getRootSandboxSession(sandboxSession);
+  const cacheKey = getSandboxCacheKey(sandboxSession);
   if (createdWorkDirsBySession.get(cacheKey)?.has(sessionWorkDir)) {
     return sessionWorkDir;
   }

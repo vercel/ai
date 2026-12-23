@@ -1,7 +1,7 @@
 import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
 import { harnessStateDirectoryPath } from '../../../utils/harness-state-directory-path';
 import {
-  getRootSandboxSession,
+  getSandboxCacheKey,
   resolveSandboxHomeDir,
 } from '../../../utils/sandbox-home-dir';
 import type { HarnessV2Bootstrap } from '../../../v2/harness-v2-bootstrap';
@@ -11,7 +11,7 @@ import {
   hashHarnessBootstrap,
 } from '../../internal/bootstrap-recipe';
 
-const bootstrappedBySession = new WeakMap<SandboxSession, Set<string>>();
+const bootstrappedBySession = new WeakMap<object, Set<string>>();
 
 /**
  * Applies the adapter's bootstrap recipe to the sandbox. The recipe writes a
@@ -42,7 +42,7 @@ export async function bootstrapSandbox(options: {
   }
 
   const identity = await hashHarnessBootstrap(recipe);
-  const cacheKey = getRootSandboxSession(sandboxSession);
+  const cacheKey = getSandboxCacheKey(sandboxSession);
   if (bootstrappedBySession.get(cacheKey)?.has(identity)) {
     return;
   }

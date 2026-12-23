@@ -7,10 +7,7 @@ import {
   type Experimental_SandboxSpawnOptionsWithStdin as SandboxSpawnOptionsWithStdin,
   type Experimental_WritableSandboxProcess as WritableSandboxProcess,
 } from '@ai-sdk/provider-utils';
-import {
-  getRootSandboxSession,
-  ROOT_SANDBOX_SESSION_SYMBOL,
-} from '../../../utils/sandbox-home-dir';
+import { linkSandboxCacheKey } from '../../../utils/sandbox-home-dir';
 import type { HarnessV2NetworkSandboxSession } from '../../../v2/harness-v2-network-sandbox-session';
 import {
   assertSupportedScopedSandboxPath,
@@ -372,11 +369,7 @@ export function createScopedSandboxSession<
       });
     },
   };
-  const rootSession = getRootSandboxSession(session);
-  Object.defineProperty(scoped, ROOT_SANDBOX_SESSION_SYMBOL, {
-    value: rootSession,
-    configurable: true,
-  });
+  linkSandboxCacheKey({ wrapper: scoped, parent: session });
   if (!('restricted' in session)) {
     return scoped as ScopedSandboxSession<TSession>;
   }
@@ -413,15 +406,10 @@ export function createScopedSandboxSession<
         workDir,
         limits,
       });
-      Object.defineProperty(restrictedScoped, ROOT_SANDBOX_SESSION_SYMBOL, {
-        value: rootSession,
-        configurable: true,
-      });
+      linkSandboxCacheKey({ wrapper: restrictedScoped, parent: session });
       return restrictedScoped;
     },
   };
-  Object.defineProperty(scopedNetworkSession, ROOT_SANDBOX_SESSION_SYMBOL, {
-    value: rootSession,
-  });
+  linkSandboxCacheKey({ wrapper: scopedNetworkSession, parent: session });
   return scopedNetworkSession;
 }
