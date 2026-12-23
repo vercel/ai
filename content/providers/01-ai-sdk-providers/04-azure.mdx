@@ -1376,10 +1376,8 @@ OpenAI completion models support also some model specific settings that are not 
 You can pass them as an options argument:
 
 ```ts
-import {
-  azure,
-  type OpenAILanguageModelCompletionOptions,
-} from '@ai-sdk/azure';
+import { azure } from '@ai-sdk/azure';
+import { type OpenAILanguageModelCompletionOptions } from '@ai-sdk/openai';
 import { generateText } from 'ai';
 
 const result = await generateText({
@@ -1454,7 +1452,8 @@ Azure OpenAI embedding models support several additional settings.
 You can pass them as an options argument:
 
 ```ts
-import { azure, type OpenAIEmbeddingModelOptions } from '@ai-sdk/azure';
+import { azure } from '@ai-sdk/azure';
+import { type OpenAIEmbeddingModelOptions } from '@ai-sdk/openai';
 import { embed } from 'ai';
 
 const { embedding } = await embed({
@@ -1868,9 +1867,10 @@ When using useDeploymentBasedUrls, the default api-version is not valid. You mus
 
 You can also pass additional provider-specific options using the `providerOptions` argument. For example, supplying the input language in ISO-639-1 (e.g. `en`) format will improve accuracy and latency.
 
-```ts highlight="6"
+```ts highlight="7"
 import { transcribe } from 'ai';
-import { azure, type OpenAITranscriptionModelOptions } from '@ai-sdk/azure';
+import { azure } from '@ai-sdk/azure';
+import { type OpenAITranscriptionModelOptions } from '@ai-sdk/openai';
 import { readFile } from 'fs/promises';
 
 const result = await transcribe({
@@ -1951,7 +1951,8 @@ const result = await generateSpeech({
 You can also pass additional provider-specific options using the `providerOptions` argument:
 
 ```ts
-import { azure, type OpenAISpeechModelOptions } from '@ai-sdk/azure';
+import { azure } from '@ai-sdk/azure';
+import { type OpenAISpeechModelOptions } from '@ai-sdk/openai';
 import { generateSpeech } from 'ai';
 
 const result = await generateSpeech({
