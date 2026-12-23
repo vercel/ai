@@ -140,8 +140,6 @@ End-to-end verification is done by either temporarily implementing a custom end-
 
 ## Coding Standards
 
-Linting and formatting is enforced by oxlint and oxfmt, with both using `ultracite` for configuration.
-
 ### Zod Usage
 
 The SDK supports both Zod 3 and Zod 4. Use correct imports:
