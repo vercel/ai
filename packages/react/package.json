@@ -48,7 +48,7 @@
   },
   "devDependencies": {
     "@ai-sdk/test-server": "workspace:*",
-    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/react": "^16.3.2",
     "@testing-library/user-event": "^14.6.1",
     "@types/node": "22.19.19",
