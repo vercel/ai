@@ -3,6 +3,11 @@ import { test } from "node:test";
 import { makeCheckCartBeforePayment } from "./check-cart-before-payment";
 import { createMandate, routeVerdict, verifyCart, type CartSubject, type SignedMandate, type VerifyResponse } from "./provecart";
 
+function getDecision(value: unknown): unknown {
+  assert.ok(value && typeof value === "object" && "decision" in value);
+  return value.decision;
+}
+
 const mandate: SignedMandate = {
   id: "mandate-a", user_id: "buyer-a", item_description: "washing machine",
   category: "appliances", max_total_price: 500, max_quantity: 1,
@@ -34,7 +39,7 @@ test("tool refuses other mandate IDs and forwards the actual currency and prior 
   };
   try {
     const bound = makeCheckCartBeforePayment("offline-test-key", mandate);
-    const args = { mandateId: "unknown", merchant: { name: "Test", domain: "example.com" }, items: [], totalPrice: 100, currency: "EUR", tax: 0, shipping: 0, fees: 0, chargesComplete: true, previousRecordId: "prior" };
+    const args = { mandateId: "unknown", merchant: { name: "Test", domain: "example.com" }, items: [], totalPrice: 100, currency: "EUR", tax: 0, shipping: 0, fees: 0, chargesComplete: true, previousRecordId: undefined };
     const options = { toolCallId: "test-call", messages: [], abortSignal: undefined, context: {} };
     assert.deepEqual(await bound.execute!(args, options), {
       decision: "escalate", reason: "No matching signed mandate",
@@ -45,8 +50,12 @@ test("tool refuses other mandate IDs and forwards the actual currency and prior 
       record_id: response.record_id, max_attempts: response.max_attempts,
     });
     assert.equal(requests[0].currency, "EUR");
-    assert.equal(requests[0].previous_record_id, "prior");
-    assert.equal(requests[0].cart_changed, true);
+    assert.equal(requests[0].previous_record_id, undefined);
+    assert.equal(requests[0].cart_changed, false);
+    const forged = await bound.execute!({...args, mandateId:mandate.id, previousRecordId:"unrelated"},options);
+    assert.equal(getDecision(forged),"escalate");assert.equal(requests.length,1);
+    await bound.execute!({...args,mandateId:mandate.id,currency:"USD"},options);
+    assert.equal(requests[1].previous_record_id,"record-1");assert.equal(requests[1].cart_changed,true);
   } finally {
     globalThis.fetch = original;
   }
@@ -125,5 +134,33 @@ test("signed mandate is retained and exact checkout retries use an idempotency k
     await verifyCart("offline-test-key",subject);
     await verifyCart("offline-test-key",{...subject,total_price:101,shipping:1});
     assert.match(keys[0],/^[0-9a-f]{64}$/);assert.equal(keys[0],keys[1]);assert.notEqual(keys[0],keys[2]);
+  } finally {globalThis.fetch=original;}
+});
+
+
+test("host owns repair linkage, budget, fresh attempt and HTTP error status", async () => {
+  const original = globalThis.fetch;
+  const calls: {body: Record<string, unknown>; key: string | null}[] = [];
+  globalThis.fetch = async (_url,init) => {
+    calls.push({body:JSON.parse(String(init?.body)),key:new Headers(init?.headers).get("Idempotency-Key")});
+    return Response.json({...response,max_attempts:1});
+  };
+  try {
+    const args={mandateId:mandate.id,merchant:{name:"Shop"},items:[{name:"washer",quantity:1,unit_price:100}],totalPrice:100,currency:"EUR",tax:0,shipping:0,fees:0,chargesComplete:true};
+    const options={toolCallId:"test",messages:[],abortSignal:undefined,context:{}};
+    const tool=makeCheckCartBeforePayment("offline-key",mandate,"attempt-a");
+    assert.equal(getDecision(await tool.execute!(args,options)),"fix");
+    assert.equal(getDecision(await tool.execute!({...args,currency:"USD"},options)),"escalate");
+    assert.equal(calls[1].body.previous_record_id,"record-1");
+    assert.equal(getDecision(await tool.execute!(args,options)),"escalate");
+    assert.equal(calls.length,2);
+    const newTool=makeCheckCartBeforePayment("offline-key",mandate,"attempt-b");
+    await newTool.execute!(args,options);assert.notEqual(calls[0].key,calls[2].key);
+    globalThis.fetch = async () => Response.json({detail:"quota exhausted"},{status:402,headers:{"Retry-After":"60"}});
+    const error=await makeCheckCartBeforePayment("offline-key",mandate).execute!(args,options);
+    assert.deepEqual(error,{decision:"escalate",reason:"ProveCart could not verify this request",status:402,retryAfter:"60"});
+    const numeric=makeCheckCartBeforePayment("offline-key",{...mandate,variant_constraints:{noise_db:{value:45,required:true,operator:"lte"}}});
+    const result=await numeric.execute!({...args,items:[{...args.items[0],attributes:{noise_db:"42"}}]},options);
+    assert.equal(getDecision(result),"escalate");
   } finally {globalThis.fetch=original;}
 });

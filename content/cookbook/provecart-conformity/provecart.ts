@@ -26,7 +26,7 @@ const BASE = "https://api.provecart.com";
 export type AttributeValue = boolean | number | string;
 export interface MerchantEvidence {
   name: string;
-  domain: string;
+  domain?: string;
   sold_by?: string;
   fulfilled_by?: string;
 }
@@ -108,7 +108,8 @@ function correctionAuthorized(
     const index = Number(field.match(/\[(\d+)\]/)?.[1]);
     const current = subject.items[index];
     return current !== undefined && typeof expected === "number" && Number.isInteger(expected)
-      && expected >= 1 && expected < current.quantity && expected <= mandate.max_quantity;
+      && expected >= 1 && expected < current.quantity
+      && subject.items.reduce((sum, item, i) => sum + (i === index ? expected : item.quantity), 0) <= mandate.max_quantity;
   }
   // Other repairs require a consumer with additional signed authorization.
   return false;
@@ -172,7 +173,7 @@ export async function verifyCart(apiKey: string, subject: CartSubject, logicalAt
 export async function validateCartVerdict(
   apiKey: string, subject: CartSubject, response: VerifyResponse,
 ): Promise<boolean> {
-  if (response.error === true || response.engine_error || response.verdict !== "MATCH" || !response.record_id || !response.verdict_token) return false;
+  if (response.error === true || response.engine_error != null || response.verdict !== "MATCH" || !response.record_id || !response.verdict_token) return false;
   const gate = await post("/verdicts/validate", apiKey, {
     kind: "cart", record_id: response.record_id,
     verdict_token: response.verdict_token, subject,
@@ -186,7 +187,7 @@ export type Route =
   | { decision: "escalate"; reason: string; record_id?: string };
 
 export function routeVerdict(r: VerifyResponse, mandate: SignedMandate, signedGatePermitted = false, subject?: CartSubject): Route {
-  if (r.error === true || r.engine_error) {
+  if (r.error === true || r.engine_error != null) {
     return { decision: "escalate", reason: "Verification engine reported a failed check", record_id: r.record_id };
   }
   if (r.verdict === "MATCH") {
