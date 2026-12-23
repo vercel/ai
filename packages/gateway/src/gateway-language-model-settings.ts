@@ -307,6 +307,8 @@ export type GatewayModelId =
   | 'thinkingmachines/inkling-2-mini'
   | 'thinkingmachines/inkling-2-small'
   | 'thinkingmachines/inkling-small'
+  | 'upstage/solar-mini-4.5'
+  | 'upstage/solar-pro-4'
   | 'xiaomi/mimo-v2.6-flash'
   | 'xiaomi/mimo-v2.6-pro'
   | 'xiaomi/mimo-v2.6-pro-ultraspeed'
