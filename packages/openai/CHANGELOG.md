@@ -1,5 +1,11 @@
 # @ai-sdk/openai
 
+## 3.0.151
+
+### Patch Changes
+
+- 7d6f745: fix(openai): preserve Code Interpreter calls and outputs in follow-up Responses requests when `store` is false
+
 ## 3.0.150
 
 ### Patch Changes

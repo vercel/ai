@@ -1,5 +1,12 @@
 # ai
 
+## 6.0.353
+
+### Patch Changes
+
+- Updated dependencies [ec80eb2]
+  - @ai-sdk/gateway@3.0.258
+
 ## 6.0.352
 
 ### Patch Changes
