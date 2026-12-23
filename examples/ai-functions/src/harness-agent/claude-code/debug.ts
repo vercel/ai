@@ -1,28 +1,24 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createClaudeCode } from '@ai-sdk/harness-claude-code';
-import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
 import { getHarnessAgentAuth } from '../_auth';
+import { createExampleSandbox } from '../_sandbox';
 import { run } from '../../lib/run';
 
 run(async () => {
+  const sandbox = createExampleSandbox();
   const diagnostics: string[] = [];
-  const sandbox = await createVercelNetworkSandboxSession();
-  try {
-    const agent = new HarnessAgent({
-      harness: createClaudeCode(),
-      auth: getHarnessAgentAuth(),
-      getSandboxSession: ({ sandboxId }) =>
-        resumeVercelNetworkSandboxSession({ sandboxId }),
-      debug: { enabled: true },
-      onLog: event => {
-        diagnostics.push(`${event.subsystem}:${event.message}`);
-      },
-    });
+  const agent = new HarnessAgent({
+    harness: createClaudeCode(),
+    auth: getHarnessAgentAuth(),
+    getSandboxSession: sandbox.getSandboxSession,
+    debug: { enabled: true },
+    onLog: event => {
+      diagnostics.push(`${event.subsystem}:${event.message}`);
+    },
+  });
 
-    const session = await agent.createSession({ sandboxSession: sandbox });
+  try {
+    const session = await agent.createSession({ sandboxId: sandbox.sandboxId });
     const result = await agent.generate({
       session,
       prompt: 'Reply with the single word: ok',
@@ -44,6 +40,6 @@ run(async () => {
       }
     }
   } finally {
-    await sandbox.stop();
+    await sandbox.destroy();
   }
 });

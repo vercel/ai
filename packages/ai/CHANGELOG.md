@@ -1,5 +1,15 @@
 # ai
 
+## 7.1.19
+
+### Patch Changes
+
+- b6942d3: fix: parse API responses with the secure JSON helpers instead of `response.json()`
+- 58718c8: chore: fix declaration types for TypeScript 7.1 compatibility
+- Updated dependencies [b6942d3]
+  - @ai-sdk/provider-utils@5.0.99
+  - @ai-sdk/gateway@4.0.180
+
 ## 7.1.18
 
 ### Patch Changes

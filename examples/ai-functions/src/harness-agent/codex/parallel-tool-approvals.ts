@@ -1,10 +1,7 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createCodex } from '@ai-sdk/harness-codex';
 import { getHarnessAgentAuth } from '../_auth';
-import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
+import { createExampleSandbox } from '../_sandbox';
 import { tool, type ToolApprovalRequestOutput } from 'ai';
 import { z } from 'zod';
 import { createToolApprovalResponsesMessages } from '../../lib/harness-tool-approval';
@@ -12,6 +9,7 @@ import { printFullStream } from '../../lib/print-full-stream';
 import { run } from '../../lib/run';
 
 run(async () => {
+  const sandbox = createExampleSandbox();
   const executedCities: string[] = [];
   const weather = tool({
     description: 'Get the current temperature for a city.',
@@ -31,15 +29,11 @@ run(async () => {
     harness: createCodex(),
     tools: { weather },
     toolApproval: { weather: 'user-approval' },
-    getSandboxSession: ({ sandboxId }) =>
-      resumeVercelNetworkSandboxSession({ sandboxId }),
-  });
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    timeout: 10 * 60 * 1000,
+    getSandboxSession: sandbox.getSandboxSession,
   });
   let session: Awaited<ReturnType<typeof agent.createSession>> | undefined;
   try {
-    session = await agent.createSession({ sandboxSession });
+    session = await agent.createSession({ sandboxId: sandbox.sandboxId });
     const approvalRequests: ToolApprovalRequestOutput<any>[] = [];
     let toolResultCount = 0;
 
@@ -104,6 +98,6 @@ run(async () => {
       typeof session.destroy === 'function'
     )
       await session.destroy();
-    await sandboxSession.destroy();
+    await sandbox.destroy();
   }
 });

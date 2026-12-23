@@ -1,5 +1,20 @@
 # @ai-sdk/code-mode
 
+## 2.0.19
+
+### Patch Changes
+
+- bab7d4d: fix(code-mode): preserve field types and example values for nested or reused JSON Schema references and objects with constraint-only `oneOf`, `anyOf`, or `allOf` branches
+
+  Bound the size of code mode catalogs in both discovery modes and use TypeScript aliases for large shared schemas.
+
+- b6942d3: chore: annotate intentional direct JSON parsing for the new lint rule
+- bc9cd0c: fix(code-mode): apply catalog size limits consistently when rendering schemas
+- Updated dependencies [b6942d3]
+- Updated dependencies [58718c8]
+  - @ai-sdk/provider-utils@5.0.99
+  - ai@7.1.19
+
 ## 2.0.18
 
 ### Patch Changes

@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/svelte",
-  "version": "5.0.208",
+  "version": "5.0.209",
   "license": "Apache-2.0",
   "scripts": {
     "build": "pnpm prepack",
@@ -58,7 +58,7 @@
     "@ai-sdk/test-server": "workspace:*",
     "@sveltejs/package": "^3.0.3",
     "@sveltejs/vite-plugin-svelte": "^6.2.4",
-    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/svelte": "^5.3.1",
     "@types/node": "22.19.19",
     "@vercel/ai-tsconfig": "workspace:*",

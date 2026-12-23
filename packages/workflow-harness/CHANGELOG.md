@@ -1,5 +1,18 @@
 # @ai-sdk/workflow-harness
 
+## 1.0.225
+
+### Patch Changes
+
+- da6ece4: fix(workflow-harness): count the time a session takes to attach against the time slice's budget
+- Updated dependencies [c8bde59]
+- Updated dependencies [8a7fb48]
+- Updated dependencies [3698fd5]
+- Updated dependencies [b6942d3]
+- Updated dependencies [41acb58]
+- Updated dependencies [314f47b]
+  - @ai-sdk/harness@2.0.13
+
 ## 1.0.224
 
 ### Patch Changes

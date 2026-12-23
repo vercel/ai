@@ -1,5 +1,12 @@
 # @ai-sdk/anthropic
 
+## 4.0.128
+
+### Patch Changes
+
+- Updated dependencies [b6942d3]
+  - @ai-sdk/provider-utils@5.0.99
+
 ## 4.0.127
 
 ### Patch Changes

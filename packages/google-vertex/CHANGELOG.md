@@ -1,5 +1,16 @@
 # @ai-sdk/google-vertex
 
+## 5.0.172
+
+### Patch Changes
+
+- b6942d3: fix: parse API responses with the secure JSON helpers instead of `response.json()`
+- Updated dependencies [b6942d3]
+  - @ai-sdk/provider-utils@5.0.99
+  - @ai-sdk/google@4.0.149
+  - @ai-sdk/anthropic@4.0.128
+  - @ai-sdk/openai-compatible@3.0.112
+
 ## 5.0.171
 
 ### Patch Changes

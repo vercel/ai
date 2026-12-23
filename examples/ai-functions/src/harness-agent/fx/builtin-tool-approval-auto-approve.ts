@@ -1,15 +1,13 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createFx } from '@ai-sdk/harness-fx';
 import { getHarnessAgentAuth } from '../_auth';
-import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
+import { createExampleSandbox } from '../_sandbox';
 import type { ToolApprovalRequestOutput } from 'ai';
 import { printFullStream } from '../../lib/print-full-stream';
 import { run } from '../../lib/run';
 
 run(async () => {
+  const sandbox = createExampleSandbox();
   const agent = new HarnessAgent({
     auth: getHarnessAgentAuth(),
     harness: createFx(),
@@ -17,21 +15,18 @@ run(async () => {
     builtinToolApprovalPolicy: {
       status: 'approved',
     },
-    getSandboxSession: ({ sandboxId }) =>
-      resumeVercelNetworkSandboxSession({ sandboxId }),
+    getSandboxSession: sandbox.getSandboxSession,
   });
 
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    timeout: 10 * 60 * 1000,
-  });
   let session: Awaited<ReturnType<typeof agent.createSession>> | undefined;
   try {
+    session = await agent.createSession({ sandboxId: sandbox.sandboxId });
+    const sandboxSession = await session.getSandboxSession();
     await sandboxSession.writeTextFile({
       path: 'notes.txt',
       content: 'Auto-approved sandbox note.\n',
     });
 
-    session = await agent.createSession({ sandboxSession });
     const userApprovalRequests: ToolApprovalRequestOutput<any>[] = [];
     const seenCanonicalKinds = new Set<string>();
 
@@ -94,6 +89,6 @@ run(async () => {
     ) {
       await session.destroy();
     }
-    await sandboxSession.destroy();
+    await sandbox.destroy();
   }
 });

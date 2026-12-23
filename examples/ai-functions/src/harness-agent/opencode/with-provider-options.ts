@@ -1,13 +1,11 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createOpenCode } from '@ai-sdk/harness-opencode';
-import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
 import { getHarnessAgentAuth } from '../_auth';
+import { createExampleSandbox } from '../_sandbox';
 import { run } from '../../lib/run';
 
 run(async () => {
+  const sandbox = createExampleSandbox();
   const harness = createOpenCode();
 
   const agent = new HarnessAgent({
@@ -18,8 +16,7 @@ run(async () => {
         order: ['anthropic', 'bedrock'],
       },
     },
-    getSandboxSession: ({ sandboxId }) =>
-      resumeVercelNetworkSandboxSession({ sandboxId }),
+    getSandboxSession: sandbox.getSandboxSession,
   });
 
   const rejectingAgent = new HarnessAgent({
@@ -30,16 +27,11 @@ run(async () => {
         only: ['nonexistent-provider'],
       },
     },
-    getSandboxSession: ({ sandboxId }) =>
-      resumeVercelNetworkSandboxSession({ sandboxId }),
+    getSandboxSession: sandbox.getSandboxSession,
   });
 
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    timeout: 10 * 60 * 1000,
-    template: await agent.getSandboxTemplate(),
-  });
   try {
-    const session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandboxId: sandbox.sandboxId });
     const result = await agent.generate({
       session,
       prompt: 'Reply with a short greeting in one sentence.',
@@ -47,7 +39,7 @@ run(async () => {
     console.log('Valid providerOptions response:', result.text);
 
     const rejectingSession = await rejectingAgent.createSession({
-      sandboxSession,
+      sandboxId: sandbox.sandboxId,
     });
     let rejected = false;
     try {
@@ -69,6 +61,6 @@ run(async () => {
       );
     }
   } finally {
-    await sandboxSession.destroy();
+    await sandbox.destroy();
   }
 });
