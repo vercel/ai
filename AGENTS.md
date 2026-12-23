@@ -157,8 +157,10 @@ Installed versions are a separate matter: every first-party `package.json` (pack
 
 ### JSON parsing
 
-Never use `JSON.parse` directly in production code to prevent security risks.
-Instead use `parseJSON` or `safeParseJSON` from `@ai-sdk/provider-utils`.
+Never use `JSON.parse` or `response.json()` directly in production code to prevent security risks.
+Instead use `parseJSON` or `safeParseJSON` from `@ai-sdk/provider-utils` (`secureJsonParse` if the code must be synchronous).
+For provider API calls, use `postJsonToApi` or `getFromApi` with `createJsonResponseHandler`.
+The `ai-sdk/no-direct-json-parse` oxlint rule enforces this. When a direct use is correct (e.g. round-tripping tool data that may contain `__proto__` keys), disable the rule for that line and state the reason.
 
 ### File Naming Conventions
 

@@ -113,6 +113,7 @@ export function decodeJSONRecordValue(options: {
   const { value } = options;
   if (typeof value !== 'string') return value;
   try {
+    // oxlint-disable-next-line ai-sdk/no-direct-json-parse -- see the function comment.
     return JSON.parse(value) as JSONValue;
   } catch {
     throw new Error('HarnessAgent: stored record cannot be decoded.');

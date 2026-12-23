@@ -195,6 +195,7 @@ function toJSONValue(options: {
   }
 
   const serialized = JSON.stringify(options.value);
+  // oxlint-disable-next-line ai-sdk/no-direct-json-parse -- see the function comment.
   return serialized === undefined ? null : JSON.parse(serialized);
 }
 

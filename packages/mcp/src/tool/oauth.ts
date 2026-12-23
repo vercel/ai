@@ -32,6 +32,7 @@ import {
   fetchWithValidatedEndpoint,
   fetchUntrustedUrl,
   parseJSON,
+  secureJsonParse,
   validateDownloadUrl,
   type FetchFunction,
 } from '@ai-sdk/provider-utils';
@@ -578,6 +579,15 @@ async function discoverMetadataWithFallback(
   return response;
 }
 
+/**
+ * Parses the JSON body of a successful OAuth response. Uses `secureJsonParse`
+ * because the errors of `parseJSON` contain the full text, which can include
+ * tokens and client secrets.
+ */
+async function parseOAuthResponse(response: Response) {
+  return secureJsonParse(await response.text());
+}
+
 export async function discoverOAuthProtectedResourceMetadata(
   serverUrl: string | URL,
   opts?: { protocolVersion?: string; resourceMetadataUrl?: string | URL },
@@ -607,7 +617,9 @@ export async function discoverOAuthProtectedResourceMetadata(
       `HTTP ${response.status} trying to load well-known OAuth protected resource metadata.`,
     );
   }
-  return OAuthProtectedResourceMetadataSchema.parse(await response.json());
+  return OAuthProtectedResourceMetadataSchema.parse(
+    await parseOAuthResponse(response),
+  );
 }
 
 /**
@@ -756,12 +768,14 @@ export async function discoverAuthorizationServerMetadata(
     }
 
     if (type === 'oauth') {
-      const metadata = OAuthMetadataSchema.parse(await response.json());
+      const metadata = OAuthMetadataSchema.parse(
+        await parseOAuthResponse(response),
+      );
       assertMetadataIssuerMatches(metadata, expectedIssuer);
       return metadata;
     } else {
       const metadata = OpenIdProviderDiscoveryMetadataSchema.parse(
-        await response.json(),
+        await parseOAuthResponse(response),
       );
       assertMetadataIssuerMatches(metadata, expectedIssuer);
 
@@ -1108,7 +1122,7 @@ export async function exchangeAuthorization(
     throw await parseErrorResponse(response);
   }
 
-  return OAuthTokensSchema.parse(await response.json());
+  return OAuthTokensSchema.parse(await parseOAuthResponse(response));
 }
 
 /**
@@ -1213,7 +1227,7 @@ export async function refreshAuthorization(
 
   return OAuthTokensSchema.parse({
     refresh_token: refreshToken,
-    ...(await response.json()),
+    ...(await parseOAuthResponse(response)),
   });
 }
 
@@ -1276,7 +1290,9 @@ export async function registerClient(
     throw await parseErrorResponse(response);
   }
 
-  return OAuthClientInformationFullSchema.parse(await response.json());
+  return OAuthClientInformationFullSchema.parse(
+    await parseOAuthResponse(response),
+  );
 }
 
 function inferOAuthApplicationType(redirectUris: string[]): 'native' | 'web' {
