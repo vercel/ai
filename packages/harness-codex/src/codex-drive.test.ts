@@ -846,9 +846,17 @@ describe('CodexDrive', () => {
 
   test('stops the app-server that an earlier drive left running before it starts its own', async () => {
     const codex = createFakeCodex({ turns: [textTurn('Hi')] });
-    const { context } = createContext({
+    const { context, sandboxSession } = createContext({
       submissions: [prompt({ id: 'p1', text: 'Hi' })],
       codex,
+    });
+    const baseRun = sandboxSession.run.getMockImplementation()!;
+    sandboxSession.run.mockImplementation(async call => {
+      const result = await baseRun(call);
+      if (call.command.endsWith('pwd -P')) {
+        return { ...result, stdout: `bridge-alive\n${result.stdout}` };
+      }
+      return result;
     });
 
     await new CodexDrive({ context, sessionId: 'session-1' }).run();
@@ -869,6 +877,18 @@ describe('CodexDrive', () => {
     expect(
       previousServer.stopPreviousBridge.mock.invocationCallOrder[0],
     ).toBeLessThan(codex.spawn.mock.invocationCallOrder[0]);
+  });
+
+  test('skips stopPreviousBridge when resetCodexHome reports no running previous app-server', async () => {
+    const codex = createFakeCodex({ turns: [textTurn('Hi')] });
+    const { context } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Hi' })],
+      codex,
+    });
+
+    await new CodexDrive({ context, sessionId: 'session-1' }).run();
+
+    expect(previousServer.stopPreviousBridge).not.toHaveBeenCalled();
   });
 
   test('starts the app-server with a placeholder key and a session Codex home', async () => {
@@ -906,7 +926,13 @@ describe('CodexDrive', () => {
       .toMatchInlineSnapshot(`
         [
           "printf "%s" "$HOME"",
-          "mkdir -p -- '/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home' && cd -- '/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home' && rm -rf -- 'AGENTS.md' 'AGENTS.override.md' 'config.toml' 'hooks.json' 'managed_config.toml' 'requirements.toml' 'rules' 'skills' && mkdir -p -- rules && pwd -P",
+          "mkdir -p -- '/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home' && cd -- '/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home' && rm -rf -- 'AGENTS.md' 'AGENTS.override.md' 'config.toml' 'hooks.json' 'managed_config.toml' 'requirements.toml' 'rules' 'skills' && mkdir -p -- rules && if [ -e bridge-meta.json ]; then
+          _meta=$(cat bridge-meta.json 2>/dev/null || true)
+          _pid=$(printf '%s' "$_meta" | sed -n 's/.*"pid"[[:space:]]*:[[:space:]]*\\([0-9][0-9]*\\).*/\\1/p')
+          if [ -z "$_pid" ] || [ -e "/proc/$_pid" ] || kill -0 "$_pid" 2>/dev/null; then
+            printf '%s\\n' 'bridge-alive'
+          fi
+        fi && pwd -P",
           "cd -- '/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home' && rm -rf -- 'AGENTS.md' 'AGENTS.override.md' 'config.toml' 'hooks.json' 'managed_config.toml' 'requirements.toml' 'rules' 'skills' && mkdir -p -- rules",
         ]
       `);

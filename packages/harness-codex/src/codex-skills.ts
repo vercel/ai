@@ -98,7 +98,32 @@ export type CodexHome = {
    * Path of the directory without symlinks, as Codex reports skill paths.
    */
   canonicalPath: string;
+
+  /**
+   * Whether `bridge-meta.json` indicates a previous app-server process may
+   * still be running (or could not be verified as exited).
+   */
+  previousBridgeRunning: boolean;
 };
+
+const BRIDGE_ALIVE_MARKER = 'bridge-alive';
+
+/*
+ * Checks inside the single `resetCodexHome` shell command whether a previously
+ * recorded `bridge-meta.json` PID is still alive. When no metadata file exists
+ * or the PID has already exited, the caller can skip `stopPreviousBridge`
+ * without issuing separate `readFile` and `/proc/<pid>/cmdline` RPCs. Any
+ * unreadable/malformed metadata fails safe by printing `bridge-alive`.
+ */
+const CHECK_PREVIOUS_BRIDGE_ALIVE = [
+  'if [ -e bridge-meta.json ]; then',
+  '  _meta=$(cat bridge-meta.json 2>/dev/null || true)',
+  `  _pid=$(printf '%s' "$_meta" | sed -n 's/.*"pid"[[:space:]]*:[[:space:]]*\\([0-9][0-9]*\\).*/\\1/p')`,
+  '  if [ -z "$_pid" ] || [ -e "/proc/$_pid" ] || kill -0 "$_pid" 2>/dev/null; then',
+  `    printf '%s\\n' '${BRIDGE_ALIVE_MARKER}'`,
+  '  fi',
+  'fi',
+].join('\n');
 
 /**
  * Creates the Codex home directory of a session and removes the settings
@@ -127,6 +152,7 @@ export async function resetCodexHome(options: {
       `cd -- ${shellQuote(path)}`,
       `rm -rf -- ${CODEX_HOME_SETTINGS.map(file => shellQuote(file)).join(' ')}`,
       'mkdir -p -- rules',
+      CHECK_PREVIOUS_BRIDGE_ALIVE,
       'pwd -P',
     ].join(' && '),
     maxOutputLength: 8192,
@@ -142,7 +168,12 @@ export async function resetCodexHome(options: {
     codexHomePath: path,
     abortSignal,
   });
-  return { path, canonicalPath: result.stdout.replace(/\n$/, '') };
+  const lines = result.stdout.replace(/\n$/, '').split('\n');
+  const canonicalPath = lines.at(-1) ?? '';
+  const previousBridgeRunning = lines
+    .slice(0, -1)
+    .includes(BRIDGE_ALIVE_MARKER);
+  return { path, canonicalPath, previousBridgeRunning };
 }
 
 /**

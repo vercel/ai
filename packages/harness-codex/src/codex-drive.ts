@@ -1268,12 +1268,14 @@ export class CodexDrive {
       abortSignal: this.context.stopAbortSignal,
     });
     this.codexHome = codexHome;
-    await stopPreviousBridge({
-      sandbox: sandboxSession,
-      bridgeStateDir: codexHome.path,
-      bridgeType: APP_SERVER_TYPE,
-      abortSignal: this.context.stopAbortSignal,
-    });
+    if (codexHome.previousBridgeRunning) {
+      await stopPreviousBridge({
+        sandbox: sandboxSession,
+        bridgeStateDir: codexHome.path,
+        bridgeType: APP_SERVER_TYPE,
+        abortSignal: this.context.stopAbortSignal,
+      });
+    }
     const server = await CodexAppServer.start({
       sandboxSession,
       command: getAppServerCommand({
