@@ -778,7 +778,10 @@ each word's native `type`, `logprob`, and `characters`, set
 events from the `raw` parts.
 
 The finish metadata also contains `sessionId`, the ElevenLabs session id, and
-`warnings`, the warnings ElevenLabs sent during the session, if any.
+`warnings`, the warnings ElevenLabs sent during the session, if any. They are
+returned only with the `finish` part; to see a warning as it arrives (for
+example one that comes before a `rate_limited` error), set
+`includeRawChunks: true` and read the `warning` events from the `raw` parts.
 
 ### Realtime Errors
 
@@ -788,8 +791,17 @@ with an `APICallError` whose message is the ElevenLabs error message.
 `invalid_request`, `quota_exceeded`, or `rate_limited`. `error.isRetryable` is
 `true` for the capacity errors `rate_limited`, `queue_overflow`, and
 `resource_exhausted`, and for the server errors `transcriber_error` and `error`.
-`streamTranscription` does not retry on its own, so use it to decide whether to
-start a new session.
+An error event of a type not listed here also fails the stream with its message,
+and is not retryable. `streamTranscription` does not retry on its own, so use
+`isRetryable` to decide whether to start a new session. `error.url` is the
+realtime endpoint without its query, and `error.statusCode` is `undefined`,
+because the error arrives on an open WebSocket, not as an HTTP response.
+
+When the connection closes before the stream completes, or the WebSocket itself
+fails, the stream fails with a plain `Error` instead. Its message includes the
+close code and reason when the connection reported them, for example
+`ElevenLabs realtime transcription stream closed before completion (code 1011:
+internal error).`
 
 ```ts
 import { APICallError } from 'ai';
@@ -801,7 +813,10 @@ try {
 } catch (error) {
   if (APICallError.isInstance(error)) {
     const { message_type } = error.data as { message_type: string };
-    console.error(message_type, error.message);
+    console.error(message_type, error.message, error.isRetryable);
+  } else {
+    // An unexpected close or a WebSocket error.
+    console.error(error);
   }
 }
 ```

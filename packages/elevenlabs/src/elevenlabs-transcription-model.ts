@@ -849,9 +849,12 @@ function createElevenLabsRealtimeTranscriptionStream({
             controller.enqueue({ type: 'raw', rawValue: raw });
           }
 
+          // A message_type this provider does not know yet still fails the
+          // stream when it carries an error message.
           if (
             raw.message_type != null &&
-            elevenLabsRealtimeErrorTypes.has(raw.message_type)
+            (elevenLabsRealtimeErrorTypes.has(raw.message_type) ||
+              typeof raw.error === 'string')
           ) {
             if (
               endOfInput &&
@@ -872,7 +875,9 @@ function createElevenLabsRealtimeTranscriptionStream({
             finishWithError(
               new APICallError({
                 message: raw.error ?? 'ElevenLabs realtime transcription error',
-                url: url.toString(),
+                // Without the query, which holds caller-supplied values such as
+                // keyterms and transcript_edit.
+                url: `${url.origin}${url.pathname}`,
                 requestBodyValues: undefined,
                 responseBody: text,
                 data: raw,
