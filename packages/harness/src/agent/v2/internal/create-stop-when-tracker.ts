@@ -31,6 +31,12 @@ import {
   translateFinishReason,
   translateStreamPart,
 } from './translate-stream-part';
+import {
+  computeStepPerformance,
+  extractToolExecutionMs,
+  type StepPerformanceRecord,
+  type TimestampedAnchor,
+} from './step-performance';
 
 /**
  * Tracks completed `StepResult`s for the current API response slice and
@@ -50,6 +56,21 @@ export type HarnessV2StopWhenTracker = {
      * Effect attempt start ID that produced the part, if any.
      */
     startId?: string;
+
+    /**
+     * Log key of the record, if any.
+     */
+    key?: string;
+
+    /**
+     * Epoch timestamp in milliseconds when the part was emitted, if recorded.
+     */
+    timestamp?: number;
+
+    /**
+     * Process ID of the realm that recorded `timestamp`, if recorded.
+     */
+    pid?: string;
   }): void;
 
   /**
@@ -122,24 +143,6 @@ type StepContent<TOOLS extends ToolSet> = {
     }
   >;
 };
-
-/**
- * Creates a zeroed `StepResultPerformance` summary for synthetic step results.
- */
-function createEmptyPerformance() {
-  return {
-    responseTimeMs: 0,
-    effectiveOutputTokensPerSecond: 0,
-    effectiveTotalTokensPerSecond: 0,
-    outputTokensPerSecond: undefined,
-    inputTokensPerSecond: undefined,
-    timeToFirstTokenMs: undefined,
-    timeToFirstOutputMs: undefined,
-    timeToFirstTextMs: undefined,
-    stepTimeMs: 0,
-    toolExecutionMs: {},
-  };
-}
 
 /**
  * Creates an empty `StepContent` collector.
@@ -278,9 +281,18 @@ export function createStopWhenTracker<
   let pending: Promise<void> = Promise.resolve();
   let modelId = harnessId;
   let stepWarnings: Array<CallWarning> = [];
+  let stepStart: TimestampedAnchor | undefined;
+  let lastFinishStepAnchor: TimestampedAnchor | undefined;
+  let lastFinishStepPerformance:
+    | StepResult<TOOLS, RUNTIME_CONTEXT>['performance']
+    | undefined;
   let stepParts: Array<{
     part: TextStreamPart<TOOLS>;
     startId?: string;
+    key?: string;
+    timestamp?: number;
+    pid?: string;
+    toolExecutionMs?: number;
   }> = [];
   const retracted = new Set<string>();
   let currentRuntimeContext = {} as RUNTIME_CONTEXT;
@@ -302,14 +314,20 @@ export function createStopWhenTracker<
   async function processPart(options: {
     part: HarnessAgentStreamPart;
     startId?: string;
+    key?: string;
+    timestamp?: number;
+    pid?: string;
   }): Promise<void> {
-    const { part, startId } = options;
+    const { part, startId, key, timestamp, pid } = options;
     if (startId != null && retracted.has(startId)) return;
 
     switch (part.type) {
       case 'start-turn':
         stepParts = [];
         stepWarnings = [];
+        stepStart = timestamp != null ? { timestamp, pid } : undefined;
+        lastFinishStepAnchor = undefined;
+        lastFinishStepPerformance = undefined;
         contextResolved = false;
         await ensureContext(part.submissionIds);
         return;
@@ -328,15 +346,24 @@ export function createStopWhenTracker<
       case 'reset-step':
         stepParts = [];
         stepWarnings = [];
+        if (timestamp != null) {
+          stepStart = { timestamp, pid };
+        }
+        return;
+
+      case 'finish-step':
+        lastFinishStepAnchor =
+          timestamp != null ? { timestamp, pid } : undefined;
+        lastFinishStepPerformance = part.performance;
         return;
 
       case 'yield':
       case 'finish-turn':
       case 'session-idle':
-      case 'finish-step':
         return;
     }
 
+    const toolExecutionMs = extractToolExecutionMs(part);
     const translated = await translateStreamPart({
       part,
       tools,
@@ -344,7 +371,14 @@ export function createStopWhenTracker<
     });
     for (const translatedPart of translated) {
       if (translatedPart.type !== 'error' && translatedPart.type !== 'raw') {
-        stepParts.push({ part: translatedPart, startId });
+        stepParts.push({
+          part: translatedPart,
+          startId,
+          key,
+          timestamp,
+          pid,
+          toolExecutionMs,
+        });
       }
     }
   }
@@ -362,8 +396,8 @@ export function createStopWhenTracker<
   }
 
   return {
-    observe({ part, startId }) {
-      enqueue(() => processPart({ part, startId }));
+    observe({ part, startId, key, timestamp, pid }) {
+      enqueue(() => processPart({ part, startId, key, timestamp, pid }));
     },
 
     retract({ startIds }) {
@@ -382,6 +416,15 @@ export function createStopWhenTracker<
       }
 
       const translatedFinish = translateFinishReason({ finishReason });
+      const normalizedUsage = asLanguageModelUsage(usage);
+      const performance =
+        lastFinishStepPerformance ??
+        computeStepPerformance({
+          stepStart,
+          stepEnd: lastFinishStepAnchor,
+          records: stepParts,
+          usage: normalizedUsage,
+        }).performance;
       const step = new DefaultStepResult<TOOLS, RUNTIME_CONTEXT>({
         callId: generateId(),
         stepNumber: steps.length,
@@ -392,17 +435,13 @@ export function createStopWhenTracker<
         content: collector.content,
         finishReason: translatedFinish.finishReason,
         rawFinishReason: translatedFinish.rawFinishReason,
-        usage: asLanguageModelUsage(usage),
-        performance: {
-          ...createEmptyPerformance(),
-          stepTimeMs: 0,
-          toolExecutionMs: {},
-        },
+        usage: normalizedUsage,
+        performance,
         warnings: stepWarnings,
         request: {},
         response: {
           id: generateId(),
-          timestamp: new Date(),
+          timestamp: new Date(lastFinishStepAnchor?.timestamp ?? Date.now()),
           modelId,
           messages: [],
         },
@@ -412,6 +451,9 @@ export function createStopWhenTracker<
       steps.push(step);
       stepParts = [];
       stepWarnings = [];
+      stepStart = lastFinishStepAnchor;
+      lastFinishStepAnchor = undefined;
+      lastFinishStepPerformance = undefined;
 
       if (finishReason.unified !== 'tool-calls') {
         return false;
@@ -529,6 +571,8 @@ export async function reconstructCurrentResponseSteps<
   let modelId = harnessId;
   let stepWarnings: Array<CallWarning> = [];
   let stepParts: Array<TextStreamPart<TOOLS>> = [];
+  let stepPerformanceRecords: Array<StepPerformanceRecord> = [];
+  let stepStart: TimestampedAnchor | undefined;
   const initialContext = await resolveTurnContext({});
   let currentRuntimeContext = initialContext.runtimeContext;
   let currentToolsContext = initialContext.toolsContext;
@@ -541,7 +585,12 @@ export async function reconstructCurrentResponseSteps<
         continue;
       case 'start-turn': {
         stepParts = [];
+        stepPerformanceRecords = [];
         stepWarnings = [];
+        stepStart =
+          record.timestamp != null
+            ? { timestamp: record.timestamp, pid: record.pid }
+            : undefined;
         const resolved = await resolveTurnContext({
           submissionIds: part.submissionIds,
         });
@@ -561,7 +610,11 @@ export async function reconstructCurrentResponseSteps<
         continue;
       case 'reset-step':
         stepParts = [];
+        stepPerformanceRecords = [];
         stepWarnings = [];
+        if (record.timestamp != null) {
+          stepStart = { timestamp: record.timestamp, pid: record.pid };
+        }
         continue;
       case 'finish-step': {
         const collector = createStepContent<TOOLS>();
@@ -571,6 +624,19 @@ export async function reconstructCurrentResponseSteps<
         const translatedFinish = translateFinishReason({
           finishReason: part.finishReason,
         });
+        const normalizedUsage = asLanguageModelUsage(part.usage);
+        const stepEnd =
+          record.timestamp != null
+            ? { timestamp: record.timestamp, pid: record.pid }
+            : undefined;
+        const performance =
+          part.performance ??
+          computeStepPerformance({
+            stepStart,
+            stepEnd,
+            records: stepPerformanceRecords,
+            usage: normalizedUsage,
+          }).performance;
         steps.push(
           new DefaultStepResult<TOOLS, RUNTIME_CONTEXT>({
             callId: generateId(),
@@ -582,17 +648,13 @@ export async function reconstructCurrentResponseSteps<
             content: collector.content,
             finishReason: translatedFinish.finishReason,
             rawFinishReason: translatedFinish.rawFinishReason,
-            usage: asLanguageModelUsage(part.usage),
-            performance: {
-              ...createEmptyPerformance(),
-              stepTimeMs: 0,
-              toolExecutionMs: {},
-            },
+            usage: normalizedUsage,
+            performance,
             warnings: stepWarnings,
             request: {},
             response: {
               id: generateId(),
-              timestamp: new Date(),
+              timestamp: new Date(record.timestamp ?? Date.now()),
               modelId,
               messages: [],
             },
@@ -600,15 +662,24 @@ export async function reconstructCurrentResponseSteps<
           }),
         );
         stepParts = [];
+        stepPerformanceRecords = [];
         stepWarnings = [];
+        stepStart = stepEnd;
         continue;
       }
       case 'yield':
-      case 'finish-turn':
       case 'session-idle':
+        stepPerformanceRecords.push({
+          suspension: part.type,
+          timestamp: record.timestamp,
+          pid: record.pid,
+        });
+        continue;
+      case 'finish-turn':
         continue;
     }
 
+    const toolExecutionMs = extractToolExecutionMs(part);
     const translated = await translateStreamPart({
       part,
       tools,
@@ -617,6 +688,13 @@ export async function reconstructCurrentResponseSteps<
     for (const translatedPart of translated) {
       if (translatedPart.type !== 'error' && translatedPart.type !== 'raw') {
         stepParts.push(translatedPart);
+        stepPerformanceRecords.push({
+          part: translatedPart,
+          timestamp: record.timestamp,
+          pid: record.pid,
+          key: record.key,
+          toolExecutionMs,
+        });
       }
     }
   }

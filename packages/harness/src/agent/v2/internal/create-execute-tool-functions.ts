@@ -1,4 +1,5 @@
 import { resolveClientToolCall } from './client-tool';
+import { nowTimestamp } from './process-clock';
 import {
   isSerializableValue,
   type JSONValue,
@@ -636,6 +637,8 @@ export function createExecuteToolFunctions(options: {
           ...(harnessMetadata != null && { providerMetadata: harnessMetadata }),
         };
 
+    let toolExecutionMs: number | undefined;
+    let emittedError = false;
     try {
       /*
        * Fails closed for a tool that asks for consent: the agent may have been
@@ -703,67 +706,84 @@ export function createExecuteToolFunctions(options: {
       await markExecutionStart(context);
 
       let rawOutput: unknown;
-      for await (const part of executeTool({
-        tool,
-        input: parsedInput.value,
-        options: {
-          toolCallId,
-          // TODO: Pass the turn's messages once the engine tracks them.
-          messages: [],
-          abortSignal: context.abortSignal,
-          context: toolContext as never,
-          experimental_sandbox: restrictSandboxSession({
-            session: sandboxSession,
-          }),
-        },
-      })) {
-        if (part.type === 'preliminary') {
-          const raw = toJSONValue({ value: part.output });
-          const partialModelOutput =
-            tool.toModelOutput == null
-              ? undefined
-              : await createToolModelOutput({
-                  toolCallId,
-                  input: parsedInput.value,
-                  output: part.output,
-                  tool,
-                  errorMode: 'none',
-                });
-          if (
-            partialModelOutput != null &&
-            !isSerializableValue(partialModelOutput)
-          ) {
-            throw new Error(
-              `The model output of tool '${toolName}' is not serializable.`,
-            );
+      const executionStart = nowTimestamp();
+      try {
+        for await (const part of executeTool({
+          tool,
+          input: parsedInput.value,
+          options: {
+            toolCallId,
+            // TODO: Pass the turn's messages once the engine tracks them.
+            messages: [],
+            abortSignal: context.abortSignal,
+            context: toolContext as never,
+            experimental_sandbox: restrictSandboxSession({
+              session: sandboxSession,
+            }),
+          },
+        })) {
+          if (part.type === 'preliminary') {
+            const raw = toJSONValue({ value: part.output });
+            const partialModelOutput =
+              tool.toModelOutput == null
+                ? undefined
+                : await createToolModelOutput({
+                    toolCallId,
+                    input: parsedInput.value,
+                    output: part.output,
+                    tool,
+                    errorMode: 'none',
+                  });
+            if (
+              partialModelOutput != null &&
+              !isSerializableValue(partialModelOutput)
+            ) {
+              throw new Error(
+                `The model output of tool '${toolName}' is not serializable.`,
+              );
+            }
+            const partialToolResultPart: {
+              type: 'tool-result';
+              toolCallId: string;
+              toolName: string;
+              input: unknown;
+              output: JSONValue;
+              preliminary: true;
+              modelOutput?: typeof partialModelOutput;
+            } = {
+              type: 'tool-result',
+              ...toolCallFields,
+              output: raw,
+              preliminary: true,
+            };
+            if (partialModelOutput != null) {
+              partialToolResultPart.modelOutput = partialModelOutput;
+            }
+            context.emit(partialToolResultPart);
+            const partialValue: HarnessV2ToolExecutionValue =
+              partialModelOutput != null
+                ? { raw, modelOutput: partialModelOutput }
+                : { raw };
+            yield partialValue as SerializableValue;
+          } else {
+            rawOutput = part.output;
           }
-          const partialToolResultPart: {
-            type: 'tool-result';
-            toolCallId: string;
-            toolName: string;
-            input: unknown;
-            output: JSONValue;
-            preliminary: true;
-            modelOutput?: typeof partialModelOutput;
-          } = {
-            type: 'tool-result',
-            ...toolCallFields,
-            output: raw,
-            preliminary: true,
-          };
-          if (partialModelOutput != null) {
-            partialToolResultPart.modelOutput = partialModelOutput;
-          }
-          context.emit(partialToolResultPart);
-          const partialValue: HarnessV2ToolExecutionValue =
-            partialModelOutput != null
-              ? { raw, modelOutput: partialModelOutput }
-              : { raw };
-          yield partialValue as SerializableValue;
-        } else {
-          rawOutput = part.output;
         }
+      } catch (error) {
+        toolExecutionMs = Math.max(0, nowTimestamp() - executionStart);
+        const message = getToolErrorMessage({ context, error });
+        if (message != null) {
+          emittedError = true;
+          context.emit({
+            type: 'tool-error',
+            ...toolCallFields,
+            error: message,
+            toolExecutionMs,
+          });
+        }
+        throw error;
       }
+      toolExecutionMs = Math.max(0, nowTimestamp() - executionStart);
 
       const raw = toJSONValue({ value: rawOutput });
       const modelOutput =
@@ -789,10 +809,12 @@ export function createExecuteToolFunctions(options: {
         input: unknown;
         output: JSONValue;
         modelOutput?: typeof modelOutput;
+        toolExecutionMs?: number;
       } = {
         type: 'tool-result',
         ...toolCallFields,
         output: raw,
+        toolExecutionMs,
       };
       if (modelOutput != null) {
         toolResultPart.modelOutput = modelOutput;
@@ -812,9 +834,16 @@ export function createExecuteToolFunctions(options: {
             }
       ) satisfies HarnessV2ToolExecutionValue;
     } catch (error) {
-      const message = getToolErrorMessage({ context, error });
-      if (message != null) {
-        context.emit({ type: 'tool-error', ...toolCallFields, error: message });
+      if (!emittedError) {
+        const message = getToolErrorMessage({ context, error });
+        if (message != null) {
+          context.emit({
+            type: 'tool-error',
+            ...toolCallFields,
+            error: message,
+            ...(toolExecutionMs != null && { toolExecutionMs }),
+          });
+        }
       }
       throw error;
     }
@@ -948,20 +977,32 @@ export function createExecuteToolFunctions(options: {
        * Whether the value is a preliminary result.
        */
       preliminary?: boolean;
+
+      /**
+       * Measured execution duration in milliseconds for the final value.
+       */
+      toolExecutionMs?: number;
     }): void {
-      const { value, preliminary } = options;
+      const { value, preliminary, toolExecutionMs } = options;
       context.emit(
         value.isError
-          ? { type: 'tool-error', ...toolCallFields, error: value.raw }
+          ? {
+              type: 'tool-error',
+              ...toolCallFields,
+              error: value.raw,
+              ...(toolExecutionMs != null && { toolExecutionMs }),
+            }
           : {
               type: 'tool-result',
               ...toolCallFields,
               output: value.raw,
               ...(preliminary && { preliminary }),
+              ...(toolExecutionMs != null && { toolExecutionMs }),
             },
       );
     }
     const functionName = mcp ? 'executeMcpTool' : 'executeBuiltinTool';
+    let executionStart: number | undefined;
     try {
       if (!mcp && tool == null) {
         throw new NoSuchToolError({
@@ -970,12 +1011,14 @@ export function createExecuteToolFunctions(options: {
         });
       }
       await markExecutionStart(context);
+      executionStart = nowTimestamp();
       const result = execute({ abortSignal: context.abortSignal });
 
       if (!(Symbol.asyncIterator in result)) {
         const value = await result;
+        const toolExecutionMs = Math.max(0, nowTimestamp() - executionStart);
         validateBuiltinToolValue({ value, functionName });
-        emitValue({ value });
+        emitValue({ value, toolExecutionMs });
         /*
          * The cast is needed because `ToolResultOutput` contains interfaces,
          * which TypeScript never treats as `SerializableValue`; the value was
@@ -997,16 +1040,26 @@ export function createExecuteToolFunctions(options: {
          */
         yield value as SerializableValue;
       }
+      const toolExecutionMs = Math.max(0, nowTimestamp() - executionStart);
       if (last == null) {
         throw new Error(
           `The ${mcp ? 'MCP' : 'built-in'} tool '${toolName}' produced no value.`,
         );
       }
-      emitValue({ value: last });
+      emitValue({ value: last, toolExecutionMs });
     } catch (error) {
+      const toolExecutionMs =
+        executionStart == null
+          ? undefined
+          : Math.max(0, nowTimestamp() - executionStart);
       const message = getToolErrorMessage({ context, error });
       if (message != null) {
-        context.emit({ type: 'tool-error', ...toolCallFields, error: message });
+        context.emit({
+          type: 'tool-error',
+          ...toolCallFields,
+          error: message,
+          ...(toolExecutionMs != null && { toolExecutionMs }),
+        });
       }
       throw error;
     }

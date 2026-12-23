@@ -42,6 +42,12 @@ import {
   translateFinishReason,
   translateStreamPart,
 } from './translate-stream-part';
+import {
+  computeStepPerformance,
+  extractToolExecutionMs,
+  type StepPerformanceRecord,
+  type TimestampedAnchor,
+} from './step-performance';
 
 /**
  * Returns whether at least one telemetry integration (per-agent or globally
@@ -69,24 +75,6 @@ export function hasActiveTelemetry(options: {
     dispatcher.onAbort != null ||
     dispatcher.onError != null
   );
-}
-
-/**
- * Creates a zeroed `StepResultPerformance` summary for reconstructed steps.
- */
-function createEmptyPerformance() {
-  return {
-    responseTimeMs: 0,
-    effectiveOutputTokensPerSecond: 0,
-    effectiveTotalTokensPerSecond: 0,
-    outputTokensPerSecond: undefined,
-    inputTokensPerSecond: undefined,
-    timeToFirstTokenMs: undefined,
-    timeToFirstOutputMs: undefined,
-    timeToFirstTextMs: undefined,
-    stepTimeMs: 0,
-    toolExecutionMs: {},
-  };
 }
 
 /**
@@ -645,12 +633,17 @@ async function replayTurnToDispatcher(options: {
   let modelId = initialModelId;
   let stepNumber = 0;
   let stepOpen = false;
-  let modelCallStartedAt = turnRecords[0]?.timestamp ?? Date.now();
+  let stepStart: TimestampedAnchor | undefined =
+    turnRecords[0]?.timestamp != null
+      ? { timestamp: turnRecords[0].timestamp, pid: turnRecords[0].pid }
+      : undefined;
   let stepWarnings: Array<CallWarning> = [];
   let stepParts: Array<{
     part: TextStreamPart<ToolSet>;
     timestamp: number;
+    toolExecutionMs?: number;
   }> = [];
+  let stepPerformanceRecords: Array<StepPerformanceRecord> = [];
   const completedSteps: Array<StepResult<ToolSet>> = [];
 
   const startTimestamp = turnRecords[0]?.timestamp ?? Date.now();
@@ -689,7 +682,6 @@ async function replayTurnToDispatcher(options: {
   async function ensureStepOpen(timestamp: number): Promise<void> {
     if (stepOpen) return;
     stepOpen = true;
-    modelCallStartedAt = timestamp;
     await dispatcher.onStepStart?.(
       Object.assign(
         {
@@ -735,9 +727,21 @@ async function replayTurnToDispatcher(options: {
 
     switch (part.type) {
       case 'start-turn':
-      case 'retract':
+        if (record.timestamp != null) {
+          stepStart = { timestamp: record.timestamp, pid: record.pid };
+        }
+        continue;
+
       case 'yield':
       case 'session-idle':
+        stepPerformanceRecords.push({
+          suspension: part.type,
+          timestamp: record.timestamp,
+          pid: record.pid,
+        });
+        continue;
+
+      case 'retract':
       case 'prompt-message':
       case 'steering-message':
         continue;
@@ -755,11 +759,14 @@ async function replayTurnToDispatcher(options: {
 
       case 'reset-step':
         stepParts = [];
+        stepPerformanceRecords = [];
         stepWarnings = [];
+        if (record.timestamp != null) {
+          stepStart = { timestamp: record.timestamp, pid: record.pid };
+        }
         continue;
 
       case 'finish-step': {
-        await ensureStepOpen(timestamp);
         const content: Array<ContentPart<ToolSet>> = [];
         const textParts = new Map<string, { type: 'text'; text: string }>();
         const reasoningParts = new Map<
@@ -775,6 +782,7 @@ async function replayTurnToDispatcher(options: {
           toolOutput: TypedToolResult<ToolSet> | TypedToolError<ToolSet>;
           startedAt: number;
           endedAt: number;
+          producerToolExecutionMs?: number;
         }> = [];
 
         for (const entry of stepParts) {
@@ -838,6 +846,7 @@ async function replayTurnToDispatcher(options: {
                   toolOutput: item,
                   startedAt: callEntry.startedAt,
                   endedAt: entry.timestamp,
+                  producerToolExecutionMs: entry.toolExecutionMs,
                 });
               }
               break;
@@ -851,6 +860,7 @@ async function replayTurnToDispatcher(options: {
                   toolOutput: item,
                   startedAt: callEntry.startedAt,
                   endedAt: entry.timestamp,
+                  producerToolExecutionMs: entry.toolExecutionMs,
                 });
               }
               break;
@@ -871,6 +881,22 @@ async function replayTurnToDispatcher(options: {
         });
         const stepUsage = asLanguageModelUsage(part.usage);
         const providerMetadata = part.harnessMetadata;
+        const stepEnd: TimestampedAnchor = {
+          timestamp,
+          pid: record.pid,
+        };
+        const computed = computeStepPerformance({
+          stepStart,
+          stepEnd,
+          records: stepPerformanceRecords,
+          usage: stepUsage,
+        });
+        const performance = part.performance ?? computed.performance;
+        const stepStartTimestamp =
+          computed.stepStartTimestamp ?? stepParts[0]?.timestamp ?? timestamp;
+        const responseEndTimestamp = computed.responseEndTimestamp ?? timestamp;
+
+        await ensureStepOpen(stepStartTimestamp);
 
         await dispatcher.onLanguageModelCallEnd?.(
           Object.assign(
@@ -884,21 +910,37 @@ async function replayTurnToDispatcher(options: {
               responseId: `${callId}-${stepNumber}`,
               providerMetadata,
               performance: {
-                ...createEmptyPerformance(),
-                responseTimeMs: Math.max(0, timestamp - modelCallStartedAt),
+                responseTimeMs: performance.responseTimeMs,
+                effectiveOutputTokensPerSecond:
+                  performance.effectiveOutputTokensPerSecond,
+                outputTokensPerSecond: performance.outputTokensPerSecond,
+                inputTokensPerSecond: performance.inputTokensPerSecond,
+                effectiveTotalTokensPerSecond:
+                  performance.effectiveTotalTokensPerSecond,
+                timeToFirstOutputMs: performance.timeToFirstOutputMs,
+                timeBetweenOutputChunksMs:
+                  performance.timeBetweenOutputChunksMs,
               },
             },
-            { timestamp },
+            { timestamp: responseEndTimestamp },
           ),
         );
 
         for (const execution of toolExecutions) {
+          const toolExecutionMs =
+            execution.producerToolExecutionMs ??
+            performance.toolExecutionMs[execution.toolCall.toolCallId] ??
+            Math.max(0, execution.endedAt - execution.startedAt);
+          const startedAt =
+            execution.producerToolExecutionMs != null
+              ? Math.max(0, execution.endedAt - toolExecutionMs)
+              : execution.startedAt;
           await dispatcher.onToolExecutionStart?.({
             callId,
             messages: turnMessages,
             toolCall: execution.toolCall,
             toolContext: undefined,
-            timestamp: execution.startedAt,
+            timestamp: startedAt,
           } as ToolExecutionStartEvent);
           await dispatcher.onToolExecutionEnd?.({
             callId,
@@ -906,10 +948,7 @@ async function replayTurnToDispatcher(options: {
             toolCall: execution.toolCall,
             toolContext: undefined,
             toolOutput: execution.toolOutput,
-            toolExecutionMs: Math.max(
-              0,
-              execution.endedAt - execution.startedAt,
-            ),
+            toolExecutionMs,
             timestamp: execution.endedAt,
           } as ToolExecutionEndEvent);
         }
@@ -925,7 +964,7 @@ async function replayTurnToDispatcher(options: {
           finishReason: translatedStepFinish.finishReason,
           rawFinishReason: translatedStepFinish.rawFinishReason,
           usage: stepUsage,
-          performance: createEmptyPerformance(),
+          performance,
           warnings: stepWarnings.length > 0 ? [...stepWarnings] : undefined,
           request: {},
           response: {
@@ -941,12 +980,24 @@ async function replayTurnToDispatcher(options: {
         stepOpen = false;
         stepNumber += 1;
         stepParts = [];
+        stepPerformanceRecords = [];
         stepWarnings = [];
+        stepStart = stepEnd;
         continue;
       }
 
       case 'finish-turn': {
         if (finishReason.raw === 'cancelled') {
+          if (!stepOpen && stepParts.length > 0) {
+            const hasSuspension = stepPerformanceRecords.some(
+              entry => entry.suspension != null,
+            );
+            await ensureStepOpen(
+              hasSuspension
+                ? stepParts[0].timestamp
+                : (stepStart?.timestamp ?? stepParts[0].timestamp),
+            );
+          }
           await dispatcher.onAbort?.(
             Object.assign(
               {
@@ -959,6 +1010,16 @@ async function replayTurnToDispatcher(options: {
           return;
         }
         if (finishReason.unified === 'error') {
+          if (!stepOpen && stepParts.length > 0) {
+            const hasSuspension = stepPerformanceRecords.some(
+              entry => entry.suspension != null,
+            );
+            await ensureStepOpen(
+              hasSuspension
+                ? stepParts[0].timestamp
+                : (stepStart?.timestamp ?? stepParts[0].timestamp),
+            );
+          }
           await dispatcher.onError?.({
             callId,
             error: error ?? new Error('HarnessAgent: turn failed.'),
@@ -1019,6 +1080,7 @@ async function replayTurnToDispatcher(options: {
       }
     }
 
+    const toolExecutionMs = extractToolExecutionMs(part);
     const translated = await translateStreamPart({
       part,
       tools,
@@ -1026,8 +1088,14 @@ async function replayTurnToDispatcher(options: {
     });
     for (const translatedPart of translated) {
       if (translatedPart.type !== 'error' && translatedPart.type !== 'raw') {
-        await ensureStepOpen(timestamp);
-        stepParts.push({ part: translatedPart, timestamp });
+        stepParts.push({ part: translatedPart, timestamp, toolExecutionMs });
+        stepPerformanceRecords.push({
+          part: translatedPart,
+          timestamp: record.timestamp,
+          pid: record.pid,
+          key: record.key,
+          toolExecutionMs,
+        });
       }
     }
   }
