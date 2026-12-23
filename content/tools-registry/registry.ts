@@ -1171,4 +1171,44 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'claude-mem',
+    name: 'Claude-Mem',
+    description:
+      'Local-first persistent memory for AI agents with progressive 3-step recall (search, timeline, get_observations) and explicit save_memory. Runs locally via pinned stdio MCP (claude-mem@17.18.1) with zero API keys, or connects to hosted https://cmem.ai/api/mcp via OAuth 2.1.',
+    packageName: '@ajsai47/claude-mem-ai-sdk',
+    tags: ['memory', 'mcp', 'local-first', 'semantic-search'],
+    installCommand: {
+      pnpm: 'pnpm add @ajsai47/claude-mem-ai-sdk @ai-sdk/mcp',
+      npm: 'npm install @ajsai47/claude-mem-ai-sdk @ai-sdk/mcp',
+      yarn: 'yarn add @ajsai47/claude-mem-ai-sdk @ai-sdk/mcp',
+      bun: 'bun add @ajsai47/claude-mem-ai-sdk @ai-sdk/mcp',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import {
+  CLAUDE_MEM_INSTRUCTIONS,
+  connectClaudeMem,
+} from '@ajsai47/claude-mem-ai-sdk';
+
+const { tools, close } = await connectClaudeMem({
+  cwd: process.cwd(),
+});
+
+try {
+  const { text } = await generateText({
+    model: 'anthropic/claude-sonnet-5.5',
+    tools,
+    instructions: CLAUDE_MEM_INSTRUCTIONS,
+    stopWhen: isStepCount(5),
+    prompt: 'Remember that my favorite editor is Neovim.',
+  });
+
+  console.log(text);
+} finally {
+  await close();
+}`,
+    docsUrl: 'https://ai-sdk.dev/providers/community-providers/claude-mem',
+    websiteUrl: 'https://github.com/thedotmack/claude-mem',
+    npmUrl: 'https://www.npmjs.com/package/@ajsai47/claude-mem-ai-sdk',
+  },
 ];
