@@ -24,14 +24,15 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PULL_REQUEST_URL: ${{ github.event.pull_request.html_url }}
-          TITLE: ${{ github.event.pull_request.title }}
           BASE_REF: ${{ github.event.pull_request.base.ref }}
         run: |
+          # Read the current title, since it may have changed since the event.
+          current_title=$(gh pr view "$PULL_REQUEST_URL" --json title --jq .title)
           version="${BASE_REF#release-}" # e.g. v6.0
           prefix="[${version%%.*}]"      # e.g. [v6]
 
-          if [[ "$TITLE" != "$prefix "* ]]; then
+          if [[ "$current_title" != "$prefix "* ]]; then
             # Replace any existing version prefix, e.g. after changing the base branch.
-            title=$(sed -E 's/^\[v[0-9]+\] *//' <<< "$TITLE")
+            title=$(sed -E 's/^\[v[0-9]+\] *//' <<< "$current_title")
             gh pr edit "$PULL_REQUEST_URL" --title "$prefix $title"
           fi
