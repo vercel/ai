@@ -1,5 +1,13 @@
 # @ai-sdk/harness
 
+## 2.0.14
+
+### Patch Changes
+
+- 60bb696: fix(harness): fix sandbox template DX so that the agent's templates can correctly be used in `getSandboxSession` callback
+- Updated dependencies [a49fdd1]
+  - ai@7.1.20
+
 ## 2.0.13
 
 ### Patch Changes

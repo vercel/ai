@@ -1,5 +1,12 @@
 # @ai-sdk/code-mode
 
+## 2.0.20
+
+### Patch Changes
+
+- Updated dependencies [a49fdd1]
+  - ai@7.1.20
+
 ## 2.0.19
 
 ### Patch Changes

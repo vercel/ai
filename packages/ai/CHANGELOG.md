@@ -1,5 +1,11 @@
 # ai
 
+## 7.1.20
+
+### Patch Changes
+
+- a49fdd1: chore(ai): share tool part schemas in UI message validation to reduce bundle size
+
 ## 7.1.19
 
 ### Patch Changes
