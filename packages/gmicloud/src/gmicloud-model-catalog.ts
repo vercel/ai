@@ -75,12 +75,17 @@ export type GmicloudLanguageModelRow = {
 /**
  * Language model matrix: model IDs by capability. To add a model, add a row
  * and fill in every column.
+ *
+ * Image input and function tools: `supports_image_input` and
+ * `supports_tool_calling` in GMI Cloud's public model catalog
+ * (https://ie-api.gmicloud.ai/v1/artifact/get_public_artifacts, 2026-12-23).
+ * Cells the catalog does not document stay `'unknown'`.
  */
 const languageModelDefinitions = {
   'deepseek-ai/DeepSeek-V4-Flash-0731': {
-    image: 'unknown',
+    image: false,
     objectGeneration: 'unknown',
-    functionTools: 'unknown',
+    functionTools: ['streaming'],
   },
   'Qwen/Qwen3.8-Max': {
     image: 'unknown',
@@ -88,9 +93,9 @@ const languageModelDefinitions = {
     functionTools: 'unknown',
   },
   'moonshotai/kimi-k3': {
-    image: 'unknown',
+    image: true,
     objectGeneration: 'unknown',
-    functionTools: 'unknown',
+    functionTools: ['streaming'],
   },
   'zai-org/GLM-5.2-FP8': {
     image: 'unknown',
@@ -98,9 +103,9 @@ const languageModelDefinitions = {
     functionTools: 'unknown',
   },
   'MiniMaxAI/MiniMax-M3': {
-    image: 'unknown',
+    image: true,
     objectGeneration: 'unknown',
-    functionTools: 'unknown',
+    functionTools: ['streaming'],
   },
 } satisfies Record<string, GmicloudLanguageModelRow>;
 
