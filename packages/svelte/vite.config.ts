@@ -9,7 +9,14 @@ export default defineConfig({
     projects: [
       {
         extends: './vite.config.ts',
-        plugins: [svelteTesting({ autoCleanup: false })],
+        plugins: [
+          svelteTesting({
+            // autoCleanup injects a raw global-store path into setupFiles that
+            // Vitest cannot resolve; import '@testing-library/svelte/vitest'
+            // directly in vitest-setup-client.ts instead.
+            autoCleanup: false,
+          }),
+        ],
 
         test: {
           name: 'client',
