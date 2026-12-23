@@ -1,5 +1,14 @@
 # @ai-sdk/angular
 
+## 3.0.209
+
+### Patch Changes
+
+- Updated dependencies [b6942d3]
+- Updated dependencies [58718c8]
+  - @ai-sdk/provider-utils@5.0.99
+  - ai@7.1.19
+
 ## 3.0.208
 
 ### Patch Changes

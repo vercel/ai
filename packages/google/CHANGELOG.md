@@ -1,5 +1,13 @@
 # @ai-sdk/google
 
+## 4.0.149
+
+### Patch Changes
+
+- b6942d3: fix: parse API responses with the secure JSON helpers instead of `response.json()`
+- Updated dependencies [b6942d3]
+  - @ai-sdk/provider-utils@5.0.99
+
 ## 4.0.148
 
 ### Patch Changes

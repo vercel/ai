@@ -1,5 +1,12 @@
 # @ai-sdk/heygen
 
+## 3.0.43
+
+### Patch Changes
+
+- Updated dependencies [b6942d3]
+  - @ai-sdk/provider-utils@5.0.99
+
 ## 3.0.42
 
 ### Patch Changes

@@ -1,5 +1,14 @@
 # @ai-sdk/otel
 
+## 1.0.210
+
+### Patch Changes
+
+- b6942d3: fix: parse API responses with the secure JSON helpers instead of `response.json()`
+- Updated dependencies [b6942d3]
+- Updated dependencies [58718c8]
+  - ai@7.1.19
+
 ## 1.0.209
 
 ### Patch Changes

@@ -1,5 +1,27 @@
 # @ai-sdk/harness-claude-code
 
+## 2.0.13
+
+### Patch Changes
+
+- c8bde59: feat(harness): clean up `HarnessV2` spec to always use `harnessOptions` instead of `providerOptions` except for the case where it's actually referring to provider options
+- a98b71e: feat(harness-claude-code): support fallback model via `createClaudeCode({ fallbackModel })`
+- f171a5c: feat(harness-claude-code): support passing custom managed settings via `createClaudeCode({ managedSettings })`
+- d052a47: fix(harness-claude-code): disable builtin `PowerShell` tool because it cannot safely be governed given POSIX differences
+- aceff90: feat(harness-claude-code): support custom agent definitions via `createClaudeCode({ agents })`
+- 41acb58: feat(harness-claude-code): expose subagent tool call parent IDs on `harnessMetadata` (`providerMetadata` in consumer layer)
+- Updated dependencies [b6942d3]
+- Updated dependencies [c8bde59]
+- Updated dependencies [8a7fb48]
+- Updated dependencies [05831f1]
+- Updated dependencies [3698fd5]
+- Updated dependencies [b6942d3]
+- Updated dependencies [41acb58]
+- Updated dependencies [314f47b]
+  - @ai-sdk/provider-utils@5.0.99
+  - @ai-sdk/mcp@2.0.122
+  - @ai-sdk/harness@2.0.13
+
 ## 2.0.12
 
 ### Patch Changes
