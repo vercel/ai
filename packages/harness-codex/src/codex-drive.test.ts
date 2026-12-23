@@ -844,9 +844,9 @@ describe('CodexDrive', () => {
     `);
   });
 
-  test('stops the app-server that an earlier drive left running before it starts its own', async () => {
+  test('stops the app-server that an earlier drive left running before resetting Codex home and starting its own', async () => {
     const codex = createFakeCodex({ turns: [textTurn('Hi')] });
-    const { context } = createContext({
+    const { context, sandboxSession } = createContext({
       submissions: [prompt({ id: 'p1', text: 'Hi' })],
       codex,
     });
@@ -866,6 +866,13 @@ describe('CodexDrive', () => {
         },
       ]
     `);
+    const resetCallIndex = sandboxSession.run.mock.calls.findIndex(([call]) =>
+      call.command.includes('rules/require-approval.rules'),
+    );
+    expect(resetCallIndex).toBeGreaterThanOrEqual(0);
+    expect(
+      previousServer.stopPreviousBridge.mock.invocationCallOrder[0],
+    ).toBeLessThan(sandboxSession.run.mock.invocationCallOrder[resetCallIndex]);
     expect(
       previousServer.stopPreviousBridge.mock.invocationCallOrder[0],
     ).toBeLessThan(codex.spawn.mock.invocationCallOrder[0]);

@@ -1259,23 +1259,24 @@ export class CodexDrive {
       sandbox: sandboxSession,
       abortSignal: this.context.stopAbortSignal,
     });
+    const codexHomePath = harnessSessionDataDirectoryPathV2({
+      homeDir: sandboxHomeDir,
+      sessionId: this.sessionId,
+      relativePath: 'codex-home',
+    });
+    await stopPreviousBridge({
+      sandbox: sandboxSession,
+      bridgeStateDir: codexHomePath,
+      bridgeType: APP_SERVER_TYPE,
+      abortSignal: this.context.stopAbortSignal,
+    });
     const codexHome = await resetCodexHome({
       sandboxSession,
-      path: harnessSessionDataDirectoryPathV2({
-        homeDir: sandboxHomeDir,
-        sessionId: this.sessionId,
-        relativePath: 'codex-home',
-      }),
+      path: codexHomePath,
       abortSignal: this.context.stopAbortSignal,
     });
     this.codexHome = codexHome;
     this.codexHomeJustReset = true;
-    await stopPreviousBridge({
-      sandbox: sandboxSession,
-      bridgeStateDir: codexHome.path,
-      bridgeType: APP_SERVER_TYPE,
-      abortSignal: this.context.stopAbortSignal,
-    });
     const server = await CodexAppServer.start({
       sandboxSession,
       command: getAppServerCommand({
