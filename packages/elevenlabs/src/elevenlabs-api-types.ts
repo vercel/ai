@@ -109,4 +109,10 @@ export type ElevenLabsTranscriptionAPITypes = {
    * 'words' (e.g. 'forty-two'). Supported by scribe_v3.
    */
   numbers_format?: 'digits' | 'words';
+
+  /**
+   * Other ISO-639-1 or ISO-639-3 language codes that may be spoken, alongside
+   * language_code. Sent as repeated form fields. Supported by scribe_v3.
+   */
+  secondary_language_codes?: string[];
 };

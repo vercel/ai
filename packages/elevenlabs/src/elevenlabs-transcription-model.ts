@@ -38,15 +38,14 @@ import {
 } from './elevenlabs-transcription-model-options';
 import type { ElevenLabsTranscriptionModelId } from './elevenlabs-transcription-options';
 import type { ElevenLabsTranscriptionAPITypes } from './elevenlabs-api-types';
+import type {
+  ElevenLabsRealtimeTranscriptionWord,
+  ElevenLabsStreamingTranscriptionProviderMetadata,
+} from './elevenlabs-transcription-provider-metadata';
 
-type ElevenLabsRealtimeTranscriptionWord = {
-  text?: string;
-  start?: number | null;
-  end?: number | null;
-  type?: string;
-  speaker_id?: string | null;
-  characters?: unknown;
-};
+// A realtime word as received; `characters` is dropped before it is stored.
+type ElevenLabsRealtimeTranscriptionEventWord =
+  ElevenLabsRealtimeTranscriptionWord & { characters?: unknown };
 
 type ElevenLabsRealtimeTranscriptionEvent = {
   message_type?: string;
@@ -54,8 +53,12 @@ type ElevenLabsRealtimeTranscriptionEvent = {
   segment_index?: number;
   text?: string;
   language_code?: string | null;
-  words?: Array<ElevenLabsRealtimeTranscriptionWord> | null;
-  entities?: Array<JSONObject> | null;
+  words?: Array<ElevenLabsRealtimeTranscriptionEventWord> | null;
+  entities?:
+    | NonNullable<
+        ElevenLabsStreamingTranscriptionProviderMetadata['elevenlabs']['committedTranscriptEntities']
+      >[number]['entities']
+    | null;
   redacted_text?: string;
   edited_text?: string;
   from_speaker_id?: string;
@@ -166,6 +169,42 @@ export class ElevenLabsTranscriptionModel implements TranscriptionModelV4 {
       });
     }
 
+    // A listed model whose catalog row marks an option unsupported gets a
+    // warning and the option is not sent (ElevenLabs answers it with
+    // `invalid_parameters`). Unlisted model ids send it unchanged.
+    const optionSupport = getElevenLabsTranscriptionModelEntry(this.modelId)
+      .providerOptions.transcription;
+    const isUnsupported = (
+      name: 'numbersFormat' | 'secondaryLanguageCodes',
+      value: unknown,
+    ) => {
+      if (
+        value == null ||
+        (Array.isArray(value) && value.length === 0) ||
+        optionSupport[name] !== false
+      ) {
+        return false;
+      }
+      warnings.push({
+        type: 'unsupported',
+        feature: `providerOptions.elevenlabs.${name}`,
+        details: `${this.modelId} does not support ${name}, so it was not sent.`,
+      });
+      return true;
+    };
+    const numbersFormat = isUnsupported(
+      'numbersFormat',
+      elevenlabsOptions?.numbersFormat,
+    )
+      ? undefined
+      : (elevenlabsOptions?.numbersFormat ?? undefined);
+    const secondaryLanguageCodes = isUnsupported(
+      'secondaryLanguageCodes',
+      elevenlabsOptions?.secondaryLanguageCodes,
+    )
+      ? []
+      : (elevenlabsOptions?.secondaryLanguageCodes ?? []);
+
     // Create form data with base fields
     const formData = new FormData();
     formData.append('model_id', this.modelId);
@@ -198,8 +237,7 @@ export class ElevenLabsTranscriptionModel implements TranscriptionModelV4 {
     formData.append('diarize', String(elevenlabsOptions?.diarize ?? true));
 
     // ElevenLabs reads list fields as repeated form fields.
-    for (const languageCode of elevenlabsOptions?.secondaryLanguageCodes ??
-      []) {
+    for (const languageCode of secondaryLanguageCodes) {
       formData.append('secondary_language_codes', languageCode);
     }
 
@@ -212,7 +250,7 @@ export class ElevenLabsTranscriptionModel implements TranscriptionModelV4 {
         timestamps_granularity:
           elevenlabsOptions.timestampsGranularity ?? undefined,
         file_format: elevenlabsOptions.fileFormat ?? undefined,
-        numbers_format: elevenlabsOptions.numbersFormat ?? undefined,
+        numbers_format: numbersFormat,
       };
 
       for (const key in transcriptionModelOptions) {
@@ -347,7 +385,7 @@ export class ElevenLabsTranscriptionModel implements TranscriptionModelV4 {
           feature: `providerOptions.elevenlabs.${option}`,
           details:
             option === 'diarize'
-              ? 'ElevenLabs realtime transcription reads diarize from providerOptions.elevenlabs.streaming.diarize.'
+              ? 'ElevenLabs realtime transcription does not support diarize. Realtime diarization is providerOptions.elevenlabs.streaming.diarize, on the realtime models that support it.'
               : option === 'secondaryLanguageCodes'
                 ? 'ElevenLabs realtime transcription reads secondary languages from providerOptions.elevenlabs.streaming.secondaryLanguages.'
                 : `ElevenLabs realtime transcription does not support ${option}.`,
@@ -368,6 +406,19 @@ export class ElevenLabsTranscriptionModel implements TranscriptionModelV4 {
         argument: 'providerOptions',
         message:
           'providerOptions.elevenlabs.streaming.filterBackgroundAudio cannot be combined with includeTimestamps or includeLanguageDetection',
+      });
+    }
+
+    // ElevenLabs closes the connection with `invalid_request` when a model
+    // that does not predict turns gets `commit_strategy=turn_prediction`.
+    if (
+      streamingOptions?.commitStrategy === 'turn_prediction' &&
+      getElevenLabsTranscriptionModelEntry(this.modelId).capabilities
+        .transcription.turnPrediction === false
+    ) {
+      throw new InvalidArgumentError({
+        argument: 'providerOptions',
+        message: `providerOptions.elevenlabs.streaming.commitStrategy 'turn_prediction' is not supported by ${this.modelId}. Use 'vad' or 'manual'.`,
       });
     }
 
@@ -582,23 +633,43 @@ function createElevenLabsRealtimeTranscriptionStream({
         text: string;
         words: Array<ElevenLabsRealtimeTranscriptionWord>;
       }> = [];
-      const committedTranscriptsWithTimestamps: Array<JSONObject> = [];
+      type Metadata =
+        ElevenLabsStreamingTranscriptionProviderMetadata['elevenlabs'];
+      const committedTranscriptsWithTimestamps: NonNullable<
+        Metadata['committedTranscriptsWithTimestamps']
+      > = [];
       const providerWarnings: string[] = [];
-      const committedTranscriptEntities: Array<JSONObject> = [];
-      const redactedTranscripts: Array<JSONObject> = [];
-      const editedTranscripts: Array<JSONObject> = [];
+      const committedTranscriptEntities: NonNullable<
+        Metadata['committedTranscriptEntities']
+      > = [];
+      const redactedTranscripts: NonNullable<Metadata['redactedTranscripts']> =
+        [];
+      const editedTranscripts: NonNullable<Metadata['editedTranscripts']> = [];
 
-      // ElevenLabs sends a diarized transcript for every commit, and the other
-      // events only for commits that have text.
+      // The wait after the final commit is for that commit's own entity,
+      // redacted, and edited events, matched by text: ElevenLabs may send no
+      // edit for an earlier segment, and sends none of them for a commit
+      // without text.
+      let lastCommitText: string | undefined;
+      const lastCommitFollowUps = {
+        committedTranscriptEntities: false,
+        editedTranscripts: false,
+        redactedTranscripts: false,
+      };
+      const committedText = (text: string) => {
+        lastCommitText = text;
+        lastCommitFollowUps.committedTranscriptEntities = false;
+        lastCommitFollowUps.editedTranscripts = false;
+        lastCommitFollowUps.redactedTranscripts = false;
+      };
       const hasPendingFollowUpEvents = () =>
-        (followUpEvents.diarizedTranscripts &&
-          diarizedTranscripts.length < committedEventCount) ||
-        (followUpEvents.committedTranscriptEntities &&
-          committedTranscriptEntities.length < nonEmptyCommittedEventCount) ||
-        (followUpEvents.redactedTranscripts &&
-          redactedTranscripts.length < nonEmptyCommittedEventCount) ||
-        (followUpEvents.editedTranscripts &&
-          editedTranscripts.length < nonEmptyCommittedEventCount);
+        lastCommitText != null &&
+        ((followUpEvents.committedTranscriptEntities &&
+          !lastCommitFollowUps.committedTranscriptEntities) ||
+          (followUpEvents.redactedTranscripts &&
+            !lastCommitFollowUps.redactedTranscripts) ||
+          (followUpEvents.editedTranscripts &&
+            !lastCommitFollowUps.editedTranscripts));
 
       cleanup = (closeCode?: number) => {
         clearTimeout(finalCommitGracePeriod);
@@ -619,8 +690,22 @@ function createElevenLabsRealtimeTranscriptionStream({
 
       const finish = () => {
         if (finished) return;
+        // ElevenLabs sends a redacted transcript for every commit with text,
+        // even with nothing to redact. Without one, the caller would get only
+        // the unredacted text, so the stream fails instead.
+        if (
+          followUpEvents.redactedTranscripts &&
+          redactedTranscripts.length < nonEmptyCommittedEventCount
+        ) {
+          finishWithError(
+            new Error(
+              'ElevenLabs realtime transcription ended without a redacted transcript for every committed transcript, so the result is not returned unredacted.',
+            ),
+          );
+          return;
+        }
         finished = true;
-        const metadata: JSONObject = {
+        const metadata: Metadata = {
           ...(sessionId != null && { sessionId }),
           ...(providerWarnings.length > 0 && { warnings: providerWarnings }),
           ...(includeLanguageDetection && {
@@ -634,7 +719,7 @@ function createElevenLabsRealtimeTranscriptionStream({
                   segment_index: transcript.segment_index,
                 }),
                 text: transcript.text,
-                words: transcript.words as Array<JSONObject>,
+                words: transcript.words,
               })),
           }),
           ...(followUpEvents.committedTranscriptEntities && {
@@ -650,7 +735,7 @@ function createElevenLabsRealtimeTranscriptionStream({
           language: detectedLanguage,
           durationInSeconds: finalSegments.at(-1)?.endSecond,
           ...(Object.keys(metadata).length > 0 && {
-            providerMetadata: { elevenlabs: metadata },
+            providerMetadata: { elevenlabs: metadata as JSONObject },
           }),
         });
         controller.close();
@@ -658,6 +743,7 @@ function createElevenLabsRealtimeTranscriptionStream({
       };
 
       const startFinishTimer = (deadline: number) => {
+        if (finished) return;
         const remainingMs = Math.max(deadline - Date.now(), 0);
         clearTimeout(finalCommitGracePeriod);
         // ElevenLabs can send speakers_merged at any point of a diarized
@@ -677,7 +763,13 @@ function createElevenLabsRealtimeTranscriptionStream({
 
       // Re-arms the timer against the deadline set by the final commit, so a
       // follow-up event cannot extend the wait for the ones still pending.
-      const receivedFollowUpEvent = () => {
+      const receivedFollowUpEvent = (
+        kind?: keyof typeof lastCommitFollowUps,
+        text?: string,
+      ) => {
+        if (kind != null && text === lastCommitText) {
+          lastCommitFollowUps[kind] = true;
+        }
         if (followUpEventDeadline != null) {
           startFinishTimer(followUpEventDeadline);
         }
@@ -747,8 +839,10 @@ function createElevenLabsRealtimeTranscriptionStream({
           );
         },
         onMessageText: async text => {
+          // Events can still arrive after a cancel or finish.
+          if (finished) return;
           const parsed = await safeParseJSON({ text });
-          if (!parsed.success) return;
+          if (!parsed.success || finished) return;
           const raw = parsed.value as ElevenLabsRealtimeTranscriptionEvent;
 
           if (includeRawChunks) {
@@ -856,27 +950,36 @@ function createElevenLabsRealtimeTranscriptionStream({
               break;
             }
             case 'committed_transcript_entities': {
+              const followUpText = (raw.text ?? '').trim();
+              if (followUpText.length === 0) break;
               committedTranscriptEntities.push({
                 text: raw.text ?? '',
                 entities: raw.entities ?? [],
               });
-              receivedFollowUpEvent();
+              receivedFollowUpEvent(
+                'committedTranscriptEntities',
+                followUpText,
+              );
               break;
             }
             case 'redacted_transcript': {
+              const followUpText = (raw.text ?? '').trim();
+              if (followUpText.length === 0) break;
               redactedTranscripts.push({
                 text: raw.text ?? '',
                 redacted_text: raw.redacted_text ?? '',
               });
-              receivedFollowUpEvent();
+              receivedFollowUpEvent('redactedTranscripts', followUpText);
               break;
             }
             case 'edited_transcript': {
+              const followUpText = (raw.text ?? '').trim();
+              if (followUpText.length === 0) break;
               editedTranscripts.push({
                 text: raw.text ?? '',
                 edited_text: raw.edited_text ?? '',
               });
-              receivedFollowUpEvent();
+              receivedFollowUpEvent('editedTranscripts', followUpText);
               break;
             }
             case 'final_transcript':
@@ -888,6 +991,7 @@ function createElevenLabsRealtimeTranscriptionStream({
 
               if (text.length > 0) {
                 nonEmptyCommittedEventCount++;
+                committedText(text);
                 finalTexts.push(text);
                 segmentIndex++;
                 controller.enqueue({
@@ -948,6 +1052,7 @@ function createElevenLabsRealtimeTranscriptionStream({
                 const id = `${sessionId ?? 'session'}:${segmentIndex++}`;
                 // Entity, redacted, and edited events follow this commit too.
                 nonEmptyCommittedEventCount++;
+                committedText(text);
                 finalTexts.push(text);
                 controller.enqueue({
                   type: 'transcript-final',

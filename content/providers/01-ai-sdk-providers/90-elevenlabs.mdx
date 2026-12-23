@@ -613,14 +613,17 @@ The following provider options are available:
   How numbers are written in the transcript.
   Allowed values: `'digits'` (e.g. `42`), `'words'` (e.g. `forty-two`).
   When omitted, the model chooses the format.
-  Supported by `scribe_v3` only.
+  Supported by `scribe_v3` only: other listed models return a warning and the
+  option is not sent.
 
 - **secondaryLanguageCodes** _string[]_
 
   ISO-639-1 or ISO-639-3 codes of other languages that may be spoken in the audio, alongside `languageCode`.
   Can improve transcription of audio where speakers switch between languages.
-  ElevenLabs skips codes it does not recognize without reporting an error.
-  Supported by `scribe_v3` only.
+  ElevenLabs requires `languageCode` with it, and skips codes it does not
+  recognize without reporting an error.
+  Supported by `scribe_v3` only: other listed models return a warning and the
+  option is not sent.
 
 ### Transcribing from a URL
 
@@ -744,10 +747,13 @@ settings: `commitStrategy`, `diarize`, `enableLogging`, `entityDetection`,
 `commitStrategy` controls when ElevenLabs commits a transcript segment, which
 arrives as a `transcript-final` part:
 
-- `'manual'` (default): the provider commits once, when the audio input ends.
+- `'manual'` (default): the provider commits when the audio input ends.
+  ElevenLabs also commits on its own after about 36 seconds of uncommitted
+  audio, so a long stream can have several `transcript-final` parts.
 - `'vad'`: ElevenLabs also commits when it detects silence.
-- `'turn_prediction'`: ElevenLabs also commits when the model predicts that the
-  speaker has finished their turn. Supported by `scribe_v3_live` only.
+- `'turn_prediction'`: ElevenLabs commits when the model predicts that the
+  speaker has finished their turn, in addition to silence commits. Supported by
+  `scribe_v3_live` only; other models reject it before connecting.
 
 `scribe_v3_live` reports the estimated probability that the speaker has finished
 their turn on every `transcript-partial` part, as
@@ -827,9 +833,13 @@ them for `scribe_v2_realtime`.
 - **entityRedaction** _string | string[]_
 
   Redact entities from each committed transcript. Accepts the same values as
-  `entityDetection`. If entity detection fails, ElevenLabs sends an `error`
-  event and closes the connection, and the stream fails with that error, even
-  after the final committed transcript.
+  `entityDetection`. The stream never finishes without a redacted transcript
+  for every committed transcript with text: if entity detection fails,
+  ElevenLabs sends an `error` event and closes the connection, and the stream
+  fails with that error, even after the final committed transcript; if a
+  redacted transcript has not arrived when the wait after the audio input
+  ends runs out (see below) or ElevenLabs closes the connection, the stream
+  fails too.
 
 - **entityRedactionMode** _enum_
 
@@ -842,7 +852,7 @@ them for `scribe_v2_realtime`.
 
   A natural-language instruction that ElevenLabs applies to each committed
   transcript, e.g. `'Write all dates in ISO 8601 format (YYYY-MM-DD).'`.
-  At most 2000 characters. Cannot be combined with `entityDetection` or
+  1 to 2000 characters. Cannot be combined with `entityDetection` or
   `entityRedaction`. ElevenLabs bills transcript editing at a higher rate.
 
 ElevenLabs sends the results of `diarize`, `entityDetection`, `entityRedaction`,
@@ -852,13 +862,16 @@ and `transcriptEdit` as separate events after each committed transcript. The
 `result.text` still contain the original text.
 
 The provider collects these events and returns them in
-`providerMetadata.elevenlabs` when the stream finishes:
+`providerMetadata.elevenlabs` when the stream finishes, with ElevenLabs' own
+field names, as in the batch `words` metadata. Its type is exported as
+`ElevenLabsStreamingTranscriptionProviderMetadata`. Entries for commits without
+text are omitted:
 
 - `diarizedTranscripts`: for each committed transcript, its `segment_index`,
   `text`, and `words`. Each word has a `speaker_id` (`speaker_0`, `speaker_1`,
-  ..., or `null` when the speaker is not identified), `start`, `end`, and
-  `type`. When ElevenLabs later reports that two speaker ids are the same
-  person, the earlier words are relabeled.
+  ..., or `null` when the speaker is not identified), `start`, `end`, `type`,
+  and `logprob`. When ElevenLabs later reports that two speaker ids are the
+  same person, the earlier words are relabeled.
 - `committedTranscriptEntities`: for each committed transcript, its `text` and
   the detected `entities`, each with `text`, `entity_type`, `start_char`, and
   `end_char`.
@@ -872,15 +885,24 @@ redacted, and edited entries have none, and an edit can be missing, so they do
 not line up by position with the `transcript-final` parts. Match them to a
 committed transcript by its `text`. These entries keep the `text` exactly as
 ElevenLabs sent it, while the `transcript-final` parts and `result.text` are
-trimmed, so compare trimmed text:
+trimmed, so compare trimmed text. An edit can be missing; a redacted transcript
+cannot, because the stream fails without one:
 
 ```ts
-const editedTranscripts = ((await result.providerMetadata).elevenlabs
-  ?.editedTranscripts ?? []) as Array<{ text: string; edited_text: string }>;
+import type { ElevenLabsStreamingTranscriptionProviderMetadata } from '@ai-sdk/elevenlabs';
+
+const metadata = (
+  (await result.providerMetadata) as
+    | ElevenLabsStreamingTranscriptionProviderMetadata
+    | undefined
+)?.elevenlabs;
 const edits = new Map(
-  editedTranscripts.map(entry => [entry.text.trim(), entry.edited_text]),
+  (metadata?.editedTranscripts ?? []).map(entry => [
+    entry.text.trim(),
+    entry.edited_text,
+  ]),
 );
-// For a `transcript-final` part: edits.get(part.text)
+// For a `transcript-final` part: edits.get(part.text) ?? part.text
 ```
 
 ```ts
@@ -911,10 +933,13 @@ carries `providerMetadata.elevenlabs.segmentIndex`, which matches the
 `segment_index` of its entry in `diarizedTranscripts`. To read the other events
 as they arrive, set `includeRawChunks: true` and read the `raw` parts.
 
-After the audio input ends, the stream waits up to 5 seconds for the events
-that follow the final committed transcript before it finishes. With `diarize`,
-it waits the full 5 seconds, because ElevenLabs can send a `speakers_merged`
-event at any point in the session.
+After the audio input ends, the stream waits up to 5 seconds for the entity,
+redacted, and edited events of the final committed transcript with text, and
+finishes 250 ms after the last of them arrives. With `diarize`, it waits the
+full 5 seconds, because ElevenLabs can send a `speakers_merged` event at any
+point in the session. An error event from ElevenLabs during that wait, such as
+`transcriber_error`, fails the stream, and the transcript that was already
+complete is not returned.
 
 The provider holds these entries for the whole session and returns them in the
 single `finish` part, so its size grows with the length of the session. The
