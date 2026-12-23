@@ -1235,3 +1235,41 @@ describe('doStream', () => {
     }
   });
 });
+
+describe('doGenerate abort signal', () => {
+  it('should stop waiting between polls when aborted', async () => {
+    const abortController = new AbortController();
+    const json = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { 'content-type': 'application/json' },
+      });
+
+    const model = new AssemblyAITranscriptionModel('assemblyai-stt-3-7', {
+      provider: 'assemblyai.transcription',
+      url: ({ path }) => `https://api.assemblyai.com${path}`,
+      pollingInterval: 60_000,
+      fetch: async (input, init) => {
+        init?.signal?.throwIfAborted();
+        if (String(input).endsWith('/upload')) {
+          return json({ upload_url: 'https://example.com/audio' });
+        }
+        if (init?.method === 'GET') {
+          setTimeout(
+            () => abortController.abort(new Error('caller aborted')),
+            10,
+          );
+        }
+        return json({ id: 'test-id', status: 'queued' });
+      },
+    });
+
+    await expect(
+      model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+        abortSignal: abortController.signal,
+      }),
+    ).rejects.toThrow('caller aborted');
+  });
+});
