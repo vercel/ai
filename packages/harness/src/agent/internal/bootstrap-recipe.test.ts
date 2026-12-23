@@ -168,7 +168,6 @@ describe('applyBootstrapRecipe', () => {
       BOOTSTRAP_MARKER: '/tmp/harness/demo/.bootstrap-idtest1234567890.ok',
       BOOTSTRAP_FILE_PATH_0: '/tmp/harness/demo/a.txt',
       BOOTSTRAP_FILE_PATH_1: '/tmp/harness/demo/b.txt',
-      BOOTSTRAP_CMD_OUT: '/tmp/harness/demo/.bootstrap-idtest1234567890.ok.out',
     });
     expect(call.command).toBe(
       [
@@ -179,26 +178,14 @@ describe('applyBootstrapRecipe', () => {
         "printf '%s' 'two' > \"$BOOTSTRAP_FILE_PATH_1\"",
         'cd "$BOOTSTRAP_DIR"',
         'set +e',
-        '(\n:\necho first\n) > "$BOOTSTRAP_CMD_OUT" 2>&1',
+        '(\n:\necho first\n)',
         '_rc=$?',
-        'if [ "$_rc" -ne 0 ]; then',
-        "  printf '__AI_SDK_BOOTSTRAP_FAILED_CMD__=%d\\n' 0 >&2",
-        '  cat "$BOOTSTRAP_CMD_OUT" >&2',
-        '  rm -f "$BOOTSTRAP_CMD_OUT"',
-        '  exit "$_rc"',
-        'fi',
-        'rm -f "$BOOTSTRAP_CMD_OUT"',
+        '[ "$_rc" -eq 0 ] || exit "$_rc"',
         'set -e',
         'set +e',
-        '(\n:\necho second\n) > "$BOOTSTRAP_CMD_OUT" 2>&1',
+        '(\n:\necho second\n)',
         '_rc=$?',
-        'if [ "$_rc" -ne 0 ]; then',
-        "  printf '__AI_SDK_BOOTSTRAP_FAILED_CMD__=%d\\n' 1 >&2",
-        '  cat "$BOOTSTRAP_CMD_OUT" >&2',
-        '  rm -f "$BOOTSTRAP_CMD_OUT"',
-        '  exit "$_rc"',
-        'fi',
-        'rm -f "$BOOTSTRAP_CMD_OUT"',
+        '[ "$_rc" -eq 0 ] || exit "$_rc"',
         'set -e',
         ': > "$BOOTSTRAP_MARKER"',
       ].join('\n'),
@@ -322,12 +309,10 @@ describe('applyBootstrapRecipe', () => {
     });
 
     const [call] = run.mock.calls[0];
-    expect(call.command).toContain('(\n:\n\n) > "$BOOTSTRAP_CMD_OUT" 2>&1');
+    expect(call.command).toContain('(\n:\n\n)');
+    expect(call.command).toContain('(\n:\n# comment only\n)');
     expect(call.command).toContain(
-      '(\n:\n# comment only\n) > "$BOOTSTRAP_CMD_OUT" 2>&1',
-    );
-    expect(call.command).toContain(
-      'set +e\n(\n:\nfalse; rc=$?; if [ "$rc" -eq 1 ]; then printf recovered; fi\n) > "$BOOTSTRAP_CMD_OUT" 2>&1\n_rc=$?',
+      'set +e\n(\n:\nfalse; rc=$?; if [ "$rc" -eq 1 ]; then printf recovered; fi\n)\n_rc=$?',
     );
   });
 
@@ -404,24 +389,6 @@ describe('applyBootstrapRecipe', () => {
     });
   });
 
-  it('identifies the failing command when the wrapper emits the failed-command marker', async () => {
-    const { session } = makeMockSession({
-      exitCode: 7,
-      runFailureMessage: '__AI_SDK_BOOTSTRAP_FAILED_CMD__=1\nactual failure',
-    });
-
-    await expect(
-      applyBootstrapRecipe({
-        session,
-        recipe: baseRecipe,
-        identity,
-        stateDirectory,
-      }),
-    ).rejects.toThrow(
-      "Bootstrap command failed for harness 'demo' (exit 7): echo second\nactual failure",
-    );
-  });
-
   it('resolves relative paths, creates nested file directories, and escapes single quotes', async () => {
     const relativeRecipe: HarnessV1Bootstrap = {
       harnessId: 'demo',
@@ -451,8 +418,6 @@ describe('applyBootstrapRecipe', () => {
         '/work/.harness-bootstrap/demo/.bootstrap-idtest1234567890.ok',
       BOOTSTRAP_FILE_DIR_0: '/work/.harness-bootstrap/demo/sub',
       BOOTSTRAP_FILE_PATH_0: '/work/.harness-bootstrap/demo/sub/file.txt',
-      BOOTSTRAP_CMD_OUT:
-        '/work/.harness-bootstrap/demo/.bootstrap-idtest1234567890.ok.out',
     });
     expect(call.command).toContain('mkdir -p "$BOOTSTRAP_FILE_DIR_0"');
     expect(call.command).toContain(
